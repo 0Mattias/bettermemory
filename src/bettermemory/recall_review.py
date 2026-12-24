@@ -62,7 +62,7 @@ from .recall_counters import (
     session_of,
     shown_ids,
 )
-from .sessions import event_joined, joined_sessions
+from .sessions import event_joined, joined_sessions, renames
 from .time_utils import isoformat_utc, parse_event_ts
 
 #: How many of each the draw takes by default.
@@ -257,8 +257,13 @@ def _silent(
         if (stamp := parse_event_ts(event.get("ts"))) is not None
     ]
     times = [stamp for _, stamp in stamped]
+    # Per session, the row of its newest /clear, /resume or fork so far:
+    # the join reads it (`sessions.bridged_session`).
+    renamed: dict[str, dict[str, Any]] = {}
     out: list[Candidate] = []
     for position, (event, stamp) in enumerate(stamped):
+        for name in renames([event]):
+            renamed[name] = event
         if event.get("kind") != "turn_audited":
             continue
         if event.get("triggered_from") != "stop_hook":
@@ -278,8 +283,11 @@ def _silent(
         ):
             continue
         worktree = _str(event.get("worktree_root"))
+        opening = renamed.get(session)
         sessions = joined_sessions(
-            turn, harness_session=session, worktree_root=worktree
+            turn if opening is None or opening in turn else [opening, *turn],
+            harness_session=session,
+            worktree_root=worktree,
         )
         retrieved: list[str] = []
         for row in turn:

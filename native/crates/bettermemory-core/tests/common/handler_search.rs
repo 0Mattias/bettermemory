@@ -267,14 +267,14 @@ impl StandingStore for Scripted<'_> {
     fn digest_unanswered_ids(&mut self) -> Option<Vec<String>> {
         panic!("not read by a search")
     }
-    fn returned_rows(&mut self, ids: Option<&[String]>) -> Vec<String> {
+    fn returned_rows(&mut self, ids: Option<&[String]>) -> Vec<(String, String)> {
         let ids = ids.expect("ids").to_vec();
         self.log(json!(["returned_rows", ids]));
         // A dict: each id once, in the script's order.
-        let mut out: Vec<String> = Vec::new();
+        let mut out: Vec<(String, String)> = Vec::new();
         for id in names(&self.script["returned"]) {
-            if ids.contains(&id) && !out.contains(&id) {
-                out.push(id);
+            if ids.contains(&id) && !out.iter().any(|(seen, _)| *seen == id) {
+                out.push((id, "v".to_owned()));
             }
         }
         out

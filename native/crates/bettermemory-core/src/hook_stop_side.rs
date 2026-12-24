@@ -100,7 +100,8 @@ pub trait StopSide: Sized {
     fn hook_utcnow(&mut self) -> Result<Self::Time, Self::Error>;
     /// `time - timedelta(seconds=seconds)`.
     fn seconds_before(&mut self, time: &Self::Time, seconds: i64) -> Self::Time;
-    /// `store.events_since(since)`.
+    /// `sessions.join_window(store, session_id, since=)`: `events_since`,
+    /// led by the row of the session's own older /clear or /resume.
     fn events_since(
         &mut self,
         store: &Self::Store,

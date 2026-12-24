@@ -1,0 +1,507 @@
+"""A plain fact whose replacement is removed does not hold again.
+
+"Dmitri owns billing" was replaced by "Elena owns billing". Asked to
+forget who owns billing, the agent removed the second memory, and the
+first was in force again: the next session's brief gave it as current, and
+the reply had said nothing about it. A standing memory in the same place
+is held and named (ENG-200, `test_reentry_hold`), but a forget named none
+of those either, since it leaves no tombstone whose links could be read.
+
+The reply now names each memory the removal uncovered with the calls that
+settle it, and nothing delivers it as current until one of them is made.
+
+Two readers then found that this held too much: a fact another project had
+in force all along, and the rewrite of what was to stay once a private
+detail was forgotten. A fact is held only where the removed memory had
+replaced it for everyone who is shown it, and a held one refuses nothing.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import os
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from bettermemory import standing, store_returned
+from bettermemory.admission import EVERY_RECORD, Admission
+from bettermemory.handlers import uncovered
+from bettermemory.handlers.restore import restore_with_trust_check
+from bettermemory.identity import Actor
+from bettermemory.in_force import in_force
+from bettermemory.location import resolve_caller
+from bettermemory.recall import RecallState, session_brief
+from bettermemory.rollback import apply_rollback, plan_rollback
+from bettermemory.store import StandingAnswer
+
+from ._mcp import call_tool
+from ._review_rows import FACTS, Harness, fix_origin_and_identity, set_tau
+from .test_membership_security import Lab, checkout
+
+OLD = "Dmitri owns billing."
+NEW = "Elena owns billing."
+NEWER = "Farid owns billing."
+
+#: The two removals `memory_remove` makes.
+REMOVALS: dict[str, dict[str, Any]] = {
+    "forget": {},
+    "restorable": {"restorable": True, "reason": "asked to"},
+}
+
+
+@pytest.fixture(autouse=True)
+def _setup(
+    workspace: Path,
+    tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[None]:
+    fix_origin_and_identity(monkeypatch, tmp_path_factory.mktemp("checkout"))
+    set_tau(monkeypatch)
+    yield
+
+
+@pytest.fixture
+def h(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Harness:
+    return Harness(tmp_path / "store", monkeypatch)
+
+
+def _replace(h: Harness, target: str, text: str, client: str | None = None) -> str:
+    """A memory that replaces `target`, written straight to the store."""
+    return h.store.write(
+        content=text,
+        scopes=["tools"],
+        origin=h.store.load_one(target).origin,
+        home=h.home,
+        links=[{"type": "supersedes", "target_id": target}],
+        actor=None if client is None else Actor(client=client),
+    ).id
+
+
+async def _tool(h: Harness, name: str, **args: Any) -> Any:
+    found = await call_tool(h.server, name, args)
+    return found["result"] if set(found) == {"result"} else found
+
+
+async def _remove(h: Harness, record_id: str, how: str) -> dict[str, Any]:
+    res: dict[str, Any] = await _tool(h, "memory_remove", id=record_id, **REMOVALS[how])
+    assert res["removed"] == record_id, res
+    return res
+
+
+def _delivered(h: Harness, record_id: str) -> bool:
+    """Whether `record_id` is delivered in its own slot."""
+    found = in_force(h.store, [record_id], EVERY_RECORD)[record_id]
+    return not found.history and not found.held
+
+
+def _brief(h: Harness, session: str) -> tuple[str, ...]:
+    """The ids the brief of a new session prints."""
+    return session_brief(
+        store=h.store,
+        config=h.config,
+        state=RecallState(),
+        cwd=Path(os.getcwd()),
+        session_id=session,
+        source="startup",
+        transcript_path=None,
+    ).ids
+
+
+# ---------------------------------------------------------------------------
+# The case
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("how", REMOVALS)
+async def test_a_removal_names_the_fact_it_uncovers_and_no_brief_gives_it(
+    h: Harness, how: str
+) -> None:
+    kept = h.seed(FACTS[0])
+    old = h.seed(OLD)
+    new = _replace(h, old, NEW)
+    assert set(_brief(h, "before")) == {kept, new}
+    res = await _remove(h, new, how)
+    assert [(row["id"], row["text"]) for row in res["uncovered"]] == [(old, OLD)]
+    assert "held" not in res
+    assert f'memory_remove(id="{old}")' in res["hint"]
+    assert f'memory_admin(action="restore", id="{old}")' in res["hint"]
+    assert _brief(h, "after") == (kept,)
+    assert h.store.log_verify()["status"] == "ok"
+
+
+async def test_a_search_and_a_show_say_that_it_is_out_of_force(h: Harness) -> None:
+    old = h.seed(OLD)
+    await _remove(h, _replace(h, old, NEW), "forget")
+    hits = await _tool(h, "memory_search", query="who owns billing")
+    assert [(hit["id"], hit.get("held")) for hit in hits] == [(old, True)]
+    shown = await _tool(h, "memory_show", id=old)
+    assert shown["held"] is True
+    assert "standing memory" not in shown["held_hint"]
+    assert f'memory_remove(id="{old}")' in shown["held_hint"]
+
+
+async def test_a_removal_that_uncovers_nothing_says_nothing(h: Harness) -> None:
+    old = h.seed(OLD)
+    first = _replace(h, old, NEW)
+    _replace(h, old, NEWER)
+    for record_id in (first, h.seed(FACTS[0])):
+        res = await _remove(h, record_id, "forget")
+        assert "uncovered" not in res and "hint" not in res
+
+
+async def test_restoring_the_removed_memory_puts_everything_back(h: Harness) -> None:
+    old = h.seed(OLD)
+    new = _replace(h, old, NEW)
+    before = in_force(h.store, [old, new], EVERY_RECORD)
+    await _remove(h, new, "restorable")
+    res = await _tool(h, "memory_admin", action="restore", id=new)
+    assert res["status"] == "committed", res
+    assert in_force(h.store, [old, new], EVERY_RECORD) == before
+    assert old not in h.store.returned_rows()
+    assert _brief(h, "restored") == (new,)
+
+
+# ---------------------------------------------------------------------------
+# A chain
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("how", REMOVALS)
+async def test_the_middle_of_a_chain_leaves_only_its_end_in_force(
+    h: Harness, how: str
+) -> None:
+    """With its middle gone nothing linked the oldest value to the newest,
+    so both read as current. The newest takes the link over, and nothing
+    else in it changes."""
+    old = h.seed(OLD)
+    new = _replace(h, old, NEW)
+    newer = _replace(h, new, NEWER)
+    before = h.store.load_one(newer)
+    res = await _remove(h, new, how)
+    assert "uncovered" not in res and h.store.returned_rows() == {}
+    after = h.store.load_one(newer)
+    assert after.model_copy(update={"links": before.links}) == before
+    hits = await _tool(h, "memory_search", query="who owns billing")
+    assert {hit["id"]: hit.get("superseded_by") for hit in hits} == {
+        newer: None,
+        old: [newer],
+    }
+    assert _brief(h, "middle") == (newer,)
+    if how == "restorable":
+        await _tool(h, "memory_admin", action="restore", id=new)
+        found = in_force(h.store, [old, new], EVERY_RECORD)
+        assert {found[old].id, found[new].id} == {newer}
+        assert h.store.returned_rows() == {}
+
+
+async def test_each_removal_down_a_chain_names_the_next(h: Harness) -> None:
+    old = h.seed(OLD)
+    new = _replace(h, old, NEW)
+    newer = _replace(h, new, NEWER)
+    for record_id, under in ((newer, new), (new, old)):
+        res = await _remove(h, record_id, "forget")
+        assert [row["id"] for row in res["uncovered"]] == [under]
+        assert _brief(h, f"without {record_id}") == ()
+    assert "uncovered" not in await _remove(h, old, "forget")
+
+
+# ---------------------------------------------------------------------------
+# Back in force
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("way", ["content", "restore"])
+async def test_its_text_or_its_restore_puts_it_back_in_force(
+    h: Harness, way: str
+) -> None:
+    old = h.seed(OLD)
+    await _remove(h, _replace(h, old, NEW), "forget")
+    if way == "content":
+        res = await _tool(h, "memory_update", id=old, content=OLD, standing=0.1)
+    else:
+        res = await _tool(h, "memory_admin", action="restore", id=old)
+    assert res["status"] == "committed", res
+    assert "in force again" in res["hint"] and "uncovered" not in res
+    assert _brief(h, "again") == (old,)
+    assert "held" not in await _tool(h, "memory_show", id=old)
+
+
+@pytest.mark.parametrize(
+    "edit", [{"scopes": ["tools", "ops"]}, {"standing": 0.1}, {"confidence": "low"}]
+)
+async def test_any_other_change_leaves_it_out_and_says_so(
+    h: Harness, edit: dict[str, Any]
+) -> None:
+    old = h.seed(OLD)
+    await _remove(h, _replace(h, old, NEW), "forget")
+    res = await _tool(h, "memory_update", id=old, **edit)
+    assert res["status"] == "committed", res
+    assert [row["id"] for row in res["uncovered"]] == [old]
+    assert f'memory_admin(action="restore", id="{old}")' in res["hint"]
+    assert not _delivered(h, old)
+
+
+async def test_a_restore_of_a_memory_in_force_is_still_refused(h: Harness) -> None:
+    with pytest.raises(Exception, match=r"active|tombston"):
+        await _tool(h, "memory_admin", action="restore", id=h.seed(OLD))
+
+
+async def test_a_link_to_what_it_replaces_puts_it_back(h: Harness) -> None:
+    """Held, it would take the other memory's slot and deliver nothing."""
+    old, other = h.seed(OLD), h.seed(NEWER)
+    await _remove(h, _replace(h, old, NEW), "forget")
+    link = {"type": "supersedes", "target_id": other}
+    res = await _tool(h, "memory_update", id=old, links=[link])
+    assert "in force again" in res["hint"], res
+    assert _brief(h, "linked") == (old,)
+
+
+async def test_the_start_of_a_chain_does_not_come_back_beside_its_end(
+    h: Harness,
+) -> None:
+    old = h.seed(OLD)
+    new = _replace(h, old, NEW)
+    newer = _replace(h, new, NEWER)
+    await _remove(h, new, "forget")
+    res = await _tool(h, "memory_update", id=old, content=OLD, standing=0.1)
+    assert res["status"] == "committed" and res["superseded_by"] == [newer], res
+    assert f'supersedes=["{newer}"]' in res["hint"]
+    assert _brief(h, "chain") == (newer,)
+    # Its end forgotten too, the start is named and can come back.
+    res = await _remove(h, newer, "forget")
+    assert [row["id"] for row in res["uncovered"]] == [old]
+    await _tool(h, "memory_admin", action="restore", id=old)
+    assert _delivered(h, old)
+
+
+async def test_a_dropped_link_says_the_older_fact_holds(h: Harness) -> None:
+    """It is in force at once, and removing the other memory later does
+    not take it out."""
+    old = h.seed(OLD)
+    new = _replace(h, old, NEW)
+    res = await _tool(h, "memory_update", id=new, links=[])
+    assert res["status"] == "committed", res
+    assert _delivered(h, old)
+    assert "uncovered" not in await _remove(h, new, "forget")
+    assert _delivered(h, old)
+
+
+def test_a_fact_restored_itself_is_in_force(h: Harness) -> None:
+    old = h.seed(OLD)
+    h.store.tombstone(old, "set aside")
+    restore_with_trust_check(h.store, old)
+    assert h.store.returned_rows()[old]["via"] == old
+    assert _delivered(h, old)
+
+
+def test_a_rollback_puts_back_what_its_writes_replaced(h: Harness) -> None:
+    """It undoes the write, so what the write replaced holds as before;
+    not where a kept write had replaced that one in turn."""
+    old, older = h.seed(OLD), h.seed(FACTS[0])
+    _replace(h, old, NEW, "hermes")
+    middle = _replace(h, older, FACTS[1], "hermes")
+    newest = _replace(h, middle, FACTS[2], "claude-code")
+    report = plan_rollback(h.store.load_all(), client="hermes")
+    report = apply_rollback(h.store, report)
+    assert len(report.actions_taken) == 2, report
+    assert _delivered(h, old)
+    assert _delivered(h, newest)
+    assert not _delivered(h, older)
+
+
+# ---------------------------------------------------------------------------
+# What a held fact refuses
+# ---------------------------------------------------------------------------
+
+
+async def test_the_same_statement_written_again_is_stored(h: Harness) -> None:
+    old = h.seed(FACTS[0])
+    await _remove(h, _replace(h, old, NEW), "forget")
+    page = await h.write(FACTS[0])
+    res = await h.answer(page, FACTS[0], label="restates")
+    assert res["status"] == "committed", res
+    assert _brief(h, "again") == (res["id"],)
+    assert h.store.load_one(old).corroborations == 0
+
+
+@pytest.mark.parametrize("label", ["unrelated", "conflict", "update"])
+async def test_the_rest_of_a_forgotten_memory_is_written_anew(
+    h: Harness, label: str
+) -> None:
+    """The way to forget one detail: remove the memory, then write what
+    stays. The held fact it had replaced refuses nothing, is credited with
+    nothing and disputes nothing."""
+    rest = "The billing service uses Stripe and its contact is {} in finance."
+    old = h.seed(rest.format("Dmitri"))
+    new = _replace(h, old, rest.format("Elena") + " Elena's number is on the fridge.")
+    await _remove(h, new, "forget")
+    text = rest.format("Elena")
+    res = await h.answer(await h.write(text), text, label=label)
+    assert res["status"] == "committed" and "conflicts_filed" not in res, res
+    assert list(h.store.pending_conflict_pairs()) == []
+    assert h.store.load_one(old).corroborations == 0
+    assert _brief(h, "rest") == (res["id"],)
+
+
+# ---------------------------------------------------------------------------
+# Beside a standing memory
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("how", REMOVALS)
+async def test_a_standing_memory_is_named_under_held_by_both_removals(
+    h: Harness, how: str
+) -> None:
+    rule, fact = h.seed(FACTS[0]), h.seed(OLD)
+    h.store.put_standing(rule, StandingAnswer(0.9, "asked", "test/test"))
+    both = h.store.write(
+        content=NEW,
+        scopes=["tools"],
+        home=h.home,
+        links=[{"type": "supersedes", "target_id": i} for i in (rule, fact)],
+    ).id
+    res = await _remove(h, both, how)
+    assert [row["id"] for row in res["held"]] == [rule]
+    assert [row["id"] for row in res["uncovered"]] == [fact]
+    assert res["hint"].index("`held`") < res["hint"].index("`uncovered`")
+    assert standing.held_ids(h.store) == {rule}
+    assert standing.uncovered_ids(h.store) == {fact}
+
+
+# ---------------------------------------------------------------------------
+# Where the fact held all along
+# ---------------------------------------------------------------------------
+
+
+def _at(h: Harness, path: Path) -> Any:
+    """The home of a memory written in another project at `path`."""
+    return resolve_caller(h.store, h.config, str(checkout(path))).home()
+
+
+def _outside(h: Harness, path: Path) -> Any:
+    path.mkdir()
+    return resolve_caller(h.store, h.config, str(path)).home()
+
+
+@pytest.mark.parametrize("how", REMOVALS)
+@pytest.mark.parametrize("place", ["other", "outside"])
+async def test_a_fact_shown_where_the_removed_one_was_not_stays_in_force(
+    h: Harness, tmp_path: Path, place: str, how: str
+) -> None:
+    home = (_at if place == "other" else _outside)(h, tmp_path / place)
+    old = h.store.write(content=OLD, scopes=["tools"], home=home).id
+    new = h.store.write(
+        content=NEW,
+        scopes=["tools"],
+        home=h.home,
+        links=[{"type": "supersedes", "target_id": old}],
+    ).id
+    res = await _remove(h, new, how)
+    (row,) = res["uncovered"]
+    assert row["id"] == old and row["in_force"] is True
+    assert row["text"] == (None if place == "other" else OLD)
+    # Another project's fact is not this session's to remove.
+    assert (f'memory_remove(id="{old}")' in res["hint"]) == (place == "outside")
+    assert _delivered(h, old) and h.store.returned_rows() == {}
+
+
+@pytest.mark.parametrize(
+    ("newer", "older", "covers"),
+    [
+        ("part", "part", True),
+        ("root", "part", True),
+        ("part", "root", False),
+        ("other", "root", False),
+        ("plain", "root", False),
+        ("plain", "plain", True),
+        ("root", "plain", False),
+        ("vault", "root", False),
+    ],
+)
+def test_who_is_shown_a_replacement(
+    tmp_path: Path, newer: str, older: str, covers: bool
+) -> None:
+    lab = Lab(tmp_path)
+    view = Admission.of("search_auto_scope", lab.callers["root"])
+    homes = [view.home(lab.records[name]) for name in (newer, older)]
+    assert uncovered._covers(view, *homes) is covers
+    assert not uncovered._covers(view, None, homes[1])
+    assert not uncovered._covers(view, homes[0], None)
+
+
+def test_a_memory_that_names_a_project_is_covered_by_that_project_s(
+    tmp_path: Path,
+) -> None:
+    """Written outside any project with a ``projects:`` scope, it is
+    delivered in that project alone."""
+    lab = Lab(tmp_path)
+    view = Admission.of("search_auto_scope", lab.callers["root"])
+    root, other, plain = (
+        view.home(lab.records[name]) for name in ("root", "other", "plain")
+    )
+    assert root is not None and other is not None and plain is not None
+    named = dataclasses.replace(plain, named=frozenset({root.project}))
+    assert uncovered._covers(view, root, named)
+    assert uncovered._covers(view, named, root)
+    assert not uncovered._covers(view, other, named)
+    assert not uncovered._covers(view, plain, named)
+    assert uncovered._covers(view, named, plain)
+
+
+async def test_a_fact_an_earlier_candidate_put_back_stays_in_force(
+    h: Harness,
+) -> None:
+    """It left a mark where a link was dropped; removing the other memory
+    later is no removal of a replacement."""
+    old = h.seed(OLD)
+    new = _replace(h, old, NEW)
+    memory = h.store.load_one(new)
+    h.store.update(memory.model_copy(update={"links": []}))
+    assert h.store.returned_rows()[old]["via"] == new
+    assert "uncovered" not in await _remove(h, new, "forget")
+    assert _delivered(h, old)
+
+
+async def test_the_tombstones_answer_lists_every_held_fact(h: Harness) -> None:
+    assert "uncovered" not in await _tool(h, "memory_admin", action="tombstones")
+    old = h.seed(OLD)
+    await _remove(h, _replace(h, old, NEW), "forget")
+    res = await _tool(h, "memory_admin", action="tombstones")
+    assert res["uncovered_total"] == 1 and res["uncovered"][0]["id"] == old
+    assert 'action="restore"' in res["uncovered_hint"]
+
+
+async def test_the_end_of_a_chain_takes_over_only_what_it_covers(
+    h: Harness, tmp_path: Path
+) -> None:
+    """A chain that ends in another project says nothing here."""
+    old = h.seed(OLD)
+    new = _replace(h, old, NEW)
+    end = h.store.write(
+        content=NEWER,
+        scopes=["tools"],
+        home=_at(h, tmp_path / "other"),
+        links=[{"type": "supersedes", "target_id": new}],
+    ).id
+    res = await _remove(h, new, "forget")
+    assert [row["id"] for row in res["uncovered"]] == [old]
+    assert h.store.load_one(end).links == [] and not _delivered(h, old)
+
+
+def test_a_full_or_unsigned_memory_takes_no_link(
+    h: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old, end = h.seed(OLD), h.seed(NEWER)
+    monkeypatch.setattr(store_returned, "LINK_CAP", 0)
+    assert not store_returned.link_past(h.store, end, [old])
+    monkeypatch.undo()
+    assert not store_returned.link_past(h.store, end, [end])
+    assert not store_returned.link_past(h.store, "01JF8ZQ0000000000000000001", [old])
+    monkeypatch.setattr(
+        type(h.store), "provenance_for", lambda *a: {end: "unaccounted"}
+    )
+    assert not store_returned.link_past(h.store, end, [old])
+    assert h.store.load_one(end).links == []

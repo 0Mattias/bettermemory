@@ -218,6 +218,12 @@ async def test_a_clear_shaped_write_is_joined_by_the_bridge(
     with the old id in this worktree, are what the hooks' bridge joins."""
     monkeypatch.setenv(identity.ENV_HARNESS_SESSION, BEFORE_CLEAR)
     await call_tool(world.server, "memory_search", {"query": "daemon port"})
+    world.store.record_event(
+        "segment_opened",
+        session=STOP_SESSION,
+        source="clear",
+        triggered_from="session_hook",
+    )
     batch = world.open(session_id=STOP_SESSION)
     result = await world.capture_write(batch)
     assert result["status"] == "committed", result
@@ -366,6 +372,22 @@ async def test_force_is_ignored_and_a_duplicate_records_no_corroboration(
     assert "corroboration_recorded" not in result
     assert world.store.load_one(first["id"]).corroborations == 0
     assert world.store.count_memories() == 1
+
+
+async def test_a_duplicate_with_another_value_is_not_called_stored(
+    world: World,
+) -> None:
+    """The refusal of a capture says that the store holds the memory. It
+    does not hold this one, and a capture can neither force nor update."""
+    body = (
+        "Release {} of the bettermemory ledger needs the schema migration before "
+        "the ingest workers can restart in the staging and production clusters."
+    )
+    first = await world.write(body.format("3.1"))
+    result = await world.capture_write(world.open(), body.format("3.10"))
+    assert result["status"] == "duplicate", result
+    assert "another value" in result["hint"] and "force" not in result["hint"]
+    assert world.store.load_one(first["id"]).corroborations == 0
 
 
 # Each gate refusal a capture write can meet: the status, a body that

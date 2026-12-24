@@ -64,6 +64,21 @@ fn marker(key: &str) -> CompactMarker {
 }
 
 #[test]
+fn show_again_yields_to_a_show_since_the_view() {
+    let state = RecallState::default();
+    let (key, m) = (k("S1"), ids(&["m"]));
+    state.claim_delivery(&key, &m, at(0), Some(&cps("E1")[..]));
+    let view = state.segment(&mut store(), &key, at(1)).unwrap();
+    state.show_again(&key, &view, &m);
+    let (kept, _) = state.claim_delivery(&key, &m, at(2), Some(&cps("E2")[..]));
+    assert_eq!(kept, m);
+    // A second prompt read the same view: E2 is not the show it saw.
+    state.show_again(&key, &view, &m);
+    let (kept, _) = state.claim_delivery(&key, &m, at(3), Some(&cps("E3")[..]));
+    assert!(kept.is_empty());
+}
+
+#[test]
 fn the_sweep_stops_at_the_first_live_entry() {
     // A clock that went back leaves S2 (seen at 0) behind S1 (seen at 100):
     // a sweep at 150 with an idle of 60 stops at S1 and keeps S2. A sweep
@@ -227,6 +242,25 @@ fn claim_brief_filters_both_lists_first() {
     assert_eq!(standing, ids(&["s", "s"]));
     assert_eq!(work, ids(&["s", "w"]));
     assert_eq!(state.entries()[0].1.deliveries, 0);
+}
+
+#[test]
+fn a_brief_is_named_on_the_signal_of_its_own_moment() {
+    let claimed = |held: Option<i128>, now: i128| {
+        let state = RecallState::default();
+        let mut store = Rows::new(events("[]"));
+        if let Some(moment) = held {
+            state
+                .open_segment(&mut store, &k("S1"), &cps("compact"), at(moment), None)
+                .unwrap();
+        }
+        state.claim_brief(&k("S1"), &ids(&["r"]), &[], at(now), Some(&cps("B1")[..]));
+        state.attribute_compaction(&k("S1"), at(held.unwrap_or(now)))
+    };
+    assert_eq!(claimed(Some(0), 0), Some((ids(&["r"]), Some(cps("B1")))));
+    // A later start's brief is not the compact's.
+    assert_eq!(claimed(Some(0), 1), Some((Vec::new(), None)));
+    assert_eq!(claimed(None, 0), None);
 }
 
 #[test]

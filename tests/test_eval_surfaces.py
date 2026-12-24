@@ -663,7 +663,7 @@ def test_a_stamp_from_before_a_clear_joins_the_conversation_after_it() -> None:
         },
     ]
     after = [
-        _brief(_ts(1, 10), [MEM_B]),
+        _brief(_ts(1, 10), [MEM_B]) | {"source": "clear"},
         _tool("show", _ts(1, 11), stamp="transcript-0", id=MEM_B),
     ]
     brief = _surfaces(before + after)["brief"]
@@ -678,6 +678,25 @@ def test_a_stamp_from_before_a_clear_joins_the_conversation_after_it() -> None:
         _brief(_ts(1, 12), [MEM_C], session="transcript-0", event_id="e3"),
     )
     assert _surfaces(again)["brief"]["opened"] == 0
+    # A conversation that started on its own has a server of its own: the
+    # stamp is the earlier one's.
+    fresh = [*before, after[0] | {"source": "startup"}, after[1]]
+    assert _surfaces(fresh)["brief"]["opened"] == 0
+
+
+def test_a_resumes_row_counts_no_segment() -> None:
+    """A resume leaves a `segment_opened` row for the join alone."""
+    resumed = {
+        "ts": _ts(1),
+        "session": "transcript-2",
+        "kind": "segment_opened",
+        "segment": 1,
+        "source": "resume",
+        "rule": "rs-v8",
+        "triggered_from": "session_hook",
+    }
+    surfaces = _surfaces([_brief(_ts(2), [MEM_A]), resumed])
+    assert surfaces["segments"] == {"sessions": 1, "opened": 0}
 
 
 def test_rows_after_the_window_do_not_count() -> None:

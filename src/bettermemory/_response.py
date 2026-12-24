@@ -21,7 +21,7 @@ import sqlite3
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeAlias
@@ -35,7 +35,7 @@ from ._response_links import candidate_link_rows
 from .credentials import CredentialMatch
 from .durability import TransientMatch
 from .control_tokens import named_tokens
-from .events import _event_id_items
+from .events import _event_id_items, changed_text
 from .models import (
     Category,
     Memory,
@@ -1764,14 +1764,20 @@ class ResponseBuilder:
         *,
         now: datetime,
         window_days: int = NEGATIVE_OUTCOME_WINDOW_DAYS,
+        settled: Mapping[str, datetime] | None = None,
     ) -> None:
         """Mutate `out` in-place, adding `recent_negative_outcomes` to any
         hit whose memory has been ignored or contradicted within the
-        window AND not since been applied.
+        window AND not since been applied, corrected or verified.
 
         Negative outcomes that have been superseded by a later applied
         event are filtered out — the user already validated the memory
         after the rejection, surfacing the rejection would be misleading.
+        So are the ones at or before the id's moment in `settled`, when
+        its text was last changed or it was last verified
+        (`recent_rejections`): the text that was rejected is corrected or
+        attested since. Health goes by any update
+        (`health_model._has_unresolved_contradiction`).
         Only "ignored" and "contradicted" count as negative; "corrected"
         is audit-only (the model fixed and moved on); "applied" is the
         positive case.
@@ -1874,7 +1880,10 @@ class ResponseBuilder:
             # it's retrieved. Only a non-auto applied event supersedes.
             ignored_active: list[dict[str, Any]] = []
             contradicted_active: list[dict[str, Any]] = []
+            settled_ts = (settled or {}).get(hit.id)
             for entry in timeline:
+                if settled_ts is not None and entry["ts"] <= settled_ts:
+                    continue
                 outcome = entry["outcome"]
                 if outcome == "applied" and not entry.get("auto"):
                     ignored_active.clear()
@@ -2005,36 +2014,62 @@ def contradicting_ids(
     }
 
 
+def settled_at(record: Memory | MemoryHit) -> datetime:
+    """When `record` was made or last verified, whichever came later: a use
+    that rejected it at or before then objects to nothing now. A change of
+    its text settles one too, and `updated` does not say when that was: a
+    change of scopes, links or category moves it and answers no doubt about
+    what the memory says. `recent_rejections` reads the log for that."""
+    if record.last_verified_at is None:
+        return record.created
+    return max(record.created, record.last_verified_at)
+
+
 def recent_rejections(
-    store: Any, ids: Sequence[str], *, now: datetime
+    store: Any,
+    records: Sequence[Memory | MemoryHit],
+    *,
+    now: datetime,
 ) -> dict[str, list[dict[str, Any]]]:
     """The uses recorded through memory_record_use that rejected each of
-    `ids` (ignored or contradicted) within `NEGATIVE_OUTCOME_WINDOW_DAYS`
-    and were not followed by an applied use, by id
-    (`ResponseBuilder.attach_recent_negative_outcomes`'s entries).
+    `records` (ignored or contradicted) within
+    `NEGATIVE_OUTCOME_WINDOW_DAYS`, after its last verify (`settled_at`)
+    and the last change of its text, and were not followed by an applied
+    use, by id (`ResponseBuilder.attach_recent_negative_outcomes`'s
+    entries).
 
     Two reads, as the search makes them: the window's negative rows
     (`Store.negative_uses`), and only when one names an id, the window's
-    ``use`` rows that name it (`Store.events_of_kinds`), which say whether
-    it was applied since. Ids nothing rejected read no ``use`` row."""
+    ``use`` and ``update`` rows that name it (`Store.events_of_kinds`),
+    which say whether it was applied or its text changed since. Ids nothing
+    rejected read no such row."""
     from datetime import timedelta
     from types import SimpleNamespace
 
     since = now - timedelta(days=NEGATIVE_OUTCOME_WINDOW_DAYS)
-    wanted = set(ids)
+    settled = {record.id: settled_at(record) for record in records}
     rejected: set[str] = set()
     for event in store.negative_uses(since):
         named = event.get("ids") or event.get("memory_ids")
-        rejected.update(mid for _, mid in _event_id_items(named) if mid in wanted)
+        rejected.update(mid for _, mid in _event_id_items(named) if mid in settled)
     if not rejected:
         return {}
-    events = list(store.events_of_kinds(("use",), since=since, naming=sorted(rejected)))
+    events = list(
+        store.events_of_kinds(("use", "update"), since=since, naming=sorted(rejected))
+    )
+    for event in events:
+        if not changed_text(event) or event["id"] not in settled:
+            continue
+        at = parse_event_ts(event.get("ts"))
+        if at is not None and at > settled[event["id"]]:
+            settled[event["id"]] = at
     rows: list[dict[str, Any]] = [{"id": mid} for mid in sorted(rejected)]
     ResponseBuilder(stale_after_days=0).attach_recent_negative_outcomes(
         rows,
         [SimpleNamespace(id=row["id"]) for row in rows],  # type: ignore[misc]
         events,
         now=now,
+        settled=settled,
     )
     return {
         row["id"]: row["recent_negative_outcomes"]
@@ -2055,7 +2090,10 @@ def _rejection_note(entries: Sequence[dict[str, Any]]) -> str:
         )
         day = str(entry["most_recent_ts"])[:10]
         parts.append(f"A use marked it {entry['outcome']}{times} on {day}.")
-    parts.append("It clears once a later use applies it.")
+    parts.append(
+        "It clears once the memory's text is corrected, it is verified, "
+        "or a later use applies it."
+    )
     return " ".join(parts)
 
 

@@ -20,6 +20,7 @@ from __future__ import annotations
 from collections import Counter
 from typing import TYPE_CHECKING, Any, Literal
 
+from ._arguments import refuse_unused
 from ._shared import Context
 from .acknowledge_miss import acknowledge_misses_before, memory_acknowledge_miss
 from .conflicts import memory_conflicts
@@ -30,6 +31,7 @@ from .restore import memory_restore
 from .scope_toggle import memory_scope_disable, memory_scope_enable
 from .standing import answer_standing
 from .tombstones import memory_list_tombstones
+from .uncovered import uncovered_facts
 
 if TYPE_CHECKING:
     from .._handlers import ToolHandlers
@@ -49,6 +51,23 @@ AdminAction = Literal[
     "unjoin_project",
     "answer_standing",
 ]
+
+#: What each action takes. Anything else in the call is refused
+#: (`_arguments.refuse_unused`).
+ADMIN_ARGUMENTS: dict[str, tuple[str, ...]] = {
+    "restore": ("id", "said"),
+    "tombstones": ("scopes", "query"),
+    "health": ("section",),
+    "rename_scope": ("old_scope", "new_scope"),
+    "conflicts": ("scan", "id", "verdict", "note"),
+    "acknowledge_miss": ("id", "reason", "before"),
+    "disable_scope": ("scope",),
+    "enable_scope": ("scope",),
+    "answer_question": ("id", "answer", "target", "said"),
+    "join_project": ("id", "said"),
+    "unjoin_project": ("id",),
+    "answer_standing": ("standing", "said"),
+}
 
 #: The scopes the tombstones answer counts by name, largest first; the
 #: rest are one count. Generous, so a scope is nearly always named.
@@ -113,10 +132,34 @@ async def memory_admin(
     query: str | None = None,
     ctx: Context | None = None,
 ) -> dict[str, Any]:
-    if section is not None and action != "health":
-        raise ValueError("`section` is health's; this action takes none")
-    if query is not None and action != "tombstones":
-        raise ValueError("`query` is tombstones'; this action takes none")
+    refuse_unused(
+        "memory_admin",
+        action,
+        {
+            "id": id,
+            "scope": scope,
+            "scopes": scopes,
+            "old_scope": old_scope,
+            "new_scope": new_scope,
+            "scan": scan,
+            "verdict": verdict,
+            "note": note,
+            "reason": reason,
+            "before": before,
+            "answer": answer,
+            "target": target,
+            "said": said,
+            "standing": standing,
+            "section": section,
+            "query": query,
+        },
+        ADMIN_ARGUMENTS,
+    )
+    # An empty text sets nothing, here as in the check above.
+    id, scope, old_scope = id or None, scope or None, old_scope or None
+    new_scope, verdict, note = new_scope or None, verdict or None, note or None
+    reason, before, answer = reason or None, before or None, answer or None
+    target, said, section = target or None, said or None, section or None
     if action == "answer_standing":
         return await answer_standing(deps, standing, said=said, ctx=ctx)
     if action == "answer_question":
@@ -135,7 +178,7 @@ async def memory_admin(
             return {"tombstones": _matching(rows, query)}
         if scopes:
             return {"tombstones": rows}
-        return _tombstone_counts(rows)
+        return {**_tombstone_counts(rows), **uncovered_facts(deps)}
     if action == "health":
         return await memory_health(deps, section=section, ctx=ctx)
     if action == "rename_scope":
@@ -146,6 +189,8 @@ async def memory_admin(
             ctx=ctx,
         )
     if action == "conflicts":
+        if verdict or note:
+            _need(id, "id", action)
         return await memory_conflicts(
             deps, scan=scan, resolve=id, verdict=verdict, note=note, ctx=ctx
         )
@@ -162,4 +207,4 @@ async def memory_admin(
     raise ValueError(f"unknown memory_admin action {action!r}")
 
 
-__all__ = ["AdminAction", "memory_admin"]
+__all__ = ["ADMIN_ARGUMENTS", "AdminAction", "memory_admin"]

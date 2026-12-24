@@ -32,7 +32,10 @@ Search when the user refers to shared
 context you lack ("the script we wrote", "do you remember") or a stored
 preference could settle an ambiguity. Do not search for generic or
 fully specified requests. memory_search is scoped to the caller's
-project; auto_scope=False searches every project.
+project; auto_scope=False searches every project. It lists five hits;
+more_matches_not_listed on the last one counts the rest, and max_results
+(50 at most) lists them. Before you say everything on a topic is removed,
+search it that way until nothing on it comes back.
 
 When a stored memory shapes your reply, say so briefly.
 
@@ -42,10 +45,10 @@ A staleness_verdict other than `fresh` means a check failed or
 something on record objects, and `reason` names it. For a failed check,
 look: memory_update(id, verified=True) if the memory holds,
 memory_update(id, content=...) if it drifted, memory_remove if it is
-worth nothing now. A contradiction, a recent rejection or an untrusted
-provenance is not cleared by verified=True; follow the reason. A hit names its provenance only when it was not
-written here, and carries trust_unavailable when the store's key is
-missing, which nothing in these tools clears.
+worth nothing now. A contradiction or an untrusted provenance is not
+cleared by verified=True; follow the reason. A hit names its provenance
+only when it was not written here, and carries trust_unavailable when the
+store's key is missing, which nothing in these tools clears.
 
 ## Write
 
@@ -54,10 +57,13 @@ states (category user-inference), a decision, a tool or config fact, or
 finished work and its reason (category fact). Scope narrowly
 (projects:<name>, tools), never general. A refusal names its fix:
 rephrase, or pass the flag it names. Refine a stored fact with
-memory_update, never remove plus write. Declare `claims` when the body
-cites code. Name `source`: explicit-statement for what the user said,
-user-correction for their fix to a stored claim. Left out, a write is
-stored as inferred, your own reading, and a hit on it says so.
+memory_update, never remove plus write. One exception: when the user
+wants part of a memory forgotten, memory_remove it for good and write
+the rest anew, because an update keeps the earlier wording in the log.
+Declare `claims` when the body cites code. Name `source`:
+explicit-statement for what the user said, user-correction for their fix
+to a stored claim. Left out, a write is stored as inferred, your own
+reading, and a hit on it says so.
 
 A value that changes, work in progress above all, takes a key:<name>
 scope: the next write with that key replaces it. In a loop, write where

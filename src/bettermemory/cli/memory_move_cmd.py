@@ -42,7 +42,7 @@ def add_subparser(
         "--project",
         required=True,
         metavar="ID",
-        help="The project id (P001), or `global`.",
+        help="The project id (P001) or its name, or `global`.",
     )
     history_text = (
         "Every log row that made, changed, verified, removed or restored one "

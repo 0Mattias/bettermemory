@@ -135,7 +135,8 @@ class _Store:
     def returned_rows(self, ids: Any) -> dict[str, Any]:
         ids = list(ids)
         self.log.append(["returned_rows", ids])
-        return {i: {} for i in self.case.get("returned", []) if i in ids}
+        via = self.case.get("via", "v")
+        return {i: {"via": via} for i in self.case.get("returned", []) if i in ids}
 
 
 def _record(m: dict[str, Any]) -> dict[str, Any]:
@@ -208,10 +209,10 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
         log.append(["contradicting", ids, sorted(kw["excluded_scopes"])])
         return {ids[0]: list(case["contra"])} if case.get("contra") else {}
 
-    def rejections(_store: Any, ids: Any, *, now: dt.datetime) -> dict[str, Any]:
-        ids = list(ids)
-        log.append(["rejections", ids, now.isoformat()])
-        return {ids[0]: case["rej"]} if case.get("rej") else {}
+    def rejections(_store: Any, records: Any, *, now: dt.datetime) -> dict[str, Any]:
+        read = [[r.id, _response.settled_at(r).isoformat()] for r in records]
+        log.append(["rejections", read, now.isoformat()])
+        return {read[0][0]: case["rej"]} if case.get("rej") else {}
 
     env = dict(os.environ)
     env["HOME"] = HOME
@@ -378,7 +379,19 @@ def _plain_cases() -> list[dict[str, Any]]:
             standing=[_srow(category="ambient")],
             m=_m(category="ambient"),
         ),
-        _c("returned but not standing", tau=True, returned=[ID], standing=[_srow()]),
+        _c(
+            "held: a fact whose replacement was removed",
+            tau=True,
+            returned=[ID],
+            standing=[_srow()],
+        ),
+        _c(
+            "a fact brought back by its own restore",
+            tau=True,
+            returned=[ID],
+            via=ID,
+            standing=[_srow()],
+        ),
         _c(
             "held, review off: not held",
             returned=[ID],

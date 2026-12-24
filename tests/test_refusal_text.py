@@ -116,6 +116,49 @@ async def test_verify_of_a_removed_id_is_refused_unquoted(
     assert said == f"memory {removed.id} was removed: superseded by the signed tag"
 
 
+@pytest.mark.parametrize("name", ["memory_show", "memory_update", "memory_verify"])
+async def test_a_forgotten_id_is_said_to_be_removed_for_good(
+    server: Any, store: Store, name: str
+) -> None:
+    """An agent that read the memory before it was forgotten is told that it
+    was and when, not that no such memory was ever there, and to save its
+    text again only on the user's word."""
+    memory = store.write(content="the release runs from the tag", scopes=["global"])
+    await call_tool(server, "memory_remove", {"id": memory.id})
+    (stamp,) = store.conn.execute("SELECT ts FROM log WHERE kind = 'erased'").fetchone()
+    arguments = {
+        "memory_show": {},
+        "memory_update": {"content": "the release runs daily"},
+        "memory_verify": {"note": "checked"},
+    }[name]
+    said = await _refused(server, name, {"id": memory.id, **arguments})
+    at = f"{stamp[:10]} {stamp[11:16]} UTC"
+    assert said == (
+        f"memory {memory.id} was removed for good at {at}. Save what it said "
+        "again only if the user asks for it"
+    )
+
+
+async def test_an_id_another_device_forgot_is_said_to_be_removed_for_good(
+    server: Any, store: Store
+) -> None:
+    """By the stamp the device that forgot it signed."""
+    gone = generate_ulid()
+    store.put_membership(
+        "forget",
+        {
+            "memory_id": gone,
+            "at": "2026-12-22T01:02:03Z",
+            "device": "1" * 64,
+            "signature": "5" * 128,
+        },
+    )
+    said = await _refused(server, "memory_show", {"id": gone})
+    assert said.startswith(
+        f"memory {gone} was removed for good at 2026-12-22 01:02 UTC."
+    )
+
+
 async def test_a_verify_that_loses_to_a_removal_is_refused_unquoted(
     store: Store, server: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -493,8 +493,8 @@ def test_each_hook_hands_on_a_failure_that_does_not_block(
 # The five documented SessionStart matcher values (Claude Code hooks
 # reference). Omitting the matcher — which this manifest does — is
 # equivalent to listing all five, and stays correct if a sixth is ever
-# added. A `startup` or a `clear` gets the brief; a `resume` or a
-# `compact` gets none (rule rs-v8) but still opens or keeps its segment.
+# added. A `startup` or a `clear` gets the brief, a `compact` its standing
+# list, and a `resume` none (rule rs-v8) but it still keeps its segment.
 _SESSION_START_MATCHERS = frozenset({"startup", "resume", "clear", "compact", "fork"})
 
 

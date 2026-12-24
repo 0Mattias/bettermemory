@@ -4,8 +4,8 @@ The native build reads them in
 ``native/crates/bettermemory-core/src/sessions.rs``. This pins
 `sessions`' `_OUT_OF_PROCESS_TRIGGERS`, `_disabled_scopes_from_events`,
 `_latest_in_process_session`, `_session_of`, `harness_joined_sessions`,
-`hook_spans`, `runs_beside`, `live_harness_sessions`, `bridged_session`
-and `joined_sessions`.
+`hook_spans`, `renames`, `runs_beside`, `live_harness_sessions`,
+`bridged_session` and `joined_sessions`.
 
 One file, not gated: every id, stamp and worktree is ASCII, every stamp
 carries an offset (or reads as UTC), and `datetime.isoformat`, set and
@@ -23,7 +23,8 @@ and ``count`` (the lines after it). Every other line is one of:
   `server_session` values (null, then every `str` id). The answers:
   ``of`` (`_session_of` of each event), ``spans`` (`hook_spans` as
   ``[[session, first, last], ...]`` in its order, each stamp its
-  `isoformat`), ``beside`` (`runs_beside(spans, o, c)` for ``o`` and
+  `isoformat`), ``renames`` (`renames` as ``[[session, stamp, source],
+  ...]``, sorted), ``beside`` (`runs_beside(spans, o, c, renames)` for ``o`` and
   ``c`` over the spans' sessions and one absent name, rows by ``o``),
   ``latest`` (per ``wt``), ``hj`` and ``live`` (per ``hs``), ``bridged``
   and ``joined`` (per ``hs``, then per ``wt``), ``disabled`` (per ``wt``,
@@ -102,11 +103,15 @@ def _log(name: str, events: list[dict[str, Any]]) -> dict[str, Any]:
     except TypeError:
         spans = None
     row["spans"] = _x(lambda: ss.hook_spans(events))
+    renamed = ss.renames(events)
+    row["renames"] = [
+        [name, at.isoformat(), source] for name, (at, source) in sorted(renamed.items())
+    ]
     names = ([*spans] if spans is not None else []) + ["h_absent"]
     row["beside"] = (
         None
         if spans is None
-        else [[ss.runs_beside(spans, o, c) for c in names] for o in names]
+        else [[ss.runs_beside(spans, o, c, renamed) for c in names] for o in names]
     )
     row["latest"] = [
         _x(partial(ss._latest_in_process_session, events, worktree_root=w)) for w in wt
@@ -160,6 +165,19 @@ def _hook(
         "ts": _ts(minute),
         **more,
     }
+
+
+def _start(
+    session: Any,
+    minute: int,
+    source: Any = "clear",
+    *,
+    triggered_from: str = "session_hook",
+    **more: Any,
+) -> dict[str, Any]:
+    """The row a SessionStart that showed no brief leaves."""
+    row = _hook(session, minute, triggered_from, source=source)
+    return {**row, "kind": "segment_opened", **more}
 
 
 def _logs() -> list[tuple[str, list[dict[str, Any]]]]:
@@ -385,7 +403,7 @@ def _logs() -> list[tuple[str, list[dict[str, Any]]]]:
                 _hook("h_old", 1),
                 _tool("sess_a", 2, harness_session="h_old", worktree_root="/wt/a"),
                 _hook("h_old", 3),
-                _hook("h_new", 5),
+                _start("h_new", 5),
                 _tool("sess_a", 6, harness_session="h_old", worktree_root="/wt/a"),
             ],
         )
@@ -401,7 +419,7 @@ def _logs() -> list[tuple[str, list[dict[str, Any]]]]:
                 _tool("sess_a", 2, harness_session="h_old", worktree_root="/wt/a"),
                 _hook("h_b", 3),
                 _tool("sess_b", 4, harness_session="h_b", worktree_root="/wt/a"),
-                _hook("h_new", 5),
+                _start("h_new", 5),
                 _tool("sess_a", 6, harness_session="h_old", worktree_root="/wt/a"),
                 _tool("sess_b", 7, harness_session="h_b", worktree_root="/wt/a"),
                 _tool("sess_u", 8, worktree_root="/wt/a"),
@@ -417,7 +435,7 @@ def _logs() -> list[tuple[str, list[dict[str, Any]]]]:
                 _hook("h_old", 1),
                 _tool("sess_a", 2, harness_session="h_old", worktree_root="/wt/a"),
                 _hook("h_b", 3),
-                _hook("h_new", 5),
+                _start("h_new", 5),
                 _tool("sess_a", 6, harness_session="h_old", worktree_root="/wt/a"),
                 _tool("sess_b", 7, harness_session="h_b", worktree_root="/wt/b"),
             ],
@@ -431,7 +449,7 @@ def _logs() -> list[tuple[str, list[dict[str, Any]]]]:
                 _hook("h_old", 1),
                 _tool("sess_a", 2, harness_session="h_old"),
                 _hook("h_b", 3),
-                _hook("h_new", 5),
+                _start("h_new", 5),
                 _tool("sess_b", 7, harness_session="h_b"),
             ],
         )
@@ -449,34 +467,65 @@ def _logs() -> list[tuple[str, list[dict[str, Any]]]]:
             ],
         )
     )
-    # A /resume: no hook row of its own yet, so every conversation with one
-    # runs beside it; from its second call its first row anchors the rule.
-    cases.append(
-        (
-            "resume, first call",
-            [
+    # A conversation that began on its own has its own server: every other
+    # stamp is another session's, one that ended before it or one whose
+    # turn goes on.
+    for name, start in (
+        ("no start on the log", _hook("h_new", 3)),
+        ("startup", _start("h_new", 3, "startup")),
+        ("compact", _start("h_new", 3, "compact")),
+        ("source not str", _start("h_new", 3, ["clear"])),
+        ("clear by the prompt hook", _start("h_new", 3, triggered_from="prompt_hook")),
+        ("clear on another kind", _start("h_new", 3, kind="turn_audited")),
+        ("clear, unparsable stamp", _start("h_new", 3, ts="bad")),
+    ):
+        cases.append(
+            (
+                f"fresh, {name}",
+                [
+                    _hook("h_prev", 1),
+                    _tool("sess_a", 2, harness_session="h_prev"),
+                    start,
+                    _tool("sess_a", 4, harness_session="h_prev"),
+                    _tool("sess_u", 0),
+                ],
+            )
+        )
+    # A /resume or a fork takes a server under another id only once it has
+    # written since; a clear takes the quiet one at once.
+    for source in ("resume", "fork", "clear"):
+        for kind in ("segment_opened", "session_brief"):
+            first = [
                 _hook("h_prev", 1),
                 _tool("sess_a", 2, harness_session="h_prev"),
-                _tool("sess_u", 3),
+                _start("h_res", 3, source, kind=kind),
+            ]
+            cases.append((f"{source} {kind}, no call yet", first))
+            cases.append(
+                (
+                    f"{source} {kind}, after a call",
+                    [*first, _tool("sess_a", 4, harness_session="h_prev")],
+                )
+            )
+    # The newest renaming start is the one read, whatever its place.
+    cases.append(
+        (
+            "renamed twice",
+            [
+                _start("h_new", 6, "resume"),
+                _hook("h_a", 4),
+                _start("h_new", 3, "clear"),
+                _tool("sess_a", 5, harness_session="h_a"),
+                _start("", 7, "clear"),
+                _start("h_new", 6, "fork", ts=_ts(6, "+02:00")),
             ],
         )
     )
-    cases.append(
-        (
-            "resume, second call",
-            [
-                _hook("h_prev", 1),
-                _tool("sess_a", 2, harness_session="h_prev"),
-                _hook("h_res", 3),
-                _tool("sess_a", 4, harness_session="h_prev"),
-            ],
-        )
-    )
-    # A stamp whose conversation has no hook row is never beside.
+    # A stamp whose conversation has no hook row may be this one's old id.
     cases.append(
         (
             "stamp without hooks",
-            [_hook("h_new", 1), _tool("sess_a", 2, harness_session="h_ghost")],
+            [_start("h_new", 1), _tool("sess_a", 2, harness_session="h_ghost")],
         )
     )
     # The newest stamp per session wins (`setdefault` over the reversed walk).
@@ -485,7 +534,7 @@ def _logs() -> list[tuple[str, list[dict[str, Any]]]]:
             "restamped session",
             [
                 _hook("h_x", 1),
-                _hook("h_new", 2),
+                _start("h_new", 2),
                 _tool("sess_a", 3, harness_session="h_x"),
                 _tool("sess_a", 4, harness_session="h_y"),
                 _hook("h_y", 5),
@@ -498,7 +547,7 @@ def _logs() -> list[tuple[str, list[dict[str, Any]]]]:
             "beside at equality",
             [
                 _hook("h_a", 1),
-                _hook("h_b", 3, ts=_ts(3, "+02:00")),
+                _start("h_b", 3, ts=_ts(3, "+02:00")),
                 _hook("h_a", 3, ts=_ts(3, "-05:30")),
                 _tool("sess_a", 4, harness_session="h_a"),
             ],
@@ -510,7 +559,7 @@ def _logs() -> list[tuple[str, list[dict[str, Any]]]]:
             [
                 _hook("h_a", 1),
                 _hook("h_a", 2, ts="2026-01-01T12:02:59.999999+00:00"),
-                _hook("h_b", 3),
+                _start("h_b", 3),
             ],
         )
     )
@@ -545,7 +594,7 @@ def _logs() -> list[tuple[str, list[dict[str, Any]]]]:
             "live",
             [
                 _hook("h_a", 1, trigger="prompt_hook"),
-                _hook("h_b", 2, trigger="session_hook"),
+                _start("h_b", 2, "resume"),
                 _hook("h_c", 3, trigger="session_capture"),
                 _hook("h_a", 4),
                 _hook("h_d", 5),
@@ -589,7 +638,7 @@ def _logs() -> list[tuple[str, list[dict[str, Any]]]]:
                 _hook("h_y", 1),
                 _tool("sess_x", 2, harness_session="h_x"),
                 _tool("sess_y", 3, harness_session="h_y"),
-                _hook("h_new", 4),
+                _start("h_new", 4),
                 _tool("sess_x", 5, harness_session="h_x"),
                 _tool("sess_y", 6, harness_session="h_y", ts="bad"),
                 _tool("sess_z", 7),
@@ -621,12 +670,14 @@ class _Draw:
 POOLS: list[tuple[str, list[Any]]] = [
     (
         "kind",
-        ["search", "search", "scope_disable", "scope_enable", "turn_audited", ABSENT],
+        ["search", "search", "scope_disable", "scope_enable", "turn_audited", ABSENT]
+        + ["segment_opened", "session_brief"],
     ),
     (
         "triggered_from",
         [ABSENT] * 8
-        + ["stop_hook", "prompt_hook", "session_hook", "session_capture"] * 2
+        + ["stop_hook", "prompt_hook", "session_hook", "session_hook"] * 2
+        + ["session_capture"]
         + [None, "mcp", 3, ["stop_hook"]],
     ),
     ("session", ["sess_a", "sess_b", "sess_c", "h1", "h2", "h3", "", 0, None, ABSENT]),
@@ -634,6 +685,7 @@ POOLS: list[tuple[str, list[Any]]] = [
     (H, [ABSENT] * 4 + ["h1", "h2", "h3", "", 5]),
     ("worktree_root", [ABSENT, "/wt/a", "/wt/a", "/wt/b"]),
     ("scope", [ABSENT, "s1", "s2", 7]),
+    ("source", ["clear", "clear", "resume", "fork", "startup", 7, ABSENT]),
     (
         "ts",
         [_ts(m) for m in range(6)]

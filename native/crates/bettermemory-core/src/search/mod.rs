@@ -155,6 +155,8 @@ impl Default for Options<'_> {
 pub struct Legs {
     pub lexical: HashSet<String>,
     pub expansion: HashSet<String>,
+    /// How many scored records `max_results` left out (`unlisted_out`).
+    pub unlisted: usize,
 }
 
 /// `search_steps._query_tokens(query, allow_empty_query)`: the query's
@@ -489,9 +491,12 @@ impl Corpus {
             now,
             opts,
             stopword_fallback,
-            legs,
+            legs.as_deref_mut(),
         )?;
         let n = slice_len(scored.len(), opts.max_results);
+        if let Some(l) = legs {
+            l.unlisted = scored.len() - n;
+        }
         Ok(scored[..n]
             .iter()
             .map(|(ri, score, matched)| Hit {

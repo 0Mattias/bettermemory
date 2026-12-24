@@ -3,7 +3,8 @@
 The native build reads them in
 ``native/crates/bettermemory-core/src/standing/reads.rs``. This pins
 `standing._current` (with the body sha memo `_SHAS`), `answers`,
-`backlog`, `guarded_ids`, `makes_standing`, `held_ids`, `standing_ids`,
+`backlog`, `guarded_ids`, `makes_standing`, `held_ids`, `out_of_force`,
+`standing_ids`,
 `refusal_rows` and `held_by_removal`, over an in-memory store and
 admission, with `in_force.in_force` run as it is.
 
@@ -19,7 +20,9 @@ one memo, cleared when the case starts. The store:
 - ``bodies``: what `Store.body_of` answers (a missing id answers None);
 - ``links``: what `Store.inbound_links` answers (``{target: [[type,
   source, updated]]}``);
-- ``returned``: the ids `Store.returned_rows` holds marks for;
+- ``returned``: the ids `Store.returned_rows` holds marks for, and
+  ``vias`` the record each names (``{id: via}``; an id missing names
+  ``v``, which is no active record);
 - ``unanswered``, ``candidates``: what `digest_unanswered_ids` and
   `standing_candidate_ids` answer (null for None);
 - ``tombs``: `tombstone_links` per id (``[[type, target]]``), any other
@@ -114,7 +117,8 @@ class _World:
         self.calls.append(["m", wanted])
         marks = self.c["returned"]
         keys = marks if wanted is None else [i for i in wanted if i in marks]
-        return {k: {"via": "v", "returned": "t"} for k in keys}
+        vias = self.c.get("vias", {})
+        return {k: {"via": vias.get(k, "v"), "returned": "t"} for k in keys}
 
     def standing_candidate_ids(self, tau: float | None) -> list[str] | None:
         self.calls.append(["c", tau])
@@ -187,6 +191,8 @@ def _op(w: _World, op: list[Any]) -> Any:
         )
     if name == "held":
         return sorted(standing.held_ids(store, op[1]))
+    if name == "out":
+        return sorted(standing.out_of_force(store, op[1]))
     if name == "standing":
         return standing.standing_ids(store, w, op[1], held=op[2])
     if name == "refusal":
@@ -419,6 +425,24 @@ CASES = [
         [rec(A, 1.0), rec(B, 0.1), rec(C_, None, cat="ambient"), rec(D, 1.0, body="x")],
         bodies=BODIES,
         returned=[A, B, C_, D],
+    ),
+    # out_of_force: the standing marks while the review is in force, and the
+    # plain ones whose record is not active: not one that names itself, nor
+    # one that names an active record.
+    K([["out", None], ["out", [B]], ["out", []]], [rec(A, 1.0)], bodies=BODIES),
+    K(
+        [["out", None], ["out", [B, D]], ["out", [C_, E_]]],
+        [rec(A, 1.0), rec(B, 0.1), rec(C_, None), rec(D, None), rec(E_, 0.1)],
+        bodies=BODIES,
+        returned=[A, B, C_, D],
+        vias={C_: C_, D: E_},
+    ),
+    K(
+        [["out", None], ["out", [A]]],
+        [rec(A, 1.0), rec(B, BELOW)],
+        bodies=BODIES,
+        returned=[A, B],
+        tau=False,
     ),
     # makes_standing: not standing after; history; held; unchanged body
     # already standing; not standing now; body changed; no row.

@@ -39,6 +39,7 @@ from ..scope_match import (
 from ..search_dedup import find_similar_in, find_similar_tombstones_in
 from .. import capture as _capture
 from .. import lifetimes as _lifetimes
+from .write_matches import ANOTHER_VALUE_HINT
 from .write_settle import Alike
 
 if TYPE_CHECKING:
@@ -48,6 +49,7 @@ if TYPE_CHECKING:
     from .._response import ResponseBuilder
     from ..config import Config
     from ..store import Store
+    from .write_matches import Matches
 
 
 # Sentence and list shaping for the user-claim gate below. These were the
@@ -62,13 +64,14 @@ _HARD_WRAP_RE = re.compile(r"(?<![.!?:\n])\n(?=\S)(?![-*+•>])(?!\d{1,3}[.)]\s)
 _LIST_PREFIX_RE = re.compile(r"^(?:[-*+•]\s+|\d{1,3}[.)]\s+|>\s+)+")
 # Typographic single quotes to the ASCII apostrophe the patterns expect.
 _SMART_APOSTROPHES = str.maketrans({"‘": "'", "’": "'"})
+# One person speaking of themself. `we` and `our` are left out: in a memory
+# they speak for a team ("We never deploy on Fridays", "Our staging database
+# is ..."), and a team's rule or setup is no claim about a person.
 _PREFERENCE_RE = re.compile(
     r"\b(i (?:prefer|like|love|hate|avoid|always|never|usually|use)\b"
     r"|i (?:want|need)\b(?!\s+you\b)"
     r"|i(?:'?m| am) using|i(?:'?ve| have) been using"
-    r"|we (?:use|prefer|avoid|always|never)\b"
-    r"|we(?:'?re| are) using|we(?:'?ve| have) been using"
-    r"|^(?:my|our)\s+(?:\w+\s+){0,4}?(?:is|are|was|were|prefers?|uses?|runs?|lives)\b)",
+    r"|^my\s+(?:\w+\s+){0,4}?(?:is|are|was|were|prefers?|uses?|runs?|lives)\b)",
     re.IGNORECASE,
 )
 
@@ -107,11 +110,11 @@ class GateContext:
     # What the memories the duplicate check found are to the body
     # (`write_settle.read_alike`). None for a caller that settles nothing.
     alike: Callable[[list[SimilarHit]], Alike] | None = None
-    # Of memory ids, the ones of a project the caller's search does not
-    # reach (`write_settle.foreign_ids`).
-    foreign: Callable[[list[str]], AbstractSet[str]] | None = None
-    # Whether the duplicate gate's first match states another value or was
-    # replaced: then the write is no recurrence of it.
+    # Which removed memories the caller saw, and what replaced one
+    # (`write_matches.Matches`). None for a caller that stands nowhere.
+    matches: Matches | None = None
+    # Whether the duplicate gate's first match states another value: two
+    # statements, and no recurrence of one.
     top_disputed: bool = False
     # Outputs the gates accumulate as they pass — read by later gates
     # or the final commit step.
@@ -346,7 +349,7 @@ class TransientGate(WriteGate):
 # "uses" / "runs" / "wants" / "needs" are how ordinary tooling facts
 # read ("Postgres runs on 5433", "Docker needs the daemon"), so those
 # are admitted only under the explicit `the user` subject. The
-# possessive branch mirrors `_PREFERENCE_RE`'s `^(?:my|our)` shape —
+# possessive branch mirrors `_PREFERENCE_RE`'s `^my` shape —
 # a stative verb within four words — because a bare "the user's X"
 # matches ordinary prose about users in general. Residual false
 # positives ("Black prefers double quotes") are what
@@ -410,7 +413,7 @@ def _find_user_claims(content: str) -> list[UserClaimHit]:
 
     Applied the way production applies `_PREFERENCE_RE` — per sentence,
     after smart-apostrophe normalization and hard-wrap repair — because
-    that pattern's `^(?:my|our)` branch anchors to the start of whatever
+    that pattern's `^my` branch anchors to the start of whatever
     string it is handed, and a curly-apostrophe body ("I’m using zsh")
     misses every contraction branch without the translation.
 
@@ -436,9 +439,9 @@ def _find_user_claims(content: str) -> list[UserClaimHit]:
     solved: two fires are unquoted first person in the ASSISTANT's voice
     ("the one I never think to query for", "a corpus we never ran"),
     where the pronoun heads a relative clause rather than a self-report.
-    Both are false positives and both still block. The rule that would
-    separate them is clause position, and four fires is not enough
-    evidence to tune one.
+    Both are false positives; the first still blocks, and the second went
+    with the `we` branch. The rule that would separate the first is clause
+    position, and four fires is not enough evidence to tune one.
     """
     hits: list[UserClaimHit] = []
     text = _HARD_WRAP_RE.sub(" ", content.translate(_SMART_APOSTROPHES))
@@ -575,19 +578,6 @@ class ScopeMismatchGate(WriteGate):
 
 
 #: The reply to a write that reads like a stored memory and states another
-#: value.
-DISPUTED_HINT = (
-    "Not written. The first memory under `matches` says nearly the same with "
-    "another value, so this was not counted as a repeat of it. If this write "
-    "is the newer one, use memory_update on that id. If both hold, re-send "
-    "this same call with force=True."
-)
-#: The reply to a write that says what a memory out of force says.
-REPLACED_HINT = (
-    "Not written. The first memory under `matches` says this already and was "
-    "replaced by {id}, so it was not counted as a repeat. If what this says "
-    "holds again, use memory_update on {id}."
-)
 #: The reply to the first write of a key whose value is stored without it.
 KEY_HINT = (
     "Not written. The first memory under `matches` says this already without "
@@ -600,11 +590,11 @@ class DedupActiveGate(WriteGate):
     """Content dedup against the active set. High overlap → reject as
     duplicate (the right move is memory_update on the matched id);
     medium overlap → record as `related` for the eventual response. The
-    memory whose slot the write takes is no duplicate of it, nor is a memory
-    of another project (`write_settle.read_alike`), and a match that states
-    another value, or was replaced, is refused in other words: overlap reads
-    the words, so "deploys run on Friday" and "deploys run on Monday" look
-    the same to it.
+    memory whose slot the write takes is no duplicate of it, nor is one
+    another memory replaced, one held out of force or one of another project
+    (`write_settle.read_alike`), and a match that states another value is
+    refused in other words: overlap reads the words, so "deploys run on
+    Friday" and "deploys run on Monday" look the same to it.
 
     Skipped when `force=True`.
     """
@@ -624,13 +614,14 @@ class DedupActiveGate(WriteGate):
         similar = [
             hit
             for hit in similar
-            if hit.id not in alike.foreign and hit.id not in alike.rules
+            if hit.id not in alike.apart and hit.id not in alike.rules
         ]
-        # The memory in force is the one to point at, and a write that
-        # changes a slot's value is no repeat, whatever else holds the value.
+        # The memories that say the same lead the ones that differ, and a
+        # write that changes a slot's value is no repeat, whatever else holds
+        # the value.
         high = sorted(
             (h for h in similar if h.relevance == "high" and gc.holder_id is None),
-            key=lambda h: h.id in alike.replaced,
+            key=lambda h: h.id in alike.disputed,
         )
         keyed = _lifetimes.key_of(gc.payload["scopes"]) is not None
         if keyed:
@@ -642,18 +633,14 @@ class DedupActiveGate(WriteGate):
                 if h.id in alike.takes_key and h.id not in alike.disputed
             ]
         if high:
-            top = high[0].id
-            newer = alike.replaced.get(top)
-            gc.top_disputed = top in alike.disputed or newer is not None
+            gc.top_disputed = high[0].id in alike.disputed
             response: dict[str, Any] = {"status": "duplicate"}
             deps.responses.add_similar(response, "matches", high)
             return Reject(
                 response={
                     **response,
                     "hint": (
-                        REPLACED_HINT.format(id=newer)
-                        if newer is not None
-                        else DISPUTED_HINT
+                        ANOTHER_VALUE_HINT
                         if gc.top_disputed
                         else KEY_HINT
                         if keyed
@@ -678,7 +665,7 @@ class DedupTombstoneGate(WriteGate):
     """Tombstone-aware dedup. High overlap with a removed memory →
     `previously_removed` (caller can memory_restore the tombstone
     rather than write a parallel entry); medium → `removed_related`
-    for the response.
+    for the response. A removed memory the caller did not see is no match.
 
     Skipped when `force=True`.
     """
@@ -689,9 +676,8 @@ class DedupTombstoneGate(WriteGate):
         tombstone_similar = find_similar_tombstones_in(
             deps.store, gc.payload["content"]
         )
-        if gc.foreign is not None and tombstone_similar:
-            foreign = gc.foreign([h.id for h in tombstone_similar])
-            tombstone_similar = [h for h in tombstone_similar if h.id not in foreign]
+        if gc.matches is not None:
+            tombstone_similar = gc.matches.seen(tombstone_similar)
         high_removed = [h for h in tombstone_similar if h.relevance == "high-removed"]
         if high_removed:
             response: dict[str, Any] = {"status": "previously_removed"}
@@ -707,6 +693,11 @@ class DedupTombstoneGate(WriteGate):
                         "brings the memory back instead of a parallel entry. Pass "
                         "force=True to bypass when the new memory is "
                         "meaningfully different from the removed one."
+                    )
+                    + (
+                        gc.matches.removed_hint(high_removed[0])
+                        if gc.matches is not None
+                        else ""
                     ),
                 },
                 event_kwargs={

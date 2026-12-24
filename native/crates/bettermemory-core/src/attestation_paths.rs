@@ -12,6 +12,7 @@
 
 use std::collections::HashMap;
 
+use crate::claims::literal::parse_claim;
 use crate::fsdata::{Flavour, Fs, PyErr};
 use crate::gitfile_rule::hostpath::splitroot;
 use crate::gitfile_rule::hostpath::text::{join, normcase, normpath};
@@ -479,21 +480,53 @@ pub fn record_path_refs(record: &Record, absent: bool) -> PathRefs<'_> {
     select_paths(record, absent, Vec::as_slice)
 }
 
+/// `_as_literal(paths)`.
+fn as_literal(paths: Paths) -> Result<Vec<PyStr>, Raised> {
+    if paths.kind == Kind::Literal {
+        return Ok(paths.items);
+    }
+    let mut out = Vec::new();
+    for raw in &paths.items {
+        out.extend(reference_path(raw)?);
+    }
+    Ok(out)
+}
+
+/// `absent_paths(record)`, the record's `claims` beside it.
+pub fn absent_paths(record: &Record, claims: &[PyStr]) -> Paths {
+    claimed_absent(record, claims).unwrap_or_else(|| record_paths(record, true))
+}
+
+/// `absent_paths(record)` where a claim adds to the attested paths; None
+/// where they stand alone, for a caller that borrows them. Only an entry
+/// that opens with `!` is parsed: no other gives an absence claim. None
+/// also where the reference raises for an attested spelling: the read the
+/// attested paths are for raises it on the same one.
+pub fn claimed_absent(record: &Record, claims: &[PyStr]) -> Option<Paths> {
+    let claimed: Vec<PyStr> = claims
+        .iter()
+        .filter(|raw| strip(raw).first() == Some(&u32::from(b'!')))
+        .filter_map(|raw| parse_claim(raw).ok())
+        .map(|claim| claim.rel_path)
+        .collect();
+    if claimed.is_empty() {
+        return None;
+    }
+    let mut items = as_literal(record_paths(record, true)).ok()?;
+    items.extend(claimed);
+    Some(Paths {
+        kind: Kind::Literal,
+        items,
+    })
+}
+
 /// `commit_paths(record)`.
 pub fn commit_paths(record: &Record) -> Result<Paths, Raised> {
     let positive = record_paths(record, false);
     let Some(negative) = &record.verified_absent_path_targets else {
         return Ok(positive);
     };
-    let mut items = if positive.kind == Kind::Literal {
-        positive.items
-    } else {
-        let mut out = Vec::new();
-        for raw in &positive.items {
-            out.extend(reference_path(raw)?);
-        }
-        out
-    };
+    let mut items = as_literal(positive)?;
     items.extend(present(negative));
     Ok(Paths {
         kind: Kind::Literal,

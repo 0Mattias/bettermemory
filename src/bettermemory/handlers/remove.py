@@ -9,6 +9,7 @@ from ..control_tokens import refuse_control_tokens
 from ..credentials import find_credential_markers, secret_spans
 from . import _guard
 from . import standing_review as _standing_review
+from . import uncovered as _uncovered
 from ._shared import Context, _advance_turn
 
 if TYPE_CHECKING:
@@ -75,6 +76,7 @@ async def memory_remove(
     if refusal is not None:
         deps.recorder.record("remove", id=id, status="refused_standing")
         return refusal
+    removal = _uncovered.before_removal(deps, id)
     # An id already removed (TombstonedError) or one the store does not
     # hold (NotFoundError) goes to the tool boundary as the store raised
     # it, which refuses with its words (`_refusals_as_tool_errors`).
@@ -132,12 +134,7 @@ async def memory_remove(
         )
     else:
         deps.recorder.record("remove", id=id, reason=reason)
-    # A standing memory this one replaced comes back into force, held
-    # until it is read against the rules in force (ENG-200).
-    held = _standing.held_by_removal(deps.store, [id])
-    return _standing_review.with_held(
-        {"removed": id}, _standing_review.held_reply(deps, held)
-    )
+    return _with_brought_back(deps, removal, {"removed": id})
 
 
 def _forget(
@@ -150,6 +147,7 @@ def _forget(
     if refusal is not None:
         deps.recorder.record("remove", id=id, status="refused_standing")
         return refusal
+    removal = _uncovered.before_removal(deps, id)
     try:
         done = deps.store.forget([id], session=session)
     except OSError as exc:
@@ -158,8 +156,20 @@ def _forget(
     reply: dict[str, Any] = {"removed": id, "forgotten": True, "note": FOR_GOOD}
     if not done.cleared:
         reply["pending"] = PENDING_CLEAR
-    held = _standing.held_by_removal(deps.store, [id])
-    return _standing_review.with_held(reply, _standing_review.held_reply(deps, held))
+    return _with_brought_back(deps, removal, reply)
+
+
+def _with_brought_back(
+    deps: ToolHandlers, removal: _uncovered.Removal, reply: dict[str, Any]
+) -> dict[str, Any]:
+    """`reply` with the memories the removed one had replaced: ``held``, the
+    standing ones, until each is read against the standing roster (ENG-200),
+    and ``uncovered``, the plain facts, held until the user says one holds
+    again or in force where the removed one did not cover them
+    (`uncovered.after_removal`)."""
+    back = _standing.brought_back(deps.store, [removal.id])
+    out = _standing_review.with_held(reply, _standing_review.held_reply(deps, back))
+    return _uncovered.after_removal(deps, removal, out)
 
 
 #: What every reply to a forget says: the call that sets a memory aside

@@ -433,8 +433,8 @@ async def test_episode_handoff_all_hidden_prior_falls_back_instead_of_first_ever
     assert "crash" not in note.lower(), (
         f"scope-hidden note must not hedge a crash; got: {note!r}"
     )
-    assert "no episode_write followed" not in note, (
-        f"scope-hidden note must not claim episode_write never ran; got: {note!r}"
+    assert "no episode(action='write') followed" not in note, (
+        f"scope-hidden note must not claim that no write followed; got: {note!r}"
     )
 
 

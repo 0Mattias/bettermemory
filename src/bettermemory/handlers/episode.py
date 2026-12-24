@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Literal
 
+from ._arguments import refuse_unused
 from ._shared import Context
 from .episode_handoff import episode_handoff
 from .episode_write import episode_write
@@ -22,6 +23,12 @@ if TYPE_CHECKING:
 
 
 EpisodeAction = Literal["write", "handoff"]
+
+#: What each action takes (`_arguments.refuse_unused`).
+EPISODE_ARGUMENTS: dict[str, tuple[str, ...]] = {
+    "write": ("body", "takeaway", "scopes", "swarm_id"),
+    "handoff": ("prior_session_id", "max_episodes", "include_bodies"),
+}
 
 
 async def episode(
@@ -36,6 +43,20 @@ async def episode(
     include_bodies: bool = False,
     ctx: Context | None = None,
 ) -> dict[str, Any]:
+    refuse_unused(
+        "episode",
+        action,
+        {
+            "body": body,
+            "takeaway": takeaway,
+            "scopes": scopes,
+            "swarm_id": swarm_id,
+            "prior_session_id": prior_session_id,
+            "max_episodes": max_episodes,
+            "include_bodies": include_bodies,
+        },
+        EPISODE_ARGUMENTS,
+    )
     if action == "write":
         if body is None:
             raise ValueError("action='write' needs `body`")
@@ -50,7 +71,7 @@ async def episode(
     if action == "handoff":
         return await episode_handoff(
             deps,
-            prior_session_id=prior_session_id,
+            prior_session_id=prior_session_id or None,
             max_episodes=max_episodes,
             include_bodies=include_bodies,
             ctx=ctx,
@@ -58,4 +79,4 @@ async def episode(
     raise ValueError(f"unknown episode action {action!r}; expected write or handoff")
 
 
-__all__ = ["EpisodeAction", "episode"]
+__all__ = ["EPISODE_ARGUMENTS", "EpisodeAction", "episode"]

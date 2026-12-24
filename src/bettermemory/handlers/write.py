@@ -110,6 +110,7 @@ from .write_gates import (
     _find_user_claims as _find_user_claims,
     apply_write_gates as apply_write_gates,
 )
+from .write_matches import Matches, in_force_among
 
 if TYPE_CHECKING:
     from .._handlers import ToolHandlers
@@ -150,7 +151,7 @@ DESC_MEMORY_WRITE = (
     "explicit-statement for the user's own words, user-correction for their "
     "fix, else inferred (the default). Refuses control tokens (content, "
     "claims); each refusal names its fix. `claims`: path or "
-    "path::symbol, watched for drift. `supersedes`: ids this replaces. Send "
+    "path.py::symbol, watched for drift. `supersedes`: ids this replaces. Send "
     "review={unsafe, secret, standing} with every write, each 0 to "
     "1; a rule for later sessions has a high standing."
 )
@@ -263,6 +264,16 @@ _CAPTURE_REFUSAL_HINTS: dict[str, str] = {
         "Not written. A memory saying this was removed before. Skip it."
     ),
 }
+
+
+#: The same, for a duplicate whose first match states another value: the
+#: store does not hold this one, and a capture can neither force it nor
+#: update the other.
+_CAPTURE_ANOTHER_VALUE_HINT = (
+    "Not written. The first memory under `matches` says nearly the same with "
+    "another value, and a capture does not update stored memories. Skip it, "
+    "and name it to the user in your closing line."
+)
 
 
 # Inside a capture a refusal ends the capture: a write re-sent without the
@@ -449,7 +460,8 @@ def _refuse_gated_write(
     state: SessionState,
     decision: Reject,
     captured: _CaptureWrite | None,
-    gc: GateContext,
+    *,
+    another_value: bool,
 ) -> dict[str, Any]:
     """Take a gate's refusal, amending its event and response in place; return the response."""
     # Recurrence-as-evidence: a duplicate rejection IS the stored
@@ -459,17 +471,18 @@ def _refuse_gated_write(
     # for a capture: the model restating its own context is not an
     # independent recurrence, and the bump would change a record an
     # undo of the batch could not restore. Nor for a match that states
-    # another value, or was replaced (`write_settle.read_alike`): that write
-    # contradicts the memory, it does not repeat it.
+    # another value: run 18 is no evidence of run 17.
     if (
         decision.response.get("status") == "duplicate"
         and captured is None
-        and not gc.top_disputed
+        and not another_value
     ):
         _corroborate_duplicate(deps, state, decision)
     if captured is not None:
         decision.event_kwargs.setdefault("capture_batch", captured.batch.batch)
         _capture_refusal_hint(decision.response)
+        if another_value:
+            decision.response["hint"] = _CAPTURE_ANOTHER_VALUE_HINT
     deps.recorder.record("write", **decision.event_kwargs)
     return decision.response
 
@@ -682,7 +695,11 @@ def _decide_write(
 
     def alike(hits: list[SimilarHit]) -> _settle.Alike:
         found = _settle.read_alike(
-            deps, payload["content"], hits, _payload_caller(deps, payload)
+            deps,
+            payload["content"],
+            hits,
+            _payload_caller(deps, payload),
+            replaces=[link["target_id"] for link in payload.get("links") or ()],
         )
         # A hunch is refused by no rule, so the gate keeps the rule's hit.
         if payload["category"] == Category.HUNCH:
@@ -699,11 +716,13 @@ def _decide_write(
         capture=captured.batch if captured is not None else None,
         holder_id=holder.id if holder is not None else None,
         alike=alike,
-        foreign=lambda ids: _settle.foreign_ids(ids, _payload_caller(deps, payload)),
+        matches=Matches(deps.store, lambda: _payload_caller(deps, payload)),
     )
     decision = apply_write_gates(deps, gc)
     if decision is not None:
-        return _refuse_gated_write(deps, state, decision, captured, gc)
+        return _refuse_gated_write(
+            deps, state, decision, captured, another_value=gc.top_disputed
+        )
 
     commit = _commit_args(
         gc,
@@ -1052,6 +1071,13 @@ def _settled_write(
         quoted=settled.quotes,
         write_standing=write_standing,
     )
+    # "restates" is the honest answer for a replaced or held memory that
+    # said the same, and only one in force makes the write a repeat.
+    restated = in_force_among(
+        deps.store,
+        [i for i in related.ids if answers.relation.get(i) == _review.LABEL_RESTATES],
+        view,
+    )
     decision = _review.apply_review(
         answers,
         related,
@@ -1062,7 +1088,10 @@ def _settled_write(
         standing_ids=standing_ids,
         said=words is not None,
         write_standing=write_standing,
+        restates_refuses=bool(restated),
     )
+    if decision.action == _review.ACTION_RESTATES:
+        decision = replace(decision, restated=tuple(restated))
     # A pair the call says does not disagree has nothing to settle, so the
     # cue code's link is dropped and no disagreement is filed for it. A rule
     # the user's words replace is linked however long the write is: the
@@ -1397,6 +1426,13 @@ def _persist(
             if target not in suggested:
                 suggested.append(target)
         reviewed, filings = [], ()
+    # A fact held because its replacement was removed claims nothing now, and
+    # a pair with it would keep this record out of the brief.
+    silent = _standing.uncovered_ids(
+        deps.store, [*(m.memory_id for m in disagreements), *(t for t, _ in filings)]
+    )
+    disagreements = [m for m in disagreements if m.memory_id not in silent]
+    filings = tuple((t, detector) for t, detector in filings if t not in silent)
     links = (
         declared_links
         + [

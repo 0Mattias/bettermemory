@@ -87,6 +87,7 @@ def check_rules(
     said: str | None,
     review: Mapping[str, Any] | None = None,
     disabled: AbstractSet[str] = frozenset(),
+    holds: bool = False,
 ) -> RuleCheck | None:
     """Take an update of `memory` that leaves `body`, `category` and the
     standing answer `probability`; return None when it makes no standing
@@ -94,8 +95,10 @@ def check_rules(
     else what the rules in force say of it. The memories `links` already
     names are not read again, nor the ones `review.relation` says it does
     not disagree with; a rule it says the change conflicts with or replaces
-    is taken as one. Raises `review.ReviewAnswerError` for a `review` it
-    cannot read, or an answer about a memory that is not active."""
+    is taken as one. A marked memory the change leaves not standing is
+    released when the change `holds`, says that the memory does
+    (`uncovered.says_it_holds`). Raises `review.ReviewAnswerError` for a
+    `review` it cannot read, or an answer about a memory that is not active."""
     answers = _review.parse_update_answers(review)
     if _review.current_tau() is None or not _standing.makes_standing(
         deps.store,
@@ -104,7 +107,12 @@ def check_rules(
         probability=probability,
         body_changed=body != memory.body,
     ):
-        return None
+        # A fact that came back into force and stays a plain one has no rules
+        # to be read against: a change that says it holds settles its mark
+        # (`standing.out_of_force`), and no other one does.
+        plain = holds and not _standing.is_standing(category, probability)
+        marked = plain and bool(deps.store.returned_rows([memory.id]))
+        return RuleCheck(releases=True) if marked else None
     releases = bool(deps.store.returned_rows([memory.id]))
     _, caller = caller_anchoring(deps.store, deps.config)
     view = _settle.in_sight(deps.store, caller)

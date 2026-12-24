@@ -25,8 +25,7 @@ def add_subparser(
         required=True,
         help=(
             "Select records whose writer declared this client (exact, "
-            "case-sensitive — the same rule search and memory_list "
-            "filter on). Required: there is no default, because a "
+            "case-sensitive). Required: there is no default, because a "
             "rollback with no selector would mean the whole store. "
             "Records that declared NO client are never selected — an "
             "absent actor is not evidence of some other writer — and "

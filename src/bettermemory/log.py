@@ -1102,20 +1102,24 @@ def forgotten_ids(conn: sqlite3.Connection) -> set[str]:
 
 def is_forgotten(conn: sqlite3.Connection, record_id: str) -> bool:
     """Is ``record_id`` one of `forgotten_ids`? Asked for one id, by every
-    write of a record the store does not hold: SQLite looks it up in
-    ``forgets``, then through the ``erased`` rows for the id as a whole
-    JSON string, which among what such a row holds only its ``ids`` can
-    be."""
-    if _forgets(conn, "SELECT 1 FROM forgets WHERE memory_id = ?", record_id):
-        return True
-    return (
-        conn.execute(
-            "SELECT 1 FROM log WHERE kind = ? AND seq > 0 AND instr(payload, ?) > 0 "
-            "LIMIT 1",
-            (ERASED, json.dumps(record_id)),
-        ).fetchone()
-        is not None
-    )
+    write of a record the store does not hold."""
+    return forgotten_at(conn, record_id) is not None
+
+
+def forgotten_at(conn: sqlite3.Connection, record_id: str) -> str | None:
+    """When ``record_id`` was forgotten, as its row is stamped, or None when
+    it was not. SQLite looks it up in ``forgets``, then through the
+    ``erased`` rows for the id as a whole JSON string, which among what such
+    a row holds only its ``ids`` can be."""
+    told = _forgets(conn, "SELECT at FROM forgets WHERE memory_id = ?", record_id)
+    if told:
+        return str(told[0][0])
+    row = conn.execute(
+        "SELECT ts FROM log WHERE kind = ? AND seq > 0 AND instr(payload, ?) > 0 "
+        "ORDER BY seq LIMIT 1",
+        (ERASED, json.dumps(record_id)),
+    ).fetchone()
+    return None if row is None else str(row[0])
 
 
 def is_erased(payload: str) -> bool:
@@ -1752,6 +1756,7 @@ __all__ = [
     "erased_rows",
     "erasures_from",
     "fingerprint",
+    "forgotten_at",
     "forgotten_ids",
     "is_forgotten",
     "history_replaced_kind",
