@@ -138,7 +138,9 @@ class Staging:
                 ):
                     return lock
             except FileNotFoundError:
-                if time.monotonic() > deadline:
+                # A run that ended took the folder away between two of these
+                # steps. With the store's directory gone, there is no waiting.
+                if not self.target.parent.is_dir():
                     raise
             if lock is not None:
                 lock.release(clear=False)

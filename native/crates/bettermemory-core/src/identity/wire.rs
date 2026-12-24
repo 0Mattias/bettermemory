@@ -1,7 +1,8 @@
 //! The wire path of `identity.py` (`prime_roots`, `middleware`): a request
 //! context read into [`Request`], the roots each connection offers asked
-//! once and kept in a table the transport owns, and the resolved caller
-//! published for the request around the handler.
+//! once (and again after the client says they changed) and kept in a table
+//! the transport owns, and the resolved caller published for the request
+//! around the handler.
 //!
 //! Nothing here holds a runtime. The transport implements [`WireContext`]
 //! (what the reference reads off the SDK's request context) and
@@ -34,6 +35,10 @@ pub const ROOTS_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// The method whose requests prime the roots (`tools/call`).
 const TOOL_CALL: &str = "tools/call";
+/// The methods after which a connection's roots are asked for again: the
+/// client's word that they changed, and the handshake, before which it had
+/// declared nothing.
+const ROOTS_CHANGE: [&str; 2] = ["initialize", "notifications/roots/list_changed"];
 
 /// The request context's session as the reference's weak table can key it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -129,7 +134,8 @@ pub trait RootsChannel {
 
 /// `identity._ROOTS`: each connection's first `file://` root, Some(None)
 /// where the client was asked and offered none, absent where nobody has
-/// asked. Owned by the transport, which calls [`Roots::forget`] when a
+/// asked, or not since the client said its roots changed
+/// ([`Roots::changed`]). Owned by the transport, which calls [`Roots::forget`] when a
 /// connection closes (the weak key's death). Each read and write takes the
 /// lock alone, never across a `roots/list`, so two first requests on one
 /// connection both ask, as the reference's do.
@@ -138,7 +144,9 @@ pub trait RootsChannel {
 /// starts. An answer is recorded only into the slot of the generation it
 /// was asked under, so an answer that arrives after [`Roots::forget`] is
 /// dropped, and a later connection given the same key is asked afresh
-/// (the reference's weak key is a new object for a new connection).
+/// (the reference's weak key is a new object for a new connection). The
+/// slot also counts the changes the client announced (`_ROOTS_CHANGES`):
+/// an answer to a question asked before the last one is not kept.
 #[derive(Debug)]
 pub struct Roots<K> {
     table: Mutex<Table<K>>,
@@ -153,8 +161,16 @@ struct Table<K> {
 #[derive(Debug)]
 struct Slot {
     generation: u64,
-    /// None while the first ask is out.
+    changes: u64,
+    /// None while the first ask, or the first since a change, is out.
     entry: Option<Option<PyStr>>,
+}
+
+/// The slot and the count of changes an ask started under.
+#[derive(Clone, Copy, Debug)]
+struct Asked {
+    generation: u64,
+    changes: u64,
 }
 
 impl<K> Default for Roots<K> {
@@ -185,6 +201,16 @@ impl<K: Eq + Hash> Roots<K> {
         self.lock().slots.remove(session);
     }
 
+    /// `_forget_roots`: the client said its roots changed. The entry goes,
+    /// the next tool call asks again, and an answer still on its way is not
+    /// kept.
+    pub fn changed(&self, session: &K) {
+        if let Some(slot) = self.lock().slots.get_mut(session) {
+            slot.changes += 1;
+            slot.entry = None;
+        }
+    }
+
     /// How many connections have an entry.
     pub fn len(&self) -> usize {
         self.lock()
@@ -198,36 +224,53 @@ impl<K: Eq + Hash> Roots<K> {
         self.len() == 0
     }
 
-    /// The entry when there is one; else the generation an ask starting
-    /// now records under, the slot made if the connection has none.
-    fn entry_or_generation(&self, session: K) -> Result<Option<PyStr>, u64> {
+    /// The entry when there is one; else what an ask starting now records
+    /// under, the slot made if the connection has none.
+    fn entry_or_ask(&self, session: K) -> Result<Option<PyStr>, Asked> {
         let mut table = self.lock();
-        if let Some(slot) = table.slots.get(&session) {
-            return match &slot.entry {
-                Some(entry) => Ok(entry.clone()),
-                None => Err(slot.generation),
-            };
-        }
         let generation = table.next;
-        table.next += 1;
-        table.slots.insert(
-            session,
+        let mut made = false;
+        let slot = table.slots.entry(session).or_insert_with(|| {
+            made = true;
             Slot {
                 generation,
+                changes: 0,
                 entry: None,
-            },
-        );
-        Err(generation)
+            }
+        });
+        let found = match &slot.entry {
+            Some(entry) => Ok(entry.clone()),
+            None => Err(Asked {
+                generation: slot.generation,
+                changes: slot.changes,
+            }),
+        };
+        table.next += u64::from(made);
+        found
     }
 
-    /// Records `path` for `session` when its slot is still the one of
-    /// `generation`.
-    fn insert(&self, session: &K, generation: u64, path: Option<PyStr>) {
-        if let Some(slot) = self.lock().slots.get_mut(session) {
-            if slot.generation == generation {
-                slot.entry = Some(path);
-            }
+    /// Records what an ask found (`answered` false where it failed) in the
+    /// slot it was asked under, unless the client's roots changed since,
+    /// and answers the request's own root. An ask that failed takes the
+    /// entry another call's answer left meanwhile.
+    fn settle(
+        &self,
+        session: &K,
+        asked: Asked,
+        answered: bool,
+        path: Option<PyStr>,
+    ) -> Option<PyStr> {
+        let mut table = self.lock();
+        let slot = table.slots.get_mut(session);
+        let Some(slot) = slot.filter(|s| s.generation == asked.generation) else {
+            return path;
+        };
+        match &slot.entry {
+            Some(entry) if !answered => return entry.clone(),
+            _ if slot.changes == asked.changes => slot.entry = Some(path.clone()),
+            _ => {}
         }
+        path
     }
 }
 
@@ -260,8 +303,9 @@ pub fn request_of<C: WireContext>(ctx: &C, roots: &Roots<C::Key>) -> Request {
 /// client that declares roots, one `roots/list` bounded by
 /// [`ROOTS_TIMEOUT`] whose first usable `file://` root (None on a failure,
 /// a timeout, no file root or a URI `urlparse` refuses) is recorded and
-/// answered. An answer that arrives after the connection was forgotten
-/// is answered but not recorded.
+/// answered. An answer that arrives after the connection was forgotten, or
+/// after the client said its roots changed, is answered but not recorded; a
+/// failure gives way to the answer a call made at the same time got.
 pub async fn prime_roots<C: WireContext + RootsChannel>(
     ctx: &C,
     roots: &Roots<C::Key>,
@@ -270,23 +314,24 @@ pub async fn prime_roots<C: WireContext + RootsChannel>(
         Session::Absent => return None,
         Session::Unkeyable => None,
         Session::Keyed(key) => {
-            let generation = roots.entry_or_generation(key.clone());
-            match generation {
+            let found = roots.entry_or_ask(key.clone());
+            match found {
                 Ok(entry) => return entry,
-                Err(generation) => Some((key, generation)),
+                Err(asked) => Some((key, asked)),
             }
         }
     };
-    let mut path = None;
+    let mut found = None;
     if ctx.declares_roots() {
         if let Some(uris) = ctx.list_roots(ROOTS_TIMEOUT).await {
-            path = first_file_root(&uris).ok().flatten();
+            found = first_file_root(&uris).ok();
         }
     }
-    if let Some((key, generation)) = key {
-        roots.insert(&key, generation, path.clone());
+    let (answered, path) = (found.is_some(), found.flatten());
+    match key {
+        Some((key, asked)) => roots.settle(&key, asked, answered, path),
+        None => path,
     }
-    path
 }
 
 /// Resets the publication when dropped: on return, on a panic, and when
@@ -304,7 +349,9 @@ impl Drop for Reset<'_> {
     }
 }
 
-/// `middleware(ctx, call_next)`: for a `tools/call`, prime the roots,
+/// `middleware(ctx, call_next)`: for `initialize` and the client's word
+/// that its roots changed, forget the connection's roots, so that its next
+/// tool call asks again; for a `tools/call`, prime the roots,
 /// and on a keyed session the request's root is what `prime_roots`
 /// answered (the reference's `resolve` reads back the entry its own call
 /// just recorded, so an answer that arrives after the connection was
@@ -324,12 +371,17 @@ pub async fn middleware<C, T>(
 where
     C: WireContext + RootsChannel,
 {
-    let primed = if ctx
-        .method()
-        .is_some_and(|m| m == crate::unicode::cps(TOOL_CALL))
-    {
+    let method = ctx.method();
+    let is = |name: &str| {
+        let method = method.as_deref();
+        method.is_some_and(|m| m == crate::unicode::cps(name).as_slice())
+    };
+    let primed = if is(TOOL_CALL) {
         Some(prime_roots(ctx, roots).await)
     } else {
+        if let (true, Session::Keyed(key)) = (ROOTS_CHANGE.into_iter().any(is), ctx.session()) {
+            roots.changed(&key);
+        }
         None
     };
     let mut request = request_of(ctx, roots);

@@ -2,14 +2,14 @@
 
 `v8.py` (the frozen v8 readers) and `migrate_v8.py` (`bettermemory
 migrate v8`, which reads an 8.x directory into the store) are the v8
-migration modules, with the two parts it keeps apart
-(`migrate_v8_staging.py`, `migrate_v8_compare.py`). 9.x keeps them only so
+migration modules, with the three parts it keeps apart
+(`migrate_v8_staging.py`, `migrate_v8_compare.py`, `migrate_v8_moved.py`). 9.x keeps them only so
 an 8.x directory can still be imported, and the release that drops that
 import deletes them; the deletion is clean only while nothing else imports
 them. This test reads
 every Python file under src, bench and tools with ast, lazy imports
 inside functions and `TYPE_CHECKING` blocks included, and holds the
-imports of any of them to the four modules themselves and the
+imports of any of them to those modules themselves and the
 allow-list `_ALLOWED`, each entry with its reason. The tests are outside
 the pin: they import the modules to test them, and go with them.
 
@@ -40,6 +40,7 @@ _V8_MODULES = frozenset(
         "bettermemory.v8",
         "bettermemory.migrate_v8",
         "bettermemory.migrate_v8_compare",
+        "bettermemory.migrate_v8_moved",
         "bettermemory.migrate_v8_staging",
     }
 )
@@ -47,6 +48,7 @@ _V8_MODULES = frozenset(
 #: ending in `.` holds every module below it.
 _ALLOWED: dict[str, str] = {
     "bettermemory.cli.migrate": "its one subcommand is `migrate v8` (pinned below)",
+    "bettermemory.doctor_upgrade": "says what an upgrade left to do, and goes with it",
     "bench.parity.": "the parity bench records `migrate v8`'s round trip",
     "bench.daemon.latency": "seeds every bench store by migrating a v8 fixture",
 }

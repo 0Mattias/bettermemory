@@ -235,6 +235,59 @@ fn a_client_silent_on_its_roots_costs_the_bound_once() {
     client.end().0.unwrap();
 }
 
+/// Answers the `roots/list` the server sent with one folder.
+fn answer_roots(client: &Client, asked: &Value, uri: &str) {
+    assert_eq!(asked["method"], "roots/list", "{asked}");
+    client.send(json!({"jsonrpc": "2.0", "id": asked["id"], "result": {"roots": [{"uri": uri}]}}));
+}
+
+#[test]
+fn a_client_that_moved_is_asked_for_its_roots_again() {
+    let client = Client::start();
+    client.open(json!({"roots": {"listChanged": true}}));
+    client.send(search(json!(1)));
+    answer_roots(&client, &client.next(), "file:///work/one");
+    assert_eq!(answered(&client.next())["root"], "/work/one");
+    client.send(json!({"jsonrpc": "2.0", "method": "notifications/roots/list_changed"}));
+    client.send(search(json!(2)));
+    answer_roots(&client, &client.next(), "file:///work/two");
+    assert_eq!(answered(&client.next())["root"], "/work/two");
+    client.send(search(json!(3)));
+    let third = client.next();
+    assert_eq!(
+        (&third["id"], &answered(&third)["root"]),
+        (&json!(3), &json!("/work/two"))
+    );
+    client.end().0.unwrap();
+}
+
+#[test]
+fn an_answer_from_before_a_move_is_not_kept() {
+    let client = Client::start();
+    client.open(json!({"roots": {"listChanged": true}}));
+    client.send(search(json!(1)));
+    let asked = client.next();
+    client.send(json!({"jsonrpc": "2.0", "method": "notifications/roots/list_changed"}));
+    answer_roots(&client, &asked, "file:///work/old");
+    assert_eq!(answered(&client.next())["root"], "/work/old");
+    client.send(search(json!(2)));
+    answer_roots(&client, &client.next(), "file:///work/new");
+    assert_eq!(answered(&client.next())["root"], "/work/new");
+    client.end().0.unwrap();
+}
+
+#[test]
+fn a_call_before_the_handshake_does_not_settle_the_roots() {
+    let client = Client::start();
+    client.send(search(json!(1)));
+    assert_eq!(client.next()["error"]["code"], -32602);
+    client.open(json!({"roots": {}}));
+    client.send(search(json!(2)));
+    answer_roots(&client, &client.next(), "file:///work/one");
+    assert_eq!(answered(&client.next())["root"], "/work/one");
+    client.end().0.unwrap();
+}
+
 #[test]
 fn a_request_this_build_does_not_serve_is_an_error_not_a_silence() {
     let client = Client::start();

@@ -288,6 +288,24 @@ default behaviour moves.
 
 #### Fixed
 
+- **A forgotten memory's log rows are no events to any reader.** Forgetting
+  a memory blanks the log rows about it and leaves them in the log.
+  `Store.iter_events` still returned them as events, alone among the event
+  reads: a search with `since_prior_session` could start at the time of a
+  blanked row and miss what was written before it, and the event counts of
+  `memory_admin(health)` and `bettermemory eval` included them. It now reads
+  a row as the other event reads do. (`store_events.py`;
+  `tests/test_forget.py`)
+- **A client is asked for its roots once per connection again.** The answer
+  was kept under the SDK's session object, and `mcp` 2.x makes a new one for
+  every request, so each tool call under `bettermemory serve` asked again. A
+  client that declares roots and never answers waited two seconds on every
+  call. The answer is now kept for the connection, and asked for again after
+  the client sends `notifications/roots/list_changed`, so a client that moves
+  to another folder and says so is still followed. A client that answers
+  with an error, or after more than two seconds, counts as having no roots
+  until it sends that.
+  (`identity.py`; `tests/test_identity.py`)
 - **A stopped `migrate v8` leaves no store to be served empty.** The
   import into a new store is two commits, the store's creation and the
   records, made at the store's own name: a run killed or out of disk
@@ -334,6 +352,30 @@ default behaviour moves.
   `bettermemory memory move` moves one. (`membership_migrate.py`,
   `membership_migrate_leaves.py`, natively `membership_migrate::apart`;
   `tests/test_membership_migrate_apart.py`)
+- **What an upgrade cannot follow is said.** 8.x found a memory by its
+  folder and recorded nothing else in a repository with no remote, so one
+  moved before the upgrade lost sight of its memories without a word. The
+  report of `migrate v8` now names each folder that is gone and that no
+  remote or commit leads away from, and `bettermemory doctor` goes on
+  naming it, with the `bettermemory project join` that brings them back.
+  The report also counts the memories 8.x verified against files without
+  keeping the commit, which a search asks to check once more.
+  (`migrate_v8_moved.py`; `tests/test_migrate_v8_moved.py`)
+- **Memories left in the 8.x files are named.** An empty store that a
+  stopped import of an earlier candidate left was refused only until
+  something was written to it, and what a version 8 session wrote after
+  the import went unmentioned. Doctor's new `upgrade` check warns of every
+  8.x memory beside the store that waits to be imported, and names without
+  a warning the ones the import left out. (`doctor_upgrade.py`)
+- **A second `migrate v8` names the rest of what 8.x changed:** a memory
+  removed and then pruned, one removed again for another reason, an origin
+  filled in by 8.x's `migrate origin`, and a conflict it answered. Each was
+  "already present". (`migrate_v8_compare.py`)
+- **An 8.x folder copied without its hidden files is not taken for an empty
+  one.** 8.x spells the id in a memory's file name in lower case and the
+  check read upper case alone, so where only the memory files were copied a
+  session started an empty store beside them. (`store_schema.py`, natively
+  `store::schema`)
 - **A deleted or renamed folder leaves its files missing.** A relative
   citation whose folder was gone was dropped as one written from
   somewhere else, so `src/worker/retry.py` was reported missing when the

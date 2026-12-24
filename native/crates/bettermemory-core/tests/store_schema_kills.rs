@@ -200,8 +200,10 @@ fn v8_names() {
     no(format!("a\nb-{ULID}.md"));
     no(format!("x-{ULID}.md\n"));
     no(format!("{ULID}.md"));
-    no(format!("x-{}.md", ULID.to_lowercase()));
-    for bad in ['I', 'L', 'O', 'U'] {
+    // 8.x spells the id in a file's name in lower case.
+    yes(format!("x-{}.md", ULID.to_lowercase()));
+    yes(format!("x-{}{}.md", &ULID[..13], ULID[13..].to_lowercase()));
+    for bad in ['I', 'L', 'O', 'U', 'i', 'l', 'o', 'u', '-', '_'] {
         no(format!("x-{}{bad}.md", &ULID[..25]));
     }
     no(format!("x-{ULID}.MD"));
