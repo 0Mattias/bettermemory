@@ -1549,6 +1549,7 @@ def changed_since_seen(
     *,
     session: str,
     harness_session: str | None = None,
+    hit_is_whole: bool = False,
 ) -> bool:
     """Whether another session changed `memory_id`'s text after this one
     last saw it, from the log in its order: what an edit made of the whole
@@ -1556,11 +1557,16 @@ def changed_since_seen(
 
     A row is this session's when it was recorded under `session`, the
     server's own id for the request, or is stamped with `harness_session`.
-    Its reads, its write and its own edit of the text are sights of it, and
-    so is a ``stale`` update, whose reply gave the text. A pointer a hook
-    showed and any other update of its own say that it knew the memory, not
-    that it read the text as it then stood, so a change before one still
-    counts. False for a session that never met the memory."""
+    A `memory_show`, its write and its own edit of the text are sights of
+    the whole of it, and so are a ``stale`` update, whose reply gave the
+    text, and a search that expanded the memory. Any other hit carries a
+    snippet: the whole text when that is short, which the caller says with
+    `hit_is_whole` (of the text as it stands, the only one a hit after the
+    last change can have shown), else a part that need not hold what was
+    changed. Such a hit, a pointer a hook showed and any other update of
+    its own say that it knew the memory, not that it read the text as it
+    then stood, so a change before one still counts. False for a session
+    that never met the memory."""
     known = changed = False
     for event in events:
         kind = event.get("kind")
@@ -1586,7 +1592,13 @@ def changed_since_seen(
         ):
             changed = changed or (known and wrote)
             continue
-        if kind not in ("write", "update") or wrote or event.get("status") == "stale":
+        if kind in ("write", "update"):
+            whole = wrote or event.get("status") == "stale"
+        else:
+            whole = (
+                kind == "show" or hit_is_whole or event.get("expanded_id") == memory_id
+            )
+        if whole:
             changed = False
         known = True
     return changed

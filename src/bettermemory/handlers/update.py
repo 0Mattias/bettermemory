@@ -49,6 +49,7 @@ from ..models import (
     MemoryLink,
     _PROPOSABLE_CATEGORIES,
     looks_truncated,
+    snippet_for,
     validate_scope,
 )
 from ..recall import CHANGE_KINDS, changed_since_seen
@@ -352,6 +353,7 @@ def _changed_elsewhere(
         existing.id,
         session=deps.recorder.session_for_request(),
         harness_session=identity.current_harness_session(),
+        hit_is_whole=snippet_for(existing.body) == existing.body.strip(),
     )
 
 

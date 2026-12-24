@@ -308,8 +308,9 @@ default behaviour moves.
   this one last saw the memory. The reply is `stale` and holds the text as
   it stands, to put both changes into; sent again, it goes through. A
   session that never saw the memory, or made the last change itself, is not
-  stopped, and neither is an update that leaves the text alone. A `stale`
-  reply always gives the text now. (`handlers/update.py`,
+  stopped, and neither is an update that leaves the text alone. A search hit
+  that shows a part of a long text is no sight of a change in the rest of
+  it. A `stale` reply always gives the text now. (`handlers/update.py`,
   `recall.changed_since_seen`; `tests/test_update_after_another_session.py`)
 - **A memory removed for good is said to be, not to be unknown.** Another
   session that opened or updated one was told `no memory with id ...`, as
