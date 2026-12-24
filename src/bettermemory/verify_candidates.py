@@ -285,6 +285,25 @@ _CHECKABLE_CITATION_EXTENSIONS = frozenset(
     "md mdx rst txt html css scss log".split()
 )
 
+# File names without an extension that name a file wherever they stand.
+# `LICENSE` and its like are left out: prose writes those words too.
+_EXTENSIONLESS_FILES = frozenset(
+    "Makefile makefile GNUmakefile Dockerfile Containerfile Justfile justfile "
+    "Jenkinsfile Vagrantfile Procfile Gemfile Rakefile Brewfile Caddyfile".split()
+)
+
+# What the citation pass reads: a `_RELATIVE_CITATION_RE` match, or one of
+# `_EXTENSIONLESS_FILES` with or without folders before it. Apart from that
+# pattern because commit anchors take every match of it.
+_CITED_FILE_RE = re.compile(
+    r"(?<![\w/~.\\-])"
+    r"((?:[A-Za-z_.][\w.\-]{0,63}/){0,12}"
+    r"(?:[A-Za-z_.][\w.\-]{0,63}\.[A-Za-z][A-Za-z0-9_]{1,7}"
+    r"|(?:GNUm|M|m)akefile"
+    r"|(?:Docker|Container|Just|just|Jenkins|Vagrant|Proc|Gem|Rake|Brew|Caddy)file))"
+    r"(?![\w/]|\.\w)"
+)
+
 # Trailing punctuation that's almost never part of a real path. We strip
 # these from the right edge of a candidate before validating. `~` is in
 # the path-body class so we don't strip it.

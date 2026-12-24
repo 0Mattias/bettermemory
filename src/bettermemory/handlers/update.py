@@ -933,10 +933,7 @@ def _user_claim_gate(
     # `acknowledge_user_claim` mirrors the write path's escape for a body
     # whose subject is someone or something else ("Black prefers double
     # quotes"). It landed one commit late, and the gap was not cosmetic:
-    # `_find_user_claims` ORs in `_PREFERENCE_RE`, whose `we (?:use|prefer|
-    # avoid|always|never)` branch is case-insensitive, so an ordinary
-    # project memory ("We use ruff for linting in this repo.") tripped the
-    # refusal. That body is writable — `memory_write(...,
+    # that body is writable — `memory_write(...,
     # acknowledge_user_claim=True)` commits it — so without this parameter
     # there was a body you could CREATE and then could not EDIT into an
     # existing record by any route, while `acknowledge_user_claim=True`

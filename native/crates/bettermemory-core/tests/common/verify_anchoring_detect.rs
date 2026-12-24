@@ -48,6 +48,9 @@ impl ClaimReads for DLogged {
     fn once_here(&mut self, p: &[u32]) -> bool {
         self.inner.once_here(p)
     }
+    fn name_once_here(&mut self, p: &[u32]) -> bool {
+        self.inner.name_once_here(p)
+    }
     fn resolves_under(&mut self, p: &[u32], root: &[u32]) -> Result<bool, Raised> {
         self.inner.resolves_under(p, root)
     }

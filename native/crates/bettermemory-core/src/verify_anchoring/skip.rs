@@ -424,6 +424,40 @@ pub fn once_here<F: Fs, A: Answers + ?Sized, R: Records + ?Sized>(
     in_past_head(rule, &gd, &parts, &mut memo.folders)
 }
 
+/// `_name_once_here(path)`: [`once_here`] for a citation that is a file
+/// name alone, `path` being that name joined to the root: the checkout held
+/// exactly this path and its index holds no other file of the name. False
+/// wherever no repository answers exactly. The Windows flavour declines.
+pub fn name_once_here<F: Fs, A: Answers + ?Sized, R: Records + ?Sized>(
+    rule: &Rule<'_, F, A, R>,
+    env: &Env,
+    expanduser: &dyn Fn(&[u8]) -> Vec<u8>,
+    memo: &mut SkipMemo,
+    path: &[u8],
+) -> Result<bool, Failure> {
+    let ctx = rule.ctx;
+    if ctx.flavour == Flavour::Windows {
+        return Err(Failure::NotPorted);
+    }
+    let Some(place) = nearest_checkout(rule, env, expanduser, path) else {
+        return Ok(false);
+    };
+    let gd = place.found.gd.clone();
+    let Some(parts) = place_below(ctx, place)?.filter(|p| !p.is_empty()) else {
+        return Ok(false);
+    };
+    let Some(index) = skip_index(rule, &gd, memo)? else {
+        return Ok(false);
+    };
+    if index.skips(&parts) || index.names_elsewhere(&parts) {
+        return Ok(false);
+    }
+    if index.keeps(&parts) {
+        return Ok(true);
+    }
+    in_past_head(rule, &gd, &parts, &mut memo.folders)
+}
+
 #[cfg(test)]
 mod tests {
     use super::split;

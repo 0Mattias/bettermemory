@@ -23,6 +23,7 @@ import threading
 from collections import OrderedDict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -42,8 +43,9 @@ from .path_history import in_past_head
 from .path_drift_steps import _check_body_candidates
 from .verify_candidates import (
     _CHECKABLE_CITATION_EXTENSIONS,
+    _CITED_FILE_RE,
+    _EXTENSIONLESS_FILES,
     _MAX_ANCHORED_CITATION_STATS,
-    _RELATIVE_CITATION_RE,
     _bounded_scan_text,
     _claim_key,
     _ClaimKeys,
@@ -705,6 +707,22 @@ class _SkipIndex:
         the path of `parts`, as a submodule's folder is."""
         return any(self.keeps(parts[:cut]) for cut in range(1, len(parts)))
 
+    @cached_property
+    def _by_last_name(self) -> dict[bytes, int]:
+        """How many entries end in each file name, ASCII case folded."""
+        out: dict[bytes, int] = {}
+        for name in (*self.kept, *self.skipped):
+            last = name.rpartition(b"/")[2].lower()
+            out[last] = out.get(last, 0) + 1
+        return out
+
+    def names_elsewhere(self, parts: Sequence[bytes]) -> bool:
+        """Whether an entry other than the path of `parts` has its file
+        name, in any ASCII case."""
+        name = b"/".join(parts)
+        own = _holds(self.kept, name) + _holds(self.skipped, name)
+        return self._by_last_name.get(parts[-1].lower(), 0) > own
+
 
 def _holds(names: tuple[bytes, ...], name: bytes) -> bool:
     at = bisect.bisect_left(names, name)
@@ -968,6 +986,35 @@ def _once_here(path: str) -> bool:
     if folder and head_sha(found) is None and head_unborn(found) is None:
         return True
     return in_past_head(found, parts)
+
+
+def _name_once_here(path: str) -> bool:
+    """`_once_here` for a citation that is a file name alone (``motor.py``),
+    `path` being that name joined to the root. Prose leaves the folder out
+    of a name all the time, so this takes git's word and nothing less: the
+    checkout held exactly this path, and its index holds no other file of
+    the name (it moved there, or the text means that one). Where no
+    repository answers, or not exactly, the name says nothing."""
+    place = _nearest_checkout(path)
+    parts = None if place is None else _place_below(place)
+    if place is None or not parts:
+        return False
+    index = _skip_index(place[0])
+    if index is None or index.skips(parts) or index.names_elsewhere(parts):
+        return False
+    return index.keeps(parts) or in_past_head(place[0], parts)
+
+
+def _cited_files(body: str) -> list[str]:
+    """The citations of `body` the two citation passes read, in order: the
+    ones that name a folder first, then the file names alone, so that names
+    in passing leave the budget to the paths."""
+    cited = [
+        match.group(1)
+        for match in _CITED_FILE_RE.finditer(_bounded_scan_text(body))
+        if _is_checkable_citation(match.group(1))
+    ]
+    return sorted(cited, key=lambda rel: "/" not in rel)
 
 
 def detect_path_drift(
@@ -1447,20 +1494,19 @@ def _read_citations(anchor: ClaimAnchor, body: str, out: _AnchoredRead) -> None:
     assert anchor.root is not None
     root = Path(anchor.root)
     stats = 0
-    for match in _RELATIVE_CITATION_RE.finditer(_bounded_scan_text(body)):
+    for cited in _cited_files(body):
         if stats >= _MAX_ANCHORED_CITATION_STATS:
             break
-        cited = match.group(1)
-        if not _is_checkable_citation(cited):
-            continue
         resolved = _join_under(root, cited)
         if resolved is None or not out.first(resolved):
             continue
         stats += 1
+        alone = "/" not in cited
         if _path_exists(resolved):
-            out.checked.append(resolved)
+            if not alone:
+                out.checked.append(resolved)
             continue
-        if not _once_here(resolved):
+        if not (_name_once_here if alone else _once_here)(resolved):
             continue
         out.miss(resolved, convicting=anchor.convicting, reason=anchor.rule, claim=True)
 
@@ -1666,7 +1712,7 @@ def _worktree_root_is_live(worktree_root: str | Path) -> bool:
 
 
 def _is_checkable_citation(rel: str) -> bool:
-    """True when a `_RELATIVE_CITATION_RE` match may be stat'd once anchored.
+    """True when a `_CITED_FILE_RE` match may be stat'd once anchored.
 
     The regex is deliberately OVER-MATCHY and is only safe that way for
     commit drift, where a phantom anchor touches no commit and is
@@ -1674,18 +1720,7 @@ def _is_checkable_citation(rel: str) -> bool:
     stats as missing and FABRICATES drift — so every citation crosses
     this gate first. Three rules, each closing a measured shape:
 
-    * **At least one directory segment.** A bare filename (`run.py`,
-      `CHANGELOG.md`) is the single largest false-positive class: prose
-      names a file without its directory constantly ("the `_MODES` tuple
-      in run.py"), and joined to the worktree ROOT almost none of those
-      exist. It is also what makes the whole bare-domain class
-      (`pypi.org`, `example.com`, `fly.io` — zero-dir matches the regex
-      admits on purpose) unreachable here, since a domain WITH a route
-      never matches the regex at all. The cost is real root-file
-      citations (`CHANGELOG.md`) losing their check; that is the cheap
-      direction, and an attestation still checks them.
-
-    * **A first segment that is not host-shaped.** A schemeless URL
+    * **A first folder that is not host-shaped.** A schemeless URL
       (`www.example.com/a/b.md`, `docs.rs/serde/latest/index.html`) DOES
       match the regex — the lookahead only rejects the domain-with-route
       form when the tail has no extension. A dot inside the first segment
@@ -1694,7 +1729,14 @@ def _is_checkable_citation(rel: str) -> bool:
       disqualify.
 
     * **A real file extension** (`_CHECKABLE_CITATION_EXTENSIONS`), which
-      the regex itself cannot check — it accepts any 2-8 letter-first run.
+      the regex itself cannot check — it accepts any 2-8 letter-first run
+      — or one of `_EXTENSIONLESS_FILES`.
+
+    A file name alone (`run.py`, `CHANGELOG.md`) passes, and the callers
+    hold it to more: prose names a file without its folder constantly
+    ("the `_MODES` tuple in run.py"), and joined to the worktree ROOT
+    almost none of those exist, so its absence counts only by
+    `_name_once_here`.
 
     Placeholders are refused through the existing `_is_placeholder_path`
     machinery, applied to the ROOT-SLASHED form: `path/to/config.yaml` is
@@ -1704,11 +1746,12 @@ def _is_checkable_citation(rel: str) -> bool:
     outside the regex's own character class.
     """
     first, slash, _ = rel.partition("/")
-    if not slash:
+    if slash and "." in first[1:]:
         return False
-    if "." in first[1:]:
-        return False
-    if rel.rsplit(".", 1)[-1].lower() not in _CHECKABLE_CITATION_EXTENSIONS:
+    if (
+        rel.rsplit(".", 1)[-1].lower() not in _CHECKABLE_CITATION_EXTENSIONS
+        and rel.rsplit("/", 1)[-1] not in _EXTENSIONLESS_FILES
+    ):
         return False
     return not _is_placeholder_path("/" + rel)
 
@@ -1746,33 +1789,33 @@ def _check_anchored_citations(
       held it** (`_once_here`), in its index or in a commit HEAD descends
       from. An existing folder used to be enough, and convicted files of
       another branch, generated ones, another project's and planned ones.
+      A file name alone is held to more (`_name_once_here`).
 
     Dropped citations leave no trace on the report, matching the
     ambiguous-truncation and spaced-prefix drops in `detect_path_drift`.
     A citation that EXISTS lands in `checked` only — never in `verified`,
     which means "attested AND present" — so a healthy body adds evidence
-    without firing any surface's emit gate.
+    without firing any surface's emit gate. A file name alone that exists
+    lands nowhere: it may be another folder's file, and a no-argument
+    verify would then ask for it to be attested (`handlers/verify.py`).
 
     Budget: `_MAX_ANCHORED_CITATION_STATS` stats per call, counted at the
     stat and not at the match, so filtered-out noise cannot exhaust the
     budget a real citation later in the body needs.
 
     Misses here ARE claim-anchored, and the filter above is what earns
-    that. A raw `_RELATIVE_CITATION_RE` match is prose noise and would
-    belong on the advisory side; what reaches the stat has survived the
-    directory-segment, host-shape, extension, placeholder and
-    history rules AND resolves inside a worktree the memory itself
-    recorded. That is a claim about one file in one tree, which is
-    exactly the thing the verdict is allowed to escalate on. If the
-    filter is ever loosened, this append is what has to be re-argued.
+    that. A raw `_CITED_FILE_RE` match is prose noise and would belong
+    on the advisory side; what is appended has survived the host-shape,
+    extension, placeholder and history rules AND resolves inside a
+    worktree the memory itself recorded. That is a claim about one file
+    in one tree, which is exactly the thing the verdict is allowed to
+    escalate on. If the filter is ever loosened, this append is what has
+    to be re-argued.
     """
     stats = 0
-    for match in _RELATIVE_CITATION_RE.finditer(_bounded_scan_text(body)):
+    for cited in _cited_files(body):
         if stats >= _MAX_ANCHORED_CITATION_STATS:
             break
-        cited = match.group(1)
-        if not _is_checkable_citation(cited):
-            continue
         resolved = _join_under(root, cited)
         if resolved is None:
             continue
@@ -1781,10 +1824,12 @@ def _check_anchored_citations(
             continue
         seen.add(norm)
         stats += 1
+        alone = "/" not in cited
         if _path_exists(resolved):
-            checked.append(resolved)
+            if not alone:
+                checked.append(resolved)
             continue
-        if not _once_here(resolved):
+        if not (_name_once_here if alone else _once_here)(resolved):
             continue
         checked.append(resolved)
         missing.append(resolved)
