@@ -6,8 +6,7 @@
 //! bytes, the transcript read through the file system, the caller's
 //! worktree root by `origin.capture_caller` over the tools' host, and the
 //! project roots by `scope_match.project_scopes_and_roots` over the
-//! store's active records. The Stop audit's front is bound here too,
-//! ahead of the body it leads to.
+//! store's active records.
 
 use std::rc::Rc;
 
@@ -20,10 +19,9 @@ use bettermemory_core::capture_hook::{
     self as hook, BatchedCaptures, CaptureSettings, Sides, StopReads,
 };
 use bettermemory_core::config::{Config, Setting};
-use bettermemory_core::daemon_hooks::{not_ported, AuditArgs, PyException, StopStep};
+use bettermemory_core::daemon_hooks::{PyException, StopStep};
 use bettermemory_core::datetime::DateTime;
 use bettermemory_core::fsdata::StdFs;
-use bettermemory_core::hook_audit::{audit_front, Front};
 use bettermemory_core::identity::Published;
 use bettermemory_core::live::capture::Captures;
 use bettermemory_core::live::digest::Actives;
@@ -40,7 +38,6 @@ use bettermemory_core::scope_match::volume_probe;
 use bettermemory_core::store::membership_binding::MembershipBinding;
 use bettermemory_core::store::write::WriteError;
 use bettermemory_core::tool_handlers::Failure;
-use bettermemory_core::transcript::reverse::FsOpener;
 use bettermemory_core::unicode::cps;
 use bettermemory_core::verify_candidates::scan::UserHome;
 
@@ -289,27 +286,6 @@ pub fn on_stop(tools: &LiveTools, payload: &PyValue) -> Result<Option<StopStep>,
         };
         hook::on_stop(&settings, log, &mut sides, payload, None)
     })
-}
-
-/// `hook.audit_transcript(...)`: its front over the file system, then
-/// `run_audit`, which is not bound yet.
-pub fn audit_transcript(
-    tools: &LiveTools,
-    args: &AuditArgs,
-) -> Result<Option<PyValue>, PyException> {
-    let home = tools.host.home.clone();
-    let front = Front {
-        transcript_path: &args.transcript_path,
-        prompt_id: args.prompt_id.as_deref(),
-        assistant_message: args.assistant_message.as_deref(),
-        home: home.as_deref(),
-        lookup: &account_home,
-        probe: &probe,
-    };
-    match audit_front(&FsOpener(&StdFs), &front)? {
-        None => Ok(None),
-        Some(_) => Err(not_ported("hook.run_audit")),
-    }
 }
 
 /// `capture_hook.close_failed(store, batch_id)`.

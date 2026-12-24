@@ -349,6 +349,7 @@ from . import (
     gen_daemon_guards,
     gen_daemon_hooks,
     gen_capture_hook,
+    gen_hook_audit,
     gen_rule_targets,
     gen_hook_recall,
     gen_hook_brief,
@@ -762,6 +763,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "daemon_hooks": gen_daemon_hooks.generate,
     "capture_hook": gen_capture_hook.generate,
     "capture_hook_posix": gen_capture_hook.generate_posix,
+    "hook_audit": gen_hook_audit.generate,
     "rule_targets": gen_rule_targets.generate,
     "rule_targets_posix": gen_rule_targets.generate_posix,
     "hook_recall": gen_hook_recall.generate,
@@ -2273,6 +2275,9 @@ POSIX_ONLY = frozenset(
         # Real transcripts, links and folders under a scratch root, read
         # through `posixpath` (`gen_capture_hook`).
         "capture_hook_posix",
+        # The Stop audit over real stores, a git checkout and POSIX `Path`
+        # spellings of the hook's cwd and transcripts (`gen_hook_audit`).
+        "hook_audit",
         # `posixpath`, `~` and a scratch tree of `.git` folders, files and
         # links (`gen_rule_targets`).
         "rule_targets_posix",

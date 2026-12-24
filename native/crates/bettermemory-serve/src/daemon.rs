@@ -68,6 +68,7 @@ use bettermemory_core::rule_check::StdLedger;
 use bettermemory_core::rule_check_hook;
 use bettermemory_core::session::SessionRegistry;
 use bettermemory_core::startup::{open_store, AtOpen, Log, OpenedStore, Started};
+use bettermemory_core::stop_live::{audit_transcript_in, AuditLive};
 use bettermemory_core::store::create::{store_orphans, System};
 use bettermemory_core::store::open::{open_for_writing, OpenError, WritableStore};
 use bettermemory_core::unicode::cps;
@@ -95,9 +96,10 @@ pub struct Options {
 pub type HookPool = Workers<ToolsOpener>;
 
 /// The hook bodies of this build over the process's notes, shared with
-/// the tools (`LiveTools::hear`). A body no unit binds yet raises
-/// `NotImplementedError` naming it (`daemon_hooks::not_ported`), which
-/// the route answers as the reference answers that body's raise.
+/// the tools (`LiveTools::hear`). Every body is bound; a step past a
+/// body's cut raises `NotImplementedError` naming it
+/// (`daemon_hooks::not_ported`), which the route answers as the reference
+/// answers that body's raise.
 pub struct DaemonBodies {
     pub heard: Arc<Heard>,
     /// The tools whose store each worker lends the bodies.
@@ -136,7 +138,13 @@ impl HookBodies for DaemonBodies {
         conn: &mut WorkerConn,
         args: AuditArgs,
     ) -> Result<Option<PyValue>, PyException> {
-        lent(conn.lend(|| crate::hook_capture::audit_transcript(&self.tools, &args)))
+        let log = |logger: &str, line: &[u32]| (self.log)("WARNING", logger, line);
+        let live = AuditLive {
+            state: &self.heard.recall,
+            account_home: &crate::hook_capture::account_home,
+            now: &bettermemory_core::live::host::now,
+        };
+        lent(conn.lend(|| audit_transcript_in(&self.tools, &self.heard, &live, &log, &args)))
     }
     fn close_failed(&self, conn: &mut WorkerConn, batch_id: &[u32]) -> Result<(), PyException> {
         lent(conn.lend(|| crate::hook_capture::close_failed(&self.tools, batch_id)))
