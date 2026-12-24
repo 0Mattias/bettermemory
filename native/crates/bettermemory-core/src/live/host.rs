@@ -221,6 +221,17 @@ fn pin_token() -> [u8; 6] {
     out
 }
 
+/// The folder the path rules here resolve a relative path from: the
+/// process's own, or the root where that folder was deleted (the path
+/// rules have no reading without one; the reference goes on, and what it
+/// asks of the caller's own folder is answered by `os.getcwd` itself).
+pub(super) fn standing_folder() -> Vec<u8> {
+    std_getcwd()
+        .as_deref()
+        .and_then(fsencode)
+        .unwrap_or_else(|| b"/".to_vec())
+}
+
 /// `os.getcwd()` as the path rules ask it.
 struct HostCwd;
 
@@ -368,16 +379,12 @@ pub type LiveCaller = HostCaller<'static, MembershipBinding, StdFs, OwnedRun>;
 /// Why no caller was resolved.
 #[derive(Debug)]
 pub enum Unresolved {
-    /// `os.getcwd()` failed, which the path rules here do not take.
-    NoCwd,
     Stop(Stop<WriteError>),
 }
 
 /// Why a declaration has no model to run on.
 #[derive(Debug)]
 pub enum Undeclared {
-    /// `os.getcwd()` failed, which the path rules here do not take.
-    NoCwd,
     /// What `open_machine` raised, as its text.
     Machine(PyStr),
     Model(ModelRaised<WriteError>),
@@ -521,10 +528,7 @@ impl Host {
         body: impl FnOnce(CaptureParts<'_, StdFs, StdFs, HostPins<'_>, StdFs>) -> T,
     ) -> T {
         let here = std_getcwd();
-        let cwd = here
-            .as_deref()
-            .and_then(fsencode)
-            .unwrap_or_else(|| b"/".to_vec());
+        let cwd = standing_folder();
         let (git, found) = self.facts(scope, &cwd);
         let ctx = Ctx {
             fs: &StdFs,
@@ -738,10 +742,7 @@ impl Host {
         req: &Request,
         hook: bool,
     ) -> Result<LiveCaller, Unresolved> {
-        let cwd = std_getcwd()
-            .as_deref()
-            .and_then(fsencode)
-            .ok_or(Unresolved::NoCwd)?;
+        let cwd = standing_folder();
         let (git, _) = self.facts(scope, &cwd);
         self.capturing(scope, &cwd, git, |capture| {
             let parts = self.parts(scope, store, git, &cwd);
@@ -887,10 +888,7 @@ impl Host {
         self: &Arc<Self>,
         store: MembershipBinding,
     ) -> Result<LiveModel, Undeclared> {
-        let cwd = std_getcwd()
-            .as_deref()
-            .and_then(fsencode)
-            .ok_or(Undeclared::NoCwd)?;
+        let cwd = standing_folder();
         let scope = Scope::default();
         let (git, _) = self.facts(&scope, &cwd);
         let parts = self.parts(&scope, store, git, &cwd);
@@ -918,10 +916,7 @@ impl Host {
         write_token: bool,
         session: Option<PyStr>,
     ) -> Result<LiveModel, Undeclared> {
-        let cwd = std_getcwd()
-            .as_deref()
-            .and_then(fsencode)
-            .ok_or(Undeclared::NoCwd)?;
+        let cwd = standing_folder();
         let identity = self
             .process_identity()
             .map_err(|e| Undeclared::Machine(open_error_text(&e)))?;

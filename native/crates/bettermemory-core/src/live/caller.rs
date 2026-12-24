@@ -12,6 +12,7 @@ use crate::commit_legs::LegAnchoring;
 use crate::git_read_budget::Scope;
 use crate::location_resolve::Policy;
 use crate::membership::anchoring::{anchoring_of, settle, Kept};
+use crate::membership::hands::Stop;
 use crate::membership::queries::HomeRow;
 use crate::membership::sight::Sight;
 use crate::membership::{Error as ModelRaised, Membership as Model};
@@ -120,7 +121,7 @@ pub fn settled(kept: &Kept<WriteError>) -> Result<(), Failure> {
 
 fn unresolved(e: Unresolved) -> Failure {
     match e {
-        Unresolved::NoCwd => failure::raised("FileNotFoundError", &[]),
+        Unresolved::Stop(Stop::Resolve(e)) => resolve_failure(e),
         Unresolved::Stop(stop) => Failure::Other(cps(&format!("{stop:?}"))),
     }
 }
