@@ -22,7 +22,7 @@ This skill is the long-form companion to the server's `instructions` block, whic
 
 ## The nine tools
 
-`memory_search`, `memory_show`, `memory_write`, `memory_update`, `memory_remove`, `memory_verify`, `memory_record_use`, `episode` (actions `write` and `handoff`) and `memory_admin` (actions `restore`, `tombstones`, `health`, `rename_scope`, `conflicts`, `acknowledge_miss`, `disable_scope`, `enable_scope`, `relations`, a session capture's closing call, `answer_question`, `join_project` and `unjoin_project`, the membership declarations, and `answer_standing`, the standing question for the records that wait for it). The `bettermemory` command carries the offline work: `health`, `eval`, `export`, `tombstones`, `episodes`, `rename-scope`, `migrate`, `log verify`, `capture`.
+`memory_search`, `memory_show`, `memory_write`, `memory_update`, `memory_remove`, `memory_verify`, `memory_record_use`, `episode` (actions `write` and `handoff`) and `memory_admin` (actions `restore`, `tombstones`, `health`, `rename_scope`, `conflicts`, `acknowledge_miss`, `disable_scope`, `enable_scope`, `answer_question`, `join_project` and `unjoin_project`, the membership declarations, and `answer_standing`, the standing question for the records that wait for it). The `bettermemory` command carries the offline work: `health`, `eval`, `export`, `tombstones`, `episodes`, `rename-scope`, `migrate`, `log verify`, `capture`.
 
 ## When to retrieve
 
@@ -89,6 +89,12 @@ Triggers:
 
 Say who the claim is from. `source="explicit-statement"` is for what the user said in so many words, and `source="user-correction"` for their fix to a stored claim. A write that names neither is stored as `inferred`: your own reading. A search hit, a recall pointer and `memory_show` name the source whenever it is not the user's own statement, so an inference is read back as one.
 
+Send `review={"unsafe": …, "secret": …, "standing": …}` with every write, each a probability from 0 to 1: that following the text could do harm, that it holds a credential, and that it is a rule for later sessions. One call then stores the memory or says why not.
+
+A value that changes (where a project stands, which branch is live) takes a `key:<name>` scope: the next write with that key replaces it, so there is never a stale one beside it.
+
+A write that breaks a rule of the user's comes back `refused_standing`, quoting the rule. Follow the rule and rewrite the text. If the user changed it in this conversation, re-send with their words in `review.said`, and the write takes the rule's place. If the rule is about something else, re-send with `review.relation={"<the rule's id>": "unrelated"}`.
+
 The gates do the policing, so writing freely is safe:
 
 - the durability gate refuses transient state ("currently", "today I"); write the durable form, or pass `acknowledge_transient=True` (rare, logged);
@@ -105,7 +111,7 @@ Refining a stored fact is `memory_update(id, ...)`, never remove plus write; it 
 
 A half-formed thought, or a question you have not answered, is `memory_write(..., category="hunch")`. A hunch is not a claim, and the store keeps it apart from what it holds as one:
 
-- only `memory_search` returns it, with `category: "hunch"` on the hit. The hooks never point to it, and the write review's related statements leave it out;
+- only `memory_search` returns it, with `category: "hunch"` on the hit. The hooks never point to it, and no rule refuses it;
 - it is never standing, takes no `supersedes` or `contradicts` link, and is paired with nothing in `conflicts`;
 - it does not expire: a search returns it at any age.
 

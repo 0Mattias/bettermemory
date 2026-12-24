@@ -134,10 +134,19 @@ async def test_memory_write_schema_has_review_and_no_groundedness_parameters(
     assert "review={unsafe, secret, standing}" in (write.description or "")
 
 
-async def test_memory_update_takes_no_review(tmp_path: Path) -> None:
+async def test_memory_update_serves_review_and_does_not_describe_it(
+    tmp_path: Path,
+) -> None:
+    """An update's `review` says how a rule a refusal quoted stands to the
+    change. The refusal teaches it, so the description spends nothing on
+    it."""
     mcp = await _server(tmp_path)
-    by_name = {t.name: t for t in await mcp.list_tools()}
-    assert "review" not in by_name["memory_update"].input_schema["properties"]
+    update = {t.name: t for t in await mcp.list_tools()}["memory_update"]
+    assert update.input_schema["properties"]["review"] == {
+        "additionalProperties": True,
+        "type": "object",
+    }
+    assert "review" not in (update.description or "")
 
 
 async def test_review_parameter_is_a_plain_object(tmp_path: Path) -> None:

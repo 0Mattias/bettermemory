@@ -876,15 +876,18 @@ def parse_update_answers(raw: Mapping[str, Any] | None) -> ReviewAnswers | None:
     )
 
 
-def check_answered_ids(answers: ReviewAnswers, allowed: Iterable[str]) -> None:
+def check_answered_ids(
+    answers: ReviewAnswers, allowed: Iterable[str], *, form: str | None = None
+) -> None:
     """Raise `ReviewAnswerError` for an answered id outside `allowed`, the
-    active memories among the ids the call names."""
+    active memories among the ids the call names. `form` is the shape the
+    error teaches, a write's when it is None."""
     allowed_set = set(allowed)
     foreign = sorted(i for i in answers.relation if i not in allowed_set)
     if foreign:
         raise ReviewAnswerError(
             f"review.relation names ids of no active memory: {foreign}. "
-            "Format: " + ANSWER_FORMAT
+            "Format: " + (ANSWER_FORMAT if form is None else form)
         )
 
 

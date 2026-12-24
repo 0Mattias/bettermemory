@@ -190,8 +190,8 @@ validated ships as declared claims on `memory_write` / `memory_verify`.
 - A hunch (`category="hunch"`: a half-formed thought or an open
   question) is a record the store does not vouch for. Only
   `memory_search` returns it, at any age, with its category on the hit;
-  the hooks, the rule check and
-  the write review's related statements read a pool without it. It is
+  the hooks and the rule check read a pool without it, and no rule
+  refuses a write for one. It is
   never standing, takes no `supersedes` or `contradicts` link and is in
   no conflict pair. `memory_update(category="fact")` confirms it.
 - A memory comes up by itself for a lifetime and is kept for good
@@ -1169,7 +1169,7 @@ else decides delivery (`admission.py` caches its answers for a request):
 | --- | --- | --- |
 | `session_brief` | `same_project`, `global_named` | nothing |
 | `prompt_recall` | `same_project`, `global_named` | nothing |
-| `review_strata` (the write review's related statements) | `same_project`, `global_named` | nothing |
+| `review_strata` (what a write is settled against) | `same_project`, `global_named` | nothing |
 | `search_auto_scope` (`memory_search` with `auto_scope` on) | `same_project`, `sub_project`, `global`, `global_named` | `global` |
 | `pool_prefilter` (the hooks' candidate pool) | `same_project`, `sub_project`, `global`, `global_named` | `global` |
 | `links` | `same_project`, `sub_project`, `global`, `global_named` | `global` |
@@ -2354,8 +2354,7 @@ pair of actions, that keeps no description of its own:
 membership question, a project joined or unjoined),
 `handlers/restore.py`, `handlers/tombstones.py`, `handlers/health.py`,
 `handlers/rename_scope.py`, `handlers/conflicts.py`,
-`handlers/acknowledge_miss.py`, `handlers/scope_toggle.py` and
-`handlers/capture_relations.py`. `handlers/_guard.py` is the guard on a
+`handlers/acknowledge_miss.py` and `handlers/scope_toggle.py`. `handlers/_guard.py` is the guard on a
 change to a standing memory, which reads the user's words for it
 (`said`) for every door that makes one. `handlers/_shared.py` holds
 what all of them reach for (payload validation, use-token settlement,
@@ -2393,11 +2392,15 @@ ENG-189), the
 capture gates on a capture write (the rules in `durability.py`, and a
 body an undo reverted before), `durability.py` (structural durability),
 the user-claim check, `scope_match.py` (scope mismatch against the
-caller's repo), and duplicate and tombstone dedup. `review.py` then
-puts the write review's questions to the caller. `supersession.py`
-decides whether the write replaces a stored statement; the review runs
-it to build its related set, and the commit runs it when the review did
-not. A cue-less divergence is
+caller's repo), and duplicate and tombstone dedup.
+`handlers/write_settle.py` then settles what the body bears on: the memory
+whose `key:` slot it takes, what it replaces or disagrees with on a value
+(`supersession.py`), and the rules it is the opposite of
+(`opposition.py`), among the memories that apply where the caller stands.
+`review.py` decides on that and the three scores the call carries. The
+commit checks under the write lock that no memory changed since the
+decision was read, and the write is decided again when one did
+(`Overtaken`). A cue-less divergence is
 filed in the conflicts queue (`conflicts.py`). A write that passes lands
 in `store.py` as one signed log row and one table row in one
 transaction, with `log.py` signing the row and keeping the chain.
@@ -2590,23 +2593,18 @@ while it alone has (a foreign join).
 measurement: the eval's surfaces section and `bettermemory recall
 review` and `recall grade` (`cli/recall_cmd.py`).
 
-**The write review and session capture.** `review.py` is the write
-review: the questions, the related set, the standing roster a standing
-write is shown (`roster_candidates`, `roster_for`, answered with
-`review.named`, whose ids the chain reads from the `roster` field of its
-`review_issued` rows) and the pure decision, with
-`handlers/write.py` as the daemon's side of it (the review response,
-the roster page, the `review_issued` row, the refusals and the commit),
-`handlers/standing_review.py` as the same roster on an update that
-makes a stored memory standing (`memory_update`, the door
-`answer_standing` sends such answers to) and
+**The write's decision and session capture.** `review.py` holds the three
+questions, the thresholds, the answers' parser and the pure decision, with
+`handlers/write.py` as the daemon's side of it (the `review_issued` row,
+the refusals and the commit), `handlers/write_settle.py` as what the
+store settles by itself, `handlers/standing_review.py` as the same check
+on an update that makes a rule, and
 `review_samples.py` and `review_counters.py` as its grading surface
 (`cli/review_cmd.py`). `capture.py` is session capture's bar, its
 instruction and its batches on the log; `capture_hook.py` is the Stop
 endpoint's capture half, when a turn end asks the chat model to save
 the stretch since its last capture and how the batch settles;
-`handlers/capture_relations.py` is a batch's closing call, the
-relations answered at once; `capture_review.py` is `bettermemory
+`capture_review.py` is `bettermemory
 capture` (`cli/capture_cmd.py`): review, undo, sample and grade.
 
 **Membership.** `membership.py` is the model: the `Membership` class
@@ -2935,8 +2933,7 @@ Nine MCP tools, all registered on every start: `memory_search`,
 `memory_show`, `memory_write`, `memory_update`, `memory_remove`,
 `memory_verify`, `memory_record_use`, `episode` (write, handoff) and
 `memory_admin` (restore, tombstones, health, rename_scope, conflicts,
-acknowledge_miss, disable_scope, enable_scope, relations, a session
-capture's closing call, answer_question, join_project and
+acknowledge_miss, disable_scope, enable_scope, answer_question, join_project and
 unjoin_project, the membership declarations, and answer_standing, the
 standing question for the records that wait for it). Signatures,
 defaults and return shapes: [api.md](api.md).

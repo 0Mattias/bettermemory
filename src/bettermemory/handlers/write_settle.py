@@ -5,8 +5,9 @@ back to it to be judged. What the words bear on, this module reads off the
 store:
 
 - the cue code (`supersession`) names what a body replaces and what it
-  disagrees with, and `opposition` the rules it is the opposite of, among the memories that apply where the caller stands
-  (`in_sight`): a value another project states is no change to this one's.
+  disagrees with, and `opposition` the rules it is the opposite of, among
+  the memories that apply where the caller stands (`in_sight`): a value
+  another project states is no change to this one's.
   A disagreement with a rule in force is a conflict, which refuses the call
   and quotes the rule's sentence. Any other is filed for
   `memory_admin(action="conflicts")`;
@@ -347,10 +348,9 @@ def settle(
     is an update of it; each rule it cannot hold beside (`rules_against`) is
     a conflict, or an update when the call carries the user's words, unless
     the rule says more than the one thing (`says_more`), when replacing it
-    would take the rest out of force too; the
-    labels the call gives win, so a rule it says is unrelated refuses
-    nothing, and a disagreement it says is none is not filed. A hunch disputes nothing, so no rule refuses
-    one. Raises `review.ReviewAnswerError` for an answer about a memory
+    would take the rest out of force too. The labels the call gives win, so
+    a rule it says is unrelated refuses nothing, and a disagreement it says
+    is none is not filed. A hunch disputes nothing, so no rule refuses one. Raises `review.ReviewAnswerError` for an answer about a memory
     that is not active."""
     held = [holder.id] if holder is not None else []
     report = cue_report(deps, body, [*declared_ids, *held], view)
@@ -440,9 +440,10 @@ def rule_lines(
     view: RecordView,
 ) -> list[dict[str, Any]]:
     """The memories `ids` as a refusal quotes them: the sentence in `quotes`
-    (`rules_against`), else the memory's own text (`standing.record_text`). One that does not apply where the caller
-    stands (`view`) is guarded all the same and not quoted, as no surface
-    quotes a memory it would not deliver: its ``text`` is null."""
+    (`rules_against`), else the memory's own text (`standing.record_text`).
+    One that does not apply where the caller stands (`view`) is guarded all
+    the same and not quoted, as no surface quotes a memory it would not
+    deliver: its ``text`` is null."""
     memories = {m.id: m for m in store.get_many(list(ids))}
     view.prime(ids)
     lines = []

@@ -138,6 +138,26 @@ default behaviour moves.
 
 #### Changed
 
+- **Saving a memory takes one call (ENG-408).** A write answered with a
+  page: up to eleven stored statements to label, then, for a rule, every
+  other rule in force on a page of its own, then the ones named in full.
+  A rule cost three or four calls, and an agent that stopped half way had
+  saved nothing. `memory_write` now decides on the call that sends it.
+  The caller gives its three scores; the store finds by itself what the
+  text replaces and what it disagrees with, among the memories that apply
+  where the caller stands. A rule the text cannot hold beside refuses it
+  and is quoted; `review.said`, the user's words, puts the write in the
+  rule's place; `review.relation` says a rule is about something else. A
+  disagreement with anything but a rule is filed and stops nothing. A
+  `key:<name>` scope is a slot: the next write with the key replaces what
+  it holds, id kept. `memory_update` and captures work the same way. A
+  rule the text breaks in other words altogether is not found by a write
+  any more, as its writer is no longer shown every rule; the session brief
+  prints them all before the work starts. (`handlers/write.py`,
+  `handlers/write_settle.py`, `handlers/standing_review.py`,
+  `opposition.py`, `review.py`; the native build carries the new teaching
+  texts, and its live write path follows. `tests/test_write_settlement.py`,
+  `tests/test_write_review.py`)
 - **A session opens with the rules, not with pointers to them (ENG-408).**
   The session brief printed an id and 80 characters for each of eight
   rules and eight memories. On 2026-11-26 a session that had been given
@@ -259,6 +279,10 @@ default behaviour moves.
 
 #### Removed
 
+- **`memory_admin(action="relations")`.** It was a capture's closing call,
+  which labelled the statements related to each captured memory. A capture
+  commits in one call now and leaves nothing to label. The standing roster
+  and the `named` answer went with it. (`handlers/capture_relations.py`)
 - **Eleven `[behavior]` keys are fixed values, not settings.**
   `default_max_results` (5), `recency_boost_half_life_days` (30.0),
   `conversational` (true), `search_mode` (`"hybrid"`),
@@ -324,6 +348,20 @@ default behaviour moves.
 
 #### Fixed
 
+- **Agents that save at the same moment store one copy.** The checks for a
+  duplicate, a slot and a conflict read the store before the write took
+  its lock, so callers that arrived together each found nothing. Six
+  agents sending one memory stored it six times, and a `key:` slot got six
+  holders, on threads of one daemon and across processes on one store. A
+  write now makes sure under the lock that no memory changed since it was
+  decided, and is decided again when one did. Two edits of one memory were
+  safe before: the second is told it is stale. (`handlers/write_settle.py`;
+  `tests/test_write_concurrency.py`)
+- **A repeat that says something else is no longer counted as one.** A body
+  that shared every word but the value with a stored memory was refused as
+  a duplicate and counted as one more time the old value was said. The
+  reply now says that the stored memory states another value, and counts
+  nothing. (`handlers/write_gates.py`)
 - **A stopped `migrate v8` leaves no store to be served empty.** The
   import into a new store is two commits, the store's creation and the
   records, made at the store's own name: a run killed or out of disk

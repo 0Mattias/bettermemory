@@ -112,7 +112,7 @@ def check_rules(
     if answers is not None:
         given = list(answers.relation)
         active = [m.id for m in deps.store.get_many(given)] if given else []
-        _review.check_answered_ids(answers, active)
+        _review.check_answered_ids(answers, active, form=_review.UPDATE_ANSWER_FORMAT)
         for target, label in answers.relation.items():
             keeps = label in _settle.NO_DISAGREEMENT
             (excluded if keeps else named).append(target)
