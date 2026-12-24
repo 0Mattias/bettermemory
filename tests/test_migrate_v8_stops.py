@@ -417,7 +417,8 @@ def test_a_folder_that_goes_while_it_is_made_is_made_again(
     """`Path.mkdir` finds the other run's folder there and then no folder, and
     says "File exists" of nothing."""
     store = v8 / STORE_FILENAME
-    made, turns = Path.mkdir, []
+    made = Path.mkdir
+    turns: list[Path] = []
 
     def mkdir(self: Path, *args: object, **kwargs: object) -> None:
         if self == staging_dir(store) and not turns:
