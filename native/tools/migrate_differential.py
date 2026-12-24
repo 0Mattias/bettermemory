@@ -149,9 +149,7 @@ def migrate(store: Any, identity: Any, **asked: Any) -> Any:
             found += _differences(
                 json.loads(json.dumps(report.to_dict())), native["report"]
             )
-            found += _differences(
-                {"lines": report.lines()}, {"lines": native["lines"]}
-            )
+            found += _differences({"lines": report.lines()}, {"lines": native["lines"]})
             with contextlib.closing(sqlite3.connect(file)) as copy:
                 found += _differences(
                     json.loads(json.dumps(_rows(store.conn))),

@@ -190,7 +190,9 @@ _CASES: list[dict[str, Any]] = [
         "steps": [
             repo("work/client", "one", "two", remote=_OLD),
             dated("work/client", 1),
-            record("o1", day=2, root="work/client", repo=_OLD, head=back("work/client")),
+            record(
+                "o1", day=2, root="work/client", repo=_OLD, head=back("work/client")
+            ),
             record("o2", day=3, root="work/client"),
             record("o3", day=4, root="work/client", repo=_OLD),
             move("work/client", "work/archive"),
