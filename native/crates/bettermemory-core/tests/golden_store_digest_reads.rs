@@ -12,8 +12,8 @@ use std::collections::{BTreeSet, VecDeque};
 use bettermemory_core::datetime::DateTime;
 use bettermemory_core::digest_reads::{
     bodies_of, digest_ambient_ids, digest_scope_groups, digest_tokens_of, digest_unanswered_ids,
-    light_records, memo_mark, scopes_memo, similar_memo, supersession_memo, DigestMemoKey,
-    LightRecord, MarkError, MarkSource, ReadError, StoreDigestMemo,
+    digest_unanswered_shas, light_records, memo_mark, scopes_memo, similar_memo, supersession_memo,
+    DigestMemoKey, LightRecord, MarkError, MarkSource, ReadError, StoreDigestMemo,
 };
 use bettermemory_core::float_repr;
 use bettermemory_core::pyvalue::{PyStr, PyValue};
@@ -325,6 +325,14 @@ fn call(conn: &Connection, line: &Value) -> Value {
             Err(e) => raised(&e),
         },
         "unanswered" => match digest_unanswered_ids(conn, &mut marks) {
+            Ok(None) => Value::Null,
+            Ok(Some(mut rows)) => {
+                rows.sort();
+                json!(rows)
+            }
+            Err(e) => raised(&e),
+        },
+        "shas" => match digest_unanswered_shas(conn, &mut marks) {
             Ok(None) => Value::Null,
             Ok(Some(mut rows)) => {
                 rows.sort();

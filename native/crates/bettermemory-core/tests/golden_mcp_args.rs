@@ -19,16 +19,12 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 const FILE: &str = "mcp_args.jsonl";
-const TOOLS: [&str; 9] = [
+const TOOLS: [&str; 5] = [
     SearchArgs::TOOL,
     ShowArgs::TOOL,
     WriteArgs::TOOL,
     UpdateArgs::TOOL,
     RemoveArgs::TOOL,
-    VerifyArgs::TOOL,
-    RecordUseArgs::TOOL,
-    EpisodeArgs::TOOL,
-    AdminArgs::TOOL,
 ];
 
 fn fields(call: &Call) -> Vec<(&'static str, Option<&PyValue>)> {
@@ -38,10 +34,6 @@ fn fields(call: &Call) -> Vec<(&'static str, Option<&PyValue>)> {
         Call::Write(a) => a.fields(),
         Call::Update(a) => a.fields(),
         Call::Remove(a) => a.fields(),
-        Call::Verify(a) => a.fields(),
-        Call::RecordUse(a) => a.fields(),
-        Call::Episode(a) => a.fields(),
-        Call::Admin(a) => a.fields(),
     }
 }
 

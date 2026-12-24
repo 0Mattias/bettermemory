@@ -56,14 +56,19 @@ pub fn run(conn: &Connection, memo: &mut UseReads, case: &Value, offset: Option<
     let local = move |_: &DateTime| offset;
     let s = |t: &str| PyValue::Str(unicode::cps(t));
     let answer = match case["call"].as_str().unwrap() {
-        "contradicted_at" => {
+        name @ ("contradicted_at" | "renewed_at") => {
             let ids: Vec<_> = args["ids"]
                 .as_array()
                 .unwrap()
                 .iter()
                 .map(super::event_reads::text)
                 .collect();
-            memo.contradicted_at(conn, &ids).map(|at| {
+            let read = if name == "renewed_at" {
+                UseReads::renewed_at
+            } else {
+                UseReads::contradicted_at
+            };
+            read(memo, conn, &ids).map(|at| {
                 PyValue::List(
                     at.into_iter()
                         .map(|(id, at)| PyValue::List(vec![PyValue::Str(id), s(&at.isoformat())]))

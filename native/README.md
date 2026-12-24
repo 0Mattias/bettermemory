@@ -62,8 +62,8 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `pyre` | the regular expression engine, whose reference is CPython 3.13.13's `re`. Unit 1: `_sre.unicode_tolower`, `sre_upper_unicode` and `_sre.unicode_iscased` (`fold::sre_lower`, `sre_upper`, `sre_iscased`), `re._casefix._EXTRA_CASES` (`extra_cases`), the literal under IGNORECASE as `_compiler._compile` emits it, LOCALE and the ASCII fold refused (`Lit`). Unit pyre-2, `re` as it reads a pattern: `re._parser`'s tree (`SubPattern` and its items) and `str(tree)`, the comparison of two items as Python compares them, `State` (`groups`, `opengroup`, `closegroup`, `checkgroup`, `checklookbehindgroup`), the names of `re`'s errors and of what the engine refuses, the `Tokenizer` (`match`, `get`, `getwhile`, `getuntil`, `tell`, `seek`, `error`), `_escape`, `_class_escape`, `_uniq`, the sets and flat sequences `_parse` reads (`parse_flat`), `re.escape`. Unit pyre-3a: the repeats of `_parse` with their errors (`parse::repeat`) and `SubPattern.getwidth` (`SubPattern::getwidth`). Unit pyre-3b: `re._parser.parse` (`parse::parse`) with `_parse_sub` and its rewrites, the groups, lookarounds and inline flags of `_parse`, the unpacking of plain groups, `Tokenizer.checkgroupname`, `_parse_flags` and `fix_flags`; `parse_flat` reads through it. Unit pyre-3c: the matcher's subset over the finished tree (`parse::refusal`, wired at the end of `parse`), with its nesting bound `MATCH_DEPTH`. Unit pyre-4a: `re._compiler._optimize_charset` with `_mk_bitmap` and `_bytes_to_codes` (`charset::optimize_charset`), the opcode the `IN` branch of `_compile` chooses, with the engine's refusals (`compile_class`), and `_sre`'s test of one code point against a class (`Charset::contains`). Unit pyre-4b: a parsed tree lowered to the engine's arena of nodes threaded by `next` (`lower::lower`), `_compiler._simple` (`simple`) and `_combine_flags` (`combine_flags`), the classing of each repeat as REPEAT_ONE, MIN_REPEAT_ONE or REPEAT with MAX_UNTIL or MIN_UNTIL, the lookbehind errors of `_compile`, the arena cap. Unit pyre-5a: a lowered program run as `_sre` answers `Pattern.match`, `fullmatch` and `search` with `pos` and `endpos` (`exec::exec`), with the step count, a budget and fallible growth. Unit pyre-5b: `_sre`'s ASSERT and ASSERT_NOT (`Op::Look`, `Op::LookEnd`) run in `exec` as sub-attempts on the same stack; `supports` refuses nothing. Unit pyre-6a: `re.compile` of a `str` or bytes pattern (`regex::Regex::new`, `new_bytes`), `Pattern.pattern`, `flags`, `groups`, `groupindex`, `Pattern.match`, `fullmatch`, `search`, `finditer` and `findall` with `pos` and `endpos` and `_sre`'s `must_advance` (`advance`), `re.Match` (`Match`). Unit pyre-6b: `Pattern.sub`, `subn` and `split` with a count, a literal or a function replacement, a literal holding a backslash refused as a template (`replace::ReplaceError::Template`). Unit pyre-7 (tests only): every pattern of the reference the engine runs, built from its own text and flags, against `re` over texts that tell its mutants apart, the four data-built families, the tripwire on the reference's sites. Unit pyre-9: the call-owned memo (`memo::Memo`, `Setting`, `Way`, `Stats`, `last_call`, `premises`; `exec::exec_with`), failure bits per node and position, runs and failed ends per repeat, the steps of a whole call. Unit pyre-caprep: the refusal `CaptureInRepeat` lifted (`parse::refusal`), a capture under a repeat of more than one run as sre's REPEAT with MAX_UNTIL and MIN_UNTIL keeps its marks | `pyre.jsonl`, `pyre_unicode.jsonl`, `pyre_python.jsonl`, `pyre_lower.jsonl`, `pyre_exec.jsonl`, `pyre_api.jsonl`, `pyre_inventory.jsonl`, `pyre_memo.jsonl`, `pyre_bytes.jsonl` (unit h11head: the categories of a bytes pattern), `pyre_caprep.jsonl` (unit pyre-caprep: a capture under a repeat of more than one, built with `re`'s group values) |
 | `models_text` | unit 2 of `models.py`, the text helpers: `make_slug` (`_LEADING_DATE_RE`, `_SLUG_RE`), `build_filename`, `_word_ending_at`, `looks_truncated` (`_BODY_TERMINALS`), `first_summary_line` (`_SENTENCE_END_RE`, `_ABBREVIATIONS`), `snippet_for`, `snippet_window`, `_truncate_at_word` (the last two moved here from `search_dedup`) | `models_text.jsonl`, `models_text_unicode.jsonl`, `models_text_platform.jsonl` |
 | `store::pool` | the `hunch` category of `models.Category` where the ported units read it (a search returns a hunch at any age): `resolve_search_pool`'s `hunches` (`PoolReader::resolve_search_pool` reads the pool without its hunches, the reference's default; `resolve_search_pool_with_hunches` is `memory_search`'s, which `handlers::search_request::front` calls); `standing.is_standing`'s first branch; `render_hit`'s `category`; the scan of `memory_conflicts` over the records that are not hunches. Not ported, as their units are not: `handlers.write._persist`, `_file_conflicts` and `_file_review_pairs`, `memory_update`'s link refusal, `capture_relations` | `hunch.jsonl`, `standing.jsonl`, `response_hits.jsonl`, `handler_checks.jsonl`, `handler_write.jsonl`, `tests/hunch_kills.rs` |
-| `rules` | `rules.py`'s reading of one record: `_PARAGRAPH`, `_LABEL`, `_DIRECTS`, `first_paragraph`, `said_by_user`, `reads_as_rule`. Not ported: `unanswered_rules`, `rule_ids`, which read the store | `rules.jsonl` |
-| `lifetimes` | `lifetimes.py`'s decision over one record: the day counts, `KEY_SCOPE`, `key_of`, `lifetime_days`, `has_lapsed` given the standing answer and the last use. Not ported: `lapsed_ids`, which reads both from the store, and `Store.renewed_at`, its read of the log | `lifetimes.jsonl` |
+| `rules` | `rules.py`'s reading of one record: `_PARAGRAPH`, `_LABEL`, `_DIRECTS`, `first_paragraph`, `said_by_user`, `reads_as_rule`; what reads the store (`rules::reads`): `_worded_as_rules` with its memo, `unanswered_rules`, `rule_ids` over the `RuleStore` trait, and `RuleView` | `rules.jsonl`, `hook_brief_project.jsonl` |
+| `lifetimes` | `lifetimes.py`'s decision over one record: the day counts, `KEY_SCOPE`, `key_of`, `lifetime_days`, `has_lapsed` given the standing answer and the last use; and `lapsed_ids`, which reads both from the store (`Store.renewed_at` is `use_reads`') | `lifetimes.jsonl`, `hook_brief_project.jsonl` |
 | `records::summaries` | unit 3 of `models.py`, the result models: `MemoryHit` (`MemoryHit::new` with the model's defaults), `MemorySummary` and `TombstonedSummary` (`of` a record, as `store_records.list_summaries` and `list_tombstones` build them), and the two listings' scope filters (`summaries`, `tombstone_summaries`) | `models_hits.jsonl` |
 | `standing` | unit 1 of `standing.py`, the store-free half: `TAU_STANDING`, `SOURCE_*`, `SOURCES`, `BATCH`, `_CALL`, `_ANSWER_FORMAT` (and `review`'s `RELATED_CAP`, `RELATED_TEXT_CHARS`, `STANDING_STATEMENT`, re-exported), `asking`, `is_standing`, `check_probability`, `answered_by`, `answer_of`, `record_text`, `backlog_line`, `held_lines`, `held_line`, `question`, `batch_hint`; unit 2, the store reads: the body sha memo (`SHA_BOUND`, `clear_shas`), `current`, `answers`, `Backlog`, `backlog`, `guarded_ids`, `makes_standing`, `held_ids`, `standing_ids`, `refusal_rows`, `held_by_removal` over `StandingStore` and `Admission` | `standing.jsonl`, `standing_reads.jsonl` |
 | `review` | unit 1 of `review.py`, the sealed tables: `RELATED_TOP`, `RELATED_CAP`, `RELATED_TEXT_CHARS`, `RELATED_CONSTANTS`, `ROSTER_TEXT_CHARS`, `TAU_UNSAFE`, `TAU_SECRET`, `Tau`, `current_tau`, `tau_override`, `tau_unset` (and `tau_patched`), the labels, `LABEL_CHOICES`, the four statements, `QUESTIONS`, `questions_payload`, `questions_sha256`, `constants_sha256`, `seal_shas`, `ACTION_*`, `DETECTOR_*`, `REVIEW_ISSUED`, `UNDECLARED`, `REVIEW_LINK_NOTE`, `RelatedEntry`, `RelatedSet` (with `CueReport`), `related_text`, `related_entry`, `RosterLine`, `_write_sentences`; unit 2, the answers: `ReviewAnswerError` (`AnswerFault`), `ANSWER_FORMAT`, `NAMED_FORMAT`, `UPDATE_ANSWER_FORMAT`, `ReviewAnswers` with `to_event` and `is_zero_attestation`, `_score`, `_chain_keys`, `parse_answers`, `parse_update_answers`, `check_answered_ids`, `check_named`; the pure decision, `ReviewDecision::to_event`, `replaced_ids`, `apply_review` | `review_tables.jsonl`, `review_tables_unicode.jsonl`, `review_answers.jsonl`, `review_decision.jsonl` |
@@ -121,7 +121,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `history_record` | `history.py`'s fourth unit: `RecordHistory` with `known`, `findings`, `exit_code` and `to_dict`, `record_history`, `_read_history` with its `adjacent`, `_state`, `_table_kind`, `replaced_detail`, and `FORMAT`, `FORMAT_VERSION`, `EVENT`, `STORE`, `ACTOR_FROM_EVENT`, over a store source, its key ring and a provenance reader | `history_record.jsonl` |
 | `history_render` | `history.py`'s fifth unit: `render_text` with `_actor_text`, `_value_text` and `_VERIFIED_TEXT`, and `render_json`, pure functions over a `RecordHistory` | `history_render.jsonl`, `history_render_unicode.jsonl` |
 | `toml` | `tomllib.loads` (CPython 3.13): the same documents accepted, the same values (ints of any size, floats to the bit, the four date and time types, insertion-ordered tables), the same refusals with the same message, line and column | `toml.jsonl` |
-| `tool_handlers` | `_handlers.py`, unit handlers-2a: `RefusedError`, `_in_the_way`, `RetryableRefusal`, `KeptWriteRefusal`, `store_refusal`, `_ABSENT`, `_kept_or_retryable`, `_refusals_as_tool_errors`, `_read_only`, and `ToolHandlers`' `__init__`, `for_request`, `with_store` and `_run`; unit handlers-2b: the nine served methods `memory_search` through `memory_admin` over `ToolBodies`, their argument structs, and the nine `DESC_*` (`tool_handlers::forwarders`, `tool_handlers::descriptions`) | `tool_handlers.jsonl`, `tool_forwarders.jsonl` (and `tool_surface.json`, read) |
+| `tool_handlers` | `_handlers.py`, unit handlers-2a: `RefusedError`, `_in_the_way`, `RetryableRefusal`, `KeptWriteRefusal`, `store_refusal`, `_ABSENT`, `_kept_or_retryable`, `_refusals_as_tool_errors`, `_read_only`, and `ToolHandlers`' `__init__`, `for_request`, `with_store` and `_run`; unit handlers-2b: the five served methods `memory_search` through `memory_remove` over `ToolBodies`, their argument structs, and the five `DESC_*` (`tool_handlers::forwarders`, `tool_handlers::descriptions`) | `tool_handlers.jsonl`, `tool_forwarders.jsonl` (and `tool_surface.json`, read) |
 | `bettermemory-serve` (`http`) | `daemon.py`'s app on the wire (unit httpserve): `LocalHostMiddleware`, `BearerAuthMiddleware` and `BodyLimitMiddleware` as `_wire_app` orders them, the body's replay, `/health` and `admin_shutdown` over `daemon_guards`, uvicorn's h11 refusals (`h11_framing`, `h11_refusal`) over the head as h11 received it (`RawHead`), `app`, `serve`, `target_of`, `ROUTES` | `daemon_framing.jsonl`, `daemon_guards.jsonl` and `daemon_http.jsonl` (read) |
 | `bettermemory-serve` (`h11`) | the request head as h11 0.16.0 reads it under uvicorn 0.54.0 (unit h11head): `ReceiveBuffer` (`maybe_extract_lines`, `is_next_line_obviously_invalid_request_line`), `_obsolete_line_fold`, `_decode_header_lines`, `maybe_read_from_IDLE_client`, `Request`'s validation (through `http::h11_headers`), `get_comma_header`, `has_expect_100_continue`, `_keep_alive`, `_body_framing` for a request, `Connection.receive_data` and `next_event` from IDLE with the 16 KiB limit, uvicorn's `_get_upgrade`; `Reader`, `Head`, `Head::request`. Unit h11body: `ContentLengthReader` with `read_eof` (`Body`), `expect_nothing`, `ReceiveBuffer.maybe_extract_at_most`, `_state.py`'s `ConnectionState` of both roles (`process_error`, `process_keep_alive_disabled`, `process_client_switch_proposal`, `process_event`, the event and state triggered transitions, `start_next_cycle`), `Connection`'s `_extract_next_receive_event` past the head (`PAUSED`), `_process_event` and `_server_switch_event` for the server's events (`Reader::process_server_event`), `states`, `they_are_waiting_for_100_continue`, `their_http_version`, `start_next_cycle`; a chunked body declined; stated difference D1 (a request read while the server is not IDLE refused as `Unhandled` where h11 raises `AttributeError`, unreachable under uvicorn) | `h11_head.jsonl`, `h11_body.jsonl` |
 | `bettermemory-serve` (`h11_write`) | the send side of h11 0.16.0 under uvicorn 0.54.0 (unit h11write): `Response` and `InformationalResponse` (status ranges, then `write_any_response`), `Data`, `EndOfMessage`, `normalize_and_validate` with `_parsed=False` (`_field_name_re`, `_field_value_re`, `_content_length_re` through the engine; Content-Length merged, Transfer-Encoding held to `chunked`), `set_comma_header` with `bytes.title`, `write_headers`, `ContentLengthWriter`, `ChunkedWriter`, `Http10Writer` (`BodyWriter`, `WRITERS[SEND_BODY]`), `LocalProtocolError` texts with `bytes` repr, uvicorn's `STATUS_PHRASES` (`status_phrase`, CPython 3.13.13's table) | `h11_write.jsonl`, `h11_write_python.jsonl` |
@@ -138,7 +138,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `stop_live`, `stop_live::probe`, `review_chain` | unit hb_audit: `hook.run_audit` and `_audit_turn` over `hook_stop::run_audit` and `hook_settle::Settlement` with a live `StopSide` over the worker's lent store (`LiveStop`, `StopRecorder`, `Probing`, `audit_transcript_in`); `review.find_chain` (`find_chain`, `Chain`); in `bettermemory-serve`, `DaemonBodies::audit_transcript` over it | `hook_audit.jsonl` |
 | `recall_hook`, `recall::turn` | `recall.py`'s `prompt_recall` through `_prompt_turn` and `session_brief` through `_caller_resolution` (unit hb_recall-1): `prompt_turn`, `brief_head`, `caller_where`, the `TurnHost` trait, and `HookCall` over the live tools with `location.resolve_hook`'s own-namespace branches, `capture_caller`, the admission and `WORDS.remember` into `Heard` | `hook_recall.jsonl` |
 | `brief_hook` | `recall.py`'s `session_brief` past `_caller_resolution` (unit hb_recall-2, the brief of a caller in a project unit hb_brief2): `_brief_lead_lines` with `recall_admission`'s `first_output_lines`, `standing_line`, `held_line`; `_open_brief_segment`, `_segment_compaction`, `_record_segment_opened`, `_lead_brief`, the admitted-nothing row of `_brief_in_segment` and `_record_brief`, `_delivery_membership`; `brief_past_resolution` over the `BriefHost` trait, `LiveBrief` over the worker's store and the daemon's `RecallState` (`Heard.recall`) | `hook_brief.jsonl` |
-| `brief_select` | `recall.py`'s `_select_brief` (400-538 at this tree) with `_not_outside` and the `recall_suppressed` payload of `_note_brief_suppressed` (unit hb_brief2): `select_brief` over the `SelectReads` trait, `suppressed_payload`, `BRIEF_STANDING`, `BRIEF_WORK`, `BRIEF_PROBE_CHARS`, `SUPPRESSED_NAMED`, `LiveSelect` and `Trust` over the worker's reading connection; the probe and `_print_brief` are `brief_hook`'s (`BriefHost::owner_words`, `select_brief`, `record_suppressed`, `pending_conflict_pairs`, `claim_brief`, `forget`, `rc3_admitted`) | `hook_brief_project.jsonl` |
+| `brief_select` | `brief_select.py` whole (unit hb_brief2, ENG-408): `BriefSelection`, `select_brief` over the `SelectReads` trait with `_live`, `_coming_up`, `_merged`, `_values` and `_enough`, `brief_layout`, `BRIEF_WORK`; the `recall_suppressed` payload of `recall._note_brief_suppressed` (`suppressed_payload`), `BRIEF_PROBE_CHARS`, `SUPPRESSED_NAMED`; `LiveSelect` and `Trust` over the worker's reading connection; the probe and `_print_brief` are `brief_hook`'s (`BriefHost::owner_words`, `select_brief`, `record_suppressed`, `pending_conflict_pairs`, `claim_brief`, `forget`, `rc3_admitted`) | `hook_brief_project.jsonl` |
 | `recall_hook::prompt` | `recall.py`'s `prompt_recall` past `_prompt_turn` (unit hb_recall-3): `rest`, `PromptLive`, and `recall_hook::prompt_recall_in`, the live reads `confirm_compaction`, `_prompt_window`, `_settle_before_probe`, `_prompt_probe`, `_choose_hits` and `_deliver_recall` take over the hook worker's store, with `identity.bind_transcript` | `hook_prompt.jsonl` |
 | `mcp_http`, `bettermemory-serve` (`mcp`) | the daemon's `/mcp` route as mcp 2.3.0's stateless streamable HTTP app answers it (`RequestBodyLimitMiddleware`, the era routing of `_handle_request`, `_handle_stateless_request`'s born-ready connection, `TransportSecurityMiddleware.validate_request` with `streamable_http_app`'s settings, `check_accept_headers`, `_check_content_type`, `_handle_post_request`'s JSON branch, the GET 406, DELETE and other methods, `_create_error_response`, `_create_json_response`) and its service on the wire; `content::to_json_compact` (unit mcp_http) | `mcp_http.jsonl`; the `mcp.*` rows of `daemon_http.jsonl` (read) |
 | `pyhttp` | CPython 3.13.13's `http.client` as the daemon client uses it (unit pyhttp): `_read_headers`, `parse_headers` with `email.feedparser`'s `headerRE`, line splitting and `_parse_headers` under `compat32`, `Message.get`, `HTTPResponse`'s `_read_status`, `begin` (the 100 skip, bounded: D1), `_check_close`, `read`, `_read_chunked`, `_get_chunk_left`, `_read_next_chunk_size`, `_read_and_discard_trailer` (bounded: D2), `_safe_read`, `HTTPConnection`'s `_get_hostport`, `connect`, `putrequest`, `putheader`, `endheaders`, `request`, `getresponse`, over the `Socket` trait and `StdSocket` | `pyhttp.jsonl`, `pyhttp_python.jsonl`, `pyhttp_platform.jsonl` |
@@ -206,7 +206,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `session` | `session.py` whole: the constants, `_new_session_id`, `PendingUseToken`, `SessionState` and every method under its lock, `SessionSource`, `SessionRegistry` with its LRU (`for_request`, `_key_for_ctx`'s fallback, `known_keys`, `stats`), `get_default_registry`, `get_state`; the clock and the random source are `Effects` | `session.jsonl` |
 | `standing_guard` | `handlers/_guard.py` whole: `read_words`, `record`, `Held`, `check`, `guard` and the hints, over `GuardDeps` | `standing_guard.jsonl` |
 | `store` | a store file read without writing to it (`connect_read_only`), its admission (`admit_store`), the opening checks and the version contract (`_open_connected`, `check_versions`), meta, every table's rows, `store_rows`' memory, tombstone and episode readers (before model validation), the log walked in seq order and `verify_chain` on it, the key ring read from a keys directory, `query_candidates` and `ranked_rows`; the fold check (`store::fold`: `store_events.refold`, `log_verify`); the event reads (`store::event_reads`: `iter_events`, `iter_events_backward`, `capture_rows`, `events_of_kinds`, `session_events_of_kinds`, `events_since`, `_window_floor`, `NAMING_BOUND`, `log.CAPTURE_KINDS`); the event writes (`store::record_event`: `record_event` with `_primary_code`, `_busy`, `_time_left`, `_waiting_until` and `EVENT_RETRY_PAUSE_SECONDS`, `import_event`, `imported_event_keys`, `_named_payload`, `record_migration`, `record_capture`); a new store (`store::create`: `Store.create`, its digest from `store::digest`); the digest's questions (`store::digest_query`: `_mark`, `_share`, `digest_candidates`, `DigestShare`, `digest_shares`, `digest_memo`); an existing store opened for writing (`store::open`: `Store.open(allow_rekey=True)` in its plain states, the digest's record entries, ingest and build, and the upkeep with the key present: `_close_foreign_tail`, `_settle_origin`, `_record_origin`, `_name_origin_key`, `_forget_segments`; and with the key missing or foreign: `_open_connected`'s dispatch (117-143), `_reclaim`, `_open_rekeyed`, `_take_over_origin`, `KeyRing.create_key`; `restore_rows.settle` after each path's upkeep; another connection, `Store.reopen` as `WritableStore::reopen` with `Store.open(allow_rekey=False)` on a writing connection, `_tell_drift` and `_first_told`; `Store.store_orphans` as `store::create::store_orphans`); the index re-spelled at the owner's writing open and for `bettermemory index rebuild` (`store::respell`: `settle_tokenizer(owner=True)`, `rebuild_index`, `IndexRebuild`, `cannot_write`, `_tell_drift`, `drift_named`, `_first_told`, `_clear_drift_told`); the digest's method on the writing store (`store::digest_mark`: `digest_mark` with `build`, `digest_sync`, `_may_write`, and the open's `keeps_digest` body); what a resolved caller is admitted to see (`store::caller`); the additive schema steps and their leaves (`store::schema`: `_add_membership_tables`, `_add_returned_marks`, `_add_proposals_index`, `_add_session_index`, `_add_path_targets`, `absent_text`, `orphan_names`, `refuse_unmigrated_v8`, `holds_v8_files`); the steps at the writing open (`store::steps`: `SCHEMA_STEPS_KEY`, `Step`, `STEPS`, `_read_versions`, `_whole`, `_step_entries`, `_record`, `_run_additive`, `run_steps`, `store_upgrade.quiescent`, with `check_versions`' call and step 1 at every open that is not read-only); `store_rows`' shared leaves (`store::rows`: `_iso_opt`, `_upsert_sql`, `_sync_links`, the membership specs, `_membership_values`, `_membership_key`, `_membership_spec`, `_membership_column`, `_MEMBERSHIP_BY_TABLE`, `_sort_rows`, `_known_columns`, `_verification_row`, `_event_from_columns`, `Store._event_from_raw`, the kind sets `MUTATION_KINDS`, `MEMBERSHIP_MUTATION_KINDS`, `CONTROL_KINDS`, `MEMBERSHIP_EVENT_KINDS` and `_NOT_TELEMETRY`); the membership tables' store methods (`store::membership`: `put_membership`, `delete_membership`, `_clear_native`, `record_membership`, `membership_rows`, `next_membership_id`, `next_membership_number`, `committed_seq`, `membership_log`, `wrote_record`, `reissue_membership_store_id`, `in_batch`, `membership_store_id`, with `store_native`'s `row_key`, `legacy_row`, `native_rows`, `matches` and `require_native_writer`); the membership model over the store (`store::membership_binding`: `Store.batch` held across the model's calls, `Store.in_batch`, `Store.declared_scopes`, `Store.membership_log` read row by row, with `WritableStore::begin_owned`); `store.py`'s connection leaves and its admitted reads (`store::reads`: `note_residue`, `error_code_name`, `retryable_code`, `Store.set_busy_timeout`, `Store.document_frequencies` outside the memo, `Store._term_masks`, `Store.scope_counts`, `Store.scopes_for`, `Store.category_rows`, `Store.brief_rows`, `StoreSource`, `DefaultStoreSource`); a committed key rotation finished (`store::rotation`: `finish_rotation`, `_finish_for_signing`, `_rename_read_attempts`, `_current_named`, `_bound_here_or_nowhere`, `write_key_once`, `pending_key_path`, `_signs_a_segment`, `KeysDirUnreadableError`'s text); the keys a store opened without writing keeps (`store::key_read::open_reader`: `_open_connected`'s dispatch (82-116), `_open_reader`'s read key (146-203), `Store.has_key`, `Store._verify_key`, `Store.can_verify`); the episode journal's reads (`store::journal`: `get_episode`, `iter_episodes`, `count_episodes`, `episodes_by_session`, `episodes_by_swarm`, `episode_session_ids`, `prunable_episode_sessions`, `episode_volume`, and the chunked `prune_episode_sessions` on the writable store) and the upgrade's proof (`store::upgrade`: `TRANSACTION_WRITER_REVISION`, `_prove_exclusive`); the plain reads over a connection (`store::index_reads`: `ranked_rows` with its limit, `_ranked_batches`, `newest_rows`, `rows_updated_since`, `inbound_links`; `store::record_reads`: `body_of`, `get_memory`, `has_memory`, `get_many`, `light_many`, `light_by_ids`, `memory_ids`, `count_memories`, `has_memories`, `filename_for`, `load_one`, `standing_rows`, `records_linking_to`, `standing_candidate_ids`, `iter_memories`, `iter_memory_rows`, `load_many`, `load_all`, `iter_active`; `store::tombstone_reads`: `get_tombstone`, `tombstone_links`, `iter_tombstones`, `iter_tombstone_rows`, `count_tombstones`, `list_summaries`, `load_tombstones`, `list_tombstones`, `load_tombstone`); the store's read tail (`writes_rolled_back` with `_RolledBack` and `require_current_writer(refuse=False)` as `RolledBack` over `store::membership_binding`, the readback flag `Store._version_readback`; `store::tables`: `verifications_for`, `list_imports`, `list_quarantine`; `store::status`: `Store.status`; `store::key_read::fit_read_only`: `_fit_read_only`); a restore's late `store_restored` row (`store::restore_rows`, unit restore_rows-1a: `restore_record_path`, `pending`, `record_row`, `append_missing`, `append_for`, `settle`, with `_fill`, `_standing`, `_decide`, `_logged`, `_still_stands`, `_settle_one`, `_report_withheld`, `_said`, `_clock_reading`); the record writers inside an open transaction (unit storebatch: `_transaction` at depth above 0 for `put_memory`, `tombstone`, `delete_tombstone`, `write`, `update`, `mark_verified`, `record_corroboration`, `put_tombstone`, `restore`, `restore_trimmed`, `put_standing`, `put_episode`, `write_episode`, `write_floor` on `Transaction`, and `MembershipBinding::batch_with` and `in_transaction` running them inside the held batch) | `store_files.jsonl`, `store_bases.json`, `store_batch.jsonl` (POSIX only), `store_admission.json`, `search.jsonl`'s `fts`, `fold.jsonl`, `fold_python.jsonl`, `store_event_reads.jsonl`, `store_event_reads_naive.jsonl`, `store_record_event_posix.jsonl` (POSIX only), `store_create.json`, `store_digest_query.jsonl`, `store_digest_query_sqlite.jsonl`, `store_open.jsonl`, `store_respell.jsonl` (POSIX only), `store_open_python.jsonl` (POSIX only), `store_open_upkeep.jsonl` (POSIX only), `store_open_upkeep_python.jsonl` (POSIX only), `store_open_rekey.jsonl` (POSIX only), `store_open_rekey_python.jsonl` (POSIX only), `store_orphans.jsonl` (POSIX only), `store_open_restore.jsonl` (POSIX only), `store_reopen.jsonl` (POSIX only), `restore_rows.jsonl` (POSIX only), `restore_rows_python.jsonl` (POSIX only), `caller_admission.jsonl`, `store_schema_steps.jsonl`, `store_schema_posix.jsonl`, `store_rows_leaves.jsonl`, `store_rows_leaves_python.jsonl`, `store_rows_columns.jsonl`, `store_membership.jsonl`, `store_membership_native.jsonl` (POSIX only), `store_membership_model.jsonl` (POSIX only), `store_reads.jsonl`, `store_reads_python.jsonl`, `store_rotation.jsonl`, `store_rotation_python.jsonl`, `store_open_reader.jsonl`, `store_open_reader_python.jsonl`, `store_journal.jsonl`, `store_bulk_prune.jsonl` (POSIX only), `store_upgrade.jsonl`, `store_upgrade_posix.jsonl`, `store_reads_seams.jsonl`, `store_reads_seams_platform.jsonl`, `store_reads_seams_python.jsonl`, `store_record_reads.jsonl`, `store_record_reads_python.jsonl`, `store_tail.jsonl`, `store_tail_posix.jsonl` (POSIX only) |
-| `use_reads` | the store's reads of its `use` rows and its conflicts (`store_index.py` 863-1027): `pending_conflict_pairs`, `contradicted_at`, `_contradictions`, `_NEGATIVE_OUTCOMES`, `negative_uses`, with the per-store memo as the value `UseReads` | `store_use_reads.jsonl`, `store_use_reads_naive.jsonl` (POSIX only) |
+| `use_reads` | the store's reads of its `use` rows and its conflicts (`store_index.py` 863-1027): `pending_conflict_pairs`, `contradicted_at`, `_contradictions`, `_newest_stamps`, `renewed_at`, `_NEGATIVE_OUTCOMES`, `negative_uses`, with the per-store memo as the value `UseReads` | `store_use_reads.jsonl`, `store_use_reads_naive.jsonl` (POSIX only) |
 | `digest_reads` | the store's lookups through the digest (`store_digest.py` 85, 550-575, 743-911): `_IN_CHUNK`, `digest_tokens_of`, `digest_scope_groups`, `digest_ambient_ids`, `digest_unanswered_ids`, `LightRecord`, `light_records`, `bodies_of`, over a connection with the mark from a `MarkSource`; `digest_memo` as the one `StoreDigestMemo` per store the three callers share (`lookup`, `keep`, `similar_memo`, `supersession_memo`, `scopes_memo`, `memo_mark`) | `store_digest_reads.jsonl` |
 | `store::docfreq` | the document frequency memo of `store_index.py`: `_memoised_document_frequencies`, `_current_inputs`, `_patched_masks`, `_admitted_mask`, `_keep_doc_freqs`, `_row_mask`, `_DocFreqInputs` and the grouping of `Store._read_doc_freq_inputs`, the memoised half of `Store.ranking_statistics`; the store's side is the trait `DocFreqSource`, implemented over a store connection by `store::docfreq_store` (`_memory_head`, `digest_mark(build=False)`, `digest_admission_rows`, `Store._read_doc_freq_inputs`'s reads, `Store._term_masks`, `Store.document_frequencies`, `Store.ranking_statistics`, and `_advanced_inputs` with `_HEAD_KINDS` and `_ADVANCE_ROWS`, which carries an entry over a moved head; the rows a request admits, decided through the memo: `admitted_rows`, `_admitter`, `ranked_admitted_rows`, `admitted_share`, `_admitted_rows_read` in `docfreq_store::admitted`, which `store::pool` draws its pool through, unit poolmemo) | `store_docfreq.jsonl`, `store_docfreq_store.jsonl`, `store_docfreq_store_b.jsonl`, `store_docfreq_advance.jsonl` |
 | `doctor_model`, `index_check` | doctor's model (`doctor_model.py` whole: `Status` with the rank and exit codes, `Finding`, `Check`, `Context`, `not_checked`, `worst`, `from_findings`) and the integrity and optimize half of `store_index.py` (`quick_check`, `fts_integrity`, `tokenizer_drift`, `index_report`, `_more`, `doctor_check`, `index_problems`, `optimize`, `optimize_apart`) | `index_check.jsonl`, `index_check_sqlite.jsonl`, `index_check_plain.jsonl` |
@@ -234,13 +234,13 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `credentials::prefixed` | unit 1 of `credentials.py`: `_PREFIXED_DETECTORS` (the twelve vendor-prefixed shapes, each by a hand-written matcher), `_is_masked_token`, `_is_spent_run`, `_MIN_BODY_DIVERSITY` | `credentials_prefixed.jsonl`, `credentials_prefixed_unicode.jsonl` |
 | `credentials::gate` | unit 2 of `credentials.py`: `_is_placeholder`, `_looks_like_secret`, `_NUMBER_SUFFIX_RE`, `_DATETIME_SHAPE_RE`, `_PLACEHOLDER_VALUES`, `_PLACEHOLDER_WORDS` and the six patterns the two functions spell inline, each by a hand-written matcher | `credentials_gate.jsonl`, `credentials_gate_unicode.jsonl` |
 | `credentials::spans` | units 3 and 4 of `credentials.py`: `_GENERIC_KEYWORD_RE` and `_URI_USERINFO_RE` (built by the engine from their own text and flags), `CredentialMatch`, `_CONTEXT_CHARS`, `_merged_secret_spans`, `secret_spans`, `_redact_all`, `_safe_snippet`, `find_credential_markers` | `credentials_spans.jsonl`, `credentials_spans_unicode.jsonl` |
-| `builder` | `builder.py`'s two pure schema scrubs: `_strip_titles`, `_fold_nullable`; the served surface (`builder::surface`): `INSTRUCTIONS`, the server name, the nine tools `_register_tools` registers with the schemas `_strip_schema_titles` leaves, the `initialize` result with mcp 2.3.0's `_negotiate_initialize`, the empty prompt and resource lists | `builder_schema.jsonl`, `mcp_surface_served.jsonl`, `tool_surface.json` |
+| `builder` | `builder.py`'s two pure schema scrubs: `_strip_titles`, `_fold_nullable`; the served surface (`builder::surface`): `INSTRUCTIONS`, the server name, the five tools `_register_tools` registers with the schemas `_strip_schema_titles` leaves, the `initialize` result with mcp 2.3.0's `_negotiate_initialize`, the empty prompt and resource lists | `builder_schema.jsonl`, `mcp_surface_served.jsonl`, `tool_surface.json` |
 | `jiter` | pydantic-core 2.50.1's `from_json` with its defaults (jiter 0.16.0's `PythonParse`, `Parser`, `NumberAny`, `StringDecoder`, `LinePosition`), as the MCP SDK's streamable HTTP transport reads a request body: the same values (ints of any size, floats to the bit, `NaN` and the infinities, a repeated key in its first place with its last value), the same `ValueError` messages with their byte line and column, the 200 levels below the top value, the 4,300-byte integer part | `jiter.jsonl` |
 | `mcp_call` | the MCP request kernel for the handshake era (`runner.py` `_on_request`, `_on_notify`, `_serialize`, `_negotiate_initialize`; the dispatcher's error data) and the tool call (`_handle_call_tool`, `ToolManager.call_tool`, `Tool.run`, `convert_result`, `_convert_to_content` with pydantic-core's `to_json`, `_Served.call_tool`); the params models, the argument models, the middleware and the tools are arguments | `mcp_call.jsonl`, `mcp_call_platform.jsonl`, the `owner: mcp_call` rows of `mcp_surface_served.jsonl` |
 | `mcp_params` | the params models of the handshake surface (`methods.validate_client_request`, `validate_client_notification`, the `_v2025_11_25` wire models; the handlers' `mcp_types._types` params models and `_negotiate_initialize`) under pydantic-core's lax validation, `FileUrl` over the `url` crate's host rules; `SdkParams` is the kernel's `Params` | `mcp_params.jsonl` (gated on pydantic-core) |
 | `mcp_message` | how the SDK reads one incoming JSON-RPC message: `jsonrpc_message_adapter.validate_python(raw, by_name=False)` (`streamable_http._handle_post_request`) over the four envelope models of `mcp_types.jsonrpc` with pydantic-core 2.50.1's smart union (the most fields set, nested `ErrorData` counted, the first on a tie), `ErrorData.code`'s lax int (`str_as_int`, `clean_int_str`, jiter's `NumberInt`, `float_as_int`) and the `ValidationError` text (`safe_repr`, the 50-byte cut, the URL) | `mcp_message.jsonl` |
 | `mcp_stdio` | the SDK's stdio transport on the wire (`stdio_server`'s reader and writer): stdin's bytes cut into lines as `TextIOWrapper(encoding="utf-8", errors="replace")` reads them (incremental UTF-8 replacement, CPython's held surrogate half, universal newlines, the read that hands each line on), each line through `validate_json` (found to answer as `validate_python(from_json(line))` on every input compared) or dropped without a reply, each outgoing dump framed with `os.linesep` (`frame`, `LINESEP`) | `mcp_stdio.jsonl` |
-| `live`, `startup`, `mcp_serve` | the nine tools bound over a live store (`builder.build_server`, `handlers/`), `cli/serve.py`'s `open_for_serve` and the run at open, and `mcp.run("stdio")`; `memory_write` and `memory_update` to the ENG-408 design | `live_tools.jsonl`, `mcp_args.jsonl` |
+| `live`, `startup`, `mcp_serve` | the five tools bound over a live store (`builder.build_server`, `handlers/`), `cli/serve.py`'s `open_for_serve` and the run at open, and `mcp.run("stdio")`; `memory_write` and `memory_update` to the ENG-408 design | `live_tools.jsonl`, `mcp_args.jsonl` |
 | `claims`, `claim_drift` | units 1 to 3 of `claims.py`: `Claim.render`, `control_character`, `lone_surrogate`, `_IDENT_RE`, `claim_reason_is_indeterminate`, `path_key`, `_component_forms`, `spellings_capped`, `stored_spellings`, `claim_paths`, `_binding_token` (`_DEF_RE`, `_ASSIGN_RE`), `hunk_lines` (`_HUNK_RE`), `_MARK_HASH_RE`, `_header_path`, `_patch_header_path`; `parse_claim`, `parse_claims`, `load_claims`, `claim_is_addressable`, `governed_claim_paths`, `_rhs_repr`, `string_fragment`, `anchors_from_value` (`claims::literal`); `claim_drift`: `_Headers`, `build_binding_index`, `claim_level_drift`, the trait `LiteralLines` for the literal helpers | `claims.jsonl`, `claims_unicode.jsonl`, `claims_python.jsonl`, `claims_literal.jsonl`, `claim_drift.jsonl`, `claim_drift_unicode.jsonl`, `claim_drift_python.jsonl` |
 | `claims::oracle` | unit 4 of `claims.py`, the declare-time oracle: `_resolve_claim_path`, `_occupancy`, `_is_regular_file` and `check_claim`, over `Fs` and `symbols`' path helpers, the parsed module read through the trait `ModuleBindings` | `claims_oracle.jsonl`, `claims_oracle_posix.jsonl` (POSIX only) |
 | `symbols` | unit symcheck of `symbols.py`: the bounds (`_MAX_*`, `_FILE_SUFFIXES`), `SymbolCitation`, `SymbolDriftReport` (`missing`, `__bool__`, `to_dict`), `check_symbol_citations` over citations already parsed, `_tier`, `_live_root`, `_resolve_module`, `_module_bindings`; `ast.parse` and the name walks are a trait (`ModuleNames`); unit symbols-1b (`symbols::extract`): `_SYMBOL_IN_MODULE`, `_SUPPRESSING_PROSE`, `_SUPPRESSION_LOOKBACK`, `extract_symbol_citations`, and `check_symbol_citations` taking a body (`check_body`) | `symbols.jsonl`, `symbols_platform.jsonl`, `symbols_extract.jsonl`, `symbols_extract_unicode.jsonl` |
@@ -20774,7 +20774,7 @@ calls `body_diff`.
 ## The refusals and the bundle of the tool handlers (`_handlers.py`, unit handlers-2a)
 
 `tool_handlers` reproduces the part of `_handlers.py` that is not one of
-the nine served tools. The map, by reference line:
+the served tools. The map, by reference line:
 
 | Function | Lines | What it needs from the machine | Status |
 | --- | --- | --- | --- |
@@ -21612,21 +21612,24 @@ admission.in_project` as `_brief_in_segment` does: the probe, the
 selection, the `recall_suppressed` row of an empty one and
 `_print_brief`, over seven methods `BriefHost` holds at its end (each
 with a body that declines, `not_bound`, for a host that has none).
-`brief_select::select_brief` reproduces `recall._select_brief` over the
-`SelectReads` trait; the daemon's reads are `LiveSelect`, on the
+`brief_select::select_brief` reproduces `brief_select._select_brief` over
+the `SelectReads` trait; the daemon's reads are `LiveSelect`, on the
 worker's reading connection, as the prompt recall's are.
 
 | Function | Reference | Status |
 | --- | --- | --- |
-| `BRIEF_STANDING`, `BRIEF_WORK`, `BRIEF_PROBE_CHARS`, `_SUPPRESSED_NAMED` | `recall.py` 242-259 | built: `brief_select` |
-| `_not_outside` | 391-398 | built: in `select_brief` over `SelectReads::outside_withheld` (`recall_hook::prompt::outside_withheld`, the prompt recall's `outside_input.withheld`) |
-| `_select_brief` | 400-538 | built: `select_brief` |
+| `BRIEF_WORK`, `_SUPPRESSED_NAMED`, `BriefSelection`; `BRIEF_PROBE_CHARS` | `brief_select.py`; `recall.py` | built: `brief_select` |
+| `_live` | `brief_select.py` | built: over `SelectReads::delivered`, `outside_withheld` (`recall_hook::prompt::outside_withheld`, the prompt recall's `outside_input.withheld`) and `in_force` under the rule view or the brief's admission |
+| `_coming_up`, `_merged`, `_values`, `_enough`, `_select_brief` | `brief_select.py` | built: `select_brief` |
+| `brief_layout` | `brief_select.py` | built: over `recall_brief::render` |
 | the probe of `_brief_in_segment` | 1097-1101 | built: `BriefHost::owner_words` (`transcript::owner_words` over `TranscriptReads::path_of`, `Path.expanduser`) |
 | `_note_brief_suppressed` | 1168-1186 | built: `suppressed_payload` and `BriefHost::record_suppressed` (`MembershipStore::record_membership` on the worker's store) |
-| `_print_brief` | 1189-1264 | built: `brief_hook`'s `print_brief` (`disputed_marks`, `BriefHost::claim_brief` on the scope's state, `render_brief`, `redact_query` with `secret_spans`, `BriefHost::rc3_admitted`, the row through `_record_brief`'s fields, `BriefHost::forget` on its raise) |
+| `_print_brief` | 1189-1264 | built: `brief_hook`'s `print_brief` (`disputed_marks`, `brief_layout` without what the segment has shown, `BriefHost::claim_brief` on the scope's state, `Layout::text`, `redact_query` with `secret_spans`, `BriefHost::rc3_admitted`, the row through `_record_brief`'s fields, `BriefHost::forget` on its raise) |
 
-The reads behind `LiveSelect`: `standing::standing_ids` and `in_force`
-over `StandingReads` and the SESSION_BRIEF `AdmissionHandle`;
+The reads behind `LiveSelect`: `rules::rule_ids` and `in_force` over
+`StandingReads`, the caller's `RuleView` and the SESSION_BRIEF
+`AdmissionHandle`; `record_reads::ids_scoped` for the slots' records;
+`lifetimes::lapsed_ids` with `UseReads::renewed_at`;
 `record_reads::light_by_ids_seeded`; `recall_brief::delivered` over the
 `Provenance` of `Call::provenance` (the store's `can_verify`, the
 configuration's `strict_provenance`; None, the reader that verifies no
@@ -21642,10 +21645,10 @@ record's origin and the caller `caller_root` captured.
 
 The outputs and their tiers:
 
-- The SessionStart reply (stdout `In force:` and `Recent:` under the
-  header, ids, chars, rule, event id): T2.
+- The SessionStart reply (stdout, the four lists under the header,
+  ids, chars, rule, event id): T2.
 - The `session_brief` row (`ids`, `chars`, `standing`, `work`,
-  `omitted`, `probe_query`, `ranked_by`, `rc3_admitted`, the membership
+  `values`, `left_out`, `omitted`, `probe_query`, `ranked_by`, `rc3_admitted`, the membership
   fields, the segment the claim answers) and the `recall_suppressed`
   row: T1, signed log payloads.
 - The ids the claim notes as shown in `RecallState`: T3 (a later brief
@@ -21657,7 +21660,7 @@ Decisions:
   reference's `RecallState(agent_id=...)`), which `LiveBrief` keeps as
   `scoped` for the claim, the note of an admitted-nothing row and
   `forget`; the daemon's state is the session's.
-- The standing records are read with `seed_tokens` set to
+- The rules are read with `seed_tokens` set to
   `index_spelled_here()`, as the reference reads them
   (`light_by_ids_seeded`), and every pool's records with it too
   (`SearchPool::seeds`): the index text of each record so read is kept
@@ -21675,8 +21678,8 @@ Decisions:
   refuses it too. The caller is resolved (`brief_head`) before any of
   them takes the store's lock.
 
-`hook_brief_project.jsonl` (POSIX only, about 36 KB) is written by
-`tests/contract/gen_hook_brief_project.py`: 12 cases in a sandboxed
+`hook_brief_project.jsonl` (POSIX only) is written by
+`tests/contract/gen_hook_brief_project.py`: 21 cases in a sandboxed
 world with the checkouts `alpha` and `beta` and the folder `plain`,
 seeds written from a folder with its origin and home, an ambient rule
 and a record answered standing, recent records, a dozen notes past the
@@ -21686,20 +21689,28 @@ its `outside_input` row beside withheld records of another project (the
 `recall_suppressed` row), supersession of a record and of a rule, pending
 pairs on shown records (the marks), a second start of a session (every
 id omitted), a `clear`, a second session, a subagent's starts over its
-own state, telemetry off and another harness. Each call holds the reply
+own state, telemetry off and another harness; whose rules apply where
+(another checkout, no project, a scope that names a project, a
+sub-project), rules by their words alone, one rule in two records, rules
+past the ceiling over three starts, the slots' values, lapsed and renewed
+records, contradicted ones, and one with no opening. Each call holds the reply
 and the log rows of the brief's kinds, ULIDs and stamps as placeholders.
 Tests: `golden_hook_brief_project` (every row over the live tools, with
 `golden_hook_brief_project_not_posix` elsewhere), `hook_brief_project_kills`
-(over scripted reads: standing ids out of the work list and never asked
-of the admission, an unverified store, history, held, outside and open
-contradictions dropped, the newest read four times wider until eight
-fresh records or the end, the probe's hits not counted toward the fill,
-the eight suppressed names and the payload; over a scripted host: the
-probe read only from a transcript, the suppressed row only when
-something was withheld, the omitted ids, the row's keys and the claim's
-segment, the marks, the claim dropped on a row's raise),
+(over scripted reads: rules' ids out of the recent list and never asked
+of the admission, the rules' order, the copy kept of a rule two records
+hold, a slot's value, an unverified store, history, held, outside,
+lapsed and open contradictions dropped, the newest read four times wider
+until eight fresh records that can be shown or the end, the probe's hits
+not counted toward the fill, the eight suppressed names and the payload;
+the layout's items; over a scripted host: the probe read only from a
+transcript, the suppressed row only when something was withheld, the
+omitted ids, a rule with no room counted and not claimed, the row's keys
+and the claim's segment, the marks, the claim dropped on a row's raise),
+`rules_reads_kills` (the reads `rule_ids` and `lapsed_ids` make),
 `hook_brief_project_robustness` (a store refused to its end read in
-linear time, a large store's eight names, lone-surrogate ids and
+linear time, thousands of rules and values merged and laid out in linear
+time, a large store's eight names, lone-surrogate ids and
 megabyte probes; megabyte owner rows, lone surrogates, NUL, rows that
 are not JSON and transcript paths that name no file over a real store).
 
@@ -21751,7 +21762,7 @@ The outputs and their tiers:
 - The settle warning and the raises' texts: T3.
 
 `hook_prompt.jsonl` (POSIX only, about 37 KB) is written by
-`tests/contract/gen_hook_prompt.py`: 14 cases in a sandboxed world with
+`tests/contract/gen_hook_prompt.py`: 16 cases in a sandboxed world with
 a second checkout `beta`, seeded memories written from their folders,
 calls of the real `recall.prompt_recall` over one `RecallState` a case
 (a new one where a call says `fresh`) at the wall clock plus two
@@ -21832,7 +21843,7 @@ Decisions:
   earlier, and no leaf could be cut without leaving the body unbound.
 
 Fixtures: `hook_audit.jsonl` (POSIX only, about 42 KB), written by
-`tests/contract/gen_hook_audit.py`: 13 cases, each a scratch store with
+`tests/contract/gen_hook_audit.py`: 14 cases, each a scratch store with
 seeds written from their folders, events recorded through
 `events.Recorder`, transcripts as JSON lines, and calls of the real
 `hook.audit_transcript` at the wall clock plus two minutes (an empty
@@ -23913,7 +23924,7 @@ unit. The map by function:
 | `settle_unused` | 272-347 | the same, `sessions.joined_sessions`, the recorder it builds | built (unit 1) |
 | `previous_audit_at` | 350-365 | the store's event reads, the clock | built (unit 1) |
 | `review_unanswered` | 466-542 | the same, the recorder, the recall state, `review.find_chain` | built (unit 1) |
-| `_probe_message` | 48-153 | the probe (`audit.probe_for_miss`), the pool without its lapsed memories (`_live_pool`), `store.has_memories`, four settings | built (unit 2, `recall_settle::interrupted`) |
+| `_probe_message` | 48-153 | the probe (`audit.probe_for_miss`), the pool without its lapsed memories (`_live_pool`), `store.has_memories`, four settings | built (unit 2, `recall_settle::interrupted`; `_live_pool` over the store: `recall_settle::live_pool`, `recall_live_pool_kills`) |
 | `settle_interrupted` | 368-463 | the transcript (`interrupted_turns`), `Path.expanduser` and `is_file`, the probe, the store's event read, the recorder it builds, the clock | built (unit 2, `recall_settle::interrupted`) |
 
 Unit 1 also builds `events._event_id_items` and `_event_id_list`
@@ -24387,7 +24398,7 @@ a character like any other.
 | `_SEEN_KINDS`, `_RECALL_HEADER` | 374-381 | nothing | built (`SEEN_KINDS`, `RECALL_HEADER`) |
 | `RecallPointer`, `_annotation`, `_core`, `_one_excerpt`, `_recall_line`, `render_recall_block` | 1268-1380 | Unicode data (`isspace`) | built (`render`) |
 | `recall_admission.summarize`, `disputed_marks` | recall_admission.py 126-160 | Unicode data (`isspace`) | built (`render::summarize`, `render::disputed_marks`) |
-| `_select_brief`, in `brief_select.py` since ENG-408 with `_RuleView`, `rule_text`, `_live`, `_coming_up`, `_merged`, `_values`, `_enough`, `BriefSelection` and `brief_layout` | `brief_select.py` | the store, `rules`, `lifetimes`, `recall_brief`'s selection pieces | not built (its pieces are built, recall_brief-1) |
+| `_select_brief`, in `brief_select.py` since ENG-408 with `_RuleView`, `rule_text`, `_live`, `_coming_up`, `_merged`, `_values`, `_enough`, `BriefSelection` and `brief_layout` | `brief_select.py` | the store, `rules`, `lifetimes`, `recall_brief`'s selection pieces | built (hb_brief2: `brief_select`, `rules::reads`) |
 | `confirm_compaction`, `_attribute_compaction` | 529-710 | the recall state, the store's session read, the transcript (`recall_brief`'s three reads), the caller's capture, the recorder, the clock | built (`compact`) |
 | `session_brief` and the brief's segment and log helpers | 713-1252 | the store, the log, the clock | the first gate and `_caller_resolution`'s answer built (d_hookroutes, hb_recall-1: `recall::turn::brief_head`); the rest not built |
 | `clean_prompt` | 1254-1265 | nothing | built (hb_stop, hb_recall-1) as `owner_probe::probe_text` |
@@ -24484,8 +24495,7 @@ it was the text's length).
   hit it names is held as ``outside_input``, after the provenance gate
   and before the contradiction one. `lapsed_ids` is
   `lifetimes.lapsed_ids` over the heads the probe did not rank: one it
-  names holds its slot as ``lapsed``, after the other gates. Its binding over the log is the
-  `RecallStore` binding's, left with the rest of it. `in_force` is the crate's; ids cross into it as Rust
+  names holds its slot as ``lapsed``, after the other gates. `in_force` is the crate's; ids cross into it as Rust
   strings, so an admitted hit id holding a lone surrogate cannot reach it
   unchanged, and `choose_hits` declines (`ChooseError::NotUnicode`)
   where the reference reads that id's in-force entry (store ids are
@@ -24615,10 +24625,8 @@ naive clock;
 and 10,000 shown ids settled by one confirmation, to linear growth. The
 fakes are `tests/common/recall_compact.rs`.
 
-What is left: `brief_select.py`, whose pieces recall_brief-1 built
-(`_delivered`, `_ranked`, `_ranked_by`, `_suppressed_reason` and
-`brief_text.py`), `rules.py` and `lifetimes.py`, and `session_brief` with
-its helpers (recall-2).
+What is left: `session_brief` with its helpers (recall-2, since built by
+hb_recall-2 and hb_brief2).
 
 ## The session brief's pieces (`recall_brief.py`)
 
@@ -24647,7 +24655,7 @@ implements `recall::compact::TranscriptLeaves` over
 fsdata, and takes `SUBAGENT_WAIT_SECONDS` over from `recall::compact`.
 recall_brief-3 is the orphan notice, a unit of its own: it reads
 `store::create::store_orphans`, `Path.resolve` and `shlex.quote`.
-`brief_select._select_brief` is recall-1's and calls this unit.
+`brief_select::select_brief` (hb_brief2) calls this unit.
 
 ### Unit recall_brief-1, as built (`recall_brief::select`, `recall_brief::render`)
 
@@ -46580,9 +46588,8 @@ the `prompts/list`, `resources/list`, `resources/templates/list` and
 
 - `SERVER_NAME` and `INSTRUCTIONS`: `_Served("bettermemory", ...)` and
   `builder.INSTRUCTIONS`.
-- `TOOLS`: the nine tools in `_register_tools`' order (memory_search,
-  memory_show, memory_write, memory_update, memory_remove, memory_verify,
-  memory_record_use, episode, memory_admin). Each description is
+- `TOOLS`: the five tools in `_register_tools`' order (memory_search,
+  memory_show, memory_write, memory_update, memory_remove). Each description is
   `tool_handlers::descriptions`' constant, never restated. Each schema is
   one compact JSON text constant in the order it is served, parsed by
   `json::loads` into an ordered `PyValue`: the schema pydantic writes
@@ -46670,7 +46677,7 @@ negotiation over hostile requested versions; a product version carried
 as given, surrounding spaces included).
 
 The finding above (an object held under `default`, `enum` or `const`
-loses its `title`) does not reach the nine served schemas: every
+loses its `title`) does not reach the five served schemas: every
 `default` there is a bool or a string, every `enum` a list of strings,
 and none has a `const`.
 
@@ -53221,10 +53228,10 @@ Tests: `golden_handler_update_edit`, `handler_update_edit_kills`,
 
 None.
 
-## The nine tools over a live store (`live`, `startup`, `mcp_serve`)
+## The five tools over a live store (`live`, `startup`, `mcp_serve`)
 
 `live::LiveTools` is the kernel's `Tools` as `builder.build_server`
-composes it: it answers the nine tools over a store, a config and a git
+composes it: it answers the five tools over a store, a config and a git
 checkout, and may be called from several threads. `live::Call` is one
 request's state, and the bodies in `handlers` and `live` run over it.
 `startup::open_for_serve` opens the store a user's own settings name, and
@@ -53234,12 +53241,20 @@ request's state, and the bodies in `handlers` and `live` run over it.
 | --- | --- | --- |
 | `memory_search` | `handlers/search.py` | `live::search` over `handlers::search_request` |
 | `memory_show` | `handlers/show.py` | `live::show` over `handlers::show` |
-| `memory_verify` | `handlers/verify.py` | `live::verify` over `handlers::verify::steps` |
 | `memory_write` | `handlers/write.py`, `capture.py` | `live::write`, `live::guard`, `live::capture` (ENG-408) |
-| `memory_update` | `handlers/update.py` | `live::update`, `live::guard` (ENG-408) |
+| `memory_update` | `handlers/update.py` | `live::update`, `live::guard` (ENG-408); `verified=True` in `live::verify` over `handlers::verify::confirm` |
 | `memory_remove` | `handlers/remove.py` | `handlers::remove` |
+
+No client is served the bodies of the four tools 9.0.0 took away
+(`tests/_unserved.py`). They stay for the command line's port and are
+reached by `LiveTools::upkeep` (`live::upkeep`), which checks no argument's
+type:
+
+| body | reference | where |
+| --- | --- | --- |
+| `memory_verify` | `handlers/verify.py` | `live::verify` over `handlers::verify::steps` |
 | `memory_record_use` | `handlers/record_use.py` | `handlers::record_use` |
-| `memory_admin` | `handlers/admin.py` and the module of each action | `handlers::admin`; `health` in `live::health`, `relations` in `handlers::capture_relations` |
+| `memory_admin` | `handlers/admin.py` and the module of each action | `handlers::admin`; `health` in `live::health` |
 | `episode` | `episode.py`, `episode_write.py`, `episode_handoff.py`, `Membership.handoff` | `handlers::episode`, `handlers::episode_handoff`, `membership::handoff` |
 
 A process with workers of its own gives each a store of the tools' file
@@ -53283,42 +53298,21 @@ Differences by design (ENG-408, one call per write):
   has one holder, and of two rules at odds one is refused. In the
   reference six such writes left six records.
   `live_tools_robustness.rs` pins it, with hostile input to every tool.
-- A capture's write leaves no relation pending. The `relations` action
-  answers those of an open batch the reference wrote.
+- A capture's write leaves no relation pending.
+- In a store that is open for reading only, a repeat is answered as one;
+  the reference refuses it for the store, as it does any other write.
 
-Open for the Python side of ENG-408 (seen in a real Claude Code session on
-this build, 2026-12-23; its report is `trial/report.md` on
-`claude/v9-trial`):
+What the reference's settlement reads since it takes one call
+(`handlers/write_settle.py`, `opposition.py`) and this build does not yet:
 
-- A contradiction answered as `duplicate`. `DedupActiveGate` runs before
-  the relation is settled, so a body that differs from a stored one in the
-  value alone is refused as its repeat, and `_corroborate_duplicate` counts
-  it as support. Two examples, both run against `memory_write` in Python,
-  each second write answered `duplicate`, `corroborations: 1`:
-  - "Lanternfish release notes are always written in British English.", then
-    the same with "American";
-  - "The Lanternfish gateway listens on port 8443 behind the proxy.", then
-    the same with "9443".
-
-  Here `live::write::Writing::find_similar` asks the cue code which hits
-  the body replaces or disagrees with. A standing one is no hit, so the
-  settlement refuses the write (`refused_standing`) and quotes it. Another
-  one stays a hit, with no corroboration and a hint of its own. Pinned by
-  `a_write_that_reads_like_the_rule_it_changes_is_refused_as_any_other` and
-  `a_repeat_with_another_value_is_not_counted_as_a_repeat`.
-- The same memory sent by several callers at once (six threads, each with
-  its own store object over one directory) is stored once for each. Reads,
-  gates and commit are not one transaction in `memory_write`. The rule
-  check has the same gap.
-- Two descriptions. The session spent its one needless call because
-  `memory_write` says the scores "may go with the first call", and neither
-  where they go nor their range. Proposed, in place of its last sentence:
-  "Send review={unsafe, secret, standing} with every write, each a
-  probability from 0 to 1; a rule for later sessions has a high standing."
-  `memory_update` does not mention `said`. Proposed, added at its end:
-  "`said`: the user's own words, needed to change a standing rule." The
-  fixtures pin this build's descriptions to Python's, so Python's change
-  first.
+- `opposing_clause`: two texts that deny each other with no value between
+  them ("Always sign commits", "Never sign commits").
+- `read_alike`: a memory of another project, or one that another replaced,
+  is no repeat. Here it still refuses the write as `duplicate`, and `force`
+  passes it.
+- The refusal of a rule that would take stored memories out of force
+  without the user's words (`STANDING_WRITE_HINT`), and what
+  `review.relation` answers `unrelated` of a rule.
 
 Details a reader would not guess:
 

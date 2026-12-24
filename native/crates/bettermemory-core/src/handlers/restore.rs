@@ -29,8 +29,8 @@ use crate::verify_anchoring::detect::DriftError;
 /// `_TRUST_STRIPPED_HINT`.
 const TRUST_STRIPPED_HINT: &str = "The record came back without the trust it could not prove: the \
 listed claims the origin tree now contradicts and the attested paths that no longer exist were \
-dropped, and the verification stamp cleared with them. memory_update the body where it drifted, \
-then memory_verify with fresh claims and attestations.";
+dropped, and the verification stamp cleared with them. memory_update the body where it drifted; \
+where it holds, memory_update(id, verified=True).";
 
 /// `TrustStrip`: what a restore leaves behind.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

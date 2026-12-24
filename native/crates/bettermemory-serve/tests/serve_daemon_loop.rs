@@ -239,7 +239,7 @@ fn the_daemon_serves_its_store_and_stops_in_order() {
         (status, body.as_str()),
         (
             200,
-            r#"{"stdout":"","surface":"session_brief","ids":[],"chars":0,"rule":"rs-v8","event_id":null}"#
+            r#"{"stdout":"","surface":"session_brief","ids":[],"chars":0,"rule":"rs-v9","event_id":null}"#
         )
     );
 

@@ -54,6 +54,7 @@
 {"script":"contradictions","sql":["UPDATE log SET mac = 'm33' WHERE seq = 33",[]]}
 {"args":{"ids":["t"]},"call":"contradicted_at","out":"[[\"t\", \"2026-02-04T00:00:00+00:00\"]]","read":null,"script":"contradictions"}
 {"args":{"ids":["a"]},"call":"contradicted_at","out":"[]","read":null,"script":"empty"}
+{"args":{"ids":["a"]},"call":"renewed_at","out":"[]","read":null,"script":"empty"}
 {"args":{"since":"2026-01-01T00:00:00+00:00"},"call":"negative_uses","out":"[]","read":null,"script":"empty"}
 {"args":{"since":"0001-01-01T00:00:00+01:00"},"call":"negative_uses","out":"[]","read":null,"script":"empty"}
 {"args":{},"call":"pending_conflict_pairs","out":"[]","read":null,"script":"empty"}
@@ -161,3 +162,36 @@
 {"script":"seq_not_integer","sql":["UPDATE log SET seq = 1e999 WHERE mac = 'm2'",[]]}
 {"args":{"ids":["a","b"]},"call":"contradicted_at","out":null,"raise":"OverflowError","read":null,"script":"seq_not_integer"}
 {"args":{"since":"2026-01-01T00:00:00+00:00"},"call":"negative_uses","out":null,"raise":"OverflowError","read":null,"script":"seq_not_integer"}
+{"script":"renewals","sql":["INSERT INTO log (seq, ts, session, kind, payload, prev_mac, mac) VALUES (?, ?, ?, ?, ?, 'p', ?)",[["i",1],["s","2026-01-01T00:00:00Z"],["s","s1"],["s","show"],["s","{\"id\": \"a\", \"session\": \"s\"}"],["s","m1"]]]}
+{"script":"renewals","sql":["INSERT INTO log (seq, ts, session, kind, payload, prev_mac, mac) VALUES (?, ?, ?, ?, ?, 'p', ?)",[["i",2],["s","2026-01-03T00:00:00Z"],["s","s1"],["s","use"],["s","{\"outcome\": \"applied\", \"ids\": [\"b\", \"a\"]}"],["s","m2"]]]}
+{"script":"renewals","sql":["INSERT INTO log (seq, ts, session, kind, payload, prev_mac, mac) VALUES (?, ?, ?, ?, ?, 'p', ?)",[["i",3],["s","2026-01-02T00:00:00Z"],["s","s1"],["s","show"],["s","{\"id\": \"a\"}"],["s","m3"]]]}
+{"script":"renewals","sql":["INSERT INTO log (seq, ts, session, kind, payload, prev_mac, mac) VALUES (?, ?, ?, ?, ?, 'p', ?)",[["i",4],["s","2026-01-04T00:00:00Z"],["s","s1"],["s","use"],["s","{\"outcome\": \"corrected\", \"ids\": [\"c\"]}"],["s","m4"]]]}
+{"script":"renewals","sql":["INSERT INTO log (seq, ts, session, kind, payload, prev_mac, mac) VALUES (?, ?, ?, ?, ?, 'p', ?)",[["i",5],["s","2026-01-05T00:00:00Z"],["s","s1"],["s","use"],["s","{\"outcome\": \"applied\", \"ids\": [\"b\", \"d\"], \"auto\": true}"],["s","m5"]]]}
+{"script":"renewals","sql":["INSERT INTO log (seq, ts, session, kind, payload, prev_mac, mac) VALUES (?, ?, ?, ?, ?, 'p', ?)",[["i",6],["s","2026-01-05T00:00:00Z"],["s","s1"],["s","use"],["s","{\"outcome\": \"applied\", \"ids\": [\"e\"], \"auto\": false}"],["s","m6"]]]}
+{"script":"renewals","sql":["INSERT INTO log (seq, ts, session, kind, payload, prev_mac, mac) VALUES (?, ?, ?, ?, ?, 'p', ?)",[["i",7],["s","2026-01-05T00:00:00Z"],["s","s1"],["s","use"],["s","{\"outcome\": \"applied\", \"ids\": [\"f\"], \"auto\": 1}"],["s","m7"]]]}
+{"script":"renewals","sql":["INSERT INTO log (seq, ts, session, kind, payload, prev_mac, mac) VALUES (?, ?, ?, ?, ?, 'p', ?)",[["i",8],["s","2026-01-06T00:00:00Z"],["s","s1"],["s","use"],["s","{\"outcome\": \"ignored\", \"ids\": [\"c\", \"g\"]}"],["s","m8"]]]}
+{"script":"renewals","sql":["INSERT INTO log (seq, ts, session, kind, payload, prev_mac, mac) VALUES (?, ?, ?, ?, ?, 'p', ?)",[["i",9],["s","2026-01-06T00:00:00Z"],["s","s1"],["s","use"],["s","{\"outcome\": \"contradicted\", \"ids\": [\"g\"]}"],["s","m9"]]]}
+{"script":"renewals","sql":["INSERT INTO log (seq, ts, session, kind, payload, prev_mac, mac) VALUES (?, ?, ?, ?, ?, 'p', ?)",[["i",10],["s","2026-01-06T00:00:00Z"],["s","s1"],["s","recall"],["s","{\"id\": \"g\"}"],["s","m10"]]]}
+{"script":"renewals","sql":["INSERT INTO log (seq, ts, session, kind, payload, prev_mac, mac) VALUES (?, ?, ?, ?, ?, 'p', ?)",[["i",11],["s","2026-01-07T00:00:00Z"],["s","s1"],["s","use"],["s","{\"outcome\": \"applied\", \"ids\": [], \"memory_ids\": [\"h\"]}"],["s","m11"]]]}
+{"script":"renewals","sql":["INSERT INTO log (seq, ts, session, kind, payload, prev_mac, mac) VALUES (?, ?, ?, ?, ?, 'p', ?)",[["i",12],["s","2026-01-07T00:00:00Z"],["s","s1"],["s","show"],["s","{\"id\": \"i\", \"outcome\": \"applied\", \"ids\": [\"j\"]}"],["s","m12"]]]}
+{"script":"renewals","sql":["INSERT INTO log (seq, ts, session, kind, payload, prev_mac, mac) VALUES (?, ?, ?, ?, ?, 'p', ?)",[["i",13],["s","2026-01-07T00:00:00Z"],["s","s1"],["s","show"],["s","{\"id\": [\"k\"]}"],["s","m13"]]]}
+{"script":"renewals","sql":["INSERT INTO log (seq, ts, session, kind, payload, prev_mac, mac) VALUES (?, ?, ?, ?, ?, 'p', ?)",[["i",14],["s","2026-01-07T00:00:00Z"],["s","s1"],["s","use"],["s","{\"outcome\": \"applied\", \"ids\": \"l\"}"],["s","m14"]]]}
+{"script":"renewals","sql":["INSERT INTO log (seq, ts, session, kind, payload, prev_mac, mac) VALUES (?, ?, ?, ?, ?, 'p', ?)",[["i",15],["s","2026-01-07T00:00:00Z"],["s","s1"],["s","show"],["s","{\"id\": \"m\", \"outcome\": null}"],["s","m15"]]]}
+{"script":"renewals","sql":["INSERT INTO log (seq, ts, session, kind, payload, prev_mac, mac) VALUES (?, ?, ?, ?, ?, 'p', ?)",[["i",16],["s","2026-01-07T00:00:00Z"],["s","s1"],["s","show"],["s","[1]"],["s","m16"]]]}
+{"script":"renewals","sql":["INSERT INTO log (seq, ts, session, kind, payload, prev_mac, mac) VALUES (?, ?, ?, ?, ?, 'p', ?)",[["i",17],["s","2026-01-07T00:00:00Z"],["s","s1"],["s","show"],["s","not json"],["s","m17"]]]}
+{"script":"renewals","sql":["INSERT INTO log (seq, ts, session, kind, payload, prev_mac, mac) VALUES (?, ?, ?, ?, ?, 'p', ?)",[["i",18],["s","no stamp"],["s","s1"],["s","show"],["s","{\"id\": \"n\"}"],["s","m18"]]]}
+{"script":"renewals","sql":["INSERT INTO log (seq, ts, session, kind, payload, prev_mac, mac) VALUES (?, ?, ?, ?, ?, 'p', ?)",[["i",19],["s","2026-01-07T01:00:00+02:00"],["s","s1"],["s","show"],["s","{\"id\": \"h\"}"],["s","m19"]]]}
+{"script":"renewals","sql":["INSERT INTO log (seq, ts, session, kind, payload, prev_mac, mac) VALUES (?, ?, ?, ?, ?, 'p', ?)",[["i",20],["s","2026-01-07T00:00:00Z"],["s","s1"],["s","show"],["s","{}"],["s","m20"]]]}
+{"args":{"ids":[]},"call":"renewed_at","out":"[]","read":null,"script":"renewals"}
+{"args":{"ids":["a","b","c","d","e","f","g","h","i","j","k","l","m","n"]},"call":"renewed_at","out":"[[\"a\", \"2026-01-03T00:00:00+00:00\"], [\"b\", \"2026-01-03T00:00:00+00:00\"], [\"c\", \"2026-01-04T00:00:00+00:00\"], [\"e\", \"2026-01-05T00:00:00+00:00\"], [\"f\", \"2026-01-05T00:00:00+00:00\"], [\"h\", \"2026-01-07T00:00:00+00:00\"], [\"j\", \"2026-01-07T00:00:00+00:00\"]]","read":{"after":0,"rows":15},"script":"renewals"}
+{"args":{"ids":["a","a","absent"]},"call":"renewed_at","out":"[[\"a\", \"2026-01-03T00:00:00+00:00\"]]","read":null,"script":"renewals"}
+{"args":{"ids":["g","a"]},"call":"contradicted_at","out":"[[\"g\", \"2026-01-06T00:00:00+00:00\"]]","read":{"after":0,"rows":1},"script":"renewals"}
+{"args":{"ids":["g","a"]},"call":"renewed_at","out":"[[\"a\", \"2026-01-03T00:00:00+00:00\"]]","read":null,"script":"renewals"}
+{"script":"renewals","sql":["INSERT INTO log (seq, ts, session, kind, payload, prev_mac, mac) VALUES (?, ?, ?, ?, ?, 'p', ?)",[["i",21],["s","2026-02-01T00:00:00Z"],["s","s1"],["s","show"],["s","{\"id\": \"g\"}"],["s","m21"]]]}
+{"args":{"ids":["g","a"]},"call":"renewed_at","out":"[[\"a\", \"2026-01-03T00:00:00+00:00\"], [\"g\", \"2026-02-01T00:00:00+00:00\"]]","read":{"after":20,"rows":1},"script":"renewals"}
+{"script":"renewals","sql":["UPDATE log SET mac = 'replaced' WHERE seq = 21",[]]}
+{"args":{"ids":["g"]},"call":"renewed_at","out":"[[\"g\", \"2026-02-01T00:00:00+00:00\"]]","read":{"after":0,"rows":16},"script":"renewals"}
+{"args":{"ids":["g"]},"call":"contradicted_at","out":"[[\"g\", \"2026-01-06T00:00:00+00:00\"]]","read":{"after":20,"rows":0},"script":"renewals"}
+{"script":"renewals","sql":["UPDATE log SET payload = CAST(X'ff' AS TEXT) WHERE seq = 21",[]]}
+{"script":"renewals","sql":["UPDATE log SET mac = 'again' WHERE seq = 21",[]]}
+{"args":{"ids":["g","a"]},"call":"renewed_at","out":"[[\"a\", \"2026-01-03T00:00:00+00:00\"]]","read":{"after":0,"rows":15},"script":"renewals"}

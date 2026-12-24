@@ -11,9 +11,11 @@ settings the case changes, by section and key), the worker's store, one
 over a new one from there on), ``posted`` as `daemon._posted` keeps it.
 
 ``seeds`` are written first, in order, from the folder each names
-(``at``): `Store.write` of the ``content`` and ``scopes``, with the
-origin `_handlers.capture_origin` captures there and the home the
-caller's resolution gives. Seed N's id is ``<ulid:N>``. ``events`` are
+(``at``), as `gen_hook_brief_project` writes its own: `Store.write` of
+the ``content`` and ``scopes``, with the origin
+`_handlers.capture_origin` captures there and the home the caller's
+resolution gives, and the ``source`` and ``days`` where a seed has them.
+Seed N's id is ``<ulid:N>``. ``events`` are
 then recorded in order, each through `events.Recorder(store=,
 session_id=, enabled=True, worktree_root=)` with the folder ``at`` as the
 worktree root and the fields given (``<ulid:N>`` in a field is seed N's
@@ -49,16 +51,16 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from bettermemory import _handlers, hook, identity
+from bettermemory import hook, identity
 from bettermemory._location_probe import probe
 from bettermemory.config import Config, StorageConfig
 from bettermemory.events import Recorder
-from bettermemory.handlers._shared import caller_anchoring
 from bettermemory.recall_state import RecallState
 from bettermemory.store import Store
 
 from ._common import jsonl
 from ._sandbox import world
+from .gen_hook_brief_project import _seeded
 
 #: The seconds past the wall clock the hook's clock reads, so the seeds
 #: stand past the probe's creation shield (60 s).
@@ -86,8 +88,10 @@ _QUOTED = (
 )
 
 
-def _seed(content: str, scopes: list[str], at: str = "alpha") -> dict[str, Any]:
-    return {"content": content, "scopes": scopes, "at": at}
+def _seed(
+    content: str, scopes: list[str], at: str = "alpha", **more: Any
+) -> dict[str, Any]:
+    return {"content": content, "scopes": scopes, "at": at, **more}
 
 
 #: Two seeds written outside any project and one in ``alpha``: the probe's
@@ -210,6 +214,25 @@ _CASES: list[dict[str, Any]] = [
         "transcripts": {"t": _turn(_P)},
         "calls": [_call(cwd="plain")],
     },
+    {
+        # A fact past its lifetime is no hit, in the turn audited and in
+        # the interrupted one before it.
+        "case": "lapsed",
+        "seeds": [
+            _seed(**_MAKE[0], at="plain", days=91, source="inferred"),
+            _seed(**_MAKE[1], at="plain", days=80, source="inferred"),
+            _seed(**_MAKE[2], days=91, source="inferred"),
+        ],
+        "transcripts": {
+            "t": [
+                _row("user", "how are Makefile recipes indented", 900, prompt_id="p0"),
+                _row("assistant", "Looking.", 890, prompt_id="p0"),
+                _row("user", "[Request interrupted by user]", 880, prompt_id="p0"),
+                *_turn(_P, prompt_id="p1"),
+            ]
+        },
+        "calls": [_call(prompt_id="p1")],
+    },
 ]
 
 
@@ -268,18 +291,6 @@ def _rows(store: Store, after: int) -> list[tuple[str, str, str]]:
 def _last(store: Store) -> int:
     row = store._conn.execute("SELECT COALESCE(MAX(seq), 0) FROM log").fetchone()
     return int(row[0])
-
-
-def _seeded(w: Any, store: Store, cfg: Config, seed: dict[str, Any]) -> str:
-    os.chdir(w.root / seed["at"])
-    origin = _handlers.capture_origin()
-    _, caller = caller_anchoring(store, cfg)
-    return store.write(
-        content=seed["content"],
-        scopes=seed["scopes"],
-        origin=origin,
-        home=caller.home(),
-    ).id
 
 
 def _transcript(path: Path, rows: list[dict[str, Any]], wall: datetime) -> None:
@@ -368,7 +379,7 @@ def _case(case: dict[str, Any]) -> dict[str, Any]:
         try:
             cfg = _config(w, case.get("config", {}))
             for seed in case.get("seeds", []):
-                names.seen.append(_seeded(w, store, cfg, seed))
+                names.seen.append(_seeded(w, store, cfg, seed, names.seen))
             for event in case.get("events", []):
                 recorder = Recorder(
                     store=store,

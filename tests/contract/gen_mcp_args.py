@@ -1,4 +1,4 @@
-"""Fixture: the nine tools' argument models, as `tools/call` meets them.
+"""Fixture: the five tools' argument models, as `tools/call` meets them.
 
 One file, ``mcp_args.jsonl``, one JSON object per line, keys sorted,
 ASCII; gated on pydantic-core (``PYDANTIC_GATED``), whose lax validation
@@ -36,10 +36,6 @@ BASE: dict[str, dict[str, Any]] = {
     "memory_write": {"content": "c", "scopes": ["a"]},
     "memory_update": {"id": "x"},
     "memory_remove": {"id": "x"},
-    "memory_verify": {"id": "x"},
-    "memory_record_use": {"memory_ids": ["x"], "outcome": "ignored"},
-    "episode": {"action": "write"},
-    "memory_admin": {"action": "health"},
 }
 
 PALETTE: list[Any] = [
@@ -64,8 +60,8 @@ def _cases() -> list[tuple[str, Any]]:
         ("memory_search", {"mode": 1, "scopes": [1, "a", None], "expand_top": 9}),
         ("memory_write", {"scopes": '["a"]'}),
         ("memory_write", {"content": "c", "scopes": "a, b", "review": "null"}),
-        ("memory_verify", {"path_mode": "x", "id": 1}),
-        ("memory_admin", {"action": "nothing", "standing": '{"a": 1}'}),
+        ("memory_update", {"id": "x", "verified": "yes", "content": 1}),
+        ("memory_update", {"id": "x", "verified": "perhaps"}),
     ]
 
 

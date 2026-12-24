@@ -324,24 +324,10 @@ impl AdmissionHandle {
         recorded: Option<&[u32]>,
     ) -> Result<bool, ModelError> {
         let global = cps(GLOBAL);
-        let Some(m) = self
-            .model
-            .as_ref()
-            .filter(|_| recorded == Some(&global[..]))
-        else {
-            return self.admits_project(recorded);
-        };
-        let known = self.homes.borrow().named.get(scopes).cloned();
-        let named = match known {
-            Some(n) => n,
-            None => {
-                let n = m.projects().named(scopes)?;
-                self.homes
-                    .borrow_mut()
-                    .named
-                    .insert(scopes.to_vec(), n.clone());
-                n
-            }
+        let named = if recorded == Some(&global[..]) {
+            self.names(scopes)?
+        } else {
+            Vec::new()
         };
         if named.is_empty() {
             return self.admits_project(recorded);
@@ -349,6 +335,33 @@ impl AdmissionHandle {
         let mut home = self.project_home(&global)?;
         home.named = named;
         Ok(self.admits(Some(&home)))
+    }
+
+    /// `_names(scopes)`: the projects `scopes` name, read once.
+    fn names(&self, scopes: &[PyStr]) -> Result<Vec<Val>, ModelError> {
+        let Some(m) = &self.model else {
+            return Ok(Vec::new());
+        };
+        if let Some(known) = self.homes.borrow().named.get(scopes) {
+            return Ok(known.clone());
+        }
+        let named = m.projects().named(scopes)?;
+        self.homes
+            .borrow_mut()
+            .named
+            .insert(scopes.to_vec(), named.clone());
+        Ok(named)
+    }
+
+    /// `row_relation(scopes, recorded)`: the relation of a record with
+    /// `scopes` whose homes row names `recorded`, read as `admits_row`
+    /// reads it.
+    pub fn row_relation(&self, scopes: &[PyStr], recorded: &[u32]) -> Result<Relation, ModelError> {
+        let mut home = self.project_home(recorded)?;
+        if recorded == &cps(GLOBAL)[..] {
+            home.named = self.names(scopes)?;
+        }
+        Ok(self.relation(Some(&home)))
     }
 
     /// `admits_id(record_id)`.

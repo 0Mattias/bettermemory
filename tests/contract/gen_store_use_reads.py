@@ -2,15 +2,15 @@
 (``store_use_reads.jsonl``, ``store_use_reads_naive.jsonl``).
 
 The native build ports `pending_conflict_pairs`, `contradicted_at`,
-`_contradictions` and `negative_uses` of ``store_index.py``
+`renewed_at`, `_newest_stamps` and `negative_uses` of ``store_index.py``
 (``native/``, `use_reads`) and is held to these files.
 
 The first line holds the DDL every script starts from: the ``log`` table
 with its four indexes, as `gen_store_event_reads` writes it, and a bare
 ``conflicts`` table. A script is a sequence of lines over ONE object
 holding one connection, so the per-store memo the reference keeps on
-that object (``_contradicted_held``, ``_negative_held``) carries from
-call to call:
+that object (``_contradicted_held``, ``_renewed_held``,
+``_negative_held``) carries from call to call:
 
 - ``{"script": name, "sql": [statement, params]}`` runs a statement on
   the connection (parameters tagged ``i``, ``s``, ``b`` as
@@ -22,7 +22,7 @@ call to call:
   read from: ``{"after": seq, "rows": fetched}``, or null when no row
   was read).
 
-`contradicted_at` answers a dict whose keys come from a set of ``str``,
+`contradicted_at` and `renewed_at` answer a dict whose keys come from a set of ``str``,
 so its order follows ``PYTHONHASHSEED``: ``out`` holds its items sorted,
 each ``[id, isoformat]``. `negative_uses` answers events, written as
 `json.dumps` writes them. `pending_conflict_pairs` answers its triples as
@@ -256,11 +256,81 @@ def _scripts() -> list[Script]:
             ["contradicted_at", ["t"]],
         ],
     )
+    renewed_rows = [
+        _row(1, "2026-01-01T00:00:00Z", {"id": "a", "session": "s"}, kind="show"),
+        _row(2, "2026-01-03T00:00:00Z", {"outcome": "applied", "ids": ["b", "a"]}),
+        _row(3, "2026-01-02T00:00:00Z", {"id": "a"}, kind="show"),
+        _row(4, "2026-01-04T00:00:00Z", {"outcome": "corrected", "ids": ["c"]}),
+        # What the server settled by itself renews nothing; a flag that is
+        # not `true` is not that.
+        _row(
+            5,
+            "2026-01-05T00:00:00Z",
+            {"outcome": "applied", "ids": ["b", "d"], "auto": True},
+        ),
+        _row(
+            6,
+            "2026-01-05T00:00:00Z",
+            {"outcome": "applied", "ids": ["e"], "auto": False},
+        ),
+        _row(
+            7, "2026-01-05T00:00:00Z", {"outcome": "applied", "ids": ["f"], "auto": 1}
+        ),
+        _row(8, "2026-01-06T00:00:00Z", {"outcome": "ignored", "ids": ["c", "g"]}),
+        _row(9, "2026-01-06T00:00:00Z", {"outcome": "contradicted", "ids": ["g"]}),
+        _row(10, "2026-01-06T00:00:00Z", {"id": "g"}, kind="recall"),
+        # `ids` that hold nothing give their place to `memory_ids`.
+        _row(
+            11,
+            "2026-01-07T00:00:00Z",
+            {"outcome": "applied", "ids": [], "memory_ids": ["h"]},
+        ),
+        # A show is read by its outcome where it holds one.
+        _row(
+            12,
+            "2026-01-07T00:00:00Z",
+            {"id": "i", "outcome": "applied", "ids": ["j"]},
+            kind="show",
+        ),
+        _row(13, "2026-01-07T00:00:00Z", {"id": ["k"]}, kind="show"),
+        _row(14, "2026-01-07T00:00:00Z", {"outcome": "applied", "ids": "l"}),
+        _row(15, "2026-01-07T00:00:00Z", {"id": "m", "outcome": None}, kind="show"),
+        _row(16, "2026-01-07T00:00:00Z", "[1]", kind="show"),
+        _row(17, "2026-01-07T00:00:00Z", "not json", kind="show"),
+        _row(18, "no stamp", {"id": "n"}, kind="show"),
+        _row(19, "2026-01-07T01:00:00+02:00", {"id": "h"}, kind="show"),
+        _row(20, "2026-01-07T00:00:00Z", {}, kind="show"),
+    ]
+    asked = list("abcdefghijklmn")
+    renewed: Script = (
+        "renewals",
+        renewed_rows,
+        [
+            ["renewed_at", []],
+            ["renewed_at", asked],
+            # The memo answers, and it is not the contradictions' own.
+            ["renewed_at", ["a", "a", "absent"]],
+            ["contradicted_at", ["g", "a"]],
+            ["renewed_at", ["g", "a"]],
+            [
+                "sql",
+                *_row(21, "2026-02-01T00:00:00Z", {"id": "g"}, kind="show"),
+            ],
+            ["renewed_at", ["g", "a"]],
+            ["sql", "UPDATE log SET mac = 'replaced' WHERE seq = 21", []],
+            ["renewed_at", ["g"]],
+            ["contradicted_at", ["g"]],
+            ["sql", f"UPDATE log SET payload = {bad} WHERE seq = 21", []],
+            ["sql", "UPDATE log SET mac = 'again' WHERE seq = 21", []],
+            ["renewed_at", ["g", "a"]],
+        ],
+    )
     empty: Script = (
         "empty",
         [],
         [
             ["contradicted_at", ["a"]],
+            ["renewed_at", ["a"]],
             ["negative_uses", "2026-01-01T00:00:00+00:00"],
             ["negative_uses", "0001-01-01T00:00:00+01:00"],
             ["pending_conflict_pairs"],
@@ -458,7 +528,7 @@ def _scripts() -> list[Script]:
             *head_steps,
         ],
     )
-    return [contradicted, empty, negative, conflicts, bounds, not_integer]
+    return [contradicted, empty, negative, conflicts, bounds, not_integer, renewed]
 
 
 class _Counting:
@@ -505,8 +575,8 @@ def _text(s: str) -> Any:
 
 
 def _answer(store: Store, step: list[Any]) -> Any:
-    if step[0] == "contradicted_at":
-        answer = store_index.contradicted_at(store, step[1])
+    if step[0] in ("contradicted_at", "renewed_at"):
+        answer = getattr(store_index, step[0])(store, step[1])
         return sorted([k, v.isoformat()] for k, v in answer.items())
     if step[0] == "negative_uses":
         return store_index.negative_uses(store, datetime.fromisoformat(step[1]))
@@ -552,7 +622,7 @@ def _script_lines(
 
 
 def _call_args(step: list[Any]) -> dict[str, Any]:
-    if step[0] == "contradicted_at":
+    if step[0] in ("contradicted_at", "renewed_at"):
         return {"ids": [_text(i) for i in step[1]]}
     if step[0] == "negative_uses":
         return {"since": step[1]}

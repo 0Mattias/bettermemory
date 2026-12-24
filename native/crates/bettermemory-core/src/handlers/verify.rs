@@ -22,6 +22,7 @@
 
 pub mod bound;
 pub mod checks;
+pub mod confirm;
 pub mod handler;
 pub mod respond;
 pub mod stamp;

@@ -9,6 +9,7 @@ use crate::events::HARNESS_SESSION_FIELD;
 use crate::git_read_budget::Scope;
 use crate::handler_checks::{validate_content_size, validate_scope, validate_scope_count};
 use crate::live::fault::Fault;
+use crate::live::upkeep;
 use crate::live::{dict, failure, flag, int_setting, spelled, text, text_list, texts, Call};
 use crate::mcp_args::{render, Line};
 use crate::pyvalue::{repr_str, PyStr, PyValue};
@@ -18,7 +19,6 @@ use crate::store::bulk::Bulk;
 use crate::store::journal::DEFAULT_EPISODE_TTL_DAYS;
 use crate::store::reads::error_code_name;
 use crate::store::tables::EpisodeArgs;
-use crate::tool_handlers::forwarders;
 use crate::tool_handlers::Failure;
 use crate::unicode::{cps, py_strip};
 use crate::write_gates::control_token_to_dict;
@@ -39,7 +39,7 @@ opening the field or a line after a blank line: quote the line (`> Human: ...`) 
 speaker another way. Then write the episode again.";
 
 /// `episode(deps, action, ...)`.
-pub fn episode(call: Call<'_>, args: &forwarders::EpisodeArgs) -> Result<PyValue, Failure> {
+pub fn episode(call: Call<'_>, args: &upkeep::EpisodeArgs) -> Result<PyValue, Failure> {
     let action = text(&args.action).cloned().unwrap_or_default();
     match spelled(&action).as_str() {
         "write" => match text(&args.body) {
@@ -186,7 +186,7 @@ fn invalid(given: &EpisodeArgs) -> Option<PyStr> {
 /// `episode_write(deps, body, ...)`.
 fn episode_write(
     call: Call<'_>,
-    args: &forwarders::EpisodeArgs,
+    args: &upkeep::EpisodeArgs,
     body: &PyStr,
 ) -> Result<PyValue, Failure> {
     let state = call.state();

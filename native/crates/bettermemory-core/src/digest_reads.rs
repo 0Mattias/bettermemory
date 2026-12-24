@@ -2,9 +2,9 @@
 //! 743-911): the digest's token sets of named records
 //! (`digest_tokens_of`), the active records' scope groups
 //! (`digest_scope_groups`), the ambient and the unanswered ids
-//! (`digest_ambient_ids`, `digest_unanswered_ids`), the light records a
-//! similar hit is built from (`LightRecord`, `light_records`), the active
-//! bodies of named records (`bodies_of`), and the one memo of answers per
+//! (`digest_ambient_ids`, `digest_unanswered_ids`, the latter's body
+//! shas: `digest_unanswered_shas`), the light records a similar hit is
+//! built from (`LightRecord`, `light_records`), the active bodies of named records (`bodies_of`), and the one memo of answers per
 //! store (`digest_memo`, kept as `_digest_held`) that `search_dedup`,
 //! `supersession` and `scope_match` share.
 //!
@@ -320,6 +320,31 @@ pub fn digest_unanswered_ids<M: MarkSource + ?Sized>(
         1,
     ) {
         Ok(rows) => Ok(Some(rows.iter().map(|r| text(&r[0])).collect())),
+        Err(_) => Ok(None),
+    }
+}
+
+/// `digest_unanswered_shas()`: the records of [`digest_unanswered_ids`],
+/// each with the sha256 of its body; None where that answers None.
+pub fn digest_unanswered_shas<M: MarkSource + ?Sized>(
+    conn: &Connection,
+    marks: &mut M,
+) -> Result<Option<Vec<(String, String)>>, ReadError> {
+    if marks.digest_mark(false).map_err(ReadError::Mark)?.is_none() {
+        return Ok(None);
+    }
+    match fetch(
+        conn,
+        "SELECT d.id, d.sha FROM digest_records d \
+         LEFT JOIN standing s ON s.record_id = d.id \
+         WHERE d.removed = 0 \
+         AND (s.record_id IS NULL OR s.body_sha256 != d.sha)",
+        &[],
+        2,
+    ) {
+        Ok(rows) => Ok(Some(
+            rows.iter().map(|r| (text(&r[0]), text(&r[1]))).collect(),
+        )),
         Err(_) => Ok(None),
     }
 }

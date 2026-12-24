@@ -1,5 +1,5 @@
-//! The nine tools over a new throwaway store, called as `tools/call` calls
-//! them. Named by `#[path]` in the tests that serve a store of their own.
+//! The five tools over a new throwaway store, called as `tools/call` calls
+//! them, and the bodies no client is served (`upkeep_call`). Named by `#[path]` in the tests that serve a store of their own.
 #![allow(dead_code)]
 
 use std::future::Future;
@@ -22,6 +22,9 @@ use bettermemory_core::store::create::{create, System};
 use bettermemory_core::toml;
 use bettermemory_core::unicode::{cps, to_string};
 use serde_json::{json, Value};
+
+#[path = "upkeep_call.rs"]
+mod upkeep_call;
 
 const VERSION: &str = "0.0.0+test";
 pub fn py(value: &Value) -> PyValue {
@@ -105,6 +108,10 @@ impl Served {
     /// what `serde_json` does not (a lone surrogate, a huge number): the
     /// result as JSON text. A protocol error or a wait panics.
     pub fn reply(&self, tool: &str, arguments: &str) -> String {
+        let given = loads(&cps(arguments)).unwrap();
+        if let Some(value) = upkeep_call::upkeep(self.tools(), tool, &given) {
+            return to_string(&dumps(&value, DumpOptions::DEFAULT).unwrap()).unwrap();
+        }
         let kernel = Kernel {
             params: &SdkParams,
             arguments: &ToolArguments,

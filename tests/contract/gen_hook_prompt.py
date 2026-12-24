@@ -12,9 +12,11 @@ a call with ``fresh`` true runs over a new one from there on),
 ``posted`` as `daemon._posted` keeps it.
 
 ``seeds`` are written first, in order, from the folder each names
-(``at``): `Store.write` of the ``content`` and ``scopes``, with the
-origin `_handlers.capture_origin` captures there and the home the
-caller's resolution gives (``here``). Seed N's id is ``<ulid:N>``.
+(``at``), as `gen_hook_brief_project` writes its own: `Store.write` of
+the ``content`` and ``scopes``, with the origin
+`_handlers.capture_origin` captures there and the home the caller's
+resolution gives (``here``), and the ``source``, ``days`` and ``links``
+where a seed has them. Seed N's id is ``<ulid:N>``.
 
 ``calls`` run in order, `recall.WORDS` cleared before the first. Each
 holds the payload's values (``prompt``, ``session_id``, ``harness``,
@@ -43,16 +45,16 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
-from bettermemory import _handlers, identity, recall
+from bettermemory import identity, recall
 from bettermemory._location_probe import probe
 from bettermemory.config import Config, StorageConfig
-from bettermemory.handlers._shared import caller_anchoring
 from bettermemory.models import utcnow
 from bettermemory.recall_state import RecallState
 from bettermemory.store import Store
 
 from ._common import jsonl
 from ._sandbox import world
+from .gen_hook_brief_project import _seeded
 from .gen_store_path import _repo
 
 _P = "how do I indent Makefiles"
@@ -85,8 +87,10 @@ _MAKE: list[dict[str, Any]] = [
 ]
 
 
-def _seed(content: str, scopes: list[str], at: str = "alpha") -> dict[str, Any]:
-    return {"content": content, "scopes": scopes, "at": at}
+def _seed(
+    content: str, scopes: list[str], at: str = "alpha", **more: Any
+) -> dict[str, Any]:
+    return {"content": content, "scopes": scopes, "at": at, **more}
 
 
 def _call(prompt: str, **more: Any) -> dict[str, Any]:
@@ -177,6 +181,32 @@ _CASES: list[dict[str, Any]] = [
         ],
         "calls": [_call(_P)],
     },
+    {
+        # A fact past its lifetime is not recalled; one short of it and one
+        # in the user's own words are.
+        "case": "lapsed",
+        "seeds": [
+            _seed(**_MAKE[0], days=91, source="inferred"),
+            _seed(**_MAKE[1], days=80, source="inferred"),
+            _seed(**_MAKE[2], days=91, source="explicit-statement"),
+        ],
+        "calls": [_call(_P)],
+    },
+    {
+        # Nor does it take the place of the live one it replaced.
+        "case": "lapsed_head",
+        "seeds": [
+            _seed(**_MAKE[0]),
+            _seed(
+                "Recipes take tabs.",
+                ["build"],
+                days=91,
+                source="inferred",
+                links=[["supersedes", 0]],
+            ),
+        ],
+        "calls": [_call(_P)],
+    },
 ]
 
 
@@ -225,18 +255,6 @@ def _rows(store: Store, after: int) -> list[tuple[int, str, str, str]]:
 def _last(store: Store) -> int:
     row = store._conn.execute("SELECT COALESCE(MAX(seq), 0) FROM log").fetchone()
     return int(row[0])
-
-
-def _seeded(w: Any, store: Store, cfg: Config, seed: dict[str, Any]) -> str:
-    os.chdir(w.root / seed["at"])
-    origin = _handlers.capture_origin()
-    _, caller = caller_anchoring(store, cfg)
-    return store.write(
-        content=seed["content"],
-        scopes=seed["scopes"],
-        origin=origin,
-        home=caller.home(),
-    ).id
 
 
 def _run(
@@ -304,7 +322,7 @@ def _case(case: dict[str, Any]) -> dict[str, Any]:
         try:
             cfg = _config(w, case.get("config", {}))
             for seed in case.get("seeds", []):
-                names.seen.append(_seeded(w, store, cfg, seed))
+                names.seen.append(_seeded(w, store, cfg, seed, names.seen))
             os.chdir(w.root / "alpha")
             state = RecallState()
             calls = []

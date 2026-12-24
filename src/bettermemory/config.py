@@ -1123,7 +1123,7 @@ _REMOVED_BEHAVIOR_KEYS: dict[str, tuple[str, str]] = {
     ),
     "full_tool_surface": (
         "9.0.0",
-        "the surface is nine tools, always",
+        "the surface is five tools, always",
     ),
     "curation_hint_threshold": (
         "9.0.0",

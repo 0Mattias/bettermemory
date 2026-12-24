@@ -1,9 +1,10 @@
 //! The store's reads of its `use` rows and of the pending conflict pairs
-//! (`store_index.py`): `pending_conflict_pairs`, `contradicted_at` with
-//! `_contradictions`, and `negative_uses`, each over a `&Connection` (the
-//! reference's `self._conn`). The memo the reference keeps on the store
-//! object (`_contradicted_held`, `_negative_held`) is [`UseReads`], a value
-//! the store's owner holds beside its connection. The rule, with the
+//! (`store_index.py`): `pending_conflict_pairs`, `contradicted_at` and
+//! `renewed_at` with `_newest_stamps`, and `negative_uses`, each over a
+//! `&Connection` (the reference's `self._conn`). The memo the reference
+//! keeps on the store object (`_contradicted_held`, `_renewed_held`,
+//! `_negative_held`) is [`UseReads`], a value the store's owner holds
+//! beside its connection. The rule, with the
 //! reference's lines, is the README's "The use reads".
 
 use std::collections::BTreeMap;
@@ -28,6 +29,10 @@ const MAC_AT: &str = "SELECT mac FROM log WHERE seq = ?";
 const CONTRADICTED: &str = "SELECT ts, payload FROM log WHERE kind = 'use' AND seq > ? \
      AND seq <= ? AND json_valid(payload) \
      AND json_extract(payload, '$.outcome') = 'contradicted' ORDER BY seq";
+const RENEWED: &str = "SELECT ts, payload FROM log WHERE kind IN ('show', 'use') AND seq > ? \
+     AND seq <= ? AND json_valid(payload) \
+     AND (kind = 'show' OR (json_extract(payload, '$.outcome') IN ('applied', 'corrected') \
+     AND json_type(payload, '$.auto') IS NOT 'true')) ORDER BY seq";
 const NEGATIVE: &str = "SELECT seq, ts, session, kind, payload, prev_mac, mac FROM log \
      WHERE kind = 'use' AND seq > ? AND seq <= ? AND ts >= ? AND json_valid(payload) \
      AND json_extract(payload, '$.outcome') IN (?,?) ORDER BY seq";
@@ -154,8 +159,10 @@ pub struct ReadSpan {
     pub rows: usize,
 }
 
+/// The newest stamp each id carries in the rows `_newest_stamps` read, with
+/// the seq and MAC of the last row they cover.
 #[derive(Clone, Debug)]
-struct HeldContradictions {
+struct HeldStamps {
     seq: i64,
     mac: String,
     newest: BTreeMap<PyStr, DateTime>,
@@ -169,11 +176,45 @@ struct HeldNegative {
     events: Vec<Arc<PyValue>>,
 }
 
-/// The per-store memo of `contradicted_at` and `negative_uses`: the
-/// answer held with the seq and MAC of the last row it covers.
+/// The ids `read_ids` reads off a payload, none for no list.
+type ReadIds = fn(&[(PyValue, PyValue)]) -> Vec<&PyValue>;
+
+/// `fields.get("ids") or fields.get("memory_ids")`, where it is a list.
+fn named_ids(fields: &[(PyValue, PyValue)]) -> Vec<&PyValue> {
+    let ids = match get(fields, "ids") {
+        Some(v) if truthy(v) => Some(v),
+        _ => get(fields, "memory_ids"),
+    };
+    match ids {
+        Some(PyValue::List(ids)) => ids.iter().collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn contradicted_ids(fields: &[(PyValue, PyValue)]) -> Vec<&PyValue> {
+    if get(fields, "outcome") == Some(&PyValue::str("contradicted")) {
+        named_ids(fields)
+    } else {
+        Vec::new()
+    }
+}
+
+/// A `use` row's ids; of a row with no `outcome` (a `show`), its one `id`.
+fn renewed_ids(fields: &[(PyValue, PyValue)]) -> Vec<&PyValue> {
+    if get(fields, "outcome").is_some() {
+        named_ids(fields)
+    } else {
+        get(fields, "id").into_iter().collect()
+    }
+}
+
+/// The per-store memo of `contradicted_at`, `renewed_at` and
+/// `negative_uses`: the answer held with the seq and MAC of the last row
+/// it covers.
 #[derive(Clone, Debug, Default)]
 pub struct UseReads {
-    contradicted: Option<HeldContradictions>,
+    contradicted: Option<HeldStamps>,
+    renewed: Option<HeldStamps>,
     negative: Option<HeldNegative>,
     last_read: Option<ReadSpan>,
 }
@@ -201,78 +242,28 @@ impl UseReads {
         if ids.is_empty() {
             return Ok(BTreeMap::new());
         }
-        let newest = self.contradictions(conn)?;
-        Ok(ids
-            .iter()
-            .filter_map(|id| newest.get(id).map(|at| (id.clone(), *at)))
-            .collect())
+        let (newest, span) =
+            newest_stamps(conn, &mut self.contradicted, CONTRADICTED, contradicted_ids);
+        self.last_read = span;
+        Ok(of(&newest?, ids))
     }
 
-    /// `_contradictions`: every contradicted id with its newest stamp,
-    /// read past the held row while that row keeps its MAC.
-    fn contradictions(
+    /// `renewed_at`: the last time each of `ids` was opened (a `show` row)
+    /// or used by a reply (a `use` row whose outcome is `applied` or
+    /// `corrected` and which the server did not write by itself, `auto`);
+    /// ids never opened or used are absent.
+    pub fn renewed_at(
         &mut self,
         conn: &Connection,
+        ids: &[PyStr],
     ) -> Result<BTreeMap<PyStr, DateTime>, EventReadError> {
-        let Some((head_seq, head_mac)) = head(conn)? else {
+        self.last_read = None;
+        if ids.is_empty() {
             return Ok(BTreeMap::new());
-        };
-        let mut after = 0;
-        let mut newest = BTreeMap::new();
-        if let Some(held) = &self.contradicted {
-            if mac_holds(conn, held.seq, &held.mac)? {
-                if Some(held.seq) == head_seq {
-                    return Ok(held.newest.clone());
-                }
-                after = held.seq;
-                newest = held.newest.clone();
-            }
         }
-        let head_seq = bound(head_seq)?;
-        let mut stmt = conn.prepare_cached(CONTRADICTED)?;
-        let mut rows = stmt.query([after, head_seq])?;
-        let mut span = ReadSpan { after, rows: 0 };
-        self.last_read = Some(span);
-        while let Some(row) = rows.next()? {
-            let ts = column(row, 0)?;
-            let payload = column(row, 1)?;
-            span.rows += 1;
-            self.last_read = Some(span);
-            let loaded = load_payload(&payload)?;
-            let Some(PyValue::Dict(fields)) = &loaded else {
-                continue;
-            };
-            let contradicted = PyValue::str("contradicted");
-            if get(fields, "outcome") != Some(&contradicted) {
-                continue;
-            }
-            let ids = match get(fields, "ids") {
-                Some(v) if truthy(v) => Some(v),
-                _ => get(fields, "memory_ids"),
-            };
-            let Some(PyValue::List(ids)) = ids else {
-                continue;
-            };
-            let Ok(stamp) = parse_record_dt(&unicode::cps(&ts.py_str())) else {
-                continue;
-            };
-            for id in ids {
-                if let PyValue::Str(id) = id {
-                    let newer = newest
-                        .get(id)
-                        .is_none_or(|previous: &DateTime| later(&stamp, previous));
-                    if newer {
-                        newest.insert(id.clone(), stamp);
-                    }
-                }
-            }
-        }
-        self.contradicted = Some(HeldContradictions {
-            seq: head_seq,
-            mac: head_mac,
-            newest: newest.clone(),
-        });
-        Ok(newest)
+        let (newest, span) = newest_stamps(conn, &mut self.renewed, RENEWED, renewed_ids);
+        self.last_read = span;
+        Ok(of(&newest?, ids))
     }
 
     /// `negative_uses`: the `use` events stamped at or after `since` (its
@@ -356,6 +347,84 @@ impl UseReads {
         });
         Ok(events)
     }
+}
+
+/// The entries of `newest` that `ids` name.
+fn of(newest: &BTreeMap<PyStr, DateTime>, ids: &[PyStr]) -> BTreeMap<PyStr, DateTime> {
+    ids.iter()
+        .filter_map(|id| newest.get(id).map(|at| (id.clone(), *at)))
+        .collect()
+}
+
+/// `_newest_stamps(memo, kinds, where, read_ids)`: every id the rows of
+/// `sql` name with its newest stamp, read past the held row while that row
+/// keeps its MAC; and what was read, on an error too.
+fn newest_stamps(
+    conn: &Connection,
+    memo: &mut Option<HeldStamps>,
+    sql: &str,
+    read_ids: ReadIds,
+) -> (
+    Result<BTreeMap<PyStr, DateTime>, EventReadError>,
+    Option<ReadSpan>,
+) {
+    let mut span = None;
+    (read_stamps(conn, memo, sql, read_ids, &mut span), span)
+}
+
+fn read_stamps(
+    conn: &Connection,
+    memo: &mut Option<HeldStamps>,
+    sql: &str,
+    read_ids: ReadIds,
+    span: &mut Option<ReadSpan>,
+) -> Result<BTreeMap<PyStr, DateTime>, EventReadError> {
+    let Some((head_seq, head_mac)) = head(conn)? else {
+        return Ok(BTreeMap::new());
+    };
+    let mut after = 0;
+    let mut newest = BTreeMap::new();
+    if let Some(held) = memo.as_ref() {
+        if mac_holds(conn, held.seq, &held.mac)? {
+            if Some(held.seq) == head_seq {
+                return Ok(held.newest.clone());
+            }
+            after = held.seq;
+            newest = held.newest.clone();
+        }
+    }
+    let head_seq = bound(head_seq)?;
+    let mut stmt = conn.prepare_cached(sql)?;
+    let mut rows = stmt.query([after, head_seq])?;
+    let read = span.insert(ReadSpan { after, rows: 0 });
+    while let Some(row) = rows.next()? {
+        let ts = column(row, 0)?;
+        let payload = column(row, 1)?;
+        read.rows += 1;
+        let loaded = load_payload(&payload)?;
+        let Some(PyValue::Dict(fields)) = &loaded else {
+            continue;
+        };
+        let Ok(stamp) = parse_record_dt(&unicode::cps(&ts.py_str())) else {
+            continue;
+        };
+        for id in read_ids(fields) {
+            if let PyValue::Str(id) = id {
+                let newer = newest
+                    .get(id)
+                    .is_none_or(|previous: &DateTime| later(&stamp, previous));
+                if newer {
+                    newest.insert(id.clone(), stamp);
+                }
+            }
+        }
+    }
+    *memo = Some(HeldStamps {
+        seq: head_seq,
+        mac: head_mac,
+        newest: newest.clone(),
+    });
+    Ok(newest)
 }
 
 /// `stamp > previous` of two aware datetimes: by the instant.

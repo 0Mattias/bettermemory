@@ -119,7 +119,7 @@ fn id_text(id: &[u32]) -> String {
         .collect()
 }
 
-fn record_of(snapshot: &Memory) -> Record {
+pub(super) fn record_of(snapshot: &Memory) -> Record {
     let f = &snapshot.fields;
     Record {
         verified_paths: f.verified_paths.clone(),

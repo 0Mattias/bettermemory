@@ -280,6 +280,17 @@ pub fn answer(
             }
             PyValue::List(out)
         }
+        "row_relation" => {
+            let mut out = Vec::new();
+            for pair in list(a) {
+                let pair = list(pair);
+                let scopes: Vec<PyStr> = list(&pair[0]).iter().map(|v| cps(&name(v))).collect();
+                out.push(PyValue::str(
+                    x.row_relation(&scopes, &cps(&name(&pair[1])))?.name(),
+                ));
+            }
+            PyValue::List(out)
+        }
         "project_home" => {
             let mut out = Vec::new();
             for r in list(a) {

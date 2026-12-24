@@ -434,9 +434,7 @@ fn the_tools_outlive_the_folder_they_started_in() {
     let queue = json!({"query": "queue"});
     assert_eq!(call("memory_search", queue.clone()), Value::Null);
     assert_eq!(call("memory_show", json!({"id": id}))["id"], id);
-    call("memory_verify", json!({"id": id, "note": "read again"}));
-    call("memory_admin", json!({"action": "health"}));
-    call("memory_admin", json!({"action": "conflicts"}));
+    call("memory_update", json!({"id": id, "verified": true}));
     let other = call(
         "memory_write",
         json!({"content": "Invoices leave on Tuesday.", "scopes": ["ops"], "review": review}),

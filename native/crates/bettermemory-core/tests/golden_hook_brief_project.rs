@@ -1,8 +1,9 @@
 //! `hook_brief_project.jsonl` against the brief of a caller in a project
 //! (`brief_hook` over `brief_select`): each case's store made anew in the
-//! generator's sandbox (with `beta`), its seeds written from their
-//! folders with their categories, standing answers and links, its
-//! `outside_input` rows and pending pairs put, its calls through
+//! generator's sandbox (with `beta` and the case's files), its seeds
+//! written from their folders with their categories, sources, ages,
+//! standing answers and links, its `outside_input` rows, log rows and
+//! pending pairs put, its calls through
 //! `recall_hook::session_brief` over the daemon's one `RecallState`; each
 //! reply and each row of the brief's kinds is the reference's, ids and
 //! stamps as placeholders, and the lines warned are the reference's. One
@@ -20,7 +21,7 @@ use bettermemory_core::json::loads;
 use bettermemory_core::unicode::{cps, to_string};
 use common::{assert_count, jsonl};
 use hook_brief_project_support::{
-    conflict, last_seq, outside, rows_after, run_brief, seed, transcript,
+    conflict, event, last_seq, outside, rows_after, run_brief, seed, transcript,
 };
 use hook_prompt_support::{beta, Names};
 use hook_recall_support::{open, World};
@@ -33,6 +34,11 @@ fn run(case: &Value) -> Vec<String> {
     let world = World::new(&format!("brief-project-{name}"));
     beta(&world);
     let root = world.text();
+    for (name, content) in case["files"].as_object().unwrap() {
+        let path = world.0.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content.as_str().unwrap()).unwrap();
+    }
     let opened = open(&world, &case["config"]);
     let mut names = Names::new(&root);
     let mut ids: Vec<String> = Vec::new();
@@ -43,6 +49,9 @@ fn run(case: &Value) -> Vec<String> {
     names.seen.extend(ids.iter().cloned());
     for n in case["outside"].as_array().unwrap() {
         outside(&opened.tools, &ids[n.as_u64().unwrap() as usize]);
+    }
+    for given in case["events"].as_array().unwrap() {
+        event(&opened.tools, given, &ids);
     }
     for pair in case["conflicts"].as_array().unwrap() {
         let at = |i: usize| ids[pair[i].as_u64().unwrap() as usize].clone();

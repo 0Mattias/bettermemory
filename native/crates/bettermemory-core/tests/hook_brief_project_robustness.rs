@@ -10,9 +10,10 @@ mod timing;
 
 use std::collections::{HashMap, HashSet};
 
-use bettermemory_core::brief_select::{select_brief, SelectReads};
+use bettermemory_core::brief_select::{brief_layout, select_brief, SelectReads, Under};
 use bettermemory_core::datetime::DateTime;
 use bettermemory_core::pyvalue::PyStr;
+use bettermemory_core::recall_brief::CEILING;
 use bettermemory_core::recall_prompt::PyException;
 use bettermemory_core::records::Memory;
 use bettermemory_core::unicode::{cps, to_string};
@@ -27,8 +28,12 @@ fn memory(n: usize, body: &str) -> Memory {
     Memory::from_payload(&written::payload(&text)).expect("a valid record")
 }
 
-/// `count` records newest first, every one but the last `admitted` refused.
+/// `count` records newest first, every one but the last `admitted` refused,
+/// beside the rules and the records of a slot given.
+#[derive(Default)]
 struct Wide {
+    rules: Vec<Memory>,
+    values: Vec<Memory>,
     records: Vec<Memory>,
     admitted: HashSet<PyStr>,
 }
@@ -42,16 +47,38 @@ impl Wide {
             .take(admitted)
             .map(|m| m.fields.id.clone())
             .collect();
-        Wide { records, admitted }
+        Wide {
+            records,
+            admitted,
+            ..Wide::default()
+        }
     }
 }
 
 impl SelectReads for Wide {
-    fn standing_ids(&mut self) -> Result<Vec<PyStr>, PyException> {
-        Ok(Vec::new())
+    fn rule_ids(&mut self) -> Result<(Vec<PyStr>, Vec<PyStr>), PyException> {
+        let ids = |of: &[Memory]| of.iter().map(|m| m.fields.id.clone()).collect();
+        Ok((ids(&self.rules), Vec::new()))
     }
-    fn light_by_ids(&mut self, _: &[PyStr]) -> Result<Vec<Memory>, PyException> {
-        Ok(Vec::new())
+    fn light_by_ids(&mut self, ids: &[PyStr], _: bool) -> Result<Vec<Memory>, PyException> {
+        let of = self.rules.iter().chain(&self.values);
+        let wanted: HashSet<&PyStr> = ids.iter().collect();
+        Ok(of
+            .filter(|m| wanted.contains(&m.fields.id))
+            .cloned()
+            .collect())
+    }
+    fn lapsed(&mut self, _: &[Memory]) -> Result<HashSet<PyStr>, PyException> {
+        Ok(HashSet::new())
+    }
+    fn keyed(&mut self) -> Result<Vec<PyStr>, PyException> {
+        Ok(self.values.iter().map(|m| m.fields.id.clone()).collect())
+    }
+    fn own(&mut self, _: &[u32]) -> Result<bool, PyException> {
+        Ok(true)
+    }
+    fn everywhere(&mut self, _: &[PyStr]) -> Result<HashSet<PyStr>, PyException> {
+        Ok(HashSet::new())
     }
     fn delivered(&mut self, memories: &[Memory]) -> Result<Option<Vec<Memory>>, PyException> {
         Ok(Some(memories.to_vec()))
@@ -68,7 +95,11 @@ impl SelectReads for Wide {
     fn admits_id(&mut self, id: &[u32]) -> Result<bool, PyException> {
         Ok(self.admitted.contains(id))
     }
-    fn in_force(&mut self, ids: &[PyStr]) -> Result<HashMap<PyStr, (bool, bool)>, PyException> {
+    fn in_force(
+        &mut self,
+        ids: &[PyStr],
+        _: Under,
+    ) -> Result<HashMap<PyStr, (bool, bool)>, PyException> {
         Ok(ids.iter().map(|i| (i.clone(), (false, false))).collect())
     }
     fn contradicted_at(&mut self, _: &[PyStr]) -> Result<HashMap<PyStr, DateTime>, PyException> {
@@ -84,9 +115,10 @@ impl SelectReads for Wide {
         &mut self,
         memories: &[Memory],
         _: &[u32],
-        limit: i64,
+        limit: usize,
+        _: Under,
     ) -> Result<Vec<Memory>, PyException> {
-        Ok(memories.iter().take(limit as usize).cloned().collect())
+        Ok(memories.iter().take(limit).cloned().collect())
     }
 }
 
@@ -121,11 +153,62 @@ fn hostile_ids_and_probes_select_without_panic() {
     let mut reads = Wide {
         records: vec![odd.clone(), memory(2, &"x".repeat(1 << 20))],
         admitted: [odd.fields.id.clone()].into(),
+        ..Wide::default()
     };
     let probe: PyStr = [0xDC00, 0, 0x3000, 0x0A].repeat(100_000);
     let got = select_brief(&mut reads, &probe).unwrap();
     assert_eq!(got.work.len(), 1);
     assert_eq!(to_string(&got.work[0].fields.id), None);
+}
+
+/// Rules and values as the reference's own first sentence stands in them:
+/// a tenth of them repeat another.
+fn crowded(count: usize) -> Wide {
+    let made = |n: usize, body: String| {
+        let mut m = memory(n, "b");
+        m.fields.body = cps(&body);
+        m
+    };
+    let rules: Vec<Memory> = (0..count)
+        .map(|n| made(n, format!("Rule {}: always.\n\nWhy: {n}.", n / 10 * 9)))
+        .collect();
+    let values: Vec<Memory> = (count..2 * count)
+        .map(|n| {
+            let mut m = made(n, format!("At step {n}."));
+            m.fields.scopes = vec![cps(&format!("key:s{}", n / 2))];
+            m
+        })
+        .collect();
+    let admitted = values.iter().map(|m| m.fields.id.clone()).collect();
+    Wide {
+        rules,
+        values,
+        admitted,
+        ..Wide::default()
+    }
+}
+
+#[test]
+fn many_rules_and_values_are_merged_and_laid_out_in_linear_time() {
+    let run = |count: usize| {
+        let mut reads = crowded(count);
+        timing::once(|| {
+            let got = select_brief(&mut reads, &[]).unwrap();
+            assert_eq!(got.standing.len(), count / 10);
+            assert_eq!(got.varied.len(), count / 10);
+            assert_eq!(got.work.len(), count / 2);
+            let none = HashSet::new();
+            let layout = brief_layout(&got, &none, &none).unwrap();
+            assert!(layout.text(None).len() <= CEILING);
+            assert!(layout.left_out > 0);
+        })
+    };
+    timing::grows_within(
+        "select_brief and brief_layout: 1,000 and 10,000 rules and values",
+        timing::TENFOLD,
+        &mut || run(1_000),
+        &mut || run(10_000),
+    );
 }
 
 #[cfg(unix)]

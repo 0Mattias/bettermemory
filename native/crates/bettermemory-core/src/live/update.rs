@@ -17,10 +17,11 @@
 
 use std::cell::Cell;
 
+use super::caller::model_failure;
 use super::digest::Actives;
 use super::fault::Fault;
 use super::guard::{guard_failure, label_outside, rule_line, sentence_with, Guard};
-use super::write::{clear_verification, link, HUNCH_REPLACES_NOTHING};
+use super::write::{clear_verification, link, slot, slot_holder, HUNCH_REPLACES_NOTHING};
 use super::{dict, failure, flag, spelled, text, text_list, texts, value_error, Call};
 use crate::handler_update::{
     answer_for, check_update_policy, check_update_request, dropped_supersedes, new_confidence,
@@ -37,6 +38,7 @@ use crate::response_write::{committed, CommittedExtras};
 use crate::review::{self, REVIEW_LINK_NOTE, STANDING_STATEMENT};
 use crate::standing::{self, ReadError};
 use crate::standing_guard::{read_words, GuardDeps, Words};
+use crate::store::caller::Val;
 use crate::store::home::Answer;
 use crate::store::record_reads;
 use crate::store::writers::{RecordWriteError, Update};
@@ -60,6 +62,9 @@ pub const RULE_CONFLICT_HINT: &str = "Not updated. Each rule under `standing` di
 scope until the user changes it, and this edit conflicts with it or replaces it. If the user \
 changed it in this conversation, re-send this same call with said, the user's words as they typed \
 them, and it takes the rule's place; otherwise leave this memory as it is, or change it to comply.";
+/// What `verified=True` beside a change answers.
+const VERIFIED_ALONE: &str = "verified=True says the memory holds as it stands, so it takes no \
+other change: send the change alone, or verified=True alone";
 /// The stale reply's hint.
 const STALE_HINT: &str = "Memory was updated concurrently. Re-fetch with memory_show and retry \
 your edit on top of the current snapshot.";
@@ -168,11 +173,69 @@ fn check_rules(
     Ok((Some(refusal), check))
 }
 
+/// `write_settle.check_slot_free`: an edit that gives the memory a slot
+/// another memory of its own project holds is refused, as a slot has one
+/// holder.
+fn check_slot_free(
+    call: Call<'_>,
+    guard: &mut Guard<'_>,
+    existing: &Memory,
+    scopes: &[PyStr],
+    category: Option<Category>,
+) -> Result<(), Failure> {
+    let Some(key) = slot(scopes) else {
+        return Ok(());
+    };
+    let caller = guard.resolved()?;
+    let f = &existing.fields;
+    let takes = Some(key) != slot(&f.scopes) || f.category == Some(Category::Hunch);
+    if category == Some(Category::Hunch) || !takes {
+        return Ok(());
+    }
+    let project = {
+        let caller = caller.borrow();
+        let mut model = caller.caller.model.model.borrow_mut();
+        model.home(&f.id).map_err(model_failure)?
+    };
+    let project = project.and_then(|h| match h.home.project {
+        Val::Text(project) => Some(project),
+        _ => None,
+    });
+    let holder = slot_holder(&Actives::new(call), key, &caller, project.as_ref())?;
+    let Some(holder) = holder.filter(|h| *h != f.id) else {
+        return Ok(());
+    };
+    let mut message = key.clone();
+    message.extend(cps(" is the slot of the memory "));
+    message.extend(holder);
+    message.extend(cps(
+        ". To change its value, write the new one with memory_write and the scope ",
+    ));
+    message.extend_from_slice(key);
+    message.push(u32::from(b'.'));
+    Err(Failure::Value(message))
+}
+
 /// `memory_update(deps, id, ...)`.
 pub fn memory_update(call: Call<'_>, args: &UpdateArgs) -> Result<PyValue, Failure> {
+    let id = text(&args.id).cloned().unwrap_or_default();
+    let given = |v: &PyValue| !matches!(v, PyValue::None);
+    if flag(&args.verified) {
+        let changes = [
+            &args.content,
+            &args.scopes,
+            &args.confidence,
+            &args.category,
+            &args.links,
+            &args.standing,
+        ];
+        if changes.into_iter().any(given) {
+            return Err(value_error(VERIFIED_ALONE));
+        }
+        return super::verify::memory_confirm(call, &id);
+    }
     let state = call.state();
     call.advance(&state, None)?;
-    let id = text(&args.id).cloned().unwrap_or_default();
     let ack = Acknowledge {
         credential: flag(&args.acknowledge_credential),
         transient: flag(&args.acknowledge_transient),
@@ -184,7 +247,6 @@ pub fn memory_update(call: Call<'_>, args: &UpdateArgs) -> Result<PyValue, Failu
     guard.settle()?;
     allowed.map_err(UpdateError::failure)?;
     let limits = call.limits();
-    let given = |v: &PyValue| !matches!(v, PyValue::None);
     let content = text(&args.content).map(Vec::as_slice);
     let (metadata_only, answer) = check_update_request(
         &UpdateRequest {
@@ -223,8 +285,9 @@ pub fn memory_update(call: Call<'_>, args: &UpdateArgs) -> Result<PyValue, Failu
         .map_err(UpdateError::failure)?;
     let category = new_category(&existing, text(&args.category).map(Vec::as_slice))
         .map_err(UpdateError::failure)?;
+    check_slot_free(call, &mut guard, &existing, &scopes, category)?;
     let gated: BodyEdit =
-        gate_body_edit(&existing, content, category, ack).map_err(edit_failure)?;
+        gate_body_edit(&existing, content, &scopes, category, ack).map_err(edit_failure)?;
     let status = gated.refusal.as_ref().and_then(|r| r.get("status"));
     if status == Some(&PyValue::str("control_token_warning")) {
         let refusal = gated.refusal.clone();

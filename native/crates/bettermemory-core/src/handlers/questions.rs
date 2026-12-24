@@ -325,10 +325,15 @@ writes a fresh file: bettermemory project init --new (",
         }
         let Some(target) = target.filter(|t| !t.is_empty()) else {
             if offered.len() != 1 {
+                let mut names = Vec::new();
+                for project in &offered {
+                    names.push(self.named(Some(project))?);
+                }
                 return Err(Failure::Value(line![
                     "question ",
                     asked.id.clone(),
-                    format!(" names {} projects; pass `target`", offered.len()).as_str()
+                    format!(" names {} projects; name the one to join: ", offered.len()).as_str(),
+                    names.join(&cps(", ")[..])
                 ]));
             }
             return Ok(offered.pop_first().expect("one"));
@@ -353,11 +358,7 @@ writes a fresh file: bettermemory project init --new (",
 }
 
 fn unjoin_call(project: &[u32]) -> PyStr {
-    line![
-        "memory_admin(action=\"unjoin_project\", id=\"",
-        project.to_vec(),
-        "\")"
-    ]
+    line!["bettermemory project unjoin ", project.to_vec()]
 }
 
 fn opt(value: Option<PyStr>) -> PyValue {
@@ -379,7 +380,7 @@ pub fn answer_question(
         Some(a) if is(a, "join") => false,
         _ => {
             return Err(value_error(
-                "action=\"answer_question\" takes `answer` \"separate\" or \"join\"",
+                "a question takes the answer \"separate\" or \"join\"",
             ))
         }
     };
@@ -472,10 +473,7 @@ pub fn join_project(
 ) -> Result<PyValue, Failure> {
     let state = call.state();
     call.advance(&state, None)?;
-    let id = project_id(
-        id,
-        "action=\"join_project\" needs `id`, the project to merge",
-    )?;
+    let id = project_id(id, "name the project to merge")?;
     let on = Declaring::new(call)?;
     let Some(mine) = on.mine.clone() else {
         return Err(value_error(
@@ -525,10 +523,7 @@ pub fn join_project(
 pub fn unjoin_project(call: Call<'_>, id: Option<&PyStr>) -> Result<PyValue, Failure> {
     let state = call.state();
     call.advance(&state, None)?;
-    let id = project_id(
-        id,
-        "action=\"unjoin_project\" needs `id`, the merged project",
-    )?;
+    let id = project_id(id, "name the merged project to undo")?;
     let on = Declaring::new(call)?;
     let project = found(on.on(|m| m.project(id)))?.ok_or_else(|| no_project(id))?;
     let Some(was) = project.merged_into else {

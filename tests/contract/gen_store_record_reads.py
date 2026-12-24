@@ -4,7 +4,8 @@
 The native build reads them in
 ``native/crates/bettermemory-core/src/store/record_reads.rs`` and
 ``tombstone_reads.rs``. This pins them to `store_records`'
-`standing_rows`, `records_linking_to`, `standing_candidate_ids`,
+`standing_rows`, `texts_of`, `ids_scoped`, `records_linking_to`,
+`standing_candidate_ids`,
 `iter_memories` (through `load_all` and `iter_active`), `iter_memory_rows`,
 `get_tombstone`, `tombstone_links`, `iter_tombstones`,
 `iter_tombstone_rows`, `count_tombstones`, `load_many`, `list_summaries`,
@@ -301,6 +302,8 @@ def _json(value: Any) -> str:
 def _value(fn: str, value: Any) -> Any:
     if isinstance(value, (Memory, TombstonedMemory)):
         return canonical_payload(record_payload(value))
+    if fn == "texts_of":
+        return sorted(map(list, value))
     if isinstance(value, list):
         return [_value(fn, v) for v in value]
     if fn == "standing_rows":
@@ -478,6 +481,33 @@ def _cases() -> list[Case]:
     out.append(("main", [], "standing_rows", ["@spread"]))
     # A text that is not UTF-8: OperationalError as the cursor fetches it.
     out.append(("main", [_mems(1, "category", BAD)], "standing_rows", [[u(1)]]))
+    # texts_of: no order, so the answer is sorted.
+    for ids in ([u(4), u(1), u(4), u(77)], [], [u(2), u(5)], "@spread"):
+        out.append(("main", [], "texts_of", [ids]))
+    for column, value in (
+        ("category", "NULL"),
+        ("source", "7"),
+        ("body", "1.5"),
+        ("category", BAD),
+        ("body", BAD),
+    ):
+        out.append(("main", [_mems(1, column, value)], "texts_of", [[u(1), u(2)]]))
+    # ids_scoped: a scope of the list starts with it, and no other text does.
+    scoped = [
+        _mems(n, "scopes_json", value)
+        for n, value in (
+            (1, '\'["key:a", "ops"]\''),
+            (2, '\'["ops", "key:"]\''),
+            (3, '\'["my\\"key:x"]\''),
+            (4, '\'["xkey:a", "keys"]\''),
+            (5, "'{\"key:b\": 1}'"),
+        )
+    ]
+    for sql in ([], scoped, [*scoped, _mems(1, "updated", "'2036-01-01T00:00:00Z'")]):
+        for prefix in ("key:", "projects:", "ops"):
+            out.append(("main", sql, "ids_scoped", [prefix]))
+    for value in ("'[\"key:a\"'", "'\"key:\"'", "'7'", "'null'", BAD):
+        out.append(("main", [_mems(1, "scopes_json", value)], "ids_scoped", ["key:"]))
     # records_linking_to
     for ids, admit in (
         ([u(1)], None),

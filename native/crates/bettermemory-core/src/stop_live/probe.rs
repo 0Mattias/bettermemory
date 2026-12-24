@@ -1,4 +1,4 @@
-//! The production pool (`handlers.search.resolve_search_pool`) and ranker
+//! The production pool (`recall_settle._live_pool`) and ranker
 //! (`handlers.search.run_search`) the Stop's probe runs
 //! (`recall_settle._probe_message` over `audit.probe_for_miss`), over the
 //! worker's reading store and the POOL_PREFILTER admission.
@@ -6,7 +6,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use super::{debug, strings, Slot};
+use super::{debug, strings, Reads, Slot};
 use crate::admission_handle::AdmissionHandle;
 use crate::audit::probe::{probe_for_miss, ProbeAdmission, ProbeError, ProbeHit, ProbeKnobs};
 use crate::audit::probe::{ProbeArgs, ProbeSearch};
@@ -16,11 +16,12 @@ use crate::in_force::RecordView;
 use crate::pyvalue::PyStr;
 use crate::recall_prompt::PyException;
 use crate::recall_settle::interrupted::{ProbeCall, SearchPool, Settings};
+use crate::recall_settle::live_pool::live_pool;
 use crate::records::Memory;
 use crate::search::outer::{self, Effects as SearchEffects, Selection};
 use crate::search::snippet::SnippetMemo;
 use crate::search::{Mode, Options};
-use crate::store::pool::{self, Filters, PoolReader, POOL_SIZE};
+use crate::store::pool::{self, Filters, PoolReader};
 use crate::unicode::to_string;
 
 /// The pool's statistics, which the ranker prices a probe's search with.
@@ -38,8 +39,13 @@ pub struct Probing<'p> {
 }
 
 impl<'p> Probing<'p> {
-    /// `resolve_search_pool(store, query, excluded_scopes=, admission=)`.
-    pub fn pool(&self, query: &[u32]) -> Result<SearchPool<Memory, Stats<'p>>, PyException> {
+    /// `_live_pool(store, query, excluded_scopes=, admission=, now=)`.
+    pub fn pool(
+        &self,
+        reads: &Reads<'_>,
+        query: &[u32],
+        now: &DateTime,
+    ) -> Result<SearchPool<Memory, Stats<'p>>, PyException> {
         let filters = Filters {
             scopes: None,
             excluded: self.excluded,
@@ -48,17 +54,11 @@ impl<'p> Probing<'p> {
             model: None,
         };
         let query = crate::json::utf8_text(query);
-        let found = self
-            .pools
-            .resolve_search_pool(
-                &query,
-                &filters,
-                POOL_SIZE,
-                Some(crate::store::digest::fingerprint()),
-            )
-            .map_err(|e| debug("OperationalError", &e))?;
+        let (memories, found) = live_pool(self.pools, &query, &filters, &mut |memories| {
+            reads.lapsed(memories, now)
+        })?;
         Ok(SearchPool {
-            memories: found.memories().to_vec(),
+            memories,
             corpus_stats_provider: Rc::new(found),
         })
     }

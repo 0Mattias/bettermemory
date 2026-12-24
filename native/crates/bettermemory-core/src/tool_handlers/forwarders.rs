@@ -1,4 +1,4 @@
-//! The nine served tool methods of `ToolHandlers` (`_handlers.py`
+//! The five served tool methods of `ToolHandlers` (`_handlers.py`
 //! 369-648, unit handlers-2b): each is `_refusals_as_tool_errors` over
 //! `for_request(ctx)._run` of its per-tool body, with the tool's
 //! arguments as the reference's signature lists them.
@@ -8,7 +8,7 @@
 //! ([`PyValue`]), passed on unchanged: the served schema's validation is
 //! the server's (a later builder unit), and a direct call passes what it
 //! is given. An object argument whose default is
-//! `Field(default_factory=dict)` (`review`, `standing`) is
+//! `Field(default_factory=dict)` (`review`) is
 //! `Option<PyValue>`: None is the `FieldInfo` a call that omits it
 //! receives, which the forwarder turns into the empty dict before the
 //! body runs; `Some(PyValue::None)` is a `None` given, passed as it is.
@@ -22,7 +22,7 @@ use crate::pyvalue::PyValue;
 
 /// A parameter's value as a call's arguments read it (None: an omitted
 /// `Field(default_factory=dict)`), and as a call by name gives it.
-trait Arg {
+pub(crate) trait Arg {
     fn arg(&self) -> Option<&PyValue>;
     fn put(&mut self, value: PyValue);
 }
@@ -48,17 +48,17 @@ impl Arg for Option<PyValue> {
 /// The forwarder's `isinstance(review, FieldInfo)` step: an omitted
 /// `Field(default_factory=dict)` becomes the empty dict, in place (the
 /// value is moved, never copied, as Python passes it by reference).
-fn filled(v: &mut Option<PyValue>) {
+pub(crate) fn filled(v: &mut Option<PyValue>) {
     if v.is_none() {
         *v = Some(PyValue::Dict(Vec::new()));
     }
 }
 
-fn none() -> PyValue {
+pub(crate) fn none() -> PyValue {
     PyValue::None
 }
 
-fn no() -> PyValue {
+pub(crate) fn no() -> PyValue {
     PyValue::Bool(false)
 }
 
@@ -108,6 +108,7 @@ macro_rules! tool_args {
         }
     };
 }
+pub(crate) use tool_args;
 
 tool_args! {
     /// `memory_search`'s arguments.
@@ -238,7 +239,7 @@ where
 {
     /// One forwarder's run: the body over `for_request(ctx)._run`, inside
     /// `_refusals_as_tool_errors`.
-    fn forward(
+    pub(crate) fn forward(
         &self,
         ctx: Option<&dyn Any>,
         body: Body<S, R, B>,

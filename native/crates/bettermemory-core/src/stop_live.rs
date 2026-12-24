@@ -21,7 +21,7 @@ pub mod probe;
 
 use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::num::NonZeroUsize;
 use std::rc::Rc;
 
@@ -57,6 +57,7 @@ use crate::recall_settle::interrupted::{
     probe_message, settle_interrupted, Fault, Interrupted, Message, ProbeCall, Prober, Settings,
     TranscriptHost,
 };
+use crate::recall_settle::live_pool::lapsed;
 use crate::recall_settle::{
     previous_audit_at, review_unanswered, settle_shown, Key, LoadFailure, Recorder, RecorderSpec,
     Sessions, SettleError, SettleStore, Shown, RULE,
@@ -67,6 +68,7 @@ use crate::store::caller::{self, Membership, Resolution, Surface};
 use crate::store::event_reads::{self, EventReadError, Read};
 use crate::store::pool::PoolReader;
 use crate::store::record_reads::{self, ReadError};
+use crate::store_bind::{Marks, StandingReads, StoreMarks};
 use crate::transcript::reverse::FsOpener;
 use crate::transcript::{interrupted_turns, CHUNK_BYTES, WALK_BYTES};
 use crate::unicode::{cps, to_string};
@@ -189,6 +191,19 @@ impl Reads<'_> {
             self.slot.keep(read_error(e));
         }
         read.items
+    }
+
+    /// `lifetimes.lapsed_ids(store, memories, now=now)`.
+    fn lapsed(&self, memories: &[Memory], now: &DateTime) -> Result<HashSet<PyStr>, PyException> {
+        let store = &self.deps.store;
+        let path = crate::json::utf8_text(&store.path);
+        let mut links = StandingReads::new(
+            self.conn(),
+            &path,
+            crate::live::standing::tau_set(),
+            Marks::Store(StoreMarks::new(store)),
+        );
+        lapsed(&mut links, store, memories, now)
     }
 }
 
@@ -753,10 +768,10 @@ impl<'a> StopSide for LiveStop<'a> {
         let (server, root) = (opt(input.server_session), opt(input.worktree_root));
         let mut reads = self.reads();
         let got = self.probing(&settings, input.excluded_scopes, |probing| {
-            let mut pool = |_: &mut Reads<'_>,
-                            q: &[u32],
-                            _: &BTreeSet<PyStr>,
-                            _: &AdmissionHandle| { probing.pool(q) };
+            let mut pool =
+                |r: &mut Reads<'_>, q: &[u32], _: &BTreeSet<PyStr>, _: &AdmissionHandle| {
+                    probing.pool(r, q, &input.now.0)
+                };
             let mut run = |c: ProbeCall<'_, Memory, Stats<'_>, AdmissionHandle>| probing.probe(c);
             let mut prober = Prober {
                 resolve_pool: &mut pool,
@@ -1186,10 +1201,10 @@ impl<'a> StopSide for LiveStop<'a> {
         let this = &*self;
         let mut reads = this.reads();
         let got = this.probing(&settings, &stop.excluded_scopes, |probing| {
-            let mut pool = |_: &mut Reads<'_>,
-                            q: &[u32],
-                            _: &BTreeSet<PyStr>,
-                            _: &AdmissionHandle| { probing.pool(q) };
+            let mut pool =
+                |r: &mut Reads<'_>, q: &[u32], _: &BTreeSet<PyStr>, _: &AdmissionHandle| {
+                    probing.pool(r, q, &stop.now.0)
+                };
             let mut run = |c: ProbeCall<'_, Memory, Stats<'_>, AdmissionHandle>| probing.probe(c);
             let mut prober = Prober {
                 resolve_pool: &mut pool,

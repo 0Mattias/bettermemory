@@ -1,4 +1,5 @@
-//! Hostile input to the nine tools over a live store: every text argument
+//! Hostile input to the five tools and the four unserved bodies over a
+//! live store: every text argument
 //! given a lone surrogate, a NUL, a million characters, SQL, a path that
 //! climbs and an empty text; every argument given a value of another type,
 //! a number no machine word holds and lists nested deep. No panic, always a

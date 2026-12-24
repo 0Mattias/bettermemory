@@ -12,6 +12,7 @@ use bettermemory_core::brief_hook::{
     brief_past_resolution, delivery_membership, opened_by, segment_compaction, BriefHost, Fields,
     Start,
 };
+use bettermemory_core::brief_select::BriefSelection;
 use bettermemory_core::datetime::DateTime;
 use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::recall::choose::HookResult;
@@ -121,7 +122,8 @@ impl BriefHost for Host {
         &mut self,
         _: &[u32],
         _: Option<&Resolution>,
-    ) -> Result<bettermemory_core::recall_brief::BriefSelection, PyException> {
+        _: &DateTime,
+    ) -> Result<BriefSelection, PyException> {
         self.asked.push("project".into());
         Err(PyException {
             class: "NotImplementedError".into(),
@@ -274,7 +276,7 @@ fn a_caller_admitted_nothing_gets_its_row_its_note_and_no_segment_row() {
         ("rc3_admitted", PyValue::List(Vec::new())),
         ("checkout", PyValue::None),
         ("membership_rule", PyValue::str("indeterminate")),
-        ("rule", PyValue::str("rs-v8")),
+        ("rule", PyValue::str("rs-v9")),
         ("harness", PyValue::str("claude-code")),
         ("session_id", PyValue::str("s1")),
     ];

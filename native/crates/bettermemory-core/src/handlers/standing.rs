@@ -121,9 +121,8 @@ fn sent_on_hint(ids: &[PyStr]) -> PyStr {
     let mut out = cps("Not recorded for ");
     out.extend(ids.join(&cps(", ")[..]));
     out.extend(cps(
-        ": each answer makes its memory standing, so it is read against the standing memories in \
-force first. Answer each one with memory_update(id, standing=<0 to 1>), whose review shows them; \
-the call's other answers are recorded. ",
+        ": each answer makes its memory standing, so it is read against the rules in force first. \
+Answer each one with memory_update(id, standing=<0 to 1>); the call's other answers are recorded. ",
     ));
     out
 }

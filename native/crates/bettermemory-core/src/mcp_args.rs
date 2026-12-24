@@ -1,4 +1,4 @@
-//! The nine tools' argument models (unit mcp_args): mcp 2.3.0's
+//! The five tools' argument models (unit mcp_args): mcp 2.3.0's
 //! `FuncMetadata.validate_arguments` over the signatures of
 //! `_handlers.ToolHandlers`, that is `pre_parse_json` (a text given to a
 //! parameter whose annotation is not `str` is read as JSON, and the value
@@ -14,32 +14,8 @@ use crate::mcp_call::{Arguments, Call};
 use crate::mcp_message::{safe_repr, truncated, URL_PREFIX};
 use crate::pyvalue::{type_name, PyStr, PyValue};
 use crate::records::lax::{self, Arg};
-use crate::tool_handlers::forwarders::{
-    AdminArgs, EpisodeArgs, RecordUseArgs, RemoveArgs, SearchArgs, ShowArgs, UpdateArgs,
-    VerifyArgs, WriteArgs,
-};
+use crate::tool_handlers::forwarders::{RemoveArgs, SearchArgs, ShowArgs, UpdateArgs, WriteArgs};
 use crate::unicode::{cps, to_string};
-
-/// `EpisodeAction`.
-pub const EPISODE_ACTIONS: &[&str] = &["write", "handoff"];
-/// `AdminAction`.
-pub const ADMIN_ACTIONS: &[&str] = &[
-    "restore",
-    "tombstones",
-    "health",
-    "rename_scope",
-    "conflicts",
-    "acknowledge_miss",
-    "disable_scope",
-    "enable_scope",
-    "relations",
-    "answer_question",
-    "join_project",
-    "unjoin_project",
-    "answer_standing",
-];
-/// `memory_verify`'s `path_mode`.
-pub const PATH_MODES: &[&str] = &["auto", "literal", "reference"];
 
 /// A parameter's annotation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,11 +30,8 @@ enum Kind {
     /// `list[str]`.
     Strs,
     OptStrs,
-    /// `list[str | None] | None`.
-    OptOptStrs,
     /// `list[dict[str, Any]] | None`.
     OptDicts,
-    Literal(&'static [&'static str]),
 }
 
 type Fields = &'static [(&'static str, Kind)];
@@ -104,6 +77,7 @@ const UPDATE: Fields = &[
     ("acknowledge_truncation", Kind::Bool),
     ("standing", Kind::OptFloat),
     ("said", Kind::OptStr),
+    ("verified", Kind::Bool),
     ("review", Kind::Dict),
 ];
 const REMOVE: Fields = &[
@@ -113,69 +87,12 @@ const REMOVE: Fields = &[
     ("acknowledge_credential", Kind::Bool),
     ("restorable", Kind::Bool),
 ];
-const VERIFY: Fields = &[
-    ("id", Kind::Str),
-    ("note", Kind::OptStr),
-    ("verified_paths", Kind::OptStrs),
-    ("verified_commits", Kind::OptStrs),
-    ("verified_versions", Kind::OptStrs),
-    ("verified_absent_paths", Kind::OptStrs),
-    ("claims", Kind::OptStrs),
-    ("path_mode", Kind::Literal(PATH_MODES)),
-];
-const RECORD_USE: Fields = &[
-    ("memory_ids", Kind::Strs),
-    ("outcome", Kind::Str),
-    ("note", Kind::OptStr),
-    ("claim_excerpts", Kind::OptOptStrs),
-];
-const EPISODE: Fields = &[
-    ("action", Kind::Literal(EPISODE_ACTIONS)),
-    ("body", Kind::OptStr),
-    ("takeaway", Kind::OptStr),
-    ("scopes", Kind::OptStrs),
-    ("swarm_id", Kind::OptStr),
-    ("prior_session_id", Kind::OptStr),
-    ("max_episodes", Kind::OptInt),
-    ("include_bodies", Kind::Bool),
-];
-const ADMIN: Fields = &[
-    ("action", Kind::Literal(ADMIN_ACTIONS)),
-    ("id", Kind::OptStr),
-    ("scope", Kind::OptStr),
-    ("scopes", Kind::OptStrs),
-    ("old_scope", Kind::OptStr),
-    ("new_scope", Kind::OptStr),
-    ("scan", Kind::Bool),
-    ("verdict", Kind::OptStr),
-    ("note", Kind::OptStr),
-    ("reason", Kind::OptStr),
-    ("before", Kind::OptStr),
-    ("relations", Kind::Dict),
-    ("answer", Kind::OptStr),
-    ("target", Kind::OptStr),
-    ("said", Kind::OptStr),
-    ("standing", Kind::Dict),
-    ("section", Kind::OptStr),
-    ("query", Kind::OptStr),
-];
-
 /// One line of the `ValidationError`.
 pub(crate) struct Line<'a> {
     pub(crate) loc: String,
     pub(crate) kind: &'static str,
     pub(crate) message: String,
     pub(crate) input: &'a PyValue,
-}
-
-/// `Input should be 'a', 'b' or 'c'`.
-fn expected(members: &[&str]) -> String {
-    let quoted: Vec<String> = members.iter().map(|m| format!("'{m}'")).collect();
-    let listed = match quoted.split_last() {
-        Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
-        _ => quoted.concat(),
-    };
-    format!("Input should be {listed}")
 }
 
 /// The message of an error type that names nothing of its own.
@@ -286,12 +203,7 @@ fn field<'a>(
 ) -> Option<PyValue> {
     let optional = matches!(
         kind,
-        Kind::OptStr
-            | Kind::OptInt
-            | Kind::OptFloat
-            | Kind::OptStrs
-            | Kind::OptOptStrs
-            | Kind::OptDicts
+        Kind::OptStr | Kind::OptInt | Kind::OptFloat | Kind::OptStrs | Kind::OptDicts
     );
     if optional && *value == PyValue::None {
         return Some(PyValue::None);
@@ -303,27 +215,7 @@ fn field<'a>(
         Kind::Bool => lax::boolean(Arg::Py(value)).map(PyValue::Bool),
         Kind::Dict => dict(value),
         Kind::Strs | Kind::OptStrs => return list(name, value, string, lines),
-        Kind::OptOptStrs => {
-            let item = |v: &PyValue| match v {
-                PyValue::None => Ok(PyValue::None),
-                other => string(other),
-            };
-            return list(name, value, item, lines);
-        }
         Kind::OptDicts => return list(name, value, dict, lines),
-        Kind::Literal(members) => match value {
-            PyValue::Str(s) if to_string(s).is_none() => Err("string_unicode"),
-            PyValue::Str(s) if members.iter().any(|m| cps(m) == *s) => Ok(value.clone()),
-            _ => {
-                lines.push(Line {
-                    loc: name.to_owned(),
-                    kind: "literal_error",
-                    message: expected(members),
-                    input: value,
-                });
-                return None;
-            }
-        },
     };
     match scalar {
         Ok(v) => Some(v),
@@ -408,7 +300,7 @@ fn validated(
     }
 }
 
-/// The SDK's argument models of the nine tools.
+/// The SDK's argument models of the five tools.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ToolArguments;
 
@@ -439,18 +331,6 @@ impl Arguments for ToolArguments {
             WriteArgs::TOOL => call!(WriteArgs, Write, WRITE, given, [content, scopes]),
             UpdateArgs::TOOL => call!(UpdateArgs, Update, UPDATE, given, [id]),
             RemoveArgs::TOOL => call!(RemoveArgs, Remove, REMOVE, given, [id]),
-            VerifyArgs::TOOL => call!(VerifyArgs, Verify, VERIFY, given, [id]),
-            RecordUseArgs::TOOL => {
-                call!(
-                    RecordUseArgs,
-                    RecordUse,
-                    RECORD_USE,
-                    given,
-                    [memory_ids, outcome]
-                )
-            }
-            EpisodeArgs::TOOL => call!(EpisodeArgs, Episode, EPISODE, given, [action]),
-            AdminArgs::TOOL => call!(AdminArgs, Admin, ADMIN, given, [action]),
             _ => unreachable!("the kernel looks the tool up first"),
         }
     }

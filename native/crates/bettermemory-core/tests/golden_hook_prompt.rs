@@ -10,12 +10,14 @@
 #![cfg(unix)]
 
 mod common;
+mod hook_brief_project_support;
 mod hook_prompt_support;
 mod hook_recall_support;
 
 use bettermemory_core::recall_state::RecallState;
 use common::{assert_count, jsonl};
-use hook_prompt_support::{beta, later, run_call, seed, Names};
+use hook_brief_project_support::seed;
+use hook_prompt_support::{beta, later, run_call, Names};
 use hook_recall_support::{open, World};
 use serde_json::{json, Value};
 
@@ -29,7 +31,7 @@ fn run(case: &Value) -> Vec<String> {
     let opened = open(&world, &case["config"]);
     let mut names = Names::new(&root);
     for given in case["seeds"].as_array().unwrap() {
-        let id = seed(&world, &opened.tools, given);
+        let id = seed(&world, &opened.tools, given, &names.seen);
         names.seen.push(id);
     }
     std::env::set_current_dir(world.0.join("alpha")).unwrap();

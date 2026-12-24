@@ -63,6 +63,11 @@ impl<'a> Actives<'a> {
         }))
     }
 
+    /// The call these are read for.
+    pub fn caller(&self) -> Call<'a> {
+        self.0.call
+    }
+
     /// The active record `id`, None where no active record has it.
     pub fn get(&self, id: &PyStr) -> Result<Option<Rc<Memory>>, Failure> {
         if let Some(found) = self.0.named.borrow().get(id) {

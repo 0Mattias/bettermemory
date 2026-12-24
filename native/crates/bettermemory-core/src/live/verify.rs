@@ -1,4 +1,5 @@
-//! `memory_verify` over the live store and host: the handler's steps
+//! `memory_verify` and `memory_update(id, verified=True)`
+//! (`memory_confirm`) over the live store and host: the handler's steps
 //! ([`Bound`]) with the drift reads of this machine, and the seams it
 //! leaves to its caller.
 //!
@@ -15,6 +16,7 @@ use super::{failure, not_ported, Call};
 use crate::datetime::DateTime;
 use crate::fsdata::StdFs;
 use crate::git_read_budget::Scope;
+use crate::handlers::verify::confirm;
 use crate::handlers::verify::handler::Refusal;
 use crate::handlers::verify::steps::{Bound, Seams};
 use crate::handlers::verify::tool::{self, IdType};
@@ -231,6 +233,20 @@ impl Seams for Live<'_> {
 
 /// `memory_verify(deps, **arguments)`.
 pub fn memory_verify(call: Call<'_>, args: &VerifyArgs) -> Result<PyValue, Failure> {
+    run(call, Asked::Verify(args))
+}
+
+/// `memory_confirm(deps, id)`.
+pub fn memory_confirm(call: Call<'_>, id: &[u32]) -> Result<PyValue, Failure> {
+    run(call, Asked::Confirm(id))
+}
+
+enum Asked<'a> {
+    Verify(&'a VerifyArgs),
+    Confirm(&'a [u32]),
+}
+
+fn run(call: Call<'_>, asked: Asked<'_>) -> Result<PyValue, Failure> {
     let here = std_getcwd();
     let paths = super::drift::LivePaths::new(here);
     let host = &call.tools.host;
@@ -255,7 +271,11 @@ pub fn memory_verify(call: Call<'_>, args: &VerifyArgs) -> Result<PyValue, Failu
                 raised: RefCell::new(None),
             },
         };
-        tool::memory_verify(&mut bound, args).map_err(|e| {
+        let answer = match asked {
+            Asked::Verify(args) => tool::memory_verify(&mut bound, args),
+            Asked::Confirm(id) => confirm::memory_confirm(&mut bound, id),
+        };
+        answer.map_err(|e| {
             if modules.declined() {
                 not_ported("a claim on this source")
             } else {

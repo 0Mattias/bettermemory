@@ -1,15 +1,22 @@
 //! `brief_select::select_brief` over scripted reads and the brief of a
-//! caller in a project over a scripted host: each rule of `_select_brief`
-//! and `_print_brief` on its own, with the reference's answer. A wrong
-//! build fails here: standing ids left in the work list, an excluded id
-//! asked of the admission, history, held or open contradictions kept,
-//! a contradiction answered by a later update still withholding, outside
-//! rows kept, the newest read once only or past a short read, the work
-//! list's fill counted over the probe's pool, more than eight suppressed
+//! caller in a project over a scripted host: each rule of `_select_brief`,
+//! `brief_layout` and `_print_brief` on its own, with the reference's
+//! answer. A wrong build fails here: a rule's id left in the recent list,
+//! an excluded id asked of the admission, a rule read under the brief's
+//! admission or a memory under the rules' view, history, held, lapsed or
+//! open contradictions kept, a rule asked whether it lapsed or was
+//! contradicted, a contradiction answered by a later update still
+//! withholding, outside rows kept, the newest read once only or past a
+//! short read, the recent list's fill counted over the probe's pool or over
+//! records with no opening, a slot's record among the recent ones, another
+//! project's value before the caller's own, a hunch as a value, one rule
+//! printed twice, the wrong copy of it kept or its repeats lost, a rule
+//! nobody answered for before an answered one, more than eight suppressed
 //! names or reasons asked past them, the payload without its resolution,
-//! a probe read without a transcript, the claim's omitted ids lost, a row
-//! for nothing shown and nothing omitted, the row's keys out of order, the
-//! state kept past a row's raise, and the marks dropped.
+//! a probe read without a transcript, an id that found no room claimed or
+//! omitted, the claim's omitted ids lost, a row for nothing shown and
+//! nothing omitted, the row's keys out of order, the state kept past a
+//! row's raise, and the marks dropped.
 
 mod common;
 
@@ -17,12 +24,13 @@ use std::collections::{HashMap, HashSet};
 
 use bettermemory_core::brief_hook::{brief_past_resolution, BriefHost, Fields, Start};
 use bettermemory_core::brief_select::{
-    select_brief, suppressed_payload, SelectReads, BRIEF_STANDING, BRIEF_WORK, SUPPRESSED_NAMED,
+    brief_layout, select_brief, suppressed_payload, BriefSelection, SelectReads, Under, BRIEF_WORK,
+    SUPPRESSED_NAMED,
 };
 use bettermemory_core::datetime::DateTime;
 use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::recall::turn::Admitted;
-use bettermemory_core::recall_brief::BriefSelection;
+use bettermemory_core::recall_brief::{Item, Layout, HEADER, LABELS};
 use bettermemory_core::recall_prompt::PyException;
 use bettermemory_core::recall_settle::{Key, RecorderSpec, SegmentView};
 use bettermemory_core::records::Memory;
@@ -44,6 +52,19 @@ fn memory(n: u32) -> Memory {
     Memory::from_payload(&written::payload(&text)).expect("a valid record")
 }
 
+/// Record `n` with the body, the slot, the last change (a day of January)
+/// and the repeats given.
+fn record(n: u32, body: &str, key: Option<&str>, day: u32, repeats: u32) -> Memory {
+    let mut m = memory(n);
+    m.fields.body = cps(body);
+    if let Some(key) = key {
+        m.fields.scopes = vec![cps("ops"), cps(&format!("key:{key}"))];
+    }
+    m.fields.updated = at(&format!("2026-01-{day:02}T00:00:00Z"));
+    m.corroborations = repeats.to_string();
+    m
+}
+
 fn at(text: &str) -> DateTime {
     DateTime::from_isoformat(&cps(text)).unwrap()
 }
@@ -52,6 +73,17 @@ fn at(text: &str) -> DateTime {
 #[derive(Default)]
 struct Reads {
     standing: Vec<u32>,
+    /// The rules nobody answered for.
+    worded: Vec<u32>,
+    /// The records in a slot, newest first.
+    keyed: Vec<u32>,
+    /// The slots' records whose home is not the caller's own project.
+    around: HashSet<u32>,
+    /// The rules written outside any project.
+    everywhere: HashSet<u32>,
+    /// The records that are not `memory(n)`.
+    written: HashMap<u32, Memory>,
+    lapsed: HashSet<u32>,
     /// The records `pool("", size)` reads, newest first.
     newest: Vec<u32>,
     /// The probe's pool.
@@ -70,13 +102,30 @@ fn n_of(id: &[u32]) -> u32 {
     to_string(id).unwrap()[4..].parse().unwrap()
 }
 
-impl SelectReads for Reads {
-    fn standing_ids(&mut self) -> Result<Vec<PyStr>, PyException> {
-        self.asked.push("standing".into());
-        Ok(self.standing.iter().map(|n| id(*n)).collect())
+impl Reads {
+    fn get(&self, n: u32) -> Memory {
+        self.written.get(&n).cloned().unwrap_or_else(|| memory(n))
     }
-    fn light_by_ids(&mut self, ids: &[PyStr]) -> Result<Vec<Memory>, PyException> {
-        Ok(ids.iter().map(|i| memory(n_of(i))).collect())
+    fn write(&mut self, records: impl IntoIterator<Item = Memory>) {
+        for m in records {
+            self.written.insert(n_of(&m.fields.id), m);
+        }
+    }
+}
+
+fn numbers(ids: &[PyStr]) -> Vec<u32> {
+    ids.iter().map(|i| n_of(i)).collect()
+}
+
+impl SelectReads for Reads {
+    fn rule_ids(&mut self) -> Result<(Vec<PyStr>, Vec<PyStr>), PyException> {
+        self.asked.push("rules".into());
+        let ids = |of: &[u32]| of.iter().map(|n| id(*n)).collect();
+        Ok((ids(&self.standing), ids(&self.worded)))
+    }
+    fn light_by_ids(&mut self, ids: &[PyStr], ranks: bool) -> Result<Vec<Memory>, PyException> {
+        self.asked.push(format!("light {:?} {ranks}", numbers(ids)));
+        Ok(ids.iter().map(|i| self.get(n_of(i))).collect())
     }
     fn delivered(&mut self, memories: &[Memory]) -> Result<Option<Vec<Memory>>, PyException> {
         self.asked.push(format!("delivered {}", memories.len()));
@@ -97,7 +146,7 @@ impl SelectReads for Reads {
         } else {
             &self.probed
         };
-        Ok(from.iter().take(size).map(|n| memory(*n)).collect())
+        Ok(from.iter().take(size).map(|n| self.get(*n)).collect())
     }
     fn prime(&mut self, _: &[PyStr]) -> Result<(), PyException> {
         Ok(())
@@ -106,7 +155,13 @@ impl SelectReads for Reads {
         self.asked.push(format!("admits {}", n_of(id)));
         Ok(!self.refused.contains(&n_of(id)))
     }
-    fn in_force(&mut self, ids: &[PyStr]) -> Result<HashMap<PyStr, (bool, bool)>, PyException> {
+    fn in_force(
+        &mut self,
+        ids: &[PyStr],
+        under: Under,
+    ) -> Result<HashMap<PyStr, (bool, bool)>, PyException> {
+        self.asked
+            .push(format!("in force {under:?} {:?}", numbers(ids)));
         Ok(ids
             .iter()
             .map(|i| {
@@ -116,6 +171,28 @@ impl SelectReads for Reads {
                     (self.history.contains(&n), self.held.contains(&n)),
                 )
             })
+            .collect())
+    }
+    fn lapsed(&mut self, memories: &[Memory]) -> Result<HashSet<PyStr>, PyException> {
+        let ids = memories.iter().map(|m| m.fields.id.clone());
+        let ids: Vec<PyStr> = ids.collect();
+        self.asked.push(format!("lapsed {:?}", numbers(&ids)));
+        Ok(ids
+            .into_iter()
+            .filter(|i| self.lapsed.contains(&n_of(i)))
+            .collect())
+    }
+    fn keyed(&mut self) -> Result<Vec<PyStr>, PyException> {
+        Ok(self.keyed.iter().map(|n| id(*n)).collect())
+    }
+    fn own(&mut self, id: &[u32]) -> Result<bool, PyException> {
+        Ok(!self.around.contains(&n_of(id)))
+    }
+    fn everywhere(&mut self, ids: &[PyStr]) -> Result<HashSet<PyStr>, PyException> {
+        Ok(ids
+            .iter()
+            .filter(|i| self.everywhere.contains(&n_of(i)))
+            .cloned()
             .collect())
     }
     fn contradicted_at(&mut self, ids: &[PyStr]) -> Result<HashMap<PyStr, DateTime>, PyException> {
@@ -135,11 +212,12 @@ impl SelectReads for Reads {
         &mut self,
         memories: &[Memory],
         _: &[u32],
-        limit: i64,
+        limit: usize,
+        under: Under,
     ) -> Result<Vec<Memory>, PyException> {
         self.asked
-            .push(format!("ranked {} {limit}", memories.len()));
-        Ok(memories.iter().take(limit as usize).cloned().collect())
+            .push(format!("ranked {under:?} {} {limit}", memories.len()));
+        Ok(memories.iter().take(limit).cloned().collect())
     }
 }
 
@@ -148,7 +226,7 @@ fn ns(memories: &[Memory]) -> Vec<u32> {
 }
 
 #[test]
-fn standing_ids_leave_the_work_list_and_are_never_asked_of_the_admission() {
+fn a_rules_id_leaves_the_recent_list_and_is_never_asked_of_the_admission() {
     let mut reads = Reads {
         standing: vec![1],
         newest: vec![1, 2, 3],
@@ -167,8 +245,205 @@ fn standing_ids_leave_the_work_list_and_are_never_asked_of_the_admission() {
         .filter(|a| a.starts_with("pool"))
         .collect();
     assert_eq!(pools, [&format!("pool \"\" {POOL_SIZE}")]);
-    assert!(reads.asked.contains(&format!("ranked 1 {BRIEF_STANDING}")));
-    assert!(reads.asked.contains(&format!("ranked 1 {BRIEF_WORK}")));
+    // The rules under their view, as many as there are.
+    assert!(reads.asked.contains(&"ranked Rules 1 1".to_owned()));
+    assert!(reads
+        .asked
+        .contains(&format!("ranked Brief 1 {BRIEF_WORK}")));
+    assert!(reads.asked.contains(&"light [1] true".to_owned()));
+    assert!(reads.asked.contains(&"in force Rules [1]".to_owned()));
+    assert!(reads.asked.contains(&"in force Brief [2]".to_owned()));
+    // A rule neither lapses nor is held by a contradiction.
+    assert!(reads.asked.contains(&"lapsed [2]".to_owned()));
+}
+
+#[test]
+fn a_rule_in_force_is_kept_whatever_contradicts_it_and_a_replaced_one_is_not() {
+    let mut reads = Reads {
+        standing: vec![1, 2],
+        worded: vec![3, 4],
+        history: [2].into(),
+        held: [4].into(),
+        lapsed: [1].into(),
+        contradicted: [(3, "2026-01-03T00:00:00Z")].into(),
+        ..Reads::default()
+    };
+    let got = select_brief(&mut reads, &[]).unwrap();
+    assert_eq!(ns(&got.standing), [1, 3]);
+    assert!(got.work.is_empty());
+}
+
+#[test]
+fn answered_rules_come_first_then_the_repeated_and_the_ones_from_elsewhere_last() {
+    let mut reads = Reads {
+        standing: vec![1, 2, 3, 6],
+        worded: vec![4, 5],
+        everywhere: [2, 6].into(),
+        ..Reads::default()
+    };
+    reads.write([
+        record(1, "one", None, 2, 0),
+        record(2, "two", None, 2, 0),
+        record(3, "three", None, 2, 1),
+        record(4, "four", None, 2, 9),
+        record(5, "five", None, 2, 0),
+        record(6, "six", None, 2, 4),
+    ]);
+    let got = select_brief(&mut reads, &[]).unwrap();
+    assert_eq!(ns(&got.standing), [3, 1, 4, 5, 6, 2]);
+    assert_eq!(got.everywhere, [id(2), id(6)].into());
+    let said: HashMap<PyStr, i64> = [(id(3), 2), (id(4), 10), (id(6), 5)].into();
+    assert_eq!(got.said, said);
+    assert!(got.varied.is_empty());
+    // Each list is ranked with room for every rule.
+    assert!(reads.asked.contains(&"ranked Rules 4 6".to_owned()));
+    assert!(reads.asked.contains(&"ranked Rules 2 6".to_owned()));
+}
+
+/// What `_merged` keeps of two records that hold one rule, asked both ways
+/// round.
+fn kept(one: Memory, two: Memory, script: impl Fn() -> Reads) -> (Vec<u32>, BriefSelection) {
+    let ids = [n_of(&one.fields.id), n_of(&two.fields.id)];
+    let mut answers = Vec::new();
+    for turn in [ids, [ids[1], ids[0]]] {
+        let mut reads = script();
+        reads.write([one.clone(), two.clone()]);
+        if reads.worded.is_empty() {
+            reads.standing = turn.to_vec();
+        }
+        let got = select_brief(&mut reads, &[]).unwrap();
+        answers.push((ns(&got.standing), got));
+    }
+    assert_eq!(answers[0], answers[1]);
+    answers.remove(0)
+}
+
+#[test]
+fn of_two_records_that_hold_one_rule_one_is_kept_and_the_repeats_with_it() {
+    let rule = "Never plan in files.\n\nWhy: they rot.";
+    let same = "never  PLAN\n in files.\n\nWhy: nobody reads them.";
+    // The project's before the one from elsewhere, though it was said less.
+    let (ids, got) = kept(
+        record(1, rule, None, 9, 3),
+        record(2, same, None, 2, 0),
+        || Reads {
+            everywhere: [1].into(),
+            ..Reads::default()
+        },
+    );
+    assert_eq!(ids, [2]);
+    assert_eq!(got.said, [(id(2), 4)].into());
+    assert_eq!(got.varied, [id(2)].into());
+    assert!(got.everywhere.is_empty());
+    // The answered one before the one that only reads as a rule.
+    let (ids, _) = kept(
+        record(1, rule, None, 9, 3),
+        record(2, same, None, 2, 0),
+        || Reads {
+            standing: vec![2],
+            worded: vec![1],
+            ..Reads::default()
+        },
+    );
+    assert_eq!(ids, [2]);
+    // The one said more often, then the newer, then the greater id; the
+    // same words spaced otherwise hold nothing more.
+    let (ids, got) = kept(
+        record(1, "Ship small.", None, 2, 2),
+        record(2, " Ship\tsmall. ", None, 9, 1),
+        Reads::default,
+    );
+    assert_eq!(ids, [1]);
+    assert_eq!(got.said, [(id(1), 3)].into());
+    assert!(got.varied.is_empty());
+    let (ids, got) = kept(
+        record(1, "Ship small.", None, 9, 0),
+        record(2, "ship small.", None, 2, 0),
+        Reads::default,
+    );
+    assert_eq!(ids, [1]);
+    assert!(got.said.is_empty());
+    assert_eq!(got.varied, [id(1)].into(), "the case is not folded here");
+    let (ids, _) = kept(
+        record(1, "Ship small.", None, 2, 0),
+        record(2, "Ship small.", None, 2, 0),
+        Reads::default,
+    );
+    assert_eq!(ids, [2]);
+}
+
+#[test]
+fn a_slots_value_is_the_projects_own_then_the_newest() {
+    let mut reads = Reads {
+        standing: vec![7],
+        // The store's order: newest first.
+        keyed: vec![7, 1, 2, 3, 4, 5, 6],
+        around: [1].into(),
+        refused: [3].into(),
+        outside: [5].into(),
+        lapsed: [6].into(),
+        newest: vec![1, 2, 8],
+        ..Reads::default()
+    };
+    let mut hunch = record(4, "maybe", Some("ci"), 6, 0);
+    hunch.fields.category = Some(bettermemory_core::records::Category::Hunch);
+    reads.write([
+        record(1, "around", Some("release"), 9, 0),
+        record(2, "own", Some("release"), 8, 0),
+        record(3, "refused", Some("ci"), 7, 0),
+        hunch,
+        record(5, "waits", Some("ci"), 5, 0),
+        record(6, "lapsed", Some("mine"), 4, 0),
+        record(7, "a rule", Some("freeze"), 10, 0),
+    ]);
+    let got = select_brief(&mut reads, &[]).unwrap();
+    assert_eq!(ns(&got.standing), [7]);
+    assert_eq!(ns(&got.work), [2, 8], "no slot's record is a recent one");
+    assert_eq!(got.values, [id(2)].into());
+    assert!(reads
+        .asked
+        .contains(&"light [1, 2, 4, 5, 6] false".to_owned()));
+    assert!(!reads.asked.contains(&"admits 7".to_owned()));
+    // The slots are shown newest first, whoever holds them.
+    let mut reads = Reads {
+        keyed: vec![3, 2, 1],
+        around: [2, 3].into(),
+        ..Reads::default()
+    };
+    reads.write([
+        record(1, "one", Some("a"), 1, 0),
+        record(2, "two", Some("b"), 2, 0),
+        record(3, "three", Some("c"), 3, 0),
+    ]);
+    assert_eq!(ns(&select_brief(&mut reads, &[]).unwrap().work), [3, 2, 1]);
+}
+
+#[test]
+fn a_record_with_no_opening_gives_its_place_and_does_not_fill_the_list() {
+    let size = POOL_SIZE as u32;
+    let long = "x".repeat(700);
+    // The first read holds seven that can be shown: read wider.
+    let mut reads = Reads {
+        newest: (1..=size * 2).collect(),
+        ..Reads::default()
+    };
+    reads.write((8..=size).map(|n| record(n, &long, None, 2, 0)));
+    let got = select_brief(&mut reads, &[]).unwrap();
+    assert_eq!(ns(&got.work), [1, 2, 3, 4, 5, 6, 7, size + 1]);
+    let ranked: Vec<_> = reads
+        .asked
+        .iter()
+        .filter(|a| a.starts_with("ranked Brief"))
+        .cloned()
+        .collect();
+    let opened = size * 2 - (size - 7);
+    assert_eq!(
+        ranked,
+        [
+            format!("ranked Brief {} {BRIEF_WORK}", size * 2),
+            format!("ranked Brief {opened} {BRIEF_WORK}"),
+        ]
+    );
 }
 
 #[test]
@@ -191,10 +466,11 @@ fn an_unverified_store_shows_nothing_and_reads_no_pool() {
 }
 
 #[test]
-fn history_held_outside_and_open_contradictions_leave_the_work_list() {
+fn history_held_outside_lapsed_and_open_contradictions_leave_the_work_list() {
     let mut reads = Reads {
         standing: vec![9],
-        newest: vec![1, 2, 3, 4, 5, 6, 9],
+        newest: vec![1, 2, 3, 4, 5, 6, 7, 9],
+        lapsed: [7].into(),
         history: [1].into(),
         held: [2].into(),
         outside: [3, 9].into(),
@@ -205,7 +481,7 @@ fn history_held_outside_and_open_contradictions_leave_the_work_list() {
     let got = select_brief(&mut reads, &[]).unwrap();
     assert!(
         got.standing.is_empty(),
-        "an outside standing record is withheld"
+        "a rule written after an outside call is withheld"
     );
     assert_eq!(ns(&got.work), [5, 6]);
 }
@@ -364,6 +640,9 @@ fn view() -> SegmentView {
 #[derive(Default)]
 struct Host {
     selection: BriefSelection,
+    /// What the segment had shown when it was read.
+    viewed: HashSet<u32>,
+    /// What it has shown when the claim asks.
     shown: HashSet<u32>,
     pairs: Vec<(PyStr, PyStr, PyStr)>,
     raise_row: bool,
@@ -376,7 +655,9 @@ impl BriefHost for Host {
         Ok(Vec::new())
     }
     fn open_segment(&mut self, _: &Start<'_>) -> Result<(SegmentView, bool), PyException> {
-        Ok((view(), false))
+        let mut view = view();
+        view.shown = self.viewed.iter().map(|n| id(*n)).collect();
+        Ok((view, false))
     }
     fn session_brief_on(&self) -> bool {
         true
@@ -431,6 +712,7 @@ impl BriefHost for Host {
         &mut self,
         probe: &[u32],
         _: Option<&Resolution>,
+        _: &DateTime,
     ) -> Result<BriefSelection, PyException> {
         self.asked
             .push(format!("select {}", to_string(probe).unwrap()));
@@ -453,7 +735,8 @@ impl BriefHost for Host {
         _: DateTime,
         _: &[u32],
     ) -> Result<(Vec<PyStr>, Vec<PyStr>, PyValue), PyException> {
-        self.asked.push("claim".into());
+        self.asked
+            .push(format!("claim {:?} {:?}", numbers(standing), numbers(work)));
         let unseen = |ids: &[PyStr]| {
             ids.iter()
                 .filter(|i| !self.shown.contains(&n_of(i)))
@@ -509,10 +792,64 @@ fn list(ns: &[u32]) -> PyValue {
 fn selection() -> BriefSelection {
     BriefSelection {
         standing: vec![memory(1)],
-        work: vec![memory(2), memory(3)],
+        work: vec![record(4, "red", Some("ci"), 2, 0), memory(2), memory(3)],
         ranked_by: "probe",
+        values: [id(4)].into(),
         ..BriefSelection::default()
     }
+}
+
+#[test]
+fn the_layout_hands_each_record_on_with_what_is_known_of_it() {
+    let given = BriefSelection {
+        standing: vec![
+            record(1, "Never.\n\nWhy: x.", None, 2, 0),
+            record(2, "Always.", None, 2, 0),
+            memory(5),
+        ],
+        work: vec![
+            record(3, "red.\n\nNext: docs.", Some("ci"), 2, 0),
+            record(4, "One is short. Two is too. Three.", None, 2, 0),
+        ],
+        everywhere: [id(2)].into(),
+        said: [(id(1), 3)].into(),
+        varied: [id(2)].into(),
+        values: [id(3)].into(),
+        ..BriefSelection::default()
+    };
+    let item = |n: u32, text: &str| Item {
+        id: id(n),
+        text: cps(text),
+        short: PyStr::new(),
+        more: false,
+        name: PyStr::new(),
+        said: 1,
+        disputed: false,
+    };
+    let lists = [
+        vec![Item {
+            short: cps("Never."),
+            said: 3,
+            ..item(1, "Never.\n\nWhy: x.")
+        }],
+        vec![Item {
+            short: cps("Always."),
+            more: true,
+            disputed: true,
+            ..item(2, "Always.")
+        }],
+        vec![Item {
+            name: cps("ci"),
+            ..item(3, "red.\n\nNext: docs.")
+        }],
+        vec![item(4, "One is short. Two is too.")],
+    ];
+    let want: Layout =
+        bettermemory_core::recall_brief::lay_out([&lists[0], &lists[1], &lists[2], &lists[3]])
+            .unwrap();
+    let got = brief_layout(&given, &[id(2), id(9)].into(), &[id(5)].into()).unwrap();
+    assert_eq!(got, want);
+    assert_eq!(numbers(&got.ids()), [1, 2, 3, 4]);
 }
 
 #[test]
@@ -553,25 +890,29 @@ fn an_empty_selection_records_its_suppressed_row_only_when_it_withheld() {
 fn the_brief_prints_records_and_omits_what_the_segment_showed() {
     let mut host = Host {
         selection: selection(),
-        shown: [2].into(),
+        viewed: [2].into(),
+        shown: [2, 4].into(),
         pairs: vec![(id(3), id(9), cps("cf-0123456789abcdefgh"))],
         ..Host::default()
     };
     let path = cps("/t.jsonl");
     let got = brief_past_resolution(&mut host, &start(Some(&path)), Some(&resolution())).unwrap();
     let text = to_string(&got.stdout).unwrap();
-    assert!(text.contains("In force:\n"), "{text}");
-    assert!(!text.contains("record 2"), "{text}");
-    assert!(
-        text.ends_with("record 3 [disputed: cf-0123456789ab]"),
-        "{text}"
-    );
+    // Record 4 was shown since the segment was read: the claim refuses it.
+    let want = [
+        HEADER,
+        LABELS[0],
+        "- record 1",
+        LABELS[3],
+        "- record 3 (disputed by another memory)",
+    ];
+    assert_eq!(text, want.join("\n"));
     assert_eq!(got.ids, [id(1), id(3)]);
     assert_eq!(got.chars, text.chars().count());
     assert_eq!(got.event_id, Some(cps("01KAAAAAAAAAAAAAAAAAAAAAAA")));
     assert_eq!(
         host.asked[2..],
-        ["pairs", "claim", "bind", "record session_brief"]
+        ["pairs", "claim [1] [4, 3]", "bind", "record session_brief"]
     );
     let (kind, fields) = &host.rows[0];
     assert_eq!(kind, "session_brief");
@@ -587,6 +928,8 @@ fn the_brief_prints_records_and_omits_what_the_segment_showed() {
             "chars",
             "standing",
             "work",
+            "values",
+            "left_out",
             "omitted",
             "probe_query",
             "ranked_by",
@@ -602,7 +945,9 @@ fn the_brief_prints_records_and_omits_what_the_segment_showed() {
         PyValue::int(7),
         "the claim's segment"
     );
-    assert_eq!(*get(fields, "omitted"), list(&[2]));
+    assert_eq!(*get(fields, "omitted"), list(&[4, 2]));
+    assert_eq!(*get(fields, "values"), list(&[]));
+    assert_eq!(*get(fields, "left_out"), PyValue::int(0));
     assert_eq!(*get(fields, "standing"), list(&[1]));
     assert_eq!(*get(fields, "work"), list(&[3]));
     assert_eq!(*get(fields, "rc3_admitted"), list(&[1]));
@@ -619,19 +964,62 @@ fn the_brief_prints_records_and_omits_what_the_segment_showed() {
 
 #[test]
 fn everything_shown_already_records_the_omitted_and_nothing_at_all_records_nothing() {
+    // Shown before the segment was read, or between that and the claim.
+    for (viewed, shown) in [(vec![1, 2, 3, 4], vec![]), (vec![], vec![1, 2, 3, 4])] {
+        let mut host = Host {
+            selection: selection(),
+            viewed: viewed.into_iter().collect(),
+            shown: shown.into_iter().collect(),
+            ..Host::default()
+        };
+        let got = brief_past_resolution(&mut host, &start(None), Some(&resolution())).unwrap();
+        assert!(got.stdout.is_empty());
+        assert_eq!(got.event_id, Some(cps("01KAAAAAAAAAAAAAAAAAAAAAAA")));
+        let fields = &host.rows[0].1;
+        assert_eq!(*get(fields, "ids"), list(&[]));
+        assert_eq!(*get(fields, "omitted"), list(&[1, 4, 2, 3]));
+        assert_eq!(*get(fields, "rc3_admitted"), list(&[]));
+        assert_eq!(*get(fields, "chars"), PyValue::int(0));
+    }
+    // A selection whose one text holds nothing prints and omits nothing.
     let mut host = Host {
-        selection: selection(),
-        shown: [1, 2, 3].into(),
+        selection: BriefSelection {
+            standing: vec![record(1, " \n", None, 2, 0)],
+            ..BriefSelection::default()
+        },
         ..Host::default()
     };
     let got = brief_past_resolution(&mut host, &start(None), Some(&resolution())).unwrap();
-    assert!(got.stdout.is_empty());
-    assert_eq!(got.event_id, Some(cps("01KAAAAAAAAAAAAAAAAAAAAAAA")));
+    assert_eq!(got.event_id, None);
+    assert!(host.rows.is_empty());
+}
+
+#[test]
+fn a_rule_that_finds_no_room_is_counted_and_neither_claimed_nor_omitted() {
+    let sentence = |n: u32| format!("Rule {n}: {}.", "keep it ".repeat(120));
+    let standing: Vec<Memory> = (1..=9)
+        .map(|n| record(n, &sentence(n), None, 2, 0))
+        .collect();
+    let mut host = Host {
+        selection: BriefSelection {
+            standing,
+            work: vec![record(20, "red", Some("ci"), 2, 0)],
+            values: [id(20)].into(),
+            ..BriefSelection::default()
+        },
+        ..Host::default()
+    };
+    let got = brief_past_resolution(&mut host, &start(None), Some(&resolution())).unwrap();
+    let text = to_string(&got.stdout).unwrap();
+    assert!(host
+        .asked
+        .contains(&"claim [1, 2, 3, 4, 5] [20]".to_owned()));
+    assert!(text.contains("4 more rules did not fit"), "{text}");
     let fields = &host.rows[0].1;
-    assert_eq!(*get(fields, "ids"), list(&[]));
-    assert_eq!(*get(fields, "omitted"), list(&[1, 2, 3]));
-    assert_eq!(*get(fields, "rc3_admitted"), list(&[]));
-    assert_eq!(*get(fields, "chars"), PyValue::int(0));
+    assert_eq!(*get(fields, "left_out"), PyValue::int(4));
+    assert_eq!(*get(fields, "omitted"), list(&[]));
+    assert_eq!(*get(fields, "values"), list(&[20]));
+    assert_eq!(*get(fields, "ids"), list(&[1, 2, 3, 4, 5, 20]));
 }
 
 #[test]

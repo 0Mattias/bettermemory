@@ -221,6 +221,14 @@ pub fn call(conn: &Connection, path: &str, func: &str, args: &[Value]) -> Value 
             rr::standing_rows(conn, ids.as_deref())
                 .map(|rows| Value::Array(rows.iter().map(standing).collect()))
         }
+        "texts_of" => rr::texts_of(conn, &strings(&args[0])).map(|mut rows| {
+            rows.sort_by(|a, b| a.id.cmp(&b.id));
+            json!(rows
+                .iter()
+                .map(|r| json!([r.id, r.category, r.source, r.body]))
+                .collect::<Vec<_>>())
+        }),
+        "ids_scoped" => rr::ids_scoped(conn, &s(0)).map(|ids| json!(ids)),
         "records_linking_to" => {
             let ids = pystrs(&args[0]);
             let spec = args[1].clone();

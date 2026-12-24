@@ -13,6 +13,7 @@
 //! and `settle_interrupted`, is [`interrupted`].
 
 pub mod interrupted;
+pub mod live_pool;
 
 use std::collections::BTreeSet;
 

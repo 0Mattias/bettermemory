@@ -12,13 +12,13 @@
 
 mod common;
 mod hook_audit_support;
+mod hook_brief_project_support;
 mod hook_recall_support;
 
 use bettermemory_core::recall_state::RecallState;
 use common::{assert_count, jsonl};
-use hook_audit_support::{
-    args_of, hook_lines, later, record_event, run_call, seed, transcript, Names,
-};
+use hook_audit_support::{args_of, hook_lines, later, record_event, run_call, transcript, Names};
+use hook_brief_project_support::seed;
 use hook_recall_support::{open, World};
 use serde_json::{json, Value};
 
@@ -31,7 +31,7 @@ fn run(case: &Value) -> Vec<String> {
     let opened = open(&world, &case["config"]);
     let mut names = Names::new(&root);
     for given in case["seeds"].as_array().unwrap() {
-        let id = seed(&world, &opened.tools, given);
+        let id = seed(&world, &opened.tools, given, &names.seen);
         names.seen.push(id);
     }
     for given in case["events"].as_array().unwrap() {

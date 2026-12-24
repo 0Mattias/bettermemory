@@ -220,21 +220,28 @@ pub fn memory_verify<T: Steps>(
             arg(args.verified_absent_paths),
         ],
     )?;
-    checked(steps, id, args, false)
+    checked(steps, id, args, false, None)
 }
 
 /// `memory_verify` from `_load_verify_snapshot` on, its arguments past
 /// `_check_verify_args`. `claims_mistyped`: `claims` was given as
 /// something `_validate_declared_claims` refuses for its type (a value
 /// that is true and no list of `str`), which it does where the claims
-/// step runs; `args.claims` is then not read.
+/// step runs; `args.claims` is then not read. `found`: the snapshot
+/// `memory_confirm` read its lists from, so they are not read again and an
+/// edit in between is stale.
 pub(super) fn checked<T: Steps>(
     steps: &mut T,
     id: &[u32],
     args: Args<'_>,
     claims_mistyped: bool,
+    found: Option<T::Snapshot>,
 ) -> Result<PyValue, T::Error> {
-    let snapshot = steps.load(id)?;
+    let confirms = found.is_some();
+    let snapshot = match found {
+        Some(snapshot) => snapshot,
+        None => steps.load(id)?,
+    };
     let site = steps.read_site(id, &snapshot)?;
     let Some(mode) = mode_of(args.path_mode) else {
         return Err(Refusal(cps(PATH_MODE_REFUSAL)).into());
@@ -265,13 +272,15 @@ pub(super) fn checked<T: Steps>(
     let checked_paths: Option<Vec<PyStr>> = path_targets
         .as_ref()
         .map(|targets| targets.iter().filter_map(|(_, t)| t.clone()).collect());
-    steps.refuse_unseen(
-        checked_paths.as_deref(),
-        &snapshot,
-        origin_root,
-        anchor,
-        live_root,
-    )?;
+    if !confirms {
+        steps.refuse_unseen(
+            checked_paths.as_deref(),
+            &snapshot,
+            origin_root,
+            anchor,
+            live_root,
+        )?;
+    }
     if claims_mistyped {
         return Err(Refusal(cps(CLAIMS_TYPE_REFUSAL)).into());
     }

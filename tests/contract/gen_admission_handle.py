@@ -1,6 +1,6 @@
 """Fixture: `admission.Admission` as one request's stateful handle
 (`admission.py` 166-385): `nothing`, `in_project`, `on`, `project_home`,
-`prime`, `home`, `admits`, `admits_project`, `admits_row`, `admits_id`,
+`prime`, `home`, `admits`, `admits_project`, `admits_row`, `row_relation`, `admits_id`,
 `admitted_ids`, `relation`, `same_project`, `drift_counts`, `counted`,
 `admitted_projects` and `admits_global`, with the homes reads each call
 makes.
@@ -213,6 +213,8 @@ def _answer(handles: list[Admission], a_: Admission, op: str, a: Any) -> Any:  #
         return [a_.admits_project(r) for r in a]
     if op == "admits_row":
         return [a_.admits_row(s, r) for s, r in a]
+    if op == "row_relation":
+        return [a_.row_relation(s, r) for s, r in a]
     if op == "project_home":
         return [_project_home(a_.project_home(r)) for r in a]
     if op == "admitted_projects":
@@ -233,6 +235,7 @@ _EVERY: dict[str, Any] = {
     "relations": _IDS,
     "admits_project": _RECORDED,
     "admits_row": _ROWS,
+    "row_relation": [[s, r] for s, r in _ROWS if r is not None],
     "project_home": [r for r in _RECORDED if r is not None],
 }
 
@@ -263,6 +266,8 @@ def _steps(surfaces: list[str]) -> list[dict[str, Any]]:
         out.append({"h": h, "op": "admits_project", "a": "*"})
         if s in ("search_unscoped", "session_brief"):
             out.append({"h": h, "op": "admits_row", "a": "*"})
+        if s == "search_auto_scope":
+            out.append({"h": h, "op": "row_relation", "a": "*"})
         out.append({"h": h, "op": "admitted_projects"})
         out.append({"h": h, "op": "admits_global"})
         out.append({"h": h, "op": "alias"})

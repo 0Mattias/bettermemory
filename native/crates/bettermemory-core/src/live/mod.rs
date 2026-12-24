@@ -1,4 +1,4 @@
-//! The nine tools over a live store: [`LiveTools`] is the kernel's
+//! The five tools over a live store: [`LiveTools`] is the kernel's
 //! [`Tools`] as `builder.build_server` composes it (config, store,
 //! sessions, recorder, response builder), opened once and safe to call
 //! from several threads.
@@ -37,6 +37,7 @@ pub mod show;
 pub mod standing;
 pub mod store;
 pub mod update;
+pub mod upkeep;
 pub mod verify;
 pub mod write;
 
@@ -64,8 +65,7 @@ use crate::store::membership_binding::MembershipBinding;
 use crate::store::open::{open_as_owner, OpenError, WritableStore};
 use crate::store::StoreFile;
 use crate::tool_handlers::forwarders::{
-    AdminArgs, EpisodeArgs, RecordUseArgs, RemoveArgs, SearchArgs, ShowArgs, ToolBodies,
-    UpdateArgs, VerifyArgs, WriteArgs,
+    RemoveArgs, SearchArgs, ShowArgs, ToolBodies, UpdateArgs, WriteArgs,
 };
 use crate::tool_handlers::{Failure, ToolHandlers};
 use crate::unicode::cps;
@@ -192,7 +192,7 @@ pub struct Setup {
     pub host: Arc<Host>,
 }
 
-/// The nine tools over one store file.
+/// The five tools over one store file.
 pub struct LiveTools {
     pub config: Config,
     store_path: PathBuf,
@@ -598,7 +598,7 @@ pub(crate) fn spelled(id: &[u32]) -> String {
     crate::json::utf8_text(id)
 }
 
-/// The nine bodies.
+/// The five bodies.
 struct Bodies<'a> {
     tools: &'a LiveTools,
     published: &'a Published,
@@ -642,18 +642,6 @@ impl ToolBodies<LiveStore, LiveRecorder, ResponseBuilder> for Bodies<'_> {
     }
     fn memory_remove(&self, deps: &Deps, args: &RemoveArgs, _: Ctx<'_>) -> Answer {
         handlers::remove::memory_remove(self.on(deps), args)
-    }
-    fn memory_verify(&self, deps: &Deps, args: &VerifyArgs, _: Ctx<'_>) -> Answer {
-        verify::memory_verify(self.on(deps), args)
-    }
-    fn memory_record_use(&self, deps: &Deps, args: &RecordUseArgs, _: Ctx<'_>) -> Answer {
-        handlers::record_use::memory_record_use(self.on(deps), args)
-    }
-    fn episode(&self, deps: &Deps, args: &EpisodeArgs, _: Ctx<'_>) -> Answer {
-        handlers::episode::episode(self.on(deps), args)
-    }
-    fn memory_admin(&self, deps: &Deps, args: &AdminArgs, _: Ctx<'_>) -> Answer {
-        handlers::admin::memory_admin(self.on(deps), args)
     }
 }
 

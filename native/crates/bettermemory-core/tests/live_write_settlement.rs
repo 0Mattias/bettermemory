@@ -271,11 +271,6 @@ fn a_capture_write_is_settled_and_leaves_no_relation_pending() {
     assert!(member.get("review").is_none(), "{member}");
     let row = served.rows("write").pop().unwrap();
     assert_eq!(row["capture_batch"], "B1");
-    let (text, error) = served.text(
-        "memory_admin",
-        &json!({"action": "relations", "relations": {&new: {&old: "update"}}}),
-    );
-    assert!(error && text.contains("is not a capture write"), "{text}");
 }
 
 #[test]

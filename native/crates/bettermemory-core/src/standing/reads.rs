@@ -267,8 +267,25 @@ pub fn backlog<S: StandingStore + ?Sized, A: Admission + ?Sized>(
     admission: &mut A,
 ) -> Result<Backlog, ReadError> {
     let asked = store.digest_unanswered_ids();
+    waiting(store, admission, asked.as_deref())
+}
+
+/// `backlog(store, admission, among)`.
+pub fn backlog_among<S: StandingStore + ?Sized, A: Admission + ?Sized>(
+    store: &mut S,
+    admission: &mut A,
+    among: &[String],
+) -> Result<Backlog, ReadError> {
+    waiting(store, admission, Some(among))
+}
+
+fn waiting<S: StandingStore + ?Sized, A: Admission + ?Sized>(
+    store: &mut S,
+    admission: &mut A,
+    asked: Option<&[String]>,
+) -> Result<Backlog, ReadError> {
     let mut waiting = Vec::new();
-    for row in store.standing_rows(asked.as_deref()) {
+    for row in store.standing_rows(asked) {
         if !admission
             .admits_row(&row.scopes, row.recorded.as_deref())
             .map_err(ReadError::Model)?

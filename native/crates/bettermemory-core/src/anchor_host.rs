@@ -22,7 +22,8 @@
 use std::cell::RefCell;
 
 use crate::attestation_paths::{
-    compile_targets, FsHost, Host, Mode, PathRefs, Paths, Raised, Targets,
+    compile_targets, interpret_path, joined_path, FsHost, Host, Mode, PathRefs, Paths, Raised,
+    Targets,
 };
 use crate::fsdata::{Flavour, Fs};
 use crate::gitfile_rule::bounded::Answers;
@@ -617,6 +618,28 @@ impl<'a, F: Fs, A: Answers + ?Sized, R: Records + ?Sized> HostDrift<'a, F, A, R>
         let ctx = self.rule.ctx;
         let host = host_of(ctx.fs, ctx.flavour, &expand);
         compile_targets(&host, values, root, mode, absent)
+    }
+
+    /// `interpret_path(raw, mode=mode)` over the same host.
+    pub fn interpret(&self, raw: &[u32], mode: Mode) -> Result<Option<PyStr>, Raised> {
+        let (home, lookup) = (self.home, self.lookup);
+        let expand = |p: &[u32]| expanduser(p, home, lookup);
+        let ctx = self.rule.ctx;
+        interpret_path(&host_of(ctx.fs, ctx.flavour, &expand), raw, mode, None)
+    }
+
+    /// `joined_path(root, raw, mode=mode)` over the same host.
+    pub fn joined(&self, root: &[u32], raw: &[u32], mode: Mode) -> Result<Option<PyStr>, Raised> {
+        let (home, lookup) = (self.home, self.lookup);
+        let expand = |p: &[u32]| expanduser(p, home, lookup);
+        let ctx = self.rule.ctx;
+        joined_path(&host_of(ctx.fs, ctx.flavour, &expand), root, raw, mode)
+    }
+
+    /// `_claim_key(path)` over the same host.
+    pub fn key(&self, path: &[u32]) -> Result<PyStr, DriftError> {
+        let lookup = self.lookup;
+        claim_key(self.rule.ctx.fs, path, self.home, &mut |n| lookup(n)).map_err(key_error)
     }
 
     /// `_worktree_root_is_live(root)` over the same host. A relative

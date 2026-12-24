@@ -4,7 +4,7 @@
 The native build reads them in
 ``native/crates/bettermemory-core/src/digest_reads.rs``. This pins it to
 `store_digest`'s `digest_tokens_of`, `digest_scope_groups`,
-`digest_ambient_ids`, `digest_unanswered_ids`, `LightRecord`,
+`digest_ambient_ids`, `digest_unanswered_ids`, `digest_unanswered_shas`, `LightRecord`,
 `light_records`, `bodies_of` and `digest_memo`, each run unbound over an
 object that holds the connection and answers `digest_mark` from a script.
 
@@ -368,6 +368,7 @@ _SHAPES: dict[str, Callable[[Any], Any]] = {
     "groups": lambda r: None if r is None else [[_py(s), cwd, n] for s, cwd, n in r],
     "ambient": lambda r: None if r is None else sorted(r),
     "unanswered": lambda r: None if r is None else sorted(r),
+    "shas": lambda r: None if r is None else sorted(map(list, r.items())),
     "light": lambda r: [_light(x) for x in r],
     "bodies": lambda r: [[k, v] for k, v in sorted(r.items())],
 }
@@ -424,6 +425,7 @@ def _call(conn: sqlite3.Connection, call: dict[str, Any]) -> dict[str, Any]:
         "groups": lambda: sd.digest_scope_groups(holder),  # type: ignore[arg-type]
         "ambient": lambda: sd.digest_ambient_ids(holder),  # type: ignore[arg-type]
         "unanswered": lambda: sd.digest_unanswered_ids(holder),  # type: ignore[arg-type]
+        "shas": lambda: sd.digest_unanswered_shas(holder),  # type: ignore[arg-type]
         "light": lambda: sd.light_records(holder, ids, removed=rm),  # type: ignore[arg-type]
         "bodies": lambda: sd.bodies_of(holder, ids),  # type: ignore[arg-type]
     }[call["do"]]
@@ -453,6 +455,9 @@ def _small_calls() -> list[dict[str, Any]]:
         {"do": "unanswered", "marks": [m]},
         {"do": "unanswered", "marks": [None]},
         {"do": "unanswered", "marks": ["!index"]},
+        {"do": "shas", "marks": [m]},
+        {"do": "shas", "marks": [None]},
+        {"do": "shas", "marks": ["!index"]},
         {
             "do": "light",
             "ids": ["m1", "m2", "m3", "m4", "zz", "m2", "8", "m6", "m7", "t1"],
@@ -549,6 +554,7 @@ def _small_calls() -> list[dict[str, Any]]:
             ],
         },
         {"do": "unanswered", "marks": [m], "pre": [_sql("DROP TABLE standing")]},
+        {"do": "shas", "marks": [m]},
         {"do": "ambient", "marks": [m]},
         {"do": "groups", "marks": [m], "pre": [_sql("DROP TABLE digest_records")]},
         {"do": "ambient", "marks": [m]},

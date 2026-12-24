@@ -3,7 +3,9 @@
 //! `digest_unanswered_ids`, `returned_rows`, `standing_candidate_ids`,
 //! `get_many`, `tombstone_links`) and `in_force::LinkReader`
 //! (`Store.inbound_links`, `standing.held_ids`), and [`StoreMarks`] is
-//! `Store.digest_mark` as a `digest_reads::MarkSource`.
+//! `Store.digest_mark` as a `digest_reads::MarkSource`. It implements
+//! `rules::RuleStore` (`digest_unanswered_shas`, `memory_ids`, `texts_of`)
+//! too.
 //!
 //! Every method but `tombstone_links` has no error slot. Where the
 //! reference raises out of such a read, the binding keeps the first error
@@ -21,10 +23,11 @@ use crate::digest_reads::{MarkError, MarkSource};
 use crate::in_force::{Inbound, LinkReader};
 use crate::pyvalue::{PyStr, PyValue};
 use crate::records::{Memory, MemoryLink};
+use crate::rules::RuleStore;
 use crate::standing::{self, ReadError, StandingRow, StandingStore};
 use crate::store::digest_mark::DigestMarkError;
 use crate::store::open::WritableStore;
-use crate::store::record_reads::{self, ReadError as RecordReadError};
+use crate::store::record_reads::{self, ReadError as RecordReadError, TextRow};
 use crate::store::{index_reads, returned, tombstone_reads};
 use crate::unicode;
 
@@ -277,6 +280,25 @@ impl StandingStore for StandingReads<'_> {
             return Err(ReadError::NotFound(id.to_owned()));
         }
         Ok(links.unwrap_or_default())
+    }
+}
+
+impl RuleStore for StandingReads<'_> {
+    fn digest_unanswered_shas(&mut self) -> Option<Vec<(String, String)>> {
+        self.marked(|c, _, m| {
+            crate::digest_reads::digest_unanswered_shas(c, m).map_err(errors::digest)
+        })
+        .unwrap_or(Some(Vec::new()))
+    }
+
+    fn memory_ids(&mut self) -> Vec<String> {
+        self.kept(|c| record_reads::memory_ids(c).map_err(record(c)))
+            .unwrap_or_default()
+    }
+
+    fn texts_of(&mut self, ids: &[String]) -> Vec<TextRow> {
+        self.kept(|c| record_reads::texts_of(c, ids).map_err(record(c)))
+            .unwrap_or_default()
     }
 }
 

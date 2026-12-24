@@ -34,7 +34,9 @@ first pending pair the last reply listed, ``$W`` the id of the last record
 a call wrote. ``call`` sends
 ``tools/call`` for ``tool`` with ``arguments`` and pins ``reply``: the
 response's ``result`` (or ``error``) as ``json.dumps`` writes it with the
-key order the server built it in and ASCII escapes.
+key order the server built it in and ASCII escapes. The four tools no
+client is served (``tests/_unserved.py``) answer from a server of their own
+over the same store and session, as the command line's bodies do.
 
 ``log`` is the store's signed log at the end, each row as ``[kind,
 payload]`` with the payload text as stored, but for the rows of a store's
@@ -75,6 +77,7 @@ from bettermemory.session import SessionState
 from bettermemory.store import Store
 from mcp.client._memory import InMemoryTransport
 
+from .._unserved import UNSERVED, server_of
 from ._common import captured_by, jsonl
 from ._sandbox import World, world
 from .gen_mcp_call import _Conn, _init, _note, _req
@@ -368,6 +371,71 @@ _VERIFIES = [
     call("memory_remove", id="$3", restorable=True, reason="moved"),
     verify("$3"),
 ]
+
+
+def confirm(memory_id: str) -> dict[str, Any]:
+    return update(memory_id, verified=True)
+
+
+#: `memory_update(id, verified=True)`: the paths read as they are found.
+_CONFIRMED = [
+    seed("The deploy script lives in ops/deploy.sh.", ["tools"], here=True),
+    seed("README.md names the deploy, notes.md the rest.", ["tools"], here=True),
+    seed("Retries are capped at five.", ["infra"], here=True),
+    seed("Nobody's record of README.md.", ["tools"]),
+    seed("/etc/passwd and /nowhere/at/all.txt list the users.", ["infra"], here=True),
+    confirm("$1"),
+    confirm("$2"),
+    {"put": {"path": "notes.md", "text": "The rest.\n"}},
+    confirm("$2"),
+    {"delete": "README.md"},
+    confirm("$2"),
+    call("memory_show", id="$2"),
+    confirm("$3"),
+    confirm("$4"),
+    confirm("$5"),
+    {"put": {"path": "README.md", "text": "alpha\n"}},
+    verify("$2", verified_paths=["README.md"], verified_absent_paths=["gone.md"]),
+    {"put": {"path": "gone.md", "text": "Back.\n"}},
+    confirm("$2"),
+    verify("$2", claims=["README.md", "!absent.md"]),
+    {"put": {"path": "absent.md", "text": "Here.\n"}},
+    confirm("$2"),
+    verify("$3", verified_versions=["3.13"], verified_commits=["0" * 40]),
+    confirm("$3"),
+    update("$3", verified=True, confidence="high"),
+    update("$3", verified=True, said="the user's words"),
+    update("$3", verified=False),
+    confirm(_NOBODY),
+    confirm("nope"),
+    confirm(""),
+    call("memory_remove", id="$3", restorable=True, reason="moved"),
+    confirm("$3"),
+    call("memory_search", query="deploy"),
+]
+#: Edits of a memory that has a slot, a ``key:`` scope.
+_SLOT_EDITS = [
+    write("The build stands at wave 14 today.", ["key:build", "projects:alpha"]),
+    update("$W", content="The build stands at wave 15 today.", standing=0.0),
+    update("$W", scopes=["projects:alpha"]),
+    update("$W", scopes=["projects:alpha"], acknowledge_transient=True),
+    update("$W", scopes=["key:build", "projects:alpha"]),
+    update("$W", category="ambient"),
+    update("$W", category="hunch"),
+    update("$W", scopes=["key:build", "key:other", "projects:alpha"]),
+    call("memory_show", id="$W"),
+    # The slot has a holder again: neither an edit nor a second record takes it.
+    write("The build stands at wave 16 today.", ["key:build", "projects:alpha"]),
+    seed("The mail port is seven.", ["infra"], here=True),
+    seed("The web port is eight.", ["infra"]),
+    update("$1", scopes=["key:build", "infra"]),
+    update("$1", scopes=["key:mail", "infra"]),
+    update("$2", scopes=["key:mail", "infra"]),
+    write("Two at once.", ["key:build", "key:mail"]),
+    write("The mail port is nine.", ["key:mail", "infra"]),
+    call("memory_show", id="$1"),
+    write("Perhaps the mail port is ten.", ["key:mail", "infra"], category="hunch"),
+]
 _VERIFIED = [
     seed("The deploy script lives in ops/deploy.sh.", ["tools"], here=True),
     seed("README.md names the deploy.", ["tools"], here=True),
@@ -457,7 +525,6 @@ _STANDING: list[dict[str, Any]] = [
     standing({"$1": -0.0001}),
     standing({"$1": "high"}),
     standing({"$1": True}),
-    standing([0.1]),
     standing({"$1": 0, "$2": 0.29}),
     standing({"$3": 0.3, "$5": 1, "$4": 0.1}),
     standing({"$3": 0.9}),
@@ -557,119 +624,11 @@ _CAPTURES: list[dict[str, Any]] = [
         confidence="high",
         category="ambient",
     ),
-    admin("relations", relations={"$W": {_NOBODY: "update"}}),
     call("memory_remove", id="$W", restorable=True, reason="moved"),
     captured("Gardens need watering twice weekly.", ["home"]),
     closed("B1"),
     captured("The pantry holds nine jars of figs.", ["home"]),
     call("memory_show", id="$W"),
-]
-
-
-def member(memory_id: str, related: list[str], **more: Any) -> dict[str, Any]:
-    review = {
-        "review_id": "rv",
-        "unsafe": 0.0,
-        "secret": 0.0,
-        "tau": [0.5, 0.5],
-        "relation": {},
-        "related": [[i, True] for i in related],
-        "cue_linked": [],
-        "claim_sized": True,
-        "declared": [],
-        "pending": related,
-        "standing": [],
-        "said": False,
-        "write_standing": False,
-        **more,
-    }
-    return capture(
-        "capture_member",
-        batch="B1",
-        memory_id=memory_id,
-        body_hash="h",
-        harness_session=None,
-        server_session=None,
-        joined_by="bridge",
-        review=review,
-    )
-
-
-def relations(given: Any) -> dict[str, Any]:
-    return admin("relations", relations=given)
-
-
-#: Members as the reference's two-call capture leaves them, answered.
-_RELATIONS: list[dict[str, Any]] = [
-    *(
-        seed(f"The {name} port is {n}.", ["infra"], here=True)
-        for n, name in enumerate(("mail", "web", "chat", "cache", "queue"))
-    ),
-    seed("The mail port is seven.", ["infra"], here=True),
-    seed("The web port is eight.", ["infra"], here=True, links=[["supersedes", "$2"]]),
-    seed("Perhaps the chat port moved.", ["infra"], here=True, category="hunch"),
-    seed("The cache port is nought.", ["infra"], here=True),
-    seed("The queue port never moves.", ["infra"], here=True),
-    seed("Always keep the ports.", ["infra"], here=True, category="ambient"),
-    seed("The ports moved.", ["infra"], here=True, links=[["supersedes", "$11"]]),
-    seed("A log port is nine.", ["infra"], here=True),
-    admin("relations"),
-    relations({}),
-    relations([1]),
-    relations({"$6": {"$1": "update"}}),
-    call("memory_search", query="mail port"),
-    opened("B1"),
-    member("$6", ["$1", "$5", "$4"]),
-    member("$7", ["$2", "$3"], cue_linked=["$2"]),
-    member("$8", ["$3", "$2"], write_standing=None),
-    member("$9", ["$4"]),
-    member("$10", ["$5"], write_standing=True),
-    member("$12", ["$11"], cue_linked=["$11"]),
-    member("$13", ["$1"], unsafe=0.9),
-    relations({"nobody's": {"$1": "update"}}),
-    relations({"$6": ["$1"]}),
-    relations({"$6": {"$1": "maybe"}}),
-    relations({"$6": {"$1": 1}}),
-    relations({"$6": {"$2": "update"}}),
-    relations({"$6": {"$1": "unrelated"}, "$7": {"$9": "update"}}),
-    relations({"$6": {"$1": "conflict"}}),
-    relations({"$6": {"$1": "update"}}),
-    # One pair: two go in the order of their random ids.
-    relations({"$6": {"$4": "extends", "$5": "unrelated"}}),
-    call("memory_show", id="$6"),
-    relations({"$7": {"$2": "conflict", "$3": "update"}, "$8": {"$3": "update"}}),
-    call("memory_show", id="$7"),
-    relations({"$8": {"$2": "conflict"}}),
-    call("memory_show", id="$8"),
-    relations({"$9": {"$4": "restates"}, "$10": {"$5": "update"}}),
-    call("memory_show", id="$9"),
-    relations({"$12": {"$11": "conflict"}}),
-    member("$6", ["$3"]),
-    relations({"$6": {"$3": "restates"}}),
-    relations({"$13": {"$1": "update"}}),
-    relations({"$13": {"$1": "update"}}),
-    admin("conflicts"),
-    seed("The mail port is eleven.", ["infra"], here=True),
-    seed("The mail port is twelve.", ["infra"], here=True),
-    member("$14", ["$1"]),
-    member("$15", ["$1", "$14"]),
-    call("memory_remove", id="$14", restorable=True, reason="moved"),
-    relations({"$14": {"$1": "update"}}),
-    relations({"$15": {"$1": "update", "$14": "update"}}),
-    member("$1", ["$3"]),
-    capture(
-        "capture_open",
-        batch="B3",
-        token=_TOKENS["B2"],
-        session_id="stop B3",
-        mode="checkpoint",
-        offset=0,
-        transcript_bytes=1,
-        transcript_path=None,
-        worktree_root="elsewhere",
-    ),
-    closed("B1"),
-    relations({"$1": {"$3": "update"}}),
 ]
 
 
@@ -683,7 +642,6 @@ def noted(body: str, **more: Any) -> dict[str, Any]:
 
 _JOURNAL: list[dict[str, Any]] = [
     episode("write"),
-    episode("read"),
     noted(""),
     noted("  \n"),
     noted("tried it", takeaway="t" * 5_000),
@@ -1008,6 +966,12 @@ _CASES: list[dict[str, Any]] = [
             *_UPDATES,
         ],
     },
+    {
+        "case": "confirm_plain",
+        "steps": [{"put": {"path": "README.md", "text": "plain\n"}}, *_CONFIRMED],
+    },
+    {"case": "confirm_alpha", "where": "alpha", "steps": _CONFIRMED},
+    {"case": "slot_edits", "where": "alpha", "steps": _SLOT_EDITS},
     {"case": "verify_plain", "steps": _VERIFIED},
     {"case": "verify_alpha", "where": "alpha", "steps": _VERIFIED},
     {
@@ -1251,24 +1215,8 @@ _CASES: list[dict[str, Any]] = [
         "steps": [
             opened("B1", "2026-01-01T00:00:00Z"),
             captured("The pantry holds nine jars of figs.", ["home"]),
-            seed("The mail port is seven.", ["infra"], here=True),
-            seed("The mail port is eight.", ["infra"], here=True),
-            member("$1", ["$2"]),
-            relations({"$1": {"$2": "update"}}),
         ],
     },
-    {
-        "case": "relations_elsewhere",
-        "steps": [
-            seed("The mail port is seven.", ["infra"], here=True),
-            seed("The mail port is eight.", ["infra"], here=True),
-            opened("B1", worktree_root="elsewhere"),
-            member("$1", ["$2"]),
-            relations({"$1": {"$2": "update"}}),
-        ],
-    },
-    {"case": "relations_plain", "steps": _RELATIONS},
-    {"case": "relations_alpha", "where": "alpha", "steps": _RELATIONS},
     {"case": "journal_plain", "steps": _JOURNAL},
     {"case": "journal_alpha", "where": "alpha", "steps": _JOURNAL},
     {"case": "handoff_plain", "steps": _HANDOFFS},
@@ -1411,9 +1359,7 @@ _REFUSED = [
     update(_NOBODY, content="Moved.", reason="moved"),
     verify("nope"),
     verify(_NOBODY),
-    episode("nope"),
     episode("write", body=""),
-    admin("nope"),
     admin("health", section="nope"),
     admin("restore", id=_NOBODY),
     admin("tombstones", scopes=["Not A Scope"]),
@@ -1541,7 +1487,6 @@ _CASES += [
                 ],
                 [
                     write("Invoices are sent on the first of the month.", ["billing"]),
-                    write("README.md names the deploy script.", ["tools"]),
                     write("The key was <key> for the archive.", ["infra"]),
                     update("$1", confidence="high"),
                     update(
@@ -1764,10 +1709,15 @@ async def _drive(
     ids: list[str] = []
     steps = []
     last: dict[str, str] = {}
-    async with InMemoryTransport(server) as (read, write):
-        conn = _Conn(read, write)
-        await conn.send(_req("initialize", _init()))
-        await conn.send(_note("notifications/initialized"))
+    unserved = server_of(server)
+    async with (
+        InMemoryTransport(server) as (read, write),
+        InMemoryTransport(unserved) as (behind_read, behind_write),
+    ):
+        conn, behind = _Conn(read, write), _Conn(behind_read, behind_write)
+        for each in (conn, behind):
+            await each.send(_req("initialize", _init()))
+            await each.send(_note("notifications/initialized"))
         for step in case["steps"]:
             if "seed" in step:
                 ids.append(_seeded(store, cfg, step["seed"], ids))
@@ -1830,7 +1780,8 @@ async def _drive(
                 "name": step["call"],
                 "arguments": _filled(step["arguments"], ids, last),
             }
-            reply = await conn.send(_req("tools/call", params))
+            to = behind if step["call"] in UNSERVED else conn
+            reply = await to.send(_req("tools/call", params))
             assert reply is not None
             answered = json.loads(reply)
             text = json.dumps(answered.get("result", answered.get("error")))

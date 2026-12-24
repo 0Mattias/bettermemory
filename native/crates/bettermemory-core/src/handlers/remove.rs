@@ -13,7 +13,8 @@ use crate::unicode::{cps, py_strip};
 
 /// `FOR_GOOD`: what every reply to a forget says.
 pub const FOR_GOOD: &str = "Permanent: its text is gone from the store and its log, and nothing \
-restores it. A removal memory_admin can restore takes restorable=True and a reason.";
+restores it. A removal `bettermemory tombstones restore` can undo takes restorable=True and a \
+reason.";
 
 /// `PENDING_CLEAR`.
 pub const PENDING_CLEAR: &str = "Forgotten: nothing reads it any more. Another connection kept \
@@ -134,8 +135,8 @@ fn not_removed(id: &[u32], failure: Failure) -> Failure {
     message.extend(cps(
         ": even trimmed removal metadata does not fit \u{2014} the record sits within the \
          removal-metadata headroom of the frontmatter-YAML cap or the absolute file cap. Shrink it \
-         first \u{2014} memory_verify with empty verified_* lists to shrink the frontmatter, or \
-         memory_update with a shorter body \u{2014} then retry the removal. (",
+         first \u{2014} memory_update with a new body, which drops the attestation lists too \
+         \u{2014} then retry the removal. (",
     ));
     message.extend(why);
     message.push(u32::from(b')'));

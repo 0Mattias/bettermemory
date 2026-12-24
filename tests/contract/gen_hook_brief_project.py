@@ -14,11 +14,19 @@ daemon job does, from the checkout ``alpha``.
 ``seeds`` are written first, in order, from the folder each names
 (``at``): `Store.write` of the ``content`` and ``scopes``, with the
 origin `_handlers.capture_origin` captures there, the home the caller's
-resolution gives, the ``category`` where one is given, a standing answer
-of ``standing`` (source ``review``, answered by ``fixture``) where one is
-given, and ``links``: each ``[type, n]`` a link to seed n (from 0).
+resolution gives, the ``category`` and the ``source`` where one is given,
+a standing answer of ``standing`` (source ``review``, answered by
+``fixture``) where one is given, and ``links``: each ``[type, n]`` a link
+to seed n (from 0). A seed with ``days`` (its last change that long ago)
+or ``said`` (how often the user said it) is put again as such a record
+(`Store.put_memory`) before its answer. ``files`` are written first, each
+the text of a file by its path in the sandbox (the project file of a
+folder of ``alpha``).
 Seed N's id is ``<ulid:N>`` (from 1). ``outside`` names the seeds an
 ``outside_input`` row labels (door ``commit``, session ``seed``);
+``events`` the log rows recorded after them (session ``seed``), each
+``[kind, n, fields]``: the ``id`` of seed n in a ``show``, its ``ids`` in
+a ``use``;
 ``conflicts`` the pending pairs put (``[id, a, b]``, created at a fixed
 stamp).
 
@@ -44,6 +52,7 @@ import logging
 import os
 import re
 from dataclasses import replace
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -51,6 +60,7 @@ from bettermemory import _handlers, identity, recall
 from bettermemory.config import Config, StorageConfig
 from bettermemory.events import Recorder
 from bettermemory.handlers._shared import caller_anchoring
+from bettermemory.models import utcnow
 from bettermemory.recall_state import RecallState
 from bettermemory.store import Store
 from bettermemory.store_schema import StandingAnswer
@@ -89,6 +99,9 @@ _MANY = [
     _s(f"Note {n:02d} on the build: step {n} runs after step {n - 1}.")
     for n in range(1, 13)
 ]
+
+#: The id the project file of ``alpha/part`` binds.
+_PART = "bmp_0123456789ABCDEFGHJKMNPQRS"
 
 _CASES: list[dict[str, Any]] = [
     {
@@ -166,6 +179,170 @@ _CASES: list[dict[str, Any]] = [
         "calls": [_c(), _c(source="clear")],
     },
     {"case": "codex", "seeds": _RECENT, "calls": [_c(harness="codex")]},
+    {
+        # Whose rules apply where: the project's own, the ones written
+        # outside any, and of those the ones that name a project there only.
+        "case": "rules_everywhere",
+        "seeds": [
+            _s("Reviews go to Ana.", standing=0.9),
+            _s("Ask before a force push.", at="plain", standing=0.9),
+            _s("Beta ships on Fridays only.", at="beta", standing=0.9),
+            _s(
+                "Never deploy it on Friday.",
+                at="plain",
+                standing=0.9,
+                scopes=["projects:beta"],
+            ),
+            _s(
+                "Tag every release here.",
+                at="plain",
+                standing=0.9,
+                scopes=["projects:alpha"],
+            ),
+            _s("Plain notes are no rule.", at="plain"),
+        ],
+        "calls": [_c(), _c(cwd="beta", session_id="s2"), _c(cwd="plain")],
+    },
+    {
+        # A folder that is a project of its own: its rules are not its
+        # parent's, and an exception there takes no rule from the parent.
+        "case": "rules_sub_project",
+        "files": {
+            "alpha/part/bettermemory.toml": '[project]\nid = "%s"\nname = "part"\n'
+            % _PART
+        },
+        "seeds": [
+            _s("Every module has a test.", standing=0.9),
+            _s("Part rule: no network.", at="alpha/part", standing=0.9),
+            _s(
+                "Not in part.",
+                at="alpha/part",
+                standing=0.9,
+                links=[["supersedes", 0]],
+            ),
+            _s("Step nine.", scopes=["key:release"]),
+            _s("Step two.", at="alpha/part", scopes=["key:release"]),
+        ],
+        "calls": [_c(), _c(cwd="alpha/part", session_id="s2")],
+    },
+    {
+        # A record no agent answered for is a rule by its words: where it
+        # names itself one, or the user said it and it directs.
+        "case": "rules_by_words",
+        "seeds": [
+            _s("Ruling, 2026-10-23: squash every merge.\n\nWhy: history."),
+            _s("Never push on Friday.", source="explicit-statement"),
+            _s("The job never retries a file.", source="inferred"),
+            _s("Always ask Ana first.", source="user-correction", standing=0.1),
+            _s("Rule: maybe rebase?", category="hunch"),
+            _s("Reviews go to Ana.", standing=0.9, days=30),
+            _s("Must run make lint.", source="explicit-statement", at="plain"),
+        ],
+        "calls": [_c(), _c(session_id="s2")],
+    },
+    {
+        "case": "rules_merged",
+        "seeds": [
+            _s("No plans in files.", at="plain", standing=0.9, said=3),
+            _s("no plans\n in  FILES.\n\nWhy: they rot.", standing=0.9),
+            _s("New.", standing=0.9),
+            _s("Said twice.", standing=0.9, days=300, said=2),
+            _s("Rule: ship\u00a0small.", standing=0.9, days=2),
+            _s("rule: SHIP small.\n\nWhy: reviews.", days=1),
+        ],
+        "conflicts": [["cf-0123456789abcdef", 1, 2]],
+        "calls": [_c()],
+    },
+    {
+        "case": "rules_past_the_ceiling",
+        "seeds": [
+            *(
+                _s(
+                    f"Rule {n:02d} of the build: "
+                    + "keep each step apart, " * 24
+                    + f"and name it {n}. "
+                    + "It has a reason that is long. " * 8,
+                    standing=0.9,
+                )
+                for n in range(14)
+            ),
+            *(
+                _s(
+                    f"Everywhere {n}: " + "write what was run " * 12 + "down.",
+                    at="plain",
+                    standing=0.9,
+                )
+                for n in range(6)
+            ),
+            _s("Three of five.\n\nNext: docs.", scopes=["key:release"]),
+            _RECENT[0],
+        ],
+        "calls": [_c(), _c(), _c()],
+    },
+    {
+        "case": "values",
+        "seeds": [
+            _s("One of five.", scopes=["key:release"], days=2),
+            _s("Two of five.\n\nNext: docs.", scopes=["key:release"], days=1),
+            _s("The runner is down.", scopes=["infra", "key:ci"]),
+            _s("Global slot.", at="plain", scopes=["key:life"]),
+            _s("Maybe red.", scopes=["key:ci"], category="hunch"),
+            _s("Rule: the freeze is on.", scopes=["key:freeze"]),
+        ],
+        "calls": [_c(), _c(), _c(source="clear")],
+    },
+    {
+        # Each kind past its lifetime, one a moment short of it, and two
+        # renewed: opened, and used by a reply; a use the server wrote by
+        # itself renews nothing. What the user said never lapses, and
+        # `Store.write` reads as theirs what names no source.
+        "case": "lapsed",
+        "seeds": [
+            _s("Stale status.", scopes=["key:release"], days=15, source="inferred"),
+            _s(
+                "The user's own status.",
+                scopes=["key:mine"],
+                days=15,
+                source="explicit-statement",
+            ),
+            _s("A fact of 80 days.", days=80, source="inferred"),
+            _s("A fact of 91 days.", days=91, source="inferred"),
+            _s("Opened last week.", days=120, source="inferred"),
+            _s("Used last week.", days=120, source="inferred"),
+            _s("Only returned last week.", days=120, source="inferred"),
+            _s("Rule: old and in force.", days=900),
+            _s("An answered rule, older.", days=901, standing=0.9),
+        ],
+        "events": [
+            ["show", 4, {}],
+            ["use", 5, {"outcome": "applied"}],
+            ["use", 6, {"outcome": "applied", "auto": True}],
+        ],
+        "calls": [_c()],
+    },
+    {
+        "case": "contradicted",
+        "seeds": [
+            _s("Two of five.", scopes=["key:release"]),
+            _s("Ruling: ship on Friday."),
+            _s("The port is 6543."),
+            _RECENT[0],
+        ],
+        "events": [["use", n, {"outcome": "contradicted"}] for n in range(3)],
+        "calls": [_c()],
+    },
+    {
+        # A record whose first sentence is too long to show gives its place.
+        "case": "openings",
+        "seeds": [
+            *(
+                _s(f"Fact {n} is short. It has a second sentence. And a third.")
+                for n in range(9)
+            ),
+            _s("x" * 700),
+        ],
+        "calls": [_c()],
+    },
 ]
 
 
@@ -210,17 +387,28 @@ def _seeded(
     origin = _handlers.capture_origin()
     _, caller = caller_anchoring(store, cfg)
     standing = seed.get("standing")
-    return store.write(
+    answer = None if standing is None else StandingAnswer(standing, "review", "fixture")
+    again = "days" in seed or "said" in seed
+    memory = store.write(
         content=seed["content"],
         scopes=seed["scopes"],
         origin=origin,
         home=caller.home(),
         category=seed.get("category"),
         links=[{"type": t, "target_id": ids[n]} for t, n in seed.get("links", [])],
-        standing=None
-        if standing is None
-        else StandingAnswer(standing, "review", "fixture"),
-    ).id
+        standing=None if again else answer,
+        **({"source": seed["source"]} if "source" in seed else {}),
+    )
+    if again:
+        at = utcnow() - timedelta(days=seed.get("days", 0))
+        said = seed.get("said", 1)
+        update = {"created": at, "updated": at}
+        if said > 1:
+            update |= {"corroborations": said - 1, "last_corroborated": at}
+        store.put_memory(memory.model_copy(update=update))
+        if answer is not None:
+            store.put_standing(memory.id, answer)
+    return memory.id
 
 
 def _last(store: Store) -> int:
@@ -297,6 +485,9 @@ def _case(case: dict[str, Any]) -> dict[str, Any]:
         logger = logging.getLogger("bettermemory.recall")
         logger.addHandler(logs)
         names = _Names(w.root)
+        for name, content in case.get("files", {}).items():
+            (w.root / name).parent.mkdir(parents=True)
+            (w.root / name).write_text(content)
         try:
             cfg = _config(w, case.get("config", {}))
             ids: list[str] = []
@@ -307,6 +498,9 @@ def _case(case: dict[str, Any]) -> dict[str, Any]:
                 Recorder(store=store, session_id="seed").record(
                     "outside_input", id=ids[n], door="commit", tools=["WebFetch"]
                 )
+            for kind, n, fields in case.get("events", []):
+                named = {"id": ids[n]} if kind == "show" else {"ids": [ids[n]]}
+                Recorder(store=store, session_id="seed").record(kind, **named, **fields)
             for pair, a, b in case.get("conflicts", []):
                 store.put_conflict(
                     {
@@ -336,7 +530,9 @@ def _case(case: dict[str, Any]) -> dict[str, Any]:
             "case": case["case"],
             "config": case.get("config", {}),
             "seeds": case["seeds"],
+            "files": case.get("files", {}),
             "outside": case.get("outside", []),
+            "events": case.get("events", []),
             "conflicts": case.get("conflicts", []),
             "calls": calls,
             "logs": [names.text(line) for line in logs.lines],

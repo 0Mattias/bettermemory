@@ -811,7 +811,7 @@
 //!   `handlers/show.py` whole (`memory_show` over its store, objections,
 //!   session, recorder and commit legs as arguments), and the bodies of
 //!   `memory_remove`, `memory_record_use`, `memory_admin` and `episode`;
-//! - [`live`]: the nine tools over a live store, a config and a checkout,
+//! - [`live`]: the five tools over a live store, a config and a checkout,
 //!   safe to call from several threads;
 //! - [`startup`]: how a process that serves the store starts
 //!   (`cli/serve.py`'s `open_for_serve` and its run at open);
@@ -853,7 +853,7 @@
 //!   the URI password on the engine, and the spans, snippets and markers;
 //! - [`builder`]: the server builder's two pure schema scrubs
 //!   (`_strip_titles`, `_fold_nullable`) and the served surface
-//!   (`builder::surface`: the instructions, the nine tools and their
+//!   (`builder::surface`: the instructions, the five tools and their
 //!   schemas, the `initialize` result and its version negotiation);
 //! - [`jiter`]: pydantic-core 2.50.1's `from_json` (jiter 0.16.0's
 //!   `PythonParse` with its defaults), which the MCP SDK reads a

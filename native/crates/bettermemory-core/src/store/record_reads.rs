@@ -409,6 +409,64 @@ pub fn memory_ids(conn: &Connection) -> Result<Vec<String>, ReadError> {
         .collect()
 }
 
+/// One row of `texts_of`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextRow {
+    pub id: String,
+    pub category: Option<String>,
+    pub source: Option<String>,
+    pub body: String,
+}
+
+/// `texts_of(ids)`: the id, category, source and body of each active
+/// record of `ids`.
+pub fn texts_of(conn: &Connection, ids: &[String]) -> Result<Vec<TextRow>, ReadError> {
+    let mut out = Vec::new();
+    for chunk in dedup(ids).chunks(BATCH) {
+        let sql = format!(
+            "SELECT id, category, source, body FROM memories WHERE id IN ({})",
+            marks(chunk.len())
+        );
+        let params: Vec<&dyn ToSql> = chunk.iter().map(|r| r as &dyn ToSql).collect();
+        let mut statement = conn.prepare_cached(&sql)?;
+        each_row::<ReadError>(&mut statement, &params, |row| {
+            let at = |i: usize| &row.columns[i].1;
+            out.push(TextRow {
+                id: py_text(at(0))?,
+                category: text_opt(at(1))?,
+                source: text_opt(at(2))?,
+                body: py_text(at(3))?,
+            });
+            Ok(())
+        })?;
+    }
+    Ok(out)
+}
+
+/// `ids_scoped(prefix)`: the active records with a scope that starts with
+/// `prefix`, newest `updated` first. `prefix` holds nothing `json.dumps`
+/// escapes.
+pub fn ids_scoped(conn: &Connection, prefix: &str) -> Result<Vec<String>, ReadError> {
+    let wanted = unicode::cps(prefix);
+    let mut out = Vec::new();
+    let mut statement = conn.prepare_cached(
+        "SELECT id, scopes_json FROM memories WHERE instr(scopes_json, ?) > 0 \
+         ORDER BY updated DESC, id DESC",
+    )?;
+    each_row::<ReadError>(&mut statement, &[&format!("\"{prefix}")], |row| {
+        let scopes = rows::load_json(&row.columns[1].1, PyValue::List(Vec::new()))
+            .map_err(ReadError::Record)?;
+        let held = py_items(scopes)?
+            .iter()
+            .any(|scope| matches!(scope, PyValue::Str(s) if s.starts_with(&wanted)));
+        if held {
+            out.push(py_text(&row.columns[0].1)?);
+        }
+        Ok(())
+    })?;
+    Ok(out)
+}
+
 /// `count_memories` (479-480).
 pub fn count_memories(conn: &Connection) -> Result<i64, ReadError> {
     Ok(conn.query_row("SELECT COUNT(*) FROM memories", [], |r| r.get(0))?)

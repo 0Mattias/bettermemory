@@ -19,6 +19,7 @@ use crate::handler_checks::{
     validate_content_size, validate_scope, validate_scope_count, CheckError,
 };
 use crate::identity::Actor;
+use crate::lifetimes::check_one_key;
 use crate::policy::{check_overrides, check_overrides_with, PolicyRefusal};
 use crate::pyvalue::{repr_str, PyError, PyStr, PyValue};
 use crate::records::{Category, Confidence, LinkType, Memory, MemoryLink};
@@ -434,6 +435,7 @@ pub fn new_scopes(
         .iter()
         .map(|s| validate_scope(s))
         .collect::<Result<Vec<_>, _>>()?;
+    check_one_key(&new).map_err(UpdateError::value)?;
     if !allowed.is_empty() {
         let allowed_set: HashSet<&PyStr> = allowed.iter().collect();
         let present: HashSet<&PyStr> = existing.fields.scopes.iter().collect();

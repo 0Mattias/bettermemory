@@ -20,7 +20,10 @@ use std::num::NonZeroUsize;
 use std::rc::Rc;
 
 use crate::admission::admitted_nothing;
-use crate::brief_select::{select_brief, suppressed_payload, LiveSelect, Trust, BRIEF_PROBE_CHARS};
+use crate::brief_select::{
+    brief_layout, select_brief, suppressed_payload, BriefSelection, LiveSelect, Trust,
+    BRIEF_PROBE_CHARS,
+};
 use crate::datetime::DateTime;
 use crate::event_redact::redact_query;
 use crate::fsdata::{Flavour, StdFs};
@@ -42,7 +45,6 @@ use crate::recall::render::disputed_marks;
 use crate::recall::turn::{Admitted, BRIEF_SURFACE};
 use crate::recall_brief::orphan::{orphan_notice, NoticeHost};
 use crate::recall_brief::transcript_reads::TranscriptReads;
-use crate::recall_brief::{render_brief, BriefSelection, Marks};
 use crate::recall_hook::prompt::{rc3_admitted, search_settings};
 use crate::recall_hook::{admission_for, not_bound};
 use crate::recall_prompt::PyException;
@@ -54,6 +56,7 @@ use crate::recall_settle::{
 use crate::recall_state::{RebuildError, RecallState, SessionEvents, Subagent, SURFACE_BRIEF};
 use crate::recall_state::{STATE_IDLE_SECONDS, STATE_MAX_SESSIONS};
 use crate::records::Memory;
+use crate::rules::RuleView;
 use crate::standing::{self, backlog_line, held_line as held_text, StandingStore};
 use crate::store::caller;
 use crate::store::caller::{Resolution, Surface, NO_RESOLUTION};
@@ -135,6 +138,7 @@ pub trait BriefHost {
         &mut self,
         _probe: &[u32],
         _resolution: Option<&Resolution>,
+        _now: &DateTime,
     ) -> Result<BriefSelection, PyException> {
         Err(not_bound(PROJECT_BRIEF))
     }
@@ -265,7 +269,7 @@ fn brief_in_segment<H: BriefHost + ?Sized>(
         if !admitted.in_project {
             return Ok(empty());
         }
-        return project_brief(host, &row, resolution);
+        return project_brief(host, &row, &view.shown, resolution);
     };
     let membership = PyValue::Str(cps(&admitted_nothing(
         &crate::unicode::to_string(nothing).unwrap_or_default(),
@@ -336,41 +340,53 @@ fn record_brief<H: BriefHost + ?Sized>(
 fn project_brief<H: BriefHost + ?Sized>(
     host: &mut H,
     row: &Row<'_, '_>,
+    shown: &BTreeSet<PyStr>,
     resolution: Option<&Resolution>,
 ) -> Result<HookResult, PyException> {
     let probe = match row.start.transcript_path.filter(|t| !t.is_empty()) {
         Some(path) => host.owner_words(path)?,
         None => PyStr::new(),
     };
-    let selection = host.select_brief(&probe, resolution)?;
+    let selection = host.select_brief(&probe, resolution, &row.start.now)?;
     if selection.standing.is_empty() && selection.work.is_empty() {
         if let Some(payload) = suppressed_payload(resolution, &selection) {
             host.record_suppressed(&row.start.key.1, payload)?;
         }
         return Ok(empty());
     }
-    print_brief(host, row, &selection, &probe)
+    print_brief(host, row, &selection, shown, &probe)
 }
 
-/// `_print_brief(store, state, key, selection, ...)`.
+/// `_print_brief(store, state, key, selection, shown=, ...)`: the text laid
+/// out for what the segment has not `shown`, then claimed.
 fn print_brief<H: BriefHost + ?Sized>(
     host: &mut H,
     row: &Row<'_, '_>,
     selection: &BriefSelection,
+    shown: &BTreeSet<PyStr>,
     probe: &[u32],
 ) -> Result<HookResult, PyException> {
     let start = row.start;
-    let marks: Marks = disputed_marks(&host.pending_conflict_pairs()?)
+    let disputed: HashSet<PyStr> = disputed_marks(&host.pending_conflict_pairs()?)
         .into_iter()
+        .map(|(id, _)| id)
         .collect();
+    let shown: HashSet<PyStr> = shown.iter().cloned().collect();
+    let layout = brief_layout(selection, &disputed, &shown)?;
+    let fits: HashSet<PyStr> = layout.ids().into_iter().collect();
+    let fitting = |list: &[Memory]| -> Vec<PyStr> {
+        let ids = list.iter().map(|m| &m.fields.id);
+        ids.filter(|id| fits.contains(*id)).cloned().collect()
+    };
+    // An id that found no room is not claimed: it was not shown.
     let (kept_standing, kept_work, segment) = host.claim_brief(
         &start.key,
-        &ids_of(&selection.standing),
-        &ids_of(&selection.work),
+        &fitting(&selection.standing),
+        &fitting(&selection.work),
         start.now,
         row.event_id,
     )?;
-    let kept: HashSet<&PyStr> = kept_standing.iter().chain(&kept_work).collect();
+    let kept: HashSet<PyStr> = kept_standing.into_iter().chain(kept_work).collect();
     let keep = |list: &[Memory]| -> Vec<Memory> {
         list.iter()
             .filter(|m| kept.contains(&m.fields.id))
@@ -382,29 +398,38 @@ fn print_brief<H: BriefHost + ?Sized>(
         .standing
         .iter()
         .chain(&selection.work)
-        .filter(|m| !kept.contains(&m.fields.id))
-        .map(|m| m.fields.id.clone())
+        .map(|m| &m.fields.id)
+        .filter(|id| shown.contains(*id) || (fits.contains(*id) && !kept.contains(*id)))
+        .cloned()
         .collect();
-    let (stdout, ids) = render_brief(&standing, &work, Some(&marks));
-    if ids.is_empty() && omitted.is_empty() {
+    let values: Vec<PyStr> = work
+        .iter()
+        .map(|m| &m.fields.id)
+        .filter(|id| selection.values.contains(*id))
+        .cloned()
+        .collect();
+    let stdout = layout.text(Some(&kept));
+    let printed = [standing.clone(), work.clone()].concat();
+    let ids = ids_of(&printed);
+    if stdout.is_empty() && omitted.is_empty() {
         return Ok(empty());
     }
-    let recorded = host
-        .rc3_admitted(&[standing.clone(), work.clone()].concat())
-        .and_then(|rc3| {
-            let extra = vec![
-                (s("standing"), strs(&ids_of(&standing))),
-                (s("work"), strs(&ids_of(&work))),
-                (s("omitted"), strs(&omitted)),
-                (
-                    s("probe_query"),
-                    redact_query(probe, &mut crate::store::recorder::secret_spans),
-                ),
-                (s("ranked_by"), s(selection.ranked_by)),
-                (s("rc3_admitted"), strs(&rc3)),
-            ];
-            record_brief(host, row, segment, &ids, stdout.len(), extra)
-        });
+    let recorded = host.rc3_admitted(&printed).and_then(|rc3| {
+        let extra = vec![
+            (s("standing"), strs(&ids_of(&standing))),
+            (s("work"), strs(&ids_of(&work))),
+            (s("values"), strs(&values)),
+            (s("left_out"), PyValue::int(layout.left_out as i128)),
+            (s("omitted"), strs(&omitted)),
+            (
+                s("probe_query"),
+                redact_query(probe, &mut crate::store::recorder::secret_spans),
+            ),
+            (s("ranked_by"), s(selection.ranked_by)),
+            (s("rc3_admitted"), strs(&rc3)),
+        ];
+        record_brief(host, row, segment, &ids, stdout.len(), extra)
+    });
     if let Err(e) = recorded {
         host.forget(&start.key);
         return Err(e);
@@ -998,6 +1023,7 @@ impl BriefHost for LiveBrief<'_> {
         &mut self,
         probe: &[u32],
         resolution: Option<&Resolution>,
+        now: &DateTime,
     ) -> Result<BriefSelection, PyException> {
         let (tools, store) = (self.tools, &self.deps.store);
         let conn = store.reader.connection();
@@ -1011,6 +1037,7 @@ impl BriefHost for LiveBrief<'_> {
             .map_err(|e| raised("OperationalError", &format!("{e:?}")))?;
         let pools = PoolReader::new(&store.reader);
         let settings = search_settings(self.telemetry());
+        let admission = admission_for(tools, self.deps, Surface::SessionBrief, resolution);
         let mut reads = LiveSelect {
             conn,
             store,
@@ -1021,11 +1048,12 @@ impl BriefHost for LiveBrief<'_> {
                 crate::live::standing::tau_set(),
                 StandingMarks::Store(StoreMarks::new(store)),
             ),
-            admission: admission_for(tools, self.deps, Surface::SessionBrief, resolution),
+            view: RuleView::new(&admission, conn),
+            admission,
             pools: &pools,
             prefilter: &prefilter,
             settings: &settings,
-            now: crate::store::create::system_now(),
+            now: *now,
             stats: None,
             seeds: crate::search::Seeds::new(),
         };

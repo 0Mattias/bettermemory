@@ -19,7 +19,7 @@ const CUTOFF_FUTURE_SLACK: i128 = 86_400_000_000;
 const NOT_FOUND: &str = "No search_miss event with this id anywhere in the log. Either the id is \
 mistyped or stale (check the health report's recent_silent_misses for live ids) or the event \
 predates per-event ids and cannot be acknowledged individually \u{2014} use \
-memory_admin(action=\"acknowledge_miss\", before=<ts>) for those.";
+`bettermemory review misses --before <ts>` for those.";
 
 /// What the log's walk raised, as the call's failure.
 pub(crate) fn walk_failure(e: EventReadError) -> Failure {

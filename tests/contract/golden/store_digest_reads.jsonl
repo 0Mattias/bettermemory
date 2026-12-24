@@ -13,6 +13,9 @@
 {"asked":[false],"do":"unanswered","k":"call","marks":["3:m"],"r":["a2","a3","b'blob-id'"],"w":false}
 {"asked":[false],"do":"unanswered","k":"call","marks":[null],"r":null,"w":false}
 {"asked":[false],"do":"unanswered","k":"call","marks":["!index"],"r":{"raise":"IndexError"},"w":false}
+{"asked":[false],"do":"shas","k":"call","marks":["3:m"],"r":[["a2","h2"],["a3","h3"],["b'blob-id'","h6"]],"w":false}
+{"asked":[false],"do":"shas","k":"call","marks":[null],"r":null,"w":false}
+{"asked":[false],"do":"shas","k":"call","marks":["!index"],"r":{"raise":"IndexError"},"w":false}
 {"asked":[],"do":"light","ids":["m1","m2","m3","m4","zz","m2","8","m6","m7","t1"],"k":"call","r":[["m4",{"dict":[["b",1],["a",[2]]]},"0.5","b4","2026-01-02T03:04:05+00:00","2026-01-02T03:04:05+00:00",null,null],["m2",[],"3","42","2026-01-01T00:00:00+00:00","2026-01-01T00:00:00+00:00",null,null],["m1",["other"],"low","body one","2026-01-03T00:00:00+02:00","2026-01-03T00:00:00+02:00",null,null],["m1",["s"],"high","body one","2026-01-02T03:04:05+00:00","2026-01-03T00:00:00+02:00",null,null],["m6",["blob"],"high","blob scopes","2026-01-02T03:04:05+00:00","2026-01-02T03:04:05+00:00",null,null],["m7","text","high","text scopes","2026-01-02T03:04:05+00:00","2026-01-02T03:04:05+00:00",null,null],["t1",[],"high","an active t1","2026-01-02T03:04:05+00:00","2026-01-02T03:04:05+00:00",null,null],["m3",[],"None","b'bytes body'","2026-01-01T00:00:00.123456+00:00","2026-01-02T03:04:05+00:00",null,null]],"w":false}
 {"asked":[],"do":"light","ids":[],"k":"call","r":[],"w":false}
 {"asked":[],"do":"light","ids":["t1","t2","t3","t4","t7","t8","m1","t2"],"k":"call","r":[["t8",[],"high","tomb eight","2026-01-02T03:04:05+00:00","2026-01-02T03:04:05+00:00","2026-04-01T00:00:00+00:00",["s","date only"]],["t7",[],"high","tomb seven","2026-01-02T03:04:05+00:00","2026-01-02T03:04:05+00:00","2026-03-01T00:00:00+00:00",["f","1.5"]],["t2",["s"],"low","tomb two","2026-01-02T03:04:05+00:00","2026-01-02T03:04:05+00:00","2026-03-01T00:00:00+00:00",null],["t1",[],"high","tomb one","2026-01-02T03:04:05+00:00","2026-01-02T03:04:05+00:00","2026-03-01T00:00:00+00:00",["s","dup"]],["t4",[],"high","tomb four","2026-01-02T03:04:05+00:00","2026-01-02T03:04:05+00:00","2026-03-01T00:00:00+05:00",["b","78"]],["t3",[],"high","tomb three","2026-01-02T03:04:05+00:00","2026-01-02T03:04:05+00:00","2026-02-01T00:00:00+00:00",["i",5]]],"rm":true,"w":false}
@@ -45,6 +48,7 @@
 {"asked":[false],"do":"unanswered","k":"call","marks":["3:m"],"r":null,"w":false}
 {"asked":[],"do":"tokens","ids":["a1"],"k":"call","pre":[["UPDATE digest_records SET tokens = CAST(X'ff' AS TEXT) WHERE doc = 1",[]]],"r":{"raise":"OperationalError"},"w":false}
 {"asked":[false],"do":"unanswered","k":"call","marks":["3:m"],"pre":[["DROP TABLE standing",[]]],"r":null,"w":false}
+{"asked":[false],"do":"shas","k":"call","marks":["3:m"],"r":null,"w":false}
 {"asked":[false],"do":"ambient","k":"call","marks":["3:m"],"r":null,"w":true}
 {"asked":[true],"do":"groups","k":"call","marks":["3:m"],"pre":[["DROP TABLE digest_records",[]]],"r":null,"w":true}
 {"asked":[false],"do":"ambient","k":"call","marks":["3:m"],"r":null,"w":true}

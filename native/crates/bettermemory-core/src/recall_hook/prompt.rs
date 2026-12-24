@@ -57,6 +57,7 @@ use crate::recall_settle::interrupted::{
     probe_message, settle_interrupted, Fault, Interrupted, Message, ProbeCall, Prober, SearchPool,
     Settings, TranscriptHost,
 };
+use crate::recall_settle::live_pool::{lapsed, live_pool};
 use crate::recall_settle::{Key, LoadFailure, RecorderSpec, SegmentView, SettleState, SettleStore};
 use crate::recall_state::{RecallState, SessionEvents};
 use crate::records::{Memory, Origin};
@@ -65,7 +66,7 @@ use crate::search::snippet::SnippetMemo;
 use crate::search::{Mode, Options};
 use crate::store::caller::{self, Membership, Resolution, Surface, NO_RESOLUTION};
 use crate::store::event_reads::{self, EventReadError, Read};
-use crate::store::pool::{self, Filters, PoolReader, POOL_SIZE};
+use crate::store::pool::{self, Filters, PoolReader};
 use crate::store::provenance::TrustRow;
 use crate::store::record_reads;
 use crate::store_bind::{Marks, StandingReads, StoreMarks};
@@ -270,6 +271,16 @@ impl ChooseStore for Reads<'_> {
             },
             |ids| ids.iter().map(|i| cps(i)).collect(),
         )
+    }
+    fn lapsed_ids(&mut self, ids: &[PyStr], now: &DateTime) -> HashSet<PyStr> {
+        let memories: Vec<Memory> = ids
+            .iter()
+            .filter_map(|id| self.loaded.get(id).cloned())
+            .collect();
+        lapsed(&mut self.links, self.store, &memories, now).unwrap_or_else(|e| {
+            self.slot.keep(e);
+            HashSet::new()
+        })
     }
     fn pending_conflict_pairs(&mut self) -> Vec<(PyStr, PyStr, PyStr)> {
         crate::use_reads::pending_conflict_pairs(self.conn).map_or_else(
@@ -575,7 +586,7 @@ struct Tables {
     own: pool::Admission,
 }
 
-/// The production pool (`resolve_search_pool`) and ranker (`run_search`)
+/// The production pool (`recall_settle._live_pool`) and ranker (`run_search`)
 /// the probe runs, over the worker's reading store.
 struct Probing<'p> {
     pools: &'p PoolReader<'p>,
@@ -591,8 +602,10 @@ type Stats<'p> = Rc<pool::SearchPool<'p, 'p>>;
 impl<'p> Probing<'p> {
     fn pool(
         &self,
+        reads: &mut Reads<'_>,
         query: &[u32],
         admission: &AdmissionHandle,
+        now: &DateTime,
     ) -> Result<SearchPool<Memory, Stats<'p>>, PyException> {
         let table = if admission.surface == Surface::PoolPrefilter {
             &self.tables.prefilter
@@ -607,17 +620,11 @@ impl<'p> Probing<'p> {
             model: None,
         };
         let query = crate::json::utf8_text(query);
-        let found = self
-            .pools
-            .resolve_search_pool(
-                &query,
-                &filters,
-                POOL_SIZE,
-                Some(crate::store::digest::fingerprint()),
-            )
-            .map_err(|e| debug("OperationalError", &e))?;
+        let (memories, found) = live_pool(self.pools, &query, &filters, &mut |memories| {
+            lapsed(&mut reads.links, reads.store, memories, now)
+        })?;
         Ok(SearchPool {
-            memories: found.memories().to_vec(),
+            memories,
             corpus_stats_provider: Rc::new(found),
         })
     }
@@ -1058,8 +1065,8 @@ pub fn rest(
         let mut settle =
             |store: &mut Reads<'_>, a: crate::recall_prompt::SettleArgs<'_, AdmissionHandle>| {
                 let mut resolve_pool =
-                    |_: &mut Reads<'_>, q: &[u32], _: &BTreeSet<PyStr>, a: &AdmissionHandle| {
-                        probing.pool(q, a)
+                    |r: &mut Reads<'_>, q: &[u32], _: &BTreeSet<PyStr>, a: &AdmissionHandle| {
+                        probing.pool(r, q, a, &now)
                     };
                 let mut probe_fn =
                     |c: ProbeCall<'_, Memory, Stats<'_>, AdmissionHandle>| probing.probe(c);
@@ -1119,8 +1126,8 @@ pub fn rest(
         &mut on_probe,
         |store, a| {
             let mut resolve_pool =
-                |_: &mut Reads<'_>, q: &[u32], _: &BTreeSet<PyStr>, a: &AdmissionHandle| {
-                    probing.pool(q, a)
+                |r: &mut Reads<'_>, q: &[u32], _: &BTreeSet<PyStr>, a: &AdmissionHandle| {
+                    probing.pool(r, q, a, &now)
                 };
             let mut probe_fn =
                 |c: ProbeCall<'_, Memory, Stats<'_>, AdmissionHandle>| probing.probe(c);

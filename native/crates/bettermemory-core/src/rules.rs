@@ -1,7 +1,7 @@
 //! `rules.py`'s reading of one record: what it says first, a rule without
 //! its reasons, whether the words are the user's, and whether they read as
-//! a rule. What reads the
-//! store (`unanswered_rules`, `rule_ids`) is not ported.
+//! a rule. What reads the store (`unanswered_rules`, `rule_ids`,
+//! `RuleView`) is the submodule `reads`, re-exported here.
 
 use std::sync::LazyLock;
 
@@ -10,6 +10,9 @@ use crate::pyre::regex::Regex;
 use crate::pyre::tree::IGNORECASE;
 use crate::pyvalue::PyStr;
 use crate::records::{Category, Memory, Source};
+
+mod reads;
+pub use reads::*;
 
 /// `_PARAGRAPH`, no flags.
 pub const PARAGRAPH_RE: &str = r"\n\s*\n";
@@ -146,22 +149,47 @@ pub fn rule_text(body: &[u32]) -> PyStr {
     joined(&shown)
 }
 
-/// `said_by_user(memory)`: the source is one of `USER_SOURCES`.
+/// `USER_SOURCES`: the sources that say the words are the user's own.
+pub const USER_SOURCES: [Source; 2] = [Source::Explicit, Source::Correction];
+
+/// `said_by_user(memory)`.
 pub fn said_by_user(memory: &Memory) -> bool {
-    matches!(memory.fields.source, Source::Explicit | Source::Correction)
+    USER_SOURCES.contains(&memory.fields.source)
 }
 
-/// `reads_as_rule(memory)`.
-pub fn reads_as_rule(memory: &Memory) -> bool {
-    if memory.fields.category == Some(Category::Hunch) {
-        return false;
-    }
-    let body = plain_quotes(&memory.fields.body);
+/// `_words(body)`: what the words of a first statement say, `_NEITHER`,
+/// `_DIRECTING` or `_NAMED`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Words {
+    Neither,
+    Directing,
+    Named,
+}
+
+pub(crate) fn words(body: &[u32]) -> Words {
+    let body = plain_quotes(body);
     let all = paragraphs(&body);
     let first = &all[..statement(&all)];
     let directing = first.iter().any(|part| found(&DIRECTS, part));
     let named = first
         .iter()
         .any(|part| opens(&LABEL, part) || (directing && opens(&LABELS, part)));
-    named || (directing && said_by_user(memory))
+    match (named, directing) {
+        (true, _) => Words::Named,
+        (false, true) => Words::Directing,
+        (false, false) => Words::Neither,
+    }
+}
+
+/// `_is_rule(words, category, source)`, given whether the category is
+/// `hunch` and the source one of the user's.
+pub(crate) fn is_rule(words: Words, hunch: bool, user: bool) -> bool {
+    !hunch && (words == Words::Named || (words == Words::Directing && user))
+}
+
+/// `reads_as_rule(memory)`.
+pub fn reads_as_rule(memory: &Memory) -> bool {
+    let hunch = memory.fields.category == Some(Category::Hunch);
+    // The words of a hunch are not read: they decide nothing.
+    !hunch && is_rule(words(&memory.fields.body), hunch, said_by_user(memory))
 }

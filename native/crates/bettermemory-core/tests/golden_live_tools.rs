@@ -9,6 +9,8 @@
 mod common;
 #[path = "common/live_world.rs"]
 mod live_world;
+#[path = "common/upkeep_call.rs"]
+mod upkeep_call;
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -448,12 +450,10 @@ fn run(case: &Value) -> Vec<String> {
             git(&here, &["commit", "-q", "-m", &message], stamp, &config);
             continue;
         }
+        let given = arguments(py(&step["arguments"]), &ids, &last);
         let params = PyValue::Dict(vec![
             (PyValue::str("name"), py(&step["call"])),
-            (
-                PyValue::str("arguments"),
-                arguments(py(&step["arguments"]), &ids, &last),
-            ),
+            (PyValue::str("arguments"), given.clone()),
         ]);
         let mut caller = Published::default();
         caller.bind(
@@ -466,16 +466,18 @@ fn run(case: &Value) -> Vec<String> {
             &mut || Some(cps(std::env::current_dir().unwrap().to_str().unwrap())),
         );
         let _published = publish(&caller);
-        let reply = ready(kernel.request(
-            &mut connection,
-            &mut NoMiddleware,
-            &cps("tools/call"),
-            Some(&params),
-        ));
-        let value = match reply {
-            Reply::Result(value) => value,
-            other => panic!("{name} {n}: {other:?}"),
-        };
+        let tool = step["call"].as_str().unwrap();
+        let value = upkeep_call::upkeep(&tools, tool, &given).unwrap_or_else(|| {
+            match ready(kernel.request(
+                &mut connection,
+                &mut NoMiddleware,
+                &cps("tools/call"),
+                Some(&params),
+            )) {
+                Reply::Result(value) => value,
+                other => panic!("{name} {n}: {other:?}"),
+            }
+        });
         let text = to_string(&dumps(&value, DumpOptions::DEFAULT).unwrap()).unwrap();
         for (name, before) in LAST {
             if let Some((_, rest)) = text.split_once(before) {

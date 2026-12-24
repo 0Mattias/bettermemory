@@ -18,6 +18,8 @@
 //! * A body that reads like a stored memory and states another value is no
 //!   duplicate of it: a rule is read as any rule the write disagrees with,
 //!   and for any other memory the reply says so and counts no recurrence.
+//! * In a store that is open for reading only, a repeat is answered as one;
+//!   the reference refuses it for the store, as it does any other write.
 //! * A write is decided on the records as they stand when it commits: one
 //!   that another write overtook is decided again, so a body said at once
 //!   by many callers is kept once and a slot has one holder.
@@ -48,6 +50,7 @@ use super::digest::Actives;
 use super::fault::Fault;
 use super::guard::{label_outside, rule_line, sentence_with, Guard, SharedCaller};
 use super::{dict, failure, flag, not_ported, spelled, text, text_list, texts, Call};
+use crate::admission::EveryRecord;
 use crate::capture_batch::rows::Batch;
 use crate::capture_batch::store as batch;
 use crate::claims::oracle::check_claim;
@@ -68,6 +71,8 @@ use crate::handler_write_review::{
     Refusal, ReviewDeps,
 };
 use crate::identity::Actor;
+use crate::in_force::in_force;
+use crate::lifetimes::check_one_key;
 use crate::origin_capture::std_getcwd;
 use crate::origin_model::CapturedOrigin;
 use crate::policy::{check_overrides, PolicyRefusal};
@@ -105,7 +110,7 @@ hunch is established, memory_update(category='fact') confirms it and takes the l
 const MAX_DECLARED_SUPERSEDES: usize = 16;
 /// `_CONFLICTS_FILED_HINT`.
 const CONFLICTS_FILED_HINT: &str = "Each pair under `conflicts_filed` disagrees with this write \
-on a value and nothing in the body says which side is current. memory_admin(action=\"conflicts\") \
+on a value and nothing in the body says which side is current. `bettermemory review conflicts` \
 lists them; confirm or dismiss there.";
 /// The prefix of a slot's scope (ENG-408 item 1).
 pub const KEY_SCOPE: &str = "key:";
@@ -126,6 +131,8 @@ struct Writing<'a> {
     overtaken: &'a Cell<bool>,
     /// The caller, where it was resolved before the decision.
     known: Option<Known>,
+    /// Where the write is made from, once its payload is checked.
+    origin: Option<CapturedOrigin>,
 }
 
 /// A caller resolved before the store's write lock was taken. Resolving
@@ -139,7 +146,10 @@ struct Known {
 
 impl Known {
     fn of(call: Call<'_>) -> Result<Known, Failure> {
-        let origin = call.capture_origin()?;
+        Known::at(call, call.capture_origin()?)
+    }
+
+    fn at(call: Call<'_>, origin: CapturedOrigin) -> Result<Known, Failure> {
         let caller = Rc::new(RefCell::new(call.resolve_caller(&origin)?));
         Ok(Known { origin, caller })
     }
@@ -418,6 +428,13 @@ impl<'a> GateDeps for Writing<'a> {
         let hits = self.active.similar(body);
         let mut hits = self.guard.keep(hits.map(Some)).unwrap_or(Ok(Vec::new()))?;
         hits.retain(|h| Some(&h.id) != self.holder.as_ref());
+        // A repeat is read for the writing caller, who is resolved for it.
+        if self.known.is_none() && hits.iter().any(|h| h.relevance == "high") {
+            let origin = self.origin.clone().unwrap_or_default();
+            let known = Known::at(self.call(), origin).map(Some);
+            self.known = self.guard.keep(known);
+            self.guard.caller = self.known.as_ref().map(|k| Rc::clone(&k.caller));
+        }
         self.disputed = self.disputed_among(body, &hits)?;
         let rules = crate::standing_guard::GuardDeps::guarded_ids(&mut self.guard, &self.disputed);
         hits.retain(|h| !rules.contains(&h.id));
@@ -578,37 +595,50 @@ fn settle(
 }
 
 /// The slot a write names: the first `key:` scope's name.
-fn slot(scopes: &[PyStr]) -> Option<&PyStr> {
+pub(super) fn slot(scopes: &[PyStr]) -> Option<&PyStr> {
     let prefix = cps(KEY_SCOPE);
     scopes
         .iter()
         .find(|s| s.len() > prefix.len() && s.starts_with(&prefix))
 }
 
-/// The active record that holds `key` for the caller's project: the last
-/// one updated, where an older store has several.
-fn slot_holder(
+/// `slot_holder` in `project`: the memory in force that holds the slot of
+/// the scope `key`, the last one updated where an older store has several. A
+/// hunch holds nothing, nor does a memory another one replaced.
+pub(super) fn slot_holder(
     active: &Actives<'_>,
     key: &PyStr,
     caller: &SharedCaller,
+    project: Option<&PyStr>,
 ) -> Result<Option<PyStr>, Failure> {
+    let Some(project) = project else {
+        return Ok(None);
+    };
     let caller = caller.borrow();
-    let project = caller.resolution().project.clone();
     let mut model = caller.caller.model.model.borrow_mut();
-    let mut found: Option<Rc<Memory>> = None;
+    let mut found = Vec::new();
     for memory in active.scoped(key)? {
+        if memory.fields.category == Some(Category::Hunch) {
+            continue;
+        }
         let home = model.home(&memory.fields.id).map_err(model_failure)?;
-        let same =
-            home.is_some_and(|h| project.as_ref().is_some_and(|p| h.home.project.is_text(p)));
-        if same
-            && found
-                .as_ref()
-                .is_none_or(|f| f.fields.updated.instant_us() < memory.fields.updated.instant_us())
-        {
-            found = Some(memory);
+        if home.is_some_and(|h| h.home.project.is_text(project)) {
+            found.push(memory);
         }
     }
-    Ok(found.map(|m| m.fields.id.clone()))
+    let ids: Vec<String> = found.iter().map(|m| spelled(&m.fields.id)).collect();
+    let forced = active
+        .caller()
+        .standing(|reads, _| Ok(in_force(reads, &ids, &mut EveryRecord)))?;
+    let replaced = |id: &str| forced.iter().any(|f| f.asked == id && f.history());
+    Ok(found
+        .iter()
+        .filter(|m| !replaced(&spelled(&m.fields.id)))
+        .max_by(|a, b| {
+            let at = |m: &Memory| m.fields.updated.instant_us();
+            (at(a), &a.fields.id).cmp(&(at(b), &b.fields.id))
+        })
+        .map(|m| m.fields.id.clone()))
 }
 
 /// `memory_write(deps, content, scopes, ...)`.
@@ -660,6 +690,7 @@ fn decide(
         read_at,
         overtaken,
         known,
+        origin: None,
     };
     writing.guard.caller = writing.known.as_ref().map(|k| Rc::clone(&k.caller));
     let mut captured = None;
@@ -697,6 +728,8 @@ fn decide(
     );
     writing.guard.settle()?;
     let mut payload = payload?;
+    check_one_key(&payload.checked.scopes).map_err(Failure::Value)?;
+    writing.origin.clone_from(&payload.origin);
     let key = slot(&payload.checked.scopes).cloned();
     if let Some(key) = &key {
         writing.payload_caller(&mut payload)?;
@@ -704,7 +737,11 @@ fn decide(
             .caller
             .clone()
             .expect("the caller was just resolved");
-        writing.holder = slot_holder(&writing.active, key, &caller)?;
+        // A hunch replaces nothing, so it takes no slot.
+        if payload.checked.category != Category::Hunch {
+            let project = caller.borrow().resolution().project.clone();
+            writing.holder = slot_holder(&writing.active, key, &caller, project.as_ref())?;
+        }
     }
 
     let mut gc = GateContext::new(
