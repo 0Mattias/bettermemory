@@ -1,9 +1,10 @@
-//! The rule check quotes a record only under a label `_delivered` keeps
-//! (`recall_state._DELIVERED_PROVENANCE`: `local` and `imported`): a rule
-//! whose row says `synced` (pulled from another machine) never pauses a
-//! write, and an imported one does, marked with its label. Kills a check
-//! that quotes every label, and one that quotes `local` alone. One test,
-//! since each store sets the process's working directory.
+//! The rule check quotes a record only under a label in
+//! `rule_check.QUOTED_PROVENANCE` (`local` and `imported`), past the
+//! labels `_delivered` keeps: a rule whose row says `synced` (pulled from
+//! another machine) never pauses a write, whether or not the brief
+//! delivers it, and an imported one does, marked with its label. Kills a
+//! check that quotes every label, and one that quotes `local` alone. One
+//! test, since each store sets the process's working directory.
 
 #![cfg(unix)]
 
