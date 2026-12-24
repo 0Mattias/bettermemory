@@ -87,9 +87,10 @@ _PLACE = re.compile(
     r"memory|memories|markdown|cache)\b|\.(?:md|txt|json)\b",
     re.IGNORECASE,
 )
-# Two more places. A folder is one only with its slash (``docs/``). The
-# repository is one only in a line that forbids: "keep the docs in this repo
-# current" says nothing about where they go.
+# Two more places, each read only in the form that says where such files go
+# or may not go: a line that names a folder or the repository for any other
+# reason ("docs always go in docs/", "never let the docs in this repo go
+# stale") is no rule here, since a pause on a file it allows costs a turn.
 _FOLDER = re.compile(r"(?<![\w/.~-])(?:\./)?((?:[\w.-]+/)+)(?![\w*])")
 _REPOSITORY = re.compile(
     r"\b(?:in|into|inside|to|at|under|within)\s+(?:[\w']+\s+){0,3}"
@@ -98,6 +99,20 @@ _REPOSITORY = re.compile(
 )
 _FORBIDS = re.compile(
     r"\b(?:no|not|never|nothing|forbidden|(?:do|must|should)n'?t)\b", re.IGNORECASE
+)
+_WRITTEN = (
+    r"(?:writ|put|sav|stor|commit|add|creat|keep|kept|plac|belong|go(?:es)?\b|"
+    r"live|allow|check)\w*"
+)
+_KEPT_OUT = re.compile(
+    r"(?<!is )(?<!are )\bno\b|\bnothing\b|"
+    rf"(?:\bnever|\bnot|n'?t)\s+(?:\w+\s+)?{_WRITTEN}",
+    re.IGNORECASE,
+)
+_ONLY_IN = re.compile(
+    rf"\bonly\s+(?:{_WRITTEN}\s+(?:\w+\s+)?)?(?:in|into|inside|to|under|below)\s+"
+    r"(?:the\s+)?(?:\./)?(?:[\w.-]+/)+(?![\w*])",
+    re.IGNORECASE,
 )
 _EXCEPT = re.compile(r"\b(?:except|other\s+than|apart\s+from)\b", re.IGNORECASE)
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+|\n+")
@@ -125,6 +140,34 @@ class RuleLine:
     provenance: str = "local"
 
 
+def _clauses(line: str) -> list[str]:
+    return line.replace(";", ",").split(", ")
+
+
+def _only_folders(line: str) -> list[str]:
+    """The clauses of `line` that name the one folder, or folders, such
+    files go in ("docs only go in docs/")."""
+    return [
+        clause
+        for clause in _clauses(line)
+        if _ONLY_IN.search(clause) and not _FORBIDS.search(clause)
+    ]
+
+
+def _keeps_out_of_the_repository(line: str) -> bool:
+    """Whether `line` says that planning or documentation is not written in
+    the repository. One that names a folder too draws a finer line than
+    this check reads."""
+    if _FOLDER.search(line):
+        return False
+    for clause in _clauses(line):
+        repository = _REPOSITORY.search(clause)
+        said = clause[: repository.start()] if repository else ""
+        if _KEPT_OUT.search(said) and _SUBJECT.search(said):
+            return True
+    return False
+
+
 def rule_lines(body: str) -> list[str]:
     """The sentences of `body` that state a rule about where planning or
     documentation is written. Each is returned whole (trimmed only past
@@ -139,8 +182,8 @@ def rule_lines(body: str) -> list[str]:
             and _SUBJECT.search(sentence)
             and (
                 _PLACE.search(sentence)
-                or _FOLDER.search(sentence)
-                or (_REPOSITORY.search(sentence) and _FORBIDS.search(sentence))
+                or _only_folders(sentence)
+                or _keeps_out_of_the_repository(sentence)
             )
         ):
             continue
@@ -165,13 +208,7 @@ def _allows(line: str, target: str, worktree: str | None) -> bool:
     for rest in excepted:
         if Path(rel).name in _words(rest) or _in_a_folder(rel, rest):
             return True
-    only = [
-        clause
-        for clause in rule.replace(";", ",").split(", ")
-        if "only" in _words(clause.lower())
-        and _FOLDER.search(clause)
-        and not _FORBIDS.search(clause)
-    ]
+    only = _only_folders(rule)
     if only:
         return any(_in_a_folder(rel, clause) for clause in only)
     return "root" in _words(rule.lower()) and not _PLACE.search(rule) and "/" in rel

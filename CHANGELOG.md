@@ -432,12 +432,15 @@ default behaviour moves.
   stored rules on where plans and documentation go. A rule had to name
   files, a folder or a store to be one, so "Never write planning documents
   into the repository" and "Docs only go in docs/, never in the root" never
-  came up. A folder written with its slash, and the repository in a rule
-  that forbids it, count as places now. The file was never compared with
-  the rule either: "Docs only in docs/, except README.md" stopped
-  `docs/import.md`, `README.md`, `requirements.txt` and a test fixture,
-  each once in a session. A file the rule allows goes through now, and a
-  `.txt` that a program reads is no longer taken for prose.
+  came up. The folder such files only go in, and the repository in a rule
+  that keeps them out of it, count as places now. The file was never
+  compared with the rule either: "Docs only in docs/, except README.md"
+  stopped `docs/import.md`, `README.md`, `requirements.txt` and a test
+  fixture, each once in a session. A file the rule allows goes through now,
+  and a `.txt` that a program reads is no longer taken for prose. Only
+  these two forms are read, "never ... in the repository" and "only ... in
+  docs/": a rule put another way ("docs must live under docs/", "never
+  write plans outside docs/") still stops nothing, as before.
   (`rule_check.py`, `_rule_targets.py`; `tests/test_rule_check.py`)
 - **A `!path` claim is taken at its word.** "We removed `src/fax.py`"
   saved with `claims=["!src/fax.py"]` was flagged because the file is
