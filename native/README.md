@@ -52995,9 +52995,12 @@ logged (`startup::open_store`): a key it replaced, a tail it closed, an
 anchor it could not write.
 
 A store the reference serves for reading only is served so here too
-(`open_as_owner`; the read-only cases, `read_only_*`): a copy of a
+(`open_as_owner`; `read_only_*`, `no_project_3`): a copy of a
 store's folder under the same keys, and a store a later build asks a
-later writer of.
+later writer of. A copy whose checkout's record has to be written again
+(a day old, or a checkout the store has not met) fails every call that
+resolves the caller, a search included, as the reference does
+(`read_only_view_*`).
 
 `tools/daemon_session.py` plays one Claude Code session against the
 daemon on a home of its own, through the reference's stdio shim and hook

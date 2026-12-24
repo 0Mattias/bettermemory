@@ -1581,6 +1581,64 @@ _CASES += [
     )
 ]
 
+#: A copy whose checkout's record has to be written again: a day old, or of
+#: a checkout the store has not met.
+_CASES += [
+    {
+        "case": f"read_only_view_{n}",
+        "where": "alpha",
+        "steps": [
+            seed("README.md names the deploy script.", ["tools"], here=True),
+            *before,
+            reopened(copy, later),
+            *after,
+            call("memory_search", query="deploy script"),
+            call("memory_search", query="deploy script", auto_scope=False),
+            call("memory_search", query="deploy", mode="lexical"),
+            call("memory_show", id="$1"),
+            call("memory_record_use", memory_ids=["$1"], outcome="applied"),
+            admin("health", section="membership"),
+            write("Invoices are sent on the first of the month.", ["billing"]),
+        ],
+    }
+    for n, (copy, later, before, after) in enumerate(
+        [
+            (copy, later, before, after)
+            for copy, later in ((True, False), (False, True))
+            for before, after in (
+                ([aged(25)], []),
+                ([], [stand("beta", "https://example.invalid/beta.git")]),
+            )
+        ],
+        1,
+    )
+]
+
+#: A search from a folder under no project.
+_CASES += [
+    {
+        "case": f"no_project_{n}",
+        "where": where,
+        "steps": [
+            seed("The deploy script lives in ops.", ["tools"], here=True),
+            seed("Nobody's deploy script is in bin.", ["tools"]),
+            *before,
+            call("memory_search", query="deploy script"),
+            call("memory_search", query="deploy script", auto_scope=False),
+            call("memory_search", query="deploy script", scopes=["tools"]),
+            call("memory_show", id="$1"),
+        ],
+    }
+    for n, (where, before) in enumerate(
+        [
+            ("plain", []),
+            ("alpha", [stand("plain")]),
+            ("alpha", [reopened(True, False), stand("plain")]),
+        ],
+        1,
+    )
+]
+
 #: What a reply leaves for the arguments after it.
 _LAST = {
     "$P": r'"pending": \[\{"id": "([^"]+)"',
