@@ -20,6 +20,7 @@ from __future__ import annotations
 from collections import Counter
 from typing import TYPE_CHECKING, Any, Literal
 
+from ._arguments import refuse_unused
 from ._shared import Context
 from .acknowledge_miss import acknowledge_misses_before, memory_acknowledge_miss
 from .capture_relations import capture_relations
@@ -51,6 +52,24 @@ AdminAction = Literal[
     "unjoin_project",
     "answer_standing",
 ]
+
+#: What each action takes. Anything else in the call is refused
+#: (`_arguments.refuse_unused`).
+ADMIN_ARGUMENTS: dict[str, tuple[str, ...]] = {
+    "restore": ("id", "said"),
+    "tombstones": ("scopes", "query"),
+    "health": ("section",),
+    "rename_scope": ("old_scope", "new_scope"),
+    "conflicts": ("scan", "id", "verdict", "note"),
+    "acknowledge_miss": ("id", "reason", "before"),
+    "disable_scope": ("scope",),
+    "enable_scope": ("scope",),
+    "relations": ("relations",),
+    "answer_question": ("id", "answer", "target", "said"),
+    "join_project": ("id", "said"),
+    "unjoin_project": ("id",),
+    "answer_standing": ("standing", "said"),
+}
 
 DESC_MEMORY_ADMIN = (
     "restore: `id`. rename_scope: `old_scope` to `new_scope`. "
@@ -131,10 +150,30 @@ async def memory_admin(
     query: str | None = None,
     ctx: Context | None = None,
 ) -> dict[str, Any]:
-    if section is not None and action != "health":
-        raise ValueError("`section` is health's; this action takes none")
-    if query is not None and action != "tombstones":
-        raise ValueError("`query` is tombstones'; this action takes none")
+    refuse_unused(
+        "memory_admin",
+        action,
+        {
+            "id": id,
+            "scope": scope,
+            "scopes": scopes,
+            "old_scope": old_scope,
+            "new_scope": new_scope,
+            "scan": scan,
+            "verdict": verdict,
+            "note": note,
+            "reason": reason,
+            "before": before,
+            "relations": relations,
+            "answer": answer,
+            "target": target,
+            "said": said,
+            "standing": standing,
+            "section": section,
+            "query": query,
+        },
+        ADMIN_ARGUMENTS,
+    )
     if action == "answer_standing":
         return await answer_standing(deps, standing, said=said, ctx=ctx)
     if action == "answer_question":
@@ -164,6 +203,8 @@ async def memory_admin(
             ctx=ctx,
         )
     if action == "conflicts":
+        if verdict or note:
+            _need(id, "id", action)
         return await memory_conflicts(
             deps, scan=scan, resolve=id, verdict=verdict, note=note, ctx=ctx
         )
@@ -182,4 +223,4 @@ async def memory_admin(
     raise ValueError(f"unknown memory_admin action {action!r}")
 
 
-__all__ = ["AdminAction", "DESC_MEMORY_ADMIN", "memory_admin"]
+__all__ = ["ADMIN_ARGUMENTS", "AdminAction", "DESC_MEMORY_ADMIN", "memory_admin"]

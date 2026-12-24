@@ -285,7 +285,7 @@ async def test_query_finds_a_tombstone_without_its_scope(
     await _call(server, "memory_remove", id=a["id"], reason="r", restorable=True)
     raw = await _call(server, "memory_admin", action="tombstones", query="ALPHA")
     assert [row["id"] for row in raw["tombstones"]] == [a["id"]]
-    with pytest.raises(Exception, match="`query` is tombstones'"):
+    with pytest.raises(Exception, match="has no `query`"):
         await _call(server, "memory_admin", action="health", query="alpha")
-    with pytest.raises(Exception, match="`section` is health's"):
+    with pytest.raises(Exception, match="has no `section`"):
         await _call(server, "memory_admin", action="tombstones", section="x")

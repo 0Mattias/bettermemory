@@ -15,6 +15,8 @@ The `bettermemory` CLI carries the rest: `up`, `down` and `status` for the local
 
 What 9.0 removed from the MCP surface, and where the work went: `memory_list` and `memory_scope_overview` (the session-start hook prints the session brief; `bettermemory export` lists the store), `memory_write_confirm` and `memory_write_cancel` with the staged-write flow, `memory_audit_turn` (the Stop hook runs the audit in the daemon), `memory_curate` and `memory_proposals` with their modules, `episode_search`, `episode_promote` (a promotion is a `memory_write` the model makes from a handoff it has read) and `episode_patterns`, and the eight tools that became `memory_admin` actions. The [CHANGELOG](../CHANGELOG.md) entry for 9.0.0 has the full list.
 
+An argument a call has no use for is refused, not ignored: a name the tool does not have, and on `memory_admin` and `episode` one the call's `action` does not take. The refusal lists the arguments the call takes and nothing is done. An empty value (`null`, `false`, an empty text or list) sets nothing and passes, since some clients send every argument of the schema.
+
 ## Retrieval
 
 ### `memory_search(query, scopes?, exclude_scopes?, max_results?, expand_top?, auto_scope?, since_prior_session?, mode?, client?, model?)`

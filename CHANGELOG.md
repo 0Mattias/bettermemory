@@ -122,6 +122,17 @@ default behaviour moves.
 
 #### Changed
 
+- **An argument a call has no use for is refused.**
+  `memory_admin(action="conflicts", pair_id=..., verdict=...)` listed the
+  queue and dropped the verdict without a word, because the pair goes in
+  `id`; `memory_search(limit=3)` ignored the limit the same way. One rule
+  now covers the nine tools: a name the tool does not have, and on
+  `memory_admin` and `episode` one the action does not take, is refused
+  with the arguments the call takes, and nothing is done. A verdict or a
+  note with no `id` is refused too. An empty value still passes, since
+  some clients send every argument. (`handlers/_arguments.py`,
+  `builder.py`; the native server does not validate calls yet.
+  `tests/test_unknown_arguments.py`)
 - **A forget says it is final.** `memory_remove`'s reply carries a `note`:
   the text is gone, nothing restores it, and `restorable=True` with a
   reason is how to ask for a removal that can be taken back. The README
