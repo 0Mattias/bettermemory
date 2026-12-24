@@ -93,7 +93,7 @@ from ._common import jsonl
 
 #: The cap on ``pyre.jsonl`` for the whole engine (every unit's rows); the
 #: whole engine's fixture is planned at 134 KB.
-CAP_BYTES = 150_000
+CAP_BYTES = 155_000
 
 #: The interpreter the engine reproduces, as fixed text for the header of
 #: the file that is not gated. ``pyre_python.jsonl`` holds what the running

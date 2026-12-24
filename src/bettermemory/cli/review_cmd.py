@@ -138,11 +138,10 @@ def _add_curation(
     rules = review_sub.add_parser("standing", help=text, description=text)
     rules.add_argument(
         "--answer",
-        action="extend",
-        nargs="+",
+        action="append",
         default=[],
         metavar="ID=P",
-        help="How likely it is, from 0 to 1, that the memory is a rule. Takes several.",
+        help="How likely it is, from 0 to 1, that the memory is a rule. Repeatable.",
     )
     rules.add_argument(
         "--said",

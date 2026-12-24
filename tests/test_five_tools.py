@@ -606,7 +606,7 @@ async def test_review_standing_exits_two_when_it_leaves_an_answer_out(
             monkeypatch,
             capsys,
             *("review", "standing", "--answer", f"{rule}=0.9"),
-            f"{fact}=0.1",  # after one --answer, as the page's last line says
+            *("--answer", f"{fact}=0.1"),
         )
     assert caught.value.code == 2
     said = capsys.readouterr().out
