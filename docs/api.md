@@ -236,7 +236,7 @@ What it does not reach, and what somebody could still recover:
 
 In a store that syncs with your other devices the native build signs each forget for them. The Python build cannot, so there it refuses to forget and to prune (`PairedStoreError`, a `ValueError`) and writes nothing.
 
-Nothing puts the record back under its id. `Store.put_memory` and `Store.put_tombstone` refuse an id the store has forgotten (`ForgottenError`), whoever holds a copy. `Store.forget(ids, missing_ok=True)` records an id the store never held, so a forget that arrives before its memory holds too. A tool call never meets either: `memory_write` mints a new id, and `memory_remove` on an id the store holds nothing of is still not found.
+Nothing puts the record back under its id. `Store.put_memory` and `Store.put_tombstone` refuse an id the store has forgotten (`ForgottenError`), whoever holds a copy. `Store.forget(ids, missing_ok=True)` records an id the store never held, so a forget that arrives before its memory holds too. A tool call never meets either: `memory_write` mints a new id, and `memory_remove` on an id the store holds nothing of is still not found. A call that reads the id (`memory_show`, `memory_update`, `memory_verify`) is refused with `memory <id> was removed for good at <when> UTC`, from the stamp of the forget, and with the advice to save what it said again only if the user asks for it; an id the store never held stays `no memory with id <id>`.
 
 A write that repeats a forgotten memory's words under a new id is not refused or warned about, as one that repeats a tombstone is: the store no longer knows what the memory said.
 

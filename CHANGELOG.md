@@ -299,6 +299,14 @@ default behaviour moves.
 
 #### Fixed
 
+- **A memory removed for good is said to be, not to be unknown.** Another
+  session that opened or updated one was told `no memory with id ...`, as
+  for a mistyped id, and an agent that took that for a glitch saved again
+  what the user had asked to forget. The reply now says that the memory was
+  removed for good and when, and to save what it said again only if the
+  user asks for it. The store keeps nothing new for this.
+  (`store_records.py`, `log.py`; natively `store::forget`;
+  `tests/test_refusal_text.py`)
 - **A memory another session changed comes up again.** The prompt recall
   points at a memory once in a session, and it went by the memory's id
   alone: when another session changed the text, an open session that had
