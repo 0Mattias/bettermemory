@@ -45738,9 +45738,11 @@ is looked up first: an unknown name is a result with `isError` and the
 text `Unknown tool: <name>`, the name as sent. Then `Arguments::validate`
 (a refusal is `Error executing tool <name>: <the ValidationError's
 text>`; mcp_args also owes the check that comes before it,
-`_Served._refuse_unknown`, whose refusal of an argument the tool or the
-action does not have goes in the same place), then the call through `Tools` (`Forwarders`, the nine forwarders
-of a `ToolHandlers` over its `ToolBodies`). Every failure's text passes
+`_Served._unknown`, for an argument the tool or the action does not have:
+its refusal by the tools of `REFUSE_UNKNOWN`, which goes in the same
+place, and the note the other tools' replies end with), then the call
+through `Tools` (`Forwarders`, the nine forwarders of a `ToolHandlers`
+over its `ToolBodies`). Every failure's text passes
 through `defang_control_tokens` whole, as `_Served.call_tool` rewrites
 `str(exc)`. Defanging only the part after the prefix differs: a turn
 marker at the detail's start is no marker after `tool <name>: `, so a

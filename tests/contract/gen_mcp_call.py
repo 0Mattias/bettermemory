@@ -529,8 +529,8 @@ _CALLS: list[tuple[str, str, Any, Any, str | None]] = [
     ("cut_admin", "memory_admin", {"action": "health"}, ("return", _OK), None),
     (
         "arguments_extra",
-        "memory_show",
-        {"id": "x", "extra": 1},
+        "memory_remove",
+        {"id": "x", "reason": "r", "extra": 1},
         ("return", _OK),
         "mcp_args",
     ),
