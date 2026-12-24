@@ -107,6 +107,7 @@ fn a_device_that_cannot_answer_is_said_to() {
 
 #[cfg(unix)]
 mod posix {
+    use std::collections::BTreeSet;
     use std::fs;
     use std::io::{Read, Write};
     use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -239,6 +240,9 @@ mod posix {
                 let failed = fails(&mut d[0].store, &cut);
                 assert!(!failed.report.same, "{cut}");
                 assert!(!failed.to_string().contains("kettle"), "{failed}");
+                // It says of none that it went where it did not arrive.
+                let arrived: BTreeSet<String> = d[1].heads().into_keys().collect();
+                assert!(failed.report.sent.is_subset(&arrived), "{cut}");
                 d.iter().for_each(Paired::sound);
                 let report = calls(&mut d[0].store, &plays(&there)).expect("it ends well");
                 assert!(report.same, "after {cut}");
@@ -312,7 +316,7 @@ mod posix {
             // What is said cannot colour the terminal, turn a line around or
             // fill the screen.
             (
-                "printf 'a\\033[31mb\\r\\nc\\342\\200\\256d\\007 \\377' >&2; exit 255".to_owned(),
+                "printf 'a\\033[31mb\\r\\nc\\342\\200\\256\\302\\255\\330\\234d\\007 \\377' >&2; exit 255".to_owned(),
                 "the other device was not reached. ssh said: a [31mb c d \u{fffd}".to_owned(),
             ),
         ];
@@ -352,7 +356,10 @@ mod posix {
         let mut d = owner("over-gone", 2);
         let dir = scratch("over-pids");
         let file = dir.0.join("pid");
-        let noted = format!("echo $$ > {}; trap '' TERM HUP PIPE; ", quoted(&file));
+        let noted = format!(
+            "echo $$ > {}; echo slow >&2; trap '' TERM HUP PIPE; ",
+            quoted(&file)
+        );
         let stuck = "while :; do sleep 1; done";
         for before in ["", "echo hello; ", "printf 'bettermemory sync 1\\n'; "] {
             let mut ssh = plays(&format!("{noted}{before}{stuck}"));
@@ -363,9 +370,10 @@ mod posix {
             if before != "echo hello; " {
                 let limit = Duration::from_millis(2000);
                 assert!(
-                    matches!(failed.why, Why::TimeUp(TimeUp::Silence(of)) if of == limit),
+                    matches!(failed.why, Why::TimeUp(TimeUp::Silence(of), _) if of == limit),
                     "{failed}"
                 );
+                assert!(failed.to_string().ends_with(". ssh said: slow"), "{failed}");
             }
             assert!(is_gone(&file), "{before}");
             fs::remove_file(&file).expect("removed");

@@ -53,6 +53,7 @@ use crate::records::is_valid_ulid;
 use crate::sync::device::{DeviceKey, PublicKey};
 use crate::sync::devices::Devices;
 use crate::sync::ssh::unseen;
+use crate::sync::timed::TimeUp;
 use crate::sync::wire::{self, WireError, PROTOCOL};
 use crate::unicode;
 
@@ -107,7 +108,8 @@ impl Lend for (&mut WritableStore, &mut dyn Provider) {
 pub struct Report {
     /// The other device's name on the list.
     pub with: String,
-    /// The memories this device sent, each once however often it went.
+    /// The memories the other device got from this one, each once however
+    /// often it went.
     pub sent: BTreeSet<String>,
     /// What came of each memory that arrived, the last time it did. One the
     /// store had already is left out.
@@ -358,7 +360,15 @@ struct Line<'a, S> {
 impl<S: Read + Write> Line<'_, S> {
     fn say(&mut self, kind: &str, mut with: Vec<(&str, PyValue)>) -> Answer<()> {
         with.push(("kind", PyValue::str(kind)));
-        Ok(wire::send(self.stream, &dict(with))?)
+        match wire::send(self.stream, &dict(with)) {
+            // The other device can have stopped and hung up meanwhile. Then
+            // its reason is here.
+            Err(WireError::Lost(e)) if TimeUp::of(&e).is_none() => match self.hear() {
+                Err(why @ Stopped::There(_)) => Err(why),
+                _ => Err(WireError::Lost(e).into()),
+            },
+            sent => Ok(sent?),
+        }
     }
 
     fn hear(&mut self) -> Answer<(String, PyValue)> {
@@ -400,7 +410,8 @@ impl<S: Read + Write> Line<'_, S> {
             ) => "a message was not read",
             Stopped::There(_) | Stopped::Wire(_) => return,
         };
-        let _ = self.say("stop", vec![("why", PyValue::str(why))]);
+        let stop = vec![("kind", PyValue::str("stop")), ("why", PyValue::str(why))];
+        let _ = wire::send(self.stream, &dict(stop));
     }
 }
 
@@ -492,6 +503,9 @@ struct Side<'a, L, S> {
     untracked: Option<RecordWriteError>,
     /// The memories here that would go with a forget that is held back.
     waiting: BTreeSet<String>,
+    /// The memories of the last message, until the other device has said
+    /// something after it.
+    under_way: BTreeSet<String>,
     report: Report,
 }
 
@@ -523,6 +537,7 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
             allowed: Shown::default(),
             untracked: None,
             waiting: BTreeSet::new(),
+            under_way: BTreeSet::new(),
             report: Report::default(),
         })
     }
@@ -564,6 +579,7 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
 
     fn hear(&mut self) -> Answer<(String, PyValue)> {
         let heard = self.line.hear()?;
+        self.report.sent.append(&mut self.under_way);
         self.still()?;
         Ok(heard)
     }
@@ -841,9 +857,7 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
         if said.is_empty() {
             said.push(("memories", PyValue::List(Vec::new())));
         }
-        self.report
-            .sent
-            .extend(memories.into_iter().map(|(_, id, _)| id));
+        self.under_way = memories.into_iter().map(|(_, id, _)| id).collect();
         Ok((said, looked))
     }
 

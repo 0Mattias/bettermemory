@@ -24,11 +24,19 @@ const WRITTEN: usize = 4 * 1024;
 /// How many pieces wait to be read. Past it the other side has to wait.
 const WAITING: usize = 4;
 
+/// The slowest line that is not taken for a silent one, in bytes a second.
+/// What was written here can still be on its way: `ssh` takes a megabyte at
+/// once and sends it on as fast as the line goes, and the other device has
+/// nothing to say before it has all of it.
+const SLOWEST: usize = 1024;
+
 /// How long the other device is waited for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Patience {
     /// With no byte going either way. It has to be longer than a device
-    /// takes to do what one message asks, and to wait for its store.
+    /// takes to do what one message asks, and to wait for its store. A
+    /// second more is waited for each [`SLOWEST`] bytes that were sent since
+    /// something came.
     pub silence: Duration,
     /// For everything, however busy the line is.
     pub whole: Duration,
@@ -91,6 +99,8 @@ pub struct Timed {
     patience: Patience,
     started: Instant,
     heard: bool,
+    /// How many bytes were written since something came.
+    unanswered: usize,
 }
 
 impl Timed {
@@ -115,6 +125,7 @@ impl Timed {
             patience,
             started: Instant::now(),
             heard: false,
+            unanswered: 0,
         })
     }
 
@@ -129,9 +140,9 @@ impl Timed {
         self.to = None;
     }
 
-    /// How long to wait now, and what it means when that is over.
-    fn left(&self) -> io::Result<(Duration, TimeUp)> {
-        let Patience { silence, whole } = self.patience;
+    /// How long to wait now, for no longer than `silence`, and what it means when that is over.
+    fn left(&self, silence: Duration) -> io::Result<(Duration, TimeUp)> {
+        let whole = self.patience.whole;
         let left = whole.saturating_sub(self.started.elapsed());
         if left.is_zero() {
             // Also where there is something to read: a device that never
@@ -179,7 +190,8 @@ fn up(limit: TimeUp) -> io::Error {
 impl Read for Timed {
     fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
         if self.at == self.waiting.len() {
-            let (wait, limit) = self.left()?;
+            let under_way = Duration::from_secs((self.unanswered / SLOWEST) as u64);
+            let (wait, limit) = self.left(self.patience.silence + under_way)?;
             self.waiting = match self.from.recv_timeout(wait) {
                 Ok(piece) => piece?,
                 Err(RecvTimeoutError::Disconnected) => return Ok(0),
@@ -187,6 +199,7 @@ impl Read for Timed {
             };
             self.at = 0;
             self.heard = true;
+            self.unanswered = 0;
         }
         let n = into.len().min(self.waiting.len() - self.at);
         into[..n].copy_from_slice(&self.waiting[self.at..self.at + n]);
@@ -203,7 +216,7 @@ impl Write for Timed {
         // The writer holds none: each write waits until it is done, and one
         // that failed or was given up on is the last.
         to.try_send(piece.to_vec()).map_err(|_| gone())?;
-        let (wait, limit) = self.left()?;
+        let (wait, limit) = self.left(self.patience.silence)?;
         let wrote = match self.written.recv_timeout(wait) {
             Ok(wrote) => wrote,
             Err(RecvTimeoutError::Disconnected) => Err(gone()),
@@ -212,6 +225,7 @@ impl Write for Timed {
         if wrote.is_err() {
             self.hang_up();
         }
+        self.unanswered += piece.len();
         wrote.map(|()| piece.len())
     }
 

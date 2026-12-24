@@ -9,8 +9,9 @@ use std::io::{pipe, Read, Write};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::store::create::Provider;
-use bettermemory_core::store::exchange::{Allowed, Stopped};
+use bettermemory_core::store::exchange::{self, Allowed, Stopped};
 use bettermemory_core::store::over_ssh::{answer, call, Why};
 use bettermemory_core::sync::ssh::{authorized_key, NoLine, Ssh, Target};
 use bettermemory_core::sync::timed::{Patience, TimeUp, Timed};
@@ -276,6 +277,74 @@ fn a_line_carries_what_is_written() {
     line.read_to_end(&mut got).expect("read");
     echo.join().expect("it ends");
     assert!(got == expected && line.heard());
+}
+
+/// What was written is gone at once, and the other device has it only when a
+/// slow line has carried it. It is waited for that much longer.
+#[test]
+fn what_a_slow_line_still_carries_is_waited_for() {
+    for (bytes, is_heard) in [(3 << 10, true), (100, false)] {
+        let (from, mut there) = pipe().expect("a pipe");
+        thread::spawn(move || {
+            thread::sleep(ms(1000));
+            let _ = there.write_all(b"done");
+        });
+        let mut line = Timed::over(from, std::io::sink(), patience(200, 60_000)).expect("a line");
+        line.write_all(&vec![0; bytes]).expect("written");
+        let read = line.read(&mut [0]);
+        assert_eq!(read.is_ok(), is_heard, "{bytes}: {read:?}");
+        if is_heard {
+            // It was heard, so what follows is waited for as ever.
+            line.read_exact(&mut [0; 3]).expect("the rest");
+        }
+    }
+}
+
+/// A line that takes `left` bytes more, and has `said` to read.
+struct Gone<'a> {
+    left: usize,
+    said: &'a [u8],
+}
+
+impl Read for Gone<'_> {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        self.said.read(into)
+    }
+}
+
+impl Write for Gone<'_> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let n = bytes.len().min(self.left);
+        self.left -= n;
+        if n == 0 {
+            return Err(std::io::ErrorKind::BrokenPipe.into());
+        }
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A device that stopped and hung up while this one was still writing said
+/// why, and that is what its owner is told.
+#[test]
+fn a_reason_is_heard_when_a_write_fails() {
+    let mut d = owner("ssh-reason", 2);
+    let mut said = Vec::new();
+    wire::open(&mut said).expect("the first line");
+    let stop = [("kind", "stop"), ("why", "no room")];
+    let stop = stop.map(|(k, v)| (PyValue::str(k), PyValue::str(v)));
+    wire::send(&mut said, &PyValue::Dict(stop.to_vec())).expect("written");
+    for left in [20, 60] {
+        let mut line = Gone { left, said: &said };
+        let mut clock = provider();
+        let store = &mut (&mut d[0].store, &mut clock as &mut dyn Provider);
+        let ended = exchange::call(store, &mut line, LIMITS, &Allowed::default());
+        let broken = ended.expect_err("it ends");
+        assert_eq!(broken.to_string(), "the other device stopped: no room");
+    }
 }
 
 /// A caller that says nothing, or stops halfway, does not hold the one that

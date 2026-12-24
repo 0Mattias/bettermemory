@@ -79,8 +79,9 @@ pub enum Why {
     /// It got through, or ended for a reason of its own, and nothing that
     /// answers a sync was there. What was said instead.
     NoAnswer(String),
-    /// The other device was waited for as long as it may be.
-    TimeUp(TimeUp),
+    /// The other device was waited for as long as it may be, and what `ssh`
+    /// said meanwhile.
+    TimeUp(TimeUp, String),
     /// The exchange itself, and what `ssh` said where it was the line.
     Ended(Stopped, String),
 }
@@ -92,13 +93,16 @@ impl fmt::Display for Why {
                 return f.write_str("ssh was not found on this device");
             }
             Why::NoSsh(e) => return write!(f, "ssh could not be started: {e}"),
-            Why::TimeUp(limit) => return write!(f, "{limit}"),
             Why::Unreached(said) => {
                 f.write_str("the other device was not reached")?;
                 said
             }
             Why::NoAnswer(said) => {
                 f.write_str("the other device did not answer")?;
+                said
+            }
+            Why::TimeUp(limit, said) => {
+                write!(f, "{limit}")?;
                 said
             }
             Why::Ended(why, said) => {
@@ -174,7 +178,7 @@ fn why_of(stopped: Stopped, closed: Closed) -> Why {
         return Why::Ended(stopped, String::new());
     };
     match TimeUp::of(e) {
-        Some(limit) => Why::TimeUp(limit),
+        Some(limit) => Why::TimeUp(limit, closed.said),
         None if closed.heard => Why::Ended(stopped, closed.said),
         None if closed.code == Some(255) => Why::Unreached(closed.said),
         None => Why::NoAnswer(closed.said),

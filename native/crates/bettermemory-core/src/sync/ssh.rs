@@ -29,7 +29,9 @@ pub const COMMAND: [&str; 3] = ["bettermemory", "sync", "answer"];
 
 /// What `ssh` is told before the owner's configuration is read. The first
 /// value it finds for an option stands, so none of these can be changed
-/// there.
+/// there. They are for the connection to the other device. The `ssh` that a
+/// `ProxyJump` starts for the machine between goes by the configuration
+/// alone, and what it carries is encrypted to the other device.
 pub const OPTIONS: [&str; 20] = [
     // Ask nothing: nobody may be there to answer.
     "BatchMode=yes",
@@ -336,7 +338,7 @@ impl Write for Link {
 /// Does `c` show nothing, or change how what is beside it is shown?
 pub(crate) fn unseen(c: char) -> bool {
     c.is_control()
-        || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+        || matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e0fff}')
 }
 
 /// The end of `said`, fit to be shown: one line, and not long.
