@@ -446,9 +446,9 @@ async def test_filings_count_review_and_review_disagrees_per_100_committed_write
     port = h.seed(PORT_OLD)
     filed = await h.pre_answer(BACKUP_NEW, labels={old: "conflict"})
     assert filed["conflicts_filed"][0]["detector"] == review.DETECTOR_REVIEW
-    # The cue code links PORT_NEW over PORT_OLD; an unrelated answer on
+    # The cue code links PORT_NEW over PORT_OLD; a conflict answer on
     # that target files the pair as a disagreement.
-    res = await h.pre_answer(PORT_NEW, labels={port: "unrelated"})
+    res = await h.pre_answer(PORT_NEW, labels={port: "conflict"})
     assert [f.get("detector") for f in res["conflicts_filed"]] == [
         review.DETECTOR_REVIEW_DISAGREES
     ]

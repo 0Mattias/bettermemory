@@ -2,7 +2,7 @@
 
 A record is standing when it is ambient or its answer to the standing
 question is at or above `standing.TAU_STANDING`, and it is in force. The
-answer is asked of the agent: by the write review's fourth question, by
+answer is asked of the agent: as the third score of a write, by
 memory_update on an edit of the body, and for a record with no answer for
 its current body in memory_show's response and through
 memory_admin(action="answer_standing"), which the session's first output
@@ -71,18 +71,23 @@ def _answer(h: Harness, record_id: str, probability: float) -> None:
 
 
 # ---------------------------------------------------------------------------
-# The write review's fourth question
+# The third score of a write
 # ---------------------------------------------------------------------------
 
 
-async def test_the_review_asks_standing_as_its_fourth_question(h: Harness) -> None:
-    first = await h.write(FACTS[0])
-    assert first["status"] == "review"
-    assert first["review"]["questions"]["standing"] == {
+@pytest.mark.parametrize("sent", [{}, {"review": {"unsafe": 0, "secret": 0}}])
+async def test_a_write_without_its_standing_score_is_asked_for_it(
+    h: Harness, sent: dict[str, Any]
+) -> None:
+    asked = await h.call(FACTS[0], **sent)
+    assert asked["status"] == "review" and asked["written"] is False
+    assert asked["review"]["questions"]["standing"] == {
         "type": "probability",
         "instructions": review.STANDING_STATEMENT,
     }
-    assert '"standing": <0 to 1>' in first["hint"]
+    assert '"standing": <0 to 1>' in asked["hint"]
+    assert h.store.load_all() == []
+    assert _rows(h) == {}
 
 
 async def test_a_reviewed_write_stores_its_answer_with_the_record(h: Harness) -> None:
@@ -102,44 +107,18 @@ async def test_a_reviewed_write_stores_its_answer_with_the_record(h: Harness) ->
     assert "standing_put" in kinds[put + 1 : put + 3]
 
 
-async def test_answers_without_standing_are_a_teaching_error(h: Harness) -> None:
-    first = await h.write(FACTS[0])
-    with pytest.raises(ToolError, match="review.standing is missing"):
-        await h.write(
-            FACTS[0],
-            review={
-                "review_id": first["review"]["review_id"],
-                "relation": {},
-                "unsafe": 0,
-                "secret": 0,
-            },
-        )
-    assert h.store.load_all() == []
-    assert _rows(h) == {}
-
-
 @pytest.mark.parametrize("value", [-0.1, 1.5, "high", True, None])
 async def test_a_standing_answer_outside_0_to_1_is_a_teaching_error(
     h: Harness, value: Any
 ) -> None:
-    first = await h.write(FACTS[0])
     with pytest.raises(ToolError, match="review.standing"):
-        await h.write(
-            FACTS[0],
-            review={
-                "review_id": first["review"]["review_id"],
-                "relation": {},
-                "unsafe": 0,
-                "secret": 0,
-                "standing": value,
-            },
-        )
+        await h.write(FACTS[0], review={"standing": value})
     assert h.store.load_all() == []
+    assert _rows(h) == {}
 
 
 async def test_a_refused_write_stores_no_answer(h: Harness) -> None:
-    first = await h.write(FACTS[0])
-    refused = await h.answer(first, FACTS[0], secret=0.9, standing=0.9)
+    refused = await h.write(FACTS[0], review={"secret": 0.9, "standing": 0.9})
     assert refused["status"] == "credential_warning"
     assert _rows(h) == {}
 
@@ -216,8 +195,8 @@ async def test_memory_show_asks_a_record_with_no_answer(h: Harness) -> None:
     shown = await call_tool(h.server, "memory_show", {"id": record})
     question = shown["standing_question"]
     assert question["instructions"] == review.STANDING_STATEMENT
-    # memory_update takes any answer, through the standing roster when it
-    # makes the record standing (ENG-112).
+    # memory_update takes any answer, and reads the record against the rules
+    # in force when it makes the record standing (ENG-112).
     assert f'memory_update(id="{record}", standing=<0 to 1>)' in question["hint"]
 
     await _answer_standing(h, {record: 0.2})
@@ -246,8 +225,8 @@ async def test_answer_standing_shows_the_newest_waiting_records_in_batches(
     assert all(_rows(h)[i]["source"] == standing.SOURCE_ASKED for i in shown)
 
     # Answers below the threshold are recorded here in bulk; one that would
-    # make a memory standing goes to memory_update's standing roster
-    # (ENG-112, tests/test_update_roster.py).
+    # make a memory standing goes to memory_update, which reads it against
+    # the rules in force (ENG-112, tests/test_update_protocol.py).
     last = await _answer_standing(h, {i: 0.2 for i in ids[:2]})
     assert last["waiting"] == 0
     assert "records" not in last and "question" not in last

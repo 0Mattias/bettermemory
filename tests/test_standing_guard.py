@@ -421,7 +421,7 @@ async def test_a_standing_memory_in_another_project_is_guarded(
     refused = await _decide(h, CONFLICTING, {}, supersedes=[old])
     assert refused["status"] == review.ACTION_STANDING
     (row,) = refused["standing"]
-    assert row["id"] == old and row["text"] is None and row["admitted"] is False
+    assert row == {"id": old, "text": None, "said": 1, "last_said": None}
     _heard(h, QUOTE)
     done = await _decide(h, CONFLICTING, {}, supersedes=[old], said=QUOTE)
     assert done["status"] == "committed", done
