@@ -434,7 +434,8 @@ def test_project_show_prints_the_evidence_and_open_questions(
 ) -> None:
     up, _rid, _fork, asked = _upstream_and_fork(scene)
     # What another device calls the project is no file's id.
-    for name in (f"sync:{'a' * 64}:{'1' * 32}", f"heard:{'b' * 64}:{'1' * 32}"):
+    name = f"{'a' * 64}:{'1' * 32}"
+    for name in (f"sync:{name}", f"heard:{name}", f"inside:sync:{name}"):
         scene.model._bind_file(name, str(up.project), evidence="import from laptop")
     capsys.readouterr()
     bm(monkeypatch, "project", "show", str(up.project))

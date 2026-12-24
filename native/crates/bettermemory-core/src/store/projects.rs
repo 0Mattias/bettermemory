@@ -2,8 +2,8 @@
 //!
 //! A memory's versions say what it says and not where it belongs, and a
 //! project has another id in every store. So a message of memories describes
-//! the projects they are in, parents first, and says for each memory which
-//! of those it is, or that it is for every project ([`describe`]). The store
+//! the projects they are in, parents first, each with the boundary it is in
+//! ([`WALL`]), and says for each memory which of those it is, or that it is for every project ([`describe`]). The store
 //! that takes them finds each project among its own, or makes one
 //! ([`Arriving`]), by the rules an import has
 //! ([`crate::membership::portable`]).
@@ -36,7 +36,7 @@ use super::writers::RecordWriteError;
 use crate::datetime::DateTime;
 use crate::erasure::with_field;
 use crate::log::LogRow;
-use crate::membership::portable::Source;
+use crate::membership::portable::{Around, Source};
 use crate::membership::shared_heal::MembershipLog;
 use crate::membership::{
     Error, LivenessSeam, Membership, MembershipStore, Options, Query, Written,
@@ -55,6 +55,22 @@ const KNOWN: &str = "sync:";
 /// The same for a name that another device than its own brought. It is sent
 /// on as the name it is.
 const HEARD: &str = "heard:";
+
+/// What stands before either where the project is in a boundary on its device
+/// whose folder is none here. The one it is here then is not the one it was
+/// when it was in none. It is not sent on: nobody could tell the two apart.
+const INSIDE: &str = "inside:";
+
+/// Where a described project says the place of the boundary around it, or null
+/// where it is in none or is one. A repository in a workspace has no parent,
+/// so nothing else says it, and what is on either side of a boundary is never
+/// taken for the same project.
+const WALL: &str = "wall";
+
+/// Where it says whether the owner split it off another one, as they do with a
+/// fork that is to be apart from what it was forked from. The two are never
+/// made one by what both show.
+const SPLIT: &str = "split";
 
 /// The most projects one message describes. Each one that is new to a store
 /// is looked for among all it has.
@@ -108,6 +124,17 @@ fn read_rows(conn: &Connection, table: &str, query: &Query) -> Result<Vec<PyValu
     let within = within.map(|(column, values)| (column.as_slice(), values.as_slice()));
     let equal = query.where_.as_deref();
     rows::membership_rows(conn, table, equal, within, &query.order_by)
+}
+
+fn read_log(
+    conn: &Connection,
+    kinds: Option<&[&str]>,
+    checkout: Option<&[u32]>,
+) -> Result<Vec<LogRow>, WriteError> {
+    let kinds: Option<Vec<PyValue>> =
+        kinds.map(|all| all.iter().map(|kind| PyValue::str(kind)).collect());
+    let checkout = checkout.map(|id| PyValue::Str(id.to_vec()));
+    rows::membership_log(conn, kinds.as_deref(), 0, checkout.as_ref())
 }
 
 fn fields(row: &PyValue) -> &[(PyValue, PyValue)] {
@@ -227,17 +254,23 @@ impl MembershipStore for Writing<'_, '_> {
     }
 }
 
+impl MembershipLog for Reading<'_> {
+    fn membership_log(
+        &self,
+        kinds: Option<&[&str]>,
+        checkout: Option<&[u32]>,
+    ) -> Result<Vec<LogRow>, WriteError> {
+        read_log(self.0, kinds, checkout)
+    }
+}
+
 impl MembershipLog for Writing<'_, '_> {
     fn membership_log(
         &self,
         kinds: Option<&[&str]>,
         checkout: Option<&[u32]>,
     ) -> Result<Vec<LogRow>, WriteError> {
-        let kinds: Option<Vec<PyValue>> =
-            kinds.map(|all| all.iter().map(|kind| PyValue::str(kind)).collect());
-        let checkout = checkout.map(|id| PyValue::Str(id.to_vec()));
-        let tx = self.0.borrow();
-        rows::membership_log(tx.connection(), kinds.as_deref(), 0, checkout.as_ref())
+        read_log(self.0.borrow().connection(), kinds, checkout)
     }
 }
 
@@ -280,11 +313,13 @@ pub fn describe(
         },
     );
     let ids: Vec<PyStr> = ids.iter().map(|id| cps(id)).collect();
-    let out = model.exported(Some(&ids)).map_err(failed)?;
+    let out = model.exported_with_walls(&ids).map_err(failed)?;
     let mut projects = Vec::new();
     let is_whole = out.projects.len() <= MOST_PROJECTS;
     let tags = tags(&mut model).map_err(failed)?;
-    for (id, mut identity) in out.projects.into_iter().take(MOST_PROJECTS) {
+    let split = model.split_off_here().map_err(failed)?;
+    let walled = out.projects.into_iter().zip(out.walls);
+    for ((id, mut identity), wall) in walled.take(MOST_PROJECTS) {
         // Its own first, then those of the projects merged into it.
         let named = |id: &PyStr| {
             tags.get(id)
@@ -297,7 +332,8 @@ pub fn describe(
             .file_ids
             .into_iter()
             .partition(|id| is_sync_name(id));
-        known.extend(others.iter().map(|name| as_known(name)));
+        let is_told = |name: &&PyStr| bare(name).len() == name.len();
+        known.extend(others.iter().filter(is_told).map(|name| as_known(name)));
         identity.file_ids = files;
         // The rest of an address can be a key to it, or a path here.
         identity.remotes.retain(|one| is_plain(one));
@@ -314,7 +350,16 @@ pub fn describe(
         }
         identity.name.truncate(MOST_CHARS);
         let known = PyValue::List(known.into_iter().map(PyValue::Str).collect());
-        projects.push(with_field(&identity.to_json(), "known", known));
+        let wall = wall.map_or(PyValue::None, |at| PyValue::int(at as i128));
+        let mut said = identity.to_json();
+        for (field, value) in [
+            ("known", known),
+            (WALL, wall),
+            (SPLIT, PyValue::Bool(split.contains(&id))),
+        ] {
+            said = with_field(&said, field, value);
+        }
+        projects.push(said);
     }
     let homes = out.homes.into_iter().filter(|home| {
         let there = home.project.is_none_or(|at| at < projects.len());
@@ -354,9 +399,14 @@ fn is_plain(remote: &[u32]) -> bool {
 
 /// Is `file_id` no file's, but a name that came with a memory?
 pub(crate) fn is_sync_name(file_id: &[u32]) -> bool {
-    [KNOWN, HEARD]
+    [KNOWN, HEARD, INSIDE]
         .iter()
         .any(|begins| file_id.starts_with(&cps(begins)))
+}
+
+/// `name` without what says that it is one from inside of a boundary.
+fn bare(name: &[u32]) -> &[u32] {
+    name.strip_prefix(cps(INSIDE).as_slice()).unwrap_or(name)
 }
 
 /// A name as it is sent, whoever brought it here.
@@ -418,6 +468,8 @@ struct Read {
     identity: PortableIdentity,
     known: Vec<PyStr>,
     parent: Option<usize>,
+    wall: Option<usize>,
+    is_split: bool,
 }
 
 fn strings(value: Option<&PyValue>) -> Option<Vec<PyStr>> {
@@ -481,10 +533,26 @@ fn read(sent: &[PyValue], at: usize) -> Result<Read, String> {
                 .ok_or("its project comes before the one it is in")?,
         ),
     };
+    let wall = match row.get(WALL) {
+        Some(PyValue::None) => None,
+        // The same for these.
+        Some(PyValue::Int(wall)) => Some(
+            wall.parse()
+                .ok()
+                .filter(|wall| *wall < at)
+                .ok_or("its project comes before the boundary it is in")?,
+        ),
+        _ => return Err("its project does not say what boundary it is in".to_owned()),
+    };
+    let Some(PyValue::Bool(is_split)) = row.get(SPLIT) else {
+        return Err("its project does not say if it was split off".to_owned());
+    };
     Ok(Read {
         identity,
         known,
         parent,
+        wall,
+        is_split: *is_split,
     })
 }
 
@@ -566,9 +634,20 @@ impl<'a> Arriving<'a> {
             made: self.made.as_ref(),
         };
         while let Some((at, one)) = chain.pop() {
-            let parent = one.parent.and_then(|at| self.found[at].as_ref());
-            let parent = parent.map(|parent| parent.project.clone());
-            let found = find(&mut model, &one, &whose, from, parent.as_deref()).map_err(failed)?;
+            let id = |at: Option<usize>| Some(self.found[at?].as_ref()?.project.clone());
+            let (parent, wall) = (id(one.parent), id(one.wall));
+            let around = Around {
+                parent: parent.as_deref(),
+                wall: wall.as_deref(),
+                is_split: one.is_split,
+                skips_gone: true,
+            };
+            let is_none_here = is_none_here(&mut model, around).map_err(failed)?;
+            let around = Around {
+                is_split: around.is_split || is_none_here,
+                ..around
+            };
+            let found = find(&mut model, &one, &whose, from, around).map_err(failed)?;
             self.found[at] = Some(found);
         }
         let project = at.and_then(|at| self.found[at].as_ref());
@@ -578,23 +657,24 @@ impl<'a> Arriving<'a> {
         Ok(why)
     }
 
-    /// The projects from `at` up that were not looked for yet, the last one
-    /// first to be.
+    /// The project at `at` and all it is in that were not looked for yet, the
+    /// last one first to be.
     fn to_find(&self, sent: &[PyValue], at: Option<usize>) -> Result<Vec<(usize, Read)>, String> {
-        let mut chain = Vec::new();
-        let mut next = at;
-        while let Some(at) = next {
+        let mut chain = BTreeMap::new();
+        let mut next = Vec::from_iter(at);
+        while let Some(at) = next.pop() {
             if at >= self.found.len() - 1 {
                 return Err("its project is not described".to_owned());
             }
-            if self.found[at].is_some() {
-                break;
+            if self.found[at].is_some() || chain.contains_key(&at) {
+                continue;
             }
             let one = read(sent, at)?;
-            next = one.parent;
-            chain.push((at, one));
+            next.extend(one.parent.into_iter().chain(one.wall));
+            chain.insert(at, one);
         }
-        Ok(chain)
+        // What a project is in stands before it.
+        Ok(chain.into_iter().rev().collect())
     }
 
     /// The project here for what comes from the other device with none.
@@ -606,6 +686,8 @@ impl<'a> Arriving<'a> {
                 None => cps(KNOWN),
             }],
             parent: None,
+            wall: None,
+            is_split: false,
         }
     }
 }
@@ -647,79 +729,247 @@ fn shows_nothing(identity: &PortableIdentity) -> bool {
     identity.file_ids.is_empty() && identity.witnesses.is_empty() && identity.remotes.is_empty()
 }
 
+/// Is the project `is` only known here by what the device that sends said of
+/// it? Then all that is in it came as that device had it, and what it says of
+/// it now is all there is to say.
+fn is_theirs_alone<S: MembershipLog>(
+    model: &mut Membership<S>,
+    is: &PyStr,
+    whose: &Whose<'_>,
+) -> Result<bool, Error<S::Error>> {
+    let mut names = model.portable_identity(is, None)?.file_ids;
+    // What it said that others call it does not count: they did not.
+    names.retain(|name| bare(name).starts_with(&cps(KNOWN)));
+    let is_alone = !names.is_empty() && names.iter().all(|name| whose.is_theirs(bare(name)));
+    Ok(is_alone && model.is_only_imported(is)?)
+}
+
+/// May what `one` says be in the project `is`, by a name? Not across a
+/// boundary, unless the project can come into that ([`keep_up`]).
+fn is_beside<S: MembershipLog>(
+    model: &mut Membership<S>,
+    is: &PyStr,
+    (one, whose): (&Read, &Whose<'_>),
+    around: Around<'_>,
+) -> Result<bool, Error<S::Error>> {
+    let known = model.project(is)?;
+    if one.identity.boundary || known.boundary || known.tenant == model.tenant_in(around)? {
+        return Ok(true);
+    }
+    Ok(known.tenant.is_none() && is_theirs_alone(model, is, whose)?)
+}
+
+/// Is the folder that is a boundary there, by what `around` says, none here?
+/// Then nobody can tell which side of it a project here is on.
+fn is_none_here<S: MembershipLog>(
+    model: &mut Membership<S>,
+    around: Around<'_>,
+) -> Result<bool, Error<S::Error>> {
+    let Some(wall) = around.wall else {
+        return Ok(false);
+    };
+    let wall = model.canon(wall)?;
+    Ok(!model.project(&wall)?.boundary)
+}
+
+/// The project here that the first of `names` that is one says.
+fn named<S: MembershipLog>(
+    model: &mut Membership<S>,
+    names: &[PyStr],
+) -> Result<Option<PyStr>, Error<S::Error>> {
+    for name in names {
+        if let Some(id) = model.file_binding_read(name)? {
+            return Ok(Some(model.canon(&id)?));
+        }
+    }
+    Ok(None)
+}
+
+/// Let the project `is` stand and show what `one` does by now, where only the
+/// device that sends spoke of it.
+fn keep_up<S: MembershipLog>(
+    model: &mut Membership<S>,
+    is: &PyStr,
+    (one, whose): (&Read, &Whose<'_>),
+    from: Source<'_>,
+    around: Around<'_>,
+) -> Result<(), Error<S::Error>> {
+    let known = model.project(is)?;
+    let was_outside = match one.identity.boundary {
+        true => !known.boundary,
+        false => known.tenant.is_none() && model.tenant_in(around)?.is_some(),
+    };
+    let shows_more = !shows_nothing(&one.identity) && nothing_shown_by(model, is)?;
+    if !(was_outside || shows_more) || !is_theirs_alone(model, is, whose)? {
+        return Ok(());
+    }
+    if was_outside {
+        let mut outside = Vec::new();
+        if one.identity.boundary {
+            for inner in model.all_projects()?.ids().to_vec() {
+                let is_inner = inner != *is && model.canon(&inner)? == inner;
+                if is_inner
+                    && model.chain_of(Some(&inner))?.contains(is)
+                    && !is_theirs_alone(model, &inner, whose)?
+                {
+                    outside.push(inner);
+                }
+            }
+        }
+        model.now_inside(is, one.identity.boundary, &outside, around)?;
+    }
+    // Where another one here shows it, the owner is to join the two.
+    if shows_more && !around.is_split && model.joined(&one.identity, around)?.1.is_empty() {
+        model.now_shows(is, &one.identity, from)?;
+    }
+    Ok(())
+}
+
+/// Does the project `id` show nothing here but the names that came for it?
+fn nothing_shown_by<S: MembershipLog>(
+    model: &mut Membership<S>,
+    id: &[u32],
+) -> Result<bool, Error<S::Error>> {
+    let mut here = model.portable_identity(id, None)?;
+    here.file_ids.retain(|file| !is_sync_name(file));
+    Ok(shows_nothing(&here))
+}
+
 /// The project here that `one` is, which is known by all its names then:
 ///
 /// 1. the one that the device that sends said it is before;
-/// 2. one that shows the same beyond doubt;
+/// 2. one that shows the same beyond doubt, where no other project of that
+///    device does;
 /// 3. one that it says another device, or this one, calls so, or that another
 ///    device said is one of its own. Where `one` shows anything, that project
 ///    has to show some of it: whoever is on the list can say such a thing of
 ///    any two projects.
 /// 4. what an import makes of it.
+///
+/// None of them is one across a boundary ([`is_beside`]). One that only the
+/// device that sends spoke of is brought up to what it says ([`keep_up`]).
 fn find<S: MembershipLog>(
     model: &mut Membership<S>,
     one: &Read,
     whose: &Whose<'_>,
     from: Source<'_>,
-    parent: Option<&[u32]>,
+    around: Around<'_>,
 ) -> Result<ImportedProject, Error<S::Error>> {
-    let named = |project| ImportedProject {
+    let by_name = |project| ImportedProject {
         project,
         rule: cps("import:F"),
         ..ImportedProject::default()
     };
+    let said = (one, whose);
+    let inside = |name: &[u32]| [cps(INSIDE).as_slice(), name].concat();
+    let is_none_here = is_none_here(model, around)? && !one.identity.boundary;
+    let tenant = model.tenant_in(around)?;
     let mut found = None;
+    // Would it only now come to where it is said to be?
+    let mut comes_in = false;
     for name in one.known.iter().filter(|name| whose.is_theirs(name)) {
-        if found.is_none() {
-            found = model.file_binding_read(name)?.map(named);
+        let mut names = [name.clone(), inside(name)];
+        if is_none_here || tenant.is_some() {
+            names.reverse();
+        }
+        for name in &names {
+            let known_as = named(model, std::slice::from_ref(name))?;
+            let Some(id) = known_as.filter(|_| found.is_none()) else {
+                continue;
+            };
+            // By this name it is the one it was before the boundary.
+            let is_earlier = is_none_here && bare(name).len() == name.len();
+            if is_beside(model, &id, said, around)?
+                && (!is_earlier || is_theirs_alone(model, &id, whose)?)
+            {
+                let is_in = one.identity.boundary || model.project(&id)?.tenant == tenant;
+                comes_in = is_earlier || !is_in;
+                found = Some(by_name(id));
+            }
         }
     }
-    if found.is_none() {
-        let (joined, alike) = model.joined(&one.identity, parent)?;
+    if found.is_none() || comes_in {
+        // One that is there already is it before one that comes in.
+        let coming = found;
+        let (joined, alike) = model.joined(&one.identity, around)?;
         found = joined;
         let is_free = shows_nothing(&one.identity);
         for name in &one.known {
             if found.is_some() {
                 break;
             }
-            let said = match whose.made(name) {
+            let is_said = match whose.made(name) {
+                // One of this device is not in a boundary that is none here.
+                Some(_) if is_none_here => None,
                 Some(id) => {
                     // A folder here, and a repository since on the other.
                     let id = model.canon(id)?;
-                    let here = model.portable_identity(&id, None)?;
-                    let files = here.file_ids.iter().all(|file| is_sync_name(file));
-                    if files && here.witnesses.is_empty() && here.remotes.is_empty() {
-                        found = Some(named(id));
+                    if nothing_shown_by(model, &id)? && is_beside(model, &id, said, around)? {
+                        found = Some(by_name(id));
                         continue;
                     }
                     Some(id)
                 }
-                None => match model.file_binding_read(name)? {
-                    None => model.file_binding_read(&as_heard(name))?,
-                    said => said,
-                },
+                None => {
+                    let mut names = [name.clone(), as_heard(name)];
+                    if is_none_here {
+                        names = names.map(|name| inside(&name));
+                    }
+                    named(model, &names)?
+                }
             };
-            found = said.filter(|id| is_free || alike.contains(id)).map(named);
+            if let Some(id) = is_said.filter(|id| is_free || alike.contains(id)) {
+                let is_in = !comes_in || model.project(&id)?.tenant == tenant;
+                let is_so = is_in && is_beside(model, &id, said, around)?;
+                found = is_so.then(|| by_name(id));
+            }
+        }
+        // Nor does one come in beside another that could be it. Then the owner
+        // is asked, as they are where nothing came before.
+        let is_asked = !is_none_here && !alike.is_empty();
+        if found.is_none() && !(comes_in && is_asked) {
+            found = coming;
+            comes_in = false;
         }
     }
+    let is_passed_over = comes_in;
+    if let Some(found) = &found {
+        keep_up(model, &found.project, said, from, around)?;
+    }
     let names = one.known.iter().filter(|name| whose.made(name).is_none());
-    let names: Vec<PyStr> = names.map(|name| whose.kept(name)).collect();
+    let names: Vec<PyStr> = names
+        .map(|name| match is_none_here {
+            true => inside(&whose.kept(name)),
+            false => whose.kept(name),
+        })
+        .collect();
     let found = match found {
         Some(found) => found,
         None => {
             // With them no two projects look the same. A name that is bound
-            // already would say which one it is.
+            // already would say which one it is, unless that one is across a
+            // boundary.
             let mut identity = one.identity.clone();
             for name in &names {
-                if model.file_binding_read(name)?.is_none() {
+                if whose.is_theirs(bare(name)) || model.file_binding_read(name)?.is_none() {
                     identity.file_ids.push(name.clone());
                 }
             }
-            model.import_identity(&identity, from, parent)?
+            model.import_identity_around(&identity, from, around)?
         }
     };
     for name in names {
-        if model.file_binding_read(&name)?.is_none() {
+        let bound = named(model, std::slice::from_ref(&name))?;
+        // One across a boundary is not what it names by now, and neither is one
+        // that did not come in. One that was merged on the other device, and
+        // is a project here still, is.
+        let has_moved = match &bound {
+            Some(bound) if whose.is_theirs(bare(&name)) && *bound != found.project => {
+                is_passed_over || !is_beside(model, bound, said, around)?
+            }
+            _ => false,
+        };
+        if bound.is_none() || has_moved {
             let evidence = [&cps("import from "), from.source].concat();
             model.bind_file(&name, &found.project, &evidence, false, None, None)?;
         }

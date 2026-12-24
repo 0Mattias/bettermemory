@@ -4,7 +4,7 @@ mod common;
 
 use bettermemory_core::json::canonical_payload;
 use bettermemory_core::membership_records::records::{Checkout, View};
-use bettermemory_core::pyvalue::PyStr;
+use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::store::create::Provider;
 use bettermemory_core::store::exchange::{run, Allowed, Lend, Part, Report};
 use bettermemory_core::store::open::WritableStore;
@@ -27,6 +27,7 @@ trait Projects {
     fn home(&mut self, n: u64, project: &str);
     fn is_in(&self, n: u64) -> (String, String);
     fn known(&self) -> Vec<String>;
+    fn splits_off(&mut self, id: &str);
 }
 
 impl Projects for Paired {
@@ -68,6 +69,15 @@ impl Projects for Paired {
             self.texts(&sql).concat()
         };
         (of("projects.id"), of("projects.name"))
+    }
+    /// What the log says of one that `project new` made.
+    fn splits_off(&mut self, id: &str) {
+        let of = |what: &str| PyValue::str(what);
+        let minted = [("project", id), ("reason", "declared_split")];
+        let minted = minted.map(|(key, value)| (of(key), of(value)));
+        self.store
+            .record_membership(&mut provider(), &cps("project_minted"), &minted, None)
+            .expect("recorded");
     }
     /// The projects it has, by name.
     fn known(&self) -> Vec<String> {
@@ -165,6 +175,68 @@ fn a_project_is_found_again() {
     assert_eq!([d[0].known().len(), d[1].known().len()], [4, 4]);
 }
 
+/// The rows a workspace with a boundary has, and a repository in it. That has
+/// no parent: only its tenant says where it is.
+fn workspace(d: &mut Paired, [work, app]: [&str; 2]) {
+    let wall = json!({"folder": 1, "boundary": 1, "tenant": work});
+    d.project(work, "work", &wall);
+    d.put(
+        "project_file",
+        &json!({"file_id": "bmp_W", "project": work, "evidence": "x"}),
+    );
+    d.project(app, "app", &json!({"tenant": work}));
+    d.shows(app, &[1], &[REMOTE]);
+}
+
+/// A repository in a workspace with a boundary is the same one on the other
+/// device, and never one that shows the same outside of it.
+#[test]
+fn a_repository_in_a_boundary_is_found_in_it() {
+    for caller in [0, 1] {
+        let mut d = owner(&format!("sp-wall-{caller}"), 2);
+        workspace(&mut d[0], ["P001", "P002"]);
+        d[1].project("P001", "app outside", &json!({}));
+        d[1].shows("P001", &[1], &[REMOTE]);
+        workspace(&mut d[1], ["P002", "P003"]);
+        for (n, (at, home)) in (1..).zip([(0, "P002"), (1, "P003"), (0, "P001"), (1, "P001")]) {
+            d[at].write(n, &format!("text {n}"));
+            d[at].home(n, home);
+        }
+        sync(&mut d, caller, 1 - caller);
+        assert_eq!(d[1].is_in(1), pair("P003", "app"));
+        assert_eq!(d[0].is_in(2), pair("P002", "app"));
+        assert_eq!(d[1].is_in(3), pair("P002", "work"));
+        // What is outside there is outside here.
+        let outside = "SELECT coalesce(tenant, 'none') FROM projects WHERE name = 'app outside'";
+        assert_eq!(d[0].texts(outside), ["none"]);
+        assert_eq!(d[0].is_in(4).1, "app outside");
+        assert_eq!([d[0].known().len(), d[1].known().len()], [3, 3]);
+    }
+}
+
+/// Where the other device has neither, both are made, one in the other, and
+/// what comes later is found in it, by its evidence too.
+#[test]
+fn a_boundary_comes_with_what_is_in_it() {
+    let mut d = owner("sp-wall-new", 3);
+    workspace(&mut d[0], ["P001", "P002"]);
+    d[0].write(1, "text 1");
+    d[0].home(1, "P002");
+    sync(&mut d, 0, 1);
+    let around = "SELECT b.name || b.boundary FROM projects a \
+                  JOIN projects b ON a.tenant = b.id WHERE a.name = 'app'";
+    assert_eq!(d[1].texts(around), ["work1"]);
+    // A third has its own of both, and hears of them from the second.
+    workspace(&mut d[2], ["P004", "P005"]);
+    sync(&mut d, 1, 2);
+    assert_eq!(d[2].is_in(1), pair("P005", "app"));
+    d[2].write(2, "text 2");
+    d[2].home(2, "P005");
+    sync(&mut d, 2, 0);
+    assert_eq!(d[0].is_in(2), pair("P002", "app"));
+    assert_eq!([0, 1, 2].map(|n| d[n].known().len()), [2, 2, 2]);
+}
+
 /// Through one device or another, it is one project on the third.
 #[test]
 fn a_project_is_one_by_every_way() {
@@ -188,6 +260,806 @@ fn a_project_is_one_by_every_way() {
     assert!(there.iter().all(|one| *one == there[0]), "{there:?}");
     assert_eq!(d[0].is_in(4), pair("P009", "notes"));
     assert_eq!([0, 1, 2].map(|n| d[n].known().len()), [1, 1, 1]);
+}
+
+/// A fork the owner keeps apart shows the commit and the remote of what it was
+/// forked from. That is the same project on the other device, and it is not.
+#[test]
+fn two_kept_apart_are_never_made_one() {
+    for (n, first) in [[1, 2], [2, 1]].iter().enumerate() {
+        let mut d = owner(&format!("sp-fork-{n}"), 2);
+        d[0].project("P001", "kettle", &json!({}));
+        d[0].shows("P001", &[1], &[REMOTE]);
+        d[0].project("P002", "fork", &json!({}));
+        d[0].splits_off("P002");
+        d[0].shows("P002", &[1], &["example.test/me/kettle", REMOTE]);
+        d[1].project("P001", "kettle", &json!({}));
+        d[1].shows("P001", &[1], &[REMOTE]);
+        d[1].write(3, "text 3");
+        d[1].home(3, "P001");
+        for id in first {
+            d[0].write(*id, &format!("text {id}"));
+            d[0].home(*id, &format!("P00{id}"));
+            sync(&mut d, 0, 1);
+        }
+        let homes = [1, 2, 3].map(|n| d[1].is_in(n).0);
+        assert_eq!([&homes[0], &homes[2]], ["P001", "P001"]);
+        assert_ne!(homes[1], "P001");
+        // Nor does what is written here go to the fork there.
+        assert_ne!(d[0].is_in(3).0, "P002");
+    }
+}
+
+/// A repository with no commit shows nothing. Once it does, the project that
+/// was made for it on the other device shows that as well, so a clone there is
+/// found to be of it.
+#[test]
+fn a_project_shows_later_what_it_did_not_at_first() {
+    let mut d = owner("sp-later", 3);
+    d[0].project("P001", "kettle", &json!({}));
+    d[0].write(1, "text 1");
+    d[0].home(1, "P001");
+    sync(&mut d, 0, 1);
+    let shown = "SELECT commit_id FROM project_witnesses \
+                 UNION ALL SELECT remote_key FROM project_remotes";
+    assert_eq!(d[1].texts(shown), Vec::<String>::new());
+    d[0].shows("P001", &[1], &[REMOTE]);
+    d[0].write(2, "text 2");
+    d[0].home(2, "P001");
+    sync(&mut d, 0, 1);
+    assert_eq!(d[1].texts(shown), [commit(1), REMOTE.to_owned()]);
+    assert_eq!(d[1].is_in(2), d[1].is_in(1));
+    // The third has cloned it meanwhile.
+    d[2].project("P007", "kettle here", &json!({}));
+    d[2].shows("P007", &[1], &[REMOTE]);
+    sync(&mut d, 1, 2);
+    assert_eq!([1, 2].map(|n| d[2].is_in(n).0), ["P007", "P007"]);
+    // One commit alone is no proof, but the project shows it already.
+    assert_eq!([0, 1, 2].map(|n| d[n].known().len()), [1, 1, 1]);
+}
+
+/// So is one with a file of its own, as `project init --new` writes it, and a
+/// third device is not told otherwise by the second. Where the other has the
+/// fork's file as well, that says which one it is.
+#[test]
+fn a_fork_with_a_file_of_its_own_is_apart() {
+    let mut d = owner("sp-fork-file", 4);
+    let fork = |d: &mut Paired, id: &str| {
+        d.project(id, "fork", &json!({}));
+        d.splits_off(id);
+        d.shows(id, &[1], &[REMOTE]);
+        d.put(
+            "project_file",
+            &json!({"file_id": "bmp_F", "project": id, "evidence": "x"}),
+        );
+    };
+    let kettle = |d: &mut Paired, id: &str| {
+        d.project(id, "kettle", &json!({}));
+        d.shows(id, &[1], &[REMOTE]);
+    };
+    kettle(&mut d[0], "P001");
+    fork(&mut d[0], "P002");
+    kettle(&mut d[2], "P003");
+    kettle(&mut d[3], "P004");
+    fork(&mut d[3], "P005");
+    d[0].write(1, "of the fork");
+    d[0].home(1, "P002");
+    d[2].write(2, "of the kettle");
+    d[2].home(2, "P003");
+    sync(&mut d, 0, 1);
+    sync(&mut d, 2, 1);
+    assert_eq!([1, 2].map(|n| d[1].is_in(n).1), ["fork", "kettle"]);
+    sync(&mut d, 1, 0);
+    assert_ne!(d[0].is_in(2).0, "P002");
+    sync(&mut d, 0, 2);
+    assert_ne!(d[2].is_in(1).0, "P003");
+    sync(&mut d, 0, 3);
+    assert_eq!(d[3].is_in(1).0, "P005");
+}
+
+/// A boundary that is declared after the first exchange holds on the other
+/// device from the next one on, where nobody was in the project there.
+#[test]
+fn a_boundary_that_comes_later_holds_everywhere() {
+    let mut d = owner("sp-wall-later", 2);
+    d[0].project("P001", "work", &json!({"folder": 1}));
+    d[0].project("P002", "app", &json!({}));
+    d[0].shows("P002", &[1], &[REMOTE]);
+    for (n, id) in [(1, "P001"), (2, "P002")] {
+        d[0].write(n, &format!("text {n}"));
+        d[0].home(n, id);
+    }
+    sync(&mut d, 0, 1);
+    let wall = json!({"folder": 1, "boundary": 1, "tenant": "P001"});
+    d[0].project("P001", "work", &wall);
+    d[0].project("P002", "app", &json!({"tenant": "P001"}));
+    d[0].project("P003", "app two", &json!({"tenant": "P001"}));
+    for (n, id) in [(3, "P002"), (4, "P003")] {
+        d[0].write(n, &format!("text {n}"));
+        d[0].home(n, id);
+    }
+    sync(&mut d, 0, 1);
+    let inside = "SELECT a.name FROM projects a JOIN projects b \
+                  ON a.tenant = b.id AND b.name = 'work' AND b.boundary = 1 ORDER BY 1";
+    assert_eq!(d[1].texts(inside), ["app", "app two", "work"]);
+    assert_eq!(d[1].is_in(3), d[1].is_in(2));
+}
+
+/// One device puts its clone in a boundary. What the others have of the same
+/// repository stays outside, on a device that has it from both as well, and
+/// what comes from inside is apart from it.
+#[test]
+fn no_boundary_takes_what_others_have() {
+    for is_first in [true, false] {
+        let mut d = owner(&format!("sp-wall-others-{is_first}"), 4);
+        for (n, id) in [(1, "P001"), (2, "P001"), (3, "P009")] {
+            d[n].project(id, "kettle", &json!({}));
+            d[n].shows(id, &[1], &[REMOTE]);
+            d[n].write(n as u64, &format!("text {n}"));
+            d[n].home(n as u64, id);
+        }
+        sync(&mut d, 1, 0);
+        if is_first {
+            sync(&mut d, 2, 0);
+        }
+        let wall = json!({"folder": 1, "boundary": 1, "tenant": "P002"});
+        d[2].project("P002", "private", &wall);
+        d[2].project("P001", "kettle", &json!({"tenant": "P002"}));
+        d[2].write(4, "text 4");
+        d[2].home(4, "P001");
+        sync(&mut d, 2, 0);
+        let tenant = |d: &Paired, n: u64| {
+            d.texts(&format!(
+                "SELECT coalesce(b.name, 'none') FROM homes JOIN projects a ON a.id = project \
+                 LEFT JOIN projects b ON b.id = a.tenant WHERE record_id = '{}'",
+                m(n)
+            ))
+        };
+        assert_eq!(
+            [1, 4].map(|n| tenant(&d[0], n).concat()),
+            ["none", "private"]
+        );
+        for _ in 0..2 {
+            sync(&mut d, 0, 3);
+            sync(&mut d, 1, 0);
+            sync(&mut d, 2, 0);
+        }
+        for n in [0, 3] {
+            assert_eq!(
+                [1, 3, 4].map(|m| tenant(&d[n], m).concat()),
+                ["none", "none", "private"]
+            );
+        }
+        assert_eq!(d[3].is_in(1), pair("P009", "kettle"));
+        assert_eq!(d[1].is_in(3), pair("P001", "kettle"));
+    }
+}
+
+/// The third device has the folder by way of the second when its own device
+/// puts it in a boundary, and it hears that from there.
+#[test]
+fn a_boundary_holds_where_the_project_came_by_another() {
+    let mut d = owner("sp-wall-heard", 3);
+    d[0].project("P001", "notes", &json!({"folder": 1}));
+    d[0].write(1, "text 1");
+    d[0].home(1, "P001");
+    sync(&mut d, 0, 1);
+    sync(&mut d, 1, 2);
+    d[0].project(
+        "P002",
+        "work",
+        &json!({"folder": 1, "boundary": 1, "tenant": "P002"}),
+    );
+    d[0].project("P001", "notes", &json!({"folder": 1, "tenant": "P002"}));
+    d[0].write(2, "text 2");
+    d[0].home(2, "P001");
+    let around = "SELECT b.name FROM homes JOIN projects a ON a.id = project \
+                  JOIN projects b ON b.id = a.tenant AND b.boundary = 1 \
+                  WHERE record_id = '01M00000000000000000000002'";
+    for n in [2, 1] {
+        sync(&mut d, 0, n);
+        assert_eq!(d[n].texts(around), ["work"]);
+    }
+    // What is written there comes back into it.
+    let there = d[2].is_in(2).0;
+    d[2].write(3, "text 3");
+    d[2].home(3, &there);
+    sync(&mut d, 2, 0);
+    assert_eq!(d[0].is_in(3), pair("P001", "notes"));
+}
+
+/// The folder that is a boundary on one device is none on the other. What is
+/// in it there is no repository here without a question.
+#[test]
+fn a_wall_that_is_none_here_joins_nothing() {
+    let mut d = owner("sp-wall-none", 2);
+    workspace(&mut d[0], ["P001", "P002"]);
+    d[0].project("P003", "app outside", &json!({}));
+    d[0].shows("P003", &[1], &[REMOTE]);
+    d[1].project("P001", "work", &json!({"folder": 1}));
+    d[1].put(
+        "project_file",
+        &json!({"file_id": "bmp_W", "project": "P001", "evidence": "x"}),
+    );
+    d[1].project("P002", "app at home", &json!({}));
+    d[1].shows("P002", &[1], &[REMOTE]);
+    for (n, id) in [(1, "P002"), (2, "P003")] {
+        d[0].write(n, &format!("text {n}"));
+        d[0].home(n, id);
+    }
+    sync(&mut d, 0, 1);
+    assert_eq!(d[1].is_in(1).1, "app");
+    assert_eq!(d[1].is_in(2), pair("P002", "app at home"));
+}
+
+/// The boundary that the project of a memory is in here.
+fn wall(d: &Paired, n: u64) -> String {
+    let sql = format!(
+        "SELECT coalesce(b.name, 'none') FROM homes JOIN projects a ON a.id = project \
+         LEFT JOIN projects b ON b.id = a.tenant WHERE record_id = '{}'",
+        m(n)
+    );
+    d.texts(&sql).concat()
+}
+
+/// The folder of [`workspace`] where it is no boundary.
+fn plain_folder(d: &mut Paired, id: &str) {
+    d.project(id, "work", &json!({"folder": 1}));
+    d.put(
+        "project_file",
+        &json!({"file_id": "bmp_W", "project": id, "evidence": "x"}),
+    );
+}
+
+fn writes_in(d: &mut Paired, n: u64, project: &str) {
+    d.write(n, &format!("text {n}"));
+    d.home(n, project);
+}
+
+/// The clone goes into a boundary on one of three devices that know of each
+/// other's. What is written outside stays outside, whoever brings it.
+#[test]
+fn what_is_outside_comes_into_no_boundary_by_name() {
+    for first in [0, 1] {
+        let mut d = owner(&format!("sp-wall-out-{first}"), 3);
+        for (n, one) in d.iter_mut().enumerate() {
+            one.project("P002", &format!("app {n}"), &json!({}));
+            one.shows("P002", &[1], &[REMOTE]);
+        }
+        writes_in(&mut d[0], 1, "P002");
+        writes_in(&mut d[1], 2, "P002");
+        sync(&mut d, 0, 1);
+        workspace(&mut d[0], ["P001", "P002"]);
+        writes_in(&mut d[1], 4, "P002");
+        sync(&mut d, 0, 1);
+        assert_eq!([2, 4].map(|n| wall(&d[0], n)), ["work", "none"]);
+        sync(&mut d, 2, first);
+        sync(&mut d, 2, 1 - first);
+        assert_eq!(d[2].is_in(4), pair("P002", "app 2"), "{first}");
+    }
+}
+
+/// The boundary is a plain folder on the second device. What is in it comes
+/// into no clone there or on a third one, not where it showed nothing at
+/// first, and not where the clones were one before.
+#[test]
+fn a_wall_that_is_none_here_is_told_to_nobody_as_a_clone() {
+    for showed_nothing in [false, true] {
+        let mut d = owner(&format!("sp-wall-none-{showed_nothing}"), 3);
+        plain_folder(&mut d[1], "P001");
+        d[2].project("P007", "app outside", &json!({}));
+        d[2].shows("P007", &[1], &[REMOTE]);
+        d[0].project("P002", "app", &json!({}));
+        if showed_nothing {
+            let work = json!({"folder": 1, "boundary": 1, "tenant": "P001"});
+            d[0].project("P001", "work", &work);
+            d[0].put(
+                "project_file",
+                &json!({"file_id": "bmp_W", "project": "P001", "evidence": "x"}),
+            );
+            d[0].project("P002", "app", &json!({"tenant": "P001"}));
+        } else {
+            d[1].project("P002", "app there", &json!({}));
+            d[1].shows("P002", &[1], &[REMOTE]);
+            d[0].shows("P002", &[1], &[REMOTE]);
+        }
+        writes_in(&mut d[0], 1, "P002");
+        sync(&mut d, 0, 1);
+        if showed_nothing {
+            d[0].shows("P002", &[1], &[REMOTE]);
+        } else {
+            assert_eq!(d[1].is_in(1), pair("P002", "app there"));
+            workspace(&mut d[0], ["P001", "P002"]);
+        }
+        for n in [2, 3] {
+            writes_in(&mut d[0], n, "P002");
+            sync(&mut d, 0, 1);
+        }
+        let there = d[1].is_in(2);
+        assert_ne!(there, pair("P002", "app there"));
+        assert_eq!(d[1].is_in(3), there);
+        sync(&mut d, 1, 2);
+        assert_ne!(d[2].is_in(2), pair("P007", "app outside"));
+    }
+}
+
+/// The same, and the owner says that it is the clone here, or works in what
+/// was made for it. It is that from then on, by whatever way it comes, and
+/// nobody is asked again.
+#[test]
+fn what_the_owner_did_with_a_wall_that_is_none_here_stays() {
+    for is_asked in [false, true] {
+        let mut d = owner(&format!("sp-wall-said-{is_asked}"), 3);
+        workspace(&mut d[0], ["P001", "P002"]);
+        plain_folder(&mut d[1], "P001");
+        if is_asked {
+            d[1].project("P002", "app there", &json!({}));
+            d[1].shows("P002", &[1], &[REMOTE]);
+        }
+        writes_in(&mut d[0], 1, "P002");
+        sync(&mut d, 0, 1);
+        let made = d[1].is_in(1);
+        assert_eq!(made.1, "app");
+        let is_it = if is_asked {
+            let into = json!({"merged_into": "P002"});
+            d[1].project(&made.0, "app", &into);
+            pair("P002", "app there")
+        } else {
+            writes_in(&mut d[1], 9, &made.0);
+            made
+        };
+        for n in [2, 3, 4, 5] {
+            d[0].shows("P002", &[n + 10], &[]);
+            writes_in(&mut d[0], n, "P002");
+            if n % 2 == 0 {
+                sync(&mut d, 0, 2);
+                sync(&mut d, 2, 1);
+            } else {
+                sync(&mut d, 0, 1);
+            }
+            assert_eq!(d[1].is_in(n), is_it, "{is_asked} {n}");
+        }
+        assert_eq!(d[1].known().len(), 2);
+    }
+}
+
+/// The folder of [`workspace`] by another name, as a boundary or not.
+fn folder(d: &mut Paired, [id, name, file]: [&str; 3], more: &Value) {
+    let mut row = json!({"folder": 1});
+    for (key, value) in more.as_object().expect("fields") {
+        row[key] = value.clone();
+    }
+    d.project(id, name, &row);
+    d.put(
+        "project_file",
+        &json!({"file_id": file, "project": id, "evidence": "x"}),
+    );
+}
+
+/// A repository goes from one client's folder to another's, which is a plain
+/// one on the second device. What is written there is in neither boundary.
+#[test]
+fn a_wall_that_is_none_here_is_not_another_one() {
+    let mut d = owner("sp-wall-other", 2);
+    let one = json!({"boundary": 1, "tenant": "P001"});
+    let two = json!({"boundary": 1, "tenant": "P002"});
+    folder(&mut d[0], ["P001", "one", "bmp_1"], &one);
+    folder(&mut d[1], ["P001", "one", "bmp_1"], &json!({}));
+    for one in &mut d {
+        folder(one, ["P002", "two", "bmp_2"], &two);
+    }
+    for (n, tenant) in [(1, "P002"), (2, "P001"), (3, "P002"), (4, "P001")] {
+        d[0].project("P003", "app", &json!({"tenant": tenant}));
+        d[0].shows("P003", &[1], &[REMOTE]);
+        writes_in(&mut d[0], n, "P003");
+        sync(&mut d, 0, 1);
+    }
+    let walls = [1, 2, 3, 4].map(|n| wall(&d[1], n));
+    assert_eq!(walls, ["two", "none", "two", "none"]);
+    assert_eq!(d[1].is_in(2), d[1].is_in(4));
+}
+
+/// The plain folder is itself in a boundary that both have. A repository in
+/// it is not without a question the one that is only in the outer one here.
+#[test]
+fn a_wall_that_is_none_here_can_be_in_another() {
+    let mut d = owner("sp-wall-nested", 2);
+    let outer = json!({"boundary": 1, "tenant": "P001"});
+    for one in &mut d {
+        folder(one, ["P001", "outer", "bmp_O"], &outer);
+    }
+    let inner = json!({"boundary": 1, "tenant": "P002", "parent": "P001"});
+    folder(&mut d[0], ["P002", "inner", "bmp_I"], &inner);
+    let inner = json!({"tenant": "P001", "parent": "P001"});
+    folder(&mut d[1], ["P002", "inner", "bmp_I"], &inner);
+    d[0].project("P003", "app", &json!({"tenant": "P002"}));
+    d[1].project("P003", "app there", &json!({"tenant": "P001"}));
+    for one in &mut d {
+        one.shows("P003", &[1], &[REMOTE]);
+    }
+    for n in [1, 2] {
+        writes_in(&mut d[0], n, "P003");
+        sync(&mut d, 0, 1);
+        assert_eq!(d[1].is_in(n).1, "app");
+        assert_eq!(wall(&d[1], n), "outer");
+    }
+    assert_eq!(d[1].is_in(1), d[1].is_in(2));
+}
+
+/// The folder becomes a boundary here as well, once memories came from in it.
+/// They are in it then, beside a clone that is outside.
+#[test]
+fn a_wall_that_was_none_here_takes_what_came_from_in_it() {
+    for is_known in [false, true] {
+        let mut d = owner(&format!("sp-wall-then-{is_known}"), 2);
+        d[0].project("P002", "app", &json!({}));
+        d[1].project("P002", "app there", &json!({}));
+        for one in &mut d {
+            one.shows("P002", &[1], &[REMOTE]);
+        }
+        if is_known {
+            writes_in(&mut d[0], 1, "P002");
+            sync(&mut d, 0, 1);
+        }
+        workspace(&mut d[0], ["P001", "P002"]);
+        plain_folder(&mut d[1], "P001");
+        writes_in(&mut d[0], 2, "P002");
+        sync(&mut d, 0, 1);
+        assert_eq!(wall(&d[1], 2), "none");
+        let work = json!({"folder": 1, "boundary": 1, "tenant": "P001"});
+        d[1].project("P001", "work", &work);
+        for n in [3, 4] {
+            writes_in(&mut d[0], n, "P002");
+            sync(&mut d, 0, 1);
+        }
+        let walls = [2, 3, 4].map(|n| wall(&d[1], n));
+        assert_eq!(walls, ["work", "work", "work"], "{is_known}");
+        assert_eq!(d[1].is_in(4), d[1].is_in(2));
+    }
+}
+
+/// The project came by a hub before it was in a boundary. Whoever tells of
+/// that first, what is written from then on is in one project.
+#[test]
+fn a_boundary_that_a_hub_tells_of_as_well_has_one_project() {
+    for is_here in [false, true] {
+        for hub_first in [false, true] {
+            let mut d = owner(&format!("sp-wall-hub-{is_here}-{hub_first}"), 3);
+            d[0].project("P002", "app", &json!({}));
+            d[0].shows("P002", &[1], &[REMOTE]);
+            writes_in(&mut d[0], 1, "P002");
+            sync(&mut d, 0, 2);
+            sync(&mut d, 2, 1);
+            workspace(&mut d[0], ["P001", "P002"]);
+            plain_folder(&mut d[1], "P009");
+            if is_here {
+                let work = json!({"folder": 1, "boundary": 1, "tenant": "P009"});
+                d[1].project("P009", "work", &work);
+            }
+            for n in 2..6 {
+                writes_in(&mut d[0], n, "P002");
+                if (n % 2 == 0) == hub_first {
+                    sync(&mut d, 0, 2);
+                    sync(&mut d, 2, 1);
+                } else {
+                    sync(&mut d, 0, 1);
+                }
+            }
+            let there = [3, 4, 5].map(|n| d[1].is_in(n));
+            let of = d[1].is_in(2);
+            assert_eq!(there, [of.clone(), of.clone(), of], "{is_here} {hub_first}");
+            let around = if is_here { "work" } else { "none" };
+            assert_eq!(wall(&d[1], 5), around);
+        }
+    }
+}
+
+/// The other device's clone was outside when it was told of, and is in the
+/// boundary by now, as the clone here is. It is that one, also once its remote
+/// has another address. Where only the commits say it, the owner is asked.
+#[test]
+fn a_clone_that_comes_into_the_boundary_is_the_one_in_it() {
+    for shows in [&[REMOTE][..], &[]] {
+        let mut d = owner(&format!("sp-wall-clone-{}", shows.len()), 2);
+        workspace(&mut d[1], ["P001", "P002"]);
+        d[1].project("P002", "app there", &json!({"tenant": "P001"}));
+        d[0].project("P002", "app", &json!({}));
+        d[0].shows("P002", &[1], shows);
+        writes_in(&mut d[0], 1, "P002");
+        sync(&mut d, 0, 1);
+        let outside = d[1].is_in(1);
+        let work = json!({"folder": 1, "boundary": 1, "tenant": "P001"});
+        folder(&mut d[0], ["P001", "work", "bmp_W"], &work);
+        d[0].project("P002", "app", &json!({"tenant": "P001"}));
+        writes_in(&mut d[0], 2, "P002");
+        sync(&mut d, 0, 1);
+        let is_it = d[1].is_in(2);
+        if shows.is_empty() {
+            assert_ne!(is_it, outside);
+            assert_eq!(is_it.1, "app");
+        } else {
+            assert_eq!(is_it, pair("P002", "app there"));
+            let row = [("project", "P002"), ("remote_key", REMOTE)];
+            let row = row.map(|(key, value)| (PyValue::str(key), PyValue::str(value)));
+            d[0].store
+                .delete_membership(&mut provider(), &cps("project_remote"), &row, None)
+                .expect("deleted");
+            d[0].shows("P002", &[], &["other.test/b/kettle"]);
+        }
+        for n in [3, 4] {
+            writes_in(&mut d[0], n, "P002");
+            sync(&mut d, 0, 1);
+            assert_eq!(
+                (d[1].is_in(n), wall(&d[1], n)),
+                (is_it.clone(), "work".into())
+            );
+        }
+        assert_eq!(wall(&d[1], 1), "none");
+    }
+}
+
+/// The owner split a fork off here. The project it was forked from comes from
+/// another device, and is not the fork, where it is here as well or not.
+#[test]
+fn what_was_split_off_here_is_not_what_it_was_forked_from() {
+    for has_both in [false, true] {
+        for is_first in [false, true] {
+            let mut d = owner(&format!("sp-fork-here-{has_both}-{is_first}"), 2);
+            for one in d.iter_mut().take(if has_both { 2 } else { 1 }) {
+                one.project("P001", "kettle", &json!({}));
+                one.shows("P001", &[1], &[REMOTE]);
+            }
+            d[1].project("P005", "fork", &json!({}));
+            d[1].shows("P005", &[1], &[REMOTE]);
+            d[1].splits_off("P005");
+            let own = if has_both { "P001" } else { "P005" };
+            if is_first {
+                writes_in(&mut d[1], 2, own);
+                sync(&mut d, 0, 1);
+            }
+            writes_in(&mut d[0], 1, "P001");
+            sync(&mut d, 0, 1);
+            if has_both {
+                assert_eq!(d[1].is_in(1), pair("P001", "kettle"));
+            } else {
+                assert_eq!(d[1].is_in(1).1, "kettle");
+                assert_ne!(d[1].is_in(1).0, "P005");
+            }
+        }
+    }
+}
+
+/// A folder becomes a boundary on its own device. What somebody was in here,
+/// or what a third device has as well, is in that folder and stays outside.
+#[test]
+fn a_boundary_takes_nothing_in_that_others_are_in() {
+    for is_here in [false, true] {
+        let mut d = owner(&format!("sp-wall-inner-{is_here}"), 3);
+        d[0].project("P001", "mono", &json!({"folder": 1}));
+        d[0].project("P002", "part", &json!({"parent": "P001"}));
+        d[0].shows("P002", &[1], &[REMOTE]);
+        d[0].project("P003", "alone", &json!({"parent": "P001"}));
+        writes_in(&mut d[0], 1, "P002");
+        writes_in(&mut d[0], 5, "P003");
+        sync(&mut d, 0, 1);
+        let part = d[1].is_in(1).0;
+        if is_here {
+            writes_in(&mut d[1], 2, &part);
+        } else {
+            d[2].project("P009", "part", &json!({}));
+            d[2].shows("P009", &[1], &[REMOTE]);
+            writes_in(&mut d[2], 2, "P009");
+            sync(&mut d, 2, 1);
+            assert_eq!(d[1].is_in(2).0, part);
+        }
+        let mono = json!({"folder": 1, "boundary": 1, "tenant": "P001"});
+        d[0].project("P001", "mono", &mono);
+        for (id, name) in [("P002", "part"), ("P003", "alone")] {
+            let inner = json!({"parent": "P001", "tenant": "P001"});
+            d[0].project(id, name, &inner);
+        }
+        writes_in(&mut d[0], 3, "P002");
+        sync(&mut d, 0, 1);
+        let walls = [2, 3, 5].map(|n| wall(&d[1], n));
+        assert_eq!(walls, ["none", "mono", "mono"], "{is_here}");
+    }
+}
+
+/// A project that shows nothing goes from one boundary to another and back,
+/// and is one project in each.
+#[test]
+fn a_project_is_one_in_each_boundary() {
+    let mut d = owner("sp-wall-two", 2);
+    for (id, name) in [("P001", "one"), ("P002", "two")] {
+        let row = json!({"folder": 1, "boundary": 1, "tenant": id});
+        d[0].project(id, name, &row);
+    }
+    for (n, tenant) in [(1, "P001"), (2, "P002"), (3, "P001"), (4, "P002")] {
+        d[0].project("P003", "app", &json!({"tenant": tenant}));
+        writes_in(&mut d[0], n, "P003");
+        sync(&mut d, 0, 1);
+    }
+    let walls = [1, 2, 3, 4].map(|n| wall(&d[1], n));
+    assert_eq!(walls, ["one", "two", "one", "two"]);
+    assert_eq!(d[1].known(), ["app", "app", "one", "two"]);
+}
+
+/// A device says that its empty project is the empty one of another, and then
+/// what it shows. That is not kept as what the other's shows.
+#[test]
+fn no_device_says_what_another_s_project_shows() {
+    let mut d = owner("sp-bait-other", 4);
+    d[1].project("P001", "notes", &json!({"folder": 1}));
+    d[1].write(1, "text 1");
+    d[1].home(1, "P001");
+    sync(&mut d, 1, 0);
+    let sent = describe(d[1].store.connection(), d[1].key.public(), &[m(1)], false);
+    let sent = canonical_payload(&sent.expect("described").projects).expect("json");
+    let sent: Value = serde_json::from_str(&sent).expect("json");
+    let name = sent[0]["known"][0].clone();
+    d[2].project("P001", "other", &json!({}));
+    d[2].put(
+        "project_file",
+        &json!({"file_id": name, "project": "P001", "evidence": "x"}),
+    );
+    for n in [2, 3] {
+        d[2].write(n, &format!("text {n}"));
+        d[2].home(n, "P001");
+        sync(&mut d, 2, 0);
+        d[2].shows("P001", &[7], &[REMOTE]);
+    }
+    d[3].project("P001", "kettle", &json!({}));
+    d[3].shows("P001", &[7], &[REMOTE]);
+    d[3].write(4, "text 4");
+    d[3].home(4, "P001");
+    sync(&mut d, 3, 0);
+    assert_eq!(d[0].is_in(4).1, "kettle");
+    assert_ne!(d[3].is_in(1).0, "P001");
+}
+
+/// A row that names a project which is not there stops no exchange.
+#[test]
+fn a_project_in_one_that_is_gone_is_sent() {
+    let odd = [
+        json!({"tenant": "P999"}),
+        json!({"parent": "P999"}),
+        json!({"tenant": "global"}),
+        json!({"parent": "", "tenant": ""}),
+        json!({"boundary": 1, "tenant": "P001", "parent": "P999"}),
+        json!({"parent": "P001"}),
+        json!({"tenant": "P001"}),
+        json!({"parent": "P002", "tenant": "P002"}),
+    ];
+    for (n, more) in odd.iter().enumerate() {
+        let mut d = owner(&format!("sp-odd-{n}"), 2);
+        d[0].project("P001", "app", more);
+        d[0].shows("P001", &[1], &[REMOTE]);
+        d[0].project(
+            "P002",
+            "in it",
+            &json!({"parent": "P001", "tenant": "P001"}),
+        );
+        for (n, id) in [(1, "P001"), (2, "P002")] {
+            d[0].write(n, &format!("text {n}"));
+            d[0].home(n, id);
+        }
+        sync(&mut d, 0, 1);
+        assert_eq!([1, 2].map(|n| d[1].is_in(n).1), ["app", "in it"], "{more}");
+    }
+}
+
+/// What another device says that a folder of this one shows is not kept, so it
+/// does not draw what a third device has of that to the folder.
+#[test]
+fn no_device_says_what_a_project_made_here_shows() {
+    let mut d = owner("sp-bait", 3);
+    d[0].project("P001", "notes", &json!({"folder": 1}));
+    d[0].write(1, "text 1");
+    d[0].home(1, "P001");
+    sync(&mut d, 0, 2);
+    let there = d[2].is_in(1).0;
+    d[2].shows(&there, &[7], &[REMOTE]);
+    for n in [2, 3] {
+        d[2].write(n, &format!("text {n}"));
+        d[2].home(n, &there);
+        sync(&mut d, 2, 0);
+        assert_eq!(d[0].is_in(n).0, "P001");
+    }
+    d[1].project("P001", "kettle", &json!({}));
+    d[1].shows("P001", &[7], &[REMOTE]);
+    d[1].write(4, "text 4");
+    d[1].home(4, "P001");
+    sync(&mut d, 1, 0);
+    assert_eq!(d[0].is_in(4).1, "kettle");
+}
+
+/// Three clones of one repository, of which two have no commit in common when
+/// they meet. That question makes nothing on the third.
+#[test]
+fn an_open_question_splits_nothing_elsewhere() {
+    let mut d = owner("sp-cascade", 3);
+    for (n, commits) in [vec![1], vec![2], vec![1, 2]].iter().enumerate() {
+        d[n].project("P001", &format!("kettle {n}"), &json!({}));
+        d[n].shows("P001", commits, &[REMOTE]);
+    }
+    for n in [0, 1] {
+        d[n].write(n as u64 + 1, &format!("text {n}"));
+        d[n].home(n as u64 + 1, "P001");
+    }
+    sync(&mut d, 0, 1);
+    sync(&mut d, 1, 2);
+    assert_eq!([1, 2].map(|n| d[2].is_in(n).0), ["P001", "P001"]);
+    assert_eq!(d[2].known().len(), 1);
+}
+
+/// What another device writes in a project that was merged here since comes
+/// back to the one it was merged into.
+#[test]
+fn a_merged_project_is_found_from_the_one_it_was_elsewhere() {
+    for shown in [&[][..], &[1][..]] {
+        let mut d = owner(&format!("sp-merged-back-{}", shown.len()), 2);
+        for (n, id) in [(1, "P001"), (2, "P002")] {
+            d[0].project(id, &format!("notes {n}"), &json!({}));
+            d[0].write(n, &format!("text {n}"));
+            d[0].home(n, id);
+        }
+        d[0].shows("P002", shown, &[]);
+        sync(&mut d, 0, 1);
+        let other = d[1].is_in(2).0;
+        d[0].project("P002", "notes 2", &json!({"merged_into": "P001"}));
+        d[0].write(3, "text 3");
+        d[0].home(3, "P001");
+        sync(&mut d, 0, 1);
+        d[1].write(4, "text 4");
+        d[1].home(4, &other);
+        sync(&mut d, 1, 0);
+        assert_eq!(d[0].is_in(4).0, "P001");
+        assert_eq!(d[0].known().len(), 1);
+    }
+}
+
+/// Somebody was in the project here when it came to be in a boundary on its
+/// own device, and nothing it shows has changed. It is another one here then.
+#[test]
+fn a_boundary_holds_where_somebody_was_in_the_project() {
+    let mut d = owner("sp-wall-checkout", 2);
+    d[0].project("P001", "kettle", &json!({}));
+    d[0].shows("P001", &[1], &[REMOTE]);
+    d[0].write(1, "text 1");
+    d[0].home(1, "P001");
+    sync(&mut d, 0, 1);
+    let there = d[1].is_in(1).0;
+    d[1].put(
+        "checkout",
+        &json!({"id": "K001", "project": there, "machine": "M1", "kind": "primary",
+            "object_device": null, "object_inode": null, "object_birth": null,
+            "common_device": null, "common_inode": null, "common_birth": null,
+            "git_dir": null, "token": null, "token_status": "absent", "stamps_json": [],
+            "last_head": null, "branch": null, "remotes_json": [], "manifest_json": null,
+            "legacy": 0, "retired": 0, "registered": AT, "unresolved_json": null}),
+    );
+    let wall = json!({"folder": 1, "boundary": 1, "tenant": "P002"});
+    d[0].project("P002", "private", &wall);
+    d[0].project("P001", "kettle", &json!({"tenant": "P002"}));
+    d[0].write(2, "text 2");
+    d[0].home(2, "P001");
+    sync(&mut d, 0, 1);
+    let around = |d: &Paired, n: u64| {
+        let project = d.is_in(n).0;
+        d.texts(&format!(
+            "SELECT coalesce(b.name, 'none') FROM projects a \
+             LEFT JOIN projects b ON b.id = a.tenant WHERE a.id = '{project}'"
+        ))
+    };
+    assert_eq!(
+        [1, 2].map(|n| around(&d[1], n).concat()),
+        ["none", "private"]
+    );
+    // And there is one of each from then on.
+    d[0].write(3, "text 3");
+    d[0].home(3, "P001");
+    sync(&mut d, 0, 1);
+    assert_eq!(d[1].is_in(3), d[1].is_in(2));
 }
 
 /// Two projects one device made one are one from then on for what comes, and
@@ -610,7 +1482,8 @@ fn a_bad_description_costs_the_project_only() {
     d.write(1, "the kettle");
     let name = |key: &str, tag: &str| format!("sync:{}:{}", key.repeat(64), tag.repeat(32));
     let good = json!({"name": "notes", "known": [name("a", "1")], "file_ids": [], "witnesses": [],
-        "remotes": [], "folder": false, "boundary": false, "parent": null});
+        "remotes": [], "folder": false, "boundary": false, "parent": null, "wall": null,
+        "split": false});
     let with = |key: &str, value: Value| {
         let mut one = good.clone();
         one[key] = value;
@@ -647,6 +1520,10 @@ fn a_bad_description_costs_the_project_only() {
         (with("witnesses", json!(["abc"])), json!(0)),
         (with("parent", json!(0)), json!(0)),
         (with("parent", json!(3)), json!(0)),
+        (with("wall", json!(0)), json!(0)),
+        (with("wall", json!(3)), json!(0)),
+        (with("wall", json!("0")), json!(0)),
+        (with("split", json!(0)), json!(0)),
     ];
     let most = bad.len();
     let report = against(&mut d, |_, end| {
