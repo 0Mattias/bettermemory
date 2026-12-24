@@ -65,6 +65,7 @@ pub mod mint;
 pub mod open;
 pub mod paired;
 pub mod pool;
+pub mod projects;
 pub mod provenance;
 pub mod reads;
 pub mod received;

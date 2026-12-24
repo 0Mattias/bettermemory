@@ -99,7 +99,15 @@ from typing import TYPE_CHECKING, Any
 from . import _caches
 from .membership_lines import line_alias_held, line_alias_joined
 from .membership_queries import _restatement
-from .membership_records import OPEN, H, R, Checkout, Location, Proposal
+from .membership_records import (
+    OPEN,
+    SYNC_NAMES,
+    Checkout,
+    H,
+    Location,
+    Proposal,
+    R,
+)
 from .membership_shared import _SUBJECT, _unseen
 
 if TYPE_CHECKING:
@@ -355,8 +363,11 @@ def _target(
     if not _minted_on(self, pid, aliases, fetched):
         return None
     members = {*self._members(pid), *self._members(q)}
-    if self._store.membership_rows(
-        "project_files", column_in=("project", sorted(members))
+    if any(
+        not str(row["file_id"]).startswith(SYNC_NAMES)
+        for row in self._store.membership_rows(
+            "project_files", column_in=("project", sorted(members))
+        )
     ):
         return None
     if _declared(self, pid, q, _alias_clones(self, k, pid, held, aliases), full):

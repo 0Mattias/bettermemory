@@ -25,6 +25,7 @@ use crate::pyvalue::key_objects::{KeyIdentity, KeyObjects};
 use crate::pyvalue::{py_int, py_str, repr, repr_str, PyError, PyStr, PyValue};
 use crate::records::rows::{self, Row};
 use crate::records::{Memory, RecordError, RecordFields, Tombstone};
+use crate::sync::content::Record;
 use crate::unicode;
 
 /// `_WRITABLE_PROVENANCE` (`store_schema.py:142`), sorted as the refusal
@@ -1776,6 +1777,9 @@ pub(super) fn relink(
 /// are read once, before any put, on the transaction's own connection,
 /// verified under the ring's current key (the writer's), with the
 /// caller's `strict_provenance` and refold's ids. Returns the ids put.
+///
+/// In a paired store a record that was changed in the file is left as well:
+/// put again it would be in the log, and go to the other devices.
 pub(crate) fn put_relinked(
     tx: &mut Transaction<'_>,
     ring: &Ring,
@@ -1797,6 +1801,10 @@ pub(crate) fn put_relinked(
         let ids: Vec<&str> = sources.iter().map(|(id, _)| id.as_str()).collect();
         reader.provenance_for(&ids).map_err(provenance_failed)?
     };
+    let said = match super::paired::devices(tx.connection())? {
+        Some(_) => Some(super::tracked::Said::of(tx, None)?),
+        None => None,
+    };
     let mut put = Vec::new();
     for (source_id, record_id) in sources {
         let label = labels.iter().find(|(id, _)| id == source_id);
@@ -1813,6 +1821,12 @@ pub(crate) fn put_relinked(
             continue;
         };
         let memory = rows::memory(&row).map_err(|e| write_error(home::record_refusal(e)))?;
+        if let Some(said) = &said {
+            let record = Record::Active(memory.clone());
+            if said.is_altered(tx.connection(), &record)?.is_some() {
+                continue;
+            }
+        }
         put_in(
             tx,
             &memory,

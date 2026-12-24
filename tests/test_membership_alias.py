@@ -949,6 +949,20 @@ def test_a_file_bound_by_a_sighting_leaves_the_two_apart(world: World) -> None:
     _stays_apart(world, alias, second)
 
 
+def test_another_devices_name_for_either_project_leaves_the_two_to_join(
+    world: World,
+) -> None:
+    """The native build keeps what the owner's other devices call a project
+    among the ids of project files. No file carries one, so it pins none."""
+    full, alias, first, second = _split_pair(world)
+    for begins, seen in (("sync", first), ("heard", second)):
+        name = f"{begins}:{'a' * 64}:{'1' * 32}"
+        world.model._bind_file(name, str(seen.project), evidence="import from b")
+    _caught_up(full, alias)
+    seen = _alias_sighting(world, alias, {ALIAS: FULL})
+    assert seen.project == first.project and len(_merges(world)) == 1
+
+
 # ---------------------------------------------------------------------------
 # Declarations
 # ---------------------------------------------------------------------------
