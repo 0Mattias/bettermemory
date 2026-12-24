@@ -13,8 +13,10 @@
 //! Two kinds of text are left out. One that two memories came to have at once,
 //! by devices that settled the same edits apart: then a removal is of the one.
 //! That is so too where a copy is removed or restored while the memory it was
-//! split off still stands at the text on another device. And one that a device removed or restored and then replaced, before any
-//! other had heard of the first: a copy of it elsewhere keeps what that was.
+//! split off still stands at the text on another device. And one that a device
+//! removed or restored and then replaced, before any other had heard of the
+//! first: a copy of it elsewhere keeps what that was. A label is left out for
+//! that last reason alone.
 //!
 //! `BM_STATE_HISTORIES` sets how many histories, `BM_STATE_FROM` the first
 //! one, and `BM_STATE_HISTORY` the one to run alone, with its steps printed.
@@ -88,6 +90,8 @@ struct Account {
     /// For each device, how often each text was removed or restored.
     heard: Vec<BTreeMap<String, u32>>,
     outside: BTreeSet<String>,
+    /// Those that each device labelled since it last met another.
+    labelled: Vec<BTreeSet<String>>,
     /// What each device had heard when it last met another.
     met: Vec<BTreeMap<String, u32>>,
     /// The memory each text was written as.
@@ -149,6 +153,9 @@ fn act(d: &mut [Paired], at: usize, account: &mut Account, dice: &mut Dice) {
             if account.heard[at].get(&one.text) != account.met[at].get(&one.text) {
                 account.left_out.insert(one.text.clone());
             }
+            if account.labelled[at].contains(&one.text) {
+                account.outside.remove(&one.text);
+            }
             write(device, &one.id, &text, &link(dice));
             account.written.insert(text, one.id.clone());
         }
@@ -169,7 +176,9 @@ fn act(d: &mut [Paired], at: usize, account: &mut Account, dice: &mut Dice) {
             let door = json!({"id": one.id, "door": "memory_write", "tools": ["web"],
                 "owner_lines": []});
             device.event("outside_input", &door);
-            account.outside.insert(one.text.clone());
+            if account.outside.insert(one.text.clone()) {
+                account.labelled[at].insert(one.text.clone());
+            }
         }
         _ => {
             if is_twice {
@@ -222,6 +231,7 @@ fn meet(d: &mut [Paired], (a, b): (usize, usize), how: usize, account: &mut Acco
     for at in [a, b] {
         account.heard[at].clone_from(&heard);
         account.met[at].clone_from(&heard);
+        account.labelled[at].clear();
         account.look(&mut d[at]);
         check(&mut d[at], at, account);
     }
@@ -249,6 +259,7 @@ fn history(seed: u64) -> (usize, usize) {
     let mut account = Account {
         heard: vec![BTreeMap::new(); DEVICES],
         met: vec![BTreeMap::new(); DEVICES],
+        labelled: vec![BTreeSet::new(); DEVICES],
         ..Account::default()
     };
     for n in MEMORIES + 1..=2 * MEMORIES {

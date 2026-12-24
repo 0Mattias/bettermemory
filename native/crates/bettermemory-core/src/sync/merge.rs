@@ -33,7 +33,7 @@ use std::collections::BTreeSet;
 
 use sha2::{Digest, Sha256};
 
-use super::history::{agree_id, merge_id, Fault, History, Version, MOST_ORIGINS};
+use super::history::{agree_id, merge_id, Fault, History, Version, MOST_CHANGES, MOST_ORIGINS};
 use super::words::{Lost, Words};
 
 /// One device's side: its history, and its head's text by a hash of all of
@@ -97,10 +97,6 @@ impl Split {
     /// keeps, and it has not heard of it.
     pub fn copy(&self, id: &str) -> Result<History, Fault> {
         History::split(id, &self.said, self.changes, self.from.clone())
-    }
-
-    pub fn changes(&self) -> u32 {
-        self.changes
     }
 
     /// The copies that may be held.
@@ -189,10 +185,12 @@ pub fn merge(
         // of conflicts name others, and all of those have to fit.
         from.drain(..from.len().saturating_sub(MOST_ORIGINS / 2));
         let said = loser.history.said_by(head);
+        let changes = loser.history.version(said).map_or(0, |v| v.changes);
         (!lost.is_empty()).then(|| Split {
             text,
             said: said.to_owned(),
-            changes: loser.history.version(said).map_or(0, |v| v.changes),
+            // A higher one is as good as the most, and must stop no split.
+            changes: changes.min(MOST_CHANGES - changes % 2),
             from,
             lost,
         })

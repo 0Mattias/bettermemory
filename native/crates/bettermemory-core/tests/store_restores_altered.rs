@@ -1,0 +1,382 @@
+//! What a listed device cannot do with the number of a text's removals and
+//! restores, nor with a memory whose copies are held here. It signs what it
+//! likes, in its own name.
+//!
+//! Of two edits made apart, which one stands is drawn from the versions' ids,
+//! so what depends on it is tried until it is so.
+
+mod common;
+
+use std::collections::BTreeMap;
+
+use bettermemory_core::pyvalue::PyValue;
+use bettermemory_core::store::given;
+use bettermemory_core::store::received::{Limits, Terms, Took};
+use bettermemory_core::store::writers::{Put, Relink};
+use bettermemory_core::sync::device::DeviceKey;
+use bettermemory_core::sync::history::{agree_id, merge_id, split_id, Version};
+use bettermemory_core::sync::rows::{Forget, Row, Salt};
+use common::brake::{text_id, value, word};
+use common::owner::{owner, sync, two, Sent, LIMITS};
+use common::paired::{m, provider, Paired, AT};
+use common::written::{instant, payload};
+use serde_json::{json, Value};
+
+const HALL: &str = "the kettle is in the hall";
+const ATTIC: &str = "the kettle is in the attic";
+const CELLAR: &str = "the kettle is in the cellar";
+
+/// A row that `key` signs. `content` is its salt, all it says, and how often
+/// that was removed or restored.
+fn signed(
+    key: &DeviceKey,
+    memory: &str,
+    id: &str,
+    [parents, split_from]: [&[&str]; 2],
+    content: Option<(&str, &Value, u32)>,
+) -> Value {
+    let owned = |ids: &[&str]| ids.iter().map(|id| (*id).to_owned()).collect();
+    let version = Version {
+        id: id.to_owned(),
+        parents: owned(parents),
+        split_from: owned(split_from),
+        restates: false,
+        changes: 0,
+    };
+    let commitment = content.map(|(salt, content, changes)| {
+        let salt = Salt::from_hex(salt).expect("a salt");
+        let content = payload(&content.to_string());
+        salt.commit_as(&content, changes).expect("commits")
+    });
+    let row = Row::signed(key, memory, version, commitment).expect("signed");
+    value(&row.sent())
+}
+
+fn memory(d: &Paired, id: &str) -> Value {
+    let given = given::memory(d.store.connection(), id).expect("read");
+    value(&given.expect("held"))
+}
+
+fn rows(memory: &mut Value) -> &mut Vec<Value> {
+    memory["versions"].as_array_mut().expect("rows")
+}
+
+fn salt() -> String {
+    Salt::draw().expect("salt").to_hex()
+}
+
+/// Take `sent` where `most` memories may lose what they said in a day.
+fn takes(d: &mut Paired, sent: &[Value], most: i64) -> Vec<Took> {
+    let sent: Vec<PyValue> = sent.iter().map(|one| payload(&one.to_string())).collect();
+    let limits = Limits {
+        max_forgotten: most,
+        ..LIMITS
+    };
+    let done = d
+        .store
+        .take_memories(&mut provider(), &sent, Terms::of(limits, Some("sync")));
+    done.expect("taken").0.memories
+}
+
+/// The copy of each memory that has one.
+fn copies(d: &Paired) -> BTreeMap<String, String> {
+    let rows = d.texts(
+        "SELECT DISTINCT json_extract(split_from_json, '$[0]') || ' ' || memory_id FROM versions \
+         WHERE split_from_json != '[]'",
+    );
+    let pair = |row: &String| {
+        row.split_once(' ')
+            .map(|(a, b)| (a.to_owned(), b.to_owned()))
+    };
+    rows.iter().filter_map(pair).collect()
+}
+
+/// A forget says so of an edit that has yet to come: the copy as it would be
+/// after one more restore. Then the memory comes with that restore, so the
+/// store settles the copy with it. Then the copy moves on.
+///
+/// As many copies as may go in a day lose what they said, and no more.
+#[test]
+fn a_copy_settled_with_its_memory_counts_for_the_day() {
+    const N: u64 = 16;
+    const MOST: usize = 2;
+    let mut d = owner("settled-counts", 2);
+    for n in 1..=N {
+        d[0].write(n, "one");
+    }
+    sync(&mut d, 0, 1);
+    for n in 1..=N {
+        d[0].write(n, &word(n));
+        d[1].write(n, &format!("other {n}"));
+    }
+    sync(&mut d, 0, 1);
+    sync(&mut d, 0, 1);
+    let (a, h) = two(&mut d, 0, 1);
+    let all = copies(a);
+    let of = (1..=N).filter_map(|n| Some((n, all.get(&m(n))?.clone())));
+    // Those of which the copy keeps the word.
+    let of: Vec<(u64, String)> = of
+        .filter(|(n, copy)| memory(a, copy)["content"]["body"] == json!(word(*n)))
+        .collect();
+    assert!(of.len() > MOST, "drawn: {of:?}");
+
+    let restore = |n: u64| m(7000 + n);
+    let forgets: Vec<PyValue> = of
+        .iter()
+        .map(|(n, copy)| Forget::signed(&h.key, &split_id(copy, &restore(*n)), &instant(AT)))
+        .map(|forget| forget.expect("signed").sent())
+        .collect();
+    let terms = Terms::of(LIMITS, Some("sync"));
+    a.store
+        .take_forgets(&mut provider(), &forgets, terms)
+        .expect("forgets");
+    let mut sent = Vec::new();
+    for (n, copy) in &of {
+        let (mut whole, kept) = (memory(h, &m(*n)), memory(h, copy));
+        let salt = kept["salt"].as_str().expect("a salt");
+        let said = Some((salt, &kept["content"], 2));
+        let row = signed(&h.key, &m(*n), &restore(*n), [&[copy], &[]], said);
+        let edit = rows(&mut whole)
+            .iter()
+            .find(|row| row["body"]["id"] == json!(copy));
+        let root = edit.expect("the edit")["body"]["parents"][0].clone();
+        rows(&mut whole).retain(|row| [&json!(copy), &root].contains(&&row["body"]["id"]));
+        rows(&mut whole).push(row);
+        whole["content"] = kept["content"].clone();
+        whole["salt"] = json!(salt);
+        sent.push(whole);
+    }
+    takes(a, &sent, MOST as i64);
+    let mut sent = Vec::new();
+    for (n, copy) in &of {
+        let mut kept = memory(a, copy);
+        let (head, salt) = (text_id(&kept), salt());
+        kept["content"]["body"] = json!("nothing");
+        let said = Some((salt.as_str(), &kept["content"], 0));
+        let row = signed(&h.key, copy, &m(8000 + n), [&[&head], &[]], said);
+        rows(&mut kept).push(row);
+        kept["salt"] = json!(salt);
+        sent.push(kept);
+    }
+    takes(a, &sent, MOST as i64);
+    let gone = of.iter().filter(|(n, copy)| {
+        let said = format!(
+            "SELECT mac FROM log WHERE kind = 'memory_put' AND payload LIKE '%{copy}%' \
+             AND payload LIKE '%{}%'",
+            word(*n)
+        );
+        a.texts(&said).is_empty()
+    });
+    // A memory that takes the text back counts as well.
+    let gone = gone.count();
+    assert!((1..=MOST).contains(&gone), "{gone} of {}", of.len());
+}
+
+/// The text of an edit comes to say the highest number. The owner removes the
+/// memory and restores it, and the text is kept as a copy.
+#[test]
+fn the_highest_number_stops_no_split() {
+    for run in 0..6 {
+        let mut d = owner(&format!("highest-{run}"), 3);
+        d[0].write(1, HALL);
+        sync(&mut d, 0, 1);
+        sync(&mut d, 0, 2);
+        d[0].write(1, ATTIC);
+        d[1].write(1, CELLAR);
+        sync(&mut d, 0, 2);
+        let mut sent = memory(&d[2], &m(1));
+        let (head, root) = (text_id(&sent), m(6000));
+        let salt = sent["salt"].as_str().expect("a salt").to_owned();
+        let said = Some((salt.as_str(), &sent["content"], 1 << 24));
+        let key = &d[2].key;
+        let first = signed(key, &m(1), &root, [&[], &[&m(999)]], said);
+        let both = agree_id(&m(1), &head, &root);
+        let both = signed(key, &m(1), &both, [&[&head, &root], &[]], None);
+        rows(&mut sent).extend([first, both]);
+        let took = takes(&mut d[0], &[sent], 0);
+        assert!(!matches!(took[0], Took::Refused(_)), "{took:?}");
+
+        let store = &mut d[0].store;
+        store
+            .tombstone(&mut provider(), &m(1), "stale", None, None)
+            .expect("removed");
+        d[0].gives(&BTreeMap::new());
+        let store = &mut d[0].store;
+        store
+            .restore(&mut provider(), &m(1), None, Relink::default())
+            .expect("restored");
+        d[0].gives(&BTreeMap::new());
+        for _ in 0..3 {
+            sync(&mut d, 0, 1);
+        }
+        assert_eq!(d[0].all(), d[1].all(), "run {run}");
+        let says = d[1].texts("SELECT body FROM memories ORDER BY body");
+        assert_eq!(says, [ATTIC, CELLAR], "run {run}");
+    }
+}
+
+/// B edits a copy that stands at a forgotten text, and before the next
+/// exchange the memory it was split off arrives.
+#[test]
+fn a_forgotten_text_goes_when_its_copy_was_edited_meanwhile() {
+    const WORD: &str = "quaggazephyr";
+    for run in 0..60 {
+        let mut d = owner(&format!("edited-{run}"), 3);
+        d[0].write(1, HALL);
+        sync(&mut d, 0, 1);
+        sync(&mut d, 0, 2);
+        d[0].write(1, ATTIC);
+        d[1].write(1, CELLAR);
+        // The last device stays at the attic.
+        sync(&mut d, 0, 2);
+        sync(&mut d, 0, 1);
+        let Some(copy) = copies(&d[1]).get(&m(1)).cloned() else {
+            continue;
+        };
+        if memory(&d[1], &copy)["content"]["body"] != json!(ATTIC) {
+            continue;
+        }
+        let edits = |d: &mut Paired, body: &str| {
+            let record = json!({
+                "id": copy, "body": body, "scopes": ["global"], "confidence": "high",
+                "source": "explicit-statement", "created": AT, "updated": AT,
+            });
+            let record = common::bulk::memory(&record);
+            d.store
+                .put_memory(&mut provider(), &record, Put::default())
+                .expect("put");
+        };
+        edits(&mut d[1], WORD);
+        d[1].gives(&BTreeMap::new());
+        let said = d[1].heads()[&copy].clone();
+        d[1].forget_ids(&[said]);
+        assert!(d[1].holds(WORD) > 0, "it still stands at it");
+        let heads = d[1].heads();
+        let sent = d[2].gives(&heads);
+        edits(&mut d[1], "all clear");
+        d[1].takes(&Sent {
+            forgets: Vec::new(),
+            memories: sent.memories,
+        });
+        sync(&mut d, 1, 2);
+        assert_eq!(d[1].holds(WORD), 0);
+        return;
+    }
+    panic!("the draw never went that way");
+}
+
+/// A listed device keeps a memory under the id of an edit, as a copy of as
+/// many as may be, so what a copy of that edit would be fits in none. The
+/// memory of the edit still arrives.
+#[test]
+fn a_copy_that_cannot_be_settled_holds_up_no_memory() {
+    let mut d = owner("not-settled", 3);
+    d[0].write(1, HALL);
+    sync(&mut d, 0, 1);
+    sync(&mut d, 0, 2);
+    d[0].write(1, ATTIC);
+    d[1].write(1, CELLAR);
+    sync(&mut d, 0, 2);
+    let sent = memory(&d[2], &m(1));
+    let edit = text_id(&sent);
+    let salt = sent["salt"].as_str().expect("a salt");
+    let from: Vec<String> = (0..16).map(|n| m(5000 + n)).collect();
+    let from: Vec<&str> = from.iter().map(String::as_str).collect();
+    let said = Some((salt, &sent["content"], 0));
+    let row = signed(&d[2].key, &edit, &m(6001), [&[], &from], said);
+    let copy = json!({
+        "memory_id": edit, "versions": [row], "content": sent["content"], "salt": salt,
+    });
+    assert_eq!(takes(&mut d[1], &[copy], 0), [Took::Stored]);
+    let store = &mut d[0].store;
+    store
+        .tombstone(&mut provider(), &m(1), "stale", None, None)
+        .expect("removed");
+    for _ in 0..2 {
+        sync(&mut d, 0, 1);
+    }
+    assert_eq!(d[0].all().get(&m(1)), d[1].all().get(&m(1)));
+}
+
+/// The rows with which the memory `id` comes to say that `n` devices settled
+/// one edit apart, each in a version of its own. Each of these can be held as
+/// a copy.
+fn settled_apart(key: &DeviceKey, base: &Value, n: u64, said: &Value) -> (Value, Vec<String>) {
+    let (id, root) = (m(1), text_id(base));
+    let (edit, other) = (m(100), m(200));
+    let own = salt();
+    let text = |id: &str, content: &Value, own: &str| {
+        signed(key, &m(1), id, [&[&root], &[]], Some((own, content, 0)))
+    };
+    let mut stands = base["content"].clone();
+    stands["body"] = json!("another");
+    let mut whole = base.clone();
+    let of_edit = text(&edit, said, &own);
+    rows(&mut whole).extend([of_edit, text(&other, &stands, &own)]);
+    let (mut head, mut names) = (other.clone(), Vec::new());
+    for n in 0..n {
+        let same = m(300 + n);
+        let both = agree_id(&id, &edit, &same);
+        let merged = merge_id(&id, &other, &both);
+        let none = [
+            (both.clone(), [edit.clone(), same.clone()]),
+            (merged.clone(), [other.clone(), both.clone()]),
+        ];
+        rows(&mut whole).push(text(&same, said, &salt()));
+        for (version, [a, b]) in &none {
+            rows(&mut whole).push(signed(key, &id, version, [&[a, b], &[]], None));
+        }
+        if n > 0 {
+            let joined = merge_id(&id, &head, &merged);
+            let of: [&str; 2] = [&head, &merged];
+            rows(&mut whole).push(signed(key, &id, &joined, [&of, &[]], None));
+            head = joined;
+        } else {
+            head = merged;
+        }
+        names.push(both);
+    }
+    whole["content"] = stands;
+    whole["salt"] = json!(own);
+    (whole, names)
+}
+
+/// Forty copies are held of one edit. A few hundred bytes that remove it do
+/// not have all of them written again.
+#[test]
+fn a_small_message_settles_few_copies() {
+    let mut d = owner("few-copies", 2);
+    d[0].write(1, "the kettle");
+    sync(&mut d, 0, 1);
+    let (a, h) = two(&mut d, 0, 1);
+    let base = memory(h, &m(1));
+    let mut said = base["content"].clone();
+    said["body"] = json!("k".repeat(1900));
+    let (whole, names) = settled_apart(&h.key, &base, 40, &said);
+    let salt = whole["salt"].as_str().expect("a salt").to_owned();
+    let took = takes(a, std::slice::from_ref(&whole), 0);
+    assert!(!matches!(took[0], Took::Refused(_)), "{took:?}");
+    let kept = |copy: &String| {
+        let of = Some((salt.as_str(), &said, 0));
+        let id = split_id(copy, &m(100));
+        let row = signed(&h.key, copy, &id, [&[], &[&m(1)]], of);
+        json!({"memory_id": copy, "versions": [row], "content": said, "salt": salt})
+    };
+    let copies: Vec<Value> = names.iter().map(kept).collect();
+    let took = takes(a, &copies, 0);
+    assert!(took.iter().all(|took| !matches!(took, Took::Refused(_))));
+
+    let mut gone = said.clone();
+    gone["removed"] = json!({"at": "2001-02-03T04:00:00.500000Z", "reason": "stale"});
+    let mut sent = base.clone();
+    let edit = rows(&mut whole.clone())[rows(&mut base.clone()).len()].clone();
+    let of = Some((salt.as_str(), &gone, 1));
+    let removal = signed(&h.key, &m(1), &m(900), [&[&m(100)], &[]], of);
+    rows(&mut sent).extend([edit, removal]);
+    sent["content"] = gone;
+    sent["salt"] = json!(salt);
+    let took = takes(a, &[sent], 0);
+    assert!(!matches!(took[0], Took::Refused(_)), "{took:?}");
+    let removed = a.texts("SELECT id FROM tombstones").len();
+    assert!((1..=8).contains(&removed), "{removed} were");
+}

@@ -46,7 +46,7 @@ use subtle::ConstantTimeEq;
 
 use super::device::{unhex, DeviceKey, PublicKey, FORMAT};
 use super::devices::{field, text, Devices};
-use super::history::{ends, unlink_id, Fault, History, Version};
+use super::history::{ends, unlink_id, Fault, History, Version, MOST_CHANGES};
 use crate::datetime::DateTime;
 use crate::erasure::with_field;
 use crate::json;
@@ -58,11 +58,6 @@ use crate::unicode;
 
 const VERSION: &str = "version";
 const FORGET: &str = "forget";
-
-/// More removals and restores of one text than there are, before it is kept
-/// as a copy. What a device signs for could otherwise leave no number for a
-/// restore.
-const MOST_CHANGES: u32 = 1 << 24;
 
 /// Why a row from another device is not taken. The rest still sync.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -501,9 +496,11 @@ impl Rows {
     /// The rows of `split`, a memory that keeps the text these stand at.
     pub fn split_off(&self, split: &History, key: &DeviceKey) -> Result<Rows, Fault> {
         let id = split.memory_id();
+        // A split says a number of changes that is no higher than may be.
+        let said = |changes| self.commitment().map(|one| Commitment { changes, ..one });
         let rows = split
             .versions()
-            .map(|v| Row::signed(key, id, v.clone(), self.commitment()))
+            .map(|v| Row::signed(key, id, v.clone(), said(v.changes)))
             .collect::<Result<Vec<_>, _>>()?;
         Rows::of(id, rows)
     }

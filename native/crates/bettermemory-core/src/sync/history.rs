@@ -39,6 +39,11 @@ use crate::unicode;
 /// them, on the word of whoever made the copy, so they are few.
 pub(super) const MOST_ORIGINS: usize = 16;
 
+/// More removals and restores of one text than there are, before it is kept
+/// as a copy. What a device signs for could otherwise leave no number for a
+/// restore. Even, as that of a text in force.
+pub(super) const MOST_CHANGES: u32 = 1 << 24;
+
 /// Why a version or a history is refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Fault {
