@@ -133,6 +133,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `capture_hook`, `hook_audit`, `owner_probe`, `rule_targets`, `bettermemory-serve` (`hook_capture`) | unit hb_stop: `capture_hook.py` whole (`read_stretch`, `unflushed_reply`, `_session_transcript`, `_close_expired`, `_project_scopes`, `on_stop`, `close_failed`) over `BatchedCaptures`, `TranscriptFiles` (`files::OnFs`) and `StopReads`; the front of `hook.audit_transcript` (`audit_front`); `owner_prompt._ENVELOPES` and `probe_text` (`owner_probe`); `_rule_targets.py` whole (`tokens`, a port of `shlex` as it is set up there, `strip_heredoc_bodies`, `bash_authored_targets`, `write_targets`, `needs_check`, `worktree_of`, `checked_targets`); in `bettermemory-serve`, `DaemonBodies`' `on_stop`, `close_failed`, `audit_transcript` and `rule_check` over the worker's lent store (`hook_capture`), and `live::Host::capture_caller` | `capture_hook.jsonl`, `capture_hook_posix.jsonl`, `rule_targets.jsonl`, `rule_targets_posix.jsonl` |
 | `recall_hook`, `recall::turn` | `recall.py`'s `prompt_recall` through `_prompt_turn` and `session_brief` through `_caller_resolution` (unit hb_recall-1): `prompt_turn`, `brief_head`, `caller_where`, the `TurnHost` trait, and `HookCall` over the live tools with `location.resolve_hook`'s own-namespace branches, `capture_caller`, the admission and `WORDS.remember` into `Heard` | `hook_recall.jsonl` |
 | `brief_hook` | `recall.py`'s `session_brief` past `_caller_resolution` up to the probe of a caller in a project (unit hb_recall-2): `_brief_lead_lines` with `recall_admission`'s `first_output_lines`, `standing_line`, `held_line`; `_open_brief_segment`, `_segment_compaction`, `_record_segment_opened`, `_lead_brief`, the admitted-nothing row of `_brief_in_segment` and `_record_brief`, `_delivery_membership`; `brief_past_resolution` over the `BriefHost` trait, `LiveBrief` over the worker's store and the daemon's `RecallState` (`Heard.recall`) | `hook_brief.jsonl` |
+| `recall_hook::prompt` | `recall.py`'s `prompt_recall` past `_prompt_turn` (unit hb_recall-3): `rest`, `PromptLive`, and `recall_hook::prompt_recall_in`, the live reads `confirm_compaction`, `_prompt_window`, `_settle_before_probe`, `_prompt_probe`, `_choose_hits` and `_deliver_recall` take over the hook worker's store, with `identity.bind_transcript` | `hook_prompt.jsonl` |
 | `mcp_http`, `bettermemory-serve` (`mcp`) | the daemon's `/mcp` route as mcp 2.3.0's stateless streamable HTTP app answers it (`RequestBodyLimitMiddleware`, the era routing of `_handle_request`, `_handle_stateless_request`'s born-ready connection, `TransportSecurityMiddleware.validate_request` with `streamable_http_app`'s settings, `check_accept_headers`, `_check_content_type`, `_handle_post_request`'s JSON branch, the GET 406, DELETE and other methods, `_create_error_response`, `_create_json_response`) and its service on the wire; `content::to_json_compact` (unit mcp_http) | `mcp_http.jsonl`; the `mcp.*` rows of `daemon_http.jsonl` (read) |
 | `pyhttp` | CPython 3.13.13's `http.client` as the daemon client uses it (unit pyhttp): `_read_headers`, `parse_headers` with `email.feedparser`'s `headerRE`, line splitting and `_parse_headers` under `compat32`, `Message.get`, `HTTPResponse`'s `_read_status`, `begin` (the 100 skip, bounded: D1), `_check_close`, `read`, `_read_chunked`, `_get_chunk_left`, `_read_next_chunk_size`, `_read_and_discard_trailer` (bounded: D2), `_safe_read`, `HTTPConnection`'s `_get_hostport`, `connect`, `putrequest`, `putheader`, `endheaders`, `request`, `getresponse`, over the `Socket` trait and `StdSocket` | `pyhttp.jsonl`, `pyhttp_python.jsonl`, `pyhttp_platform.jsonl` |
 | `events` | `events.py`'s first unit: the kind tables (`HARNESS_STAMPED_KINDS`, `AUDIT_KINDS`, `OVERRIDE_EVIDENCE_KINDS`, `AUDIT_STATUSES`, `OVERRIDABLE_REFUSALS`, `STATE_STAMP_FIELDS`, `STATE_FIELDS` as `_kept` builds it, `MEASUREMENT_KINDS`, `ROW_KINDS`), `RowClass`, `is_audit_row`, `row_class`, `prunable`, `state_fields` (the redaction passed in) and `_keys_of` | `events_kinds.jsonl` |
@@ -20742,7 +20743,7 @@ no HTTP crate. The map, by reference line, and the cut:
 | `_Workers` and the pools' close | 399-698 | threads, the store | built (daemon_min): `daemon_workers`'s `Workers` (`new`, `run`, `run_then`, `run_coroutine`, `close`, `finish`, the `Pool` trait's `stop`, `join`, `living`, `interrupt`), `finish_pools`, `close_pools`, `close_pools_within`, `wait_for_workers`, `HOOK_WORKERS` through `INTERRUPT_EVERY_SECONDS` |
 | `_failed` | 701-713 | nothing | built (d_hookroutes): `failed`, `error_text` |
 | `_add_health_route` | 716-744 | the store's path and orphans, the pid | built: `Health`, `health_reply`, `query_get` |
-| the hook routes | 747-936 | the hook bodies | built (d_hookroutes): `HookRoutes` (`session_start`, `prompt`, `pre_tool`, `stop`) over `HookPool` and `HookBodies`; of the bodies, `on_stop` and `close_failed` built (hb_stop: `DaemonBodies` over `capture_hook`), `rule_check` built up to `find_rules` and `audit_transcript` up to `run_audit` (hb_stop), the two recall bodies bound through their front gates (hb_recall-1): `recall_hook::prompt_recall` and `recall_hook::session_brief` in `bettermemory-serve`'s `DaemonBodies`; the session brief past its resolution built up to the probe of a caller in a project (hb_recall-2: `brief_hook::brief_past_resolution` over `LiveBrief`, the routes' one `RecallState` as `Heard.recall`); the rest later units (below) |
+| the hook routes | 747-936 | the hook bodies | built (d_hookroutes): `HookRoutes` (`session_start`, `prompt`, `pre_tool`, `stop`) over `HookPool` and `HookBodies`; of the bodies, `on_stop` and `close_failed` built (hb_stop: `DaemonBodies` over `capture_hook`), `rule_check` built up to `find_rules` and `audit_transcript` up to `run_audit` (hb_stop), the two recall bodies bound through their front gates (hb_recall-1): `recall_hook::prompt_recall` and `recall_hook::session_brief` in `bettermemory-serve`'s `DaemonBodies`; the session brief past its resolution built up to the probe of a caller in a project (hb_recall-2: `brief_hook::brief_past_resolution` over `LiveBrief`, the routes' one `RecallState` as `Heard.recall`); the prompt body bound in full (hb_recall-3): `recall_hook::prompt_recall_in` over `recall_hook::prompt::rest` and the same `RecallState` (`Heard.recall`); the rest later units (below) |
 | `_wire_app` | 963-1016 | the SDK's app, the pools | the order of the checks built (`guard`); the lifespan, `close_workers` and `finish_workers` built (daemon_min): `daemon_workers::Lifespan` |
 | `build_app` | 994-1040 | config, store | the shutdown route's body built (`shutdown_reply`); the wiring built in `bettermemory-serve` (httpserve: `app`, `serve`) |
 | `_StoreWatch` and its constants | 1066-1197 | the clock, the file system | built (d_watch): `daemon_watch`'s `StoreWatch` (`new`, `start`, `moved`, `run`), `STORE_WATCH_SECONDS`, `OPTIMIZE_EVERY_SECONDS`, `SIBLINGS`, `THREAD_NAME`, `STOP_JOIN_SECONDS`, `StopFlag`; the thread daemon_min's |
@@ -21198,10 +21199,10 @@ The prompt body is `recall.prompt_recall` through `_prompt_turn`
 The brief body is `recall.session_brief` past its first gate through
 `_caller_resolution` and its Exchange answer (`recall::turn::brief_head`).
 
-Past `_prompt_turn` the prompt body raises `NotImplementedError`
-(`recall.prompt_recall past _prompt_turn`), which the route answers
-with `_failed`'s 500, as for any body not bound. The brief past its
-resolution is unit hb_recall-2's (below).
+Past `_prompt_turn` the prompt body is unit hb_recall-3's, and the
+brief past its resolution unit hb_recall-2's (below). A body not
+bound raises `NotImplementedError`, which the route answers with
+`_failed`'s 500.
 The branches of `resolve_hook` that ask the membership model (a probe
 that cannot say, a witness exchange) raise the same way.
 
@@ -21308,7 +21309,7 @@ a real store; linear time in lead lines).
 None. The brief of a caller in a project answers `NotImplementedError`
 where the reference runs it; that is the port's cut.
 
-The cut, a later unit (hb_recall-3): the probe (`transcript.owner_words`
+The cut, a later unit: the probe (`transcript.owner_words`
 of the transcript), `_select_brief` (`standing_ids`, `light_by_ids`,
 `_delivered`, `_not_outside`, `resolve_search_pool` and the newest
 records, `in_force`, `contradicted_at`, `brief_rows` and the
@@ -21316,6 +21317,80 @@ suppressed candidates, `_ranked`), `_note_brief_suppressed` and
 `_print_brief` (`disputed_marks`, `claim_brief`, `render_brief`,
 `_rc3_admitted`, `redact_query`, the row and `state.forget` on its
 raise).
+
+### Unit hb_recall-3: the prompt recall past its turn (`recall_hook::prompt`)
+
+`DaemonBodies::prompt_recall` calls `recall_hook::prompt_recall_in`
+with a `PromptLive`: the daemon's one `RecallState` (`Heard.recall`,
+the reference's `RecallState()` of `build_app`, the one the brief reads),
+the account home reader of `hook_capture`, and the clock
+(`live::host::now`). Past `_prompt_turn` the body is
+`recall_hook::prompt::rest`, `recall.py` 1559-1610 with the turn's tail:
+
+- `identity.bind_transcript(session_id, model=None, client=harness)`
+  publishes the caller the hook rows carry as `actor` (client and
+  session from the transcript);
+- `confirm_compaction(triggered_from="prompt_hook", origin=caller)`
+  (`recall::compact`), then the segment's number from the state;
+- `_prompt_window`, `_settle_before_probe` (`recall_settle::interrupted`
+  over the transcript's reads, its warning logged on
+  `bettermemory.recall`) and `_prompt_probe` over `probe_for_miss` with
+  the production pool (`PoolReader::resolve_search_pool`) and ranker
+  (`search::outer::search`);
+- the holds (`no_signal`, `no_hits`), the reading model's
+  `admit_recall`, `_choose_hits` (`recall::choose`) and its
+  `every_hit_held` hold, and `_deliver_recall` with `_record_delivery`,
+  the `recall_held` and `prompt_recall` rows written through
+  `hook_host::HookRecorder` over the worker store's sink
+  (`LiveSink::of`).
+
+The reads are the worker's own connection, lent by `WorkerConn::lend`
+as for hb_recall-1: the log's events of a session and segment, the
+records with their trust rows, links, standing ids and the
+`outside_input` and `outside_confirmed` rows. A read that raises is kept
+and raised once the step that met it returns.
+
+The outputs and their tiers:
+
+- The hook reply (`stdout`, `surface`, `ids`, `chars`, `rule`,
+  `event_id`): T2.
+- The rows written (`recall_held`, `prompt_recall`, `segment_opened`,
+  `turn_audited`, `recall_suppressed`, `use`, `unused`): T1.
+- The settle warning and the raises' texts: T3.
+
+`hook_prompt.jsonl` (POSIX only, about 37 KB) is written by
+`tests/contract/gen_hook_prompt.py`: 14 cases in a sandboxed world with
+a second checkout `beta`, seeded memories written from their folders,
+calls of the real `recall.prompt_recall` over one `RecallState` a case
+(a new one where a call says `fresh`) at the wall clock plus two
+minutes, past the probe's creation shield; each call holds the reply
+and the rows of the recall's kinds, ids and stamps as placeholders.
+Cases: an empty store, a delivery, a repeat held as seen in the
+segment, two sessions, no hits, another project, a plain folder,
+`everywhere`, telemetry off, a harness transcript, a probed call, a
+control token, long bodies and a fresh state. Tests:
+`golden_hook_prompt` (with `golden_hook_prompt_not_posix` elsewhere),
+`hook_prompt_kills` (a repeat held, another session's segment, the
+probe's clock, the bound actor on every row, telemetry off),
+`hook_prompt_robustness` (a quarter megabyte prompt, hostile session
+ids, fifty prompts of one session, the time over four times the
+seeds).
+
+Decisions:
+
+- The store's delivery rows hold a repeat in a segment even over a new
+  `RecallState`, as the reference's do (`fresh_state`).
+- The `rc3_admitted` column is read through `origin_match` on POSIX; off
+  POSIX the worktree comparison's reads are not ported and the column
+  holds no id.
+- A segment number past 64 bits raises `NotImplementedError`.
+
+The module is about 1,240 lines, past the unit's size: each live read
+is a small trait impl over a step built earlier, and none was cut.
+
+### Stated differences
+
+None.
 
 ### Unit d_watch, built (`daemon_watch`)
 
@@ -23851,7 +23926,7 @@ a character like any other.
 | `session_brief` and the brief's segment and log helpers | 713-1252 | the store, the log, the clock | the first gate and `_caller_resolution`'s answer built (d_hookroutes, hb_recall-1: `recall::turn::brief_head`); the rest not built |
 | `clean_prompt` | 1254-1265 | nothing | built (hb_stop, hb_recall-1) as `owner_probe::probe_text` |
 | `_seen_in_log` | 1375-1448 | the log (its events as data) | built (`choose::seen_in_log`) |
-| `prompt_recall`, `_caller_resolution`, `_prompt_turn` | 1449-1713 | the store, the log, the caller's resolution | `_prompt_turn` and `_caller_resolution` built (hb_recall-1: `recall::turn`, `recall_hook`) but the model's branches of `resolve_hook`; `prompt_recall` past the turn not built |
+| `prompt_recall`, `_caller_resolution`, `_prompt_turn` | 1449-1713 | the store, the log, the caller's resolution | `_prompt_turn` and `_caller_resolution` built (hb_recall-1: `recall::turn`, `recall_hook`) but the model's branches of `resolve_hook`; `prompt_recall` past the turn built (hb_recall-3: `recall_hook::prompt`) |
 | `_seen_in_segment`, `_choose_hits`, `_deliver_recall` | 1714-1902 | the store, the recall state, the membership model, the clock, `generate_ulid` | built (`choose`) |
 
 No pattern of `re` is used by the built functions.
@@ -23900,9 +23975,8 @@ misses and on a match at every index, megabyte prompts of surrogates,
 to linear growth.
 
 What is left: the brief (`_select_brief`, `session_brief` and its
-helpers), `clean_prompt` with `owner_prompt`, and the prompt recall's
-entry (`prompt_recall`, `_caller_resolution`, `_prompt_turn`), each over
-the store reads the crate holds.
+helpers) and `clean_prompt` with `owner_prompt`, each over the store
+reads the crate holds.
 
 ### Unit recall-choose, as built (`recall::choose`)
 
@@ -52687,9 +52761,8 @@ What is left:
 
 - In the daemon, `LiveTools::hear` hands the tools the hooks' `Heard`, so
   `said_checked` and `tethered` read the prompts the prompt hook saw
-  (`HeardReads::words_seen`, `words_hold`); over stdio, and in the daemon
-  until the prompt recall's body is bound, no prompt is seen and both
-  answer false. The label for text from an outside tool is not given (a
+  (`HeardReads::words_seen`, `words_hold`); over stdio no prompt is seen
+  and both answer false. The label for text from an outside tool is not given (a
   later unit reads `HeardReads::outside_tools`).
 - `prompts/get` and `resources/read` are not served.
 - The capture of an origin leaves `asked_branch` unset.

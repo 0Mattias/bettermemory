@@ -64,6 +64,8 @@ use crate::store::create::system_now;
 use crate::store::membership_binding::MembershipBinding;
 use crate::unicode::cps;
 
+pub mod prompt;
+
 /// `recall`'s logger.
 pub const LOGGER: &str = "bettermemory.recall";
 
@@ -428,10 +430,29 @@ fn store_failure(f: crate::tool_handlers::Failure) -> PyException {
 }
 
 /// `recall.prompt_recall(...)` as the prompt route calls it, on the
-/// worker's store.
+/// worker's store, with a new `RecallState` (`state=None`) and no user
+/// table for `~user`.
 pub fn prompt_recall(
     tools: &LiveTools,
     heard: &Heard,
+    log: HookLog<'_>,
+    args: &PromptArgs,
+) -> Result<HookResult, PyException> {
+    let state = crate::recall_state::RecallState::default();
+    let live = prompt::PromptLive {
+        state: &state,
+        account_home: &|_| crate::verify_candidates::scan::UserHome::Unknown,
+        now: &crate::live::host::now,
+    };
+    prompt_recall_in(tools, heard, &live, log, args)
+}
+
+/// `recall.prompt_recall(..., state=)` as the daemon calls it: its
+/// `RecallState` and the host's user table in `live`.
+pub fn prompt_recall_in(
+    tools: &LiveTools,
+    heard: &Heard,
+    live: &prompt::PromptLive<'_>,
     log: HookLog<'_>,
     args: &PromptArgs,
 ) -> Result<HookResult, PyException> {
@@ -458,7 +479,13 @@ pub fn prompt_recall(
                 args.harness.as_deref(),
             )? {
                 Front::Answer(result) => Ok(result),
-                Front::Turn(_) => Err(not_bound("recall.prompt_recall past _prompt_turn")),
+                Front::Turn(turn) => prompt::rest(
+                    &call,
+                    *turn,
+                    args.prompt_id.as_deref(),
+                    args.transcript_path.as_deref(),
+                    live,
+                ),
             }
         }))
     });

@@ -387,12 +387,8 @@ fn a_prompt_seen_makes_the_words_checked() {
         "fn": "prompt", "session_id": "s1", "cwd": "alpha",
         "prompt": "<system-reminder>r</system-reminder>Please indent   recipes with tabs, always.",
     });
-    let got = call(&opened, &prompt, &root);
-    assert_eq!(
-        got.unwrap_err().class,
-        "NotImplementedError",
-        "past the turn"
-    );
+    let got = call(&opened, &prompt, &root).expect("the recall answers");
+    assert!(got.ids.is_empty(), "an empty store delivers nothing");
     let after = words("indent recipes with tabs").unwrap().unwrap();
     assert!(after.checked, "the prompt holds the quote");
     let unseen = words("never typed by anyone");

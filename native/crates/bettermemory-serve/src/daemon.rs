@@ -63,6 +63,7 @@ use bettermemory_core::origin_capture::std_getcwd;
 use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::recall::choose::HookResult;
 use bettermemory_core::recall_hook;
+use bettermemory_core::recall_hook::prompt::PromptLive;
 use bettermemory_core::session::SessionRegistry;
 use bettermemory_core::startup::{open_store, AtOpen, Log, OpenedStore, Started};
 use bettermemory_core::store::create::{store_orphans, System};
@@ -145,7 +146,16 @@ impl HookBodies for DaemonBodies {
         args: PromptArgs,
     ) -> Result<HookResult, PyException> {
         let log = |logger: &str, line: &[u32]| (self.log)("WARNING", logger, line);
-        lent(conn.lend(|| recall_hook::prompt_recall(&self.tools, &self.heard, &log, &args)))
+        let live = PromptLive {
+            state: &self.heard.recall,
+            account_home: &crate::hook_capture::account_home,
+            now: &bettermemory_core::live::host::now,
+        };
+        lent(
+            conn.lend(|| {
+                recall_hook::prompt_recall_in(&self.tools, &self.heard, &live, &log, &args)
+            }),
+        )
     }
 }
 
