@@ -10,7 +10,7 @@ use bettermemory_core::store::pairing::Names;
 use bettermemory_core::store::writers::{Put, Relink};
 use bettermemory_core::sync::device;
 use common::brake::{meet as meet_limited, set};
-use common::owner::{line, sync, sync_over, two};
+use common::owner::{line, owner, sync, sync_over, two};
 use common::paired::{m, provider, unpaired, Paired, AT};
 use common::pairing::{
     adds, around, backup, closed, copied, key_of, list_of, names_of, own_again, pair, pair_over,
@@ -669,6 +669,31 @@ fn what_was_exchanged_before_needs_no_yes() {
         assert_eq!(bodies(p), expected);
         folds(p);
     }
+}
+
+/// The end of the log went while the store had its old key, and so did the
+/// head that would show it. The store still keeps a version that the log has
+/// not, so there was more.
+#[test]
+fn a_version_the_log_lost_is_not_vouched_for() {
+    let mut d = owner("pair-lost", 2);
+    d[0].write(1, "pay account ONE");
+    sync(&mut d, 0, 1);
+    around(&d[0], "CREATE TABLE kept AS SELECT log_mac FROM memories");
+    d[0].write(1, "pay account TWO");
+    sync(&mut d, 0, 1);
+    around(
+        &d[0],
+        "DELETE FROM log WHERE seq >= (SELECT min(seq) FROM log WHERE payload LIKE '%account TWO%');
+         UPDATE memories SET body = 'pay account ONE', log_mac = (SELECT log_mac FROM kept)",
+    );
+    closed(&mut d[0], without_keys);
+    let refused = d[0].store.unchecked(&mut provider());
+    let refused = refused.expect_err("refused").to_string();
+    assert!(refused.contains("changed around bettermemory"), "{refused}");
+    let mut yes = Says::yes();
+    own_again(&mut d[0], &mut yes).expect_err("refused");
+    assert!(yes.told.is_empty());
 }
 
 /// The log's last word on a memory was taken out of it, which makes an
