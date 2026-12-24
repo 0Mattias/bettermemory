@@ -15218,9 +15218,10 @@ Not covered:
   there. The commands are not yet: which store the settings choose is read on
   POSIX alone, as for `log verify`. What `ssh` started itself is not killed
   with it there.
-- `ForkAfterAuthentication` and `SessionType` in the owner's configuration
-  cannot be undone for an `ssh` older than 8.7, which refuses options it does
-  not know. A sync over such a host fails, with nothing or by its time limit.
+- `ForkAfterAuthentication`, `SessionType` and `StdinNull` in the owner's
+  configuration cannot be undone for an `ssh` older than 8.7, which refuses
+  options it does not know. A sync over such a host fails, with nothing or by
+  its time limit, or leaves an `ssh` that went to the background.
 - A yes to what the limit on forgets holds back (`Allowed`) has no command
   yet. `sync now` lists what waits.
 - `Lend::here` is left at its default: a project that only some of the
@@ -15230,14 +15231,15 @@ Not covered:
   exchange with `database is locked`. The next one goes on from there.
 - Where `sync now` is killed, or ended with Ctrl-C, nobody kills `ssh`. It
   sees its input close and ends by itself, after 15 s where it was still
-  connecting.
+  connecting. It waits for the command there to end first. `sync answer` does
+  at once, but what a machine runs in its place may not.
 - A greeting that the other machine's shell prints before the command ends
   the sync, with a message that says so.
 
 | test | what | class |
 | --- | --- | --- |
-| `sync_ssh_kills` | what is a target and what could be read as more than one, all that `ssh` is told, the `authorized_keys` line and what could add to it, a line that is silent, that never ends or that nobody reads, a caller that stops halfway, a store that is not paired | i |
-| `sync_over_ssh` | two stores over the real command: a whole sync with what a caller asked for ignored, a line that breaks at 14 places each way, a machine that refuses, greets, sends garbage or an answer of the wrong form, dies, is killed or floods; the program gone after silence, an end that does not come and a panic, and what it started; the store free before every read at both ends, written to by others while a sync waits, and waited for when in use; `sync answer` with arguments, on a terminal, with no store, no key and no pairing; what `sync now` prints. `two_devices_sync_over_openssh` (ignored in CI) is the whole over an `sshd` of its own on 127.0.0.1, with a key held to the command, and a configuration that would take any host key, forward, share the connection and run commands: `cargo test --test sync_over_ssh -- --ignored` | i |
+| `sync_ssh_kills` | what is a target and what could be read as more than one, all that `ssh` is told, the `authorized_keys` line and what could add to it, a line that is silent, that is only slow, that never ends or that nobody reads, a caller that stops halfway, a store that is not paired | i |
+| `sync_over_ssh` | two stores over the real command: a whole sync with what a caller asked for ignored, a line that breaks at 14 places each way, a machine that refuses, greets, sends garbage or an answer of the wrong form, dies, is killed or floods; the program gone after silence, an end that does not come and a panic, and what it started; the store free before every read at both ends, written to by others while a sync waits, and waited for when in use; `sync answer` with arguments, on a terminal, with no store, no key and no pairing; what `sync now` prints. `two_devices_sync_over_openssh` (ignored in CI) is the whole over an `sshd` of its own on 127.0.0.1, with a key held to the command, and a configuration that would take any host key, forward, share the connection and run commands. `answer_ends_where_nobody_reads_it` (ignored in CI, it takes two minutes) is a caller whose machine falls asleep. Both: `cargo test --test sync_over_ssh -- --ignored` | i |
 
 ## Sync: which project a memory is in (`src/store/projects.rs`)
 
