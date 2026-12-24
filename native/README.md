@@ -21456,7 +21456,11 @@ answered as `{"membership": {"ask": ...}}`); the admission on
 `RULE_PROBE` under the `POOL_PREFILTER` admission (`caller::Admission`'s
 `pool_admission`, `PoolReader::resolve_search_pool` at `POOL_SIZE`,
 hunches left out); the pool's ids primed and admitted; `in_force`;
-`record_reads::load_many`; `recall_brief::select::delivered`; the trust
+`record_reads::load_many`; `recall_brief::select::delivered`, which keeps
+only a record whose verified label is `local` or `imported`
+(`DELIVERED_PROVENANCE`, the reference's `_DELIVERED_PROVENANCE`), so a
+rule synced from another machine, or one whose pointer into the log
+fails (`unaccounted`), never pauses a write; the trust
 rows (`Provenance::trust_rows`); the outside-input labels
 (`outside_label::withheld` over `event_reads::events_of_kinds`). A
 record whose label stands speaks only in the rule lines whose `line_sha`
@@ -21477,9 +21481,10 @@ The outputs and their tiers:
 
 Fixtures: `hook_rule_check.jsonl` (ungated, about 12 KB): `rule_lines`
 over written bodies, `render_reason`, `line_sha` and the ledger's name
-and text; `hook_rule_check_posix.jsonl` (POSIX only, about 30 KB): 20
+and text; `hook_rule_check_posix.jsonl` (POSIX only, about 33 KB): 23
 cases over real stores in the recall hooks' sandbox, seeds written with
 the store's writer (standing and plain records, records without a home,
+records put under the labels `synced` and `imported`,
 a supersession, many and long lines, outside-input labels confirmed or
 not), callers in and out of a project and in another namespace, session
 ids of other types, and the ledger folder open to others, preset or
@@ -21491,7 +21496,9 @@ unreadable, each reply and each ledger after it. Both written by
 the marks, the cut at 400, the provenance header and suffix, the six
 lines shown, the folder's trust by owner, mode and kind, the ledger's
 read of every shape, a target paused until every rule was shown for it,
-an untrusted folder never written, the answer's keys) and
+an untrusted folder never written, the answer's keys),
+`hook_rule_check_label_kills` (a synced rule pauses nothing, an imported
+one pauses with its label, a local one as the owner's) and
 `hook_rule_check_robustness` (a megabyte body, lone surrogates and NUL,
 a ledger nested 100,000 deep, 100,000 targets in a ledger, 10,000 rules or
 10,000 targets in one call, and linear time in sentences and targets).

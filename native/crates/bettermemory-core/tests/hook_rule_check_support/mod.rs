@@ -1,6 +1,7 @@
 //! What the POSIX tests of `rule_check_hook` share: the recall hooks'
 //! sandbox (`hook_recall_support`), the seeds written with the store's
-//! writer as `Store.write` writes them, the outside-input rows, and a
+//! writer as `Store.write` writes them (a seed's `provenance` then put
+//! as `Store.put_memory` puts it), the outside-input rows, and a
 //! call through the body the daemon binds.
 
 #![allow(dead_code)]
@@ -18,7 +19,7 @@ use bettermemory_core::rule_check::StdLedger;
 use bettermemory_core::rule_check_hook::{pre_tool_check, Sides};
 use bettermemory_core::rule_line::line_sha;
 use bettermemory_core::store::home::Home;
-use bettermemory_core::store::writers::{RecordWriteError, WriteArgs};
+use bettermemory_core::store::writers::{Put, RecordWriteError, WriteArgs};
 use bettermemory_core::tool_handlers::Failure;
 use bettermemory_core::unicode::{cps, to_string};
 use bettermemory_core::verify_candidates::scan::UserHome;
@@ -93,6 +94,28 @@ pub fn seed(tools: &LiveTools, given: &Value, ids: &[String]) -> String {
             .map_err(|e| Failure::Other(cps(&format!("{e:?}"))))
     });
     let (memory, _) = written.expect("a seed is written");
+    if let Some(label) = given.get("provenance") {
+        let label = py(label);
+        let put = Put {
+            provenance: Some(&label),
+            ..Put::default()
+        };
+        tools
+            .with_deps(|deps, _| {
+                deps.store
+                    .binding
+                    .in_transaction::<_, RecordWriteError>(
+                        |tx| tx.put_memory(&memory, put),
+                        |store, provider| {
+                            store
+                                .put_memory(provider, &memory, put)
+                                .map(|d| (d.value, d.committed))
+                        },
+                    )
+                    .map_err(|e| Failure::Other(cps(&format!("{e:?}"))))
+            })
+            .expect("a seed's label is put");
+    }
     std::thread::sleep(std::time::Duration::from_millis(3));
     to_string(&memory.fields.id).unwrap()
 }
