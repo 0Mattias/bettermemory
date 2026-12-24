@@ -44,7 +44,6 @@ from .write_settle import Alike
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from collections.abc import Set as AbstractSet
 
     from .._response import ResponseBuilder
     from ..config import Config

@@ -46,7 +46,7 @@ from bettermemory.config import Config, StorageConfig, TelemetryConfig
 from bettermemory.events import redact_query
 from bettermemory.location import Caller, resolve_caller
 from bettermemory.membership import RecordHome
-from bettermemory.models import Category, Memory, Source
+from bettermemory.models import Category, Memory
 from bettermemory.origin import Origin
 from bettermemory.brief_text import HEADER, RECENT_LABEL, RULES_LABEL
 from bettermemory.recall import (
