@@ -368,13 +368,16 @@ default behaviour moves.
   marked it contradicted" on every search for thirty days, or until a later
   use applied it. The skill and `memory_admin(action="health")` say that an
   update or a verify clears the mark, and now the search and `memory_show`
-  do as they say: a use that rejected the memory at or before its last
-  update or verify objects to nothing. The same goes for `ignored`, and for
-  a mark that came over from an 8.x store. A rejection after the update or
-  the verify counts as before, and the reason names what clears it.
-  (`_response.py`, `handlers/search.py`, `handlers/show.py`; natively
-  `response_rejections`, `response_reason`, `handlers::show`,
-  `handlers::search_request`; `tests/test_server_negative_outcomes.py`)
+  do as they say: a use that rejected the memory at or before the last
+  update of its text or its last verify objects to nothing. The same goes
+  for `ignored`, and for a mark that came over from an 8.x store. A
+  rejection after the update or the verify counts as before, and so does
+  one followed only by new scopes, a renamed scope, links or another field,
+  which say nothing about the text. The reason names what clears it.
+  (`_response.py`, `events.py`, `handlers/search.py`, `handlers/show.py`;
+  natively `response_rejections`, `response_reason`, `events`,
+  `handlers::show`, `handlers::search_request`;
+  `tests/test_server_negative_outcomes.py`)
 - **A file that is not here is called missing only when it was here.** A
   search hit said "path missing" for any cited file whose folder exists:
   a file that is only on another branch, a generated one after a clean,

@@ -89,8 +89,8 @@ fn a_float_count_of_one_reads_once() {
     });
     assert_eq!(
         got,
-        "A use marked it ignored on 2026-01-02. It clears once the memory is \
-         updated or verified, or a later use applies it."
+        "A use marked it ignored on 2026-01-02. It clears once the memory's \
+         text is corrected, it is verified, or a later use applies it."
     );
 }
 

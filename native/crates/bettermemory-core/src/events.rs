@@ -429,6 +429,29 @@ pub fn state_fields(
     Ok(out)
 }
 
+/// `changed_text`: the id of a committed update of a record's body.
+pub fn changed_text(event: &[(PyValue, PyValue)]) -> Option<&PyStr> {
+    let field = |name: &str| {
+        let name = cps(name);
+        event.iter().rev().find_map(|(key, value)| match key {
+            PyValue::Str(key) if *key == name => Some(value),
+            _ => None,
+        })
+    };
+    let is = |value: &PyValue, word: &str| matches!(value, PyValue::Str(s) if *s == cps(word));
+    let content = matches!(field("fields"), Some(PyValue::List(names))
+        if names.iter().any(|name| is(name, "content")));
+    let committed = field("status").is_none_or(|s| is(s, "committed"));
+    match field("id") {
+        Some(PyValue::Str(id))
+            if content && committed && field("kind").is_some_and(|k| is(k, "update")) =>
+        {
+            Some(id)
+        }
+        _ => None,
+    }
+}
+
 /// `_event_id_items`: an event's id-list field as `(original_index, id)`
 /// pairs. A `list` keeps its `str` elements at their indices; a lone
 /// non-empty `str` is one id at slot 0; every other value is empty.

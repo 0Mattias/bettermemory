@@ -272,7 +272,7 @@ fn a_naive_now_is_declined_where_the_reference_reads_the_host_zone() {
         *log.borrow(),
         vec![
             json!(["neg", "2026-05-31T12:00:00"]),
-            json!(["uses", ["use"], "2026-05-31T12:00:00", ["A"]])
+            json!(["uses", ["use", "update"], "2026-05-31T12:00:00", ["A"]])
         ]
     );
     // Nothing rejected, or no use event read: the reference's answer is
@@ -316,7 +316,7 @@ fn recent_rejections_reads_uses_only_for_a_named_wanted_id() {
         log.borrow()[1],
         json!([
             "uses",
-            ["use"],
+            ["use", "update"],
             "2026-05-31T12:00:00+00:00",
             ["B", "a", "c"]
         ])
@@ -343,7 +343,7 @@ fn recent_rejections_raises_what_the_store_raises() {
 }
 
 #[test]
-fn a_rejection_up_to_the_last_update_or_verify_is_settled() {
+fn a_rejection_up_to_the_last_verify_is_settled() {
     let rejected = |settled: DateTime| {
         let (_, mut store) = store_of(json!({
             "neg": ["ok", [{"kind": "use", "ids": ["A"], "outcome": "contradicted"}]],
@@ -368,4 +368,34 @@ fn a_rejection_up_to_the_last_update_or_verify_is_settled() {
     assert_eq!(settled_at(&early, Some(&late)), late);
     assert_eq!(settled_at(&late, Some(&early)), late);
     assert_eq!(settled_at(&early, None), early);
+}
+
+#[test]
+fn only_a_committed_change_of_the_text_settles_a_rejection() {
+    let update = |ts: &str, more: Value| {
+        let mut row = json!({"kind": "update", "id": "A", "ts": ts, "fields": ["content"]});
+        for (key, value) in more.as_object().expect("an object") {
+            row[key] = value.clone();
+        }
+        row
+    };
+    let rejected = |update: Value| {
+        let (_, mut store) = store_of(json!({
+            "neg": ["ok", [{"kind": "use", "ids": ["A"], "outcome": "contradicted"}]],
+            "uses": ["ok", [use_event("contradicted", "2026-06-20T12:00:00Z"), update]]
+        }));
+        !recent_rejections(&mut store, &unsettled(&ids(&["A"])), &now())
+            .expect("an answer")
+            .is_empty()
+    };
+    let at = "2026-06-20T12:00:00Z";
+    assert!(!rejected(update(at, json!({}))));
+    assert!(!rejected(update(at, json!({"status": "committed"}))));
+    // Before the rejection, of something else about the record, refused,
+    // or of another record.
+    assert!(rejected(update("2026-06-20T11:59:59.999999Z", json!({}))));
+    assert!(rejected(update(at, json!({"fields": ["scopes", "links"]}))));
+    assert!(rejected(update(at, json!({"status": "stale"}))));
+    assert!(rejected(update(at, json!({"id": "B"}))));
+    assert!(rejected(update("not a date", json!({}))));
 }

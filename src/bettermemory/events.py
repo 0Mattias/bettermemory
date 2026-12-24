@@ -965,6 +965,18 @@ class Recorder:
             raise
 
 
+def changed_text(event: Mapping[str, Any]) -> bool:
+    """Whether `event` is a committed update of a record's body."""
+    fields = event.get("fields")
+    return (
+        event.get("kind") == "update"
+        and event.get("status", "committed") == "committed"
+        and isinstance(event.get("id"), str)
+        and isinstance(fields, list)
+        and "content" in fields
+    )
+
+
 def _event_id_items(value: Any) -> list[tuple[int, str]]:
     """Normalize an event's id-list field (`returned` / `memory_ids` /
     `hit_ids` / `ids`) to `(original_index, id)` pairs before iteration.

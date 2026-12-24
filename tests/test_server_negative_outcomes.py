@@ -3,7 +3,7 @@ memory_search hits (T2.3 of the 1.6 plan).
 
 The wire contract: a hit gets a `recent_negative_outcomes` list when
 the memory has been `ignored` or `contradicted` within the window
-AND not since been `applied`, updated or verified. Negatives superseded
+AND not since been `applied`, corrected or verified. Negatives superseded
 by a later applied event are filtered out — the user already validated
 the memory after the rejection, so surfacing the rejection would be
 misleading.
@@ -215,7 +215,7 @@ async def test_an_update_or_a_verify_settles_an_earlier_rejection(
     await _call(server, "memory_record_use", memory_ids=[mid], outcome=outcome)
     [hit] = _unwrap(await _call(server, "memory_search", query="python api port"))
     assert hit["staleness_verdict"] == "spot_check_recommended"
-    assert "updated or verified" in hit["reason"]
+    assert "text is corrected, it is verified" in hit["reason"]
 
     if fix == "memory_update":
         await _call(server, fix, id=mid, content="The python api listens on port 9090.")
@@ -234,6 +234,43 @@ async def test_an_update_or_a_verify_settles_an_earlier_rejection(
     for read in (hit, shown):
         assert read["staleness_verdict"] == "spot_check_recommended"
         assert f"marked it {outcome} on" in read["reason"]
+
+
+async def test_a_change_beside_the_text_settles_no_rejection(
+    server_with_rec: tuple[Any, Recorder],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """New scopes, a renamed scope, another confidence or links answer no
+    doubt about what the memory says, though each moves `updated`."""
+    monkeypatch.setattr(ResponseBuilder, "render_hit", _RENDER)
+    server, _ = server_with_rec
+    mid = await _seed(server, "The python api listens on port 8080.")
+    await _call(server, "memory_record_use", memory_ids=[mid], outcome="contradicted")
+    changes: list[tuple[str, dict[str, Any]]] = [
+        ("memory_update", {"id": mid, "scopes": ["ports"]}),
+        (
+            "memory_admin",
+            {"action": "rename_scope", "old_scope": "ports", "new_scope": "port"},
+        ),
+        ("memory_update", {"id": mid, "confidence": "high"}),
+        ("memory_update", {"id": mid, "standing": 0.1}),
+    ]
+    for tool, args in changes:
+        await _call(server, tool, **args)
+        [hit] = _unwrap(await _call(server, "memory_search", query="python api port"))
+        shown = await _call(server, "memory_show", id=mid)
+        for read in (hit, shown):
+            assert "marked it contradicted on" in read.get("reason", ""), (tool, args)
+
+    await _call(
+        server,
+        "memory_update",
+        id=mid,
+        content="The python api listens on port 9090.",
+        scopes=["port"],
+    )
+    [hit] = _unwrap(await _call(server, "memory_search", query="python api port"))
+    assert "reason" not in hit
 
 
 async def test_ignored_after_applied_does_surface(

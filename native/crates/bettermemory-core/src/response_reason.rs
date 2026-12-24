@@ -158,7 +158,7 @@ pub fn rejection_note(entries: &PyValue) -> R<PyStr> {
         parts.push(part);
     }
     parts.push(cps(
-        "It clears once the memory is updated or verified, or a later use applies it.",
+        "It clears once the memory's text is corrected, it is verified, or a later use applies it.",
     ));
     Ok(parts.join(&u32::from(' ')))
 }

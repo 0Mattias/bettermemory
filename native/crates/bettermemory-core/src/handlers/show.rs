@@ -90,7 +90,7 @@ pub trait ShowObjections<D> {
         excluded: &BTreeSet<PyStr>,
     ) -> Result<Vec<PyValue>, Self::Error>;
     /// `recent_rejections(store, [memory], now=)`: the entries of `id`,
-    /// last updated or verified at `settled` (`settled_at`), or None where
+    /// made or last verified at `settled` (`settled_at`), or None where
     /// the dict is empty.
     fn recent_rejections(
         &mut self,
@@ -552,7 +552,7 @@ where
     let rejections = objections
         .recent_rejections(
             &record_id,
-            &settled_at(&f.updated, f.last_verified_at.as_ref()),
+            &settled_at(&f.created, f.last_verified_at.as_ref()),
             &later,
         )
         .map_err(ShowError::Objections)?;
