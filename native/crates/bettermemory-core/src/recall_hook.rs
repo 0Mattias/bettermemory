@@ -12,9 +12,10 @@
 //! handle over the worker's store and a model of this machine.
 //!
 //! What this build binds: the prompt recall through `_prompt_turn` (with
-//! `WORDS.remember` filling the daemon's notes) and the session brief
-//! through its `Exchange` answer. Past them each body raises
-//! `NotImplementedError` naming the step, as an unbound body does. A
+//! `WORDS.remember` filling the daemon's notes), past which it raises
+//! `NotImplementedError` naming the step, as an unbound body does; and
+//! the session brief past its resolution through the brief of a caller
+//! in a project (`brief_hook`), which raises the same way. A
 //! posted location this process cannot read itself (the witness
 //! exchange, an indeterminate probe) raises the same way.
 
@@ -22,6 +23,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::admission_handle::{AdmissionHandle, HomesSource, Sources};
+use crate::brief_hook::{brief_past_resolution, opened_by, LiveBrief, Start};
 use crate::capture::location::{Location, ObjectKey};
 use crate::capture::Key as ObjectKeyText;
 use crate::daemon_hooks::{BriefArgs, Heard, PromptArgs};
@@ -54,8 +56,11 @@ use crate::recall::turn::{
     Resolved, TurnHost,
 };
 use crate::recall_prompt::PyException;
+use crate::recall_settle::DEFAULT_HARNESS;
+use crate::recall_state::Subagent;
 use crate::search::outer::EffectError;
 use crate::store::caller::{Membership, Resolution, Surface};
+use crate::store::create::system_now;
 use crate::store::membership_binding::MembershipBinding;
 use crate::unicode::cps;
 
@@ -479,12 +484,28 @@ pub fn session_brief(
                 posted: &args.posted,
                 session: args.session_id.clone(),
             };
-            match brief_head(&mut call)? {
-                BriefFront::Answer(result) => Ok(result),
-                BriefFront::Resolved(_) => {
-                    Err(not_bound("recall.session_brief past _caller_resolution"))
-                }
-            }
+            let resolution = match brief_head(&mut call)? {
+                BriefFront::Answer(result) => return Ok(result),
+                BriefFront::Resolved(r) => r,
+            };
+            let start = Start {
+                key: (
+                    args.harness.clone().unwrap_or_else(|| cps(DEFAULT_HARNESS)),
+                    args.session_id.clone(),
+                ),
+                opened_by: opened_by(args.source.as_deref()),
+                agent: Subagent::from_payload(args.agent_id.as_deref(), args.agent_type.as_deref()),
+                transcript_path: args.transcript_path.as_deref(),
+                now: system_now(),
+            };
+            let mut host = LiveBrief {
+                tools,
+                deps,
+                state: &heard.recall,
+                cwd: call.cwd.as_deref(),
+                published: std::rc::Rc::new(Published::default()),
+            };
+            brief_past_resolution(&mut host, &start, resolution.as_ref())
         }))
     });
     answer.map_err(store_failure)?

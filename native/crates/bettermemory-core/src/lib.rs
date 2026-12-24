@@ -942,6 +942,7 @@ pub mod argparse;
 pub mod attestation_paths;
 pub mod attribution;
 pub mod audit;
+pub mod brief_hook;
 pub mod builder;
 pub mod caches;
 pub mod capture;
