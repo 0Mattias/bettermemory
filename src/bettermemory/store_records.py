@@ -869,6 +869,7 @@ def update(
     session: str | None = None,
     standing: StandingAnswer | None = None,
     said_anew: bool = False,
+    is_later: bool = False,
 ) -> Memory:
     """Replace an active record with the caller's edit. The caller's
     `memory.updated` is the snapshot it read; unless `force`, a stored
@@ -879,7 +880,10 @@ def update(
     False and resets them on purpose. The corroboration rollup is
     store-owned and carried over, but for `said_anew`, a new statement in
     the record's place, which nobody has repeated. ``standing`` writes the
-    edited body's standing answer in the same transaction.
+    edited body's standing answer in the same transaction. With `is_later`
+    the edit is dated after the stored record also where that is ahead of
+    this machine's clock, as one from another device can be: the value of a
+    slot that was changed last is the current one (`store_slots`).
 
     The stored record is read, compared and replaced under one write
     lock (`_transaction`): of two updates built on one snapshot exactly
@@ -890,8 +894,11 @@ def update(
         current = self._active_or_raise(memory.id)
         if not force and current.updated != memory.updated:
             raise ConcurrentUpdateError(memory.id, current.updated)
+        updated = utcnow()
+        if is_later:
+            updated = max(updated, current.updated + timedelta(microseconds=1))
         carried: dict[str, object] = {
-            "updated": utcnow(),
+            "updated": updated,
             "corroborations": 0 if said_anew else current.corroborations,
             "last_corroborated": None if said_anew else current.last_corroborated,
         }

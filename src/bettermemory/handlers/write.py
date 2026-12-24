@@ -1439,6 +1439,7 @@ def _persist(
                 _rewritten(holder, payload, links),
                 standing=standing_answer,
                 said_anew=changed,
+                is_later=True,
             )
             if caller is not None:
                 caller.add_head_witness("write")

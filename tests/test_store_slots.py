@@ -1,0 +1,146 @@
+"""A slot that two devices filled before they synced: the later value is the
+current one, wherever a memory's links are read."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from bettermemory import outside_input
+from bettermemory.admission import EVERY_RECORD
+from bettermemory.in_force import in_force
+from bettermemory.location import resolve_caller
+from bettermemory.models import Category, LinkType, MemoryLink
+from bettermemory.store import StandingAnswer
+from bettermemory.store_slots import LATER_VALUE
+
+from ._mcp import call_tool
+from ._review_rows import Harness, fix_origin_and_identity, set_tau
+from .test_membership_security import checkout
+
+LID = "The kettle rewrite waits at the lid."
+SPOUT = "The kettle rewrite waits at the spout."
+KEY = ["key:kettle-rewrite"]
+DAY = datetime(2026, 12, 1, tzinfo=timezone.utc)
+
+
+@pytest.fixture
+def h(
+    tmp_path: Path,
+    tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Harness:
+    fix_origin_and_identity(monkeypatch, tmp_path_factory.mktemp("cwd"))
+    set_tau(monkeypatch)
+    return Harness(tmp_path / "store", monkeypatch)
+
+
+def _came(h: Harness, body: str, day: int, *, home: Any = None, **more: Any) -> str:
+    """A memory as a sync leaves it: put as it stood on the other device."""
+    if home is None:
+        home = h.home
+    memory = h.store.write(
+        content=body, scopes=more.pop("scopes", KEY), home=home, **more
+    )
+    at = DAY + timedelta(days=day)
+    h.store.put_memory(memory.model_copy(update={"updated": at}))
+    return memory.id
+
+
+def _current(h: Harness) -> set[str]:
+    ids = [memory.id for memory in h.store.load_all()]
+    return {one.id for one in in_force(h.store, ids, EVERY_RECORD).values()}
+
+
+def test_the_later_of_two_values_is_current(h: Harness) -> None:
+    later, earlier = _came(h, SPOUT, 4), _came(h, LID, 3)
+    assert _current(h) == {later}
+    links = h.store.links_for_many([earlier, later])
+    assert links[earlier] == ([], [("supersedes", later, LATER_VALUE)])
+    assert links[later] == ([], [])
+    # Changed again there while it was away, the other one is.
+    old = h.store.load_one(earlier)
+    h.store.put_memory(old.model_copy(update={"updated": DAY + timedelta(days=5)}))
+    assert _current(h) == {earlier}
+    # Nothing is written for it, and nothing is left when one goes.
+    assert h.store.load_one(earlier).links == []
+    h.store.tombstone(earlier, "stale")
+    assert _current(h) == {later}
+
+
+async def test_a_search_says_which_value_is_current(h: Harness) -> None:
+    later, earlier = _came(h, SPOUT, 4), _came(h, LID, 3)
+    found = await call_tool(
+        h.server, "memory_search", {"query": "kettle rewrite waits"}
+    )
+    hits = {hit["id"]: hit for hit in found["result"]}
+    assert hits[earlier]["superseded_by"] == [later]
+    assert "superseded_by" not in hits[later]
+
+
+async def test_a_write_takes_the_place_of_all_of_them(h: Harness) -> None:
+    # The other device's clock is ahead of this one's.
+    ahead = (datetime.now(timezone.utc) - DAY).days + 30
+    _came(h, SPOUT, ahead)
+    _came(h, LID, ahead + 1)
+    done = await h.write("The kettle rewrite is at the handle.", scopes=KEY)
+    assert done["status"] == "committed"
+    assert _current(h) == {done["id"]}
+    assert "handle" in h.store.load_one(done["id"]).body
+
+
+def test_what_holds_no_slot_or_another_one_stands(h: Harness, tmp_path: Path) -> None:
+    held = _came(h, LID, 5)
+    away = resolve_caller(h.store, h.config, str(checkout(tmp_path / "else"))).home()
+    rule = StandingAnswer(0.9, "asked", "test/test")
+    others = {
+        _came(h, SPOUT, day, **more)
+        for day in (1, 9)
+        for more in (
+            {"scopes": ["key:kettle"]},
+            {"scopes": ["kettle", "monkey:kettle-rewrite"]},
+            {"home": away} if day == 1 else {"scopes": ["key:kettle-rewrite-2"]},
+            {"category": Category.HUNCH},
+            {"category": Category.AMBIENT},
+            {"standing": rule},
+        )
+    }
+    current = _current(h)
+    # `key:kettle` was written on both days, so one of those two went.
+    assert held in current and len(current & others) == len(others) - 1
+    assert len({*others}) == 12
+
+
+def test_a_value_that_was_replaced_by_a_link_holds_no_slot(h: Harness) -> None:
+    last = _came(h, LID, 3)
+    gone = _came(h, SPOUT, 9)
+    record = h.store.load_one(last)
+    link = MemoryLink(type=LinkType.SUPERSEDES, target_id=gone)
+    h.store.put_memory(record.model_copy(update={"links": [link]}))
+    assert _current(h) == {last}
+    assert h.store.inbound_links([last], ["supersedes"]) == {}
+
+
+def test_what_outside_input_wrote_replaces_nothing(h: Harness) -> None:
+    confirmed, attacker = _came(h, LID, 3), _came(h, SPOUT, 9)
+    h.store.record_event(
+        outside_input.LABEL_KIND, id=attacker, tools=["WebFetch"], owner_lines=[]
+    )
+    assert confirmed in _current(h)
+
+
+def test_projects_that_were_joined_share_their_slots(
+    h: Harness, tmp_path: Path
+) -> None:
+    there = resolve_caller(h.store, h.config, str(checkout(tmp_path / "else")))
+    earlier = _came(h, LID, 3, home=there.home())
+    later = _came(h, SPOUT, 4)
+    assert _current(h) == {earlier, later}
+    theirs = there.resolution.project
+    assert theirs is not None
+    with h.store.batch():
+        there.model._merge(theirs, h.home.project, evidence="test")
+    assert _current(h) == {later}
