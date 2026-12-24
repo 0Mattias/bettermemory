@@ -12,9 +12,9 @@ recent memories, in which order. `brief_text` prints them.
 - Recent: the project's other records, eight at most, the ones the
   conversation bears on first.
 
-A record of another label than local or imported, one that waits after an
-outside call, and one that is history or held out of force are in none of
-them. A lapsed memory (`lifetimes`) and one with an open contradiction are
+A record of another label than local, imported or synced, one that waits
+after an outside call, and one that is history or held out of force are in
+none of them. A lapsed memory (`lifetimes`) and one with an open contradiction are
 in neither of the last two.
 """
 
@@ -80,8 +80,8 @@ class BriefSelection:
 def _live(
     store: Store, memories: Sequence[Memory], view: RecordView
 ) -> list[Memory] | None:
-    """`memories` less the ones of another label than local or imported,
-    the ones written after an outside call and not yet confirmed, and the
+    """`memories` less the ones of another label than local, imported or
+    synced, the ones written after an outside call and not yet confirmed, and the
     ones out of force under `view`; None when the store verifies no
     label."""
     found = _delivered(store, memories)

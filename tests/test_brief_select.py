@@ -333,9 +333,7 @@ def test_a_rule_that_waits_after_an_outside_call_is_not_shown(session: Session) 
     assert session.shown() == {bt.VALUES_LABEL: ["release: The confirmed status."]}
 
 
-def test_a_synced_rule_is_shown_as_the_owners_own(session: Session) -> None:
-    """The store takes a synced record only from a device on its owner's
-    list, so a rule written on one device holds on the others."""
+def test_a_rule_from_another_device_is_shown(session: Session) -> None:
     rule = session.put("Ruling: from another machine.")
     session.store.put_memory(rule, provenance="synced")
     assert session.shown() == {bt.RULES_LABEL: ["Ruling: from another machine."]}

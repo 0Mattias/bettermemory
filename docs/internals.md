@@ -75,8 +75,8 @@ memory verify --claim`.
     transcript (`transcript.owner_words`), the newest filling the rest,
     each by its first sentence or two.
 
-  A record of another label than local or imported, one waiting after an
-  outside call, a hunch, and one that is history or held out of force
+  A record of another label than local, imported or synced, one waiting
+  after an outside call, a hunch, and one that is history or held out of force
   (`in_force`) are in none of the three; a lapsed memory (`lifetimes`) and
   one with an open contradiction are not in the last two. The rules and
   the recent memories rank by the probe through the search ranker, and by
