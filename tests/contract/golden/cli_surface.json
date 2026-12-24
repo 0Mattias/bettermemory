@@ -424,7 +424,7 @@
      "flags": [
       "--strict"
      ],
-     "help": "Exit non-zero when a memory or tombstone row could not be loaded and was left out of the export. The document is still written; only the exit status changes. Use this in a scheduled export so a short document fails the job instead of passing silently. Under --no-tombstones the tombstone half is never read, so --strict cannot fire on it \u2014 the export records null there rather than a zero nobody checked. The store loads every row it holds, so this fires only when a `memory_restore` lands between the export's count of the tombstones and its read of them; run the export again.",
+     "help": "Exit non-zero when a memory or tombstone row could not be loaded and was left out of the export. The document is still written; only the exit status changes. Use this in a scheduled export so a short document fails the job instead of passing silently. Under --no-tombstones the tombstone half is never read, so --strict cannot fire on it \u2014 the export records null there rather than a zero nobody checked. The store loads every row it holds, so this fires only when a restore lands between the export's count of the tombstones and its read of them; run the export again.",
      "metavar": null,
      "nargs": 0,
      "required": false,

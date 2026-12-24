@@ -123,7 +123,7 @@ SOURCES = (SOURCE_REVIEW, SOURCE_UPDATE, SOURCE_ASKED)
 BATCH = RELATED_CAP
 
 _CALL = "`bettermemory review standing`"
-_ANSWER_CALL = "`bettermemory review standing --answer <id>=<0 to 1> ...`"
+_ANSWER_CALL = "`bettermemory review standing --answer <id>=<0 to 1> --answer ...`"
 
 # The body sha of each record version read, keyed by the record's id and
 # its row's MAC (which every put changes). Exact: an entry is the sha of
