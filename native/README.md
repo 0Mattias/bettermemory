@@ -52985,6 +52985,14 @@ What is left:
   machine", below).
 - Windows.
 
+`tools/daemon_session.py` plays one Claude Code session against the
+daemon on a home of its own, through the reference's stdio shim and hook
+client (its docstring has the command). On 2026-12-24 the shim, the
+tools, `bettermemory status` and `bettermemory down` worked with the
+native daemon, and it migrated a store at its start; the session brief,
+the prompt recall, the rule check and the Stop audit answered that their
+bodies are not ported.
+
 ## Signed-log verification output
 
 `cli::log_report::Report::from_verify` takes the store's typed verification
