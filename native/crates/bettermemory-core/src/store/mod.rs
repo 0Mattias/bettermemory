@@ -425,7 +425,7 @@ pub(crate) const RESOLVE_STEP: &str = "resolve the store's path";
 /// usable the system's own answer stands, and the step that needs it says
 /// why it failed.
 #[cfg(unix)]
-fn temp_base() -> PathBuf {
+pub(crate) fn temp_base() -> PathBuf {
     static BASE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     BASE.get_or_init(|| {
         let cwd = std::env::current_dir().ok();
@@ -453,7 +453,7 @@ fn temp_base() -> PathBuf {
 }
 
 #[cfg(not(unix))]
-fn temp_base() -> PathBuf {
+pub(crate) fn temp_base() -> PathBuf {
     std::env::temp_dir()
 }
 

@@ -131,6 +131,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `daemon_loop` | `daemon.py` 1443-1504, 1563-1593 and 1695-1803 (unit d_serve-2): `serve`'s lock and its held status (`serve`, `Served`, `held_line`), the holder's closures over `Orphaning` (`Holder`: `orphaned`, `settle`, `lifespan_end`), the optimizer's run (`run_optimizer`, `optimize_failed`), the token (`token_hex`, `system_token`), `VERSION` | `daemon_serve_loop.jsonl` |
 | `daemon_hooks`, `outside_input` | `daemon.py` 368-398 and 701-936 (unit d_hookroutes): `_json_body`, `_cwd_of`, `_posted`, `_text`, `_failed`, the four hook routes (`HookRoutes`: `session_start`, `prompt`, `pre_tool`, `stop`) over a `HookPool` and a `HookBodies` trait, `HookResult.to_response`, `rule_check._answer` with nothing to say, `capture_hook.hook_output` and `StopStep`; `outside_input.py` 69-191: `is_outside_tool`, `OutsideSeen`, `note_pre_tool`; the process's notes as `Heard` read through `HeardReads`; in `bettermemory-serve`, the route set `hooks::hooks` over `hooks::WorkerPool` | `daemon_hooks.jsonl` |
 | `capture_hook`, `hook_audit`, `owner_probe`, `rule_targets`, `bettermemory-serve` (`hook_capture`) | unit hb_stop: `capture_hook.py` whole (`read_stretch`, `unflushed_reply`, `_session_transcript`, `_close_expired`, `_project_scopes`, `on_stop`, `close_failed`) over `BatchedCaptures`, `TranscriptFiles` (`files::OnFs`) and `StopReads`; the front of `hook.audit_transcript` (`audit_front`); `owner_prompt._ENVELOPES` and `probe_text` (`owner_probe`); `_rule_targets.py` whole (`tokens`, a port of `shlex` as it is set up there, `strip_heredoc_bodies`, `bash_authored_targets`, `write_targets`, `needs_check`, `worktree_of`, `checked_targets`); in `bettermemory-serve`, `DaemonBodies`' `on_stop`, `close_failed`, `audit_transcript` and `rule_check` over the worker's lent store (`hook_capture`), and `live::Host::capture_caller` | `capture_hook.jsonl`, `capture_hook_posix.jsonl`, `rule_targets.jsonl`, `rule_targets_posix.jsonl` |
+| `rule_check`, `rule_check_hook`, `outside_label` | `rule_check.py` 65-337 and `outside_input.py`'s `line_sha`, `fold` and `withheld` (unit hb_rules): the patterns, `rule_lines`, `RuleLine`, `find_rules` over the live call, the ledger over `LedgerFs` (`StdLedger`), `render_reason`, `_answer`, the deny (`paused`), `pre_tool_check` past the route's gates, bound by `bettermemory-serve`'s `DaemonBodies::rule_check` | `hook_rule_check.jsonl`, `hook_rule_check_posix.jsonl` |
 | `recall_hook`, `recall::turn` | `recall.py`'s `prompt_recall` through `_prompt_turn` and `session_brief` through `_caller_resolution` (unit hb_recall-1): `prompt_turn`, `brief_head`, `caller_where`, the `TurnHost` trait, and `HookCall` over the live tools with `location.resolve_hook`'s own-namespace branches, `capture_caller`, the admission and `WORDS.remember` into `Heard` | `hook_recall.jsonl` |
 | `mcp_http`, `bettermemory-serve` (`mcp`) | the daemon's `/mcp` route as mcp 2.3.0's stateless streamable HTTP app answers it (`RequestBodyLimitMiddleware`, the era routing of `_handle_request`, `_handle_stateless_request`'s born-ready connection, `TransportSecurityMiddleware.validate_request` with `streamable_http_app`'s settings, `check_accept_headers`, `_check_content_type`, `_handle_post_request`'s JSON branch, the GET 406, DELETE and other methods, `_create_error_response`, `_create_json_response`) and its service on the wire; `content::to_json_compact` (unit mcp_http) | `mcp_http.jsonl`; the `mcp.*` rows of `daemon_http.jsonl` (read) |
 | `pyhttp` | CPython 3.13.13's `http.client` as the daemon client uses it (unit pyhttp): `_read_headers`, `parse_headers` with `email.feedparser`'s `headerRE`, line splitting and `_parse_headers` under `compat32`, `Message.get`, `HTTPResponse`'s `_read_status`, `begin` (the 100 skip, bounded: D1), `_check_close`, `read`, `_read_chunked`, `_get_chunk_left`, `_read_next_chunk_size`, `_read_and_discard_trailer` (bounded: D2), `_safe_read`, `HTTPConnection`'s `_get_hostport`, `connect`, `putrequest`, `putheader`, `endheaders`, `request`, `getresponse`, over the `Socket` trait and `StdSocket` | `pyhttp.jsonl`, `pyhttp_python.jsonl`, `pyhttp_platform.jsonl` |
@@ -20741,7 +20742,7 @@ no HTTP crate. The map, by reference line, and the cut:
 | `_Workers` and the pools' close | 399-698 | threads, the store | built (daemon_min): `daemon_workers`'s `Workers` (`new`, `run`, `run_then`, `run_coroutine`, `close`, `finish`, the `Pool` trait's `stop`, `join`, `living`, `interrupt`), `finish_pools`, `close_pools`, `close_pools_within`, `wait_for_workers`, `HOOK_WORKERS` through `INTERRUPT_EVERY_SECONDS` |
 | `_failed` | 701-713 | nothing | built (d_hookroutes): `failed`, `error_text` |
 | `_add_health_route` | 716-744 | the store's path and orphans, the pid | built: `Health`, `health_reply`, `query_get` |
-| the hook routes | 747-936 | the hook bodies | built (d_hookroutes): `HookRoutes` (`session_start`, `prompt`, `pre_tool`, `stop`) over `HookPool` and `HookBodies`; of the bodies, `on_stop` and `close_failed` built (hb_stop: `DaemonBodies` over `capture_hook`), `rule_check` built up to `find_rules` and `audit_transcript` up to `run_audit` (hb_stop), the two recall bodies bound through their front gates (hb_recall-1): `recall_hook::prompt_recall` and `recall_hook::session_brief` in `bettermemory-serve`'s `DaemonBodies`; the rest later units (below) |
+| the hook routes | 747-936 | the hook bodies | built (d_hookroutes): `HookRoutes` (`session_start`, `prompt`, `pre_tool`, `stop`) over `HookPool` and `HookBodies`; of the bodies, `on_stop` and `close_failed` built (hb_stop: `DaemonBodies` over `capture_hook`), `rule_check` built whole (hb_stop: the targets; hb_rules: `find_rules`, the ledger and the deny, `rule_check_hook::pre_tool_check`) and `audit_transcript` up to `run_audit` (hb_stop), the two recall bodies bound through their front gates (hb_recall-1): `recall_hook::prompt_recall` and `recall_hook::session_brief` in `bettermemory-serve`'s `DaemonBodies`; the rest later units (below) |
 | `_wire_app` | 963-1016 | the SDK's app, the pools | the order of the checks built (`guard`); the lifespan, `close_workers` and `finish_workers` built (daemon_min): `daemon_workers::Lifespan` |
 | `build_app` | 994-1040 | config, store | the shutdown route's body built (`shutdown_reply`); the wiring built in `bettermemory-serve` (httpserve: `app`, `serve`) |
 | `_StoreWatch` and its constants | 1066-1197 | the clock, the file system | built (d_watch): `daemon_watch`'s `StoreWatch` (`new`, `start`, `moved`, `run`), `STORE_WATCH_SECONDS`, `OPTIMIZE_EVERY_SECONDS`, `SIBLINGS`, `THREAD_NAME`, `STOP_JOIN_SECONDS`, `StopFlag`; the thread daemon_min's |
@@ -21155,6 +21156,90 @@ and the trust rows; `run_audit` with a live `StopSide` and its
 recorder; `within_hook_budget` around those two bodies once bound (the
 Stop's capture half has no `@hook_body` in the reference, and the bound
 part of the rule check reads no store).
+
+### Unit hb_rules: the rule check past its targets (`rule_check`, `rule_check_hook`, `outside_label`)
+
+`bettermemory-serve`'s `DaemonBodies::rule_check` runs
+`rule_check_hook::pre_tool_check` on the hook worker's thread inside
+`WorkerConn::lend`, so every read is of the worker's own store, and
+inside `within_hook_budget` as `@hook_body("pre-tool")` wraps the
+reference's body (`recall_hook::hook_body`). The body is
+`rule_check.pre_tool_check` past the route's session gate and outside
+note (`rule_check.py` 125-337):
+
+| Function | Lines | Status |
+| --- | --- | --- |
+| `_NORMATIVE`, `_SUBJECT`, `_PLACE`, `_SENTENCE_SPLIT`, `_MAX_LINE_CHARS`, `_MAX_LINES`, `RULE_PROBE` | 65-97 | built: `rule_check`'s pattern texts and constants, each pattern built by `pyre` |
+| `RuleLine`, `rule_lines` | 100-122 | built: `RuleLine`, `rule_lines` |
+| `find_rules` | 125-192 | built: `rule_check_hook::find_rules` over the live call |
+| `_ledger_path`, `_ledger_dir_trusted`, `_ledger_read`, `_ledger_write` | 195-243 | built: `ledger_name`, `ledger_dir_trusted`, `ledger_read`, `ledger_text`, `ledger_write` over the trait `LedgerFs` (`StdLedger` the process's) |
+| `render_reason`, `_answer` | 246-298 | built: `render_reason`, `answer` |
+| `pre_tool_check` past the outside note | 301-337 | built: `checked_targets`, then `find_rules`, then `rule_check::paused` (the targets not yet shown these rules, the ledger's update, the deny) |
+| `outside_input.line_sha`, `Label`, `fold`, `withheld` (`Store.outside_withheld`) | 194-198, 262-308 | built: `outside_label` |
+
+`find_rules` reads, in the reference's order: the caller through
+`_resolve_caller` (`recall_hook::HookCall` as `TurnHost::resolve`, its
+raise logged on `bettermemory.recall` and admitted nothing, its Exchange
+answered as `{"membership": {"ask": ...}}`); the admission on
+`SEARCH_AUTO_SCOPE` (`recall_hook::admission_for`); the standing ids
+(`standing::standing_ids` over `Call::standing`); the search pool for
+`RULE_PROBE` under the `POOL_PREFILTER` admission (`caller::Admission`'s
+`pool_admission`, `PoolReader::resolve_search_pool` at `POOL_SIZE`,
+hunches left out); the pool's ids primed and admitted; `in_force`;
+`record_reads::load_many`; `recall_brief::select::delivered`; the trust
+rows (`Provenance::trust_rows`); the outside-input labels
+(`outside_label::withheld` over `event_reads::events_of_kinds`). A
+record whose label stands speaks only in the rule lines whose `line_sha`
+the label holds. The lines are sorted newest record first, stably.
+
+`tempfile.gettempdir()` is `store::temp_base` (made `pub(crate)` for
+this unit). `hook_capture::account_home` is `pub(crate)` so the daemon
+hands it to the targets' `expanduser`.
+
+The outputs and their tiers:
+
+- The PreToolUse reply (`stdout`, `surface`, `ids`, `hook_output` with
+  the deny and its reason, `membership`): T2.
+- The ledger file (its name, the sha256 key of the store path and the
+  session, and its text, `json.dumps(ledger, sort_keys=True)`): T1, a
+  file both builds read and write in the same temp folder.
+- The folder's trust (owner and mode bits): T3.
+
+Fixtures: `hook_rule_check.jsonl` (ungated, about 12 KB): `rule_lines`
+over written bodies, `render_reason`, `line_sha` and the ledger's name
+and text; `hook_rule_check_posix.jsonl` (POSIX only, about 30 KB): 20
+cases over real stores in the recall hooks' sandbox, seeds written with
+the store's writer (standing and plain records, records without a home,
+a supersession, many and long lines, outside-input labels confirmed or
+not), callers in and out of a project and in another namespace, session
+ids of other types, and the ledger folder open to others, preset or
+unreadable, each reply and each ledger after it. Both written by
+`tests/contract/gen_hook_rule_check.py`. Tests: `golden_hook_rule_check`,
+`golden_hook_rule_check_posix` (with
+`golden_hook_rule_check_posix_not_posix` off POSIX),
+`hook_rule_check_kills` (the three words and their bounds, the split and
+the marks, the cut at 400, the provenance header and suffix, the six
+lines shown, the folder's trust by owner, mode and kind, the ledger's
+read of every shape, a target paused until every rule was shown for it,
+an untrusted folder never written, the answer's keys) and
+`hook_rule_check_robustness` (a megabyte body, lone surrogates and NUL,
+a ledger nested 100,000 deep, 100,000 targets in a ledger, 10,000 rules or
+10,000 targets in one call, and linear time in sentences and targets).
+
+Decisions:
+
+- The rule lines seen and the ledger's targets are kept in hashed sets
+  beside the reference's lists, so a body of many rule sentences and a
+  ledger of many targets cost linear time; the order and the answers
+  are the reference's.
+- A pattern the engine refuses or a scan it stops raises `RuntimeError`;
+  the reference never raises there, and none of the four patterns is
+  refused.
+
+Regular expressions: `rule_check._NORMATIVE`, `_SUBJECT`, `_PLACE` and
+`_SENTENCE_SPLIT`, all in the engine's inventory.
+
+Stated differences: none.
 
 ### Unit hb_recall-1: the recall hook bodies' front gates (`recall_hook`, `recall::turn`)
 
