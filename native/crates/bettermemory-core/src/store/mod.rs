@@ -37,6 +37,7 @@
 //! costs what its rows hold.
 
 pub mod admission;
+pub mod brake;
 pub mod bulk;
 pub mod caller;
 pub mod create;
@@ -47,6 +48,7 @@ pub mod docfreq;
 pub mod docfreq_store;
 pub mod event_reads;
 pub mod exception;
+pub mod exchange;
 pub mod fold;
 pub mod forget;
 pub mod given;

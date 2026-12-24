@@ -18,7 +18,10 @@ read-only: `location.capture` with the token write off and no cache.
   file. The ladder resolves it (`Membership.resolve`, design 3.2), which
   registers the checkout on this machine with its object, its token if it
   has one, HEAD, remotes and view; the commits its records recorded that
-  it holds become witnesses of its project.
+  it holds become witnesses of its project. A repository can stand where
+  another one was: its records are the ones it can have written, by their
+  remote and their commits (`_told_apart`), and the rest are placed as the
+  records of a root that was replaced, never in it.
 - otherwise (gone, replaced by something else, or unreachable), the first
   rule that answers: a prior view of a live checkout when the log shows
   its records re-homed there (``rehome``); a checkout of the one live
@@ -58,13 +61,19 @@ now keeps that decision, a live root is resolved again.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import hashlib
 import json
 import os
-import re
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import (
+    Callable,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -73,9 +82,36 @@ from typing import TYPE_CHECKING, Any
 from . import location
 from . import membership as mb
 from ._location_probe import path_gone
-from ._paths import inside, norm
 from ._printable import quoted
 from .membership_lines import _named
+from .membership_migrate_leaves import (
+    GONE,
+    LIVE,
+    REPLACED,
+    UNREACHABLE,
+    _basename,
+    _commit_sets,
+    _Decision,
+    _held_anywhere,
+    _held_counts,
+    _id_order,
+    _inside,
+    _json_list,
+    _Live,
+    _move_targets,
+    _norm,
+    _origin,
+    _Probe,
+    _Record,
+    _remote_keys,
+    _repository_name,
+    _shas,
+    _text,
+    _by_repository,
+    _made_at,
+    _same_name,
+    _told_apart,
+)
 from .membership_records import _FULL_SHA, DIFFERENT
 from .models import utcnow
 from .store import Store
@@ -84,12 +120,6 @@ from .time_utils import isoformat_utc
 if TYPE_CHECKING:
     from .config import Config
     from .machine import MachineIdentity
-
-# What a probe found at a recorded root.
-LIVE = "live"
-GONE = "gone"
-REPLACED = "replaced"
-UNREACHABLE = "unreachable"
 
 #: Every home rule the migration writes starts with this.
 RULE_PREFIX = "migration:"
@@ -111,10 +141,6 @@ _RECORD_KINDS = (
     "episode_put",
     "episode_delete",
 )
-# A recorded commit: a full id, or an abbreviated one as a memory's
-# ``verified_commits`` often carry it (decision B19), of git's shortest
-# abbreviation and up.
-_SHA = re.compile(r"[0-9a-f]{4,64}")
 #: How long `_Run._probe` waits for a recorded path: a liveness read's
 #: bound (`location_git.PROBE_BUDGET`) and the fetch of an evicted HEAD or
 #: config the capture may make within it (`location_git.FETCH_BUDGET`).
@@ -453,172 +479,6 @@ def ensure_migrated(
 # ---------------------------------------------------------------------------
 
 
-# A recorded root and what lies below it, by the family's one rule
-# (`_paths`, ENG-166): either slash separates, on every host, since a cwd
-# or a root recorded on another kind of machine reaches the migration
-# through a synced store.
-_norm = norm
-_inside = inside
-
-
-def _basename(path: str) -> str:
-    return os.path.basename(_norm(path).replace("\\", "/")) or path
-
-
-def _origin(raw: Any) -> dict[str, Any] | None:
-    if not raw:
-        return None
-    try:
-        value = json.loads(raw)
-    except (TypeError, ValueError):
-        return None
-    return value if isinstance(value, dict) else None
-
-
-def _text(origin: Mapping[str, Any] | None, key: str) -> str | None:
-    value = origin.get(key) if origin is not None else None
-    return value if isinstance(value, str) and value.strip() else None
-
-
-def _id_order(membership_id: str) -> tuple[int, str]:
-    """Membership ids in the order they were minted (P9 before P10)."""
-    return len(membership_id), membership_id
-
-
-def _repository_name(key: str) -> str:
-    """The repository's name in a remote key: its last path segment,
-    without a ``.git`` suffix (``github.com/acme/app`` gives ``app``)."""
-    path = key[len("local:") :] if key.startswith("local:") else key
-    last = path.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
-    if last.endswith(".git"):
-        last = last[: -len(".git")]
-    return last or key
-
-
-def _shas(values: Iterable[Any]) -> set[str]:
-    """The commit ids among `values`, in lowercase, full or abbreviated."""
-    return {
-        v.strip().lower()
-        for v in values
-        if isinstance(v, str) and _SHA.fullmatch(v.strip().lower())
-    }
-
-
-def _json_list(raw: Any) -> list[Any]:
-    if isinstance(raw, list):
-        return raw
-    if not isinstance(raw, str) or not raw:
-        return []
-    try:
-        value = json.loads(raw)
-    except ValueError:
-        return []
-    return value if isinstance(value, list) else []
-
-
-@dataclass
-class _Record:
-    id: str
-    kind: str
-    table: str
-    origin: dict[str, Any] | None
-    first: str
-    last: str
-    strong: set[str] = field(default_factory=set)
-    weak: set[str] = field(default_factory=set)
-
-
-@dataclass
-class _Decision:
-    path: str
-    state: str
-    project: str
-    checkout: str | None
-    rule: str
-    recorded: int = 0
-    held: dict[str, int] = field(default_factory=dict)
-    #: Whether the overlap is worth a question
-    #: (`membership_records.legacy_asks`).
-    asks: bool = False
-
-
-@dataclass
-class _Live:
-    checkout: str
-    path: str
-    history: mb.HistoryReader | None
-
-
-@dataclass
-class _Probe:
-    state: str
-    capture: location.Capture | None = None
-
-
-def _move_targets(
-    root: str,
-    moves: Counter[tuple[str, str]],
-    decided: Mapping[str, _Decision],
-    live_paths: Mapping[str, str],
-) -> dict[str, int]:
-    """Count the records moved from `root` into each live checkout; takes the moves, the roots decided so far and the live paths, and returns the counts by checkout."""
-    targets: dict[str, int] = defaultdict(int)
-    for (a, b), n in moves.items():
-        if a != root:
-            continue
-        d = decided.get(b)
-        if d is not None and d.state == LIVE and d.checkout is not None:
-            targets[d.checkout] += n
-        elif b in live_paths:
-            targets[live_paths[b]] += n
-    return targets
-
-
-def _commit_sets(recs: Sequence[_Record]) -> tuple[set[str], set[str]]:
-    """Gather the commits the records hold; returns the strong ones and the weak ones that are not also strong."""
-    strong: set[str] = set()
-    weak: set[str] = set()
-    for rec in recs:
-        strong |= rec.strong
-        weak |= rec.weak
-    weak -= strong
-    return strong, weak
-
-
-def _remote_keys(recs: Sequence[_Record], root: str) -> set[str]:
-    """Read the remote key each record's origin names for `root`; returns the keys found."""
-    keys = {
-        k
-        for k in (location.remote_key(_text(rec.origin, "repo"), root) for rec in recs)
-        if k
-    }
-    return keys
-
-
-def _held_counts(
-    by_strong: dict[str, dict[str, set[str]]], by_weak: dict[str, dict[str, set[str]]]
-) -> dict[str, int]:
-    """Count the commits each live checkout holds in both holder maps; returns the counts by checkout."""
-    held: dict[str, int] = defaultdict(int)
-    for found in (by_strong, by_weak):
-        for per in found.values():
-            for kid, got in per.items():
-                held[kid] += len(got)
-    return held
-
-
-def _held_anywhere(
-    by_strong: dict[str, dict[str, set[str]]], by_weak: dict[str, dict[str, set[str]]]
-) -> set[str]:
-    """Collect every commit a live checkout holds in either holder map; returns them."""
-    held_anywhere: set[str] = set()
-    for found in (by_strong, by_weak):
-        for per in found.values():
-            for got in per.values():
-                held_anywhere |= got
-    return held_anywhere
-
-
 class _Run:
     """One migration over one store, inside the caller's transaction."""
 
@@ -640,6 +500,11 @@ class _Run:
         self.model = mb.Membership(store, identity.id, now=now)
         self.stamp = isoformat_utc(now().astimezone(timezone.utc))
         self.decided: dict[str, _Decision] = {}
+        #: Where another repository's records were told apart from those of
+        #: the one at their root now, or of one another: where each one's
+        #: went and how many, the newest first; the one there now, or else the
+        #: newest, is in `decided`.
+        self.apart: dict[str, list[tuple[_Decision, Counter[str]]]] = {}
         self.live: dict[str, _Live] = {}
         self.live_complete = False
         self.remint: list[str] = []
@@ -772,8 +637,14 @@ class _Run:
         return moves
 
     def _prior(self) -> dict[str, dict[str, Any]]:
-        """The decisions earlier runs on this machine recorded per root."""
-        out: dict[str, dict[str, Any]] = {}
+        """The decisions earlier runs on this machine recorded per root, the
+        newest of each."""
+        return dict(self._decisions())
+
+    def _decisions(self) -> list[tuple[str, dict[str, Any]]]:
+        """Every decision earlier runs on this machine recorded, by root, the
+        oldest first."""
+        out: list[tuple[str, dict[str, Any]]] = []
         for row in self.store.membership_log([MIGRATED]):
             try:
                 payload = json.loads(row.payload)
@@ -783,21 +654,30 @@ class _Run:
                 continue
             for d in payload.get("roots") or ():
                 if isinstance(d, dict) and isinstance(d.get("path"), str):
-                    out[_norm(d["path"])] = d
+                    out.append((_norm(d["path"]), d))
         return out
 
     def _known_view(self, path: str) -> mb.Checkout | None:
         """The newest checkout seen at `path` on this machine."""
-        best: tuple[int, str] | None = None
-        for v in self.store.membership_rows(
-            "checkout_views", where={"machine": self.machine, "path": _norm(path)}
-        ):
-            key = (int(v["seen_order"]), str(v["checkout"]))
-            if best is None or key > best:
-                k = self.model.checkout(str(v["checkout"]))
-                if k.kind != mb.UNRESOLVED:
-                    best = key
-        return None if best is None else self.model.checkout(best[1])
+        return next(self._seen_at(path), None)
+
+    def _seen_at(self, path: str) -> Iterator[mb.Checkout]:
+        """The checkouts seen at `path` on this machine, the newest first, an
+        unresolved one passed over."""
+        orders = sorted(
+            (
+                (int(v["seen_order"]), str(v["checkout"]))
+                for v in self.store.membership_rows(
+                    "checkout_views",
+                    where={"machine": self.machine, "path": _norm(path)},
+                )
+            ),
+            reverse=True,
+        )
+        for _order, kid in orders:
+            seen = self.model.checkout(kid)
+            if seen.kind != mb.UNRESOLVED:
+                yield seen
 
     # -- probing -----------------------------------------------------------
 
@@ -1031,24 +911,59 @@ class _Run:
                 rootless.append(rec)
         order = sorted(by_root, key=lambda r: (-len(by_root[r]), r))
         probes = {r: self._probe(r, at_root=True) for r in order}
+        apart: dict[str, list[_Record]] = {}
+        besides: dict[str, str | None] = {}
         for r in order:
-            if probes[r].state == LIVE:
-                self._live_root(r, by_root[r], probes[r])
-        prior = self._prior()
+            if probes[r].state != LIVE:
+                continue
+            here, others = self._split_live(r, by_root[r], probes[r])
+            if here:
+                self._live_root(r, here, probes[r])
+                if r not in self.decided:
+                    continue
+                besides[r] = self.decided[r].project
+            elif self._known_view(r) is not None:
+                # A repository seen here before may be the one here now; one
+                # never seen is left to the session that first opens it, whose
+                # line names what was here (L2).
+                besides[r] = self._project_now(probes[r])
+            if others:
+                apart[r] = others
+        decisions = self._decisions()
+        prior = dict(decisions)
         moves = self._moves()
+        moved: dict[str, tuple[_Decision, Counter[str]]] = {}
         for r in order:
+            for group in self._groups(r, apart.get(r, ())):
+                d = self._apart_root(r, group, besides.get(r), decisions)
+                if r not in self.decided:
+                    self.decided[r] = d
+                    continue
+                end = d, Counter[str]()
+                self.apart.setdefault(r, []).append(end)
+                moved.update((rec.id, end) for rec in group)
             if r not in self.decided:
                 self._gone_root(r, by_root[r], probes[r].state, prior, moves)
         for r in order:
-            d = self.decided[r]
             for rec in by_root[r]:
+                d, n = moved.get(rec.id) or (self.decided[r], self.per_root[r])
                 self._home(rec, d.project, d.checkout, d.rule)
-                self.per_root[r][rec.table] += 1
+                n[rec.table] += 1
         for rec in rootless:
             self._rootless(rec, prior)
         self._legacy_questions(by_root)
         totals = self._totals(before, counts, seq)
-        roots = tuple(self._root_report(r) for r in order)
+        # The records told apart first, the oldest at the head: a later run
+        # reads the last decision of a root as what is there.
+        ends = [
+            end
+            for r in order
+            for end in (
+                *reversed(self.apart.get(r, ())),
+                (self.decided[r], self.per_root[r]),
+            )
+        ]
+        roots = tuple(self._report_of(d, n) for d, n in ends)
         self._event(
             MIGRATED,
             machine=self.machine,
@@ -1062,7 +977,7 @@ class _Run:
                     "checkout": d.checkout,
                     "rule": d.rule,
                 }
-                for d in (self.decided[r] for r in order)
+                for d, _n in ends
             ],
             rootless=len(self.rootless),
             proposals=[q.proposal for q in self.questions],
@@ -1084,6 +999,59 @@ class _Run:
             homes_by_rule=dict(sorted(self.homes_by_rule.items())),
             remint=tuple(dict.fromkeys(self.remint)),
         )
+
+    def _split_live(
+        self, root: str, recs: Sequence[_Record], probe: _Probe
+    ) -> tuple[list[_Record], list[_Record]]:
+        """A live root's records, and those another repository wrote at its
+        path (`_told_apart`). All of them are its own where nothing they
+        recorded can say otherwise: a folder project, or a repository whose
+        history does not answer for its own HEAD."""
+        cap = probe.capture
+        if cap is None or cap.state != location.REPO or not cap.common_dir:
+            return list(recs), []
+        keys = self._keys_of(root, recs)
+        if all(
+            key in cap.remote_keys or (key is None and not rec.strong)
+            for rec, key in zip(recs, keys, strict=True)
+        ):
+            return list(recs), []
+        asked = {sha for rec in recs for sha in rec.strong | rec.weak}
+        if cap.head:
+            asked.add(cap.head)
+        history = location.RepositoryHistory(cap.common_dir)
+        held = history.holds(sorted(asked)) if asked else set()
+        if cap.head and cap.head not in held:
+            return list(recs), []
+        own = cap.object_key[2] if cap.object_key else None
+        common = cap.common_object_key[2] if cap.common_object_key else None
+        return _told_apart(
+            recs,
+            keys,
+            cap.remote_keys,
+            held,
+            whole=not cap.shallow,
+            made=_made_at((own, common), cap.stamps),
+            placed=_made_at((own,), cap.stamps),
+        )
+
+    @staticmethod
+    def _keys_of(root: str, recs: Sequence[_Record]) -> list[str | None]:
+        """Each record's remote key, a relative remote read from `root`."""
+        by_repo: dict[str | None, str | None] = {
+            repo: location.remote_key(repo, root) or None
+            for repo in {_text(rec.origin, "repo") for rec in recs}
+        }
+        return [by_repo[_text(rec.origin, "repo")] for rec in recs]
+
+    def _groups(self, root: str, recs: Sequence[_Record]) -> list[list[_Record]]:
+        """The records told apart at `root`, by the repository each names."""
+        return _by_repository(recs, self._keys_of(root, recs)) if recs else []
+
+    def _project_now(self, probe: _Probe) -> str | None:
+        """The project of the repository a live probe found."""
+        res = self._resolve(probe.capture) if probe.capture is not None else None
+        return None if res is None or res.project is None else self._canon(res.project)
 
     def _live_root(self, root: str, recs: Sequence[_Record], probe: _Probe) -> None:
         """A live root: the ladder decides its checkout; the commits its
@@ -1162,6 +1130,62 @@ class _Run:
                 "rehome",
             )
             return
+        self.decided[root] = self._placed(root, recs, state)
+
+    def _apart_root(
+        self,
+        root: str,
+        recs: Sequence[_Record],
+        besides: str | None,
+        decisions: Sequence[tuple[str, Mapping[str, Any]]],
+    ) -> _Decision:
+        """Where the records of another repository go whose path a live one has
+        now: to the project an earlier run or a session found at the path that
+        is not the live one's (`besides`) and carries the remote they name, if
+        they name one, else where `_placed` puts them."""
+        keys = _remote_keys(recs, root)
+        remotes = self._remotes()
+
+        def theirs(project: str, checkout: Any) -> bool:
+            if project == besides:
+                return False
+            if not keys:
+                return True
+            # A checkout's own remotes too: the one a migration registers has
+            # those of its records, which another project may carry.
+            carried = set(remotes.get(project, ()))
+            if isinstance(checkout, str):
+                with contextlib.suppress(KeyError):
+                    carried.update(self.model.checkout(checkout).remotes)
+            return any(_same_name(a, b) for a in keys for b in carried)
+
+        for path, earlier in reversed(decisions):
+            if path != root or not isinstance(earlier.get("project"), str):
+                continue
+            project = self._canon(str(earlier["project"]))
+            if theirs(project, earlier.get("checkout")):
+                rule = (
+                    "view" if earlier.get("state") == LIVE else str(earlier.get("rule"))
+                )
+                checkout = earlier.get("checkout")
+                kid = checkout if isinstance(checkout, str) else None
+                return _Decision(root, REPLACED, project, kid, rule)
+        for seen in self._seen_at(root):
+            project = self._canon(seen.project)
+            if theirs(project, seen.id):
+                return _Decision(root, REPLACED, project, seen.id, "view")
+        return self._placed(root, recs, REPLACED, beneath=True)
+
+    def _placed(
+        self, root: str, recs: Sequence[_Record], state: str, *, beneath: bool = False
+    ) -> _Decision:
+        """Where the records of a root go that no earlier decision, view or
+        move places: to the one live project their commits, their name or
+        their remote name, else to one of their own (design 8.6). `beneath` is
+        `_legacy_checkout`'s."""
+        first = min((r.first for r in recs), default=self.stamp)
+        last = max((r.last for r in recs), default=self.stamp)
+        live = self._live_set()
         strong, weak = _commit_sets(recs)
         keys = _remote_keys(recs, root)
         remotes = self._remotes()
@@ -1235,8 +1259,10 @@ class _Run:
             carried = {k for ks in remotes.values() for k in ks}
             for key in sorted(keys - carried):
                 self._put("project_remote", {"project": chosen, "remote_key": key})
-        kid = self._legacy_checkout(chosen, root, rule, keys, first, last)
-        self.decided[root] = _Decision(
+        kid = self._legacy_checkout(
+            chosen, root, rule, keys, first, last, beneath=beneath
+        )
+        return _Decision(
             root,
             state,
             chosen,
@@ -1282,9 +1308,13 @@ class _Run:
         remotes: Iterable[str],
         first: str,
         last: str,
+        *,
+        beneath: bool = False,
     ) -> str:
         """A checkout no capture saw: the root's records were written in it,
-        its object is unknown, its one view is the recorded root."""
+        its object is unknown, its one view is the recorded root. `beneath`
+        puts that view below the ones the path has, which were seen there
+        since."""
         kid = self.store.next_membership_id("checkouts", "K")
         self._put(
             "checkout",
@@ -1313,6 +1343,16 @@ class _Run:
                 "unresolved_json": None,
             },
         )
+        seen = (
+            [
+                int(v["seen_order"])
+                for v in self.store.membership_rows(
+                    "checkout_views", where={"machine": self.machine, "path": path}
+                )
+            ]
+            if beneath
+            else []
+        )
         self._put(
             "checkout_view",
             {
@@ -1321,9 +1361,9 @@ class _Run:
                 "path": path,
                 "first_seen": first,
                 "last_seen": last,
-                "seen_order": self.store.next_membership_number(
-                    "checkout_views", "seen_order"
-                ),
+                "seen_order": min(seen) - 1
+                if seen
+                else self.store.next_membership_number("checkout_views", "seen_order"),
             },
         )
         self._event(
@@ -1381,7 +1421,8 @@ class _Run:
                 and isinstance(legacy, str)
             ):
                 open_by_project[legacy] = pr
-        for root, d in self.decided.items():
+        apart = [(r, d) for r, ends in self.apart.items() for d, _n in ends]
+        for root, d in [*self.decided.items(), *apart]:
             if d.rule not in ("none", "ambiguous") or root not in by_root:
                 continue
             memories, episodes = self._record_counts(d.project)
@@ -1849,10 +1890,11 @@ class _Run:
         )
 
     def _root_report(self, root: str) -> RootDecision:
-        d = self.decided[root]
-        n = self.per_root[root]
+        return self._report_of(self.decided[root], self.per_root[root])
+
+    def _report_of(self, d: _Decision, n: Counter[str]) -> RootDecision:
         return RootDecision(
-            path=root,
+            path=d.path,
             state=d.state,
             project=self._canon(d.project),
             project_name=self._name(d.project),

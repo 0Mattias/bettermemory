@@ -5,7 +5,8 @@
 //! Every effect reaches the checks as an argument: what is at the store
 //! file's path (`found`), whether its directory holds a bettermemory 8
 //! store (`holds_v8`), the manifest of a backup bundle beside it
-//! (`bundle_manifest`), the read-only open (`open`, answering an
+//! (`bundle_manifest`), whether an import from bettermemory 8 left it
+//! unfinished (`unfinished`), the read-only open (`open`, answering an
 //! [`OpenFailure`]), the reads made on the open store (`read`, answering
 //! an [`Opened`]) and the restore state (`state_finding`). The open and
 //! the reads are two seams because the reference catches what the open
@@ -583,6 +584,32 @@ fn bundle_checks(path: &Path, manifest: &Path, mut details: Vec<(PyValue, PyValu
     ]
 }
 
+/// `_unfinished_check`'s failure for a store file whose import from
+/// bettermemory 8 did not finish.
+fn unfinished_checks(path: &[u32], details: Vec<(PyValue, PyValue)>) -> Vec<Check> {
+    vec![
+        check(
+            "store",
+            Status::Fail,
+            [
+                path,
+                &cps(
+                    " is empty, and the bettermemory 8 store beside it is not imported: the \
+                     import did not finish, and no daemon starts there",
+                ),
+            ]
+            .concat(),
+            Some(cps("run `bettermemory migrate v8` to finish it")),
+            details,
+        ),
+        not_checked(
+            "key",
+            "the import did not finish",
+            "finish the import first",
+        ),
+    ]
+}
+
 /// `_key_check`: the key the open read and, when it is present, the
 /// head against the log's last row.
 fn key_check(opened: &Opened) -> Check {
@@ -695,7 +722,8 @@ fn opened_checks(path: &Path, opened: &Opened, mut details: Vec<(PyValue, PyValu
 /// `check_store`: the store file (`store`) and its key (`key`) from one
 /// read-only open. `found` answers `path.is_file()`, else
 /// `path.exists()`; `holds_v8` is `store.holds_v8_files(directory)`;
-/// `bundle_manifest` is `backup.bundle_manifest_beside(path)`; `open` is
+/// `bundle_manifest` is `backup.bundle_manifest_beside(path)`;
+/// `unfinished` is `store_unfinished.unfinished_at(path)`; `open` is
 /// `Store.open(path, read_only=True)` and `read` the reads made on what
 /// it opened (status, orphans, key, head, the log's last row and
 /// `index_report`, which becomes `ctx.index`). What the open raises
@@ -706,6 +734,7 @@ pub fn check_store<O>(
     found: impl FnOnce(&Path) -> Found,
     holds_v8: impl FnOnce(&Path) -> bool,
     bundle_manifest: impl FnOnce(&Path) -> Option<PathBuf>,
+    unfinished: impl FnOnce(&Path) -> bool,
     open: impl FnOnce(&Path) -> Result<O, OpenFailure>,
     read: impl FnOnce(O) -> Result<Opened, CheckError>,
 ) -> Result<Vec<Check>, Escaped> {
@@ -729,6 +758,9 @@ pub fn check_store<O>(
     }
     if let Some(manifest) = bundle_manifest(&path) {
         return Ok(bundle_checks(&path, &manifest, details));
+    }
+    if unfinished(&path) {
+        return Ok(unfinished_checks(&shown, details));
     }
     let store = match open(&path) {
         Ok(store) => store,

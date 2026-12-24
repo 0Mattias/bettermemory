@@ -42,8 +42,10 @@ instead, run `uv tool install bettermemory` and set
 `"command": "bettermemory"` and `"args": []` in `.mcp.json`. The hooks
 in `hooks/hooks.json` still call `uvx`.
 
-Coming from 8.x: in a terminal, update the plugin and import the old
-store, once, then restart Claude Code.
+Coming from 8.x: quit every Claude Code session, then in a terminal
+update the plugin and import the old store, once, and start Claude Code
+again. What a version 8 session writes after the import stays in the old
+files.
 
 ```sh
 claude plugin marketplace update bettermemory
@@ -54,8 +56,8 @@ uvx bettermemory@latest migrate v8
 `@latest` matters: a plain `uvx bettermemory` can run the 8.x it kept,
 which has no `migrate v8`. For a release candidate, name the plugin's
 version in its place (`uvx bettermemory==X migrate v8`). Until the
-import has run the server refuses to start beside the old files and says
-why.
+import has finished the server refuses to start beside the old files and
+says why; one that was stopped is finished by running it again.
 
 ## Verify
 

@@ -8,9 +8,11 @@
 //! prefetch, the resolutions and the live root (804-976, 1088-1119),
 //! over the machine and the ladder taken as traits; unit 3a (`roots`):
 //! the gone roots, the mints, the legacy checkouts and the prior views
-//! (1121-1368). The steps of `run`, the legacy questions and the entry
+//! (1121-1368); `apart`: the records of a repository whose path another
+//! one has now. The steps of `run`, the legacy questions and the entry
 //! points are left for later units.
 
+pub mod apart;
 pub mod helpers;
 pub mod leaves;
 pub mod probe;
@@ -23,8 +25,8 @@ pub use helpers::{
     basename, basename_on, id_order, json_list, origin, repository_name, shas, text, HOST_NT,
 };
 pub use leaves::{
-    commit_sets, held_anywhere, held_counts, move_targets, remote_keys, Decision, Holders, Live,
-    Probe, Record,
+    by_repository, commit_sets, held_anywhere, held_counts, made_at, move_targets, remote_keys,
+    same_name, told_apart, Decision, Here, Holders, Live, Probe, Record,
 };
 pub use probe::{
     read_probe, Found, History, MigrationHistory, MigrationLadder, MigrationMachine, Plan,

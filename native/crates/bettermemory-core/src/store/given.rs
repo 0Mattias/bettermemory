@@ -11,7 +11,7 @@ use rusqlite::{Connection, OptionalExtension};
 use super::paired;
 use super::record_reads::{get_memory, ReadError};
 use super::tombstone_reads::{get_tombstone, tombstone_links};
-use super::tracked::{kept, outside_labels, read_failed, version_rows, Kept};
+use super::tracked::{kept, outside_labels, read_failed, version_rows, Kept, Labels};
 use super::writers::RecordWriteError;
 use crate::pyvalue::PyValue;
 use crate::sync::content::{self, Outside, Record};
@@ -49,6 +49,14 @@ pub fn heads(conn: &Connection) -> rusqlite::Result<BTreeMap<String, String>> {
     Ok(rows.into_iter().filter_map(of).collect())
 }
 
+/// Does the store know `version` of the memory `id`: is it the one that
+/// stands, or one that was made knowing it?
+pub fn knows(conn: &Connection, id: &str, version: &str) -> Result<bool, RecordWriteError> {
+    let rows = version_rows(conn, Some(id))?;
+    let kept = rows.get(id).and_then(|rows| kept(id, rows).ok());
+    Ok(kept.is_some_and(|kept| kept.rows.history().holds(version)))
+}
+
 /// A memory of the store as it stands.
 #[derive(Clone, Debug)]
 pub(super) struct Held {
@@ -62,6 +70,16 @@ pub(super) struct Held {
 pub(super) fn held(
     conn: &Connection,
     id: &str,
+) -> Result<Option<Result<Held, String>>, RecordWriteError> {
+    held_with(conn, id, None)
+}
+
+/// The same, with the `labels` of all memories where they were read before:
+/// each time that is a pass over all there are.
+pub(super) fn held_with(
+    conn: &Connection,
+    id: &str,
+    labels: Option<&Labels>,
 ) -> Result<Option<Result<Held, String>>, RecordWriteError> {
     let is_in = |table: &str| {
         conn.prepare_cached(&format!("SELECT 1 FROM {table} WHERE id = ?"))?
@@ -78,7 +96,10 @@ pub(super) fn held(
     } else {
         return Ok(None);
     };
-    let outside = outside_labels(conn, Some(id))?.remove(id);
+    let outside = match labels {
+        Some(labels) => labels.get(id).cloned(),
+        None => outside_labels(conn, Some(id))?.remove(id),
+    };
     let outside = outside.map(|label| label.of_body(&record.fields().body));
     let kept = match version_rows(conn, Some(id))?.get(id) {
         Some(rows) => match kept(id, rows) {

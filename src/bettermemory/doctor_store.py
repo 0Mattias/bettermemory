@@ -175,6 +175,28 @@ def _bundle_check(path: Path, details: dict[str, Any]) -> list[Check] | None:
     ]
 
 
+def _unfinished_check(path: Path, details: dict[str, Any]) -> list[Check] | None:
+    """The `store` failure for a store file whose import from bettermemory 8
+    was stopped before it committed (`store_unfinished.unfinished_at`), or
+    None: every owner's open refuses it while the 8.x files wait beside it,
+    and the migration finishes it."""
+    from .store_unfinished import unfinished_at
+
+    if not unfinished_at(path):
+        return None
+    return [
+        Check(
+            "store",
+            FAIL,
+            f"{path} is empty, and the bettermemory 8 store beside it is not "
+            "imported: the import did not finish, and no daemon starts there",
+            "run `bettermemory migrate v8` to finish it",
+            details,
+        ),
+        _not_checked("key", "the import did not finish", "finish the import first"),
+    ]
+
+
 def check_restore(ctx: _Context) -> Check:
     """A restore that did not finish (fail) or one running (warn): either
     refuses every writing open of the store, which the store check's
@@ -296,6 +318,9 @@ def check_store(ctx: _Context) -> list[Check]:
     bundle = _bundle_check(path, details)
     if bundle is not None:
         return bundle
+    unfinished = _unfinished_check(path, details)
+    if unfinished is not None:
+        return unfinished
     try:
         # A reader's open: it waits a moment for a restore that holds the
         # store and is refused while one runs, and holds every restore off

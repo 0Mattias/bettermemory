@@ -80,6 +80,46 @@ fn is(value: &[u32], word: &str) -> bool {
     value.iter().copied().eq(word.chars().map(u32::from))
 }
 
+/// `_remote_keys(recs, root)` over the machine's file system.
+pub(super) fn keys_of<F: Fs + ?Sized, E>(
+    at: &Gone<'_, F, E>,
+    recs: &[Record],
+    root: &[u32],
+) -> Result2<BTreeSet<PyStr>, E> {
+    remote_keys(at.fs, at.flavour, at.cwd, recs, root).map_err(|e| match e {
+        Unresolved::Raised(e) => raised(e.name()),
+        Unresolved::NotPorted => declined("a local remote key under the Windows flavour"),
+    })
+}
+
+/// The decision an earlier run's `earlier` gives again, its project already
+/// canonical: its checkout and rule; a root live then is a recorded view of
+/// its checkout now.
+pub(super) fn earlier_decision<E>(
+    root: &[u32],
+    state: &[u32],
+    project: PyStr,
+    earlier: &PyValue,
+) -> Result2<Decision, E> {
+    let rule = if earlier.get("state") == Some(&PyValue::str(LIVE)) {
+        cps("view")
+    } else {
+        py_str_limited(earlier.get("rule").unwrap_or(&PyValue::None))
+            .map_err(|e| raised(e.name()))?
+    };
+    let checkout = match earlier.get("checkout") {
+        Some(PyValue::Str(k)) => Some(k.clone()),
+        _ => None,
+    };
+    Ok(Decision::new(
+        root.to_vec(),
+        state.to_vec(),
+        project,
+        checkout,
+        rule,
+    ))
+}
+
 impl<S: MembershipStore> Run<S> {
     /// `_gone_root(root, recs, state, prior, moves)`: `decided[root]`
     /// set by the first rule that holds, the rows of a re-home, a mint and
@@ -102,20 +142,8 @@ impl<S: MembershipStore> Run<S> {
         };
         if let Some(earlier) = prior.get(&root.to_vec()) {
             if let Some(PyValue::Str(project)) = earlier.get("project") {
-                // Decided by an earlier run: its checkout and rule; a root
-                // live then is a recorded view of its checkout now.
-                let rule = if earlier.get("state") == Some(&PyValue::str(LIVE)) {
-                    cps("view")
-                } else {
-                    py_str_limited(earlier.get("rule").unwrap_or(&PyValue::None))
-                        .map_err(|e| raised(e.name()))?
-                };
-                let checkout = match earlier.get("checkout") {
-                    Some(PyValue::Str(k)) => Some(k.clone()),
-                    _ => None,
-                };
                 let project = self.canon(project)?;
-                let d = Decision::new(root.to_vec(), state.to_vec(), project, checkout, rule);
+                let d = earlier_decision(root, state, project, earlier)?;
                 decide(self, d);
                 return Ok(());
             }
@@ -158,11 +186,34 @@ impl<S: MembershipStore> Run<S> {
             decide(self, d);
             return Ok(());
         }
+        let d = self.placed(at, root, recs, state, false)?;
+        decide(self, d);
+        Ok(())
+    }
+
+    /// `_placed(root, recs, state, beneath=beneath)`: the decision of a root
+    /// that no earlier decision, view or move places: lineage, citation under
+    /// the same name or a remote, else a project minted for it, with the
+    /// legacy checkout every one of these ends in.
+    #[allow(clippy::too_many_lines)]
+    pub(super) fn placed<F: Fs + ?Sized>(
+        &mut self,
+        at: &Gone<'_, F, S::Error>,
+        root: &[u32],
+        recs: &[Record],
+        state: &[u32],
+        beneath: bool,
+    ) -> Result2<Decision, S::Error> {
+        let first = recs.iter().map(|r| &r.first).min().unwrap_or(&self.stamp);
+        let last = recs.iter().map(|r| &r.last).max().unwrap_or(&self.stamp);
+        let (first, last) = (first.clone(), last.clone());
+        let live: Vec<Live<S::Error>> = self
+            .live_set(at.board, at.machine)?
+            .iter()
+            .map(|(_, x)| x.clone())
+            .collect();
         let (strong, weak) = commit_sets(recs);
-        let keys = remote_keys(at.fs, at.flavour, at.cwd, recs, root).map_err(|e| match e {
-            Unresolved::Raised(e) => raised(e.name()),
-            Unresolved::NotPorted => declined("a local remote key under the Windows flavour"),
-        })?;
+        let keys = keys_of(at, recs, root)?;
         let remotes = self.remotes()?;
         let by_strong = self.holders(&live, &strong)?;
         let by_weak = self.holders(&live, &weak)?;
@@ -242,15 +293,14 @@ impl<S: MembershipStore> Run<S> {
                 pid
             }
         };
-        let kid = self.legacy_checkout(&chosen, root, &rule, &keys, &first, &last)?;
+        let kid = self.legacy_checkout(&chosen, root, &rule, &keys, &first, &last, beneath)?;
         let mut d = Decision::new(root.to_vec(), state.to_vec(), chosen, Some(kid), rule);
         d.recorded = (strong.len() + weak.len()) as i64;
         if is(&d.rule, "none") || is(&d.rule, "ambiguous") {
             d.held = held;
         }
         d.asks = asks;
-        decide(self, d);
-        Ok(())
+        Ok(d)
     }
 
     /// `holders(commits)`: `{project: {live checkout: the commits it
@@ -320,8 +370,10 @@ impl<S: MembershipStore> Run<S> {
 
     /// `_legacy_checkout(project, path, rule, remotes, first, last)`: a
     /// primary checkout no capture saw, its one view the recorded root
-    /// (`seen_order` the next number), registered under
-    /// `migration:`+rule; its id.
+    /// (`seen_order` the next number, or with `beneath` one below the views
+    /// the path has on this machine), registered under `migration:`+rule;
+    /// its id.
+    #[allow(clippy::too_many_arguments)]
     pub fn legacy_checkout(
         &mut self,
         project: &[u32],
@@ -330,6 +382,7 @@ impl<S: MembershipStore> Run<S> {
         remotes: &BTreeSet<PyStr>,
         first: &[u32],
         last: &[u32],
+        beneath: bool,
     ) -> Result2<PyStr, S::Error> {
         let kid = self
             .model
@@ -365,11 +418,21 @@ impl<S: MembershipStore> Run<S> {
             ("unresolved_json", PyValue::None),
         ]);
         self.put("checkout", &row)?;
-        let order = self
-            .model
-            .store()
-            .next_membership_number("checkout_views", "seen_order")
-            .map_err(Error::Store)?;
+        let least = if beneath {
+            self.least_order_at(path)?
+        } else {
+            None
+        };
+        let order = match least {
+            Some(order) => order
+                .checked_sub(1)
+                .ok_or_else(|| declined("an int past 64 bits"))?,
+            None => self
+                .model
+                .store()
+                .next_membership_number("checkout_views", "seen_order")
+                .map_err(Error::Store)?,
+        };
         let view = dict(vec![
             ("checkout", s(&kid)),
             ("machine", machine.clone()),

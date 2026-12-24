@@ -64,6 +64,7 @@ fn store_with(o: Opened) -> Vec<bettermemory_core::doctor_model::Check> {
         |_| Found::File,
         |_| false,
         |_| None,
+        |_| false,
         |_| Ok(()),
         |()| -> Result<Opened, CheckError> { Ok(o) },
     )
@@ -80,6 +81,7 @@ fn refused_with(why: String) -> Vec<bettermemory_core::doctor_model::Check> {
         |_| Found::File,
         |_| false,
         |_| None,
+        |_| false,
         |_| -> Result<(), OpenFailure> {
             Err(OpenFailure::Refused {
                 why,

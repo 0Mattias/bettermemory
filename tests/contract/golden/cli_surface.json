@@ -358,8 +358,8 @@
     "migrate",
     "v8"
    ],
-   "description": "Read a v8 store directory (memories, tombstones, episodes, every event shard and archive, conflicts, the ingest watermark) into a bettermemory 9 store, one SQLite file. The directory is never written. Idempotent: a re-run imports what is new and reports the rest as present. Pending writes and proposals are dropped with a count; sidecars with no place in the store are left with a count; unknown files are named.",
-   "help": "Read a v8 store directory (memories, tombstones, episodes, every event shard and archive, conflicts, the ingest watermark) into a bettermemory 9 store, one SQLite file. The directory is never written. Idempotent: a re-run imports what is new and reports the rest as present. Pending writes and proposals are dropped with a count; sidecars with no place in the store are left with a count; unknown files are named."
+   "description": "Read a v8 store directory (memories, tombstones, episodes, every event shard and archive, conflicts, the ingest watermark) into a bettermemory 9 store, one SQLite file. The directory is never written. Close every version 8 session first. A run that was stopped is finished by running it again; a re-run imports what is new and names what 8.x changed since. Pending writes and proposals are dropped with a count; sidecars with no place in the store are left with a count; unknown files are named.",
+   "help": "Read a v8 store directory (memories, tombstones, episodes, every event shard and archive, conflicts, the ingest watermark) into a bettermemory 9 store, one SQLite file. The directory is never written. Close every version 8 session first. A run that was stopped is finished by running it again; a re-run imports what is new and names what 8.x changed since. Pending writes and proposals are dropped with a count; sidecars with no place in the store are left with a count; unknown files are named."
   },
   {
    "arguments": [

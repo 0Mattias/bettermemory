@@ -266,8 +266,10 @@ has the rollout, and SECURITY.md what the file does and does not bind.
 
 The 9.0 store is one SQLite file, `memory.sqlite`, in the store
 directory, and it is not created from an 8.x directory automatically.
-Update bettermemory first, since 8.x has no `migrate v8`, then run the
-migration once:
+Update bettermemory first, since 8.x has no `migrate v8`. Then close
+every session that uses bettermemory, in every client, and run the
+migration once: a version 8 session left open goes on writing to the 8.x
+files, where version 9 does not read.
 
 ```sh
 uv tool upgrade bettermemory        # or pipx upgrade / pip install -U
@@ -297,6 +299,46 @@ bettermemory==9.0.0rcN migrate v8`.
 lines that still hold the value 8.x wrote and leaves a line you changed,
 which keeps its warning. `--from DIR` imports a directory and leaves
 `config.toml` alone.
+
+What the report can say beyond its counts:
+
+- **`skipped`**: a file 8.x left damaged, or a record the store cannot
+  hold, named with its reason. Everything else came over. Mend the file
+  and run the migration again, or leave it.
+- **`settled`**: a memory 8.x held as active and removed at once, because
+  it was stopped between the two, or one in two files. The line says which
+  one counts.
+- **`changed`**: on a later run, a memory a version 8 session edited,
+  removed or restored after the import. Version 9 keeps its own copy and
+  changes nothing: the two may both have been used since. Read the file the
+  line names and make the change in version 9 if you want it.
+
+A migration that was stopped (a closed terminal, a full disk) leaves no
+store behind and the 8.x files as they were: run it again. A dry run makes
+the same report as the run.
+
+If you deleted or moved a repository and put another one at the same path,
+the first one's memories do not go to the second: they stay a project of
+their own, which the old repository joins again when you open it where it
+is now. The memories are told apart by the remote and the commits they
+recorded, and by whether the repository there now is older than they are:
+one renamed since keeps its memories. A memory that recorded neither goes
+with its neighbours in time.
+
+Two cases the records cannot tell, each with its way back:
+
+- **A repository that was renamed and cloned again.** If it holds none of
+  the commits its old memories recorded, they become a second project at
+  the same folder. `bettermemory project list` shows both. In the
+  repository's folder, run `bettermemory project join P002` with the old
+  project's id: the two are one from then on, and every memory of both is
+  found there.
+- **An older repository moved to where another one was.** If it was made
+  before every memory the other one left there, those memories go to it.
+  Open a session once in the other repository where it is now, so that
+  `bettermemory project list` shows it, and move each memory that is its
+  own: `bettermemory memory move MEMORY_ID --project P002`, with that
+  project's id.
 
 The 8.x files are never written; `bettermemory export --mirror DIR`
 writes the store back out as an 8.x directory whenever you want one.
@@ -357,8 +399,9 @@ its fix.
   not load. `bettermemory config check` names the file and the line.
 - **The server refuses to start, naming `bettermemory migrate v8`**: the
   store directory holds an 8.x store (memory files, event shards or a
-  tombstone directory) and no `memory.sqlite`. Run the migration once
-  (section 6); the 8.x files are left as they are.
+  tombstone directory) and no `memory.sqlite`, or one whose import did not
+  finish. Run the migration (section 6), again if it was stopped; the 8.x
+  files are left as they are.
 - **`invalid choice: 'v8'`**: the bettermemory that ran is an 8.x one.
   Update it first (section 6).
 - **The daemon's log says the store was opened without its key**: this

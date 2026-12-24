@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use bettermemory_core::capture::location::Location;
-use bettermemory_core::capture::{Capture, Kind, State};
+use bettermemory_core::capture::{Capture, Kind, Stamp, State};
 use bettermemory_core::fsdata::PyErr;
 use bettermemory_core::gitfile_rule::probe::{Errno, Raised as StatError};
 use bettermemory_core::membership::{Error, Membership, Result2};
@@ -94,6 +94,29 @@ pub fn capture_of(spec: &Value, path: &str) -> Capture {
     });
     cap.root = spec["root"].as_str().map(cps);
     cap.common_dir = spec["common"].as_str().map(cps);
+    cap.head = spec["head"].as_str().map(cps);
+    let remotes = spec["remotes"].as_array().into_iter().flatten();
+    cap.remote_keys = remotes.map(|k| cps(k.as_str().expect("a key"))).collect();
+    let number = |v: &Value| v.as_i64().expect("a number").to_string();
+    let key = |name: &str| {
+        let parts = spec[name].as_array()?;
+        let part = |i: usize| parts[i].as_str().map(cps);
+        Some((
+            part(0).expect("a device"),
+            part(1).expect("an inode"),
+            part(2),
+        ))
+    };
+    cap.object_key = key("key");
+    cap.common_object_key = key("ckey");
+    let stamps = spec["stamps"].as_array().into_iter().flatten();
+    cap.stamps = stamps
+        .map(|x| Stamp {
+            name: cps(x[0].as_str().expect("a name")),
+            numbers: [number(&x[1]), number(&x[2]), number(&x[3]), number(&x[4])],
+        })
+        .collect();
+    cap.shallow = spec["shallow"].as_bool().unwrap_or(false);
     cap.evicted = spec["ev"].as_bool().unwrap_or(false);
     cap.token_status = cps(spec["ts"].as_str().unwrap_or("n/a"));
     cap

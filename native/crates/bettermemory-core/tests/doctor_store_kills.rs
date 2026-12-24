@@ -126,6 +126,7 @@ fn run(
         |_| Found::File,
         |_| false,
         |_| None,
+        |_| false,
         |_| failure.map_or(Ok(()), Err),
         read,
     )
@@ -235,6 +236,7 @@ fn a_raise_after_the_open_escapes_and_sets_no_index() {
         |_| Found::File,
         |_| false,
         |_| None,
+        |_| false,
         |_| Ok(()),
         |()| {
             Err(CheckError::Sqlite(rusqlite::Error::SqliteFailure(
@@ -251,6 +253,7 @@ fn a_raise_after_the_open_escapes_and_sets_no_index() {
         |_| Found::File,
         |_| false,
         |_| None,
+        |_| false,
         |_| Ok(()),
         |()| Ok(opened()),
     )
@@ -298,6 +301,7 @@ fn a_bundle_file_is_never_opened() {
         |_| Found::File,
         |_| false,
         |p| Some(p.with_file_name("manifest.json")),
+        |_| panic!("a bundle's file was looked into"),
         |_| -> Result<(), OpenFailure> { panic!("a bundle's file was opened") },
         |()| -> Result<Opened, CheckError> { panic!("read") },
     )
@@ -633,6 +637,7 @@ fn a_later_store_under_an_undecodable_path_keeps_the_byte_one_character() {
         |_| Found::File,
         |_| false,
         |_| None,
+        |_| false,
         |p| -> Result<(), OpenFailure> {
             Err(OpenFailure::from(
                 StoreError::Admission(refusal),
