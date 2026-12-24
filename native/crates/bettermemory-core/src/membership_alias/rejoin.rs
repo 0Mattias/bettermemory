@@ -19,6 +19,7 @@ use crate::membership::{column, key_error, str_of, Membership, MembershipStore, 
 use crate::membership_lines::{line_alias_held, line_alias_joined};
 use crate::membership_records::records::{Checkout, HistoryReader, Proposal, OPEN};
 use crate::pyvalue::{PyStr, PyValue};
+use crate::store::projects::is_sync_name;
 use crate::unicode::{cps, lower};
 
 /// What `_target` answers with Q: the questions holding the join, each
@@ -313,11 +314,10 @@ impl<S: AliasLog> Membership<S> {
         }
         let mut members: BTreeSet<PyStr> = self.members(pid)?.into_iter().collect();
         members.extend(self.members(&q)?);
-        if !self
-            .read("project_files", &column_in("project", &members))?
-            .is_empty()
-        {
-            return Ok(None);
+        for r in self.read("project_files", &column_in("project", &members))? {
+            if !is_sync_name(&str_of(column(&r, "file_id")?)?) {
+                return Ok(None);
+            }
         }
         let clones = self.alias_clones(k, pid, &held, aliases)?;
         if self.declared(pid, &q, &clones, &full)? {

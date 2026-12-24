@@ -27,7 +27,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from .events import _event_id_items
-from .store import IMPORTED, LOCAL, Store
+from .store import IMPORTED, LOCAL, SYNCED, Store
 from .time_utils import parse_event_ts
 from .transcript import CompactMarker
 
@@ -53,10 +53,12 @@ RULE = "rs-v9"
 DEFAULT_HARNESS = "claude-code"
 
 # The provenance labels either surface delivers: records that entered
-# through this store's own paths. A synced record carries a stamp this
-# host may never have made and an unaccounted one a pointer that fails;
-# neither is a pointer worth handing a model unasked.
-_DELIVERED_PROVENANCE: frozenset[str] = frozenset({LOCAL, IMPORTED})
+# through this store's own paths. A synced record is one of them: the
+# store takes it only when a device on its owner's own list signed it, so
+# a rule written on one device holds on the others. Its line says
+# `synced`. An unaccounted record's pointer into the log fails, and it is
+# not worth handing a model unasked.
+_DELIVERED_PROVENANCE: frozenset[str] = frozenset({LOCAL, IMPORTED, SYNCED})
 
 # The one summary length both surfaces print: the body, whitespace
 # collapsed, cut with an ellipsis.

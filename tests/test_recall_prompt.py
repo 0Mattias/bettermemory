@@ -436,11 +436,21 @@ def test_a_global_naming_another_project_or_none_is_held(world: PromptWorld) -> 
     }
 
 
-def test_provenance_other_than_local_or_imported_is_held(world: PromptWorld) -> None:
+def test_a_memory_of_another_device_is_delivered(world: PromptWorld) -> None:
+    pulled = world.write(provenance="synced")
+    result = world.recall()
+    assert result.ids == (pulled.id,)
+    assert "[provenance: synced]" in result.stdout
+
+
+def test_an_unaccounted_memory_is_held(world: PromptWorld) -> None:
     mine = world.write()
-    pulled = world.write(f"{BODY} pulled", provenance="synced")
+    planted = world.write(f"{BODY} planted")
+    world.store.conn.execute(
+        "UPDATE memories SET log_mac = NULL WHERE id = ?", (planted.id,)
+    )
     assert world.recall().ids == (mine.id,)
-    assert _suppressed(world) == {pulled.id: "provenance"}
+    assert _suppressed(world) == {planted.id: "provenance"}
 
 
 def test_a_store_without_its_key_delivers_nothing(

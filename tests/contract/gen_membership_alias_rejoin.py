@@ -407,6 +407,16 @@ def _refusal_cases() -> list[dict[str, Any]]:
             ),
         ),
         _case(
+            "joined: only another device's names on the two",
+            [_rejoin()],
+            tables=_world(
+                project_files=[
+                    {"file_id": "sync:a:1", "project": "P1"},
+                    {"file_id": "heard:b:1", "project": "P2"},
+                ],
+            ),
+        ),
+        _case(
             "refused: a declaration at a twin clone",
             [_rejoin()],
             tables=_world(

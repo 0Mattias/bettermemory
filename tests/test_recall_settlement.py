@@ -126,13 +126,16 @@ def test_an_empty_pool_is_held_as_no_signal(world: PromptWorld) -> None:
 
 
 def test_every_hit_held_names_each_hold(world: PromptWorld) -> None:
-    pulled = world.write(f"{BODY} pulled", provenance="synced")
+    planted = world.write(f"{BODY} planted")
+    world.store.conn.execute(
+        "UPDATE memories SET log_mac = NULL WHERE id = ?", (planted.id,)
+    )
     elsewhere = world.write(f"{BODY} globally", origin=None, scopes=["tools"])
     assert world.recall().stdout == ""
     (row,) = _held(world)
     assert row["cause"] == "every_hit_held"
     reasons = {entry["id"]: entry["reason"] for entry in row["held"]}
-    assert reasons == {pulled.id: "provenance", elsewhere.id: "other_project"}
+    assert reasons == {planted.id: "provenance", elsewhere.id: "other_project"}
     assert [hit["id"] for hit in row["top_hits"]] == [
         entry["id"] for entry in row["held"]
     ]

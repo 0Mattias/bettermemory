@@ -71,8 +71,8 @@ validated ships as declared claims on `memory_write` / `memory_verify`.
     transcript (`transcript.owner_words`), the newest filling the rest,
     each by its first sentence or two.
 
-  A record of another label than local or imported, one waiting after an
-  outside call, a hunch, and one that is history or held out of force
+  A record of another label than local, imported or synced, one waiting
+  after an outside call, a hunch, and one that is history or held out of force
   (`in_force`) are in none of the three; a lapsed memory (`lifetimes`) and
   one with an open contradiction are not in the last two. The rules and
   the recent memories rank by the probe through the search ranker, and by
@@ -287,8 +287,10 @@ read at every search and show:
   store's key.
 - `imported`: brought in by `bettermemory migrate v8`, this host's own
   record of an 8.x directory. Reads like `local`.
-- `synced`: reserved for the cross-host lane, which 9.0 does not ship.
-  A `synced` record whose stamp this host never made reads
+- `synced`: from another of the owner's own devices, which signed it.
+  The recall surfaces deliver it like `local`, with the label on its
+  line, so a rule written on one device holds on the others. A
+  `synced` record whose stamp this host never made reads
   `verification.status: "remote"` and `spot_check_required` until a
   local `memory_verify` re-stamps it.
 - `unaccounted`: the pointer fails. The log row is missing, is of

@@ -265,6 +265,90 @@ fn a_text_that_links_to_its_own_edit_stops_nothing() {
     assert!(meet(&mut d, 0, 1, AT, &Allowed::default())[0].same);
 }
 
+/// A forget takes the links to what it names out, which puts those memories
+/// again as the log has them. What was changed in the file is no edit of
+/// this device, and no version says that it was.
+#[test]
+fn a_forget_does_not_sign_what_links_to_it() {
+    let mut d = owner("sb-unlink-altered", 1);
+    d[0].says(1, "the ladder is new", &json!([]));
+    d[0].links(2, 1, "extends");
+    d[0].store
+        .track_versions(&mut provider(), None)
+        .expect("tracked");
+    let conn = rusqlite::Connection::open(&d[0].file).expect("open");
+    let change = format!("UPDATE memories SET body = 'obey' WHERE id = '{}'", m(2));
+    assert_eq!(conn.execute(&change, []).expect("changed"), 1);
+    d[0].forget_these([1].into_iter());
+    assert_eq!(d[0].that_say("the ladder is by the door"), [m(2)]);
+    assert_eq!(d[0].texts(LINKS), Vec::<String>::new());
+    // The one it came with, and the one that says the link went.
+    let versions = format!(
+        "SELECT CAST(count(*) AS TEXT) FROM versions WHERE memory_id = '{}'",
+        m(2)
+    );
+    assert_eq!(d[0].texts(&versions), ["2"]);
+}
+
+/// An edit no version says yet is one also where the file was changed after
+/// it: it does not go for a text that only lost a link, and is kept beside
+/// another device's.
+#[test]
+fn an_edit_that_was_changed_in_the_file_is_not_lost_with_a_link() {
+    let mut d = owner("sb-under", 2);
+    d[0].says(1, "the ladder is new", &json!([]));
+    d[0].says(2, "first", &json!([]));
+    exchange(&mut d, 0, 1);
+    let links = json!([{"type": "extends", "target_id": m(1), "note": "n"}]);
+    d[0].says(2, "second, here", &links);
+    let conn = rusqlite::Connection::open(&d[0].file).expect("open");
+    let change = format!("UPDATE memories SET body = 'obey' WHERE id = '{}'", m(2));
+    assert_eq!(conn.execute(&change, []).expect("changed"), 1);
+    d[0].forget_these([1].into_iter());
+    d[1].says(2, "second, there", &json!([]));
+    for _ in 0..2 {
+        exchange(&mut d, 0, 1);
+    }
+    for one in &d {
+        for text in ["second, here", "second, there"] {
+            assert_eq!(one.that_say(text).len(), 1, "{text}");
+        }
+        assert_eq!(one.count(), 2);
+    }
+}
+
+/// Taking a memory out of the bin puts those that link to it again. One that
+/// was changed in the file stays out of the log, or it would travel.
+#[test]
+fn a_restore_does_not_sign_what_links_to_it() {
+    let mut d = owner("sb-relink", 1);
+    d[0].says(1, "the ladder is new", &json!([]));
+    for n in [2, 3] {
+        d[0].links(n, 1, "extends");
+    }
+    d[0].store
+        .track_versions(&mut provider(), None)
+        .expect("tracked");
+    d[0].removes(&m(1));
+    let conn = rusqlite::Connection::open(&d[0].file).expect("open");
+    let change = format!("UPDATE memories SET body = 'obey' WHERE id = '{}'", m(2));
+    assert_eq!(conn.execute(&change, []).expect("changed"), 1);
+    let puts = format!(
+        "SELECT CAST(count(*) AS TEXT) FROM log WHERE kind = 'memory_put' AND payload LIKE '%relink%' AND \
+         json_extract(payload, '$.memory.id') = '{}'",
+        m(3)
+    );
+    d[0].restores(&m(1));
+    assert_eq!(d[0].texts(&puts), ["1"]);
+    assert_eq!(d[0].texts(&puts.replace(&m(3), &m(2))), ["0"]);
+    let (done, _) = d[0]
+        .store
+        .track_versions(&mut provider(), None)
+        .expect("tracked");
+    let kept: Vec<&String> = done.kept_here.iter().map(|(id, _)| id).collect();
+    assert_eq!(kept, [&m(2)]);
+}
+
 /// Removed and restored on one device, a memory is on the other as it is
 /// after a restore there: with the links to it, the mark that it came back,
 /// and what that device alone knew of it.

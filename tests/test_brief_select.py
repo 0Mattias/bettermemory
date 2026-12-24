@@ -331,10 +331,10 @@ def test_a_rule_that_waits_after_an_outside_call_is_not_shown(session: Session) 
     assert session.shown() == {bt.VALUES_LABEL: ["release: The confirmed status."]}
 
 
-def test_a_synced_rule_is_not_shown(session: Session) -> None:
+def test_a_rule_from_another_device_is_shown(session: Session) -> None:
     rule = session.put("Ruling: from another machine.")
     session.store.put_memory(rule, provenance="synced")
-    assert session.start().stdout == ""
+    assert session.shown() == {bt.RULES_LABEL: ["Ruling: from another machine."]}
 
 
 def test_a_repeated_rule_comes_first_and_says_so(session: Session) -> None:
