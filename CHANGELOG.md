@@ -122,17 +122,22 @@ default behaviour moves.
 
 #### Changed
 
-- **An argument a call has no use for is refused.**
+- **An argument a call has no use for is named, not dropped.**
   `memory_admin(action="conflicts", pair_id=..., verdict=...)` listed the
   queue and dropped the verdict without a word, because the pair goes in
-  `id`; `memory_search(limit=3)` ignored the limit the same way. One rule
-  now covers the nine tools: a name the tool does not have, and on
-  `memory_admin` and `episode` one the action does not take, is refused
-  with the arguments the call takes, and nothing is done. A verdict or a
-  note with no `id` is refused too. An empty value still passes, on
-  `memory_admin(action="conflicts", id="", verdict="")` as well, since
-  some clients send every argument. (`handlers/_arguments.py`,
-  `builder.py`; the native server does not validate calls yet.
+  `id`; `memory_search(limit=3)` ignored the limit the same way.
+  `memory_write`, `memory_update`, `memory_remove` and `memory_admin` now
+  refuse a call with a name they do not have, list the arguments it takes
+  and do nothing: there, a call done without what was meant changes or
+  removes the wrong thing. The five other tools do the call as before and
+  add a note that says which name was left out and what the tool takes. A
+  refusal there would cost more than it saves: some clients put an argument
+  of their own on every call and would lose every search. On `memory_admin`
+  and `episode` an argument that the action does not take is refused, and
+  so is a verdict or a note with no `id`. An empty value still passes, on
+  `memory_admin(action="conflicts", id="", verdict="")` as well, since some
+  clients send every argument. (`handlers/_arguments.py`, `builder.py`; the
+  native server does not validate calls yet.
   `tests/test_unknown_arguments.py`)
 - **A forget says it is final.** `memory_remove`'s reply carries a `note`:
   the text is gone, nothing restores it, and `restorable=True` with a

@@ -32,11 +32,13 @@ import build_server``) keeps working without churn.
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import CallToolResult, TextContent
 
 from ._handlers import (
     DESC_EPISODE,
@@ -56,7 +58,7 @@ from ._response import ResponseBuilder
 from .config import Config, load_config
 from .control_tokens import defang_control_tokens
 from .events import Recorder
-from .handlers._arguments import unknown_arguments
+from .handlers._arguments import REFUSE_UNKNOWN, unknown_arguments
 from .handlers.admin import ADMIN_ARGUMENTS
 from .handlers.episode import EPISODE_ARGUMENTS
 from .session import (
@@ -107,31 +109,40 @@ class _Served(MCPServer[Any]):
     async def call_tool(
         self, name: str, arguments: dict[str, Any], *args: Any, **kwargs: Any
     ) -> Any:
+        unknown = self._unknown(name, arguments)
         try:
-            self._refuse_unknown(name, arguments)
-            return await super().call_tool(name, arguments, *args, **kwargs)
+            if unknown is not None and name in REFUSE_UNKNOWN:
+                raise ToolError(f"Error executing tool {name}: {unknown}")
+            result = await super().call_tool(name, arguments, *args, **kwargs)
         except ToolError as exc:
-            named = defang_control_tokens(str(exc))
+            text = str(exc)
+            if unknown is not None and unknown not in text:
+                # The missing argument is often the unknown one's right name.
+                text = f"{text}\n{unknown}"
+            named = defang_control_tokens(text)
             if named != str(exc):
                 exc.args = (named,)
             raise
+        if unknown is not None and isinstance(result, CallToolResult):
+            # In the text an agent reads; the structured result keeps its shape.
+            note = json.dumps({"note": defang_control_tokens(unknown)}, indent=2)
+            result.content.append(TextContent(type="text", text=note))
+        return result
 
-    def _refuse_unknown(self, name: str, arguments: dict[str, Any]) -> None:
-        """Refuse a call that names an argument the tool does not have. The
-        SDK's validation drops one in silence, and the call then reads as
-        done (`handlers/_arguments.py`)."""
+    def _unknown(self, name: str, arguments: dict[str, Any]) -> str | None:
+        """What to say of a call that names an argument the tool does not
+        have. The SDK's validation drops one in silence, and the call then
+        reads as done (`handlers/_arguments.py`)."""
         tool = self._tool_manager.get_tool(name)
         if tool is None:
-            return
-        refusal = unknown_arguments(
+            return None
+        return unknown_arguments(
             name,
             arguments,
             list(tool.fn_metadata.arg_model.model_fields),
             action=arguments.get("action"),
             actions=_ACTION_ARGUMENTS.get(name),
         )
-        if refusal is not None:
-            raise ToolError(f"Error executing tool {name}: {refusal}")
 
 
 def build_server(
