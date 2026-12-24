@@ -78,7 +78,8 @@ def _ranked_by(probe: str) -> str:
 
 
 def _delivered(store: Store, memories: Sequence[Memory]) -> list[Memory] | None:
-    """`memories` whose verified label is local or imported, in order; None
+    """`memories` whose verified label is delivered
+    (`_DELIVERED_PROVENANCE`: local, imported or synced), in order; None
     when the store verifies no label (opened without its key), so the
     brief shows nothing rather than vouch for rows it cannot read."""
     if not memories:

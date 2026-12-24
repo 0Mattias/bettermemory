@@ -374,7 +374,7 @@ def _in_force_here(store: Store, ids: Sequence[str], view: RecordView) -> list[s
 def _unshown(store: Store, memories: Sequence[Memory]) -> set[str]:
     """Of `memories`, the ones no session is shown unasked: written after an
     outside call and not yet confirmed by the user, or of another label
-    than local or imported (`brief_select._live`). Quoting one as a rule to
+    than the brief shows (`brief_select._live`). Quoting one as a rule to
     follow would be the way in that hold is there to close."""
     from ..recall_brief import _delivered
 

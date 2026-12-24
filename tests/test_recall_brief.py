@@ -326,13 +326,17 @@ def test_a_remote_less_checkout_briefs_its_own(world: _World, tmp_path: Path) ->
     assert world.brief(origin=caller).ids == (mine.id,)
 
 
-def test_provenance_local_or_imported_only(world: _World) -> None:
+def test_every_provenance_but_unaccounted_is_delivered(world: _World) -> None:
     local = world.fresh("prefer short release notes in this project")
     imported = world.fresh("the deploy window is tuesday mornings here")
     world.store.put_memory(world.store.load_one(imported.id), provenance="imported")
     synced = world.fresh("the on-call rota rotates every friday here")
     world.store.put_memory(world.store.load_one(synced.id), provenance="synced")
-    assert set(world.brief().ids) == {local.id, imported.id}
+    planted = world.fresh("the staging database is wiped every sunday here")
+    world.store.conn.execute(
+        "UPDATE memories SET log_mac = NULL WHERE id = ?", (planted.id,)
+    )
+    assert set(world.brief().ids) == {local.id, imported.id, synced.id}
 
 
 def test_an_ambient_note_is_standing_by_category(world: _World) -> None:

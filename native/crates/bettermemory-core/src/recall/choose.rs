@@ -25,8 +25,8 @@ use crate::records::Source;
 use crate::store::provenance::TrustRow;
 use crate::unicode::cps;
 
-/// `recall_state._DELIVERED_PROVENANCE`: `{LOCAL, IMPORTED}`.
-pub const DELIVERED_PROVENANCE: [&str; 2] = ["local", "imported"];
+/// `recall_state._DELIVERED_PROVENANCE`: `{LOCAL, IMPORTED, SYNCED}`.
+pub const DELIVERED_PROVENANCE: [&str; 3] = ["local", "imported", "synced"];
 /// `recall_state.SUMMARY_CHARS`, `summarize`'s default limit.
 pub const SUMMARY_CHARS: i64 = 80;
 /// The surface a delivery names.
