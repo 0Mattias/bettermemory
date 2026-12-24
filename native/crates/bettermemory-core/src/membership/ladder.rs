@@ -442,8 +442,16 @@ impl<S: MembershipStore> Membership<S> {
             if main.as_ref().is_some_and(|m| inside(&f.dir, m)) {
                 continue;
             }
-            let pid = match self.file_binding_read(&f.id)? {
-                Some(pid) => {
+            let pid = match self.bound_by(&f.id)? {
+                Some((pid, imported)) => {
+                    if imported && f.boundary && self.project(&pid)?.boundary {
+                        // An import made the boundary before its file was here:
+                        // what is in the folder goes inside now, as at a file's
+                        // first sight, and the binding says so from here on.
+                        self.take_inside(&pid, Some(&f.dir), tenant.as_deref())?;
+                        let evidence = [&cps("first sight of "), &f.path[..]].concat();
+                        self.bind_file(&f.id, &pid, &evidence, false, None, Some(&f.dir))?;
+                    }
                     lines.extend(self.file_flag(f, &pid)?);
                     pid
                 }

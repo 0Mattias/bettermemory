@@ -149,16 +149,16 @@ pub struct Around<'a> {
     pub parent: Option<&'a [u32]>,
     /// The boundary here that it is in, or None for its parent's.
     pub wall: Option<&'a [u32]>,
-    /// The owner split it off another project there, which can show the same
-    /// commits and remotes. So they do not say that a project here is this one.
+    /// Another project there can show the same commits and remotes: the owner
+    /// told the two apart, or one is a fork of the other. So they do not say
+    /// that a project here is this one.
     pub is_split: bool,
     /// What the exports of its store know it by ([`tag`]). By one of these an
     /// import finds what an earlier one made, whatever it shows by now.
     pub tags: &'a [PyStr],
-    /// Is a boundary here whose parent is gone in none? The reference refuses
-    /// the import then, but it is no reason to stop a sync.
-    /// A sync also takes what comes for no project that was split off here, and
-    /// keeps what it made before by names of its own.
+    /// Is this a sync? It takes what comes for no project that was split off here,
+    /// looks itself for one that is no boundary by now, and keeps what it made
+    /// before by names of its own.
     pub skips_gone: bool,
     /// The caller looked for it here: what shows the same is asked about, and
     /// not taken for it. The id in its file is left to what the owner has here.
@@ -467,9 +467,9 @@ impl<S: MembershipLog> Membership<S> {
     /// of every project, or of those of `record_ids` and the parents on
     /// their chains (parents first), and each record's home by its project's
     /// position there, None for global. Each project says what boundary it is
-    /// in (`wall`), whether the owner split it off another and a project still
-    /// shows one of its remotes (`split`), and its [`tag`] with those of the
-    /// projects merged into it (`tags`).
+    /// in (`wall`), whether another project here shows one of its remotes
+    /// (`split`), and its [`tag`] with those of the projects merged into it
+    /// (`tags`).
     pub fn export_document(
         &mut self,
         store_id: &[u32],
@@ -484,14 +484,13 @@ impl<S: MembershipLog> Membership<S> {
             ];
             (PyValue::Str(home.record), dict(said))
         });
-        let split = self.split_off_here()?;
         let mut projects = Vec::with_capacity(out.projects.len());
         for ((id, identity), wall) in out.projects.iter().zip(&out.walls) {
             let mut said = identity.to_json();
             let wall = wall.map_or(PyValue::None, |at| PyValue::int(at as i128));
             if let PyValue::Dict(fields) = &mut said {
                 fields.push((PyValue::str("wall"), wall));
-                let is_split = split.contains(id) && self.is_shown_twice(id, identity)?;
+                let is_split = self.is_shown_twice(id, identity)?;
                 fields.push((PyValue::str("split"), PyValue::Bool(is_split)));
                 let mut known = vec![id.clone()];
                 known.extend(self.members(id)?.into_iter().filter(|one| one != id));
@@ -509,11 +508,20 @@ impl<S: MembershipLog> Membership<S> {
         ]))
     }
 
-    /// Whether another project here has one of the remotes of `id`.
+    /// Whether another project here has one of the remotes of `id`, on the
+    /// same side of every boundary (`_is_shown_twice`).
     fn is_shown_twice(&mut self, id: &PyStr, is: &PortableIdentity) -> Result2<bool, S::Error> {
+        let own = self.project(id)?;
+        let outside = self.outside(&own)?;
         let keys = within("remote_key", is.remotes.iter().cloned());
+        let mut others = BTreeSet::new();
         for row in self.read("project_remotes", &keys)? {
-            if self.canon(&str_of(column(&row, "project")?)?)? != *id {
+            others.insert(self.canon(&str_of(column(&row, "project")?)?)?);
+        }
+        others.remove(id);
+        for other in others {
+            let other = self.project(&other)?;
+            if !other.boundary && other.tenant == outside {
                 return Ok(true);
             }
         }
@@ -553,9 +561,10 @@ impl<S: MembershipLog> Membership<S> {
     /// with a question in a checkout of each candidate. No witness mints a
     /// project with no live checkout. A candidate across a boundary is
     /// dropped. An identity an earlier import from the same store minted a
-    /// project for maps to that one again. One that was split off another
-    /// there, or whose boundary is a folder that is none here, is never mapped
-    /// by H+R.
+    /// project for maps to that one again. One that another project there shows
+    /// the same as, or whose boundary is a folder that is none here, is never
+    /// mapped by H+R, and neither are two of which one is a boundary. A
+    /// boundary whose file names a project here that is none is asked about.
     pub fn import_identity(
         &mut self,
         identity: &PortableIdentity,
@@ -624,7 +633,9 @@ impl<S: MembershipLog> Membership<S> {
         // A repository with no commit yet shows nothing, and then its first
         // one. A sync brings that up itself.
         let is_filled = match &earlier {
-            Some(id) if !around.skips_gone && !shows_nothing(identity) => self.is_empty(id)?,
+            Some(id) if !around.skips_gone && !shows_nothing(identity) => {
+                self.has_waited(id, &identity.file_ids)?
+            }
             _ => false,
         };
         if let Some(earlier) = earlier.as_ref().filter(|_| !is_filled) {
@@ -665,6 +676,11 @@ impl<S: MembershipLog> Membership<S> {
         }
         if around.is_asked {
             shown.file_ids.retain(|file| is_sync_name(file));
+        }
+        // The id in the file of a boundary that is asked about is the clone's
+        // here, which the file makes a boundary when it comes.
+        if !around.skips_gone && identity.boundary && !holders.is_empty() {
+            shown.file_ids.clear();
         }
         self.shows(&p.id, &shown, from)?;
         let mut proposals = Vec::new();
@@ -748,10 +764,29 @@ impl<S: MembershipLog> Membership<S> {
         })
     }
 
-    /// Whether the project shows nothing and nobody was in it here
-    /// (`_is_empty`).
-    fn is_empty(&mut self, id: &[u32]) -> Result2<bool, S::Error> {
-        Ok(shows_nothing(&self.portable_identity(id, None)?) && self.checkouts_of(id)?.is_empty())
+    /// Whether what an earlier import made `id` for can be found by what it
+    /// shows now (`_has_waited`): it showed nothing then, or it is a boundary
+    /// whose file came to another one here since. Not where somebody was in
+    /// `id`, or the owner said that it is none of those here.
+    fn has_waited(&mut self, id: &PyStr, file_ids: &[PyStr]) -> Result2<bool, S::Error> {
+        if !self.checkouts_of(id)?.is_empty() {
+            return Ok(false);
+        }
+        let shown = self.portable_identity(id, None)?;
+        let mut has_come = false;
+        for file in file_ids.iter().filter(|_| shown.boundary) {
+            if let Some(bound) = self.file_binding_read(file)? {
+                has_come = bound != *id && self.project(&bound)?.boundary;
+            }
+            if has_come {
+                break;
+            }
+        }
+        if !has_come && !shows_nothing(&shown) {
+            return Ok(false);
+        }
+        let is_new = |pr: &Proposal| pr.answer.as_deref() == Some(&cps("new"));
+        Ok(!self.asked_about(id)?.iter().any(is_new))
     }
 
     /// Keep what `identity` shows as shown by the project `id`.
@@ -936,7 +971,7 @@ impl<S: MembershipLog> Membership<S> {
         around: Around<'_>,
     ) -> Result2<Judged, S::Error> {
         let mut shown = self.shown_of(identity)?;
-        self.drop_apart(&mut shown, tenant, around.skips_gone)?;
+        self.drop_apart(&mut shown, tenant)?;
         // One that waits for its file is the same as nothing here so far, and
         // only another that is a boundary can be it.
         if around.skips_gone && (around.has_come || !identity.boundary) {
@@ -979,11 +1014,22 @@ impl<S: MembershipLog> Membership<S> {
         let seen = shown.with(&[H]);
         let contradiction = matches!(filed.as_slice(), [one]
             if !identity.witnesses.is_empty() && !seen.is_empty() && !seen.contains(one));
-        let target = match (filed.as_slice(), strong.as_slice()) {
+        let mut target = match (filed.as_slice(), strong.as_slice()) {
             ([one], _) if !contradiction => Some(one),
             ([], [one]) if !is_apart => Some(one),
             _ => None,
         };
+        // A sync looks at this itself.
+        if let Some(one) = target.filter(|_| !around.skips_gone) {
+            let is_wall = self.project(one)?.boundary;
+            let is_other = match (filed.is_empty(), identity.boundary) {
+                (true, _) => is_wall,
+                // Where nobody was in it here there is nobody to ask.
+                (false, true) => !is_wall && !self.checkouts_of(one)?.is_empty(),
+                (false, false) => false,
+            };
+            target = target.filter(|_| !is_other);
+        }
         let target = target.filter(|_| !around.is_asked);
         let found = target.map(|target| {
             let has = codes.iter().find(|(id, _)| id == target);
@@ -1069,31 +1115,26 @@ impl<S: MembershipLog> Membership<S> {
         Ok(shown)
     }
 
+    /// The tenant around `p`: for a boundary its parent's, and none where the
+    /// store has no row for that one (`_outside`).
+    fn outside(&mut self, p: &Project) -> Result2<Option<PyStr>, S::Error> {
+        if !p.boundary {
+            return Ok(p.tenant.clone());
+        }
+        match self.standing(p.parent.as_deref())? {
+            Some(parent) => Ok(self.project(&parent)?.tenant),
+            None => Ok(None),
+        }
+    }
+
     /// Take out the projects that witness nothing, since the writes in them
     /// were made where nothing could be read, and those across a boundary
     /// (D17).
-    fn drop_apart(
-        &mut self,
-        shown: &mut Shown,
-        tenant: Option<&[u32]>,
-        skips_gone: bool,
-    ) -> Result2<(), S::Error> {
+    fn drop_apart(&mut self, shown: &mut Shown, tenant: Option<&[u32]>) -> Result2<(), S::Error> {
         let mut kept = Vec::new();
         for (pid, codes) in std::mem::take(&mut shown.0) {
             let known = self.project(&pid)?;
-            let outside = match (known.boundary, &known.parent) {
-                (false, _) => known.tenant,
-                (true, Some(parent)) if !parent.is_empty() => {
-                    let standing = self.standing(Some(parent))?;
-                    if standing.is_none() && skips_gone {
-                        None
-                    } else {
-                        let parent = self.canon(parent)?;
-                        self.project(&parent)?.tenant
-                    }
-                }
-                (true, _) => None,
-            };
+            let outside = self.outside(&known)?;
             let unread = known
                 .provisional
                 .is_some_and(|state| UNRESOLVED_STATES.iter().any(|one| is(&state, one)));

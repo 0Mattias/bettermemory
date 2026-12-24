@@ -10,7 +10,7 @@ Each function takes the model as `self: Membership` and reaches its state
 (`_store`, `_projects`, `machine`) and core methods through it; the class
 binds every one by name. This module lives apart from `membership.py` to
 keep each module under the package's 2,000-line bound (ENG-96). It
-imports the standard library and the records and lines modules, and
+imports the standard library and the records, rows and lines modules, and
 `membership` only under TYPE_CHECKING.
 """
 
@@ -36,8 +36,11 @@ from .membership_records import (
     H,
     ImportedProject,
     PortableIdentity,
+    Project,
     R,
 )
+
+from .membership_rows import _proposal_from
 
 if TYPE_CHECKING:
     from .membership import Membership
@@ -80,25 +83,30 @@ def portable_identity(
     )
 
 
-def _split_off_here(self: Membership) -> set[str]:
-    """The projects `project new` split off another one here."""
-    found: set[str] = set()
-    for row in self._store.membership_log(["project_minted"]):
-        try:
-            payload = json.loads(row.payload)
-        except ValueError:
-            continue
-        if isinstance(payload, dict) and payload.get("reason") == "declared_split":
-            found.add(str(payload.get("project")))
-    return found
-
-
 def _is_shown_twice(self: Membership, pid: str, remotes: Collection[str]) -> bool:
-    """Whether another project here has one of the remotes."""
+    """Whether another project here has one of the remotes, on the same side
+    of every boundary: a fork that shows what it was forked from, or two
+    that `project new` or an answer told apart. What shows both elsewhere
+    can be either."""
+    own = self.project(pid)
+    outside = _outside(self, own)
     rows = self._store.membership_rows(
         "project_remotes", column_in=("remote_key", sorted(remotes))
     )
-    return any(self._canon(str(row["project"])) != pid for row in rows)
+    others = {self._canon(str(row["project"])) for row in rows} - {pid}
+    return any(
+        not other.boundary and other.tenant == outside
+        for other in map(self.project, sorted(others))
+    )
+
+
+def _outside(self: Membership, p: Project) -> str | None:
+    """The tenant around the project: for a boundary, its parent's, and none
+    where the store has no row for that one."""
+    if not p.boundary:
+        return p.tenant
+    parent = self._all_projects().get(self.canonical(p.parent) or "")
+    return parent.tenant if parent is not None else None
 
 
 def _tag(self: Membership, project_id: str) -> str:
@@ -116,7 +124,9 @@ def _wall_of(self: Membership, project_id: str) -> str | None:
     in none, or is one itself."""
     p = self.project(project_id)
     wall = None if p.boundary else self.canonical(p.tenant)
-    return wall if wall in self._all_projects() else None
+    if wall is None or wall not in self._all_projects():
+        return None
+    return wall if self.project(wall).boundary else None
 
 
 def _walls_around(self: Membership, project_id: str) -> list[str]:
@@ -143,9 +153,8 @@ def export_document(
     has no row for is left out. Beside its identity each project says
     ``wall``, the position of the boundary it is in, which comes before
     it (null where it is in none or is one itself: a repository in a
-    walled workspace has no parent to say so); ``split``, whether
-    `project new` split it off another one and a project here still shows
-    one of its remotes; and ``tags``, what this store's every export knows
+    walled workspace has no parent to say so); ``split``, whether another
+    project here shows one of its remotes (`_is_shown_twice`); and ``tags``, what this store's every export knows
     it by (`_tag`), then those of the projects merged into it."""
     self._projects = None
     projects = self._all_projects()
@@ -192,7 +201,6 @@ def export_document(
                 "kind": str(r["kind"]),
                 "project": place(self._canon(recorded), frozenset()),
             }
-    split = _split_off_here(self)
     described: list[dict[str, Any]] = []
     before: dict[str | None, int] = {}
     for at, (pid, identity) in enumerate(placed):
@@ -202,7 +210,7 @@ def export_document(
             identity.to_json()
             | {
                 "wall": wall,
-                "split": pid in split and _is_shown_twice(self, pid, identity.remotes),
+                "split": _is_shown_twice(self, pid, identity.remotes),
                 "tags": [_tag(self, q) for q in (pid, *others)],
             }
         )
@@ -280,13 +288,15 @@ def import_identity(
     candidate across a boundary is dropped. `parent` is the local
     project the identity's parent was mapped to, and `wall` the one the
     boundary around it was mapped to, whose tenant the project is in;
-    with no `wall` it is in its parent's. `split` says the owner split
-    it off another project there: that one can show the same commits and
-    remotes, so history and a remote ask instead of mapping. They ask as
-    well where the folder that was mapped for `wall` is no boundary
-    here, since then nothing says which side of it a project here is on,
-    and where the project is a boundary itself, which its file id tells
-    from any other.
+    with no `wall` it is in its parent's. `split` says that another
+    project there shows one of its remotes, so history and a remote ask
+    instead of mapping. They ask as well where the folder that was mapped
+    for `wall` is no boundary here, since then nothing says which side of
+    it a project here is on, and where one of the two is a boundary
+    itself, which its file id tells from any other. A boundary there whose
+    file names one here that is none (its file here is an older one) is
+    asked about too, and waits behind its own wall: what is in it would be
+    found from every project here.
     `source` names the import in the line, `source_store` the store it
     came from and `tags` what that store's exports know the project by.
     One an earlier import from that store minted a project for maps to
@@ -324,7 +334,9 @@ def _import_identity(
     # A repository with no commit yet shows nothing, and then its first one.
     shows = bool(identity.file_ids or identity.witnesses or identity.remotes)
     earlier = self._imported_before(markers, boundary=identity.boundary, tenant=tenant)
-    if earlier is not None and not (shows and _is_empty(self, earlier)):
+    if earlier is not None and not (
+        shows and _has_waited(self, earlier, identity.file_ids)
+    ):
         return _known_again(self, earlier)
     cands: dict[str, set[str]] = defaultdict(set)
     for fid in identity.file_ids:
@@ -350,12 +362,7 @@ def _import_identity(
             cands[self._canon(str(row["project"]))].add(R)
     for pid in list(cands):
         known = self.project(pid)
-        if known.boundary:
-            outside = (
-                self.project(self._canon(known.parent)).tenant if known.parent else None
-            )
-        else:
-            outside = known.tenant
+        outside = _outside(self, known)
         if known.provisional in UNRESOLVED_STATES or outside != tenant:
             # Writes made where nothing could be read witness nothing,
             # and nothing joins across a boundary (D17).
@@ -374,9 +381,13 @@ def _import_identity(
     )
     target: str | None = None
     if len(filed) == 1 and not contradiction:
-        target = filed[0]
+        # Where nobody was in it here there is nobody to ask.
+        is_open = identity.boundary and not self.project(filed[0]).boundary
+        if not is_open or not self._checkouts_of(filed[0]):
+            target = filed[0]
     elif not filed and len(strong) == 1 and not (apart or identity.boundary):
-        target = strong[0]
+        if not self.project(strong[0]).boundary:
+            target = strong[0]
     if target is not None:
         return ImportedProject(target, "import:" + "+".join(codes[target]), codes)
     if earlier is None and merged:
@@ -409,7 +420,9 @@ def _import_identity(
     # With the remote, the next that shows it would be taken for this one.
     self._add_remotes(p.id, () if apart else identity.remotes)
     for fid in identity.file_ids:
-        if self._file_binding(fid) is None:
+        # The id in the file of a boundary that is asked about is the
+        # clone's here, which the file makes a boundary when it comes.
+        if not (identity.boundary and holders) and self._file_binding(fid) is None:
             self._bind_file(fid, p.id, evidence=f"import from {source}")
     opened: list[str] = []
     for q, k in holders:
@@ -445,14 +458,25 @@ def _known_again(self: Membership, project_id: str) -> ImportedProject:
     return ImportedProject(project_id, "import:earlier", {}, asked)
 
 
-def _is_empty(self: Membership, project_id: str) -> bool:
-    """Whether the project shows nothing and nobody was in it here."""
+def _has_waited(self: Membership, project_id: str, file_ids: Sequence[str]) -> bool:
+    """Whether what an earlier import made the project for can be found by
+    what it shows now: the project showed nothing then, or it is a boundary
+    whose file came to another one here since. Not where somebody was in the
+    project here, or the owner said that it is none of those here."""
+    if self._checkouts_of(project_id):
+        return False
     shown = self.portable_identity(project_id)
-    return not (
-        shown.file_ids
-        or shown.witnesses
-        or shown.remotes
-        or self._checkouts_of(project_id)
+    named = map(self._file_binding, file_ids) if shown.boundary else ()
+    has_come = any(
+        bound is not None and bound != project_id and self.project(bound).boundary
+        for bound in named
+    )
+    if not has_come and (shown.file_ids or shown.witnesses or shown.remotes):
+        return False
+    asked = self._store.membership_rows("proposals", where={"kind": IMPORT})
+    return not any(
+        pr.answer == "new" and pr.evidence.get("imported_project") == project_id
+        for pr in map(_proposal_from, asked)
     )
 
 

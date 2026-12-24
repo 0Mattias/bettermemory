@@ -108,6 +108,26 @@ impl<S: MembershipStore> Membership<S> {
 
     /// The same, and not what that project was merged into since.
     pub fn file_bound_to(&self, file_id: &[u32]) -> Result2<Option<PyStr>, S::Error> {
+        self.file_row(file_id)?
+            .map(|r| str_of(column(&r, "project")?))
+            .transpose()
+    }
+
+    /// `_bound_by(file_id)`: the project, and whether an import bound the
+    /// file, which nobody saw here since.
+    pub fn bound_by(&mut self, file_id: &[u32]) -> Result2<Option<(PyStr, bool)>, S::Error> {
+        let Some(row) = self.file_row(file_id)? else {
+            return Ok(None);
+        };
+        let imported = match row.get("evidence") {
+            Some(PyValue::Str(said)) => said.starts_with(&cps("import from ")),
+            _ => false,
+        };
+        let pid = self.canonical(Some(&str_of(column(&row, "project")?)?))?;
+        Ok(pid.map(|pid| (pid, imported)))
+    }
+
+    fn file_row(&self, file_id: &[u32]) -> Result2<Option<PyValue>, S::Error> {
         let rows = self.read(
             "project_files",
             &Query {
@@ -115,9 +135,7 @@ impl<S: MembershipStore> Membership<S> {
                 ..Query::default()
             },
         )?;
-        rows.first()
-            .map(|r| str_of(column(r, "project")?))
-            .transpose()
+        Ok(rows.into_iter().next())
     }
 
     /// `_checkouts(where=..., column_in=...)` (843-860): the rows with

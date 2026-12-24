@@ -751,7 +751,7 @@ def _enclosing(
     for depth, f in enumerate(outer):
         if main is not None and _inside(f.dir, main):
             continue
-        pid = self._file_binding(f.id)
+        pid, imported = self._bound_by(f.id)
         if pid is None:
             p = self._mint_project(
                 f.name or _basename(f.dir),
@@ -783,6 +783,14 @@ def _enclosing(
                 self._register(folder, p.id, "folder_file_first_sight")
             lines.append(line_folder_project(f.dir, p.name, boundary=f.boundary))
         else:
+            if imported and f.boundary and self.project(pid).boundary:
+                # An import made the boundary before its file was here: what
+                # is in the folder goes inside now, as at a file's first
+                # sight, and the binding says so from here on.
+                self._take_inside(pid, around=f.dir, outer=tenant)
+                self._bind_file(
+                    f.id, pid, evidence=f"first sight of {f.path}", directory=f.dir
+                )
             lines.extend(self._file_flag(f, pid))
         pid = self._canon(pid)
         chain.append(pid)
