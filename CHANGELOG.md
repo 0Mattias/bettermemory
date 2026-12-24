@@ -328,6 +328,20 @@ default behaviour moves.
   last one until the client sends that: what it answered since it last did,
   or none, stands.
   (`identity.py`; `tests/test_identity.py`)
+- **An import no longer takes a memory out of its boundary.** An export did
+  not say that a repository in a walled workspace is behind that wall. So
+  `membership import` homed its memories in a new project outside it, where
+  the repository's own clone does not find them and an unscoped search from
+  any other project does. A project that `project new` split off another was
+  taken for the one it left, which has the same commits and remote. The
+  export now says both. What is in a boundary there is mapped to a project in
+  the same one here, or made in it. You are asked, instead of the two being
+  taken for one, about a split-off project, about a repository that is a
+  boundary and whose file is not here, and where the folder around it is a
+  boundary only there. An
+  import also knows a project again that an earlier import made, so you are
+  asked about it once and not after every commit. (`membership_portable.py`; natively `membership::portable`;
+  `tests/test_membership_walls_portable.py`)
 - **A stopped `migrate v8` leaves no store to be served empty.** The
   import into a new store is two commits, the store's creation and the
   records, made at the store's own name: a run killed or out of disk

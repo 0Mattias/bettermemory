@@ -16,6 +16,7 @@ imports the standard library and the records and lines modules, and
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections import defaultdict
 from collections.abc import Callable, Collection, Sequence
@@ -79,6 +80,57 @@ def portable_identity(
     )
 
 
+def _split_off_here(self: Membership) -> set[str]:
+    """The projects `project new` split off another one here."""
+    found: set[str] = set()
+    for row in self._store.membership_log(["project_minted"]):
+        try:
+            payload = json.loads(row.payload)
+        except ValueError:
+            continue
+        if isinstance(payload, dict) and payload.get("reason") == "declared_split":
+            found.add(str(payload.get("project")))
+    return found
+
+
+def _is_shown_twice(self: Membership, pid: str, remotes: Collection[str]) -> bool:
+    """Whether another project here has one of the remotes."""
+    rows = self._store.membership_rows(
+        "project_remotes", column_in=("remote_key", sorted(remotes))
+    )
+    return any(self._canon(str(row["project"])) != pid for row in rows)
+
+
+def _tag(self: Membership, project_id: str) -> str:
+    """What tells a project of this store from any other it had or will
+    have, in every export: a hash of its id and of when it was made, as a
+    store put back from a backup gives an id again. The native build's
+    sync names a project by the same (`membership::portable::tag`)."""
+    p = self.project(project_id)
+    parts = (part.encode("utf-32-be") + b"\xff" * 4 for part in (p.id, p.minted))
+    return hashlib.sha256(b"bettermemory project\0" + b"".join(parts)).hexdigest()[:32]
+
+
+def _wall_of(self: Membership, project_id: str) -> str | None:
+    """The boundary the project is in, merges followed; None where it is
+    in none, or is one itself."""
+    p = self.project(project_id)
+    wall = None if p.boundary else self.canonical(p.tenant)
+    return wall if wall in self._all_projects() else None
+
+
+def _walls_around(self: Membership, project_id: str) -> list[str]:
+    """The boundaries around the project and around those it is in, the
+    outermost first."""
+    chain = [project_id]
+    for one in chain:
+        parent = self.canonical(self.project(one).parent)
+        for q in (_wall_of(self, one), parent):
+            if q is not None and q in self._all_projects() and q not in chain:
+                chain.append(q)
+    return [q for q in reversed(chain[1:]) if self.project(q).boundary]
+
+
 def export_document(
     self: Membership, record_ids: Collection[str] | None = None
 ) -> dict[str, Any]:
@@ -88,7 +140,13 @@ def export_document(
     chains (``projects``, parents first), and each record's home keyed
     by record id (``homes``: its kind and its project's position in
     ``projects``, null for global). A home naming a project this store
-    has no row for is left out."""
+    has no row for is left out. Beside its identity each project says
+    ``wall``, the position of the boundary it is in, which comes before
+    it (null where it is in none or is one itself: a repository in a
+    walled workspace has no parent to say so); ``split``, whether
+    `project new` split it off another one and a project here still shows
+    one of its remotes; and ``tags``, what this store's every export knows
+    it by (`_tag`), then those of the projects merged into it."""
     self._projects = None
     projects = self._all_projects()
     if record_ids is None:
@@ -106,7 +164,7 @@ def export_document(
             }
         )
     position: dict[str, int] = {}
-    identities: list[PortableIdentity] = []
+    placed: list[tuple[str, PortableIdentity]] = []
 
     def place(pid: str, seen: frozenset[str]) -> int:
         if pid in position:
@@ -115,12 +173,15 @@ def export_document(
         at: int | None = None
         if parent is not None and parent in projects and parent not in seen:
             at = place(parent, seen | {pid})
-        position[pid] = len(identities)
-        identities.append(self.portable_identity(pid, parent=at))
+        position[pid] = len(placed)
+        placed.append((pid, self.portable_identity(pid, parent=at)))
         return position[pid]
 
     for pid in wanted:
-        place(self._canon(pid), frozenset())
+        pid = self._canon(pid)
+        for outer in _walls_around(self, pid):
+            place(outer, frozenset())
+        place(pid, frozenset())
     homes: dict[str, dict[str, Any]] = {}
     for r in sorted(rows, key=lambda r: str(r["record_id"])):
         recorded = str(r["project"])
@@ -131,27 +192,51 @@ def export_document(
                 "kind": str(r["kind"]),
                 "project": place(self._canon(recorded), frozenset()),
             }
+    split = _split_off_here(self)
+    described: list[dict[str, Any]] = []
+    before: dict[str | None, int] = {}
+    for at, (pid, identity) in enumerate(placed):
+        wall = before.get(_wall_of(self, pid))
+        others = [q for q in self._members(pid) if q != pid]
+        described.append(
+            identity.to_json()
+            | {
+                "wall": wall,
+                "split": pid in split and _is_shown_twice(self, pid, identity.remotes),
+                "tags": [_tag(self, q) for q in (pid, *others)],
+            }
+        )
+        before.setdefault(pid, at)
     return {
         "store_id": self._store.membership_store_id,
-        "projects": [i.to_json() for i in identities],
+        "projects": described,
         "homes": homes,
     }
 
 
-def _imported_before(self: Membership, marker: str) -> str | None:
-    """The project an earlier import minted under `marker` (its
-    ``project_minted`` reason), merges followed."""
-    found: str | None = None
+def _imported_before(
+    self: Membership, markers: Sequence[str], *, boundary: bool, tenant: str | None
+) -> str | None:
+    """The project an earlier import minted under the first of `markers`
+    that has one (its ``project_minted`` reason), the last one, merges
+    followed. An identity in a `tenant` only gets one that is in it, and one
+    that is a `boundary` itself only one that is."""
+    minted: dict[str, list[str]] = {marker: [] for marker in markers}
     for row in self._store.membership_log(["project_minted"]):
         try:
             payload = json.loads(row.payload)
         except ValueError:
             continue
-        if isinstance(payload, dict) and payload.get("reason") == marker:
-            found = str(payload.get("project"))
-    if found is None or found not in self._all_projects():
-        return None
-    return self._canon(found)
+        if isinstance(payload, dict) and str(payload.get("reason")) in minted:
+            minted[str(payload.get("reason"))].append(str(payload.get("project")))
+    for found in (pid for marker in markers for pid in reversed(minted[marker])):
+        if found not in self._all_projects():
+            continue
+        pid = self._canon(found)
+        p = self.project(pid)
+        if p.boundary if boundary else tenant is None or p.tenant == tenant:
+            return pid
+    return None
 
 
 def _evidence_checkout(self: Membership, project_id: str) -> Checkout | None:
@@ -178,6 +263,9 @@ def import_identity(
     source: str,
     source_store: str | None = None,
     parent: str | None = None,
+    wall: str | None = None,
+    split: bool = False,
+    tags: Sequence[str] = (),
 ) -> ImportedProject:
     """Map an imported project to this store (design 8.7, E27, T16), the
     one place an import decides membership. A file id bound here to
@@ -190,12 +278,26 @@ def import_identity(
     candidate project. No witness mints a project with no live
     checkout that a later checkout joins by the same evidence. A
     candidate across a boundary is dropped. `parent` is the local
-    project the identity's parent was mapped to; `source` names the
-    import in the line, `source_store` the store it came from. An
-    identity an earlier import from the same store minted a project
-    for maps to that project again."""
+    project the identity's parent was mapped to, and `wall` the one the
+    boundary around it was mapped to, whose tenant the project is in;
+    with no `wall` it is in its parent's. `split` says the owner split
+    it off another project there: that one can show the same commits and
+    remotes, so history and a remote ask instead of mapping. They ask as
+    well where the folder that was mapped for `wall` is no boundary
+    here, since then nothing says which side of it a project here is on,
+    and where the project is a boundary itself, which its file id tells
+    from any other.
+    `source` names the import in the line, `source_store` the store it
+    came from and `tags` what that store's exports know the project by.
+    One an earlier import from that store minted a project for maps to
+    that project again, whatever it shows by now, and to one it made for
+    a project merged into it where nothing else here shows any of it;
+    without `tags` (an export of an earlier build) only while it shows
+    the same. One that is a boundary by now only maps so to one that is."""
     with self._call():
-        return self._import_identity(identity, source, source_store, parent)
+        return self._import_identity(
+            identity, source, source_store, parent, wall, split, tags
+        )
 
 
 def _import_identity(
@@ -204,19 +306,26 @@ def _import_identity(
     source: str,
     source_store: str | None,
     parent: str | None,
+    wall: str | None,
+    split: bool,
+    tags: Sequence[str],
 ) -> ImportedProject:
-    marker = f"import:{source_store or 'unknown'}:{identity.digest()}"
-    earlier = self._imported_before(marker)
-    if earlier is not None:
-        asked = tuple(
-            pr.id
-            for pr in self._open_proposals()
-            if pr.kind == IMPORT
-            and self.canonical(str(pr.evidence.get("imported_project"))) == earlier
-        )
-        return ImportedProject(earlier, "import:earlier", {}, asked)
     parent_id = self.canonical(parent) if parent is not None else None
-    tenant = self.project(parent_id).tenant if parent_id is not None else None
+    wall_id = self.canonical(wall) if wall is not None else None
+    inside = wall_id if wall_id is not None else parent_id
+    tenant = self.project(inside).tenant if inside is not None else None
+    apart = split or (wall_id is not None and not self.project(wall_id).boundary)
+    marked = [f"import:{source_store or 'unknown'}:{tag}" for tag in tags]
+    markers, merged = marked[:1], marked[1:]
+    if not markers or (not split and wall is None):
+        # As a build that knew no tags marked it. Of a split-off or a walled
+        # project it did not tell which of two that show the same it was.
+        markers.append(f"import:{source_store or 'unknown'}:{identity.digest()}")
+    # A repository with no commit yet shows nothing, and then its first one.
+    shows = bool(identity.file_ids or identity.witnesses or identity.remotes)
+    earlier = self._imported_before(markers, boundary=identity.boundary, tenant=tenant)
+    if earlier is not None and not (shows and _is_empty(self, earlier)):
+        return _known_again(self, earlier)
     cands: dict[str, set[str]] = defaultdict(set)
     for fid in identity.file_ids:
         bound = self._file_binding(fid)
@@ -254,6 +363,9 @@ def _import_identity(
     codes = {q: tuple(sorted(c)) for q, c in sorted(cands.items())}
     filed = sorted(q for q, c in cands.items() if F in c)
     strong = sorted(q for q, c in cands.items() if {H, R} <= c)
+    if not identity.boundary:
+        # A boundary that shows the same is another, where one here is none.
+        strong = [q for q in strong if not self.project(q).boundary] or strong
     contradiction = (
         len(filed) == 1
         and bool(identity.witnesses)
@@ -263,10 +375,14 @@ def _import_identity(
     target: str | None = None
     if len(filed) == 1 and not contradiction:
         target = filed[0]
-    elif not filed and len(strong) == 1:
+    elif not filed and len(strong) == 1 and not (apart or identity.boundary):
         target = strong[0]
     if target is not None:
         return ImportedProject(target, "import:" + "+".join(codes[target]), codes)
+    if earlier is None and merged:
+        one = self._imported_before(merged, boundary=identity.boundary, tenant=tenant)
+        if one is not None and cands.keys() <= {one}:
+            return _known_again(self, one)
     if contradiction:
         reason = IMPORT_CONTRADICTION
     elif len(filed) > 1 or len(strong) > 1:
@@ -276,18 +392,22 @@ def _import_identity(
     holders = [
         (q, k) for q in sorted(cands) if (k := self._evidence_checkout(q)) is not None
     ]
-    p = self._mint_project(
-        identity.name,
-        reason=marker,
-        provisional=IMPORT if holders else None,
-        parent=parent_id,
-        tenant=tenant,
-        folder=identity.folder,
-        boundary=identity.boundary,
-    )
+    if earlier is not None:
+        p = self.project(earlier)
+    else:
+        p = self._mint_project(
+            identity.name,
+            reason=markers[0],
+            provisional=IMPORT if holders else None,
+            parent=parent_id,
+            tenant=tenant,
+            folder=identity.folder,
+            boundary=identity.boundary,
+        )
     for commit in identity.witnesses:
         self._add_witness(p.id, commit, source=f"import:{source}", history=None)
-    self._add_remotes(p.id, identity.remotes)
+    # With the remote, the next that shows it would be taken for this one.
+    self._add_remotes(p.id, () if apart else identity.remotes)
     for fid in identity.file_ids:
         if self._file_binding(fid) is None:
             self._bind_file(fid, p.id, evidence=f"import from {source}")
@@ -311,6 +431,29 @@ def _import_identity(
         opened.append(pr.id)
     rule = f"import:ask:{reason}" if holders else "import:new:no_live_checkout"
     return ImportedProject(p.id, rule, codes, tuple(opened))
+
+
+def _known_again(self: Membership, project_id: str) -> ImportedProject:
+    """An imported project that an earlier import made `project_id` for,
+    with the questions still open about it."""
+    asked = tuple(
+        pr.id
+        for pr in self._open_proposals()
+        if pr.kind == IMPORT
+        and self.canonical(str(pr.evidence.get("imported_project"))) == project_id
+    )
+    return ImportedProject(project_id, "import:earlier", {}, asked)
+
+
+def _is_empty(self: Membership, project_id: str) -> bool:
+    """Whether the project shows nothing and nobody was in it here."""
+    shown = self.portable_identity(project_id)
+    return not (
+        shown.file_ids
+        or shown.witnesses
+        or shown.remotes
+        or self._checkouts_of(project_id)
+    )
 
 
 def _import_line(

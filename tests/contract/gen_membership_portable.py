@@ -192,6 +192,9 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
                     source=case["source"],
                     source_store=case["store"],
                     parent=case["parent"],
+                    wall=case.get("wall"),
+                    split=case.get("split", False),
+                    tags=case.get("tags", ()),
                 )
             )
         elif f == "home":
@@ -229,6 +232,8 @@ def _import_cases() -> list[dict[str, Any]]:
     legacy = _q("Q3", "K5", "legacy", ["P2"], evidence_json={"imported_project": "P1"})
     none = _q("Q4", "K5", "import", ["P2"], evidence_json={})
     many = [_c(n) for n in range(16, 80)]
+    empty = {"projects": [*_WORLD["projects"], _p("P8")]}
+    wall = _marker(_i(boundary=True), "S9")
     return [
         # Silent: a file id, or history and a remote together.
         _import(_i(file_ids=["F1"])),
@@ -271,6 +276,87 @@ def _import_cases() -> list[dict[str, Any]]:
         _import(_i(boundary=True), parent="P3"),
         _import(_i(), parent="P9"),
         _import(_i(), parent="global"),
+        # In a boundary it has no parent to say, or in one that is none here.
+        _import(_i(witnesses=[_c(1)], remotes=[one]), wall="P4"),
+        _import(_i(witnesses=[_c(6)]), wall="P4"),
+        _import(_i(witnesses=[_c(6)], file_ids=["F0"]), wall="P4", parent="P6"),
+        _import(_i(witnesses=[_c(1)], remotes=[one]), wall="P1"),
+        _import(_i(file_ids=["F1"]), wall="P1"),
+        _import(_i(), wall="P9"),
+        _import(asked, wall="P4", log=[_minted(mark, "P6"), _minted(mark, "P1")]),
+        _import(asked, wall="P4", log=[_minted(mark, "P1")]),
+        _import(_i(boundary=True), wall="P4", log=[_minted(wall, "P1")]),
+        _import(_i(boundary=True), log=[_minted(wall, "P1"), _minted(wall, "P99")]),
+        # Split off another there, or here.
+        _import(both, split=True, live=["/w/3"]),
+        _import(_i(file_ids=["F1"], witnesses=[_c(1)], remotes=[one]), split=True),
+        _import(_i(remotes=["x.t/q"]), split=True),
+        _import(asked, split=True, log=[_minted(mark, "P1")]),
+        # Known by a tag, whatever it shows, and else as it was marked before.
+        _import(both, split=True, tags=["a1", "a2"]),
+        _import(both, tags=["a1"], log=[_minted("import:S9:a1", "P7")]),
+        _import(
+            asked,
+            tags=["a1", "a2"],
+            log=[
+                _minted("import:S9:a2", "P7"),
+                _minted("import:S9:a1", "P1"),
+                _minted("import:S9:a1", "P99"),
+                _minted(mark, "P2"),
+            ],
+        ),
+        _import(asked, tags=["a1"], log=[_minted(mark, "P1")]),
+        _import(asked, tags=["a1"], split=True, log=[_minted(mark, "P1")]),
+        _import(asked, tags=["a1"], wall="P4", log=[_minted(mark, "P6")]),
+        _import(asked, tags=["a1"], log=[_minted("import:S9:a1", "P6")]),
+        # What was merged into it there says less than what it shows itself.
+        _import(both, tags=["a1", "a2"], log=[_minted("import:S9:a2", "P7")]),
+        _import(asked, tags=["a1", "a2"], log=[_minted("import:S9:a2", "P7")]),
+        _import(asked, tags=["a1", "a2"], log=[_minted("import:S9:a2", "P3")]),
+        _import(
+            _i(witnesses=[_c(9)]),
+            tags=["a1", "a2", "a3"],
+            log=[_minted("import:S9:a3", "P7"), _minted("import:S9:a2", "P99")],
+        ),
+        _import(
+            _i(witnesses=[_c(6)]),
+            tags=["a1", "a2"],
+            wall="P4",
+            log=[_minted("import:S9:a2", "P7")],
+        ),
+        # A boundary is known by its file, and by a tag where that one is one.
+        _import(both | {"boundary": True}),
+        _import(_i(witnesses=[_c(4)], remotes=[_REMOTES[3]], boundary=True)),
+        _import(_i(witnesses=[_c(4)], remotes=[_REMOTES[3]])),
+        _import(
+            _i(witnesses=[_c(1), _c(4)], remotes=[one, _REMOTES[3]]), live=["/w/3"]
+        ),
+        _import(_i(file_ids=["F1"], boundary=True)),
+        _import(_i(file_ids=["F4"], boundary=True)),
+        *(
+            _import(_i(boundary=True), tags=tags, log=log)
+            for tags in (["a1"], ["a0", "a1"])
+            for log in (
+                [_minted("import:S9:a1", "P2")],
+                [_minted("import:S9:a1", "P4"), _minted("import:S9:a1", "P2")],
+            )
+        ),
+        # Made when it showed nothing yet: found, asked about, filled.
+        _import(both, tags=["a1"], log=[_minted("import:S9:a1", "P8")], x=empty),
+        _import(asked, tags=["a1"], log=[_minted("import:S9:a1", "P8")], x=empty),
+        _import(
+            _i(witnesses=[_c(9)], remotes=["x.t/q"], file_ids=["F9"]),
+            tags=["a1"],
+            log=[_minted("import:S9:a1", "P8")],
+            x=empty,
+        ),
+        _import(_i(), tags=["a1"], log=[_minted("import:S9:a1", "P8")], x=empty),
+        _import(
+            asked,
+            tags=["a1"],
+            log=[_minted("import:S9:a1", "P8")],
+            x=empty | {"checkouts": [_k("K8", "P8")]},
+        ),
         # A project whose writes were made where nothing could be read.
         _import(_i(witnesses=[_c(5)])),
         # Known from an earlier import.
@@ -317,6 +403,18 @@ def _other_cases() -> list[dict[str, Any]]:
     twice = [_w("P1", _c(n % 11 + 1), n) for n in range(1, 24)]
     loop = [_p("P1", parent="P2"), _p("P2", parent="P1"), _p("P3", parent="P3")]
     homes = [_h("R1", "P2"), _h("R1", "P1"), _h("R2", "P3")]
+    walls = [
+        _p("P1"),
+        _p("P2", tenant="P5"),
+        _p("P3", boundary=1, tenant="P3", parent="P6"),
+        _p("P4", merged_into="P3", boundary=1, tenant="P4"),
+        _p("P5", parent="P2", tenant="P4"),
+        _p("P6", folder=1, tenant="P7"),
+        _p("P7", boundary=1, tenant="P7"),
+        _p("P8", tenant="P99"),
+    ]
+    inside = [_h("R1", "P5"), _h("R2", "P2"), _h("R3", "P8"), _h("R4", "P1")]
+    split = [_minted("declared_split", "P1"), _minted("declared_split", "P4")]
     source = {"source": "laptop", "store": "S9"}
     home = {"f": "home", "record": "R9", "kind": "memory", "to": "P3"} | source
     return [
@@ -337,6 +435,15 @@ def _other_cases() -> list[dict[str, Any]]:
         {"f": "document", "ids": ["R4", "R1", "R0"]},
         {"f": "document", "ids": None, "x": {"projects": loop, "homes": homes}},
         {"f": "document", "ids": ["R2"], "x": {"projects": loop, "homes": homes}},
+        *(
+            {
+                "f": "document",
+                "ids": ids,
+                "x": {"projects": walls, "homes": inside},
+                "log": split,
+            }
+            for ids in (None, ["R1"], ["R2"], ["R3", "R4"])
+        ),
         {"f": "document", "ids": None, "x": {"homes": [{"record_id": "R1"}]}},
         {"f": "document", "ids": ["R1"], "x": {"homes": [{"record_id": "R1"}]}},
         home,

@@ -393,7 +393,9 @@ def _cli_export(
     `membership` carries what an importer needs to home the exported
     records (design 8.7): this store's id, the portable identity of each
     exported record's project and of the parents on its chain (file ids,
-    witness commits, remote keys; no local id and no path), and each
+    witness commits, remote keys; no local id and no path) with the
+    boundary it is in, whether it was split off another and a hash that
+    every export of this store knows it by, and each
     record's home keyed by record id, naming its project by position
     (null for global). `bettermemory membership import` reads it. It is
     null for a store that carries no membership tables.
