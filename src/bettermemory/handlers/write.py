@@ -955,7 +955,7 @@ def _review_refusal(
             "hint": (
                 _settle.STANDING_WRITE_HINT
                 if decision.standing_write
-                else _settle.STANDING_CONFLICT_HINT
+                else _settle.rule_hint(_settle.STANDING_CONFLICT_HINT, lines)
             ),
         }
 
@@ -1013,6 +1013,7 @@ def _settled_write(
         declared_ids=declared_ids,
         holder=holder,
         view=view,
+        disabled=frozenset(state.disabled_scopes),
         hunch=payload["category"] == Category.HUNCH,
     )
     answers, related = settled.answers, settled.related
@@ -1033,14 +1034,24 @@ def _settled_write(
         said=words is not None,
         write_standing=write_standing,
     )
-    # A pair the call says is about two things has nothing to settle, so the
-    # cue code's link is dropped and no disagreement is filed for it.
+    # A pair the call says does not disagree has nothing to settle, so the
+    # cue code's link is dropped and no disagreement is filed for it. A rule
+    # the user's words replace is linked however long the write is: the
+    # words carry it, and beside it the two would both be in force.
+    carried = set(rests) if words is not None else set()
     decision = replace(
         decision,
         filings=tuple(
             (target, detector)
             for target, detector in decision.filings
-            if answers.relation.get(target) != _review.LABEL_UNRELATED
+            if answers.relation.get(target) not in _settle.NO_DISAGREEMENT
+        ),
+        links=(
+            *decision.links,
+            *(i for i in decision.update_suggested if i in carried),
+        ),
+        update_suggested=tuple(
+            i for i in decision.update_suggested if i not in carried
         ),
     )
     if deciding.review_id is None:

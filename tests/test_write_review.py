@@ -234,9 +234,9 @@ async def test_a_call_without_every_score_is_asked_and_leaves_nothing(
         ({"relation": {"__old__": "supersedes"}}, "not a label"),
         (
             {"relation": {"01ARZ3NDEKTSV4RRFFQ69G5FAV": "unrelated"}},
-            "no review of this write showed",
+            "ids of no active memory",
         ),
-        ({"relation": {"__gone__": "unrelated"}}, "no review of this write showed"),
+        ({"relation": {"__gone__": "unrelated"}}, "ids of no active memory"),
         ({"relation": "unrelated"}, "review.relation must be an object"),
         ({"review_id": "not-an-id"}, "review_id"),
         ({"confidence": 1}, "unknown keys"),

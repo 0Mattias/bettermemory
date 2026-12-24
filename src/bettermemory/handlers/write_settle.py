@@ -26,6 +26,7 @@ write.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
@@ -34,6 +35,8 @@ from .. import review as _review
 from .. import rules as _rules
 from .. import standing as _standing
 from .. import supersession as _supersession
+from ..admission import EVERY_RECORD
+from ..in_force import in_force
 from ..models import Category, Memory, SimilarHit, generate_ulid
 from ..opposition import opposing_clause
 from ..search import raw_content_tokens
@@ -61,9 +64,11 @@ __all__ = [
     "in_sight",
     "log_end",
     "questions_page",
+    "rule_hint",
     "rule_line",
     "rule_lines",
     "rules_against",
+    "says_more",
     "settle",
     "slot_holder",
 ]
@@ -98,6 +103,14 @@ RULE_CONFLICT_HINT = (
     "place. If the rule is about something else, re-send it with "
     'review={"relation": {"<the rule\'s id>": "unrelated"}}. Otherwise leave '
     "this memory as it is, or change it to comply."
+)
+
+#: What a refusal adds for a rule that says more than the sentence quoted:
+#: a write in its place would take the rest of it out of force too.
+MORE_HINT = (
+    "A rule marked `more` says more than the sentence quoted, so nothing "
+    "takes its place: once the user has changed that sentence, change it in "
+    "the rule, with memory_update on its id and said."
 )
 
 #: The reply to a write that lacks a score.
@@ -196,9 +209,10 @@ def cue_report(
     deps: GateDeps, body: str, exclude_ids: Iterable[str], view: RecordView
 ) -> SupersessionReport | None:
     """What the cue code says `body` replaces and disagrees with among the
-    memories `view` admits; None with `behavior.write_supersession` off.
-    The rule links the strongest match, so one out of sight is left out and
-    the rule run again, rather than dropped from what it said."""
+    memories in force that `view` admits; None with
+    `behavior.write_supersession` off. The rule links the strongest match,
+    so one out of sight, or one a newer memory already replaced, is left
+    out and the rule run again, rather than dropped from what it said."""
     if not deps.config.behavior.write_supersession:
         return None
     excluded = dict.fromkeys(exclude_ids)
@@ -209,7 +223,8 @@ def cue_report(
         )
         found = [m.memory_id for m in (*report.supersedes, *report.conflicts)]
         view.prime(found)
-        unseen = [i for i in found if not view.admits_id(i)]
+        forced = in_force(deps.store, found, EVERY_RECORD) if found else {}
+        unseen = [i for i in found if not view.admits_id(i) or forced[i].history]
         if not unseen:
             return report
         excluded.update(dict.fromkeys(unseen))
@@ -232,11 +247,14 @@ def rules_against(
     report: SupersessionReport | None,
     exclude_ids: Iterable[str],
     view: RecordView,
+    disabled: AbstractSet[str] = frozenset(),
 ) -> dict[str, str]:
     """The rules in force `body` cannot hold beside, each with the sentence
     that says so: the ones `report` says it disagrees with on a value, and
-    the ones with a clause it is the opposite of (`opposition`). Empty while
-    no rule is asked for, or with `behavior.write_supersession` off."""
+    the ones with a clause it is opposed to (`opposition`). A rule in a
+    scope the session switched off (`disabled`) is for other work. Empty
+    while no rule is asked for, or with `behavior.write_supersession`
+    off."""
     if report is None or not _standing.asking():
         return {}
     valued = {m.memory_id: m.old_value for m in report.conflicts}
@@ -256,6 +274,8 @@ def rules_against(
     view.prime(rules)
     out: dict[str, str] = {}
     for memory in deps.store.get_many([i for i in rules if view.admits_id(i)]):
+        if not disabled.isdisjoint(memory.scopes):
+            continue
         if memory.id in valued:
             out[memory.id] = _sentence_with(memory, valued[memory.id])
         elif (opposed := opposing_clause(body, memory.body)) is not None:
@@ -320,11 +340,14 @@ def settle(
     declared_ids: Sequence[str],
     holder: Memory | None,
     view: RecordView,
+    disabled: AbstractSet[str] = frozenset(),
     hunch: bool = False,
 ) -> Settlement:
     """Settle what `body` bears on. The memory whose slot the write takes
     is an update of it; each rule it cannot hold beside (`rules_against`) is
-    a conflict, or an update when the call carries the user's words; the
+    a conflict, or an update when the call carries the user's words, unless
+    the rule says more than the one thing (`says_more`), when replacing it
+    would take the rest out of force too; the
     labels the call gives win, so a rule it says is unrelated refuses
     nothing, and a disagreement it says is none is not filed. A hunch disputes nothing, so no rule refuses
     one. Raises `review.ReviewAnswerError` for an answer about a memory
@@ -335,7 +358,9 @@ def settle(
     quotes = (
         {}
         if hunch
-        else rules_against(deps, body, report, [*declared_ids, *held, *given], view)
+        else rules_against(
+            deps, body, report, [*declared_ids, *held, *given], view, disabled
+        )
     )
     rules = list(quotes)
     if report is not None:
@@ -347,13 +372,16 @@ def settle(
                 if answers.relation.get(match.memory_id) not in NO_DISAGREEMENT
             ],
         )
-    label = _review.LABEL_UPDATE if answers.said is not None else _review.LABEL_CONFLICT
-    relation = dict(answers.relation)
-    relation.update(dict.fromkeys(rules, label))
-    for memory_id in held:
-        relation.setdefault(memory_id, _review.LABEL_UPDATE)
     wanted = list(dict.fromkeys([*given, *rules, *held]))
     memories = {m.id: m for m in deps.store.get_many(wanted)} if wanted else {}
+    relation = dict(answers.relation)
+    for memory_id in rules:
+        carried = answers.said is not None and not says_more(memories[memory_id])
+        relation[memory_id] = (
+            _review.LABEL_UPDATE if carried else _review.LABEL_CONFLICT
+        )
+    for memory_id in held:
+        relation.setdefault(memory_id, _review.LABEL_UPDATE)
     related = _review.RelatedSet(
         entries=tuple(
             _review.related_entry(body, memories[i]) for i in wanted if i in memories
@@ -365,17 +393,33 @@ def settle(
     return Settlement(related=related, answers=settled, quotes=quotes)
 
 
+def says_more(memory: Memory) -> bool:
+    """Whether `memory` holds more than one claim, so that a write that
+    changes one sentence of it cannot take the place of the whole."""
+    return not _supersession.claim_sized(memory.body)
+
+
 def rule_line(memory: Memory, text: str | None) -> dict[str, Any]:
     """One rule a refusal quotes: its sentence, how often it was said and
-    when it was last repeated. The id is there for a caller that has to say
-    the rule is about something else."""
+    when it was last repeated, and ``more`` when it says more than that
+    sentence. The id is there for a caller that has to say the rule is
+    about something else, or to change that one sentence."""
     last = memory.last_corroborated
-    return {
+    line: dict[str, Any] = {
         "id": memory.id,
         "text": text,
         "said": memory.corroborations + 1,
         "last_said": last.date().isoformat() if last is not None else None,
     }
+    if says_more(memory):
+        line["more"] = True
+    return line
+
+
+def rule_hint(hint: str, lines: Sequence[Mapping[str, Any]]) -> str:
+    """`hint` of a refusal, with what to do about a rule that says more than
+    the sentence quoted when `lines` hold one."""
+    return f"{hint} {MORE_HINT}" if any("more" in line for line in lines) else hint
 
 
 def _sentence_with(memory: Memory, value: str) -> str:

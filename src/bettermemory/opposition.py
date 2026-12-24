@@ -3,10 +3,15 @@
 The cue code (`supersession`) reads values: it sees that a port or a
 version changed, and it reads single claims. It does not see that "Always
 sign commits" and "Never sign commits" cannot both hold, nor a rule stated
-in the middle of a long ruling. This reads clauses: two that share their
-content words and differ in polarity, one affirming what the other denies,
-are opposed. The polarity of a clause is the parity of the words that
-negate in it, so "no migration runs without a dry run" affirms the dry run.
+in the middle of a long ruling. This reads clauses:
+
+- two that share their content words and differ in polarity, one affirming
+  what the other denies, are opposed. The polarity of a clause is the
+  parity of the words that negate in it, so "no migration runs without a
+  dry run" affirms the dry run;
+- two of one polarity that differ in one word each ("deploys from the tools
+  folder", "deploys from the infra folder") are opposed as well: that word
+  is the value.
 
 Lexical, like the cue code, and wrong as often as words are: what it finds
 is put to the writer, who can say that the two are about different things
@@ -46,6 +51,9 @@ _SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
 #: how many at least, for the two to be about one thing.
 _SHARED = 0.75
 _SHARED_WORDS = 2
+#: How many words two clauses share before one other word in each reads as
+#: two values of one thing.
+_VALUE_WORDS = 3
 
 
 def _clauses(text: str) -> Iterator[tuple[frozenset[str], bool, str]]:
@@ -61,10 +69,11 @@ def _clauses(text: str) -> Iterator[tuple[frozenset[str], bool, str]]:
 
 
 def opposing_clause(text: str, stored: str) -> str | None:
-    """The sentence of `stored` with a clause that denies what a clause of
-    `text` affirms, or affirms what it denies; None when no two are opposed.
-    A clause both texts hold with one polarity settles that subject: a text
-    that repeats a rule and adds an exception is not its opposite."""
+    """The sentence of `stored` with a clause that a clause of `text` cannot
+    hold beside: it denies what the other affirms, or says the same with one
+    other word. None when no two are opposed. A clause both texts hold with
+    one polarity settles that subject: a text that repeats a rule and adds
+    an exception is not its opposite."""
     ours = list(_clauses(text))
     if not ours:
         return None
@@ -75,7 +84,11 @@ def opposing_clause(text: str, stored: str) -> str | None:
             shared = len(words & other)
             if shared < _SHARED_WORDS or shared < _SHARED * min(len(words), len(other)):
                 continue
-            if denies == other_denies:
+            if denies == other_denies and not (
+                shared >= _VALUE_WORDS
+                and len(words - other) == 1
+                and len(other - words) == 1
+            ):
                 opposed = None
                 break
             opposed = opposed or sentence

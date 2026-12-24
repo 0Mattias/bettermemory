@@ -181,6 +181,7 @@ async def memory_update(
 ) -> dict[str, Any]:
     state = deps.sessions.for_request(ctx)
     _advance_turn(state, deps.recorder)
+    disabled = frozenset(state.disabled_scopes)
     _check_update_policy(
         deps,
         id,
@@ -205,7 +206,13 @@ async def memory_update(
 
     if metadata_only and standing_answer is not None:
         return _answer_standing_only(
-            deps, id, existing, standing_answer, said=said, review=review
+            deps,
+            id,
+            existing,
+            standing_answer,
+            said=said,
+            review=review,
+            disabled=disabled,
         )
 
     new_scopes = _new_scopes(deps, existing, scopes)
@@ -263,6 +270,7 @@ async def memory_update(
         links=new_links,
         said=said,
         review=review,
+        disabled=disabled,
     )
     if check is not None and check.refusal is not None:
         refusals.append(_rule_refusal(check.refusal))
@@ -525,6 +533,7 @@ def _answer_standing_only(
     *,
     said: str | None,
     review: dict[str, Any] | None,
+    disabled: frozenset[str],
 ) -> dict[str, Any]:
     """Take an answer-only call; store the answer and return the response."""
     # Only the answer: its row, for the current body, and no edit. A
@@ -552,6 +561,7 @@ def _answer_standing_only(
         links=existing.links,
         said=said,
         review=review,
+        disabled=disabled,
     )
     if check is not None and check.refusal is not None:
         refusals.append(_rule_refusal(check.refusal))

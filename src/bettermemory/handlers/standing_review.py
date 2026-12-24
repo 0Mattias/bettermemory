@@ -27,6 +27,7 @@ the mark that would hold it. Each door that holds one names it in its reply
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -84,14 +85,16 @@ def check_rules(
     links: Sequence[MemoryLink],
     said: str | None,
     review: Mapping[str, Any] | None = None,
+    disabled: AbstractSet[str] = frozenset(),
 ) -> RuleCheck | None:
     """Take an update of `memory` that leaves `body`, `category` and the
     standing answer `probability`; return None when it makes no standing
     statement (`standing.makes_standing`) or the write's questions are off,
     else what the rules in force say of it. The memories `links` already
     names are not read again, nor the ones `review.relation` says it does
-    not disagree with. Raises `review.ReviewAnswerError` for a `review` it
-    cannot read."""
+    not disagree with; a rule it says the change conflicts with or replaces
+    is taken as one. Raises `review.ReviewAnswerError` for a `review` it
+    cannot read, or an answer about a memory that is not active."""
     answers = _review.parse_update_answers(review)
     if _review.current_tau() is None or not _standing.makes_standing(
         deps.store,
@@ -105,26 +108,31 @@ def check_rules(
     _, caller = caller_anchoring(deps.store, deps.config)
     view = _settle.in_sight(caller)
     excluded = [memory.id, *(link.target_id for link in links)]
+    named: list[str] = []
     if answers is not None:
-        excluded += [
-            target
-            for target, label in answers.relation.items()
-            if label in _settle.NO_DISAGREEMENT
-        ]
+        given = list(answers.relation)
+        active = [m.id for m in deps.store.get_many(given)] if given else []
+        _review.check_answered_ids(answers, active)
+        for target, label in answers.relation.items():
+            keeps = label in _settle.NO_DISAGREEMENT
+            (excluded if keeps else named).append(target)
     report = _settle.cue_report(deps, body, excluded, view)
-    quotes = _settle.rules_against(deps, body, report, excluded, view)
-    replaced = [m.memory_id for m in report.supersedes] if report is not None else []
-    rules = list(dict.fromkeys([*_standing.guarded_ids(deps.store, replaced), *quotes]))
+    quotes = _settle.rules_against(deps, body, report, excluded, view, disabled)
+    if report is not None:
+        named += [m.memory_id for m in report.supersedes]
+    named = [i for i in dict.fromkeys(named) if i not in excluded]
+    rules = list(dict.fromkeys([*_standing.guarded_ids(deps.store, named), *quotes]))
     if not rules:
         return RuleCheck(releases=releases)
     words = _guard.read_words(deps, caller, said)
-    if words is not None:
+    lines = _settle.rule_lines(deps.store, rules, quotes, view)
+    if words is not None and not any("more" in line for line in lines):
         return RuleCheck(replaces=rules, words=words, releases=releases)
     return RuleCheck(
         refusal={
             "status": _review.ACTION_STANDING,
-            "standing": _settle.rule_lines(deps.store, rules, quotes, view),
-            "hint": _settle.RULE_CONFLICT_HINT,
+            "standing": lines,
+            "hint": _settle.rule_hint(_settle.RULE_CONFLICT_HINT, lines),
         },
         releases=releases,
     )
