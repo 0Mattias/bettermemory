@@ -245,6 +245,25 @@ fn claim_brief_filters_both_lists_first() {
 }
 
 #[test]
+fn a_brief_is_named_on_the_signal_of_its_own_moment() {
+    let claimed = |held: Option<i128>, now: i128| {
+        let state = RecallState::default();
+        let mut store = Rows::new(events("[]"));
+        if let Some(moment) = held {
+            state
+                .open_segment(&mut store, &k("S1"), &cps("compact"), at(moment), None)
+                .unwrap();
+        }
+        state.claim_brief(&k("S1"), &ids(&["r"]), &[], at(now), Some(&cps("B1")[..]));
+        state.attribute_compaction(&k("S1"), at(held.unwrap_or(now)))
+    };
+    assert_eq!(claimed(Some(0), 0), Some((ids(&["r"]), Some(cps("B1")))));
+    // A later start's brief is not the compact's.
+    assert_eq!(claimed(Some(0), 1), Some((Vec::new(), None)));
+    assert_eq!(claimed(None, 0), None);
+}
+
+#[test]
 fn note_shown_keeps_the_first_show() {
     let state = RecallState::default();
     state.note_shown(

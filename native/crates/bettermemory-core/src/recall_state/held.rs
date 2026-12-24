@@ -467,7 +467,8 @@ impl RecallState {
     /// `claim_brief(key, standing, work, now=, event_id=)`: each list's ids
     /// not yet shown, both filtered before either is noted (an id in both,
     /// or repeated in one, is kept each time), noted as the brief's, and
-    /// the segment. A brief counts no delivery.
+    /// the segment. A brief counts no delivery; one a compact shows is
+    /// named on the signal held at the same `now`.
     pub fn claim_brief(
         &self,
         key: &Key,
@@ -488,6 +489,9 @@ impl RecallState {
         let brief = cps(SURFACE_BRIEF);
         for id in kept_standing.iter().chain(&kept_work) {
             show(entry, id, &brief, event_id);
+        }
+        if let Some(signal) = entry.signal.as_mut().filter(|s| same_moment(&s.at, &now)) {
+            signal.event_id = event_id.map(<[u32]>::to_vec);
         }
         (kept_standing, kept_work, entry.segment.clone())
     }

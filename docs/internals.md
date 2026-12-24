@@ -49,8 +49,9 @@ validated ships as declared claims on `memory_write` / `memory_verify`.
   delivery that bypasses it, and it delivers pointers only: an id and a
   summary, never a body, so the verify-before-relying read path stays on
   `memory_show`. On a SessionStart that begins a conversation (a startup
-  or a clear; from `rs-v8` a resume or a compaction shows none) inside a
-  project the session brief is
+  or a clear; a resume shows none, and a compaction the first list alone:
+  [eval.md](eval.md#rule-rs-v8-no-brief-at-a-resume-the-rules-alone-at-a-compaction))
+  inside a project the session brief is
   two lists, standing first: the caller's standing records in force
   (`standing.standing_ids`: an answer at or above `TAU_STANDING` for the
   current body, or category ambient; history excluded), eight at most,
@@ -111,7 +112,8 @@ validated ships as declared claims on `memory_write` / `memory_verify`.
   same definition, its marks first (`isMeta`, `isCompactSummary`, a
   `turnOrigin` other than `human`), so the recall and the Stop hash a
   prompt alike. A per-session cooldown shows no id twice in a segment,
-  by the brief or the recall, and the recall holds back what the
+  by the brief or the recall, save the standing records a compaction
+  prints again, and the recall holds back what the
   conversation searched, opened, wrote or updated in it. One thing lifts
   the hold: another session's update of the memory's text after this one
   last saw it (`recall._seen_in_log`, which reads the sights and the
@@ -125,17 +127,18 @@ validated ships as declared claims on `memory_write` / `memory_verify`.
   than the one the segments last opened on; without it the compact is a
   resume until a later hook, however late, finds a marker stamped within
   60 seconds of it, which opens the segment at the compact
-  (`recall.confirm_compaction`). A resume keeps the segment, and its
-  brief omits what the segment has shown. Claude Code raises a
+  (`recall.confirm_compaction`). That segment starts without the rules
+  the compaction printed again and the one before it had shown, so the
+  recall may point at one of them once more. A resume keeps the segment.
+  Claude Code raises a
   subagent's compaction as a SessionStart under the session's id and
   transcript path; one whose payload names the subagent (`agent_id`) is
   the subagent's, kept in a scope of its own (its rows carry `agent_id`,
   its segments open on its own transcript's markers), and the session's
   segment, signal and shows are left as they were. Claude Code names no
   subagent on that SessionStart today, so the hook answers it as the
-  session's and the session holds the signal. From rs-v8 a compaction
-  shows no brief; before it, the brief went into the subagent and the
-  session held its ids too. A later read of the signal, a minute or
+  session's and the session holds the signal, and what the compaction
+  prints goes into the subagent while the session holds its ids. A later read of the signal, a minute or
   more after it, that finds no new marker of the session's within 60
   seconds of it (the one its segments last opened on counts as none),
   finds the session's own conversation gone on past those 60 seconds (a
@@ -145,11 +148,10 @@ validated ships as declared claims on `memory_write` / `memory_verify`.
   finds a marker in a subagent transcript (`<session>/subagents/agent-<id>.jsonl`, or
   `subagents/workflows/<run>/agent-<id>.jsonl` for a workflow's agents)
   takes the signal back for that subagent, and a `segment_opened` row
-  carrying the subagent and the ids `withdrawn` says so. For a signal
-  held from a brief before rs-v8 those are the ids the brief printed,
-  which leave the session's segment, and the row names its
-  `brief_event_id` when there are any; for one held since, `withdrawn`
-  is empty. This
+  carrying the subagent and the ids `withdrawn` says so. Those are the
+  ids that brief showed first, which leave the session's segment, and the
+  row names its `brief_event_id` when there are any; where the compaction
+  printed nothing, `withdrawn` is empty. This
   is a timing rule resting on a measured order (see the rc14 known
   limitations). The cooldown is rebuilt from the session's own rows
   whenever they were stamped, so a restart, an eviction after a day idle

@@ -299,6 +299,19 @@ default behaviour moves.
 
 #### Fixed
 
+- **An agent keeps its rules after a compaction.** The session brief, which
+  lists the project's standing memories, was printed when a session began
+  and never again, so once a long session was compacted the agent no longer
+  had them: the prompt recall brings a rule back only when the prompt shares
+  a word with it. After a compaction the hook now prints the `In force:`
+  list again. It leaves out the `Recent:` list, prints nothing where nothing
+  is standing, and a resumed session, which keeps its text, still gets
+  nothing. The whole brief was dropped there on November 1 because it did
+  not improve the replies that followed; that test did not ask whether the
+  rules were kept, and this is a decision, not a new measurement
+  ([docs/eval.md](docs/eval.md#rule-rs-v8-no-brief-at-a-resume-the-rules-alone-at-a-compaction)).
+  (`recall.py`, `recall_state.py`; natively `recall_state`;
+  `tests/test_recall_brief.py`, `tests/test_recall_subagent.py`)
 - **A corrected memory no longer reads as contradicted.** A memory that a
   use had marked `contradicted` and that was then corrected with
   `memory_update`, or attested with `memory_verify`, went on showing "A use
