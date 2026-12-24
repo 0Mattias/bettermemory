@@ -5,9 +5,13 @@ repository named. Version 9 knows a repository by its remote and by the
 commits its memories were checked at (`membership_migrate`), so one that was
 moved or renamed is found again as soon as a session opens in it. A
 repository with no remote gave 8.x neither: once its folder is gone, a removed
-worktree's among them, nothing in the store says where it went. Its memories are kept, as a project of their
-own with no folder, and no search from the repository's new place finds them
-until ``bettermemory project join`` says the two are one.
+worktree's among them, nothing in the store says where it went. Its memories
+are kept, as a project of their own with no folder, and no search from the
+repository's new place finds them until its user has the two merged. That is
+the agent's ``join_project``, which takes the old project into the new place's
+own. ``bettermemory project join`` goes the other way round: it takes one
+checkout into the old project, away from its linked worktrees and from
+whatever it was joined with before.
 
 Only the person who moved it knows, so both readers here only name the
 folders: `from_records` before the store has given the records their projects,
@@ -20,6 +24,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import stat
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -28,6 +33,12 @@ from . import location
 from ._location_probe import path_gone
 from ._paths import norm
 from .membership_records import _FULL_SHA
+
+#: How the ids begin that a sync gives a project in ``project_files``, beside
+#: the ones its own file carries: another device had it, and no folder here.
+_FROM_SYNC = ("sync:", "heard:")
+#: How much of a ``.git`` file is read, a path and seven bytes.
+_GITDIR_LIMIT = 8192
 
 if TYPE_CHECKING:
     from .origin_model import Origin
@@ -68,14 +79,22 @@ class Written:
     counts: bool = False
 
 
-def _no_repository(folder: str) -> bool:
+def no_repository(folder: str) -> bool:
     """Whether the disk answers that `folder` is no repository's top level.
-    A folder that cannot be read may be one."""
-    for path in (folder, os.path.join(folder, ".git")):
-        try:
-            os.stat(path)
-        except (OSError, ValueError) as exc:
-            return path_gone(exc)
+    A folder that cannot be read may be one. A linked worktree whose
+    repository was moved away is none: its ``.git`` file names a directory
+    that is gone, and git reads nothing there."""
+    git = os.path.join(folder, ".git")
+    try:
+        os.stat(folder)
+        if stat.S_ISREG(os.stat(git).st_mode):
+            with open(git, "rb") as handle:
+                text = os.fsdecode(handle.read(_GITDIR_LIMIT))
+            named = text.removeprefix("gitdir:").strip()
+            if text.startswith("gitdir:") and named:
+                os.stat(os.path.join(folder, named))
+    except (OSError, ValueError) as exc:
+        return path_gone(exc)
     return False
 
 
@@ -102,7 +121,7 @@ def from_records(records: Iterable[Written]) -> list[Unfollowed]:
     return _sorted(
         Unfollowed(folder, count)
         for folder, count in memories.items()
-        if count and folder not in led_away and _no_repository(folder)
+        if count and folder not in led_away and no_repository(folder)
     )
 
 
@@ -152,10 +171,14 @@ def from_store(store: Store, *, empty: bool = False) -> list[Unfollowed]:
         for table in (
             "project_witnesses",
             "project_remotes",
-            "project_files",
             "declared_remotes",
         )
         for project in _values(store, table, "project")
+    }
+    known |= {
+        str(r[0])
+        for r in conn.execute("SELECT project, file_id FROM project_files")
+        if not str(r[1]).startswith(_FROM_SYNC)
     }
     # Nor does what a checkout left with a project that it has left since: it
     # leads to the checkout, which is another project's now.
@@ -193,7 +216,7 @@ def from_store(store: Store, *, empty: bool = False) -> list[Unfollowed]:
         if project not in known
         and (empty or memories.get(project))
         # Its repository is back, and the next session in it says so.
-        and (folder in taken or _no_repository(folder))
+        and (folder in taken or no_repository(folder))
     )
 
 
@@ -208,21 +231,22 @@ def seen_at(store: Store) -> frozenset[str]:
 
 
 def way_back(items: Sequence[Unfollowed]) -> str:
-    """What to do about `items`, as one sentence. A checkout that joins a
-    second project leaves the first, so a repository several of them were is
-    told to take the others' memories instead."""
+    """What to do about `items`, as one sentence. A merge leaves the
+    repository in its own project, so any number of them go into one."""
     if len(items) == 1 and items[0].project is not None:
-        join = f"run `bettermemory project join {items[0].project}` there"
+        which = f"project {items[0].project}"
+    elif all(item.project is not None for item in items):
+        which = "the project named beside the folder"
     else:
-        join = (
-            "run `bettermemory project list` there, then `bettermemory project "
-            "join ID` with the project last seen at the old folder"
+        which = (
+            "the project last seen at the old folder, which `bettermemory "
+            "project list` names,"
         )
     return (
-        "if the repository, or the one this was a worktree of, is somewhere else "
-        f"now, {join}; if it has joined such a project before, do not join another "
-        "but move each memory with `bettermemory memory move`; if it is gone for "
-        "good, there is nothing to do"
+        "if the repository, or the one this was a worktree of, is still "
+        f"somewhere, ask the agent in a session there to merge {which} into its "
+        "own (`memory_admin`, action `join_project`); if it is gone for good, "
+        "there is nothing to do"
     )
 
 
@@ -231,6 +255,7 @@ __all__ = [
     "Written",
     "from_records",
     "from_store",
+    "no_repository",
     "seen_at",
     "way_back",
 ]

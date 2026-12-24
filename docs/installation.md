@@ -316,27 +316,33 @@ What the report can say beyond its counts:
   conflict that was `answered` there still waits for its answer here.
 - **`no folder`**: 8.x wrote memories in a folder that is gone, and its
   repository had no remote, so nothing says where it is now. If the
-  repository, or the one the folder was a worktree of, is somewhere else,
-  run `bettermemory project list` there, then `bettermemory project join
-  P001` with the project last seen at the old folder. A folder is in one
-  project at a time: if several of the ones named were one repository, join
-  the first and move the others' memories with `bettermemory memory move`.
-  If the repository is gone for good, there is nothing to do.
+  repository, or the one the folder was a worktree of, is still somewhere,
+  open a session there and ask the agent to merge the old project into this
+  one: "merge project P001 into this one, it is the same repository". The
+  report names the project once a session has run; `bettermemory project
+  list` names it too, as the one last seen at the old folder. Merge as many
+  as were that one repository. If it is gone for good, there is nothing to
+  do. A linked worktree whose repository was renamed is named as well: `git
+  worktree repair` in the repository makes it work again.
 - **`recheck`**: memories 8.x verified against files in a repository with
   no remote. It did not keep the commit it checked them at, so each asks
-  for one more check before version 9 calls it current.
+  for one more check before version 9 calls it current. One whose folder is
+  no repository now goes on asking: version 9 finds it, but takes a check of
+  it only in the folder it was written in.
 
 A migration that was stopped (a closed terminal, a full disk) leaves no
 store behind and the 8.x files as they were: run it again. A dry run makes
 the same report as the run.
 
 If you deleted or moved a repository and put another one at the same path,
-the first one's memories do not go to the second: they stay a project of
-their own, which the old repository joins again when you open it where it
-is now. The memories are told apart by the remote and the commits they
-recorded, and by whether the repository there now is older than they are:
-one renamed since keeps its memories. A memory that recorded neither goes
-with its neighbours in time.
+the first one's memories do not go to the second where they recorded a
+remote or a commit: they stay a project of their own, which the old
+repository joins again when you open it where it is now. The memories are
+told apart by those, and by whether the repository there now is older than
+they are: one renamed since keeps its memories. A memory that recorded
+neither goes with its neighbours in time. Where none of them did, as in a
+repository with no remote, all of them are found in the repository at that
+path now, as in 8.x.
 
 Two cases the records cannot tell, each with its way back:
 

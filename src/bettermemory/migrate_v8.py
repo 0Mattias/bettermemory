@@ -68,6 +68,7 @@ from pydantic import ValidationError
 from . import _frontmatter
 from ._paths import norm
 from ._printable import printable
+from .claims import load_claims
 from .config_upgrade import ConfigUpgrade
 from .log import canonical_payload, forgotten_ids
 from .migrate_v8_compare import (
@@ -88,6 +89,7 @@ from .migrate_v8_moved import (
     Written,
     from_records,
     from_store,
+    no_repository,
     seen_at,
     way_back,
 )
@@ -114,6 +116,7 @@ from .store import (
     event_import_payload,
     store_path as store_file_path,
 )
+from .store_forget import leftover_ids
 from .store_unfinished import half_made, imported_directories
 from .time_utils import isoformat_utc
 from .v8 import (
@@ -141,6 +144,7 @@ from .v8 import (
     parse_tombstone_file,
     session_dir,
 )
+from .verify import commit_drift_anchor_paths
 
 CAPTURES_DIR = "captures"
 _REDACTED_FIELDS = ("query", "probe_query")
@@ -569,6 +573,10 @@ class MigrationReport:
     #: each: what came into the repository since cannot be counted
     #: (`verify_basis.date_count_uncertainty`).
     recheck: int = 0
+    #: How many of those were written in a folder that is no repository now.
+    #: Version 9 checks a memory in the checkout it was written in, and a check
+    #: made in another one records no commit, so none settles these.
+    recheck_moved: int = 0
     #: Whether the 8.x files changed while the run read them: a version 8
     #: session is open.
     in_use: bool = False
@@ -597,6 +605,7 @@ class MigrationReport:
             "changed": [item.to_dict() for item in self.changed],
             "unfollowed": [item.to_dict() for item in self.unfollowed],
             "recheck": self.recheck,
+            "recheck_moved": self.recheck_moved,
             "in_use": self.in_use,
         }
 
@@ -637,6 +646,9 @@ class MigrationReport:
             [f"{item.id}: {item.why} ({item.kept})" for item in self.settled],
         )
         told = [item for item in self.changed if item.change != CHECKED]
+        # What a filled-in origin says of a memory is the least of these, and
+        # `migrate origin` fills in many at once.
+        told.sort(key=Changed.only_origin)
         listed(
             f"  changed     {len(told)} changed in 8.x after they were imported; "
             "this store keeps its own copy and was not changed:",
@@ -655,8 +667,8 @@ class MigrationReport:
                 "confirmed again in 8.x after they were imported"
             )
         listed(
-            f"  no folder   {len(self.unfollowed)} where 8.x wrote memories and no "
-            "repository is now, and nothing leads a session to them:",
+            f"  no folder   {len(self.unfollowed)} where 8.x wrote memories that no "
+            "session finds, since nothing says where their repository is now:",
             [item.line() for item in self.unfollowed],
         )
         if self.unfollowed:
@@ -666,6 +678,12 @@ class MigrationReport:
                 f"  recheck     {self.recheck} verified against files by 8.x, which "
                 "did not keep the commit; each reads as needing a check until it is "
                 "verified once more"
+            )
+        if self.recheck_moved:
+            lines.append(
+                f"    {self.recheck_moved} of them from a folder that is no repository "
+                "now: a check made in another folder does not settle it, so these go "
+                "on asking"
             )
         return lines
 
@@ -768,10 +786,13 @@ class _Present:
     conflicts: set[str] = field(default_factory=set)
     imports: set[str] = field(default_factory=set)
     events: set[tuple[str, str | None, str, str]] = field(default_factory=set)
-    # The records the store was told to forget (`Store.forget`). The 8.x
-    # directory still holds them, so they count as present: running the
+    # The records the store was told to forget (`Store.forget`), and the ones
+    # an earlier candidate pruned, which erased nothing (`leftover_ids`). The
+    # 8.x directory still holds them, so they count as present: running the
     # migration again must not bring one back.
     forgotten: frozenset[str] = frozenset()
+    #: The ones among them whose words the log no longer holds.
+    erased: frozenset[str] = frozenset()
 
     @classmethod
     def read(cls, store: Store | None) -> _Present:
@@ -780,7 +801,8 @@ class _Present:
         conn = store.conn
         records = {str(r["id"]) for r in conn.execute("SELECT id FROM memories")}
         records |= {str(r["id"]) for r in conn.execute("SELECT id FROM tombstones")}
-        forgotten = frozenset(forgotten_ids(conn))
+        erased = frozenset(forgotten_ids(conn))
+        forgotten = erased | set(leftover_ids(conn))
         return cls(
             records=records | forgotten,
             migrated=imported_directories(conn),
@@ -789,12 +811,13 @@ class _Present:
             imports={i["source"] for i in store.list_imports()},
             events=store.imported_event_keys(IMPORTED_FROM_V8),
             forgotten=forgotten,
+            erased=erased,
         )
 
-    def names_forgotten(self, payload: str) -> bool:
-        """Does an event's payload name a forgotten record? Its row here
+    def names_erased(self, payload: str) -> bool:
+        """Does an event's payload name an erased record? Its row here
         no longer holds what the 8.x log does, so its key does not match."""
-        return any(memory_id in payload for memory_id in self.forgotten)
+        return any(memory_id in payload for memory_id in self.erased)
 
 
 def _has_query_text(event: dict[str, Any]) -> bool:
@@ -823,7 +846,7 @@ def _scan_new_events(
             ts = stamp
             event = {**event, "ts": ts}
         key = (ts, session_id, kind, canonical_payload(payload))
-        if key in present.events or present.names_forgotten(key[3]):
+        if key in present.events or present.names_erased(key[3]):
             present_events += 1
             continue
         if _has_query_text(event):
@@ -1006,17 +1029,45 @@ def _unfollowed(
     ]
 
 
-def _rechecked(memories: Iterable[Memory]) -> int:
-    """How many of `memories` attest files of a repository and carry no commit
-    they were checked at."""
-    return sum(
-        m.last_verified_at is not None
-        and bool(m.verified_paths)
-        and m.verified_head is None
-        and m.origin is not None
-        and bool(m.origin.worktree_root)
-        for m in memories
+def _doubted(memory: Memory, root: str, gone: bool) -> bool:
+    """Whether a search doubts 8.x's check of `memory`, written in the
+    repository at `root`: it kept no commit, and the memory says something of
+    a file there, one it attests, declares a claim about or cites. A cited
+    one counts where it is there to be read, or the folder is `gone` whole."""
+    if memory.last_verified_at is None or memory.verified_head is not None:
+        return False
+    if load_claims(memory.claims):
+        return True
+    attested = commit_drift_anchor_paths("", memory.verified_paths)
+    cited = set(commit_drift_anchor_paths(memory.body)) - set(attested)
+
+    def inside(path: str) -> str | None:
+        at = os.path.normpath(os.path.join(root, os.path.expanduser(path)))
+        return at if at.startswith(root.rstrip(os.sep) + os.sep) else None
+
+    return any(inside(path) for path in attested) or any(
+        (at := inside(path)) is not None and (gone or os.path.lexists(at))
+        for path in cited
     )
+
+
+def _rechecked(memories: Iterable[Memory]) -> tuple[int, int]:
+    """How many of `memories` 8.x checked against a repository's files without
+    keeping the commit, and how many of those were written in a folder that is
+    no repository now."""
+    gone: dict[str, bool] = {}
+    found = moved = 0
+    for memory in memories:
+        root = None if memory.origin is None else memory.origin.worktree_root
+        if not root:
+            continue
+        root = norm(root)
+        if root not in gone:
+            gone[root] = no_repository(root)
+        if _doubted(memory, root, gone[root]):
+            found += 1
+            moved += gone[root]
+    return found, moved
 
 
 def _tell(plan: _Plan, store: Store | None, report: MigrationReport) -> None:
@@ -1024,7 +1075,7 @@ def _tell(plan: _Plan, store: Store | None, report: MigrationReport) -> None:
     is known which of them the store could not hold."""
     left_out = {item.id for item in report.skipped if item.id is not None}
     report.unfollowed = _unfollowed(plan, store, left_out)
-    report.recheck = _rechecked(
+    report.recheck, report.recheck_moved = _rechecked(
         memory for _path, memory in plan.memories if memory.id not in left_out
     )
 
@@ -1381,6 +1432,10 @@ def migrate(
         raise FileNotFoundError(f"no v8 store directory at {root}")
     store_path = store_file_path(store_path)
     instant = now or datetime.now(timezone.utc)
+    if store_path.parent.exists() and not store_path.parent.is_dir():
+        raise NotADirectoryError(
+            f"{store_path.parent} is a file, and a store goes in a folder"
+        )
     there = store_path.is_file() and not half_made(store_path)
     if not there and not dry_run:
         report = _import_new_store(root, store_path, keys_dir, instant, session)

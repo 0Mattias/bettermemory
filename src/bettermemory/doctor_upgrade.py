@@ -47,8 +47,8 @@ if TYPE_CHECKING:
 #: How many files and folders the check names; its details count them all.
 _NAMED = 3
 _ID_LENGTH = 26
-#: How many files the check tries to store, each a write. More than that is no
-#: handful the import refused, and the warning is the same.
+#: How many files the check tries to store at a time, each a write. One that
+#: can be stored is enough for the warning, and the rest are not tried.
 _TRIED = 200
 
 
@@ -76,9 +76,10 @@ def _missing(store: Store, imported: bool) -> tuple[list[str], list[str]]:
     all wait, and what cannot be stored is the migration's to say."""
     from .log import forgotten_ids
     from .migrate_v8 import refused
+    from .store_forget import leftover_ids
     from .v8 import PARSE_SKIP_EXCEPTIONS, iter_active_memory_paths, parse_memory_file
 
-    known = set(forgotten_ids(store.conn))
+    known = {*forgotten_ids(store.conn), *leftover_ids(store.conn)}
     for table in ("memories", "tombstones"):
         known |= {str(r[0]) for r in store.conn.execute(f"SELECT id FROM {table}")}
     waiting: dict[str, Memory] = {}
@@ -96,14 +97,18 @@ def _missing(store: Store, imported: bool) -> tuple[list[str], list[str]]:
             if memory.id not in known:
                 waiting[path.name] = memory
     if imported and waiting:
-        tried = dict(sorted(waiting.items())[:_TRIED])
+        files = sorted(waiting.items())
         # No room to try them in says nothing of the files.
         with contextlib.suppress(OSError, sqlite3.Error):
-            never = refused(tried.values())
-            gone = [name for name, memory in tried.items() if memory.id in never]
-            left_out += gone
-            for name in gone:
-                del waiting[name]
+            for start in range(0, len(files), _TRIED):
+                tried = files[start : start + _TRIED]
+                never = refused(memory for _name, memory in tried)
+                gone = [name for name, memory in tried if memory.id in never]
+                left_out += gone
+                for name in gone:
+                    del waiting[name]
+                if len(gone) < len(tried):
+                    break
     return sorted(waiting), sorted(left_out)
 
 
@@ -172,8 +177,8 @@ def check_upgrade(ctx: _Context) -> Check:
         )
     if found.unfollowed:
         told.append(
-            "8.x wrote memories in a folder that is no longer that repository, and "
-            "nothing leads a session to them: "
+            "8.x wrote memories that no session finds, since nothing says where "
+            "their repository is now: "
             + _some([item.line() for item in found.unfollowed])
             + f"; {way_back(found.unfollowed)}"
         )

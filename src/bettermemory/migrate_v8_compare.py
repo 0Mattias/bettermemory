@@ -151,6 +151,15 @@ class Changed:
             "changed_here": self.changed_here,
         }
 
+    def only_origin(self) -> bool:
+        """Whether the record's words are as they were, and 8.x only said
+        where it was written."""
+        return (
+            self.change == EDITED
+            and "origin" in self.fields
+            and not (set(self.fields) & (set(_SAYS) - {"origin"}))
+        )
+
 
 # ---------------------------------------------------------------------------
 # One id, one file
@@ -258,11 +267,11 @@ class _Version:
         links = without_links(self.says["links"], forgotten) or None
         return replace(self, says={**self.says, "links": links})
 
-    def agrees(self, other: _Version, here: bool) -> bool:
+    def agrees(self, other: _Version, ours: bool) -> bool:
         """Whether both say the same. In a store that made the change itself
-        (`here`) the reason for a removal is its own, and where a record was
+        (`ours`) the reason for a removal is its own, and where a record was
         written nobody edits: neither keeps a report from being answered."""
-        beside = ("removed_reason", "origin") if here else ()
+        beside = ("removed_reason", "origin") if ours else ()
         return all(self.says[n] == other.says[n] for n in _SAYS if n not in beside)
 
     def same(self, other: _Version) -> bool:
@@ -406,11 +415,13 @@ class Held:
         else:
             # Written again with the words it was imported with.
             return None
-        here = not last.same(first)
-        if change != CHECKED and now.state == last.state and now.agrees(last, here):
+        # A check or a count made here answers nothing 8.x says.
+        ours = last.state != first.state or last.says != first.says
+        if change != CHECKED and now.state == last.state and now.agrees(last, ours):
             # This store came to say the same by its own way: an answered
             # report is not repeated.
             return None
+        here = not last.same(first)
         return Changed(record, file, change, says + checked, changed_here=here)
 
     def gone(self, record: str, file: str) -> Changed:

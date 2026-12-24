@@ -411,6 +411,43 @@ def test_a_run_that_waited_out_another_says_so(
         migrate(v8, v8 / STORE_FILENAME)
 
 
+def test_a_folder_that_goes_while_it_is_made_is_made_again(
+    v8: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`Path.mkdir` finds the other run's folder there and then no folder, and
+    says "File exists" of nothing."""
+    store = v8 / STORE_FILENAME
+    made, turns = Path.mkdir, []
+
+    def mkdir(self: Path, *args: object, **kwargs: object) -> None:
+        if self == staging_dir(store) and not turns:
+            turns.append(self)
+            raise FileExistsError(17, "File exists", str(self))
+        made(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "mkdir", mkdir)
+    assert migrate(v8, store, keys_dir=tmp_path / "keys").memories["imported"]
+    assert turns
+
+
+def test_a_file_where_the_folder_goes_is_said_at_once(v8: Path, tmp_path: Path) -> None:
+    store = v8 / STORE_FILENAME
+    staging_dir(store).write_bytes(b"")
+    with pytest.raises(FileExistsError):
+        migrate(v8, store, keys_dir=tmp_path / "keys")
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_a_target_in_a_file_is_refused_by_a_dry_run_too(
+    v8: Path, tmp_path: Path, dry_run: bool
+) -> None:
+    page = tmp_path / "page.txt"
+    page.write_bytes(b"mine")
+    with pytest.raises(NotADirectoryError, match="a store goes in a folder"):
+        migrate(v8, page, keys_dir=tmp_path / "keys", dry_run=dry_run)
+    assert page.read_bytes() == b"mine"
+
+
 def test_two_runs_into_a_store_already_there_import_once(
     v8: Path, tmp_path: Path
 ) -> None:

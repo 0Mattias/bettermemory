@@ -345,7 +345,8 @@ default behaviour moves.
   others go where the records of a missing root go, each repository's
   apart, and an old repository opened at its new place joins them. Not
   told apart: the records of a repository in whose place one was moved
-  that is older than all of them. Split though they are one: those from
+  that is older than all of them, and those that recorded neither a remote
+  nor a commit. Split though they are one: those from
   before a repository was both renamed and cloned again, where it holds
   none of their commits; `bettermemory project join` joins the two. A
   store an earlier candidate already migrated keeps the homes it has;
@@ -357,16 +358,22 @@ default behaviour moves.
   moved before the upgrade lost sight of its memories without a word. The
   report of `migrate v8` now names each folder that is gone and that no
   remote or commit leads away from, and `bettermemory doctor` goes on
-  naming it, with the `bettermemory project join` that brings them back.
-  The report also counts the memories 8.x verified against files without
-  keeping the commit, which a search asks to check once more.
+  naming it. Both say what brings them back: the agent's `join_project`,
+  which merges the old project into the one of the session there. A linked
+  worktree whose repository was moved away is named too. The report also
+  counts the memories 8.x verified against files without keeping the
+  commit, which a search asks to check once more, and how many of them are
+  from a folder that is no repository now, which goes on asking.
   (`migrate_v8_moved.py`; `tests/test_migrate_v8_moved.py`)
 - **Memories left in the 8.x files are named.** An empty store that a
   stopped import of an earlier candidate left was refused only until
   something was written to it, and what a version 8 session wrote after
   the import went unmentioned. Doctor's new `upgrade` check warns of every
   8.x memory beside the store that waits to be imported, and names without
-  a warning the ones the import left out. (`doctor_upgrade.py`)
+  a warning the ones no store can hold and the files nobody can open. A
+  memory that was removed and pruned here is not waiting, and `migrate v8`
+  does not bring it back: earlier candidates pruned one without a trace in
+  any table, and a second import took it for new. (`doctor_upgrade.py`)
 - **A second `migrate v8` names the rest of what 8.x changed:** a memory
   removed and then pruned, one removed again for another reason, an origin
   filled in by 8.x's `migrate origin`, and a conflict it answered. Each was
