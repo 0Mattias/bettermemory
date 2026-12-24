@@ -1482,7 +1482,11 @@ Text is code points.
   `<key>_more`), and the event names every such hit's id. Without one,
   the hits of relevance `medium` (`medium-removed`) replace `related`
   (`removed_related`); a refusal leaves those lists as they were. A
-  relevance of the other pass counts as neither.
+  relevance of the other pass counts as neither. The reference also asks
+  `GateContext.matches` (`handlers/write_matches.py`) which hits hold for
+  the caller and which state another value; that needs the membership
+  model and the link reads, and comes with the live write path. The
+  fixtures run with it None, where the reference decides as here.
 - `CaptureRulesGate`: only on a capture write (a context with a batch),
   `durability::find_capture_rule_hits` of the body; any hit refuses with
   each hit's `to_dict` and the event's `capture_batch` and the rules'

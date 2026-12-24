@@ -235,8 +235,14 @@ def test_what_is_in_force_is_decided_in_one_place() -> None:
     links is `in_force`'s, and the surfaces that deliver (the brief and
     the prompt recall, in recall.py; the rule lines restated at the tool
     call, in rule_check.py, ENG-430) and the standing set (standing.py,
-    part 1: a superseded record stands no more) call it."""
+    part 1: a superseded record stands no more) call it, and so does the
+    write, for the records it can repeat (handlers/write_matches.py)."""
     assert _callers("inbound_links") == {"in_force.py"}
-    assert _callers("in_force") == {"recall.py", "rule_check.py", "standing.py"}
+    assert _callers("in_force") == {
+        "handlers/write_matches.py",
+        "recall.py",
+        "rule_check.py",
+        "standing.py",
+    }
     assert ("in_force", "in_force") in _imports("recall.py")
     assert ("in_force", "in_force") in _imports("rule_check.py")

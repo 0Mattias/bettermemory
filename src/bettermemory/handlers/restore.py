@@ -20,6 +20,7 @@ from ..verify import (
 from . import _guard
 from . import standing_review as _standing_review
 from ._shared import Context, _advance_turn, caller_anchoring, has_home
+from .write_matches import still_replaced
 
 if TYPE_CHECKING:
     from .._handlers import ToolHandlers
@@ -272,6 +273,7 @@ async def memory_restore(
         response["trust_stripped"] = strip.to_dict()
     if strip.any:
         response["hint"] = _TRUST_STRIPPED_HINT
+    response = still_replaced(deps, response)
     # A standing memory restored with nothing replacing it is held until
     # it is read against the standing roster (ENG-200).
     return _standing_review.with_held(

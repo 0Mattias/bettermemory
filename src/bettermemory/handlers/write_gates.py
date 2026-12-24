@@ -37,11 +37,13 @@ from ..scope_match import (
 )
 from ..search_dedup import find_similar_in, find_similar_tombstones_in
 from .. import capture as _capture
+from .write_matches import ANOTHER_VALUE_HINT
 
 if TYPE_CHECKING:
     from .._response import ResponseBuilder
     from ..config import Config
     from ..store import Store
+    from .write_matches import Matches
 
 
 # Sentence and list shaping for the user-claim gate below. These were the
@@ -95,6 +97,13 @@ class GateContext:
     # write. Set, it turns on the capture gates; the orchestrator has
     # already cleared `force` and the acknowledge flags.
     capture: _capture.Batch | None = None
+    # What the duplicate gates ask of the memories they found: which count
+    # for this caller, and which state another value. None for a caller
+    # that stands nowhere, and then every match counts by its words alone.
+    matches: Matches | None = None
+    # Whether the duplicate gate's first match states another value: two
+    # statements, and no recurrence of one.
+    top_disputed: bool = False
     # Outputs the gates accumulate as they pass — read by later gates
     # or the final commit step.
     credential_hits: list[Any] = None  # type: ignore[assignment]
@@ -543,7 +552,10 @@ class ScopeMismatchGate(WriteGate):
 class DedupActiveGate(WriteGate):
     """Content dedup against the active set. High overlap → reject as
     duplicate (the right move is memory_update on the matched id);
-    medium overlap → record as `related` for the eventual response.
+    medium overlap → record as `related` for the eventual response. A
+    memory another one replaced and one the caller does not see are no
+    match (`write_matches`), and a match that states another number, date
+    or version is refused in other words.
 
     Skipped when `force=True`.
     """
@@ -552,15 +564,24 @@ class DedupActiveGate(WriteGate):
         if gc.force:
             return Continue()
         similar = find_similar_in(deps.store, gc.payload["content"])
+        if gc.matches is not None:
+            similar = gc.matches.counted(similar)
         high = [h for h in similar if h.relevance == "high"]
         if high:
+            if gc.matches is not None:
+                # The memories that say the same lead the ones that differ.
+                disputed = gc.matches.other_values(high)
+                high.sort(key=lambda h: h.id in disputed)
+                gc.top_disputed = high[0].id in disputed
             response: dict[str, Any] = {"status": "duplicate"}
             deps.responses.add_similar(response, "matches", high)
             return Reject(
                 response={
                     **response,
                     "hint": (
-                        "An existing memory has high content overlap with "
+                        ANOTHER_VALUE_HINT
+                        if gc.top_disputed
+                        else "An existing memory has high content overlap with "
                         "this write. Prefer memory_update on the matched "
                         "id over creating a parallel entry. Pass force=True "
                         "if the new memory is meaningfully different."
@@ -581,7 +602,7 @@ class DedupTombstoneGate(WriteGate):
     """Tombstone-aware dedup. High overlap with a removed memory →
     `previously_removed` (caller can memory_restore the tombstone
     rather than write a parallel entry); medium → `removed_related`
-    for the response.
+    for the response. A removed memory the caller did not see is no match.
 
     Skipped when `force=True`.
     """
@@ -592,6 +613,8 @@ class DedupTombstoneGate(WriteGate):
         tombstone_similar = find_similar_tombstones_in(
             deps.store, gc.payload["content"]
         )
+        if gc.matches is not None:
+            tombstone_similar = gc.matches.seen(tombstone_similar)
         high_removed = [h for h in tombstone_similar if h.relevance == "high-removed"]
         if high_removed:
             response: dict[str, Any] = {"status": "previously_removed"}
@@ -608,6 +631,11 @@ class DedupTombstoneGate(WriteGate):
                         "entry. Pass "
                         "force=True to bypass when the new memory is "
                         "meaningfully different from the removed one."
+                    )
+                    + (
+                        gc.matches.removed_hint(high_removed[0])
+                        if gc.matches is not None
+                        else ""
                     ),
                 },
                 event_kwargs={

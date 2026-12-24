@@ -105,6 +105,7 @@ from .write_gates import (
     _find_user_claims as _find_user_claims,
     apply_write_gates as apply_write_gates,
 )
+from .write_matches import Matches, in_force_among
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -282,6 +283,16 @@ _CAPTURE_REFUSAL_HINTS: dict[str, str] = {
         "Not written. A memory saying this was removed before. Skip it."
     ),
 }
+
+
+#: The same, for a duplicate whose first match states another value: the
+#: store does not hold this one, and a capture can neither force it nor
+#: update the other.
+_CAPTURE_ANOTHER_VALUE_HINT = (
+    "Not written. The first memory under `matches` says nearly the same with "
+    "another value, and a capture does not update stored memories. Skip it, "
+    "and name it to the user in your closing line."
+)
 
 
 # Inside a capture a refusal ends the capture: a write re-sent without the
@@ -467,6 +478,8 @@ def _refuse_gated_write(
     state: SessionState,
     decision: Reject,
     captured: _CaptureWrite | None,
+    *,
+    another_value: bool,
 ) -> dict[str, Any]:
     """Take a gate's refusal, amending its event and response in place; return the response."""
     if decision.response.get("status") == "duplicate":
@@ -477,12 +490,19 @@ def _refuse_gated_write(
     # the reject event goes out, so the event carries the id. Not
     # for a capture: the model restating its own context is not an
     # independent recurrence, and the bump would change a record an
-    # undo of the batch could not restore.
-    if decision.response.get("status") == "duplicate" and captured is None:
+    # undo of the batch could not restore. Nor for a match that states
+    # another value: run 18 is no evidence of run 17.
+    if (
+        decision.response.get("status") == "duplicate"
+        and captured is None
+        and not another_value
+    ):
         _corroborate_duplicate(deps, state, decision)
     if captured is not None:
         decision.event_kwargs.setdefault("capture_batch", captured.batch.batch)
         _capture_refusal_hint(decision.response)
+        if another_value:
+            decision.response["hint"] = _CAPTURE_ANOTHER_VALUE_HINT
     deps.recorder.record("write", **decision.event_kwargs)
     return decision.response
 
@@ -608,12 +628,17 @@ async def memory_write(
         acknowledge_credential=acknowledge_credential,
         acknowledge_user_claim=acknowledge_user_claim,
         capture=captured.batch if captured is not None else None,
+        matches=Matches(
+            deps.store, payload["content"], lambda: _payload_caller(deps, payload)
+        ),
     )
 
     tau = _review.current_tau()
     decision = apply_write_gates(deps, gc)
     if decision is not None:
-        response = _refuse_gated_write(deps, state, decision, captured)
+        response = _refuse_gated_write(
+            deps, state, decision, captured, another_value=gc.top_disputed
+        )
         if (
             tau is not None
             and captured is None
@@ -1671,6 +1696,13 @@ def _reviewed_write(
         missing,
         write_standing=write_standing,
     )
+    # "restates" is the honest answer for a replaced memory that said the
+    # same, and only one in force makes the write a repeat.
+    restated = in_force_among(
+        deps.store,
+        [i for i in related.ids if answers.relation.get(i) == _review.LABEL_RESTATES],
+        seen.admission,
+    )
     decision = _review.apply_review(
         answers,
         related,
@@ -1681,7 +1713,10 @@ def _reviewed_write(
         standing_ids=standing_ids,
         said=words is not None,
         write_standing=write_standing,
+        restates_refuses=bool(restated),
     )
+    if decision.action == _review.ACTION_RESTATES:
+        decision = replace(decision, restated=tuple(restated))
     review_fields, pending, standing, capture = _review_fields(
         payload,
         answers,

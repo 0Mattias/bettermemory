@@ -374,6 +374,22 @@ async def test_force_is_ignored_and_a_duplicate_records_no_corroboration(
     assert world.store.count_memories() == 1
 
 
+async def test_a_duplicate_with_another_value_is_not_called_stored(
+    world: World,
+) -> None:
+    """The refusal of a capture says that the store holds the memory. It
+    does not hold this one, and a capture can neither force nor update."""
+    body = (
+        "Release {} of the bettermemory ledger needs the schema migration before "
+        "the ingest workers can restart in the staging and production clusters."
+    )
+    first = await world.write(body.format("3.1"))
+    result = await world.capture_write(world.open(), body.format("3.10"))
+    assert result["status"] == "duplicate", result
+    assert "another value" in result["hint"] and "force" not in result["hint"]
+    assert world.store.load_one(first["id"]).corroborations == 0
+
+
 # Each gate refusal a capture write can meet: the status, a body that
 # meets it, and what the store holds first. The sha256 prefix is the
 # general hint's text at 7c14b8b1, which an ordinary write still returns;

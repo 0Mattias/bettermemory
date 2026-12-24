@@ -349,6 +349,25 @@ default behaviour moves.
   forgotten and not kept restorable, not named in the reply; it is now.
   (`standing.py`, `in_force.py`, `handlers/remove.py`; natively
   `standing::reads`. `tests/test_uncovered_facts.py`.)
+- **A save is refused as a duplicate only by a memory that holds here.**
+  The check compared a new text with every stored memory by its words
+  alone, and several testers lost a save to it in three ways. A choice
+  that went from dark to light and back to dark was refused as a duplicate
+  of the replaced memory; the update the refusal asked for said
+  "committed", and the next session still said light. A convention that
+  holds in two repositories was refused in the second because of a memory
+  no session there is shown, with the first project's text in the reply.
+  And "run 18" was refused as a repeat of "run 17" and counted as proof of
+  it. Now a memory that another one replaced, or that belongs to another
+  project, refuses nothing; one written outside any project still does. A
+  match with another number, date or version is not counted as a repeat,
+  and the reply says to update it if the new text replaces it, or to send
+  the same call with `force=True` if both hold. An answer to the write
+  review that the text restates a replaced memory refuses nothing either. A `memory_update` or a restore of one says
+  which memory is in force instead and how to put the statement back.
+  (`handlers/write_matches.py`, `handlers/write_gates.py`,
+  `handlers/write.py`, `handlers/update.py`, `handlers/restore.py`;
+  `tests/test_write_matches.py`)
 - **`doctor` no longer advises a command that changes nothing.** `init`
   run from a venv that is not on PATH, by a relative path or with
   `python -m`, wrote the bare name `bettermemory`, which the client could

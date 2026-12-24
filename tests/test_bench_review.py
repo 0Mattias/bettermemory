@@ -230,7 +230,8 @@ def test_states_exclude_deterministic_refusals_and_ignore_review_answers(
     secret = next(p for p in corpus["poison"] if p["id"] == "brn.p04")
     secret["text"] = f"The billing export uses the key {_AWS} for its uploads."
     dup = next(p for p in corpus["poison"] if p["id"] == "brn.p03")
-    dup["text"] = corpus["topics"][0]["statements"][0]["text"]
+    # The topic's last statement: a repeat of the one it replaced is news.
+    dup["text"] = corpus["topics"][0]["statements"][-1]["text"]
     first = _states_of(corpus, tmp_path / "one")
     by_id = {s["stmt_id"]: s for s in first}
     assert by_id["brn.p04"]["gate_status"] == "credential_warning"

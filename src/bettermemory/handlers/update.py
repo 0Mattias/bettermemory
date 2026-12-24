@@ -61,6 +61,7 @@ from ._shared import (
 from . import _guard
 from . import standing_review as _standing_review
 from .write import HUNCH_REPLACES_NOTHING, _find_user_claims
+from .write_matches import still_replaced
 
 if TYPE_CHECKING:
     from .._handlers import ToolHandlers
@@ -315,6 +316,7 @@ async def memory_update(
     # again at once: dropping the link says that it holds.
     dropped = _dropped_supersedes(existing, updated)
     _standing.bring_back(deps.store, dropped)
+    response = still_replaced(deps, response)
     return _standing_review.with_held(
         response, _standing_review.held_reply(deps, dropped)
     )
@@ -597,7 +599,7 @@ def _answer_standing_only(
     )
     response = deps.responses.committed(updated, **extras)
     response.update(_words_written(deps, held, roster))
-    return response
+    return still_replaced(deps, response)
 
 
 def _new_scopes(
