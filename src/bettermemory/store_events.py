@@ -46,8 +46,8 @@ from .store_schema import (
 from .store_index import tokenizer_drift
 from .store_rows import (
     INDEX_TEXT_COLUMNS,
-    _ROW_COLUMNS,
     _apply_mutation,
+    _event_from_columns,
     _iso,
     _key_label,
     _table_rows,
@@ -244,24 +244,13 @@ def iter_events(self: Store, since_seq: int = 0) -> Iterator[dict[str, Any]]:
     """The telemetry rows in the v8 event shape, seq order: ``ts``,
     ``session`` (when the row has one), ``kind``, then the payload's
     fields. Mutation and control rows are not events and are
-    skipped; so is a row whose payload is not an object."""
+    skipped; so are a row whose payload is not an object and a row a
+    forget erased (`store_rows._event_from_columns`, which every event
+    read goes through)."""
     for row in iter_rows(self._conn, since_seq):
-        if row.kind in _NOT_TELEMETRY:
-            continue
-        try:
-            payload = json.loads(row.payload)
-        except ValueError:
-            continue
-        if not isinstance(payload, dict):
-            continue
-        event: dict[str, Any] = {"ts": row.ts}
-        if row.session is not None:
-            event["session"] = row.session
-        event["kind"] = row.kind
-        for key, value in payload.items():
-            if key not in _ROW_COLUMNS:
-                event[key] = value
-        yield event
+        event = _event_from_columns(row.ts, row.session, row.kind, row.payload)
+        if event is not None:
+            yield event
 
 
 def record_migration(
