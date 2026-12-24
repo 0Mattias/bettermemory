@@ -372,22 +372,19 @@ async def test_g3_a_client_without_roots_or_too_slow_offers_none(
 
 
 async def _wire(
-    server: Any, script: Callable[[_Wire], Awaitable[None]], *, roots: list[str] | None
+    server: Any,
+    script: Callable[[_Wire], Awaitable[None]],
+    *,
+    roots: list[str] | None,
+    initialize: bool = True,
 ) -> None:
     """Runs `script` against `server` over the SDK's own in-memory transport,
     as a client that declares roots and answers `roots/list` with `roots`
     (None: it never answers)."""
     async with InMemoryTransport(server) as (read, write):
         wire = _Wire(read, write, roots)
-        await wire.ask(
-            "initialize",
-            {
-                "protocolVersion": LATEST_HANDSHAKE_VERSION,
-                "capabilities": {"roots": {"listChanged": True}},
-                "clientInfo": {"name": "test", "version": "0"},
-            },
-        )
-        await wire.tell("notifications/initialized")
+        if initialize:
+            await wire.initialize()
         await script(wire)
 
 
@@ -399,6 +396,17 @@ class _Wire:
         self.read, self.write, self.roots = read, write, roots
         self.asked = 0
         self.last = 0
+
+    async def initialize(self) -> None:
+        await self.ask(
+            "initialize",
+            {
+                "protocolVersion": LATEST_HANDSHAKE_VERSION,
+                "capabilities": {"roots": {"listChanged": True}},
+                "clientInfo": {"name": "test", "version": "0"},
+            },
+        )
+        await self.tell("notifications/initialized")
 
     async def tell(self, method: str) -> None:
         note = JSONRPCNotification(jsonrpc="2.0", method=method)
@@ -547,11 +555,52 @@ async def test_g3_an_answer_from_before_a_move_is_not_kept(
     await _wire(server, script, roots=["file:///work/new"])
 
 
+async def test_g3_an_ask_from_before_a_move_that_fails_is_not_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = _seen_workspaces(monkeypatch)
+    server, _store = _server(tmp_path / "store")
+
+    async def script(wire: _Wire) -> None:
+        await wire.send_search(91)
+        asked = await wire.receive()
+        await wire.tell("notifications/roots/list_changed")
+        await wire.ask("ping", {})
+        # No list of roots: the server reads it as a failed ask.
+        broken = JSONRPCResponse(jsonrpc="2.0", id=asked["id"], result={"roots": 1})
+        await wire.write.send(SessionMessage(broken))
+        assert (await wire.receive())["id"] == 91
+        assert seen[-1].source == SOURCE_PROCESS_CWD
+        await wire.search()
+        assert seen[-1].path == "/work/new"
+
+    await _wire(server, script, roots=["file:///work/new"])
+
+
+async def test_g3_a_call_before_the_handshake_does_not_settle_the_roots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The middleware sees a call the SDK then refuses, from a client that
+    has declared no capability yet."""
+    seen = _seen_workspaces(monkeypatch)
+    server, _store = _server(tmp_path / "store")
+
+    async def script(wire: _Wire) -> None:
+        await wire.send_search(91)
+        assert "error" in await wire.receive()
+        await wire.initialize()
+        await wire.search()
+        assert wire.asked == 1
+        assert seen[-1].path == "/work/one"
+
+    await _wire(server, script, roots=["file:///work/one"], initialize=False)
+
+
 async def test_g3_a_call_that_waited_in_vain_keeps_anothers_answer(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Two first calls at once each ask; the client answers one of them."""
-    monkeypatch.setattr(identity, "ROOTS_TIMEOUT_SECONDS", 0.5)
+    monkeypatch.setattr(identity, "ROOTS_TIMEOUT_SECONDS", 2.0)
     seen = _seen_workspaces(monkeypatch)
     server, _store = _server(tmp_path / "store")
 

@@ -738,10 +738,10 @@ async def prime_roots(request_context: Any) -> str | None:
     Only a client that declared the `roots` capability is asked; the
     request is bounded by `ROOTS_TIMEOUT_SECONDS`; any failure records
     "no roots" rather than raising into the tool call, unless a call made
-    at the same time got an answer. An answer later than the timeout counts
-    as none until the client says its roots changed. `roots/list` is
-    deprecated by the 2026-07-28 protocol revision, so the SDK's
-    deprecation warning is expected and silenced here — a client that
+    at the same time got an answer. An error, or an answer later than the
+    timeout, counts as none until the client says its roots changed.
+    `roots/list` is deprecated by the 2026-07-28 protocol revision, so the
+    SDK's deprecation warning is expected and silenced here — a client that
     still offers roots is telling us where it works, and that is worth
     one round-trip.
     """
@@ -797,13 +797,14 @@ async def middleware(ctx: Any, call_next: Any) -> Any:
     `for_request` instead, which is why the handler entry resolves again:
     the two agree on everything but roots, which only this path can ask
     for. A client that says its roots changed is asked again at its next
-    tool call. The publication is reset when the request ends so a task
-    reused by the runtime starts clean.
+    tool call, and so is one that initializes after a call was refused for
+    coming first: it had declared nothing yet. The publication is reset
+    when the request ends so a task reused by the runtime starts clean.
     """
     method = getattr(ctx, "method", None)
     if method == "tools/call":
         await prime_roots(ctx)
-    elif method == "notifications/roots/list_changed":
+    elif method in ("initialize", "notifications/roots/list_changed"):
         _forget_roots(ctx)
     token = publish(resolve(ctx))
     try:

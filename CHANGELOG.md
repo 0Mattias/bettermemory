@@ -302,8 +302,9 @@ default behaviour moves.
   client that declares roots and never answers waited two seconds on every
   call. The answer is now kept for the connection, and asked for again after
   the client sends `notifications/roots/list_changed`, so a client that moves
-  to another folder and says so is still followed. A client that takes over
-  two seconds to answer counts as having no roots until it sends that.
+  to another folder and says so is still followed. A client that answers
+  with an error, or after more than two seconds, counts as having no roots
+  until it sends that.
   (`identity.py`; `tests/test_identity.py`)
 - **A stopped `migrate v8` leaves no store to be served empty.** The
   import into a new store is two commits, the store's creation and the
