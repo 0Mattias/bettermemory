@@ -16,8 +16,9 @@ it prints in `test_brief_text`):
   recency alone at an empty probe;
 - the rendering: the header, the rules first under their label, no
   verdict read and no git process run;
-- the sources (rs-v8): a brief at a ``startup`` or a ``clear``, none at
-  a ``resume`` or a ``compact``; a startup under a session id the state
+- the sources (rs-v8): a brief at a ``startup`` or a ``clear``, its
+  rules alone at a ``compact`` (since 2026-12-24) and none at a
+  ``resume``; a startup under a session id the state
   has seen keeps the segment, and its brief omits the ids the segment
   has shown, recording them as ``omitted``; a clear omits nothing.
 
@@ -566,8 +567,9 @@ def test_off_switches(world: _World) -> None:
 # ---------------------------------------------------------------------------
 #
 # From rs-v8 (ENG-115 Stage 2) the brief is shown at a ``startup`` or a
-# ``clear`` and never at a ``resume`` or a ``compact``, which keep or
-# open the segment as before. A startup under a session id the state has
+# ``clear`` and never at a ``resume``. Since 2026-12-24 a ``compact``
+# prints its standing list, whatever the segment has shown, and nothing
+# else. A startup under a session id the state has
 # seen keeps the segment it is in, with everything the segment has
 # shown. The brief's lists are split on that set after `_select_brief`
 # and before they are laid out: an id the segment has shown is omitted and
@@ -598,10 +600,12 @@ def test_only_a_startup_or_a_clear_shows_the_brief(
 ) -> None:
     """rs-v8: each SessionStart here comes with a record its segment has
     not shown, so the brief would select it at every source. The resume
-    and both compacts print nothing and record no `session_brief` row:
+    and both compacts print nothing and record no `session_brief` row,
+    as neither record is standing:
     the resume keeps the segment, a compact on its marker opens the next
-    one and a compact without it holds its signal, each compact with its
-    `segment_opened` row. The clear prints the brief."""
+    one and a compact without it holds its signal, each with its
+    `segment_opened` row (the resume's for the hooks' join,
+    `sessions.renames`). The clear prints the brief."""
     first = world.fresh("prefer short release notes in this project")
     assert world.brief(source="startup").ids == (first.id,)
     second = world.fresh("the deploy window is tuesday mornings for this project")
@@ -626,7 +630,11 @@ def test_only_a_startup_or_a_clear_shows_the_brief(
         (r["source"], r["segment"], r.get("marker"), r.get("marker_absent"))
         for r in _segments_opened(world)
     ]
-    assert opened == [("compact", 1, "boundary-1", None), ("compact", 1, None, True)]
+    assert opened == [
+        ("resume", 0, None, None),
+        ("compact", 1, "boundary-1", None),
+        ("compact", 1, None, True),
+    ]
 
     cleared = world.brief(source="clear")
     assert cleared.ids == (second.id, first.id)
@@ -634,6 +642,57 @@ def test_only_a_startup_or_a_clear_shows_the_brief(
         ("startup", 0),
         ("clear", 2),
     ]
+
+
+@pytest.mark.parametrize("marker", ["read", "not written yet"])
+def test_a_compaction_shows_the_standing_records_again(
+    world: _World, tmp_path: Path, marker: str
+) -> None:
+    """The start's text is what a compaction takes away, so the standing
+    records in force are printed again, and only they. Claude Code writes
+    the compaction's marker after this hook has run, so it is the held
+    segment, which showed them, that they are printed in."""
+    rule = world.standing(world.fresh("prefer short release notes in this project"))
+    note = world.fresh("the deploy window is tuesday mornings for this project")
+    startup = world.brief(source="startup")
+    assert startup.ids == (rule.id, note.id)
+    newer = world.standing(world.fresh("the release train leaves on fridays"))
+    if marker == "read":
+        transcript = _marked(tmp_path, "boundary-1")
+    else:
+        transcript = world.transcript("an ask")
+
+    compacted = world.brief(source="compact", transcript_path=transcript)
+
+    assert set(compacted.ids) == {rule.id, newer.id}
+    head, label, *lines = compacted.stdout.splitlines()
+    assert (head, label) == (HEADER, RULES_LABEL)
+    assert sorted(lines) == sorted([_line(rule), _line(newer)])
+    row = world.briefs()[-1]
+    assert (row["source"], row["ids"]) == ("compact", list(compacted.ids))
+    assert (row["standing"], row["work"]) == (list(compacted.ids), [])
+    assert row["omitted"] == []
+    assert (row.get("marker"), row.get("marker_absent"), row["segment"]) == (
+        ("boundary-1", None, 1) if marker == "read" else (None, True, 0)
+    )
+    # The row carries the segment, so no `segment_opened` stands beside it.
+    assert _segments_opened(world) == []
+    view = _segment_view(world)
+    assert {rule.id, newer.id} <= view.shown
+    now = datetime.now(timezone.utc)
+    rebuilt = RecallState().segment(world.store, BRIEF_KEY, now=now)
+    assert (rebuilt.segment, rebuilt.shown) == (view.segment, view.shown)
+    assert rebuilt.shown_by == view.shown_by
+    # A second compaction prints them again; a resume prints nothing.
+    again = world.brief(source="compact", transcript_path=transcript)
+    assert again.stdout == compacted.stdout
+    assert world.brief(source="resume", transcript_path=transcript).stdout == ""
+
+
+def test_a_compaction_with_the_brief_off_shows_nothing(world: _World) -> None:
+    world.standing(world.fresh("prefer short release notes in this project"))
+    off = _config(world.store_dir, brief=False)
+    assert world.brief(source="compact", config=off).stdout == ""
 
 
 def test_a_startup_of_a_session_seen_omits_what_its_segment_has_shown(
@@ -719,7 +778,7 @@ def test_a_startup_after_a_compaction_omits_in_the_compactions_segment(
     world: _World, tmp_path: Path
 ) -> None:
     """A compact on its marker opens a segment with nothing shown and
-    prints nothing; the next brief in the session prints the earlier
+    prints nothing where nothing is standing; the next brief in the session prints the earlier
     segment's id again and omits it from then on."""
     first = world.fresh("prefer short release notes in this project")
     assert world.brief(source="startup").ids == (first.id,)

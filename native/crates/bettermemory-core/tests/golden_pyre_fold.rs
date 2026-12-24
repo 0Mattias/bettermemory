@@ -265,7 +265,7 @@ fn pyre_every_case() {
         json!({"python": pyre::PYTHON, "unicode": pyre::UNICODE, "sre_magic": pyre::SRE_MAGIC})
     );
     let cap = header["cap_bytes"].as_u64().expect("cap_bytes");
-    assert_eq!(cap, 150_000);
+    assert_eq!(cap, 155_000);
     let size = std::fs::metadata(golden_path(name))
         .expect("the file")
         .len();

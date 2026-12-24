@@ -58,6 +58,7 @@ def _brief(
     session: str = SESSION,
     segment: int = 0,
     worktree_root: str | None = None,
+    source: str = "startup",
 ) -> str:
     """A `session_brief` row as the SessionStart hook records it."""
     event_id = generate_ulid()
@@ -71,7 +72,7 @@ def _brief(
         event_id=event_id,
         session_id=session,
         harness="claude-code",
-        source="startup",
+        source=source,
         segment=segment,
         ids=ids,
         chars=100,
@@ -377,7 +378,7 @@ def test_a_use_stamped_before_a_clear_is_not_credited_again(
         worktree_root=worktree,
         triggered_from="stop_hook",
     ).record("turn_audited", verdict="ok")
-    _brief(world.store, [memory.id], segment=1, worktree_root=worktree)
+    _brief(world.store, [memory.id], segment=1, worktree_root=worktree, source="clear")
     Recorder(store=world.store, session_id=SERVER, worktree_root=worktree).record(
         "use",
         ids=[memory.id],

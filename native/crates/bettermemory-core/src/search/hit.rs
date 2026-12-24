@@ -7,7 +7,7 @@
 //! for path drift. The snippet memo is the caller's ([`SnippetMemo`]), and
 //! so is the anchoring ([`RecordAnchors`], which `Anchoring` answers).
 
-use crate::attestation_paths::{record_paths, Paths, Record};
+use crate::attestation_paths::{absent_paths, record_paths, Paths, Record};
 use crate::records::summaries::MemoryHit;
 use crate::records::Memory;
 use crate::unicode::cps;
@@ -91,7 +91,7 @@ pub fn build_hit(
         drift.detect(
             &memory.body,
             &record_paths(&record, false),
-            &record_paths(&record, true),
+            &absent_paths(&record, &memory.claims),
             worktree_root,
             anchor,
         )?

@@ -181,6 +181,23 @@ default behaviour moves.
   rule check before file writes stays. (`brief_select.py`,
   `brief_text.py`, `rules.py`, `recall.py`, `recall_brief.py`; natively
   `recall_brief::render`)
+- **An argument a call has no use for is named, not dropped.**
+  `memory_admin(action="conflicts", pair_id=..., verdict=...)` listed the
+  queue and dropped the verdict without a word, because the pair goes in
+  `id`; `memory_search(limit=3)` ignored the limit the same way.
+  `memory_write`, `memory_update`, `memory_remove` and `memory_admin` now
+  refuse a call with a name they do not have, list the arguments it takes
+  and do nothing: there, a call done without what was meant changes or
+  removes the wrong thing. The five other tools do the call as before and
+  add a note that says which name was left out and what the tool takes. A
+  refusal there would cost more than it saves: some clients put an argument
+  of their own on every call and would lose every search. On `memory_admin`
+  and `episode` an argument that the action does not take is refused, and
+  so is a verdict or a note with no `id`. An empty value still passes, on
+  `memory_admin(action="conflicts", id="", verdict="")` as well, since some
+  clients send every argument. (`handlers/_arguments.py`, `builder.py`; the
+  native server does not validate calls yet.
+  `tests/test_unknown_arguments.py`)
 - **A forget says it is final.** `memory_remove`'s reply carries a `note`:
   the text is gone, nothing restores it, and `restorable=True` with a
   reason is how to ask for a removal that can be taken back. The README
@@ -403,6 +420,272 @@ default behaviour moves.
   deleted. No search found them, but they were in the file. The next forget
   takes out what earlier ones left. (`store_forget`; natively
   `store::forget`)
+- **An update made from an old read no longer undoes another session's.**
+  `memory_update` takes the whole new text. When two sessions had read one
+  memory and each changed a fact in it, the second one's text won, the
+  first one's change was gone, and both were told `committed`: the check
+  for a stale record compared it with what the same call had just read.
+  The update is now not written when another session changed the text after
+  this one last saw the memory. The reply is `stale` and holds the text as
+  it stands, to put both changes into; sent again, it goes through. A
+  session that never saw the memory, or made the last change itself, is not
+  stopped, and neither is an update that leaves the text alone. A search hit
+  that shows a part of a long text is no sight of a change in the rest of
+  it. A `stale` reply always gives the text now. (`handlers/update.py`,
+  `recall.changed_since_seen`, `store_events.py`;
+  `tests/test_update_after_another_session.py`,
+  `tests/test_events_known_to.py`)
+- **A memory removed for good is said to be, not to be unknown.** Another
+  session that opened or updated one was told `no memory with id ...`, as
+  for a mistyped id, and an agent that took that for a glitch saved again
+  what the user had asked to forget. The reply now says that the memory was
+  removed for good and when, and to save what it said again only if the
+  user asks for it. The store keeps nothing new for this.
+  (`store_records.py`, `log.py`; natively `store::forget`;
+  `tests/test_refusal_text.py`)
+- **"Keep this, but forget that part" now forgets it.** Asked to take one
+  private detail out of a memory and keep the rest, an agent reworded it
+  with `memory_update`, as the skill told it to, and said the detail was
+  gone. The earlier wording stayed in the store's log. An update still
+  keeps it there, which is what the log is for; the skill, the system
+  prompt and the API page now name the exception: when the user wants
+  something forgotten, remove the memory for good and write the rest anew.
+  (`prompts.py`, `docs/system_prompt.md`,
+  `plugin/skills/bettermemory/SKILL.md`; `tests/test_prompts.py`)
+- **A search says when it left matches out.** `memory_search` returns five
+  hits unless asked for more and gave no sign of the rest, so an agent asked
+  to "delete everything about my old job" removed the five it saw of eleven
+  and reported it done. When `max_results` cuts the list, the last hit now
+  carries `more_matches_not_listed` with the number left out; a search that
+  returned everything is unchanged. The skill and the system prompt say how
+  to clear a whole topic. (`search.py`, `handlers/search.py`; natively
+  `search::outer`, `handlers::search_request`;
+  `tests/test_server_search_unlisted.py`)
+- **The session brief says which rules are the agent's own reading.** A
+  memory saved as `inferred` was printed at a session's start with nothing
+  to tell it from the user's own words, even among the rules, so a guess
+  such as "Mika prefers short answers" read as a rule Mika had set. A
+  search hit and a recall pointer name the source. A rule of the brief now
+  ends with the mark a recall pointer has, `[source: inferred]` or
+  `[source: user-correction]`; a rule without one is the user's own
+  statement. The current values and the recent memories, which the brief
+  calls context, carry no mark. (`brief_text.py`; natively
+  `recall_brief::render`;
+  `tests/test_recall_brief.py`)
+- **An agent keeps its rules after a compaction.** The session brief, which
+  prints the rules, was printed when a session began
+  and never again, so once a long session was compacted the agent no longer
+  had them: the prompt recall brings a rule back only when the prompt shares
+  a word with it. After a compaction the hook now prints the
+  rules again. It leaves out the current values and the recent memories,
+  prints nothing where there is no rule, and a resumed session, which keeps
+  its text, still gets nothing. The whole brief was dropped there on November 1 because it did
+  not improve the replies that followed; that test did not ask whether the
+  rules were kept, and this is a decision, not a new measurement
+  ([docs/eval.md](docs/eval.md#rule-rs-v8-no-brief-at-a-resume-the-rules-alone-at-a-compaction)).
+  (`recall.py`, `recall_state.py`; natively `recall_state`;
+  `tests/test_recall_brief.py`, `tests/test_recall_subagent.py`)
+- **A corrected memory no longer reads as contradicted.** A memory that a
+  use had marked `contradicted` and that was then corrected with
+  `memory_update`, or attested with `memory_verify`, went on showing "A use
+  marked it contradicted" on every search for thirty days, or until a later
+  use applied it. The skill and `memory_admin(action="health")` say that an
+  update or a verify clears the mark, and now the search and `memory_show`
+  do as they say: a use that rejected the memory at or before the last
+  update of its text or its last verify objects to nothing. The same goes
+  for `ignored`, and for a mark that came over from an 8.x store. A
+  rejection after the update or the verify counts as before, and so does
+  one followed only by new scopes, a renamed scope, links or another field,
+  which say nothing about the text. The reason names what clears it.
+  (`_response.py`, `events.py`, `handlers/search.py`, `handlers/show.py`;
+  natively `response_rejections`, `response_reason`, `events`,
+  `handlers::show`, `handlers::search_request`;
+  `tests/test_server_negative_outcomes.py`)
+- **A file that is not here is called missing only when it was here.** A
+  search hit said "path missing" for any cited file whose folder exists:
+  a file that is only on another branch, a generated one after a clean,
+  `docs/setup.md` of another project or package, a file still to be
+  written. Nothing was wrong with those memories, and an agent told to
+  check them could only make them worse. A cited file now counts as
+  missing when git knows it was here: the index holds it, or HEAD or one
+  of the 511 commits nearest behind it did. A deleted, renamed or moved
+  file is named as before. What this gives up, without a word on the hit:
+  a file made and deleted without ever being committed, one deleted
+  further back than those commits, and one deleted behind a shallow
+  clone's cut. A path that `memory_verify` attested is still named
+  whenever it is gone, and outside git, or where the repository's index
+  or HEAD cannot be read, an existing folder still decides. The first such
+  question after a commit reads the history, a third of a second in this
+  repository; the next ones reuse it.
+  (`verify_anchoring.py`; natively `verify_anchoring::skip`;
+  `tests/test_path_history.py`)
+- **A deleted file at the root is noticed when a memory gives only its
+  name.** A memory that named `motor.py` or `Makefile` read `fresh` after
+  the file was deleted, while `src/alpha.py` was called missing: a name
+  with no folder was never checked, because text names files that way all
+  the time. It is checked now, with git's word for it: the name counts as
+  missing when the checkout once held exactly that file at its root and
+  its index holds no other file of the name, whatever its case. So
+  `setup.py` in a repository that never had one, `Node.js` and a file that
+  moved into a folder say nothing, and neither does any name where git
+  does not answer. Of the files without an extension the check knows
+  `Makefile`, `Dockerfile` and a few more, with a folder before them too.
+  A memory that says such a file was removed is flagged as well, as it was
+  for a path; `claims=["!motor.py"]` settles it. (`verify_anchoring.py`,
+  `verify_candidates.py`; natively `verify_anchoring::skip`,
+  `verify_anchoring::passes`; `tests/test_path_history.py`)
+- **A team's rule is no longer taken for a claim about you.** "We never
+  deploy on Fridays", saved as a fact and marked as said by the user, was
+  refused with the advice to file it as an inference about the user. The
+  check that asks for that label read `we` and `our` like `I` and `my`. In
+  a memory they speak for a team, so they pass now: of 28 rules and setup
+  facts written for the test 17 were refused before and none is now, and
+  all 24 sentences about a person ("I prefer tabs", "The user avoids
+  rebase") are refused as before. What this gives up: "we prefer tea" said
+  by two people is stored without the label. (`handlers/write_gates.py`;
+  natively `user_claims`; `tests/test_server_user_claims.py`)
+- **"Not in the repository" stops a plan written there, and an allowed file
+  goes through.** Before an agent writes a prose file, a hook shows it the
+  stored rules on where plans and documentation go. A rule had to name
+  files, a folder or a store to be one, so "Never write planning documents
+  into the repository" and "Docs only go in docs/, never in the root" never
+  came up. The folder such files only go in, and the repository in a rule
+  that keeps them out of it, count as places now. The file was never
+  compared with the rule either: "Docs only in docs/, except README.md"
+  stopped `docs/import.md`, `README.md`, `requirements.txt` and a test
+  fixture, each once in a session. A file the rule allows goes through now,
+  and a `.txt` that a program reads is no longer taken for prose. Only
+  these two forms are read, "never ... in the repository" and "only ... in
+  docs/": a rule put another way ("docs must live under docs/", "never
+  write plans outside docs/") still stops nothing, as before.
+  (`rule_check.py`, `_rule_targets.py`; `tests/test_rule_check.py`)
+- **A `!path` claim is taken at its word.** "We removed `src/fax.py`"
+  saved with `claims=["!src/fax.py"]` was flagged because the file is
+  gone, and read fresh once somebody brought the file back. The claim now
+  counts as `verified_absent_paths` does: absent is right, and present is
+  flagged, on a memory never verified too. (`attestation_paths.py`,
+  `verdict.py`, `search.py`; natively `attestation_paths`, `verdict`,
+  `search::hit`; `tests/test_path_history.py`)
+- **A memory another session changed comes up again.** The prompt recall
+  points at a memory once in a session, and it went by the memory's id
+  alone: when another session changed the text, an open session that had
+  seen the old one was never told and went on answering with it. A change
+  of the text by another session, after this one last saw the memory, now
+  lets it come up once more. The session's own change does not, and
+  neither does a change of scopes, links or standing alone. The second
+  show has its own row in the log and is settled by itself. An `update`
+  row keeps the names of the fields it set with telemetry off too; a
+  change recorded with telemetry off by an earlier candidate names none
+  and is not noticed. (`recall.py`, `recall_state.py`; natively
+  `recall::choose`, `recall_state`, `events`;
+  `tests/test_harness_session.py`)
+- **A new session no longer starts with what the last one saw.** A
+  session opened in a folder within an hour of another there was taken for
+  that one going on after a `/clear`. The prompt recall then held back
+  every memory the earlier session had searched, opened or saved, though
+  the new agent had seen none of them, until its first tool call; and what
+  one of two sessions side by side saved could count as seen in the other.
+  A server carries the id of the session that started it, and only a
+  `/clear`, a `/resume` or a fork gives a running conversation a new id
+  over the server it has. So only a conversation the log shows starting
+  that way is joined to a server under another id, and what that server did
+  before then stays the older conversation's. The hooks' settlements, the
+  scopes a session turned off, a capture's token and the eval's surfaces
+  section read the same join. A resume and a fork that show no brief now
+  leave a `segment_opened` row that says so, with telemetry off too; a
+  `/resume` made before this version joins again at the next one. What
+  stays: a client whose server names no session is still joined by its
+  checkout. (`sessions.py`, `recall.py`, `recall_counters.py`; natively
+  `sessions`, `recall::choose`, `recall_counters`, `events`;
+  `tests/test_harness_session.py`)
+- **Forgetting a memory no longer brings back what it had replaced.**
+  "Dmitri owns billing" was replaced by "Elena owns billing". Asked to
+  forget who owns billing, an agent removed the second memory, and the
+  next session's brief gave the first as current, with no word about it in
+  the reply. Two testers met this on their own. A removal says that a
+  value is gone, not that the one before it holds again, so the older fact
+  now stays out of force: no brief or prompt recall delivers it, and a
+  search marks it `held`. `memory_remove` lists it under `uncovered` with
+  its text and the two calls that settle it: forget it too, or put it back
+  with `memory_admin(action="restore")`, which `bettermemory tombstones
+  restore ID` does too. Sending its text again with
+  `memory_update` puts it back as well; a change of its scopes or its
+  standing answer alone does not, and the reply says which it was. A held
+  memory refuses no save as a duplicate, so what should stay of a forgotten
+  memory can be written anew at once.
+  A fact another project sees is not held because of a memory only this
+  one saw: it stays in force, and the reply names it with `in_force`. When
+  the middle of a chain is removed, its newest memory takes over the link to
+  the oldest, which used to stand beside it as current. Restoring the
+  removed memory puts everything back, and a dropped link, `capture undo`
+  and `rollback` still bring the older fact back in force. Nothing new is
+  stored: the store already marked every memory that comes back. A standing
+  memory was held in this place but, when the newer one was forgotten and
+  not kept restorable, not named in the reply; it is now.
+  If you used an earlier 9.0 candidate: a fact it put back in force after a
+  removal cannot be told from one that should be held, so it is held from
+  this version on. `memory_admin(action="tombstones")` lists them all under
+  `uncovered`; restore the ones that hold. One it put back because a link
+  was dropped stays in force.
+  (`standing.py`, `in_force.py`, `store_returned.py`,
+  `handlers/uncovered.py`, `handlers/remove.py`; natively
+  `standing::reads`. `tests/test_uncovered_facts.py`.)
+- **A save is refused as a duplicate only by a memory that holds here.**
+  The check compared a new text with every stored memory by its words
+  alone, and several testers lost a save to it in three ways. A choice that
+  went from dark to light and back to dark was refused as a duplicate of
+  the replaced memory; the update the refusal asked for said "committed",
+  and the next session still said light. A convention that holds in two
+  repositories was refused in the second because of a memory no session
+  there is shown, with the first project's text in the reply. And "run 18"
+  was refused as a repeat of "run 17" and counted as proof of it. Now a
+  memory that another one replaced, one held out of force, or one that
+  belongs to another project refuses nothing; one written outside any project still does. A match with
+  another number, date or version is not counted as a repeat, and the reply
+  says to update it if the new text replaces it, or to send the same call
+  with `force=True` if both hold; `30s` and `30 seconds`, `9am` and `9:00`,
+  `10,000` and `10000`, `v3.12` and `3.12` are the same value. A memory the
+  write names in `supersedes` is not one it can repeat, so going back to an
+  earlier choice is not refused. An answer in `review.relation` that the
+  text restates a replaced memory refuses nothing either. A `memory_update`
+  or a restore of one says which memory is in force instead and how to put
+  the statement back. (`handlers/write_matches.py`,
+  `handlers/write_gates.py`, `handlers/write.py`, `handlers/update.py`,
+  `handlers/write_settle.py`, `handlers/restore.py`;
+  `tests/test_write_matches.py`)
+- **`doctor` no longer advises a command that changes nothing.** `init`
+  run from a venv that is not on PATH, by a relative path or with
+  `python -m`, wrote the bare name `bettermemory`, which the client could
+  not start; `doctor` then named the same `init`, which answered "no
+  change". `init` now writes the script beside its interpreter, and where
+  it would still write what the entry already runs, `doctor` says what to
+  change on PATH first. (`init.py`, `doctor.py`)
+- **A project can be given by its name.** `bettermemory project show shop`
+  answered "no project shop" and pointed to the list that shows "shop".
+  `project show`, `project join` and `memory move --project` now take the
+  name when one project has it, and list the ids when several do.
+  (`cli/project_cmd.py`)
+- **No text names a tool that is not there.** The refusal of passing state
+  sent agents to `episode_write`, and the handoff's note, the config
+  template and three command texts named other tools 9.0 folded away. Each
+  now gives the call that works, such as `episode(action='write')`, and a
+  test reads every text of the package for the names of former tools and
+  for calls with an argument or action that does not exist.
+  (`tests/test_names_in_text.py`)
+- **A refused claim says what is wrong with it.** A name in a TypeScript,
+  Go or Rust file (`cart.ts::TTL`, `cart.ts::TTL=48`) was refused with
+  "does not parse as Python", and nothing said that names are read in
+  Python files only, so whole saves were lost to it. The refusal now says
+  so and gives the claim that works, the path alone, and `memory_write`'s
+  text shows the name form on a `.py` path. A claim that cannot be checked
+  is still refused and not kept as its path, since a caller told nothing
+  would go on believing that the name is watched. A folder is called a
+  folder, where it was said not to exist; a pattern (`docs/*.md`) or a
+  line (`a.py:12`) is told that a claim names one file; a trailing slash
+  is dropped. A constant claimed as a symbol is told the form that holds,
+  and two refusals no longer advise the symbol form, which a constant
+  never passes. (`claims.py`, and `claims::oracle` and `claims::literal`
+  in the native build. `tests/test_claims.py`)
 - **A forgotten memory's log rows are no events to any reader.** Forgetting
   a memory blanks the log rows about it and leaves them in the log.
   `Store.iter_events` still returned them as events, alone among the event

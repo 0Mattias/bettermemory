@@ -601,12 +601,12 @@ async def _script(run: _Run, other: Any, w: World, store: Store) -> None:
     await call(
         "admin.join_project",
         "memory_admin",
-        {"action": "join_project", "scope": "projects:zephyrcore"},
+        {"action": "join_project"},
     )
     await call(
         "admin.unjoin_project",
         "memory_admin",
-        {"action": "unjoin_project", "scope": "projects:zephyrcore"},
+        {"action": "unjoin_project"},
     )
     # A drifted claim: one commit after the verified head that deletes the
     # README.md the record claims present. It is dated BEFORE the

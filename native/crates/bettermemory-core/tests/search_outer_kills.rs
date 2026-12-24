@@ -149,6 +149,7 @@ fn run(
         memo: &memo,
         hydrate: hy.map(|h| -> outer::Hydrate<'_> { h }),
         path_drift: false,
+        unlisted: 0,
     };
     outer::search(ms, &cps(q), now, opts, sel, &mut fx, legs)
 }
@@ -157,6 +158,50 @@ fn ids(hits: &[MemoryHit]) -> Vec<String> {
     hits.iter()
         .map(|h| unicode::to_string(&h.id).unwrap())
         .collect()
+}
+
+#[test]
+fn what_the_width_leaves_out_is_counted() {
+    let (ms, now) = memories();
+    let run = |query: &str, max_results: i64, allow_empty_query: bool| {
+        let opts = Options {
+            max_results,
+            allow_empty_query,
+            ..Options::default()
+        };
+        let memo = SnippetMemo::default();
+        let mut drift = Quiet;
+        let mut fx = Effects {
+            anchoring: None,
+            paths: &NoPaths,
+            drift: &mut drift,
+            memo: &memo,
+            hydrate: None,
+            path_drift: false,
+            unlisted: 0,
+        };
+        let mut legs = LegsOut::new();
+        let mut sel = Selection::default();
+        let hits = outer::search(
+            &ms,
+            &cps(query),
+            &now,
+            &opts,
+            &mut sel,
+            &mut fx,
+            Some(&mut legs),
+        )
+        .unwrap();
+        (hits.len(), fx.unlisted)
+    };
+    // Ranked, and browsed (no query): one asked for, the rest counted.
+    for (query, browse) in [("removal", false), ("", true)] {
+        let (all, none) = run(query, 50, browse);
+        assert!(all > 1, "{query:?} matches {all}");
+        assert_eq!(none, 0);
+        assert_eq!(run(query, all as i64, browse), (all, 0));
+        assert_eq!(run(query, 1, browse), (1, all - 1));
+    }
 }
 
 #[test]
@@ -666,6 +711,7 @@ fn the_anchor_reaches_the_drift_read_with_its_translation_and_code_points() {
             memo: &memo,
             hydrate: None,
             path_drift: true,
+            unlisted: 0,
         };
         let mut sel = Selection::default();
         let hits = outer::search(&ms, &cps("removal"), &now, &o, &mut sel, &mut fx, None).unwrap();

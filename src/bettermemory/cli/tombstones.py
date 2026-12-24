@@ -219,13 +219,19 @@ def _cli_tombstones_restore(
     from ..store_schema import absent_text
 
     from .. import standing as _standing
-    from ..handlers.restore import restore_with_trust_check
+    from ..handlers.restore import TrustStrip, restore_with_trust_check
 
     ctx = cli_context()
     store = ctx.store
     try:
-        # The same trust re-check the `memory_restore` MCP tool runs.
-        memory, strip = restore_with_trust_check(store, memory_id)
+        if _standing.uncovered_ids(store, [memory_id]):
+            # Active, and held because its replacement was removed: nothing
+            # to restore but its place in force (`handlers.uncovered`).
+            _standing.bring_back(store, [memory_id])
+            memory, strip = store.load_one(memory_id), TrustStrip()
+        else:
+            # The same trust re-check the `memory_restore` MCP tool runs.
+            memory, strip = restore_with_trust_check(store, memory_id)
     except (MemoryNotFoundError, NotTombstonedError) as exc:
         # A KeyError's str() is its message quoted, as a key is printed.
         if parser is not None:

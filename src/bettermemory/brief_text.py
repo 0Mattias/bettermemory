@@ -94,8 +94,9 @@ class Item:
     """One record to print: its text as stored, what of it is printed when
     the brief is full (`short`, the text itself when it is empty), whether
     another record says more of it (`more`), the name before it (a current
-    value's key), how often the user said it, and whether an open conflict
-    names it."""
+    value's key), how often the user said it, whether an open conflict names
+    it, and for a rule the ``source`` of one that is not the user's own
+    statement, since the header calls the rules the user's."""
 
     id: str
     text: str
@@ -104,6 +105,7 @@ class Item:
     name: str = ""
     said: int = 1
     disputed: bool = False
+    source: str = ""
 
 
 @dataclass(frozen=True)
@@ -231,6 +233,8 @@ def _printed(block: _Block, share: int | None) -> str:
         marks.append(f"(said {item.said} times)")
     if item.disputed:
         marks.append(DISPUTED_MARK)
+    if item.source:
+        marks.append(f"[source: {item.source}]")
     name = " ".join(item.name.split())
     lead = f"{name}: " if name else ""
     return " ".join([f"{_BULLET}{lead}{text}", *marks])

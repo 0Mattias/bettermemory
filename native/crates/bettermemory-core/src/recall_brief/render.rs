@@ -87,6 +87,8 @@ pub struct Item {
     pub name: PyStr,
     pub said: i64,
     pub disputed: bool,
+    /// Who said a rule that is not the user's own statement; else empty.
+    pub source: PyStr,
 }
 
 /// `Layout`: each list's label and its printed items as `(id, text)`, and
@@ -306,6 +308,14 @@ fn printed(block: &Block<'_>, share: Option<usize>) -> Option<PyStr> {
     }
     if item.disputed {
         marks.push(DISPUTED_MARK.to_owned());
+    }
+    if !item.source.is_empty() {
+        let source: String = item
+            .source
+            .iter()
+            .filter_map(|&c| char::from_u32(c))
+            .collect();
+        marks.push(format!("[source: {source}]"));
     }
     let mut out = cps("- ");
     let name = join_words(&item.name);

@@ -169,7 +169,8 @@ class _Store:
 
     def returned_rows(self, ids: Any = None) -> Any:
         self.reads.append(["returned_rows", list(ids)])
-        return {i: {"at": "x"} for i in self.script.get("returned", []) if i in ids}
+        marked = self.script.get("returned", [])
+        return {i: {"via": "v", "returned": "x"} for i in marked if i in ids}
 
     def standing_rows(self, ids: Any = None) -> Any:
         self.reads.append(["standing_rows", list(ids)])
@@ -271,14 +272,14 @@ CASES: tuple[tuple[str, str, dict[str, Any], dict[str, Any], dict[str, Any]], ..
         {},
         {
             "negative": [
-                _use("2026-05-30T10:00:00Z", [rid(0)], "ignored", session="s1"),
-                _use("2026-05-30T11:00:00Z", [rid(1)], "contradicted", note="no"),
+                _use("2026-06-01T10:00:00Z", [rid(0)], "ignored", session="s1"),
+                _use("2026-06-01T11:00:00Z", [rid(1)], "contradicted", note="no"),
                 _use("2026-05-29T11:00:00Z", [rid(9)], "ignored"),
             ],
             "uses": [
-                _use("2026-05-30T10:00:00Z", [rid(0)], "ignored", session="s1"),
-                _use("2026-05-30T11:00:00Z", [rid(1)], "contradicted", note="no"),
-                _use("2026-05-31T09:00:00Z", [rid(1)], "applied"),
+                _use("2026-06-01T10:00:00Z", [rid(0)], "ignored", session="s1"),
+                _use("2026-06-01T11:00:00Z", [rid(1)], "contradicted", note="no"),
+                _use("2026-06-01T11:30:00Z", [rid(1)], "applied"),
             ],
         },
     ),

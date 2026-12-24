@@ -194,8 +194,9 @@ def test_a_read_resolves_each_directory_once(
     record about 400 ``lstat`` calls; the read keys each path once and
     resolves each directory once, so it makes at most one ``lstat`` per
     component of the root plus two per claimed path. The sparse-checkout
-    probe a convicting miss consults reads the repository's files on its
-    own account, and is stubbed out here."""
+    probe a convicting miss consults and the history probe of an absent
+    citation read the repository's files on their own account, and are
+    stubbed out here."""
     root = Path(os.path.realpath(_tree(tmp_path.joinpath(*_DEEP))))
     present = [f"src/p{i}.py" for i in range(3)]
     for rel in present:
@@ -215,6 +216,7 @@ def test_a_read_resolves_each_directory_once(
         return real_lstat(path, *args, **kwargs)
 
     monkeypatch.setattr(verify_anchoring, "_absent_by_sparsity", lambda _p: False)
+    monkeypatch.setattr(verify_anchoring, "_once_here", lambda _p: True)
     monkeypatch.setattr(os, "lstat", lstat)
     if reader == "anchor":
         anchor = ClaimAnchor(root=str(root), rule="home_checkout")

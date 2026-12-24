@@ -92,7 +92,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `handlers::verify` | unit h_verify-1 of `handlers/verify.py`: the caps, `_check_verify_args`, `_refuse_stale_stored_claims`, `_refuse_unverifiable_stored_attestations`, `_relative_to_root`, `_refuse_evidence_free_stamp`, `_record_root`, `_within`, `_is_callers_tree`; unit h_verify-2a (`handlers::verify::stamp`): `_stamp`, the stamp, the record's home and the caller's HEAD witness in one batch of the store, and `_stamp_or_stale`'s `try` around it; unit h_verify-2b (`handlers::verify::checks`): `_verify_read_site`, `_refuse_unseen_attestations`, `_verify_claims`, `_verified_head`; unit h_verify-2c (`handlers::verify::respond`): `_stamp_or_stale`'s `home_it`, stale answer and OSError words, `_verify_response`; unit h_verify-2d (`handlers::verify::handler`): `memory_verify`'s body over its steps; unit h_verify-2e (`handlers::verify::bound`): the handler's end over a real store, `_stamp_or_stale` whole and `_verify_response` with its event recorded; unit h_verify-2f (`bound::verify_claims`): `_verify_claims` over the tree; unit h_verify-2g (`bound::symbol_drift`): the handler's `check_symbol_citations` over the tree; unit h_verify-2h (`bound::refuse_evidence_free`): `_refuse_evidence_free_stamp` over the host; unit h_verify-2i (`bound::refuse_unseen`): `_refuse_unseen_attestations` over the host; unit h_verify-2j (`handlers::verify::steps`): every step bound, `memory_verify` whole over a store and a tree; unit h_verify-2k (`handlers::verify::tool`): the tool's arguments as JSON gave them | `handlers_verify_whole.jsonl` (POSIX only), `handlers_verify_handler.jsonl`, `handlers_verify_evidence.jsonl` and `handlers_verify_unseen.jsonl` (POSIX only), `handlers_verify_args.jsonl`, `handlers_verify_args_unicode.jsonl`, `handlers_verify_gates.jsonl`, `handlers_verify_gates_python.jsonl`, `handlers_verify_checks.jsonl` (POSIX only), `handlers_verify_claims.jsonl` (POSIX only), `handlers_verify_respond.jsonl`, `store_batch.jsonl`'s `stamp` and `stamp_or_stale` cases (POSIX only) |
 | `handlers::show`, `drift_host` | `handlers/show.py` whole (unit h_show-1): `DESC_MEMORY_SHOW`, `memory_show`, `_apply_objection`, `_show_verdict`, `_show_response`, `_apply_show_trust_and_standing`, `_links_payload`; and (POSIX) the legs' `DriftPasses` over the host, its walk bound to `commits_since_anchor` (`HostWalk`, `HostResolver`, `drift_passes`, `settle`); and (POSIX, unit countgit) the count leg's git over the host, `HostCountGit` (the eight reads `verify.py` binds by import under each hit's scope, the kept error put back by `settle`), with `origin_history::timestamps_memo` | `handler_show.jsonl`, `handler_show_posix.jsonl`, `drift_git_posix.jsonl` |
 | `verify_anchoring` | units 1a and 1b of `verify_anchoring.py`: `_config_switch`, the index constants, `_index_varint`, `_parse_skip_index`, `_SkipIndex` (`skips`, `_holds`, `_any_below`); `_sparse_enabled`, `_parts_below`, `_SKIP_MEMO_CAP`, `_SKIP_MEMO` (`SkipMemo`), `_clear_skip_memo`, `_skip_index`, `_absent_by_sparsity`; unit 2a: `PathDriftReport`, the anchoring vocabulary, `ClaimAnchor`, `Anchoring`; unit attest: `_is_absolute_attestation`, `_join_under`, `_resolves_under`, `_worktree_root_is_live`, `unverifiable_attestations`, `_unverifiable_at`, `_normalize_attestations`; unit passes: `_relative_attestation_keys`, `_read_attestations`, `_AttestationRead`, `_attestation_read`, `_read_citations`, `_check_anchored_attestations`, `_is_checkable_citation`, `_check_anchored_citations`; unit detect: `holds_commit`, `detect_path_drift`, `_detect_unanchored`, `_AnchoredRead` (`report`), `_detect_anchored` | `verify_anchoring_sparse.jsonl`, `verify_anchoring_skip.jsonl`, `verify_anchoring_anchor.jsonl`, `verify_anchoring_attest.jsonl`, `verify_anchoring_attest_unicode.jsonl`, `verify_anchoring_attest_posix.jsonl`, `verify_anchoring_passes.jsonl`, `verify_anchoring_passes_unicode.jsonl`, `verify_anchoring_detect.jsonl` |
-| `anchor_host` | `verify_anchoring.py`'s module functions bound to the host (unit anchorhost): `_claim_key`, `_path_exists`, `_absent_by_sparsity` (with the binder's `_SKIP_MEMO`), `_resolves_under`, `os.path.isdir`, `_is_multi_segment_routelike`, `_worktree_root_is_live` and `_RELATIVE_CITATION_RE` as `HostReads`; `detect_path_drift` over them as the search's `Drift` and the verdict's path-drift closure (`HostDrift`) | `anchor_host_posix.jsonl` |
+| `anchor_host` | `verify_anchoring.py`'s module functions bound to the host (unit anchorhost): `_claim_key`, `_path_exists`, `_absent_by_sparsity` (with the binder's `_SKIP_MEMO`), `_resolves_under`, `os.path.isdir`, `_is_multi_segment_routelike`, `_worktree_root_is_live` and `_CITED_FILE_RE` as `HostReads`; `detect_path_drift` over them as the search's `Drift` and the verdict's path-drift closure (`HostDrift`) | `anchor_host_posix.jsonl` |
 | `commit_anchors` | `commit_anchors.py` whole (unit commit_anchors-1): `UNMAPPED_ANCHOR`, `UNMAPPED_REASON`, `relative_under`, `expected_home`, `CommitAnchors`, `project_commit_anchors`, and `HostPaths` (`verify_anchoring`'s `AnchorPaths` over them) | `commit_anchors.jsonl`, `commit_anchors_posix.jsonl` |
 | `commit_legs` | `commit_legs.py` whole (unit commit_legs-1): `UNCONFIRMED`, `NO_HISTORY`, `NO_HOME`, the four recommendations (`RECOMMENDATIONS`, `unchecked_recommendations`), `CommitLegUnchecked`, `unchecked_recommendation`, `unchecked_verdict`, `names_a_repository`, `counted_at_caller`, `_AtHome`, and `CommitLegs` (`active`, `prime`, `lookup`, `read_root`, `store`) over the `Passes` and `LegAnchoring` traits, with `DriftPasses` (`Passes` over `DriftPass`) and `Bound` (the verdict's `CommitLegs`) | `commit_legs.jsonl`, `commit_legs_posix.jsonl` |
 | `response_links`, `response_memo`, `verdict_signals` | `_response_links.py` whole (`candidate_link_rows`), `_response.py`'s drift memo (`_clear_drift_memo`, `_recall_drift`, `_remember_drift`, as the generic `DriftMemo`) and `verify.py`'s verdict ladder (`_commit_leg_escalates`, `verdict_from_signals`, `compute_staleness_verdict`, the verdict strings) | `response_leaf.jsonl` |
@@ -132,13 +132,13 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `event_recorder` | `events.py`'s fourth unit: `Recorder` (`session_for_request`, `worktree_for_request`, `records`, `record`) over the store's writer as the trait `EventSink`; the hook scope and the published caller are arguments, the workspace declaration, `_handlers.capture_origin().worktree_root` and `credentials.secret_spans` closures | `event_recorder.jsonl`, `event_recorder_python.jsonl` |
 | `audit` | `audit.py`'s first unit: the constants, `MissHit`, `MissReport`, `no_owner_prompt_report`, `turn_audited_fields`, `search_miss_fields`, `recall_held_fields`, `prompt_recall_fields`; audit-2/3: `is_duplicate_audit`, `probe_for_miss` with its helpers, `_count_recent_retrievals`, `_retrieved_ids` (the ranker and admission as traits), with `search_lane._relevance_label_v2` | `audit_fields.jsonl`, `audit_probe.jsonl` |
 | `recall_settle` | `recall_settle.py`'s first unit: `_used_in_segment`, `settle_shown`, `settle_unused`, `previous_audit_at`, `review_unanswered`, with `sessions.event_joined`; the store's reads, the recorder, the recall state, `joined_sessions` and `review.find_chain` are traits and closures; `events._event_id_items` and `_event_id_list` (`events::event_id_items`, `event_id_list`, `str_ids`); unit 2 (`recall_settle::interrupted`): `_probe_message` and `settle_interrupted`, the probe, the pool and the transcript read as closures | `recall_settle.jsonl`, `recall_settle_interrupted.jsonl` |
-| `sessions` | `sessions.py`'s first unit, the whole module but `event_joined` (built in `recall_settle`, re-exported): `_OUT_OF_PROCESS_TRIGGERS`, `_disabled_scopes_from_events`, `_latest_in_process_session`, `_session_of`, `harness_joined_sessions`, `hook_spans` (`HookSpans`), `runs_beside`, `live_harness_sessions`, `bridged_session`, `joined_sessions`, pure functions over the events | `sessions.jsonl` |
+| `sessions` | `sessions.py`'s first unit, the whole module but `event_joined` (built in `recall_settle`, re-exported): `_OUT_OF_PROCESS_TRIGGERS`, `_disabled_scopes_from_events`, `_latest_in_process_session`, `_session_of`, `harness_joined_sessions`, `hook_spans` (`HookSpans`), `renames`, `runs_beside`, `live_harness_sessions`, `bridged_session`, `joined_sessions`, pure functions over the events | `sessions.jsonl` |
 | `recall_counters` | `recall_counters.py`, the whole module: `is_surface_row`, `is_surface_show`, `surface_of`, `shown_ids`, `session_of`, `compute_surface_report` and the constants, with `_ids`, `_in_window`, `_attested` (public as `ids_of`, `in_window`, `attested`), `_anchors_conversation`, `_conversation_rows`, `_reshown`, `_next_show`, `_latest_grades` and `_SurfaceTally`; the pick is the caller's closure | `recall_counters.jsonl` |
 | `recall_prompt` | `recall_prompt.py` whole: `_PromptTurn` (`PromptTurn`, `PromptTurnView`), `_prompt_window`, `_settle_before_probe`, `_prompt_probe`, `_record_hold`, `_record_delivery`; the session joins and `recall_admission`'s gate are traits, `Admission.on`, `settle_interrupted` and `_probe_message` closures | `recall_prompt.jsonl` |
 | `control_tokens` | `control_tokens.py`, the whole module: `find_control_tokens`, `control_token_offsets`, `defang_control_tokens`, `folded_quote`, `named_tokens`, `refuse_control_tokens` and its message, the token table, `BARE_NAME_REMEDY`, `_FIELD_WHY` | `control_tokens.jsonl`, `control_tokens_unicode.jsonl` |
 | `recall` | `recall.py`'s first unit: the constants, `WordsSeen` (`remember`, `seen`, `holds`, `clear`), `_fold`, `_bounded`, `RecallPointer`, `_annotation`, `_core`, `_one_excerpt`, `_recall_line`, `render_recall_block`; `recall_admission.summarize` and `disputed_marks`; `recall::choose`: `_seen_in_log`, `_seen_in_segment`, `_choose_hits`, `_deliver_recall`, `_unless_standing`, `_contradiction_open`, `HookResult`; `recall::compact`: `confirm_compaction`, `_attribute_compaction` (with `SUBAGENT_WAIT_SECONDS` re-exported from `recall_brief`) | `recall_render.jsonl`, `recall_render_unicode.jsonl`, `recall_choose.jsonl`, `recall_compact.jsonl` |
 | `recall_brief` | `recall_brief.py`'s first unit: `_suppressed_reason`, `_ranked_by`, `_delivered`, `_ranked`; `brief_text.py` whole (`recall_brief::render`: `Item`, `Layout`, `lay_out`, `opening` and its constants); the second unit (`recall_brief::transcript_reads`, `TranscriptReads`): `COMPACT_MARKER_WINDOW_SECONDS`, `_marker_near`, `_CONVERSATION_TYPES`, `_EVER`, `HOOK_TIMEOUT_SECONDS`, `_session_went_on`, `_AGENT_ID`, `_subagents_folder`, `_subagent_transcript`, `SUBAGENT_WAIT_SECONDS`, `SUBAGENT_TRANSCRIPTS_READ`, `_HEAD_BYTES`, `_first_stamp`, `_agent_type`, `_subagent_marker_near`; its third (`recall_brief::orphan`): `_NOTICE_PATH_CHARS`, `_home_as_tilde`, `_notice_path`, `_down_command`, `orphan_notice` | `recall_brief_select.jsonl`, `recall_brief_select_ranked.jsonl`, `recall_brief_reads_posix.jsonl`, `recall_brief_reads_posix_python.jsonl`, `recall_brief_orphan_posix.jsonl` |
-| `recall_state` | `recall_state.py` whole; unit 1: `STATE_MAX_SESSIONS`, `_STATE_KINDS`, the surfaces, `is_settlement`, the subagent fields, `Subagent` (`from_payload`, `fields`), `agent_of`, `taken_back`, `_Signal`, `_SessionRecall`, `SegmentView` (taken over from `recall_settle`), `_view`, `_closing_view`, `_restart`, `_reopen`, `_hold_signal`, `_withdraw`, `_replay`, `rebuild_session` over the store's session read as a trait; unit 2 (`recall_state::held`): `RecallState` (`_sweep`, `_entry`, `_held`, `segment`, `open_segment`, `pending_compaction`, `resolve_compaction`, `attribute_compaction`, `take_closed`, `note_shown`, `claim_delivery`, `claim_brief`, `forget`, `note_settled`, `note_review_roots`) and `SettleState` and `ClaimState` on the state bound to a store (`Bound`, `take_error`) | `recall_state.jsonl`, `recall_state_held.jsonl` |
+| `recall_state` | `recall_state.py` whole; unit 1: `STATE_MAX_SESSIONS`, `_STATE_KINDS`, the surfaces, `is_settlement`, the subagent fields, `Subagent` (`from_payload`, `fields`), `agent_of`, `taken_back`, `_Signal`, `_SessionRecall`, `SegmentView` (taken over from `recall_settle`), `_view`, `_closing_view`, `_restart`, `_reopen`, `_hold_signal`, `_show_anew`, `_withdraw`, `_replay`, `rebuild_session` over the store's session read as a trait; unit 2 (`recall_state::held`): `RecallState` (`_sweep`, `_entry`, `_held`, `segment`, `open_segment`, `pending_compaction`, `resolve_compaction`, `attribute_compaction`, `take_closed`, `note_shown`, `show_again`, `claim_delivery`, `claim_brief`, `forget`, `note_settled`, `note_review_roots`) and `SettleState` and `ClaimState` on the state bound to a store (`Bound`, `take_error`) | `recall_state.jsonl`, `recall_state_held.jsonl` |
 | `gitconfig` | the text of one git config file as `gitconfig.py` reads it: `git_entries` and `_value` (the lexer and parser), `_spelled`, the NUL cut of `_parse_config`, `spaced` and the `KEEPS_SPACES_SINCE` rule, `git_int`, `git_bool` | `gitconfig.jsonl` |
 | `git_read_budget`, `git_calls` | `git_read_budget.py` whole (`ReadBudget`, the scopes as a `Scope` value, `_progress` as `Progresses`, `call_scope`, `call`, `health_call`, `async_call`, `reading`, `expired`, `wait_for`, `unread`, `hit`, `allowance`, `exhausted`, `for_resume`); `_git.py`'s tallies, `run_git`'s counts around one call, `printed_path`, `subcommand`, the `log_nonzero_exit` message | `git_read_budget.jsonl` |
 | `git_run` | `_git.py`'s `run_git` whole over a `GitProcess` (the command, `_environment`, stdin, the timeout given, both streams as text or bytes, the counts through `git_calls::run_git`, the logged lines as values) and `log_nonzero_exit` | `git_run.jsonl` |
@@ -297,7 +297,8 @@ hand, so it waits for pyre-6. Unit 3 is the
 candidate scan and the body parse memo, with the home directory an
 argument; unit 4 the reads of the home and the disk, through the
 file-system trait in `fsdata`. `_RELATIVE_CITATION_RE` and
-`_CHECKABLE_CITATION_EXTENSIONS` are read by `verify_anchoring.py`, not
+`_CITED_FILE_RE`, `_CHECKABLE_CITATION_EXTENSIONS` and
+`_EXTENSIONLESS_FILES` are read by `verify_anchoring.py`, not
 here.
 
 ### Unit 1, built (`verify_candidates::validate`)
@@ -1485,7 +1486,11 @@ Text is code points.
   `<key>_more`), and the event names every such hit's id. Without one,
   the hits of relevance `medium` (`medium-removed`) replace `related`
   (`removed_related`); a refusal leaves those lists as they were. A
-  relevance of the other pass counts as neither.
+  relevance of the other pass counts as neither. The reference also asks
+  `GateContext.matches` (`handlers/write_matches.py`) which hits hold for
+  the caller and which state another value; that needs the membership
+  model and the link reads, and comes with the live write path. The
+  fixtures run with it None, where the reference decides as here.
 - `CaptureRulesGate`: only on a capture write (a context with a batch),
   `durability::find_capture_rule_hits` of the body; any hit refuses with
   each hit's `to_dict` and the event's `capture_batch` and the rules'
@@ -1634,7 +1639,7 @@ No regular expression is in it.
 | `_REFERENCE_ROOT`, `absolute_spelling`, `literal_path`, `reference_path` | 101-146 | nothing (`str.isalpha` and `str.strip` from the crate's Unicode tables) | built |
 | `placeholder_spelling` | 147-172 | as `interpret_path` | built |
 | `target_path` | 173-200 | `os.path.expanduser`, the host's `os.path.normpath`; `ntpath.normcase` on a Windows host | built |
-| `record_paths`, `commit_paths` | 201-233 | nothing | built |
+| `record_paths`, `_as_literal`, `absent_paths`, `commit_paths` | `record_paths` to `commit_paths` | nothing (`claims.load_claims`) | built |
 | `compile_targets` | 234-278 | as `interpret_path` | built |
 | `unverifiable_inputs` | 279-290 | the probe, a closure | built |
 
@@ -4362,7 +4367,7 @@ is unit verify_anchoring-1b (`verify_anchoring/skip.rs`). Unit verify_anchoring-
 report and the claim anchors; unit verify_anchoring-attest
 (`verify_anchoring/attest.rs`) holds the attestation write gate and its
 predicates; the drift readers are verify_anchoring-2. `path_history.py`,
-which `_once_tracked` asks whether HEAD or a commit behind it held a path, is
+which `_once_here` asks whether HEAD or a commit behind it held a path, is
 `verify_anchoring/history.rs`. Fixture: `path_history_posix.jsonl`
 (`tests/contract/gen_path_history.py`, POSIX only: a scratch checkout
 whose objects are written as stored blocks, so no git and no zlib level
@@ -4381,7 +4386,7 @@ decides its bytes). Tests: `golden_path_history_posix`, and
 | `_sparse_enabled` | 609-621 | files (the config and `config.worktree`) | built (1b) |
 | `_parts_below` | 624-651 | `realpath`, `normcase` (the flavour) | built (1b) |
 | `_SKIP_MEMO_CAP`, `_SKIP_MEMO`, `_clear_skip_memo`, `_skip_index` | 790-844 | files, `githead.stamp`, `gitfile_rule.object_format` | built (1b: a `SkipMemo` the caller owns, no lock) |
-| `_nearest_checkout`, `_place_below`, `_once_tracked`, `_SkipIndex.keeps`, `_SkipIndex.keeps_below_a_folder` | `_nearest_checkout` to `_once_tracked` | discovery (`githead.locate`), `expanduser`, `isdir` | built (`skip.rs`, `sparse.rs`) |
+| `_nearest_checkout`, `_place_below`, `_once_here`, `_name_once_here`, `_SkipIndex.keeps`, `_SkipIndex.keeps_below_a_folder`, `_SkipIndex.names_elsewhere` (no memo) | `_nearest_checkout` to `_name_once_here` | discovery (`githead.locate`), `githead.head_sha` and `head_unborn`, `expanduser`, `isdir` | built (`skip.rs`, `sparse.rs`) |
 | `path_history.py` (`in_past_head`, `_root_trees`, `_folder`) | whole | files, `githead.head_sha`, the object reader | built (`verify_anchoring/history.rs`; the memo is `SkipMemo::folders`, no lock) |
 | `_absent_by_sparsity` | 847-890 | discovery (`githead.locate`), `expanduser`, `isdir` | built (1b) |
 | `PathDriftReport` (`has_drift`, `has_claim_anchored_drift`, `should_report`, `to_dict`) | 68-296 | nothing | built (2a) |
@@ -4391,10 +4396,10 @@ decides its bytes). Tests: `golden_path_history_posix`, and
 | `holds_commit` | 574-595 | discovery and the object reader | built (detect) |
 | `_join_under`, `_resolves_under`, `_worktree_root_is_live` | 1510-1584 | `expanduser`, `isabs`, `realpath`, `isdir` (the host and the file system) | built (attest) |
 | `_is_absolute_attestation`, `unverifiable_attestations`, `_unverifiable_at`, `_normalize_attestations` | 1721-1926 | the host of `attestation_paths`; `_normalize_for_compare`, `_path_exists`, `_absent_by_sparsity`, `_claim_key` (closures) | built (attest) |
-| `_relative_attestation_keys`, `_read_attestations`, `_AttestationRead`, `_attestation_read`, `_read_citations` | 1237-1384 | the host of `attestation_paths`; `_claim_key`, `_path_exists`, `_absent_by_sparsity`, `_resolves_under`, `os.path.isdir` (the trait `ClaimReads`); `_RELATIVE_CITATION_RE` (a closure) | built (passes) |
+| `_relative_attestation_keys`, `_read_attestations`, `_AttestationRead`, `_attestation_read`, `_read_citations` | 1237-1384 | the host of `attestation_paths`; `_claim_key`, `_path_exists`, `_absent_by_sparsity`, `_once_here`, `_name_once_here`, `_resolves_under` (the trait `ClaimReads`); `_CITED_FILE_RE` (a closure) | built (passes) |
 | `_check_anchored_attestations` | 1387-1507 | as above | built (passes) |
-| `_is_checkable_citation`, `_check_anchored_citations` | 1587-1718 | as above | built (passes) |
-| `detect_path_drift`, `_detect_unanchored`, `_AnchoredRead`, `_detect_anchored` | 893-1234 | the candidate scan (home and user lookup), the module functions (the trait `DriftReads`), the anchor (`ReadAnchor`), `_RELATIVE_CITATION_RE` (a closure) | built (detect) |
+| `_cited_files`, `_is_checkable_citation`, `_check_anchored_citations` | 1587-1718 | as above | built (passes) |
+| `detect_path_drift`, `_detect_unanchored`, `_AnchoredRead`, `_detect_anchored` | 893-1234 | the candidate scan (home and user lookup), the module functions (the trait `DriftReads`), the anchor (`ReadAnchor`), `_CITED_FILE_RE` (a closure) | built (detect) |
 
 The cut: the whole of 598-890 with its fixture world (a MemFs `Rule`
 for discovery, stamps that move during a read) is past one unit's
@@ -4670,42 +4675,42 @@ lines confirmed at 1e9a5ba4: `_relative_attestation_keys` 1237-1259,
   `expected_absent`; else the miss rule, claim-anchored.
 - `read_citations` and `check_anchored_citations` take the citations of
   the bounded body (`_bounded_scan_text`) from a closure, filter them with
-  `is_checkable_citation`, join with `attest::join_under`, dedupe by claim
-  key, and count the budget (`MAX_ANCHORED_CITATION_STATS`, 8) at the
-  stat, so filtered or already-seen matches spend none. A missing file
-  whose parent (`os.path.dirname`, `expanduser` of the host, then
-  `isdir`) is not a directory is dropped, though its key stays seen.
+  `is_checkable_citation`, put the file names alone last (`cited_files`),
+  join with `attest::join_under`, dedupe by claim key, and count the
+  budget (`MAX_ANCHORED_CITATION_STATS`, 8) at the stat, so filtered or already-seen matches spend none. A missing file
+  for which `_once_here` answers False is dropped, though its key stays
+  seen. A file name alone asks `_name_once_here` instead, and is in no
+  bucket when it exists.
   `read_citations` reads nothing for an anchor without a root (the
   reference asserts one).
 - `check_anchored_attestations` is inert without a root; an absolute
   attestation counts only where `_resolves_under` answers True, and is
   kept as spelled; every miss is claim-anchored.
-- `is_checkable_citation`: a slash, no dot in the first segment past its
-  first code point, the last dot's tail through `unicode::lower` in
+- `is_checkable_citation`: no dot in a first folder past its first code
+  point, the last dot's tail through `unicode::lower` in
   `CHECKABLE_CITATION_EXTENSIONS` (so `a/b.loc` with U+212A KELVIN SIGN is
-  checkable), and no placeholder once a slash is put in front.
+  checkable) or the name in `EXTENSIONLESS_FILES`, and no placeholder once
+  a slash is put in front.
 - Effects: `ClaimReads` (`key`, `path_exists`, `absent_by_sparsity`,
-  `resolves_under`, `isdir`) stands for the module functions, bound to
+  `once_here`, `name_once_here`, `resolves_under`) stands for the module
+  functions, bound to
   `attest::resolves_under`, the skip reader and `_claim_key` where
   `_detect_anchored` is wired. The anchor is the trait `ReadAnchor`
   (`root`, `rule`, `convicting`, `absolute`); `ClaimAnchor` implements it
   in that unit. Every raise of the host (`expanduser`, the path
   interpretation) is passed up, leaving the buckets as far as they got.
 
-Patterns: `_RELATIVE_CITATION_RE` (verify_candidates.py 238-243) is never
-matched by hand here. Its `finditer` over the bounded text is the closure
-`CitationMatches`, answering the span of group 1 of each match; the
-fixtures feed the spans Python's `re` found. It moves onto
-`pyre::Regex` with its first reader in `verify_candidates`, and is in
-the engine's inventory already (a literal pattern of the reference). A
+Patterns: `_CITED_FILE_RE` is never matched by hand here. Its `finditer`
+over the bounded text is the closure `CitationMatches`, answering the span
+of group 1 of each match (`verify::anchors::cited_files` on the engine);
+the fixtures feed the spans Python's `re` found. A
 span outside the text is passed over, which no match of the pattern
 gives.
 
 Fixtures: `tests/contract/gen_verify_anchoring_passes.py` writes
 `verify_anchoring_passes.jsonl` (not gated: the host of
 `gen_attestation_paths` is scripted for both flavours, `Path` is the
-flavour's pure class, `os.path` of the module is the flavour's
-`dirname` with the scripted `expanduser`, the closures answer by rule
+flavour's pure class, the closures answer by rule
 with each effect logged in order, and the bodies are ASCII) and
 `verify_anchoring_passes_unicode.jsonl` (gated on the Unicode release:
 `is_checkable_citation` around every code point, by count and SHA-256).
@@ -4715,7 +4720,7 @@ past the budget.
 
 Tests: `golden_verify_anchoring_passes`, `verify_anchoring_passes_kills`
 (the budget at the stat, the dedup by key, the miss rule's order, the
-parent rule, the filter, an unreadable absence that shares a key with a
+history rule, the filter, an unreadable absence that shares a key with a
 readable target), `verify_anchoring_passes_robustness` (megabyte
 spellings, 200,000 matches, spans past the text and reversed spans;
 linear time in the number of attestations). The refused-spelling and
@@ -4782,7 +4787,7 @@ declines (`Raised::NotPorted`) where the reference answers. The
 and its `absolute` takes `AnchorPaths`) is left to the unit that wires
 `Anchoring` into the verify handler.
 
-Patterns: `_RELATIVE_CITATION_RE` is the passes' closure
+Patterns: `_CITED_FILE_RE` is the passes' closure
 (`CitationMatches`), as there. No other pattern is used.
 
 The Windows gap: the candidate scan declines off Unix and `holds_commit`
@@ -4844,7 +4849,7 @@ unit callermodel: it comes in as the `ReadAnchor` a read is given.
 | `HostReads::isdir` | `os.path.isdir` | `stat` | built |
 | `HostReads::routelike` | `_is_multi_segment_routelike` | `stat`, the home | built |
 | `HostReads::root_is_live` | `_worktree_root_is_live` | `stat`, `expanduser` | built |
-| `citations` | `_RELATIVE_CITATION_RE.finditer` | nothing (the engine) | built |
+| `citations` | `_CITED_FILE_RE.finditer` | nothing (the engine) | built |
 | `effects`, `HostDrift` (`Drift`, `verdict_drift`, `take_error`) | `detect_path_drift` as search and verdict call it | all of the above | built |
 
 ### Outputs and their tiers
@@ -6602,7 +6607,7 @@ brief's prediction of about 320 is missed; the cap of 600 holds.
 | `Store.returned_rows` | `store.py` 1458-1462, `store_returned.py` 270-298 | the connection | built, `StandingReads` over `store::returned` |
 | `Store.digest_unanswered_ids` | `store_digest.py` 824-842 | the connection, the mark | built, `StandingReads` over `digest_reads` |
 | `Store.inbound_links` | `store_index.py` 339-366 | the connection | built, `StandingReads` over `store::index_reads` |
-| `standing.held_ids` | `standing.py` 297-313 | the reads above, `tau_set` | built, `StandingReads` over `standing::reads::held_ids` |
+| `standing.held_ids`, `out_of_force` | `standing.py` 297-313, `_marks` and `out_of_force` | the reads above, `tau_set` | built, `StandingReads` over `standing::reads::out_of_force` |
 | `Store.digest_mark` | `store_digest.py` 476 | the writing store | built, `StoreMarks` over `WritableStore::digest_mark` |
 
 Outputs and their tiers:
@@ -6855,7 +6860,8 @@ No regular expression is involved.
   with `ClaimAnchor` its anchor; a test double answers any anchor type.
 - `detect_path_drift`'s module bindings wait for verify_candidates unit
   4, so the read is a closure of (body, verified paths, absent paths,
-  worktree root, anchor), the paths built by `record_paths`.
+  worktree root, anchor), the paths built by `record_paths` and
+  `absent_paths`.
   `unchecked_verdict` is a closure too. `compute_verification_status`,
   `commit_drift_status` and `staleness_verdict_from_report` are the
   crate's own.
@@ -10536,7 +10542,7 @@ hands one.
   `TypeError` on an unhashable trigger are the reference's. A `show` or
   `use` row with a stamp joins it unless the bridge answers another
   conversation the stamp does not run beside (`runs_beside(spans,
-  stamp, bridged)`, in the reference's argument order); without a stamp
+  stamp, bridged, renames)`, in the reference's argument order); without a stamp
   it joins its own session when that names a conversation, else the
   bridge. A row without ids (`id` of a show, `ids or memory_ids` of a
   use) joins nothing. Each conversation's rows stay in log order.
@@ -10805,7 +10811,8 @@ past `_SNIPPET_SCAN_CHARS`).
   it is made only when `path_drift` holds, otherwise the hit carries the
   empty report and nothing is read. Its attestation legs are
   `record_paths` of the record (the literal targets where the record has
-  them, else the reference lists); the origin's `worktree_root` is passed
+  them, else the reference lists), the absent one with its ``!path``
+  claims (`absent_paths`); the origin's `worktree_root` is passed
   only when no anchor is given and the record has an origin (an empty root
   is passed as it is). The snippet is `_query_biased_snippet` at its
   default 200 characters over the caller's `SnippetMemo`; the score is
@@ -22935,6 +22942,8 @@ map by function (lines at 998253b2):
 | `harness_joined_sessions` | 159-177 | nothing | built (unit 1) |
 | `hook_spans` | 180-198 | nothing | built (unit 1) |
 | `runs_beside` | 201-223 | nothing | built (unit 1) |
+| `renames`, `_names_rename` | since 9.0.0rc20 | nothing | built |
+| `join_window` | since 9.0.0rc20 | the store's event reads | its caller's |
 | `live_harness_sessions` | 226-238 | nothing | built (unit 1) |
 | `bridged_session` | 241-323 | nothing | built (unit 1) |
 | `joined_sessions` | 326-340 | nothing | built (unit 1) |
@@ -22988,9 +22997,18 @@ dict keeps them, read by `get` and `entries`.
   instants. `min` and `max` keep their first argument on a tie, so of two
   stamps equal as instants in different offsets the earlier row's
   spelling stays at both ends.
-- `runs_beside`: `other` has a span, and `conversation` has none, or
-  `other`'s last stamp is at or after `conversation`'s first (`>=` as
+- `renames`: per non-empty `str` session of the `session_brief` and
+  `segment_opened` rows the SessionStart hook wrote with a `source` of
+  `clear`, `fork` or `resume` and a `ts` that parses, the newest stamp
+  and its source, the later row's on a tie. It compares and hashes
+  nothing, so it raises on no value.
+- `runs_beside`: `conversation` has no entry in `renames` (its server
+  carries its own id, so every other id is another session's), or
+  `other` has a span whose last stamp is at or after that start (`>=` as
   instants).
+- `join_window` reads a store and is not built: the traits' `events_since`
+  (`hook_stop_side`, `recall_prompt`, `recall_settle`,
+  `capture_batch::store`) answer what it does.
 - `live_harness_sessions`: the sessions of `hook_spans` other than the
   given one that run beside it; empty for an empty harness session.
 - `bridged_session`: the events walked newest first, skipping hook rows
@@ -23000,10 +23018,11 @@ dict keeps them, read by `get` and `entries`.
   session keeps the first stamp the reversed walk meets (`setdefault`:
   its newest). With none stamped, `_latest_in_process_session` answers.
   Else the sessions stamped with a conversation that runs beside this one
-  are set aside; and when this conversation has a hook row, the stamps of
-  the sessions not set aside that wrote at or after its first hook row
-  (in the given worktree only, when one is given) are counted, and two or
-  more set aside every stamped session. `_latest_in_process_session`
+  are set aside, which is every one of them unless `renames` names this
+  conversation; and when it does, the stamps of the sessions not set
+  aside that wrote at or after that start (in the given worktree only,
+  when one is given) are counted, and two or more, or none after a
+  resume or a fork, set aside every stamped session. `_latest_in_process_session`
   then answers over the events whose `_session_of` is not set aside (an
   event without one is kept).
 - `joined_sessions`: `harness_joined_sessions` when it names any, else
@@ -23014,7 +23033,7 @@ No pattern of `re` is involved. No reference finding.
 Fixtures: `tests/contract/gen_sessions.py` writes `sessions.jsonl` (not
 gated: every id, stamp and worktree is ASCII, every stamp carries an
 offset or reads as UTC; 61 KB). The header holds the triggers and the
-count; 56 rows are hand-built logs (each trigger, an absent, None, int,
+count; 74 rows are hand-built logs (each trigger, an absent, None, int,
 bool, float and other `str` trigger, list, dict and empty-list triggers at
 the newest and the oldest row, the session and session_id fallbacks with
 each false value, a truthy non-`str` session, the worktree match and its
@@ -23022,13 +23041,15 @@ fallback, scope toggle sequences with non-`str` scopes and kinds, harness
 stamps that are not a non-empty `str`, the scenarios of
 `bridged_session`'s docstring: a server stamped before a /clear, a /clear
 beside another window's turn in the same worktree and in another, the
-foreign join, a live other window, a /resume's first and second call, a
+foreign join, a live other window, a conversation that began on its own
+beside an earlier session's server, a resume, a fork and a clear before
+and after a call, a
 restamped session, equal instants in other offsets, a span one
 microsecond short), each with every function's answer for every harness
 session, worktree and anchor the log names plus null, empty and absent
 ones. The last row is a sweep of 5,000 logs drawn by a 64-bit LCG from
 pools of kinds, triggers (an unhashable one among them), sessions,
-session ids, harness stamps, worktrees, scopes and timestamps the row
+session ids, harness stamps, worktrees, scopes, sources and timestamps the row
 holds, each
 through `bridged_session` and `joined_sessions` (five harness sessions by
 three worktrees), `live_harness_sessions` and
@@ -23049,7 +23070,7 @@ closures that stand for them today (`hook_stop_side`'s `StopSide`
 methods `bridged_session`, `joined_sessions`, `harness_joined_sessions`
 and `_disabled_scopes_from_events`, `recall_settle::Sessions`, and the
 `latest_session` closure of `hook::emit_hook_attributions`);
-`recall_counters` reads `hook_spans` and `runs_beside`.
+`recall_counters` reads `hook_spans`, `renames` and `runs_beside`.
 
 ## The prompt recall's steps (`recall_prompt.py`)
 
@@ -23311,6 +23332,8 @@ it was the text's length).
   tested against a frozenset, so a list kind raises before the stamp is
   read. A harness stamp that names `harness_session` never tests the
   session (`or` short-circuits), so an unhashable session there answers.
+  A stamp of another id counts from `renamed_at` on, the start `renames`
+  gives this conversation in the recent events.
   `event.get("status", "committed")` keeps a present `None`, so a write
   with a null status is not committed and one with no status is. The id
   lists are `returned or memory_ids or hit_ids` with Python truthiness
@@ -23318,8 +23341,16 @@ it was the text's length).
 - `seen_in_segment` joins `{key[1]} | joined_sessions(...)` (the
   `recall_settle::Sessions` trait) and reads the log from
   `min(own_since, started_at)`, the first on a tie, as `min` keeps it.
-  The kinds passed are `SEEN_KINDS`; the reference passes a frozenset,
-  whose order no caller may read.
+  The kinds passed are `SEEN_KINDS` and the two of `SHOWN_FIELDS`; the
+  reference passes a frozenset, whose order no caller may read.
+- `seen_in_log` starts from the segment's `shown` and walks the rows in
+  log order. A `prompt_recall` or `session_brief` row under
+  `harness_session`, no subagent's, at or after `since` puts back those
+  of its ids that are in `shown`; the conversation's other sights put
+  theirs in. A committed update whose
+  `fields` is a list holding `content`, by a session that is not the
+  conversation's, takes its id out (`changed_text`), unless the row
+  counts for the checkout.
 - `choose_hits` takes the turn as the trait `PromptTurnView` (its store,
   its admission, surface, key, clock, worktree root and remint), the
   segment's `shown` and `started_at` with the own cut and the recent
@@ -24111,11 +24142,18 @@ What each piece reproduces:
 - `note_shown`: the surface is `surface or (recall if delivery else
   brief)`, so an empty surface falls through; `setdefault` keeps an id's
   first show; a delivery counts one, also when `ids` is empty.
+- `show_again` takes out of the segment (`show_anew`) the ids a given view
+  has shown and whose show is still the view's, so that the claim after
+  it takes them; nothing for a session not held or another segment's
+  view. `replay` does the same for a `prompt_recall` row naming an id the
+  segment has shown.
 - `claim_delivery` keeps the ids not in `shown`, in order, an id repeated
   in the list kept each time; nothing kept answers `([], segment)` and
   counts no delivery. `claim_brief` filters both lists against `shown`
   before noting either, so an id in both lists, or twice in one, is kept
-  each time, and counts no delivery.
+  each time, and counts no delivery. The brief a compact shows, claimed at
+  the moment its signal is held, is named on the signal, so
+  `attribute_compaction` takes back the ids it showed first.
 - `forget` pops; `note_settled` and `note_review_roots` add under
   `_held`.
 
@@ -28475,14 +28513,14 @@ repeat and alternations decided by their first character; T1 variable
 repeats each decided where it stands; T2 choice points that do not nest;
 T3 choice points that nest. The census errs upward and reads every site
 as a scan (the methods are not read). Engine and builder sites only; the
-hand sites are pyre-8's. Counts: T0 31, T1 56, T2 33, T3 6.
+hand sites are pyre-8's. Counts: T0 31, T1 56, T2 33, T3 7.
 
 | tier | sites | the sites |
 | --- | --- | --- |
 | T0 | 31 | `anchor.py:_HEX64`, `backup.py:_HEX_DIGEST_RE`, `capture.py:_TOKEN_RE`, `cli/_common.py:parse_iso_cutoff.-`, `durability.py:_AS_OF_DATE_RE`, `durability.py:_ISO_DATE_RE`, `durability.py:_LEGACY_SHA_MARKER_RE`, `durability.py:_PATTERN_OVERRIDES`, `durability.py:_PATTERN_OVERRIDES#2`, `durability.py:_PHRASE_REGEXES`, `durability.py:_RELATIVE_DATE_PATTERNS#5`, `durability.py:_SENTENCE_END_RE`, `durability.py:_TODO_PATTERNS`, `durability.py:_TODO_PATTERNS#4`, `durability.py:_TODO_PATTERNS#6`, `durability.py:_USERS_OPENER_RE`, `events.py:_SECRET_PATTERNS#5`, `key_lifecycle.py:_HEX_KEY`, `location.py:_DRIVE`, `location_witness.py:_NONCE`, `machine.py:_ID_RE`, `managed.py:_parse_mounts.point`, `membership_records.py:_DRIVE_PATH`, `models.py:_SENTENCE_END_RE`, `project_file.py:_ID_RE`, `scope_match.py:_declared_root_spans.pattern`, `scope_match.py:_project_name_matches.pattern`, `search_lexicon.py:_ALIAS_ANCHOR_PATTERNS`, `store_schema.py:_add_membership_tables.lacking`, `store_schema.py:_add_membership_tables.wanted`, `supersession.py:_ASCII_DIGIT_RE` |
 | T1 | 56 | `_daemon_client.py:_NONCE`, `cli/completion_cmd.py:_OPTION`, `cli/completion_cmd.py:_WORD`, `cli/completion_cmd.py:_summary.text`, `conflicts.py:_CLAUSE_SPLIT_RE`, `conflicts.py:_NEGATION_TOKEN_RE`, `credentials.py:_URI_USERINFO_RE`, `credentials.py:_is_placeholder.tokens`, `credentials.py:_looks_like_secret.-`, `credentials.py:_looks_like_secret.-#2`, `credentials.py:_looks_like_secret.-#3`, `credentials.py:_looks_like_secret.-#5`, `credentials.py:_safe_snippet.window`, `durability.py:_NEXT_WORD_RE`, `durability.py:_PATTERN_OVERRIDES#3`, `durability.py:_QUOTED_SPAN_RE`, `durability.py:_SUITE_WORD_RE`, `durability.py:_TODO_HEADING_RE`, `durability.py:_TODO_PATTERNS#2`, `durability.py:_TODO_PATTERNS#3`, `durability.py:_TODO_PATTERNS#5`, `durability.py:_snippet_around.chunk`, `eval_model.py:_SINCE_PATTERN`, `events.py:_SECRET_PATTERNS#2`, `events.py:_SECRET_PATTERNS#3`, `events.py:_SECRET_PATTERNS#4`, `githead.py:_packed_shape.-`, `gitobjects.py:_HEX`, `handlers/write_gates.py:_HARD_WRAP_RE`, `handlers/write_gates.py:_LIST_PREFIX_RE`, `health_stats.py:_SIBLING_SUFFIX_RE`, `machine.py:_darwin_hardware.found`, `membership_migrate.py:_SHA`, `membership_records.py:_FULL_SHA`, `models.py:_LEADING_DATE_RE`, `models.py:_SLUG_RE`, `origin_gitfiles.py:_BARE_FALSE`, `posture_sandbox.py:_LEGACY_IPV4`, `recall_brief.py:_AGENT_ID`, `scope_match.py:_trim_evidence.chunk`, `secret_scan.py:_PATH_KEYS_RE`, `secret_scan.py:_PLAIN_KEY_RE`, `secret_scan.py:_PLAIN_TOKEN_RE`, `service_units.py:_UV_EPHEMERAL`, `store_index.py:_FTS_DEFINITION`, `store_schema.py:_PROPOSALS_INDEX_OBJECTS`, `store_schema.py:_SESSION_INDEX_OBJECTS`, `supersession.py:_CLAUSE_RE`, `supersession.py:_DOTTED_RE`, `supersession.py:_INTEGER_RE`, `supersession.py:_NUMERIC_TOKEN_RE`, `supersession.py:_WORD_RE`, `v8.py:_SHARD_TAG_RE`, `v8.py:_TRAILING_COUNTER_RE`, `verify_candidates.py:_BACKTICK_RE`, `verify_candidates.py:_DOMAIN_ROUTE_RE` |
 | T2 | 33 | `credentials.py:_DATETIME_SHAPE_RE`, `credentials.py:_NUMBER_SUFFIX_RE`, `credentials.py:_looks_like_secret.-#4`, `durability.py:_ASSISTANTS_ANSWER_RE`, `durability.py:_COMMIT_HASH_RE`, `durability.py:_DRIFTING_COUNT_RE`, `durability.py:_IMPERATIVE_OPENER_RE`, `durability.py:_PATTERN_OVERRIDES#4`, `durability.py:_PATTERN_OVERRIDES#5`, `durability.py:_PATTERN_OVERRIDES#6`, `durability.py:_RELATIVE_DATE_PATTERNS`, `durability.py:_RELATIVE_DATE_PATTERNS#2`, `durability.py:_RELATIVE_DATE_PATTERNS#3`, `durability.py:_RELATIVE_DATE_PATTERNS#4`, `durability.py:_TEST_TOTAL_RE`, `events.py:_SECRET_PATTERNS`, `githead.py:packed_names.line`, `handlers/write_gates.py:_SENTENCE_SPLIT_RE`, `key_lifecycle.py:_KEY_FILE_NAME`, `location_stamps.py:_DRVFS_ANAME`, `mirror_format.py:_ID_TOMBSTONE_RE`, `origin.py:_primary_root_of.m`, `owner_prompt.py:_ENVELOPES`, `review.py:_SENTENCE_BREAK_RE`, `search_lexicon.py:_spelling_tables.fts5`, `service_units.py:_LAUNCHCTL_FIELDS`, `service_units.py:_LAUNCHCTL_FIELDS#2`, `service_units.py:_LAUNCHCTL_FIELDS#3`, `store_schema.py:_V8_MEMORY_NAME`, `supersession.py:_CUE_RE`, `supersession.py:_PROPER_NOUN_RE`, `symbols.py:_SUPPRESSING_PROSE`, `verify_candidates.py:_BARE_RE` |
-| T3 | 6 | `credentials.py:_GENERIC_KEYWORD_RE`, `durability.py:_ASSISTANT_SAID_RE`, `handlers/write_gates.py:_PREFERENCE_RE`, `handlers/write_gates.py:_USER_CLAIM_RE`, `symbols.py:_SYMBOL_IN_MODULE`, `verify_candidates.py:_RELATIVE_CITATION_RE` |
+| T3 | 7 | `credentials.py:_GENERIC_KEYWORD_RE`, `durability.py:_ASSISTANT_SAID_RE`, `handlers/write_gates.py:_PREFERENCE_RE`, `handlers/write_gates.py:_USER_CLAIM_RE`, `symbols.py:_SYMBOL_IN_MODULE`, `verify_candidates.py:_CITED_FILE_RE`, `verify_candidates.py:_RELATIVE_CITATION_RE` |
 
 **Size.** The 150,000-byte cap of pyre-1 is on `pyre.jsonl` alone
 (`gen_pyre.py` and `golden_pyre_fold` assert it); this unit writes no
@@ -42470,7 +42508,9 @@ and `delete_tombstone` 0 / 0.
 - `_active_or_raise(memory_id)` (1011-1026): not a valid ULID:
   MemoryNotFoundError "invalid id: {id!r}"; an active row: the record;
   a tombstone: TombstonedError "memory {id} was removed: {reason}"; else
-  MemoryNotFoundError "no memory with id {id}".
+  MemoryNotFoundError, for a forgotten id "memory {id} was removed for good
+  at {when} UTC. ..." (`forget::absent`, from `log.forgotten_at`), for any
+  other "no memory with id {id}".
 
 Refused as not ported, nothing written: `home` and `standing`
 arguments, `put_tombstone`, `restore`, `restore_trimmed` and relink,
@@ -42560,7 +42600,8 @@ calls, classes ii: Unicode and pydantic-core gates, POSIX only as
   verification fields, claims and `verified_head` carried, the copy
   validated as a check (857-858), then `put_memory`. Returns the copy.
 - `active_or_raise(tx, id)` (1011-1026): MemoryNotFoundError "invalid id:
-  {id!r}" / "no memory with id {id}", TombstonedError "memory {id} was
+  {id!r}" / "no memory with id {id}" / the forgotten id's words
+  (`forget::absent`), TombstonedError "memory {id} was
   removed: {reason}", each `str()` a `repr` (KeyError).
 - The unvalidated copy (857-859): no native caller can build a record
   the check would change, since a native `Memory` holds validated values.
@@ -42995,8 +43036,8 @@ What each reproduces:
 - `load_one` is `_active_or_raise` over a plain connection with the texts
   of `writers::active_or_raise`, its transaction twin: "invalid id:
   'x'" for an id `is_valid_ulid` refuses, then the active row, then
-  "memory X was removed: reason" for a tombstone, then "no memory with id
-  X". An id with both an active row and a tombstone answers the record.
+  "memory X was removed: reason" for a tombstone, then the words for a
+  forgotten id (`forget::absent`), then "no memory with id X". An id with both an active row and a tombstone answers the record.
 
 Decisions. Rows are built as `writers::one_row` builds them (column names
 from the statement, values through `store::sql_value`), in a private copy
@@ -45692,8 +45733,12 @@ params, `initialized`) is T3 and internal.
 is looked up first: an unknown name is a result with `isError` and the
 text `Unknown tool: <name>`, the name as sent. Then `Arguments::validate`
 (a refusal is `Error executing tool <name>: <the ValidationError's
-text>`), then the call through `Tools` (`Forwarders`, the nine forwarders
-of a `ToolHandlers` over its `ToolBodies`). Every failure's text passes
+text>`; mcp_args also owes the check that comes before it,
+`_Served._unknown`, for an argument the tool or the action does not have:
+its refusal by the tools of `REFUSE_UNKNOWN`, which goes in the same
+place, and the note the other tools' replies end with), then the call
+through `Tools` (`Forwarders`, the nine forwarders of a `ToolHandlers`
+over its `ToolBodies`). Every failure's text passes
 through `defang_control_tokens` whole, as `_Served.call_tool` rewrites
 `str(exc)`. Defanging only the part after the prefix differs: a turn
 marker at the detail's start is no marker after `tool <name>: `, so a

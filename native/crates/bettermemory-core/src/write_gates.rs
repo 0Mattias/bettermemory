@@ -51,7 +51,7 @@ passes this refusal. Write the token's bare name without its delimiters (`im_sta
 pub const TRANSIENT_HINT: &str = "The body contains transient-state markers that won't be \
 true in a week. Three remedies: rephrase to the durable level-up version (extract the \
 architectural decision, the why, what-was-built \u{2014} discard the timestamp/state); route \
-genuine run-state to episode_write, the journal tier built for exactly this content (no \
+genuine run-state to episode(action='write'), the journal tier built for exactly this content (no \
 durability gate there); or pass acknowledge_transient=True if the marker is genuinely \
 durable in context.";
 

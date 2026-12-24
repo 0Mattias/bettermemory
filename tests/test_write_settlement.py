@@ -731,7 +731,9 @@ async def test_what_was_replaced_is_not_counted_as_said_again(h: Harness) -> Non
     old = h.seed(text)
     new = await h.write("The staging API moved to port 9443 behind the gateway.")
     res = await h.write(text)
-    assert res["status"] == "duplicate" and new["id"] in res["hint"]
+    assert res["status"] == "committed"
+    filed = [row["id"] for row in res.get("conflicts_filed", [])]
+    assert (_links(h, res["id"]), filed) == ([], [new["id"]])
     assert h.store.load_one(old).corroborations == 0
 
 

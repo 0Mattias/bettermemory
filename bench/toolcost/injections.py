@@ -48,6 +48,7 @@ def _quantiles(values: list[int]) -> dict[str, Any]:
 
 
 def measure(snapshot: Path, since: str = "", each: bool = False) -> dict[str, Any]:
+    from bettermemory.models import Source
     from bettermemory.recall import RecallPointer, render_recall_block
     from bettermemory.recall_admission import disputed_marks, summarize
 
@@ -64,7 +65,8 @@ def measure(snapshot: Path, since: str = "", each: bool = False) -> dict[str, An
         rows = {
             row[0]: row[1:]
             for row in conn.execute(
-                "SELECT m.id, m.body, m.scopes_json, m.corroborations, h.project "
+                "SELECT m.id, m.body, m.scopes_json, m.corroborations, h.project, "
+                "m.source "
                 "FROM memories m LEFT JOIN homes h ON h.record_id = m.id"
             )
         }
@@ -92,7 +94,12 @@ def measure(snapshot: Path, since: str = "", each: bool = False) -> dict[str, An
         row = rows.get(memory_id)
         if row is None:
             return None
-        return SimpleNamespace(id=memory_id, body=row[0], scopes=json.loads(row[1]))
+        return SimpleNamespace(
+            id=memory_id,
+            body=row[0],
+            scopes=json.loads(row[1]),
+            source=Source(row[4]),
+        )
 
     brief_chars: list[int] = []
     brief_recorded: list[int] = []

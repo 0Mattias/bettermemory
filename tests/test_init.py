@@ -179,7 +179,24 @@ def test_find_binary_last_resort_returns_bare_name(
 ) -> None:
     monkeypatch.setattr("bettermemory.init.shutil.which", lambda _name: None)
     monkeypatch.setattr("bettermemory.init.sys.argv", ["bettermemory"])  # not absolute
+    monkeypatch.setattr("bettermemory.doctor.this_install_binary", lambda: None)
     assert find_binary() == "bettermemory"
+
+
+@pytest.mark.parametrize(
+    "argv0", ["bin/bettermemory", "/venv/lib/bettermemory/__main__.py"]
+)
+def test_find_binary_names_the_script_beside_the_interpreter(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, argv0: str
+) -> None:
+    """A venv that is not on PATH, run by a relative path or with `-m`: the
+    bare name would start nothing in the client."""
+    script = tmp_path / "bettermemory"
+    script.write_text("#!/bin/sh\n", encoding="utf-8")
+    monkeypatch.setattr("bettermemory.init.shutil.which", lambda _name: None)
+    monkeypatch.setattr("bettermemory.init.sys.argv", [argv0])
+    monkeypatch.setattr("bettermemory.doctor.this_install_binary", lambda: script)
+    assert find_binary() == str(script)
 
 
 # ---------------------------------------------------------------------------

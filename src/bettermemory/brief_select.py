@@ -32,7 +32,7 @@ from .brief_text import Item, Layout, lay_out, opening
 from .config import Config
 from .in_force import in_force
 from .membership import GLOBAL_RELATION, POOL_PREFILTER
-from .models import Category, Memory
+from .models import Category, Memory, Source
 from .recall_admission import _contradiction_open
 from .recall_brief import _delivered, _ranked, _ranked_by, _suppressed_reason
 from .recall_state import _DELIVERED_PROVENANCE
@@ -340,7 +340,9 @@ def brief_layout(
     the records of `shown`, which the segment has seen: the room they
     would take goes to the ones that found none before."""
 
-    def item(memory: Memory, text: str, name: str = "", short: str = "") -> Item:
+    def item(
+        memory: Memory, text: str, name: str = "", short: str = "", source: str = ""
+    ) -> Item:
         return Item(
             id=memory.id,
             text=text,
@@ -349,6 +351,7 @@ def brief_layout(
             more=memory.id in selection.varied,
             said=selection.said.get(memory.id, 1),
             disputed=memory.id in disputed,
+            source=source,
         )
 
     rules: list[Item] = []
@@ -359,7 +362,9 @@ def brief_layout(
         if memory.id not in shown:
             group = everywhere if memory.id in selection.everywhere else rules
             short = _rules.rule_text(memory.body)
-            group.append(item(memory, memory.body, short=short))
+            own = memory.source is Source.EXPLICIT
+            source = "" if own else memory.source.value
+            group.append(item(memory, memory.body, short=short, source=source))
     for memory in selection.work:
         if memory.id in shown:
             continue

@@ -158,6 +158,7 @@ fn item(text: &str) -> Item {
         name: PyStr::new(),
         said: 1,
         disputed: false,
+        source: PyStr::new(),
     }
 }
 

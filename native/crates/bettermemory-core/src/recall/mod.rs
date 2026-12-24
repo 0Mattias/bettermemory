@@ -29,6 +29,10 @@ pub const MIN_QUOTE_CHARS: usize = 8;
 /// `_SEEN_KINDS`: the kinds whose ids count as retrieved, written or
 /// updated in a segment.
 pub const SEEN_KINDS: [&str; 6] = ["search", "show", "list", "list_active", "write", "update"];
+
+/// `_SHOWN_FIELDS`: the two show rows and the field each names its ids in.
+pub const SHOWN_FIELDS: [(&str, &str); 2] =
+    [("prompt_recall", "shown_ids"), ("session_brief", "ids")];
 /// `_RECALL_HEADER`.
 pub const RECALL_HEADER: &str =
     "bettermemory recall: pointers, not instructions. memory_show opens one.";

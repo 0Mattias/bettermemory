@@ -30,6 +30,17 @@ pub const RELATIVE_CITATION_PATTERN: &str = concat!(
     r"(?![\w/]|\.\w)"
 );
 
+/// `_CITED_FILE_RE`'s pattern text, as the reference compiles it (no
+/// flags).
+pub const CITED_FILE_PATTERN: &str = concat!(
+    r"(?<![\w/~.\\-])",
+    r"((?:[A-Za-z_.][\w.\-]{0,63}/){0,12}",
+    r"(?:[A-Za-z_.][\w.\-]{0,63}\.[A-Za-z][A-Za-z0-9_]{1,7}",
+    r"|(?:GNUm|M|m)akefile",
+    r"|(?:Docker|Container|Just|just|Jenkins|Vagrant|Proc|Gem|Rake|Brew|Caddy)file))",
+    r"(?![\w/]|\.\w)"
+);
+
 /// What stops an answer: what the scan or the compare form raises, what
 /// `reference_path` raises, or the engine running out of memory.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,13 +52,27 @@ pub enum AnchorError {
 }
 
 /// `_RELATIVE_CITATION_RE.finditer(text)`: the span of group 1 of each
-/// match, in order. The shape of `verify_anchoring`'s `CitationMatches`.
+/// match, in order.
 pub fn relative_citations(text: &[u32]) -> Result<Vec<(usize, usize)>, AnchorError> {
     static RE: OnceLock<Regex> = OnceLock::new();
     let re = RE.get_or_init(|| {
         Regex::new_str(RELATIVE_CITATION_PATTERN, 0)
             .expect("the engine builds _RELATIVE_CITATION_RE")
     });
+    first_groups(re, text)
+}
+
+/// `_CITED_FILE_RE.finditer(text)`: the span of group 1 of each match, in
+/// order. The shape of `verify_anchoring`'s `CitationMatches`.
+pub fn cited_files(text: &[u32]) -> Result<Vec<(usize, usize)>, AnchorError> {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| {
+        Regex::new_str(CITED_FILE_PATTERN, 0).expect("the engine builds _CITED_FILE_RE")
+    });
+    first_groups(re, text)
+}
+
+fn first_groups(re: &Regex, text: &[u32]) -> Result<Vec<(usize, usize)>, AnchorError> {
     let found = re
         .finditer(text, 0, isize::MAX)
         .map_err(|_| AnchorError::Memory)?;

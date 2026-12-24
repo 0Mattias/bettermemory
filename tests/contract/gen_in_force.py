@@ -6,7 +6,7 @@ The native build reads them in
 (`newest`, `newest_head`, `admitted_sources`, `head`).
 
 The store and the admission are the case's: `Store.inbound_links`
-answers from the case's table, `standing.held_ids` (imported by
+answers from the case's table, `standing.out_of_force` (imported by
 `in_force` when it runs) from the case's held set, and the admission
 admits the case's set. Every call the walk makes on them is recorded in
 order, so the order of reads is pinned too.
@@ -18,14 +18,15 @@ cases. Then one row per case:
   `inbound_links` answers for each target asked (rows in the given
   order, a target missing answering nothing);
 - ``admit``: the admitted ids, or null for every id;
-- ``held``: the held ids (`held_ids` answers those of them it is asked);
+- ``held``: the held ids (`out_of_force` answers those of them it is
+  asked);
 - ``ids``: the asked ids.
 
 Each answers ``out`` (per asked id, first occurrence first:
 ``[asked, id, replaces, extended_by, held]``) and ``calls``: ``["l",
 frontier]`` (`inbound_links`, its types always ``_WALKED``), ``["p",
 ids]`` (`prime`), ``["a", id]`` (`admits_id`), ``["h", ids]``
-(`held_ids`).
+(`out_of_force`).
 
 The last line is the sweep: ``count`` cases drawn by the rule `_draw`
 (a 64-bit linear congruential generator from ``seed``), and ``sha256``,
@@ -86,7 +87,7 @@ class _World:
     def admits_row(self, scopes: Sequence[str], recorded: str | None) -> bool:
         raise AssertionError("not read")
 
-    def held_ids(self, store: Any, ids: Sequence[str] | None = None) -> set[str]:
+    def out_of_force(self, store: Any, ids: Sequence[str] | None = None) -> set[str]:
         assert store is self and ids is not None
         asked = list(ids)
         self.calls.append(["h", asked])
@@ -95,7 +96,7 @@ class _World:
 
 def answer(c: dict[str, Any]) -> list[Any]:
     world = _World(c["links"], c["admit"], c["held"])
-    with mock.patch.object(standing, "held_ids", world.held_ids):
+    with mock.patch.object(standing, "out_of_force", world.out_of_force):
         got = in_force_module.in_force(world, c["ids"], world)  # type: ignore[arg-type]
     out = [[f.asked, f.id, f.replaces, f.extended_by, f.held] for f in got.values()]
     for key, f in got.items():

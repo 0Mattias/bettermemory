@@ -415,7 +415,7 @@ impl StandingStore for Rows {
     fn digest_unanswered_ids(&mut self) -> Option<Vec<String>> {
         unreachable!("not read through OnStore")
     }
-    fn returned_rows(&mut self, _: Option<&[String]>) -> Vec<String> {
+    fn returned_rows(&mut self, _: Option<&[String]>) -> Vec<(String, String)> {
         unreachable!("not read through OnStore")
     }
     fn standing_candidate_ids(&mut self, _: Option<f64>) -> Option<Vec<String>> {

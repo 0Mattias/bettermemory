@@ -50,8 +50,10 @@ from ..models import (
     MemoryLink,
     _PROPOSABLE_CATEGORIES,
     looks_truncated,
+    snippet_for,
     validate_scope,
 )
+from ..recall import CHANGE_KINDS, changed_since_seen, written_by_another
 from ..store import ConcurrentUpdateError, StandingAnswer
 from ._shared import (
     Context,
@@ -62,8 +64,10 @@ from ._shared import (
 )
 from . import _guard
 from . import standing_review as _standing_review
+from . import uncovered as _uncovered
 from . import write_settle as _settle
 from .write import DECISIONS, HUNCH_REPLACES_NOTHING, _find_user_claims
+from .write_matches import still_replaced
 
 if TYPE_CHECKING:
     from .._handlers import ToolHandlers
@@ -102,6 +106,14 @@ _CONTROL_TOKEN_HINT = (
     "`anthropic` is `Human:` or `Assistant:` opening the body or a line "
     "after a blank line: quote the line (`> Human: ...`) or name the "
     "speaker another way. Then send the update again."
+)
+
+#: What a stale reply says beside the memory's text.
+_STALE_HINT = (
+    "Not updated: this memory was changed after you last saw it, and this "
+    "edit could have undone that change. `body` is its text now; memory_show "
+    "has its scopes and links. Put both changes together and send the update "
+    "again."
 )
 
 DESC_MEMORY_UPDATE = (
@@ -214,7 +226,9 @@ async def memory_update(
         # tool boundary refuses with its words (`_refusals_as_tool_errors`).
         existing = deps.store.load_one(id)
         if read_as is not None and existing.updated != read_as:
-            return _stale(deps, id, existing.updated)
+            return _stale_reply(deps, existing, existing.updated)
+        if _changed_elsewhere(deps, existing, content):
+            return _stale_reply(deps, existing, existing.updated)
         read_as = existing.updated
         try:
             return _decide_update(
@@ -341,6 +355,7 @@ def _decide_update(
         said=said,
         review=review,
         disabled=disabled,
+        holds=_uncovered.says_it_holds(existing, content, new_links),
     )
     if check is not None and check.refusal is not None:
         refusals.append(_rule_refusal(check.refusal))
@@ -357,6 +372,7 @@ def _decide_update(
         new_links=settled_links,
     )
     merged = existing.model_copy(update=update_fields)
+    was_out = _uncovered.is_out(deps, id)
     # A held memory the check read is released with the commit (ENG-200).
     with deps.store.batch():
         _settle.check_not_overtaken(deps.store, read_at)
@@ -385,10 +401,50 @@ def _decide_update(
     response.update(extras)
     response.update(_words_written(deps, held, check))
     # A supersedes link this edit dropped may bring a standing memory back
-    # into force, held until it is read (ENG-200).
+    # into force, held until it is read (ENG-200). A plain fact is in force
+    # again at once: dropping the link says that it holds.
+    dropped = _dropped_supersedes(existing, updated)
+    _standing.bring_back(deps.store, dropped)
+    response = _uncovered.settled(deps, still_replaced(deps, response), was_out)
     return _standing_review.with_held(
-        response,
-        _standing_review.held_reply(deps, _dropped_supersedes(existing, updated)),
+        response, _standing_review.held_reply(deps, dropped)
+    )
+
+
+def _changed_elsewhere(
+    deps: ToolHandlers, existing: Memory, content: str | None
+) -> bool:
+    """Whether `content` replaces a text another session wrote after this one
+    last saw the memory (`recall.changed_since_seen`). The store's own check
+    cannot tell: it compares with the record as this call read it, and the
+    edit was made from an earlier read. The log is asked for the memory's
+    writes first, and for what this session saw only when one of them was
+    another session's."""
+    if content is None or content.strip() + "\n" == existing.body:
+        return False
+    if existing.updated == existing.created:
+        return False
+    session = deps.recorder.session_for_request()
+    harness_session = identity.current_harness_session()
+    writes = deps.store.events_of_kinds(
+        ("write", "update"), since=existing.created, naming=[existing.id]
+    )
+    if not written_by_another(
+        writes, existing.id, session=session, harness_session=harness_session
+    ):
+        return False
+    return changed_since_seen(
+        deps.store.events_known_to(
+            CHANGE_KINDS,
+            naming=existing.id,
+            since=existing.created,
+            session=session,
+            harness_session=harness_session,
+        ),
+        existing.id,
+        session=session,
+        harness_session=harness_session,
+        hit_is_whole=snippet_for(existing.body) == existing.body.strip(),
     )
 
 
@@ -642,6 +698,7 @@ def _answer_standing_only(
         return _owed_reply(deps, id, refusals, False)
     links = _standing_review.rule_links(list(existing.links), check)
     updated = existing
+    was_out = _uncovered.is_out(deps, id)
     # A held memory the check read is released with the answer (ENG-200).
     with deps.store.batch():
         _settle.check_not_overtaken(deps.store, read_at)
@@ -664,7 +721,7 @@ def _answer_standing_only(
     response = deps.responses.committed(updated)
     response.update(extras)
     response.update(_words_written(deps, held, check))
-    return response
+    return _uncovered.settled(deps, still_replaced(deps, response), was_out)
 
 
 def _new_scopes(
@@ -966,10 +1023,7 @@ def _user_claim_gate(
     # `acknowledge_user_claim` mirrors the write path's escape for a body
     # whose subject is someone or something else ("Black prefers double
     # quotes"). It landed one commit late, and the gap was not cosmetic:
-    # `_find_user_claims` ORs in `_PREFERENCE_RE`, whose `we (?:use|prefer|
-    # avoid|always|never)` branch is case-insensitive, so an ordinary
-    # project memory ("We use ruff for linting in this repo.") tripped the
-    # refusal. That body is writable — `memory_write(...,
+    # that body is writable — `memory_write(...,
     # acknowledge_user_claim=True)` commits it — so without this parameter
     # there was a body you could CREATE and then could not EDIT into an
     # existing record by any route, while `acknowledge_user_claim=True`
@@ -1282,6 +1336,25 @@ def _update_fields(
     return update_fields
 
 
+def _stale_reply(
+    deps: ToolHandlers, existing: Memory, updated: datetime
+) -> dict[str, Any]:
+    """Record a stale update and return its reply. It gives the memory's text
+    as it stands, so its row counts as a sight of it and the edit sent again
+    goes through."""
+    current = isoformat(updated)
+    deps.recorder.record(
+        "update", status="stale", id=existing.id, current_updated=current
+    )
+    return {
+        "status": "stale",
+        "memory_id": existing.id,
+        "current_updated": current,
+        "body": existing.body,
+        "hint": _STALE_HINT,
+    }
+
+
 def _commit_update(
     deps: ToolHandlers,
     id: str,
@@ -1314,10 +1387,8 @@ def _commit_update(
         # mirroring the other soft-refusal shapes in `write_gates.py`
         # (`scope_mismatch`, `transient_warning`, …) so a programmatic
         # caller can branch on the status and retry without parsing
-        # a stringified exception. The current on-disk `updated` is
-        # carried so the retry skips a redundant memory_show round
-        # trip if the caller wants to fast-path the rebase.
-        return None, _stale(deps, exc.memory_id, exc.current_updated)
+        # a stringified exception.
+        return None, _stale_reply(deps, deps.store.load_one(id), exc.current_updated)
     except OSError as exc:
         # A disk-level failure under the store's write (ENOSPC, EIO,
         # EACCES). Surface as a structured ValueError so the MCP tool
@@ -1326,23 +1397,6 @@ def _commit_update(
         # handlers/restore.py do.
         raise ValueError(f"failed to update memory {id}: {exc}") from exc
     return updated, None
-
-
-def _stale(deps: ToolHandlers, id: str, current: datetime) -> dict[str, Any]:
-    """The reply to an edit of a memory another call changed meanwhile."""
-    deps.recorder.record(
-        "update", status="stale", id=id, current_updated=isoformat(current)
-    )
-    return {
-        "status": "stale",
-        "memory_id": id,
-        "current_updated": isoformat(current),
-        "hint": (
-            "Memory was updated concurrently. Re-fetch with "
-            "memory_show and retry your edit on top of the "
-            "current snapshot."
-        ),
-    }
 
 
 def _record_update(
