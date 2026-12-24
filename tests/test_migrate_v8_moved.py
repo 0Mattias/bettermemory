@@ -26,6 +26,7 @@ from bettermemory.config import Config
 from bettermemory.machine import MachineIdentity, open_machine
 from bettermemory.membership import Declaration, Location, Membership
 from bettermemory.membership_migrate import ensure_migrated
+from bettermemory.membership_records import SYNC_NAMES
 from bettermemory.migrate_v8 import MigrationReport, migrate
 from bettermemory.migrate_v8_moved import Unfollowed, from_store, no_repository
 from bettermemory.mirror import render_memory
@@ -472,7 +473,10 @@ def test_a_name_another_device_synced_leads_no_session_here(v8: Upgrade) -> None
     v8.open()
     named = v8.left()
     assert len(named) == 1
-    for file_id, left in (("sync:a", named), ("heard:b", named), ("P7:mine", [])):
+    for file_id, left in (
+        *((name + "a", named) for name in SYNC_NAMES),
+        ("P7:mine", []),
+    ):
         with Store.open(v8.file) as store:
             store.conn.execute(
                 "INSERT INTO project_files (file_id, project, evidence)"

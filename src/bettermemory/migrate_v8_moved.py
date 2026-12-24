@@ -33,11 +33,8 @@ from typing import TYPE_CHECKING, Any
 from . import location
 from ._location_probe import path_gone
 from ._paths import norm
-from .membership_records import _FULL_SHA
+from .membership_records import SYNC_NAMES, _FULL_SHA
 
-#: How the ids begin that a sync gives a project in ``project_files``, beside
-#: the ones its own file carries: another device had it, and no folder here.
-_FROM_SYNC = ("sync:", "heard:")
 #: How much of a ``.git`` file is read, a path and seven bytes.
 _GITDIR_LIMIT = 8192
 
@@ -233,7 +230,8 @@ def from_store(store: Store, *, empty: bool = False) -> list[Unfollowed]:
     known |= {
         str(r[0])
         for r in conn.execute("SELECT project, file_id FROM project_files")
-        if not str(r[1]).startswith(_FROM_SYNC)
+        # Another device's name for it says of no folder here where it went.
+        if not str(r[1]).startswith(SYNC_NAMES)
     }
     # Nor does a commit of a repository that is open here by its remote, and
     # does not hold it: the branch it was on is gone.
