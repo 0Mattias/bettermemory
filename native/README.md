@@ -21457,11 +21457,15 @@ answered as `{"membership": {"ask": ...}}`); the admission on
 `pool_admission`, `PoolReader::resolve_search_pool` at `POOL_SIZE`,
 hunches left out); the pool's ids primed and admitted; `in_force`;
 `record_reads::load_many`; `recall_brief::select::delivered`, which keeps
-only a record whose verified label is `local` or `imported`
-(`DELIVERED_PROVENANCE`, the reference's `_DELIVERED_PROVENANCE`), so a
-rule synced from another machine, or one whose pointer into the log
-fails (`unaccounted`), never pauses a write; the trust
-rows (`Provenance::trust_rows`); the outside-input labels
+only a record whose verified label is delivered (`DELIVERED_PROVENANCE`,
+the reference's `_DELIVERED_PROVENANCE`), so one whose pointer into the
+log fails (`unaccounted`) never pauses a write; the trust rows
+(`Provenance::trust_rows`), past which a record is quoted only when its
+label is `local` or `imported` (`rule_check_hook::QUOTED_PROVENANCE`,
+the reference's `rule_check.QUOTED_PROVENANCE`, checked where the
+reference checks it, after the label is read and before `rule_lines`),
+so a rule synced from another machine never pauses a write even when
+the brief delivers it; the outside-input labels
 (`outside_label::withheld` over `event_reads::events_of_kinds`). A
 record whose label stands speaks only in the rule lines whose `line_sha`
 the label holds. The lines are sorted newest record first, stably.

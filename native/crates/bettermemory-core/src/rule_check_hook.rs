@@ -11,7 +11,8 @@
 //! `RULE_PROBE` under the `POOL_PREFILTER` admission
 //! (`PoolReader::resolve_search_pool`); `in_force`; the records
 //! (`record_reads::load_many`) as `recall_brief._delivered` keeps them;
-//! their trust rows; and the outside-input labels
+//! their trust rows, each record quoted only under a label in
+//! [`QUOTED_PROVENANCE`]; and the outside-input labels
 //! (`outside_label::withheld`).
 
 use std::collections::{HashMap, HashSet};
@@ -41,6 +42,12 @@ use crate::verify_candidates::scan::UserHome;
 
 /// The hook event of `@hook_body`.
 pub const PRE_TOOL_EVENT: &str = "pre-tool";
+
+/// `rule_check.QUOTED_PROVENANCE`: the labels of the records whose rule
+/// lines may stop a tool call. A record the brief delivers under any
+/// other label (`synced`, from another of the owner's devices) stops
+/// none.
+pub const QUOTED_PROVENANCE: [&str; 2] = ["local", "imported"];
 
 fn exception(class: &str, message: &[u32]) -> PyException {
     PyException {
@@ -190,6 +197,9 @@ pub fn find_rules(hook: &mut HookCall<'_>, call: Call<'_>) -> Result<Found, PyEx
     let mut seen: HashSet<PyStr> = HashSet::new();
     for (memory, id) in memories.iter().zip(&mids) {
         let label = labels.get(id).map_or("unclassified", String::as_str);
+        if !QUOTED_PROVENANCE.contains(&label) {
+            continue;
+        }
         let waiting = outside.iter().find(|(rid, _)| *rid == memory.fields.id);
         for line in rule_lines(&memory.fields.body) {
             if let Some((_, label)) = waiting {
