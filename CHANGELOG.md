@@ -217,8 +217,9 @@ default behaviour moves.
   `recall::choose`, `recall_brief::select`)
 - **And it is in the project you wrote it in.** The same repository on two
   devices is one project, known by its commits and remotes or by the id in
-  its file. Where only one of them says so, you are asked. A project the
-  other device has not is made there. (`store::projects`, and natively
+  its file. Where only one of them says so, or you keep a fork of it apart,
+  you are asked. A project the other device has not is made there, and one in
+  a boundary stays in it. (`store::projects`, and natively
   `membership::portable`)
 - **A memory altered in the file stays on that device.** Before a memory
   travels it is held against the signed log. One that was changed around

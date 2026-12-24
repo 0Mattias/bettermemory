@@ -22,7 +22,7 @@ use crate::membership_records::identity::{
     ImportedProject, PortableIdentity, EXPORT_WITNESSES, IMPORT_CONTRADICTION, IMPORT_ONE_WITNESS,
     IMPORT_SEVERAL,
 };
-use crate::membership_records::records::{Checkout, IMPORT};
+use crate::membership_records::records::{Checkout, Project, IMPORT};
 use crate::pyvalue::{repr_str, PyError, PyStr, PyValue};
 use crate::store::caller::UNRESOLVED_STATES;
 use crate::unicode::{cps, lower, to_string, upper};
@@ -104,6 +104,9 @@ struct Placed {
 pub struct Exported {
     /// Each project by its id here, parents first.
     pub projects: Vec<(PyStr, PortableIdentity)>,
+    /// The position of the boundary around each project, where it is in one
+    /// and is none itself. Only [`Membership::exported_with_walls`] says it.
+    pub walls: Vec<Option<usize>>,
     pub homes: Vec<ExportedHome>,
 }
 
@@ -114,6 +117,21 @@ pub struct ExportedHome {
     pub kind: PyStr,
     /// The position of its project, or None for global.
     pub project: Option<usize>,
+}
+
+/// Where a project that comes from another store stands there.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Around<'a> {
+    /// The project here that it is in.
+    pub parent: Option<&'a [u32]>,
+    /// The boundary here that it is in, or None for its parent's.
+    pub wall: Option<&'a [u32]>,
+    /// The owner split it off another project there, which can show the same
+    /// commits and remotes. So they do not say that a project here is this one.
+    pub is_split: bool,
+    /// Is a boundary here whose parent is gone in none? The reference refuses
+    /// the import then, but it is no reason to stop a sync.
+    pub skips_gone: bool,
 }
 
 /// What [`Membership::import_identity`] was told of the source.
@@ -232,6 +250,65 @@ impl<S: MembershipStore> Membership<S> {
     /// What [`Membership::export_document`] says, with the id each project
     /// has here.
     pub fn exported(&mut self, record_ids: Option<&[PyStr]>) -> Result2<Exported, S::Error> {
+        self.exported_in(record_ids, false)
+    }
+
+    /// The same for `record_ids`, with the boundary around each project. It
+    /// is placed before what is in it, as a repository in a workspace has no
+    /// parent to say so.
+    pub fn exported_with_walls(&mut self, record_ids: &[PyStr]) -> Result2<Exported, S::Error> {
+        let mut out = self.exported_in(Some(record_ids), true)?;
+        for at in 0..out.projects.len() {
+            let wall = self.wall_of(&out.projects[at].0)?;
+            let place = wall.and_then(|wall| out.projects.iter().position(|(id, _)| *id == wall));
+            out.walls.push(place.filter(|place| *place < at));
+        }
+        Ok(out)
+    }
+
+    /// The boundary that `project_id` is in, where it is none itself.
+    fn wall_of(&mut self, project_id: &[u32]) -> Result2<Option<PyStr>, S::Error> {
+        let known = self.project(project_id)?;
+        match known.boundary {
+            true => Ok(None),
+            false => self.standing(known.tenant.as_deref()),
+        }
+    }
+
+    /// The project that `project_id` is by now. None where a row names one
+    /// that is not there: that is no reason to send nothing.
+    fn standing(&mut self, project_id: Option<&[u32]>) -> Result2<Option<PyStr>, S::Error> {
+        let id = self.canonical(project_id)?;
+        let all = self.all_projects()?;
+        Ok(id.filter(|id| all.get(id).is_some()))
+    }
+
+    /// The boundaries around `project_id`, and around those it is in, the
+    /// outermost first.
+    fn walls_around(&mut self, project_id: &[u32]) -> Result2<Vec<PyStr>, S::Error> {
+        let mut all = vec![project_id.to_vec()];
+        let mut at = 0;
+        while let Some(one) = all.get(at).cloned() {
+            at += 1;
+            let known = self.project(&one)?;
+            for next in [self.wall_of(&one)?, self.standing(known.parent.as_deref())?] {
+                all.extend(next.filter(|next| !all.contains(next)));
+            }
+        }
+        let mut walls = Vec::new();
+        for one in all.into_iter().skip(1).rev() {
+            if self.project(&one)?.boundary {
+                walls.push(one);
+            }
+        }
+        Ok(walls)
+    }
+
+    fn exported_in(
+        &mut self,
+        record_ids: Option<&[PyStr]>,
+        with_walls: bool,
+    ) -> Result2<Exported, S::Error> {
         self.forget_projects();
         self.all_projects()?;
         let (rows, wanted) = match record_ids {
@@ -256,6 +333,11 @@ impl<S: MembershipStore> Membership<S> {
         let mut placed = Placed::default();
         for pid in wanted {
             let pid = self.canon(&pid)?;
+            if with_walls {
+                for wall in self.walls_around(&pid)? {
+                    self.place(&wall, &mut placed)?;
+                }
+            }
             self.place(&pid, &mut placed)?;
         }
         let mut named = Vec::with_capacity(rows.len());
@@ -290,6 +372,7 @@ impl<S: MembershipStore> Membership<S> {
         }
         Ok(Exported {
             projects: placed.projects,
+            walls: Vec::new(),
             homes,
         })
     }
@@ -379,9 +462,9 @@ type Judged = (
 impl<S: MembershipLog> Membership<S> {
     /// `_imported_before(marker)`: the project an earlier import minted
     /// under `marker`, merges followed.
-    fn imported_before(&mut self, marker: &[u32]) -> Result2<Option<PyStr>, S::Error> {
+    fn imported_before(&mut self, marker: &[u32]) -> Result2<Vec<PyStr>, S::Error> {
         let store = std::rc::Rc::clone(&self.store);
-        let mut found = None;
+        let mut found = Vec::new();
         log_each(&*store, Some(&["project_minted"]), None, |row| {
             let payload = match json::loads(&cps(&row.payload)) {
                 Ok(payload) => payload,
@@ -389,14 +472,11 @@ impl<S: MembershipLog> Membership<S> {
                 Err(e) => return raise("RecursionError", format!("{e:?}")),
             };
             if matches!(payload.get("reason"), Some(PyValue::Str(reason)) if reason == marker) {
-                found = Some(str_of(payload.get("project").unwrap_or(&PyValue::None))?);
+                found.push(str_of(payload.get("project").unwrap_or(&PyValue::None))?);
             }
             Ok(ControlFlow::Continue(()))
         })?;
-        match found {
-            Some(id) if self.all_projects()?.get(&id).is_some() => Ok(Some(self.canon(&id)?)),
-            _ => Ok(None),
-        }
+        Ok(found)
     }
 
     /// `import_identity(identity, source=, source_store=, parent=)` (T16).
@@ -415,20 +495,52 @@ impl<S: MembershipLog> Membership<S> {
         from: Source<'_>,
         parent: Option<&[u32]>,
     ) -> Result2<ImportedProject, S::Error> {
-        self.call(|m| m.import_identity_in(identity, from, parent))
+        let around = Around {
+            parent,
+            ..Around::default()
+        };
+        self.import_identity_around(identity, from, around)
+    }
+
+    /// The same for an identity that stands where `around` says.
+    pub fn import_identity_around(
+        &mut self,
+        identity: &PortableIdentity,
+        from: Source<'_>,
+        around: Around<'_>,
+    ) -> Result2<ImportedProject, S::Error> {
+        self.call(|m| m.import_identity_in(identity, from, around))
     }
 
     fn import_identity_in(
         &mut self,
         identity: &PortableIdentity,
         from: Source<'_>,
-        parent: Option<&[u32]>,
+        around: Around<'_>,
     ) -> Result2<ImportedProject, S::Error> {
         let unknown = cps("unknown");
         let store = from.store.filter(|id| !id.is_empty()).unwrap_or(&unknown);
         let digest = cps(&identity.digest());
         let marker = [&cps("import:"), store, &cps(":"), &digest].concat();
-        if let Some(earlier) = self.imported_before(&marker)? {
+        let mut earlier = None;
+        let is_apart = around.skips_gone && !identity.boundary;
+        let tenant = match is_apart {
+            true => self.tenant_in(around)?,
+            false => None,
+        };
+        for id in self.imported_before(&marker)?.into_iter().rev() {
+            if self.all_projects()?.get(&id).is_some() {
+                let id = self.canon(&id)?;
+                // The marker does not say what boundary it was in.
+                if !is_apart || self.project(&id)?.tenant == tenant {
+                    earlier = Some(id);
+                }
+            }
+            if earlier.is_some() || !is_apart {
+                break;
+            }
+        }
+        if let Some(earlier) = earlier {
             let mut asked = Vec::new();
             for pr in self.open_proposals(None)? {
                 if !is(&pr.kind, IMPORT) {
@@ -447,15 +559,16 @@ impl<S: MembershipLog> Membership<S> {
                 proposals: asked,
             });
         }
-        let parent = match parent {
+        // What is not there is not looked for, as the reference does it.
+        let parent = match around.parent {
             Some(parent) => self.canonical(Some(parent))?,
             None => None,
         };
-        let tenant = match &parent {
-            Some(parent) => self.project(parent)?.tenant,
-            None => None,
-        };
-        let (codes, target, reason) = self.judged(identity, tenant.as_deref())?;
+        let tenant = self.tenant_in(Around {
+            parent: parent.as_deref(),
+            ..around
+        })?;
+        let (codes, target, reason) = self.judged(identity, tenant.as_deref(), around)?;
         if let Some(target) = target {
             return Ok(target);
         }
@@ -474,17 +587,12 @@ impl<S: MembershipLog> Membership<S> {
             identity.folder,
             identity.boundary,
         )?;
-        let named = [&cps("import:"), from.source].concat();
-        for commit in &identity.witnesses {
-            self.add_witness_in(&p.id, commit, &named, None)?;
+        // With the remote, the next that shows it would be taken for this one.
+        let mut shown = identity.clone();
+        if around.is_split {
+            shown.remotes.clear();
         }
-        self.add_remotes(&p.id, &identity.remotes)?;
-        let evidence = [&cps("import from "), from.source].concat();
-        for fid in &identity.file_ids {
-            if self.file_binding_read(fid)?.is_none() {
-                self.bind_file(fid, &p.id, &evidence, false, None, None)?;
-            }
-        }
+        self.shows(&p.id, &shown, from)?;
         let mut proposals = Vec::new();
         let asks = !holders.is_empty();
         for (q, has, k) in holders {
@@ -525,25 +633,143 @@ impl<S: MembershipLog> Membership<S> {
         })
     }
 
+    /// Keep what `identity` shows as shown by the project `id`.
+    fn shows(
+        &mut self,
+        id: &[u32],
+        identity: &PortableIdentity,
+        from: Source<'_>,
+    ) -> Result2<(), S::Error> {
+        let named = [&cps("import:"), from.source].concat();
+        for commit in &identity.witnesses {
+            self.add_witness_in(id, commit, &named, None)?;
+        }
+        self.add_remotes(id, &identity.remotes)?;
+        let evidence = [&cps("import from "), from.source].concat();
+        for fid in &identity.file_ids {
+            if self.file_binding_read(fid)?.is_none() {
+                self.bind_file(fid, id, &evidence, false, None, None)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The projects that the owner split off another one here, with `project
+    /// new` or `project init --new` ([`Around::is_split`]).
+    pub fn split_off_here(&mut self) -> Result2<BTreeSet<PyStr>, S::Error> {
+        let store = std::rc::Rc::clone(&self.store);
+        let mut split = BTreeSet::new();
+        log_each(&*store, Some(&["project_minted"]), None, |row| {
+            let payload = json::loads(&cps(&row.payload)).ok();
+            let payload = payload.as_ref();
+            let has = |field: &str| payload.and_then(|payload| payload.get(field));
+            if let (Some(PyValue::Str(id)), Some(PyValue::Str(reason))) =
+                (has("project"), has("reason"))
+            {
+                if is(reason, "declared_split") {
+                    split.insert(id.clone());
+                }
+            }
+            Ok(ControlFlow::Continue(()))
+        })?;
+        Ok(split)
+    }
+
+    /// Is the project `id` only known by an import? Nobody was in it here, and
+    /// no file or folder of this machine made it, or put a memory in it.
+    pub fn is_only_imported(&mut self, id: &[u32]) -> Result2<bool, S::Error> {
+        if !self.checkouts_of(id)?.is_empty() {
+            return Ok(false);
+        }
+        let mut members: BTreeSet<PyStr> = self.members(id)?.into_iter().collect();
+        members.insert(id.to_vec());
+        for home in self.read("homes", &within("project", members.iter().cloned()))? {
+            if !str_of(column(&home, "rule")?)?.starts_with(&cps("import:")) {
+                return Ok(false);
+            }
+        }
+        let store = std::rc::Rc::clone(&self.store);
+        log_each(&*store, Some(&["project_minted"]), None, |row| {
+            let Ok(payload) = json::loads(&cps(&row.payload)) else {
+                return Ok(ControlFlow::Continue(()));
+            };
+            let has = |field: &str| match payload.get(field) {
+                Some(PyValue::Str(text)) => text.clone(),
+                _ => PyStr::new(),
+            };
+            if has("reason").starts_with(&cps("import:")) {
+                members.remove(&has("project"));
+            }
+            Ok(ControlFlow::Continue(()))
+        })?;
+        Ok(members.is_empty())
+    }
+
+    /// Put the project `id` into the boundary it is in by now, or make it the
+    /// one it became, which the projects `outside` stay out of. A boundary is
+    /// never taken away.
+    pub fn now_inside(
+        &mut self,
+        id: &[u32],
+        is_boundary: bool,
+        outside: &[PyStr],
+        around: Around<'_>,
+    ) -> Result2<(), S::Error> {
+        self.call(|m| {
+            if is_boundary {
+                let mut stood = Vec::new();
+                for one in outside {
+                    stood.push(m.project(one)?);
+                }
+                m.make_boundary(id, None)?;
+                for one in stood {
+                    m.put_project(one)?;
+                }
+                return Ok(());
+            }
+            let tenant = m.tenant_in(around)?;
+            let known = m.project(id)?;
+            if known.tenant.is_none() && tenant.is_some() {
+                m.put_project(Project { tenant, ..known })?;
+            }
+            Ok(())
+        })
+    }
+
+    /// The same for a project that was imported when it showed nothing yet.
+    pub fn now_shows(
+        &mut self,
+        id: &[u32],
+        identity: &PortableIdentity,
+        from: Source<'_>,
+    ) -> Result2<(), S::Error> {
+        self.call(|m| m.shows(id, identity, from))
+    }
+}
+
+impl<S: MembershipLog> Membership<S> {
     /// The project that `identity` is of beyond doubt, if there is one: what
     /// [`Self::import_identity`] joins with no question. And every project
     /// that shows something it shows. Nothing is written.
     pub fn joined(
         &mut self,
         identity: &PortableIdentity,
-        parent: Option<&[u32]>,
+        around: Around<'_>,
     ) -> Result2<Joined, S::Error> {
         self.call(|m| {
-            let tenant = match parent {
-                Some(parent) => {
-                    let parent = m.canon(parent)?;
-                    m.project(&parent)?.tenant
-                }
-                None => None,
-            };
-            let (codes, found, _) = m.judged(identity, tenant.as_deref())?;
+            let tenant = m.tenant_in(around)?;
+            let (codes, found, _) = m.judged(identity, tenant.as_deref(), around)?;
             Ok((found, codes.into_iter().map(|(id, _)| id).collect()))
         })
+    }
+
+    /// The boundary that what stands where `around` says is in.
+    pub fn tenant_in(&mut self, around: Around<'_>) -> Result2<Option<PyStr>, S::Error> {
+        let Some(inside) = around.wall.or(around.parent) else {
+            return Ok(None);
+        };
+        let inside = self.canon(inside)?;
+        Ok(self.project(&inside)?.tenant)
     }
 
     /// The local projects that show something `identity` shows, by what, the
@@ -552,23 +778,29 @@ impl<S: MembershipLog> Membership<S> {
         &mut self,
         identity: &PortableIdentity,
         tenant: Option<&[u32]>,
+        around: Around<'_>,
     ) -> Result2<Judged, S::Error> {
         let mut shown = self.shown_of(identity)?;
-        self.drop_apart(&mut shown, tenant)?;
+        self.drop_apart(&mut shown, tenant, around.skips_gone)?;
         let mut codes: Vec<(PyStr, Vec<PyStr>)> = shown
             .0
             .iter()
             .map(|(id, codes)| (id.clone(), codes.iter().map(|code| cps(code)).collect()))
             .collect();
         codes.sort();
-        let (filed, strong) = (shown.with(&[F]), shown.with(&[H, R]));
+        let (filed, mut strong) = (shown.with(&[F]), shown.with(&[H, R]));
+        // One that the owner split off here shows what it was split off from.
+        if around.skips_gone && !strong.is_empty() {
+            let split = self.split_off_here()?;
+            strong.retain(|one| !split.contains(one));
+        }
         // The file says one project and the commits say another.
         let seen = shown.with(&[H]);
         let contradiction = matches!(filed.as_slice(), [one]
             if !identity.witnesses.is_empty() && !seen.is_empty() && !seen.contains(one));
         let target = match (filed.as_slice(), strong.as_slice()) {
             ([one], _) if !contradiction => Some(one),
-            ([], [one]) => Some(one),
+            ([], [one]) if !around.is_split => Some(one),
             _ => None,
         };
         let found = target.map(|target| {
@@ -626,15 +858,25 @@ impl<S: MembershipLog> Membership<S> {
     /// Take out the projects that witness nothing, since the writes in them
     /// were made where nothing could be read, and those across a boundary
     /// (D17).
-    fn drop_apart(&mut self, shown: &mut Shown, tenant: Option<&[u32]>) -> Result2<(), S::Error> {
+    fn drop_apart(
+        &mut self,
+        shown: &mut Shown,
+        tenant: Option<&[u32]>,
+        skips_gone: bool,
+    ) -> Result2<(), S::Error> {
         let mut kept = Vec::new();
         for (pid, codes) in std::mem::take(&mut shown.0) {
             let known = self.project(&pid)?;
             let outside = match (known.boundary, &known.parent) {
                 (false, _) => known.tenant,
                 (true, Some(parent)) if !parent.is_empty() => {
-                    let parent = self.canon(parent)?;
-                    self.project(&parent)?.tenant
+                    let standing = self.standing(Some(parent))?;
+                    if standing.is_none() && skips_gone {
+                        None
+                    } else {
+                        let parent = self.canon(parent)?;
+                        self.project(&parent)?.tenant
+                    }
                 }
                 (true, _) => None,
             };

@@ -14868,7 +14868,8 @@ on the other side.
   What it said before has a MAC as well, so an earlier row does not count, nor
   one from before it was removed. Until it is edited here, what another device
   sends of it is refused as well, and a restore of what it links to does not
-  put it again. A forget that takes a link out of it gives the version to what
+  put it again. So after a lost key, a memory that such a one replaced counts
+  as current once it is removed and restored. A forget that takes a link out of it gives the version to what
   the log says, and puts that. Any other write that
   puts the whole memory again counts as an edit, one that only marks it as
   checked too. The other build's trust label still says `local` of such a
@@ -15145,6 +15146,31 @@ makes one, by the rules of an import (`membership::portable`).
   project of its own, and its owner is asked in a checkout that is there on
   this machine (`Lend::here`). What has nothing in common is a new project,
   which a checkout made later joins by the same rules.
+- Each project says which boundary it is in (`wall`), and that goes before it.
+  A repository in a workspace has no parent, so nothing else would say it:
+  what is in a boundary is only ever taken for a project in the same one, and
+  is made in it. A name joins nothing across it either: what is outside stays
+  outside, also where the two were one before. Where the folder that is the
+  boundary there is none here, only the id in a file makes two projects one, or
+  the owner, who is asked once. What is made for it does not show its remote.
+  The names it comes under are kept apart from the others (`INSIDE`), so it is
+  that project by whatever way it comes, and they are not sent on. Two devices
+  that have the boundary and never spoke to each other tell of two projects.
+- One that comes to be in a boundary later comes into it here only where no
+  other device spoke of it, nobody was in it and nobody wrote in it
+  (`is_theirs_alone`). Else it is a project of its own from then on, and what
+  was there stays where it is. The same holds for each project in a folder that
+  becomes a boundary. One that is in the boundary already is it before one that
+  would come in, and is known by the name from then on. Where a clone here could
+  be it, and the other device does not tell the two apart, the owner is asked.
+- A device says of a project whether the owner split it off another one
+  (`split`), as they do with `project new` for a fork that is to be apart. It
+  can show the commits and the remote of what it was forked from. So only the
+  id in a file makes it one with a project of another device, and the owner is
+  asked otherwise, in a checkout that is there. What is made for it keeps its
+  commits and not its remotes, so the next device is not told that it is what it
+  was forked from. A fork that was split off here is not taken for what comes
+  from another device either.
 - What a project shows changes with every commit, and a folder may show
   nothing. So a project also carries the names other devices know it by:
   `sync:`, a device's key, and a tag of its own there. The tag is a hash of
@@ -15159,6 +15185,12 @@ makes one, by the rules of an import (`membership::portable`).
   shows nothing, as a folder does that became a repository on the other
   device. So no device can take over a repository that this one has, or make
   two of its own into one.
+- A repository from before its first commit shows nothing, so it is made on the
+  other device as such. When its own device tells of it later, that project
+  shows what it does by then, as long as no other device spoke of it and
+  nobody was in it there (`keep_up`). Where a clone was made there meanwhile, it is a
+  project of its own already, and `bettermemory project join` with the first
+  one makes them one.
 - A project is made once on each device, whichever way it is heard of. One
   that showed nothing when it was made, and commits when a second device tells
   of it, is made there again. What is one project here and two on another
@@ -15187,16 +15219,24 @@ together. Where this device has none of the repositories, one that speaks
 first can show the commits and remotes of two as one project, and both then
 come to it. All this decides where a memory is shown, and not what it says.
 
-Not covered: a project that is renamed, merged or given a boundary later is
-not changed on the other devices, and neither is a home that is written
-later. A project has 64 file ids, 64 remotes and 32 names at most in a
+Not covered: a project that is renamed or merged later is not changed on the
+other devices, and neither is a home that is written later. One that becomes a
+boundary itself does so on the others only where no other device spoke of it
+and nobody was in it. Elsewhere its file says it, once that is there, and until
+then its memories are shown outside. A boundary that is taken away stays on the
+others. The same
+repository in a boundary on one device and outside of it on the other is two
+projects, and nobody is asked. A device that has the folder and no boundary
+cannot tell a third one of the boundary, so what comes by way of it is outside
+there. A folder that shows nothing and goes out of a boundary and in again is
+made there again. A project has 64 file ids, 64 remotes and 32 names at most in a
 message. A
 device that is paired again under a new key has new names for its projects, so
 those that show nothing are made a second time on the others.
 
 | test | what | class |
 | --- | --- | --- |
-| `store_projects` | the same repository on two devices, whoever calls; a memory for every project, and one that comes with none; a project made once, with its parent and its boundary, and found again when it shows other commits; two of one name that show nothing; one project by way of three devices; merged ones; a home that stands; a copy; the question where only the commits say it, asked in the checkout that is there; a device that speaks for another's project, that says two of others are one, or that speaks first of one; an id given twice; what is in no project by way of a third device; more than a message holds; and 23 descriptions that cannot be read | i |
+| `store_projects` | the same repository on two devices, whoever calls; a memory for every project, and one that comes with none; a project made once, with its parent and its boundary, and found again when it shows other commits; two of one name that show nothing; one project by way of three devices; merged ones; a home that stands; a copy; a repository in a boundary, beside the same one outside of it, on both devices or made there; a boundary that is declared later; a fork kept apart, whichever of the two comes first, with a file of its own or by way of a third device; a boundary around what others have as well, or that came by another device, or that is none here, with a third device that hears of it, and what the owner says to that, beside another boundary, in another one, or as one here later; a clone that comes into the boundary, and then has another remote; two that share their first commit and go into one together; a boundary that a hub tells of as well; what is written outside, which no name brings in; what a folder has that somebody is in, when that becomes a boundary; a project that goes from one boundary to another and back; the project a fork was split off from, which comes later; rows that name a project which is gone; a folder of this device, or of a third one, that another says is a repository; a repository that shows nothing until its first commit; the question where only the commits say it, asked in the checkout that is there; a device that speaks for another's project, that says two of others are one, or that speaks first of one; an id given twice; what is in no project by way of a third device; more than a message holds; and 27 descriptions that cannot be read | i |
 
 ## Sync: the limit on forgets (`src/store/brake.rs`)
 
