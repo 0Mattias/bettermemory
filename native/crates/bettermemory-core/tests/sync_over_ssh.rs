@@ -561,6 +561,63 @@ mod posix {
         assert_eq!(rest, b"");
     }
 
+    /// The caller's machine falls asleep in the middle of what it is told, so
+    /// that nobody reads and nothing closes. The one that answers gives up
+    /// and is gone, and does not wait for its own last write.
+    #[test]
+    #[ignore = "waits for the time limit of the command, two minutes"]
+    fn answer_ends_where_nobody_reads_it() {
+        /// Reads so many bytes, and then no more.
+        struct Sleeps<R, W>(std::io::Take<R>, W);
+        impl<R: Read, W> Read for Sleeps<R, W> {
+            fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+                self.0.read(into)
+            }
+        }
+        impl<R, W: Write> Write for Sleeps<R, W> {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.1.write(bytes)
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                self.1.flush()
+            }
+        }
+        let mut d = owner("over-asleep", 2);
+        d[1].write(1, &"long ".repeat(200_000));
+        let mut child = command(&d[1].c, Some(&d[1].c), &["sync", "answer"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("started");
+        let (to, from) = (child.stdin.take(), child.stdout.take());
+        let mut line = Sleeps(from.expect("piped").take(20_000), to.expect("piped"));
+        let mut clock = provider();
+        let store = &mut (&mut d[0].store, &mut clock as &mut dyn Provider);
+        let nobody = Allowed::default();
+        let broken = bettermemory_core::store::exchange::call(store, &mut line, limits(), &nobody)
+            .expect_err("it hears no more");
+        assert_eq!(broken.to_string(), "the connection was lost");
+        let until = Instant::now() + Patience::default().silence + Duration::from_secs(30);
+        while child.try_wait().expect("asked").is_none() {
+            if Instant::now() > until {
+                child.kill().expect("killed");
+                child.wait().expect("reaped");
+                panic!("it is still there");
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        // The line was open for all that time.
+        drop(line);
+        let (code, _, err) = said(&child.wait_with_output().expect("ended"));
+        assert_eq!(code, Some(1));
+        assert_eq!(
+            err,
+            "bettermemory: sync ended early on that device: the connection was lost: the other \
+             device was silent for 2 minutes\n"
+        );
+    }
+
     /// A store that another program holds is waited for, longer than a
     /// connection waits by itself.
     #[test]

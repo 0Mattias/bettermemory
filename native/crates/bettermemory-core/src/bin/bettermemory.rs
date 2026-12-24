@@ -81,7 +81,11 @@ fn run() -> io::Result<i32> {
             stderr,
         } = sync_cmd::run(rest, env!("BETTERMEMORY_VERSION"));
         write_text(io::stderr().lock(), &stderr)?;
-        write_text(io::stdout().lock(), &stdout)?;
+        // A write that `sync answer` gave up on, since nobody reads it, has
+        // stdout still. It has no report, so it does not wait for that.
+        if !stdout.is_empty() {
+            write_text(io::stdout().lock(), &stdout)?;
+        }
         return Ok(code);
     }
     let result = root::product_main(
