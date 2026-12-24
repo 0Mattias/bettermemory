@@ -14478,9 +14478,38 @@ its MAC is the right one for it.
 
 - `Transaction::forget` joins an open transaction and leaves
   `Residue::Pending`; `WritableStore::forget` commits and then calls
-  `clear_residue` (one `VACUUM` in a store's life, then the write-ahead
-  log cut to nothing). `Residue::Held` is another connection still
-  reading the old pages; the next forget tries again.
+  `clear_residue` (a `VACUUM`, then the write-ahead log cut to nothing).
+  `Residue::Held` is another connection still reading the old pages; the
+  next forget or exchange cuts the log, or SQLite does when the last
+  connection closes.
+- The reference runs that `VACUUM` once in a store's life and trusts
+  `PRAGMA secure_delete` after it. That is not enough: when SQLite moves
+  rows between pages it leaves their old bytes in the unused part of a page
+  (`rebuildPage` in its btree.c), and nothing clears a copy made before the
+  forget. In a store of any size about a fifth of the pages hold such
+  bytes, most of them of memories that stand, so looking for them would
+  not spare the rewrite. A forget writes `forgotten_not_cleared` into meta
+  with its last `erased` row's seq, and the rewrite takes it out again
+  unless another connection forgot something since. Where a stop, a busy
+  store or a full disk came first it stays, and the next forget, exchange
+  or writing open tries again; the open waits for no other connection.
+- The rewrite is made once for a call and once for an exchange, however
+  many messages it had. One forget with it, in an optimized build with
+  memories of about 60 words:
+
+  | memories | file | before | now | memory at most |
+  | --- | --- | --- | --- | --- |
+  | 1,000 | 6 MB | 0.02 s | 0.05 s | 16 MB |
+  | 10,000 | 50 MB | 0.09 s | 0.3 s | 61 MB |
+  | 50,000 | 250 MB | 0.4 s | 1.6 s | 261 MB |
+
+  Others read meanwhile and do not wait. A writer waits up to that long, of
+  its 5 s. The copy is made in memory (`temp_store`), and the write-ahead
+  log grows by the size of the file until it is cut. The first forget in a
+  store builds the search digest again, as the reference does, which is
+  most of its time (35 s with 50,000 memories, 5 s with 10,000). Later ones
+  do not: a `VACUUM` keeps the tombstones' row numbers, by which the digest
+  names them, and that is looked at each time.
 - The first forget in a store raises its `min_reader_revision` and
   `min_writer_revision` to `ERASE_REVISION` (7): an older build has no
   word for an erased row and would call the store tampered. Schema step 7
@@ -14519,6 +14548,7 @@ and one written again.
 | `golden_store_forget` | every case of `store_forget.jsonl`, its setup's mutations and raw log rows made natively too | ii (Unicode, pydantic-core), POSIX |
 | `store_forget_not_posix` | the fixture's gap elsewhere | os |
 | `store_forget_kills` | the forgotten words in no byte of the store's files, the log and the fold still `ok`, the count in the report, an old payload put back `tampered`, an unknown id among known ones writing nothing, the minimums raised by the first forget only, a connection reading the old pages, a forget between two batches of a verify, a copy of a forgotten memory refused by every writer, a memory never held forgotten before it arrives, a text that is no id | i |
+| `store_residue_kills` | random writes and forgets from a seed that leaves a word in the unused part of a page where the file is rewritten only once, the store kept busy at each forget and cleared by the next open, a checkpoint of another connection waited for, one rewrite for an exchange of many messages, the digest's row numbers after a rewrite | i |
 
 ## Sync: versions and merging (`src/sync`)
 
@@ -51461,7 +51491,7 @@ recorded in any fixture.
 | `golden_store_bulk.rs` | `store_bulk.jsonl` (39 cases, 59 calls, 138 KB; Unicode and pydantic-core gated, POSIX only, as `store_tx.jsonl`): runs of 0, 3, 4, 5 and 12 records (a chunk is four under the default monotonic schedule), removed ones too, onto an existing scope, the same scope, a prefix, invalid scopes, no match, an item raising in the first, a middle and the last chunk, prunes with and without `now`, an offset `now`, ties, nothing and everything, `batch` with one, several, nested, a failing nested batch caught, a failure and a refusal; a blob label (also a quote), filename and links in active and removed rows, filenames and links also with bytes no codec reads (filenames marked not ported; an undecodable label is held in `store_bulk_robustness.rs`, as its reason's backslashes read as a UNC path to the host-fact check); schedules of its own at the hold's edge (exactly 0.1 apart, just under, just over, still, backwards, past it at once: `>` for `>=` fails); a second connection's lock failing a later chunk's BEGIN (rename, prune) or COMMIT (rollback journal); a returned mark settled by each chunk (settling once at the end fails); per call every read of each clock, the mint and the monotonic clock, every pause and each chunk's begin and commit in order, the value or refusal, the rows (count, kinds, digest), the state (every table, schema, files present, head; not raw bytes, which name the SQLite library that wrote them and keep freed cells), FTS5; a refold per case | ii |
 | `store_bulk_not_posix.rs` | the fixture's gap elsewhere | os |
 | `golden_store_bulk_prune.rs`, `store_bulk_prune_not_posix.rs`, `store_bulk_prune_kills.rs`, `store_bulk_prune_robustness.rs` | the episode prune on the same chunks: `store_bulk_prune.jsonl` (9 cases, 25 KB, gated as `store_bulk.jsonl`), its gap elsewhere, its rules and hostile states ("The schema steps at the writing open, the quiescent barrier and the episode prune") | ii, os, i, i |
-| `golden_store_forget.rs`, `store_forget_not_posix.rs`, `store_forget_kills.rs` | a memory forgotten: `store_forget.jsonl` (15 cases, gated as `store_bulk.jsonl`), its gap elsewhere, and on every platform the store's bytes, its log and its minimums afterwards ("Forgetting") | ii, os, i |
+| `golden_store_forget.rs`, `store_forget_not_posix.rs`, `store_forget_kills.rs`, `store_residue_kills.rs` | a memory forgotten: `store_forget.jsonl` (15 cases, gated as `store_bulk.jsonl`), its gap elsewhere, and on every platform the store's bytes, its log and its minimums afterwards ("Forgetting") | ii, os, i |
 | `store_bulk_cross.rs` | native's renames, prune and batch read by the reference equal to a twin it runs; the reference continues and native after it; the reverse; both sides on one fixed monotonic schedule with recorded pauses (no sleep), each call's chunk begins, commits and pauses asserted and equal to the reference's | i |
 | `store_bulk_kills.rs` | 152 kills at all 76 boundaries of a five-chunk rename and a two-chunk prune (abort in WAL, exit in rollback journal): the log holds exactly the chunks committed before the point, each whole; the reference opens, verifies and writes after each; at 58 sampled kills (every third point, each commit) the surviving log equals the reference's chunk placement for the same schedule | i |
 | `store_bulk_robustness.rs` | stored values nested 9,998 and 100,000 deep on a 512 KiB stack, a run of 100,000 items (and one failing at item 50,001), hostile scopes (empty, NUL, lone surrogates, 1 MiB), ages out of the calendar and a naive `now`; `put_plain` against `put_memory` over ten stored states | i |

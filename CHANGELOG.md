@@ -309,6 +309,16 @@ default behaviour moves.
 
 #### Fixed
 
+- **No word of a forgotten memory stays in an unused part of the file.**
+  When SQLite moves rows between pages it leaves their old bytes behind,
+  also with `secure_delete`, so in about one of 100 forgets under heavy
+  sync a word could still be found in `memory.sqlite`. The native build now
+  rewrites the file after each forget, once for an exchange with another
+  device. With 1,000 memories a forget takes 0.05 s, with 10,000 0.3 s and
+  with 50,000 1.6 s. Where another process keeps the store busy or the
+  process is stopped first, the next forget, exchange or open does it. The
+  Python build still rewrites it at the first forget only. (natively
+  `store::forget`, `store::received`, `store::open`)
 - **A stopped `migrate v8` leaves no store to be served empty.** The
   import into a new store is two commits, the store's creation and the
   records, made at the store's own name: a run killed or out of disk

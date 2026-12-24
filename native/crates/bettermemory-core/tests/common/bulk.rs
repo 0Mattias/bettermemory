@@ -331,6 +331,17 @@ pub fn ids(v: &[PyStr]) -> Value {
     texts(v)
 }
 
+/// `full` with the schema's version the reference has. It rewrites the file
+/// at a store's first forget, and this build at every one: a rewrite changes
+/// no table and adds one to that version. `kinds` are the log rows of the
+/// last call, `rewrites` how many of the store's calls forgot something.
+pub fn rewritten_once(mut full: Value, kinds: &[Value], rewrites: &mut i64) -> Value {
+    *rewrites += i64::from(kinds.contains(&json!("erased")));
+    let version = &mut full["pragmas"]["schema_version"];
+    *version = json!(version.as_i64().expect("a number") - (*rewrites - 1).max(0));
+    full
+}
+
 /// A call's failure: the store's, or the driver's own (`Injected`).
 #[derive(Debug)]
 pub enum Failed {

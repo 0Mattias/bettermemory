@@ -712,6 +712,7 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
         let terms = Terms {
             from: self.other,
             allowed: Some(&self.allowed),
+            in_exchange: true,
             ..Terms::of(self.limits, Some(&self.session))
         };
         match self
@@ -1318,9 +1319,10 @@ pub fn run(
     if let Err(why) = &done {
         side.line.stop(why);
     }
-    // After every exchange, also one that broke off or brought nothing: the
-    // last one could have been stopped before it got here, or by a reader
-    // of the old pages. A stranger has nothing done for it.
+    // After every exchange, once for all of its messages, and also one that
+    // broke off or brought nothing: the last one could have been stopped
+    // before it got here, or by a reader of the old pages. A stranger has
+    // nothing done for it.
     let cleared = match side.other {
         Some(_) => side.store.lend(|store, _| store.clear_forgotten()),
         None => Ok(false),

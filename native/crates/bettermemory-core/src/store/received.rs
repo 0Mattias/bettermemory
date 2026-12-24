@@ -103,6 +103,9 @@ pub struct Terms<'a> {
     pub projects: Option<Sent<'a>>,
     /// What the log calls it.
     pub session: Option<&'a str>,
+    /// Is this one message of an exchange? The store's files are cleared
+    /// once, at its end, and not after each.
+    pub in_exchange: bool,
 }
 
 impl<'a> Terms<'a> {
@@ -113,6 +116,7 @@ impl<'a> Terms<'a> {
             allowed: None,
             projects: None,
             session,
+            in_exchange: false,
         }
     }
 }
@@ -148,8 +152,9 @@ pub struct Forgotten {
     /// that these are taken.
     pub allowed: Shown,
     /// Is nothing left in the store's files of what was erased? False while
-    /// another connection keeps the freed pages; the next forget clears
-    /// them. A memory nobody forgot can still stand at a forgotten text:
+    /// another connection keeps the freed pages, which the next forget
+    /// clears, and in an exchange, which clears them at its end. A memory
+    /// nobody forgot can still stand at a forgotten text:
     /// that is not erased yet, and not counted here.
     pub cleared: bool,
 }
@@ -1760,7 +1765,7 @@ impl WritableStore {
         done.allowed = brake.allowed(tx.connection())?;
         brake.keep(tx.connection())?;
         let committed = tx.commit()?;
-        done.cleared = self.clear_forgotten()?;
+        done.cleared = !terms.in_exchange && self.clear_forgotten()?;
         Ok((done, committed))
     }
 
@@ -1830,7 +1835,7 @@ impl WritableStore {
         brake.keep(tx.connection())?;
         let held_back = held_back.shown(tx.connection())?;
         let committed = tx.commit()?;
-        let cleared = self.clear_forgotten()?;
+        let cleared = !terms.in_exchange && self.clear_forgotten()?;
         let done = Received {
             memories,
             held_back,

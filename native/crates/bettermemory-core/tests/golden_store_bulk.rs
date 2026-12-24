@@ -90,6 +90,7 @@ fn run(case: &Value, header: &Value) -> Result<usize, String> {
     }
     let mut checked = 0;
     let mut first_call = true;
+    let mut rewrites = 0;
     for step in case["steps"].as_array().expect("steps") {
         if let Some(edit) = step.get("edit") {
             bulk::setup(edit, &mut store, at);
@@ -156,7 +157,7 @@ fn run(case: &Value, header: &Value) -> Result<usize, String> {
         let list = rows.as_array().expect("rows");
         let digest = hex(&Sha256::digest(py_dumps(&rows).as_bytes()));
         let kinds: Vec<Value> = list.iter().map(|r| r[3].clone()).collect();
-        let summary = json!({"count": list.len(), "kinds": kinds, "sha256": digest});
+        let summary = json!({"count": list.len(), "kinds": &kinds, "sha256": digest});
         if summary != step["rows"] {
             return Err(format!(
                 "{label}: rows {summary}, the reference {}",
@@ -164,6 +165,7 @@ fn run(case: &Value, header: &Value) -> Result<usize, String> {
             ));
         }
         let full = state(&c, &root, store_id, pragmas);
+        let full = bulk::rewritten_once(full, &kinds, &mut rewrites);
         let st = written::state_digest(&full);
         if st != step["state"] {
             return Err(format!(

@@ -24,8 +24,9 @@
 //! [`WritableStore::forget_missing_ok`] records an id never held too.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::time::{Duration, Instant};
 
-use rusqlite::{params_from_iter, Connection, OptionalExtension};
+use rusqlite::{params, params_from_iter, Connection, ErrorCode, OptionalExtension};
 
 use super::brake::{Loss, Losses};
 use super::bulk::{Bulk, Hook};
@@ -38,9 +39,7 @@ use super::tracked::{broken_rows, outside_labels, version_now, Again, Said};
 use super::tx::Transaction;
 use super::versions::raise_minimums;
 use super::write::WriteError;
-use super::writers::{
-    provenance_failed, py_failed, Done, RecordWriteError, Relink, WriterNotPorted,
-};
+use super::writers::{provenance_failed, py_failed, RecordWriteError, Relink, WriterNotPorted};
 use super::{log_row, sql_value, SqlValue, LOG_SELECT};
 use crate::erasure::{erased_payload, with_field, without_links};
 use crate::json;
@@ -57,6 +56,10 @@ pub const ERASE_REVISION: i64 = 7;
 /// `RESIDUE_CLEARED_KEY`: meta's word that the pages freed before this
 /// store first forgot a memory have been cleared.
 pub const RESIDUE_CLEARED_KEY: &str = "freed_pages_cleared";
+
+/// meta's word that the file was not rewritten since a forget, as the seq of
+/// the last `erased` row. The reference knows no such key, and leaves it.
+pub const RESIDUE_LEFT_KEY: &str = "forgotten_not_cleared";
 
 /// `FORGET_BATCH`: how many memories one pass over the log looks for.
 pub const FORGET_BATCH: usize = 100;
@@ -80,7 +83,8 @@ pub enum Residue {
     /// Another connection kept the write-ahead log from being cut; it goes
     /// when the last connection closes.
     Held,
-    /// SQLite refused, with its text: the next forget tries again.
+    /// SQLite refused, with its text: the next forget, exchange or writing
+    /// open tries again.
     Failed(String),
 }
 
@@ -215,6 +219,11 @@ fn forget_in(
         moved.extend(done.moved);
     }
     raise_minimums(tx.connection(), ERASE_REVISION)?;
+    tx.connection().execute(
+        "INSERT OR REPLACE INTO meta(key, value) \
+         SELECT ?, CAST(max(seq) AS TEXT) FROM log WHERE kind = ?",
+        [RESIDUE_LEFT_KEY, ERASED],
+    )?;
     tx.connection().execute(
         "INSERT INTO memories_fts(memories_fts) VALUES ('optimize')",
         [],
@@ -395,7 +404,7 @@ fn forget_batch(
         let Some(left) = left else { continue };
         tx.connection().execute(
             "UPDATE log SET payload = ? WHERE seq = ?",
-            rusqlite::params![left, row.seq],
+            params![left, row.seq],
         )?;
         // One that was changed around the store stays one that does not
         // stand: listed, it would, and the log would hold again.
@@ -1175,17 +1184,26 @@ impl WritableStore {
         if ids.is_empty() {
             return Ok((nothing_forgotten(), None));
         }
-        let done = {
-            let mut tx = super::writers::start(self, provider, hook)?;
-            let value = forget_in(&mut tx, &ids, None, missing, reads, session)?;
-            Done {
-                value,
-                committed: tx.commit()?,
-            }
-        };
-        let mut forgotten = done.value;
+        let (mut forgotten, committed) =
+            self.commit_forget(provider, &ids, missing, reads, session, hook)?;
         forgotten.residue = self.clear_residue();
-        Ok((forgotten, Some(done.committed)))
+        Ok((forgotten, Some(committed)))
+    }
+
+    /// A forget in a transaction of its own, the files still to be cleared
+    /// ([`WritableStore::clear_residue`]).
+    fn commit_forget(
+        &mut self,
+        provider: &mut dyn Provider,
+        ids: &[String],
+        missing: Missing,
+        reads: Relink<'_>,
+        session: Option<&str>,
+        hook: Hook<'_>,
+    ) -> Result<(Forgotten, super::tx::Committed), RecordWriteError> {
+        let mut tx = super::writers::start(self, provider, hook)?;
+        let forgotten = forget_in(&mut tx, ids, None, missing, reads, session)?;
+        Ok((forgotten, tx.commit()?))
     }
 
     /// `Store.forget_pruned(session=)`: what [`leftover_ids`] finds
@@ -1221,23 +1239,48 @@ impl WritableStore {
             Some(_) => Vec::new(),
             None => leftover_ids(self.connection())?,
         };
+        let mut failed = None;
         for batch in left.chunks(FORGET_BATCH) {
-            let (forgotten, committed) =
-                self.forget_hooked(&mut *provider, batch, reads, session, Some(&mut relay))?;
-            value.extend(forgotten.ids);
-            chunks.extend(committed);
+            let hook = Some(&mut relay as &mut dyn FnMut(_));
+            match self.commit_forget(
+                &mut *provider,
+                batch,
+                Missing::Refused,
+                reads,
+                session,
+                hook,
+            ) {
+                Ok((forgotten, committed)) => {
+                    value.extend(forgotten.ids);
+                    chunks.push(committed);
+                }
+                Err(e) => {
+                    failed = Some(e);
+                    break;
+                }
+            }
         }
-        Ok(Bulk { value, chunks })
+        if !value.is_empty() {
+            self.clear_residue();
+        }
+        match failed {
+            Some(e) => Err(e),
+            None => Ok(Bulk { value, chunks }),
+        }
     }
 
     /// `clear_residue`: clear what SQLite still holds of deleted rows in
     /// the store's files. Every connection of this build overwrites what it
-    /// frees (`PRAGMA secure_delete`), but pages freed before that keep
-    /// their bytes, so the first time a store forgets anything the file is
-    /// rewritten without them (`VACUUM`), once ([`RESIDUE_CLEARED_KEY`]).
-    /// Then the write-ahead log is copied into the file and cut to nothing.
-    /// Another connection can keep either from finishing: the memory is
-    /// already forgotten, and the next forget tries again.
+    /// frees (`PRAGMA secure_delete`), but not the copies SQLite leaves in
+    /// the unused part of a page when it moves rows between pages, and one
+    /// of those can be older than the forget. So after each forget the file
+    /// is rewritten from the rows it holds (`VACUUM`), where the reference
+    /// does that once in a store's life ([`RESIDUE_CLEARED_KEY`]). Then the
+    /// write-ahead log is copied into the file and cut to nothing.
+    ///
+    /// Another connection can keep either from finishing. The memory is
+    /// already forgotten, and the next forget, exchange or writing open
+    /// tries again ([`RESIDUE_LEFT_KEY`]).
     pub fn clear_residue(&mut self) -> Residue {
         match self.try_clear_residue() {
             Ok(true) => Residue::Cleared,
@@ -1249,30 +1292,113 @@ impl WritableStore {
         }
     }
 
+    /// Rewrite the file where a stop, a busy store or a full disk kept a
+    /// forget from it. It waits for no other connection: the next open tries
+    /// again.
+    pub(super) fn clear_left_residue(&mut self) {
+        let left = left_by(self.connection());
+        if !matches!(left, Ok(Some(_))) || self.connection().busy_timeout(Duration::ZERO).is_err() {
+            return;
+        }
+        let wait = std::mem::replace(&mut self.busy_timeout_seconds, 0.0);
+        self.clear_residue();
+        self.busy_timeout_seconds = wait;
+        let _ = self
+            .connection()
+            .busy_timeout(Duration::from_secs_f64(wait));
+    }
+
     fn try_clear_residue(&mut self) -> rusqlite::Result<bool> {
+        match self.rewrite() {
+            // The write-ahead log waits for the same connection.
+            Err(e) if e.sqlite_error_code() == Some(ErrorCode::DatabaseBusy) => Err(e),
+            rewritten => {
+                let cut = self.cut_log()?;
+                rewritten.map(|()| cut)
+            }
+        }
+    }
+
+    /// Rewrite the file from the rows it holds, unless that was done since
+    /// the last forget.
+    fn rewrite(&self) -> rusqlite::Result<()> {
         let conn = self.connection();
-        let cleared = conn
+        let first = !conn
             .prepare("SELECT 1 FROM meta WHERE key = ?")?
             .exists([RESIDUE_CLEARED_KEY])?;
-        if !cleared {
-            // The digest names tombstones by a row number VACUUM may
-            // change, so it is built again after one.
+        let left = left_by(conn)?;
+        if !first && left.is_none() {
+            return Ok(());
+        }
+        let named = tombstone_rows(conn)?;
+        // In memory: the rows would stand in a temporary file otherwise.
+        conn.execute_batch("PRAGMA temp_store = MEMORY")?;
+        let vacuumed = conn.execute_batch("VACUUM");
+        conn.execute_batch("PRAGMA temp_store = DEFAULT")?;
+        vacuumed?;
+        // The digest names tombstones by a row number that SQLite says a
+        // VACUUM may change. This one does not, and to build the digest
+        // again takes far longer than all of this, so past the first
+        // time, where the reference does it, it is only looked for.
+        let rebuild = first || tombstone_rows(conn)? != named;
+        if rebuild {
             conn.execute_batch("DROP TABLE IF EXISTS digest_state")?;
-            conn.execute_batch("PRAGMA temp_store = MEMORY")?;
-            let vacuumed = conn.execute_batch("VACUUM");
-            conn.execute_batch("PRAGMA temp_store = DEFAULT")?;
-            vacuumed?;
-            conn.execute(
-                "INSERT OR REPLACE INTO meta(key, value) VALUES (?, '1')",
-                [RESIDUE_CLEARED_KEY],
-            )?;
+        }
+        let done = conn.unchecked_transaction()?;
+        // Not where another connection forgot something since.
+        done.execute(
+            "DELETE FROM meta WHERE key = ? AND value = ?",
+            params![RESIDUE_LEFT_KEY, left],
+        )?;
+        done.execute(
+            "INSERT OR IGNORE INTO meta(key, value) VALUES (?, '1')",
+            [RESIDUE_CLEARED_KEY],
+        )?;
+        done.commit()?;
+        if rebuild {
             // What it raises past what it catches needs a `digest_state`
             // the drop above took away.
             let _ = self.digest_mark(true);
         }
-        let busy: i64 =
-            self.connection()
-                .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;
-        Ok(busy == 0)
+        Ok(())
     }
+
+    /// Copy the write-ahead log into the file and cut it to nothing: false
+    /// where another connection keeps it.
+    fn cut_log(&self) -> rusqlite::Result<bool> {
+        // SQLite waits for readers and writers by itself, but not for a
+        // checkpoint another connection is at, and a rewrite makes the log
+        // long enough that its next commit starts one. No frame was counted
+        // then.
+        let started = Instant::now();
+        loop {
+            let (busy, frames): (i64, i64) =
+                self.connection()
+                    .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
+                        Ok((r.get(0)?, r.get(1)?))
+                    })?;
+            if busy == 0 {
+                return Ok(true);
+            }
+            if frames >= 0 || started.elapsed().as_secs_f64() >= self.busy_timeout_seconds {
+                return Ok(false);
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+/// What [`RESIDUE_LEFT_KEY`] says, None where the file holds nothing of a
+/// forgotten memory.
+fn left_by(conn: &Connection) -> rusqlite::Result<Option<String>> {
+    conn.prepare("SELECT CAST(value AS TEXT) FROM meta WHERE key = ?")?
+        .query_row([RESIDUE_LEFT_KEY], |r| r.get(0))
+        .optional()
+}
+
+/// The row numbers of the tombstones, by which the digest names them.
+fn tombstone_rows(conn: &Connection) -> rusqlite::Result<Vec<i64>> {
+    conn.prepare("SELECT rowid FROM tombstones ORDER BY rowid")?
+        .query_map([], |r| r.get(0))?
+        .collect()
 }
