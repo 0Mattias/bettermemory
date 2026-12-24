@@ -299,6 +299,18 @@ default behaviour moves.
 
 #### Fixed
 
+- **An update made from an old read no longer undoes another session's.**
+  `memory_update` takes the whole new text. When two sessions had read one
+  memory and each changed a fact in it, the second one's text won, the
+  first one's change was gone, and both were told `committed`: the check
+  for a stale record compared it with what the same call had just read.
+  The update is now not written when another session changed the text after
+  this one last saw the memory. The reply is `stale` and holds the text as
+  it stands, to put both changes into; sent again, it goes through. A
+  session that never saw the memory, or made the last change itself, is not
+  stopped, and neither is an update that leaves the text alone. A `stale`
+  reply always gives the text now. (`handlers/update.py`,
+  `recall.changed_since_seen`; `tests/test_update_after_another_session.py`)
 - **A memory removed for good is said to be, not to be unknown.** Another
   session that opened or updated one was told `no memory with id ...`, as
   for a mistyped id, and an agent that took that for a glitch saved again
