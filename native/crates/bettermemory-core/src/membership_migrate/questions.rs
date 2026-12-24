@@ -77,7 +77,7 @@ impl<S: MembershipStore> Run<S> {
                 }
             }
         }
-        let decided = self.decided.iter().map(|(root, d)| (root, d));
+        let decided = self.decided.iter();
         let apart = self
             .apart
             .iter()
