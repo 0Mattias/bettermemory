@@ -503,14 +503,15 @@ default behaviour moves.
   refuses nothing; one written outside any project still does. A match with
   another number, date or version is not counted as a repeat, and the reply
   says to update it if the new text replaces it, or to send the same call
-  with `force=True` if both hold. A memory the write names in `supersedes`
-  is not one it can repeat, so going back to an earlier choice is not
-  refused. An answer to the write review that the text restates a replaced
-  memory refuses nothing either. A `memory_update` or a restore of one says
-  which memory is in force instead and how to put the statement back.
-  (`handlers/write_matches.py`, `handlers/write_gates.py`,
-  `handlers/write.py`, `handlers/update.py`, `handlers/restore.py`;
-  `tests/test_write_matches.py`)
+  with `force=True` if both hold; `30s` and `30 seconds`, `9am` and `9:00`,
+  `10,000` and `10000`, `v3.12` and `3.12` are the same value. A memory the
+  write names in `supersedes` is not one it can repeat, so going back to an
+  earlier choice is not refused. An answer to the write review that the
+  text restates a replaced memory refuses nothing either. A `memory_update`
+  or a restore of one says which memory is in force instead and how to put
+  the statement back. (`handlers/write_matches.py`,
+  `handlers/write_gates.py`, `handlers/write.py`, `handlers/update.py`,
+  `handlers/restore.py`; `tests/test_write_matches.py`)
 - **`doctor` no longer advises a command that changes nothing.** `init`
   run from a venv that is not on PATH, by a relative path or with
   `python -m`, wrote the bare name `bettermemory`, which the client could
