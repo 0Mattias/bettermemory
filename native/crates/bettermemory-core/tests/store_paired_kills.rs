@@ -344,7 +344,13 @@ fn a_forgotten_copy_of_a_copy_leaves_no_word_under_either() {
         false,
     );
     p.write(23, &format!("the {WORD} is in the kitchen, I think"));
-    p.version(23, &split_id(&lost, &lost, 0, &[m(1), m(21)]), &[], &[&m(1), &m(21)], true);
+    p.version(
+        23,
+        &split_id(&lost, &lost, 0, &[m(1), m(21)]),
+        &[],
+        &[&m(1), &m(21)],
+        true,
+    );
     assert_eq!(p.forget(&[m(23)]), [m(23)]);
     assert_eq!(p.words(), 0);
     let left = [
