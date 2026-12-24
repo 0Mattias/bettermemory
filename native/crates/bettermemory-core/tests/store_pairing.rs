@@ -698,6 +698,17 @@ fn a_log_that_was_cut_is_not_vouched_for() {
         .to_string();
     assert!(refused.contains("changed around bettermemory"), "{refused}");
     assert!(yes.told.is_empty());
+    // It can be paired, and nothing of it goes to the other device.
+    let mut mac = unpaired("pair-cut-mac");
+    let (mut here, mut there) = (Says::yes(), Says::yes());
+    let [added, joined] = pair_over(&mut mac, &mut p, "hub", (&mut here, &mut there), usize::MAX);
+    assert!(added.is_ok() && joined.expect("joined").vouched.is_err());
+    assert!(there.told.is_empty());
+    let [_, (ended, _)] = sync_over(&mut mac, &mut p, usize::MAX);
+    let kept = ended.expect("exchanged").kept_here;
+    assert_eq!(kept.keys().collect::<Vec<_>>(), [1, 2, 3].map(m).each_ref());
+    assert!(kept.values().all(|why| why.contains("log verify")));
+    assert_eq!(bodies(&mac), Vec::<String>::new());
     assert_eq!(bodies(&p), ["pay account ONE", "the kettle", "the ladder"]);
 }
 
