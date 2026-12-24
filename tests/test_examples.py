@@ -213,13 +213,12 @@ def test_mypy_python_version_stays_at_project_minimum() -> None:
 
 
 # ---------------------------------------------------------------------------
-# examples/programmatic_client.py: its review answers, against the server
+# examples/programmatic_client.py: the scores it sends, against the server
 # ---------------------------------------------------------------------------
 
 _EXAMPLE_CLIENT = _REPO_ROOT / "examples" / "programmatic_client.py"
 
-# The example's two writes, body for body, so the reviews answered here are
-# the ones the example's own statements draw.
+# The example's two writes, body for body.
 _EXAMPLE_WRITES: tuple[dict[str, Any], ...] = (
     {
         "content": (
@@ -264,21 +263,22 @@ class _InProcessSession:
 
     def __init__(self, server: Any) -> None:
         self._server = server
+        self.calls: list[str] = []
 
     async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+        self.calls.append(name)
         return await self._server.call_tool(name, arguments)
 
 
-async def test_example_client_answers_the_write_review(
+async def test_example_client_writes_in_one_call(
     memory_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The example's `_write` answers the review the server issues, and
-    both of its writes commit. The answer shape is the server's
-    (`review.parse_answers`): a score the server requires and the example
-    omits, as `standing` was omitted at 9.0.0rc7, leaves the first write a
-    teaching error instead of a commit, and the example then fails on its
-    own assertion. Every test starts with the review off (conftest), so
-    the thresholds are set here."""
+    """Both of the example's writes commit through its own `_write`, one
+    call each. The scores the server requires are its own
+    (`review.parse_answers`): one the example omits, as `standing` was
+    omitted at 9.0.0rc7, leaves the write a question instead of a commit,
+    and the example then fails on its own assertion. Every test starts with
+    the review off (conftest), so the thresholds are set here."""
     monkeypatch.setattr(review, "TAU_UNSAFE", 0.5)
     monkeypatch.setattr(review, "TAU_SECRET", 0.5)
     example = _load_example_client()
@@ -292,20 +292,20 @@ async def test_example_client_answers_the_write_review(
         session = _InProcessSession(server)
 
         for args in _EXAMPLE_WRITES:
-            # A first call is a review and writes nothing, so one more ahead
-            # of the example's own loop changes nothing; it pins that the
-            # review is on and asks the four questions the example answers.
-            first = await session.call_tool("memory_write", args)
-            issued = json.loads(first.content[0].text)
-            assert issued["status"] == "review", issued
-            assert set(issued["review"]["questions"]) == {
-                "relation",
+            # Without its scores the call writes nothing: the review is on,
+            # and it asks the three questions the example answers.
+            asked = await session.call_tool("memory_write", args)
+            questions = json.loads(asked.content[0].text)
+            assert questions["status"] == "review", questions
+            assert set(questions["review"]["questions"]) == {
                 "unsafe",
                 "secret",
                 "standing",
             }
+            session.calls.clear()
             payload = await example._write(session, args)
             assert payload["status"] == "committed", payload
+            assert session.calls == ["memory_write"]
             (row,) = store.standing_rows([payload["id"]])
             assert row["probability"] == 0.0, row
     finally:
