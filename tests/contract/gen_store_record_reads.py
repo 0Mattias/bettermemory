@@ -482,8 +482,8 @@ def _cases() -> list[Case]:
     # A text that is not UTF-8: OperationalError as the cursor fetches it.
     out.append(("main", [_mems(1, "category", BAD)], "standing_rows", [[u(1)]]))
     # texts_of: no order, so the answer is sorted.
-    for ids in ([u(4), u(1), u(4), u(77)], [], [u(2), u(5)], "@spread"):
-        out.append(("main", [], "texts_of", [ids]))
+    for asked in ([u(4), u(1), u(4), u(77)], [], [u(2), u(5)], "@spread"):
+        out.append(("main", [], "texts_of", [asked]))
     for column, value in (
         ("category", "NULL"),
         ("source", "7"),
