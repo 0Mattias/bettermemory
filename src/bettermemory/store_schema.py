@@ -1278,6 +1278,18 @@ def refuse_unmigrated_v8(path: Path) -> None:
 _V8_MEMORY_NAME = re.compile(r".*-[0-9A-HJKMNP-TV-Z]{26}\.md$")
 
 
+def is_v8_memory_name(name: str) -> bool:
+    """Whether `name` is one 8.x gives a memory file. It spells the ULID in
+    lower case there; the pattern, and an id, in upper case."""
+    end = len(name) - len(".md")
+    ulid = name[max(end - 26, 0) : end]
+    return (
+        name.endswith(".md")
+        and ulid.isascii()
+        and _V8_MEMORY_NAME.match(f"{name[: end - 26]}{ulid.upper()}.md") is not None
+    )
+
+
 def holds_v8_files(directory: Path) -> bool:
     """Whether `directory` carries a bettermemory 8 store: a memory
     file, the event log or a shard of it, or the tombstone directory."""
@@ -1291,7 +1303,7 @@ def holds_v8_files(directory: Path) -> bool:
             return True
         if name.startswith(".events.") and name.endswith(".jsonl"):
             return True
-        if name.endswith(".md") and _V8_MEMORY_NAME.match(name):
+        if is_v8_memory_name(name):
             return True
     return False
 

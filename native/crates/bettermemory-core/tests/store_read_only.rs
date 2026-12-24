@@ -322,7 +322,14 @@ fn sweep_removes_only_dead_readers_copies() {
     // The count is not asserted: every reader's open sweeps the same
     // temporary directory, so another test or process may have removed the
     // dead copy first. What is left on disk is the outcome.
+    // One of those at work on the dead copy holds its lock, and this sweep
+    // leaves it to that one: it is gone soon, not at once.
+    let waited = std::time::Instant::now();
     sweep_private_copies();
+    while dead.exists() && waited.elapsed() < std::time::Duration::from_secs(10) {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        sweep_private_copies();
+    }
     assert!(!dead.exists(), "a dead reader's copy is swept");
     assert!(live.exists(), "a live reader's copy is kept");
     assert!(

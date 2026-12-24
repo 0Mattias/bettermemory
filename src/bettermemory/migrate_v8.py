@@ -57,8 +57,8 @@ import sqlite3
 import tempfile
 import time
 from collections import Counter
-from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, TypeVar
@@ -66,17 +66,30 @@ from typing import Any, TypeVar
 from pydantic import ValidationError
 
 from . import _frontmatter
+from ._paths import norm
 from ._printable import printable
 from .config_upgrade import ConfigUpgrade
 from .log import canonical_payload, forgotten_ids
 from .migrate_v8_compare import (
     CHECKED,
+    CONFLICT,
+    GONE,
+    MEMORY,
     Changed,
     Held,
     Settled,
     active_version,
+    answered,
     removed_version,
     settle,
+)
+from .migrate_v8_moved import (
+    Unfollowed,
+    Written,
+    from_records,
+    from_store,
+    seen_at,
+    way_back,
 )
 from .migrate_v8_staging import Staging, clear_left
 from .origin_model import Origin
@@ -548,6 +561,14 @@ class MigrationReport:
     skipped: list[Skipped] = field(default_factory=list)
     settled: list[Settled] = field(default_factory=list)
     changed: list[Changed] = field(default_factory=list)
+    #: The folders no longer there whose memories nothing leads to a
+    #: repository somewhere else (`migrate_v8_moved`).
+    unfollowed: list[Unfollowed] = field(default_factory=list)
+    #: How many of the memories brought in 8.x verified against files without
+    #: the commit they were checked at. A search asks for one more check of
+    #: each: what came into the repository since cannot be counted
+    #: (`verify_basis.date_count_uncertainty`).
+    recheck: int = 0
     #: Whether the 8.x files changed while the run read them: a version 8
     #: session is open.
     in_use: bool = False
@@ -574,6 +595,8 @@ class MigrationReport:
             "skipped": [item.to_dict() for item in self.skipped],
             "settled": [item.to_dict() for item in self.settled],
             "changed": [item.to_dict() for item in self.changed],
+            "unfollowed": [item.to_dict() for item in self.unfollowed],
+            "recheck": self.recheck,
             "in_use": self.in_use,
         }
 
@@ -618,10 +641,11 @@ class MigrationReport:
             f"  changed     {len(told)} changed in 8.x after they were imported; "
             "this store keeps its own copy and was not changed:",
             [
-                f"{item.id} {item.change}"
+                ("" if item.kind == MEMORY else f"{item.kind} ")
+                + f"{item.id} {item.change}"
                 + (f" ({', '.join(item.fields)})" if item.change == "edited" else "")
                 + (", and changed here too" if item.changed_here else "")
-                + f": {item.file}"
+                + (f": {item.file}" if item.change != GONE else f": was {item.file}")
                 for item in told
             ],
         )
@@ -629,6 +653,19 @@ class MigrationReport:
             lines.append(
                 f"  checked     {len(self.changed) - len(told)} only verified or "
                 "confirmed again in 8.x after they were imported"
+            )
+        listed(
+            f"  no folder   {len(self.unfollowed)} where 8.x wrote memories and no "
+            "repository is now, and nothing leads a session to them:",
+            [item.line() for item in self.unfollowed],
+        )
+        if self.unfollowed:
+            lines.append(f"    {way_back(self.unfollowed)}")
+        if self.recheck:
+            lines.append(
+                f"  recheck     {self.recheck} verified against files by 8.x, which "
+                "did not keep the commit; each reads as needing a check until it is "
+                "verified once more"
             )
         return lines
 
@@ -838,6 +875,9 @@ class _Plan:
     imports: list[dict[str, Any]]
     events: list[dict[str, Any]]
     imported_now: str
+    #: Every record of the files, each id once, whether or not it is new.
+    found_memories: list[tuple[Path, Memory]]
+    found_tombstones: list[TombstoneSource]
 
     def counts(self) -> dict[str, int]:
         return {
@@ -850,15 +890,36 @@ class _Plan:
         }
 
 
+def _missing(inv: Inventory, store: Store, present: _Present) -> dict[str, str]:
+    """The memories active in `store` that `inv` holds in no file, each with
+    the file it came from: 8.x removed them and pruned what was left. Asked
+    only of a store with no other 8.x directory in it, which could hold them,
+    and never of one a file no reader could parse may stand for."""
+    if present.migrated != {str(inv.root)} or not (inv.memories or inv.tombstones):
+        return {}
+    files = {memory.id for _path, memory in inv.memories}
+    files |= {source.dead.id for source in inv.tombstones}
+    damaged = " ".join(item.file for item in inv.skipped).upper()
+    return {
+        str(r["id"]): str(r["filename"])
+        for r in store.conn.execute(
+            "SELECT id, filename FROM memories WHERE provenance = ? ORDER BY rowid",
+            (IMPORTED,),
+        )
+        if r["id"] not in files and str(r["id"]).upper() not in damaged
+    }
+
+
 def _changed(
+    inv: Inventory,
     store: Store | None,
     present: _Present,
     memories: Sequence[tuple[Path, Memory]],
     tombstones: Sequence[TombstoneSource],
-    spelled: Callable[[Path], str],
 ) -> list[Changed]:
     """The records in both the store and the 8.x files that 8.x changed after
-    their import (`migrate_v8_compare`)."""
+    their import (`migrate_v8_compare`), the ones it no longer holds, and the
+    conflicts it answered."""
     if store is None:
         return []
     theirs = {
@@ -882,12 +943,90 @@ def _changed(
             and source.dead.id not in present.forgotten
         }
     )
-    held = Held.read(store, theirs, present.forgotten)
+    missing = _missing(inv, store, present)
+    held = Held.read(store, [*theirs, *missing], present.forgotten)
     found = (
-        held.difference(record, spelled(path), version)
+        held.difference(record, inv.spelled(path), version)
         for record, (path, version) in theirs.items()
     )
-    return [item for item in found if item is not None]
+    return [
+        *(item for item in found if item is not None),
+        *(held.gone(record, file) for record, file in missing.items()),
+        *answered(store, inv.conflicts, CONFLICTS_FILENAME),
+    ]
+
+
+def _unfollowed(
+    plan: _Plan, store: Store | None, left_out: Collection[str]
+) -> list[Unfollowed]:
+    """The folders whose memories nothing leads to where their repository is
+    now (`migrate_v8_moved`): what the store says of the records it has given
+    a project, and what the files say of the ones it has not. Of those, a
+    memory `left_out` of the store, removed here or forgotten counts for
+    nothing, and one from a folder the store knows goes where that one's do."""
+    present = plan.present
+    found: list[Unfollowed] = []
+    placed: set[str] = set()
+    active: set[str] = set()
+    known: frozenset[str] = frozenset()
+    if store is not None:
+        rows = store.conn.execute
+        placed = {str(r[0]) for r in rows("SELECT record_id FROM homes")}
+        active = {str(r[0]) for r in rows("SELECT id FROM memories")}
+        known = seen_at(store)
+        found = from_store(store, empty=True)
+    gone = placed | present.forgotten | set(left_out)
+    records = [
+        *(
+            Written(
+                m.id,
+                m.origin,
+                m.verified_head,
+                counts=m.id in active or m.id not in present.records,
+            )
+            for _path, m in plan.found_memories
+        ),
+        *(
+            Written(t.dead.id, t.dead.origin, t.dead.verified_head)
+            for t in plan.found_tombstones
+        ),
+        *(Written(e.id, e.origin) for e in plan.inv.episodes),
+    ]
+    fresh = {
+        item.folder: item.memories
+        for item in from_records(r for r in records if r.id not in gone)
+    }
+    counted = [
+        replace(item, memories=item.memories + fresh.pop(norm(item.folder), 0))
+        for item in found
+    ]
+    return [
+        *(item for item in counted if item.memories),
+        *(Unfollowed(at, n) for at, n in fresh.items() if at not in known),
+    ]
+
+
+def _rechecked(memories: Iterable[Memory]) -> int:
+    """How many of `memories` attest files of a repository and carry no commit
+    they were checked at."""
+    return sum(
+        m.last_verified_at is not None
+        and bool(m.verified_paths)
+        and m.verified_head is None
+        and m.origin is not None
+        and bool(m.origin.worktree_root)
+        for m in memories
+    )
+
+
+def _tell(plan: _Plan, store: Store | None, report: MigrationReport) -> None:
+    """Fill in what the report says of the records a run brings in, once it
+    is known which of them the store could not hold."""
+    left_out = {item.id for item in report.skipped if item.id is not None}
+    report.unfollowed = _unfollowed(plan, store, left_out)
+    report.recheck = _rechecked(
+        memory for _path, memory in plan.memories if memory.id not in left_out
+    )
 
 
 def _plan(
@@ -900,7 +1039,7 @@ def _plan(
         inv.memories, inv.tombstones, inv.spelled
     )
     report.skipped = list(inv.skipped)
-    report.changed = _changed(store, present, memories, tombstones, inv.spelled)
+    report.changed = _changed(inv, store, present, memories, tombstones)
     # Two spellings, each the one its table already uses: the log's `ts`
     # column ends in Z like every other row's, the imports table holds
     # what `datetime.isoformat` gives, like the created it usually copies.
@@ -927,8 +1066,14 @@ def _plan(
         ],
         events=new_events,
         imported_now=instant.isoformat(),
+        found_memories=memories,
+        found_tombstones=tombstones,
     )
-    changed = {item.id for item in report.changed}
+    changed = {
+        item.id
+        for item in report.changed
+        if item.kind == MEMORY and item.change != GONE
+    }
     live = sum(1 for _path, m in memories if m.id in changed)
     report.memories = {
         "found": len(inv.memories),
@@ -953,7 +1098,9 @@ def _plan(
     report.conflicts = {
         "found": len(inv.conflicts),
         "imported": len(plan.conflicts),
-        "present": len(inv.conflicts) - len(plan.conflicts),
+        "present": len(inv.conflicts)
+        - len(plan.conflicts)
+        - sum(item.kind == CONFLICT for item in report.changed),
     }
     report.imports = {
         "found": len(inv.imports),
@@ -1078,6 +1225,7 @@ def _run(
         plan = _plan(inv, store, instant, report)
         if not any(plan.counts().values()):
             report.log_rows = 0
+            _tell(plan, store, report)
             return
     with contextlib.suppress(_NothingNew), store.batch():
         before = _log_length(store)
@@ -1085,10 +1233,33 @@ def _run(
         first = store.has_key and str(inv.root) not in plan.present.migrated
         if first or any(plan.counts().values()):
             _write(store, plan, report, session)
+        _tell(plan, store, report)
         if not first and not any(tally["imported"] for tally in report.tallies()):
             raise _NothingNew
     report.log_rows = _log_length(store) - before
     store.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+
+def refused(memories: Iterable[Memory]) -> set[str]:
+    """The ids of the ones among `memories` no store can hold, by writing
+    each into a throwaway one, as a dry run does."""
+    out: set[str] = set()
+    with _throwaway() as trial, trial.batch():
+        for memory in memories:
+            try:
+                trial.put_memory(memory, provenance=IMPORTED)
+            except _REFUSALS:
+                out.add(memory.id)
+    return out
+
+
+@contextlib.contextmanager
+def _throwaway() -> Iterator[Store]:
+    with tempfile.TemporaryDirectory(prefix="bettermemory-dry-run-") as scratch:
+        with Store.create(
+            Path(scratch) / STORE_FILENAME, keys_dir=Path(scratch) / "keys"
+        ) as trial:
+            yield trial
 
 
 def _rehearse(
@@ -1099,13 +1270,11 @@ def _rehearse(
     hold is named now and by the same code."""
     plan = _plan(inv, store, instant, report)
     if not any(plan.counts().values()):
+        _tell(plan, store, report)
         return
-    with tempfile.TemporaryDirectory(prefix="bettermemory-dry-run-") as scratch:
-        with Store.create(
-            Path(scratch) / STORE_FILENAME, keys_dir=Path(scratch) / "keys"
-        ) as trial:
-            with trial.batch():
-                _write(trial, plan, report, None, beside=store)
+    with _throwaway() as trial, trial.batch():
+        _write(trial, plan, report, None, beside=store)
+    _tell(plan, store, report)
 
 
 _Stamp = dict[str, tuple[int, int]]
