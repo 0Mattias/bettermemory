@@ -148,7 +148,7 @@ DESC_MEMORY_WRITE = (
     "for the user's own words, user-correction for their fix, else inferred "
     "(the default). Refuses control tokens "
     "(content, claims), among others; each refusal names its fix. "
-    "`claims`: path or path::symbol, watched for drift. `supersedes`: ids "
+    "`claims`: path or path.py::symbol, watched for drift. `supersedes`: ids "
     "this replaces. The unsafe, secret and standing scores may go with the "
     "first call; a standing write declares itself there."
 )

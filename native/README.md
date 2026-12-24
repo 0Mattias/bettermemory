@@ -45493,7 +45493,9 @@ params, `initialized`) is T3 and internal.
 is looked up first: an unknown name is a result with `isError` and the
 text `Unknown tool: <name>`, the name as sent. Then `Arguments::validate`
 (a refusal is `Error executing tool <name>: <the ValidationError's
-text>`), then the call through `Tools` (`Forwarders`, the nine forwarders
+text>`; mcp_args also owes the check that comes before it,
+`_Served._refuse_unknown`, whose refusal of an argument the tool or the
+action does not have goes in the same place), then the call through `Tools` (`Forwarders`, the nine forwarders
 of a `ToolHandlers` over its `ToolBodies`). Every failure's text passes
 through `defang_control_tokens` whole, as `_Served.call_tool` rewrites
 `str(exc)`. Defanging only the part after the prefix differs: a turn

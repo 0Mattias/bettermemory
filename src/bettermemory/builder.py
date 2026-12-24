@@ -56,6 +56,9 @@ from ._response import ResponseBuilder
 from .config import Config, load_config
 from .control_tokens import defang_control_tokens
 from .events import Recorder
+from .handlers._arguments import unknown_arguments
+from .handlers.admin import ADMIN_ARGUMENTS
+from .handlers.episode import EPISODE_ARGUMENTS
 from .session import (
     SessionSource,
     SessionState,
@@ -86,6 +89,10 @@ INSTRUCTIONS = (
 )
 
 
+#: What each action of the two tools with several takes.
+_ACTION_ARGUMENTS = {"memory_admin": ADMIN_ARGUMENTS, "episode": EPISODE_ARGUMENTS}
+
+
 class _Served(MCPServer[Any]):
     """The server, with each chat-template control token in a failed
     call's text written as its bare name (ENG-189). The SDK checks a call's
@@ -97,14 +104,34 @@ class _Served(MCPServer[Any]):
     back. The error keeps its type and cause, so the SDK still logs field
     names alone for a rejected argument; only its text changes."""
 
-    async def call_tool(self, *args: Any, **kwargs: Any) -> Any:
+    async def call_tool(
+        self, name: str, arguments: dict[str, Any], *args: Any, **kwargs: Any
+    ) -> Any:
         try:
-            return await super().call_tool(*args, **kwargs)
+            self._refuse_unknown(name, arguments)
+            return await super().call_tool(name, arguments, *args, **kwargs)
         except ToolError as exc:
             named = defang_control_tokens(str(exc))
             if named != str(exc):
                 exc.args = (named,)
             raise
+
+    def _refuse_unknown(self, name: str, arguments: dict[str, Any]) -> None:
+        """Refuse a call that names an argument the tool does not have. The
+        SDK's validation drops one in silence, and the call then reads as
+        done (`handlers/_arguments.py`)."""
+        tool = self._tool_manager.get_tool(name)
+        if tool is None:
+            return
+        refusal = unknown_arguments(
+            name,
+            arguments,
+            list(tool.fn_metadata.arg_model.model_fields),
+            action=arguments.get("action"),
+            actions=_ACTION_ARGUMENTS.get(name),
+        )
+        if refusal is not None:
+            raise ToolError(f"Error executing tool {name}: {refusal}")
 
 
 def build_server(

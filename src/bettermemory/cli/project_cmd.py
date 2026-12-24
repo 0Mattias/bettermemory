@@ -81,7 +81,7 @@ def add_subparser(
         "open questions."
     )
     show = project_sub.add_parser("show", help=text, description=text)
-    show.add_argument("id", metavar="ID", help="The project id (P001).")
+    show.add_argument("id", metavar="ID", help="The project id (P001), or its name.")
 
     text = (
         "Why a record is where it is: its project, the checkout it was written "
@@ -116,7 +116,7 @@ def add_subparser(
         "question, or with none moves the checkout there."
     )
     join = project_sub.add_parser("join", help=text, description=text)
-    join.add_argument("id", metavar="ID", help="The project id (P001).")
+    join.add_argument("id", metavar="ID", help="The project id (P001), or its name.")
 
     text = (
         "Declare this checkout a project of its own: answers the checkout's open "
@@ -372,7 +372,8 @@ def named(model: Membership, project_id: str | None) -> str:
 
 
 def project_or_refuse(model: Membership, project_id: str) -> str:
-    """The project `project_id` stands for now (merges followed)."""
+    """The project `project_id` stands for now (merges followed): an id, or
+    the name `project list` shows, when one project has it."""
     from ..membership import GLOBAL
 
     if project_id != GLOBAL:
@@ -382,6 +383,14 @@ def project_or_refuse(model: Membership, project_id: str) -> str:
             pass
         else:
             return model.canonical(project_id) or project_id
+        ids = [p.id for p in model.projects() if p.name == project_id]
+        if len(ids) == 1:
+            return ids[0]
+        if ids:
+            refuse(
+                f"{len(ids)} projects are named {quoted(project_id)}: "
+                f"{', '.join(ids)}; name one by its id"
+            )
     refuse(f"no project {project_id}; `bettermemory project list` shows them")
 
 
@@ -500,14 +509,10 @@ def _list() -> None:
 def _show(project_id: str) -> None:
     ctx = context()
     model = read_model(ctx)
-    try:
-        model.project(project_id)
-    except KeyError:
-        refuse(f"no project {project_id}; `bettermemory project list` shows them")
-    pid = model.canonical(project_id) or project_id
-    if pid != project_id:
-        print(f"{project_id} is merged into {pid}")
+    pid = project_or_refuse(model, project_id)
     p = model.project(pid)
+    if project_id not in (pid, p.name):
+        print(f"{project_id} is merged into {pid}")
     members = sorted(
         str(r["id"])
         for r in ctx.store.membership_rows("projects")

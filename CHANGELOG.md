@@ -122,6 +122,17 @@ default behaviour moves.
 
 #### Changed
 
+- **An argument a call has no use for is refused.**
+  `memory_admin(action="conflicts", pair_id=..., verdict=...)` listed the
+  queue and dropped the verdict without a word, because the pair goes in
+  `id`; `memory_search(limit=3)` ignored the limit the same way. One rule
+  now covers the nine tools: a name the tool does not have, and on
+  `memory_admin` and `episode` one the action does not take, is refused
+  with the arguments the call takes, and nothing is done. A verdict or a
+  note with no `id` is refused too. An empty value still passes, since
+  some clients send every argument. (`handlers/_arguments.py`,
+  `builder.py`; the native server does not validate calls yet.
+  `tests/test_unknown_arguments.py`)
 - **A forget says it is final.** `memory_remove`'s reply carries a `note`:
   the text is gone, nothing restores it, and `restorable=True` with a
   reason is how to ask for a removal that can be taken back. The README
@@ -338,6 +349,39 @@ default behaviour moves.
   forgotten and not kept restorable, not named in the reply; it is now.
   (`standing.py`, `in_force.py`, `handlers/remove.py`; natively
   `standing::reads`. `tests/test_uncovered_facts.py`.)
+- **`doctor` no longer advises a command that changes nothing.** `init`
+  run from a venv that is not on PATH, by a relative path or with
+  `python -m`, wrote the bare name `bettermemory`, which the client could
+  not start; `doctor` then named the same `init`, which answered "no
+  change". `init` now writes the script beside its interpreter, and where
+  it would still write what the entry already runs, `doctor` says what to
+  change on PATH first. (`init.py`, `doctor.py`)
+- **A project can be given by its name.** `bettermemory project show shop`
+  answered "no project shop" and pointed to the list that shows "shop".
+  `project show`, `project join` and `memory move --project` now take the
+  name when one project has it, and list the ids when several do.
+  (`cli/project_cmd.py`)
+- **No text names a tool that is not there.** The refusal of passing state
+  sent agents to `episode_write`, and the handoff's note, the config
+  template and three command texts named other tools 9.0 folded away. Each
+  now gives the call that works, such as `episode(action='write')`, and a
+  test reads every text of the package for the names of former tools and
+  for calls with an argument or action that does not exist.
+  (`tests/test_names_in_text.py`)
+- **A refused claim says what is wrong with it.** A name in a TypeScript,
+  Go or Rust file (`cart.ts::TTL`, `cart.ts::TTL=48`) was refused with
+  "does not parse as Python", and nothing said that names are read in
+  Python files only, so whole saves were lost to it. The refusal now says
+  so and gives the claim that works, the path alone, and `memory_write`'s
+  text shows the name form on a `.py` path. A claim that cannot be checked
+  is still refused and not kept as its path, since a caller told nothing
+  would go on believing that the name is watched. A folder is called a
+  folder, where it was said not to exist; a pattern (`docs/*.md`) or a
+  line (`a.py:12`) is told that a claim names one file; a trailing slash
+  is dropped. A constant claimed as a symbol is told the form that holds,
+  and two refusals no longer advise the symbol form, which a constant
+  never passes. (`claims.py`, and `claims::oracle` and `claims::literal`
+  in the native build. `tests/test_claims.py`)
 - **A stopped `migrate v8` leaves no store to be served empty.** The
   import into a new store is two commits, the store's creation and the
   records, made at the store's own name: a run killed or out of disk

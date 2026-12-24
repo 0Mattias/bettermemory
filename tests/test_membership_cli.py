@@ -453,6 +453,32 @@ def test_project_show_refuses_an_unknown_id(
     assert "no project P999" in err
 
 
+def test_a_project_is_named_by_the_name_the_list_shows(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    a = scene.see(scene.repo("a"))
+    b = scene.see(scene.repo("b"))
+    rid = scene.write(a)
+    capsys.readouterr()
+    bm(monkeypatch, "project", "show", "a")
+    out = capsys.readouterr().out
+    assert out.startswith(f'{a.project} "a"\n') and "merged into" not in out
+    typed(monkeypatch, "b")
+    bm(monkeypatch, "memory", "move", rid, "--project", "b")
+    home = scene.model.home(rid)
+    assert home is not None and home.project == b.project
+
+
+def test_a_name_two_projects_share_lists_their_ids(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    one = scene.see(scene.repo("x/shop"))
+    two = scene.see(scene.repo("y/shop"))
+    assert one.project != two.project
+    err = refused(monkeypatch, capsys, "project", "show", "shop")
+    assert f'2 projects are named "shop": {one.project}, {two.project}' in err
+
+
 def test_project_pending_prints_each_question_its_line_and_where(
     scene: Scene, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

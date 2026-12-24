@@ -97,7 +97,7 @@ The gates do the policing, so writing freely is safe:
 - dedup against the active set and the tombstones catches paraphrases; `memory_update` the matched id, or `memory_admin(action="restore", id=...)` when the matching tombstone's reason no longer holds. A duplicate credits the matched memory a corroboration: evidence the claim still holds, so do not force-write around it;
 - the scope-mismatch gate asks for a re-scope when the body cites a project the declared scopes do not cover.
 
-Declare `claims` (`path`, `path::symbol`, `path::NAME=literal`, `!path` for absent) when the body cites code: they are checked at write time and watched for drift afterwards. `supersedes` links this write to the ids it replaces; the stale hit then carries `superseded_by`. A write that diverges from a stored claim without a change cue is filed as a conflict for `memory_admin(action="conflicts")`.
+Declare `claims` (`path`, `path::symbol`, `path::NAME=literal`, `!path` for absent) when the body cites code; a path names one file, not a folder, and `::` names work in Python files only, so elsewhere claim the path alone: they are checked at write time and watched for drift afterwards. `supersedes` links this write to the ids it replaces; the stale hit then carries `superseded_by`. A write that diverges from a stored claim without a change cue is filed as a conflict for `memory_admin(action="conflicts")`.
 
 Refining a stored fact is `memory_update(id, ...)`, never remove plus write; it keeps `created`. `memory_remove(id)` forgets for good, the log's copies included; pass `restorable=True` and a reason when you are not sure. `links` replaces the typed edges (`supersedes`, `contradicts`, `extends`, `depends_on`) and shows both ways on `memory_show`.
 

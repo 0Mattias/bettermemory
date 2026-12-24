@@ -242,9 +242,14 @@ def find_binary() -> str:
     1. `shutil.which("bettermemory")` on the user's PATH.
     2. `sys.argv[0]` if it's already absolute and exists (covers
        `python -m bettermemory init` invocations from a venv).
-    3. Bare `"bettermemory"` as a last-resort fallback — assumes the
+    3. The script beside this interpreter (`doctor.this_install_binary`):
+       a venv that is not on PATH, run as `bin/bettermemory` or
+       `bin/python -m bettermemory`.
+    4. Bare `"bettermemory"` as a last-resort fallback — assumes the
        user can fix PATH themselves.
     """
+    from .doctor import this_install_binary
+
     binary = shutil.which("bettermemory")
     if binary:
         # `absolute()`, not `resolve()`: a relative PATH entry is anchored
@@ -263,6 +268,10 @@ def find_binary() -> str:
         and "bettermemory" in candidate.name
     ):
         return str(candidate)
+
+    beside = this_install_binary()
+    if beside is not None:
+        return str(beside.absolute())
 
     return "bettermemory"
 
