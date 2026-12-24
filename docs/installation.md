@@ -344,7 +344,7 @@ Two cases the records cannot tell, each with its way back:
 - **A repository that was renamed and cloned again.** If it holds none of
   the commits its old memories recorded, they become a second project at
   the same folder. `bettermemory project list` shows both. In the
-  repository's folder, run `bettermemory project join P002` with the old
+  repository's folder, run `bettermemory project merge P002` with the old
   project's id: the two are one from then on, and every memory of both is
   found there.
 - **An older repository moved to where another one was.** If it was made
