@@ -32,9 +32,9 @@ BODIES: list[tuple[str, list[str]]] = [
     (f"{RULE}.", [f"remember this: {RULE.upper()}  thanks"]),
     (f"The owner's words: {RULE}.", [f"please note: {RULE}"]),
     (f"The owner's words:\t{RULE}.", [f"please note: {RULE}"]),
-    (f"Docs must always go to /tmp/plan.md: {RULE}.", [f"please note: {RULE}"]),
+    (f"Docs must always go to /srv/plan.md: {RULE}.", [f"please note: {RULE}"]),
     (
-        "Remember this for later please: notes must always go to /tmp/x.md.",
+        "Remember this for later please: notes must always go to /srv/x.md.",
         ["remember this for later please"],
     ),
     (f"A: b: {RULE} ?!…", [RULE]),
