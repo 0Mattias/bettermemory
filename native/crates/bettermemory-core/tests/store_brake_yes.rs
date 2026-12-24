@@ -187,7 +187,8 @@ fn a_copy_made_at_a_forgotten_text_counts() {
         let have = all(end, 60);
         for one in &have {
             let own = text_id(one);
-            let heard = forget(key, end, &split_id(&own, &own));
+            let memory = one["memory_id"].as_str().expect("an id").to_owned();
+            let heard = forget(key, end, &split_id(&own, &own, 0, &[memory]));
             assert_eq!(heard["refused"], json!([]));
         }
         let mut next = 100_000;

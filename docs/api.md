@@ -214,7 +214,7 @@ In one transaction (`src/bettermemory/store_forget.py`):
 - the free text of every event that names it among other memories (snippets, claim excerpts, quoted words, notes, and the query stand-in), those of the other memories in that row included; ids, scores and codes stay;
 - each link to it from another record, with the link's note, on that record and on the log's earlier versions of it.
 
-After the commit the pages SQLite freed are cleared. Every connection overwrites what it frees, and the first forget in a store rewrites the file once, for what earlier builds freed without clearing. Then the write-ahead log is copied into the file and cut to nothing.
+After the commit the pages SQLite freed are cleared. Every connection overwrites what it frees, and the first forget in a store rewrites the file once, for what earlier builds freed without clearing. The native build rewrites it after every forget, because SQLite can leave a copy of a moved row in the unused part of a page; what this build leaves there goes when the native one next opens the store. Then the write-ahead log is copied into the file and cut to nothing.
 
 What stays in the store: the id, and the seq, stamp, session, kind and MAC of each row. The log still verifies: a signed `erased` row names each row whose payload was replaced, with the MAC it keeps and the SHA-256 of the payload that stands there now, `log verify` counts them under `erased`, and an anchor taken before still holds. Putting an old payload back, or blanking a row without the key, reads as tampering.
 

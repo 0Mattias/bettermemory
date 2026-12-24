@@ -47,6 +47,7 @@ fn edit(by: u8, version: u8, parents: Vec<String>, body: &str) -> Row {
         parents,
         split_from: Vec::new(),
         restates: false,
+        changes: 0,
     };
     let commitment = salt(version).commit(&content(body));
     Row::signed(&key(by), &id(100), version_row, commitment).expect("signed")
@@ -193,7 +194,8 @@ fn a_version_is_of_one_text() {
 }
 
 /// The commitment is HMAC-SHA256 of the canonical text under the salt, and
-/// then of its state, as Python's `hmac` computes them.
+/// then of its state, as Python's `hmac` computes them, and the number of
+/// removals and restores.
 #[test]
 fn a_commitment_is_what_another_implementation_makes() {
     let row = edit(2, 1, vec![], "tea").sent();
@@ -202,7 +204,8 @@ fn a_commitment_is_what_another_implementation_makes() {
         said,
         Some(PyValue::str(concat!(
             "f2e183ceae809a4de1575e848f26fe63795ca9f9b90ad0ec3a3704c7d7a67979",
-            "a49025e4da13e14470e21b85de88f3ef82afe55716061423b6a339f7367d46fa"
+            "a49025e4da13e14470e21b85de88f3ef82afe55716061423b6a339f7367d46fa",
+            "00000000"
         )))
     );
 }
@@ -217,6 +220,7 @@ fn a_removal_restates_its_text() {
             parents,
             split_from: vec![],
             restates: false,
+            changes: 0,
         };
         let content = PyValue::Dict(vec![
             (PyValue::str("body"), PyValue::str(body)),
@@ -247,6 +251,7 @@ fn a_removal_restates_its_text() {
         parents: vec![id(4), id(5)],
         split_from: vec![],
         restates: false,
+        changes: 0,
     };
     let rows = vec![
         first,
@@ -288,6 +293,7 @@ fn a_merge_is_signed_without_a_text_and_an_edit_never() {
         parents: vec![id(2), id(3)],
         split_from: vec![],
         restates: false,
+        changes: 0,
     };
     let text = salt(1).commit(&content("tea"));
     assert!(Row::signed(&key(1), &id(100), merged.clone(), None).is_ok());
@@ -297,6 +303,7 @@ fn a_merge_is_signed_without_a_text_and_an_edit_never() {
         parents: vec![],
         split_from: vec![],
         restates: false,
+        changes: 0,
     };
     assert!(Row::signed(&key(1), &id(100), first, None).is_err());
 }
