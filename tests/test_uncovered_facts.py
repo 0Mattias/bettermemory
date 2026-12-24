@@ -127,7 +127,7 @@ async def test_a_removal_names_the_fact_it_uncovers_and_no_brief_gives_it(
     assert [(row["id"], row["text"]) for row in res["uncovered"]] == [(old, OLD)]
     assert "held" not in res
     assert f'memory_remove(id="{old}")' in res["hint"]
-    assert f'memory_admin(action="restore", id="{old}")' in res["hint"]
+    assert f'memory_update(id="{old}", content=' in res["hint"]
     assert _brief(h, "after") == (kept,)
     assert h.store.log_verify()["status"] == "ok"
 
@@ -240,7 +240,7 @@ async def test_any_other_change_leaves_it_out_and_says_so(
     res = await _tool(h, "memory_update", id=old, **edit)
     assert res["status"] == "committed", res
     assert [row["id"] for row in res["uncovered"]] == [old]
-    assert f'memory_admin(action="restore", id="{old}")' in res["hint"]
+    assert f'memory_update(id="{old}", content=' in res["hint"]
     assert not _delivered(h, old)
 
 
@@ -320,8 +320,7 @@ def test_a_rollback_puts_back_what_its_writes_replaced(h: Harness) -> None:
 async def test_the_same_statement_written_again_is_stored(h: Harness) -> None:
     old = h.seed(FACTS[0])
     await _remove(h, _replace(h, old, NEW), "forget")
-    page = await h.write(FACTS[0])
-    res = await h.answer(page, FACTS[0], label="restates")
+    res = await h.pre_answer(FACTS[0], labels={old: "restates"})
     assert res["status"] == "committed", res
     assert _brief(h, "again") == (res["id"],)
     assert h.store.load_one(old).corroborations == 0
@@ -339,7 +338,7 @@ async def test_the_rest_of_a_forgotten_memory_is_written_anew(
     new = _replace(h, old, rest.format("Elena") + " Elena's number is on the fridge.")
     await _remove(h, new, "forget")
     text = rest.format("Elena")
-    res = await h.answer(await h.write(text), text, label=label)
+    res = await h.pre_answer(text, labels={old: label})
     assert res["status"] == "committed" and "conflicts_filed" not in res, res
     assert list(h.store.pending_conflict_pairs()) == []
     assert h.store.load_one(old).corroborations == 0
@@ -471,7 +470,7 @@ async def test_the_tombstones_answer_lists_every_held_fact(h: Harness) -> None:
     await _remove(h, _replace(h, old, NEW), "forget")
     res = await _tool(h, "memory_admin", action="tombstones")
     assert res["uncovered_total"] == 1 and res["uncovered"][0]["id"] == old
-    assert 'action="restore"' in res["uncovered_hint"]
+    assert 'memory_update(id="<id>", content=' in res["uncovered_hint"]
 
 
 async def test_the_end_of_a_chain_takes_over_only_what_it_covers(

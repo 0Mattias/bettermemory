@@ -43,7 +43,7 @@ class Session:
         *,
         at: str = "root",
         rule: float | None = None,
-        source: Source = Source.INFERRED,
+        source: Source = Source.EXPLICIT,
         category: Category | None = None,
         scopes: tuple[str, ...] = ("tools",),
         days: float = 0,
@@ -149,7 +149,9 @@ def test_an_unanswered_record_is_a_rule_by_its_words(
     session: Session, body: str, source: Source, rule: bool
 ) -> None:
     session.put(body, source=source)
-    assert session.shown() == {bt.RULES_LABEL if rule else bt.RECENT_LABEL: [body]}
+    said = rule and source is not Source.EXPLICIT
+    line = f"{body} [source: {source.value}]" if said else body
+    assert session.shown() == {bt.RULES_LABEL if rule else bt.RECENT_LABEL: [line]}
 
 
 @pytest.mark.parametrize(
@@ -241,7 +243,7 @@ def test_an_answer_wins_over_the_words(session: Session) -> None:
 def test_a_changed_record_is_read_again(session: Session) -> None:
     """The words are read once per body, so a new body, a new category and
     a new answer each count at the next start."""
-    memory = session.put("The job never retries.")
+    memory = session.put("The job never retries.", source=Source.INFERRED)
     assert list(session.shown()) == [bt.RECENT_LABEL]
     memory = session.store.put_memory(
         memory.model_copy(update={"body": "Ruling: the job never retries."})
@@ -331,10 +333,25 @@ def test_a_rule_that_waits_after_an_outside_call_is_not_shown(session: Session) 
     assert session.shown() == {bt.VALUES_LABEL: ["release: The confirmed status."]}
 
 
-def test_a_synced_rule_is_not_shown(session: Session) -> None:
+def test_a_synced_rule_is_shown_as_the_owners_own(session: Session) -> None:
+    """The store takes a synced record only from a device on its owner's
+    list, so a rule written on one device holds on the others."""
     rule = session.put("Ruling: from another machine.")
     session.store.put_memory(rule, provenance="synced")
-    assert session.start().stdout == ""
+    assert session.shown() == {bt.RULES_LABEL: ["Ruling: from another machine."]}
+
+
+def test_a_rule_that_is_not_the_users_statement_names_its_source(
+    session: Session,
+) -> None:
+    """The header calls the rules the user's. The other lists are context,
+    and carry no source."""
+    session.put("Squash the commits.", rule=0.9, source=Source.INFERRED)
+    session.put("The parser keeps blank rows.", source=Source.INFERRED)
+    assert session.shown() == {
+        bt.RULES_LABEL: ["Squash the commits. [source: inferred]"],
+        bt.RECENT_LABEL: ["The parser keeps blank rows."],
+    }
 
 
 def test_a_repeated_rule_comes_first_and_says_so(session: Session) -> None:
@@ -461,15 +478,16 @@ def test_a_hunch_is_shown_nowhere(session: Session) -> None:
 
 
 def test_lapsed_memories_give_their_places_to_live_ones(session: Session) -> None:
-    session.put("Stale status.", scopes=("key:release",), days=15)
+    guess = Source.INFERRED
+    session.put("Stale status.", scopes=("key:release",), days=15, source=guess)
     session.put(
         "User's own status.", scopes=("key:mine",), days=15, source=Source.EXPLICIT
     )
     for i in range(12):
-        session.put(f"Live fact {i}.", days=80)
+        session.put(f"Live fact {i}.", days=80, source=guess)
     for i in range(6):
-        session.put(f"Lapsed fact {i}.", days=91)
-    used = session.put("Used last week.", days=120)
+        session.put(f"Lapsed fact {i}.", days=91, source=guess)
+    used = session.put("Used last week.", days=120, source=guess)
     session.store.record_event("show", id=used.id, session="x")
     session.put("Ruling: old and in force.", days=900)
     shown = session.shown()

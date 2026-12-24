@@ -442,31 +442,6 @@ def test_every_rule_and_the_eight_newest_notes(world: _World) -> None:
     assert len(result.stdout.splitlines()) == 1 + 1 + 10 + 1 + BRIEF_WORK
 
 
-def test_a_line_names_a_source_that_is_not_the_users_own_words(world: _World) -> None:
-    """A guess of the agent's under `In force:` read as the user's rule,
-    while a search hit on it said `source: inferred`."""
-    said = world.standing(world.fresh("answer in the first sentence"))
-    guess = world.standing(
-        world.fresh("Mika prefers short answers", source=Source.INFERRED)
-    )
-    fixed = world.fresh("the parser keeps blank rows", source=Source.CORRECTION)
-    assert world.brief().stdout.splitlines()[1:] == [
-        "In force:",
-        f"{_line(guess)} [source: inferred]",
-        _line(said),
-        "Recent:",
-        f"{_line(fixed)} [source: user-correction]",
-    ]
-
-
-def test_the_source_comes_after_the_disputed_mark(world: _World) -> None:
-    """The order of a recall pointer's marks."""
-    guess = world.fresh("the deploy window is friday", source=Source.INFERRED)
-    mark = "[disputed: cf-0123456789ab]"
-    text, _ids = render_brief([], [guess], {guess.id: mark})
-    assert text.splitlines()[-1] == f"{_line(guess)} {mark} [source: inferred]"
-
-
 # ---------------------------------------------------------------------------
 # The probe
 # ---------------------------------------------------------------------------
@@ -691,7 +666,7 @@ def test_a_compaction_shows_the_standing_records_again(
 
     assert set(compacted.ids) == {rule.id, newer.id}
     head, label, *lines = compacted.stdout.splitlines()
-    assert (head, label) == (BRIEF_HEADER, "In force:")
+    assert (head, label) == (HEADER, RULES_LABEL)
     assert sorted(lines) == sorted([_line(rule), _line(newer)])
     row = world.briefs()[-1]
     assert (row["source"], row["ids"]) == ("compact", list(compacted.ids))

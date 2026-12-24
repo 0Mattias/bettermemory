@@ -99,9 +99,7 @@ async def test_a_plain_repeat_is_refused_and_credited(h: Harness) -> None:
 async def test_a_choice_that_comes_back_is_stored_and_in_force(h: Harness) -> None:
     dark = _seed(h, DARK)
     light = _seed(h, LIGHT, replaces=dark)
-    page = await h.write(DARK)
-    assert {e["id"] for e in page["review"]["related"]} == {dark, light}
-    res = await h.answer(page, DARK, labels={dark: "restates", light: "update"})
+    res = await h.pre_answer(DARK, labels={dark: "restates", light: "update"})
     assert res["status"] == "committed", res
     now = in_force(h.store, [dark, light, res["id"]], EVERY_RECORD)
     assert {entry.id for entry in now.values()} == {res["id"]}
@@ -114,9 +112,8 @@ async def test_restating_a_replaced_memory_alone_refuses_nothing(
 ) -> None:
     dark = _seed(h, "The kettle app is dark, by the owner's choice.")
     light = _seed(h, LIGHT, replaces=dark)
-    page = await h.write(DARK)
     labels = {dark: "restates", light: "restates" if current else "unrelated"}
-    res = await h.answer(page, DARK, labels=labels)
+    res = await h.pre_answer(DARK, labels=labels)
     if current:
         assert res["status"] == "duplicate" and res["corroborations"] == 1
         assert [m["id"] for m in res["matches"]] == [light]
@@ -142,11 +139,7 @@ async def test_going_back_works_as_the_reply_of_an_update_says(
         res = await h.write(dark_text, supersedes=[light])
         assert res["status"] == "previously_removed"
         return
-    page = await h.write(dark_text, supersedes=[light])
-    assert page["status"] == "review", page
-    res = await h.write(
-        dark_text, supersedes=[light], review=h.answers(page, label="update")
-    )
+    res = await h.write(dark_text, supersedes=[light])
     assert res["status"] == "committed", res
     assert in_force(h.store, [dark, light], EVERY_RECORD)[light].id == res["id"]
     again = await h.write(dark_text, supersedes=[light])
@@ -188,10 +181,7 @@ async def test_a_removed_and_replaced_memory_names_the_way_back(h: Harness) -> N
     restored = await _tool(h, "memory_admin", action="restore", id=dark)
     assert restored["superseded_by"] == [light]
 
-    page = await h.write(DARK, force=True, supersedes=[light])
-    res = await h.write(
-        DARK, force=True, supersedes=[light], review=h.answers(page, label="update")
-    )
+    res = await h.write(DARK, force=True, supersedes=[light])
     assert res["status"] == "committed", res
     assert in_force(h.store, [light], EVERY_RECORD)[light].id == res["id"]
 
@@ -307,8 +297,7 @@ async def test_another_number_is_no_confirmation_and_force_keeps_both(
     row = h.events("write")[-1]
     assert row["matches"] == [first] and "corroborated_id" not in row
 
-    page = await h.write(RUN_18, force=True)
-    kept = await h.write(RUN_18, force=True, review=h.answers(page))
+    kept = await h.write(RUN_18, force=True)
     assert kept["status"] == "committed"
     assert h.store.load_one(first).body.strip() == RUN_17
 

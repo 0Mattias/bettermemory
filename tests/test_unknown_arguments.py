@@ -11,7 +11,6 @@ from typing import Any, get_args
 
 import pytest
 
-from bettermemory._handlers import ToolHandlers
 from bettermemory.config import Config, StorageConfig
 from bettermemory.handlers._arguments import REFUSE_UNKNOWN
 from bettermemory.handlers.admin import ADMIN_ARGUMENTS, AdminAction
@@ -22,6 +21,7 @@ from bettermemory.session import SessionState
 from bettermemory.store import Store
 
 from ._mcp import call_tool
+from ._unserved import Unserved
 
 
 @pytest.fixture
@@ -35,21 +35,6 @@ async def _refused(server: Any, tool: str, **arguments: Any) -> str:
     with pytest.raises(Exception) as caught:
         await call_tool(server, tool, arguments)
     return str(caught.value)
-
-
-async def test_a_pair_id_is_told_that_the_argument_is_id(
-    server: tuple[Any, Store],
-) -> None:
-    served, _ = server
-    text = await _refused(
-        served,
-        "memory_admin",
-        action="conflicts",
-        pair_id="abc",
-        verdict="compatible",
-    )
-    assert "has no `pair_id` (did you mean `id`?)" in text
-    assert "it takes `scan`, `id`, `verdict`, `note`" in text
 
 
 async def test_a_verdict_with_no_pair_is_refused(server: tuple[Any, Store]) -> None:
@@ -74,9 +59,7 @@ async def test_a_tool_that_changes_something_refuses_a_name_it_does_not_have(
     calls: dict[str, dict[str, Any]] = {
         "memory_update": {"id": held.id, "scopes": ["other"]},
         "memory_remove": {"id": held.id},
-        "memory_admin": {"action": "rename_scope", "old_scope": "tools"},
     }
-    calls["memory_admin"]["new_scope"] = "other"
     assert set(calls) | {"memory_write"} == REFUSE_UNKNOWN
     for tool, arguments in calls.items():
         text = await _refused(served, tool, **arguments, client_tag="c1")
@@ -94,9 +77,6 @@ async def test_the_other_tools_do_the_call_and_say_what_they_left_out(
     calls: dict[str, dict[str, Any]] = {
         "memory_search": {"query": "gateway port"},
         "memory_show": {"id": held.id},
-        "memory_verify": {"id": held.id, "note": "read the config"},
-        "memory_record_use": {"memory_ids": [held.id], "outcome": "applied"},
-        "episode": {"action": "handoff"},
     }
     names = {tool.name for tool in await served.list_tools()}
     assert set(calls) | REFUSE_UNKNOWN == names
@@ -148,7 +128,6 @@ async def test_an_empty_value_sets_nothing(server: tuple[Any, Store]) -> None:
             "scan": False,
             "scopes": [],
             "note": "",
-            "pair_id": None,
         },
     )
     assert out["pending"] == []
@@ -173,7 +152,7 @@ async def test_every_other_argument_sent_empty_changes_nothing(
 ) -> None:
     """The answer or the refusal is the one of the call without them."""
     served, _ = server
-    parameters = inspect.signature(getattr(ToolHandlers, tool)).parameters
+    parameters = inspect.signature(getattr(Unserved, tool)).parameters
     blank = {
         name: ""
         for name, parameter in parameters.items()
@@ -219,6 +198,6 @@ def test_the_table_covers_every_action_and_every_argument(
     """An action missing from the table would check nothing, and an argument
     no action lists could never be given."""
     assert set(table) == set(get_args(actions))
-    served = set(inspect.signature(getattr(ToolHandlers, tool)).parameters)
+    served = set(inspect.signature(getattr(Unserved, tool)).parameters)
     listed = {name for takes in table.values() for name in takes}
     assert listed == served - {"self", "action", "ctx"}

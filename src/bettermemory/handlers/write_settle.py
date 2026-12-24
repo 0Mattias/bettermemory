@@ -436,9 +436,7 @@ def read_alike(
     near = [i for i in ids if i not in foreign and i not in set(replaces)]
     view = in_sight(deps.store, caller)
     live = in_force_among(deps.store, near, view)
-    report = _seen_report(deps, body, (), view)
-    valued = {m.memory_id for m in (*report.conflicts, *report.supersedes)}
-    memories = deps.store.get_many(live)
+    memories = deps.store.get_many(live) if live else []
     homes = caller.model.homes(live) if live else {}
     takes_key = [
         memory.id
@@ -451,9 +449,8 @@ def read_alike(
     disputed = [
         memory.id
         for memory in memories
-        if memory.id in valued
+        if states_another_value(body, memory)
         or opposing_clause(body, memory.body) is not None
-        or states_another_value(body, memory)
     ]
     rules: list[str] = []
     if disputed and _standing.asking():
