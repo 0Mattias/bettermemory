@@ -323,6 +323,7 @@ async def test_a_reviewed_update_answer_links_a_fact_and_names_it_for_a_hunch(
     assert [row["id"] for row in as_fact["supersedes"]] == [fact["id"]]
 
     await _call(server, "memory_remove", id=as_fact["id"], reason="the control")
+    await _call(server, "memory_update", id=fact["id"], content=FACT, standing=0.0)
     as_hunch = await _reviewed(server, MOVED, "update", category="hunch", force=True)
     assert as_hunch["status"] == "committed", as_hunch
     assert "supersedes" not in as_hunch

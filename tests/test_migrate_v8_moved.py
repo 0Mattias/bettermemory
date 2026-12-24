@@ -131,7 +131,7 @@ def test_a_repository_with_no_remote_that_moved_is_named_until_it_is_joined(
     assert first.unfollowed == [Unfollowed(str(v8.work), 2)]
     text = first.render_text()
     assert f"{v8.work}: 2 memories" in text
-    assert "bettermemory project list" in text and "`join_project`" in text
+    assert "bettermemory project list" in text and "bettermemory project merge" in text
 
     v8.open()
     [now] = v8.left()
@@ -327,7 +327,7 @@ def _join(v8: Upgrade, folder: Path, target: str) -> None:
 
 
 def _merge(v8: Upgrade, folder: Path, target: str) -> None:
-    """The agent's ``join_project`` of TARGET in a session in `folder`."""
+    """The merge of TARGET into the project of `folder`, in a session there."""
     with Store.open(v8.file) as store:
         model = Membership(store, v8.identity.id)
         found = model.resolve(_place(v8, folder))
