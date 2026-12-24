@@ -45,12 +45,12 @@ use crate::erasure::{with_field, without_links};
 use crate::handler_checks::{utf8_len, validate_content_size, validate_scope_count};
 use crate::json;
 use crate::pyvalue::{PyStr, PyValue};
-use crate::records::Memory;
+use crate::records::{Memory, Tombstone};
 use crate::sync::content::{self, Outside, Record};
 use crate::sync::device::{DeviceKey, PublicKey};
 use crate::sync::devices::Devices;
 use crate::sync::history::{Fault, History};
-use crate::sync::merge::{asked, is_taken, merge, Side, Split, Whose};
+use crate::sync::merge::{asked, is_taken, merge, Restate, Side, Split, Whose};
 use crate::sync::rows::{apart, Forget, Row, Rows, Salt};
 use crate::unicode;
 
@@ -59,6 +59,10 @@ const SYNCED: &str = "synced";
 
 /// Why a memory a later build wrote here is not changed by this one.
 const NEWER: &str = "a newer bettermemory wrote it on this device; update this device";
+
+/// The reason of a removal that is known to have been made, and not why
+/// ([`Restate::removed`]).
+const REMOVED: &str = "removed on another device";
 
 /// What one link, scope, claim or line costs beside its text.
 const ENTRY_BYTES: usize = 8;
@@ -1002,6 +1006,9 @@ fn label_of(tx: &Transaction<'_>, ours: &Ours) -> Result<String, Stop> {
     Ok(tx.connection().query_row(&sql, [id], |r| r.get(0))?)
 }
 
+/// Each memory that changed, with the versions that are new here.
+type News = Vec<(String, BTreeSet<String>)>;
+
 /// What became of `sent`, and the versions that are new here with it. The
 /// salt of a text is kept only with the text as it was signed.
 fn take(
@@ -1012,14 +1019,13 @@ fn take(
     terms: Terms<'_>,
     brake: &mut Brake,
     losses: &mut Losses,
-) -> Result<(Took, BTreeSet<String>), Stop> {
+) -> Result<(Took, News), Stop> {
     let session = terms.session;
     let id = text(sent.get("memory_id")).ok_or_else(|| refused("it came without its id"))?;
     let Some(theirs) = read(tx, devices, &id, sent, terms, brake, losses)? else {
-        return Ok((Took::Forgotten, BTreeSet::new()));
+        return Ok((Took::Forgotten, Vec::new()));
     };
     let history = theirs.rows.history();
-    let mut new: BTreeSet<String> = history.versions().map(|v| v.id.clone()).collect();
     let their_said = history.said_by(history.head()).to_owned();
     let (ours, old) = match ours(tx, key, &id, session) {
         // Nothing shows that what it says here is this device's own, but it
@@ -1030,19 +1036,38 @@ fn take(
         },
         ours => (ours?, None),
     };
-    let Some(ours) = ours else {
-        let (mut record, outside, old) = (theirs.record, theirs.outside, old.as_ref());
-        if let Some(old) = old {
-            record = with_local(record, old);
-        }
-        let as_signed = write(tx, &id, record, outside.as_ref(), old, SYNCED, session)?;
-        let salt = as_signed.then_some((their_said, theirs.salt));
-        keep_rows(tx, &theirs.rows, &salt.into_iter().collect(), None, session)?;
-        if !as_signed {
-            unlinked_version(tx, key, &id, None, session)?;
-        }
-        return Ok((Took::Stored, new));
-    };
+    if let Some(ours) = ours {
+        return join(tx, key, &id, (ours, theirs), brake, session);
+    }
+    let new = history.versions().map(|v| v.id.clone()).collect();
+    let (mut record, outside, old) = (theirs.record, theirs.outside, old.as_ref());
+    if let Some(old) = old {
+        record = with_local(record, old);
+    }
+    let as_signed = write(tx, &id, record, outside.as_ref(), old, SYNCED, session)?;
+    let salt = as_signed.then_some((their_said, theirs.salt));
+    keep_rows(tx, &theirs.rows, &salt.into_iter().collect(), None, session)?;
+    if !as_signed {
+        unlinked_version(tx, key, &id, None, session)?;
+    }
+    Ok((Took::Stored, vec![(id, new)]))
+}
+
+/// Settle the memory `id` as it stands here with `theirs`, another device's
+/// or what a copy of it would be. Each memory that changed, `id` first, with
+/// the versions that are new here.
+fn join(
+    tx: &mut Transaction<'_>,
+    key: &DeviceKey,
+    id: &str,
+    (ours, theirs): (Ours, Theirs),
+    brake: &mut Brake,
+    session: Option<&str>,
+) -> Result<(Took, News), Stop> {
+    let history = theirs.rows.history();
+    let their_said = history.said_by(history.head()).to_owned();
+    let versions = history.versions().map(|v| v.id.clone());
+    let mut new: BTreeSet<String> = versions.collect();
     new.retain(|version| !ours.rows.history().holds(version));
     // An edit made here got its version just now, so the memory moved on.
     let was = ours.held.kept.as_ref().map(|kept| kept.rows.history());
@@ -1087,6 +1112,7 @@ fn take(
 
     // The copy is written from what stands now, so before it is replaced.
     let mut copies = Vec::new();
+    let mut copies_made = BTreeSet::new();
     if let Some(split) = &merged.split {
         let conn = tx.connection();
         let kept = |id: &str| Ok::<_, Stop>(is_held(conn, id)? || is_forgotten(conn, id)?);
@@ -1094,8 +1120,19 @@ fn take(
             let of = (split.text, &copy);
             copies.push(split_off(tx, key, of, &ours, &theirs, session)?);
         }
+        copies_made.extend(copies.iter().cloned());
         if copies.is_empty() {
             copies.extend(kept_now(tx.connection(), split)?);
+        }
+    }
+    // One that is held has what was done to the text since it was made.
+    let mut news = Vec::new();
+    if let Some(split) = &merged.split {
+        for copy in split.kept_in() {
+            if copy != id && !copies_made.contains(copy) {
+                let sides = (&ours, &theirs);
+                news.extend(hear(tx, key, (split, copy), sides, brake, session)?);
+            }
         }
     }
     let mut as_signed = true;
@@ -1104,7 +1141,7 @@ fn take(
         let taken = with_local(theirs.record.clone(), old);
         as_signed = write(
             tx,
-            &id,
+            id,
             taken,
             theirs.outside.as_ref(),
             Some(old),
@@ -1122,12 +1159,20 @@ fn take(
     }
     keep_rows(tx, &rows, &salts, Some((&ours.rows, &ours.salts)), session)?;
     if !as_signed {
-        unlinked_version(tx, key, &id, None, session)?;
+        unlinked_version(tx, key, id, None, session)?;
+    }
+    if merged.restate != Restate::default() {
+        let loser = match merged.text {
+            Whose::Ours => theirs.outside,
+            Whose::Theirs => ours.held.outside,
+        };
+        new.extend(restate(tx, key, id, merged.restate, loser, session)?);
     }
     for copy in &copies {
-        home_with(tx, copy, &id, session)?;
-        list_pair(tx, &id, copy, session)?;
+        home_with(tx, copy, id, session)?;
+        list_pair(tx, id, copy, session)?;
     }
+    news.insert(0, (id.to_owned(), new));
     let settled = merged.history.head() != ours.rows.history().head()
         && merged.history.head() != theirs.rows.history().head();
     let took = if settled || !copies.is_empty() {
@@ -1137,7 +1182,107 @@ fn take(
     } else {
         Took::Stored
     };
-    Ok((took, new))
+    Ok((took, news))
+}
+
+/// Say of the memory `id` what neither device does ([`Restate`]). The
+/// version that says it.
+fn restate(
+    tx: &mut Transaction<'_>,
+    key: &DeviceKey,
+    id: &str,
+    restate: Restate,
+    outside: Option<Outside>,
+    session: Option<&str>,
+) -> Result<Option<String>, Stop> {
+    let Some(old) = held(tx.connection(), id)? else {
+        return Ok(None);
+    };
+    let old = old.map_err(|why| refused(format!("this device's own versions of it: {why}")))?;
+    let record = match old.record.clone() {
+        Record::Active(memory) if restate.removed => {
+            let dead = Tombstone {
+                fields: memory.fields,
+                removed: tx.wall_now()?,
+                removed_reason: unicode::cps(REMOVED),
+                removed_session: None,
+            };
+            Record::Removed(dead, memory.links)
+        }
+        record => record,
+    };
+    let outside = match restate.outside {
+        true => outside,
+        false => old.outside.clone(),
+    };
+    let label = SYNCED;
+    write(
+        tx,
+        id,
+        record,
+        outside.as_ref(),
+        Some(&old.record),
+        label,
+        session,
+    )?;
+    let made = ours(tx, key, id, session)?;
+    Ok(made.map(|made| made.rows.history().head().to_owned()))
+}
+
+/// The memory `copy` keeps the text of `split`, and was made of what it was
+/// on another device. Settle it with the copy that would be made of it now:
+/// it could have been removed or restored since, or labelled as outside
+/// input. What `copy` has new. Nothing of one that says something else by
+/// now, or that nothing can be said for.
+fn hear(
+    tx: &mut Transaction<'_>,
+    key: &DeviceKey,
+    (split, copy): (&Split, &str),
+    (ours, theirs): (&Ours, &Theirs),
+    brake: &mut Brake,
+    session: Option<&str>,
+) -> Result<News, Stop> {
+    if !is_held(tx.connection(), copy)? {
+        return Ok(Vec::new());
+    }
+    read_versions(tx.connection(), brake, copy, 0)?;
+    let made = split.copy(copy).map_err(refused)?;
+    let (record, outside, rows, salt, content) = match split.text {
+        Whose::Ours => {
+            let said = ours.rows.history().said_by(ours.rows.history().head());
+            let salt = ours.salts.get(said).copied();
+            let (held, rows) = (&ours.held, &ours.rows);
+            (&held.record, &held.outside, rows, salt, &ours.content)
+        }
+        Whose::Theirs => (
+            &theirs.record,
+            &theirs.outside,
+            &theirs.rows,
+            Some(theirs.salt),
+            &theirs.content,
+        ),
+    };
+    let here = match self::ours(tx, key, copy, session) {
+        Err(Stop::Refused(_)) | Ok(None) => return Ok(Vec::new()),
+        here => here?,
+    };
+    let (Some(here), Some(salt)) = (here, salt) else {
+        return Ok(Vec::new());
+    };
+    let history = here.rows.history();
+    let is_later =
+        split.changes() > history.changes() || (outside.is_some() && here.held.outside.is_none());
+    if history.text_id(history.head()) != copy || history.holds(made.head()) || !is_later {
+        return Ok(Vec::new());
+    }
+    let there = Theirs {
+        record: renamed(record.clone(), copy),
+        outside: outside.clone(),
+        rows: rows.split_off(&made, key).map_err(refused)?,
+        salt,
+        content: content.clone(),
+    };
+    Ok(join(tx, key, copy, (here, there), brake, session)?.1)
 }
 
 /// Those of `new` that one message may have taken. A forget has all versions
@@ -1311,7 +1456,7 @@ fn take_one(
     terms: Terms<'_>,
     brake: &mut Brake,
     seen: &Seen,
-) -> Result<(Took, BTreeSet<String>), Stop> {
+) -> Result<(Took, News), Stop> {
     let id = text(sent.get("memory_id")).unwrap_or_default();
     // What came of it is read as well, and that is as long as the message.
     let came = match sent.get("versions") {
@@ -1324,17 +1469,25 @@ fn take_one(
     let before = pending(tx.connection(), brake, &[&id], &stood)?;
     let row = stands(tx.connection(), &id)?;
     let mut losses = Losses::default();
-    let (done, new) = take(tx, devices, key, sent, terms, brake, &mut losses)?;
+    let was_active = paired::is_active(tx.connection(), &id)?;
+    let (done, news) = take(tx, devices, key, sent, terms, brake, &mut losses)?;
+    let new = news.first().map(|(_, new)| new.clone()).unwrap_or_default();
     // What it said when the message came is an earlier text by now.
     let is_written = had && stands(tx.connection(), &id)? != row;
-    if !had && done == Took::Stored {
-        list_pairs(tx, &id, seen.copies_of(&id), terms.session)?;
+    // Only what is in force has a conflict.
+    for (one, _) in &news {
+        let is_new = *one != id || !was_active;
+        if is_new && paired::is_active(tx.connection(), one)? {
+            list_pairs(tx, one, seen.copies_of(one), terms.session)?;
+        }
     }
     // What names a text names one memory's, or a forget of it reaches both.
-    let others = new.iter().filter_map(|v| seen.memory_of.get(v));
-    if let Some(other) = others.into_iter().find(|of| **of != id) {
-        let why = format!("one of its versions is one of the memory {other}");
-        return Err(refused(why));
+    for (one, new) in &news {
+        let mut others = new.iter().filter_map(|v| seen.memory_of.get(v));
+        if let Some(other) = others.find(|of| *of != one) {
+            let why = format!("one of its versions is one of the memory {other}");
+            return Err(refused(why));
+        }
     }
     let gone = moved_on(tx.connection(), &id, &new)?;
     let was = (had, stood.as_slice());
@@ -1389,7 +1542,7 @@ fn take_one(
         }
     }
     brake.charge(&losses).map_err(Stop::Held)?;
-    Ok((done, new))
+    Ok((done, news))
 }
 
 impl WritableStore {
@@ -1517,12 +1670,15 @@ impl WritableStore {
             let had = is_held(tx.connection(), &id)?;
             let done = tx.scope(|tx| take_one(tx, &devices, &key, one, terms, &mut brake, &seen));
             memories.push(match done {
-                Ok((done, new)) => {
+                Ok((done, news)) => {
                     let copies = match &done {
                         Took::Settled { copies } => copies.as_slice(),
                         _ => &[],
                     };
-                    seen.add(tx.connection(), &id, new, copies)?;
+                    for (one, new) in news {
+                        let copies = if one == id { copies } else { &[] };
+                        seen.add(tx.connection(), &one, new, copies)?;
+                    }
                     if done != Took::Forgotten {
                         let is_new = !had;
                         if let Some(why) = projects.home(&mut tx, &id, is_new, terms.session)? {

@@ -1066,10 +1066,15 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
                 None => true,
                 Some(their) if their == head => false,
                 // Where this side knows their version, they are behind.
-                // Where it does not, it asks for theirs first.
-                Some(their) => self
-                    .store
-                    .lend(|store, _| given::knows(store.connection(), id, their))?,
+                // Where it does not, it asks for theirs first. It could have
+                // been refused here: then they have to settle the two.
+                Some(their) => {
+                    let asked = done.asked.contains(&(id.clone(), their.clone()));
+                    asked
+                        || self
+                            .store
+                            .lend(|store, _| given::knows(store.connection(), id, their))?
+                }
             };
             if they_are && !done.sent.contains(&(id.clone(), head.clone())) {
                 behind.push(id.clone());

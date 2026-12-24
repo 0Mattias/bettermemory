@@ -191,6 +191,8 @@ default behaviour moves.
   other is kept beside it as a memory of its own, and `memory_conflicts`
   lists the pair. An edit that lost on another device is kept beside its
   memory here too, whether or not the copy made there ever arrives. A
+  removal or a restore stands on every device until somebody undoes it,
+  also where the memory's text was kept as a copy meanwhile. A
   forgotten memory is refused in every form it can
   arrive in. A failure part of the way, a full disk too, changes nothing.
   This is the native build's alone. (`store::given`, `store::received`)

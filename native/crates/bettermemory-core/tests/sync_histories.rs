@@ -74,6 +74,9 @@ struct Device {
     forgotten: BTreeSet<String>,
     /// The texts this device erased, for the test's own account.
     erased: BTreeSet<String>,
+    /// How often each text was removed or restored, by all this device has
+    /// heard of, kept apart from what the versions say of it.
+    changes: BTreeMap<String, u32>,
 }
 
 /// Two devices are the same by what they hold.
@@ -95,13 +98,35 @@ impl Device {
     fn stamp(&mut self, rng: &mut Rng) {
         for (id, held) in &mut self.memories {
             let now = (held.text.clone(), held.removed);
+            // One that was removed since is that as well.
+            let gone = |history: History, rng: &mut Rng| match now.1 {
+                true => history.restated(&rng.id(), true).expect("removed"),
+                false => history,
+            };
             held.history = Some(match held.history.take() {
-                None => History::started(id, &rng.id()).expect("started"),
+                None => gone(History::started(id, &rng.id()).expect("started"), rng),
                 Some(h) if held.sent == now => h,
-                Some(h) if held.sent.0 == now.0 => h.restated(&rng.id()).expect("restated"),
-                Some(h) => h.edited(&rng.id()).expect("edited"),
+                Some(h) if held.sent.0 == now.0 => h.restated(&rng.id(), now.1).expect("restated"),
+                Some(h) => gone(h.edited(&rng.id()).expect("edited"), rng),
             });
+            let changes = self.changes.entry(held.text.clone()).or_default();
+            if held.sent.0 != now.0 || held.sent.1 != now.1 {
+                *changes += u32::from((*changes % 2 == 1) != held.removed);
+            }
             held.sent = now;
+        }
+    }
+
+    fn doubled(&self) -> BTreeSet<String> {
+        let mut seen = BTreeSet::new();
+        let texts = self.memories.values().map(|held| held.text.clone());
+        texts.filter(|text| !seen.insert(text.clone())).collect()
+    }
+
+    fn hear(&mut self, known: &BTreeMap<String, u32>) {
+        for (text, changes) in known {
+            let own = self.changes.entry(text.clone()).or_default();
+            *own = (*own).max(*changes);
         }
     }
 
@@ -124,16 +149,19 @@ impl Device {
         }
     }
 
-    fn take(&mut self, id: &str, merged: &Merged, ours: &Held, theirs: &Held) {
+    fn take(&mut self, id: &str, merged: &Merged, ours: &Held, theirs: &Held, rng: &mut Rng) {
         let from = |whose| match whose {
             Whose::Ours => ours,
             Whose::Theirs => theirs,
         };
         let stands = from(merged.text);
-        self.memories.insert(
-            id.to_owned(),
-            Held::new(Some(merged.history.clone()), &stands.text, stands.removed),
-        );
+        let (mut history, mut removed) = (merged.history.clone(), stands.removed);
+        if merged.restate.removed {
+            removed = true;
+            history = history.restated(&rng.id(), true).expect("restated");
+        }
+        let stands = Held::new(Some(history), &stands.text, removed);
+        self.memories.insert(id.to_owned(), stands);
         let Some(split) = &merged.split else { return };
         let kept = |id: &str| {
             Ok::<_, Fault>(self.memories.contains_key(id) || self.forgotten.contains(id))
@@ -147,6 +175,23 @@ impl Device {
                 .memories
                 .insert(key, Held::new(Some(copy), &kept.text, kept.removed));
             assert!(old.is_none());
+        }
+        // One that is held hears what was done to the text since.
+        for id in split.kept_in() {
+            let Some(held) = self.memories.get(id).cloned() else {
+                continue;
+            };
+            let history = held.side().history;
+            let copy = split.copy(id).expect("a copy");
+            let of = from(split.text);
+            if history.text_id(history.head()) == id && split.changes() > history.changes() {
+                let there = Held::new(Some(copy), &of.text, of.removed);
+                assert_eq!(held.text, there.text);
+                let merged = merge(&held.side(), &there.side(), &self.forgotten);
+                let merged = merged.expect("settled");
+                assert_eq!(merged.split, None);
+                self.take(id, &merged, &held, &there, rng);
+            }
         }
     }
 }
@@ -162,8 +207,17 @@ fn sync(a: &mut Device, b: &mut Device, rng: &mut Rng) -> Result<(), Fault> {
             device.erase();
         }
     }
-    // Twice: what the first pass split off may be held by both already.
-    for _ in 0..2 {
+    for device in [&mut *a, &mut *b] {
+        let is_kept = |held: &Held| held.history.is_some();
+        assert!(device.memories.values().all(is_kept));
+    }
+    let known = [&*a, &*b].map(|device| device.changes.clone());
+    for (device, known) in [(&mut *a, &known[1]), (&mut *b, &known[0])] {
+        device.hear(known);
+    }
+    // Again: what the first pass split off may be held by both already, and
+    // each may have said what the other had not.
+    for _ in 0..4 {
         let ids: BTreeSet<String> = a
             .memories
             .keys()
@@ -175,8 +229,8 @@ fn sync(a: &mut Device, b: &mut Device, rng: &mut Rng) -> Result<(), Fault> {
                 (Some(ours), Some(theirs)) => {
                     let here = merge(&ours.side(), &theirs.side(), &a.forgotten)?;
                     let there = merge(&theirs.side(), &ours.side(), &b.forgotten)?;
-                    a.take(&id, &here, &ours, &theirs);
-                    b.take(&id, &there, &theirs, &ours);
+                    a.take(&id, &here, &ours, &theirs, rng);
+                    b.take(&id, &there, &theirs, &ours, rng);
                 }
                 (Some(held), None) => drop(b.memories.insert(id, held)),
                 (None, Some(held)) => drop(a.memories.insert(id, held)),
@@ -201,7 +255,7 @@ fn part(from: &mut Device, to: &mut Device, rng: &mut Rng) -> Result<(), Fault> 
         match to.memories.get(id).cloned() {
             Some(ours) => {
                 let merged = merge(&ours.side(), &theirs.side(), &to.forgotten)?;
-                to.take(id, &merged, &ours, theirs);
+                to.take(id, &merged, &ours, theirs, rng);
             }
             None => drop(to.memories.insert(id.clone(), theirs.clone())),
         }
@@ -217,6 +271,17 @@ enum Meet {
     Any,
 }
 
+/// What else happens.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum How {
+    /// Some of what is sent does not arrive.
+    Parts,
+    /// The same, and a device is put back to its backup.
+    Backups,
+    /// Neither, and a text is removed and restored more often.
+    States,
+}
+
 struct Told {
     devices: Vec<Device>,
     /// Texts somebody replaced, or removed for good.
@@ -226,10 +291,12 @@ struct Told {
     /// The ids a user forgot by hand.
     forgot: BTreeSet<String>,
     splits: usize,
+    /// Texts two memories had at once.
+    doubled: BTreeSet<String>,
 }
 
 /// One random history, then everybody through device 1 until all agree.
-fn tell(seed: u64, meet: Meet, restores: bool, steps: usize) -> Result<Told, Fault> {
+fn tell(seed: u64, meet: Meet, how: How, steps: usize) -> Result<Told, Fault> {
     let rng = &mut Rng(seed);
     let mut devices = vec![Device::default(); 4];
     let mut backups: Vec<Option<Device>> = vec![None; 4];
@@ -239,12 +306,14 @@ fn tell(seed: u64, meet: Meet, restores: bool, steps: usize) -> Result<Told, Fau
         written: BTreeMap::new(),
         forgot: BTreeSet::new(),
         splits: 0,
+        doubled: BTreeSet::new(),
     };
     let mut count = 0;
     for _ in 0..steps {
         let at = rng.below(4);
         let ids: Vec<String> = devices[at].memories.keys().cloned().collect();
-        match rng.below(100) {
+        let roll = rng.below(100);
+        match roll {
             0..=19 => {
                 count += 1;
                 let (id, text) = (rng.id(), format!("t{count}"));
@@ -269,7 +338,7 @@ fn tell(seed: u64, meet: Meet, restores: bool, steps: usize) -> Result<Told, Fau
                         .insert(std::mem::replace(&mut held.text, text));
                 }
             }
-            48..=55 => {
+            48..=55 | 65..=74 if how == How::States || roll < 56 => {
                 let Some(id) = rng.pick(&ids) else { continue };
                 let held = devices[at].memories.get_mut(&id).expect("held");
                 held.removed = !held.removed;
@@ -290,8 +359,8 @@ fn tell(seed: u64, meet: Meet, restores: bool, steps: usize) -> Result<Told, Fau
                     assert_eq!(stays, *other != id && !copy, "seed {seed}: {other}");
                 }
             }
-            62..=64 if restores => backups[at] = Some(devices[at].clone()),
-            65..=67 if restores => {
+            62..=64 if how == How::Backups => backups[at] = Some(devices[at].clone()),
+            65..=67 if how == How::Backups => {
                 if let Some(old) = &backups[at] {
                     devices[at] = old.clone();
                 }
@@ -300,7 +369,7 @@ fn tell(seed: u64, meet: Meet, restores: bool, steps: usize) -> Result<Told, Fau
                 let with = if meet == Meet::Hub { 1 } else { rng.below(4) };
                 if with != at {
                     let had = [at, with].map(|one| (one, devices[one].texts()));
-                    if rng.below(3) == 0 {
+                    if how != How::States && rng.below(3) == 0 {
                         let mut from = devices[at].clone();
                         part(&mut from, &mut devices[with], rng)?;
                         devices[at] = from;
@@ -308,6 +377,7 @@ fn tell(seed: u64, meet: Meet, restores: bool, steps: usize) -> Result<Told, Fau
                         let (low, high) = (at.min(with), at.max(with));
                         let (left, right) = devices.split_at_mut(high);
                         sync(&mut left[low], &mut right[0], rng)?;
+                        told.doubled.extend(devices[at].doubled());
                     }
                     for (one, had) in had {
                         for text in had.difference(&devices[one].texts()) {
@@ -369,7 +439,7 @@ fn devices_that_meet_in_any_order_end_up_the_same_and_lose_nothing() {
     let mut forgot = 0;
     for meet in [Meet::Hub, Meet::Any] {
         for seed in 0..histories() {
-            let told = tell(seed, meet, false, 60).expect("no fault");
+            let told = tell(seed, meet, How::Parts, 60).expect("no fault");
             check_ends(&told, seed);
             let end = &told.devices[0];
             assert!(told.forgot.is_subset(&end.forgotten), "seed {seed}");
@@ -400,8 +470,48 @@ fn devices_that_meet_in_any_order_end_up_the_same_and_lose_nothing() {
 fn a_restored_backup_brings_nothing_forgotten_back() {
     for meet in [Meet::Hub, Meet::Any] {
         for seed in 0..histories() {
-            let told = tell(seed, meet, true, 60).expect("no fault");
+            let told = tell(seed, meet, How::Backups, 60).expect("no fault");
             check_ends(&told, seed);
         }
     }
+}
+
+/// What was done last to a text stands, a removal or a restore, whatever
+/// became of its memory meanwhile: replaced on another device, kept as a copy,
+/// or settled by two others. Of what two devices did apart, that of the one
+/// which had heard of more.
+#[test]
+fn what_was_done_last_to_a_text_stands() {
+    let (mut removed, mut restored, mut doubled) = (0, 0, 0);
+    for meet in [Meet::Hub, Meet::Any] {
+        for seed in 0..histories() {
+            let told = tell(seed, meet, How::States, 80).expect("no fault");
+            check_ends(&told, seed);
+            let end = &told.devices[0];
+            let mut twice = told.doubled.clone();
+            twice.extend(end.doubled());
+            for (id, held) in &end.memories {
+                if held.text.starts_with("same") {
+                    continue;
+                }
+                if twice.contains(&held.text) {
+                    doubled += 1;
+                    continue;
+                }
+                let changes = end.changes[&held.text];
+                assert_eq!(
+                    held.removed,
+                    changes % 2 == 1,
+                    "seed {seed}: {id} says {} ({changes})",
+                    held.text
+                );
+                removed += usize::from(held.removed);
+                restored += usize::from(!held.removed && changes > 0);
+            }
+        }
+    }
+    assert!(
+        removed > 100 && restored > 100 && doubled < removed / 4,
+        "{removed} removed, {restored} restored, {doubled} twice"
+    );
 }

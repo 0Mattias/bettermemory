@@ -10,6 +10,8 @@
 //!   asked by itself. Another edit that said the same is no reason to let
 //!   one go: its copy may say something else by now, or say so on another
 //!   device;
+//! - how often the words were removed or restored ([`Words::changes`]), and
+//!   whether two versions stand at the same ones ([`Words::are_same`]);
 //! - whether the words were forgotten ([`Words::are_forgotten`]). There the
 //!   other edits do count, but not one that this text was made after: words
 //!   that somebody writes again are new.
@@ -162,6 +164,22 @@ impl<'a> Words<'a> {
         };
         let start: Vec<&str> = edits.iter().flat_map(|edit| parents(edit)).collect();
         self.walk(start, |at, _| parents(at))
+    }
+
+    /// Do two versions stand at words that one edit said?
+    pub fn are_same(&self, one: &'a str, other: &'a str) -> bool {
+        !self.said(one).is_disjoint(&self.said(other))
+    }
+
+    /// How often the words `version` stands at were removed or restored, by
+    /// the version that knows of most of it.
+    pub fn changes(&self, version: &'a str) -> u32 {
+        let passed_on = self.passed_on(self.said(version));
+        let changes = passed_on
+            .iter()
+            .filter_map(|id| self.versions.get(id))
+            .map(|version| version.changes);
+        changes.max().unwrap_or(0)
     }
 
     /// Those of [`Words::said`] that can lose. Not one that another of them

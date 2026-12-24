@@ -29,6 +29,7 @@ use std::fmt;
 
 use sha2::{Digest, Sha256};
 
+use super::words::Words;
 use crate::machine::CROCKFORD;
 use crate::records::is_valid_ulid;
 use crate::unicode;
@@ -89,6 +90,10 @@ pub struct Version {
     /// memory. Not said by the row itself, but by the two rows' commitments
     /// or by its id ([`super::rows::Rows::of`]).
     pub restates: bool,
+    /// How often its text was removed or restored, all in all, which its row
+    /// says ([`super::rows::Commitment`]). None of a merge, which has no row
+    /// of its own that says anything.
+    pub changes: u32,
 }
 
 /// An id as records have them, from 16 bytes.
@@ -164,16 +169,19 @@ impl History {
             parents: Vec::new(),
             split_from: Vec::new(),
             restates: false,
+            changes: 0,
         };
         History::of(memory_id, [first])
     }
 
     /// The history a split starts: `memory_id` is the edit whose text is
-    /// kept, `version` the one that says it, and `split_from` the memories
-    /// it came from, the oldest first.
+    /// kept, `version` the one that says it and that it was removed or
+    /// restored `changes` times, and `split_from` the memories it came from,
+    /// the oldest first.
     pub fn split(
         memory_id: &str,
         version: &str,
+        changes: u32,
         split_from: Vec<String>,
     ) -> Result<History, Fault> {
         let first = Version {
@@ -181,6 +189,7 @@ impl History {
             parents: Vec::new(),
             split_from,
             restates: false,
+            changes,
         };
         History::of(memory_id, [first])
     }
@@ -287,6 +296,10 @@ impl History {
         self.versions.values()
     }
 
+    pub fn version(&self, id: &str) -> Option<&Version> {
+        self.versions.get(id)
+    }
+
     /// The memories this one's text came from, the oldest first: empty but
     /// for a split.
     pub fn split_from(&self) -> &[String] {
@@ -386,15 +399,27 @@ impl History {
 
     /// The history with an edit made at its head, under the drawn `id`.
     pub fn edited(&self, id: &str) -> Result<History, Fault> {
-        self.next(id, false)
+        self.next(id, false, 0)
     }
 
-    /// The history with a removal or a restore made at its head.
-    pub fn restated(&self, id: &str) -> Result<History, Fault> {
-        self.next(id, true)
+    /// The history with its head's text said again, `is_removed` or not.
+    pub fn restated(&self, id: &str, is_removed: bool) -> Result<History, Fault> {
+        self.next(id, true, self.changes_to(is_removed))
     }
 
-    fn next(&self, id: &str, restates: bool) -> Result<History, Fault> {
+    /// How often the head's text was removed or restored
+    /// ([`Words::changes`]).
+    pub fn changes(&self) -> u32 {
+        Words::of(&[self]).changes(self.head())
+    }
+
+    /// The same once it `is_removed` or is not.
+    pub fn changes_to(&self, is_removed: bool) -> u32 {
+        let changes = self.changes();
+        changes.saturating_add(u32::from((changes % 2 == 1) != is_removed))
+    }
+
+    fn next(&self, id: &str, restates: bool, changes: u32) -> Result<History, Fault> {
         if self.versions.contains_key(id) {
             return Err(Fault::TwoUnderOneId(id.to_owned()));
         }
@@ -403,6 +428,7 @@ impl History {
             parents: vec![self.head().to_owned()],
             split_from: Vec::new(),
             restates,
+            changes,
         };
         self.with([edit])
     }

@@ -90,6 +90,7 @@ fn version(id: &str, parents: &[&str]) -> Version {
         parents: parents.iter().map(|p| (*p).to_owned()).collect(),
         split_from: Vec::new(),
         restates: false,
+        changes: 0,
     }
 }
 
@@ -169,7 +170,7 @@ fn a_text_that_lost_elsewhere_is_kept() {
             assert_eq!(both(&side(known, 9), &side(theirs, text)).split, None);
         }
     }
-    let removed = lost.restated(&id(31)).expect("restated");
+    let removed = lost.restated(&id(31), true).expect("restated");
     let kept = both(&gone(&removed, 2), &side(&later, 3)).split;
     let kept = kept.expect("a copy");
     assert_eq!(copy_of(&kept).memory_id(), split.memory_id());
@@ -514,6 +515,7 @@ fn many_losses_of_many_edits_do_not_take_long() {
         if n >= 600 {
             other = Version {
                 restates: true,
+                changes: 0,
                 ..version(&other.id, &[&head])
             };
         }
@@ -573,8 +575,8 @@ fn a_copy_is_named_after_what_it_keeps() {
     let same = |a: &History, b: &History| both(&side(a, 7), &side(b, 7)).history;
     let first = same(&texts[0], &texts[1]);
     let three = same(&first, &texts[2]);
-    let labelled = texts[0].restated(&id(40)).expect("restated");
-    let later = first.restated(&id(41)).expect("restated");
+    let labelled = texts[0].restated(&id(40), false).expect("restated");
+    let later = first.restated(&id(41), false).expect("restated");
     for (words, name) in [
         (&texts[0], id(20)),
         (&labelled, id(20)),
@@ -657,11 +659,11 @@ fn an_edit_beats_an_undoable_removal() {
     let old = started(10);
     for n in 20..40 {
         let edit = old.edited(&id(n)).expect("edited");
-        let removal = old.restated(&id(n + 100)).expect("removed");
+        let removal = old.restated(&id(n + 100), true).expect("removed");
         let merged = both(&side(&edit, 1), &gone(&removal, 2));
         assert_eq!((merged.text, merged.split), (Whose::Ours, None));
         // Nor is it when it was restored since, or removed again.
-        let restored = removal.restated(&id(n + 200)).expect("restored");
+        let restored = removal.restated(&id(n + 200), false).expect("restored");
         let merged = both(&side(&edit, 1), &side(&restored, 2));
         assert_eq!((merged.text, merged.split), (Whose::Ours, None));
     }
@@ -673,7 +675,7 @@ fn an_edit_beats_an_undoable_removal() {
 fn a_text_that_was_removed_unseen_is_kept_once() {
     let old = started(10);
     let ours = old.edited(&id(20)).expect("edited");
-    let removed = ours.restated(&id(21)).expect("removed");
+    let removed = ours.restated(&id(21), true).expect("removed");
     let theirs = old.edited(&id(22)).expect("edited");
     let merged = both(&side(&theirs, 1), &gone(&removed, 2));
     assert_eq!(merged.text, Whose::Ours);
@@ -702,8 +704,8 @@ fn a_text_that_was_removed_unseen_is_kept_once() {
 #[test]
 fn two_removals_leave_no_copy() {
     let old = started(10);
-    let a = old.restated(&id(20)).expect("removed");
-    let b = old.restated(&id(21)).expect("removed");
+    let a = old.restated(&id(20), true).expect("removed");
+    let b = old.restated(&id(21), true).expect("removed");
     let merged = both(&gone(&a, 1), &gone(&b, 1));
     assert_eq!(merged.split, None);
     assert_eq!(merged.history.text_of(merged.history.head()), id(10));
@@ -769,7 +771,7 @@ fn a_forgotten_text_is_not_kept_again() {
         let merged = both_after(&side(&forgotten, 1), &side(&other, 2), &ids);
         assert_eq!((merged.text, merged.split), (Whose::Theirs, None));
         // Removed on the other side, too: a removal can be undone.
-        let removed = other.restated(&id(n + 100)).expect("removed");
+        let removed = other.restated(&id(n + 100), true).expect("removed");
         let merged = both_after(&side(&forgotten, 1), &gone(&removed, 2), &ids);
         assert_eq!((merged.text, merged.split), (Whose::Theirs, None));
         let merged = both_after(&side(&since, 1), &side(&other, 2), &ids);
@@ -781,21 +783,25 @@ fn a_forgotten_text_is_not_kept_again() {
     }
 }
 
-/// A memory removed on one device, while another only labelled it, restored
-/// it or took a link out, stays removed: nothing else was done to its text.
+/// A memory removed on one device, while another only labelled it or took a
+/// link out, stays removed: nothing else was done to its text.
 #[test]
 fn a_removal_beats_what_leaves_the_text_alone() {
     let old = started(10);
     for n in 20..40 {
-        let removed = old.restated(&id(n)).expect("removed");
-        let labelled = old.restated(&id(n + 100)).expect("labelled");
+        let removed = old.restated(&id(n), true).expect("removed");
+        let labelled = old.restated(&id(n + 100), false).expect("labelled");
         for text in [1, 2] {
             let merged = both(&gone(&removed, 1), &side(&labelled, text));
             assert_eq!((merged.text, merged.split), (Whose::Ours, None));
         }
         // Two stores that had it before they were paired.
-        let apart = started(n + 200);
-        let merged = both(&gone(&old, 1), &side(&apart, 1));
+        let first = Version {
+            changes: 1,
+            ..version(&id(n + 200), &[])
+        };
+        let apart = History::of(&id(MEMORY), [first]).expect("a history");
+        let merged = both(&gone(&apart, 1), &side(&old, 1));
         assert_eq!((merged.text, merged.split), (Whose::Ours, None));
     }
 }

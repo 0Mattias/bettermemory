@@ -1015,12 +1015,15 @@ fn conflicts_of(conn: &Connection, id: &str) -> Result<Vec<PyValue>, RecordWrite
     Ok(out)
 }
 
+/// Is the memory `id` held, and not removed?
+pub(super) fn is_active(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
+    conn.prepare_cached("SELECT 1 FROM memories WHERE id = ?")?
+        .exists([id])
+}
+
 /// What a conflict quotes of the memory `id`; None unless it is in force.
 pub(super) fn summary_of(conn: &Connection, id: &str) -> Result<Option<PyStr>, RecordWriteError> {
-    let active = conn
-        .prepare_cached("SELECT 1 FROM memories WHERE id = ?")?
-        .exists([id])?;
-    if !active {
+    if !is_active(conn, id)? {
         return Ok(None);
     }
     let memory = super::record_reads::get_memory(conn, id).map_err(|e| read_failed(&e))?;

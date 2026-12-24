@@ -379,6 +379,7 @@ fn a_memory_said_to_be_a_copy_counts() {
                 parents: Vec::new(),
                 split_from: vec![m(999)],
                 restates: false,
+                changes: 0,
             };
             let commitment = salt.commit(&PyValue::Dict(Vec::new())).expect("commits");
             let row = Row::signed(key, &m(n), version, Some(commitment)).expect("signed");

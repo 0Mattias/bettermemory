@@ -14534,8 +14534,8 @@ store, no network and no clock.
   (`agree_id`), by which every device sees that no text lost there. The
   derived ids are part of the format.
 - `merge` gives both devices one history and one text. Where one side was
-  made knowing the other, it stands. Of one text, removed on one side, the
-  removal stands, since nothing else was done to it, and a label of outside
+  made knowing the other, it stands. Of one text, the side stands that was
+  removed or restored more often, and a label of outside
   input on one side stands too. Of two texts, one that
   was forgotten loses, then one that is removed; otherwise a hash of the
   version ids decides. The text that loses becomes a memory of its own
@@ -14554,6 +14554,25 @@ store, no network and no clock.
 - Words are forgotten under every edit that said them, by the merges that
   say so (`Words::are_forgotten`). Words that were written again, knowing
   the forgotten ones, are new, and stay.
+- Every version says how often its text was removed or restored, all in all
+  (`Version::changes`): even while it is active, odd while it is removed.
+  Each removal or restore adds one to the most that its device has heard of
+  (`Words::changes`), over all edits that said the words. So one that was
+  made knowing another has the higher number and stands, on whatever way the
+  two meet: over a third device, or after a forget gave the memory a version
+  of its own on each. Of two made apart the one stands whose device had
+  heard of more; with the same number both did the same. An edit starts at
+  0 again, or at 1 where it was removed before it was sent.
+- A text can lose on one device while it is removed or restored on another.
+  The copy that the first keeps has not heard of that. Whoever has both
+  settles that copy with the one it would make itself (`Split::copy`), by the
+  same rules. And where both texts were removed, each while it lost
+  somewhere, the memory is removed (`Restate`).
+- A text that somebody replaced stays where it was kept as a copy before
+  that was known, as it was then. Two pairs of devices that settle the same
+  two edits apart can each keep another one at the memory, and one text is
+  then two memories. A removal is of the one it was asked for. Both are left for the owner to clean up, because the
+  copies are listed as conflicts, and to take one away could lose an edit.
 - A removal, a restore and a change of the outside-input label *restate*
   their parent: each is a version, and no text of its own. An edit made
   knowing what was removed therefore leaves no copy of it. That a version
@@ -14594,7 +14613,7 @@ on the owner's list can write any text it likes.
 
 | test | what | class |
 | --- | --- | --- |
-| `sync_histories` | random histories of four devices that write, edit, remove, restore and forget apart and sync two at a time, through one hub or any two: equal after every sync and at the end, no text lost that nobody replaced or forgot, no memory taken that nobody forgot, nothing forgotten held once all have met, old backups put back included. `BM_SYNC_HISTORIES` sets how many (250) | i |
+| `sync_histories` | random histories of four devices that write, edit, remove, restore and forget apart and sync two at a time, through one hub or any two: equal after every sync and at the end, no text lost that nobody replaced or forgot, no memory taken that nobody forgot, nothing forgotten held once all have met, old backups put back included; and every text removed or not as the last change to it says, by an account that the test keeps without the versions. `BM_SYNC_HISTORIES` sets how many (250) | i |
 | `sync_same_words` | two to five devices that type the same three to five words again and again, with labels, removals, forgets of copies and parts that never arrive: no edit's words go from a device but where they were replaced or forgotten, or the copy that kept them was changed, and not where that was before the edit was made | i |
 | `sync_merge_kills` | each rule on its own, the same from both sides, and each refusal | i |
 
@@ -14650,7 +14669,11 @@ device that made it, and the rows of one memory beside its history.
   passes a version on cannot put another text under it, and a row whose
   text is gone gives nobody a way to test a guess.
 - The commitment is two HMACs under the one salt, 128 hex digits: of the
-  text, and of its state (removed or not, labelled or not). A version that
+  text, and of its state (removed or not, labelled or not). Eight more hold
+  in the clear how often the text was removed or restored. `Rows::of`
+  refuses a number that no device comes to: less than its parent's, more
+  than there are versions for it, or, with the text, one that says removed of
+  a text that is not. A version that
   changes only the state keeps the salt, so its text half equals its
   parent's, which is how a removal is told from an edit. An edit draws a
   new salt.
@@ -14677,8 +14700,11 @@ Assumed, for the audit:
   version, and it can edit any memory it may see; it cannot do either in
   another device's name.
 - Two rows with one text half say that the text did not change between
-  them, for example that it was removed and restored. That is all a row
-  without its salt says of a text.
+  them. A row also says whether the memory was removed, and how often. That
+  is all a row without its salt says of a text.
+- A listed device can say that a text was removed or restored more often
+  than it was, by one for each version it adds. Then its own word on that
+  stands, as it does where it removes the memory last.
 
 | test | what | class |
 | --- | --- | --- |
@@ -14848,7 +14874,8 @@ The exchange (below) calls them.
   what arrives never replaces it unseen.
 - Of two edits made apart, one stands and the other becomes a memory of
   its own in the same project. The pair is listed in `memory_conflicts`
-  with the method `sync` while both are in force.
+  with the method `sync` while both are in force, also where one of them is
+  restored later by what arrives.
 - Where another device settled them, and a text of this device lost, the
   versions that arrive say so. This store then makes the copy itself, if it
   has none and nobody forgot it, as the same memory that the other device
@@ -14891,8 +14918,7 @@ Assumed, for the audit:
 - A listed device can say of two texts that they were the same words
   (`agree_id`), and a device that had the one loses it as by an edit.
 - Where two devices wrote the same text apart and one of them labelled it
-  as written after outside input, the label stands, unless the other side
-  removed the memory.
+  as written after outside input, the label stands.
 - An old backup put back brings its versions back. A memory forgotten since
   is refused by every device that knows of the forget, and leaves the
   restored one at its next exchange. One case gets past this: the backup was
@@ -14941,6 +14967,8 @@ Not covered:
 | --- | --- | --- |
 | `store_received_kills` | each rule above on its own, from both sides; every refusal, with the memory beside it taken; no byte of a forgotten text in any file of the store | i |
 | `store_beside_kills` | what a review found around a forget and a restore: a forget that would take the other of two edits refused, a removal no version says yet, links, marks and counts after a restore, salts, line hashes and events of earlier texts, a text erased with the salt that marks it, a text split off twice, a label and a standing answer kept, a stale edit's link, half a surrogate without a limit, and the lines of a body as the reference cuts them | i |
+| `store_restores` | a restore or a removal undone by a sync: with a link forgotten before or after it, over a third device, for a text that was kept as a copy meanwhile, from both sides; what is left as it is; a conflict listed on a device that had the memory removed | i |
+| `store_state_histories` | random histories of four real stores that remove, restore, label and edit two memories and forget what they link to: every text stands as the last change to it that a device has heard of says, after every exchange, and no label is lost. `BM_STATE_HISTORIES` sets how many (3), `BM_STATE_FROM` the first, `BM_STATE_HISTORY` runs one with its steps printed | i |
 | `store_sync_histories` | random histories of four real stores that write, edit, link, label, check, remove, restore, prune and forget apart and exchange two at a time, with exchanges that break off, bring a part, arrive late or have writes in the middle, backups put back, new lists, and memories from before the pairing: each forget takes the memory and its copies and leaves every other as it was; equal after every full exchange; a word of what is forgotten, or the hash of its line, in no file, but where a kept memory still stands at it, and in none at the end; no memory gone that nobody forgot and no text that nobody replaced or forgot; an idle exchange writes nothing. `BM_STORE_HISTORIES` sets how many (2), `BM_STORE_FROM` the first, `BM_STORE_HISTORY` runs one with its steps printed | i |
 
 ## Sync: the exchange (`src/store/exchange.rs`, `src/sync/wire.rs`)

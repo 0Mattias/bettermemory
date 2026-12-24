@@ -263,9 +263,11 @@ pub(super) fn next(
         Some(salt) => salt,
         None => Salt::draw().map_err(|e| e.to_string())?,
     };
-    let commitment = salt
-        .commit(content)
-        .ok_or("its text is not valid Unicode")?;
+    let commitment = match held.filter(|_| restated.is_some()) {
+        Some(held) => salt.commit_as(content, held.rows.changes_to(content)),
+        None => salt.commit(content),
+    };
+    let commitment = commitment.ok_or("its text is not valid Unicode")?;
     let row = Row::signed(key, memory_id, version, Some(commitment)).map_err(|e| e.to_string())?;
     Ok(Some((row, salt)))
 }

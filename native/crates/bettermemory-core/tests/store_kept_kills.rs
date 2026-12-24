@@ -716,6 +716,7 @@ fn made_up(d: &Paired, id: &str, from: Vec<String>, content: &Value) -> PyValue 
         parents: Vec::new(),
         split_from: from,
         restates: false,
+        changes: 0,
     };
     let commitment = salt.commit(&content).expect("a commitment");
     let row = Row::signed(&d.key, id, version, Some(commitment)).expect("signed");

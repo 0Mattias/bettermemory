@@ -396,6 +396,7 @@ fn a_signed_version_fits_the_table() {
         parents: vec![],
         split_from: vec![],
         restates: false,
+        changes: 0,
     };
     let commitment = salt.commit(&PyValue::str("text"));
     let row = Row::signed(&p.key, &m(1), first, commitment).expect("signed");

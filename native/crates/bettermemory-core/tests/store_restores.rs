@@ -1,0 +1,385 @@
+//! Removals and restores that two devices of one owner make apart from an
+//! edit, a forget or each other: the later one of what was known to its
+//! device stands, on every device and wherever the text went meanwhile.
+//!
+//! Of two edits made apart, which one stands is drawn from the versions'
+//! ids. So a history runs several times, and a failure says in how many of
+//! them it went wrong.
+
+mod common;
+
+use std::collections::BTreeMap;
+
+use bettermemory_core::store::received::Limits;
+use bettermemory_core::store::writers::{Put, Relink};
+use common::owner::{owner, sync, two, under, LIMITS};
+use common::paired::{m, provider, Paired};
+use serde_json::{json, Value};
+
+/// How often a history runs, and one that ends in several ways.
+const FEW: usize = 3;
+const MANY: usize = 20;
+const HALL: &str = "the kettle is in the hall";
+const ATTIC: &str = "the kettle is in the attic";
+const CELLAR: &str = "the kettle is in the cellar";
+const SHELF: &str = "the kettle is on the shelf";
+
+/// The devices.
+const A: usize = 0;
+const B: usize = 1;
+const C: usize = 2;
+const D: usize = 3;
+
+impl Paired {
+    fn says(&mut self, id: &str, body: &str, links: &Value) {
+        let record = json!({"id": id, "body": body, "scopes": ["global"], "confidence": "high",
+            "source": "explicit-statement", "links": links,
+            "created": "2001-01-01T00:00:00+00:00", "updated": "2001-01-01T00:00:00+00:00"});
+        let memory = common::bulk::memory(&record);
+        self.store
+            .put_memory(&mut provider(), &memory, Put::default())
+            .expect("put");
+    }
+
+    fn removes(&mut self, id: &str) {
+        self.store
+            .tombstone(&mut provider(), id, "stale", None, None)
+            .expect("removed");
+        self.tracks();
+    }
+
+    fn restores(&mut self, id: &str) {
+        self.store
+            .restore(&mut provider(), id, None, Relink::default())
+            .expect("restored");
+        self.tracks();
+    }
+
+    fn forgets(&mut self, id: &str) {
+        self.store
+            .forget(&mut provider(), &[id.to_owned()], Relink::default(), None)
+            .expect("forgotten");
+        self.tracks();
+    }
+
+    /// Give what was just done a version of its own.
+    fn tracks(&mut self) {
+        self.gives(&BTreeMap::new());
+    }
+
+    /// The text of every memory, and whether it is removed.
+    fn bodies(&self) -> Vec<String> {
+        self.texts(
+            "SELECT body FROM memories \
+             UNION ALL SELECT body || ' (removed)' FROM tombstones ORDER BY 1",
+        )
+    }
+
+    /// Does the memory `id` say `body`?
+    fn stands_at(&self, id: &str, body: &str) -> bool {
+        let sql = format!(
+            "SELECT id FROM (SELECT id, body FROM memories UNION ALL SELECT id, body \
+             FROM tombstones) WHERE id = '{id}' AND body = '{body}'"
+        );
+        !self.texts(&sql).is_empty()
+    }
+
+    fn conflicts(&self) -> Vec<String> {
+        self.texts("SELECT a_id || ' ' || b_id || ' ' || status FROM conflicts ORDER BY 1")
+    }
+}
+
+fn removed(body: &str) -> String {
+    format!("{body} (removed)")
+}
+
+fn bodies<const N: usize>(of: [&str; N]) -> Vec<String> {
+    of.map(str::to_owned).to_vec()
+}
+
+/// Everyone syncs with everyone, twice.
+fn around(d: &mut [Paired]) {
+    for _ in 0..2 {
+        for a in 0..d.len() {
+            for b in a + 1..d.len() {
+                sync(d, a, b);
+            }
+        }
+    }
+}
+
+/// What all of them hold once they have [`around`].
+fn settled(d: &mut [Paired]) -> Vec<String> {
+    around(d);
+    let (first, heads, bodies) = (d[0].all(), d[0].heads(), d[0].bodies());
+    for one in &mut *d {
+        assert_eq!(one.all(), first);
+        assert_eq!(one.heads(), heads);
+        assert_eq!(one.bodies(), bodies);
+        one.sound();
+    }
+    bodies
+}
+
+/// `n` devices that hold memory 1 at the hall.
+fn at_the_hall(name: &str, n: usize) -> Vec<Paired> {
+    let mut d = owner(&format!("restores-{name}"), n);
+    d[A].write(1, HALL);
+    for other in 1..n {
+        sync(&mut d, A, other);
+    }
+    d
+}
+
+/// Run `history` until it came out `runs` times. It says what came out and
+/// what was to, or nothing where the draw went the other way.
+fn each(
+    name: &str,
+    (n, runs): (usize, usize),
+    history: impl Fn(&mut [Paired]) -> Option<(Vec<String>, Vec<String>)>,
+) {
+    let (mut met, mut wrong) = (0, Vec::new());
+    for run in 0.. {
+        assert!(run < 20 * runs, "the draw never goes this way");
+        let mut d = at_the_hall(&format!("{name}-{run}"), n);
+        let Some((is, meant)) = history(&mut d) else {
+            continue;
+        };
+        met += 1;
+        if is != meant {
+            wrong.push(is);
+        }
+        if met == runs {
+            break;
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {met}: {wrong:#?}", wrong.len());
+}
+
+/// Two devices with memory 1, which links to memory 2. The first removes
+/// it where `is_removed`, and both know.
+fn linked(name: &str, is_removed: bool) -> Vec<Paired> {
+    let mut d = owner(&format!("restores-{name}"), 2);
+    d[A].write(2, "the ladder");
+    let link = json!([{"type": "extends", "target_id": m(2), "note": "see there"}]);
+    d[A].says(&m(1), HALL, &link);
+    sync(&mut d, A, B);
+    if is_removed {
+        d[A].removes(&m(1));
+        sync(&mut d, A, B);
+    }
+    d
+}
+
+#[test]
+fn a_restore_stands_after_a_forgotten_link() {
+    let mut d = linked("forget-restore", true);
+    d[A].forgets(&m(2));
+    d[A].restores(&m(1));
+    assert_eq!(settled(&mut d), bodies([HALL]));
+}
+
+#[test]
+fn a_restore_stands_before_a_forgotten_link() {
+    let mut d = linked("restore-forget", true);
+    d[A].restores(&m(1));
+    d[A].forgets(&m(2));
+    assert_eq!(settled(&mut d), bodies([HALL]));
+}
+
+#[test]
+fn a_removal_stands_around_a_forgotten_link() {
+    for forget_first in [true, false] {
+        let mut d = linked(&format!("remove-{forget_first}"), false);
+        if forget_first {
+            d[A].forgets(&m(2));
+        }
+        d[A].removes(&m(1));
+        if !forget_first {
+            d[A].forgets(&m(2));
+        }
+        assert_eq!(settled(&mut d), [removed(HALL)]);
+    }
+}
+
+/// B restored knowing every removal, and no removal knew of C's restore.
+#[test]
+fn a_restore_stands_over_the_removal_it_knew() {
+    each("restored", (3, FEW), |d| {
+        d[A].removes(&m(1));
+        around(d);
+        d[A].restores(&m(1));
+        d[A].removes(&m(1));
+        sync(d, A, B);
+        d[B].restores(&m(1));
+        d[C].restores(&m(1));
+        sync(d, C, A);
+        sync(d, A, B);
+        Some((settled(d), bodies([HALL])))
+    });
+}
+
+#[test]
+fn a_removal_stands_over_the_restore_it_knew() {
+    each("removed", (3, FEW), |d| {
+        d[A].removes(&m(1));
+        d[A].restores(&m(1));
+        sync(d, A, B);
+        d[B].removes(&m(1));
+        d[C].removes(&m(1));
+        sync(d, C, A);
+        sync(d, A, B);
+        Some((settled(d), vec![removed(HALL)]))
+    });
+}
+
+/// A and B edit memory 1 apart, C has A's text, and A then does `more`.
+/// C and B settle the two without knowing it. Did A's text stand there?
+fn settled_without(d: &mut [Paired], more: impl Fn(&mut Paired)) -> bool {
+    d[A].write(1, ATTIC);
+    d[B].write(1, CELLAR);
+    sync(d, A, C);
+    more(&mut d[A]);
+    sync(d, C, B);
+    d[C].stands_at(&m(1), ATTIC)
+}
+
+#[test]
+fn a_removal_reaches_the_copy_of_its_text() {
+    each("copy", (3, FEW), |d| {
+        if settled_without(d, |a| a.removes(&m(1))) {
+            return None;
+        }
+        assert_eq!(d[C].bodies(), bodies([ATTIC, CELLAR]));
+        sync(d, A, B);
+        Some((settled(d), vec![removed(ATTIC), CELLAR.to_owned()]))
+    });
+}
+
+#[test]
+fn a_removal_stands_where_its_text_won() {
+    each("winner", (3, FEW), |d| {
+        if !settled_without(d, |a| a.removes(&m(1))) {
+            return None;
+        }
+        assert_eq!(d[C].bodies(), bodies([ATTIC, CELLAR]));
+        sync(d, A, B);
+        Some((settled(d), vec![removed(ATTIC), CELLAR.to_owned()]))
+    });
+}
+
+/// A removed text never stands against one that is not, so there is one way.
+#[test]
+fn a_restore_reaches_the_removed_copy_of_its_text() {
+    each("removed-copy", (3, FEW), |d| {
+        d[A].write(1, ATTIC);
+        d[A].removes(&m(1));
+        d[B].write(1, CELLAR);
+        sync(d, A, C);
+        d[A].restores(&m(1));
+        sync(d, C, B);
+        assert_eq!(d[C].bodies(), [removed(ATTIC), CELLAR.to_owned()]);
+        sync(d, A, B);
+        Some((settled(d), bodies([ATTIC, CELLAR])))
+    });
+}
+
+/// C kept A's text as a copy before it heard that A replaced it. The copy is
+/// a memory of its own by then, listed as a conflict, and could have been
+/// edited: no edit of another takes it away. So the old text stays beside the
+/// new one, for its owner to remove.
+#[test]
+fn a_replaced_text_stays_where_it_was_kept() {
+    each("old-copy", (3, FEW), |d| {
+        if settled_without(d, |a| a.write(1, SHELF)) {
+            return None;
+        }
+        sync(d, A, B);
+        Some((settled(d), bodies([ATTIC, CELLAR, SHELF])))
+    });
+}
+
+#[test]
+fn a_replaced_text_does_not_come_back_where_it_won() {
+    each("old-winner", (3, FEW), |d| {
+        if !settled_without(d, |a| a.write(1, SHELF)) {
+            return None;
+        }
+        sync(d, A, B);
+        Some((settled(d), bodies([CELLAR, SHELF])))
+    });
+}
+
+/// Two pairs settle the same two edits, one of them knowing of a removal.
+/// Each may keep another text at the memory and the rest as a copy, and then
+/// one text ends as two memories. Neither is lost, the removal is not undone,
+/// and the two are listed as a conflict.
+#[test]
+fn a_removal_stands_when_two_pairs_settled_its_text() {
+    each("twice", (4, MANY), |d| {
+        d[A].write(1, ATTIC);
+        d[B].write(1, CELLAR);
+        sync(d, A, D);
+        sync(d, B, C);
+        d[C].removes(&m(1));
+        sync(d, C, D);
+        sync(d, A, B);
+        let mut is = settled(d);
+        is.dedup();
+        Some((is, vec![ATTIC.to_owned(), removed(CELLAR)]))
+    });
+}
+
+/// The copy reaches C before the memory it was split off, which C still has
+/// as removed then.
+#[test]
+fn a_device_that_removed_a_memory_lists_its_conflict() {
+    each("listed", (3, FEW), |d| {
+        d[C].removes(&m(1));
+        d[A].write(1, ATTIC);
+        d[B].write(1, CELLAR);
+        sync(d, A, B);
+        sync(d, C, A);
+        for one in [A, C] {
+            assert_eq!(d[one].bodies(), bodies([ATTIC, CELLAR]));
+        }
+        assert_eq!(d[A].conflicts().len(), 1);
+        settled(d);
+        Some((d[C].conflicts(), d[A].conflicts()))
+    });
+}
+
+/// B takes no text as long as A's, so the two never hold the same. A can take
+/// B's.
+fn edit_of_a_low_limit(name: &str, b_calls: bool) {
+    let low = Limits {
+        max_content_bytes: 100,
+        ..LIMITS
+    };
+    each(name, (2, FEW), |d| {
+        d[A].write(1, &"the attic ".repeat(20));
+        d[B].write(1, CELLAR);
+        for _ in 0..3 {
+            let (a, b) = two(d, A, B);
+            let ends = if b_calls {
+                under(b, a, usize::MAX, 1 << 20, [low, LIMITS])
+            } else {
+                under(a, b, usize::MAX, 1 << 20, [LIMITS, low])
+            };
+            assert!(ends.iter().all(|(ended, _)| ended.is_ok()), "{ends:?}");
+        }
+        let mut is = d[A].bodies();
+        is.retain(|body| body == CELLAR);
+        Some((is, bodies([CELLAR])))
+    });
+}
+
+#[test]
+fn an_edit_arrives_when_a_device_with_a_lower_limit_calls() {
+    edit_of_a_low_limit("low-calls", true);
+}
+
+#[test]
+fn an_edit_arrives_when_a_device_with_a_lower_limit_is_called() {
+    edit_of_a_low_limit("low-called", false);
+}

@@ -1,0 +1,313 @@
+//! Random histories in which an owner removes, restores and labels the same
+//! few memories on several devices, each a real store, edits them apart, and
+//! forgets what they link to. The devices exchange two at a time, some over
+//! a line that breaks first.
+//!
+//! The test keeps an account of its own, by the words of each text and not
+//! by its versions: how often each device has heard that it was removed or
+//! restored. At the end every text stands as the most of these say. What was
+//! done last to it is never undone by a sync, wherever it was meanwhile: it
+//! can have lost to another text, be kept as a copy, or have been settled by
+//! two other devices. And a text that was labelled as outside input is.
+//!
+//! Two kinds of text are left out. One that two memories came to have at once,
+//! by devices that settled the same edits apart: then a removal is of the one.
+//! That is so too where a copy is removed or restored while the memory it was
+//! split off still stands at the text on another device. And one that a device removed or restored and then replaced, before any
+//! other had heard of the first: a copy of it elsewhere keeps what that was.
+//!
+//! `BM_STATE_HISTORIES` sets how many histories, `BM_STATE_FROM` the first
+//! one, and `BM_STATE_HISTORY` the one to run alone, with its steps printed.
+
+mod common;
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use bettermemory_core::store::writers::{Put, Relink};
+use common::owner::{exchange, in_batches, owner, sync, two};
+use common::paired::{m, provider, Paired};
+use serde_json::{json, Value};
+
+const DEVICES: usize = 4;
+const STEPS: usize = 40;
+/// The memories, and as many more that only are linked to.
+const MEMORIES: usize = 2;
+
+macro_rules! say {
+    ($($part:tt)*) => {
+        if std::env::var_os("BM_STATE_HISTORY").is_some() {
+            println!($($part)*);
+        }
+    };
+}
+
+/// SplitMix64.
+struct Dice(u64);
+
+impl Dice {
+    fn roll(&mut self, sides: usize) -> usize {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        ((z ^ (z >> 31)) % sides as u64) as usize
+    }
+    fn one<'a, T>(&mut self, of: &'a [T]) -> &'a T {
+        &of[self.roll(of.len())]
+    }
+}
+
+/// A memory as a device has it.
+#[derive(Debug)]
+struct Stands {
+    id: String,
+    text: String,
+    removed: bool,
+    outside: bool,
+}
+
+fn all(device: &mut Paired) -> Vec<Stands> {
+    let of = |(id, content): (String, String)| {
+        let v: Value = serde_json::from_str(&content).expect("one");
+        Stands {
+            id,
+            text: v["body"].as_str().expect("a text").to_owned(),
+            removed: !v["removed"].is_null(),
+            outside: !v["outside"].is_null(),
+        }
+    };
+    let mut all: Vec<Stands> = device.all().into_iter().map(of).collect();
+    all.retain(|one| one.text.starts_with("the"));
+    all
+}
+
+/// What the test knows.
+#[derive(Default)]
+struct Account {
+    texts: usize,
+    /// For each device, how often each text was removed or restored.
+    heard: Vec<BTreeMap<String, u32>>,
+    outside: BTreeSet<String>,
+    /// What each device had heard when it last met another.
+    met: Vec<BTreeMap<String, u32>>,
+    /// The memory each text was written as.
+    written: BTreeMap<String, String>,
+    /// Texts to leave out.
+    left_out: BTreeSet<String>,
+}
+
+impl Account {
+    fn text(&mut self) -> String {
+        self.texts += 1;
+        format!("the kettle is on shelf {}", self.texts)
+    }
+
+    fn look(&mut self, device: &mut Paired) {
+        let mut seen = BTreeSet::new();
+        for one in all(device) {
+            if !seen.insert(one.text.clone()) {
+                self.left_out.insert(one.text);
+            }
+        }
+    }
+}
+
+fn write(device: &mut Paired, id: &str, body: &str, links: &Value) {
+    let record = json!({"id": id, "body": body, "scopes": ["global"], "confidence": "high",
+        "source": "explicit-statement", "links": links,
+        "created": "2001-01-01T00:00:00+00:00", "updated": "2001-01-01T00:00:00+00:00"});
+    let memory = common::bulk::memory(&record);
+    device
+        .store
+        .put_memory(&mut provider(), &memory, Put::default())
+        .expect("put");
+}
+
+fn link(dice: &mut Dice) -> Value {
+    let to = m((MEMORIES + 1 + dice.roll(MEMORIES)) as u64);
+    json!([{"type": "extends", "target_id": to, "note": "see there"}])
+}
+
+fn act(d: &mut [Paired], at: usize, account: &mut Account, dice: &mut Dice) {
+    let stands = all(&mut d[at]);
+    if stands.is_empty() {
+        return;
+    }
+    let one = dice.one(&stands);
+    let first = &account.written[&one.text];
+    let elsewhere = format!(
+        "SELECT id FROM (SELECT id, body FROM memories UNION ALL SELECT id, body \
+         FROM tombstones) WHERE id = '{first}' AND body = '{}'",
+        one.text
+    );
+    let is_twice = one.id != *first && d.iter().any(|d| !d.texts(&elsewhere).is_empty());
+    let device = &mut d[at];
+    match dice.roll(12) {
+        0..=2 if !one.removed => {
+            let text = account.text();
+            say!("  {at} edits {}: {text}", one.id);
+            if account.heard[at].get(&one.text) != account.met[at].get(&one.text) {
+                account.left_out.insert(one.text.clone());
+            }
+            write(device, &one.id, &text, &link(dice));
+            account.written.insert(text, one.id.clone());
+        }
+        3 => {
+            // One memory that is linked to; the links to it go.
+            let gone = m((MEMORIES + 1 + dice.roll(MEMORIES)) as u64);
+            let held = format!("SELECT id FROM memories WHERE id = '{gone}'");
+            if !device.texts(&held).is_empty() {
+                say!("  {at} forgets {gone}");
+                device
+                    .store
+                    .forget(&mut provider(), &[gone], Relink::default(), None)
+                    .expect("forgotten");
+            }
+        }
+        4 => {
+            say!("  {at} labels {}", one.id);
+            let door = json!({"id": one.id, "door": "memory_write", "tools": ["web"],
+                "owner_lines": []});
+            device.event("outside_input", &door);
+            account.outside.insert(one.text.clone());
+        }
+        _ => {
+            if is_twice {
+                account.left_out.insert(one.text.clone());
+            }
+            let heard = account.heard[at].entry(one.text.clone()).or_default();
+            let is_known = !account.left_out.contains(&one.text);
+            assert!(
+                !is_known || (*heard % 2 == 1) == one.removed,
+                "{at} has {one:?} at {heard}"
+            );
+            *heard += 1;
+            say!("  {at} removes or restores {}, now {heard}", one.id);
+            if one.removed {
+                device
+                    .store
+                    .restore(&mut provider(), &one.id, None, Relink::default())
+                    .expect("restored");
+            } else {
+                device
+                    .store
+                    .tombstone(&mut provider(), &one.id, "stale", None, None)
+                    .expect("removed");
+            }
+        }
+    }
+    // Each of these gets a version of its own.
+    device.gives(&BTreeMap::new());
+    account.look(device);
+}
+
+/// The two hold the same afterwards, however it went before.
+fn meet(d: &mut [Paired], (a, b): (usize, usize), how: usize, account: &mut Account) {
+    say!("{a} and {b} meet, {how}");
+    match how {
+        0..=3 => exchange(d, a, b),
+        4..=5 => {
+            let (left, right) = two(d, a, b);
+            let _ = in_batches(left, right, 1500 + how * 900, 700);
+        }
+        _ => {}
+    }
+    let (caller, other) = if how % 2 == 0 { (a, b) } else { (b, a) };
+    sync(d, caller, other);
+    let mut heard = account.heard[a].clone();
+    for (text, n) in &account.heard[b] {
+        let own = heard.entry(text.clone()).or_default();
+        *own = (*own).max(*n);
+    }
+    for at in [a, b] {
+        account.heard[at].clone_from(&heard);
+        account.met[at].clone_from(&heard);
+        account.look(&mut d[at]);
+        check(&mut d[at], at, account);
+    }
+    assert_eq!(d[a].all(), d[b].all());
+}
+
+/// Every text on the device stands as what it heard says.
+fn check(device: &mut Paired, at: usize, account: &Account) -> usize {
+    let mut checked = 0;
+    for one in all(device) {
+        say!("    {at} has {one:?}");
+        if account.left_out.contains(&one.text) {
+            continue;
+        }
+        let heard = account.heard[at].get(&one.text).copied().unwrap_or(0);
+        assert_eq!(one.removed, heard % 2 == 1, "{at} has {one:?} at {heard}");
+        checked += usize::from(heard > 0);
+    }
+    checked
+}
+
+fn history(seed: u64) -> (usize, usize) {
+    let mut dice = Dice(seed);
+    let mut d = owner(&format!("states-{seed}"), DEVICES);
+    let mut account = Account {
+        heard: vec![BTreeMap::new(); DEVICES],
+        met: vec![BTreeMap::new(); DEVICES],
+        ..Account::default()
+    };
+    for n in MEMORIES + 1..=2 * MEMORIES {
+        d[0].write(n as u64, "a ladder");
+    }
+    for n in 1..=MEMORIES {
+        let text = account.text();
+        write(&mut d[0], &m(n as u64), &text, &link(&mut dice));
+        account.written.insert(text, m(n as u64));
+    }
+    for b in 1..DEVICES {
+        meet(&mut d, (0, b), 9, &mut account);
+    }
+    for _ in 0..STEPS {
+        if dice.roll(3) == 0 {
+            let a = dice.roll(DEVICES - 1);
+            let b = a + 1 + dice.roll(DEVICES - 1 - a);
+            meet(&mut d, (a, b), dice.roll(10), &mut account);
+        } else {
+            let at = dice.roll(DEVICES);
+            act(&mut d, at, &mut account, &mut dice);
+        }
+    }
+    for _ in 0..2 {
+        for b in 1..DEVICES {
+            meet(&mut d, (0, b), 9, &mut account);
+        }
+    }
+    for (at, device) in d.iter_mut().enumerate() {
+        check(device, at, &account);
+        device.sound();
+        for one in all(device) {
+            let labelled = account.outside.contains(&one.text);
+            assert!(one.outside || !labelled, "{seed}: {one:?} lost its label");
+        }
+    }
+    let checked = check(&mut d[0], 0, &account);
+    (checked, account.left_out.len())
+}
+
+#[test]
+fn what_was_done_last_to_a_text_stands_on_every_device() {
+    let number = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<u64>().ok());
+    if let Some(seed) = number("BM_STATE_HISTORY") {
+        history(seed);
+        return;
+    }
+    let from = number("BM_STATE_FROM").unwrap_or(0);
+    let many = number("BM_STATE_HISTORIES").unwrap_or(3);
+    let (mut checked, mut left_out) = (0, 0);
+    for seed in from..from + many {
+        let done = std::panic::catch_unwind(|| history(seed));
+        let (one, two) = done.unwrap_or_else(|_| panic!("history {seed}"));
+        checked += one;
+        left_out += two;
+    }
+    assert!(
+        checked as u64 >= many,
+        "{checked} checked, {left_out} left out"
+    );
+    println!("{checked} checked, {left_out} left out");
+}

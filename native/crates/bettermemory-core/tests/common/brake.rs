@@ -244,6 +244,7 @@ pub fn row(
         parents,
         split_from: from,
         restates: false,
+        changes: 0,
     };
     let commitment = content.map(|(salt, content)| {
         salt.commit(&payload(&content.to_string()))
