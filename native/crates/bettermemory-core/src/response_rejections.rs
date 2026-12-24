@@ -7,24 +7,26 @@ use std::collections::{HashMap, HashSet};
 
 use crate::control_tokens::named_tokens;
 use crate::datetime::{parse_event_ts, DateError, DateTime};
-use crate::events::{event_id_items, truthy};
+use crate::events::{changed_text, event_id_items, truthy};
 use crate::health_model::timestamp;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::response_objections::{ObjectionStore, ReadError};
 use crate::response_reason::{claim_at_index, NEGATIVE_OUTCOME_WINDOW_DAYS};
 use crate::response_trust::{get, set, Row};
 
-/// `_response.settled_at` by id: when each record was last updated or
-/// verified. A rejection at or before that moment objects to nothing.
+/// `_response.settled_at` by id: when each record was made or last
+/// verified. A rejection at or before that moment objects to nothing, and
+/// so does one at or before the last change of the record's text, which
+/// [`recent_rejections`] reads in the log.
 pub type Settled = HashMap<PyStr, DateTime>;
 
-/// `settled_at(record)`: the later of `updated` and `last_verified_at`,
-/// `updated` where they are the same instant. A naive value, which no
+/// `settled_at(record)`: the later of `created` and `last_verified_at`,
+/// `created` where they are the same instant. A naive value, which no
 /// store read answers, is ordered as if it were UTC.
-pub fn settled_at(updated: &DateTime, last_verified_at: Option<&DateTime>) -> DateTime {
+pub fn settled_at(created: &DateTime, last_verified_at: Option<&DateTime>) -> DateTime {
     match last_verified_at {
-        Some(verified) if instant(verified) > instant(updated) => *verified,
-        _ => *updated,
+        Some(verified) if instant(verified) > instant(created) => *verified,
+        _ => *created,
     }
 }
 
@@ -207,8 +209,9 @@ pub fn attach_recent_negative_outcomes(
 /// [`settled_at`]) that a negative use named within
 /// `NEGATIVE_OUTCOME_WINDOW_DAYS` of `now` (in code point order), the
 /// entries `attach_recent_negative_outcomes` gives it; ids left without an
-/// entry are left out. The window's `use` rows are read only when a
-/// negative use names a wanted id, and only those ids are asked for. A
+/// entry are left out. The window's `use` and `update` rows are read only
+/// when a negative use names a wanted id, and only those ids are asked
+/// for; an update of a record's text settles what came before it. A
 /// naive `now` is declined ([`RejectionFault::NotPorted`]) only where
 /// the reference would read it in the host's zone: after both reads, when
 /// the second answered events.
@@ -233,8 +236,19 @@ pub fn recent_rejections(
     rejected.sort();
     rejected.dedup();
     let events = store
-        .events_of_kinds(&["use"], &since, Some(&rejected))
+        .events_of_kinds(&["use", "update"], &since, Some(&rejected))
         .map_err(RejectionFault::Read)?;
+    let mut settled = records.clone();
+    for event in &events {
+        let Some(at) = changed_text(event).and_then(|id| settled.get_mut(id)) else {
+            continue;
+        };
+        if let Some(PyValue::Str(ts)) = get(event, "ts") {
+            if let Some(ts) = parse_event_ts(ts).filter(|ts| instant(ts) > instant(at)) {
+                *at = ts;
+            }
+        }
+    }
     let mut rows: Vec<Row> = rejected
         .iter()
         .map(|mid| vec![(PyValue::str("id"), PyValue::Str(mid.clone()))])
@@ -245,7 +259,7 @@ pub fn recent_rejections(
         &events,
         now,
         NEGATIVE_OUTCOME_WINDOW_DAYS,
-        records,
+        &settled,
     )
     .map_err(RejectionFault::NotPorted)?;
     Ok(rejected

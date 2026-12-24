@@ -103,6 +103,7 @@ from .control_tokens import defang_control_tokens
 from .events import (
     HARNESS_SESSION_FIELD,
     Recorder,
+    changed_text,
     hook_body,
     redact_query,
 )
@@ -1507,7 +1508,7 @@ def _seen_in_log(
                 and stamp >= since
             )
         if not ((own and stamp >= own_since) or here):
-            if not own and _changed_text(event):
+            if not own and changed_text(event):
                 seen.discard(event["id"])
             continue
         if kind in ("show", "write", "update"):
@@ -1527,15 +1528,39 @@ def _seen_in_log(
     return seen
 
 
-def _changed_text(event: Mapping[str, Any]) -> bool:
-    """Whether `event` is a committed update of a record's body."""
-    fields = event.get("fields")
-    return (
-        event.get("kind") == "update"
-        and event.get("status", "committed") == "committed"
-        and isinstance(event.get("id"), str)
-        and isinstance(fields, list)
-        and "content" in fields
+def _wrote_text(event: Mapping[str, Any]) -> bool:
+    """Whether `event` set a record's body: an update of it, or a write (a
+    write of a memory that was there before rewrote it)."""
+    return changed_text(event) or (
+        event.get("kind") == "write" and event.get("status", "committed") == "committed"
+    )
+
+
+def _is_own(
+    event: Mapping[str, Any], session: str, harness_session: str | None
+) -> bool:
+    """Whether `event` was recorded under `session` or carries the stamp
+    `harness_session`."""
+    return event.get("session") == session or (
+        harness_session is not None
+        and event.get(HARNESS_SESSION_FIELD) == harness_session
+    )
+
+
+def written_by_another(
+    events: Iterable[Mapping[str, Any]],
+    memory_id: str,
+    *,
+    session: str,
+    harness_session: str | None = None,
+) -> bool:
+    """Whether any of `events` set `memory_id`'s text in another session:
+    without one `changed_since_seen` is False, whatever else the log holds."""
+    return any(
+        event.get("id") == memory_id
+        and _wrote_text(event)
+        and not _is_own(event, session, harness_session)
+        for event in events
     )
 
 
@@ -1549,6 +1574,7 @@ def changed_since_seen(
     *,
     session: str,
     harness_session: str | None = None,
+    hit_is_whole: bool = False,
 ) -> bool:
     """Whether another session changed `memory_id`'s text after this one
     last saw it, from the log in its order: what an edit made of the whole
@@ -1556,11 +1582,16 @@ def changed_since_seen(
 
     A row is this session's when it was recorded under `session`, the
     server's own id for the request, or is stamped with `harness_session`.
-    Its reads, its write and its own edit of the text are sights of it, and
-    so is a ``stale`` update, whose reply gave the text. A pointer a hook
-    showed and any other update of its own say that it knew the memory, not
-    that it read the text as it then stood, so a change before one still
-    counts. False for a session that never met the memory."""
+    A `memory_show`, its write and its own edit of the text are sights of
+    the whole of it, and so are a ``stale`` update, whose reply gave the
+    text, and a search that expanded the memory. Any other hit carries a
+    snippet: the whole text when that is short, which the caller says with
+    `hit_is_whole` (of the text as it stands, the only one a hit after the
+    last change can have shown), else a part that need not hold what was
+    changed. Such a hit, a pointer a hook showed and any other update of
+    its own say that it knew the memory, not that it read the text as it
+    then stood, so a change before one still counts. False for a session
+    that never met the memory."""
     known = changed = False
     for event in events:
         kind = event.get("kind")
@@ -1576,17 +1607,17 @@ def changed_since_seen(
         )
         if kind not in _SEEN_KINDS or memory_id not in named:
             continue
-        # A row that writes a memory the session already knew rewrote it.
-        wrote = _changed_text(event) or (
-            kind == "write" and event.get("status", "committed") == "committed"
-        )
-        if event.get("session") != session and (
-            harness_session is None
-            or event.get(HARNESS_SESSION_FIELD) != harness_session
-        ):
+        wrote = _wrote_text(event)
+        if not _is_own(event, session, harness_session):
             changed = changed or (known and wrote)
             continue
-        if kind not in ("write", "update") or wrote or event.get("status") == "stale":
+        if kind in ("write", "update"):
+            whole = wrote or event.get("status") == "stale"
+        else:
+            whole = (
+                kind == "show" or hit_is_whole or event.get("expanded_id") == memory_id
+            )
+        if whole:
             changed = False
         known = True
     return changed

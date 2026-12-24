@@ -258,7 +258,7 @@ pub fn attach_hit_relations<S: StandingStore + ?Sized, P, T>(
         .map(|h| {
             (
                 h.id.clone(),
-                settled_at(&h.updated, h.last_verified_at.as_ref()),
+                settled_at(&h.created, h.last_verified_at.as_ref()),
             )
         })
         .collect();

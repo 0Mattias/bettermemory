@@ -175,6 +175,11 @@ async def memory_admin(
         },
         ADMIN_ARGUMENTS,
     )
+    # An empty text sets nothing, here as in the check above.
+    id, scope, old_scope = id or None, scope or None, old_scope or None
+    new_scope, verdict, note = new_scope or None, verdict or None, note or None
+    reason, before, answer = reason or None, before or None, answer or None
+    target, said, section = target or None, said or None, section or None
     if action == "answer_standing":
         return await answer_standing(deps, standing, said=said, ctx=ctx)
     if action == "answer_question":

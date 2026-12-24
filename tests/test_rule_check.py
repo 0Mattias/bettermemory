@@ -345,6 +345,21 @@ def test_bash_authored_targets(command: str, targets: list[str]) -> None:
         ("Always keep the docs in this repository current", False),
         ("Always update the docs when the repo changes", False),
         ("Notes on client/server and read/write must be short", False),
+        ("Plans must never be committed to the repo", True),
+        ("Planning docs do not belong in the repository", True),
+        ("Only write docs in docs/ or notes/", True),
+        # A folder or the repository, named in any other way.
+        ("Documentation always goes in docs/", False),
+        ("Docs must live under docs/", False),
+        ("Put plans in docs/plans/, never anywhere else", False),
+        ("Never write plans outside docs/", False),
+        ("Never put planning notes in the root or in src/", False),
+        ("Documentation goes in docs/ in the repository, never the wiki", False),
+        ("Keep planning docs in the repository, never in Notion", False),
+        ("Only run the linter on docs/ before a commit", False),
+        ("Never let the docs in this repository go stale", False),
+        ("Never add a dependency to the repository without the docs", False),
+        ("There is no documentation in the repository yet", False),
     ],
 )
 def test_rule_lines(line: str, is_rule: bool) -> None:
@@ -405,6 +420,12 @@ NOT_AT_ROOT = "Never put docs in the repository root."
         ("Only write docs in docs/ or notes/.", "GUIDE.md", True),
         (NOT_AT_ROOT, "GUIDE.md", True),
         (NOT_AT_ROOT, "docs/import.md", False),
+        # These name where files go in a form that is not read, so that no
+        # allowed file is stopped.
+        ("Documentation always goes in docs/.", "docs/import.md", False),
+        ("Put plans in docs/plans/, never anywhere else.", "docs/plans/q.md", False),
+        ("Docs must live under docs/.", "docs/import.md", False),
+        ("Never write plans outside docs/.", "docs/plan.md", False),
         # The rule this check was made for still names every file.
         ("Plans and notes never go in files, only in bettermemory.", "a/b.md", True),
         ("Plans and notes never go in files, only in bettermemory.", "../b.md", True),

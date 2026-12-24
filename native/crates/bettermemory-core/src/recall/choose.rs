@@ -213,14 +213,10 @@ fn member(value: &PyValue, sessions: &BTreeSet<PyStr>) -> Result<bool, ChooseErr
     Ok(matches!(value, PyValue::Str(s) if sessions.contains(s)))
 }
 
-/// `_changed_text`: the id of a committed update of a record's body.
+/// `events.changed_text` of an event, which is a dict in every log read.
 fn changed_text(event: &PyValue) -> Option<&PyStr> {
-    let is = |value: &PyValue, word: &str| matches!(value, PyValue::Str(s) if *s == cps(word));
-    let content = matches!(field(event, "fields"), PyValue::List(names)
-        if names.iter().any(|name| is(name, "content")));
-    let committed = event.get("status").is_none_or(|s| is(s, "committed"));
-    match field(event, "id") {
-        PyValue::Str(id) if content && committed && is(field(event, "kind"), "update") => Some(id),
+    match event {
+        PyValue::Dict(row) => crate::events::changed_text(row),
         _ => None,
     }
 }

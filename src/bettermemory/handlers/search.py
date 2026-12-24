@@ -824,7 +824,7 @@ def _attach_hit_relations(
     only `disabled`, the session's disabled scopes, keeps a contradiction
     from objecting."""
     # Per-hit `recent_negative_outcomes`: a hit that was ignored or
-    # contradicted inside the window and not applied, updated or verified
+    # contradicted inside the window and not applied, corrected or verified
     # since says so, so the model does not keep re-suggesting what was
     # rejected. The window
     # is thirty days and nearly every ``use`` row in it is an applied

@@ -125,6 +125,35 @@ async def test_restating_a_replaced_memory_alone_refuses_nothing(
     assert _count(h, dark) == 0
 
 
+@pytest.mark.parametrize("gone", [False, True])
+async def test_going_back_works_as_the_reply_of_an_update_says(
+    h: Harness, gone: bool
+) -> None:
+    """The text that comes back differs by one word from the memory it
+    replaces, which is no repeat of it. Named or not, another memory that
+    says the same still refuses the write."""
+    dark_text = "The dashboard of the shop admin opens with the dark theme for all."
+    light_text = dark_text.replace("dark", "light")
+    dark = _seed(h, dark_text)
+    light = _seed(h, light_text, replaces=dark)
+    assert (await h.write(dark_text))["status"] == "duplicate"
+    if gone:
+        h.store.tombstone(dark, reason="we moved on")
+        res = await h.write(dark_text, supersedes=[light])
+        assert res["status"] == "previously_removed"
+        return
+    page = await h.write(dark_text, supersedes=[light])
+    assert page["status"] == "review", page
+    res = await h.write(
+        dark_text, supersedes=[light], review=h.answers(page, label="update")
+    )
+    assert res["status"] == "committed", res
+    assert in_force(h.store, [dark, light], EVERY_RECORD)[light].id == res["id"]
+    again = await h.write(dark_text, supersedes=[light])
+    assert again["status"] == "duplicate"
+    assert again["matches"][0]["id"] == res["id"]
+
+
 async def test_the_memory_in_force_still_refuses_its_repeat(h: Harness) -> None:
     light = _seed(h, LIGHT, replaces=_seed(h, DARK))
     res = await h.write(LIGHT)
@@ -289,6 +318,19 @@ async def test_another_number_is_no_confirmation_and_force_keeps_both(
     assert _count(h, first) == 0
 
 
+async def test_a_value_spelled_another_way_is_a_repeat(h: Harness) -> None:
+    text = (
+        "Requests from the checkout page to the payments gateway time out after "
+        "{} by default."
+    )
+    held = _seed(h, text.format("30s"))
+    res = await h.write(text.format("30 seconds"))
+    assert res["status"] == "duplicate" and res["corroborations"] == 1
+    assert res["hint"] != ANOTHER_VALUE_HINT and _count(h, held) == 1
+    res = await h.write(text.format("45 seconds"))
+    assert res["hint"] == ANOTHER_VALUE_HINT and _count(h, held) == 1
+
+
 async def test_the_memory_that_says_the_same_leads_a_closer_worded_one(
     h: Harness,
 ) -> None:
@@ -350,3 +392,47 @@ def _memory(body: str) -> Memory:
 )
 def test_what_reads_as_another_value(stored: str, new: str, another: bool) -> None:
     assert states_another_value(new, _memory(stored)) is another
+
+
+@pytest.mark.parametrize(
+    ("one", "other", "another"),
+    [
+        ("30s", "30 seconds", False),
+        ("30 sec", "30-second", False),
+        ("1.5h", "1.5 hours", False),
+        ("5 min", "5 Minutes", False),
+        ("250ms", "250 milliseconds", False),
+        ("3 days", "3d", False),
+        ("512 MB", "512mb", False),
+        ("30s", "30 minutes", True),
+        ("30s", "45 seconds", True),
+        ("250ms", "250s", True),
+        ("512 MB", "512 GB", True),
+        ("9am", "9:00", False),
+        ("9 a.m.", "09:00", False),
+        ("9:30 pm", "21:30", False),
+        ("12am", "00:00", False),
+        ("12 pm", "12:00", False),
+        ("9am", "9pm", True),
+        ("9:00", "9:30", True),
+        ("9:00", "21:00", True),
+        ("10,000", "10000", False),
+        ("1,234,567", "1234567", False),
+        ("10_000", "10,000", False),
+        ("10,000", "100,000", True),
+        ("3.12", "v3.12", False),
+        ("v3.12", "V3.12", False),
+        ("v3.12", "3.13", True),
+        # No clock, group or unit: as they stand.
+        ("10.0.0.1:80", "10.0.0.1:8080", True),
+        ("25:99", "25:98", True),
+        ("rev7", "revision 7", True),
+    ],
+)
+def test_a_value_spelled_two_ways_is_one_value(
+    one: str, other: str, another: bool
+) -> None:
+    text = "The nightly job of the ledger service is set to {}, says the runbook."
+    for stored, new in ((one, other), (other, one)):
+        memory = _memory(text.format(stored))
+        assert states_another_value(text.format(new), memory) is another, (stored, new)

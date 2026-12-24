@@ -415,6 +415,79 @@ def session_events_of_kinds(
             yield event
 
 
+#: The sessions a row of which carries a harness session's stamp, by the
+#: first row of each that can carry one: a server's stamp is fixed when it
+#: starts. The recursion steps from one session to the next in
+#: `log_by_session` and so reads one row a session, not every row.
+_STAMPED_SESSIONS_SQL = (
+    "WITH RECURSIVE every(name) AS ("
+    "SELECT MIN(session) FROM log INDEXED BY log_by_session UNION ALL "
+    "SELECT (SELECT MIN(session) FROM log INDEXED BY log_by_session "
+    "WHERE session > every.name) FROM every WHERE every.name IS NOT NULL) "
+    "SELECT name FROM every WHERE name IS NOT NULL AND instr((SELECT payload "
+    "FROM log INDEXED BY log_by_session WHERE session = every.name AND kind IN "
+    "('search', 'show', 'update', 'write') ORDER BY seq LIMIT 1), ?) > 0"
+)
+
+
+def events_known_to(
+    self: Store,
+    kinds: Collection[str],
+    *,
+    naming: str,
+    since: datetime,
+    session: str,
+    harness_session: str | None = None,
+) -> Iterator[dict[str, Any]]:
+    """The telemetry rows of `kinds` that hold `naming` and tell what one
+    session knew of it and who wrote it, in log order: its own rows, those
+    a hook recorded under `harness_session`, those another server of that
+    conversation stamped with it, and every ``write`` and ``update`` row
+    since `since`, whosever it is.
+
+    `events_of_kinds` reads the same rows and every other session's
+    searches, which are most of a log: over a second where 122,000 rows
+    named one memory. Here a session's rows come through `log_by_session`
+    and the writes through `log_by_kind`. A store without one of the
+    indexes refuses the hint and is read by `events_of_kinds`."""
+    names = sorted(set(kinds))
+    cut = _iso(since.astimezone(timezone.utc)).replace("+00:00", "Z")[:19]
+    floor = self._window_floor(cut)
+    if floor is None or not names:
+        return
+    sessions = {session}
+    try:
+        if harness_session:
+            stamp = json.dumps(harness_session, ensure_ascii=False)[1:-1]
+            sessions.add(harness_session)
+            sessions.update(
+                str(row[0])
+                for row in self._conn.execute(_STAMPED_SESSIONS_SQL, (stamp,))
+            )
+        rows = self._conn.execute(
+            "SELECT seq, ts, session, kind, payload, prev_mac, mac FROM log "
+            "WHERE seq IN (SELECT seq FROM log INDEXED BY log_by_session WHERE "
+            f"session IN ({','.join('?' * len(sessions))}) UNION "
+            "SELECT seq FROM log INDEXED BY log_by_kind "
+            "WHERE kind IN ('update', 'write') AND seq >= ?) "
+            f"AND kind IN ({','.join('?' * len(names))}) "
+            "AND instr(payload, ?) > 0 ORDER BY seq",
+            (
+                *sorted(sessions),
+                floor,
+                *names,
+                json.dumps(naming, ensure_ascii=False)[1:-1],
+            ),
+        )
+    except sqlite3.OperationalError:
+        yield from self.events_of_kinds(names, since=since, naming=[naming])
+        return
+    for raw in rows:
+        event = self._event_from_raw(raw)
+        if event is not None:
+            yield event
+
+
 # -- the event reads --------------------------------------------------------
 
 

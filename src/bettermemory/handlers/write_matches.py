@@ -2,12 +2,14 @@
 resembles.
 
 The duplicate gates score a write against every record of the store, by
-its words alone (`search_dedup`). Three kinds of match are no reason to
+its words alone (`search_dedup`). Four kinds of match are no reason to
 refuse it, or not the reason the refusal gave:
 
 - a memory another one replaced, or one held out of force
   (`standing.out_of_force`). A write that says the same is news: a choice
   went from A to B and is A again (`Matches.counted`);
+- the memory the write itself replaces, named in ``supersedes``: the B of
+  that same choice, which A often differs from by one word;
 - a memory of another project. No session where the write is made is shown
   it, so refusing the write leaves the statement unknown there
   (`Sight`);
@@ -23,7 +25,8 @@ replaced.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+import re
+from collections.abc import Callable, Collection, Iterable, Sequence
 from typing import TYPE_CHECKING, Any
 
 from .. import supersession as _supersession
@@ -108,6 +111,57 @@ class Sight:
         )
 
 
+#: Grouped digits, and the ``v`` before a version.
+_DRESSED = re.compile(
+    r"(?<![\w.,])[0-9]{1,3}(?:[,_][0-9]{3})+(?!\w|,[0-9])|(?<![\w.-])v(?=[0-9])",
+    re.IGNORECASE,
+)
+_CLOCK = re.compile(
+    r"(?<![\w.:])(2[0-3]|[01]?[0-9])(?::([0-5][0-9])(?::00)?)?"
+    r"(?:\s?([ap])\.?m\b\.?)?(?![\w:])",
+    re.IGNORECASE,
+)
+#: One spelling for each unit written several ways after a number.
+_UNITS = (
+    ("ms", "milliseconds?|millis|msecs?|ms"),
+    ("s", "seconds?|secs?|s"),
+    ("min", "minutes?|mins?|m"),
+    ("h", "hours?|hrs?|h"),
+    ("d", "days?|d"),
+    *((unit, unit) for unit in ("kb", "mb", "gb", "tb", "kib", "mib", "gib", "px")),
+)
+_UNIT = re.compile(
+    r"(?<![\w.])([0-9]+(?:\.[0-9]+)?)[ -]?(?:"
+    + "|".join(f"({words})" for _unit, words in _UNITS)
+    + r")\b",
+    re.IGNORECASE,
+)
+
+
+def _clock(found: re.Match[str]) -> str:
+    """A time of day as four digits of the 24-hour clock behind a ``t``; a
+    number that is none, as it stands."""
+    hour, minute, half = int(found[1]), found[2], (found[3] or "").lower()
+    if (minute is None and not half) or (half and not 1 <= hour <= 12):
+        return found[0]
+    if half:
+        hour = hour % 12 + (12 if half == "p" else 0)
+    return f"t{hour:02}{minute or '00'}"
+
+
+def _one_spelling(text: str) -> str:
+    """`text` with the values people spell two ways spelled one way:
+    ``10,000``, ``v3.12``, ``30 seconds`` and ``9am`` as ``10000``,
+    ``3.12``, ``30s`` and ``t0900``. For a comparison only; a spelling not
+    listed here reads as another value, which costs the writer a second
+    look and stores nothing."""
+    text = _DRESSED.sub(
+        lambda m: m[0].strip("vV").replace(",", "").replace("_", ""), text
+    )
+    text = _CLOCK.sub(_clock, text)
+    return _UNIT.sub(lambda m: m[1] + _UNITS[(m.lastindex or 2) - 2][0], text)
+
+
 def _digit_tokens(body: str) -> frozenset[str]:
     """The tokens of `body` that hold a digit, lowercased: numbers, dates,
     versions, and names with a number in them. Unlike
@@ -124,23 +178,35 @@ def _digit_tokens(body: str) -> frozenset[str]:
 def states_another_value(body: str, memory: Memory) -> bool:
     """Whether `body`, which reads like `memory`, states another value:
     each holds a number the other lacks (a number only one of them has is
-    detail), or the cue code finds two values in one place."""
-    new = _digit_tokens(body)
-    old = _digit_tokens(_supersession._strip_provenance(memory.body))
+    detail), or the cue code finds two values in one place. A value
+    spelled another way is the same one (`_one_spelling`)."""
+    body = _one_spelling(body)
+    held = _one_spelling(_supersession._strip_provenance(memory.body))
+    new, old = _digit_tokens(body), _digit_tokens(held)
     if new - old and old - new:
         return True
-    report = _supersession.detect_supersession(body, [memory])
+    report = _supersession.detect_supersession(
+        body, [memory.model_copy(update={"body": held})]
+    )
     return bool(report.supersedes or report.conflicts)
 
 
 class Matches:
     """What the duplicate gates ask of the memories they found, for one
-    write. The caller is read when a match is found, not before."""
+    write that replaces the memories `replaces`. The caller is read when a
+    match is found, not before."""
 
-    def __init__(self, store: Store, body: str, caller: Callable[[], Caller]) -> None:
+    def __init__(
+        self,
+        store: Store,
+        body: str,
+        caller: Callable[[], Caller],
+        replaces: Collection[str] = (),
+    ) -> None:
         self._store = store
         self._body = body
         self._caller = caller
+        self._replaces = frozenset(replaces)
         self._view: RecordView | None = None
 
     def _sight(self) -> RecordView:
@@ -158,9 +224,9 @@ class Matches:
 
     def counted(self, hits: list[SimilarHit]) -> list[SimilarHit]:
         """Those of the active `hits` the write can repeat: seen, not
-        replaced by another memory the caller sees, and not held out of
-        force."""
-        kept = self.seen(hits)
+        replaced by the write itself, not replaced by another memory the
+        caller sees, and not held out of force."""
+        kept = self.seen([hit for hit in hits if hit.id not in self._replaces])
         now = in_force_among(self._store, [hit.id for hit in kept], self._sight())
         return [hit for hit in kept if hit.id in now]
 

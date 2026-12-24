@@ -105,6 +105,40 @@ async def test_a_change_made_since_is_given_back_not_undone(
     assert (await _update(theirs, id, content=READ))["status"] == "stale"
 
 
+LONG = (
+    "The billing service runs in the payments cluster and is deployed from the "
+    "release branch by the platform team, who also keep its dashboards and "
+    "alert rules in the ops folder. It keeps invoices in the ledger database. "
+    "The nightly export starts at 02:00. The on-call contact is Dmitri."
+)
+
+
+@pytest.mark.parametrize("expand_top", [False, True])
+async def test_a_hit_with_a_part_of_the_text_is_no_sight_of_a_change_in_the_rest(
+    store: Store, opened: Open, expand_top: bool
+) -> None:
+    """The hit after the change ends before the changed sentence; one that
+    carries the body shows it."""
+    ours, theirs = opened(), opened()
+    id = await _saved(theirs, content=LONG)
+    await call_tool(ours, "memory_show", {"id": id})
+    elena = LONG.replace("Dmitri", "Elena")
+    assert (await _update(theirs, id, content=elena))["status"] == "committed"
+    hits = await call_tool(
+        ours,
+        "memory_search",
+        {"query": "billing service payments cluster", "expand_top": expand_top},
+    )
+    assert id in str(hits)
+    assert ("Elena" in str(hits)) is expand_top
+
+    later = await _update(ours, id, content=LONG.replace("02:00", "03:30"))
+    assert later["status"] == ("committed" if expand_top else "stale")
+    if not expand_top:
+        assert later["body"] == f"{elena}\n"
+        assert store.load_one(id).body == f"{elena}\n"
+
+
 async def test_who_never_saw_it_or_changed_it_last_is_not_stopped(
     opened: Open,
 ) -> None:
@@ -208,6 +242,25 @@ THEIR_EDIT = _row("update", "theirs", id="m", fields=["content"])
             ],
             False,
         ),
+        # A hit shows a part of the text, unless it carries the body.
+        (
+            [
+                _row("show", "ours", id="m"),
+                THEIR_EDIT,
+                _row("search", "ours", returned=["m"], expanded_id=None),
+            ],
+            True,
+        ),
+        (
+            [
+                _row("show", "ours", id="m"),
+                THEIR_EDIT,
+                _row("search", "ours", returned=["m"], expanded_id="m"),
+            ],
+            False,
+        ),
+        # It is enough to have edited from.
+        ([_row("search", "ours", returned=["m"]), THEIR_EDIT], True),
         # Another memory's rows, and an edit that did not land.
         ([_row("show", "ours", id="n"), THEIR_EDIT], False),
         (
@@ -241,3 +294,12 @@ def test_what_counts_as_a_sight_and_as_a_change(
     assert (
         changed_since_seen(rows, "m", session="ours", harness_session="h") is expected
     )
+
+
+def test_a_hit_on_a_text_that_fits_in_it_is_a_sight_of_it() -> None:
+    rows = [
+        _row("show", "ours", id="m"),
+        THEIR_EDIT,
+        _row("search", "ours", returned=["m"]),
+    ]
+    assert not changed_since_seen(rows, "m", session="ours", hit_is_whole=True)

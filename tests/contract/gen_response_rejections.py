@@ -18,8 +18,8 @@ header ``{"k": "header", "count": n, "errors": {...},
   the moment each id was settled (absent: none was). The answer
   ``o``: ``rows``, each row `neutral`.
 - ``"rej"``: `recent_rejections`. ``ids`` of the records, ``rec`` by id
-  the ``updated`` and ``last_verified_at`` of a record (absent: last
-  updated before any use, `_NEVER`), ``st`` the store's script and
+  the ``created`` and ``last_verified_at`` of a record (absent: made
+  before any use, `_NEVER`), ``st`` the store's script and
   ``now``. ``o``: ``r`` (``[[id, entries `neutral`], ...]``) or ``raise``
   the error's key, and ``log`` the calls.
 - ``"sweep_neg"``: ``n`` cases from the rule `_neg_case` (a 64-bit LCG
@@ -121,10 +121,10 @@ _NEVER = "0001-01-01T00:00:00+00:00"
 
 
 def _record(case: dict[str, Any], record_id: str) -> Any:
-    updated, verified = case.get("rec", {}).get(record_id, [_NEVER, None])
+    created, verified = case.get("rec", {}).get(record_id, [_NEVER, None])
     return SimpleNamespace(
         id=record_id,
-        updated=datetime.fromisoformat(updated),
+        created=datetime.fromisoformat(created),
         last_verified_at=verified and datetime.fromisoformat(verified),
     )
 
@@ -154,6 +154,10 @@ def _use(ids: Any, outcome: Any, ts: Any, **extra: Any) -> dict[str, Any]:
         event["ids"] = ids
     event.update(extra)
     return event
+
+
+def _update(record_id: str, fields: list[str], ts: str, **extra: Any) -> dict[str, Any]:
+    return {"kind": "update", "id": record_id, "ts": ts, "fields": fields, **extra}
 
 
 _TS = [
@@ -489,8 +493,8 @@ def _rej_cases() -> list[dict[str, Any]]:
             "now": "0001-01-31T00:00:00+00:00",
             "st": {"neg": ["ok", neg], "uses": ["ok", uses]},
         },
-        # Updated after the rejection; verified after it; updated and
-        # verified before it.
+        # Made after the rejection; verified after it; made and verified
+        # before it.
         {
             "ids": ["A", "B", "C"],
             "now": NOW,
@@ -507,6 +511,30 @@ def _rej_cases() -> list[dict[str, Any]]:
                         _use(["A"], "contradicted", t[1]),
                         _use(["B"], "ignored", t[2]),
                         _use(["C"], "contradicted", t[0]),
+                    ],
+                ],
+            },
+        },
+        # The text changed after the rejection; its scopes did; the change
+        # was refused; it came before the rejection; and one after it
+        # beside an earlier one, with a row whose stamp does not parse.
+        {
+            "ids": ["A", "B", "C", "D", "E"],
+            "now": NOW,
+            "st": {
+                "neg": ["ok", [_use(["A", "B", "C", "D", "E"], "contradicted", t[1])]],
+                "uses": [
+                    "ok",
+                    [
+                        _use(["A", "B", "C", "D", "E"], "contradicted", t[1]),
+                        _update("A", ["content"], t[0]),
+                        _update("B", ["scopes"], t[0]),
+                        _update("C", ["content"], t[0], status="stale"),
+                        _update("D", ["content"], t[2]),
+                        _update("E", ["content", "scopes"], t[0], status="committed"),
+                        _update("E", ["content"], t[2]),
+                        _update("E", ["content"], "not a date"),
+                        _update("Q", ["content"], t[0]),
                     ],
                 ],
             },

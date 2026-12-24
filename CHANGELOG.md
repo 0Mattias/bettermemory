@@ -122,16 +122,22 @@ default behaviour moves.
 
 #### Changed
 
-- **An argument a call has no use for is refused.**
+- **An argument a call has no use for is named, not dropped.**
   `memory_admin(action="conflicts", pair_id=..., verdict=...)` listed the
   queue and dropped the verdict without a word, because the pair goes in
-  `id`; `memory_search(limit=3)` ignored the limit the same way. One rule
-  now covers the nine tools: a name the tool does not have, and on
-  `memory_admin` and `episode` one the action does not take, is refused
-  with the arguments the call takes, and nothing is done. A verdict or a
-  note with no `id` is refused too. An empty value still passes, since
-  some clients send every argument. (`handlers/_arguments.py`,
-  `builder.py`; the native server does not validate calls yet.
+  `id`; `memory_search(limit=3)` ignored the limit the same way.
+  `memory_write`, `memory_update`, `memory_remove` and `memory_admin` now
+  refuse a call with a name they do not have, list the arguments it takes
+  and do nothing: there, a call done without what was meant changes or
+  removes the wrong thing. The five other tools do the call as before and
+  add a note that says which name was left out and what the tool takes. A
+  refusal there would cost more than it saves: some clients put an argument
+  of their own on every call and would lose every search. On `memory_admin`
+  and `episode` an argument that the action does not take is refused, and
+  so is a verdict or a note with no `id`. An empty value still passes, on
+  `memory_admin(action="conflicts", id="", verdict="")` as well, since some
+  clients send every argument. (`handlers/_arguments.py`, `builder.py`; the
+  native server does not validate calls yet.
   `tests/test_unknown_arguments.py`)
 - **A forget says it is final.** `memory_remove`'s reply carries a `note`:
   the text is gone, nothing restores it, and `restorable=True` with a
@@ -308,9 +314,12 @@ default behaviour moves.
   this one last saw the memory. The reply is `stale` and holds the text as
   it stands, to put both changes into; sent again, it goes through. A
   session that never saw the memory, or made the last change itself, is not
-  stopped, and neither is an update that leaves the text alone. A `stale`
-  reply always gives the text now. (`handlers/update.py`,
-  `recall.changed_since_seen`; `tests/test_update_after_another_session.py`)
+  stopped, and neither is an update that leaves the text alone. A search hit
+  that shows a part of a long text is no sight of a change in the rest of
+  it. A `stale` reply always gives the text now. (`handlers/update.py`,
+  `recall.changed_since_seen`, `store_events.py`;
+  `tests/test_update_after_another_session.py`,
+  `tests/test_events_known_to.py`)
 - **A memory removed for good is said to be, not to be unknown.** Another
   session that opened or updated one was told `no memory with id ...`, as
   for a mistyped id, and an agent that took that for a glitch saved again
@@ -365,13 +374,16 @@ default behaviour moves.
   marked it contradicted" on every search for thirty days, or until a later
   use applied it. The skill and `memory_admin(action="health")` say that an
   update or a verify clears the mark, and now the search and `memory_show`
-  do as they say: a use that rejected the memory at or before its last
-  update or verify objects to nothing. The same goes for `ignored`, and for
-  a mark that came over from an 8.x store. A rejection after the update or
-  the verify counts as before, and the reason names what clears it.
-  (`_response.py`, `handlers/search.py`, `handlers/show.py`; natively
-  `response_rejections`, `response_reason`, `handlers::show`,
-  `handlers::search_request`; `tests/test_server_negative_outcomes.py`)
+  do as they say: a use that rejected the memory at or before the last
+  update of its text or its last verify objects to nothing. The same goes
+  for `ignored`, and for a mark that came over from an 8.x store. A
+  rejection after the update or the verify counts as before, and so does
+  one followed only by new scopes, a renamed scope, links or another field,
+  which say nothing about the text. The reason names what clears it.
+  (`_response.py`, `events.py`, `handlers/search.py`, `handlers/show.py`;
+  natively `response_rejections`, `response_reason`, `events`,
+  `handlers::show`, `handlers::search_request`;
+  `tests/test_server_negative_outcomes.py`)
 - **A file that is not here is called missing only when it was here.** A
   search hit said "path missing" for any cited file whose folder exists:
   a file that is only on another branch, a generated one after a clean,
@@ -420,12 +432,15 @@ default behaviour moves.
   stored rules on where plans and documentation go. A rule had to name
   files, a folder or a store to be one, so "Never write planning documents
   into the repository" and "Docs only go in docs/, never in the root" never
-  came up. A folder written with its slash, and the repository in a rule
-  that forbids it, count as places now. The file was never compared with
-  the rule either: "Docs only in docs/, except README.md" stopped
-  `docs/import.md`, `README.md`, `requirements.txt` and a test fixture,
-  each once in a session. A file the rule allows goes through now, and a
-  `.txt` that a program reads is no longer taken for prose.
+  came up. The folder such files only go in, and the repository in a rule
+  that keeps them out of it, count as places now. The file was never
+  compared with the rule either: "Docs only in docs/, except README.md"
+  stopped `docs/import.md`, `README.md`, `requirements.txt` and a test
+  fixture, each once in a session. A file the rule allows goes through now,
+  and a `.txt` that a program reads is no longer taken for prose. Only
+  these two forms are read, "never ... in the repository" and "only ... in
+  docs/": a rule put another way ("docs must live under docs/", "never
+  write plans outside docs/") still stops nothing, as before.
   (`rule_check.py`, `_rule_targets.py`; `tests/test_rule_check.py`)
 - **A `!path` claim is taken at its word.** "We removed `src/fax.py`"
   saved with `claims=["!src/fax.py"]` was flagged because the file is
@@ -499,23 +514,26 @@ default behaviour moves.
   `standing::reads`. `tests/test_uncovered_facts.py`.)
 - **A save is refused as a duplicate only by a memory that holds here.**
   The check compared a new text with every stored memory by its words
-  alone, and several testers lost a save to it in three ways. A choice
-  that went from dark to light and back to dark was refused as a duplicate
-  of the replaced memory; the update the refusal asked for said
-  "committed", and the next session still said light. A convention that
-  holds in two repositories was refused in the second because of a memory
-  no session there is shown, with the first project's text in the reply.
-  And "run 18" was refused as a repeat of "run 17" and counted as proof of
-  it. Now a memory that another one replaced, one held out of force, or one
-  that belongs to another project refuses nothing; one written outside any project still does. A
-  match with another number, date or version is not counted as a repeat,
-  and the reply says to update it if the new text replaces it, or to send
-  the same call with `force=True` if both hold. An answer to the write
-  review that the text restates a replaced memory refuses nothing either. A `memory_update` or a restore of one says
-  which memory is in force instead and how to put the statement back.
-  (`handlers/write_matches.py`, `handlers/write_gates.py`,
-  `handlers/write.py`, `handlers/update.py`, `handlers/restore.py`;
-  `tests/test_write_matches.py`)
+  alone, and several testers lost a save to it in three ways. A choice that
+  went from dark to light and back to dark was refused as a duplicate of
+  the replaced memory; the update the refusal asked for said "committed",
+  and the next session still said light. A convention that holds in two
+  repositories was refused in the second because of a memory no session
+  there is shown, with the first project's text in the reply. And "run 18"
+  was refused as a repeat of "run 17" and counted as proof of it. Now a
+  memory that another one replaced, one held out of force, or one that
+  belongs to another project refuses nothing; one written outside any project still does. A match with
+  another number, date or version is not counted as a repeat, and the reply
+  says to update it if the new text replaces it, or to send the same call
+  with `force=True` if both hold; `30s` and `30 seconds`, `9am` and `9:00`,
+  `10,000` and `10000`, `v3.12` and `3.12` are the same value. A memory the
+  write names in `supersedes` is not one it can repeat, so going back to an
+  earlier choice is not refused. An answer to the write review that the
+  text restates a replaced memory refuses nothing either. A `memory_update`
+  or a restore of one says which memory is in force instead and how to put
+  the statement back. (`handlers/write_matches.py`,
+  `handlers/write_gates.py`, `handlers/write.py`, `handlers/update.py`,
+  `handlers/restore.py`; `tests/test_write_matches.py`)
 - **`doctor` no longer advises a command that changes nothing.** `init`
   run from a venv that is not on PATH, by a relative path or with
   `python -m`, wrote the bare name `bettermemory`, which the client could
