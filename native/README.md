@@ -15176,7 +15176,9 @@ restrict,command="/usr/local/bin/bettermemory sync answer" ssh-ed25519 AAAA...
   runs no local command, shares no connection, and gives up on a machine
   that is not there after 15 s, or went away after 60 s. A host key that is
   not known is refused and not learned, also where the configuration would
-  take it. So the owner connects once by hand first.
+  take it. So the owner connects once by hand first. All of this is for the
+  connection to the other device: the `ssh` that a `ProxyJump` starts for the
+  machine between goes by the configuration alone.
 - It gets a session of its own, and so no terminal to ask on, neither does
   the `ssh` a jump host needs. It gets no file this process has open.
 - It has ended when `call` returns: it is given 2 s once the line is closed,
@@ -15192,10 +15194,9 @@ restrict,command="/usr/local/bin/bettermemory sync answer" ssh-ed25519 AAAA...
   that fell asleep waits 19 minutes, and does not hold its store meanwhile.
   `ssh`'s own check gives up later than that (`ServerAliveCountMax`): it stands
   in line behind what is being sent, and took a line of 1 KB a second for dead.
-  The silence has to be longer than a
-  device takes for one message and for its wait for its own store. Two
-  threads do the reading and the writing, since a pipe has no time limit on
-  every system.
+  The silence has to be longer than a device takes for one message and for its
+  wait for its own store. Two threads do the reading and the writing, since a
+  pipe has no time limit on every system.
 - `Why` tells apart that `ssh` is not here, that it did not get through, that
   nothing answered, that the time was up and that the exchange ended.
 - Neither end holds its store while it waits for the other. Another program
@@ -15225,7 +15226,9 @@ Assumed, for the audit:
 - Whoever has a key that may answer, and is on no device list, makes the
   answering device start one process and hears that they are not on the list,
   or that the device is not paired or has no store it can open. They can do
-  so again and again. `sshd` is what limits that.
+  so again and again. `sshd` is what limits that. Where a device waits to be
+  added they can take its turns, and have its owner asked about words that no
+  other screen of theirs shows.
 - What `ssh` said can be the other machine's words. They are shown as said by
   ssh and nothing is decided by them.
 - A key that may run `sync answer` for one store may do it for no other: the
@@ -15241,8 +15244,8 @@ Not covered:
   configuration cannot be undone for an `ssh` older than 8.7, which refuses
   options it does not know. A sync over such a host fails, with nothing or by
   its time limit, or leaves an `ssh` that went to the background.
-- A yes to what the limit on forgets holds back (`Allowed`) has no command
-  yet. `sync now` lists what waits.
+- What the device that answers could not clear from its files is told
+  nowhere. Its next exchange clears it.
 - `Lend::here` is left at its default: a project that only some of the
   evidence says is one of this device's is not asked about in a checkout
   that is here. The daemon knows its machine and can say.
@@ -15278,11 +15281,17 @@ and the questions go to the caller (`Ask`).
   nothing that nobody waits for.
 - The one that waits listens on a socket in a directory of its own that only
   its user gets into. A file beside the store's keys, `<store id>.join`, says
-  where. Both go when it ends. What a killed one left counts for nothing.
-- A line that ends before there were words to compare is not the last one
-  answered. After that there is one question and one answer.
-- A person has 15 minutes for the words. A yes is the whole word. `remove`
-  and `reset` ask as well. None of these runs without a terminal.
+  where, and whoever waits has it locked. So one that was killed waits no
+  more, and the next one clears its directory away. The file stays, empty. A
+  directory that others get into is not taken for this owner's.
+- It waits on after every call that did not add it: a sync, which is told so,
+  one that says nothing, one that is gone when the owner has answered, or a
+  store that another program holds. A no ends it.
+- Who calls has 30 s until there are words to compare, and is heard in the
+  order they came, eight at most. While the owner is asked about one, the
+  others are told that. A person has 15 minutes for the words.
+- A yes is the whole word, typed after the question. `remove` and `reset`
+  ask as well. None of these runs without a terminal.
 - `sync now` asks at a terminal whether what a limit holds back may go
   (`Allowed`), and then syncs once more.
 

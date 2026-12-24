@@ -196,7 +196,7 @@ fn answer(version: &str) -> Outcome {
             drop(store);
             return match bridge(waits, from, to) {
                 Ok(()) => ended(DONE, "", ""),
-                Err(_) => failed(BROKE_OFF, "the line broke while the two were pairing"),
+                Err(_) => failed(BROKE_OFF, "the line to the one that waits there broke"),
             };
         }
     }

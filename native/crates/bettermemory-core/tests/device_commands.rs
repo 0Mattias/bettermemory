@@ -218,6 +218,10 @@ fn two_people_pair_their_devices() {
     // Nor can the one that does not keep the list.
     let (code, why) = said(two.sits(1, "yes", &["device", "remove", "mac"]));
     assert_eq!(code, Some(1), "{why}");
+    assert!(why.contains("which is mac"), "{why}");
+    let (code, why) = said(two.sits(0, "yes", &["device", "remove", "nobody"]));
+    assert_eq!(code, Some(1), "{why}");
+    assert!(!why.contains("Type yes"), "{why}");
     let (code, why) = said(two.sits(0, "yes", &remove));
     assert_eq!(code, Some(0), "{why}");
     assert_eq!(

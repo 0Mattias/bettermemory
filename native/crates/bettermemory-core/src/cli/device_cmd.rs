@@ -53,26 +53,9 @@ pub fn run(argv: &[PyStr], version: &str) -> Outcome {
         }
         ["join"] => join(version),
         ["list"] => with_store(version, list),
-        ["remove", name] => {
-            let what = format!(
-                "{name} will get nothing new from your devices, and can only come back as a new \
-                 one. Remove it?"
-            );
-            certain(&what, || {
-                with_store(version, |store| {
-                    let done = pairing::remove(store, name).map_err(|e| e.to_string());
-                    done.map(|_| {
-                        format!("{name} is removed. The others hear of it when they sync.\n")
-                    })
-                })
-            })
-        }
-        ["reset"] => {
-            if !is_person() {
-                return failed(NOT_SO, NO_PERSON);
-            }
-            with_store(version, reset)
-        }
+        ["remove", _] | ["reset"] if !is_person() => failed(NOT_SO, NO_PERSON),
+        ["remove", name] => with_store(version, |store| remove(store, name)),
+        ["reset"] => with_store(version, reset),
         _ => ended(NOT_SO, "", USAGE),
     }
 }
@@ -97,18 +80,6 @@ fn is_person() -> bool {
     io::stdin().is_terminal() && io::stdout().is_terminal()
 }
 
-/// Do `work` once the owner said yes to `what`.
-fn certain(what: &str, work: impl FnOnce() -> Outcome) -> Outcome {
-    if !is_person() {
-        return failed(NOT_SO, NO_PERSON);
-    }
-    if says_yes(what) {
-        work()
-    } else {
-        ended(BROKE_OFF, "Nothing was changed.\n", "")
-    }
-}
-
 /// Ask `what` on the terminal. Only the whole word is a yes, and only one
 /// that was typed after the question.
 pub(super) fn says_yes(what: &str) -> bool {
@@ -117,10 +88,28 @@ pub(super) fn says_yes(what: &str) -> bool {
     let _ = bettermemory_sys::drop_typed(&io::stdin());
     let asked = write!(out, "{what} Type yes: ").and_then(|()| out.flush());
     drop(out);
+    asked.is_ok() && answered().is_ok_and(|line| line.trim().eq_ignore_ascii_case("yes"))
+}
+
+/// The next line that is typed, and nothing past it: what a buffer took with
+/// it would answer the next question.
+#[cfg(unix)]
+fn answered() -> io::Result<String> {
+    use std::io::Read;
+    use std::os::fd::AsFd;
+
+    let mut typed = std::fs::File::from(io::stdin().as_fd().try_clone_to_owned()?);
+    let (mut line, mut byte) = (Vec::new(), [0]);
+    while typed.read(&mut byte)? == 1 && byte != *b"\n" && byte != *b"\r" {
+        line.push(byte[0]);
+    }
+    Ok(String::from_utf8_lossy(&line).into_owned())
+}
+
+#[cfg(not(unix))]
+fn answered() -> io::Result<String> {
     let mut line = String::new();
-    asked.is_ok()
-        && io::stdin().read_line(&mut line).is_ok()
-        && line.trim().eq_ignore_ascii_case("yes")
+    io::stdin().read_line(&mut line).map(|_| line)
 }
 
 /// The owner at the terminal.
@@ -222,6 +211,10 @@ fn join(_: &str) -> Outcome {
     failed(NOT_SO, "sync is unavailable in this native build")
 }
 
+/// How many calls that came to nothing are told of.
+#[cfg(unix)]
+const MOST_MISSED: usize = 20;
+
 #[cfg(unix)]
 fn join(version: &str) -> Outcome {
     use pair_over_ssh::Waiting;
@@ -241,9 +234,20 @@ fn join(version: &str) -> Outcome {
             name_from(&host),
             Target::parse(&host).map_or("TARGET".to_owned(), |host| host.to_string())
         );
+        let mut missed = 0;
         let added = waiting
             .join(store, A_CALLER, &mut Owner, |why: &Stopped| {
-                println!("A device called and did not add this one: {why}. Still waiting.");
+                missed += 1;
+                match why {
+                    _ if missed > MOST_MISSED => {}
+                    // Nobody knows yet whose words those would be.
+                    Stopped::There(_) => {
+                        println!("A device called, and stopped by itself. Still waiting.");
+                    }
+                    why => {
+                        println!("A device called and did not add this one: {why}. Still waiting.")
+                    }
+                }
             })
             .map_err(|e| e.to_string())?;
         let admin = added.devices.named(added.devices.admin());
@@ -255,10 +259,42 @@ fn join(version: &str) -> Outcome {
     })
 }
 
+fn remove(store: &mut Opened, name: &str) -> Result<String, String> {
+    let (devices, own) = store.devices().map_err(|e| e.to_string())?;
+    if let Some(devices) = devices {
+        if Some(devices.admin()) != own {
+            let admin = devices.named(devices.admin());
+            return Err(format!(
+                "only the device that keeps the list can do this{}",
+                admin.map_or(String::new(), |admin| format!(", which is {}", admin.name))
+            ));
+        }
+        if !devices.listed().any(|device| device.name == name) {
+            return Err(format!("no device is called {name}"));
+        }
+        let what = format!(
+            "{name} will get nothing new from your devices, and can only come back as a new one. \
+             Remove it?"
+        );
+        if !says_yes(&what) {
+            return Err("nothing was changed".to_owned());
+        }
+    }
+    pairing::remove(store, name).map_err(|e| e.to_string())?;
+    Ok(format!(
+        "{name} is removed. The others hear of it when they sync.\n"
+    ))
+}
+
 fn reset(store: &mut Opened) -> Result<String, String> {
     let (devices, own) = store.devices().map_err(|e| e.to_string())?;
-    let keeps_the_list = devices.is_some_and(|devices| Some(devices.admin()) == own);
-    let (what, done) = if keeps_the_list {
+    let (what, done) = if devices.is_none() {
+        (
+            "This device is not paired with another. A reset gives it a new key, and its \
+             memories stay. Reset it?",
+            "This device has a new key.\n",
+        )
+    } else if devices.is_some_and(|devices| Some(devices.admin()) == own) {
         (
             "This device keeps the list. Once it is reset, no device can be added to that list or \
              taken off it, and this one syncs with none of them until all are paired anew. Its \

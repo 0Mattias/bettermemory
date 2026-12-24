@@ -803,60 +803,180 @@ fn how_long_a_yes_takes() {
     println!("written: {:?}", from.elapsed());
 }
 
-/// Somebody who calls and says nothing, or hangs up, keeps the owner from
-/// nothing: the next one is heard.
+/// The owner of a device that waits to be added, and what happens there.
 #[cfg(unix)]
-#[test]
-fn a_silent_caller_is_not_waited_for() {
+mod waits {
+    use std::io::{Read, Write};
+    use std::os::unix::net::UnixStream;
+    use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
+    use std::path::PathBuf;
+    use std::time::{Duration, Instant};
+
     use bettermemory_core::store::create::Provider;
     use bettermemory_core::store::pair_over_ssh::{waiting, Waiting};
     use bettermemory_core::store::pairing::{Ask, Words};
     use bettermemory_core::store::tracked::Unchecked;
     use bettermemory_core::sync::timed::Patience;
-    use std::time::Duration;
 
-    let mut mac = unpaired("silent-mac");
-    let mut hub = unpaired("silent-hub");
-    let (keys, id) = (hub.c.join("keys"), hub.store.store_id().to_owned());
-    let waits = Waiting::at(&keys, &id).expect("it waits");
-    let calls = || waiting(&keys, &id).expect("somebody waits");
-    let (_silent, gone, mut line) = (calls(), calls(), calls());
-    drop(gone);
-    let patience = Patience {
-        silence: Duration::from_millis(300),
-        whole: Duration::from_secs(60),
-    };
-    let mut missed = Vec::new();
-    std::thread::scope(|scope| {
-        let missed = &mut missed;
-        let hub = &mut hub;
-        let joined = scope.spawn(move || {
-            let mut clock = provider();
-            let store = &mut (&mut hub.store, &mut clock as &mut dyn Provider);
-            let mut owner = Says::yes();
-            waits.join(store, patience, &mut owner, |why| {
-                missed.push(why.to_string())
-            })
-        });
-        let names = Names {
-            own: "mac",
-            other: "hub",
-        };
-        // A person takes longer over the words than a program may.
-        struct Slow(Says);
-        impl Ask for Slow {
-            fn same(&mut self, words: &Words) -> bool {
-                std::thread::sleep(Duration::from_millis(900));
-                self.0.same(words)
-            }
-            fn vouch(&mut self, unchecked: &Unchecked) -> bool {
-                self.0.vouch(unchecked)
-            }
+    use super::common::pairing::Ended;
+    use super::*;
+
+    /// One who takes a while over the words.
+    struct Slow(u64);
+
+    impl Ask for Slow {
+        fn same(&mut self, _: &Words) -> bool {
+            std::thread::sleep(Duration::from_millis(self.0));
+            true
         }
-        adds(&mut mac, &mut line, names, &mut Slow(Says::yes())).expect("added");
-        joined.join().expect("it joins").expect("added");
-    });
-    assert_eq!(missed.len(), 2, "{missed:?}");
-    assert!(missed[0].contains("silent"), "{missed:?}");
-    assert!(waiting(&keys, &id).is_none());
+
+        fn vouch(&mut self, _: &Unchecked) -> bool {
+            true
+        }
+    }
+
+    struct Hub {
+        hub: Paired,
+        place: (PathBuf, String),
+    }
+
+    impl Hub {
+        fn new(name: &str) -> Hub {
+            let hub = unpaired(name);
+            let place = (hub.c.join("keys"), hub.store.store_id().to_owned());
+            Hub { hub, place }
+        }
+
+        /// Wait to be added while `calls` goes on. How that ended, and what
+        /// was missed.
+        fn joined(
+            &mut self,
+            slow: u64,
+            calls: impl FnOnce(&(dyn Fn() -> UnixStream + Sync)),
+        ) -> (Ended, Vec<String>) {
+            let (keys, id) = self.place.clone();
+            let waits = Waiting::at(&keys, &id).expect("it waits");
+            let patience = Patience {
+                silence: Duration::from_millis(1500),
+                whole: Duration::from_millis(3000),
+            };
+            let hub = &mut self.hub;
+            let mut missed = Vec::new();
+            let joined = std::thread::scope(|scope| {
+                let missed = &mut missed;
+                let joined = scope.spawn(move || {
+                    let mut clock = provider();
+                    let store = &mut (&mut hub.store, &mut clock as &mut dyn Provider);
+                    let missed = |why: &_| missed.push(format!("{why}"));
+                    waits.join(store, patience, &mut Slow(slow), missed)
+                });
+                let call = || waiting(&keys, &id).expect("somebody waits");
+                let called = catch_unwind(AssertUnwindSafe(|| calls(&call)));
+                if called.is_err() {
+                    // It waits for as long as nobody adds it.
+                    let _ = adds(&mut unpaired("released"), &mut call(), NAMES, &mut Slow(0));
+                }
+                let joined = joined.join().expect("it joins");
+                called.unwrap_or_else(|why| resume_unwind(why));
+                joined
+            });
+            assert!(waiting(&keys, &id).is_none());
+            (joined, missed)
+        }
+    }
+
+    const NAMES: Names<'static> = Names {
+        own: "mac",
+        other: "hub",
+    };
+
+    /// Somebody who calls and says nothing, hangs up, or says a byte now and
+    /// then keeps the owner from nothing: the next one is heard. A person
+    /// takes longer over the words than any of them may.
+    #[test]
+    fn a_caller_that_says_nothing_is_not_waited_for() {
+        let mut mac = unpaired("silent-mac");
+        let mut hub = Hub::new("silent-hub");
+        let (joined, missed) = hub.joined(0, |call| {
+            let (_silent, gone, mut drips, mut line) = (call(), call(), call(), call());
+            drop(gone);
+            std::thread::spawn(move || {
+                while drips.write_all(b"b").is_ok() {
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            });
+            adds(&mut mac, &mut line, NAMES, &mut Slow(3500)).expect("added");
+        });
+        joined.expect("added");
+        assert_eq!(missed.len(), 3, "{missed:?}");
+        assert!(missed[0].contains("silent"), "{missed:?}");
+    }
+
+    /// While the owner is asked about one caller the others are told so, and
+    /// where that one is gone by the time of the answer it waits on.
+    #[test]
+    fn who_calls_during_a_question_hears_of_it() {
+        let mut mac = unpaired("asked-mac");
+        let mut hub = Hub::new("asked-hub");
+        let (joined, missed) = hub.joined(700, |call| {
+            let mut first = call();
+            let cut = first.try_clone().expect("the same line");
+            std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    std::thread::sleep(Duration::from_millis(300));
+                    let began = Instant::now();
+                    let mut other = unpaired("asked-other");
+                    let busy = adds(&mut other, &mut call(), NAMES, &mut Slow(0));
+                    assert!(why(busy).contains("it is asking its owner about another call"));
+                    assert!(began.elapsed() < Duration::from_secs(5));
+                    cut.shutdown(std::net::Shutdown::Both).expect("cut");
+                });
+                adds(&mut mac, &mut first, NAMES, &mut Slow(0)).expect_err("it was cut");
+            });
+            // The owner answers the first one, and is asked anew.
+            std::thread::sleep(Duration::from_millis(700));
+            adds(&mut mac, &mut call(), NAMES, &mut Slow(0)).expect("added");
+        });
+        joined.expect("added");
+        assert_eq!(missed.len(), 1, "{missed:?}");
+    }
+
+    /// Another program that has the store does not end the wait either.
+    #[test]
+    fn a_store_in_use_does_not_end_the_wait() {
+        let mut mac = unpaired("busy-mac");
+        let mut hub = Hub::new("busy-hub");
+        let other = rusqlite::Connection::open(&hub.hub.file).expect("open");
+        let (joined, missed) = hub.joined(0, |call| {
+            other.execute_batch("BEGIN IMMEDIATE").expect("held");
+            let mut line = call();
+            let mut said = Vec::new();
+            let _ = line.read_to_end(&mut said);
+            other.execute_batch("COMMIT").expect("let go");
+            adds(&mut mac, &mut call(), NAMES, &mut Slow(0)).expect("added");
+        });
+        joined.expect("added");
+        assert_eq!(missed.len(), 1, "{missed:?}");
+        assert!(missed[0].contains("locked"), "{missed:?}");
+    }
+
+    /// The place is found also where the temporary directory has a long
+    /// name, and where somebody else looks at the note all the time.
+    #[test]
+    fn a_look_at_the_note_refuses_no_wait() {
+        let hub = Hub::new("looked-hub");
+        let (keys, id) = &hub.place;
+        let done = std::sync::atomic::AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                    drop(waiting(keys, id));
+                }
+            });
+            for _ in 0..200 {
+                drop(Waiting::at(keys, id).expect("it waits"));
+            }
+            done.store(true, std::sync::atomic::Ordering::Relaxed);
+        });
+    }
 }

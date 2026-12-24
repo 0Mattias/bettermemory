@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::timed::{Patience, Silence, Timed};
+use super::timed::{Patience, Timed, Waits};
 
 /// What runs on the other device. A key that may run one command only runs
 /// that one, whatever is asked for here.
@@ -277,9 +277,9 @@ impl Link {
         self.line.as_mut().ok_or_else(gone)
     }
 
-    /// What says how long the other device may be silent.
-    pub fn silence(&self) -> Option<Silence> {
-        self.line.as_ref().map(Timed::silence)
+    /// What says how long the other device is waited for.
+    pub fn waits(&self) -> Option<Waits> {
+        self.line.as_ref().map(Timed::waits)
     }
 
     /// Close the line and see how `ssh` ends. It is given a moment to.
@@ -346,7 +346,13 @@ impl Write for Link {
 /// Does `c` show nothing, or change how what is beside it is shown?
 pub(crate) fn unseen(c: char) -> bool {
     c.is_control()
-        || matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e0fff}')
+        || matches!(
+            c,
+            '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{180e}'
+                | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}'
+                | '\u{2800}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}'
+                | '\u{e0000}'..='\u{e0fff}'
+        )
 }
 
 /// The end of `said`, fit to be shown: one line, and not long.

@@ -682,7 +682,7 @@ mod posix {
         assert_eq!(
             err,
             "bettermemory: sync ended early on that device: this device is not paired with \
-             another\n"
+             another; to add it, run `bettermemory device join` on it first\n"
         );
         let failed = fails(&mut d[0].store, &answers(&alone.c));
         assert!(

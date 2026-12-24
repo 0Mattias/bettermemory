@@ -203,7 +203,8 @@ default behaviour moves.
   `sync::wire`)
 - **`bettermemory sync now TARGET` syncs with a paired device over SSH.**
   It uses your own `ssh` and its configuration, asks nothing, forwards
-  nothing and takes no host key you have not accepted before. Then it says
+  nothing and takes no host key you have not accepted before (that of a
+  machine it jumps through is checked as your configuration says). Then it says
   in plain words what came, what went, what was refused and why, and what
   waits for your yes. The other device runs `bettermemory sync answer`,
   which one line in its `authorized_keys` can make the only thing a key may

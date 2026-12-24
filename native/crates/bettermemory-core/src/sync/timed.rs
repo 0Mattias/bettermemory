@@ -73,7 +73,7 @@ impl fmt::Display for TimeUp {
             TimeUp::Silence(of) => {
                 write!(f, "the other device was silent for {}", spelled(*of))
             }
-            TimeUp::Whole(of) => write!(f, "the sync took longer than {}", spelled(*of)),
+            TimeUp::Whole(of) => write!(f, "it took longer than {}", spelled(*of)),
         }
     }
 }
@@ -89,25 +89,32 @@ fn spelled(time: Duration) -> String {
     }
 }
 
-/// How long the other device may be silent now, which can change while the
-/// line is in use: a person takes longer to answer than a program.
+/// The [`Patience`] of a line, which can change while the line is in use: a
+/// person takes longer to answer than a program.
 #[derive(Clone, Debug)]
-pub struct Silence(Arc<AtomicU64>);
+pub struct Waits(Arc<[AtomicU64; 2]>);
 
-impl Silence {
-    fn of(time: Duration) -> Silence {
-        let silence = Silence(Arc::default());
-        silence.set(time);
-        silence
+impl Waits {
+    fn of(patience: Patience) -> Waits {
+        let waits = Waits(Arc::default());
+        waits.set(patience);
+        waits
     }
 
-    pub fn set(&self, time: Duration) {
-        let ms = u64::try_from(time.as_millis()).unwrap_or(u64::MAX);
-        self.0.store(ms, Ordering::Relaxed);
+    pub fn set(&self, Patience { silence, whole }: Patience) {
+        for (at, time) in self.0.iter().zip([silence, whole]) {
+            let ms = u64::try_from(time.as_millis()).unwrap_or(u64::MAX);
+            at.store(ms, Ordering::Relaxed);
+        }
     }
 
-    fn get(&self) -> Duration {
-        Duration::from_millis(self.0.load(Ordering::Relaxed))
+    fn get(&self) -> Patience {
+        let [silence, whole] = &*self.0;
+        let time = |at: &AtomicU64| Duration::from_millis(at.load(Ordering::Relaxed));
+        Patience {
+            silence: time(silence),
+            whole: time(whole),
+        }
     }
 }
 
@@ -120,8 +127,7 @@ pub struct Timed {
     to: Option<SyncSender<Vec<u8>>>,
     /// Says of each piece whether it was written.
     written: Receiver<io::Result<()>>,
-    silence: Silence,
-    whole: Duration,
+    waits: Waits,
     started: Instant,
     heard: bool,
     /// How many bytes were written since something came.
@@ -147,17 +153,16 @@ impl Timed {
             at: 0,
             to: Some(to_there),
             written,
-            silence: Silence::of(patience.silence),
-            whole: patience.whole,
+            waits: Waits::of(patience),
             started: Instant::now(),
             heard: false,
             unanswered: 0,
         })
     }
 
-    /// What says how long it waits from now on.
-    pub fn silence(&self) -> Silence {
-        self.silence.clone()
+    /// What says how long it waits.
+    pub fn waits(&self) -> Waits {
+        self.waits.clone()
     }
 
     /// Did anything at all come?
@@ -173,7 +178,7 @@ impl Timed {
 
     /// How long to wait now, for no longer than `silence`, and what it means when that is over.
     fn left(&self, silence: Duration) -> io::Result<(Duration, TimeUp)> {
-        let whole = self.whole;
+        let whole = self.waits.get().whole;
         let left = whole.saturating_sub(self.started.elapsed());
         if left.is_zero() {
             // Also where there is something to read: a device that never
@@ -222,7 +227,7 @@ impl Read for Timed {
     fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
         if self.at == self.waiting.len() {
             let under_way = Duration::from_secs((self.unanswered / SLOWEST) as u64);
-            let (wait, limit) = self.left(self.silence.get() + under_way)?;
+            let (wait, limit) = self.left(self.waits.get().silence + under_way)?;
             self.waiting = match self.from.recv_timeout(wait) {
                 Ok(piece) => piece?,
                 Err(RecvTimeoutError::Disconnected) => return Ok(0),
@@ -247,7 +252,7 @@ impl Write for Timed {
         // The writer holds none: each write waits until it is done, and one
         // that failed or was given up on is the last.
         to.try_send(piece.to_vec()).map_err(|_| gone())?;
-        let (wait, limit) = self.left(self.silence.get())?;
+        let (wait, limit) = self.left(self.waits.get().silence)?;
         let wrote = match self.written.recv_timeout(wait) {
             Ok(wrote) => wrote,
             Err(RecvTimeoutError::Disconnected) => Err(gone()),

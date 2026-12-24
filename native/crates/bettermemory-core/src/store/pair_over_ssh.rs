@@ -15,43 +15,54 @@ use super::over_ssh::{why_of, Why};
 use super::pairing::{self, Added, Ask, Names, Words};
 use super::tracked::Unchecked;
 use crate::sync::ssh::{Ssh, Target};
-use crate::sync::timed::{Patience, Silence};
+use crate::sync::timed::{Patience, Waits};
 
 #[cfg(unix)]
 pub use socket::{bridge, waiting, Waiting};
 
-/// How long the other device may be silent once a person there compares the
+/// How long the other device is waited for once a person there compares the
 /// words.
-const A_PERSON: Duration = Duration::from_secs(15 * 60);
-
-/// How long one that calls may be, before there are words to compare: it is
-/// a program, and others may be waiting behind it.
-pub const A_CALLER: Patience = Patience {
-    silence: Duration::from_secs(20),
+const A_PERSON: Patience = Patience {
+    silence: Duration::from_secs(15 * 60),
     whole: Duration::from_secs(60 * 60),
 };
 
-/// The owner, whether they were shown any words, and what is not to go on
-/// while they are asked.
-struct Asked<'a, A, W> {
-    ask: &'a mut A,
-    silence: Option<Silence>,
-    shown: bool,
-    waiting: Option<W>,
+/// How long one that calls is, before there are words to compare: it is a
+/// program, and others may be waiting behind it.
+pub const A_CALLER: Patience = Patience {
+    silence: Duration::from_secs(20),
+    whole: Duration::from_secs(30),
+};
+
+/// Where a pairing has come to.
+enum Now {
+    /// The owner is asked about the words.
+    Words,
+    /// It is done, and what may follow is this device's own.
+    Paired,
 }
 
-impl<A: Ask, W> Ask for Asked<'_, A, W> {
+/// The owner, whether they were shown any words, and who is `told` where the
+/// pairing has come to.
+struct Asked<'a, A, F> {
+    ask: &'a mut A,
+    waits: Option<Waits>,
+    shown: bool,
+    told: F,
+}
+
+impl<A: Ask, F: FnMut(Now)> Ask for Asked<'_, A, F> {
     fn same(&mut self, words: &Words) -> bool {
         self.shown = true;
-        if let Some(silence) = &self.silence {
-            silence.set(A_PERSON);
+        if let Some(waits) = &self.waits {
+            waits.set(A_PERSON);
         }
+        (self.told)(Now::Words);
         self.ask.same(words)
     }
 
     fn vouch(&mut self, unchecked: &Unchecked) -> bool {
-        // The two are paired by now, and a sync needs nobody who waits.
-        self.waiting = None;
+        (self.told)(Now::Paired);
         self.ask.vouch(unchecked)
     }
 }
@@ -70,9 +81,9 @@ pub fn add(
     let mut link = ssh.call(target).map_err(Why::NoSsh)?;
     let mut ask = Asked {
         ask,
-        silence: link.silence(),
+        waits: link.waits(),
         shown: false,
-        waiting: None::<()>,
+        told: |_| {},
     };
     let ended = pairing::add(store, &mut link, names, &mut ask);
     let closed = link.end();
@@ -81,6 +92,7 @@ pub fn add(
 
 #[cfg(unix)]
 mod socket {
+    use std::collections::VecDeque;
     use std::ffi::OsString;
     use std::fs::{self, File, TryLockError};
     use std::io::{self, Read, Seek, Write};
@@ -89,14 +101,17 @@ mod socket {
     use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::path::{Path, PathBuf};
-    use std::thread;
+    use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+    use std::thread::{self, JoinHandle};
+    use std::time::Duration;
 
     use super::super::exchange::{Lend, Stopped};
     use super::super::pairing::{self, Added, Ask};
-    use super::Asked;
+    use super::{Asked, Now};
     use crate::lexicon::hex;
+    use crate::pyvalue::PyValue;
     use crate::sync::timed::{Patience, Timed};
-    use crate::sync::wire::WireError;
+    use crate::sync::wire::{self, WireError};
 
     fn lost(e: io::Error) -> Stopped {
         Stopped::Wire(WireError::Lost(e))
@@ -114,6 +129,22 @@ mod socket {
 
     const SOCKET: &str = "s";
 
+    /// About the longest that the path of a socket can be before its name.
+    const LONGEST: usize = 100;
+
+    /// Lock the note. Whoever looks at it has it for a moment as well.
+    fn locked(note: &File) -> io::Result<()> {
+        for _ in 0..20 {
+            match note.try_lock() {
+                Ok(()) => return Ok(()),
+                Err(TryLockError::WouldBlock) => thread::sleep(Duration::from_millis(10)),
+                Err(TryLockError::Error(e)) => return Err(e),
+            }
+        }
+        let why = "it waits already, in another window";
+        Err(io::Error::new(io::ErrorKind::AddrInUse, why))
+    }
+
     /// Is `place` a directory that nobody but the owner of `keys_dir` gets
     /// into? Where such directories are, others can make some too.
     fn is_own(place: &Path, keys_dir: &Path) -> bool {
@@ -124,9 +155,101 @@ mod socket {
         place.is_dir() && place.uid() == keys.uid() && place.mode() & 0o077 == 0
     }
 
+    /// What those who call are told while the owner is asked about another.
+    const BUSY: &str = "it is asking its owner about another call; have them answer that there, \
+                        and then add it again";
+
+    /// How many callers wait for their turn. The next one is told so.
+    const IN_LINE: usize = 8;
+
+    /// Those who call, in the order they came.
+    #[derive(Default)]
+    struct Line {
+        callers: VecDeque<UnixStream>,
+        /// Is the owner asked about one of them? Then the others hear of it
+        /// at once, and not when that is over.
+        asking: bool,
+        closed: bool,
+    }
+
+    /// The door, which somebody minds while the owner is busy.
+    #[derive(Default)]
+    struct Door(Mutex<Line>, Condvar);
+
+    impl Door {
+        fn line(&self) -> MutexGuard<'_, Line> {
+            self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        }
+
+        fn next(&self) -> UnixStream {
+            let mut line = self.line();
+            loop {
+                if let Some(caller) = line.callers.pop_front() {
+                    return caller;
+                }
+                line = self.1.wait(line).unwrap_or_else(PoisonError::into_inner);
+            }
+        }
+
+        fn asks(&self, asking: bool) {
+            let mut line = self.line();
+            line.asking = asking;
+            if asking {
+                let others = std::mem::take(&mut line.callers);
+                drop(line);
+                others.into_iter().for_each(turn_away);
+            }
+        }
+
+        fn mind(&self, listener: &UnixListener) {
+            loop {
+                let came = listener.accept();
+                let mut line = self.line();
+                if line.closed {
+                    return;
+                }
+                match came {
+                    Ok((caller, _)) if line.asking || line.callers.len() == IN_LINE => {
+                        drop(line);
+                        turn_away(caller);
+                    }
+                    Ok((caller, _)) => {
+                        line.callers.push_back(caller);
+                        self.1.notify_one();
+                    }
+                    // One that hung up before, or no more files to be had.
+                    Err(_) => {
+                        drop(line);
+                        thread::sleep(Duration::from_millis(100));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Say [`BUSY`] to `caller`, who gets a moment to hear it.
+    fn turn_away(mut caller: UnixStream) {
+        let moment = Some(Duration::from_millis(500));
+        let _ = caller.set_write_timeout(moment);
+        let _ = caller.set_read_timeout(moment);
+        let stop = ["kind", "stop", "why", BUSY].map(PyValue::str);
+        let [kind, is, why, busy] = stop;
+        let said = wire::open(&mut caller)
+            .and_then(|()| wire::send(&mut caller, &PyValue::Dict(vec![(kind, is), (why, busy)])));
+        let _ = caller.shutdown(Shutdown::Write);
+        // A line that is closed with something unread can lose what was said.
+        let mut heard = [0; 4096];
+        for _ in 0..16 {
+            if said.is_err() || !matches!(caller.read(&mut heard), Ok(1..)) {
+                return;
+            }
+        }
+    }
+
     /// A device that waits to be added. It stops with this.
     pub struct Waiting {
-        listener: UnixListener,
+        door: Arc<Door>,
+        minds: Option<JoinHandle<()>>,
         /// A directory of its own, with nothing but the socket in it.
         place: PathBuf,
         note: File,
@@ -134,6 +257,13 @@ mod socket {
 
     impl Drop for Waiting {
         fn drop(&mut self) {
+            self.door.line().closed = true;
+            // Whoever minds the door hears one more, and sees that.
+            let woken = UnixStream::connect(self.place.join(SOCKET)).is_ok();
+            if let Some(minds) = self.minds.take().filter(|_| woken) {
+                let _ = minds.join();
+            }
+            self.door.line().callers.clear();
             let _ = self.note.set_len(0);
             cleared(&self.place);
         }
@@ -153,13 +283,7 @@ mod socket {
                 .write(true)
                 .mode(0o600)
                 .open(note(keys_dir, store_id))?;
-            note.try_lock().map_err(|e| match e {
-                TryLockError::WouldBlock => {
-                    let why = "it waits already, in another window";
-                    io::Error::new(io::ErrorKind::AddrInUse, why)
-                }
-                TryLockError::Error(e) => e,
-            })?;
+            locked(&note)?;
             // What one left that was killed.
             let mut before = Vec::new();
             note.read_to_end(&mut before)?;
@@ -169,15 +293,23 @@ mod socket {
             }
             let mut random = [0; 8];
             getrandom::fill(&mut random).map_err(io::Error::other)?;
-            let place = std::env::temp_dir().join(format!("bm-{}", hex(&random)));
+            let name = format!("bm-{}", hex(&random));
+            let mut place = std::env::temp_dir().join(&name);
+            if place.as_os_str().len() + SOCKET.len() > LONGEST {
+                place = Path::new("/tmp").join(name);
+            }
             fs::DirBuilder::new().mode(0o700).create(&place)?;
             let socket = place.join(SOCKET);
             let listener = UnixListener::bind(&socket).inspect_err(|_| cleared(&place))?;
             let mut waiting = Waiting {
-                listener,
+                door: Arc::default(),
+                minds: None,
                 place,
                 note,
             };
+            let door = Arc::clone(&waiting.door);
+            let minds = thread::Builder::new().spawn(move || door.mind(&listener))?;
+            waiting.minds = Some(minds);
             waiting.note.set_len(0)?;
             waiting.note.rewind()?;
             waiting.note.write_all(socket.as_os_str().as_bytes())?;
@@ -185,8 +317,9 @@ mod socket {
         }
 
         /// Be added by the device that calls ([`pairing::join`]). A call that
-        /// ends before there were words to compare is not the last, and
-        /// `missed` is told why it ended.
+        /// ends before the owner answered is not the last, and `missed` is
+        /// told why it ended. It has all of `patience` until there are words
+        /// to compare.
         pub fn join(
             self,
             store: &mut impl Lend,
@@ -194,29 +327,35 @@ mod socket {
             ask: &mut impl Ask,
             mut missed: impl FnMut(&Stopped),
         ) -> Result<Added, Stopped> {
+            let door = Arc::clone(&self.door);
+            let mut waiting = Some(self);
             let mut ask = Asked {
                 ask,
-                silence: None,
+                waits: None,
                 shown: false,
-                waiting: Some(self),
+                told: |now| match now {
+                    Now::Words => door.asks(true),
+                    // A sync needs nobody who waits.
+                    Now::Paired => waiting = None,
+                },
             };
             loop {
-                let gone = || lost(io::ErrorKind::NotConnected.into());
-                let waiting = ask.waiting.as_ref().ok_or_else(gone)?;
-                let (stream, _) = waiting.listener.accept().map_err(lost)?;
+                let stream = door.next();
                 let line = |stream: &UnixStream| {
                     Timed::over(stream.try_clone()?, stream.try_clone()?, patience)
                 };
                 let mut line = line(&stream).map_err(lost)?;
-                ask.silence = Some(line.silence());
+                ask.waits = Some(line.waits());
+                ask.shown = false;
                 let joined = pairing::join(store, &mut line, &mut ask);
                 // The threads of the line have it open too.
                 let _ = stream.shutdown(Shutdown::Both);
                 match joined {
-                    Err(Stopped::Store(e)) => return Err(e.into()),
-                    Err(why) if !ask.shown => missed(&why),
+                    // Nothing was kept of it: the list comes last.
+                    Err(why) if !ask.shown || matches!(why, Stopped::Wire(_)) => missed(&why),
                     joined => return joined,
                 }
+                door.asks(false);
             }
         }
     }
@@ -247,6 +386,9 @@ mod socket {
         thread::Builder::new().spawn(move || {
             let _ = pass(from, &mut there);
             let _ = there.shutdown(Shutdown::Write);
+            // The caller is gone. Whoever waits may be asking about it still.
+            thread::sleep(Duration::from_secs(5));
+            let _ = there.shutdown(Shutdown::Both);
         })?;
         pass(&mut waits, to)
     }
