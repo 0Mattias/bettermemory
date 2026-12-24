@@ -38,8 +38,8 @@ use super::forget::{delete_checks, delete_imports, without_marks};
 use super::given::held;
 use super::open::WritableStore;
 use super::tracked::{
-    kept, moved_on, outside_labels, payload_of, read_failed, unlinked_version, version_rows, Again,
-    Kept, Said,
+    kept, logged_versions, moved_on, outside_labels, payload_of, read_failed, unlinked_version,
+    version_rows, Again, Kept, Said,
 };
 use super::tx::{Committed, Transaction};
 use super::versions::raise_minimums;
@@ -544,15 +544,18 @@ pub(super) fn settle(
                 Again::Said(payload) => {
                     tx.mutate(kind, &without_marks(payload), session)?;
                 }
-                Again::Unsaid => {
-                    let unpoint = format!("UPDATE {table} SET log_mac = NULL WHERE id = ?");
-                    tx.connection().execute(&unpoint, [id])?;
-                }
+                Again::Unsaid => unpoint(tx, table, id)?,
                 Again::AsItStands | Again::Unsigned | Again::Unchecked => {}
             }
         }
     }
     Ok(())
+}
+
+/// Have the memory `id` stand on no row of the log.
+pub(super) fn unpoint(tx: &Transaction<'_>, table: &str, id: &str) -> rusqlite::Result<()> {
+    let unpoint = format!("UPDATE {table} SET log_mac = NULL WHERE id = ?");
+    tx.connection().execute(&unpoint, [id]).map(drop)
 }
 
 impl Sources {
@@ -594,6 +597,10 @@ impl Sources {
         if devices(tx.connection())?.is_some() {
             settle(tx, &ids, session)?;
         }
+        let logged = match ids.is_empty() {
+            true => BTreeSet::new(),
+            false => logged_versions(tx.connection())?,
+        };
         for id in &ids {
             let earlier = earlier_texts(tx.connection(), id)?;
             if earlier.is_empty() {
@@ -610,7 +617,7 @@ impl Sources {
                 .extend(earlier.into_iter().map(|version| (id.clone(), version)));
             self.unlinked.insert(id.clone());
             let of = versions_of(tx.connection(), id)?;
-            self.unsalt(tx, &of, session)?;
+            self.unsalt(tx, &of, &logged, session)?;
             new.push(id.clone());
         }
         Ok(new)
@@ -631,6 +638,7 @@ impl Sources {
         }
         let key = device_key(tx)?;
         let labels = outside_labels(tx.connection(), None)?;
+        let logged = logged_versions(tx.connection())?;
         for id in ids {
             let of = versions_of(tx.connection(), id)?;
             if of.is_empty() {
@@ -645,7 +653,7 @@ impl Sources {
             let left = moved_on(tx.connection(), id, &BTreeSet::new())?;
             self.has_left(id, left);
             self.unlinked.insert(id.clone());
-            self.unsalt(tx, &of, session)?;
+            self.unsalt(tx, &of, &logged, session)?;
             if !unsigned.contains(id) {
                 unlinked_version(tx, &key, id, Some(&labels), session)?;
             }
@@ -653,16 +661,24 @@ impl Sources {
         Ok(())
     }
 
+    /// Take the salts of the earlier texts out of `versions`. One that is not
+    /// among the `logged` loses it in the file alone: put again it would be in
+    /// the log, which then could not tell that it had lost it.
     fn unsalt(
         &self,
         tx: &mut Transaction<'_>,
         versions: &[PyValue],
+        logged: &BTreeSet<String>,
         session: Option<&str>,
     ) -> Result<(), RecordWriteError> {
-        for row in versions {
-            if self.is_earlier(row) {
+        for row in versions.iter().filter(|row| self.is_earlier(row)) {
+            let id = text(row.get("id")).unwrap_or_default();
+            if logged.contains(&id) {
                 let unsalted = with_field(row, "salt", PyValue::None);
                 put(tx, "version", &unsalted, session)?;
+            } else {
+                let unsalt = "UPDATE versions SET salt = NULL WHERE id = ?";
+                tx.connection().prepare_cached(unsalt)?.execute([id])?;
             }
         }
         Ok(())
@@ -697,12 +713,18 @@ impl Sources {
     }
 
     /// Delete what each kept source has in the tables that quotes or hashes
-    /// an earlier text, and the salts of those texts.
+    /// an earlier text, and the salts of those texts. The MACs of the rows
+    /// that lose the name of a file, though a memory stands on them.
     pub(super) fn clear_tables(
         &mut self,
         tx: &mut Transaction<'_>,
         session: Option<&str>,
-    ) -> Result<(), RecordWriteError> {
+    ) -> Result<BTreeSet<String>, RecordWriteError> {
+        let mut waiting = BTreeSet::new();
+        if self.kept.is_empty() {
+            return Ok(waiting);
+        }
+        let logged = logged_versions(tx.connection())?;
         for id in &self.kept {
             for conflict in conflicts_of(tx.connection(), id)? {
                 let named = conflict.get("id").cloned().unwrap_or(PyValue::None);
@@ -713,7 +735,7 @@ impl Sources {
             }
             delete_checks(tx, id, session)?;
             delete_imports(tx, id, &points(&self.kept), session)?;
-            forget_filename(tx, id, session)?;
+            waiting.extend(forget_filename(tx, id, session)?);
             // One about the text that stands is none about an earlier one.
             if let Some(body) = body_of(tx.connection(), id)? {
                 self.stands.insert(id.clone(), payload_sha256(&body));
@@ -730,9 +752,9 @@ impl Sources {
                 tx.mutate_home_or_standing("standing_delete", &payload, session)?;
             }
             let versions = versions_of(tx.connection(), id)?;
-            self.unsalt(tx, &versions, session)?;
+            self.unsalt(tx, &versions, &logged, session)?;
         }
-        Ok(())
+        Ok(waiting)
     }
 
     /// Once the log is cleared: list the conflicts that were open again,
@@ -782,6 +804,20 @@ impl Sources {
             && of("memory_id")
                 .zip(of("id"))
                 .is_some_and(|version| self.earlier.contains(&version))
+    }
+
+    /// What the row of a memory that is not put again holds without the name
+    /// of its file, or None when it stays as it is.
+    pub(super) fn unnamed(&self, payload: &str) -> Result<Option<String>, crate::pyvalue::PyError> {
+        let fields = json::loads(&unicode::cps(payload))?;
+        let is_kept = self.kept.iter().any(|id| payload.contains(id.as_str()));
+        match fields.get("filename") {
+            Some(PyValue::Str(_)) if is_kept => {
+                let unnamed = with_field(&fields, "filename", PyValue::None);
+                json::canonical_payload(&unnamed).map(Some)
+            }
+            _ => Ok(None),
+        }
     }
 
     /// What a log row of `payload` holds once these are cleared, or None
@@ -931,12 +967,15 @@ pub(super) fn summary_of(conn: &Connection, id: &str) -> Result<Option<PyStr>, R
 }
 
 /// Put `id` again without the name of the 8.x file it was read from, which
-/// spells its first words. As it is where a later build wrote it.
+/// spells its first words. As it is where a later build wrote it. One from
+/// before a new key loses it where it is, and the row it stands on is to lose
+/// it: the MAC of that one.
 fn forget_filename(
     tx: &mut Transaction<'_>,
     id: &str,
     session: Option<&str>,
-) -> Result<(), RecordWriteError> {
+) -> Result<Option<String>, RecordWriteError> {
+    let mut waiting = None;
     for (table, kind) in [("memories", "memory_put"), ("tombstones", "tombstone_put")] {
         let mac: Option<Option<String>> = tx
             .connection()
@@ -946,13 +985,15 @@ fn forget_filename(
             .query_row([id], |r| r.get(0))
             .optional()?;
         let Some(mac) = mac else { continue };
-        let Some(mac) = mac else {
-            // It stands on no row ([`settle`]).
+        let said = Said::of(tx, Some(id))?;
+        let again = said.again(tx.connection(), id, kind == "tombstone_put")?;
+        let (Some(mac), false) = (&mac, matches!(again, Again::Unchecked)) else {
             let clear = format!("UPDATE {table} SET filename = NULL WHERE id = ?");
             tx.connection().execute(&clear, [id])?;
+            waiting = mac;
             continue;
         };
-        let Some(payload) = payload_of(tx.connection(), &mac, kind)? else {
+        let Some(payload) = payload_of(tx.connection(), mac, kind)? else {
             continue;
         };
         let unknown = super::fold::unknown_record_fields(tx.connection(), &PyValue::str(id))?;
@@ -961,7 +1002,7 @@ fn forget_filename(
             tx.mutate(kind, &unnamed, session)?;
         }
     }
-    Ok(())
+    Ok(waiting)
 }
 
 impl WritableStore {

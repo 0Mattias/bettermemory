@@ -13,6 +13,7 @@
 
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 use rusqlite::{Connection, OptionalExtension};
 
@@ -303,7 +304,7 @@ pub(super) struct Said {
     ring: KeyRing,
     /// Whether the whole log holds, once that was asked. A row that was
     /// altered or taken out could have said that another is not the last.
-    holds: OnceCell<bool>,
+    holds: Rc<OnceCell<bool>>,
     /// The versions that the log says it kept, by their ids.
     versions: OnceCell<BTreeSet<String>>,
 }
@@ -338,7 +339,7 @@ impl Said {
         Ok(Said {
             last,
             ring,
-            holds: OnceCell::new(),
+            holds: tx.holds(),
             versions: OnceCell::new(),
         })
     }
@@ -374,6 +375,12 @@ impl Said {
         Ok(true)
     }
 
+    /// Can the log say what the memory `id` is last? Not where it does not
+    /// hold, or lost a version of it.
+    fn vouches(&self, conn: &Connection, id: &str) -> Result<bool, RecordWriteError> {
+        Ok(self.holds(conn)? && self.has_versions(conn, id)?)
+    }
+
     /// Those of `records` that do not say what the log says of them, each
     /// with why. Whoever can write the file can change one so, also back to
     /// what it said before. A version would sign that as an edit made here,
@@ -392,7 +399,7 @@ impl Said {
             let why = match logged(conn, &reader, &id, record.is_removed(), &self.last)? {
                 Logged::Unchecked => UNCHECKED,
                 Logged::As(row) if content::of(&row, None) == content::of(record, None) => {
-                    if self.holds(conn)? && self.has_versions(conn, &id)? {
+                    if self.vouches(conn, &id)? {
                         continue;
                     }
                     BROKEN
@@ -423,10 +430,10 @@ impl Said {
         if self.is_altered(conn, &record)?.is_none() {
             return Ok(Some(record));
         }
-        if !self.holds(conn)? {
+        let id = unicode::to_string(&record.fields().id).unwrap_or_default();
+        if !self.vouches(conn, &id)? {
             return Ok(None);
         }
-        let id = unicode::to_string(&record.fields().id).unwrap_or_default();
         let source = ConnSource(conn);
         let reader =
             Provenance::new(&source, &self.ring, true, false).map_err(provenance_failed)?;
@@ -459,7 +466,7 @@ impl Said {
                     false => Again::Unchecked,
                 });
             }
-            Some(_) if !self.holds(conn)? => return Ok(Again::Unsaid),
+            Some(_) if !self.vouches(conn, id)? => return Ok(Again::Unsaid),
             Some(_) => {}
         }
         let source = ConnSource(conn);
@@ -478,7 +485,7 @@ impl Said {
 }
 
 /// The versions that a row of the log puts, by their ids.
-fn logged_versions(conn: &Connection) -> rusqlite::Result<BTreeSet<String>> {
+pub(super) fn logged_versions(conn: &Connection) -> rusqlite::Result<BTreeSet<String>> {
     let mut read = conn.prepare_cached(
         "SELECT CASE WHEN json_valid(payload) THEN json_extract(payload, '$.version.id') END \
          FROM log WHERE kind = 'version_put'",

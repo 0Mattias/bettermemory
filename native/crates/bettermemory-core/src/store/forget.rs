@@ -333,13 +333,14 @@ fn forget_batch(
         }
         delete_rows(tx, id, &ids, session)?;
     }
-    sources.clear_tables(tx, session)?;
+    let unnamed = sources.clear_tables(tx, session)?;
     let Unlinked {
         put: unlinked,
         unsigned,
-        waiting,
+        mut waiting,
     } = unlink(tx, &ids, reads, session)?;
     sources.unlinked(tx, &unlinked, &unsigned, session)?;
+    waiting.extend(unnamed);
     let searched: Vec<String> = batch.iter().chain(sources.ids()).cloned().collect();
     let mut named = naming_rows(tx.connection(), &searched)?;
     // Others had a link to these in a text before the one they stand at.
@@ -374,7 +375,8 @@ fn forget_batch(
     };
     let (mut entries, mut count) = (Vec::new(), 0);
     for row in &named {
-        if is_live(tx.connection(), row)? {
+        let waits = waiting.contains(&row.mac);
+        if !waits && is_live(tx.connection(), row)? {
             continue;
         }
         let mut left = None;
@@ -382,10 +384,11 @@ fn forget_batch(
             left = erased_payload(&row.kind, &row.payload, &ids, &digests).map_err(py_failed)?;
         }
         let so_far = left.as_deref().unwrap_or(&row.payload);
-        if let Some(less) = sources
-            .cleared(&row.kind, so_far, &digests)
-            .map_err(py_failed)?
-        {
+        let less = match waits {
+            true => sources.unnamed(so_far),
+            false => sources.cleared(&row.kind, so_far, &digests),
+        };
+        if let Some(less) = less.map_err(py_failed)? {
             left = Some(less);
         }
         let Some(left) = left else { continue };
@@ -404,10 +407,6 @@ fn forget_batch(
         }
         count += 1;
         replaced.push((row.seq, left));
-    }
-    for (table, id, mac) in waiting {
-        let stand = format!("UPDATE {table} SET log_mac = ? WHERE id = ?");
-        tx.connection().execute(&stand, [mac, id])?;
     }
     let payload = dict(vec![
         (
@@ -752,9 +751,9 @@ struct Unlinked {
     put: Vec<String>,
     /// Those of them that get no version ([`Again::Unsigned`]).
     unsigned: BTreeSet<String>,
-    /// Those that lost the links where they are ([`Again::Unchecked`]): the
-    /// table, the id, and the MAC of the row to stand on again.
-    waiting: Vec<(&'static str, String, String)>,
+    /// The MACs of the rows that those stand on which are not put again
+    /// ([`Again::Unchecked`]). They lose the links there as in the file.
+    waiting: BTreeSet<String>,
 }
 
 /// `_unlink`: each other record whose stored links name one of `ids` put
@@ -764,8 +763,8 @@ struct Unlinked {
 /// does not know.
 ///
 /// In a paired store one from before its new key ([`Again::Unchecked`]) is
-/// not put again. It loses the links where it is, and stands on no row until
-/// the one it stood on has lost them too.
+/// not put again. It loses the links where it is, and in the row of the log
+/// that it stands on.
 fn unlink(
     tx: &mut Transaction<'_>,
     ids: &BTreeSet<PyStr>,
@@ -774,6 +773,12 @@ fn unlink(
 ) -> Result<Unlinked, RecordWriteError> {
     let mut out = Unlinked::default();
     let mut key = None;
+    // One from before a new key loses its links as well there, and is signed
+    // for by nobody.
+    let reads = Relink {
+        strict: reads.strict && paired::devices(tx.connection())?.is_none(),
+        ..reads
+    };
     for (table, kind) in [("memories", "memory_put"), ("tombstones", "tombstone_put")] {
         for (id, mut payload) in linking(tx, table, kind, ids, reads)? {
             if key.is_none() && paired::devices(tx.connection())?.is_some() {
@@ -795,13 +800,13 @@ fn unlink(
                         out.unsigned.insert(id.clone());
                     }
                     Again::Unchecked => {
-                        let mac = clear_links(tx, table, &id, ids)?;
-                        out.waiting.extend(mac.map(|mac| (table, id, mac)));
+                        out.waiting.extend(clear_links(tx, table, &id, ids)?);
                         continue;
                     }
                     // It is not in the log, and does not come into it so.
                     Again::Unsaid => {
                         clear_links(tx, table, &id, ids)?;
+                        paired::unpoint(tx, table, &id)?;
                         continue;
                     }
                 }
@@ -896,9 +901,8 @@ fn less_links(payload: &PyValue, ids: &BTreeSet<PyStr>) -> Option<PyValue> {
     }))
 }
 
-/// Take the links to `ids` out of the memory `id` in the file alone. It then
-/// stands on no row of the log, so that the one it stood on loses them too:
-/// the MAC of that one.
+/// Take the links to `ids` out of the memory `id` in the file alone. The MAC
+/// of the row of the log that it stands on.
 fn clear_links(
     tx: &Transaction<'_>,
     table: &str,
@@ -916,10 +920,8 @@ fn clear_links(
     // Spelled as a put spells it.
     let kept = json_text(&kept.unwrap_or(PyValue::List(Vec::new()))).map_err(py_failed)?;
     let kept = json::utf8_text(&kept);
-    conn.prepare_cached(&format!(
-        "UPDATE {table} SET links_json = ?, log_mac = NULL WHERE id = ?"
-    ))?
-    .execute([kept.as_str(), id])?;
+    conn.prepare_cached(&format!("UPDATE {table} SET links_json = ? WHERE id = ?"))?
+        .execute([kept.as_str(), id])?;
     if table == "memories" {
         conn.prepare_cached("DELETE FROM memory_links WHERE source_id = ?")?
             .execute([id])?;

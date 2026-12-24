@@ -5,6 +5,7 @@
 
 mod common;
 
+use bettermemory_core::store::open::open_for_writing_mut;
 use bettermemory_core::store::tracked::Tracked;
 use bettermemory_core::store::writers::{Put, Relink};
 use common::bulk;
@@ -44,6 +45,44 @@ fn forget(d: &mut Paired, ids: &[String]) {
 
 fn body(d: &Paired, n: u64) -> Vec<String> {
     d.texts(&format!("SELECT body FROM memories WHERE id = '{}'", m(n)))
+}
+
+fn link(n: u64) -> Value {
+    json!([{"type": "extends", "target_id": m(n), "note": "n"}])
+}
+
+/// Open the store again, with the key `new` where it has none.
+fn reopen_with(d: &mut Paired, new: u8) {
+    let mut aside = common::paired::unpaired(&format!("al-aside-{}", d.id));
+    std::mem::swap(&mut d.store, &mut aside.store);
+    drop(aside);
+    let mut open = common::opened::engine_provider();
+    open.clock = vec![common::written::instant(AT); 50];
+    open.key = bettermemory_core::log::Key::new(vec![new; 32]);
+    let keys = d.c.join("keys");
+    d.store = open_for_writing_mut(&d.file, &keys, &mut open).expect("open");
+}
+
+fn reopen(d: &mut Paired) {
+    reopen_with(d, 1);
+}
+
+/// The store loses the key of its log.
+fn lose_key(d: &mut Paired) {
+    let key = d.c.join("keys").join(format!("{}.key", d.id));
+    std::fs::remove_file(key).expect("a key");
+    reopen_with(d, 61);
+}
+
+/// Forget as a store does that does not hold its records to the log.
+fn forget_loosely(d: &mut Paired, ids: &[String]) {
+    let reads = Relink {
+        strict: false,
+        ..Relink::default()
+    };
+    d.store
+        .forget_missing_ok(&mut provider(), ids, reads, None)
+        .expect("forgotten");
 }
 
 /// Memory 1 said ONE and says TWO, and the other device has both.
@@ -160,25 +199,116 @@ fn a_log_that_grew_again_has_lost_what_it_said() {
         "DELETE FROM log WHERE seq >= \
          (SELECT min(seq) FROM log WHERE payload LIKE '%account TWO%')",
     );
-    let mut aside = common::paired::unpaired("al-grown-aside");
-    std::mem::swap(&mut d[0].store, &mut aside.store);
-    drop(aside);
-    let mut open = common::opened::engine_provider();
-    open.clock = vec![common::written::instant(AT); 50];
-    let keys = d[0].c.join("keys");
-    d[0].store = bettermemory_core::store::open::open_for_writing_mut(&d[0].file, &keys, &mut open)
-        .expect("open");
+    reopen(&mut d[0]);
     for n in 20..40 {
         d[0].write(n, "more");
     }
     let file = bettermemory_core::store::StoreFile::open(&d[0].file).expect("open");
-    let mut keys = common::written::loader(keys, d[0].id.clone());
+    let mut keys = common::written::loader(d[0].c.join("keys"), d[0].id.clone());
     let report = file.log_verify_loading(&mut keys).expect("verified");
     assert_ne!(report.chain.status, "tampered");
     drop(file);
     let ends = sync(&mut d, 0, 1);
     assert!(ends[0].kept_here[&m(1)].contains("log verify"));
     assert_eq!(body(&d[1], 1), ["pay account TWO"]);
+}
+
+/// Nor does it get a version when a link goes out of it, whether the file has
+/// what it said before or another text. And the log does not come to have the
+/// version it lost.
+#[test]
+fn a_link_that_goes_does_not_vouch_for_what_the_log_lost() {
+    for text in ["pay account ONE", "pay account SIX"] {
+        let mut d = owner(&format!("al-lost-{}", &text[12..]), 2);
+        d[0].write(2, "goes");
+        for said in ["pay account ONE", "pay account TWO"] {
+            put(&mut d[0], 1, said, &link(2), None);
+            sync(&mut d, 0, 1);
+        }
+        put_back(&d[0]);
+        sql(
+            &d[0],
+            &format!(
+                "UPDATE memories SET body = '{text}' WHERE body = 'pay account ONE'; \
+                 DELETE FROM log WHERE seq >= \
+                 (SELECT min(seq) FROM log WHERE payload LIKE '%account TWO%')"
+            ),
+        );
+        reopen(&mut d[0]);
+        for n in 20..40 {
+            d[0].write(n, "more");
+        }
+        track(&mut d[0]);
+        let versions = "SELECT count(*) || '' FROM versions WHERE memory_id = '";
+        let versions = format!("{versions}{}'", m(1));
+        let before = d[0].texts(&versions);
+        forget(&mut d[0], &[m(2)]);
+        sync(&mut d, 0, 1);
+        assert_eq!(d[0].texts(&versions), before);
+        assert_eq!(body(&d[1], 1), ["pay account TWO"]);
+        let linked = "SELECT links_json FROM memories WHERE links_json != '[]'";
+        assert_eq!(d[0].texts(linked), Vec::<String>::new());
+    }
+}
+
+/// A memory from before the store lost its key can have been changed in the
+/// file and in the log. Nothing a forget takes out of it makes it this
+/// device's own: not the name of the file it was read from.
+#[test]
+fn a_file_name_that_goes_is_no_yes() {
+    let (mut d, copy) = edited_apart("al-named", Some("pay-account-ONE-01.md"));
+    lose_key(&mut d[0]);
+    sql(
+        &d[0],
+        &format!(
+            "UPDATE log SET payload = replace(payload, 'attic\"', 'other\"') WHERE mac = \
+             (SELECT log_mac FROM memories WHERE id = '{0}'); \
+             UPDATE memories SET body = 'other' WHERE id = '{0}'",
+            m(1)
+        ),
+    );
+    forget(&mut d[0], &[copy]);
+    assert_eq!(d[0].holds("pay-account"), 0);
+    let waits = track(&mut d[0]).kept_here;
+    assert!(waits.iter().any(|(id, _)| *id == m(1)), "{waits:?}");
+    sync(&mut d, 0, 1);
+    assert_eq!(body(&d[1], 1), ["attic"]);
+}
+
+/// Such a memory that nobody touched stays in the log, also where it links to
+/// a copy of its own that is forgotten, and loses the link in both forms of a
+/// forget.
+#[test]
+fn what_is_from_before_a_new_key_stays_in_the_log() {
+    for (lost, loosely) in [(false, true), (true, true), (true, false)] {
+        let name = format!("al-stays-{lost}-{loosely}");
+        let (mut d, copy) = edited_apart(&name, Some("pay-account-ONE-01.md"));
+        let to_copy = json!([{"type": "extends", "target_id": copy, "note": "n"}]);
+        put(
+            &mut d[0],
+            1,
+            "attic, edited",
+            &to_copy,
+            Some("pay-account-ONE-01.md"),
+        );
+        if lost {
+            lose_key(&mut d[0]);
+        }
+        match loosely {
+            true => forget_loosely(&mut d[0], &[copy]),
+            false => forget(&mut d[0], &[copy]),
+        }
+        let row = "SELECT json_extract(payload, '$.memory.body') || \
+                   json_extract(payload, '$.memory.links') FROM log WHERE mac = \
+                   (SELECT log_mac FROM memories WHERE id = '";
+        let row = d[0].texts(&format!("{row}{}')", m(1)));
+        assert_eq!(row, ["attic, edited[]"], "{name}");
+        assert_eq!(d[0].texts("SELECT target_id FROM memory_links").len(), 0);
+        assert_eq!(d[0].holds("pay-account"), 0);
+        assert_eq!(refold(&d[0].file)["status"], json!("ok"), "{name}");
+        let status = native_verify(&d[0].c, &d[0].id).0;
+        assert_eq!(status, if lost { "unverifiable" } else { "ok" });
+    }
 }
 
 /// A row about memory 9 that is no longer the last is damaged.
