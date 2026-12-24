@@ -28400,12 +28400,13 @@ Stated limits. Only failures are remembered, so a lookaround that
 succeeds after a scan is run again at every start: `(?=[^b]*?b)a` with
 `finditer` over `a * n + b` takes 1,007,010 steps at 1,000 and 4,014,010
 at 2,000 (pinned). The census of condition 8 over the inventory flags
-four sites whose lookaround bodies hold an unbounded repeat:
+five sites whose lookaround bodies hold an unbounded repeat:
 `_COMMIT_HASH_RE`, the third and fourth `_PATTERN_OVERRIDES` of
-`durability.py`, and `_PREFERENCE_RE`. Each body is entered only at a
-word boundary after a fixed literal or at the boundary that opens a hex
-run, so the scans of two entries do not overlap; that is a reading of
-the patterns, not a measurement. One interval per repeat is a heuristic.
+`durability.py`, `_PREFERENCE_RE`, and `_STOP` of `brief_text.py`. Each
+body is entered only at a word boundary after a fixed literal, at the
+boundary that opens a hex run or after a run of stops, so the scans of
+two entries do not overlap; that is a reading of the patterns, not a
+measurement. One interval per repeat is a heuristic.
 Every node of the plain program (and of copy B) is recorded by every run
 of the call, and copy A is entered only at an attempt's start and left at
 its first unit, so its cost depends on the pattern alone; the worst case
