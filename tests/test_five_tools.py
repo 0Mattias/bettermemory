@@ -170,10 +170,11 @@ async def test_verified_records_each_cited_path_as_it_is_found(
     assert out["verified_paths"] == [str(there)]
     assert out["verified_absent_paths"] == [str(gone)]
     shown = await call_tool(server, "memory_show", {"id": id})
-    assert str(gone) not in json.dumps(shown.get("path_drift", ""))
+    in_json = {path: json.dumps(str(path)).strip('"') for path in (there, gone)}
+    assert in_json[gone] not in json.dumps(shown.get("path_drift", ""))
     there.unlink()
     shown = await call_tool(server, "memory_show", {"id": id})
-    assert str(there) in json.dumps(shown)
+    assert in_json[there] in json.dumps(shown)
 
 
 async def test_verified_follows_a_path_that_goes_and_comes_back(
