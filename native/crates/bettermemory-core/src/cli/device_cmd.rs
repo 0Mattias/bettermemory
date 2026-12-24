@@ -11,9 +11,8 @@ use std::io::{self, IsTerminal, Write};
 use super::sync_cmd::{counted, ended, failed, memories, open, words, BROKE_OFF, DONE, NOT_SO};
 use crate::argparse::Outcome;
 use crate::pyvalue::PyStr;
-use crate::store::exchange::Stopped;
 use crate::store::over_ssh::Opened;
-use crate::store::pair_over_ssh::{self, A_CALLER};
+use crate::store::pair_over_ssh;
 use crate::store::pairing::{self, Added, Ask, Names, Words};
 use crate::store::tracked::Unchecked;
 use crate::sync::devices::{Devices, Refused, MOST_NAME};
@@ -37,6 +36,16 @@ remove NAME  Take a device off the list, for good. It keeps the memories it
              has, and gets no new ones.
 reset        Take this device off every list, to pair it anew. Its memories
              stay.
+
+A store that was paired cannot be opened by an earlier version of
+bettermemory any more, also not after a reset.
+";
+
+/// What pairing does to a store for good
+/// ([`crate::store::paired::SYNC_REVISION`]).
+const FOR_GOOD: &str = "\
+Once it is paired, no earlier version of bettermemory can open this device's
+store any more, also not after a reset.
 ";
 
 /// `bettermemory device` with `argv` after it, for the build `version`.
@@ -195,6 +204,9 @@ fn add(name: &str, target: &str, own: Option<&str>, version: &str) -> Outcome {
                 "this device would be called {name} as well; give it another name with --as"
             ));
         }
+        if is_first {
+            print!("{FOR_GOOD}");
+        }
         let added = pair_over_ssh::add(store, &ssh, &target, names, &mut Owner);
         let added = added.map_err(|why| why.to_string())?;
         Ok(format!(
@@ -225,7 +237,8 @@ const MOST_MISSED: usize = 20;
 
 #[cfg(unix)]
 fn join(version: &str) -> Outcome {
-    use pair_over_ssh::Waiting;
+    use crate::store::exchange::Stopped;
+    use pair_over_ssh::{Waiting, A_CALLER};
 
     if !is_person() {
         return failed(NOT_SO, NO_PERSON);
@@ -242,6 +255,9 @@ fn join(version: &str) -> Outcome {
             name_from(&host),
             Target::parse(&host).map_or("TARGET".to_owned(), |host| host.to_string())
         );
+        if matches!(store.devices(), Ok((None, _))) {
+            print!("\n{FOR_GOOD}");
+        }
         let mut missed = 0;
         let added = waiting
             .join(store, A_CALLER, &mut Owner, |why: &Stopped, asked| {

@@ -182,6 +182,14 @@ fn two_people_pair_their_devices() {
         "{added:?} {joined:?}"
     );
     assert_eq!(six(&added.1), six(&joined.1));
+    // Both are told before they say yes.
+    for said in [&added.1, &joined.1] {
+        let told = said.find("no earlier version of bettermemory can open");
+        assert!(
+            told.is_some_and(|at| at < said.find("Type yes").expect("asked")),
+            "{said}"
+        );
+    }
     assert!(added
         .1
         .ends_with("hub is added. `bettermemory sync now hub.local` syncs with it.\n"));

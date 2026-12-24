@@ -220,7 +220,8 @@ default behaviour moves.
   memories, and what it forgot stays forgotten. Where a store was moved
   without its key, you are told once how many memories are from before and
   can say yes to all of them. What somebody else put in a store's file is
-  not signed for your other devices. Run `bettermemory device join` on the
+  not signed for your other devices. No earlier version can open a store that
+  was paired, and both screens say so first. Run `bettermemory device join` on the
   new device and `bettermemory device add NAME TARGET` on the one that keeps
   the list; `device list`, `device remove NAME` and `device reset` do the
   rest. (`store::pairing`, `store::tracked`, `store::pair_over_ssh`,
