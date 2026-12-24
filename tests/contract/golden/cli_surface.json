@@ -1559,7 +1559,7 @@
      "default": null,
      "dest": "id",
      "flags": [],
-     "help": "The project id (P001).",
+     "help": "The project id (P001), or its name.",
      "metavar": "ID",
      "nargs": null,
      "required": true,
@@ -1675,7 +1675,7 @@
      "default": null,
      "dest": "id",
      "flags": [],
-     "help": "The project id (P001).",
+     "help": "The project id (P001), or its name.",
      "metavar": "ID",
      "nargs": null,
      "required": true,
@@ -1848,7 +1848,7 @@
      "flags": [
       "--project"
      ],
-     "help": "The project id (P001), or `global`.",
+     "help": "The project id (P001) or its name, or `global`.",
      "metavar": "ID",
      "nargs": null,
      "required": true,

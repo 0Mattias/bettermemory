@@ -299,6 +299,11 @@ default behaviour moves.
 
 #### Fixed
 
+- **A project can be given by its name.** `bettermemory project show shop`
+  answered "no project shop" and pointed to the list that shows "shop".
+  `project show`, `project join` and `memory move --project` now take the
+  name when one project has it, and list the ids when several do.
+  (`cli/project_cmd.py`)
 - **No text names a tool that is not there.** The refusal of passing state
   sent agents to `episode_write`, and the handoff's note, the config
   template and three command texts named other tools 9.0 folded away. Each
