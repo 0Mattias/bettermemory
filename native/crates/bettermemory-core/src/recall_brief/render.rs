@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use crate::pyvalue::PyStr;
 use crate::recall::render::summarize;
-use crate::records::Memory;
+use crate::records::{Memory, Source};
 use crate::unicode::cps;
 
 /// `BRIEF_HEADER`: the brief's first line.
@@ -23,7 +23,8 @@ pub const BRIEF_SUMMARY_CHARS: i64 = 80;
 pub type Marks = HashMap<PyStr, PyStr>;
 
 /// `_brief_line(memory, marks)`: `<id> <summary>`, then one space and the
-/// mark when the record has a non-empty one.
+/// mark when the record has a non-empty one, then ` [source: <source>]`
+/// when it is not the user's own statement.
 fn brief_line(memory: &Memory, marks: &Marks) -> PyStr {
     let mut line = memory.fields.id.clone();
     line.push(u32::from(' '));
@@ -31,6 +32,11 @@ fn brief_line(memory: &Memory, marks: &Marks) -> PyStr {
     if let Some(mark) = marks.get(&memory.fields.id).filter(|m| !m.is_empty()) {
         line.push(u32::from(' '));
         line.extend_from_slice(mark);
+    }
+    if memory.fields.source != Source::Explicit {
+        line.extend(cps(" [source: "));
+        line.extend(cps(memory.fields.source.value()));
+        line.push(u32::from(b']'));
     }
     line
 }

@@ -68,7 +68,12 @@ def _id(n: int) -> str:
 
 
 def _rec(
-    n: int, body: str, created: str, updated: str, scopes: list[str]
+    n: int,
+    body: str,
+    created: str,
+    updated: str,
+    scopes: list[str],
+    source: str = "inferred",
 ) -> dict[str, Any]:
     return {
         "id": _id(n),
@@ -76,7 +81,7 @@ def _rec(
         "updated": updated,
         "scopes": scopes,
         "confidence": "high",
-        "source": "inferred",
+        "source": source,
         "body": body,
     }
 
@@ -162,9 +167,24 @@ RECS: list[dict[str, Any]] = [
         "2026-03-01T00:00:00",
         ["ops"],
     ),
-    # Render bodies: 79, 80 and 81 code points after the collapse.
-    _rec(11, "b" * 79, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", ["x"]),
-    _rec(12, "c" * 80, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", ["x"]),
+    # Render bodies: 79, 80 and 81 code points after the collapse, one of
+    # each source (the user's own statement prints no source).
+    _rec(
+        11,
+        "b" * 79,
+        "2026-01-01T00:00:00Z",
+        "2026-01-01T00:00:00Z",
+        ["x"],
+        "explicit-statement",
+    ),
+    _rec(
+        12,
+        "c" * 80,
+        "2026-01-01T00:00:00Z",
+        "2026-01-01T00:00:00Z",
+        ["x"],
+        "user-correction",
+    ),
     _rec(13, "d" * 81, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", ["x"]),
     _rec(
         14,

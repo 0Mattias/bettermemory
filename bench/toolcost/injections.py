@@ -48,6 +48,7 @@ def _quantiles(values: list[int]) -> dict[str, Any]:
 
 def measure(snapshot: Path, since: str = "", each: bool = False) -> dict[str, Any]:
     from bettermemory import recall
+    from bettermemory.models import Source
     from bettermemory.recall import RecallPointer, render_recall_block
     from bettermemory.recall_admission import disputed_marks, summarize
 
@@ -64,7 +65,12 @@ def measure(snapshot: Path, since: str = "", each: bool = False) -> dict[str, An
         events = [
             ev for ev in store_side.events(conn) if str(ev.get("ts") or "") >= since
         ]
-        bodies = dict(conn.execute("SELECT id, body FROM memories"))
+        records = {
+            memory_id: SimpleNamespace(id=memory_id, body=body, source=Source(source))
+            for memory_id, body, source in conn.execute(
+                "SELECT id, body, source FROM memories"
+            )
+        }
         pairs = list(
             conn.execute(
                 "SELECT a_id, b_id, id FROM conflicts WHERE status = 'pending'"
@@ -101,10 +107,9 @@ def measure(snapshot: Path, since: str = "", each: bool = False) -> dict[str, An
         return out
 
     def memory(memory_id: str) -> Any:
-        # The renderers read a record's id and body alone; a removed
-        # record has no body and its delivery is skipped.
-        body = bodies.get(memory_id)
-        return None if body is None else SimpleNamespace(id=memory_id, body=body)
+        # The renderers read a record's id, body and source alone; a removed
+        # record is not here and its delivery is skipped.
+        return records.get(memory_id)
 
     brief_chars: list[int] = []
     brief_recorded: list[int] = []

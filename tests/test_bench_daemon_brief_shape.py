@@ -9,6 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+from bettermemory.models import Source
 from bettermemory.recall_brief import render_brief
 
 _RUNNER = Path(__file__).resolve().parents[1] / "bench" / "daemon" / "latency.py"
@@ -27,7 +28,9 @@ def _shape(stdout: str) -> dict[str, Any]:
 
 
 def _memory(i: int) -> Any:
-    return SimpleNamespace(id=f"01ID{i:022d}", body=f"record {i} body")
+    return SimpleNamespace(
+        id=f"01ID{i:022d}", body=f"record {i} body", source=Source.INFERRED
+    )
 
 
 def test_the_counts_come_from_the_lines_under_each_label() -> None:

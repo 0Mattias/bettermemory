@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING, cast
 from .admission import Admission
 from .config import Config
 from .membership import UNRESOLVED
-from .models import Memory
+from .models import Memory, Source
 from .recall_admission import summarize
 from .recall_state import _DELIVERED_PROVENANCE, AGENT_FROM_TRANSCRIPT, Subagent
 from .search import SearchMode
@@ -179,9 +179,16 @@ BRIEF_SUMMARY_CHARS = 80
 
 
 def _brief_line(memory: Memory, marks: Mapping[str, str]) -> str:
-    line = f"{memory.id} {summarize(memory.body, BRIEF_SUMMARY_CHARS)}"
-    mark = marks.get(memory.id)
-    return f"{line} {mark}" if mark else line
+    """``<id> <summary> <marks>``: the record's mark in `marks`, then its
+    `source` when it is not the user's own statement, as a prompt recall
+    pointer ends (`recall.RecallPointer.source`): under `BRIEF_STANDING_LABEL`
+    the agent's own reading would pass for the user's rule."""
+    parts = [f"{memory.id} {summarize(memory.body, BRIEF_SUMMARY_CHARS)}"]
+    if mark := marks.get(memory.id):
+        parts.append(mark)
+    if memory.source is not Source.EXPLICIT:
+        parts.append(f"[source: {memory.source.value}]")
+    return " ".join(parts)
 
 
 def render_brief(
@@ -192,7 +199,7 @@ def render_brief(
     """The brief's text and the ids it shows, standing first: the header
     (`BRIEF_HEADER`), then each non-empty list under its label, one
     ``<id> <summary>`` line per record followed by its marks (a disputed
-    mark, an in-force note); ``("", [])`` for two empty lists. The
+    mark, its source); ``("", [])`` for two empty lists. The
     counts bound the brief, so it has no character cap."""
     shown_marks = marks or {}
     lines: list[str] = []

@@ -89,7 +89,7 @@ Triggers:
 - a tool, infrastructure or configuration fact (env vars, ports, paths, versions): `category="fact"`;
 - a finished unit of work whose what and why git will not carry: `category="fact"`.
 
-Say who the claim is from. `source="explicit-statement"` is for what the user said in so many words, and `source="user-correction"` for their fix to a stored claim. A write that names neither is stored as `inferred`: your own reading. A search hit, a recall pointer and `memory_show` name the source whenever it is not the user's own statement, so an inference is read back as one.
+Say who the claim is from. `source="explicit-statement"` is for what the user said in so many words, and `source="user-correction"` for their fix to a stored claim. A write that names neither is stored as `inferred`: your own reading. A search hit, a pointer and `memory_show` name the source whenever it is not the user's own statement, so an inference is read back as one.
 
 The gates do the policing, so writing freely is safe:
 

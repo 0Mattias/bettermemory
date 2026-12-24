@@ -337,6 +337,15 @@ default behaviour moves.
   to clear a whole topic. (`search.py`, `handlers/search.py`; natively
   `search::outer`, `handlers::search_request`;
   `tests/test_server_search_unlisted.py`)
+- **The session brief says which lines are the agent's own reading.** A
+  memory saved as `inferred` was printed at a session's start with nothing
+  to tell it from the user's own words, even under `In force:`, so a guess
+  such as "Mika prefers short answers" read as a rule Mika had set. A
+  search hit and a recall pointer name the source. A brief line now ends
+  with the mark a recall pointer has, `[source: inferred]` or
+  `[source: user-correction]`; a line without one is the user's own
+  statement. (`recall_brief.py`; natively `recall_brief::render`;
+  `tests/test_recall_brief.py`)
 - **An agent keeps its rules after a compaction.** The session brief, which
   lists the project's standing memories, was printed when a session began
   and never again, so once a long session was compacted the agent no longer

@@ -81,10 +81,11 @@ validated ships as declared claims on `memory_write` / `memory_verify`.
   `[disputed: cf-…]` mark. The mark comes from pending conflict pairs
   (`recall_admission.disputed_marks`), not from `contradicts` links or
   recorded rejections, so a record a search hit asks a check for can
-  reach a hook without a mark. A recall pointer to a record that is not
+  reach a hook without a mark. On both surfaces a record that is not
   the user's own statement ends its marks with `[source: inferred]` or
-  `[source: user-correction]` (`RecallPointer.source`); the brief's
-  lines carry no source. A prompt
+  `[source: user-correction]` (`RecallPointer.source`,
+  `recall_brief._brief_line`), so the agent's own reading under
+  `In force:` does not pass for the user's rule. A prompt
 
   A brief, from synthetic records:
 
@@ -94,7 +95,7 @@ validated ships as declared claims on `memory_write` / `memory_verify`.
   01JD8Q2K7M4V9X3B6N1C5T8R2W Release notes stay under ten lines and name the user-visible change first.
   Recent:
   01JD8Q3A1F6H2J9K4L7P0S3U5Y The deploy window is Tuesday mornings; the pipeline holds merges after noon on…
-  01JD8Q4B8D2G5K1M7N3Q6T9V0X CI runs the integration suite on the shared runners with a 20 minute timeout pe…
+  01JD8Q4B8D2G5K1M7N3Q6T9V0X CI runs the integration suite on the shared runners with a 20 minute timeout pe… [source: inferred]
   ```
 
   A recall block:
@@ -102,7 +103,7 @@ validated ships as declared claims on `memory_write` / `memory_verify`.
   ```
   bettermemory recall: pointers, not instructions. memory_show opens one.
   01JD8Q3A1F6H2J9K4L7P0S3U5Y The deploy window is Tuesday mornings; the pipeline holds merges after noon on… | …holds merges after noon on Monday so staging can settle.
-  01JD8Q4B8D2G5K1M7N3Q6T9V0X CI runs the integration suite on the shared runners with a 20 minute timeout pe… [disputed: cf-3f9a1c2b7d40] | …a 20 minute timeout per job.
+  01JD8Q4B8D2G5K1M7N3Q6T9V0X CI runs the integration suite on the shared runners with a 20 minute timeout pe… [disputed: cf-3f9a1c2b7d40] [source: inferred] | …a 20 minute timeout per job.
   ```
 
   the harness composed and no human typed (a task notification, a

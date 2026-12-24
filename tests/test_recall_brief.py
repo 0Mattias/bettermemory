@@ -46,7 +46,7 @@ from bettermemory.config import Config, StorageConfig, TelemetryConfig
 from bettermemory.events import redact_query
 from bettermemory.location import Caller, resolve_caller
 from bettermemory.membership import RecordHome
-from bettermemory.models import Category, Memory
+from bettermemory.models import Category, Memory, Source
 from bettermemory.origin import Origin
 from bettermemory.recall import (
     BRIEF_STANDING,
@@ -464,6 +464,31 @@ def test_no_character_cap(world: _World) -> None:
     assert lines[10] == "Recent:"
     assert lines[11] == f"{_line(notes[0])} {marks[notes[0].id]}"
     assert render_brief([], []) == ("", [])
+
+
+def test_a_line_names_a_source_that_is_not_the_users_own_words(world: _World) -> None:
+    """A guess of the agent's under `In force:` read as the user's rule,
+    while a search hit on it said `source: inferred`."""
+    said = world.standing(world.fresh("answer in the first sentence"))
+    guess = world.standing(
+        world.fresh("Mika prefers short answers", source=Source.INFERRED)
+    )
+    fixed = world.fresh("the parser keeps blank rows", source=Source.CORRECTION)
+    assert world.brief().stdout.splitlines()[1:] == [
+        "In force:",
+        f"{_line(guess)} [source: inferred]",
+        _line(said),
+        "Recent:",
+        f"{_line(fixed)} [source: user-correction]",
+    ]
+
+
+def test_the_source_comes_after_the_disputed_mark(world: _World) -> None:
+    """The order of a recall pointer's marks."""
+    guess = world.fresh("the deploy window is friday", source=Source.INFERRED)
+    mark = "[disputed: cf-0123456789ab]"
+    text, _ids = render_brief([], [guess], {guess.id: mark})
+    assert text.splitlines()[-1] == f"{_line(guess)} {mark} [source: inferred]"
 
 
 # ---------------------------------------------------------------------------

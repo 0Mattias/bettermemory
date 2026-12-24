@@ -19,7 +19,7 @@ use bettermemory_core::recall_brief::{
     delivered, ranked, ranked_by, render_brief, BriefSelection, DeliveredError, Marks, TrustRead,
 };
 use bettermemory_core::recall_settle::interrupted::Settings;
-use bettermemory_core::records::Memory;
+use bettermemory_core::records::{Memory, Source};
 use bettermemory_core::search::hit::Drift;
 use bettermemory_core::search::outer::{Admission, EffectError, OuterError};
 use bettermemory_core::search::{CorpusStats, SearchError};
@@ -365,12 +365,31 @@ fn a_mark_follows_one_space_and_an_empty_mark_adds_nothing() {
     assert_eq!(
         lines[2],
         format!(
-            "{} deploy pipeline uses blue green rollout (disputed)",
+            "{} deploy pipeline uses blue green rollout (disputed) [source: inferred]",
             id(0)
         )
     );
-    assert_eq!(lines[4], format!("{} cache warmup after deploy", id(1)));
+    assert_eq!(
+        lines[4],
+        format!("{} cache warmup after deploy [source: inferred]", id(1))
+    );
     assert_eq!(ids, [cps(&id(0)), cps(&id(1))]);
+}
+
+#[test]
+fn a_line_names_its_source_unless_it_is_the_users_own_statement() {
+    let mut records = pool();
+    records[0].fields.source = Source::Explicit;
+    records[1].fields.source = Source::Correction;
+    let (text, _) = render_brief(&records[..2], &[], None);
+    let text: String = text.iter().map(|&c| char::from_u32(c).unwrap()).collect();
+    let lines: Vec<&str> = text.split('\n').collect();
+    assert!(lines[2].ends_with(" rollout"), "{}", lines[2]);
+    assert!(
+        lines[3].ends_with(" after deploy [source: user-correction]"),
+        "{}",
+        lines[3]
+    );
 }
 
 #[test]
