@@ -288,6 +288,20 @@ default behaviour moves.
 
 #### Fixed
 
+- **A refused claim says what is wrong with it.** A name in a TypeScript,
+  Go or Rust file (`cart.ts::TTL`, `cart.ts::TTL=48`) was refused with
+  "does not parse as Python", and nothing said that names are read in
+  Python files only, so whole saves were lost to it. The refusal now says
+  so and gives the claim that works, the path alone, and `memory_write`'s
+  text shows the name form on a `.py` path. A claim that cannot be checked
+  is still refused and not kept as its path, since a caller told nothing
+  would go on believing that the name is watched. A folder is called a
+  folder, where it was said not to exist; a pattern (`docs/*.md`) or a
+  line (`a.py:12`) is told that a claim names one file; a trailing slash
+  is dropped. A constant claimed as a symbol is told the form that holds,
+  and two refusals no longer advise the symbol form, which a constant
+  never passes. (`claims.py`, and `claims::oracle` and `claims::literal`
+  in the native build. `tests/test_claims.py`)
 - **A stopped `migrate v8` leaves no store to be served empty.** The
   import into a new store is two commits, the store's creation and the
   records, made at the store's own name: a run killed or out of disk

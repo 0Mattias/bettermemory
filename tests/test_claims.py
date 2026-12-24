@@ -284,6 +284,28 @@ def test_oracle_refuses_missing_path(tree: Path) -> None:
     assert "does not exist" in str(_reason(tree, "pkg/gone.py"))
 
 
+@pytest.mark.parametrize("raw", ["pkg", "pkg/", "pkg::handler", "pkg/::T=1"])
+def test_a_folder_is_refused_as_a_folder(tree: Path, raw: str) -> None:
+    """The folder is there, so "does not exist" would send the caller to
+    look for a mistake in the tree."""
+    reason = str(_reason(tree, raw))
+    assert "path 'pkg' is a folder" in reason and "does not exist" not in reason
+
+
+@pytest.mark.parametrize("raw", ["pkg/*.py", "pkg/mo?.py", "pkg/mod.py:12"])
+def test_a_pattern_or_a_line_is_told_that_a_claim_names_one_file(
+    tree: Path, raw: str
+) -> None:
+    assert "a claim names one file, not a pattern or a line" in str(_reason(tree, raw))
+    assert "one file" not in str(_reason(tree, "pkg/gone.py"))
+
+
+def test_a_trailing_slash_names_the_same_path(tree: Path) -> None:
+    assert parse_claim("!pkg/old/").render() == "!pkg/old"
+    assert _reason(tree, "!pkg/old/") is None
+    assert parse_claim("/").rel_path == "/"
+
+
 def test_oracle_refuses_escaping_paths(tree: Path) -> None:
     for escape in ("../outside.py", "/etc/passwd", "~/x.py", "a/../../b.py"):
         reason = check_claim(Claim("path", escape, escape, ""), tree)
@@ -298,6 +320,14 @@ def test_oracle_refuses_method_as_top_level_symbol(tree: Path) -> None:
     reason = _reason(tree, "pkg/mod.py::method")
     assert reason is not None and "not a top-level def/class" in reason
     assert _reason(tree, "pkg/mod.py::nested") is not None
+
+
+def test_a_constant_named_as_a_symbol_is_told_the_form_that_holds(
+    tree: Path,
+) -> None:
+    reason = str(_reason(tree, "pkg/mod.py::TIMEOUT"))
+    assert "is a constant" in reason and "`pkg/mod.py::TIMEOUT=<value>`" in reason
+    assert _reason(tree, "pkg/mod.py::TIMEOUT=30") is None
 
 
 def test_oracle_refuses_wrong_literal_and_reports_current(tree: Path) -> None:
@@ -326,7 +356,7 @@ def test_oracle_first_binding_wins_on_rebound_name(tree: Path) -> None:
 def test_oracle_refuses_annotated_assignment_as_literal(tree: Path) -> None:
     """`X: int = 7` is invisible to the bench oracle (plain ast.Assign
     only) — the shipped gate matches the measured configuration and the
-    refusal routes the caller to the symbol/path forms instead."""
+    refusal routes the caller to the path form instead."""
     reason = _reason(tree, "pkg/mod.py::ANNOTATED=7")
     assert reason is not None and "not assigned at module level" in reason
 
@@ -334,6 +364,10 @@ def test_oracle_refuses_annotated_assignment_as_literal(tree: Path) -> None:
 def test_oracle_refuses_non_literal_assignment(tree: Path) -> None:
     reason = _reason(tree, "pkg/mod.py::COMPUTED='x'")
     assert reason is not None and "not a literal assignment" in reason
+    # The symbol form would be refused too: a constant is no def or class.
+    assert "claim the path alone" in reason and "symbol" not in reason
+    with pytest.raises(ValueError, match="claim the path alone"):
+        parse_claim("pkg/mod.py::COMPUTED=f()")
 
 
 def test_oracle_refuses_symbol_claim_on_unparsable_file(tree: Path) -> None:
@@ -342,17 +376,33 @@ def test_oracle_refuses_symbol_claim_on_unparsable_file(tree: Path) -> None:
     assert "does not parse" in str(_reason(tree, "pkg/broken.py::broken"))
 
 
-def test_oracle_symbol_claim_on_non_python_file(tree: Path) -> None:
-    """Markdown prose is a SyntaxError to `ast.parse`, so a symbol claim
-    against it refuses on parse — except the degenerate case of a file
-    that happens to be valid Python (a comment-only README), which
-    refuses on the symbol lookup instead. Either way: refused."""
-    (tree / "PROSE.md").write_text("A plain sentence, not Python.\n")
-    reason = _reason(tree, "PROSE.md::heading")
-    assert reason is not None and "does not parse" in reason
-    # Comment-only markdown parses as an empty module — still refused,
-    # via the not-top-level branch.
-    assert _reason(tree, "README.md::heading") is not None
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("cart.ts", "export const TTL = 48;\n"),
+        ("cart.go", "package main\n\nfunc TTL() {}\n"),
+        ("cart.rs", "pub fn ttl() {}\n"),
+        # Both parse as Python: no statement, and an annotation.
+        ("cart.md", "# TTL\n"),
+        ("cart.yml", "TTL: 48\n"),
+    ],
+)
+@pytest.mark.parametrize("rest", ["TTL", "TTL=48"])
+def test_a_name_in_a_file_of_another_language_is_told_to_claim_the_path(
+    tree: Path, name: str, text: str, rest: str
+) -> None:
+    (tree / name).write_text(text)
+    reason = str(_reason(tree, f"{name}::{rest}"))
+    assert "checked only in Python files" in reason
+    assert f"claim the path alone (`{name}`)" in reason
+    assert "parse" not in reason
+    assert _reason(tree, name) is None
+
+
+def test_a_python_script_with_no_extension_keeps_its_names(tree: Path) -> None:
+    (tree / "tool").write_text("def main():\n    pass\n")
+    assert _reason(tree, "tool::main") is None
+    assert "not a top-level" in str(_reason(tree, "tool::other"))
 
 
 # ---------------------------------------------------------------------------
