@@ -674,13 +674,17 @@ impl<S: MembershipLog> Membership<S> {
         if around.is_split {
             shown.remotes.clear();
         }
-        if around.is_asked {
-            shown.file_ids.retain(|file| is_sync_name(file));
-        }
         // The id in the file of a boundary that is asked about is the clone's
-        // here, which the file makes a boundary when it comes.
-        if !around.skips_gone && identity.boundary && !holders.is_empty() {
-            shown.file_ids.clear();
+        // here, which the file makes a boundary when it comes, or the answer.
+        let is_left = match around.skips_gone {
+            true => around.is_asked,
+            false => identity.boundary && !holders.is_empty(),
+        };
+        let mut awaited = Vec::new();
+        if is_left {
+            (shown.file_ids, awaited) = std::mem::take(&mut shown.file_ids)
+                .into_iter()
+                .partition(|file| around.skips_gone && is_sync_name(file));
         }
         self.shows(&p.id, &shown, from)?;
         let mut proposals = Vec::new();
@@ -693,12 +697,15 @@ impl<S: MembershipLog> Membership<S> {
             }];
             let line = |id: &[u32]| line_import(&identity.name, from.source, &candidate, Some(id));
             let codes = PyValue::Dict(vec![(s(&q), strs(&has))]);
-            let evidence = vec![
+            let mut evidence = vec![
                 (PyValue::str("imported_project"), s(&p.id)),
                 (PyValue::str("source"), s(from.source)),
                 (PyValue::str("source_store"), opt(from.store)),
                 (PyValue::str("codes"), codes),
             ];
+            if !awaited.is_empty() {
+                evidence.push((PyValue::str("file_ids"), strs(&awaited)));
+            }
             let opening = Opening {
                 checkout: Some(k),
                 kind: cps(IMPORT),
@@ -768,12 +775,10 @@ impl<S: MembershipLog> Membership<S> {
     /// shows now (`_has_waited`): it showed nothing then, or it is a boundary
     /// whose file came to another one here since. Not where somebody was in
     /// `id`, or the owner said that it is none of those here, and not while
-    /// others wait inside it: they would be made a second time.
+    /// they are asked and others wait inside it: those would be made a second
+    /// time.
     fn has_waited(&mut self, id: &PyStr, file_ids: &[PyStr]) -> Result2<bool, S::Error> {
-        let is_in = |q: &Project| {
-            q.merged_into.is_none() && q.id != *id && q.tenant.as_deref() == Some(&id[..])
-        };
-        if !self.checkouts_of(id)?.is_empty() || self.all_projects()?.values().any(is_in) {
+        if !self.checkouts_of(id)?.is_empty() {
             return Ok(false);
         }
         let shown = self.portable_identity(id, None)?;
@@ -789,8 +794,18 @@ impl<S: MembershipLog> Membership<S> {
         if !has_come && !shows_nothing(&shown) {
             return Ok(false);
         }
-        let is_new = |pr: &Proposal| pr.answer.as_deref() == Some(&cps("new"));
-        Ok(!self.asked_about(id)?.iter().any(is_new))
+        let mut is_asked = false;
+        for pr in self.asked_about(id)? {
+            match pr.answer {
+                Some(answer) if is(&answer, "new") => return Ok(false),
+                Some(_) => {}
+                None => is_asked = true,
+            }
+        }
+        let is_in = |q: &Project| {
+            q.merged_into.is_none() && q.id != *id && q.tenant.as_deref() == Some(&id[..])
+        };
+        Ok(!is_asked || !self.all_projects()?.values().any(is_in))
     }
 
     /// Keep what `identity` shows as shown by the project `id`.

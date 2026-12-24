@@ -162,7 +162,7 @@ def test_a_wall_that_is_none_here_asks(
     record = put_record(teammate.store, None, _see(teammate, theirs, there).home)
     repo = clone_of(theirs, here / "kettle", remote=URL1)
     mine = _see(scene, repo, here)
-    folder = scene.see(Repo(here, repo.history))
+    folder = scene.see(here)
     put_record(scene.store, record, None)
 
     _imported(scene, monkeypatch, portable_export(teammate.store))
@@ -327,7 +327,7 @@ def test_two_walls_that_are_none_here_keep_two_projects(
         here = _workspace(scene.root / "b" / name, like=there)
         file = here / project_file.PROJECT_FILE_NAME
         file.write_text(file.read_text().replace("boundary = true", ""))
-        scene.see(Repo(here, kettle.history))
+        scene.see(here)
         twin = clone_of(kettle, there / "kettle", remote=URL1)
         records.append(_sent(scene, teammate, _see(teammate, twin, there)))
     _imported(scene, monkeypatch, portable_export(teammate.store))
@@ -376,7 +376,7 @@ def test_an_answer_stands_where_the_project_came_behind_a_wall(
     )
     file = here / project_file.PROJECT_FILE_NAME
     file.write_text(file.read_text() + "\nboundary = true\n")
-    assert scene.see(Repo(here, theirs.history)).project
+    assert scene.see(here).project
     assert _see(scene, repo, here).tenant is not None
     theirs.commit()
     record = _sent(scene, teammate, teammate.see(theirs))
@@ -536,7 +536,7 @@ def test_what_is_here_goes_behind_a_wall_that_an_import_brought(
             assert _reaches(scene, one, other) == (False, False)
         assert _reaches(scene, apart, other) == (True, True)
     # The folder is the one the import told of, with no question.
-    assert scene.see(Repo(here, repo.history)).project == mine.tenant
+    assert scene.see(here).project == mine.tenant
     assert scene.model.pending() == []
     assert _reaches(scene, second, _see(scene, beside, here)) == (True, True)
 
@@ -556,7 +556,7 @@ def test_what_is_here_goes_inside_when_the_owner_says_it_is_that_wall(
     own = [
         put_record(scene.store, None, _see(scene, r, here).home) for r in (repo, beside)
     ]
-    scene.see(Repo(here, repo.history))
+    scene.see(here)
     outside = scene.repo("unrelated", remote=URL4)
     apart = put_record(scene.store, None, scene.see(outside).home)
     record = _sent(scene, teammate, _see(teammate, theirs, there))
@@ -586,7 +586,7 @@ def test_what_waits_behind_a_wall_is_made_once(
     file = here / project_file.PROJECT_FILE_NAME
     file.write_text(file.read_text().replace("boundary = true", "boundary = false"))
     theirs = make_repo(there / "kettle", remote=URL1)
-    scene.see(Repo(here, theirs.history))
+    scene.see(here)
     repo = make_repo(here / "mine")
     homes = []
     for at in range(3):
@@ -601,6 +601,53 @@ def test_what_waits_behind_a_wall_is_made_once(
             _answer(scene, asked, "join")
     assert len(set(homes)) == 1
     assert _reaches(scene, record, _see(scene, repo, here)) == (False, True)
+
+
+def test_a_nested_repository_goes_behind_the_wall_of_the_one_around_it(
+    scene: Scene, teammate: Side, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first session after the file comes is in the nested one."""
+    theirs = make_repo(scene.root / "a" / "mono", remote=URL1)
+    repo = clone_of(theirs, scene.root / "b" / "mono", remote=URL1)
+    inner = make_repo(repo.path / "vendor" / "inner")
+    scene.see(repo)
+    own = put_record(scene.store, None, scene.see(inner).home)
+    project_file.write(theirs.path, name="mono", boundary=True)
+    _sent(scene, teammate, teammate.see(theirs))
+    _imported(scene, monkeypatch, portable_export(teammate.store))
+    (asked,) = scene.model.pending()
+    _answer(scene, asked, "join")
+    shutil.copy(theirs.path / project_file.PROJECT_FILE_NAME, repo.path)
+    assert _reaches(scene, own, _see(scene, inner, repo.path)) == (True, True)
+    assert _reaches(scene, own, scene.see(repo))[1] is True
+    assert scene.model.pending() == []
+
+
+def test_a_boundary_in_another_is_found_where_its_file_came(
+    scene: Scene, teammate: Side, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The inner one was made behind the outer, where nobody is asked."""
+    there = _workspace(scene.root / "a" / "work")
+    client = _workspace(there / "client")
+    theirs = make_repo(client / "deep", remote=URL1)
+    here = scene.root / "b" / "work"
+    repo = clone_of(theirs, here / "client" / "deep", remote=URL1)
+    for one, like in ((here, there), (here / "client", client)):
+        text = (like / project_file.PROJECT_FILE_NAME).read_text()
+        file = one / project_file.PROJECT_FILE_NAME
+        file.write_text(text.replace("boundary = true", "boundary = false"))
+    _see(scene, repo, here / "client", here)
+    scene.see(here)
+    _sent(scene, teammate, _see(teammate, theirs, client, there))
+    _imported(scene, monkeypatch, portable_export(teammate.store))
+    (asked,) = scene.model.pending()
+    _answer(scene, asked, "join")
+    for one, like in ((here, there), (here / "client", client)):
+        shutil.copy(like / project_file.PROJECT_FILE_NAME, one)
+    mine = _see(scene, repo, here / "client", here)
+    record = _sent(scene, teammate, _see(teammate, theirs, client, there))
+    _imported(scene, monkeypatch, portable_export(teammate.store))
+    assert _reaches(scene, record, mine) == (True, True)
 
 
 def test_a_boundary_is_not_another_that_shows_the_same(
@@ -749,8 +796,13 @@ def test_what_a_malformed_document_says_of_a_project_is_refused(
             '{"name": "b", "parent": 0, "boundary": true}], "homes": {}}',
             "is around its own wall",
         ),
+        (
+            '{"projects": [{"name": "a", "parent": 1}, '
+            '{"name": "b", "parent": 9}], "homes": {}}',
+            "project 1 names a parent that is not in the document",
+        ),
     ],
-    ids=["home", "id", "deep", "chain", "open", "circle"],
+    ids=["home", "id", "deep", "chain", "open", "circle", "later"],
 )
 def test_a_malformed_document_is_refused(
     scene: Scene,

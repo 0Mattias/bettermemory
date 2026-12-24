@@ -90,8 +90,8 @@ def _merge(self: Membership, source: str, target: str, *, evidence: str) -> None
         # was used in its folders here goes inside, as where that file says so.
         self._make_boundary(dst)
         for k in self._checkouts_of(dst):
-            if not k.retired and (views := k.views_on(self.machine)):
-                self._take_inside(dst, around=views[-1].path, outer=joined.tenant)
+            if not k.retired and (path := self.live_view(k)) is not None:
+                self._take_inside(dst, around=path, outer=joined.tenant)
     tenant = self.project(dst).tenant
     for pid in moving:
         current = self.project(pid)
@@ -998,6 +998,10 @@ def _answer_import(
         if target == imported:
             target = mine
         self._merge(imported, target, evidence=f"{by}: import question {pr.id}")
+        # The file that says so may be read first in a folder further in.
+        for fid in pr.evidence.get("file_ids") or ():
+            if self._file_binding(fid) is None:
+                self._bind_file(fid, target, evidence=f"import question {pr.id}")
         answer, result = f"join:{target}", target
     else:
         p = self.project(imported)

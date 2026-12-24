@@ -419,10 +419,11 @@ def _import_identity(
         self._add_witness(p.id, commit, source=f"import:{source}", history=None)
     # With the remote, the next that shows it would be taken for this one.
     self._add_remotes(p.id, () if apart else identity.remotes)
+    # The id in the file of a boundary that is asked about is the clone's
+    # here, which the file makes a boundary when it comes, or the answer.
+    awaited = list(identity.file_ids) if identity.boundary and holders else []
     for fid in identity.file_ids:
-        # The id in the file of a boundary that is asked about is the
-        # clone's here, which the file makes a boundary when it comes.
-        if not (identity.boundary and holders) and self._file_binding(fid) is None:
+        if not awaited and self._file_binding(fid) is None:
             self._bind_file(fid, p.id, evidence=f"import from {source}")
     opened: list[str] = []
     for q, k in holders:
@@ -435,7 +436,8 @@ def _import_identity(
                 "source": source,
                 "source_store": source_store,
                 "codes": {q: list(codes[q])},
-            },
+            }
+            | ({"file_ids": awaited} if awaited else {}),
             reason=reason,
             line=self._import_line(identity.name, source, q, codes[q]),
             signature=None,
@@ -463,11 +465,9 @@ def _has_waited(self: Membership, project_id: str, file_ids: Sequence[str]) -> b
     what it shows now: the project showed nothing then, or it is a boundary
     whose file came to another one here since. Not where somebody was in the
     project here, or the owner said that it is none of those here, and not
-    while others wait inside it: they would be made a second time."""
-    if self._checkouts_of(project_id) or any(
-        q.merged_into is None and q.id != project_id and q.tenant == project_id
-        for q in self._all_projects().values()
-    ):
+    while they are asked and others wait inside it: those would be made a
+    second time."""
+    if self._checkouts_of(project_id):
         return False
     shown = self.portable_identity(project_id)
     named = map(self._file_binding, file_ids) if shown.boundary else ()
@@ -477,10 +477,16 @@ def _has_waited(self: Membership, project_id: str, file_ids: Sequence[str]) -> b
     )
     if not has_come and (shown.file_ids or shown.witnesses or shown.remotes):
         return False
-    asked = self._store.membership_rows("proposals", where={"kind": IMPORT})
-    return not any(
-        pr.answer == "new" and pr.evidence.get("imported_project") == project_id
-        for pr in map(_proposal_from, asked)
+    is_asked = False
+    for row in self._store.membership_rows("proposals", where={"kind": IMPORT}):
+        pr = _proposal_from(row)
+        if pr.evidence.get("imported_project") == project_id:
+            if pr.answer == "new":
+                return False
+            is_asked = is_asked or pr.answer is None
+    return not is_asked or not any(
+        q.merged_into is None and q.id != project_id and q.tenant == project_id
+        for q in self._all_projects().values()
     )
 
 

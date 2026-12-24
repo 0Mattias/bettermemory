@@ -267,6 +267,7 @@ def _read_document(
                 )
             if where == at:
                 _fail(f"{named}: project {at} names itself as its {what}")
+    for at, one in enumerate(described):
         if one.wall is not None and not described[one.wall].identity.boundary:
             _fail(f"{named}: project {at} names a wall that is no boundary")
         if one.wall is not None and at in _around(described, one.wall):

@@ -187,6 +187,7 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
         stub,  # type: ignore[arg-type]
         "M1",
         token_writer=writer,
+        liveness=lambda k, v: "gone" if v.path.startswith("/gone") else "live",
         now=lambda: _now(["2026-03-04T05:06:07", 0]),
         session="S1",
     )
@@ -529,6 +530,8 @@ _USED: dict[str, list[dict[str, Any]]] = {
         _k("K6", "P2", retired=1),
         _k("K7", "P8"),
         _k("K8", "P2", machine="M2"),
+        _k("K9", "P2"),
+        _k("K10", "P8"),
     ],
     "checkout_views": [
         _v("K1", "/w", 1),
@@ -539,6 +542,8 @@ _USED: dict[str, list[dict[str, Any]]] = {
         _v("K6", "/x", 1),
         _v("K7", "/y", 1),
         _v("K8", "/y", 1, machine="M2"),
+        _v("K9", "/gone", 1),
+        _v("K10", "/gone/r", 2),
     ],
 }
 

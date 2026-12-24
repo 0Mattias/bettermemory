@@ -95,10 +95,11 @@ impl<S: MembershipStore> Membership<S> {
             // What was used in its folders here goes inside, as where the file
             // that says so is read.
             self.make_boundary(&dst, None)?;
-            let machine = self.machine.clone();
             for k in self.checkouts_of(&dst)? {
-                let last = k.views_on(&machine).last().map(|v| v.path.clone());
-                if let Some(path) = last.filter(|_| !k.retired) {
+                if k.retired {
+                    continue;
+                }
+                if let Some(path) = self.live_view(&k) {
                     self.take_inside(&dst, Some(&path), joined.tenant.as_deref())?;
                 }
             }
