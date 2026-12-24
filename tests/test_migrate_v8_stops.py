@@ -295,6 +295,18 @@ def test_a_store_an_earlier_build_left_unfinished_is_refused_and_finished(
     assert _finishes(left_behind, tmp_path / "keys", before)["memories"]
 
 
+def test_an_8x_file_is_known_by_its_name_when_nothing_in_it_can_be_read(
+    tmp_path: Path,
+) -> None:
+    """8.x spells the id in a file's name in lower case."""
+    root = tmp_path / "v8"
+    root.mkdir()
+    Store.create(root / STORE_FILENAME).close()
+    (root / "2026-01-01-odd-01m3dkqk58cthcc16kv6s5w7ag.md").write_bytes(b"\xff\xfe")
+    with pytest.raises(UnmigratedV8DirectoryError, match="its import did not finish"):
+        Store.open_or_create(root / STORE_FILENAME)
+
+
 def test_an_empty_store_that_took_its_import_is_served(tmp_path: Path) -> None:
     """8.x files the migration read and brought nothing from, such as a damaged
     one alone, are not waiting: the store is empty because they are."""

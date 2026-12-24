@@ -257,6 +257,13 @@ class _Version:
         links = without_links(self.says["links"], forgotten) or None
         return replace(self, says={**self.says, "links": links})
 
+    def agrees(self, other: _Version, here: bool) -> bool:
+        """Whether both say the same. In a store that made the change itself
+        (`here`) the reason for a removal is its own, and where a record was
+        written nobody edits: neither keeps a report from being answered."""
+        beside = ("removed_reason", "origin") if here else ()
+        return all(self.says[n] == other.says[n] for n in _SAYS if n not in beside)
+
     def same(self, other: _Version) -> bool:
         return (
             self.state == other.state
@@ -398,13 +405,12 @@ class Held:
         else:
             # Written again with the words it was imported with.
             return None
-        if now.state == last.state and now.says == last.says and change != CHECKED:
+        here = not last.same(first)
+        if change != CHECKED and now.state == last.state and now.agrees(last, here):
             # This store came to say the same by its own way: an answered
             # report is not repeated.
             return None
-        return Changed(
-            record, file, change, says + checked, changed_here=not last.same(first)
-        )
+        return Changed(record, file, change, says + checked, changed_here=here)
 
     def gone(self, record: str, file: str) -> Changed:
         """A record this store has as active and 8.x in no file."""
@@ -414,17 +420,35 @@ class Held:
 
 
 def answered(
-    theirs: Iterable[Mapping[str, Any]],
-    ours: Iterable[Mapping[str, Any]],
-    file: str,
+    store: Store, theirs: Iterable[Mapping[str, Any]], file: str
 ) -> list[Changed]:
     """The conflicts 8.x answered after their import that wait for an answer
-    here. One answered here too is settled, whichever way."""
-    waiting = {str(c["id"]) for c in ours if c["status"] == _PENDING}
+    here. One answered here too is settled, whichever way, and so is one a
+    memory of which is gone here. An answer this store has had, and opened
+    again since a memory changed, is no news of 8.x."""
+    answers = {str(c["id"]): c["status"] for c in theirs if c["status"] != _PENDING}
+    if not answers:
+        return []
+    active = {str(r[0]) for r in store.conn.execute("SELECT id FROM memories")}
+    waiting = {
+        str(c["id"])
+        for c in store.list_conflicts()
+        if c["status"] == _PENDING and {c["a_id"], c["b_id"]} <= active
+    }
+    had: set[tuple[str, Any]] = set()
+    for (text,) in store.conn.execute(
+        "SELECT payload FROM log WHERE kind = 'conflict_put'"
+    ):
+        try:
+            row = json.loads(text)["conflict"]
+            had.add((str(row["id"]), row["status"]))
+        except (ValueError, KeyError, TypeError, RecursionError):
+            # A row a forget erased holds no pair any more.
+            continue
     return [
-        Changed(str(c["id"]), file, ANSWERED, ("status",), False, CONFLICT)
-        for c in theirs
-        if str(c["id"]) in waiting and c["status"] != _PENDING
+        Changed(record, file, ANSWERED, ("status",), False, CONFLICT)
+        for record, status in answers.items()
+        if record in waiting and (record, status) not in had
     ]
 
 

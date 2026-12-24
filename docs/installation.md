@@ -315,10 +315,13 @@ What the report can say beyond its counts:
   that is `gone` was removed and pruned in 8.x and is still found here; a
   conflict that was `answered` there still waits for its answer here.
 - **`no folder`**: 8.x wrote memories in a folder that is gone, and its
-  repository had no remote, so nothing says where it is now. If you moved
-  it, run `bettermemory project list` in its new folder, then
-  `bettermemory project join P001` with the project last seen at the old
-  one. If you deleted it, there is nothing to do.
+  repository had no remote, so nothing says where it is now. If the
+  repository, or the one the folder was a worktree of, is somewhere else,
+  run `bettermemory project list` there, then `bettermemory project join
+  P001` with the project last seen at the old folder. A folder is in one
+  project at a time: if several of the ones named were one repository, join
+  the first and move the others' memories with `bettermemory memory move`.
+  If the repository is gone for good, there is nothing to do.
 - **`recheck`**: memories 8.x verified against files in a repository with
   no remote. It did not keep the commit it checked them at, so each asks
   for one more check before version 9 calls it current.

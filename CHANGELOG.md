@@ -347,7 +347,8 @@ default behaviour moves.
   stopped import of an earlier candidate left was refused only until
   something was written to it, and what a version 8 session wrote after
   the import went unmentioned. Doctor's new `upgrade` check warns of every
-  8.x memory beside the store that is not in it. (`doctor_upgrade.py`)
+  8.x memory beside the store that waits to be imported, and names without
+  a warning the ones the import left out. (`doctor_upgrade.py`)
 - **A second `migrate v8` names the rest of what 8.x changed:** a memory
   removed and then pruned, one removed again for another reason, an origin
   filled in by 8.x's `migrate origin`, and a conflict it answered. Each was

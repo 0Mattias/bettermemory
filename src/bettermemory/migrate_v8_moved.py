@@ -4,8 +4,8 @@
 repository named. Version 9 knows a repository by its remote and by the
 commits its memories were checked at (`membership_migrate`), so one that was
 moved or renamed is found again as soon as a session opens in it. A
-repository with no remote gave 8.x neither: once its folder is gone, nothing
-in the store says where it went. Its memories are kept, as a project of their
+repository with no remote gave 8.x neither: once its folder is gone, a removed
+worktree's among them, nothing in the store says where it went. Its memories are kept, as a project of their
 own with no folder, and no search from the repository's new place finds them
 until ``bettermemory project join`` says the two are one.
 
@@ -18,7 +18,7 @@ and for `doctor`.
 from __future__ import annotations
 
 import os
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -104,15 +104,15 @@ def from_records(records: Iterable[Written]) -> list[Unfollowed]:
     )
 
 
-def _pairs(store: Store, table: str, column: str) -> set[str]:
+def _values(store: Store, table: str, column: str) -> set[str]:
     return {str(r[0]) for r in store.conn.execute(f"SELECT {column} FROM {table}")}
 
 
 def from_store(store: Store) -> list[Unfollowed]:
     """The projects the upgrade left with active memories and no folder: every
     checkout of one is a folder 8.x wrote in and no session has opened since,
-    and it has no remote, commit or project file another checkout could be
-    known by."""
+    and it has no remote, commit or project file of its own that another
+    checkout could be known by."""
     conn = store.conn
     tables = {
         str(r[0])
@@ -132,17 +132,21 @@ def from_store(store: Store) -> list[Unfollowed]:
             project = after
         return project
 
+    # Under the project each was noted for: what one was joined with brought
+    # no way back with it, since the checkout known by it is a live one of the
+    # project below, or has left it again.
     known = {
-        standing(project)
+        project
         for table in (
             "project_witnesses",
             "project_remotes",
             "project_files",
             "declared_remotes",
         )
-        for project in _pairs(store, table, "project")
+        for project in _values(store, table, "project")
     }
     folders: dict[str, str] = {}
+    taken: set[str] = set()
     for project, legacy, path in conn.execute(
         "SELECT c.project, c.legacy, (SELECT v.path FROM checkout_views v WHERE "
         "v.checkout = c.id ORDER BY v.seen_order DESC LIMIT 1) FROM checkouts c"
@@ -150,6 +154,7 @@ def from_store(store: Store) -> list[Unfollowed]:
         now = standing(str(project))
         if not legacy or path is None:
             known.add(now)
+            taken.add(str(path))
         else:
             folders[now] = str(path)
     memories: dict[str, int] = {}
@@ -162,7 +167,10 @@ def from_store(store: Store) -> list[Unfollowed]:
     return _sorted(
         Unfollowed(folder, memories[project], project)
         for project, folder in folders.items()
-        if project not in known and memories.get(project)
+        if project not in known
+        and memories.get(project)
+        # Its repository is back, and the next session in it says so.
+        and (folder in taken or _no_repository(folder))
     )
 
 
@@ -170,19 +178,36 @@ def _sorted(items: Iterable[Unfollowed]) -> list[Unfollowed]:
     return sorted(items, key=lambda item: (-item.memories, item.folder))
 
 
-def way_back(items: Iterable[Unfollowed]) -> str:
-    """What to do about `items`, as one sentence."""
-    projects = [item.project for item in items]
-    if len(projects) == 1 and projects[0] is not None:
-        join = f"run `bettermemory project join {projects[0]}` in its folder"
+def seen_at(store: Store) -> frozenset[str]:
+    """The folders the store has a checkout of, live or not: a record written
+    in one of them goes to that checkout's project."""
+    return frozenset(norm(path) for path in _values(store, "checkout_views", "path"))
+
+
+def way_back(items: Sequence[Unfollowed]) -> str:
+    """What to do about `items`, as one sentence. A checkout that joins a
+    second project leaves the first, so a repository several of them were is
+    told to take the others' memories instead."""
+    if len(items) == 1 and items[0].project is not None:
+        join = f"run `bettermemory project join {items[0].project}` there"
     else:
         join = (
-            "run `bettermemory project list` in its folder, then `bettermemory "
-            "project join ID` with the project last seen at the old one"
+            "run `bettermemory project list` there, then `bettermemory project "
+            "join ID` with the project last seen at the old folder"
         )
     return (
-        f"if you moved a repository, {join}; if you deleted it, there is nothing to do"
+        "if the repository, or the one this was a worktree of, is somewhere else "
+        f"now, {join}; if it has joined such a project before, do not join another "
+        "but move each memory with `bettermemory memory move`; if it is gone for "
+        "good, there is nothing to do"
     )
 
 
-__all__ = ["Unfollowed", "Written", "from_records", "from_store", "way_back"]
+__all__ = [
+    "Unfollowed",
+    "Written",
+    "from_records",
+    "from_store",
+    "seen_at",
+    "way_back",
+]
