@@ -28,7 +28,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
-from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -49,7 +48,6 @@ __all__ = [
     "check_rules",
     "held_reply",
     "release",
-    "releasing",
     "rule_links",
     "with_held",
 ]
@@ -65,12 +63,15 @@ _HELD_HINT = (
 @dataclass(frozen=True)
 class RuleCheck:
     """What the check of a change that makes a rule found: the refusal its
-    rules call for, or the rules the change replaces on the user's `words`.
+    rules call for, or the rules the change replaces on the user's `words`
+    and the ones it leaves in force beside it (`still`), as a refusal quotes
+    them.
     `releases` says the memory carries a ``returned`` mark (ENG-200), which
     this read lets the commit drop."""
 
     refusal: dict[str, Any] | None = None
     replaces: list[str] = field(default_factory=list)
+    still: list[dict[str, Any]] = field(default_factory=list)
     words: _guard.Words | None = None
     releases: bool = False
 
@@ -117,7 +118,8 @@ def check_rules(
             keeps = label in _settle.NO_DISAGREEMENT
             (excluded if keeps else named).append(target)
     report = _settle.cue_report(deps, body, excluded, view)
-    quotes = _settle.rules_against(deps, body, report, excluded, view, disabled)
+    quotes = _settle.rules_against(deps, body, [*excluded, *named], view, disabled)
+    whole = list(named)
     if report is not None:
         named += [m.memory_id for m in report.supersedes]
     named = [i for i in dict.fromkeys(named) if i not in excluded]
@@ -126,13 +128,22 @@ def check_rules(
         return RuleCheck(releases=releases)
     words = _guard.read_words(deps, caller, said)
     lines = _settle.rule_lines(deps.store, rules, quotes, view)
-    if words is not None and not any("more" in line for line in lines):
-        return RuleCheck(replaces=rules, words=words, releases=releases)
+    if words is not None:
+        # A rule that says other things too keeps its place, unless the call
+        # names it: the words change one sentence, which stands in it still.
+        left = [line for line in lines if line.get("more") and line["id"] not in whole]
+        kept = {line["id"] for line in left}
+        return RuleCheck(
+            replaces=[i for i in rules if i not in kept],
+            still=left,
+            words=words,
+            releases=releases,
+        )
     return RuleCheck(
         refusal={
             "status": _review.ACTION_STANDING,
             "standing": lines,
-            "hint": _settle.rule_hint(_settle.RULE_CONFLICT_HINT, lines),
+            "hint": _settle.rule_hint(lines),
         },
         releases=releases,
     )
@@ -162,17 +173,6 @@ def rule_links(links: list[MemoryLink], check: RuleCheck | None) -> list[MemoryL
             "written. Drop links it no longer needs, then re-send this call."
         )
     return out
-
-
-def releasing(
-    deps: ToolHandlers, check: RuleCheck | None
-) -> AbstractContextManager[object]:
-    """The transaction an update's commit and its `release` share: the
-    store's batch when the check releases a mark, else none, so an update
-    with nothing to release takes the write lock at its commit as before."""
-    if check is None or not check.releases:
-        return nullcontext()
-    return deps.store.batch()
 
 
 def release(deps: ToolHandlers, record_id: str, check: RuleCheck | None) -> None:
@@ -217,11 +217,19 @@ def with_held(response: dict[str, Any], reply: dict[str, Any]) -> dict[str, Any]
 
 def after_commit(deps: ToolHandlers, check: RuleCheck | None) -> dict[str, Any]:
     """After the update committed: write the `standing_guard` row for the
-    rules it replaced on the user's words, and return the committed
-    response's ``supersedes``."""
-    if check is None or not check.replaces or check.words is None:
+    rules the user's words were given for, and return the committed
+    response's ``supersedes`` and, for the rules that still say the
+    opposite, ``standing`` with its ``hint``."""
+    if check is None or check.words is None:
         return {}
-    _guard.record(deps, "memory_update", check.replaces, check.words)
-    return {
-        "supersedes": [{"id": t, "evidence": "review"} for t in check.replaces],
-    }
+    touched = [*check.replaces, *(str(line["id"]) for line in check.still)]
+    if not touched:
+        return {}
+    _guard.record(deps, "memory_update", touched, check.words)
+    out: dict[str, Any] = {}
+    if check.replaces:
+        out["supersedes"] = [{"id": t, "evidence": "review"} for t in check.replaces]
+    if check.still:
+        out["standing"] = check.still
+        out["hint"] = _settle.STILL_SAYS_HINT
+    return out

@@ -219,12 +219,20 @@ async def test_a_rule_the_call_says_is_about_something_else_refuses_nothing(
 async def test_a_long_ruling_is_quoted_by_the_sentence_that_disagrees(
     h: Harness,
 ) -> None:
-    old = h.seed_rule(RULING)
+    """A short one is quoted whole: its writer sees all of what a write in
+    its place takes out of force."""
+    rest = " ".join(f"Point {n} of the call was noted down." for n in range(1, 7))
+    old = h.seed_rule(f"{RULING} {rest}")
     res = await _decide(h, "Release notes always name the ticket number.", {})
     assert res["status"] == review.ACTION_STANDING, res
-    assert [(line["id"], line["text"]) for line in res["standing"]] == [
-        (old, RULING_SENTENCE)
+    assert [(line["id"], line["text"], line["more"]) for line in res["standing"]] == [
+        (old, RULING_SENTENCE, True)
     ]
+    h.store.forget([old])
+    short = h.seed_rule(RULING)
+    res = await _decide(h, "Release notes always name the ticket number.", {})
+    assert [(line["id"], line["text"]) for line in res["standing"]] == [(short, RULING)]
+    assert "more" not in res["standing"][0]
 
 
 async def test_an_ambient_write_is_read_against_the_rules(h: Harness) -> None:

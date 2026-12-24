@@ -393,6 +393,7 @@ def _write_payload(
         max_scopes_per_write=deps.config.behavior.max_scopes_per_write,
         capture=captured is not None,
     )
+    _lifetimes.check_one_key(payload["scopes"])
     if captured is not None:
         payload["capture"] = captured
 
@@ -457,8 +458,8 @@ def _refuse_gated_write(
     # for a capture: the model restating its own context is not an
     # independent recurrence, and the bump would change a record an
     # undo of the batch could not restore. Nor for a match that states
-    # another value (`write_settle.disputed_ids`): that write contradicts
-    # the memory, it does not repeat it.
+    # another value, or was replaced (`write_settle.read_alike`): that write
+    # contradicts the memory, it does not repeat it.
     if (
         decision.response.get("status") == "duplicate"
         and captured is None
@@ -530,7 +531,7 @@ def _commit_args(
 
 #: How often a write that others overtook is decided again. Each time some
 #: other write was committed, so a caller only gets here among as many.
-_DECISIONS = 100
+DECISIONS = 100
 
 
 @dataclass
@@ -572,7 +573,7 @@ async def memory_write(
     state = deps.sessions.for_request(ctx)
     _advance_turn(state, deps.recorder)
     deciding = _Deciding()
-    for _ in range(_DECISIONS):
+    for _ in range(DECISIONS):
         try:
             return _decide_write(
                 deps,
@@ -662,13 +663,23 @@ def _decide_write(
             category=payload["category"],
         )
 
-    def disputes(hits: list[SimilarHit]) -> tuple[list[str], list[str]]:
-        caller = _payload_caller(deps, payload)
-        disputed, rules = _settle.disputed_ids(
-            deps, payload["content"], hits, _settle.in_sight(caller)
+        # The write goes into the slot, so a link from it to its holder is
+        # one from a memory to itself. A capture writes beside the holder.
+        if holder is not None and captured is None:
+            payload["links"] = [
+                link
+                for link in payload.get("links") or []
+                if link["target_id"] != holder.id
+            ]
+
+    def alike(hits: list[SimilarHit]) -> _settle.Alike:
+        found = _settle.read_alike(
+            deps, payload["content"], hits, _payload_caller(deps, payload)
         )
         # A hunch is refused by no rule, so the gate keeps the rule's hit.
-        return disputed, [] if payload["category"] == Category.HUNCH else rules
+        if payload["category"] == Category.HUNCH:
+            return replace(found, rules=frozenset())
+        return found
 
     gc = GateContext(
         payload=payload,
@@ -679,7 +690,7 @@ def _decide_write(
         acknowledge_user_claim=acknowledge_user_claim,
         capture=captured.batch if captured is not None else None,
         holder_id=holder.id if holder is not None else None,
-        disputes=disputes,
+        alike=alike,
     )
     decision = apply_write_gates(deps, gc)
     if decision is not None:
@@ -909,9 +920,11 @@ def _review_refusal(
     decision: _review.ReviewDecision,
     review_fields: dict[str, Any],
     lines: list[dict[str, Any]],
+    hint: str,
 ) -> dict[str, Any] | None:
-    """Take the review's decision and the rules it names as a refusal
-    quotes them; return the refusal it calls for, or None for a commit."""
+    """Take the review's decision, the rules it names as a refusal quotes
+    them and the hint that goes with those; return the refusal it calls
+    for, or None for a commit."""
     if decision.action == _review.ACTION_SECRET:
         deps.recorder.record(
             "write",
@@ -952,11 +965,7 @@ def _review_refusal(
             "status": _review.ACTION_STANDING,
             "standing": lines,
             **rule_s,
-            "hint": (
-                _settle.STANDING_WRITE_HINT
-                if decision.standing_write
-                else _settle.rule_hint(_settle.STANDING_CONFLICT_HINT, lines)
-            ),
+            "hint": hint,
         }
 
     if decision.action == _review.ACTION_RESTATES:
@@ -1077,13 +1086,20 @@ def _settled_write(
         review_fields["key"] = key
     if answers.relation:
         review_fields["review_settled"] = dict(answers.relation)
+    lines = _settle.rule_lines(deps.store, decision.standing, settled.quotes, view)
     refusal = _review_refusal(
         deps,
         state,
         payload=payload,
         decision=decision,
         review_fields=review_fields,
-        lines=_settle.rule_lines(deps.store, decision.standing, settled.quotes, view),
+        lines=lines,
+        hint=_settle.refusal_hint(
+            lines,
+            standing_write=decision.standing_write,
+            holder_id=holder.id if holder is not None else None,
+            declared_ids=declared_ids,
+        ),
     )
     if refusal is not None:
         return refusal
@@ -1385,14 +1401,24 @@ def _persist(
         ]
     )
 
+    if len(links) > MAX_LINKS:
+        raise ValueError(
+            f"links list capped at {MAX_LINKS} entries: this write would carry "
+            f"{len(links)}; nothing was written. Name fewer memories in "
+            "review.relation and `supersedes`."
+        )
+
     def put() -> Memory:
         # The record, its home and HEAD as a witness of its project commit
         # together (design 8.1): a home is written once, with the record.
         if read_at is not None:
             _settle.check_not_overtaken(deps.store, read_at)
         if holder is not None and captured is None:
+            changed = payload["content"].strip() != holder.body.strip()
             taken = deps.store.update(
-                _rewritten(holder, payload, links), standing=standing_answer
+                _rewritten(holder, payload, links),
+                standing=standing_answer,
+                said_anew=changed,
             )
             if caller is not None:
                 caller.add_head_witness("write")
@@ -1664,7 +1690,9 @@ def _commit_write(
     # its origin's cwd: resolved before the record's transaction, which
     # then writes the home (`Caller.home`) and the HEAD witness.
     payload = dict(payload)
-    _payload_caller(deps, payload)
+    caller = _payload_caller(deps, payload)
+    foreign = _settle.foreign_ids([h.id for h in commit.related], caller)
+    commit = replace(commit, related=[h for h in commit.related if h.id not in foreign])
     try:
         memory, supersession = _persist(
             deps,

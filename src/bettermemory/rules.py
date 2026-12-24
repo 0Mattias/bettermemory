@@ -36,6 +36,7 @@ if TYPE_CHECKING:
 __all__ = [
     "RuleView",
     "USER_SOURCES",
+    "directs",
     "first_paragraph",
     "reads_as_rule",
     "rule_ids",
@@ -70,6 +71,12 @@ def first_paragraph(body: str) -> str:
     """The body's first paragraph, stripped: what a rule says, with its
     reasons and history after it."""
     return _PARAGRAPH.split(body.strip(), maxsplit=1)[0].strip()
+
+
+def directs(sentence: str) -> bool:
+    """Whether a sentence of a rule names itself one or directs later work."""
+    text = sentence.replace("\u2019", "'")
+    return bool(_LABEL.match(text) or _DIRECTS.search(text))
 
 
 def said_by_user(memory: Memory) -> bool:

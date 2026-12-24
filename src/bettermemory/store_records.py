@@ -868,6 +868,7 @@ def update(
     preserve_verification: bool = False,
     session: str | None = None,
     standing: StandingAnswer | None = None,
+    said_anew: bool = False,
 ) -> Memory:
     """Replace an active record with the caller's edit. The caller's
     `memory.updated` is the snapshot it read; unless `force`, a stored
@@ -876,7 +877,8 @@ def update(
     verification fields over the snapshot's (a metadata edit must not
     undo a verify that landed in between); a content edit leaves it
     False and resets them on purpose. The corroboration rollup is
-    store-owned and always carried over. ``standing`` writes the
+    store-owned and carried over, but for `said_anew`, a new statement in
+    the record's place, which nobody has repeated. ``standing`` writes the
     edited body's standing answer in the same transaction.
 
     The stored record is read, compared and replaced under one write
@@ -890,8 +892,8 @@ def update(
             raise ConcurrentUpdateError(memory.id, current.updated)
         carried: dict[str, object] = {
             "updated": utcnow(),
-            "corroborations": current.corroborations,
-            "last_corroborated": current.last_corroborated,
+            "corroborations": 0 if said_anew else current.corroborations,
+            "last_corroborated": None if said_anew else current.last_corroborated,
         }
         if preserve_verification:
             carried.update(

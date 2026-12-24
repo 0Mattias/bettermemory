@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
+from functools import lru_cache
 
 from .search import raw_content_tokens
 
@@ -31,6 +32,7 @@ __all__ = ["opposing_clause"]
 _NEGATES = re.compile(
     r"\b(?:never|not|no|none|nobody|nothing|without|cannot|\w+n't|"
     r"stop(?:s|ped)?|avoid(?:s|ed)?|forbid(?:s|den)?|ban(?:s|ned)?|"
+    r"block(?:s|ed)?|refus(?:e|es|ed)|reject(?:s|ed)?|"
     r"prohibited|disallowed|disabled?)\b",
     re.IGNORECASE,
 )
@@ -41,9 +43,14 @@ _NEUTRAL = re.compile(r"\b(?:not only|no matter|not just)\b", re.IGNORECASE)
 _FORCE = raw_content_tokens(
     "never always not no none without cannot must should shall may will only "
     "ever longer stop stops stopped avoid avoids avoided forbid forbids "
-    "forbidden ban bans banned prohibited disallowed disable disabled allowed "
+    "forbidden ban bans banned block blocks blocked refuse refuses refused "
+    "reject rejects rejected prohibited disallowed disable disabled allowed "
     "allow required require now again first rule ruling"
 )
+#: The two ways to say one exception: "only when Dana approves" and "never
+#: unless Dana approves" agree, though one affirms and the other denies.
+_ONLY = re.compile(r"\bonly\b", re.IGNORECASE)
+_UNLESS = re.compile(r"\b(?:unless|until|except|without)\b", re.IGNORECASE)
 _CLAUSE = re.compile(r"(?:[!?;:\n]|(?<!\d)\.|\.(?!\d))+")
 _SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
 
@@ -56,16 +63,30 @@ _SHARED_WORDS = 2
 _VALUE_WORDS = 3
 
 
-def _clauses(text: str) -> Iterator[tuple[frozenset[str], bool, str]]:
+def _limits(clause: str, other: str) -> bool:
+    """Whether the two clauses state one exception in the two ways."""
+    return bool(
+        (_ONLY.search(clause) and _UNLESS.search(other))
+        or (_UNLESS.search(clause) and _ONLY.search(other))
+    )
+
+
+@lru_cache(maxsize=64)
+def _clauses(text: str) -> tuple[tuple[frozenset[str], bool, str, str], ...]:
     """Each clause of `text` with two content words or more: its words, less
-    the ones that carry only force, whether it denies, and its sentence."""
+    the ones that carry only force, whether it denies, the clause and its
+    sentence. Kept, since one body is compared with every rule."""
+    return tuple(_read_clauses(text))
+
+
+def _read_clauses(text: str) -> Iterator[tuple[frozenset[str], bool, str, str]]:
     for sentence in _SENTENCE.split(text.replace("\u2019", "'")):
         for clause in _CLAUSE.split(sentence):
             words = frozenset(raw_content_tokens(clause)) - _FORCE
             if len(words) < _SHARED_WORDS:
                 continue
             count = len(_NEGATES.findall(_NEUTRAL.sub(" ", clause)))
-            yield words, count % 2 == 1, sentence.strip()
+            yield words, count % 2 == 1, clause, sentence.strip()
 
 
 def opposing_clause(text: str, stored: str) -> str | None:
@@ -74,13 +95,13 @@ def opposing_clause(text: str, stored: str) -> str | None:
     other word. None when no two are opposed. A clause both texts hold with
     one polarity settles that subject: a text that repeats a rule and adds
     an exception is not its opposite."""
-    ours = list(_clauses(text))
+    ours = _clauses(text)
     if not ours:
         return None
-    theirs = list(_clauses(stored))
-    for words, denies, _ in ours:
+    theirs = _clauses(stored)
+    for words, denies, clause, _ in ours:
         opposed: str | None = None
-        for other, other_denies, sentence in theirs:
+        for other, other_denies, other_clause, sentence in theirs:
             shared = len(words & other)
             if shared < _SHARED_WORDS or shared < _SHARED * min(len(words), len(other)):
                 continue
@@ -89,6 +110,9 @@ def opposing_clause(text: str, stored: str) -> str | None:
                 and len(words - other) == 1
                 and len(other - words) == 1
             ):
+                opposed = None
+                break
+            if denies != other_denies and _limits(clause, other_clause):
                 opposed = None
                 break
             opposed = opposed or sentence

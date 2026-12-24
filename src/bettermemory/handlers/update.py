@@ -29,9 +29,11 @@ Description-edit history:
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from .. import identity
+from .. import lifetimes as _lifetimes
 from .. import outside_input as _outside
 from .. import policy as _policy
 from .. import review as _review
@@ -60,7 +62,8 @@ from ._shared import (
 )
 from . import _guard
 from . import standing_review as _standing_review
-from .write import HUNCH_REPLACES_NOTHING, _find_user_claims
+from . import write_settle as _settle
+from .write import DECISIONS, HUNCH_REPLACES_NOTHING, _find_user_claims
 
 if TYPE_CHECKING:
     from .._handlers import ToolHandlers
@@ -200,22 +203,87 @@ async def memory_update(
         standing=standing,
     )
 
-    # A removed or unknown id raises the store's own error, which the tool
-    # boundary refuses with its words (`_refusals_as_tool_errors`).
-    existing = deps.store.load_one(id)
+    # An update is decided on the memories as they stand when it commits, as
+    # a write is (`write.memory_write`): one that another call overtook is
+    # decided again, unless that call changed this memory, which the caller
+    # has to read again.
+    read_as: datetime | None = None
+    for _ in range(DECISIONS):
+        read_at = _settle.log_end(deps.store)
+        # A removed or unknown id raises the store's own error, which the
+        # tool boundary refuses with its words (`_refusals_as_tool_errors`).
+        existing = deps.store.load_one(id)
+        if read_as is not None and existing.updated != read_as:
+            return _stale(deps, id, existing.updated)
+        read_as = existing.updated
+        try:
+            return _decide_update(
+                deps,
+                id,
+                existing,
+                read_at,
+                content=content,
+                scopes=scopes,
+                confidence=confidence,
+                category=category,
+                links=links,
+                acknowledge_credential=acknowledge_credential,
+                acknowledge_transient=acknowledge_transient,
+                acknowledge_user_claim=acknowledge_user_claim,
+                acknowledge_truncation=acknowledge_truncation,
+                standing=standing,
+                standing_answer=standing_answer,
+                metadata_only=metadata_only,
+                said=said,
+                review=review,
+                disabled=disabled,
+            )
+        except _settle.Overtaken:
+            continue
+    raise ValueError("the store changed under every try of this update; send it again")
 
+
+def _decide_update(
+    deps: ToolHandlers,
+    id: str,
+    existing: Memory,
+    read_at: int,
+    *,
+    content: str | None,
+    scopes: list[str] | None,
+    confidence: str | None,
+    category: str | None,
+    links: list[dict[str, Any]] | None,
+    acknowledge_credential: bool,
+    acknowledge_transient: bool,
+    acknowledge_user_claim: bool,
+    acknowledge_truncation: bool,
+    standing: float | None,
+    standing_answer: StandingAnswer | None,
+    metadata_only: bool,
+    said: str | None,
+    review: dict[str, Any] | None,
+    disabled: frozenset[str],
+) -> dict[str, Any]:
+    """One decision over the memories as they stand after the log row
+    `read_at`, and its commit. Raises `write_settle.Overtaken`, nothing
+    written, when another call changed a memory in between."""
     if metadata_only and standing_answer is not None:
         return _answer_standing_only(
             deps,
             id,
             existing,
             standing_answer,
+            read_at=read_at,
             said=said,
             review=review,
             disabled=disabled,
         )
 
     new_scopes = _new_scopes(deps, existing, scopes)
+    if _lifetimes.key_of(new_scopes) != _lifetimes.key_of(existing.scopes):
+        _, caller = caller_anchoring(deps.store, deps.config)
+        _settle.check_slot_free(deps.store, existing, new_scopes, caller)
     new_confidence = _new_confidence(existing, confidence)
     new_category = _new_category(existing, category)
     body_edit = _gate_body_edit(
@@ -288,7 +356,8 @@ async def memory_update(
     )
     merged = existing.model_copy(update=update_fields)
     # A held memory the check read is released with the commit (ENG-200).
-    with _standing_review.releasing(deps, check):
+    with deps.store.batch():
+        _settle.check_not_overtaken(deps.store, read_at)
         commit = _commit_update(deps, id, merged, content, standing_answer)
         if commit[0] is not None:
             _standing_review.release(deps, id, check)
@@ -310,7 +379,8 @@ async def memory_update(
         rule_linked=settled_links != list(new_links),
     )
     _label_outside(deps, updated)
-    response = deps.responses.committed(updated, **extras)
+    response = deps.responses.committed(updated)
+    response.update(extras)
     response.update(_words_written(deps, held, check))
     # A supersedes link this edit dropped may bring a standing memory back
     # into force, held until it is read (ENG-200).
@@ -531,6 +601,7 @@ def _answer_standing_only(
     existing: Memory,
     standing_answer: StandingAnswer,
     *,
+    read_at: int,
     said: str | None,
     review: dict[str, Any] | None,
     disabled: frozenset[str],
@@ -570,7 +641,8 @@ def _answer_standing_only(
     links = _standing_review.rule_links(list(existing.links), check)
     updated = existing
     # A held memory the check read is released with the answer (ENG-200).
-    with _standing_review.releasing(deps, check):
+    with deps.store.batch():
+        _settle.check_not_overtaken(deps.store, read_at)
         if links != list(existing.links):
             merged = existing.model_copy(update={"links": links})
             commit = _commit_update(deps, id, merged, None, standing_answer)
@@ -587,7 +659,8 @@ def _answer_standing_only(
         fields=["standing"] if updated is existing else ["standing", "links"],
         standing=standing_answer.probability,
     )
-    response = deps.responses.committed(updated, **extras)
+    response = deps.responses.committed(updated)
+    response.update(extras)
     response.update(_words_written(deps, held, check))
     return response
 
@@ -609,6 +682,7 @@ def _new_scopes(
         # in t16.
         _validate_scope_count(scopes, deps.config.behavior.max_scopes_per_write)
         new_scopes = [validate_scope(s) for s in scopes]
+        _lifetimes.check_one_key(new_scopes)
         if deps.config.scopes.allowed:
             allowed = set(deps.config.scopes.allowed)
             # Enforced against what this edit INTRODUCES, not the whole list.
@@ -1241,22 +1315,7 @@ def _commit_update(
         # a stringified exception. The current on-disk `updated` is
         # carried so the retry skips a redundant memory_show round
         # trip if the caller wants to fast-path the rebase.
-        deps.recorder.record(
-            "update",
-            status="stale",
-            id=exc.memory_id,
-            current_updated=isoformat(exc.current_updated),
-        )
-        return None, {
-            "status": "stale",
-            "memory_id": exc.memory_id,
-            "current_updated": isoformat(exc.current_updated),
-            "hint": (
-                "Memory was updated concurrently. Re-fetch with "
-                "memory_show and retry your edit on top of the "
-                "current snapshot."
-            ),
-        }
+        return None, _stale(deps, exc.memory_id, exc.current_updated)
     except OSError as exc:
         # A disk-level failure under the store's write (ENOSPC, EIO,
         # EACCES). Surface as a structured ValueError so the MCP tool
@@ -1265,6 +1324,23 @@ def _commit_update(
         # handlers/restore.py do.
         raise ValueError(f"failed to update memory {id}: {exc}") from exc
     return updated, None
+
+
+def _stale(deps: ToolHandlers, id: str, current: datetime) -> dict[str, Any]:
+    """The reply to an edit of a memory another call changed meanwhile."""
+    deps.recorder.record(
+        "update", status="stale", id=id, current_updated=isoformat(current)
+    )
+    return {
+        "status": "stale",
+        "memory_id": id,
+        "current_updated": isoformat(current),
+        "hint": (
+            "Memory was updated concurrently. Re-fetch with "
+            "memory_show and retry your edit on top of the "
+            "current snapshot."
+        ),
+    }
 
 
 def _record_update(

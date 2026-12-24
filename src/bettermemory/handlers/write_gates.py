@@ -37,6 +37,8 @@ from ..scope_match import (
 )
 from ..search_dedup import find_similar_in, find_similar_tombstones_in
 from .. import capture as _capture
+from .. import lifetimes as _lifetimes
+from .write_settle import Alike
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -100,12 +102,11 @@ class GateContext:
     # The memory whose slot this write takes, which it replaces and so
     # cannot repeat (`write_settle.slot_holder`).
     holder_id: str | None = None
-    # Of the memories the duplicate check found, those that state another
-    # value, and those among them the settlement refuses and quotes itself
-    # (`write_settle.disputed_ids`). None for a caller that settles nothing.
-    disputes: Callable[[list[SimilarHit]], tuple[list[str], list[str]]] | None = None
-    # Whether the duplicate gate's first match states another value: a
-    # contradiction in the memory's own words, and no recurrence of it.
+    # What the memories the duplicate check found are to the body
+    # (`write_settle.read_alike`). None for a caller that settles nothing.
+    alike: Callable[[list[SimilarHit]], Alike] | None = None
+    # Whether the duplicate gate's first match states another value or was
+    # replaced: then the write is no recurrence of it.
     top_disputed: bool = False
     # Outputs the gates accumulate as they pass — read by later gates
     # or the final commit step.
@@ -560,16 +561,29 @@ DISPUTED_HINT = (
     "is the newer one, use memory_update on that id. If both hold, re-send "
     "this same call with force=True."
 )
+#: The reply to a write that says what a memory out of force says.
+REPLACED_HINT = (
+    "Not written. The first memory under `matches` says this already and was "
+    "replaced by {id}, so it was not counted as a repeat. If what this says "
+    "holds again, use memory_update on {id}."
+)
+#: The reply to the first write of a key whose value is stored without it.
+KEY_HINT = (
+    "Not written. The first memory under `matches` says this already without "
+    "the key. To make it the key's value, use memory_update on that id with "
+    "scopes=[its scopes and the key: scope]."
+)
 
 
 class DedupActiveGate(WriteGate):
     """Content dedup against the active set. High overlap → reject as
     duplicate (the right move is memory_update on the matched id);
     medium overlap → record as `related` for the eventual response. The
-    memory whose slot the write takes is no duplicate of it, and a match
-    that states another value is refused in other words: overlap reads the
-    words, so "deploys run on Friday" and "deploys run on Monday" look the
-    same to it.
+    memory whose slot the write takes is no duplicate of it, nor is a memory
+    of another project (`write_settle.read_alike`), and a match that states
+    another value, or was replaced, is refused in other words: overlap reads
+    the words, so "deploys run on Friday" and "deploys run on Monday" look
+    the same to it.
 
     Skipped when `force=True`.
     """
@@ -582,21 +596,46 @@ class DedupActiveGate(WriteGate):
             for hit in find_similar_in(deps.store, gc.payload["content"])
             if hit.id != gc.holder_id
         ]
-        disputed: list[str] = []
-        if gc.disputes is not None and any(h.relevance == "high" for h in similar):
-            disputed, settled = gc.disputes(similar)
-            similar = [hit for hit in similar if hit.id not in settled]
-        high = [h for h in similar if h.relevance == "high"]
+        # Read for a match that would refuse the write; what the reply lists
+        # as related is read as it commits (`write._commit_write`).
+        reads = gc.alike is not None and any(h.relevance == "high" for h in similar)
+        alike = gc.alike(similar) if gc.alike is not None and reads else Alike()
+        similar = [
+            hit
+            for hit in similar
+            if hit.id not in alike.foreign and hit.id not in alike.rules
+        ]
+        # The memory in force is the one to point at, and a write that
+        # changes a slot's value is no repeat, whatever else holds the value.
+        high = sorted(
+            (h for h in similar if h.relevance == "high" and gc.holder_id is None),
+            key=lambda h: h.id in alike.replaced,
+        )
+        keyed = _lifetimes.key_of(gc.payload["scopes"]) is not None
+        if keyed:
+            # The first value of a slot says what holds now, so only a memory
+            # in force that says the same can stand in for it.
+            high = [
+                h
+                for h in high
+                if h.id not in alike.disputed and h.id not in alike.replaced
+            ]
         if high:
-            gc.top_disputed = high[0].id in disputed
+            top = high[0].id
+            newer = alike.replaced.get(top)
+            gc.top_disputed = top in alike.disputed or newer is not None
             response: dict[str, Any] = {"status": "duplicate"}
             deps.responses.add_similar(response, "matches", high)
             return Reject(
                 response={
                     **response,
                     "hint": (
-                        DISPUTED_HINT
+                        REPLACED_HINT.format(id=newer)
+                        if newer is not None
+                        else DISPUTED_HINT
                         if gc.top_disputed
+                        else KEY_HINT
+                        if keyed
                         else "An existing memory has high content overlap with "
                         "this write. Prefer memory_update on the matched "
                         "id over creating a parallel entry. Pass force=True "
@@ -610,7 +649,7 @@ class DedupActiveGate(WriteGate):
                     "matches": [h.id for h in high],
                 },
             )
-        gc.related = [h for h in similar if h.relevance == "medium"]
+        gc.related = [h for h in similar if h.relevance in ("medium", "high")]
         return Continue()
 
 

@@ -63,10 +63,29 @@ KEY_SCOPE = "key:"
 def key_of(scopes: Iterable[str]) -> str | None:
     """The slot a record's scopes name, without the prefix: the first
     ``key:`` scope's name, or None."""
-    for scope in scopes:
-        if scope.startswith(KEY_SCOPE) and len(scope) > len(KEY_SCOPE):
-            return scope[len(KEY_SCOPE) :]
-    return None
+    return next(iter(keys_of(scopes)), None)
+
+
+def keys_of(scopes: Iterable[str]) -> list[str]:
+    """Every slot `scopes` name, without the prefix. The tools store one
+    at most (`check_one_key`)."""
+    return [
+        scope[len(KEY_SCOPE) :]
+        for scope in scopes
+        if scope.startswith(KEY_SCOPE) and len(scope) > len(KEY_SCOPE)
+    ]
+
+
+def check_one_key(scopes: Iterable[str]) -> None:
+    """Raise a teaching ValueError for `scopes` that name two slots: a
+    memory holds one value, so a write to the one key would take the other
+    key's value with it."""
+    keys = list(dict.fromkeys(keys_of(scopes)))
+    if len(keys) > 1:
+        raise ValueError(
+            f"scopes name {len(keys)} keys ({', '.join(keys)}): a memory "
+            "is the value of one key: scope. Write one memory for each key."
+        )
 
 
 def lifetime_days(memory: Memory) -> int | None:
