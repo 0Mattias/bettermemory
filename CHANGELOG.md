@@ -302,9 +302,10 @@ default behaviour moves.
   client that declares roots and never answers waited two seconds on every
   call. The answer is now kept for the connection, and asked for again after
   the client sends `notifications/roots/list_changed`, so a client that moves
-  to another folder and says so is still followed. A client that answers
-  with an error, or after more than two seconds, counts as having no roots
-  until it sends that.
+  to another folder and says so is still followed. A client that does not
+  declare `listChanged` cannot say so and is asked before each tool call, as
+  before. An ask that ends in an error, or takes over two seconds, is the
+  last one until the client sends that: its last answer, or none, stands.
   (`identity.py`; `tests/test_identity.py`)
 - **A stopped `migrate v8` leaves no store to be served empty.** The
   import into a new store is two commits, the store's creation and the

@@ -377,12 +377,13 @@ async def _wire(
     *,
     roots: list[str] | None,
     initialize: bool = True,
+    announces: bool = True,
 ) -> None:
     """Runs `script` against `server` over the SDK's own in-memory transport,
     as a client that declares roots and answers `roots/list` with `roots`
-    (None: it never answers)."""
+    (None: it never answers). `announces`: it declares `listChanged`."""
     async with InMemoryTransport(server) as (read, write):
-        wire = _Wire(read, write, roots)
+        wire = _Wire(read, write, roots, announces)
         if initialize:
             await wire.initialize()
         await script(wire)
@@ -392,8 +393,11 @@ _SEARCH = {"name": "memory_search", "arguments": {"query": "x"}}
 
 
 class _Wire:
-    def __init__(self, read: Any, write: Any, roots: list[str] | None) -> None:
+    def __init__(
+        self, read: Any, write: Any, roots: list[str] | None, announces: bool
+    ) -> None:
         self.read, self.write, self.roots = read, write, roots
+        self.capability = {"listChanged": announces}
         self.asked = 0
         self.last = 0
 
@@ -402,7 +406,7 @@ class _Wire:
             "initialize",
             {
                 "protocolVersion": LATEST_HANDSHAKE_VERSION,
-                "capabilities": {"roots": {"listChanged": True}},
+                "capabilities": {"roots": self.capability},
                 "clientInfo": {"name": "test", "version": "0"},
             },
         )
@@ -497,8 +501,9 @@ async def test_g3_a_real_connection_is_asked_for_its_roots_once(
     await _wire(server, another_client, roots=["file:///work/two"])
 
 
+@pytest.mark.parametrize("announces", [True, False])
 async def test_g3_a_client_that_never_answers_is_waited_for_once(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, announces: bool
 ) -> None:
     monkeypatch.setattr(identity, "ROOTS_TIMEOUT_SECONDS", 0.05)
     seen = _seen_workspaces(monkeypatch)
@@ -510,7 +515,30 @@ async def test_g3_a_client_that_never_answers_is_waited_for_once(
             assert seen[-1].source == SOURCE_PROCESS_CWD
         assert wire.asked == 1
 
-    await _wire(server, script, roots=None)
+    await _wire(server, script, roots=None, announces=announces)
+
+
+async def test_g3_a_client_that_cannot_say_it_moved_is_followed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It declares roots without `listChanged`. When it stops answering, it
+    is waited for once and its last folder stands."""
+    seen = _seen_workspaces(monkeypatch)
+    server, _store = _server(tmp_path / "store")
+
+    async def script(wire: _Wire) -> None:
+        for folder in ("one", "two", "three"):
+            wire.roots = [f"file:///work/{folder}"]
+            await wire.search()
+            assert seen[-1].path == f"/work/{folder}"
+        monkeypatch.setattr(identity, "ROOTS_TIMEOUT_SECONDS", 0.05)
+        wire.roots, asked = None, wire.asked
+        for _ in range(3):
+            await wire.search()
+            assert seen[-1].path == "/work/three"
+        assert wire.asked == asked + 1
+
+    await _wire(server, script, roots=None, announces=False)
 
 
 async def test_g3_a_client_that_moved_is_asked_again(
