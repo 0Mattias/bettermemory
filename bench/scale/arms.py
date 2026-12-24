@@ -269,16 +269,13 @@ def arm_search(b: Bench, n: int) -> dict[str, Any]:
 
 
 def arm_write(b: Bench, n: int) -> dict[str, Any]:
-    """memory_write through the tool: the first call (the gates and the
-    review it issues) and the whole write with the review answered."""
+    """memory_write through the tool, one call that carries its scores."""
     from bettermemory.builder import build_server
     from bettermemory.session import SessionState
 
     server = build_server(config=b.config, store=b.store, state=SessionState())
-    first: list[float] = []
-    whole: list[float] = []
+    seconds: list[float] = []
     statuses: Counter[str] = Counter()
-    calls: Counter[int] = Counter()
     for i in range(n + WARM_UPS):
         place = b.place()
         os.chdir(place.path)
@@ -289,25 +286,11 @@ def arm_write(b: Bench, n: int) -> dict[str, Any]:
             else ["tools"],
         }
         t0 = time.perf_counter()
-        response = asyncio.run(build._call(server, "memory_write", arguments))
-        t1 = time.perf_counter()
-        made = 1
-        status = response.get("status") if isinstance(response, dict) else None
-        if status == "review":
-            status, more = asyncio.run(build.reviewed_write(server, arguments))
-            made += more
-        t2 = time.perf_counter()
+        status = asyncio.run(build.scored_write(server, arguments))
         if i >= WARM_UPS:
-            first.append(t1 - t0)
-            whole.append(t2 - t0 - (0 if made == 1 else (t1 - t0)))
-            statuses[str(status)] += 1
-            calls[made] += 1
-    return {
-        "first_call": world.summary(first),
-        "reviewed_write": world.summary(whole),
-        "statuses": dict(statuses),
-        "calls": {str(k): v for k, v in calls.items()},
-    }
+            seconds.append(time.perf_counter() - t0)
+            statuses[status] += 1
+    return {"memory_write": world.summary(seconds), "statuses": dict(statuses)}
 
 
 def arm_api_sessions(b: Bench, n: int) -> dict[str, Any]:
@@ -733,7 +716,7 @@ async def _tool_loop(
     fail: Callable[[str, BaseException], None],
     place: Place,
 ) -> None:
-    """One tool worker: writes answered through their review, searches,
+    """One tool worker: writes that carry their scores, searches,
     uses and episodes, back to back, on its own connection and server."""
     from bettermemory.builder import build_server
     from bettermemory.session import SessionState
@@ -747,7 +730,7 @@ async def _tool_loop(
         try:
             if roll < 0.35:
                 name = "memory_write"
-                status, _ = await build.reviewed_write(
+                status = await build.scored_write(
                     server,
                     {
                         "content": world.body(rng, place.words),
