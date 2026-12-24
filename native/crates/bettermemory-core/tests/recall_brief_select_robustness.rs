@@ -153,6 +153,8 @@ fn item(text: &str) -> Item {
     Item {
         id: cps("a"),
         text: cps(text),
+        short: PyStr::new(),
+        more: false,
         name: PyStr::new(),
         said: 1,
         disputed: false,

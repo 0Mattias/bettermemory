@@ -358,6 +358,8 @@ fn item(id: &str, text: &str) -> Item {
     Item {
         id: cps(id),
         text: cps(text),
+        short: PyStr::new(),
+        more: false,
         name: PyStr::new(),
         said: 1,
         disputed: false,
