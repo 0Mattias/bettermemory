@@ -214,9 +214,9 @@ Over HTTP the same declarations travel as request headers
 (`x-bettermemory-client`, `x-bettermemory-client-version`,
 `x-bettermemory-model`, `x-bettermemory-workspace`) and take precedence
 over the environment. Under `bettermemory serve`, a client that offers
-`roots` is asked once per connection where it works, ranking below
-both; through the shim, the client's working directory is forwarded as
-the workspace header instead. An OAuth token verifier on the transport
+`roots` is asked once per connection where it works, and again after it
+says its roots changed, ranking below both; through the shim, the
+client's working directory is forwarded as the workspace header instead. An OAuth token verifier on the transport
 fills `actor.principal`, the only attested field.
 Everything declared is client input and is stored as such; `SECURITY.md`
 says what that does and does not protect. `docs/api.md` (under

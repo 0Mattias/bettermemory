@@ -490,6 +490,24 @@ default behaviour moves.
   and two refusals no longer advise the symbol form, which a constant
   never passes. (`claims.py`, and `claims::oracle` and `claims::literal`
   in the native build. `tests/test_claims.py`)
+- **A forgotten memory's log rows are no events to any reader.** Forgetting
+  a memory blanks the log rows about it and leaves them in the log.
+  `Store.iter_events` still returned them as events, alone among the event
+  reads: a search with `since_prior_session` could start at the time of a
+  blanked row and miss what was written before it, and the event counts of
+  `memory_admin(health)` and `bettermemory eval` included them. It now reads
+  a row as the other event reads do. (`store_events.py`;
+  `tests/test_forget.py`)
+- **A client is asked for its roots once per connection again.** The answer
+  was kept under the SDK's session object, and `mcp` 2.x makes a new one for
+  every request, so each tool call under `bettermemory serve` asked again. A
+  client that declares roots and never answers waited two seconds on every
+  call. The answer is now kept for the connection, and asked for again after
+  the client sends `notifications/roots/list_changed`, so a client that moves
+  to another folder and says so is still followed. A client that answers
+  with an error, or after more than two seconds, counts as having no roots
+  until it sends that.
+  (`identity.py`; `tests/test_identity.py`)
 - **A stopped `migrate v8` leaves no store to be served empty.** The
   import into a new store is two commits, the store's creation and the
   records, made at the store's own name: a run killed or out of disk

@@ -2330,7 +2330,8 @@ descriptions from `_handlers`.
 client, model and transport session, the attested OAuth principal, and
 the channel that named the workspace) and publishes the caller for the
 request; on the wire path its middleware asks a roots-capable client
-where it works, once per connection. `session.py` resolves the
+where it works, once per connection and again after it says its roots
+changed. `session.py` resolves the
 per-client `SessionState` for the request (disabled scopes, use
 tokens), keyed on that caller, and `_response.py` shapes what goes back
 on the wire, with the `depends_on` auto-pull's steps in
