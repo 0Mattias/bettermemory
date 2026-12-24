@@ -25,7 +25,9 @@ row, as ``Store.record_capture`` does, at ``ts`` where one is given.
 ``journal`` writes an episode of another ``session`` homed to the caller's
 checkout, a floor where it has no ``body``, at ``now`` where one is given,
 and ``gone`` removes a checkout. ``sql`` runs a statement on the store's file, as an editor would by hand,
-and ``aged`` lets that many hours pass for the
+``reopened`` closes the store and serves it opened again: with ``copy`` a copy
+of its folder at ``other``, the first left in place under the same keys; with
+``later`` once it asks a later revision of a writer. ``aged`` lets that many hours pass for the
 session's use tokens and for the last sighting of each checkout, with the
 server running. ``$P`` in an argument is the id of the
 first pending pair the last reply listed, ``$W`` the id of the last record
@@ -55,6 +57,7 @@ import logging
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 from dataclasses import replace
 from datetime import datetime, timedelta
@@ -188,6 +191,10 @@ def control(kind: str, **fields: Any) -> dict[str, Any]:
 
 def capture(kind: str, ts: str | None = None, **fields: Any) -> dict[str, Any]:
     return {"capture": {"kind": kind, "ts": ts, "fields": fields}}
+
+
+def reopened(copy: bool, later: bool) -> dict[str, Any]:
+    return {"reopened": {"copy": copy, "later": later}}
 
 
 def aged(hours: int) -> dict[str, Any]:
@@ -1506,6 +1513,74 @@ _CASES += [
     )
 ]
 
+#: A store its owner's open answers for reading only.
+_CASES += [
+    {
+        "case": f"read_only_{n}",
+        "where": "alpha",
+        "steps": [
+            seed("README.md names the deploy script.", ["tools"], here=True),
+            seed("Retries of the deploy are capped.", ["infra"], here=True),
+            reopened(copy, later),
+            *steps,
+        ],
+    }
+    for n, (copy, later, steps) in enumerate(
+        [
+            (copy, later, steps)
+            for copy, later in ((True, False), (True, True), (False, True))
+            for steps in (
+                [
+                    call("memory_search", query="deploy script"),
+                    call("memory_search", query="deploy", expand_top=True),
+                    call("memory_search", query="deploy", mode="lexical"),
+                    call("memory_search", query="deploy", since_prior_session=True),
+                    call("memory_show", id="$1"),
+                    call("memory_show", id=_NOBODY),
+                    call("memory_record_use", memory_ids=["$1"], outcome="applied"),
+                ],
+                [
+                    write("Invoices are sent on the first of the month.", ["billing"]),
+                    write("README.md names the deploy script.", ["tools"]),
+                    write("The key was <key> for the archive.", ["infra"]),
+                    update("$1", confidence="high"),
+                    update(
+                        "$1", content="The deploy script moved to bin.", standing=0.0
+                    ),
+                    update(_NOBODY, confidence="high"),
+                    verify("$1", verified_paths=["README.md"]),
+                    verify("$1", verified_paths=["absent.md"]),
+                    call("memory_remove", id="$1", restorable=True, reason="moved"),
+                    call("memory_remove", id="$2", reason="gone"),
+                    call("memory_search", query="deploy script"),
+                ],
+                [
+                    episode("write", body="Read the copy."),
+                    episode("handoff"),
+                    admin("tombstones"),
+                    admin("conflicts"),
+                    admin("restore", id="$1"),
+                    admin("disable_scope", scope="tools"),
+                    call("memory_search", query="deploy"),
+                    admin("answer_question"),
+                    admin("answer_standing"),
+                    *(
+                        admin("health", section=name)
+                        for name in (
+                            "dead_weight,cold_memories,heavily_used,contradicted",
+                            "orphan_use_events, recommendations",
+                            "verification_debt",
+                            "provenance,episode_volume",
+                            "membership",
+                        )
+                    ),
+                ],
+            )
+        ],
+        1,
+    )
+]
+
 #: What a reply leaves for the arguments after it.
 _LAST = {
     "$P": r'"pending": \[\{"id": "([^"]+)"',
@@ -1568,6 +1643,25 @@ def _aged(store: Store, state: SessionState, hours: int) -> None:
         token.issued_at -= hours * 3600
     past = (utcnow() - timedelta(hours=hours)).isoformat()
     store._conn.execute("UPDATE checkout_views SET last_seen = ?", (past,))
+
+
+def _reopened(store: Store, root: Path, copy: bool, later: bool) -> None:
+    """`store` made what its owner's next open answers."""
+    path = Path(store.path)
+    store.close()
+    if copy:
+        shutil.copytree(path.parent, root / "other")
+        path = root / "other" / path.name
+    if later:
+        conn = sqlite3.connect(path)
+        conn.execute(
+            "INSERT OR REPLACE INTO meta(key, value) "
+            "VALUES ('min_writer_revision', '99')"
+        )
+        conn.commit()
+        conn.close()
+    opened = Store.open(path, keys_dir=root / "keys", allow_rekey=True)
+    store.__dict__.update(opened.__dict__)
 
 
 def _log_rows(store: Store) -> list[tuple[int, str, str]]:
@@ -1648,6 +1742,10 @@ async def _drive(
             if "put" in step:
                 given = step["put"]
                 Path(given["path"]).write_bytes(given["text"].encode("ascii"))
+                steps.append(step)
+                continue
+            if "reopened" in step:
+                _reopened(store, Path(names.root), **step["reopened"])
                 steps.append(step)
                 continue
             if "aged" in step:

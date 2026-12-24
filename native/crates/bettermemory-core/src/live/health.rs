@@ -108,13 +108,13 @@ fn lifted(e: Raise<ReadFault>) -> Raise<LookupError<ReadFault>> {
     }
 }
 
-/// A store open for writing holds the key it signs with.
-struct Accounted<'t, 'r>(&'t Provenance<'r>);
+/// The store's provenance reads, and whether it holds the key it signs with.
+struct Accounted<'t, 'r>(&'t Provenance<'r>, bool);
 
 impl ProvenanceStore for Accounted<'_, '_> {
     type Error = ProvenanceError;
     fn has_key(&mut self) -> bool {
-        true
+        self.1
     }
     fn provenance_counts(&mut self) -> Result<Vec<(PyStr, i64)>, ProvenanceError> {
         let counts = self.0.provenance_counts()?;
@@ -236,8 +236,9 @@ pub fn memory_health(call: Call<'_>, section: Option<&PyStr>) -> Result<PyValue,
     let mut report = found.map_err(|e| leg_failure(&e, kept))?;
     let ring = call.key_ring()?;
     let trust = call.provenance(&ring)?;
-    report.provenance = provenance_debt(&mut Accounted(&trust), &memories)
-        .map_err(|e| super::standing::bound(&errors::provenance(e)))?;
+    report.provenance =
+        provenance_debt(&mut Accounted(&trust, call.deps.store.has_key()), &memories)
+            .map_err(|e| super::standing::bound(&errors::provenance(e)))?;
     report.recommendations = compute_recommendations(&report).map_err(other)?;
     let volume = episode_volume(conn, DEFAULT_EPISODE_TTL_DAYS, Some(now()));
     report.episode_volume = Some(volume.map_err(other)?);

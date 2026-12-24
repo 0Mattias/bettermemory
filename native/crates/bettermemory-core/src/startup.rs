@@ -17,8 +17,6 @@
 //! - what ends the reference in a traceback (a config that does not load,
 //!   a store that cannot be opened) ends here in one line, with the same
 //!   exit code 1;
-//! - a store the reference would serve for reading only (a later build's
-//!   writer revision, a key ring bound to another file) is refused;
 //! - a migration to the membership model that meets a read this build does
 //!   not port is rolled back whole and the store served as it is, with a
 //!   warning, as the reference serves one it has no machine id for;
@@ -55,9 +53,9 @@ use crate::pyvalue::PyStr;
 use crate::session::SessionSource;
 use crate::store::create::{self, CreateError, System, STORE_FILENAME};
 use crate::store::key_directory::{os_path, resolve_keys_dir};
-use crate::store::key_read::KeyLog;
+use crate::store::key_read::{KeyLog, LogLevel};
 use crate::store::membership_binding::MembershipBinding;
-use crate::store::open::{open_for_writing_mut, OpenError, WritableStore};
+use crate::store::open::{open_as_owner, OpenError, WritableStore};
 use crate::store::respell::Respell;
 use crate::store::schema::refuse_unmigrated_v8;
 use crate::store::write::WriteError;
@@ -297,6 +295,7 @@ fn open_or_create(
     file: &Path,
     keys_dir: &Path,
     provider: &mut System,
+    logged: &mut Vec<KeyLog>,
 ) -> Result<WritableStore, OwnerOpenError<PyStr>> {
     if !file.is_file() {
         match create::create(file, keys_dir, provider) {
@@ -305,7 +304,7 @@ fn open_or_create(
             Err(e) => return Err(OwnerOpenError::Other(cps(&e.to_string()))),
         }
     }
-    open_for_writing_mut(file, keys_dir, provider).map_err(|e| match e {
+    open_as_owner(file, keys_dir, provider, logged).map_err(|e| match e {
         OpenError::KeyUnreadable { path, error } => OwnerOpenError::KeyUnreadable(KeyUnreadable {
             path,
             errno: error.raw_os_error(),
@@ -350,6 +349,11 @@ fn run_at_open(
     log: &Log,
     at: AtOpen,
 ) -> Result<WritableStore, String> {
+    // Its first write would be refused; the next open that holds the key
+    // migrates it.
+    if !store.has_key() {
+        return Ok(store);
+    }
     let provider = || System {
         engine_version: version.to_owned(),
     };
@@ -357,7 +361,6 @@ fn run_at_open(
         strict: config.get("security", "strict_provenance").as_bool(),
         unaccounted: &[],
     };
-    // The owner's open handed the store back for writing, so it holds its key.
     let ensured = store
         .ensure_backfilled(&mut provider(), true, relink)
         .map_err(|e| format!("the backfill at open: {e:?}"))?;
@@ -502,11 +505,21 @@ pub fn open_store(
     let mut provider = System {
         engine_version: version.to_owned(),
     };
-    let store = open_owner_store(&file, |file| open_or_create(file, &keys_dir, &mut provider))
-        .map_err(|e| match e {
-            OwnerError::Exit(exit) => exit,
-            OwnerError::Raised(why) => ended(&crate::json::utf8_text(&why)),
-        })?;
+    let mut logged = Vec::new();
+    let store = open_owner_store(&file, |file| {
+        open_or_create(file, &keys_dir, &mut provider, &mut logged)
+    })
+    .map_err(|e| match e {
+        OwnerError::Exit(exit) => exit,
+        OwnerError::Raised(why) => ended(&crate::json::utf8_text(&why)),
+    })?;
+    for line in &logged {
+        let level = match line.level {
+            LogLevel::Warning => "WARNING",
+            _ => "INFO",
+        };
+        log(level, KeyLog::LOGGER, &line.message());
+    }
     for line in store.schema_logged() {
         log("INFO", "bettermemory.store", &cps(line));
     }

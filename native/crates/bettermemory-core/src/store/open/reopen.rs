@@ -15,9 +15,8 @@
 //! connection to reading (`PRAGMA query_only`) and says why once a
 //! process.
 //!
-//! The owner's `_bound_elsewhere` branch of `Store.reopen` is unreachable
-//! here: the owner's native open refuses a ring bound elsewhere
-//! (`NotPorted::BoundElsewhere`), so a [`WritableStore`] never is. The
+//! [`open_as_owner`] is the owner's open where it may end as a reader's:
+//! the store it answers holds no key ([`WritableStore::has_key`]). The
 //! unaccounted-id set the reference shares is the caller's
 //! (`store::provenance::Provenance`, handed to both connections).
 
@@ -29,13 +28,13 @@ use std::sync::{Mutex, PoisonError};
 use rusqlite::{Connection, OptionalExtension};
 
 use super::{
-    admitted, checks, connect_pragmas, not_ported, stored_tokenizer, upkeep, DigestOutcome,
-    NotPorted, OpenDiagnostics, OpenError, WritableStore,
+    admitted, checks, connect_pragmas, newer_engine, not_ported, record_engine, stored_tokenizer,
+    upkeep, NotPorted, OpenDiagnostics, OpenError, WritableStore,
 };
 use crate::fsutil::fsdecode;
 use crate::lexicon;
 use crate::log::ring::KeyFiles;
-use crate::log::{fingerprint, VerifyError};
+use crate::log::{Key, VerifyError};
 use crate::pyvalue::{PyStr, PyValue};
 use crate::store::create::Provider;
 use crate::store::key_read::open_reader::{binding, reader_keys, Binding, ReaderKeys};
@@ -44,7 +43,7 @@ use crate::store::key_state::{KeyStatus, StateError};
 use crate::store::provenance::ConnSource;
 use crate::store::respell::{self, cannot_write, tell_drift};
 use crate::store::{keys, reads, restore_lock, BUSY_TIMEOUT};
-use crate::store::{schema, steps};
+use crate::store::{meta_get, schema, steps};
 use crate::unicode::cps;
 
 /// `store_versions._READ_ONLY_TOLD`: the (path, minimum writer) pairs a
@@ -88,6 +87,8 @@ pub struct ReopenedReader {
     busy_timeout_seconds: f64,
     keys: ReaderKeys,
     state: KeyStatus,
+    /// `KeyState.refusal(path)`.
+    refusal: PyStr,
 }
 
 impl ReopenedReader {
@@ -196,18 +197,76 @@ impl WritableStore {
         logged: &mut Vec<KeyLog>,
     ) -> Result<Reopened, OpenError> {
         let wait = busy_timeout.unwrap_or(self.busy_timeout_seconds);
-        let mut other = open_not_owning(&self.path, &self.keys_dir, provider, logged)?;
+        let mut other = open_not_owning(&self.path, &self.keys_dir, provider, false, logged)?;
         other.set_busy_timeout(wait)?;
         Ok(other)
     }
 }
 
+/// Why a store that holds no key refuses a write, and what it keeps for
+/// checking.
+pub(super) struct Withheld {
+    pub(super) refusal: PyStr,
+    pub(super) keys: ReaderKeys,
+}
+
+/// `Store.open(path, keys_dir=keys_dir, allow_rekey=True)` as a server
+/// takes it: [`open_for_writing_mut`](super::open_for_writing_mut), or,
+/// where the reference answers a store open for reading only (a key ring
+/// bound to another file, one bound to none whose history the file does
+/// not carry, a later minimum writer), that store. Every write to it is
+/// refused in the reference's words, its events are not recorded, and its
+/// reads go on. What such an open logs is pushed onto `logged`.
+pub fn open_as_owner(
+    path: &Path,
+    keys_dir: &Path,
+    provider: &mut dyn Provider,
+    logged: &mut Vec<KeyLog>,
+) -> Result<WritableStore, OpenError> {
+    let refused = match super::open_for_writing_mut(path, keys_dir, provider) {
+        Ok(store) => return Ok(store),
+        Err(e) => e,
+    };
+    let reads = matches!(
+        refused.inner(),
+        OpenError::NotPorted(
+            NotPorted::BoundElsewhere { .. } | NotPorted::Unclaimed | NotPorted::LaterWriter(_)
+        )
+    );
+    if !reads {
+        return Err(refused);
+    }
+    let file = super::store_path(path);
+    let reader = match open_not_owning(&file, keys_dir, provider, true, logged)? {
+        Reopened::Writer(store) => return Ok(store),
+        Reopened::Reader(reader) => reader,
+    };
+    // Signs nothing: `Transaction::append_fields` refuses first.
+    let key = Key::new(Vec::new());
+    Ok(WritableStore {
+        withheld: Some(Box::new(Withheld {
+            refusal: reader.refusal,
+            keys: reader.keys,
+        })),
+        ..WritableStore::unopened(
+            reader.conn,
+            reader.path,
+            reader.keys_dir,
+            reader.store_id,
+            key,
+        )
+    })
+}
+
 /// `Store.open(file, keys_dir=keys_dir, allow_rekey=False)` with its two
-/// wrappers.
+/// wrappers; with `owner`, the open of an owner whose key ring is withheld:
+/// `check_versions` writes for it (the schema steps, the engine's version)
+/// unless a later minimum writer holds it to reading.
 fn open_not_owning(
     file: &Path,
     keys_dir: &Path,
     provider: &dyn Provider,
+    owner: bool,
     logged: &mut Vec<KeyLog>,
 ) -> Result<Reopened, OpenError> {
     if !file.is_file() {
@@ -245,8 +304,15 @@ fn open_not_owning(
         }
     } else {
         // `run_steps(writing=False)`: no step is applied at a reopen.
-        let mut none = Vec::new();
-        steps::run_steps(&conn, file, &mut meta, false, &mut shared, &mut none)?;
+        let mut said = Vec::new();
+        steps::run_steps(&conn, file, &mut meta, owner, &mut shared, &mut said)?;
+        logged.extend(said.iter().map(|line| KeyLog {
+            level: LogLevel::Info,
+            ..warning("%s", vec![cps(line)])
+        }));
+        if owner && newer_engine(meta_get(&meta, "engine_version"), &version) {
+            record_engine(&conn, &version);
+        }
     }
     // `_add_membership_tables`: a reopen of a writing store is not
     // read-only, so it adds what the store lacks (a later writer's
@@ -287,24 +353,14 @@ fn open_not_owning(
                 .optional()
                 .unwrap_or(None);
             Reopened::Writer(WritableStore {
-                conn,
-                busy_timeout_seconds: BUSY_TIMEOUT.as_secs_f64(),
-                path: file.to_path_buf(),
-                keys_dir: keys_dir.to_path_buf(),
-                store_id: checked.store_id,
-                key_fingerprint: fingerprint(key.bytes()),
-                key,
                 head,
-                digest: DigestOutcome::Untouched,
-                digest_reason: None,
-                digest_warnings: Default::default(),
-                version_diagnostic: None,
-                bound: false,
-                upkeep: Vec::new(),
-                respell: Default::default(),
-                schema_logged: Vec::new(),
-                version_readback: false,
-                memo: super::MemoId::new(),
+                ..WritableStore::unopened(
+                    conn,
+                    file.to_path_buf(),
+                    keys_dir.to_path_buf(),
+                    checked.store_id,
+                    key,
+                )
             })
         }
         // `_open_reader`; the owner's path is not an open that may not
@@ -325,7 +381,12 @@ fn open_not_owning(
                     },
                     VerifyError::Source(e) => e.into(),
                 })?;
+            let refusal = state.state.refusal(file).map_err(|e| match e {
+                StateError::Raised { class, message } => OpenError::Raised { class, message },
+                StateError::Read(e) => e.into(),
+            })?;
             Reopened::Reader(ReopenedReader {
+                refusal,
                 conn,
                 path: file.to_path_buf(),
                 keys_dir: keys_dir.to_path_buf(),

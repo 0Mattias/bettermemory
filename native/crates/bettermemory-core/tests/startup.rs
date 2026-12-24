@@ -321,6 +321,59 @@ fn a_lost_key_is_replaced_and_said_so_once() {
     assert!(!said.contains("WARNING"), "{said}");
 }
 
+/// A copy of the store's folder under the same keys is served for reading
+/// only, as said once at the start; the first store still writes.
+#[test]
+fn a_copied_folder_is_read_and_never_written() {
+    let home = Home::new();
+    let write = |body: &str| {
+        let review = json!({"relation": {}, "unsafe": 0.0, "secret": 0.0, "standing": 0.0});
+        (
+            "memory_write",
+            json!({"content": body, "scopes": ["tools"], "review": review}),
+        )
+    };
+    let search = ("memory_search", json!({"query": "queue"}));
+    home.run(&[], &[write("The queue is drained at noon.")]);
+    let first = home.at("home/.claude-memory");
+    let copy = home.at("copy");
+    fs::create_dir(&copy).unwrap();
+    for entry in fs::read_dir(&first).unwrap() {
+        let entry = entry.unwrap();
+        fs::copy(entry.path(), copy.join(entry.file_name())).unwrap();
+    }
+    let rows = |dir: &Path| -> i64 {
+        rusqlite::Connection::open(dir.join("memory.sqlite"))
+            .unwrap()
+            .query_row("SELECT count(*) FROM log", [], |r| r.get(0))
+            .unwrap()
+    };
+    let before = rows(&copy);
+    let at_copy = [("BETTERMEMORY_DIR", "@/copy")];
+    let said = home.served(&at_copy, "copy");
+    let warned: Vec<&str> = said.lines().filter(|l| l.contains("[WARNING]")).collect();
+    let [line] = warned[..] else {
+        panic!("{said}");
+    };
+    let start = "bettermemory.store: store @/copy/memory.sqlite: the key ring under ";
+    assert!(line.contains(start), "{line}");
+    assert!(
+        line.contains("every open of this file is read-only"),
+        "{line}"
+    );
+    let out = home.run(&at_copy, &[search, write("A row for the copy.")]);
+    assert!(answer(&out, 1).to_string().contains("drained at noon"));
+    let replies = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        replies.contains("\"Error executing tool memory_write\""),
+        "{replies}"
+    );
+    assert_eq!(rows(&copy), before);
+    let kept = rows(&first);
+    home.run(&[], &[write("Invoices are sent on the first.")]);
+    assert!(rows(&first) > kept);
+}
+
 /// The facts file gone and the id file kept: a new id naming the old one,
 /// with no facts to say what it was.
 #[test]

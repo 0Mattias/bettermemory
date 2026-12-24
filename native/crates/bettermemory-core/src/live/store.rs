@@ -18,6 +18,7 @@ use crate::store::digest_mark::DigestMarkError;
 use crate::store::event_reads::EventReadError;
 use crate::store::exception::StoreException;
 use crate::store::membership_binding::MembershipBinding;
+use crate::store::open::WritableStore;
 use crate::store::record_event::{EventLogger, Logged};
 use crate::store::recorder::{secret_spans, StoreEventSink};
 use crate::store::StoreFile;
@@ -55,6 +56,13 @@ impl BundleStore for LiveStore {
     }
     fn same_store(a: &Self, b: &Self) -> bool {
         a.binding.same(&b.binding)
+    }
+}
+
+impl LiveStore {
+    /// `Store.has_key`.
+    pub fn has_key(&self) -> bool {
+        self.binding.with_reader(WritableStore::has_key)
     }
 }
 
@@ -139,10 +147,14 @@ impl EventSink for LiveSink {
 
     fn record_event_typed(&mut self, event: Dispatch<'_>) -> Result<(), StoreException> {
         let lines = &self.lines;
+        let refusal = self.store.binding.with_reader(|s| s.refusal().cloned());
         self.store.binding.with_events(|mut target| {
             let (mut log, mut spans) = (StoreLines(lines), secret_spans);
             let mut sink = StoreEventSink {
-                target: Ok(target.reborrow()),
+                target: match &refusal {
+                    Some(why) => Err(why),
+                    None => Ok(target.reborrow()),
+                },
                 log: &mut log,
                 spans: &mut spans,
             };

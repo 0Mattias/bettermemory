@@ -540,21 +540,20 @@ where
             },
             tau_set: extra.get("tau").and_then(Value::as_bool).unwrap_or(true),
         };
-        begin_with(&mut deps, &request)
-            .map_err(SearchError::Front)
-            .and_then(|begun| {
-                memory_search(
-                    &mut deps,
-                    &request,
-                    begun,
-                    expand_top,
-                    admissions,
-                    machine,
-                    &mut relations,
-                    &trust,
-                    verification_stale,
-                )
-            })
+        match begin_with(&mut deps, &request) {
+            Ok(begun) => memory_search(
+                &mut deps,
+                &request,
+                begun,
+                expand_top,
+                admissions,
+                machine,
+                &mut relations,
+                &trust,
+                verification_stale,
+            ),
+            Err(e) => Err(SearchError::Front(e)),
+        }
     };
     let answer = result
         .map(|rows| {

@@ -32147,11 +32147,17 @@ What it reproduces:
 Decisions. The type: an enum of the writer and a reader, not a
 `WritableStore` with an optional key, so no writing method can reach a
 connection without its key. The once-a-process memory: process-wide, as
-the reference's. `Store.reopen`'s branch for an owner whose ring was
-bound elsewhere (`_bound_elsewhere`) has no native counterpart: the
-owner's open refuses that state (`NotPorted::BoundElsewhere`), so no
-`WritableStore` is ever bound elsewhere (`store_reopen_kills` holds the
-refusal). `strict_provenance` and the unaccounted-id set are the caller's
+the reference's. `open_for_writing` and its siblings still refuse a ring
+bound elsewhere, an unclaimed ring and a later minimum writer
+(`store_reopen_kills` holds the refusal). A server's open is
+`open_as_owner` (`store::open::reopen`): in those states it answers the
+store the reference does, a `WritableStore` open for reading only. One
+held to reading by its versions keeps its key and fails at the writer
+check; one whose ring is withheld holds no key (`has_key` false), keeps
+`_open_reader`'s keys for checking (`can_verify`), and
+`Transaction::append_fields`, which every signed row passes through,
+refuses with `KeyState.refusal`'s words before it reads anything. Its
+events are not recorded, with one warning each. `strict_provenance` and the unaccounted-id set are the caller's
 (`store::provenance::Provenance`, handed to both connections). Not here:
 a read-only store's reopen (`StoreFile` has no reopen; no reader calls
 one), the daemon's worker threads.
@@ -52987,6 +52993,11 @@ checkout whose HEAD does not read (`broken_head_*`) and records edited in
 SQL (`edited_by_hand_*`). A start says on stderr what the store's open
 logged (`startup::open_store`): a key it replaced, a tail it closed, an
 anchor it could not write.
+
+A store the reference serves for reading only is served so here too
+(`open_as_owner`; the read-only cases, `read_only_*`): a copy of a
+store's folder under the same keys, and a store a later build asks a
+later writer of.
 
 `tools/daemon_session.py` plays one Claude Code session against the
 daemon on a home of its own, through the reference's stdio shim and hook

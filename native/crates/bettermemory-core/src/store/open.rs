@@ -62,7 +62,7 @@ mod reopen;
 mod upkeep;
 
 pub use super::respell::TOKENIZER_DRIFT;
-pub use reopen::{Reopened, ReopenedReader};
+pub use reopen::{open_as_owner, Reopened, ReopenedReader};
 pub use upkeep::{Arg as UpkeepArg, Cause as UpkeepCause, Warning as UpkeepWarning};
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -663,6 +663,8 @@ pub struct WritableStore {
     /// (`membership_alias`'s weak keys by the `Store` object): taken when
     /// the store is built, forgotten when it drops.
     memo: MemoId,
+    /// A store open for reading only for want of its key.
+    withheld: Option<Box<reopen::Withheld>>,
 }
 
 /// A store's memo identity ([`crate::membership_alias::new_memo_id`]),
@@ -698,6 +700,49 @@ impl std::fmt::Debug for WritableStore {
 }
 
 impl WritableStore {
+    /// `_bind`: a store on `conn`, before its open's upkeep.
+    fn unopened(
+        conn: Connection,
+        path: PathBuf,
+        keys_dir: PathBuf,
+        store_id: String,
+        key: Key,
+    ) -> WritableStore {
+        WritableStore {
+            conn,
+            busy_timeout_seconds: BUSY_TIMEOUT.as_secs_f64(),
+            path,
+            keys_dir,
+            store_id,
+            key_fingerprint: fingerprint(key.bytes()),
+            key,
+            head: None,
+            digest: DigestOutcome::Untouched,
+            digest_reason: None,
+            digest_warnings: RefCell::default(),
+            version_diagnostic: None,
+            bound: false,
+            upkeep: Vec::new(),
+            respell: Box::default(),
+            schema_logged: Vec::new(),
+            version_readback: false,
+            memo: MemoId::new(),
+            withheld: None,
+        }
+    }
+    /// `Store.has_key`: whether the store may write. Without it every
+    /// write is refused in [`WritableStore::refusal`]'s words.
+    pub fn has_key(&self) -> bool {
+        self.withheld.is_none()
+    }
+    /// `Store.key_state.refusal(path)` of a store that holds no key.
+    pub fn refusal(&self) -> Option<&PyStr> {
+        self.withheld.as_ref().map(|w| &w.refusal)
+    }
+    /// `Store.can_verify`: whether reads check pointers into the log.
+    pub fn can_verify(&self) -> bool {
+        self.withheld.as_ref().is_none_or(|w| w.keys.can_verify())
+    }
     /// The connection, for reads.
     pub fn connection(&self) -> &Connection {
         &self.conn
@@ -1126,24 +1171,8 @@ fn written(
         (false, None) => return Err(not_ported(NotPorted::KeyMissing)),
     };
     let mut store = WritableStore {
-        conn,
-        busy_timeout_seconds: BUSY_TIMEOUT.as_secs_f64(),
-        path: file,
-        keys_dir: keys_dir.to_path_buf(),
-        store_id: plan.store_id,
-        key_fingerprint: fingerprint(key.bytes()),
-        key,
-        head: None,
-        digest: DigestOutcome::Current,
-        digest_reason: None,
-        digest_warnings: RefCell::default(),
-        version_diagnostic: None,
         bound,
-        upkeep: Vec::new(),
-        respell: Box::default(),
-        schema_logged: Vec::new(),
-        version_readback: false,
-        memo: MemoId::new(),
+        ..WritableStore::unopened(conn, file, keys_dir.to_path_buf(), plan.store_id, key)
     };
     let mut log = Vec::new();
     let upkept = match path {

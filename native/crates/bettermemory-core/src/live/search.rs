@@ -125,7 +125,7 @@ pub fn memory_search(call: Call<'_>, args: &SearchArgs) -> Result<PyValue, Failu
     let pools = PoolReader::new(&store.reader);
     let naive = |_: &crate::datetime::DateTime| None;
     let mut uses = store.uses.borrow_mut();
-    let mut objecting = StoreReads::new(conn, true, &mut uses, None, &naive);
+    let mut objecting = StoreReads::new(conn, store.has_key(), &mut uses, None, &naive);
     let path = spelled(&store.path);
     let mut standing =
         StandingReads::new(conn, &path, tau_set(), Marks::Store(StoreMarks::new(store)));

@@ -707,6 +707,12 @@ impl Transaction<'_> {
         ts: Option<RowText<'_>>,
         actor_keys: Option<&crate::pyvalue::key_objects::KeyObjects>,
     ) -> Result<LogRow, WriteError> {
+        if let Some(refusal) = self.store.refusal() {
+            return Err(WriteError::Refused {
+                class: "RuntimeError",
+                text: Some(crate::json::utf8_text(refusal)),
+            });
+        }
         let conn = &self.store.conn;
         let recorded = recorded_key(conn)?;
         if let Some(recorded) = recorded.filter(|r| *r != fingerprint(self.store.key.bytes())) {

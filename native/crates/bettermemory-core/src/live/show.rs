@@ -26,6 +26,7 @@ use crate::session::System as SystemEffects;
 use crate::standing::{ReadError, StandingRow, StandingStore};
 use crate::store::caller::Surface;
 use crate::store::keys::load_key_ring;
+use crate::store::open::WritableStore;
 use crate::store::provenance::Provenance;
 use crate::store::record_reads;
 use crate::store::write::WriteError;
@@ -223,14 +224,16 @@ impl Call<'_> {
         load_key_ring(&dir, &id).map_err(|e| Failure::Other(cps(&format!("{e:?}"))))
     }
 
-    /// `Store.trust_rows`' reader: a store open for writing holds its key.
+    /// `Store.trust_rows`' reader.
     pub(crate) fn provenance<'r>(&'r self, ring: &'r KeyRing) -> Result<Provenance<'r>, Failure> {
         let strict = self
             .deps
             .config
             .get("security", "strict_provenance")
             .as_bool();
-        Provenance::new(&*self.deps.store.reader, ring, true, strict)
+        let store = &self.deps.store;
+        let verifies = store.binding.with_reader(WritableStore::can_verify);
+        Provenance::new(&*store.reader, ring, verifies, strict)
             .map_err(|e| bound(&errors::provenance(e)))
     }
 }
@@ -246,10 +249,10 @@ pub fn memory_show(call: Call<'_>, args: &ShowArgs) -> Result<PyValue, Failure> 
     let path = spelled(&store.path);
     let naive = |_: &crate::datetime::DateTime| None;
     let mut uses = store.uses.borrow_mut();
-    let mut objecting = StoreReads::new(conn, true, &mut uses, None, &naive);
+    let mut objecting = StoreReads::new(conn, store.has_key(), &mut uses, None, &naive);
     let mut unused = UseReads::new();
     let mut reads = Reads {
-        own: StoreReads::new(conn, true, &mut unused, Some(&trust), &naive),
+        own: StoreReads::new(conn, store.has_key(), &mut unused, Some(&trust), &naive),
         standing: StandingReads::new(conn, &path, tau_set(), Marks::Store(StoreMarks::new(store))),
         conn,
         refused: None,

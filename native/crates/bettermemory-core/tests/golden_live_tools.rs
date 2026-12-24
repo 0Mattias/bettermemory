@@ -12,6 +12,7 @@ mod live_world;
 
 use std::collections::HashMap;
 use std::future::Future;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 
@@ -226,6 +227,28 @@ fn log_rows(tools: &LiveTools) -> Vec<(i64, String, String)> {
         .unwrap()
 }
 
+/// The generator's `_reopened`, the store closed: where it is opened again.
+fn reopened(root: &Path, store: &Path, given: &Value) -> PathBuf {
+    let mut dir = store.to_path_buf();
+    if given["copy"] == true {
+        dir = root.join("other");
+        std::fs::create_dir(&dir).unwrap();
+        for entry in std::fs::read_dir(store).unwrap() {
+            let entry = entry.unwrap();
+            std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
+        }
+    }
+    if given["later"] == true {
+        let file = dir.join("memory.sqlite");
+        let conn = rusqlite::Connection::open(file).unwrap();
+        conn.execute_batch(
+            "INSERT OR REPLACE INTO meta(key, value) VALUES ('min_writer_revision', '99')",
+        )
+        .unwrap();
+    }
+    dir
+}
+
 /// `_aged`: that many hours pass for the use tokens and for the last
 /// sighting of each checkout.
 fn aged(tools: &LiveTools, session: &SessionState, hours: i64) {
@@ -278,36 +301,44 @@ fn run(case: &Value) -> Vec<String> {
     });
     let state = root.join("state");
     let session = Arc::new(SessionState::new(&mut SystemEffects));
-    let tools = LiveTools::open(Setup {
-        config,
-        store_path,
-        keys_dir,
-        version: VERSION.to_owned(),
-        sessions: Arc::new(Arc::clone(&session)),
-        host: Host::new(
-            environment(root),
-            Some(cps(state.to_str().unwrap())),
-            Arc::clone(&log),
-        ),
-        lines: log,
-    })
-    .expect("the tools open");
+    let open = |store_path| {
+        LiveTools::open(Setup {
+            config: config.clone(),
+            store_path,
+            keys_dir: keys_dir.clone(),
+            version: VERSION.to_owned(),
+            sessions: Arc::new(Arc::clone(&session)),
+            host: Host::new(
+                environment(root),
+                Some(cps(state.to_str().unwrap())),
+                Arc::clone(&log),
+            ),
+            lines: Arc::clone(&log),
+        })
+        .expect("the tools open")
+    };
+    let mut tools = open(store_path.clone());
     let first = log_rows(&tools).last().map_or(0, |r| r.0);
     let mut connection = Connection {
         initialized: true,
         ..Connection::default()
     };
     connection.client_params = Some(PyValue::Dict(vec![]));
-    let kernel = Kernel {
-        params: &SdkParams,
-        arguments: &ToolArguments,
-        tools: &tools,
-        version: VERSION,
-    };
     let mut wrong = Vec::new();
     let mut ids = Vec::new();
     let mut last = Last::new();
     for (n, step) in case["steps"].as_array().unwrap().iter().enumerate() {
+        if let Some(given) = step.get("reopened") {
+            drop(tools);
+            tools = open(reopened(root, &store_path, given));
+            continue;
+        }
+        let kernel = Kernel {
+            params: &SdkParams,
+            arguments: &ToolArguments,
+            tools: &tools,
+            version: VERSION,
+        };
         if let Some(given) = step.get("seed") {
             ids.push(seed(&tools, given, &ids));
             continue;
