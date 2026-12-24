@@ -929,6 +929,13 @@ async def memory_confirm(
     )
 
 
+def _spelled_in_tree(target: str, root: str | None) -> str:
+    """`_relative_to_root`, with the separator every platform reads: the
+    record may be read on another one."""
+    spelled = _relative_to_root(target, root)
+    return spelled if os.path.isabs(spelled) else spelled.replace(os.sep, "/")
+
+
 def _stands(target: str) -> bool:
     """Whether an absolute path is on this machine now."""
     return os.path.isabs(target) and os.path.lexists(target)
@@ -1009,7 +1016,7 @@ def _as_found(
             # A name read at another place than it spells is kept as read.
             moved = target != path and target != read_at(path, "literal")
             moved = moved or (_is_absolute_attestation(path) and target != path)
-            spelled = _relative_to_root(target, root) if moved else path
+            spelled = _spelled_in_tree(target, root) if moved else path
             (away if absent else present)[key] = spelled
     attested = max(len(present), len(away))
     if attested > _MAX_VERIFIED_ENTRIES:
@@ -1021,7 +1028,7 @@ def _as_found(
     for path in report.checked:
         key = _claim_key(path)
         if key not in present and key not in away and not _unread(path):
-            (away if key in gone else present)[key] = _relative_to_root(path, root)
+            (away if key in gone else present)[key] = _spelled_in_tree(path, root)
 
     def kept(now: dict[str, str], before: tuple[str, ...]) -> list[str] | None:
         # The cap drops the newest finds, never what the record attested.
