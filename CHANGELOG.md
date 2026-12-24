@@ -800,15 +800,23 @@ default behaviour moves.
   not say that a repository in a walled workspace is behind that wall. So
   `membership import` homed its memories in a new project outside it, where
   the repository's own clone does not find them and an unscoped search from
-  any other project does. A project that `project new` split off another was
-  taken for the one it left, which has the same commits and remote. The
-  export now says both. What is in a boundary there is mapped to a project in
-  the same one here, or made in it. You are asked, instead of the two being
-  taken for one, about a split-off project, about a repository that is a
-  boundary and whose file is not here, and where the folder around it is a
-  boundary only there. An
-  import also knows a project again that an earlier import made, so you are
-  asked about it once and not after every commit. (`membership_portable.py`; natively `membership::portable`;
+  any other project does. A fork, or a project that `project new` split off,
+  was taken for the one it left where both show the same commits and remote.
+  The export now says both. What is in a boundary there is mapped to a
+  project in the same one here, or made in it. You are asked, instead of the
+  two being taken for one, where two projects there show the same remote, and
+  where a repository or folder is a boundary on one side only. An import also
+  knows a project again that an earlier import made, so you are asked about
+  it once and not after every commit. And a folder's file that comes after an
+  import made its boundary now puts the repositories you used in that folder
+  inside, as it does without an import: they stayed outside, and their own
+  sessions no longer found what was written in them. So does your answer that
+  an imported boundary is a folder of yours, before that file is there. A
+  document whose home names no project was read as shown everywhere, and is
+  refused.
+  (`membership_portable.py`, `membership_resolve.py`,
+  `membership_declare.py`; natively `membership::portable`,
+  `membership::ladder`, `membership_declare`;
   `tests/test_membership_walls_portable.py`)
 - **No word of a forgotten memory stays in an unused part of the file.**
   When SQLite moves rows between pages it leaves their old bytes behind,

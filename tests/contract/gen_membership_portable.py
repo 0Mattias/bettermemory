@@ -287,7 +287,7 @@ def _import_cases() -> list[dict[str, Any]]:
         _import(asked, wall="P4", log=[_minted(mark, "P1")]),
         _import(_i(boundary=True), wall="P4", log=[_minted(wall, "P1")]),
         _import(_i(boundary=True), log=[_minted(wall, "P1"), _minted(wall, "P99")]),
-        # Split off another there, or here.
+        # Another there shows the same.
         _import(both, split=True, live=["/w/3"]),
         _import(_i(file_ids=["F1"], witnesses=[_c(1)], remotes=[one]), split=True),
         _import(_i(remotes=["x.t/q"]), split=True),
@@ -340,6 +340,48 @@ def _import_cases() -> list[dict[str, Any]]:
                 [_minted("import:S9:a1", "P2")],
                 [_minted("import:S9:a1", "P4"), _minted("import:S9:a1", "P2")],
             )
+        ),
+        # Its file is here and says it is none: asked where somebody was in it.
+        _import(_i(file_ids=["F1"], boundary=True, folder=True), live=["/w/3"]),
+        _import(_i(file_ids=["F7", "F0"], witnesses=[_c(7)], boundary=True)),
+        _import(_i(file_ids=["F0"], boundary=True)),
+        # Its file came to another boundary here since, or the owner said no.
+        *(
+            _import(
+                _i(file_ids=ids, witnesses=[_c(9)], boundary=True),
+                tags=["a1"],
+                log=[_minted("import:S9:a1", "P8")],
+                x={
+                    "projects": [
+                        *_WORLD["projects"],
+                        _p("P8", boundary=1, tenant="P8"),
+                    ],
+                    "project_witnesses": [_w("P8", _c(9), 1)],
+                    "proposals": [
+                        _q("Q1", "K5", "import", ["P4"], answer=answer)
+                        | {"evidence_json": {"imported_project": about}}
+                        for about in ("P7", "P8")
+                    ],
+                },
+            )
+            for ids in (["F4"], ["F0", "F4"], ["F1"], [])
+            for answer in (None, "new", "join:P4")
+        ),
+        # Not while others wait inside it.
+        *(
+            _import(
+                _i(file_ids=["F4"], boundary=True),
+                tags=["a1"],
+                log=[_minted("import:S9:a1", "P8")],
+                x={
+                    "projects": [
+                        *_WORLD["projects"],
+                        _p("P8", boundary=1, tenant="P8"),
+                        _p("P9", tenant="P8", merged_into=merged),
+                    ]
+                },
+            )
+            for merged in (None, "P1")
         ),
         # Made when it showed nothing yet: found, asked about, filled.
         _import(both, tags=["a1"], log=[_minted("import:S9:a1", "P8")], x=empty),
@@ -414,7 +456,6 @@ def _other_cases() -> list[dict[str, Any]]:
         _p("P8", tenant="P99"),
     ]
     inside = [_h("R1", "P5"), _h("R2", "P2"), _h("R3", "P8"), _h("R4", "P1")]
-    split = [_minted("declared_split", "P1"), _minted("declared_split", "P4")]
     source = {"source": "laptop", "store": "S9"}
     home = {"f": "home", "record": "R9", "kind": "memory", "to": "P3"} | source
     return [
@@ -440,9 +481,22 @@ def _other_cases() -> list[dict[str, Any]]:
                 "f": "document",
                 "ids": ids,
                 "x": {"projects": walls, "homes": inside},
-                "log": split,
             }
             for ids in (None, ["R1"], ["R2"], ["R3", "R4"])
+        ),
+        # Which show the same: on one side of a boundary, or on both.
+        *(
+            {
+                "f": "document",
+                "ids": None,
+                "x": {
+                    "projects": [_p("P1"), _p("P2", **other), _p("P3", **third)],
+                    "project_remotes": [_r(p, "x.t/q") for p in ("P1", "P2", "P3")],
+                    "homes": [],
+                },
+            }
+            for other in ({}, {"boundary": 1, "tenant": "P2"}, {"merged_into": "P1"})
+            for third in ({}, {"tenant": "P2"}, {"boundary": 1, "parent": "P99"})
         ),
         {"f": "document", "ids": None, "x": {"homes": [{"record_id": "R1"}]}},
         {"f": "document", "ids": ["R1"], "x": {"homes": [{"record_id": "R1"}]}},

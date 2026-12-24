@@ -15777,15 +15777,16 @@ one `impl Membership<S>` block and one more bound on `MembershipLog`, for
 - The candidates are kept in the order they were found, so of two projects
   the store has no row for the same one is named in the KeyError.
 - A project's `tag` is what a sync names it by (`src/store/projects.rs`). A
-  sync gives an import none, finds what it made by names of its own and fills
-  a project that showed nothing itself (`Around::skips_gone`).
+  sync gives an import none, finds what it made by names of its own, fills
+  a project that showed nothing itself, and looks itself for a boundary that
+  is none here (`Around::skips_gone`).
 - `_import_line` is `line_import` with the candidate's name read before the
   question's id is drawn. Nothing between the two writes a project.
 
 Fixture: `gen_membership_portable.py` writes `membership_portable.jsonl` (not
-gated, 192 cases): every rule of T16 by hand, over one store, and 60 small
+gated, 218 cases): every rule of T16 by hand, over one store, and 60 small
 stores drawn by the LCG of unit 1, each with the answer and every store call
-in order. 4,000 more drawn stores were compared once and agree. Test:
+in order. 8,000 more drawn stores were compared once and agree. Test:
 `golden_membership_portable`. No robustness file: an identity's lists are cut
 by `PortableIdentity.from_json`, and the rest are store rows.
 

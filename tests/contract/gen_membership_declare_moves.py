@@ -45,7 +45,7 @@ from bettermemory.log import LogRow
 from bettermemory.membership_rows import _project_row
 
 from ._common import jsonl
-from .gen_membership_core import _k, _now, _raised, _spelled
+from .gen_membership_core import _k, _now, _raised, _spelled, _v
 from .gen_membership_rows import _CHECKOUT, _PROJECT, enc
 from .gen_membership_shared_heal import _LogStub
 
@@ -187,6 +187,7 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
         stub,  # type: ignore[arg-type]
         "M1",
         token_writer=writer,
+        liveness=lambda k, v: "gone" if v.path.startswith("/gone") else "live",
         now=lambda: _now(["2026-03-04T05:06:07", 0]),
         session="S1",
     )
@@ -275,6 +276,10 @@ def _merge_cases() -> list[dict[str, Any]]:
         {"f": "merge", "tables": b, "a": ["Q2", "Q99", ev]},
         {"f": "merge", "tables": b, "a": ["Q3", "Q20", ev]},
         {"f": "merge", "tables": b, "a": ["Q10", "Q21", ev]},
+        # What was used in the folders of the one that becomes a boundary.
+        {"f": "merge", "tables": "used", "a": ["P1", "P2", ev]},
+        {"f": "merge", "tables": "used", "a": ["P1", "P3", ev]},
+        {"f": "merge", "tables": "used", "a": ["P2", "P3", ev]},
         {"f": "merge", "tables": "empty", "a": ["P1", "P2", ev]},
         {"f": "merge_in", "tables": t, "a": ["P2", "P20", ev]},
         {"f": "merge_in", "tables": b, "a": ["Q2", "Q20", ev]},
@@ -503,7 +508,47 @@ def _record_cases() -> list[dict[str, Any]]:
     ]
 
 
+#: A boundary P1, a folder P2 and a repository P3 with a clone in its folder,
+#: and what was used in and beside them, here and on another machine.
+_USED: dict[str, list[dict[str, Any]]] = {
+    "projects": [
+        _p("P1", boundary=1, tenant="P1"),
+        _p("P2", folder=1),
+        _p("P3"),
+        _p("P4"),
+        _p("P5"),
+        _p("P6", tenant="P1"),
+        _p("P7", boundary=1, tenant="P7"),
+        _p("P8"),
+    ],
+    "checkouts": [
+        _k("K1", "P2"),
+        _k("K2", "P3"),
+        _k("K3", "P4"),
+        _k("K4", "P5"),
+        _k("K5", "P7"),
+        _k("K6", "P2", retired=1),
+        _k("K7", "P8"),
+        _k("K8", "P2", machine="M2"),
+        _k("K9", "P2"),
+        _k("K10", "P8"),
+    ],
+    "checkout_views": [
+        _v("K1", "/w", 1),
+        _v("K2", "/w/r", 1),
+        _v("K3", "/w/r/in", 1),
+        _v("K4", "/x", 1),
+        _v("K5", "/w/walled", 1),
+        _v("K6", "/x", 1),
+        _v("K7", "/y", 1),
+        _v("K8", "/y", 1, machine="M2"),
+        _v("K9", "/gone", 1),
+        _v("K10", "/gone/r", 2),
+    ],
+}
+
 _SETS: dict[str, dict[str, Any]] = {
+    "used": _USED,
     "empty": {},
     "tenant": {"projects": _TENANT},
     "boundary": {"projects": _BOUNDARY},

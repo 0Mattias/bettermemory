@@ -87,7 +87,6 @@ fn answer(m: &mut Model, case: &PyValue) -> Result<PyValue, Error<PyStr>> {
                 parent: parent.as_deref(),
                 wall: wall.as_deref(),
                 is_split: case.get("split") == Some(&PyValue::Bool(true)),
-                skips_gone: false,
                 ..Around::default()
             };
             said(&m.import_identity_around(&one, from, around)?)

@@ -312,12 +312,7 @@ pub fn describe(
         },
     );
     let ids: Vec<PyStr> = ids.iter().map(|id| cps(id)).collect();
-    let mut out = model.exported(Some(&ids)).map_err(failed)?;
-    // An export says what the row does. The other device takes nothing whose
-    // place is said to be one that is no boundary.
-    for wall in &mut out.walls {
-        *wall = wall.filter(|&at| out.projects[at].1.boundary);
-    }
+    let out = model.exported(Some(&ids)).map_err(failed)?;
     let mut projects = Vec::new();
     let is_whole = out.projects.len() <= MOST_PROJECTS;
     let tags = tags(&mut model).map_err(failed)?;

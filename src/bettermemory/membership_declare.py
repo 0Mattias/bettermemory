@@ -84,9 +84,14 @@ def _merge(self: Membership, source: str, target: str, *, evidence: str) -> None
     moving = _merging_projects(self, project)
     self._put_project(dataclasses.replace(project, merged_into=dst, provisional=None))
     self._event("project_merged", project=src, into=dst, evidence=evidence)
-    if project.boundary:
-        # The file that made it a tenant names the merged project now.
+    joined = self.project(dst)
+    if project.boundary and not joined.boundary:
+        # The file that made it a tenant names the merged project now. What
+        # was used in its folders here goes inside, as where that file says so.
         self._make_boundary(dst)
+        for k in self._checkouts_of(dst):
+            if not k.retired and (path := self.live_view(k)) is not None:
+                self._take_inside(dst, around=path, outer=joined.tenant)
     tenant = self.project(dst).tenant
     for pid in moving:
         current = self.project(pid)
@@ -993,6 +998,10 @@ def _answer_import(
         if target == imported:
             target = mine
         self._merge(imported, target, evidence=f"{by}: import question {pr.id}")
+        # The file that says so may be read first in a folder further in.
+        for fid in pr.evidence.get("file_ids") or ():
+            if self._file_binding(fid) is None:
+                self._bind_file(fid, target, evidence=f"import question {pr.id}")
         answer, result = f"join:{target}", target
     else:
         p = self.project(imported)

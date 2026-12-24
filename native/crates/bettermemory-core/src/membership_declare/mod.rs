@@ -90,8 +90,19 @@ impl<S: MembershipStore> Membership<S> {
                 ("evidence", s(evidence)),
             ],
         )?;
-        if boundary {
+        let joined = self.project(&dst)?;
+        if boundary && !joined.boundary {
+            // What was used in its folders here goes inside, as where the file
+            // that says so is read.
             self.make_boundary(&dst, None)?;
+            for k in self.checkouts_of(&dst)? {
+                if k.retired {
+                    continue;
+                }
+                if let Some(path) = self.live_view(&k) {
+                    self.take_inside(&dst, Some(&path), joined.tenant.as_deref())?;
+                }
+            }
         }
         let tenant = self.project(&dst)?.tenant;
         for pid in moving {

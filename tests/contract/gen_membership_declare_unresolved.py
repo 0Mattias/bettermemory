@@ -207,6 +207,25 @@ _WORLD: dict[str, list[dict[str, Any]]] = {
 _SETS: dict[str, dict[str, Any]] = {
     "world": _WORLD,
     "asks": {**_WORLD, "proposals": _QUESTIONS},
+    # A boundary that is asked about, and the ids in its files.
+    "walls": {
+        "projects": [
+            _p("P1", name="app"),
+            _p("P2", name="lib"),
+            _p("P3", name="app", boundary=1, tenant="P3", provisional="import"),
+        ],
+        "checkouts": [_k("K1", "P1"), _k("K2", "P2")],
+        "checkout_views": [_v("K1", "M1", "/w/r", 1), _v("K2", "M1", "/w/r/in", 2)],
+        "project_files": [{"file_id": "F2", "project": "P2", "evidence": "e"}],
+        "proposals": [
+            _q(
+                "Q1",
+                "K1",
+                "import",
+                {"imported_project": "P3", "file_ids": ["F1", "F2"]},
+            )
+        ],
+    },
     "empty": {},
 }
 
@@ -288,6 +307,7 @@ def _model(case: dict[str, Any]) -> tuple[_Unresolved, mm.Membership]:
         "M1",
         now=lambda: _now(["2026-03-04T05:06:07", 0]),
         session="S1",
+        liveness=lambda k, v: "live",
     )
     return stub, m
 
@@ -529,6 +549,7 @@ def _answer_cases() -> list[dict[str, Any]]:
         _c(ai, t, pr="Q2", k="K1", a=[by, True], decl={"target": "P2"}),
         _c(ai, t, pr="Q2", k="K1", a=[by, True], decl={"target": ""}),
         _c(ai, t, pr="Q2", k="K1", a=[by, False]),
+        *(_c(ai, "walls", pr="Q1", k="K1", a=[by, join]) for join in (True, False)),
         _c(ai, t, pr="Q13", k="K1", a=[by, False]),
         _c(ai, t, pr="Q9", k="K1", a=[by, True]),
         _c(ai, t, pr="Q9", k="K1", a=[by, False]),

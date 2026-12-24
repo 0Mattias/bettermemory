@@ -173,6 +173,9 @@ def _export(output: str | None) -> None:
 
 _HEX = frozenset("0123456789abcdef")
 
+# How many projects a document may put around one, parents and boundaries.
+_MOST_AROUND = 200
+
 
 class _Described(NamedTuple):
     """A project of a document: its identity, the position of the boundary
@@ -203,6 +206,28 @@ def _described(raw: Any) -> _Described:
     return _Described(identity, wall, split, tuple(tags))
 
 
+def _around(described: list[_Described], at: int) -> set[int]:
+    """The projects around the one at `at`, up to one more than may be."""
+    found: set[int] = set()
+    todo = [at]
+    while todo and len(found) <= _MOST_AROUND:
+        one = described[todo.pop()]
+        for where in (one.identity.parent, one.wall):
+            if where is not None and where not in found:
+                found.add(where)
+                todo.append(where)
+    return found
+
+
+def _is_text(record_id: str) -> bool:
+    """Whether the store can hold the id: half a surrogate is no text."""
+    try:
+        record_id.encode()
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def _read_document(
     file: str,
 ) -> tuple[str | None, list[_Described], dict[str, tuple[str, int | None]]]:
@@ -216,6 +241,8 @@ def _read_document(
         _fail(f"cannot read {named}: {quoted(str(exc))}")
     except ValueError as exc:
         _fail(f"{named} is not JSON: {quoted(str(exc))}")
+    except RecursionError:
+        _fail(f"{named} is nested too deep")
     body = doc.get("membership", doc) if isinstance(doc, dict) else None
     if not isinstance(body, dict):
         _fail(f"{named} carries no membership identities")
@@ -240,9 +267,22 @@ def _read_document(
                 )
             if where == at:
                 _fail(f"{named}: project {at} names itself as its {what}")
+    for at, one in enumerate(described):
+        if one.wall is not None and not described[one.wall].identity.boundary:
+            _fail(f"{named}: project {at} names a wall that is no boundary")
+        if one.wall is not None and at in _around(described, one.wall):
+            _fail(f"{named}: project {at} is around its own wall")
+        if len(_around(described, at)) > _MOST_AROUND:
+            _fail(f"{named}: a project is in more than {_MOST_AROUND} others")
     out: dict[str, tuple[str, int | None]] = {}
     for record_id, raw in homes.items():
-        if not isinstance(raw, dict) or raw.get("kind") not in ("memory", "episode"):
+        if (
+            not isinstance(raw, dict)
+            or raw.get("kind") not in ("memory", "episode")
+            # Left out it is no word for global, which every project sees.
+            or "project" not in raw
+            or not _is_text(record_id)
+        ):
             _fail(f"{named}: the home of {quoted(str(record_id))} is malformed")
         where = raw.get("project")
         if where is not None and (
