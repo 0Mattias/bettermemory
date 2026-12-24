@@ -414,7 +414,18 @@ impl History {
 
     /// The history with its head's text said again, `is_removed` or not.
     pub fn restated(&self, id: &str, is_removed: bool) -> Result<History, Fault> {
-        self.next(id, true, self.changes_to(is_removed))
+        self.restated_knowing(id, is_removed, 0)
+    }
+
+    /// The same on a device that knows of `known` removals and restores of
+    /// the text elsewhere ([`History::changes_to`]).
+    pub fn restated_knowing(
+        &self,
+        id: &str,
+        is_removed: bool,
+        known: u32,
+    ) -> Result<History, Fault> {
+        self.next(id, true, self.changes_to(is_removed, known))
     }
 
     /// How often the head's text was removed or restored
@@ -423,9 +434,12 @@ impl History {
         Words::of(&[self]).changes(self.head())
     }
 
-    /// The same once it `is_removed` or is not.
-    pub fn changes_to(&self, is_removed: bool) -> u32 {
-        let changes = self.changes();
+    /// The same once it `is_removed` or is not, on a device that knows of
+    /// `known` of them elsewhere: what is done to a copy is done after all
+    /// that this device heard was done to its text in the memory it was split
+    /// off, whether or not the copy heard of it.
+    pub fn changes_to(&self, is_removed: bool, known: u32) -> u32 {
+        let changes = self.changes().max(known.min(MOST_CHANGES));
         changes.saturating_add(u32::from((changes % 2 == 1) != is_removed))
     }
 

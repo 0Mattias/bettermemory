@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bettermemory_core::sync::history::{edit_id, Fault, History};
 use bettermemory_core::sync::merge::{is_taken, merge, Merged, Side, Whose};
+use bettermemory_core::sync::words::Words;
 use sha2::{Digest, Sha256};
 
 /// SplitMix64: the same histories on every run and platform.
@@ -94,8 +95,26 @@ impl Device {
             .collect()
     }
 
+    /// How often the text of each copy was removed or restored in the
+    /// memories it was split off.
+    fn known_elsewhere(&self) -> BTreeMap<String, u32> {
+        let mut known = BTreeMap::new();
+        for (id, held) in &self.memories {
+            for origin in held.history.iter().flat_map(History::origins) {
+                let of = self.memories.get(origin).and_then(|m| m.history.as_ref());
+                let stands = held.history.iter().any(|h| h.text_id(h.head()) == id);
+                if let Some(of) = of.filter(|of| stands && of.holds(id)) {
+                    let here: &mut u32 = known.entry(id.clone()).or_default();
+                    *here = (*here).max(Words::of(&[of]).changes(id));
+                }
+            }
+        }
+        known
+    }
+
     /// Versions are made when devices sync, not when a memory is edited.
     fn stamp(&mut self, rng: &mut Rng) {
+        let known = self.known_elsewhere();
         for (id, held) in &mut self.memories {
             let now = (held.text.clone(), held.removed);
             // One that was removed since is that as well.
@@ -106,7 +125,11 @@ impl Device {
             held.history = Some(match held.history.take() {
                 None => gone(History::started(id, &rng.id()).expect("started"), rng),
                 Some(h) if held.sent == now => h,
-                Some(h) if held.sent.0 == now.0 => h.restated(&rng.id(), now.1).expect("restated"),
+                Some(h) if held.sent.0 == now.0 => {
+                    let known = known.get(id).copied().unwrap_or(0);
+                    let restated = h.restated_knowing(&rng.id(), now.1, known);
+                    restated.expect("restated")
+                }
                 Some(h) => gone(h.edited(&rng.id()).expect("edited"), rng),
             });
             let changes = self.changes.entry(held.text.clone()).or_default();

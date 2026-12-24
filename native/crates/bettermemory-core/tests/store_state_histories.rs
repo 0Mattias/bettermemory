@@ -12,12 +12,11 @@
 //!
 //! Two kinds of text are left out. One that two memories came to have at once,
 //! by devices that settled the same edits apart: then a removal is of the one.
-//! That is so too where a copy is removed or restored while the memory it was
-//! split off still stands at the text on another device. And one that a device
-//! removed or restored and then replaced, before any other had heard of the
-//! first: a copy of it elsewhere keeps what that was. The same goes for one
-//! that a device replaced while another, which did not know, removed or
-//! restored it. A label is left out for these last reasons alone.
+//! And one that a device removed or restored and then replaced, before any
+//! other had heard of the first: a copy of it elsewhere keeps what that was.
+//! The same goes for one that a device replaced while another, which did not
+//! know, removed or restored it. A label is left out for these last reasons
+//! alone.
 //!
 //! `BM_STATE_HISTORIES` sets how many histories, `BM_STATE_FROM` the first
 //! one, and `BM_STATE_HISTORY` the one to run alone, with its steps printed.
@@ -109,8 +108,6 @@ struct Account {
     met: Vec<BTreeMap<String, u32>>,
     /// The texts that each device has heard were replaced.
     replaced: Vec<BTreeSet<String>>,
-    /// The memory each text was written as.
-    written: BTreeMap<String, String>,
     /// Texts to leave out, and those of them that two memories had.
     left_out: BTreeSet<String>,
     twice: BTreeSet<String>,
@@ -155,13 +152,6 @@ fn act(d: &mut [Paired], at: usize, account: &mut Account, dice: &mut Dice) {
         return;
     }
     let one = dice.one(&stands);
-    let first = &account.written[&one.text];
-    let elsewhere = format!(
-        "SELECT id FROM (SELECT id, body FROM memories UNION ALL SELECT id, body \
-         FROM tombstones) WHERE id = '{first}' AND body = '{}'",
-        one.text
-    );
-    let is_twice = one.id != *first && d.iter().any(|d| !d.texts(&elsewhere).is_empty());
     // Another replaced it, and this one does not know.
     let is_replaced = account.replaced.iter().any(|gone| gone.contains(&one.text));
     let is_unknown = is_replaced && !account.replaced[at].contains(&one.text);
@@ -183,7 +173,6 @@ fn act(d: &mut [Paired], at: usize, account: &mut Account, dice: &mut Dice) {
             }
             account.replaced[at].insert(one.text.clone());
             write(device, &one.id, &text, &link(dice));
-            account.written.insert(text, one.id.clone());
         }
         3 => {
             // One memory that is linked to; the links to it go.
@@ -207,10 +196,7 @@ fn act(d: &mut [Paired], at: usize, account: &mut Account, dice: &mut Dice) {
             }
         }
         _ => {
-            if is_twice {
-                account.twice.insert(one.text.clone());
-            }
-            if is_twice || is_unknown {
+            if is_unknown {
                 account.left_out.insert(one.text.clone());
             }
             let heard = account.heard[at].entry(one.text.clone()).or_default();
@@ -329,7 +315,6 @@ fn history(seed: u64) -> (usize, usize) {
     for n in 1..=MEMORIES {
         let text = account.text();
         write(&mut d[0], &m(n as u64), &text, &link(&mut dice));
-        account.written.insert(text, m(n as u64));
     }
     for b in 1..DEVICES {
         meet(&mut d, (0, b), 9, &mut account);

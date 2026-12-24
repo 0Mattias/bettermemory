@@ -415,11 +415,18 @@ fn said_by(held: &BTreeMap<String, Row>) -> BTreeMap<&str, &str> {
 
 /// Does each of `held` say a number of changes that a device can have come
 /// to? One that was removed and restored in one version has the number of the
-/// second.
+/// second. What is done to a copy counts on from what was done to its text
+/// in another memory, which these versions do not show.
 fn check_changes(held: &BTreeMap<String, Row>) -> Result<(), Fault> {
     let said = said_by(held);
     let first = |row: &&Row| !row.version.restates && row.version.parents.len() < 2;
-    let most = held.values().filter(first).map(|row| row.version.changes);
+    let most = held.values().filter(first).map(|row| {
+        if row.version.split_from.is_empty() {
+            row.version.changes
+        } else {
+            MOST_CHANGES + 1
+        }
+    });
     let versions = u32::try_from(held.len()).unwrap_or(MOST_CHANGES);
     let most = most.max().unwrap_or(0).saturating_add(versions);
     for row in held.values() {
@@ -512,7 +519,7 @@ impl Rows {
         let id = self.history.memory_id();
         let head = self.history.head();
         let commitment = salt
-            .commit_as(content, self.changes_to(content))
+            .commit_as(content, self.changes_to(content, 0))
             .ok_or_else(|| Fault::Misshapen(head.to_owned()))?;
         let version = Version {
             id: unlink_id(id, head, &commitment.to_hex()),
@@ -539,9 +546,9 @@ impl Rows {
     }
 
     /// How often the text the memory stands at was removed or restored, once
-    /// it stands as `content` does.
-    pub fn changes_to(&self, content: &PyValue) -> u32 {
-        self.history.changes_to(is_removed(content))
+    /// it stands as `content` does ([`History::changes_to`]).
+    pub fn changes_to(&self, content: &PyValue, known: u32) -> u32 {
+        self.history.changes_to(is_removed(content), known)
     }
 
     /// Does `content` differ in its state alone from where the memory

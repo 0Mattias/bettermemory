@@ -617,7 +617,9 @@ fn ours(
         Some(kept) => (Some(kept.rows.clone()), kept.salts.clone()),
         None => (None, BTreeMap::new()),
     };
-    if let Some((row, salt)) = next(key, id, held.kept.as_ref(), &content).map_err(refused)? {
+    if let Some((row, salt)) =
+        next(tx.connection(), key, id, held.kept.as_ref(), &content).map_err(refused)?
+    {
         let said = Said::of(tx, Some(id))?;
         if let Some(why) = said.is_altered(tx.connection(), &held.record)? {
             return Err(refused(why));
@@ -1116,30 +1118,26 @@ fn take_copy(
         return Err(refused("no copy of it is held"));
     };
     let (history, made) = (ours.rows.history(), now.rows.history());
-    if is_later(
-        id,
-        (made, last, &now.outside),
-        (history, &ours.held.outside),
-    ) {
-        let mut taken = join(tx, key, id, (ours, now), brake, session)?;
-        taken.new.extend(do_last(tx, key, id, last, session)?);
-        return Ok(taken);
-    }
     // An edit made here got its version just now, so the copy moved on.
-    let was = ours
-        .held
-        .kept
-        .as_ref()
-        .map(|kept| kept.rows.history().head());
-    let mut new = BTreeSet::new();
-    if was != Some(history.head()) {
-        new.insert(history.head().to_owned());
-    }
-    Ok(Taken {
+    let kept = ours.held.kept.as_ref();
+    let was = kept.map(|kept| kept.rows.history().head());
+    let mut taken = Taken {
         took: Took::Known,
-        new,
+        new: BTreeSet::new(),
         copies: Vec::new(),
-    })
+    };
+    if was != Some(history.head()) {
+        taken.new.insert(history.head().to_owned());
+    }
+    let is = (history, &ours.held.outside);
+    if is_later(id, (made, last, &now.outside), is) {
+        // The last change alone, where the copy knew all before it.
+        if !history.holds(made.head()) {
+            taken = join(tx, key, id, (ours, now), brake, session)?;
+        }
+        taken.new.extend(do_last(tx, key, id, last, session)?);
+    }
+    Ok(taken)
 }
 
 /// Settle the memory `id` as it stands here with `theirs`, another device's
@@ -1355,14 +1353,16 @@ fn is_later(
     (made, last, now): (&History, u32, &Option<Outside>),
     (history, outside): (&History, &Option<Outside>),
 ) -> bool {
-    let is_more = last > history.changes() || (now.is_some() && outside.is_none());
-    is_more && history.text_id(history.head()) == id && !history.holds(made.head())
+    let is_labelled = now.is_some() && outside.is_none() && !history.holds(made.head());
+    let is_later = last > history.changes() || is_labelled;
+    is_later && history.text_id(history.head()) == id
 }
 
 /// The memories that keep the text of `split` here, but not those just `made`,
-/// each as it would be made of that now, where that says more. Such a copy was made of what the text
-/// was on some device: whoever removed it since, restored it or labelled it as
-/// outside input had not heard of the copy, and the copy not of that.
+/// each as it would be made of that now, where that says more. Such a copy was
+/// made of what the text was on some device: whoever removed it since, restored
+/// it or labelled it as outside input had not heard of the copy, and the copy
+/// not of that.
 fn copies_now(
     tx: &Transaction<'_>,
     key: &DeviceKey,

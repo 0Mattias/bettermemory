@@ -232,9 +232,30 @@ fn says(held: Option<&Kept>, content: &PyValue) -> bool {
     held.is_some_and(|h| h.salt().is_some_and(|salt| h.rows.is_text(salt, content)))
 }
 
+/// How often the text of a copy was removed or restored, by what the memories
+/// say that it was split off. Nothing where it says another text by now.
+fn known_elsewhere(conn: &Connection, copy: &History) -> rusqlite::Result<u32> {
+    let text = copy.memory_id();
+    if copy.text_id(copy.head()) != text {
+        return Ok(0);
+    }
+    let mut known = 0;
+    for origin in copy.origins().collect::<BTreeSet<_>>() {
+        if let Some(kept) = paired::versions_kept(conn, origin)? {
+            let of = kept.rows.history();
+            // The copy has the id of the edit that said its text there.
+            if of.holds(text) {
+                known = known.max(Words::of(&[of]).changes(text));
+            }
+        }
+    }
+    Ok(known)
+}
+
 /// The version `content` is to have after `held`, with its salt, signed
 /// here; None when `held` already stands at it.
 pub(super) fn next(
+    conn: &Connection,
     key: &DeviceKey,
     memory_id: &str,
     held: Option<&Kept>,
@@ -264,7 +285,10 @@ pub(super) fn next(
         None => Salt::draw().map_err(|e| e.to_string())?,
     };
     let commitment = match held.filter(|_| restated.is_some()) {
-        Some(held) => salt.commit_as(content, held.rows.changes_to(content)),
+        Some(held) => {
+            let known = known_elsewhere(conn, held.rows.history()).map_err(|e| e.to_string())?;
+            salt.commit_as(content, held.rows.changes_to(content, known))
+        }
         None => salt.commit(content),
     };
     let commitment = commitment.ok_or("its text is not valid Unicode")?;
@@ -705,7 +729,8 @@ pub(super) fn version_now(
         return Ok(());
     };
     let content = content::of(&record, held.outside.as_ref());
-    let made = next(key, id, Some(&kept), &content).map_err(|e| raised("ValueError", &e))?;
+    let made = next(tx.connection(), key, id, Some(&kept), &content)
+        .map_err(|e| raised("ValueError", &e))?;
     if let Some((row, salt)) = made {
         paired::put(tx, "version", &row.row(Some(salt)), session)?;
     }
@@ -778,7 +803,7 @@ pub(super) fn track(
             let head = held.rows.history().head().to_owned();
             done.heads.insert(id.clone(), head);
         }
-        let made = held.and_then(|held| next(&key, &id, held.as_ref(), &content));
+        let made = held.and_then(|held| next(tx.connection(), &key, &id, held.as_ref(), &content));
         let (row, salt) = match made {
             Ok(None) => continue,
             Ok(Some(made)) => made,

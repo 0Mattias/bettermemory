@@ -394,6 +394,110 @@ fn an_old_restore_does_not_reach_a_copy_that_heard_less() {
     a_copy_hears_the_last("less-restored", true);
 }
 
+/// C has the attic as a copy, and hears with the shelf what was done to it in
+/// memory 1 meanwhile. What its owner does to the copy then is done after all
+/// that, though the copy itself had heard of none of it: D, which was away,
+/// does not undo it.
+fn the_last_word(d: &mut [Paired]) -> Option<(Vec<String>, Vec<String>)> {
+    sync(d, B, C);
+    if d[C].stands_at(&m(1), ATTIC) {
+        return None;
+    }
+    if !d[A].bodies().contains(&ATTIC.to_owned()) {
+        // The next version says this restore and the edit at once.
+        d[A].store
+            .restore(&mut provider(), &m(1), None, Relink::default())
+            .expect("restored");
+    }
+    d[A].write(1, SHELF);
+    sync(d, A, C);
+    let attic = |mut of: Vec<String>| {
+        of.retain(|body| body.starts_with(ATTIC));
+        of
+    };
+    let sql = |table: &str| format!("SELECT id FROM {table} WHERE body = '{ATTIC}'");
+    let meant = if let [copy] = &d[C].texts(&sql("memories"))[..] {
+        d[C].removes(copy);
+        vec![removed(ATTIC)]
+    } else {
+        let copy = d[C].texts(&sql("tombstones")).remove(0);
+        d[C].restores(&copy);
+        vec![ATTIC.to_owned()]
+    };
+    assert_eq!(attic(d[C].bodies()), meant);
+    sync(d, C, D);
+    Some((attic(settled(d)), meant))
+}
+
+#[test]
+fn a_removed_copy_does_not_come_back_from_an_older_removal() {
+    each("word-removed", (4, FEW), |d| {
+        d[A].write(1, ATTIC);
+        d[B].write(1, CELLAR);
+        sync(d, A, C);
+        d[A].removes(&m(1));
+        sync(d, A, D);
+        d[A].restores(&m(1));
+        the_last_word(d)
+    });
+}
+
+#[test]
+fn a_removed_copy_does_not_come_back_from_an_older_restore() {
+    each("word-restored", (4, FEW), |d| {
+        d[A].write(1, ATTIC);
+        d[B].write(1, CELLAR);
+        sync(d, A, C);
+        d[A].removes(&m(1));
+        d[A].restores(&m(1));
+        sync(d, A, D);
+        the_last_word(d)
+    });
+}
+
+#[test]
+fn a_restored_copy_does_not_go_with_an_older_restore() {
+    each("word-in-force", (4, FEW), |d| {
+        d[A].write(1, ATTIC);
+        d[B].write(1, CELLAR);
+        d[A].removes(&m(1));
+        sync(d, A, C);
+        d[A].restores(&m(1));
+        sync(d, A, D);
+        d[A].removes(&m(1));
+        the_last_word(d)
+    });
+}
+
+/// D and E stand alike, and read one message in two orders.
+#[test]
+fn a_copy_that_comes_before_its_memory_hears_the_last() {
+    const E: usize = 4;
+    each("order", (5, FEW), |d| {
+        d[A].write(1, ATTIC);
+        d[B].write(1, CELLAR);
+        for other in [C, D, E] {
+            sync(d, A, other);
+        }
+        sync(d, B, C);
+        if d[C].stands_at(&m(1), ATTIC) {
+            return None;
+        }
+        d[A].removes(&m(1));
+        d[A].store
+            .restore(&mut provider(), &m(1), None, Relink::default())
+            .expect("restored");
+        d[A].write(1, SHELF);
+        sync(d, A, C);
+        let heads = d[D].heads();
+        let mut sent = d[C].gives(&heads);
+        d[D].takes(&sent);
+        sent.memories.reverse();
+        d[E].takes(&sent);
+        Some((d[D].bodies(), d[E].bodies()))
+    });
+}
+
 #[test]
 fn a_restore_reaches_the_removed_copy_of_its_text() {
     each("removed-copy", (3, FEW), |d| {
