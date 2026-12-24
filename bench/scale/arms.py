@@ -269,12 +269,15 @@ def arm_search(b: Bench, n: int) -> dict[str, Any]:
 
 
 def arm_write(b: Bench, n: int) -> dict[str, Any]:
-    """memory_write through the tool, one call that carries its scores."""
+    """memory_write through the tool, one call that carries its scores. The
+    writes that committed and the ones refused are timed apart: a synthetic
+    body states a number, so some disagree with a standing record."""
     from bettermemory.builder import build_server
     from bettermemory.session import SessionState
 
     server = build_server(config=b.config, store=b.store, state=SessionState())
-    seconds: list[float] = []
+    committed: list[float] = []
+    refused: list[float] = []
     statuses: Counter[str] = Counter()
     for i in range(n + WARM_UPS):
         place = b.place()
@@ -288,9 +291,14 @@ def arm_write(b: Bench, n: int) -> dict[str, Any]:
         t0 = time.perf_counter()
         status = asyncio.run(build.scored_write(server, arguments))
         if i >= WARM_UPS:
-            seconds.append(time.perf_counter() - t0)
+            elapsed = time.perf_counter() - t0
+            (committed if status == "committed" else refused).append(elapsed)
             statuses[status] += 1
-    return {"memory_write": world.summary(seconds), "statuses": dict(statuses)}
+    return {
+        "memory_write": world.summary(committed),
+        "refused_write": world.summary(refused),
+        "statuses": dict(statuses),
+    }
 
 
 def arm_api_sessions(b: Bench, n: int) -> dict[str, Any]:

@@ -92,6 +92,20 @@ def test_a_replayed_store_verifies_and_its_stamps_rise(scratch: Path) -> None:
     assert report["status"] == "ok", report["problems"][:3]
     assert stamps == sorted(stamps)
 
+    # The write arm over that store: each write carries its scores and is
+    # decided in the one call it times.
+    arms = _load("arms")
+    bench = arms.Bench(scratch / "store", seed=3)
+    try:
+        measured = arms.arm_write(bench, 4)
+    finally:
+        bench.store.close()
+    assert sum(measured["statuses"].values()) == 4
+    assert "review" not in measured["statuses"], measured
+    committed = measured["statuses"].get("committed", 0)
+    assert measured["memory_write"].get("n", 0) == committed
+    assert measured["refused_write"].get("n", 0) == 4 - committed
+
 
 def test_an_event_loop_runs_where_the_socketpair_is_tcp(
     monkeypatch: pytest.MonkeyPatch,
