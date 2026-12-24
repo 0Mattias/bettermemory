@@ -391,8 +391,13 @@ def _fields_rows() -> list[dict[str, Any]]:
 
 
 LINES = [
-    {"text": "The build runs offline.", "said": 3, "last_said": "2026-11-20"},
-    {"text": "Never push from a lane.", "said": 1, "last_said": None},
+    {
+        "id": "01A",
+        "text": "The build runs offline.",
+        "said": 3,
+        "last_said": "2026-11-20",
+    },
+    {"id": "01B", "text": "Never push from a lane.", "said": 1, "last_said": None},
 ]
 
 

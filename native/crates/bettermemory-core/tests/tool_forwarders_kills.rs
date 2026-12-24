@@ -114,7 +114,7 @@ fn set_by_name() {
     assert!(a.set("standing", PyValue::None));
     assert_eq!(a.standing, Some(PyValue::None));
     assert!(!a.set("relations", PyValue::None));
-    assert!(!UpdateArgs::new(s("m")).set("review", PyValue::None));
+    assert!(UpdateArgs::new(s("m")).set("review", PyValue::None));
     assert!(a.set("action", s("restore")));
     assert_eq!(a.action, s("restore"));
 }
@@ -134,9 +134,14 @@ fn omitted_objects_become_empty_and_given_ones_pass() {
     w.review = Some(PyValue::List(vec![s("k")]));
     deps.memory_write(&keep, w, None, &retryable).unwrap();
     assert_eq!(keep.get("review"), Some(PyValue::List(vec![s("k")])));
+    let mut u = UpdateArgs::new(s("m"));
+    u.review = Some(PyValue::List(vec![s("u")]));
+    deps.memory_update(&keep, u, None, &retryable).unwrap();
+    assert_eq!(keep.get("review"), Some(PyValue::List(vec![s("u")])));
     // memory_update's `standing` is a number: None stays None.
     deps.memory_update(&keep, UpdateArgs::new(s("m")), None, &retryable)
         .unwrap();
+    assert_eq!(keep.get("review"), empty());
     assert_eq!(keep.get("standing"), Some(PyValue::None));
     deps.memory_admin(&keep, AdminArgs::new(s("health")), None, &retryable)
         .unwrap();

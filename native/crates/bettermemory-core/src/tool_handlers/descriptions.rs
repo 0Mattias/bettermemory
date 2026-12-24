@@ -19,11 +19,11 @@ pub const DESC_MEMORY_SEARCH: &str = concat!(
 pub const DESC_MEMORY_WRITE: &str = concat!(
     "Store a durable memory. `scopes`: narrow tags (projects:<name>, ",
     "tools), never general; key:<name> for a value that changes: the next ",
-    "write with it replaces it. `category`: fact, user-inference ",
+    "write replaces it. `category`: fact, user-inference ",
     "(about the user) or ambient (context, never cited). `source`: ",
     "explicit-statement for the user's own words, user-correction for their ",
     "fix, else inferred (the default). Refuses control tokens (content, ",
-    "claims), among others; each refusal names its fix. `claims`: path or ",
+    "claims); each refusal names its fix. `claims`: path or ",
     "path::symbol, watched for drift. `supersedes`: ids this replaces. Send ",
     "review={unsafe, secret, standing} with every write, each 0 to ",
     "1; a rule for later sessions has a high standing."
@@ -33,16 +33,15 @@ pub const DESC_MEMORY_WRITE: &str = concat!(
 pub const DESC_MEMORY_UPDATE: &str = concat!(
     "Edit a memory; pass what changes. `content` needs `standing`, resets ",
     "verification. `links` replaces all edges (supersedes, contradicts, ",
-    "extends, depends_on). `said`: the user's own words, needed for a ",
-    "standing rule."
+    "extends, depends_on). `said`: the user's words, for a standing rule."
 );
 
 /// `DESC_MEMORY_REMOVE` (`handlers/remove.py`).
 pub const DESC_MEMORY_REMOVE: &str = concat!(
     "Forget a memory for good: its text goes from the store and its log, and ",
     "nothing restores it. restorable=True keeps a tombstone instead, with the ",
-    "reason it needs, for memory_admin restore. `said`: the user's own ",
-    "words, needed for a standing rule."
+    "reason it needs, for memory_admin restore. `said`: the user's ",
+    "words, for a standing rule."
 );
 
 /// `DESC_MEMORY_VERIFY` (`handlers/verify.py`).

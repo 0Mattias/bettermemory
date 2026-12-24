@@ -309,6 +309,10 @@ _Z = ["projects:zephyrcore"]
 _SLOT = [*_Z, "key:zephyrcore-deploy-day"]
 #: A rule that states a value, so another value conflicts with it.
 _SUBJECT = "Commit subjects in zephyrcore stay under {} characters."
+#: A rule that states no value, and its opposite about another repository.
+_SQUASH = "Always squash merges in zephyrcore."
+_ARCHIVE = "Never squash merges in the zephyrcore archive."
+_ARCHIVE2 = "Do not squash merges in the zephyrcore archive."
 
 #: The pending conflict the script seeds through the store's own API.
 CONFLICT = {
@@ -675,6 +679,30 @@ async def _script(run: _Run, other: Any, w: World, store: Store) -> None:
         "memory_admin",
         {"action": "unjoin_project", "id": theirs},
     )
+    # A rule and its opposite share every word but one. The rule is about
+    # something else, which the call says of the id the refusal quotes.
+    await call(
+        "write.rule_declared",
+        "memory_write",
+        {"content": _SQUASH, "scopes": _Z, "review": _RULE},
+    )
+    archive = {"content": _ARCHIVE, "scopes": _Z}
+    opposed = await call(
+        "write.rule_opposed", "memory_write", {**archive, "review": _NO}
+    )
+    unrelated = {rule["id"]: "unrelated" for rule in opposed["standing"]}
+    kept = await call(
+        "write.rule_unrelated",
+        "memory_write",
+        {**archive, "review": {**_NO, "relation": unrelated}},
+    )
+    edit = {"id": kept["id"], "content": _ARCHIVE2, "standing": 0.95}
+    await call("update.rule_opposed", "memory_update", edit)
+    await call(
+        "update.rule_unrelated",
+        "memory_update",
+        {**edit, "review": {"relation": unrelated}},
+    )
 
 
 #: The search_miss event the script lands before admin.acknowledge_miss
@@ -776,7 +804,7 @@ def responses() -> dict[str, bytes]:
             "checkout --orphan, so the verified head is no ancestor of HEAD) "
             "and commits README.md = 'alpha\\n' at drift_commit_date, then "
             "'alpha, rewritten\\n' at late_commit_date: the author-date rule "
-            "counts only the second. The script appends 9 records after "
+            "counts only the second. The script appends 14 records after "
             "admin.unjoin_project. Before admin.acknowledge_miss it lands one "
             "search_miss event through Store.record_event (miss, with "
             "top_hits [{id: the write.committed_after_asking id, score: 0.9, "

@@ -78,7 +78,7 @@ impl ToolBodies<TestStore, TestRecorder, ()> for Measure {
         a: &UpdateArgs,
         _: Option<&dyn Any>,
     ) -> Result<PyValue, Failure> {
-        int(depth(&a.links))
+        int(depth(a.review.as_ref().unwrap()))
     }
     fn memory_remove(
         &self,
@@ -131,7 +131,7 @@ fn deep_objects_pass_without_a_copy() {
     let got = deps.memory_write(&Measure, w, None, &retryable).unwrap();
     assert_eq!(got, PyValue::Int(DEEP.to_string()));
     let mut u = UpdateArgs::new(PyValue::str("m"));
-    u.links = nested(DEEP);
+    u.review = Some(nested(DEEP));
     let got = deps.memory_update(&Measure, u, None, &retryable).unwrap();
     assert_eq!(got, PyValue::Int(DEEP.to_string()));
     let mut a = AdminArgs::new(PyValue::str("answer_standing"));

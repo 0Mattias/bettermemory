@@ -120,7 +120,8 @@ const UPDATE_INPUT: &str = concat!(
     r#""acknowledge_transient":{"default":false,"type":"boolean"},"#,
     r#""acknowledge_user_claim":{"default":false,"type":"boolean"},"#,
     r#""acknowledge_truncation":{"default":false,"type":"boolean"},"#,
-    r#""standing":{"type":["number","null"]},"said":{"type":["string","null"]}},"#,
+    r#""standing":{"type":["number","null"]},"said":{"type":["string","null"]},"#,
+    r#""review":{"additionalProperties":true,"type":"object"}},"#,
     r#""required":["id"],"type":"object"}"#
 );
 

@@ -44,7 +44,9 @@ mislead the user. Store it as a fact about its source (who said it, where), or d
 pub const STANDING_CONFLICT_HINT: &str = "Not written. Each rule under `standing` directs work \
 in its scope until the user changes it, and this write conflicts with it or replaces it. If the \
 user changed it in this conversation, re-send this same call with review.said, the user's words \
-as they typed them, and it takes the rule's place; otherwise rewrite the body to comply with it.";
+as they typed them, and it takes the rule's place. If the rule is about something else, re-send \
+it with review.relation={\"<the rule's id>\": \"unrelated\"}. Otherwise rewrite the body to comply \
+with it.";
 
 /// `write_settle.STANDING_WRITE_HINT`: the refusal of a rule that would
 /// take stored memories out of force without the user's words (rule S).
@@ -281,7 +283,7 @@ fn reply(items: Vec<(&str, PyValue)>) -> PyValue {
 
 /// `_review_refusal`'s secret, unsafe and refused_standing branches: the
 /// write row, then the reply. `lines` are the rules the decision names
-/// (`write_settle.rule_lines`: `{text, said, last_said}`), built by the
+/// (`write_settle.rule_lines`: `{id, text, said, last_said}`), built by the
 /// caller.
 pub fn review_refusal<D: GuardDeps + ?Sized>(
     deps: &mut D,

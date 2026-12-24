@@ -163,6 +163,7 @@ tool_args! {
         acknowledge_truncation: PyValue = no(),
         standing: PyValue = none(),
         said: PyValue = none(),
+        review: Option<PyValue> = None,
     }
 }
 
@@ -349,7 +350,8 @@ where
         self.forward(ctx, &|d| bodies.memory_write(d, &args, ctx), retryable)
     }
 
-    /// `ToolHandlers.memory_update`.
+    /// `ToolHandlers.memory_update`: an omitted `review` is the empty
+    /// dict.
     pub fn memory_update(
         &self,
         bodies: &dyn ToolBodies<S, R, B>,
@@ -357,6 +359,8 @@ where
         ctx: Option<&dyn Any>,
         retryable: Retryable,
     ) -> Result<PyValue, Failure> {
+        let mut args = args;
+        filled(&mut args.review);
         self.forward(ctx, &|d| bodies.memory_update(d, &args, ctx), retryable)
     }
 

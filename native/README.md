@@ -2350,7 +2350,7 @@ Decisions:
   `Refusal::Restates` for `ACTION_RESTATES` (its reply and its recurrence
   are the memory_write rebuild's; nothing is recorded here) and
   `Refusal::Commit` otherwise. The refused_standing reply takes its
-  `lines` (`{text, said, last_said}`, `write_settle.rule_lines`) as an
+  `lines` (`{id, text, said, last_said}`, `write_settle.rule_lines`) as an
   argument.
 - `questions_page` reads the call's raw `review` argument: a page when it
   is absent or None, or a dict that lacks the `unsafe`, `secret` or
@@ -20845,10 +20845,10 @@ What it reproduces:
   unchanged: the served schema's validation belongs to the server (the
   builder unit), and a direct call passes what it is given, so a value
   the schema would refuse reaches the body as it is (rows pin it).
-- `review` (on `memory_write`) and `standing` (on `memory_admin`) default
-  to `Field(default_factory=dict)`: they are `Option<PyValue>`, None being
-  the `FieldInfo` a call that omits them receives (or is given), which
-  the forwarder replaces with the empty dict before the run. A `None`
+- `review` (on `memory_write` and `memory_update`) and `standing` (on
+  `memory_admin`) default to `Field(default_factory=dict)`: they are
+  `Option<PyValue>`, None being the `FieldInfo` a call that omits them
+  receives (or is given), which the forwarder replaces with the empty dict before the run. A `None`
   given is `Some(PyValue::None)` and passes as it is, as the
   `isinstance(..., FieldInfo)` check lets it. `memory_update`'s
   `standing` is a number and is never filled. The replacement moves the
