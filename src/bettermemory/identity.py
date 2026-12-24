@@ -427,12 +427,18 @@ def _first_file_root(roots: Any) -> str | None:
     return None
 
 
-# Roots primed per connection by `middleware`, keyed weakly by the SDK's
-# connection object (`_connection_of`) so a closed connection takes its
-# entry with it. `None` means the client was asked (or could not be asked)
-# and offered no `file://` root; absence means nobody has asked yet, or
-# not since the client said its roots changed.
+# Roots primed by `middleware`, keyed weakly so a closed connection takes
+# its entries with it. The entry under the SDK's connection object
+# (`_connection_of`) is what later requests reuse; the one under a request's
+# own session is what that request was told, and is read first. `None` means
+# the client was asked (or could not be asked) and offered no `file://`
+# root; absence under the connection means nobody has asked yet, or not
+# since the client said its roots changed.
 _ROOTS: weakref.WeakKeyDictionary[Any, str | None] = weakref.WeakKeyDictionary()
+
+# How often each connection said its roots changed: an answer to a question
+# asked before the last change is not kept for the connection.
+_ROOTS_CHANGES: weakref.WeakKeyDictionary[Any, int] = weakref.WeakKeyDictionary()
 
 
 def _connection_of(request_context: Any) -> Any | None:
@@ -450,21 +456,33 @@ def _connection_of(request_context: Any) -> Any | None:
 
 
 def _roots_of(request_context: Any) -> str | None:
-    connection = _connection_of(request_context)
-    if connection is None:
+    session = getattr(request_context, "session", None)
+    if session is None:
         return None
     try:
-        return _ROOTS.get(connection)
+        if session in _ROOTS:
+            return _ROOTS[session]
+        return _ROOTS.get(_connection_of(request_context))
     except TypeError:
         # A stand-in session that is not weak-referenceable was never
         # primed either.
         return None
 
 
-def _forget_roots(request_context: Any) -> None:
-    """Drop the connection's entry, so its next tool call asks again."""
+def _roots_changes(connection: Any) -> int:
     try:
-        _ROOTS.pop(_connection_of(request_context), None)
+        return _ROOTS_CHANGES.get(connection, 0)
+    except TypeError:
+        return 0
+
+
+def _forget_roots(request_context: Any) -> None:
+    """Drop the connection's entry, so its next tool call asks again, and
+    have an answer still on its way not kept."""
+    connection = _connection_of(request_context)
+    try:
+        _ROOTS_CHANGES[connection] = _roots_changes(connection) + 1
+        _ROOTS.pop(connection, None)
     except TypeError:
         pass
 
@@ -714,11 +732,14 @@ def registry_key(actor: Actor) -> str | None:
 
 async def prime_roots(request_context: Any) -> str | None:
     """Ask the client for its roots once per connection and cache the
-    first `file://` path (or None) under the connection object.
+    first `file://` path (or None) under the connection object, and under
+    the request's own session for the rest of the request.
 
     Only a client that declared the `roots` capability is asked; the
     request is bounded by `ROOTS_TIMEOUT_SECONDS`; any failure records
-    "no roots" rather than raising into the tool call. `roots/list` is
+    "no roots" rather than raising into the tool call, unless a call made
+    at the same time got an answer. An answer later than the timeout counts
+    as none until the client says its roots changed. `roots/list` is
     deprecated by the 2026-07-28 protocol revision, so the SDK's
     deprecation warning is expected and silenced here — a client that
     still offers roots is telling us where it works, and that is worth
@@ -730,11 +751,14 @@ async def prime_roots(request_context: Any) -> str | None:
         return None
     try:
         if connection in _ROOTS:
-            return _ROOTS[connection]
+            path = _ROOTS[session] = _ROOTS[connection]
+            return path
     except TypeError:
         return None
 
-    path: str | None = None
+    changes = _roots_changes(connection)
+    answered = False
+    path = None
     try:
         import warnings
 
@@ -749,11 +773,16 @@ async def prime_roots(request_context: Any) -> str | None:
                 with anyio.fail_after(ROOTS_TIMEOUT_SECONDS):
                     result = await session.list_roots()
             path = _first_file_root(getattr(result, "roots", None))
+            answered = True
     except Exception as exc:  # noqa: BLE001 — a client that cannot answer offered no roots
         log.debug("roots/list did not answer: %r", exc)
         path = None
     try:
-        _ROOTS[connection] = path
+        if not answered and connection in _ROOTS:
+            path = _ROOTS[connection]
+        elif _roots_changes(connection) == changes:
+            _ROOTS[connection] = path
+        _ROOTS[session] = path
     except TypeError:
         pass
     return path

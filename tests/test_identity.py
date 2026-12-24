@@ -391,6 +391,9 @@ async def _wire(
         await script(wire)
 
 
+_SEARCH = {"name": "memory_search", "arguments": {"query": "x"}}
+
+
 class _Wire:
     def __init__(self, read: Any, write: Any, roots: list[str] | None) -> None:
         self.read, self.write, self.roots = read, write, roots
@@ -401,25 +404,40 @@ class _Wire:
         note = JSONRPCNotification(jsonrpc="2.0", method=method)
         await self.write.send(SessionMessage(note))
 
+    async def send(self, ident: int, method: str, params: dict[str, Any]) -> None:
+        request = JSONRPCRequest(jsonrpc="2.0", id=ident, method=method, params=params)
+        await self.write.send(SessionMessage(request))
+
+    async def receive(self) -> dict[str, Any]:
+        """The next request or result from the server; its notifications
+        (the one that takes back a timed-out `roots/list`) are skipped."""
+        while True:
+            got = await self.read.receive()
+            message: dict[str, Any] = got.message.model_dump(
+                by_alias=True, exclude_unset=True
+            )
+            if "id" in message:
+                return message
+
+    async def answer(self, asked: dict[str, Any], roots: list[str]) -> None:
+        reply = JSONRPCResponse(
+            jsonrpc="2.0",
+            id=asked["id"],
+            result={"roots": [{"uri": uri} for uri in roots]},
+        )
+        await self.write.send(SessionMessage(reply))
+
     async def ask(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
         """The result of one request; a `roots/list` the server sends
         meanwhile is counted, and answered when this client answers."""
         self.last += 1
-        request = JSONRPCRequest(
-            jsonrpc="2.0", id=self.last, method=method, params=params
-        )
-        await self.write.send(SessionMessage(request))
+        await self.send(self.last, method, params)
         while True:
-            got = await self.read.receive()
-            message = got.message.model_dump(by_alias=True, exclude_unset=True)
+            message = await self.receive()
             if message.get("method") == "roots/list":
                 self.asked += 1
                 if self.roots is not None:
-                    answer = {"roots": [{"uri": uri} for uri in self.roots]}
-                    reply = JSONRPCResponse(
-                        jsonrpc="2.0", id=message["id"], result=answer
-                    )
-                    await self.write.send(SessionMessage(reply))
+                    await self.answer(message, self.roots)
             elif message.get("id") == self.last and "method" not in message:
                 assert "error" not in message, message
                 result: dict[str, Any] = message["result"]
@@ -427,9 +445,10 @@ class _Wire:
                 return result
 
     async def search(self) -> None:
-        await self.ask(
-            "tools/call", {"name": "memory_search", "arguments": {"query": "x"}}
-        )
+        await self.ask("tools/call", _SEARCH)
+
+    async def send_search(self, ident: int) -> None:
+        await self.send(ident, "tools/call", _SEARCH)
 
 
 def _seen_workspaces(monkeypatch: pytest.MonkeyPatch) -> list[identity.Workspace]:
@@ -502,6 +521,53 @@ async def test_g3_a_client_that_moved_is_asked_again(
         assert wire.asked == 2
 
     await _wire(server, script, roots=["file:///work/one"])
+
+
+async def test_g3_an_answer_from_before_a_move_is_not_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The client says it moved while it still owes the answer to an
+    earlier `roots/list`, then answers that with the folder it left."""
+    seen = _seen_workspaces(monkeypatch)
+    server, _store = _server(tmp_path / "store")
+
+    async def script(wire: _Wire) -> None:
+        await wire.send_search(91)
+        asked = await wire.receive()
+        assert asked["method"] == "roots/list"
+        await wire.tell("notifications/roots/list_changed")
+        # `ping` is answered after the notification before it was handled.
+        await wire.ask("ping", {})
+        await wire.answer(asked, ["file:///work/old"])
+        assert (await wire.receive())["id"] == 91
+        assert seen[-1].path == "/work/old"
+        await wire.search()
+        assert seen[-1].path == "/work/new"
+
+    await _wire(server, script, roots=["file:///work/new"])
+
+
+async def test_g3_a_call_that_waited_in_vain_keeps_anothers_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two first calls at once each ask; the client answers one of them."""
+    monkeypatch.setattr(identity, "ROOTS_TIMEOUT_SECONDS", 0.5)
+    seen = _seen_workspaces(monkeypatch)
+    server, _store = _server(tmp_path / "store")
+
+    async def script(wire: _Wire) -> None:
+        await wire.send_search(91)
+        await wire.send_search(92)
+        asked = [await wire.receive(), await wire.receive()]
+        assert [m["method"] for m in asked] == ["roots/list"] * 2
+        await wire.answer(asked[0], ["file:///work/one"])
+        assert {(await wire.receive())["id"] for _ in range(2)} == {91, 92}
+        assert [w.path for w in seen[-2:]] == ["/work/one"] * 2
+        await wire.search()
+        assert seen[-1].path == "/work/one"
+        assert wire.asked == 0
+
+    await _wire(server, script, roots=None)
 
 
 def test_first_file_root_handles_drive_letters_and_unc_hosts() -> None:
