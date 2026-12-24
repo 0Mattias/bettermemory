@@ -32,6 +32,11 @@ PROGRAM = Path(__file__).parent / "_bin" / "bettermemory-native"
 SECONDS = 300.0
 
 
+class GaveUpError(OSError):
+    """The program was stopped at its time limit. What it was asked may be
+    done: a forget is, once its transaction is."""
+
+
 def path() -> Path | None:
     """The program, or None where this install has none."""
     return PROGRAM if PROGRAM.is_file() else None
@@ -50,8 +55,9 @@ def prune(
     store: Store, days: int, *, session: str | None, dry_run: bool
 ) -> dict[str, Any]:
     """Have it forget what was removed more than `days` ago and every device
-    has heard of: `forgotten`, `cleared`, and what stays: `unheard`, for the
-    devices of `waits_for`, and `beside`, for the other side of a conflict."""
+    has heard of: `forgotten`, `cleared`, why it `stopped` early where it did,
+    and what stays: `unheard`, for the devices of `waits_for`, and `beside`,
+    for the other side of a conflict."""
     words = ["--dry-run"] if dry_run else []
     return _run(store, "prune", ["--older-than", str(days), *words], session=session)
 
@@ -80,7 +86,7 @@ def _run(
             check=False,
         )
     except subprocess.TimeoutExpired as exc:
-        raise OSError(
+        raise GaveUpError(
             "the native program did not come to an end, and was stopped"
         ) from exc
     try:
@@ -108,4 +114,4 @@ def _refusal(refused: str, why: str, words: Sequence[str]) -> Exception:
     return ValueError(why)
 
 
-__all__ = ["PROGRAM", "forget", "path", "prune"]
+__all__ = ["PROGRAM", "GaveUpError", "forget", "path", "prune"]

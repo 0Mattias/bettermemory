@@ -92,6 +92,14 @@ impl Opened {
         met::with(self.store.connection(), key).map_err(|e| e.to_string())
     }
 
+    /// Is this device on a list with another one, which hears of a forget?
+    pub fn has_others(&self) -> bool {
+        let Ok((Some(devices), Some(own))) = self.devices() else {
+            return false;
+        };
+        devices.named(own).is_some() && devices.listed().count() > 1
+    }
+
     /// Is nothing that was forgotten left in the store's files?
     pub fn is_cleared(&self) -> bool {
         !self.store.has_residue().unwrap_or(true)

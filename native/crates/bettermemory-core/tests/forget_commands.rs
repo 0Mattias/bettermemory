@@ -7,6 +7,7 @@ mod common;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 use bettermemory_core::store::writers::Relink;
 use common::created::{reference_command, reference_python};
@@ -193,6 +194,120 @@ fn a_prune_waits_until_every_device_has_heard() {
     assert_eq!(kept["forgotten"], json!([]));
     assert_eq!(kept["unheard"], json!([m(4)]));
     two.d.iter().for_each(Paired::sound);
+}
+
+/// Stands in the place of `ssh` and holds the caller's first question about
+/// forgets back until a file is there.
+const HOLDS: &str = r#"
+import os, subprocess, sys, threading, time
+asked, go, store, program = sys.argv[1:5]
+env = dict(os.environ, BETTERMEMORY_DIR=store, BETTERMEMORY_KEYS_DIR=store + "/keys")
+there = subprocess.Popen(
+    [program, "sync", "answer"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env
+)
+def back():
+    while read := os.read(there.stdout.fileno(), 65536):
+        os.write(1, read)
+    os.close(1)
+thread = threading.Thread(target=back)
+thread.start()
+heard, held = b"", False
+while read := os.read(0, 65536):
+    heard += read
+    if not held and b'"forgets"' in heard:
+        held = True
+        open(asked, "w").close()
+        while not os.path.exists(go):
+            time.sleep(0.01)
+    there.stdin.write(read)
+    there.stdin.flush()
+there.stdin.close()
+thread.join()
+sys.exit(there.wait())
+"#;
+
+/// What another program removes while the two talk has no version yet, and is
+/// not heard of there, though both compare the same. A prune leaves it, on
+/// either end, and what the other device did to the memory since stands.
+#[test]
+fn a_removal_in_the_middle_of_a_sync_is_not_taken_for_heard() {
+    for at in [0, 1] {
+        let mut two = synced(&format!("forget-middle-{at}"), 2);
+        let home = two.homes[0].0 .0.clone();
+        let (asked, go) = (home.join("asked"), home.join("go"));
+        let (holds, ssh) = (home.join("holds.py"), home.join("ssh"));
+        std::fs::write(&holds, HOLDS).expect("written");
+        let script = |path: &Path| format!("'{}'", path.display());
+        let words = [&holds, &asked, &go, &two.d[1].c].map(|path| script(path));
+        let plain = std::fs::read(&ssh).expect("the script");
+        let held = format!("#!/bin/sh\nexec python3 {} '{BIN}'\n", words.join(" "));
+        std::fs::write(&ssh, held).expect("written");
+        let sync = two.homes[0].command(&two.d[0].c, &[BIN], &NOW).spawn();
+        let sync = sync.expect("run");
+        let until = Instant::now() + Duration::from_secs(20);
+        while !asked.exists() {
+            assert!(Instant::now() < until, "nobody asks");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        two.d[at].removes(&m(1));
+        std::fs::write(&go, "").expect("written");
+        let (code, told) = said(sync);
+        assert_eq!(code, Some(0), "{told}");
+        std::fs::write(&ssh, plain).expect("written");
+        let other = 1 - at;
+        assert!(two.d[other].texts("SELECT id FROM tombstones").is_empty());
+        two.d[other].write(1, "the owner's edit");
+        let kept = answered(&two, at, 0, &["sync", "prune", "--older-than", "30"]);
+        assert_eq!(kept["unheard"], json!([m(1)]), "{at}: {kept}");
+        syncs(&two);
+        let edit = "SELECT body FROM memories WHERE body LIKE 'the owner%'";
+        for d in &two.d {
+            assert_eq!(d.texts(edit), ["the owner's edit"], "{at}");
+        }
+    }
+}
+
+/// A prune that cannot go on says what it did, and leaves no word of that.
+#[test]
+fn a_prune_that_stops_part_way_says_what_it_did() {
+    let mut two = synced("forget-part", 101);
+    for n in 1..=101 {
+        two.d[0].removes(&m(n));
+    }
+    syncs(&two);
+    // The second batch is the last one alone, and it does not go.
+    let trigger = format!(
+        "CREATE TEMP TRIGGER stops BEFORE DELETE ON tombstones WHEN old.id = '{}' \
+         BEGIN SELECT RAISE(ABORT, 'it stops here'); END",
+        m(101)
+    );
+    let conn = two.d[0].store.connection();
+    conn.execute_batch(&trigger).expect("made");
+    // What was removed a day from now on, by the clock of the test.
+    let day = -86_400_000_000;
+    let done = two.d[0]
+        .store
+        .prune_everywhere(&mut provider(), day, false, None);
+    let done = done.expect("a part");
+    assert_eq!((done.ids.len(), done.cleared), (100, true));
+    let why = done.stopped.expect("why");
+    assert_eq!(why, "IntegrityError");
+    assert_eq!(two.d[0].files_with(&format!("{WORD} 100")), "");
+    // One that did nothing at all is an error. The rewrite of the file took
+    // the trigger with it.
+    let conn = two.d[0].store.connection();
+    let again = trigger.replace("TRIGGER", "TRIGGER IF NOT EXISTS");
+    conn.execute_batch(&again).expect("made");
+    let none = two.d[0]
+        .store
+        .prune_everywhere(&mut provider(), day, false, None);
+    assert!(none.is_err(), "{none:?}");
+    let conn = two.d[0].store.connection();
+    conn.execute_batch("DROP TRIGGER stops").expect("dropped");
+    let prune = ["sync", "prune", "--older-than", "30"];
+    let done = answered(&two, 0, 0, &prune);
+    assert_eq!(done["forgotten"], json!([m(101)]));
+    assert_eq!(done["stopped"], json!(null));
 }
 
 /// A removed memory whose copy of the other side of a conflict was not

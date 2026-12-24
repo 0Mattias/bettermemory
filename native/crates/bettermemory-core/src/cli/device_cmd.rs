@@ -241,13 +241,11 @@ fn join(_: &str) -> Outcome {
 /// What to do where the device that calls does not find `program`, this one.
 #[cfg(unix)]
 fn where_it_is(program: &Path) -> String {
-    // What `uvx` runs is in uv's cache, and goes when that is cleared.
+    // What `uvx` runs is in uv's cache, wherever that is, and goes when it is
+    // cleared.
     let is_cached = program
         .components()
-        .zip(program.components().skip(1))
-        .any(|(of, at)| {
-            of.as_os_str() == "uv" && at.as_os_str().to_string_lossy().starts_with("archive-v")
-        });
+        .any(|at| at.as_os_str().to_string_lossy().starts_with("archive-v"));
     let missing = "\nIf that device then says that it found no bettermemory on this one, ";
     if is_cached {
         return format!("{missing}install it here for good:\n\n    uv tool install bettermemory\n");

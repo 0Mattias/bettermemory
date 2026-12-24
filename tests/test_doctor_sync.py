@@ -117,3 +117,21 @@ def test_a_list_that_cannot_be_read_is_said(store: Store) -> None:
     store.conn.commit()
     check = _checked(store)
     assert check.status == WARN and "cannot be read" in check.summary
+
+
+def test_a_device_that_is_alone_on_the_list_is_told_nothing(store: Store) -> None:
+    listed = json.loads(json.dumps(LISTED))
+    listed["list_json"]["list"]["removed"] = [OLD, HUB]
+    store.put_membership("device_list", listed)
+    _notes(store, at=_ago(90))
+    check = _checked(store)
+    assert (check.status, check.details["devices"]) == (OK, []), check
+
+
+def test_a_device_that_was_taken_off_the_list_is_told(store: Store) -> None:
+    listed = json.loads(json.dumps(LISTED))
+    listed["list_json"]["list"]["removed"] = [OLD, OWN]
+    store.put_membership("device_list", listed)
+    _notes(store, at=_ago(1))
+    check = _checked(store)
+    assert check.status == WARN and "taken off the list" in check.summary

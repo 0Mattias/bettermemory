@@ -186,3 +186,18 @@ pub(super) fn drop_all(conn: &Connection) -> rusqlite::Result<()> {
 pub(super) fn last_row(conn: &Connection) -> rusqlite::Result<i64> {
     conn.query_row("SELECT coalesce(max(seq), 0) FROM log", [], |r| r.get(0))
 }
+
+/// The last row of the log that the versions say all of, in the exchange
+/// `session` that gave each change its version when `tracked` was the last.
+/// What another program wrote since has none, so the other device does not
+/// hear of it in this exchange, though the two compare the same.
+pub(super) fn said_to(conn: &Connection, tracked: i64, session: &str) -> rusqlite::Result<i64> {
+    let last = last_row(conn)?;
+    let unsaid: Option<i64> = conn.query_row(
+        "SELECT min(seq) FROM log WHERE seq > ? AND kind IN ('memory_put', 'tombstone_put') \
+         AND session IS NOT ?",
+        params![tracked, session],
+        |r| r.get(0),
+    )?;
+    Ok(unsaid.map_or(last, |unsaid| last.min(unsaid - 1)))
+}

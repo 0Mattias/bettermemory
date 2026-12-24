@@ -501,8 +501,11 @@ struct Side<'a, L, S> {
     batch: usize,
     key: DeviceKey,
     devices: Devices,
-    /// The last row of the store's log before the heads were last read.
+    /// The last row of the store's log that the heads say all of, where they
+    /// were last read ([`met::said_to`]).
     seen: i64,
+    /// The last row before the changes made here got their versions.
+    tracked: i64,
     /// What this exchange is called on the store's log.
     session: String,
     /// The other device's key, once it stands on the list.
@@ -548,6 +551,7 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
             key,
             devices,
             seen: 0,
+            tracked: 0,
             session: String::new(),
             other: None,
             asked: 0,
@@ -813,6 +817,9 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
     /// from a forgotten text is this owner's doing, and gone already. Where
     /// it fails the forgets go on.
     fn track(&mut self) {
+        let last =
+            |store: &mut WritableStore, _: &mut dyn Provider| met::last_row(store.connection());
+        self.tracked = self.store.lend(last).unwrap_or(0);
         let session = &self.session;
         let tracked = self
             .store
@@ -835,9 +842,10 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
         if let Some(e) = self.untracked.take() {
             return Err(e.into());
         }
+        let (tracked, session) = (self.tracked, &self.session);
         let (seen, heads) = self.store.lend(|store, _| -> rusqlite::Result<_> {
             let conn = store.connection();
-            Ok((met::last_row(conn)?, given::heads(conn)?))
+            Ok((met::said_to(conn, tracked, session)?, given::heads(conn)?))
         })?;
         self.seen = seen;
         Ok(self.but_waiting(heads))

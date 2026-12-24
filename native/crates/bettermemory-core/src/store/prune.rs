@@ -42,6 +42,8 @@ pub struct Pruned {
     pub beside: Vec<String>,
     /// Is nothing of what was forgotten left in the store's files?
     pub cleared: bool,
+    /// Why it stopped before it was through, with the rest above done.
+    pub stopped: Option<String>,
 }
 
 /// Up to which row of the log each other device has heard of everything.
@@ -150,7 +152,9 @@ impl WritableStore {
     /// Forget on every device the memories removed longer than
     /// `older_than_us` ago, or only say which (`is_only_asked`). They go in
     /// transactions of their own, each looked at again in the one that takes
-    /// it, so what a stop leaves is for the next prune.
+    /// it, so what a stop leaves is for the next prune. An error before
+    /// anything was forgotten is one of the call; a later one is told with
+    /// what was done.
     pub fn prune_everywhere(
         &mut self,
         provider: &mut dyn Provider,
@@ -178,16 +182,38 @@ impl WritableStore {
                 out.ids.extend(go);
                 continue;
             }
-            let mut tx = self.begin(provider)?;
-            let go = sorted(tx.connection(), &own, some, &cutoff, &mut out)?;
-            if !go.is_empty() {
-                let done = tx.forget(&go, Relink::default(), session)?;
-                out.ids.extend(done.ids);
-                tx.commit()?;
+            if let Err(e) = self.prune_some(provider, &own, some, &cutoff, session, &mut out) {
+                if out.ids.is_empty() {
+                    return Err(e);
+                }
+                out.stopped = Some(e.to_string());
+                break;
             }
         }
         out.cleared =
             is_only_asked || out.ids.is_empty() || matches!(self.clear_residue(), Residue::Cleared);
         Ok(out)
+    }
+
+    /// One transaction of a prune: those of `some` that go.
+    fn prune_some(
+        &mut self,
+        provider: &mut dyn Provider,
+        own: &str,
+        some: &[String],
+        cutoff: &DateTime,
+        session: Option<&str>,
+        out: &mut Pruned,
+    ) -> Result<(), RecordWriteError> {
+        let mut tx = self.begin(provider)?;
+        let mut next = out.clone();
+        let go = sorted(tx.connection(), own, some, cutoff, &mut next)?;
+        if !go.is_empty() {
+            let done = tx.forget(&go, Relink::default(), session)?;
+            next.ids.extend(done.ids);
+            tx.commit()?;
+        }
+        *out = next;
+        Ok(())
     }
 }

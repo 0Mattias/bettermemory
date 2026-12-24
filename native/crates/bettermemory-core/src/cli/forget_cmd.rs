@@ -71,6 +71,7 @@ fn on_the_store<T>(
     work: impl FnOnce(&mut Opened) -> Result<T, RecordWriteError>,
     in_json: impl FnOnce(&T) -> Vec<(&'static str, PyValue)>,
     told: impl FnOnce(&T) -> String,
+    is_through: impl FnOnce(&T) -> bool,
 ) -> Outcome {
     let mut logged = String::new();
     let store = match &asked.place {
@@ -82,8 +83,14 @@ fn on_the_store<T>(
         Err(no) => Err((no.code, "NotOpened".to_owned(), no.why)),
     };
     match done {
-        Ok(done) if asked.json => ended(DONE, &line(in_json(&done)), &logged),
-        Ok(done) => ended(DONE, &told(&done), &logged),
+        Ok(done) => {
+            let said = match asked.json {
+                true => line(in_json(&done)),
+                false => told(&done),
+            };
+            let code = if is_through(&done) { DONE } else { BROKE_OFF };
+            ended(code, &said, &logged)
+        }
         Err((code, class, why)) if asked.json => {
             let refused = [("refused", class), ("why", why)];
             let refused = refused.map(|(name, text)| (name, PyValue::str(&text)));
@@ -136,7 +143,7 @@ pub(super) fn forget(argv: &[PyStr], version: &str) -> Outcome {
         version,
         |store| {
             let done = store.forget(&asked.ids, asked.missing_ok, asked.session.as_deref())?;
-            Ok((done, matches!(store.devices(), Ok((Some(_), _)))))
+            Ok((done, store.has_others()))
         },
         |(done, _)| {
             vec![
@@ -146,9 +153,9 @@ pub(super) fn forget(argv: &[PyStr], version: &str) -> Outcome {
                 ("unlinked", strings(&done.unlinked)),
             ]
         },
-        |(done, is_paired)| {
+        |(done, has_others)| {
             let mut out = format!("{} forgotten for good.\n", memories(done.ids.len()));
-            if *is_paired {
+            if *has_others {
                 let them = if done.ids.len() == 1 { "it" } else { "them" };
                 out.push_str(&format!(
                     "Your other devices forget {them} when they sync next.\n"
@@ -159,6 +166,7 @@ pub(super) fn forget(argv: &[PyStr], version: &str) -> Outcome {
             }
             out
         },
+        |_| true,
     )
 }
 
@@ -183,11 +191,18 @@ pub(super) fn prune(argv: &[PyStr], version: &str) -> Outcome {
                 ("beside", strings(&done.beside)),
                 ("cleared", PyValue::Bool(done.cleared)),
                 ("forgotten", strings(&done.ids)),
+                (
+                    "stopped",
+                    done.stopped
+                        .as_ref()
+                        .map_or(PyValue::None, |why| PyValue::str(why)),
+                ),
                 ("unheard", strings(&done.unheard)),
                 ("waits_for", strings(&done.waits_for)),
             ]
         },
         |done| told_of_prune(done, days, asked.dry_run),
+        |done| done.stopped.is_none(),
     )
 }
 
@@ -232,6 +247,11 @@ fn told_of_prune(done: &Pruned, days: u32, dry_run: bool) -> String {
                 "stay"
             },
             if done.beside.len() == 1 { "it" } else { "them" }
+        ));
+    }
+    if let Some(why) = &done.stopped {
+        out.push_str(&format!(
+            "It stopped before it was through: {why}. Run it again for the rest.\n"
         ));
     }
     if !done.cleared {

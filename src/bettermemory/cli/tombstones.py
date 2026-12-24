@@ -394,16 +394,25 @@ def _prune_everywhere(
     not have heard of stays."""
     import json as _json
 
-    from ..native_program import prune
+    from ..native_program import GaveUpError, prune
+    from ..store_forget import leftover_ids
     from ..store_schema import PairedStoreError
 
     try:
         done = prune(store, days, session=None, dry_run=dry_run)
+    except GaveUpError as exc:
+        sys.stderr.write(
+            f"bettermemory tombstones prune: {exc}. What it pruned before stays "
+            f"pruned. Run it again to prune the rest.\n"
+        )
+        raise SystemExit(1) from exc
     except (PairedStoreError, OSError, ValueError) as exc:
         sys.stderr.write(f"bettermemory tombstones prune: {exc}\n")
         raise SystemExit(1) from exc
     ids, unheard, beside = done["forgotten"], done["unheard"], done["beside"]
     waits_for = ", ".join(done["waits_for"])
+    stopped = done["stopped"]
+    left = leftover_ids(store.conn)
     if json_out:
         report = {
             "would_delete" if dry_run else "deleted": ids,
@@ -412,8 +421,12 @@ def _prune_everywhere(
             "kept_unheard": unheard,
             "waits_for": done["waits_for"],
             "kept_beside_a_conflict": beside,
+            "left_on_log": left,
+            "stopped": stopped,
         }
         sys.stdout.write(_json.dumps(report, indent=2) + "\n")
+        if stopped:
+            raise SystemExit(1)
         return
     if ids:
         did = "Would delete" if dry_run else "Deleted"
@@ -436,8 +449,21 @@ def _prune_everywhere(
             f"Kept {len(beside)}, since forgetting them also takes the other "
             f"side of a conflict between your devices.\n"
         )
+    if left:
+        sys.stdout.write(
+            f"The log still holds the text of {len(left)} memories that an earlier "
+            f"version pruned. Another device may hold them still, so they go only "
+            f"where you name them: bettermemory sync forget {' '.join(left[:3])}"
+            f"{' ...' if len(left) > 3 else ''}\n"
+        )
     if not done["cleared"]:
         sys.stdout.write(
             "Another program is reading the store, so some of what was deleted "
             "is still in its files. The next forget or sync clears it.\n"
         )
+    if stopped:
+        sys.stderr.write(
+            f"bettermemory tombstones prune: stopped part way ({stopped}). Run it "
+            f"again to prune the rest.\n"
+        )
+        raise SystemExit(1)

@@ -6,8 +6,10 @@ answers with the lines it writes there."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import subprocess
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -19,6 +21,7 @@ from bettermemory import native_program
 from bettermemory.cli import tombstones
 from bettermemory.config import Config
 from bettermemory.store import NotFoundError, Store
+from bettermemory.store_forget import forget_everywhere
 from bettermemory.store_schema import PairedStoreError
 
 LISTED = {
@@ -126,7 +129,10 @@ def test_what_the_program_refuses_is_raised_as_the_store_does(
 
 
 def test_a_program_that_hangs_is_given_up_on(
-    store: Store, program: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+    store: Store,
+    program: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     kept = _paired(store)
 
@@ -134,8 +140,50 @@ def test_a_program_that_hangs_is_given_up_on(
         raise subprocess.TimeoutExpired(args, how["timeout"])
 
     monkeypatch.setattr(native_program.subprocess, "run", hangs)
-    with pytest.raises(OSError, match="did not come to an end"):
+    with pytest.raises(native_program.GaveUpError, match="did not come to an end"):
         store.forget([kept])
+    monkeypatch.setattr(
+        tombstones, "cli_context", lambda: SimpleNamespace(store=store, config=Config())
+    )
+    with pytest.raises(SystemExit):
+        tombstones._cli_tombstones_prune(
+            older_than_days=7, dry_run=False, json_out=False, parser=None
+        )
+    assert "What it pruned before stays pruned" in capsys.readouterr().err
+    # One that was stopped once its forget was written did forget it.
+    signed = {"memory_id": kept, "at": "2026-12-22T01:02:03Z"}
+    signed |= {"device": "1" * 64, "signature": "5" * 128}
+    store.put_membership("forget", signed)
+    done = store.forget([kept])
+    assert done.ids == (kept,) and not done.cleared
+
+
+@pytest.mark.parametrize("text", ["-x", "--missing-ok", "", "nope"])
+def test_a_text_that_is_no_id_does_not_reach_the_program(
+    store: Store, program: SimpleNamespace, text: str
+) -> None:
+    _paired(store)
+    with pytest.raises(NotFoundError):
+        store.forget([text])
+    assert program.asked == []
+
+
+async def test_a_server_answers_others_while_the_program_works(
+    store: Store, program: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kept = _paired(store)
+    others = threading.Event()
+
+    def works(args: list[str], **how: Any) -> subprocess.CompletedProcess[bytes]:
+        # It is done only once somebody else was answered.
+        assert others.wait(20)
+        return subprocess.CompletedProcess(args, *_forgot([kept]), b"")
+
+    monkeypatch.setattr(native_program.subprocess, "run", works)
+    asked = asyncio.create_task(forget_everywhere(store, kept, session=None))
+    await asyncio.sleep(0)
+    others.set()
+    assert (await asked).ids == (kept,)
 
 
 def test_a_batch_forgets_nothing_in_a_store_that_syncs(
@@ -169,6 +217,7 @@ def test_a_prune_says_what_it_leaves(
         "beside": ["B"],
         "cleared": False,
         "forgotten": [kept],
+        "stopped": None,
         "unheard": ["U", "V"],
         "waits_for": ["hub", "laptop"],
     }
@@ -185,6 +234,12 @@ def test_a_prune_says_what_it_leaves(
     report = json.loads(capsys.readouterr().out)
     assert report["would_delete"] == [kept] and report["kept_unheard"] == ["U", "V"]
     assert program.asked[1][-1] == "--dry-run"
+    program.answer = (1, json.dumps({**said, "stopped": "it is locked"}).encode())
+    with pytest.raises(SystemExit):
+        _prunes(store, monkeypatch, dry_run=False, json_out=False)
+    told = capsys.readouterr()
+    assert "Deleted 1 tombstone" in told.out
+    assert "stopped part way (it is locked)" in told.err
     none = {**said, "beside": [], "cleared": True, "forgotten": [], "unheard": []}
     program.answer = (0, json.dumps(none).encode())
     _prunes(store, monkeypatch, dry_run=False, json_out=False)
@@ -192,7 +247,10 @@ def test_a_prune_says_what_it_leaves(
 
 
 def test_what_an_earlier_prune_left_stays_in_a_store_that_syncs(
-    store: Store, program: SimpleNamespace
+    store: Store,
+    program: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     gone = store.write(content="gone", scopes=["x"])
     store.tombstone(gone.id, reason="x")
@@ -200,3 +258,11 @@ def test_what_an_earlier_prune_left_stays_in_a_store_that_syncs(
     _paired(store)
     assert store.forget_pruned() == []
     assert program.asked == []
+    said = {"beside": [], "cleared": True, "forgotten": [], "stopped": None}
+    said |= {"unheard": [], "waits_for": []}
+    program.answer = (0, json.dumps(said).encode())
+    _prunes(store, monkeypatch, dry_run=False, json_out=False)
+    out = capsys.readouterr().out
+    assert (
+        "text of 1 memories" in out and f"bettermemory sync forget {gone.id}\n" in out
+    )

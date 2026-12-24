@@ -15528,9 +15528,16 @@ nothing itself and holds no transaction meanwhile.
   forget that one first.
 - A prune takes a removal only once every other device on the list has heard
   of it from this one. An exchange notes in `meta` the last row of the log
-  that both held everything of (`has_to`, read before the heads are), and
+  that both held everything of (`has_to`, `met::said_to`), and
   the row that removed the memory has to be at or before it, for each
-  device. So no clock is compared but the age of the removal.
+  device. So no clock is compared but the age of the removal. What another
+  program writes while the two talk has no version yet and is not heard of,
+  though both compare the same: `has_to` stops before the first of it.
+- A prune goes in transactions of 100. One that stops part way says why
+  (`stopped`, exit 1) beside what it forgot, and clears the files of that.
+- The Python build gives the program 300 s. One that is stopped then has
+  forgotten all it was asked or nothing, and the store is asked which. A
+  server waits for it in a thread, so it answers others meanwhile.
 - What stays is said with the devices it waits for. Where all devices sync
   through one, only that one prunes, since the others never sync with each
   other.
@@ -15555,14 +15562,14 @@ Left as it is:
   the memory.
 - What a prune of a build before 9.0.0 left on the log is not swept in a
   paired store (`forget_pruned`): another device may hold the memory still.
-  `sync forget` takes it by its id.
+  `tombstones prune` shows the ids, and `sync forget` takes them.
 - An import that runs again, or `rollback`, brings no forgotten memory back:
   the first asks `is_forgotten`, which knows the forgets of all devices, and
   the second only removes.
 
 | test | what | class |
 | --- | --- | --- |
-| `forget_commands` | two paired stores, each with a program in the place of `ssh`: a forget by hand and by `--json` gone from both stores' files after one sync, all or none, a prune before and after the other device has heard, after a removal that is newer, a restore and a new pairing, a conflict with one side removed and with both; with `BM_REFERENCE_PYTHON`, `memory_remove` of the Python build, and an 8.x directory imported on both and again after a forget, with a rollback | i |
+| `forget_commands` | two paired stores, each with a program in the place of `ssh`: a forget by hand and by `--json` gone from both stores' files after one sync, all or none, a prune before and after the other device has heard, after a removal that is newer, one in the middle of a sync on either end, a restore and a new pairing, one that stops part way, a conflict with one side removed and with both; with `BM_REFERENCE_PYTHON`, `memory_remove` of the Python build, and an 8.x directory imported on both and again after a forget, with a rollback | i |
 
 ## Sync: the limit on forgets (`src/store/brake.rs`)
 

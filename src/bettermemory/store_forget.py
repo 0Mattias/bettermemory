@@ -39,10 +39,11 @@ recorded all the same, and the memory is refused when it arrives.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -200,7 +201,48 @@ def _forget_everywhere(
         raise PairedStoreError(
             "a store that syncs with your other devices forgets nothing inside a batch"
         )
-    done = native_program.forget(self, ids, session=session, missing_ok=missing_ok)
+    _refuse_no_ids(ids)
+    try:
+        done = native_program.forget(self, ids, session=session, missing_ok=missing_ok)
+    except native_program.GaveUpError:
+        return _done_anyway(self, ids)
+    return _as_forgotten(done)
+
+
+async def forget_everywhere(
+    self: Store, memory_id: str, *, session: str | None
+) -> Forgotten:
+    """The same for a server, which answers others meanwhile: the program can
+    wait for a writer and read a long log, and only its call is in a thread
+    of its own."""
+    ids = (memory_id,)
+    _refuse_no_ids(ids)
+    try:
+        done = await asyncio.to_thread(
+            native_program.forget, self, ids, session=session, missing_ok=False
+        )
+    except native_program.GaveUpError:
+        return _done_anyway(self, ids)
+    return _as_forgotten(done)
+
+
+def _refuse_no_ids(ids: tuple[str, ...]) -> None:
+    """NotFoundError for a text that is no memory's id, which the program
+    would take for one of its options."""
+    for memory_id in ids:
+        if not is_valid_ulid(memory_id):
+            raise NotFoundError(memory_id)
+
+
+def _done_anyway(self: Store, ids: tuple[str, ...]) -> Forgotten:
+    """What a program that was stopped did, called while its GaveUpError is
+    handled: all of it or nothing, and then that error."""
+    if not all(is_forgotten(self._conn, memory_id) for memory_id in ids):
+        raise  # noqa: PLE0704
+    return Forgotten(ids, 0, (), False)
+
+
+def _as_forgotten(done: Mapping[str, Any]) -> Forgotten:
     return Forgotten(
         tuple(done["forgotten"]),
         int(done["rows"]),

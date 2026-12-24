@@ -52,6 +52,8 @@ class Sync:
 
     devices: list[Device] = field(default_factory=list)
     is_paired: bool = False
+    #: False once the list has this device no more.
+    is_listed: bool = True
     #: Why nothing was read, when nothing was.
     failed: str | None = None
 
@@ -86,7 +88,10 @@ def read_sync(store: Store) -> Sync:
         }
         row = store.conn.execute("SELECT list_json FROM device_list").fetchone()
         listed = json.loads(row[0])["list"]
-        gone = set(listed["removed"]) | {meta.get(_OWN)}
+        own = meta.get(_OWN)
+        keys = {device["key"] for device in listed["devices"]}
+        is_listed = own is None or own in keys - set(listed["removed"])
+        gone = set(listed["removed"]) | {own}
         devices = []
         for device in listed["devices"]:
             if device["key"] in gone:
@@ -102,7 +107,7 @@ def read_sync(store: Store) -> Sync:
                     _count(met.get("held_back_there")),
                 )
             )
-        return Sync(devices, is_paired=True)
+        return Sync(devices, is_paired=True, is_listed=is_listed)
     except (KeyError, TypeError, ValueError, sqlite3.Error) as exc:
         return Sync(failed=f"{type(exc).__name__}: {exc}")
 
@@ -127,6 +132,19 @@ def _findings(sync: Sync) -> list[Finding]:
                 "install the release of bettermemory for your system again",
             )
         )
+    if not sync.is_listed:
+        out.append(
+            Finding(
+                WARN,
+                "this device was taken off the list of your devices and syncs with "
+                "none of them",
+                "to pair it again, run `bettermemory device reset` and `bettermemory "
+                "device join` here",
+            )
+        )
+        return out
+    if not sync.devices:
+        return out
     for device in sync.devices:
         if device.failed_at is not None:
             out.append(
@@ -193,7 +211,11 @@ def check_sync(ctx: _Context) -> Check:
     return _from_findings(
         "sync",
         _findings(sync),
-        ok_summary=f"last synced {synced[-1][:10]}" if synced else "paired",
+        ok_summary=(
+            f"last synced {synced[-1][:10]}"
+            if synced
+            else "no other device is on this store's list"
+        ),
         details={
             "devices": [
                 {
