@@ -456,12 +456,14 @@ impl Said {
             Some(Ok(held)) if held.record.is_removed() == is_removed => held,
             _ => return Ok(Again::AsItStands),
         };
+        let stands = stands_on_its_row(conn, id, &held.record)?;
         match self.is_altered(conn, &held.record)? {
-            None => return Ok(Again::AsItStands),
-            Some(BROKEN) => return Ok(Again::Unsigned),
+            None if stands => return Ok(Again::AsItStands),
+            None => {}
+            Some(BROKEN) if stands => return Ok(Again::Unsigned),
             Some(UNCHECKED) => {
                 let content = content::of(&held.record, held.outside.as_ref());
-                return Ok(match says(held.kept.as_ref(), &content) {
+                return Ok(match stands && says(held.kept.as_ref(), &content) {
                     true => Again::AsItStands,
                     false => Again::Unchecked,
                 });
@@ -616,7 +618,13 @@ fn logged(
     let Some(payload) = payload_of(conn, mac, kind)? else {
         return Ok(Logged::Nothing);
     };
-    let record = if is_removed {
+    let record = record_in(&payload, is_removed);
+    Ok(record.map_or(Logged::Nothing, |record| Logged::As(Box::new(record))))
+}
+
+/// The record that `payload` of a put holds.
+fn record_in(payload: &PyValue, is_removed: bool) -> Option<Record> {
+    if is_removed {
         let links = match payload.get("links") {
             Some(PyValue::List(links)) => links.as_slice(),
             _ => &[],
@@ -635,8 +643,26 @@ fn logged(
             .get("memory")
             .and_then(|memory| Memory::from_payload(memory).ok())
             .map(Record::Active)
+    }
+}
+
+/// Does the row of the log that the memory `id` points to say `record`?
+fn stands_on_its_row(
+    conn: &Connection,
+    id: &str,
+    record: &Record,
+) -> Result<bool, RecordWriteError> {
+    let (table, kind) = match record.is_removed() {
+        true => ("tombstones", "tombstone_put"),
+        false => ("memories", "memory_put"),
     };
-    Ok(record.map_or(Logged::Nothing, |record| Logged::As(Box::new(record))))
+    let mac: Option<String> = conn
+        .prepare_cached(&format!("SELECT log_mac FROM {table} WHERE id = ?"))?
+        .query_row([id], |row| row.get(0))?;
+    let Some(mac) = mac else { return Ok(false) };
+    let row = payload_of(conn, &mac, kind)?;
+    let row = row.and_then(|row| record_in(&row, record.is_removed()));
+    Ok(row.is_some_and(|row| content::of(&row, None) == content::of(record, None)))
 }
 
 /// What the log's row with `mac` says.

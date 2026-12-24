@@ -432,3 +432,48 @@ fn a_version_that_was_changed_is_not_signed_again() {
     sync(&mut d, 0, 1);
     assert_eq!(body(&d[1], 1), Vec::<String>::new());
 }
+
+/// Memory 1 says "attic" in the file and stands on another row than it says:
+/// an older one, or one from before a new key that was changed. No forget puts
+/// that text in its place, or signs it.
+#[test]
+fn a_row_that_says_another_text_is_not_put_again() {
+    let name = Some("pay-account-ONE-01.md");
+    for (lost, has_link) in [(false, true), (false, false), (true, true), (true, false)] {
+        let case = format!("al-row-{lost}-{has_link}");
+        let (mut d, goes) = if has_link {
+            let mut d = owner(&case, 2);
+            d[0].write(2, "goes");
+            for said in ["pay account ONE", "attic"] {
+                put(&mut d[0], 1, said, &link(2), None);
+                sync(&mut d, 0, 1);
+            }
+            (d, m(2))
+        } else {
+            edited_apart(&case, name)
+        };
+        let row = "FROM log WHERE kind = 'memory_put' AND payload LIKE";
+        if lost {
+            lose_key(&mut d[0]);
+            sql(
+                &d[0],
+                "UPDATE log SET payload = replace(payload, 'attic\"', 'other\"') \
+                 WHERE mac = (SELECT log_mac FROM memories WHERE body = 'attic')",
+            );
+        } else {
+            sql(
+                &d[0],
+                &format!(
+                    "UPDATE memories SET log_mac = (SELECT mac {row} '%account ONE\"%' \
+                     ORDER BY seq LIMIT 1) WHERE body = 'attic'"
+                ),
+            );
+        }
+        forget(&mut d[0], &[goes]);
+        track(&mut d[0]);
+        sync(&mut d, 0, 1);
+        for one in &d {
+            assert_eq!(body(one, 1), ["attic"], "{case}");
+        }
+    }
+}
