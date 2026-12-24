@@ -22,6 +22,7 @@ use crate::in_force::{in_force, InForce, LinkReader, RecordView};
 use crate::pyvalue::{PyStr, PyValue};
 use crate::recall_settle::{Key, Sessions, RULE};
 use crate::records::Source;
+use crate::sessions::renames;
 use crate::store::provenance::TrustRow;
 use crate::unicode::cps;
 
@@ -219,6 +220,7 @@ pub fn seen_in_log(
     sessions: &BTreeSet<PyStr>,
     worktree_root: Option<&[u32]>,
     harness_session: Option<&[u32]>,
+    renamed_at: Option<&DateTime>,
 ) -> Result<BTreeSet<PyStr>, ChooseError> {
     let mut seen = BTreeSet::new();
     for event in events {
@@ -238,7 +240,9 @@ pub fn seen_in_log(
         let session = either(field(event, "session"), field(event, "session_id"));
         match field(event, HARNESS_SESSION_FIELD) {
             PyValue::Str(stamped) if !stamped.is_empty() => {
-                let own = harness_session == Some(stamped.as_slice()) || member(session, sessions)?;
+                let own = harness_session == Some(stamped.as_slice())
+                    || (member(session, sessions)?
+                        && renamed_at.is_none_or(|start| at(&stamp) >= at(start)));
                 if !own || at(&stamp) < at(own_since) {
                     continue;
                 }
@@ -304,6 +308,7 @@ pub fn seen_in_segment<T: PromptTurnView, J: Sessions>(
         &sessions,
         root.as_deref(),
         Some(&key.1),
+        renames(recent).get(&key.1).map(|start| &start.0),
     )?;
     seen.extend(shown.iter().cloned());
     Ok(seen)

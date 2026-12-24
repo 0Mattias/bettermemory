@@ -61,7 +61,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
-from bettermemory import origin, recall, recall_settle
+from bettermemory import origin, recall, recall_settle, sessions
 from bettermemory import recall_state as rs
 from bettermemory.transcript import CompactMarker
 
@@ -119,6 +119,10 @@ class _Fakes:
 
     # the store
     def session_events_of_kinds(self, session: str, kinds: Any) -> Any:
+        if kinds == sessions._START_KINDS:
+            # `sessions.join_window` asks for the session's own /clear or
+            # /resume; the native build's trait answers the joined window.
+            return
         assert tuple(kinds) == rs._STATE_KINDS
         self.log.append(["sev", session])
         rows = json.loads(self.case["rows"])

@@ -29,6 +29,7 @@ fn seen_case(c: &Value) -> Value {
         &sessions,
         wt.as_deref(),
         hs.as_deref(),
+        c["ren"].as_str().map(dt).as_ref(),
     ) {
         Ok(seen) => json!(seen.iter().map(|s| text(s)).collect::<Vec<_>>()),
         Err(ChooseError::TypeError) => json!({"err": "TypeError"}),

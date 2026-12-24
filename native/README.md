@@ -130,7 +130,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `event_recorder` | `events.py`'s fourth unit: `Recorder` (`session_for_request`, `worktree_for_request`, `records`, `record`) over the store's writer as the trait `EventSink`; the hook scope and the published caller are arguments, the workspace declaration, `_handlers.capture_origin().worktree_root` and `credentials.secret_spans` closures | `event_recorder.jsonl`, `event_recorder_python.jsonl` |
 | `audit` | `audit.py`'s first unit: the constants, `MissHit`, `MissReport`, `no_owner_prompt_report`, `turn_audited_fields`, `search_miss_fields`, `recall_held_fields`, `prompt_recall_fields`; audit-2/3: `is_duplicate_audit`, `probe_for_miss` with its helpers, `_count_recent_retrievals`, `_retrieved_ids` (the ranker and admission as traits), with `search_lane._relevance_label_v2` | `audit_fields.jsonl`, `audit_probe.jsonl` |
 | `recall_settle` | `recall_settle.py`'s first unit: `_used_in_segment`, `settle_shown`, `settle_unused`, `previous_audit_at`, `review_unanswered`, with `sessions.event_joined`; the store's reads, the recorder, the recall state, `joined_sessions` and `review.find_chain` are traits and closures; `events._event_id_items` and `_event_id_list` (`events::event_id_items`, `event_id_list`, `str_ids`); unit 2 (`recall_settle::interrupted`): `_probe_message` and `settle_interrupted`, the probe, the pool and the transcript read as closures | `recall_settle.jsonl`, `recall_settle_interrupted.jsonl` |
-| `sessions` | `sessions.py`'s first unit, the whole module but `event_joined` (built in `recall_settle`, re-exported): `_OUT_OF_PROCESS_TRIGGERS`, `_disabled_scopes_from_events`, `_latest_in_process_session`, `_session_of`, `harness_joined_sessions`, `hook_spans` (`HookSpans`), `runs_beside`, `live_harness_sessions`, `bridged_session`, `joined_sessions`, pure functions over the events | `sessions.jsonl` |
+| `sessions` | `sessions.py`'s first unit, the whole module but `event_joined` (built in `recall_settle`, re-exported): `_OUT_OF_PROCESS_TRIGGERS`, `_disabled_scopes_from_events`, `_latest_in_process_session`, `_session_of`, `harness_joined_sessions`, `hook_spans` (`HookSpans`), `renames`, `runs_beside`, `live_harness_sessions`, `bridged_session`, `joined_sessions`, pure functions over the events | `sessions.jsonl` |
 | `recall_counters` | `recall_counters.py`, the whole module: `is_surface_row`, `is_surface_show`, `surface_of`, `shown_ids`, `session_of`, `compute_surface_report` and the constants, with `_ids`, `_in_window`, `_attested` (public as `ids_of`, `in_window`, `attested`), `_anchors_conversation`, `_conversation_rows`, `_reshown`, `_next_show`, `_latest_grades` and `_SurfaceTally`; the pick is the caller's closure | `recall_counters.jsonl` |
 | `recall_prompt` | `recall_prompt.py` whole: `_PromptTurn` (`PromptTurn`, `PromptTurnView`), `_prompt_window`, `_settle_before_probe`, `_prompt_probe`, `_record_hold`, `_record_delivery`; the session joins and `recall_admission`'s gate are traits, `Admission.on`, `settle_interrupted` and `_probe_message` closures | `recall_prompt.jsonl` |
 | `control_tokens` | `control_tokens.py`, the whole module: `find_control_tokens`, `control_token_offsets`, `defang_control_tokens`, `folded_quote`, `named_tokens`, `refuse_control_tokens` and its message, the token table, `BARE_NAME_REMEDY`, `_FIELD_WHY` | `control_tokens.jsonl`, `control_tokens_unicode.jsonl` |
@@ -10603,7 +10603,7 @@ hands one.
   `TypeError` on an unhashable trigger are the reference's. A `show` or
   `use` row with a stamp joins it unless the bridge answers another
   conversation the stamp does not run beside (`runs_beside(spans,
-  stamp, bridged)`, in the reference's argument order); without a stamp
+  stamp, bridged, renames)`, in the reference's argument order); without a stamp
   it joins its own session when that names a conversation, else the
   bridge. A row without ids (`id` of a show, `ids or memory_ids` of a
   use) joins nothing. Each conversation's rows stay in log order.
@@ -22711,6 +22711,8 @@ map by function (lines at 998253b2):
 | `harness_joined_sessions` | 159-177 | nothing | built (unit 1) |
 | `hook_spans` | 180-198 | nothing | built (unit 1) |
 | `runs_beside` | 201-223 | nothing | built (unit 1) |
+| `renames`, `_names_rename` | since 9.0.0rc20 | nothing | built |
+| `join_window` | since 9.0.0rc20 | the store's event reads | its caller's |
 | `live_harness_sessions` | 226-238 | nothing | built (unit 1) |
 | `bridged_session` | 241-323 | nothing | built (unit 1) |
 | `joined_sessions` | 326-340 | nothing | built (unit 1) |
@@ -22764,9 +22766,18 @@ dict keeps them, read by `get` and `entries`.
   instants. `min` and `max` keep their first argument on a tie, so of two
   stamps equal as instants in different offsets the earlier row's
   spelling stays at both ends.
-- `runs_beside`: `other` has a span, and `conversation` has none, or
-  `other`'s last stamp is at or after `conversation`'s first (`>=` as
+- `renames`: per non-empty `str` session of the `session_brief` and
+  `segment_opened` rows the SessionStart hook wrote with a `source` of
+  `clear`, `fork` or `resume` and a `ts` that parses, the newest stamp
+  and its source, the later row's on a tie. It compares and hashes
+  nothing, so it raises on no value.
+- `runs_beside`: `conversation` has no entry in `renames` (its server
+  carries its own id, so every other id is another session's), or
+  `other` has a span whose last stamp is at or after that start (`>=` as
   instants).
+- `join_window` reads a store and is not built: the traits' `events_since`
+  (`hook_stop_side`, `recall_prompt`, `recall_settle`,
+  `capture_batch::store`) answer what it does.
 - `live_harness_sessions`: the sessions of `hook_spans` other than the
   given one that run beside it; empty for an empty harness session.
 - `bridged_session`: the events walked newest first, skipping hook rows
@@ -22776,10 +22787,11 @@ dict keeps them, read by `get` and `entries`.
   session keeps the first stamp the reversed walk meets (`setdefault`:
   its newest). With none stamped, `_latest_in_process_session` answers.
   Else the sessions stamped with a conversation that runs beside this one
-  are set aside; and when this conversation has a hook row, the stamps of
-  the sessions not set aside that wrote at or after its first hook row
-  (in the given worktree only, when one is given) are counted, and two or
-  more set aside every stamped session. `_latest_in_process_session`
+  are set aside, which is every one of them unless `renames` names this
+  conversation; and when it does, the stamps of the sessions not set
+  aside that wrote at or after that start (in the given worktree only,
+  when one is given) are counted, and two or more, or none after a
+  resume or a fork, set aside every stamped session. `_latest_in_process_session`
   then answers over the events whose `_session_of` is not set aside (an
   event without one is kept).
 - `joined_sessions`: `harness_joined_sessions` when it names any, else
@@ -22790,7 +22802,7 @@ No pattern of `re` is involved. No reference finding.
 Fixtures: `tests/contract/gen_sessions.py` writes `sessions.jsonl` (not
 gated: every id, stamp and worktree is ASCII, every stamp carries an
 offset or reads as UTC; 61 KB). The header holds the triggers and the
-count; 56 rows are hand-built logs (each trigger, an absent, None, int,
+count; 74 rows are hand-built logs (each trigger, an absent, None, int,
 bool, float and other `str` trigger, list, dict and empty-list triggers at
 the newest and the oldest row, the session and session_id fallbacks with
 each false value, a truthy non-`str` session, the worktree match and its
@@ -22798,13 +22810,15 @@ fallback, scope toggle sequences with non-`str` scopes and kinds, harness
 stamps that are not a non-empty `str`, the scenarios of
 `bridged_session`'s docstring: a server stamped before a /clear, a /clear
 beside another window's turn in the same worktree and in another, the
-foreign join, a live other window, a /resume's first and second call, a
+foreign join, a live other window, a conversation that began on its own
+beside an earlier session's server, a resume, a fork and a clear before
+and after a call, a
 restamped session, equal instants in other offsets, a span one
 microsecond short), each with every function's answer for every harness
 session, worktree and anchor the log names plus null, empty and absent
 ones. The last row is a sweep of 5,000 logs drawn by a 64-bit LCG from
 pools of kinds, triggers (an unhashable one among them), sessions,
-session ids, harness stamps, worktrees, scopes and timestamps the row
+session ids, harness stamps, worktrees, scopes, sources and timestamps the row
 holds, each
 through `bridged_session` and `joined_sessions` (five harness sessions by
 three worktrees), `live_harness_sessions` and
@@ -22825,7 +22839,7 @@ closures that stand for them today (`hook_stop_side`'s `StopSide`
 methods `bridged_session`, `joined_sessions`, `harness_joined_sessions`
 and `_disabled_scopes_from_events`, `recall_settle::Sessions`, and the
 `latest_session` closure of `hook::emit_hook_attributions`);
-`recall_counters` reads `hook_spans` and `runs_beside`.
+`recall_counters` reads `hook_spans`, `renames` and `runs_beside`.
 
 ## The prompt recall's steps (`recall_prompt.py`)
 
@@ -23087,6 +23101,8 @@ it was the text's length).
   tested against a frozenset, so a list kind raises before the stamp is
   read. A harness stamp that names `harness_session` never tests the
   session (`or` short-circuits), so an unhashable session there answers.
+  A stamp of another id counts from `renamed_at` on, the start `renames`
+  gives this conversation in the recent events.
   `event.get("status", "committed")` keeps a present `None`, so a write
   with a null status is not committed and one with no status is. The id
   lists are `returned or memory_ids or hit_ids` with Python truthiness

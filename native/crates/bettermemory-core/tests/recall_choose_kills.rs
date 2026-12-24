@@ -19,8 +19,16 @@ fn sessions() -> BTreeSet<PyStr> {
 fn seen(events: Value, hs: Option<&str>) -> Result<Vec<String>, ChooseError> {
     let events: Vec<PyValue> = events.as_array().unwrap().iter().map(plain).collect();
     let hs = hs.map(cps);
-    ch::seen_in_log(&events, &dt(T), &dt(T), &sessions(), None, hs.as_deref())
-        .map(|s| s.iter().map(|x| common::choose::text(x)).collect())
+    ch::seen_in_log(
+        &events,
+        &dt(T),
+        &dt(T),
+        &sessions(),
+        None,
+        hs.as_deref(),
+        None,
+    )
+    .map(|s| s.iter().map(|x| common::choose::text(x)).collect())
 }
 
 const TS: &str = "2026-01-01T12:00:05.000Z";
@@ -194,8 +202,8 @@ fn a_deeply_nested_tuple_kind_is_hashable_without_recursion() {
         ])
     };
     let t = dt(T);
-    let ok = ch::seen_in_log(&[event(kind)], &t, &t, &sessions(), None, None);
+    let ok = ch::seen_in_log(&[event(kind)], &t, &t, &sessions(), None, None, None);
     assert_eq!(ok.map(|s| s.len()), Ok(0));
-    let err = ch::seen_in_log(&[event(unhashable)], &t, &t, &sessions(), None, None);
+    let err = ch::seen_in_log(&[event(unhashable)], &t, &t, &sessions(), None, None, None);
     assert_eq!(err, Err(ChooseError::TypeError));
 }

@@ -71,6 +71,11 @@ class FakeStore(Label):
     def set_busy_timeout(self, _ms: int) -> None:  # pragma: no cover - never called
         raise AssertionError("the budget is a fake")
 
+    def session_events_of_kinds(self, session: str, kinds: Any) -> list[Any]:
+        # `sessions.join_window` asks for the session's own /clear or
+        # /resume; the native build's trait answers the joined window.
+        return []
+
     def events_since(self, since: Any) -> list[str]:
         self.world.call("events_since", self, since)
         return list(self.world.w.get("window", []))

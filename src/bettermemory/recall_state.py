@@ -74,7 +74,8 @@ STATE_MAX_SESSIONS = 1_000
 # unanswered-review count. A compact or clear whose brief showed nothing
 # leaves a `segment_opened` row, as does the later read that confirms a
 # compaction (with `opened_at`), so the segment, and a compact's pending
-# signal, are read back too.
+# signal, are read back too. A resume or a fork leaves one that names the
+# segment the session was in, and opens none.
 _STATE_KINDS: tuple[str, ...] = (
     "session_brief",
     "prompt_recall",

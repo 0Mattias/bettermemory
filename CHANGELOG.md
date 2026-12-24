@@ -288,6 +288,25 @@ default behaviour moves.
 
 #### Fixed
 
+- **A new session no longer starts with what the last one saw.** A
+  session opened in a folder within an hour of another there was taken for
+  that one going on after a `/clear`. The prompt recall then held back
+  every memory the earlier session had searched, opened or saved, though
+  the new agent had seen none of them, until its first tool call; and what
+  one of two sessions side by side saved could count as seen in the other.
+  A server carries the id of the session that started it, and only a
+  `/clear`, a `/resume` or a fork gives a running conversation a new id
+  over the server it has. So only a conversation the log shows starting
+  that way is joined to a server under another id, and what that server did
+  before then stays the older conversation's. The hooks' settlements, the
+  scopes a session turned off, a capture's token and the eval's surfaces
+  section read the same join. A resume and a fork that show no brief now
+  leave a `segment_opened` row that says so, with telemetry off too; a
+  `/resume` made before this version joins again at the next one. What
+  stays: a client whose server names no session is still joined by its
+  checkout. (`sessions.py`, `recall.py`, `recall_counters.py`; natively
+  `sessions`, `recall::choose`, `recall_counters`, `events`;
+  `tests/test_harness_session.py`)
 - **A stopped `migrate v8` leaves no store to be served empty.** The
   import into a new store is two commits, the store's creation and the
   records, made at the store's own name: a run killed or out of disk

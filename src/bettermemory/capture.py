@@ -773,12 +773,12 @@ def joined_by(
     if server_session is None:
         return None
     from .audit import REAUDIT_DEDUP_WINDOW_SECONDS
-    from .sessions import joined_sessions
+    from .sessions import join_window, joined_sessions
 
-    events = list(
-        store.events_since(
-            batch.opened_at - timedelta(seconds=REAUDIT_DEDUP_WINDOW_SECONDS)
-        )
+    events = join_window(
+        store,
+        batch.session_id,
+        since=batch.opened_at - timedelta(seconds=REAUDIT_DEDUP_WINDOW_SECONDS),
     )
     joined = joined_sessions(
         events, harness_session=batch.session_id, worktree_root=batch.worktree_root

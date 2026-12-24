@@ -406,7 +406,7 @@ def _join_logs() -> list[dict[str, Any]]:
     clear = [
         _brief("h_old", 1, ["m1"], **WA),
         _open(2, "m1", harness_session="h_old", **WA),
-        _brief("h_new", 5, ["m2"], **WA),
+        _brief("h_new", 5, ["m2"], source="clear", **WA),
         _open(6, "m2", harness_session="h_old", **WA),
         _use(7, ["m2"], harness_session="h_old", **WA),
     ]
@@ -415,20 +415,46 @@ def _join_logs() -> list[dict[str, Any]]:
     # Another window's server still runs beside: its stamp stays its own.
     beside = [
         _brief("h_b", 1, ["m2"], **WB),
-        _brief("h_new", 5, ["m2"], **WA),
+        _brief("h_new", 5, ["m2"], source="clear", **WA),
         _stop("h_b", 7, **WB),
         _open(8, "m2", harness_session="h_b", **WA),
         _open(9, "m2", harness_session="h_b"),
     ]
     out.append(r("stamp running beside the bridge", beside))
     out.append(r("stamp beside, end before its last hook", beside, end=_ts(7)))
-    # A stamp whose conversation has no hook row is never beside.
+    # The same rows under a conversation that began with its own server.
+    fresh = [dict(row, source="startup") if "source" in row else row for row in clear]
+    out.append(r("startup beside an earlier session's server", fresh))
+    # A stamp whose conversation has no hook row is this window's old id
+    # after a clear, and another session's otherwise.
+    for source in ("clear", "startup"):
+        out.append(
+            r(
+                f"stamp without hooks, {source}",
+                [
+                    _brief("h_new", 1, ["m1"], source=source, **WA),
+                    _open(2, "m1", harness_session="ghost", **WA),
+                ],
+            )
+        )
+    # A resume's and a fork's segment row counts no session and no segment.
     out.append(
         r(
-            "stamp without hooks",
+            "segment rows for the join alone",
             [
-                _brief("h_new", 1, ["m1"], **WA),
-                _open(2, "m1", harness_session="ghost", **WA),
+                _brief("c1", 1, ["m1"], **WA),
+                *(
+                    {
+                        "kind": "segment_opened",
+                        "session": f"c_{source}",
+                        "segment": 2,
+                        "source": source,
+                        "rule": source,
+                        "triggered_from": "session_hook",
+                        "ts": _ts(3),
+                    }
+                    for source in ("clear", "compact", "fork", "resume")
+                ),
             ],
         )
     )

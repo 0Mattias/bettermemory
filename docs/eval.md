@@ -325,10 +325,10 @@ and carries an excerpt (the Stop's settlement included), an ignore a
 of it. A row belongs to the conversation by its `harness_session` stamp,
 by its own session for the hooks' rows, and otherwise by the worktree
 bridge: the conversation whose hook row was the latest in the row's
-worktree. A stamp naming an id whose hooks went quiet before that
-conversation's first hook row is the window's own server under the id
-it had before a /clear or /resume, and its row joins that conversation,
-as the hooks join it. Rows after a show are read up to the id's next
+worktree. When that conversation began with a /clear, a /resume or a
+fork, a stamp naming an id whose hooks went quiet before it is the
+window's own server under the id it had before, and its row joins that
+conversation, as the hooks join it. Rows after a show are read up to the id's next
 show in the same conversation, by either surface (a compact that opened
 a segment re-shows a brief's ids, a resume's brief, like that of a
 compact without its marker, shows only what its segment has not, a

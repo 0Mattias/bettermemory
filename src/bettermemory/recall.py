@@ -176,7 +176,7 @@ from .recall_state import (
     is_settlement,
     rebuild_session as rebuild_session,
 )
-from .sessions import joined_sessions
+from .sessions import RENAMING_SOURCES, joined_sessions, renames
 from .store import LOCAL, Store, TrustRow
 from .time_utils import isoformat_utc, parse_event_ts
 from .transcript import owner_words
@@ -260,7 +260,9 @@ _SUPPRESSED_NAMED = 8
 
 # SessionStart sources (Claude Code's `source` field). Anything else
 # reads as a startup.
-_SESSION_SOURCES: frozenset[str] = frozenset({"startup", "resume", "compact", "clear"})
+_SESSION_SOURCES: frozenset[str] = frozenset(
+    {"startup", "resume", "compact", "clear", "fork"}
+)
 _NEW_SEGMENT_SOURCES: frozenset[str] = frozenset({"compact", "clear"})
 
 # -- the prompt recall --------------------------------------------------------
@@ -776,7 +778,10 @@ def session_brief(
     source, the segment's number and the compact's ``marker`` or
     ``marker_absent``), so the segment, or the pending signal, is read
     back after a restart and on the in-process path, which rebuilds the
-    state from the log on every call.
+    state from the log on every call. So does a ``resume`` or a ``fork``,
+    whose row names the segment the session was in: a conversation that
+    took a new session id over the server it had is told from one that
+    started with its own by that row (`sessions.renames`).
 
     A SessionStart whose payload names a subagent (`agent_id`, ENG-150) is
     the subagent's: Claude Code raises a subagent's compaction under the
@@ -863,7 +868,7 @@ def session_brief(
         now=now,
         resolution=caller_resolution,
     )
-    if result.event_id is None and opened_by in _NEW_SEGMENT_SOURCES:
+    if result.event_id is None and opened_by in _NEW_SEGMENT_SOURCES | RENAMING_SOURCES:
         _record_segment_opened(
             store, cfg, key, origin, cwd, opened_by, view.segment, compaction
         )
@@ -956,7 +961,8 @@ def _record_segment_opened(
     # No brief carried the segment's number, or the compact's marker
     # or its absence, to the log: record them alone, or a restarted
     # daemon and the in-process path (which rebuilds on every call)
-    # would never see the clear or the compact.
+    # would never see the clear or the compact. A resume or a fork opens
+    # none, and its row is what the hooks' join reads.
     caller = origin if origin is not None else _origin.capture_caller(cwd)
     Recorder(
         store=store,
@@ -1401,6 +1407,7 @@ def _seen_in_log(
     sessions: Collection[str],
     worktree_root: str | None,
     harness_session: str | None = None,
+    renamed_at: datetime | None = None,
 ) -> set[str]:
     """The ids retrieved (a search, list or show hit), written or updated
     in the segment, from the log.
@@ -1421,9 +1428,10 @@ def _seen_in_log(
     An event stamped with a harness session (`events.HARNESS_SESSION_FIELD`)
     is this conversation's, under the own cut, when the stamp names
     `harness_session` or its session is one of `sessions` (a server whose
-    stamp predates a /clear, which the bridge joined), and never by
-    worktree. The two halves above are the bridge for events that carry
-    no stamp."""
+    stamp predates a /clear, which the bridge joined) and it came at or
+    after `renamed_at`, when this conversation took its id: what that
+    server did before is another conversation's. Never by worktree: the
+    two halves above are the bridge for events that carry no stamp."""
     seen: set[str] = set()
     for event in events:
         kind = event.get("kind")
@@ -1439,6 +1447,7 @@ def _seen_in_log(
             # `sessions` by the bridge, another window's never is.
             own = stamped == harness_session or (
                 (event.get("session") or event.get("session_id")) in sessions
+                and (renamed_at is None or stamp >= renamed_at)
             )
             if not own or stamp < own_since:
                 continue
@@ -1743,6 +1752,7 @@ def _seen_in_segment(
     sessions = {key[1]} | joined_sessions(
         recent, harness_session=key[1], worktree_root=caller.worktree_root
     )
+    renamed = renames(recent).get(key[1])
     return set(view.shown) | _seen_in_log(
         turn.store.events_of_kinds(_SEEN_KINDS, since=min(own_since, view.started_at)),
         since=view.started_at,
@@ -1750,6 +1760,7 @@ def _seen_in_segment(
         sessions=sessions,
         worktree_root=caller.worktree_root,
         harness_session=key[1],
+        renamed_at=renamed[0] if renamed is not None else None,
     )
 
 

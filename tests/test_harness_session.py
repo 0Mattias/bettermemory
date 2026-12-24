@@ -11,8 +11,13 @@ first, the 9.0.0 worktree bridge only when nothing carries it.
 
 from __future__ import annotations
 
+import time
+from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
+from functools import partial
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 import httpx2
 import pytest
@@ -20,14 +25,14 @@ import pytest
 from bettermemory import identity
 from bettermemory import shim as shim_module
 from bettermemory._daemon_client import HARNESS_SESSION_ENV, daemon_env_for
-from bettermemory.config import Config
+from bettermemory.config import BehaviorConfig, Config, TelemetryConfig
 from bettermemory.events import HARNESS_STAMPED_KINDS, Recorder
 from bettermemory.identity import (
     ENV_HARNESS_SESSION,
     HEADER_HARNESS_SESSION,
     HEADER_SESSION,
 )
-from bettermemory.recall import RecallState
+from bettermemory.recall import RecallState, session_brief
 from bettermemory.sessions import (
     bridged_session,
     event_joined,
@@ -37,7 +42,7 @@ from bettermemory.sessions import (
 from bettermemory.store import Store
 
 from .test_daemon import _auth, mcp_session, running_app
-from .test_recall_prompt import PromptWorld
+from .test_recall_prompt import BODY, PromptWorld
 
 HARNESS = "0b9e6f6a-7d0c-4a58-9b8e-harness00001"
 
@@ -310,12 +315,20 @@ def _at(kind: str, session: str, second: int, **fields: Any) -> dict[str, Any]:
     }
 
 
+def _start(session: str, second: int, source: str = "clear") -> dict[str, Any]:
+    """What a SessionStart that showed no brief leaves on the log."""
+    return _at(
+        "segment_opened", session, second, triggered_from="session_hook", source=source
+    )
+
+
 def test_a_server_stamped_before_a_clear_is_still_bridged() -> None:
     """The slice 3 verifier's repro: no hook row names the old id, and
     the server stamped with it is the one the 9.0.0 bridge found."""
     events = [
         _at("search", "sess_srv1", 0, harness_session=BEFORE_CLEAR),
         _at("show", "sess_srv1", 5, harness_session=BEFORE_CLEAR),
+        _start(AFTER_CLEAR, 6),
     ]
     assert bridged_session(events, harness_session=AFTER_CLEAR, worktree_root="/w") == (
         "sess_srv1"
@@ -331,7 +344,7 @@ def test_a_conversation_that_went_quiet_before_this_one_is_not_foreign() -> None
     events = [
         _at("turn_audited", BEFORE_CLEAR, 0, triggered_from="stop_hook"),
         _at("search", "sess_srv1", 1, harness_session=BEFORE_CLEAR),
-        _at("segment_opened", AFTER_CLEAR, 2, triggered_from="session_hook"),
+        _start(AFTER_CLEAR, 2),
         _at("show", "sess_srv1", 3, harness_session=BEFORE_CLEAR),
     ]
     assert live_harness_sessions(events, AFTER_CLEAR) == set()
@@ -343,7 +356,7 @@ def test_a_conversation_that_went_quiet_before_this_one_is_not_foreign() -> None
 def test_a_window_whose_hooks_still_run_is_foreign() -> None:
     events = [
         _at("search", "sess_mine", 0),
-        _at("segment_opened", AFTER_CLEAR, 1, triggered_from="session_hook"),
+        _start(AFTER_CLEAR, 1),
         _at("turn_audited", "other-window", 2, triggered_from="stop_hook"),
         _at("show", "sess_theirs", 3, harness_session="other-window"),
     ]
@@ -361,7 +374,7 @@ def _race() -> list[dict[str, Any]]:
         _at("search", "sess_a", 1, harness_session=BEFORE_CLEAR),
         _at("turn_audited", "window-b", 2, triggered_from="stop_hook"),
         _at("search", "sess_b", 3, harness_session="window-b"),
-        _at("turn_audited", AFTER_CLEAR, 10, triggered_from="stop_hook"),
+        _start(AFTER_CLEAR, 10),
         _at("search", "sess_a", 11, harness_session=BEFORE_CLEAR),
         _at("search", "sess_b", 12, harness_session="window-b"),
     ]
@@ -401,6 +414,46 @@ def test_an_idle_window_beside_a_clear_keeps_the_join() -> None:
     events = _race()[:-1]
     assert bridged_session(events, harness_session=AFTER_CLEAR, worktree_root="/w") == (
         "sess_a"
+    )
+
+
+def test_an_earlier_session_is_never_a_new_ones_bridge() -> None:
+    """A session that starts spawns its own server, under its own id: the
+    server of one that ended before it, or whose turn began before it and
+    goes on, is not its own, whatever the newest row is."""
+    ended = [
+        _at("turn_audited", "earlier", 0, triggered_from="stop_hook"),
+        _at("search", "sess_earlier", 1, harness_session="earlier"),
+    ]
+    assert joined_sessions(ended, harness_session=HARNESS, worktree_root="/w") == set()
+    mid_turn = [
+        *ended,
+        _at("turn_audited", HARNESS, 2, triggered_from="stop_hook"),
+        _at("write", "sess_earlier", 3, harness_session="earlier"),
+    ]
+    assert bridged_session(mid_turn, harness_session=HARNESS, worktree_root="/w") is (
+        None
+    )
+    startup = [*mid_turn, _start(HARNESS, 4, "startup")]
+    assert bridged_session(startup, harness_session=HARNESS, worktree_root="/w") is (
+        None
+    )
+
+
+@pytest.mark.parametrize("source", ["resume", "fork"])
+def test_a_resume_takes_a_server_only_once_it_has_written(source: str) -> None:
+    """A resume may be a new process beside a session that just ended, so
+    a server under another id is taken for its own only by what it writes
+    after it; a server that ended writes nothing more."""
+    events = [
+        _at("turn_audited", "earlier", 0, triggered_from="stop_hook"),
+        _at("search", "sess_earlier", 1, harness_session="earlier"),
+        _start(HARNESS, 2, source),
+    ]
+    assert joined_sessions(events, harness_session=HARNESS, worktree_root="/w") == set()
+    events.append(_at("show", "sess_earlier", 3, harness_session="earlier"))
+    assert bridged_session(events, harness_session=HARNESS, worktree_root="/w") == (
+        "sess_earlier"
     )
 
 
@@ -495,10 +548,112 @@ def test_a_retrieval_stamped_before_a_clear_holds_the_pointer_back(
         session_id="transcript-recall",
         worktree_root=str(world.worktree),
         triggered_from="session_hook",
-    ).record("segment_opened", segment=1)
+    ).record("segment_opened", segment=1, source="clear")
     Recorder(
         store=world.store, session_id="sess_srv1", worktree_root=str(world.worktree)
     ).record("show", id=memory.id, harness_session="transcript-before")
+    assert world.recall(state=RecallState()).stdout == ""
+
+
+def _server(
+    world: PromptWorld, session: str, harness: str, *, telemetry: bool = True
+) -> Callable[..., None]:
+    """Record a tool row of the server Claude Code started for `harness`."""
+    recorder = Recorder(
+        store=world.store,
+        session_id=session,
+        worktree_root=str(world.worktree),
+        enabled=telemetry,
+    )
+    return partial(recorder.record, harness_session=harness)
+
+
+def _begin(
+    world: PromptWorld,
+    source: str,
+    now: datetime | None = None,
+    *,
+    telemetry: bool = True,
+) -> None:
+    """The SessionStart hook of ``transcript-recall``, its brief off."""
+    session_brief(
+        session_id="transcript-recall",
+        source=source,
+        origin=world.caller,
+        config=Config(
+            behavior=BehaviorConfig(session_brief=False),
+            telemetry=TelemetryConfig(enabled=telemetry),
+        ),
+        store=world.store,
+        state=RecallState(),
+        now=now,
+    )
+
+
+def test_a_new_session_is_pointed_at_what_the_last_one_saw(
+    world: PromptWorld,
+) -> None:
+    """A session opened in the same folder right after another: what the
+    first searched, showed or saved, the new agent has never seen."""
+    memory = world.write()
+    first = _server(world, "sess_first", "transcript-first")
+    first("search", returned=[memory.id])
+    first("show", id=memory.id)
+    first("write", id=memory.id, status="committed")
+    _begin(world, "startup")
+    assert world.recall(state=RecallState()).ids == (memory.id,)
+
+
+def test_what_an_open_session_saves_is_news_to_the_one_beside_it(
+    world: PromptWorld,
+) -> None:
+    """Two sessions side by side in one checkout, the first in one long
+    turn that began before the second: its save is not the second's."""
+    Recorder(
+        store=world.store,
+        session_id="transcript-first",
+        worktree_root=str(world.worktree),
+        triggered_from="prompt_hook",
+    ).record("recall_held", cause="no_hits")
+    Recorder(
+        store=world.store,
+        session_id="transcript-recall",
+        worktree_root=str(world.worktree),
+        triggered_from="stop_hook",
+    ).record("turn_audited", verdict="ok")
+    memory = world.write()
+    _server(world, "sess_first", "transcript-first")(
+        "write", id=memory.id, status="committed"
+    )
+    assert world.recall(state=RecallState()).ids == (memory.id,)
+
+
+@pytest.mark.parametrize("telemetry", [True, False])
+@pytest.mark.parametrize("source", ["clear", "resume", "fork"])
+def test_a_renamed_conversation_has_seen_what_its_server_did_since(
+    world: PromptWorld, source: str, telemetry: bool
+) -> None:
+    """Claude Code gives a running conversation another id on a /clear, a
+    /resume or a fork and keeps its server: the calls after it are this
+    conversation's, the ones before it the older one's."""
+    before = world.write()
+    after = world.write(f"{BODY} after")
+    server = _server(world, "sess_srv1", "transcript-before", telemetry=telemetry)
+    server("show", id=before.id)
+    time.sleep(0.01)
+    _begin(world, source, telemetry=telemetry)
+    server("show", id=after.id)
+    assert world.recall(state=RecallState()).ids == (before.id,)
+
+
+def test_the_join_reads_a_clear_older_than_its_window(world: PromptWorld) -> None:
+    """The hooks read the last hour of the log; a clear before it still
+    says that the server under the old id is this conversation's."""
+    memory = world.write()
+    long_ago = datetime.now(timezone.utc) - timedelta(hours=5)
+    with mock.patch("bettermemory.log._utcnow_iso", return_value=long_ago.isoformat()):
+        _begin(world, "clear", long_ago)
+    _server(world, "sess_srv1", "transcript-before")("show", id=memory.id)
     assert world.recall(state=RecallState()).stdout == ""
 
 

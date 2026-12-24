@@ -271,6 +271,7 @@ def _log(case: dict[str, Any]) -> dict[str, Any]:
             sessions=set(case.get("ss", ["S"])),
             worktree_root=case.get("wt"),
             harness_session=case.get("hs"),
+            renamed_at=_dt(case["ren"]) if "ren" in case else None,
         )
         out: Any = sorted(seen)
     except TypeError as exc:
@@ -321,6 +322,18 @@ _LOG_CASES: list[dict[str, Any]] = [
     },
     {"hs": "H", "ev": [_e("search", 5, harness_session="X", session=["u"])]},
     {"ev": [_e("search", 5, harness_session="H", returned=["a"])]},
+    # a renamed conversation: another id's event of a joined session counts
+    # from the start that renamed it, its own id's from the own cut
+    {
+        "hs": "H",
+        "ren": _iso(5),
+        "ev": [
+            _e("search", 4, harness_session="X", session="S", returned=["before"]),
+            _e("search", 5, harness_session="X", session="S", returned=["at"]),
+            _e("search", 4, harness_session="H", session="S", returned=["own"]),
+            _e("search", 4, session="S", returned=["unstamped"]),
+        ],
+    },
     # a stamped event exactly at the own cut is the session's
     {
         "hs": "H",

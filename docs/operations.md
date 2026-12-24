@@ -1123,9 +1123,9 @@ claim excerpt, note, reason or quoted word, and no transcript path.
 | `search_miss` | `event_id`, `top_hits` (each hit's `id`) | `health`'s silent misses, `memory_admin(action="acknowledge_miss")` |
 | `miss_ack` | `event_id` | the same |
 | `silent_miss_cutoff` | `cutoff_ts` | the same |
-| `session_brief` | `event_id`, `ids`, `segment`, `harness`, `marker`, `marker_absent`, `checkout`, `agent_id` | a session's recall state, the episode handoff's quiet-session check |
+| `session_brief` | `event_id`, `ids`, `segment`, `source`, `harness`, `marker`, `marker_absent`, `checkout`, `agent_id` | a session's recall state, the join after a clear, a resume or a fork, the episode handoff's quiet-session check |
 | `prompt_recall` | `event_id`, `shown_ids`, `segment`, `harness`, `checkout`, `agent_id` | the same |
-| `segment_opened` | `segment`, `harness`, `marker`, `marker_absent`, `opened_at`, `brief_event_id`, `withdrawn`, `agent_id` | a session's recall state |
+| `segment_opened` | `segment`, `source`, `harness`, `marker`, `marker_absent`, `opened_at`, `brief_event_id`, `withdrawn`, `agent_id` | a session's recall state, the join after a clear, a resume or a fork |
 | `review_unanswered` | `root_ids`, `harness` | a session's recall state |
 | `review_issued` | `review_id`, `parent_review_id`, `related`, `roster`, `door`, `record`, `subject` | review chains |
 | `scope_disable`, `scope_enable` | `scope` | the scopes a session turned off |
