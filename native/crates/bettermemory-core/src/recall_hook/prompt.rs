@@ -152,14 +152,14 @@ impl SettleStore for Reads<'_> {
     fn load_one(&mut self, id: &[u32]) -> Result<PyStr, LoadFailure> {
         match record_reads::load_one(self.conn, id) {
             Ok(m) => Ok(m.fields.body),
-            Err(record_reads::ReadError::Raised { class, .. }) if class == "TombstonedError" => {
-                Err(LoadFailure::Tombstoned)
-            }
-            Err(record_reads::ReadError::Raised { class, .. })
-                if class == "MemoryNotFoundError" =>
-            {
-                Err(LoadFailure::NotFound)
-            }
+            Err(record_reads::ReadError::Raised {
+                class: "TombstonedError",
+                ..
+            }) => Err(LoadFailure::Tombstoned),
+            Err(record_reads::ReadError::Raised {
+                class: "MemoryNotFoundError",
+                ..
+            }) => Err(LoadFailure::NotFound),
             Err(e) => {
                 self.slot.keep(debug("OperationalError", &e));
                 Err(LoadFailure::NotFound)
@@ -1273,7 +1273,7 @@ pub fn rest(
 
 type Shadow = PromptTurn<(), AdmissionHandle, Resolution, CapturedOrigin>;
 
-fn hold_shadow<'p, R: crate::recall_settle::Recorder>(
+fn hold_shadow<R: crate::recall_settle::Recorder>(
     shadow: &Shadow,
     report: &MissReport,
     segment: i64,
@@ -1282,7 +1282,6 @@ fn hold_shadow<'p, R: crate::recall_settle::Recorder>(
     held: &[Held],
     make_recorder: &dyn Fn(&RecorderSpec<'_>) -> R,
 ) -> Result<(), PyException> {
-    let _: Option<&'p ()> = None;
     let mut gate = Gate { origins };
     let mut mint_text = mint;
     record_hold(
