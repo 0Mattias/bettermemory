@@ -309,7 +309,10 @@ pub fn later() -> DateTime {
 /// The arguments the Stop route builds for `call`.
 pub fn args_of(call: &Value, root: &str) -> AuditArgs {
     AuditArgs {
-        transcript_path: cps(&format!("{root}/{}.jsonl", call["transcript"].as_str().unwrap())),
+        transcript_path: cps(&format!(
+            "{root}/{}.jsonl",
+            call["transcript"].as_str().unwrap()
+        )),
         session_id: text_of(call, "session_id").unwrap(),
         cwd: Some(cps(&format!("{root}/{}", call["cwd"].as_str().unwrap()))),
         dry_run: call.get("dry_run") == Some(&Value::Bool(true)),

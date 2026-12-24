@@ -16,7 +16,9 @@ mod hook_recall_support;
 
 use bettermemory_core::recall_state::RecallState;
 use common::{assert_count, jsonl};
-use hook_audit_support::{args_of, hook_lines, later, record_event, run_call, seed, transcript, Names};
+use hook_audit_support::{
+    args_of, hook_lines, later, record_event, run_call, seed, transcript, Names,
+};
 use hook_recall_support::{open, World};
 use serde_json::{json, Value};
 

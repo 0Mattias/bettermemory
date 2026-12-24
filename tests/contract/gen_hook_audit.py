@@ -249,7 +249,9 @@ class _Names:
     def back(self, value: Any) -> Any:
         """A field's ``<ulid:N>`` as the id it names."""
         if isinstance(value, str):
-            return re.sub(r"<ulid:(\d+)>", lambda m: self.seen[int(m.group(1)) - 1], value)
+            return re.sub(
+                r"<ulid:(\d+)>", lambda m: self.seen[int(m.group(1)) - 1], value
+            )
         if isinstance(value, list):
             return [self.back(v) for v in value]
         return value
@@ -352,11 +354,13 @@ def _case(case: dict[str, Any]) -> dict[str, Any]:
         store = Store.create(w.memory_dir / "store", keys_dir=w.keys_dir)
         kept = identity._CURRENT.set(None)
         logs = _Logs()
-        loggers = [logging.getLogger(n) for n in ("bettermemory.hook", "bettermemory.recall")]
+        loggers = [
+            logging.getLogger(n) for n in ("bettermemory.hook", "bettermemory.recall")
+        ]
         for logger in loggers:
             logger.addHandler(logs)
         names = _Names(w.root)
-        saved = (hook.utcnow, hook._utcnow)
+        saved = (vars(hook)["utcnow"], hook._utcnow)
 
         def later() -> datetime:
             return datetime.now(timezone.utc) + timedelta(seconds=_LATER)
@@ -378,7 +382,7 @@ def _case(case: dict[str, Any]) -> dict[str, Any]:
             for name, rows in case.get("transcripts", {}).items():
                 _transcript(w.root / f"{name}.jsonl", rows, wall)
             os.chdir(w.root / "alpha")
-            hook.utcnow = later  # type: ignore[assignment]
+            vars(hook)["utcnow"] = later
             hook._utcnow = later
             state = RecallState()
             calls = []
@@ -387,7 +391,7 @@ def _case(case: dict[str, Any]) -> dict[str, Any]:
                     state = RecallState()
                 calls.append(_run(w, store, cfg, state, names, c))
         finally:
-            hook.utcnow, hook._utcnow = saved  # type: ignore[assignment]
+            vars(hook)["utcnow"], hook._utcnow = saved
             for logger in loggers:
                 logger.removeHandler(logs)
             store.close()
