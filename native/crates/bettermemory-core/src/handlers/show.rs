@@ -36,7 +36,9 @@ use crate::response_trust::{
 };
 use crate::response_write::{actor_to_dict, origin_to_dict, UnicodeEncodeError};
 use crate::session::{Effects, SessionState};
-use crate::standing::{answers, asking, held_ids, question, ReadError, StandingStore};
+use crate::standing::{
+    answers, asking, held_ids, out_of_force, question, ReadError, StandingStore,
+};
 use crate::store::exception::StoreException;
 use crate::store::provenance::TrustRow;
 use crate::unicode::cps;
@@ -343,6 +345,24 @@ pub fn held_hint(id: &[u32]) -> PyValue {
     PyValue::Str(hint)
 }
 
+/// The `held_hint` of a fact whose replacement was removed:
+/// `standing.UNCOVERED_HINT` and `standing.settling_calls` of its id.
+pub fn uncovered_hint(id: &[u32]) -> PyValue {
+    let mut hint = cps(concat!(
+        "The memory that replaced this one was removed. ",
+        "That does not make it true again: it is out of force, so no brief ",
+        "delivers it and a search marks it `held`. Do not state it as current. ",
+        "If the user wants it forgotten too: memory_remove(id=\""
+    ));
+    hint.extend_from_slice(id);
+    hint.extend(cps(
+        "\"). If the user says it holds again: memory_update(id=\"",
+    ));
+    hint.extend_from_slice(id);
+    hint.extend(cps("\", standing=<0 to 1>)."));
+    PyValue::Str(hint)
+}
+
 /// The body of `memory_show` inside its budget scope.
 fn show<S, O, C, P, X>(
     scope: &mut Scope,
@@ -508,10 +528,16 @@ where
             set(&mut row, "standing_question", question(&f.id));
         }
     }
-    let held = held_ids(store, Some(&ids), tau_set).map_err(ShowError::Standing)?;
-    if !held.is_empty() {
+    let out = out_of_force(store, Some(&ids), tau_set).map_err(ShowError::Standing)?;
+    if !out.is_empty() {
         set(&mut row, "held", PyValue::Bool(true));
-        set(&mut row, "held_hint", held_hint(&f.id));
+        let held = held_ids(store, Some(&ids), tau_set).map_err(ShowError::Standing)?;
+        let hint = if held.is_empty() {
+            uncovered_hint(&f.id)
+        } else {
+            held_hint(&f.id)
+        };
+        set(&mut row, "held_hint", hint);
     }
     // `_apply_objection`.
     let excluded = state.lock().disabled_scopes.clone();

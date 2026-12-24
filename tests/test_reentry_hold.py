@@ -322,12 +322,14 @@ def test_a_held_extender_is_not_named(h: Harness) -> None:
     assert in_force(h.store, [older], EVERY_RECORD)[older].extended_by is None
 
 
-def test_a_memory_that_is_not_standing_comes_back_in_force(h: Harness) -> None:
+def test_a_memory_that_is_not_standing_is_not_held_for_a_roster(h: Harness) -> None:
+    """It is out of force for another reason, that its replacement was
+    removed (`test_uncovered_facts`), and no roster is asked to read it."""
     plan = h.seed(PLAN)
     h.store.tombstone(_supersede(h, plan), "it was wrong")
     assert plan in h.store.returned_rows()
-    forced = in_force(h.store, [plan], EVERY_RECORD)[plan]
-    assert not forced.history and not forced.held
+    assert standing.held_ids(h.store) == set()
+    assert in_force(h.store, [plan], EVERY_RECORD)[plan].held
 
 
 async def test_with_no_other_ruling_in_force_its_answer_releases_it(

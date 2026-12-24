@@ -865,11 +865,12 @@ def _attach_hit_relations(
         )
         for row in out:
             row["_contradicted_by"] = contradicted.get(row["id"], [])
-        # A standing hit held out of force (ENG-200) is flagged, so a
-        # search is not read as putting it back in force.
-        from ..standing import held_ids
+        # A hit held out of force (a standing record no roster has read,
+        # ENG-200, or a fact whose replacement was removed) is flagged, so
+        # a search is not read as putting it back in force.
+        from ..standing import out_of_force
 
-        held = held_ids(deps.store, [str(row["id"]) for row in out])
+        held = out_of_force(deps.store, [str(row["id"]) for row in out])
         for row in out:
             if row["id"] in held:
                 row["held"] = True

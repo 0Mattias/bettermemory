@@ -311,10 +311,12 @@ async def memory_update(
     response = deps.responses.committed(updated, **extras)
     response.update(_words_written(deps, held, roster))
     # A supersedes link this edit dropped may bring a standing memory back
-    # into force, held until it is read (ENG-200).
+    # into force, held until it is read (ENG-200). A plain fact is in force
+    # again at once: dropping the link says that it holds.
+    dropped = _dropped_supersedes(existing, updated)
+    _standing.bring_back(deps.store, dropped)
     return _standing_review.with_held(
-        response,
-        _standing_review.held_reply(deps, _dropped_supersedes(existing, updated)),
+        response, _standing_review.held_reply(deps, dropped)
     )
 
 

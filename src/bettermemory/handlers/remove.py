@@ -9,7 +9,7 @@ from ..control_tokens import refuse_control_tokens
 from ..credentials import find_credential_markers, secret_spans
 from . import _guard
 from . import standing_review as _standing_review
-from ._shared import Context, _advance_turn
+from ._shared import Context, _advance_turn, caller_anchoring
 
 if TYPE_CHECKING:
     from .._handlers import ToolHandlers
@@ -132,12 +132,7 @@ async def memory_remove(
         )
     else:
         deps.recorder.record("remove", id=id, reason=reason)
-    # A standing memory this one replaced comes back into force, held
-    # until it is read against the standing roster (ENG-200).
-    held = _standing.held_by_removal(deps.store, [id])
-    return _standing_review.with_held(
-        {"removed": id}, _standing_review.held_reply(deps, held)
-    )
+    return _with_brought_back(deps, id, {"removed": id})
 
 
 def _forget(
@@ -158,8 +153,38 @@ def _forget(
     reply: dict[str, Any] = {"removed": id, "forgotten": True, "note": FOR_GOOD}
     if not done.cleared:
         reply["pending"] = PENDING_CLEAR
-    held = _standing.held_by_removal(deps.store, [id])
-    return _standing_review.with_held(reply, _standing_review.held_reply(deps, held))
+    return _with_brought_back(deps, id, reply)
+
+
+def _with_brought_back(
+    deps: ToolHandlers, id: str, reply: dict[str, Any]
+) -> dict[str, Any]:
+    """`reply` with the memories the removed one had replaced, none of which
+    is in force again by the removal alone: ``held``, the standing ones,
+    until each is read against the standing roster (ENG-200), and
+    ``uncovered``, the plain facts, until the user says one holds again."""
+    from ..admission import Admission
+    from ..membership import REVIEW_STRATA
+
+    back = _standing.brought_back(deps.store, [id])
+    out = _standing_review.with_held(reply, _standing_review.held_reply(deps, back))
+    found = _standing.uncovered_ids(deps.store, back)
+    if not found:
+        return out
+    ids = [i for i in back if i in found]
+    _, caller = caller_anchoring(deps.store, deps.config)
+    out["uncovered"] = _standing.refusal_rows(
+        deps.store, ids, Admission.of(REVIEW_STRATA, caller)
+    )
+    hint = _UNCOVERED_LEAD + _standing.UNCOVERED_HINT + _standing.settling_calls(ids)
+    out["hint"] = f"{out['hint']} {hint}" if out.get("hint") else hint
+    return out
+
+
+#: What leads the hint on the memories under ``uncovered``.
+_UNCOVERED_LEAD = (
+    "Each memory under `uncovered` was replaced by the one this call removed. "
+)
 
 
 #: What every reply to a forget says: the call that sets a memory aside

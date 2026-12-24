@@ -36,7 +36,7 @@ from typing import TYPE_CHECKING, Any
 
 from .identity import actor_matches
 from .models import Memory, snippet_for
-from .standing import held_by_removal, held_lines
+from .standing import bring_back_undone, held_by_removal, held_lines
 
 if TYPE_CHECKING:
     from .store import Store
@@ -293,7 +293,9 @@ def apply_rollback(
             )
         )
     report.committed = True
-    report.held = held_by_removal(store, [a.memory_id for a in report.actions_taken])
+    undone = [a.memory_id for a in report.actions_taken]
+    bring_back_undone(store, undone)
+    report.held = held_by_removal(store, undone)
     return report
 
 

@@ -45,6 +45,15 @@ only on the user's words, as it was before it was replaced. Its own
 memory_update reads it against the roster (`makes_standing`) and the
 commit releases it.
 
+A plain fact that came back because the memory that replaced it was
+removed is uncovered, and out of force too (`out_of_force`): the store
+was told that its value no longer held, and the removal does not say that
+it holds again. The marks and the switch are the same; the guard has no
+part in it. `memory_remove` names it, and any `memory_update` of
+it puts it back in force. A door that means the older value back (a
+dropped link, a capture undo, a rollback) puts it back itself
+(`bring_back`, `bring_back_undone`).
+
 `TAU_STANDING` is the tau round's (RS-F7 phase 2): the ENG-7 judges
 answered the question blind on a stratified seeded draw of stored
 records, and the threshold is the one on the 0.05 grid whose answers
@@ -66,6 +75,7 @@ from .in_force import in_force
 from .models import Category, LinkType, snippet_window
 from .review import RELATED_CAP, RELATED_TEXT_CHARS, STANDING_STATEMENT, current_tau
 from .store import NotFoundError, StandingAnswer, body_sha256
+from .store_returned import replaced_by
 
 if TYPE_CHECKING:
     from .admission import RecordView
@@ -79,6 +89,7 @@ __all__ = [
     "SOURCE_UPDATE",
     "STANDING_STATEMENT",
     "TAU_STANDING",
+    "UNCOVERED_HINT",
     "Backlog",
     "answer_of",
     "answered_by",
@@ -87,6 +98,9 @@ __all__ = [
     "backlog",
     "backlog_line",
     "batch_hint",
+    "bring_back",
+    "bring_back_undone",
+    "brought_back",
     "check_probability",
     "guarded_ids",
     "held_by_removal",
@@ -95,10 +109,13 @@ __all__ = [
     "held_lines",
     "is_standing",
     "makes_standing",
+    "out_of_force",
     "question",
     "record_text",
     "refusal_rows",
+    "settling_calls",
     "standing_ids",
+    "uncovered_ids",
 ]
 
 #: The standing threshold, inclusive, measured by the tau round on 100
@@ -313,6 +330,92 @@ def held_ids(store: Store, ids: Sequence[str] | None = None) -> set[str]:
         for row in store.standing_rows(list(marked))
         if is_standing(row["category"], _current(store, row))
     }
+
+
+def _marks(store: Store, ids: Sequence[str] | None) -> list[tuple[str, str, bool]]:
+    """The marked records (of `ids`, when given): each with the record
+    whose change brought it back, and whether it is standing."""
+    marks = store.returned_rows(ids)
+    if not marks:
+        return []
+    return [
+        (
+            row["id"],
+            marks[row["id"]]["via"],
+            is_standing(row["category"], _current(store, row)),
+        )
+        for row in store.standing_rows(list(marks))
+    ]
+
+
+def out_of_force(store: Store, ids: Sequence[str] | None = None) -> set[str]:
+    """The records (of `ids`, when given) that no active record supersedes
+    and no surface delivers as current: the held standing ones (`held_ids`)
+    and the uncovered facts, the plain ones that came back because the
+    memory that replaced them was removed. A record brought back by its own
+    restore names itself, and one brought back by a dropped link names a
+    record still active, so neither is uncovered. A restore of the removed
+    record supersedes them again, which drops their marks
+    (`store_returned.settle`). Nothing is with the review off."""
+    if not asking():
+        return set()
+    marks = _marks(store, ids)
+    held = {i for i, _, stands in marks if stands}
+    plain = {i: via for i, via, stands in marks if not stands and via != i}
+    if not plain:
+        return held
+    sources = store.standing_rows(list(dict.fromkeys(plain.values())))
+    active = {row["id"] for row in sources}
+    return held | {i for i, via in plain.items() if via not in active}
+
+
+#: What a reply says of an uncovered fact (`out_of_force`), after the words
+#: that say its replacement was removed and ahead of `settling_calls`.
+UNCOVERED_HINT = (
+    "That does not make it true again: it is out of force, so no brief "
+    "delivers it and a search marks it `held`. Do not state it as current. "
+)
+
+
+def settling_calls(ids: Sequence[str]) -> str:
+    """The calls that settle each uncovered fact of `ids`."""
+    drop = ", ".join(f'memory_remove(id="{i}")' for i in ids)
+    keep = ", ".join(f'memory_update(id="{i}", standing=<0 to 1>)' for i in ids)
+    return (
+        f"If the user wants it forgotten too: {drop}. "
+        f"If the user says it holds again: {keep}."
+    )
+
+
+def uncovered_ids(store: Store, ids: Sequence[str] | None = None) -> set[str]:
+    """The uncovered facts (of `ids`, when given) of `out_of_force`."""
+    return out_of_force(store, ids) - held_ids(store, ids)
+
+
+def brought_back(store: Store, removed: Sequence[str]) -> list[str]:
+    """The records the removal of `removed` left with no active record
+    superseding them, by id. Read from the marks: a forgotten record leaves
+    no tombstone whose links could be read."""
+    gone = set(removed)
+    return sorted(i for i, row in store.returned_rows().items() if row["via"] in gone)
+
+
+def bring_back(store: Store, ids: Sequence[str]) -> None:
+    """Put the plain facts of `ids` back in force: drop their marks. A
+    standing one keeps its mark until a roster reads it."""
+    for record_id, _, stands in _marks(store, ids):
+        if not stands:
+            store.release_returned(record_id)
+
+
+def bring_back_undone(store: Store, removed: Sequence[str]) -> None:
+    """`bring_back` for an undo of the writes `removed`: what they replaced
+    holds as it did before them. Not where an active record replaced the
+    removed one in turn (the middle of a chain): what stood before the
+    removed one is older than the value now in force, so it stays out."""
+    back = store.returned_rows(brought_back(store, removed))
+    later = {i for i in {row["via"] for row in back.values()} if replaced_by(store, i)}
+    bring_back(store, [i for i, row in back.items() if row["via"] not in later])
 
 
 def standing_ids(

@@ -73,6 +73,7 @@ __all__ = [
     "ensure_backfilled",
     "linking_sources",
     "missing_links",
+    "replaced_by",
     "returned_rows",
     "settle",
 ]
@@ -212,9 +213,12 @@ def settle(
     return puts, deletes
 
 
-def linking_sources(conn: sqlite3.Connection, record_id: str) -> list[str]:
-    """The active records, other than `record_id`, whose stored links name
-    it, oldest id first: the rows the restore puts back (`relink`)."""
+def linking_sources(
+    conn: sqlite3.Connection, record_id: str, link_type: str | None = None
+) -> list[str]:
+    """The active records, other than `record_id`, whose stored links (of
+    `link_type`, when given) name it, oldest id first: the rows the restore
+    puts back (`relink`)."""
     out: list[str] = []
     for row in conn.execute(
         "SELECT id, links_json FROM memories WHERE id != ? AND links_json LIKE ? "
@@ -226,11 +230,19 @@ def linking_sources(conn: sqlite3.Connection, record_id: str) -> list[str]:
         except (TypeError, ValueError):
             continue
         if any(
-            isinstance(link, Mapping) and link.get("target_id") == record_id
+            isinstance(link, Mapping)
+            and link.get("target_id") == record_id
+            and link_type in (None, link.get("type"))
             for link in links
         ):
             out.append(str(row[0]))
     return out
+
+
+def replaced_by(store: Store, record_id: str) -> list[str]:
+    """The active records whose stored links supersede `record_id`, active
+    or removed: the index holds no row into a removed one."""
+    return linking_sources(store._conn, record_id, _SUPERSEDES)
 
 
 def missing_links(conn: sqlite3.Connection) -> dict[str, str]:

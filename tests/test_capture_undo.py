@@ -14,6 +14,8 @@ from typing import Any
 import pytest
 
 from bettermemory import capture, capture_review
+from bettermemory.admission import EVERY_RECORD
+from bettermemory.in_force import in_force
 from bettermemory.log import CAPTURE_UNDO, LogRow
 from bettermemory.mirror import MIRROR_MARKER, write_mirror
 from bettermemory.mirror_format import TOMBSTONE_DIR
@@ -51,6 +53,30 @@ async def _captured(world: World) -> tuple[capture.Batch, list[str]]:
         transcript_bytes=100_000,
     )
     return batch, ids
+
+
+async def test_undo_puts_back_in_force_what_a_member_replaced(world: World) -> None:
+    """An undo takes the capture's write back, so the fact it replaced
+    holds as before; `memory_remove` of the same write leaves it out of
+    force (`test_uncovered_facts`)."""
+    old = world.store.write(
+        content="The bettermemory daemon listens on port 7396.", scopes=["tools"]
+    ).id
+    batch = world.open()
+    new = await world.capture_write(batch, BODIES[0], supersedes=[old])
+    assert new["status"] == "committed", new
+    capture.close_batch(
+        world.store,
+        batch,
+        outcome=capture.OUTCOME_SETTLED,
+        watermark=100_000,
+        transcript_bytes=100_000,
+    )
+    assert in_force(world.store, [old], EVERY_RECORD)[old].id == new["id"]
+    plan = capture_review.plan_undo(world.store, batch.batch)
+    assert capture_review.apply_undo(world.store, plan).committed
+    found = in_force(world.store, [old], EVERY_RECORD)[old]
+    assert (found.id, found.held) == (old, False)
 
 
 async def test_undo_tombstones_and_restore_reverses_it(
