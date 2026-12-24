@@ -343,6 +343,57 @@ fn a_device_that_was_away_undoes_no_later_removal() {
 }
 
 /// A removed text never stands against one that is not, so there is one way.
+/// C holds the attic as a copy that heard less than C knows, D stands at it as
+/// an earlier removal or restore left it. The copy hears the last one, and not
+/// what D says.
+fn a_copy_hears_the_last(name: &str, last_removed: bool) {
+    each(name, (4, FEW), |d| {
+        d[A].write(1, ATTIC);
+        d[B].write(1, CELLAR);
+        if last_removed {
+            d[A].removes(&m(1));
+            sync(d, A, C);
+            d[A].restores(&m(1));
+            sync(d, A, D);
+            d[A].removes(&m(1));
+            sync(d, B, C);
+            // The next version says this restore and the edit at once.
+            d[A].store
+                .restore(&mut provider(), &m(1), None, Relink::default())
+                .expect("restored");
+        } else {
+            sync(d, A, C);
+            d[A].removes(&m(1));
+            sync(d, A, D);
+            d[A].restores(&m(1));
+            sync(d, B, C);
+            if d[C].stands_at(&m(1), ATTIC) {
+                return None;
+            }
+        }
+        d[A].write(1, SHELF);
+        sync(d, A, C);
+        let attic = |mut of: Vec<String>| {
+            of.retain(|body| body.starts_with(ATTIC));
+            of
+        };
+        let before = attic(d[C].bodies());
+        sync(d, C, D);
+        assert_eq!(attic(d[C].bodies()), before);
+        Some((attic(settled(d)), before))
+    });
+}
+
+#[test]
+fn an_old_removal_does_not_reach_a_copy_that_heard_less() {
+    a_copy_hears_the_last("less-removed", false);
+}
+
+#[test]
+fn an_old_restore_does_not_reach_a_copy_that_heard_less() {
+    a_copy_hears_the_last("less-restored", true);
+}
+
 #[test]
 fn a_restore_reaches_the_removed_copy_of_its_text() {
     each("removed-copy", (3, FEW), |d| {

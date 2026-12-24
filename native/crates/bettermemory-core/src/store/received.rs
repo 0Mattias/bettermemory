@@ -1022,9 +1022,8 @@ fn label_of(tx: &Transaction<'_>, ours: &Ours) -> Result<String, Stop> {
 enum Came<'a> {
     /// As another device sent it.
     Sent(&'a PyValue),
-    /// What a copy of it would be now, that a held one is settled with
-    /// ([`copies_now`]).
-    Copy(Box<Theirs>),
+    /// What a copy of it would be now, that a held one is settled with.
+    Copy(Box<Now>),
 }
 
 /// Each memory that changed, with its versions that are new here.
@@ -1036,7 +1035,14 @@ struct Taken {
     /// Its versions that are new here.
     new: BTreeSet<String>,
     /// The held copies of a text of it, as each would be made now.
-    copies: Vec<Theirs>,
+    copies: Vec<Now>,
+}
+
+/// A copy as it would be made now ([`copies_now`]), and the last that is
+/// known to have been done to its text ([`Split::last`]).
+struct Now {
+    copy: Theirs,
+    last: u32,
 }
 
 /// What became of the memory `id`, which `came`. The salt of a text is kept
@@ -1053,7 +1059,7 @@ fn take(
     let session = terms.session;
     let sent = match came {
         Came::Sent(sent) => sent,
-        Came::Copy(theirs) => return take_copy(tx, key, id, *theirs, brake, session),
+        Came::Copy(now) => return take_copy(tx, key, id, *now, brake, session),
     };
     let Some(theirs) = read(tx, devices, id, sent, terms, brake, losses)? else {
         return Ok(Taken {
@@ -1101,16 +1107,23 @@ fn take_copy(
     tx: &mut Transaction<'_>,
     key: &DeviceKey,
     id: &str,
-    now: Theirs,
+    now: Now,
     brake: &mut Brake,
     session: Option<&str>,
 ) -> Result<Taken, Stop> {
+    let Now { copy: now, last } = now;
     let Some(ours) = ours(tx, key, id, session)? else {
         return Err(refused("no copy of it is held"));
     };
     let (history, made) = (ours.rows.history(), now.rows.history());
-    if is_later(id, (made, &now.outside), (history, &ours.held.outside)) {
-        return join(tx, key, id, (ours, now), brake, session);
+    if is_later(
+        id,
+        (made, last, &now.outside),
+        (history, &ours.held.outside),
+    ) {
+        let mut taken = join(tx, key, id, (ours, now), brake, session)?;
+        taken.new.extend(do_last(tx, key, id, last, session)?);
+        return Ok(taken);
     }
     // An edit made here got its version just now, so the copy moved on.
     let was = ours
@@ -1193,7 +1206,9 @@ fn join(
         let kept = |id: &str| Ok::<_, Stop>(is_held(conn, id)? || is_forgotten(conn, id)?);
         for copy in split.copies(kept)? {
             let of = (split.text, &copy);
-            copies.push(split_off(tx, key, of, &ours, &theirs, session)?);
+            let id = split_off(tx, key, of, &ours, &theirs, session)?;
+            do_last(tx, key, &id, split.last(), session)?;
+            copies.push(id);
         }
         now = copies_now(tx, key, (split, &copies), (&ours, &theirs), brake)?;
         if copies.is_empty() {
@@ -1253,6 +1268,50 @@ fn join(
     })
 }
 
+/// Remove the copy `id` or take it back, where that was done last to its text,
+/// the `last`th time, and it does not say so. The version made for that.
+fn do_last(
+    tx: &mut Transaction<'_>,
+    key: &DeviceKey,
+    id: &str,
+    last: u32,
+    session: Option<&str>,
+) -> Result<Option<String>, Stop> {
+    let Some(old) = held(tx.connection(), id)? else {
+        return Ok(None);
+    };
+    let old = old.map_err(|why| refused(format!("this device's own versions of it: {why}")))?;
+    let known = old.kept.as_ref().map(|kept| kept.rows.history().changes());
+    let is_removed = last % 2 == 1;
+    if old.record.is_removed() == is_removed || known.is_none_or(|known| known >= last) {
+        return Ok(None);
+    }
+    let record = match old.record.clone() {
+        Record::Active(memory) => removed_now(tx, memory)?,
+        Record::Removed(dead, links) => Record::Active(Memory {
+            fields: dead.fields,
+            links,
+            corroborations: "0".to_owned(),
+            last_corroborated: None,
+        }),
+    };
+    let (outside, was) = (old.outside.as_ref(), Some(&old.record));
+    write(tx, id, record, outside, was, SYNCED, session)?;
+    let made = ours(tx, key, id, session)?;
+    Ok(made.map(|made| made.rows.history().head().to_owned()))
+}
+
+/// `memory` as this device removes it for another one.
+fn removed_now(tx: &mut Transaction<'_>, memory: Memory) -> Result<Record, Stop> {
+    let dead = Tombstone {
+        fields: memory.fields,
+        removed: tx.wall_now()?,
+        removed_reason: unicode::cps(REMOVED),
+        removed_session: None,
+    };
+    Ok(Record::Removed(dead, memory.links))
+}
+
 /// Say of the memory `id` what neither device does ([`Restate`]). The
 /// version that says it.
 fn restate(
@@ -1268,15 +1327,7 @@ fn restate(
     };
     let old = old.map_err(|why| refused(format!("this device's own versions of it: {why}")))?;
     let record = match old.record.clone() {
-        Record::Active(memory) if restate.removed => {
-            let dead = Tombstone {
-                fields: memory.fields,
-                removed: tx.wall_now()?,
-                removed_reason: unicode::cps(REMOVED),
-                removed_session: None,
-            };
-            Record::Removed(dead, memory.links)
-        }
+        Record::Active(memory) if restate.removed => removed_now(tx, memory)?,
         record => record,
     };
     let outside = match restate.outside {
@@ -1301,10 +1352,10 @@ fn restate(
 /// text than the one that is held? Not where that says another text by now.
 fn is_later(
     id: &str,
-    (made, now): (&History, &Option<Outside>),
+    (made, last, now): (&History, u32, &Option<Outside>),
     (history, outside): (&History, &Option<Outside>),
 ) -> bool {
-    let is_more = made.changes() > history.changes() || (now.is_some() && outside.is_none());
+    let is_more = last > history.changes() || (now.is_some() && outside.is_none());
     is_more && history.text_id(history.head()) == id && !history.holds(made.head())
 }
 
@@ -1318,7 +1369,7 @@ fn copies_now(
     (split, made): (&Split, &[String]),
     (ours, theirs): (&Ours, &Theirs),
     brake: &mut Brake,
-) -> Result<Vec<Theirs>, Stop> {
+) -> Result<Vec<Now>, Stop> {
     let (record, outside, rows, salt, content) = match split.text {
         Whose::Ours => {
             let said = ours.rows.history().said_by(ours.rows.history().head());
@@ -1354,7 +1405,7 @@ fn copies_now(
         }
         read_versions(tx.connection(), brake, id, 0)?;
         if let Some(Ok(held)) = held(tx.connection(), id)? {
-            let now = (&copy, outside);
+            let now = (&copy, split.last(), outside);
             let kept = held.kept.as_ref().map(|kept| kept.rows.history());
             if kept.is_some_and(|kept| !is_later(id, now, (kept, &held.outside))) {
                 continue;
@@ -1363,13 +1414,15 @@ fn copies_now(
         let Ok(rows) = rows.split_off(&copy, key) else {
             continue;
         };
-        out.push(Theirs {
+        let copy = Theirs {
             record: renamed(record.clone(), id),
             outside: outside.clone(),
             rows,
             salt,
             content: content.clone(),
-        });
+        };
+        let last = split.last();
+        out.push(Now { copy, last });
     }
     Ok(out)
 }
@@ -1558,17 +1611,20 @@ fn take_all(
     let came = (id, Came::Sent(sent));
     let taken = take_one(tx, devices, key, came, terms, brake, (seen, &mut losses))?;
     let mut news = vec![(id.to_owned(), taken.new)];
+    let mut tried = 0;
     for copy in taken.copies {
-        // Its own is one of them. One that was not settled is not.
-        if news.len() > MOST_COPIES {
+        // Its own is one of them. One that was not settled is not, and costs
+        // a try all the same.
+        if news.len() > MOST_COPIES || tried == 2 * MOST_COPIES {
             break;
         }
-        let made = copy.rows.history();
+        let made = copy.copy.rows.history();
         let id = made.memory_id().to_owned();
         let is_named = |(_, new): &(String, BTreeSet<String>)| new.contains(made.head());
         if news.iter().any(is_named) {
             continue;
         }
+        tried += 1;
         let mut more = Losses::default();
         let done = tx.scope(|tx| {
             let came = (id.as_str(), Came::Copy(Box::new(copy)));

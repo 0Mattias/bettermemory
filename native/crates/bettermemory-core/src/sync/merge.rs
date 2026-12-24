@@ -63,6 +63,8 @@ pub struct Split {
     /// The version that said it, and how often it was removed or restored.
     said: String,
     changes: u32,
+    /// Is it otherwise than after the last change that is known of it?
+    is_old: bool,
     /// The memories a copy of it came from.
     from: Vec<String>,
     /// The edits that said it, one at least.
@@ -100,6 +102,13 @@ impl Split {
         let mut from = self.from.clone();
         from.retain(|origin| origin != id);
         History::split(id, &self.said, self.changes, from)
+    }
+
+    /// How often the text was removed or restored, by all that is known. Where
+    /// the history of the [`Split::copy`] says one less, whoever makes or
+    /// settles the copy does that last change to it, in a version of its own.
+    pub fn last(&self) -> u32 {
+        self.changes + u32::from(self.is_old)
     }
 
     /// The copies that may be held.
@@ -191,20 +200,18 @@ pub fn merge(
         let said = loser.history.said_by(head);
         // The device that said it can have heard of less than is known now.
         // Where this side stands otherwise than after the last change that is
-        // known, what it says is as old as its own number: a copy that heard
-        // of more is not to follow it.
+        // known, the copy starts as it stands, and that change is made to it
+        // ([`Split::last`]).
         let known = of.changes(head);
-        let changes = if (known % 2 == 1) == loser.removed {
-            known
-        } else {
-            loser.history.version(said).map_or(0, |v| v.changes)
-        };
+        let is_old = (known % 2 == 1) != loser.removed;
+        let changes = known.saturating_sub(u32::from(is_old));
         let is_removed = u32::from(loser.removed);
         (!lost.is_empty()).then(|| Split {
             text,
             said: said.to_owned(),
             // A higher one is as good as the most, and must stop no split.
             changes: changes.clamp(is_removed, MOST_CHANGES + is_removed),
+            is_old,
             from,
             lost,
         })

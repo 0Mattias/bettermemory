@@ -69,6 +69,18 @@ struct Stands {
     outside: bool,
 }
 
+/// How often the text of the memory `id` was removed or restored, as its
+/// newest version says, where that is of a text and not of two that met.
+fn number(device: &Paired, id: &str) -> Option<u32> {
+    let head = &device.heads()[id];
+    let said = device.texts(&format!(
+        "SELECT substr(commitment, 129) FROM versions WHERE id = '{head}' \
+         AND commitment IS NOT NULL"
+    ));
+    said.first()
+        .map(|said| u32::from_str_radix(said, 16).expect("a number"))
+}
+
 fn all(device: &mut Paired) -> Vec<Stands> {
     let of = |(id, content): (String, String)| {
         let v: Value = serde_json::from_str(&content).expect("one");
@@ -99,8 +111,9 @@ struct Account {
     replaced: Vec<BTreeSet<String>>,
     /// The memory each text was written as.
     written: BTreeMap<String, String>,
-    /// Texts to leave out.
+    /// Texts to leave out, and those of them that two memories had.
     left_out: BTreeSet<String>,
+    twice: BTreeSet<String>,
 }
 
 impl Account {
@@ -113,7 +126,8 @@ impl Account {
         let mut seen = BTreeSet::new();
         for one in all(device) {
             if !seen.insert(one.text.clone()) {
-                self.left_out.insert(one.text);
+                self.left_out.insert(one.text.clone());
+                self.twice.insert(one.text);
             }
         }
     }
@@ -152,6 +166,7 @@ fn act(d: &mut [Paired], at: usize, account: &mut Account, dice: &mut Dice) {
     let is_replaced = account.replaced.iter().any(|gone| gone.contains(&one.text));
     let is_unknown = is_replaced && !account.replaced[at].contains(&one.text);
     let device = &mut d[at];
+    let before = account.heard[at].get(&one.text).copied().unwrap_or(0);
     match dice.roll(12) {
         0..=2 if !one.removed => {
             let text = account.text();
@@ -192,6 +207,9 @@ fn act(d: &mut [Paired], at: usize, account: &mut Account, dice: &mut Dice) {
             }
         }
         _ => {
+            if is_twice {
+                account.twice.insert(one.text.clone());
+            }
             if is_twice || is_unknown {
                 account.left_out.insert(one.text.clone());
             }
@@ -218,6 +236,15 @@ fn act(d: &mut [Paired], at: usize, account: &mut Account, dice: &mut Dice) {
     }
     // Each of these gets a version of its own.
     device.gives(&BTreeMap::new());
+    // One that is left out can have stood otherwise than what was heard says.
+    if account.left_out.contains(&one.text) && device.heads().contains_key(&one.id) {
+        let is_same = all(device)
+            .iter()
+            .any(|now| now.id == one.id && now.text == one.text);
+        if let Some(number) = number(device, &one.id).filter(|_| is_same) {
+            account.heard[at].insert(one.text.clone(), number.max(before));
+        }
+    }
     account.look(device);
 }
 
@@ -232,13 +259,25 @@ fn meet(d: &mut [Paired], (a, b): (usize, usize), how: usize, account: &mut Acco
         }
         _ => {}
     }
-    let (caller, other) = if how.is_multiple_of(2) { (a, b) } else { (b, a) };
-    sync(d, caller, other);
     let mut heard = account.heard[a].clone();
     for (text, n) in &account.heard[b] {
         let own = heard.entry(text.clone()).or_default();
         *own = (*own).max(*n);
     }
+    // Those of the texts that are left out which stand as they are to.
+    let mut stood = Vec::new();
+    for at in [a, b] {
+        stood.extend(all(&mut d[at]).into_iter().filter(|one| {
+            let heard = heard.get(&one.text).copied().unwrap_or(0);
+            one.removed == (heard % 2 == 1) && !account.twice.contains(&one.text)
+        }));
+    }
+    let (caller, other) = if how.is_multiple_of(2) {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    sync(d, caller, other);
     let replaced = &account.replaced[a] | &account.replaced[b];
     for at in [a, b] {
         account.replaced[at].clone_from(&replaced);
@@ -247,6 +286,14 @@ fn meet(d: &mut [Paired], (a, b): (usize, usize), how: usize, account: &mut Acco
         account.labelled[at].clear();
         account.look(&mut d[at]);
         check(&mut d[at], at, account);
+        for one in all(&mut d[at]) {
+            let is_it = |was: &&Stands| was.id == one.id && was.text == one.text;
+            if let Some(was) = stood.iter().find(is_it) {
+                if !account.twice.contains(&one.text) {
+                    assert_eq!(one.removed, was.removed, "{at} has {one:?}, which stood");
+                }
+            }
+        }
     }
     assert_eq!(d[a].all(), d[b].all());
 }

@@ -149,6 +149,17 @@ impl Device {
         }
     }
 
+    /// What was done last to the text of the copy `id` is done to it.
+    fn do_last(&mut self, id: &str, last: u32, rng: &mut Rng) {
+        let held = self.memories.get_mut(id).expect("held");
+        let history = held.history.clone().expect("stamped");
+        let removed = last % 2 == 1;
+        if held.removed != removed && history.changes() < last {
+            let history = history.restated(&rng.id(), removed).expect("restated");
+            *held = Held::new(Some(history), &held.text, removed);
+        }
+    }
+
     fn take(&mut self, id: &str, merged: &Merged, ours: &Held, theirs: &Held, rng: &mut Rng) {
         let from = |whose| match whose {
             Whose::Ours => ours,
@@ -173,8 +184,9 @@ impl Device {
             let key = copy.memory_id().to_owned();
             let old = self
                 .memories
-                .insert(key, Held::new(Some(copy), &kept.text, kept.removed));
+                .insert(key.clone(), Held::new(Some(copy), &kept.text, kept.removed));
             assert!(old.is_none());
+            self.do_last(&key, split.last(), rng);
         }
         // One that is held hears what was done to the text since.
         for id in split.kept_in() {
@@ -184,13 +196,14 @@ impl Device {
             let history = held.side().history;
             let copy = split.copy(id).expect("a copy");
             let of = from(split.text);
-            if history.text_id(history.head()) == id && copy.changes() > history.changes() {
+            if history.text_id(history.head()) == id && split.last() > history.changes() {
                 let there = Held::new(Some(copy), &of.text, of.removed);
                 assert_eq!(held.text, there.text);
                 let merged = merge(&held.side(), &there.side(), &self.forgotten);
                 let merged = merged.expect("settled");
                 assert_eq!(merged.split, None);
                 self.take(id, &merged, &held, &there, rng);
+                self.do_last(id, split.last(), rng);
             }
         }
     }
