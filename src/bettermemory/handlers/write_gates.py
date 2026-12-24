@@ -58,13 +58,14 @@ _HARD_WRAP_RE = re.compile(r"(?<![.!?:\n])\n(?=\S)(?![-*+•>])(?!\d{1,3}[.)]\s)
 _LIST_PREFIX_RE = re.compile(r"^(?:[-*+•]\s+|\d{1,3}[.)]\s+|>\s+)+")
 # Typographic single quotes to the ASCII apostrophe the patterns expect.
 _SMART_APOSTROPHES = str.maketrans({"‘": "'", "’": "'"})
+# One person speaking of themself. `we` and `our` are left out: in a memory
+# they speak for a team ("We never deploy on Fridays", "Our staging database
+# is ..."), and a team's rule or setup is no claim about a person.
 _PREFERENCE_RE = re.compile(
     r"\b(i (?:prefer|like|love|hate|avoid|always|never|usually|use)\b"
     r"|i (?:want|need)\b(?!\s+you\b)"
     r"|i(?:'?m| am) using|i(?:'?ve| have) been using"
-    r"|we (?:use|prefer|avoid|always|never)\b"
-    r"|we(?:'?re| are) using|we(?:'?ve| have) been using"
-    r"|^(?:my|our)\s+(?:\w+\s+){0,4}?(?:is|are|was|were|prefers?|uses?|runs?|lives)\b)",
+    r"|^my\s+(?:\w+\s+){0,4}?(?:is|are|was|were|prefers?|uses?|runs?|lives)\b)",
     re.IGNORECASE,
 )
 
@@ -321,7 +322,7 @@ class TransientGate(WriteGate):
 # "uses" / "runs" / "wants" / "needs" are how ordinary tooling facts
 # read ("Postgres runs on 5433", "Docker needs the daemon"), so those
 # are admitted only under the explicit `the user` subject. The
-# possessive branch mirrors `_PREFERENCE_RE`'s `^(?:my|our)` shape —
+# possessive branch mirrors `_PREFERENCE_RE`'s `^my` shape —
 # a stative verb within four words — because a bare "the user's X"
 # matches ordinary prose about users in general. Residual false
 # positives ("Black prefers double quotes") are what
@@ -385,7 +386,7 @@ def _find_user_claims(content: str) -> list[UserClaimHit]:
 
     Applied the way production applies `_PREFERENCE_RE` — per sentence,
     after smart-apostrophe normalization and hard-wrap repair — because
-    that pattern's `^(?:my|our)` branch anchors to the start of whatever
+    that pattern's `^my` branch anchors to the start of whatever
     string it is handed, and a curly-apostrophe body ("I’m using zsh")
     misses every contraction branch without the translation.
 
@@ -411,9 +412,9 @@ def _find_user_claims(content: str) -> list[UserClaimHit]:
     solved: two fires are unquoted first person in the ASSISTANT's voice
     ("the one I never think to query for", "a corpus we never ran"),
     where the pronoun heads a relative clause rather than a self-report.
-    Both are false positives and both still block. The rule that would
-    separate them is clause position, and four fires is not enough
-    evidence to tune one.
+    Both are false positives; the first still blocks, and the second went
+    with the `we` branch. The rule that would separate the first is clause
+    position, and four fires is not enough evidence to tune one.
     """
     hits: list[UserClaimHit] = []
     text = _HARD_WRAP_RE.sub(" ", content.translate(_SMART_APOSTROPHES))

@@ -396,6 +396,16 @@ default behaviour moves.
   for a path; `claims=["!motor.py"]` settles it. (`verify_anchoring.py`,
   `verify_candidates.py`; natively `verify_anchoring::skip`,
   `verify_anchoring::passes`; `tests/test_path_history.py`)
+- **A team's rule is no longer taken for a claim about you.** "We never
+  deploy on Fridays", saved as a fact and marked as said by the user, was
+  refused with the advice to file it as an inference about the user. The
+  check that asks for that label read `we` and `our` like `I` and `my`. In
+  a memory they speak for a team, so they pass now: of 28 rules and setup
+  facts written for the test 17 were refused before and none is now, and
+  all 24 sentences about a person ("I prefer tabs", "The user avoids
+  rebase") are refused as before. What this gives up: "we prefer tea" said
+  by two people is stored without the label. (`handlers/write_gates.py`;
+  natively `user_claims`; `tests/test_server_user_claims.py`)
 - **A `!path` claim is taken at its word.** "We removed `src/fax.py`"
   saved with `claims=["!src/fax.py"]` was flagged because the file is
   gone, and read fresh once somebody brought the file back. The claim now
