@@ -3,7 +3,7 @@
 Each action is a former tool of its own, folded here so the served
 surface stays at nine tools without losing the work: restore, tombstones,
 health, rename_scope, conflicts, acknowledge_miss, disable_scope and
-enable_scope; relations is the capture's closing call; answer_question,
+enable_scope; answer_question,
 join_project and unjoin_project are the agent's membership declarations
 (`questions.py`, design 8.8); answer_standing answers the standing
 question for the records that wait for it (`standing.py`, unit RS-F7
@@ -22,7 +22,6 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from ._shared import Context
 from .acknowledge_miss import acknowledge_misses_before, memory_acknowledge_miss
-from .capture_relations import capture_relations
 from .conflicts import memory_conflicts
 from .health import memory_health
 from .questions import answer_question, join_project, unjoin_project
@@ -45,27 +44,11 @@ AdminAction = Literal[
     "acknowledge_miss",
     "disable_scope",
     "enable_scope",
-    "relations",
     "answer_question",
     "join_project",
     "unjoin_project",
     "answer_standing",
 ]
-
-DESC_MEMORY_ADMIN = (
-    "restore: `id`. rename_scope: `old_scope` to `new_scope`. "
-    "disable_scope, enable_scope: `scope`, this session; disable "
-    "projects:X when the user says the work is unrelated to X. conflicts: "
-    "scan=True detects; `id`, `verdict` (contradiction|compatible), `note` "
-    "resolve one; memory_show reads a member. acknowledge_miss: `id` and "
-    "`reason`, or all before ISO `before`. tombstones, health: a summary; "
-    "`scopes` or `query`, and `section` (names, comma-separated), return detail. relations: a "
-    "capture's closing call. answer_question (`id` Qnnn, else the first "
-    "here; `target` picks among several), join_project: answer separate on "
-    "your judgement; join needs the user's words in `said`. "
-    "unjoin_project: undo a join. answer_standing: `standing` {id: 0 to 1}."
-)
-
 
 #: The scopes the tombstones answer counts by name, largest first; the
 #: rest are one count. Generous, so a scope is nearly always named.
@@ -122,7 +105,6 @@ async def memory_admin(
     note: str | None = None,
     reason: str | None = None,
     before: str | None = None,
-    relations: dict[str, Any] | None = None,
     answer: str | None = None,
     target: str | None = None,
     said: str | None = None,
@@ -177,9 +159,7 @@ async def memory_admin(
         return await memory_scope_disable(deps, _need(scope, "scope", action), ctx=ctx)
     if action == "enable_scope":
         return await memory_scope_enable(deps, _need(scope, "scope", action), ctx=ctx)
-    if action == "relations":
-        return await capture_relations(deps, relations, ctx=ctx)
     raise ValueError(f"unknown memory_admin action {action!r}")
 
 
-__all__ = ["AdminAction", "DESC_MEMORY_ADMIN", "memory_admin"]
+__all__ = ["AdminAction", "memory_admin"]

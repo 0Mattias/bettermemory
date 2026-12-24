@@ -23,7 +23,7 @@ use crate::pyvalue::PyStr;
 use crate::unicode::cps;
 
 /// The `surface` `_verify_claims` names to `_validate_declared_claims`.
-pub const SURFACE: &str = "memory_verify";
+pub const SURFACE: &str = "bettermemory memory verify";
 
 /// `anchoring.for_record(memory_id, origin_root=...)`, given the anchoring
 /// and the origin root.
@@ -134,7 +134,7 @@ pub fn refuse_unseen_attestations<F: Fs + ?Sized>(
                 msg.extend_from_slice(path);
             }
             msg.extend(cps(
-                ". Attest only paths you actually checked here; if a path is intentionally absent, pass it as verified_absent_paths instead.",
+                ". Attest only paths you actually checked here; if a path is missing on purpose, name it with --absent instead.",
             ));
             Err(Refused::ValueError(msg))
         }

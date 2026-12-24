@@ -63,7 +63,7 @@ from bettermemory.session import (
 )
 from bettermemory.store import Store
 
-from ._mcp import fake_ctx
+from ._mcp import fake_ctx, tool_fn
 
 _GIT_AVAILABLE = shutil.which("git") is not None
 _ENV_KEYS = (ENV_CLIENT, ENV_CLIENT_VERSION, ENV_MODEL, ENV_WORKSPACE)
@@ -83,8 +83,7 @@ def _no_ambient_identity(monkeypatch: pytest.MonkeyPatch) -> None:
 async def _call(server: Any, name: str, **kwargs: Any) -> Any:
     """The unwrapped handler, so a forged `ctx` reaches it — the SDK's
     schema dispatch strips `Context`-typed parameters by design."""
-    fn = server._tool_manager.get_tool(name).fn
-    return await fn(**kwargs)
+    return await tool_fn(server, name)(**kwargs)
 
 
 def _server(root: Path, *, state: Any = None) -> tuple[Any, Store]:

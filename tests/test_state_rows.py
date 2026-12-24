@@ -38,6 +38,7 @@ from bettermemory.session import SessionState
 from bettermemory.store import Store
 
 from ._mcp import call_tool
+from ._older_review_rows import page
 from ._review_rows import (
     BACKUP_NEW,
     BACKUP_OLD,
@@ -228,25 +229,41 @@ def quiet(
     set_tau(monkeypatch)
     h = Harness(tmp_path / "store", monkeypatch)
     h.config = dataclasses.replace(h.config, telemetry=TelemetryConfig(enabled=False))
+    h.recorder = Recorder(store=h.store, session_id=h.state.session_id, enabled=False)
     h.server = build_server(config=h.config, store=h.store, state=h.state)
     return h
 
 
-async def test_telemetry_off_a_review_chain_is_found_and_answered(
+async def test_telemetry_off_a_writes_review_is_found_decided(
     quiet: Harness,
 ) -> None:
     h = quiet
-    h.seed(BACKUP_OLD)
-    first = await h.write(BACKUP_NEW)
-    assert first["status"] == "review", first
-    review_id = first["review"]["review_id"]
+    old = h.seed(BACKUP_OLD)
+    await h.reviewed_commit(BACKUP_NEW, labels={old: "extends"})
+    (issued,) = h.events(review.REVIEW_ISSUED)
+    (written,) = h.events("write")
+    assert written["review_id"] == issued["review_id"]
+    chain = review.find_chain(h.store, issued["review_id"])
+    assert chain.found and chain.decided
+    assert chain.shown == {old}
+
+
+async def test_telemetry_off_a_call_asked_for_its_scores_leaves_no_row(
+    quiet: Harness,
+) -> None:
+    h = quiet
+    asked = await h.call(BACKUP_NEW)
+    assert asked["status"] == "review", asked
+    assert h.events(review.REVIEW_ISSUED) == [] and h.events("write") == []
+
+
+def test_telemetry_off_an_older_builds_open_chain_is_found(quiet: Harness) -> None:
+    h = quiet
+    old = h.seed(BACKUP_OLD)
+    review_id = page(h, [old])
     chain = review.find_chain(h.store, review_id)
-    assert chain.found and chain.open
-    done = await h.answer(first, BACKUP_NEW)
-    assert done["status"] == "committed", done
-    assert review.find_chain(h.store, review_id).decided
-    (answer,) = h.events("write")
-    assert answer["review_id"] == review_id
+    assert chain.open and chain.shown == {old}
+    _kept_only(h.events(review.REVIEW_ISSUED))
 
 
 # ---------------------------------------------------------------------------
@@ -452,23 +469,11 @@ async def test_telemetry_off_a_review_answer_keeps_no_quoted_words(
     carries a review id, and its row kept the user's typed words
     (`review_answers.said`) with telemetry off."""
     h = quiet
-    h.seed(BACKUP_OLD)
-    first = await h.write(BACKUP_NEW)
-    shown = [entry["id"] for entry in first["review"]["related"]]
     done = await h.write(
-        BACKUP_NEW,
-        review={
-            "review_id": first["review"]["review_id"],
-            "relation": {i: "unrelated" for i in shown},
-            "unsafe": 0.0,
-            "secret": 0.0,
-            "standing": 0.0,
-            "said": "please note my private words here",
-        },
+        BACKUP_NEW, review={"said": "please note my private words here"}
     )
     assert done["status"] == "committed", done
     (answer,) = h.events("write")
-    assert answer["review_id"] == first["review"]["review_id"]
     assert "review_answers" not in answer
     assert review.find_chain(h.store, answer["review_id"]).decided
     _kept_only(list(h.store.iter_events()))

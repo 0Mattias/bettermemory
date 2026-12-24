@@ -709,7 +709,16 @@ def test_every_cli_recorder_attribution_carries_the_admin_prefix() -> None:
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue
-            if not (isinstance(node.func, ast.Name) and node.func.id == "cli_recorder"):
+            if not isinstance(node.func, ast.Name):
+                continue
+            # `_curate` runs each handler body through `_run`, whose first
+            # argument is the attribution its one recorder is given.
+            if py_file.name == "_curate.py" and node.func.id == "_run":
+                first = node.args[0]
+                assert isinstance(first, ast.Constant), ast.dump(node)
+                found.append((py_file.name, str(first.value)))
+                continue
+            if node.func.id != "cli_recorder" or py_file.name == "_curate.py":
                 continue
             literal = next(
                 (
@@ -732,7 +741,12 @@ def test_every_cli_recorder_attribution_carries_the_admin_prefix() -> None:
         if not value.startswith(ADMIN_RECORDED_ATTRIBUTION_PREFIX)
     ]
     assert not bad, f"CLI attributions without the admin prefix: {bad}"
-    assert {name for name, _ in found} >= {"rename_scope.py", "tombstones.py"}
+    assert {name for name, _ in found} >= {
+        "_curate.py",
+        "rename_scope.py",
+        "tombstones.py",
+    }
+    assert len([name for name, _ in found if name == "_curate.py"]) == 7
 
 
 def test_tombstones_list_subcommand_runs_on_empty_store(

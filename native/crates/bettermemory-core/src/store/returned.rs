@@ -595,7 +595,7 @@ impl WritableStore {
                         level: "INFO",
                         message: Some(format!(
                             "returned: {} records an earlier build brought back into force \
-                             marked for a standing roster read",
+                             marked to be read against the rules in force",
                             done.value.len()
                         )),
                     });

@@ -53,7 +53,7 @@ that is intentionally absent here; those land in
 the caller's current project. None of these fields are required.
 Legacy memories without `last_verified_at` surface as
 `spot_check_required` (the verification status is `never`); a
-`memory_verify(id, verified_paths=[…])` call drops the verdict to
-`fresh`, provided the paths you attest are actually there, since an
-attested path that is already gone is precisely the anchored miss that
-holds the verdict up.
+`memory_update(id, verified=True)` call drops the verdict to `fresh`.
+It attests each path the body cites as it is found, present or absent,
+so a cited path that has gone missing by mistake wants a corrected body
+instead.

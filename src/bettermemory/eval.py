@@ -80,6 +80,7 @@ from .eval_model import (
     DEFAULT_SILENT_MISS_LIMIT,
     DEFAULT_SINCE_SPEC,
     EARLIER_RULES,
+    RETIRED_TOOLS,
     THRESHOLD_RULES,
     TOOLS_WITHOUT_TELEMETRY,
     WIDENING_RULES,
@@ -95,6 +96,7 @@ from .eval_model import (
     WideningFlaggedTurn,
     WideningMemoryRollup,
     WideningRuleDetail,
+    is_model_use,
     parse_since,
     parse_timestamp_utc as parse_timestamp_utc,
     parse_window_bound as parse_window_bound,
@@ -1335,8 +1337,8 @@ def compute_tool_usage(
 
     ``since`` applies the same window semantics as ``compute_eval`` —
     events with ``ts < now - since`` are skipped. Pass ``None`` for
-    all-time. Returns one row per known MCP tool (with zero-count
-    rows preserved) plus a ``rows`` field sorted by descending count
+    all-time. Returns one row per served MCP tool (with zero-count
+    rows preserved) and one per retired tool the log holds a call of, plus a ``rows`` field sorted by descending count
     and a tally of unmapped event kinds so the map can be audited
     against the live recorder.
     """
@@ -1369,6 +1371,9 @@ def compute_tool_usage(
             # A pointer's settlement, recorded by the Stop
             # (`recall_settle.settle_shown`): no tool was called.
             continue
+        if kind == "use" and not is_model_use(ev):
+            # The Stop hook's attribution, or the automatic settle.
+            continue
         mapped_tool = _TOOL_EVENT_KIND_TO_TOOL.get(kind)
         if mapped_tool is not None:
             per_tool[mapped_tool] += 1
@@ -1380,6 +1385,8 @@ def compute_tool_usage(
 
     rows: list[ToolUsageRow] = []
     for tool, count in per_tool.items():
+        if count == 0 and tool in RETIRED_TOOLS:
+            continue
         share = (count / total_tool_calls) if total_tool_calls > 0 else None
         has_telemetry = tool not in TOOLS_WITHOUT_TELEMETRY
         rows.append(
@@ -1564,6 +1571,7 @@ __all__ = [
     "WideningRuleDetail",
     "THRESHOLD_RULES",
     "WIDENING_RULES",
+    "RETIRED_TOOLS",
     "TOOLS_WITHOUT_TELEMETRY",
     "ADMIN_RECORDED_EVENT_KINDS",
     "ADMIN_RECORDED_ATTRIBUTION_PREFIX",

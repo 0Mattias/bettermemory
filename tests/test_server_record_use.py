@@ -40,15 +40,6 @@ async def _call(server: Any, name: str, **kwargs: Any) -> Any:
 # ---------------------------------------------------------------------------
 
 
-async def test_memory_record_use_is_registered(
-    server_with_events: tuple[Any, Store],
-) -> None:
-    server, _ = server_with_events
-    tools = await server.list_tools()
-    names = {t.name for t in tools}
-    assert "memory_record_use" in names
-
-
 # ---------------------------------------------------------------------------
 # Happy path — each outcome
 # ---------------------------------------------------------------------------

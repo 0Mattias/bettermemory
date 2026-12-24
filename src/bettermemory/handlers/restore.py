@@ -221,8 +221,8 @@ _TRUST_STRIPPED_HINT = (
     "The record came back without the trust it could not prove: the "
     "listed claims the origin tree now contradicts and the attested paths "
     "that no longer exist were dropped, and the verification stamp cleared "
-    "with them. memory_update the body where it drifted, then memory_verify "
-    "with fresh claims and attestations."
+    "with them. memory_update the body where it drifted; where it holds, "
+    "memory_update(id, verified=True)."
 )
 
 
@@ -273,7 +273,7 @@ async def memory_restore(
     if strip.any:
         response["hint"] = _TRUST_STRIPPED_HINT
     # A standing memory restored with nothing replacing it is held until
-    # it is read against the standing roster (ENG-200).
+    # it is read against the rules in force (ENG-200).
     return _standing_review.with_held(
         response, _standing_review.held_reply(deps, [memory.id])
     )

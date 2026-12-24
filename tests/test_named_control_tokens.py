@@ -494,7 +494,7 @@ async def test_an_argument_error_over_the_wire_names_the_token(
         for tool, args in [
             ("memory_write", {"content": "A durable fact here.", "scopes": TOKEN}),
             ("memory_search", {"query": "x", "max_results": TOKEN}),
-            ("memory_admin", {"action": TOKEN}),
+            ("memory_update", {"id": "x", "verified": TOKEN}),
             (TOKEN, {}),
         ]:
             result = await client.call_tool(tool, args)

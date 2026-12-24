@@ -9,6 +9,10 @@ every log row that made, changed, verified, removed or restored the
 record, in log order, with each row's actor and whether its MAC checks
 (`bettermemory.history`). It opens the store read-only, as `log verify`
 does, so reading a history never creates, migrates or rekeys a store.
+
+`bettermemory memory verify <record id>` says a memory still holds
+(`_curate.verify`): alone, what the memory_update tool's ``verified=True``
+does; with evidence named, that evidence and no other.
 """
 
 from __future__ import annotations
@@ -20,11 +24,11 @@ import sys
 def add_subparser(
     sub: argparse._SubParsersAction[argparse.ArgumentParser],
 ) -> argparse.ArgumentParser:
-    """Register ``memory`` and its ``move`` and ``history`` commands."""
+    """Register ``memory`` and its ``move``, ``history`` and ``verify`` commands."""
     help_text = (
         "One record at a time. `memory move` re-homes a record to another "
         "project (or global); `memory history` lists every log row that "
-        "made, changed or removed it."
+        "made, changed or removed it; `memory verify` says it still holds."
     )
     parser = sub.add_parser("memory", help=help_text, description=help_text)
     memory_sub = parser.add_subparsers(dest="memory_cmd")
@@ -69,7 +73,45 @@ def add_subparser(
         action="store_true",
         help="Emit the history as JSON (format bettermemory-history, version 1).",
     )
+    _add_verify(memory_sub)
     return parser
+
+
+def _add_verify(
+    memory_sub: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    text = (
+        "Say that one memory still holds. Alone, each path it names is recorded "
+        "as it is found, present or absent; a declared claim that the code "
+        "contradicts refuses. With evidence named, that evidence is recorded and "
+        "no other, each list replacing the memory's own."
+    )
+    verify = memory_sub.add_parser("verify", help=text, description=text)
+    verify.add_argument("record", metavar="RECORD_ID", help="A memory id.")
+    for flag, metavar, said in (
+        ("--path", "PATH", "A path you checked, which exists."),
+        ("--absent", "PATH", "A path that is missing on purpose."),
+        ("--commit", "SHA", "A commit you checked."),
+        ("--version", "TEXT", "A version you checked."),
+        (
+            "--claim",
+            "CLAIM",
+            "What the memory says of the code: path, path::symbol, "
+            "path::NAME=literal, or !path for absent. Checked now, watched after.",
+        ),
+    ):
+        verify.add_argument(
+            flag, action="append", metavar=metavar, help=f"{said} Repeatable."
+        )
+    verify.add_argument("--note", metavar="TEXT", help="What you checked, in words.")
+    verify.add_argument(
+        "--path-mode",
+        choices=["auto", "literal", "reference"],
+        default="auto",
+        help="Read paths as typed (literal) or as references in code "
+        "(reference). Default: auto.",
+    )
+    verify.add_argument("--json", action="store_true", help="Emit JSON.")
 
 
 def run(args: argparse.Namespace, *, sub_parser: argparse.ArgumentParser) -> None:
@@ -82,6 +124,21 @@ def run(args: argparse.Namespace, *, sub_parser: argparse.ArgumentParser) -> Non
         return
     if args.memory_cmd == "history":
         _history(args.record, diff=args.diff, json_out=args.json, parser=sub_parser)
+        return
+    if args.memory_cmd == "verify":
+        from ._curate import verify
+
+        verify(
+            args.record,
+            paths=args.path,
+            absent=args.absent,
+            commits=args.commit,
+            versions=args.version,
+            claims=args.claim,
+            note=args.note,
+            path_mode=args.path_mode,
+            json_out=args.json,
+        )
         return
     sub_parser.error(f"unknown memory command: {args.memory_cmd!r}")
 

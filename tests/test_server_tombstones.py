@@ -40,12 +40,11 @@ async def _call(server: Any, name: str, **kwargs: Any) -> Any:
 # ---------------------------------------------------------------------------
 
 
-async def test_tombstone_tools_registered(server_with_state: Any) -> None:
+async def test_memory_remove_is_registered(server_with_state: Any) -> None:
     server, _, _ = server_with_state
     tools = await server.list_tools()
     names = {t.name for t in tools}
     assert "memory_remove" in names
-    assert "memory_admin" in names
 
 
 # ---------------------------------------------------------------------------

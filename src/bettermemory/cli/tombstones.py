@@ -45,8 +45,7 @@ def add_subparser(
 
     trestore_help = (
         "Bring a tombstoned memory back to the active set by id. Strips "
-        "removal metadata and preserves original timestamps. The CLI "
-        "counterpart of memory_admin's restore action."
+        "removal metadata and preserves original timestamps."
     )
     trestore_parser = tombstones_sub.add_parser(
         "restore", help=trestore_help, description=trestore_help
@@ -260,8 +259,8 @@ def _cli_tombstones_restore(
     sys.stdout.write(f"Restored {memory.id} [{','.join(memory.scopes)}]\n")
     if held:
         sys.stdout.write(
-            "  held out of force until an agent reads it against the standing "
-            f'roster: memory_update(id="{memory.id}", standing=<0 to 1>)\n'
+            "  held out of force until an agent reads it against the rules in "
+            f'force: memory_update(id="{memory.id}", standing=<0 to 1>)\n'
         )
     if strip.any:
         sys.stdout.write(

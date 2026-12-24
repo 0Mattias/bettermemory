@@ -588,8 +588,8 @@
     "tombstones",
     "restore"
    ],
-   "description": "Bring a tombstoned memory back to the active set by id. Strips removal metadata and preserves original timestamps. The CLI counterpart of memory_admin's restore action.",
-   "help": "Bring a tombstoned memory back to the active set by id. Strips removal metadata and preserves original timestamps. The CLI counterpart of memory_admin's restore action."
+   "description": "Bring a tombstoned memory back to the active set by id. Strips removal metadata and preserves original timestamps.",
+   "help": "Bring a tombstoned memory back to the active set by id. Strips removal metadata and preserves original timestamps."
   },
   {
    "arguments": [
@@ -878,8 +878,8 @@
     "episodes",
     "prune"
    ],
-   "description": "Hard-delete episode session directories whose newest file is older than --ttl-days (default 30). Episodes are normally pruned on each `episode_write` call; this is the manual surface for an offline cleanup pass.",
-   "help": "Hard-delete episode session directories whose newest file is older than --ttl-days (default 30). Episodes are normally pruned on each `episode_write` call; this is the manual surface for an offline cleanup pass."
+   "description": "Hard-delete episode session directories whose newest file is older than --ttl-days (default 30). Nothing writes an episode in version 9, so nothing prunes one by itself: the ones an import or an earlier build left go with this.",
+   "help": "Hard-delete episode session directories whose newest file is older than --ttl-days (default 30). Nothing writes an episode in version 9, so nothing prunes one by itself: the ones an import or an earlier build left go with this."
   },
   {
    "arguments": [
@@ -1507,6 +1507,9 @@
       "folder",
       "join",
       "new",
+      "answer",
+      "merge",
+      "unjoin",
       "init"
      ],
      "dest": "project_cmd",
@@ -1722,6 +1725,199 @@
      "required": false
     },
     {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "question",
+     "flags": [],
+     "help": "The question (Q12).",
+     "metavar": "QUESTION_ID",
+     "nargs": null,
+     "required": true,
+     "type": null
+    },
+    {
+     "action": "store",
+     "choices": [
+      "separate",
+      "join"
+     ],
+     "default": null,
+     "dest": "answer",
+     "flags": [],
+     "help": "The answer.",
+     "metavar": null,
+     "nargs": null,
+     "required": true,
+     "type": null
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "project",
+     "flags": [],
+     "help": "The project to join (P001), where the question names several.",
+     "metavar": "ID",
+     "nargs": "?",
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "said",
+     "flags": [
+      "--said"
+     ],
+     "help": "The user's words the join rests on, kept on its log row.",
+     "metavar": "WORDS",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store_true",
+     "choices": null,
+     "default": false,
+     "dest": "json",
+     "flags": [
+      "--json"
+     ],
+     "help": "Emit JSON.",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    }
+   ],
+   "command": [
+    "project",
+    "answer"
+   ],
+   "description": "Answer an open question by its id, from any folder: `separate` keeps the two projects apart, `join` makes them one. `project pending` lists the questions. An agent joins only when the user said so, and quotes them with --said.",
+   "help": "Answer an open question by its id, from any folder: `separate` keeps the two projects apart, `join` makes them one. `project pending` lists the questions. An agent joins only when the user said so, and quotes them with --said."
+  },
+  {
+   "arguments": [
+    {
+     "action": "help",
+     "dest": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ],
+     "help": "show this help message and exit",
+     "required": false
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "id",
+     "flags": [],
+     "help": "The project to merge in (P001).",
+     "metavar": "ID",
+     "nargs": null,
+     "required": true,
+     "type": null
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "said",
+     "flags": [
+      "--said"
+     ],
+     "help": "The user's words the merge rests on, kept on its log row.",
+     "metavar": "WORDS",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store_true",
+     "choices": null,
+     "default": false,
+     "dest": "json",
+     "flags": [
+      "--json"
+     ],
+     "help": "Emit JSON.",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    }
+   ],
+   "command": [
+    "project",
+    "merge"
+   ],
+   "description": "Merge project ID into this checkout's project: its memories come up here from now on. `project unjoin ID` undoes it. (`project join ID` moves this checkout to that project instead.)",
+   "help": "Merge project ID into this checkout's project: its memories come up here from now on. `project unjoin ID` undoes it. (`project join ID` moves this checkout to that project instead.)"
+  },
+  {
+   "arguments": [
+    {
+     "action": "help",
+     "dest": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ],
+     "help": "show this help message and exit",
+     "required": false
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "id",
+     "flags": [],
+     "help": "The merged project's id (P001).",
+     "metavar": "ID",
+     "nargs": null,
+     "required": true,
+     "type": null
+    },
+    {
+     "action": "store_true",
+     "choices": null,
+     "default": false,
+     "dest": "json",
+     "flags": [
+      "--json"
+     ],
+     "help": "Emit JSON.",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    }
+   ],
+   "command": [
+    "project",
+    "unjoin"
+   ],
+   "description": "Undo a merge: project ID is a project of its own again. What was written since stays with the project it was merged into.",
+   "help": "Undo a merge: project ID is a project of its own again. What was written since stays with the project it was merged into."
+  },
+  {
+   "arguments": [
+    {
+     "action": "help",
+     "dest": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ],
+     "help": "show this help message and exit",
+     "required": false
+    },
+    {
      "action": "store_true",
      "choices": null,
      "default": false,
@@ -1802,7 +1998,8 @@
      "aliases": {},
      "choices": [
       "move",
-      "history"
+      "history",
+      "verify"
      ],
      "dest": "memory_cmd",
      "flags": [],
@@ -1813,8 +2010,8 @@
    "command": [
     "memory"
    ],
-   "description": "One record at a time. `memory move` re-homes a record to another project (or global); `memory history` lists every log row that made, changed or removed it.",
-   "help": "One record at a time. `memory move` re-homes a record to another project (or global); `memory history` lists every log row that made, changed or removed it."
+   "description": "One record at a time. `memory move` re-homes a record to another project (or global); `memory history` lists every log row that made, changed or removed it; `memory verify` says it still holds.",
+   "help": "One record at a time. `memory move` re-homes a record to another project (or global); `memory history` lists every log row that made, changed or removed it; `memory verify` says it still holds."
   },
   {
    "arguments": [
@@ -1921,6 +2118,154 @@
    ],
    "description": "Every log row that made, changed, verified, removed or restored one memory or episode, in log order: seq, time, kind, what the row did, the actor of the tool call (or the record's author on a put row) and whether the row's MAC checks under this host's key. Links and conflicts from other records that name it are listed as references. Read-only. Exit 0 when the history reads clean, 1 when a row fails its MAC or the live record has no log row that put it as it stands, 2 when no store or no record by that id is found, or the config or the store file cannot be read.",
    "help": "Every log row that made, changed, verified, removed or restored one memory or episode, in log order: seq, time, kind, what the row did, the actor of the tool call (or the record's author on a put row) and whether the row's MAC checks under this host's key. Links and conflicts from other records that name it are listed as references. Read-only. Exit 0 when the history reads clean, 1 when a row fails its MAC or the live record has no log row that put it as it stands, 2 when no store or no record by that id is found, or the config or the store file cannot be read."
+  },
+  {
+   "arguments": [
+    {
+     "action": "help",
+     "dest": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ],
+     "help": "show this help message and exit",
+     "required": false
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "record",
+     "flags": [],
+     "help": "A memory id.",
+     "metavar": "RECORD_ID",
+     "nargs": null,
+     "required": true,
+     "type": null
+    },
+    {
+     "action": "append",
+     "choices": null,
+     "default": null,
+     "dest": "path",
+     "flags": [
+      "--path"
+     ],
+     "help": "A path you checked, which exists. Repeatable.",
+     "metavar": "PATH",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "append",
+     "choices": null,
+     "default": null,
+     "dest": "absent",
+     "flags": [
+      "--absent"
+     ],
+     "help": "A path that is missing on purpose. Repeatable.",
+     "metavar": "PATH",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "append",
+     "choices": null,
+     "default": null,
+     "dest": "commit",
+     "flags": [
+      "--commit"
+     ],
+     "help": "A commit you checked. Repeatable.",
+     "metavar": "SHA",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "append",
+     "choices": null,
+     "default": null,
+     "dest": "version",
+     "flags": [
+      "--version"
+     ],
+     "help": "A version you checked. Repeatable.",
+     "metavar": "TEXT",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "append",
+     "choices": null,
+     "default": null,
+     "dest": "claim",
+     "flags": [
+      "--claim"
+     ],
+     "help": "What the memory says of the code: path, path::symbol, path::NAME=literal, or !path for absent. Checked now, watched after. Repeatable.",
+     "metavar": "CLAIM",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "note",
+     "flags": [
+      "--note"
+     ],
+     "help": "What you checked, in words.",
+     "metavar": "TEXT",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store",
+     "choices": [
+      "auto",
+      "literal",
+      "reference"
+     ],
+     "default": "auto",
+     "dest": "path_mode",
+     "flags": [
+      "--path-mode"
+     ],
+     "help": "Read paths as typed (literal) or as references in code (reference). Default: auto.",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store_true",
+     "choices": null,
+     "default": false,
+     "dest": "json",
+     "flags": [
+      "--json"
+     ],
+     "help": "Emit JSON.",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    }
+   ],
+   "command": [
+    "memory",
+    "verify"
+   ],
+   "description": "Say that one memory still holds. Alone, each path it names is recorded as it is found, present or absent; a declared claim that the code contradicts refuses. With evidence named, that evidence is recorded and no other, each list replacing the memory's own.",
+   "help": "Say that one memory still holds. Alone, each path it names is recorded as it is found, present or absent; a declared claim that the code contradicts refuses. With evidence named, that evidence is recorded and no other, each list replacing the memory's own."
   },
   {
    "arguments": [
@@ -2259,7 +2604,10 @@
      "aliases": {},
      "choices": [
       "samples",
-      "grade"
+      "grade",
+      "conflicts",
+      "misses",
+      "standing"
      ],
      "dest": "review_cmd",
      "flags": [],
@@ -2270,8 +2618,8 @@
    "command": [
     "review"
    ],
-   "description": "The write review's grading surface. `review samples` draws reviewed writes from a window and shows each one's related set, answers and action; `review grade` records the owner's grade of one as a review_grade event, which `bettermemory eval` counts.",
-   "help": "The write review's grading surface. `review samples` draws reviewed writes from a window and shows each one's related set, answers and action; `review grade` records the owner's grade of one as a review_grade event, which `bettermemory eval` counts."
+   "description": "What waits for a judgement. `review conflicts` lists the pairs of memories that may contradict each other and takes a verdict; `review misses` marks missed searches as false alarms; `review standing` asks which memories are rules. `review samples` draws reviewed writes from a window and shows each one's related set, answers and action; `review grade` records the owner's grade of one as a review_grade event, which `bettermemory eval` counts.",
+   "help": "What waits for a judgement. `review conflicts` lists the pairs of memories that may contradict each other and takes a verdict; `review misses` marks missed searches as false alarms; `review standing` asks which memories are rules. `review samples` draws reviewed writes from a window and shows each one's related set, answers and action; `review grade` records the owner's grade of one as a review_grade event, which `bettermemory eval` counts."
   },
   {
    "arguments": [
@@ -2456,6 +2804,251 @@
    ],
    "description": "Record the grade of one sampled write as a review_grade event: whether the answers were right and whether the action was right.",
    "help": "Record the grade of one sampled write as a review_grade event: whether the answers were right and whether the action was right."
+  },
+  {
+   "arguments": [
+    {
+     "action": "help",
+     "dest": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ],
+     "help": "show this help message and exit",
+     "required": false
+    },
+    {
+     "action": "store_true",
+     "choices": null,
+     "default": false,
+     "dest": "scan",
+     "flags": [
+      "--scan"
+     ],
+     "help": "Compare every memory, then list.",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "resolve",
+     "flags": [
+      "--resolve"
+     ],
+     "help": "The pair to rule on.",
+     "metavar": "ID",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store",
+     "choices": [
+      "contradiction",
+      "compatible"
+     ],
+     "default": null,
+     "dest": "verdict",
+     "flags": [
+      "--verdict"
+     ],
+     "help": "The ruling.",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "note",
+     "flags": [
+      "--note"
+     ],
+     "help": "Why, kept with the ruling.",
+     "metavar": "TEXT",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": 10,
+     "dest": "limit",
+     "flags": [
+      "--limit"
+     ],
+     "help": "How many pairs to list. Default: 10.",
+     "metavar": "N",
+     "nargs": null,
+     "required": false,
+     "type": "int"
+    },
+    {
+     "action": "store_true",
+     "choices": null,
+     "default": false,
+     "dest": "json",
+     "flags": [
+      "--json"
+     ],
+     "help": "Emit JSON.",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    }
+   ],
+   "command": [
+    "review",
+    "conflicts"
+   ],
+   "description": "List the pairs of memories that may contradict each other. --scan compares every memory first. --resolve ID with --verdict rules on one pair: contradiction links the two, compatible sets the pair aside.",
+   "help": "List the pairs of memories that may contradict each other. --scan compares every memory first. --resolve ID with --verdict rules on one pair: contradiction links the two, compatible sets the pair aside."
+  },
+  {
+   "arguments": [
+    {
+     "action": "help",
+     "dest": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ],
+     "help": "show this help message and exit",
+     "required": false
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "acknowledge",
+     "flags": [
+      "--acknowledge"
+     ],
+     "help": "One missed search.",
+     "metavar": "EVENT_ID",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "before",
+     "flags": [
+      "--before"
+     ],
+     "help": "Every one before this ISO-8601 time, its offset included (2026-10-01T00:00:00Z).",
+     "metavar": "TS",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "reason",
+     "flags": [
+      "--reason"
+     ],
+     "help": "Why. Required with --acknowledge.",
+     "metavar": "TEXT",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store_true",
+     "choices": null,
+     "default": false,
+     "dest": "json",
+     "flags": [
+      "--json"
+     ],
+     "help": "Emit JSON.",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    }
+   ],
+   "command": [
+    "review",
+    "misses"
+   ],
+   "description": "Mark missed searches as false alarms, so `bettermemory health` and `bettermemory eval` stop counting them: one by its event id (`health --json` lists them under recent_silent_misses), or every one before a time.",
+   "help": "Mark missed searches as false alarms, so `bettermemory health` and `bettermemory eval` stop counting them: one by its event id (`health --json` lists them under recent_silent_misses), or every one before a time."
+  },
+  {
+   "arguments": [
+    {
+     "action": "help",
+     "dest": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ],
+     "help": "show this help message and exit",
+     "required": false
+    },
+    {
+     "action": "append",
+     "choices": null,
+     "default": [],
+     "dest": "answer",
+     "flags": [
+      "--answer"
+     ],
+     "help": "How likely it is, from 0 to 1, that the memory is a rule. Repeatable.",
+     "metavar": "ID=P",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "said",
+     "flags": [
+      "--said"
+     ],
+     "help": "The user's own words, for an answer that ends a rule.",
+     "metavar": "WORDS",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store_true",
+     "choices": null,
+     "default": false,
+     "dest": "json",
+     "flags": [
+      "--json"
+     ],
+     "help": "Emit JSON.",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    }
+   ],
+   "command": [
+    "review",
+    "standing"
+   ],
+   "description": "List this folder's memories that nobody has said are, or are not, rules for later sessions, and record answers. An answer that makes a memory a rule is given with the memory_update tool instead, which reads it against the rules in force.",
+   "help": "List this folder's memories that nobody has said are, or are not, rules for later sessions, and record answers. An answer that makes a memory a rule is given with the memory_update tool instead, which reads it against the rules in force."
   },
   {
    "arguments": [
@@ -3189,8 +3782,8 @@
    "command": [
     "rename-scope"
    ],
-   "description": "Replace OLD with NEW across every memory's scope list \u2014 the cheap fix for a typo'd or deprecated scope (e.g. `infra` -> `infrastructure`). The CLI counterpart of memory_admin's rename_scope action. Bumps `updated` but preserves `last_verified_at`; tombstones are renamed too unless --no-tombstones.",
-   "help": "Replace OLD with NEW across every memory's scope list \u2014 the cheap fix for a typo'd or deprecated scope (e.g. `infra` -> `infrastructure`). The CLI counterpart of memory_admin's rename_scope action. Bumps `updated` but preserves `last_verified_at`; tombstones are renamed too unless --no-tombstones."
+   "description": "Replace OLD with NEW across every memory's scope list \u2014 the cheap fix for a typo'd or deprecated scope (e.g. `infra` -> `infrastructure`). Bumps `updated` but preserves `last_verified_at`; tombstones are renamed too unless --no-tombstones.",
+   "help": "Replace OLD with NEW across every memory's scope list \u2014 the cheap fix for a typo'd or deprecated scope (e.g. `infra` -> `infrastructure`). Bumps `updated` but preserves `last_verified_at`; tombstones are renamed too unless --no-tombstones."
   },
   {
    "arguments": [

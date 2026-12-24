@@ -96,7 +96,8 @@ const ROOT_CHOICES: [(&str, &str); 32] = [
         "memory",
         concat!(
             "One record at a time. `memory move` re-homes a record to another project (or ",
-            "global); `memory history` lists every log row that made, changed or removed it.",
+            "global); `memory history` lists every log row that made, changed or removed it; ",
+            "`memory verify` says it still holds.",
         ),
     ),
     (
@@ -118,10 +119,12 @@ const ROOT_CHOICES: [(&str, &str); 32] = [
     (
         "review",
         concat!(
-            "The write review's grading surface. `review samples` draws reviewed writes from ",
-            "a window and shows each one's related set, answers and action; `review grade` ",
-            "records the owner's grade of one as a review_grade event, which `bettermemory ",
-            "eval` counts.",
+            "What waits for a judgement. `review conflicts` lists the pairs of memories that ",
+            "may contradict each other and takes a verdict; `review misses` marks missed ",
+            "searches as false alarms; `review standing` asks which memories are rules. ",
+            "`review samples` draws reviewed writes from a window and shows each one's ",
+            "related set, answers and action; `review grade` records the owner's grade of ",
+            "one as a review_grade event, which `bettermemory eval` counts.",
         ),
     ),
     (
@@ -156,9 +159,9 @@ const ROOT_CHOICES: [(&str, &str); 32] = [
         "rename-scope",
         concat!(
             "Replace OLD with NEW across every memory's scope list — the cheap fix for a ",
-            "typo'd or deprecated scope (e.g. `infra` -> `infrastructure`). The CLI ",
-            "counterpart of memory_admin's rename_scope action. Bumps `updated` but preserves ",
-            "`last_verified_at`; tombstones are renamed too unless --no-tombstones.",
+            "typo'd or deprecated scope (e.g. `infra` -> `infrastructure`). Bumps `updated` ",
+            "but preserves `last_verified_at`; tombstones are renamed too unless ",
+            "--no-tombstones.",
         ),
     ),
     (

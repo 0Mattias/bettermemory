@@ -666,13 +666,12 @@ def test_d5_legacy_question_only_where_the_evidence_decides_something(
     assert twin.checkout == roots[str(world.beta)].checkout
     assert "holds 1 of their 1 recorded commits" in twin.line
     assert twin.line.endswith(
-        f'separate: memory_admin(action="answer_question", id="{twin.proposal}", '
-        'answer="separate")'
+        f"separate: bettermemory project answer {twin.proposal} separate"
     )
     assert (
-        f'Same project, when the user says so: memory_admin(action="answer_question", '
-        f'id="{twin.proposal}", answer="join", target="{roots[str(world.beta)].project}", '
-        'said="<the user\'s words>")' in twin.line
+        f"Same project, when the user says so: bettermemory project answer {twin.proposal} join "
+        f"{roots[str(world.beta)].project} --said '<their words, quoted for your shell>'"
+        in twin.line
     )
     model = world.model()
     (pending,) = [p for p in model.pending() if p.id == twin.proposal]

@@ -116,9 +116,9 @@ _NEVER_RECOMMENDATION = (
     "This memory has never been spot-checked since it was written. Before "
     "relying on any specific claim it makes (file path, commit hash, "
     "version, configuration, list of items), confirm at least one against "
-    "ground truth. If the claim still holds, call memory_verify(id, "
-    "note=...) to record the check. If it has drifted, fix the body via "
-    "memory_update first, then memory_verify the corrected memory."
+    "ground truth. If the claim still holds, call memory_update(id, "
+    "verified=True) to record the check. If it has drifted, fix the body "
+    "with memory_update(id, content=...)."
 )
 
 
@@ -126,7 +126,7 @@ def _stale_recommendation(age_days: int) -> str:
     return (
         f"Last spot-checked {age_days} days ago — past the freshness window. "
         "Re-confirm at least one verifiable claim (path, commit, version, "
-        "config, list) and call memory_verify(id, note=...) to refresh, or "
+        "config, list) and call memory_update(id, verified=True) to refresh, or "
         "memory_update if a claim has drifted."
     )
 
@@ -137,9 +137,9 @@ def _remote_recommendation(last_verified_at: datetime) -> str:
         f"This memory arrived by sync pull and its verification stamp ({stamp}) "
         "was written on another host; this host has not checked it, so the "
         "stamp is not evidence here. Confirm at least one claim against "
-        "ground truth on this machine and call memory_verify(id, note=..., "
-        "verified_paths=[...]) with paths that resolve here to adopt it, or "
-        "memory_update if a claim has drifted."
+        "ground truth on this machine and call memory_update(id, "
+        "verified=True) to adopt it, or memory_update its content if a claim "
+        "has drifted."
     )
 
 

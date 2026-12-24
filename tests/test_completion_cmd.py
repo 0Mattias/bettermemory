@@ -297,7 +297,7 @@ def test_bash_accepts_and_completes(tmp_path: Path) -> None:
     )
     assert result.stdout.splitlines() == [
         "memory membership",
-        "move history -h --help",
+        "move history verify -h --help",
         "--help --diff --json",
         "claude-code claude-desktop cline",
         # `memory` after --scope is its value, not the memory command.

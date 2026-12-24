@@ -335,11 +335,11 @@ fn opt_str(value: Option<&str>) -> PyValue {
 pub fn held_hint(id: &[u32]) -> PyValue {
     let mut hint = cps(concat!(
         "This standing memory came back into force and is held out of ",
-        "force, not delivered and on no roster, until it is read against ",
-        "the standing roster: memory_update(id=\""
+        "force, and not delivered, until it is read against the rules in ",
+        "force: memory_update(id=\""
     ));
     hint.extend_from_slice(id);
-    hint.extend(cps("\", standing=<0 to 1>) shows it the roster."));
+    hint.extend(cps("\", standing=<0 to 1>) does that."));
     PyValue::Str(hint)
 }
 

@@ -49,6 +49,7 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
 import bettermemory.handlers as handlers_pkg
+import bettermemory.handlers.update as update_handler
 import bettermemory.store as store_module
 import bettermemory.store_records as store_records
 import bettermemory.store_rows as store_rows
@@ -977,16 +978,18 @@ async def test_a_busy_store_after_the_write_was_kept_is_not_retryable(
     lock another process holds. The call answers that its write was kept
     and is not to be retried: a retry would land a second episode."""
 
-    async def kept_then_busy(deps: Any, action: str, **_: Any) -> dict[str, Any]:
+    async def kept_then_busy(deps: Any, *_: Any, **__: Any) -> dict[str, Any]:
         deps.store.write_episode(session_id="sess_kept", body="iteration 3: shipped")
         deps.store.set_busy_timeout(0.2)
         with _held(deps.store):
             deps.store.write_episode(session_id="sess_kept", body="a later step")
         return {"status": "committed"}
 
-    monkeypatch.setattr(handlers_pkg, "episode", kept_then_busy)
+    monkeypatch.setattr(handlers_pkg, "memory_write", kept_then_busy)
     with pytest.raises(ToolError) as caught:
-        await call_tool(episode_server, "episode", {"action": "write", "body": "x"})
+        await call_tool(
+            episode_server, "memory_write", {"content": "x", "scopes": ["tools"]}
+        )
     said = str(caught.value)
     assert "store_busy (not retryable): this call had committed its write" in said
     assert "Do not retry the call" in said
@@ -1003,15 +1006,17 @@ async def test_a_busy_store_before_any_write_is_retryable(
     """The same body meeting the lock at its first write kept nothing: the
     call is retryable, and the store holds no episode."""
 
-    async def busy_at_once(deps: Any, action: str, **_: Any) -> dict[str, Any]:
+    async def busy_at_once(deps: Any, *_: Any, **__: Any) -> dict[str, Any]:
         deps.store.set_busy_timeout(0.2)
         with _held(deps.store):
             deps.store.write_episode(session_id="sess_kept", body="iteration 3")
         return {"status": "committed"}
 
-    monkeypatch.setattr(handlers_pkg, "episode", busy_at_once)
+    monkeypatch.setattr(handlers_pkg, "memory_write", busy_at_once)
     with pytest.raises(ToolError) as caught:
-        await call_tool(episode_server, "episode", {"action": "write", "body": "x"})
+        await call_tool(
+            episode_server, "memory_write", {"content": "x", "scopes": ["tools"]}
+        )
     assert "store_busy (retryable): " in str(caught.value)
     assert _refusal(caught.value).retryable is True
     assert store.count_episodes() == 0
@@ -1071,19 +1076,19 @@ async def test_an_update_that_loses_to_a_removal_is_a_refusal(
     store: Store, memory_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """memory_update reads its snapshot, then another writer removes the
-    record before the update's transaction: the store answers
-    TombstonedError under its lock, and the tool answers a refusal with
+    record before the update's transaction: the update is decided again,
+    its read answers TombstonedError, and the tool answers a refusal with
     its words, not a crash, and leaves the record removed."""
     server = _server(store)
     memory = store.write(content="the release runs from the tag", scopes=["global"])
-    real_update = Store.update
+    real_fields = update_handler._update_fields
 
-    def removed_first(self: Store, edited: Memory, **kwargs: Any) -> Memory:
+    def removed_first(*args: Any, **kwargs: Any) -> dict[str, Any]:
         with Store(memory_dir) as other:
-            other.tombstone(edited.id, "removed by the other writer")
-        return real_update(self, edited, **kwargs)
+            other.tombstone(memory.id, "removed by the other writer")
+        return real_fields(*args, **kwargs)
 
-    monkeypatch.setattr(Store, "update", removed_first)
+    monkeypatch.setattr(update_handler, "_update_fields", removed_first)
     with pytest.raises(ToolError, match="was removed") as caught:
         await call_tool(
             server,

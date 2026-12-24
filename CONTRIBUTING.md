@@ -101,14 +101,14 @@ git config core.hooksPath .githooks
 
 The project uses semver with the conventions below. The headline: **within a major line, the surface defined in [`docs/api.md`](docs/api.md) and the store schema versioned by `store_schema.SCHEMA_VERSION` are stable.** Anyone who pins `bettermemory~=9.0` gets a contract they can rely on. The current major is 9. The rules below have held across every major line since 1.0; they describe the project's stance on stability, not a one-off cleanup.
 
-### Surface (the nine MCP tools)
+### Surface (the five MCP tools)
 
 Stable within the current major (9.x):
 
 - Tool names. `memory_search` will not be renamed to `mem_search`.
 - Required parameter names and positions. `memory_remove(id, reason)` will not flip to `(reason, id)`.
 - Default values for optional parameters. `memory_search.expand_top` defaults to `False`; `memory_search.mode` defaults to `"hybrid"` (since 2.6.8).
-- Closed-set string values for enum-typed parameters. `confidence` is `"low"` / `"medium"` / `"high"`; `outcome` is `"applied"` / `"ignored"` / `"contradicted"` / `"corrected"`; `category` is `"fact"` / `"user-inference"` / `"ambient"`; `mode` is `"keyword"` / `"bm25"` / `"hybrid"` (the pre-4.0 `"semantic"` value went out with the embedding lane); `link.type` is `"supersedes"` / `"contradicts"` / `"extends"` / `"depends_on"`.
+- Closed-set string values for enum-typed parameters. `confidence` is `"low"` / `"medium"` / `"high"`; `category` is `"fact"` / `"user-inference"` / `"ambient"`; `mode` is `"keyword"` / `"bm25"` / `"hybrid"` (the pre-4.0 `"semantic"` value went out with the embedding lane); `link.type` is `"supersedes"` / `"contradicts"` / `"extends"` / `"depends_on"`.
 - Return-shape keys for the same status. A `memory_write` response with `status="duplicate"` will continue to carry a `matches` list.
 
 Permitted within a major:
@@ -126,7 +126,7 @@ Forbidden within a major:
 - Removing a tool or parameter.
 - Changing the type of a parameter or return field.
 - Changing the default value of an optional parameter.
-- Changing the meaning of an enum value (for example, redefining what `"applied"` means in `memory_record_use`).
+- Changing the meaning of an enum value (for example, redefining what `"explicit-statement"` means as a `source`).
 
 ### On-disk format (`store_schema.SCHEMA_VERSION`)
 
@@ -264,11 +264,11 @@ A major bump is reserved for genuinely breaking changes:
 
 - Any of the "forbidden within a major" list above.
 - A non-additive store schema change (a renamed or removed column or table, a changed fold for an existing log kind, a `SCHEMA_VERSION` bump).
-- A change in the relationship between tools (for example, requiring `memory_write` to be paired with a `memory_record_use` call that is currently optional).
+- A change in the relationship between tools (for example, requiring a `memory_show` before a `memory_update`, which is optional today).
 
 The 2.0 and 3.0 releases are the examples of what does *not* require a hard-break major bump under this policy: 2.0 shipped nine additive features with no renames, and 3.0 trimmed defensive `bettermemory.server` re-exports after verifying zero in-tree consumers, a soft API break narrow enough to be the *only* break in the release. Each bump was a scope signal to consumers ("the surface meaningfully grew" / "an import path you may have relied on is gone") rather than a wholesale compatibility break.
 
-4.0, 5.0 and 9.0 are the examples of what *does*. The first two removed whole surfaces the "forbidden within a major" list protects (4.0 the embedding lane, 5.0 the web UI), and 9.0 replaced the store: one SQLite file with a signed log in place of a markdown directory with a derived index, twenty-seven tools reduced to nine, and ten off-by-default flags removed with their code. The 8.x directory is imported once by `bettermemory migrate v8` and never written again.
+4.0, 5.0 and 9.0 are the examples of what *does*. The first two removed whole surfaces the "forbidden within a major" list protects (4.0 the embedding lane, 5.0 the web UI), and 9.0 replaced the store: one SQLite file with a signed log in place of a markdown directory with a derived index, twenty-seven tools reduced to five, and ten off-by-default flags removed with their code. The 8.x directory is imported once by `bettermemory migrate v8` and never written again.
 
 Every major bump ships with:
 

@@ -3,7 +3,7 @@
 
 The native build reads them in
 ``native/crates/bettermemory-core/src/tool_handlers/forwarders.rs``. Each
-of ``ToolHandlers.memory_search`` through ``ToolHandlers.memory_admin``
+of ``ToolHandlers.memory_search`` through ``ToolHandlers.memory_remove``
 runs over a bundle whose store source resolves its own store and which has
 no worker pool, with the per-tool body ``handlers.<tool>`` replaced by a
 recorder: the row holds what the method was given and what the body
@@ -50,10 +50,6 @@ TOOLS = (
     "memory_write",
     "memory_update",
     "memory_remove",
-    "memory_verify",
-    "memory_record_use",
-    "episode",
-    "memory_admin",
 )
 
 # A value other than the default for every parameter, by name; the
@@ -83,40 +79,13 @@ _VALUES: dict[str, Any] = {
     "claims": ["src/a.py::f"],
     "supersedes": ["m-0"],
     "review": {"unsafe": 0.1, "secret": 0.0},
+    "verified": True,
     "links": [{"type": "extends", "target": "m-2"}],
     "said": "the user said so",
     "reason": "obsolete",
-    "note": "checked",
-    "verified_paths": ["src/a.py"],
-    "verified_commits": ["abc123"],
-    "verified_versions": ["python==3.13"],
-    "verified_absent_paths": ["src/gone.py"],
-    "path_mode": "literal",
-    "memory_ids": ["m-1", "m-2"],
-    "outcome": "ignored",
-    "claim_excerpts": ["a sentence", None],
-    "body": "the run",
-    "takeaway": "one line",
-    "swarm_id": "s-1",
-    "prior_session_id": "p-1",
-    "max_episodes": 50,
-    "include_bodies": True,
-    "scope": "projects:a",
-    "old_scope": "projects:old",
-    "new_scope": "projects:b",
-    "scan": True,
-    "verdict": "compatible",
-    "before": "2026-01-01T00:00:00Z",
-    "relations": {"m-1": {"m-2": "extends"}},
-    "answer": "join",
-    "target": "projects:t",
-    "section": "names",
 }
 _PER_TOOL: dict[tuple[str, str], Any] = {
     ("memory_update", "standing"): 0.75,
-    ("memory_admin", "standing"): {"m-1": 0.5},
-    ("episode", "action"): "handoff",
-    ("memory_admin", "action"): "health",
 }
 
 # The bodies run through each method; a busy store both before and after

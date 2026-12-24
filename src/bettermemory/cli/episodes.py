@@ -6,9 +6,9 @@ inspect, `prune` to clear by TTL. Same `cli_context` plumbing.
 
 Episodes are journal-shaped run-state writes (loop-iteration
 takeaways, "what we tried"), excluded from memory_search /
-memory_health / memory_list. They auto-prune on each `episode_write`
-call inside the running server; this CLI is the offline surface for
-inspecting current contents and triggering a manual cleanup pass.
+memory_health / memory_list. Version 9 serves no tool that writes or reads one: an
+import from version 8 brings the old ones over, and this CLI is where they
+are read and pruned. Nothing prunes them by itself.
 """
 
 from __future__ import annotations
@@ -55,8 +55,8 @@ def add_subparser(
     eprune_help = (
         "Hard-delete episode session directories whose newest file is "
         f"older than --ttl-days (default {DEFAULT_EPISODE_TTL_DAYS}). "
-        "Episodes are normally pruned on each `episode_write` call; "
-        "this is the manual surface for an offline cleanup pass."
+        "Nothing writes an episode in version 9, so nothing prunes one by "
+        "itself: the ones an import or an earlier build left go with this."
     )
     eprune_parser = ep_sub.add_parser(
         "prune", help=eprune_help, description=eprune_help

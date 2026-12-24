@@ -261,19 +261,20 @@ CONTROL_TOKEN_REMEDIATION = {
     "memories": (
         "Rewrite the field without the token, writing its bare name or "
         "describing it in words (memory_update for the body or a link's "
-        "note, memory_verify for claims and attestations), or remove the "
+        "note, `bettermemory memory verify` for claims and attestations), or remove the "
         "record (memory_remove), so recall, search and memory_show stop "
         f"reading it into a session. {_TOKEN_LOGGED}."
     ),
     "tombstones": (
-        'A removed record is still read: memory_admin(action="tombstones") '
+        "A removed record is still read: `bettermemory tombstones list` "
         "lists it, and a write that overlaps it quotes its reason. "
         "Forgetting it (memory_remove on its id, or `bettermemory tombstones "
         "prune --older-than DAYS`) drops the row and the log's copies."
     ),
     "episodes": (
-        "The handoff reads an episode into the next session until the TTL "
-        "prunes it, and no command edits or removes a single episode: "
+        "No session is shown an episode, but the store and its exports hold "
+        "it until it is pruned, and no command edits or removes a single "
+        "episode: "
         "`bettermemory episodes prune --ttl-days DAYS` drops whole sessions "
         "past the TTL. No command erases the signed log's copy of an episode."
     ),

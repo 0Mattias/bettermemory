@@ -37,7 +37,7 @@ with it.
 
 | Program | Measures |
 |---|---|
-| `capture/` | Session capture at the Stop hook: the gates, the one-call review, the attended switch, undo and the served surface. |
+| `capture/` | Session capture at the Stop hook: the gates, the attended switch, undo and the served surface. |
 | `daemon/` | Daemon latency: the hook round trip and `memory_search` through the stdio shim, on a scratch copy of a real store. `--arm breakdown` splits the prompt hook's round trip into launcher, interpreter, client import, HTTP and daemon work on a copy of a v9 store; `--arm uvx` times the plugin's `uvx --offline` launch and times nothing when the cache holds another version. |
 | `decisions/` | The decision models behind the write and recall gates, graded blind. |
 | `integrity/` | The integrity benchmark: planted and forged memories against five systems under one protocol. |

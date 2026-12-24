@@ -61,9 +61,8 @@ bettermemory try     # offline demo in a temp store, no client needed
 ```
 
 Then, in a session, ask the model *"what memory tools do you have?"*.
-You should see the nine tools: `memory_search`, `memory_show`,
-`memory_write`, `memory_update`, `memory_remove`, `memory_verify`,
-`memory_record_use`, `episode` and `memory_admin`. If not, the server
+You should see the five tools: `memory_search`, `memory_show`,
+`memory_write`, `memory_update` and `memory_remove`. If not, the server
 failed to start: run `bettermemory doctor`, then
 `bettermemory up --foreground`, which logs the store it opens and
 prints any start error.
@@ -103,7 +102,7 @@ verification policy:
 - **Claude Code**: install the [plugin](../plugin/README.md). Its skill
   ships the policy without Claude Code's `instructions` truncation, and
   its hooks carry the recall surface: the session brief at session
-  start, up to three pointers per submitted prompt, the turn-end
+  start (your rules and the project's current values), up to three pointers per submitted prompt, the turn-end
   settlement of what was shown and retrieved, and the check of the
   stored rules before a file is written. Session capture,
   where the Stop hook asks the chat model to save what a stretch of
@@ -211,9 +210,11 @@ excluded command runs as the user.
 
 Under these settings a `bettermemory` command the agent runs fails: it
 can read neither the state file nor the store. The hooks and the shim
-run outside the sandbox and are unaffected. Every change the agent makes
-goes through the tools, and the only prompts the daemon holds as the
-user's words are the ones the prompt hook posted.
+run outside the sandbox and are unaffected. What only a command does,
+such as restoring a memory or answering a question about a project, is
+yours to run there. Every change the agent makes goes through the tools,
+and the only prompts the daemon holds as the user's words are the ones
+the prompt hook posted.
 
 What the sandbox does not cover: native Windows; a command the user
 types at the `!` shell-mode prompt, which runs as the user; and MCP

@@ -135,15 +135,14 @@ DEFAULT_CONFIG = """\
 # read as "project" / "off".
 # prompt_recall = "project"
 
-# Decide whether a session opens with pointers to the project's records.
-# The session brief: on SessionStart inside a project, two lists of
-# pointers (id and an 80-character summary): the project's standing records
-# in force, each marked in force, and the records the conversation so far
-# bears on, ranked by the owner's words in the session's transcript, eight
-# of each at most; a superseded record is never shown, and an open
-# contradiction holds a record out of the second list. Pointers, not
-# instructions; recorded as a `session_brief` event, with telemetry off
-# too. Set false to open sessions with nothing.
+# Decide whether a session opens with your rules and the project's state.
+# The session brief: on SessionStart inside a project, in at most 6,000
+# characters, every rule that applies there (its own and the ones written
+# outside any project), then its current values (the memories in a `key:`
+# scope), whole, then up to eight recent memories by their first sentences.
+# A superseded or lapsed memory is never shown, and an open contradiction
+# holds a memory that is no rule out. Recorded as a `session_brief` event,
+# with telemetry off too. Set false to open sessions with nothing.
 # session_brief = true
 
 # Decide how long deleted memories' tombstones are kept by default.
@@ -170,7 +169,7 @@ DEFAULT_CONFIG = """\
 # Singleton scopes the `fix_typo_scopes` health check must stop flagging.
 # That check looks for a one-memory scope that resembles a more common one
 # ("projct:foo" against "projects:foo") and recommends folding it with
-# memory_admin's rename_scope action. When two projects legitimately share
+# `bettermemory rename-scope`. When two projects legitimately share
 # a name stem it
 # is a FALSE POSITIVE, and it had no off switch: the recommendation
 # re-fired on every curation pass, so every pass had to re-adjudicate the
@@ -353,9 +352,8 @@ class BehaviorConfig:
     # DEFAULT_CONFIG for prose.
     prompt_recall: str = "project"
     # The session brief (`recall.session_brief`): on SessionStart inside a
-    # project, two lists of pointers, the caller's standing records in
-    # force and the records the conversation so far bears on, eight of
-    # each at most. Default ON; its `session_brief` row is product state,
+    # project, the rules that apply there, its current values and up to
+    # eight recent memories (`brief_select`). Default ON; its `session_brief` row is product state,
     # like the prompt recall's.
     session_brief: bool = True
     # FIXED (9.0.0rc20, code-only): floor on `applied_count` for the

@@ -119,61 +119,62 @@ fn keys(v: &PyValue) -> Vec<String> {
 }
 
 #[test]
-fn the_group_is_the_str_rs_v8_only() {
+fn the_group_is_the_str_rs_v9_only() {
     let rule = |v: PyValue| ev(vec![("rule", v)]);
-    assert_eq!(em::group_of(&rule(st("rs-v8"))), RULE);
+    assert_eq!(em::group_of(&rule(st("rs-v9"))), RULE);
     for v in [
+        st("rs-v8"),
         st("rs-v4"),
         st(""),
         st("rs-v"),
-        st("rs-v8 "),
-        st("RS-V8"),
+        st("rs-v9 "),
+        st("RS-V9"),
         PyValue::Bool(true),
         PyValue::Int("1".into()),
         PyValue::Int("8".into()),
         PyValue::Float(8.0),
         PyValue::None,
-        ids(&["rs-v8"]),
-        PyValue::Tuple(vec![st("rs-v8")]),
-        ev(vec![("rs-v8", PyValue::Bool(true))]),
+        ids(&["rs-v9"]),
+        PyValue::Tuple(vec![st("rs-v9")]),
+        ev(vec![("rs-v9", PyValue::Bool(true))]),
     ] {
         assert_eq!(em::group_of(&rule(v.clone())), em::EARLIER_RULES, "{v:?}");
     }
     assert_eq!(em::group_of(&ev(vec![])), em::EARLIER_RULES);
     // Briefs with truthy non-current rules are earlier; only the str
-    // rs-v8 is current.
+    // rs-v9 is current.
     let rows = [
         brief(1, &["m1"], Some(PyValue::Bool(true))),
         brief(2, &["m2"], Some(st("rs-v4"))),
-        brief(3, &["m3"], Some(ids(&["rs-v8"]))),
-        brief(4, &["m4"], Some(st("rs-v8"))),
+        brief(3, &["m3"], Some(ids(&["rs-v9"]))),
+        brief(4, &["m4"], Some(st("rs-v9"))),
         brief(5, &["m5"], None),
     ];
     let (by_rule, _) = split(&rows);
     assert_eq!(int(get(&by_rule, &[RULE, "brief", "deliveries"])), 1);
     assert_eq!(int(get(&by_rule, &["earlier", "brief", "deliveries"])), 4);
-    assert_eq!(rules(&by_rule, RULE), vec![cps("rs-v8")]);
+    assert_eq!(rules(&by_rule, RULE), vec![cps("rs-v9")]);
     assert_eq!(rules(&by_rule, "earlier"), vec![cps("rs-v4")]);
 }
 
 #[test]
 fn the_pick_runs_inside_the_report() {
-    // m1 shown under rs-v8 at 1, again under rs-v4 at 3, opened at 4: the
+    // m1 shown under rs-v9 at 1, again under rs-v4 at 3, opened at 4: the
     // second show ends the first's follow-ups, whatever its rule, so the
     // open is the earlier group's. Filtering the rows before the report
-    // would hand it to rs-v8.
+    // would hand it to rs-v9.
     let rows = [
-        recall(1, &["m1"], st("rs-v8"), vec![]),
+        recall(1, &["m1"], st("rs-v9"), vec![]),
         recall(3, &["m1"], st("rs-v4"), vec![]),
         open(4, "m1"),
     ];
     let (by_rule, _) = split(&rows);
     assert_eq!(int(get(&by_rule, &[RULE, "recall", "opened"])), 0);
     assert_eq!(int(get(&by_rule, &["earlier", "recall", "opened"])), 1);
-    // The open at 2 joins the rs-v8 show, which the earlier group's report
+    // The open at 2 joins the rs-v9 show, which the earlier group's report
     // still sees as a row.
     let rows = [
-        recall(1, &["m1"], st("rs-v8"), vec![]),
+        recall(1, &["m1"], st("rs-v9"), vec![]),
         open(2, "m1"),
         recall(3, &["m1"], st("rs-v4"), vec![]),
     ];
@@ -186,13 +187,13 @@ fn the_pick_runs_inside_the_report() {
 fn the_two_groups_add_up_to_the_section() {
     let rows = [
         brief(0, &["m1", "m2"], None),
-        recall(1, &["m1", "m2"], st("rs-v8"), vec![]),
+        recall(1, &["m1", "m2"], st("rs-v9"), vec![]),
         open(2, "m1"),
         recall(3, &["m1"], st("rs-v4"), vec![]),
         recall(4, &["m2", "m3"], st(""), vec![]),
         open(5, "m1"),
         open(6, "m3"),
-        brief(7, &["m3"], Some(st("rs-v8"))),
+        brief(7, &["m3"], Some(st("rs-v9"))),
         open(8, "m3"),
     ];
     let whole = rc::compute_surface_report::<PyError>(&rows, None, None, None)
@@ -261,12 +262,12 @@ fn the_rules_are_sorted_by_code_point_without_the_empty_one() {
 fn the_delta_reads_current_rule_shows_in_the_window_only() {
     let rc3 = |v: &[&str]| vec![("rc3_admitted", ids(v))];
     let rows = [
-        recall(1, &["m1"], st("rs-v8"), rc3(&["z1"])),
+        recall(1, &["m1"], st("rs-v9"), rc3(&["z1"])),
         recall(2, &["m1"], st("rs-v4"), rc3(&["z2"])),
         recall(3, &["m1"], st(""), rc3(&["z3"])),
         brief(4, &["m1"], None),
-        recall(6, &["m1"], st("rs-v8"), rc3(&["m1"])),
-        recall(9, &["m1"], st("rs-v8"), rc3(&["z4"])),
+        recall(6, &["m1"], st("rs-v9"), rc3(&["m1"])),
+        recall(9, &["m1"], st("rs-v9"), rc3(&["z4"])),
     ];
     let (_, all) = split(&rows);
     assert_eq!((all.rows, all.rows_differing), (3, 2));
@@ -285,7 +286,7 @@ fn the_delta_reads_current_rule_shows_in_the_window_only() {
 #[test]
 fn rc3_keeps_its_str_items_only_the_empty_one_included() {
     let show = |shown: &[&str], admitted: PyValue| {
-        recall(1, shown, st("rs-v8"), vec![("rc3_admitted", admitted)])
+        recall(1, shown, st("rs-v9"), vec![("rc3_admitted", admitted)])
     };
     let delta = |row: PyValue| split(&[row]).1;
     let mixed = PyValue::List(vec![
@@ -339,7 +340,7 @@ fn rc3_keeps_its_str_items_only_the_empty_one_included() {
 
 #[test]
 fn by_rule_is_replaced_in_its_place() {
-    let rows = [recall(1, &["m1"], st("rs-v8"), vec![])];
+    let rows = [recall(1, &["m1"], st("rs-v9"), vec![])];
     let section = ev(vec![
         ("membership_delta", PyValue::Int("1".into())),
         ("by_rule", st("old")),
@@ -361,7 +362,7 @@ fn a_none_section_stays_none_without_the_split() {
     // This log raises in the split (an unhashable kind), and a naive bound
     // raises against the stamped show; neither is reached.
     let raising = [
-        recall(1, &["m1"], st("rs-v8"), vec![]),
+        recall(1, &["m1"], st("rs-v9"), vec![]),
         ev(vec![("kind", ids(&["use"])), ("ts", ts(2))]),
     ];
     let naive = DateTime::from_isoformat(&cps("2026-01-01T12:00:00")).unwrap();
@@ -393,6 +394,7 @@ fn the_tool_map_keeps_its_order() {
     let map = em::TOOL_EVENT_KIND_TO_TOOL;
     assert_eq!(map.len(), 18);
     assert_eq!(map[0], ("search", "memory_search"));
+    assert_eq!(map[5], ("verify", "memory_update"));
     assert_eq!(map[6], ("use", "memory_record_use"));
     assert_eq!(map[7], ("episode_write", "episode"));
     assert_eq!(map[8], ("episode_handoff", "episode"));

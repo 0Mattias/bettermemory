@@ -23,20 +23,6 @@ if TYPE_CHECKING:
 
 EpisodeAction = Literal["write", "handoff"]
 
-# When to call handoff ("At a loop iteration's entry, call
-# episode(action='handoff') first") is said once per session, in the
-# server instructions (`builder.INSTRUCTIONS`), and in the addendum and the
-# skill. The description dropped its own copy of that sentence in D1 to pay
-# for the write review's parameter under the 8,000-character surface
-# budget (owner decision O6).
-DESC_EPISODE = (
-    "Run-state journal, pruned after 30 days. write: `body` and a one-line "
-    "`takeaway`; a sub-agent passes `swarm_id`. handoff: the prior "
-    "session's takeaways in this worktree (`prior_session_id` picks one, "
-    "`max_episodes` up to 50); never `include_bodies` for an unaccounted "
-    "episode."
-)
-
 
 async def episode(
     deps: ToolHandlers,
@@ -72,4 +58,4 @@ async def episode(
     raise ValueError(f"unknown episode action {action!r}; expected write or handoff")
 
 
-__all__ = ["DESC_EPISODE", "EpisodeAction", "episode"]
+__all__ = ["EpisodeAction", "episode"]

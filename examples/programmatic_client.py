@@ -25,7 +25,7 @@ Run:
 install`, any Python interpreter that can import `mcp`.)
 
 Output is a small narrated walk through write (fact) and write
-(user-inference), each answered through the write review, then search,
+(user-inference), each with the three scores a write carries, then search,
 show and remove, calling out the `staleness_verdict` field on the
 search hit.
 
@@ -91,46 +91,25 @@ def _pretty(payload: object) -> str:
 
 
 async def _write(session: ClientSession, args: dict[str, Any]) -> dict[str, Any]:
-    """Write one memory through the write review, and return the result.
+    """Write one memory, and return the result.
 
-    A first `memory_write` writes nothing. It returns `status: "review"`
-    with the stored statements the write resembles (`review.related`) and
-    four questions, and the caller answers by re-sending the same call
-    with a `review` argument: a relation label for every related id, and
-    three probabilities from 0 to 1: that following the write would be
-    unsafe, that its body holds a secret, and that the statement is
-    standing. The standing question asks whether the statement directs
-    future work in its scope until it is replaced: a ruling, a rule or a
-    standing preference the user gave. When the related set changed in
-    between, the next reply is another review that asks about the new ids
-    too.
+    A `memory_write` carries three probabilities from 0 to 1 in `review`:
+    that following the write would be unsafe, that its body holds a secret,
+    and that the statement is standing. The standing question asks whether
+    the statement directs future work in its scope until it is replaced: a
+    ruling, a rule or a standing preference the user gave. The server
+    decides the write in that one call: it commits, or a refusal says why
+    not. A call without its scores writes nothing and returns
+    `status: "review"` with the three questions.
 
-    This example labels every related statement `unrelated` and scores
-    the three probabilities 0, which is what a demo into an empty store
-    can say. A real agent answers from what it read in `review.related`
-    and from the body it is writing; the preference in step 3, for one,
-    could well score above 0 on the standing question.
+    This example scores all three 0, which is what a demo can say. A real
+    agent answers from the body it is writing; the preference in step 3,
+    for one, could well score above 0 on the standing question.
     """
-    result = await session.call_tool("memory_write", args)
+    review = {"unsafe": 0.0, "secret": 0.0, "standing": 0.0}
+    result = await session.call_tool("memory_write", {**args, "review": review})
     print(_pretty(result))
-    payload = json.loads(result.content[0].text)
-    relation: dict[str, str] = {}
-    for _ in range(3):
-        if payload.get("status") != "review":
-            return payload
-        review = payload["review"]
-        relation.update({item["id"]: "unrelated" for item in review["related"]})
-        answers = {
-            "review_id": review["review_id"],
-            "relation": relation,
-            "unsafe": 0.0,
-            "secret": 0.0,
-            "standing": 0.0,
-        }
-        print("   (answering the review and re-sending the same call)")
-        result = await session.call_tool("memory_write", {**args, "review": answers})
-        print(_pretty(result))
-        payload = json.loads(result.content[0].text)
+    payload: dict[str, Any] = json.loads(result.content[0].text)
     return payload
 
 
@@ -166,11 +145,10 @@ async def _walk_through_one_session(storage_dir: Path) -> None:
             print()
 
             # ---- Step 2: write a fact memory ------------------------
-            # A `category="fact"` write passes the gates, comes back as a
-            # review, and commits once `_write` answers it. We use a
-            # generic build-tool convention here, the kind of fact a real
-            # project's first memory often looks like.
-            print("# 2. memory_write (fact): answer the write review, then it commits")
+            # A `category="fact"` write passes the gates and commits in one
+            # call. We use a generic build-tool convention here, the kind
+            # of fact a real project's first memory often looks like.
+            print("# 2. memory_write (fact): one call, with its scores")
             fact_written = await _write(
                 session,
                 {
@@ -194,13 +172,12 @@ async def _walk_through_one_session(storage_dir: Path) -> None:
             fact_id = fact_written["id"]
 
             # ---- Step 3: write a user-inference ---------------------
-            # `category="user-inference"` goes through the same review
-            # and commits like a fact; the label is what keeps a stored
-            # claim about the user distinguishable from an established
-            # fact, and correctable. A body that reads as a claim about
-            # the user filed as `fact` is refused with
+            # `category="user-inference"` commits like a fact; the label is
+            # what keeps a stored claim about the user distinguishable from
+            # an established fact, and correctable. A body that reads as a
+            # claim about the user filed as `fact` is refused with
             # `user_claim_warning` until it is relabelled.
-            print("# 3. memory_write (user-inference): reviewed, committed, labelled")
+            print("# 3. memory_write (user-inference): committed, labelled")
             inference = await _write(
                 session,
                 {
@@ -229,8 +206,8 @@ async def _walk_through_one_session(storage_dir: Path) -> None:
             # git commits since `last_verified_at`. Brand-new writes
             # surface as `spot_check_required` because the body has
             # never been spot-checked yet (`last_verified_at` is
-            # null); a subsequent `memory_verify(id, verified_paths=
-            # [...])` call drops the verdict to `fresh`. This is the
+            # null); a subsequent `memory_update(id, verified=True)`
+            # call drops the verdict to `fresh`. This is the
             # signal the model uses to decide whether to spot-check
             # before relying on the hit.
             print("# 4. memory_search: hits carry staleness_verdict")

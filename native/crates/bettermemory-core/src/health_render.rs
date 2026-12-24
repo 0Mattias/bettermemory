@@ -562,7 +562,7 @@ pub fn render_text(report: &HealthReport) -> Result<String, HealthRenderError> {
     if report.orphan_use_events != 0 {
         out.push("");
         out.push(format!(
-            "Orphan use events: {} \u{2014} memory_record_use events whose ids resolved to \
+            "Orphan use events: {} \u{2014} use events whose ids resolved to \
              neither active nor tombstoned memories. A growing count is the smoke test for \
              fabricated ULIDs.",
             report.orphan_use_events

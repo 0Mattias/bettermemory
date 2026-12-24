@@ -42,6 +42,7 @@ heading, so check it by eye.
 | `plugin/.claude-plugin/plugin.json` | `.version` |
 | `plugin/.mcp.json` | `bettermemory==<X.Y.Z>`, the server's package |
 | `plugin/hooks/hooks.json` | `bettermemory==<X.Y.Z>` in each of the five commands |
+| `plugin/skills/bettermemory/SKILL.md` | `uvx bettermemory==<X.Y.Z>`, once, under Curation |
 | `.claude-plugin/marketplace.json` | `.metadata.version` |
 | `server.json` | `.version` **and** `.packages[0].version` (two places) |
 | `uv.lock` | the `bettermemory` self-entry (`uv lock` rewrites it) |
@@ -64,6 +65,7 @@ $EDITOR pyproject.toml
 $EDITOR plugin/.claude-plugin/plugin.json    # `.version`
 $EDITOR plugin/.mcp.json                     # `bettermemory==`
 $EDITOR plugin/hooks/hooks.json              # `bettermemory==`, five times
+$EDITOR plugin/skills/bettermemory/SKILL.md   # `uvx bettermemory==`, once
 $EDITOR .claude-plugin/marketplace.json      # `.metadata.version`
 $EDITOR server.json                          # `.version` AND
                                              # `.packages[0].version`

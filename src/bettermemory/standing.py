@@ -29,21 +29,21 @@ review's own switch, `review.current_tau`): the review's fourth question,
 memory_update's, memory_show's and the first-output line go together.
 memory_admin answer_standing takes an answer whenever it is given, but
 one that makes a record standing while the review is in force
-(`makes_standing`): a standing statement is read against the standing
-roster before it is in force (ENG-112), on the write review or on
-memory_update's (`handlers.standing_review`), so answer_standing sends
-that answer to memory_update.
+(`makes_standing`): a standing statement is read against the rules in
+force before it is one (ENG-112), as memory_write settles it or by
+memory_update (`handlers.standing_review`), so answer_standing sends that
+answer to memory_update.
 
 A standing record that came back into force (ENG-200: the record that
 replaced it removed or unlinked, or itself restored) is held while the
-review is in force: the store marked it (`store_returned`) and no
-standing roster has read it since, against the rulings written while it
+review is in force: the store marked it (`store_returned`) and nothing
+has read it since against the rules in force, the ones written while it
 was out of force among the rest (`held_ids`). A held record is out of
 force for every surface that delivers or lists one (`standing_ids`,
 `in_force`) and in force for the guard (`guarded_ids`), so it is changed
 only on the user's words, as it was before it was replaced. Its own
-memory_update reads it against the roster (`makes_standing`) and the
-commit releases it.
+memory_update reads it against them (`makes_standing`) and the commit
+releases it.
 
 `TAU_STANDING` is the tau round's (RS-F7 phase 2): the ENG-7 judges
 answered the question blind on a stratified seeded draw of stored
@@ -110,7 +110,7 @@ __all__ = [
 TAU_STANDING: float | None = 0.3
 
 #: Where an answer came from: the write review's fourth question, the
-#: `standing` argument of memory_update, or memory_admin answer_standing.
+#: `standing` argument of memory_update, or `bettermemory review standing`.
 SOURCE_REVIEW = "review"
 SOURCE_UPDATE = "update"
 SOURCE_ASKED = "asked"
@@ -122,8 +122,8 @@ SOURCES = (SOURCE_REVIEW, SOURCE_UPDATE, SOURCE_ASKED)
 #: already answers per write.
 BATCH = RELATED_CAP
 
-_CALL = 'memory_admin(action="answer_standing")'
-_ANSWER_FORMAT = "standing={<id>: <0 to 1>, ...}"
+_CALL = "`bettermemory review standing`"
+_ANSWER_CALL = "`bettermemory review standing --answer <id>=<0 to 1> ...`"
 
 # The body sha of each record version read, keyed by the record's id and
 # its row's MAC (which every put changes). Exact: an entry is the sha of
@@ -235,13 +235,18 @@ class Backlog:
         return len(self.ids)
 
 
-def backlog(store: Store, admission: RecordView) -> Backlog:
-    """The records `admission` admits that wait for a standing answer.
-    The rows read are those the digest says hold no answer for their body
+def backlog(
+    store: Store, admission: RecordView, among: Sequence[str] | None = None
+) -> Backlog:
+    """The records `admission` admits (of `among`, when given) that wait
+    for a standing answer. With no `among` the rows read are those the
+    digest says hold no answer for their body
     (`Store.digest_unanswered_ids`), each decided here as before; every
     record's row where the digest does not answer."""
+    if among is None:
+        among = store.digest_unanswered_ids()
     waiting: list[str] = []
-    for row in store.standing_rows(store.digest_unanswered_ids()):
+    for row in store.standing_rows(among):
         if not admission.admits_row(row["scopes"], row["recorded"]):
             continue
         if _current(store, row) is None:
@@ -272,13 +277,13 @@ def makes_standing(
     body_changed: bool,
 ) -> bool:
     """Whether a change leaves the active record `record_id` standing with
-    a statement no standing roster has read (ENG-112): standing after it
+    a statement not yet read against the rules (ENG-112): standing after it
     (`category` and `probability`, the answer for the body it leaves),
     in force under every record, as `guarded_ids` reads it, and either
     its body changed or it is not standing now (its category and its
     current answer). A record the change leaves standing as it already
     was is not a new statement; one out of force directs nothing. A held
-    record (`held_ids`) is one no roster has read since it came back, so
+    record (`held_ids`) is one nothing has read since it came back, so
     any change that leaves it standing reads it."""
     from .admission import EVERY_RECORD
 
@@ -300,7 +305,7 @@ def makes_standing(
 
 def held_ids(store: Store, ids: Sequence[str] | None = None) -> set[str]:
     """The records (of `ids`, when given) held out of force (ENG-200):
-    marked by the store as come back into force with no roster read
+    marked by the store as come back into force and not read
     since (`Store.returned_rows`), standing, and the review in force.
     Admission is not read: a surface reads it with its own."""
     if not asking():
@@ -425,8 +430,8 @@ def held_lines(ids: Sequence[str]) -> list[str]:
     if not ids:
         return []
     return [
-        f"Held out of force until an agent reads it against the standing "
-        f"roster ({len(ids)}):",
+        f"Held out of force until an agent reads it against the rules in "
+        f"force ({len(ids)}):",
         *(f'  memory_update(id="{i}", standing=<0 to 1>)' for i in ids),
     ]
 
@@ -466,6 +471,6 @@ def batch_hint(remaining: int) -> str:
         return "No memory here waits for a standing answer."
     return (
         "Give each record the probability that the statement holds of its "
-        f"text, in one call: {_CALL[:-1]}, {_ANSWER_FORMAT}). The next "
-        "records come back with the reply."
+        f"text, in one call: {_ANSWER_CALL}. The next records come back with "
+        "the reply."
     )

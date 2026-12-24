@@ -23,8 +23,7 @@ from bettermemory.admission import Admission
 from bettermemory.in_force import InForce, in_force
 from bettermemory.membership import PROMPT_RECALL
 from bettermemory.models import LinkType, Memory, MemoryLink
-from bettermemory.recall import RECALL_MAX_POINTERS, summarize
-from bettermemory.recall_brief import BRIEF_SUMMARY_CHARS
+from bettermemory.recall import RECALL_MAX_POINTERS
 
 from .test_recall_brief import _World as _BriefWorld
 from .test_recall_prompt import BODY, PromptWorld
@@ -214,9 +213,7 @@ def test_a_brief_line_leaves_the_extender_to_memory_show(
     )
     result = brief_world.brief()
     assert result.ids == (extender.id, base.id)
-    assert result.stdout.splitlines()[3] == (
-        f"{base.id} {summarize(base.body, BRIEF_SUMMARY_CHARS)}"
-    )
+    assert result.stdout.splitlines()[3] == (f"- {base.body.strip()}")
 
 
 def test_the_brief_admits_a_global_record_naming_its_project(

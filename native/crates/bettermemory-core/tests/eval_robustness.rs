@@ -182,7 +182,7 @@ fn event(r: &mut Draw) -> PyValue {
                 "triggered_from" => s("stop_hook"),
                 "attribution" => s(["hook", "model", "auto"][r.pick(3)]),
                 "status" => s("committed"),
-                "rule" => s(["rs-v8", "rs-v4"][r.pick(2)]),
+                "rule" => s(["rs-v9", "rs-v4"][r.pick(2)]),
                 _ => value(r),
             };
             pairs.push((field, v));

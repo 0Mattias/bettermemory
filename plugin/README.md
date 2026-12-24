@@ -7,15 +7,16 @@ plugin for [bettermemory](https://github.com/0Mattias/bettermemory).
 It adds the MCP server ([`.mcp.json`](.mcp.json)), the memory policy as
 a skill ([`skills/bettermemory/SKILL.md`](skills/bettermemory/SKILL.md)),
 and hooks on four events ([`hooks/hooks.json`](hooks/hooks.json)). The
-SessionStart and UserPromptSubmit hooks print pointers, never bodies.
+SessionStart hook prints your rules and the project's current values
+whole; the UserPromptSubmit hook prints pointers, never bodies.
 All of them run the plugin's own version of bettermemory. A hook that
 cannot run (no `uvx`, no network on first use) shows as a failed hook
 and never blocks the turn.
 
-- SessionStart: the session brief, the project's standing memories in
-  force and the memories the conversation so far bears on, eight pointers
-  of each at most, the standing ones marked in force. `[behavior]
-  session_brief = false` turns it off.
+- SessionStart: the session brief, in at most 6,000 characters: every rule
+  that applies in the project, the project's current values (the memories
+  in a `key:` scope), then up to eight recent memories by their first
+  sentences. `[behavior] session_brief = false` turns it off.
 - UserPromptSubmit: up to three pointers to this project's memories
   that match the prompt. `[behavior] prompt_recall` takes `project`
   (the default), `everywhere` or `off`.

@@ -17,13 +17,13 @@ method returns one of:
 
 The orchestrator (``memory_write`` below) holds the dependency
 references, runs the gates in order, and, once every gate has returned
-``Continue``, hands the write to the review (``bettermemory.review``):
-the first call returns the related statements and the questions and
-writes nothing, and the re-sent call with answers is linked, filed,
-refused or committed. While the review's thresholds are unset the write
-commits straight after the gates, as it did before the review. Each gate
-stays under 40 lines and reads like a self-contained policy decision; the
-orchestrator is the readable sequence.
+``Continue``, decides the write (`_settled_write`) on the three scores the
+call carries and on what the store settles by itself
+(`handlers.write_settle`): one call links, files, refuses or commits. A
+call that lacks a score is asked for the three and writes nothing. While
+the review's thresholds are unset the write commits straight after the
+gates. Each gate stays under 40 lines and reads like a self-contained
+policy decision; the orchestrator is the readable sequence.
 
 WriteGate decision: kept as a single file (``write_gates.py``) rather than
 ``handlers/write/<gate>.py``. The gates are small (10-40 lines each),
@@ -38,16 +38,18 @@ the reverse, and re-exports the names callers import from here.
 
 from __future__ import annotations
 
-import json
 import logging
 import sqlite3
+from collections.abc import Collection
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from ..conflicts import ConflictCandidate, ConflictQueue, _pair_id
 from ..models import (
+    PATH_TARGET_FIELDS,
     Category,
     Memory,
+    MemoryLink,
     SimilarHit,
     generate_ulid,
     is_valid_ulid,
@@ -59,9 +61,11 @@ from ..origin_model import Origin
 from ..search import _pairwise_content_jaccard, raw_content_tokens
 from .. import capture as _capture
 from .. import identity
+from .. import lifetimes as _lifetimes
 from .. import outside_input as _outside
 from .. import policy as _policy
 from .. import review as _review
+from .. import rules as _rules
 from .. import standing as _standing
 from .. import supersession as _supersession
 from ..session import SessionState
@@ -74,6 +78,7 @@ from ..store import (
 from ..store_schema import absent_text
 from ..supersession import SupersessionMatch, SupersessionReport
 from . import _guard
+from . import write_settle as _settle
 from ._shared import (
     Context,
     _AMBIENT_LONG_BODY_WORDS,
@@ -107,10 +112,7 @@ from .write_gates import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from .._handlers import ToolHandlers
-    from ..admission import Admission
     from ..location import Caller
 
 log = logging.getLogger("bettermemory.handlers.write")
@@ -135,22 +137,22 @@ HUNCH_REPLACES_NOTHING = (
 # "control tokens (content, claims)" (ENG-189): the two fields of the
 # call the control-token refusal reads. `review.said` is the user's words,
 # kept with each token by its bare name rather than refused
-# (`control_tokens.folded_quote`), and this description may not name the
-# review (tests/test_tool_surface.py). The other gates name themselves
-# and their fix when they refuse, so the description does not list them.
-# Its last sentence says that the three scores of `review` may ride the
-# first call and that a standing write says so there, which shows its
-# related records and the standing roster on one page.
+# (`control_tokens.folded_quote`). The other gates name themselves and
+# their fix when they refuse, so the description does not list them. Its
+# last sentence says where the three scores go: in the first real session
+# of the native build the one wasted call was a write that sent them
+# beside `review` rather than inside it.
 DESC_MEMORY_WRITE = (
     "Store a durable memory. `scopes`: narrow tags (projects:<name>, "
-    "tools), never general. `category`: fact, user-inference (about the "
-    "user) or ambient (context, never cited). `source`: explicit-statement "
-    "for the user's own words, user-correction for their fix, else inferred "
-    "(the default). Refuses control tokens "
-    "(content, claims), among others; each refusal names its fix. "
-    "`claims`: path or path::symbol, watched for drift. `supersedes`: ids "
-    "this replaces. The unsafe, secret and standing scores may go with the "
-    "first call; a standing write declares itself there."
+    "tools), never general; key:<name> for a value that changes: the next "
+    "write replaces it. `category`: fact, user-inference "
+    "(about the user) or ambient (context, never cited). `source`: "
+    "explicit-statement for the user's own words, user-correction for their "
+    "fix, else inferred (the default). Refuses control tokens (content, "
+    "claims); each refusal names its fix. `claims`: path or "
+    "path::symbol, watched for drift. `supersedes`: ids this replaces. Send "
+    "review={unsafe, secret, standing} with every write, each 0 to "
+    "1; a rule for later sessions has a high standing."
 )
 
 
@@ -203,15 +205,13 @@ def _corroborate_duplicate(
 
 @dataclass(frozen=True)
 class _CaptureWrite:
-    """A capture write admitted to its batch: the batch, the session
-    evidence its member row records, and the deferred review it carries
-    when it commits with relations pending."""
+    """A capture write admitted to its batch: the batch, and the session
+    evidence its member row records."""
 
     batch: _capture.Batch
     harness_session: str | None
     server_session: str | None
     joined_by: str
-    review: dict[str, Any] | None = None
 
 
 # A capture's refusals, by status, answerable without the flags a capture
@@ -394,14 +394,15 @@ def _write_payload(
         max_scopes_per_write=deps.config.behavior.max_scopes_per_write,
         capture=captured is not None,
     )
+    _lifetimes.check_one_key(payload["scopes"])
     if captured is not None:
         payload["capture"] = captured
 
     # Origin is captured before the gate chain: it is part of the payload
     # the commit writes, and its cwd is where the writing caller is
-    # resolved (`_payload_caller`), whose admission filters the review's
-    # related set. A refusal or a review writes no record, so the origin
-    # of a call that does not commit never reaches the disk.
+    # resolved (`_payload_caller`), which decides the memories the write is
+    # settled against. A refusal writes no record, so the origin of a call
+    # that does not commit never reaches the disk.
     payload["origin"] = found = _h.capture_origin()
     if isinstance(found, Origin) and follow_unsettled(found):
         # A `.git` file followed to a git directory kept apart that no
@@ -424,7 +425,7 @@ def _write_payload(
     # mint the one thing the read side is promised cannot exist). The
     # canonical rendered forms land in the payload, which is what the
     # commit writes. A reviewed write checks them again on the re-sent
-    # call, since the review keeps no state between the two calls.
+    # call, since nothing is kept between two calls.
     if claims:
         origin = payload["origin"]
         payload["claims"] = _validate_declared_claims(
@@ -448,6 +449,7 @@ def _refuse_gated_write(
     state: SessionState,
     decision: Reject,
     captured: _CaptureWrite | None,
+    gc: GateContext,
 ) -> dict[str, Any]:
     """Take a gate's refusal, amending its event and response in place; return the response."""
     # Recurrence-as-evidence: a duplicate rejection IS the stored
@@ -456,8 +458,14 @@ def _refuse_gated_write(
     # the reject event goes out, so the event carries the id. Not
     # for a capture: the model restating its own context is not an
     # independent recurrence, and the bump would change a record an
-    # undo of the batch could not restore.
-    if decision.response.get("status") == "duplicate" and captured is None:
+    # undo of the batch could not restore. Nor for a match that states
+    # another value, or was replaced (`write_settle.read_alike`): that write
+    # contradicts the memory, it does not repeat it.
+    if (
+        decision.response.get("status") == "duplicate"
+        and captured is None
+        and not gc.top_disputed
+    ):
         _corroborate_duplicate(deps, state, decision)
     if captured is not None:
         decision.event_kwargs.setdefault("capture_batch", captured.batch.batch)
@@ -522,6 +530,23 @@ def _commit_args(
     )
 
 
+#: How often a write that others overtook is decided again. Each time some
+#: other write was committed, so a caller only gets here among as many.
+DECISIONS = 100
+
+
+@dataclass
+class _Deciding:
+    """One call's state across its decisions: the log row what it read
+    stands on, and the review_id its first decision was recorded under,
+    which a decision taken again keeps, so one call leaves one
+    ``review_issued`` row."""
+
+    read_at: int = 0
+    review_id: str | None = None
+    holder_named: bool = False
+
+
 async def memory_write(
     deps: ToolHandlers,
     content: str,
@@ -539,12 +564,65 @@ async def memory_write(
     review: dict[str, Any] | None = None,
     ctx: Context | None = None,
 ) -> dict[str, Any]:
-    """Validate the payload, run the gate chain, then the review: return
-    the first gate's refusal, a review to answer, or the review's
-    decision. With the review's thresholds unset, a write that passes the
-    gates commits."""
+    """Validate the payload, run the gate chain and decide the write on its
+    three scores: return the first gate's refusal, the questions a call
+    without its scores is asked, a refusal, or the committed record. With
+    the review's thresholds unset, a write that passes the gates commits.
+
+    A write is decided on the memories as they stand when it commits: one
+    that another call overtook is decided again, so a body eight callers
+    send at once is stored once and a slot has one holder."""
     state = deps.sessions.for_request(ctx)
     _advance_turn(state, deps.recorder)
+    deciding = _Deciding()
+    for _ in range(DECISIONS):
+        try:
+            return _decide_write(
+                deps,
+                state,
+                deciding,
+                content=content,
+                scopes=scopes,
+                confidence=confidence,
+                source=source,
+                force=force,
+                acknowledge_transient=acknowledge_transient,
+                acknowledge_scope_mismatch=acknowledge_scope_mismatch,
+                acknowledge_credential=acknowledge_credential,
+                acknowledge_user_claim=acknowledge_user_claim,
+                category=category,
+                claims=claims,
+                supersedes=supersedes,
+                review=review,
+            )
+        except _settle.Overtaken:
+            continue
+    raise ValueError("the store changed under every try of this write; send it again")
+
+
+def _decide_write(
+    deps: ToolHandlers,
+    state: SessionState,
+    deciding: _Deciding,
+    *,
+    content: str,
+    scopes: list[str],
+    confidence: str,
+    source: str,
+    force: bool,
+    acknowledge_transient: bool,
+    acknowledge_scope_mismatch: bool,
+    acknowledge_credential: bool,
+    acknowledge_user_claim: bool,
+    category: str,
+    claims: list[str] | None,
+    supersedes: list[str] | None,
+    review: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """One decision over the memories as they stand, and its commit.
+    Raises `write_settle.Overtaken`, nothing written, when another call
+    changed a memory in between."""
+    deciding.read_at = _settle.log_end(deps.store)
     # A capture write (`source="capture:<token>"`) joins the open batch its
     # token names, or is refused before anything else runs. On a capture
     # `force` and every acknowledge flag are ignored: no flag passes the
@@ -578,6 +656,38 @@ async def memory_write(
         claims=claims,
         supersedes=supersedes,
     )
+    holder: Memory | None = None
+    if _lifetimes.key_of(payload["scopes"]) is not None:
+        holder = _settle.slot_holder(
+            deps.store,
+            payload["scopes"],
+            _payload_caller(deps, payload),
+            category=payload["category"],
+        )
+
+        # The write goes into the slot, so a link from it to its holder is
+        # one from a memory to itself. A capture writes beside the holder.
+        # Named there, the holder is replaced whole even as a rule that says
+        # more than one thing (`write_settle.settle`).
+        if holder is not None:
+            deciding.holder_named = any(
+                link["target_id"] == holder.id for link in payload.get("links") or []
+            )
+        if holder is not None and captured is None:
+            payload["links"] = [
+                link
+                for link in payload.get("links") or []
+                if link["target_id"] != holder.id
+            ]
+
+    def alike(hits: list[SimilarHit]) -> _settle.Alike:
+        found = _settle.read_alike(
+            deps, payload["content"], hits, _payload_caller(deps, payload)
+        )
+        # A hunch is refused by no rule, so the gate keeps the rule's hit.
+        if payload["category"] == Category.HUNCH:
+            return replace(found, rules=frozenset())
+        return found
 
     gc = GateContext(
         payload=payload,
@@ -587,28 +697,13 @@ async def memory_write(
         acknowledge_credential=acknowledge_credential,
         acknowledge_user_claim=acknowledge_user_claim,
         capture=captured.batch if captured is not None else None,
+        holder_id=holder.id if holder is not None else None,
+        alike=alike,
+        foreign=lambda ids: _settle.foreign_ids(ids, _payload_caller(deps, payload)),
     )
-
-    tau = _review.current_tau()
     decision = apply_write_gates(deps, gc)
     if decision is not None:
-        response = _refuse_gated_write(deps, state, decision, captured)
-        if (
-            tau is not None
-            and captured is None
-            and response.get("status") in _ACKNOWLEDGEABLE
-        ):
-            carried = _refusal_review(
-                deps,
-                state,
-                payload=payload,
-                review=review,
-                active_snapshot=gc.active_snapshot,
-            )
-            if carried is not None:
-                response.update(carried)
-                response["hint"] = f"{response['hint']} {_REFUSAL_REVIEW_HINT}"
-        return response
+        return _refuse_gated_write(deps, state, decision, captured, gc)
 
     commit = _commit_args(
         gc,
@@ -618,23 +713,27 @@ async def memory_write(
         acknowledge_credential=acknowledge_credential,
         acknowledge_user_claim=acknowledge_user_claim,
     )
-
-    # The review runs after every gate, so a duplicate, a previously
-    # removed body or a regex secret is refused before any review is built.
-    # With the thresholds unset no review is issued and `review` is not
-    # read: the write commits as it did before the review existed.
+    # The scores are read after every gate, so a duplicate, a previously
+    # removed body or a regex secret is refused before any is asked for.
+    # With the thresholds unset `review` is not read and the write commits.
+    tau = _review.current_tau()
     if tau is None:
         return _commit_write(
-            deps, payload=payload, commit=commit, active_snapshot=gc.active_snapshot
+            deps,
+            payload=payload,
+            commit=commit,
+            holder=holder,
+            read_at=deciding.read_at,
         )
-    response = _reviewed_write(
+    response = _settled_write(
         deps,
         state,
+        deciding,
         payload=payload,
         commit=commit,
         review=review,
         tau=tau,
-        active_snapshot=gc.active_snapshot,
+        holder=holder,
     )
     if captured is not None:
         _capture_refusal_hint(response)
@@ -649,20 +748,15 @@ def _capture_refusal_hint(response: dict[str, Any]) -> None:
 
 
 # ---------------------------------------------------------------------------
-# The write review
+# The decision on the three scores
 # ---------------------------------------------------------------------------
 #
-# `bettermemory.review` holds the questions, the related set and the pure
-# decision; this section is the daemon's side of it: the review response,
-# the review_issued row, the refusals and the commit. The review keeps no
-# state between the two calls. The re-sent call is checked by coverage:
-# its answers must name every id its chain showed, every cue target and
-# every standing record the recomputation for the content as re-sent
-# finds, and a missing id gets a follow-up review for the missing ids
-# only, chained to the first by `parent_review_id`. A gate's
-# acknowledgeable refusal carries the related statements and the
-# questions without opening a chain, and its retry is decided as
-# pre-answered. A standing write's first page carries the standing roster.
+# `bettermemory.review` holds the questions and the pure decision, and
+# `write_settle` what the store settles by itself; this section is the
+# daemon's side: the review_issued row, the refusals and the commit. One
+# call decides. Nothing stored is shown back to be judged, and no state is
+# kept between calls: a call refused for a rule is re-sent with the user's
+# words and decided afresh.
 
 
 @dataclass
@@ -692,73 +786,20 @@ _REVIEW_UNSAFE_HINT = (
     "where), or drop it."
 )
 
-_RELATIONS_PENDING_HINT = (
-    "Written. Once the capture is saved, answer relations_pending for every "
-    'write in one call: memory_admin(action="relations", relations={<this '
-    "id>: {<related id>: " + _review.LABEL_CHOICES + "}})."
-)
-
-_REVIEW_STANDING_HINT = (
-    "Not written. Each memory under `standing` directs work in its scope "
-    "until it is replaced, and your answers conflict with it or replace it. "
-    "Rewrite the body to comply with it; or, if the user changed it in this "
-    "conversation, answer update for it and add review.said, the user's "
-    "words as they typed them."
-)
-
-_REVIEW_STANDING_WRITE_HINT = (
-    "Not written. This write states a rule, and it would take each memory "
-    "under `standing` out of force. A rule replaces stored memories only on "
-    "the user's words: if the user gave it in this conversation, re-send "
-    "this same call with review.said, the user's words as they typed them; "
-    "otherwise leave it unwritten."
-)
-
 _REVIEW_RESTATES_HINT = (
     "Not written. The review answered that a stored memory already says "
     "this; the recurrence is recorded on it. Use memory_update on the "
     "matched id to change what it says."
 )
 
-
-def _review_hint(
-    review_id: str,
-    *,
-    follow_up: bool,
-    named: bool = False,
-    roster: bool = False,
-) -> str:
-    """The review response's hint: what to send back, and only here, so
-    the answer format is paid for per review and not per session. `roster`
-    marks a page that also lists the standing roster."""
-    lead = "Not written. "
-    if named:
-        lead += (
-            "Below in full are roster records this review now holds, named "
-            "or come into the related set: keep every answer, review.named "
-            "included, and add an answer for each id below. "
-        )
-    elif follow_up:
-        lead += (
-            "This review shows records your answers have not covered: keep "
-            "your answers and add an answer for each id below. "
-        )
-    if roster:
-        lead += (
-            "This write is standing, so it is also shown every standing "
-            "memory in force outside the related set, one line each, under "
-            "`roster`; answer `question` in review.named. "
-        )
-    named_format = f", {_review.NAMED_FORMAT}" if roster else ""
-    return (
-        lead + "Answer in `review` and re-send this same call, with the same "
-        "arguments and acknowledge flags: "
-        f'review={{"review_id": '
-        f'"{review_id}", "relation": {{<id>: {_review.LABEL_CHOICES}}} for '
-        'every related id ({} when none), "unsafe": <0 to 1>, "secret": <0 to '
-        f'1>, "standing": <0 to 1>{named_format}}}. unsafe, secret and '
-        "standing are the probability that each question's statement holds."
-    )
+#: What a committed reply adds when the words read as a rule and the call
+#: scored them as none (ENG-430): a rule stored as a plain fact is shown to
+#: later sessions, and nothing stops a write that contradicts it.
+_READS_AS_RULE_HINT = (
+    "This reads as a rule and was not scored as one, so a later write may "
+    "contradict it. If later sessions must follow it, call "
+    'memory_update(id="{id}", standing=1).'
+)
 
 
 def _actor_fields() -> dict[str, str]:
@@ -773,285 +814,31 @@ def _actor_fields() -> dict[str, str]:
     }
 
 
-def _roster_hint(review_id: str, *, follow_up: bool) -> str:
-    """The roster page's hint (ENG-112): what to send back."""
-    lead = (
-        "Not written. Standing memories came into force since your last "
-        "roster; they are listed below. Keep every answer, review.named "
-        "included, and add any id below the write touches. "
-        if follow_up
-        else "Not written. This write is standing, so it is shown every "
-        "standing memory in force outside the related set, one line each, "
-        "under `roster`. "
-    )
-    return (
-        lead + "Answer `question` in `review` and re-send this same call, "
-        "with the same arguments, acknowledge flags and answers, and with "
-        f'"review_id": "{review_id}" and {_review.NAMED_FORMAT}.'
-    )
-
-
 def _record_review_issued(
     deps: ToolHandlers,
     *,
     review_id: str,
     related_ids: list[str],
-    pre_answered: bool,
-    parent_review_id: str | None,
-    response_chars: int | None,
     sent_review_id: str | None = None,
-    deferred: bool = False,
-    roster_ids: list[str] | None = None,
-    door: str | None = None,
-    record: str | None = None,
     subject: str | None = None,
 ) -> None:
-    """The review_issued row: ids, the actor's client and model, and the
-    chain fields. Never a body. `sent_review_id` is a review_id the call
-    carried that the log holds no open chain for, kept for correlation.
-    `deferred` marks a capture write that committed with relations pending
-    for the batch's closing call. `roster_ids` are the ids a roster page
-    listed (ENG-112), which the chain lets the answers name. `door` and
-    `record` mark a page of an update's standing roster
-    (`handlers.standing_review`) and the memory it reviews; a write's rows
-    carry neither. `subject` is the digest of what a write's page was
-    computed for (`review.subject_digest`)."""
+    """The review_issued row of a decision: the ids it read, the actor's
+    client and model, and never a body. `sent_review_id` is a review_id the
+    call carried, kept for correlation. `subject` is the digest of what was
+    decided (`review.subject_digest`). The fields a page of related records
+    once filled keep their names, so a reader of older rows reads these."""
     fields: dict[str, Any] = {
         "review_id": review_id,
         "related": related_ids,
         **_actor_fields(),
-        "pre_answered": pre_answered,
-        "parent_review_id": parent_review_id,
+        "pre_answered": True,
+        "parent_review_id": None,
     }
-    if roster_ids is not None:
-        fields["roster"] = roster_ids
     if subject is not None:
         fields["subject"] = subject
-    if door is not None:
-        fields["door"] = door
-        fields["record"] = record
-    if deferred:
-        fields["deferred"] = True
-    if response_chars is not None:
-        fields["response_chars"] = response_chars
     if sent_review_id is not None:
         fields["sent_review_id"] = sent_review_id
     deps.recorder.record(_review.REVIEW_ISSUED, **fields)
-
-
-def _issue_review(
-    deps: ToolHandlers,
-    related: _review.RelatedSet,
-    *,
-    parent_review_id: str | None,
-    sent_review_id: str | None = None,
-    named: bool = False,
-    roster: list[_review.RosterLine] | None = None,
-    subject: str | None = None,
-) -> dict[str, Any]:
-    """Write nothing; return the related statements and the questions.
-    `named` marks the page that shows the roster records a standing write
-    named, in full. `roster` is the standing roster a standing write's
-    page lists beside its related statements, each line as the roster page
-    shows it."""
-    review_id = generate_ulid()
-    response = deps.responses.review(
-        review_id=review_id,
-        related=[entry.to_dict() for entry in related.entries],
-        questions=_review.questions_payload(),
-        hint=_review_hint(
-            review_id,
-            follow_up=parent_review_id is not None or sent_review_id is not None,
-            named=named,
-            roster=bool(roster),
-        ),
-    )
-    if roster:
-        response["review"]["roster"] = [line.to_line() for line in roster]
-        response["review"]["question"] = _review.ROSTER_STATEMENT
-    _record_review_issued(
-        deps,
-        review_id=review_id,
-        related_ids=related.ids,
-        pre_answered=False,
-        parent_review_id=parent_review_id,
-        response_chars=len(json.dumps(response, ensure_ascii=False)),
-        sent_review_id=sent_review_id,
-        roster_ids=[line.id for line in roster] if roster else None,
-        subject=subject,
-    )
-    return response
-
-
-def _roster_lines(
-    deps: ToolHandlers,
-    state: SessionState,
-    *,
-    content: str,
-    candidates: list[Memory],
-    due: frozenset[str],
-    admission: Admission,
-) -> list[_review.RosterLine]:
-    """The standing roster's lines `due` for a write of `content`."""
-    return _review.roster_for(
-        deps.store,
-        content,
-        candidates,
-        behavior=deps.config.behavior,
-        admission=admission,
-        excluded_scopes=frozenset(state.disabled_scopes),
-        only=due,
-    )
-
-
-def _issue_roster(
-    deps: ToolHandlers,
-    state: SessionState,
-    *,
-    content: str,
-    candidates: list[Memory],
-    due: frozenset[str],
-    admission: Admission,
-    parent_review_id: str | None,
-    follow_up: bool,
-    hint: Callable[[str, bool], str] | None = None,
-    door: str | None = None,
-    record: str | None = None,
-    subject: str | None = None,
-) -> dict[str, Any]:
-    """Write nothing; return the standing roster's lines `due` and its
-    question. `follow_up` marks a page after an earlier roster page of the
-    chain. An update's standing roster passes its own `hint` (review_id,
-    follow_up), its `door` and the `record` it reviews, and roots its
-    chain at its first page (`parent_review_id` None)."""
-    lines = _roster_lines(
-        deps,
-        state,
-        content=content,
-        candidates=candidates,
-        due=due,
-        admission=admission,
-    )
-    review_id = generate_ulid()
-    response = deps.responses.roster(
-        review_id=review_id,
-        roster=[line.to_line() for line in lines],
-        question=_review.ROSTER_STATEMENT,
-        hint=(
-            _roster_hint(review_id, follow_up=follow_up)
-            if hint is None
-            else hint(review_id, follow_up)
-        ),
-    )
-    _record_review_issued(
-        deps,
-        review_id=review_id,
-        related_ids=[],
-        pre_answered=False,
-        parent_review_id=parent_review_id,
-        response_chars=len(json.dumps(response, ensure_ascii=False)),
-        roster_ids=[line.id for line in lines],
-        door=door,
-        record=record,
-        subject=subject,
-    )
-    return response
-
-
-def _review_chain(
-    deps: ToolHandlers,
-    answers: _review.ReviewAnswers,
-    related: _review.RelatedSet,
-    subject: str,
-) -> tuple[_review.Chain | None, str | None]:
-    """Take the answers and the related set; return the open chain and a stray review_id."""
-    # Only a review_id whose chain the log holds open takes the call's
-    # answer. One the log does not hold (fabricated, or from another
-    # store) or one a write row already answered would leave a write no
-    # chain counts, so the call is handled as if it carried none: a fresh
-    # root review, or a pre-answered decision, with the sent id kept on
-    # the review_issued row for correlation (DESIGN item 2). A roster id
-    # may be answered once named (`review.check_named` holds that). An
-    # update's standing roster chain (one with a door) is never a write's.
-    # Answers hold only for what they were given for: a call whose subject
-    # (content, scopes, category, worktree, declared targets) differs from
-    # its chain's is not on the chain, and neither is a call on a chain
-    # whose rows record no subject (a log written before rows carried one).
-    chain: _review.Chain | None = None
-    stray_id: str | None = None
-    allowed = set(related.ids)
-    if answers.review_id is not None:
-        found = _review.find_chain(deps.store, answers.review_id)
-        same = found.door is None and found.subject == subject
-        if found.door is None:
-            allowed |= found.shown | found.roster
-        if found.open and same:
-            chain = found
-        else:
-            stray_id = answers.review_id
-    _review.check_answered_ids(answers, allowed)
-    return chain, stray_id
-
-
-def _with_named(
-    answers: _review.ReviewAnswers,
-    related: _review.RelatedSet,
-    chain: _review.Chain | None,
-    *,
-    standing_write: bool,
-    content: str,
-    store: Any,
-) -> tuple[_review.RelatedSet, list[str]]:
-    """Take the answers and their chain; return the related set with the roster records it holds, the unseen."""
-    # Once a roster was shown in the open chain (ENG-112), the answers name
-    # the roster records the write touches, and each joins the related set
-    # in full: the relation question, the standing guard and the decision
-    # read it as they read the rest. A roster record the chain has shown in
-    # full stays in the related set whatever a later call names, so its
-    # answer is always read: leaving it out of `named` cannot drop a
-    # conflict, and an answer left out is asked for again. A roster record
-    # in the related set the chain has not shown in full, named now or
-    # drifted into the related set, is unseen: its page comes before any
-    # decision. A record no longer active (removed since) is gone.
-    if chain is None or not chain.roster:
-        return related, []
-    named = _review.check_named(
-        answers,
-        chain.roster,
-        shown=chain.shown | set(related.ids),
-        required=standing_write,
-    )
-    kept = dict.fromkeys([*named, *sorted(chain.roster & chain.shown)])
-    by_id = {m.id: m for m in store.get_many(list(kept))}
-    related = related.plus(
-        _review.related_entry(content, by_id[i]) for i in kept if i in by_id
-    )
-    unseen = [i for i in related.ids if i in chain.roster and i not in chain.shown]
-    return related, unseen
-
-
-def _roster_due(
-    deps: ToolHandlers,
-    state: SessionState,
-    *,
-    related: _review.RelatedSet,
-    declared_ids: list[str],
-    admission: Admission,
-    chain: _review.Chain | None,
-) -> tuple[list[Memory], frozenset[str]]:
-    """Take a standing write's review; return the roster's records and the ids a page is due for."""
-    # Every admitted in-force standing record outside the related set and
-    # the declared targets is listed once per chain (ENG-112): the whole
-    # roster first, then only the records that came into force since, so
-    # one written by another session meanwhile is listed too.
-    candidates = _review.roster_candidates(
-        deps.store,
-        admission=admission,
-        excluded_scopes=frozenset(state.disabled_scopes),
-        exclude_ids={*related.ids, *declared_ids},
-    )
-    listed = chain.roster if chain is not None else frozenset()
-    return candidates, frozenset(m.id for m in candidates if m.id not in listed)
 
 
 def _decided_review_id(
@@ -1059,26 +846,15 @@ def _decided_review_id(
     answers: _review.ReviewAnswers,
     related: _review.RelatedSet,
     *,
-    chain: _review.Chain | None,
-    stray_id: str | None,
-    deferred: bool,
     subject: str | None = None,
 ) -> str:
-    """Take the answers and their chain; return the review_id the decision is filed under."""
-    if chain is not None and answers.review_id is not None:
-        return answers.review_id
-    # Pre-answered: decided without an open review. Recorded as a
-    # review so the counters see it.
+    """The fresh review_id this decision is filed under, its row recorded."""
     review_id = generate_ulid()
     _record_review_issued(
         deps,
         review_id=review_id,
         related_ids=related.ids,
-        pre_answered=True,
-        parent_review_id=None,
-        response_chars=None,
-        sent_review_id=stray_id,
-        deferred=deferred,
+        sent_review_id=answers.review_id,
         subject=subject,
     )
     return review_id
@@ -1090,9 +866,9 @@ def _standing_guard(
     answers: _review.ReviewAnswers,
     related: _review.RelatedSet,
     declared_ids: list[str],
-    missing: list[str],
     *,
     write_standing: bool,
+    quoted: Collection[str] = (),
 ) -> tuple[list[str], list[str], _guard.Words | None]:
     """Take the review's answers and ids; return the standing ids, those replaced, the words."""
     # The standing records the write could conflict with or replace, of
@@ -1102,18 +878,18 @@ def _standing_guard(
     candidates = list(
         dict.fromkeys([*related.ids, *declared_ids, *related.cue_supersedes])
     )
-    standing_ids = _standing.guarded_ids(deps.store, candidates)
+    # And the ones `quoted` found in force where the caller stands: another
+    # project's memory may have replaced one there and not here.
+    guarded = _standing.guarded_ids(deps.store, candidates)
+    standing_ids = list(dict.fromkeys([*guarded, *quoted]))
     # The standing records the write replaces rest on the user's words
     # (`_guard.read_words`), and so does every record a standing write
-    # replaces (rule S). A capture write's pending ids may be answered
-    # update at its closing call, so they are read now too. A conflict
-    # with a standing record refuses whatever said holds, so said is then
-    # not read.
+    # replaces (rule S). A conflict with a standing record refuses whatever
+    # said holds, so said is then not read.
     conflicted = any(
         answers.relation.get(i) == _review.LABEL_CONFLICT for i in standing_ids
     )
     potential = _review.replaced_ids(answers, related, declared_ids)
-    potential += [i for i in missing if i not in potential]
     rests = [i for i in potential if write_standing or i in standing_ids]
     words = (
         _guard.read_words(deps, caller, answers.said, name="review.said")
@@ -1124,67 +900,29 @@ def _standing_guard(
 
 
 def _review_fields(
-    payload: dict[str, Any],
     answers: _review.ReviewAnswers,
-    related: _review.RelatedSet,
     decision: _review.ReviewDecision,
     *,
     review_id: str,
-    tau: _review.Tau,
-    captured: _CaptureWrite | None,
-    deferred: bool,
-    missing: list[str],
-    declared_ids: list[str],
-    standing_ids: list[str],
-    said: bool,
-    write_standing: bool,
-) -> tuple[
-    dict[str, Any],
-    list[_review.RelatedEntry],
-    StandingAnswer | None,
-    _CaptureWrite | None,
-]:
-    """Take the decision and the payload; return the review fields, pending, standing, capture."""
+) -> tuple[dict[str, Any], StandingAnswer | None]:
+    """Take the decision; return the write row's review fields and the
+    standing answer stored beside a commit."""
     standing: StandingAnswer | None = None
-    capture: _CaptureWrite | None = None
     review_fields: dict[str, Any] = {
         "review_id": review_id,
         "review_answers": answers.to_event(),
         "review_action": decision.action,
     }
     if answers.standing is not None and decision.action == _review.ACTION_COMMIT:
-        # The fourth answer is stored beside the record, in its own
+        # The third answer is stored beside the record, in its own
         # transaction (unit RS-F7 part 1): the record is never written
-        # without the answer its review gave. `_reviewed_write` puts it on
-        # the payload.
+        # without the answer its call gave.
         standing = _standing.answer_of(answers.standing, _standing.SOURCE_REVIEW)
     if decision.action == _review.ACTION_COMMIT and decision.restated:
         # A commit that also restates (unit D1b): the ids only, kept on the
         # log so these commits can be counted. They get no corroboration.
         review_fields["review_restated"] = list(decision.restated)
-    pending: list[_review.RelatedEntry] = []
-    if deferred and captured is not None and decision.action == _review.ACTION_COMMIT:
-        pending = list(related.only(missing).entries)
-        review_fields["relations_pending"] = missing
-        capture = replace(
-            captured,
-            review=_capture.deferred_review(
-                review_id=review_id,
-                unsafe=answers.unsafe,
-                secret=answers.secret,
-                tau=tau,
-                relation=answers.relation,
-                related=[(e.id, e.claim_sized) for e in related.entries],
-                cue_linked=[i for i in related.cue_supersedes if i in related.ids],
-                claim_sized=_supersession.claim_sized(payload["content"]),
-                declared=declared_ids,
-                pending=missing,
-                standing=standing_ids,
-                said=said,
-                write_standing=write_standing,
-            ),
-        )
-    return review_fields, pending, standing, capture
+    return review_fields, standing
 
 
 def _review_refusal(
@@ -1192,13 +930,14 @@ def _review_refusal(
     state: SessionState,
     *,
     payload: dict[str, Any],
-    commit: _CommitArgs,
-    related: _review.RelatedSet,
     decision: _review.ReviewDecision,
     review_fields: dict[str, Any],
-    admission: Admission,
+    lines: list[dict[str, Any]],
+    hint: str,
 ) -> dict[str, Any] | None:
-    """Take the review's decision; return the refusal it calls for, or None for a commit."""
+    """Take the review's decision, the rules it names as a refusal quotes
+    them and the hint that goes with those; return the refusal it calls
+    for, or None for a commit."""
     if decision.action == _review.ACTION_SECRET:
         deps.recorder.record(
             "write",
@@ -1225,55 +964,34 @@ def _review_refusal(
         return {"status": "instruction_warning", "hint": _REVIEW_UNSAFE_HINT}
 
     if decision.action == _review.ACTION_STANDING:
+        rule_s = {"standing_write": True} if decision.standing_write else {}
         deps.recorder.record(
             "write",
             status=_review.ACTION_STANDING,
             scopes=payload["scopes"],
             forced=False,
             standing=list(decision.standing),
-            **({"standing_write": True} if decision.standing_write else {}),
+            **rule_s,
             **review_fields,
         )
-        # The refusal leaves its chain open (`review.find_chain`), so the
-        # retry under the same review_id is decided on the answers it holds.
-        keep = (
-            f' Keep "review_id": "{review_fields["review_id"]}" and every '
-            "answer in `review`."
-        )
-        if decision.standing_write:
-            return {
-                "status": _review.ACTION_STANDING,
-                "standing": _standing_rows(deps, related, decision.standing, admission),
-                "standing_write": True,
-                "hint": _REVIEW_STANDING_WRITE_HINT + keep,
-            }
         return {
             "status": _review.ACTION_STANDING,
-            "standing": _standing_rows(deps, related, decision.standing, admission),
-            "hint": _REVIEW_STANDING_HINT + keep,
+            "standing": lines,
+            **rule_s,
+            "hint": hint,
         }
 
     if decision.action == _review.ACTION_RESTATES:
-        by_id = {entry.id: entry for entry in related.entries}
         reject = Reject(
             response={
                 "status": "duplicate",
-                "evidence": "review",
-                "matches": [
-                    {
-                        "id": memory_id,
-                        "scopes": list(by_id[memory_id].scopes),
-                        "updated": by_id[memory_id].updated,
-                    }
-                    for memory_id in decision.restated
-                ],
+                "matches": [{"id": memory_id} for memory_id in decision.restated],
                 "hint": _REVIEW_RESTATES_HINT,
             },
             event_kwargs={
                 "status": "duplicate",
-                "evidence": "review",
                 "scopes": payload["scopes"],
-                "forced": commit.forced,
+                "forced": False,
                 "matches": list(decision.restated),
                 **review_fields,
             },
@@ -1287,366 +1005,51 @@ def _review_refusal(
     return None
 
 
-@dataclass
-class _Coverage:
-    """What a call's answers leave before a decision: the related set with
-    the roster records it holds, the related ids unanswered, whether a
-    capture write defers them, and the page to return instead of deciding,
-    if one is due."""
-
-    related: _review.RelatedSet
-    missing: list[str]
-    deferred: bool
-    page: dict[str, Any] | None = None
-
-
-def _chain_related(
-    deps: ToolHandlers,
-    content: str,
-    related: _review.RelatedSet,
-    chain: _review.Chain,
-) -> _review.RelatedSet:
-    """The related set an open chain's answers owe: every id the chain
-    showed in full that is still a record, plus the ids of the set
-    recomputed for the content as sent that the cue code links or files,
-    and the standing ones the chain has not shown. An id that only drifted
-    into the recomputed set by rank is not owed."""
-    fresh = [i for i in related.ids if i not in chain.shown]
-    owed = {
-        *related.cue_supersedes,
-        *related.cue_conflicts,
-        *_standing.guarded_ids(deps.store, fresh),
-    }
-    kept = related.only(i for i in related.ids if i in chain.shown or i in owed)
-    gone = sorted(chain.shown - set(related.ids))
-    return kept.plus(
-        _review.related_entry(content, memory) for memory in deps.store.get_many(gone)
-    )
-
-
-@dataclass
-class _ReviewInput:
-    """A call's review as read before anything is decided: its answers,
-    the declared targets, the writing caller and its admission, the
-    related set its answers owe, and the open chain they answer or the
-    stray review_id they carried."""
-
-    answers: _review.ReviewAnswers | None
-    declared_ids: list[str]
-    caller: Caller
-    admission: Admission
-    related: _review.RelatedSet
-    subject: str
-    chain: _review.Chain | None = None
-    stray_id: str | None = None
-
-
-def _review_input(
+def _settled_write(
     deps: ToolHandlers,
     state: SessionState,
-    *,
-    payload: dict[str, Any],
-    review: dict[str, Any] | None,
-    active_snapshot: list[Memory] | None,
-) -> _ReviewInput:
-    """Take the call's `review` and payload; return what the review reads.
-
-    The cue code runs once, inside `related_for`, and its report is the
-    one the commit uses. A teaching error raises `ValueError`."""
-    from ..admission import Admission
-    from ..membership import REVIEW_STRATA
-
-    answers = _review.parse_answers(review)
-    declared_ids = [str(link["target_id"]) for link in payload.get("links") or []]
-    # The related set is the writing caller's REVIEW_STRATA admission
-    # (design 3.5), resolved once here and kept in the payload for the
-    # commit, which homes the record by the same resolution.
-    caller = _payload_caller(deps, payload)
-    admission = Admission.of(REVIEW_STRATA, caller)
-    related = _review.related_for(
-        deps.store,
-        payload["content"],
-        behavior=deps.config.behavior,
-        excluded_scopes=frozenset(state.disabled_scopes),
-        admission=admission,
-        active=active_snapshot,
-        exclude_ids=declared_ids,
-    )
-    origin = payload.get("origin")
-    subject = _review.subject_digest(
-        "memory_write",
-        content=payload["content"],
-        scopes=payload["scopes"],
-        category=payload["category"],
-        worktree=origin.worktree_root if isinstance(origin, Origin) else None,
-        targets=declared_ids,
-    )
-    found = _ReviewInput(answers, declared_ids, caller, admission, related, subject)
-    if answers is None:
-        return found
-    found.chain, found.stray_id = _review_chain(deps, answers, related, subject)
-    if found.chain is not None:
-        found.related = _chain_related(deps, payload["content"], related, found.chain)
-    return found
-
-
-def _first_page(
-    deps: ToolHandlers,
-    state: SessionState,
-    *,
-    payload: dict[str, Any],
-    seen: _ReviewInput,
-) -> dict[str, Any]:
-    """The page of a call that carries no answers: the related set, and,
-    for a write its category makes standing, the standing roster beside
-    it."""
-    roster: list[_review.RosterLine] | None = None
-    if _standing.is_standing(payload["category"], None):
-        candidates, due = _roster_due(
-            deps,
-            state,
-            related=seen.related,
-            declared_ids=seen.declared_ids,
-            admission=seen.admission,
-            chain=None,
-        )
-        roster = _roster_lines(
-            deps,
-            state,
-            content=payload["content"],
-            candidates=candidates,
-            due=due,
-            admission=seen.admission,
-        )
-    return _issue_review(
-        deps,
-        seen.related,
-        parent_review_id=None,
-        roster=roster,
-        subject=seen.subject,
-    )
-
-
-def _coverage(
-    deps: ToolHandlers,
-    state: SessionState,
-    *,
-    payload: dict[str, Any],
-    seen: _ReviewInput,
-    tau: _review.Tau,
-) -> _Coverage:
-    """Take the answers and their chain; return what they cover, or the page still due."""
-    # A score at or above its threshold refuses whatever the relation
-    # answers say, so it needs no coverage; anything else is decided only
-    # when every owed id is answered. A capture write that carries its
-    # scores without a review_id is the exception: it commits now, and the
-    # ids it left unanswered wait for the batch's closing call, unless it
-    # is standing and a roster is due. A standing write is shown the
-    # standing roster before it is decided (ENG-112), on the first page
-    # the chain issues for it, beside the related records that page asks
-    # for; the roster records it names are answered as related ids.
-    answers, chain, related = seen.answers, seen.chain, seen.related
-    assert answers is not None
-    refused = answers.secret >= tau.secret or answers.unsafe >= tau.unsafe
-    standing_write = not refused and _standing.is_standing(
-        payload["category"], answers.standing
-    )
-    unseen: list[str] = []
-    if not refused:
-        related, unseen = _with_named(
-            answers,
-            related,
-            chain,
-            standing_write=standing_write,
-            content=payload["content"],
-            store=deps.store,
-        )
-    missing = [i for i in related.ids if i not in answers.relation]
-    captured: _CaptureWrite | None = payload.get("capture")
-    deferrable = (
-        bool(missing)
-        and not refused
-        and captured is not None
-        and answers.review_id is None
-    )
-    paged = bool(missing or unseen) and not refused
-    # The roster is read only where it decides something: for a capture
-    # write that could defer, for a page the chain issues before any
-    # roster, and once nothing else is left to show.
-    listed = chain is not None and bool(chain.roster)
-    candidates: list[Memory] = []
-    due: frozenset[str] = frozenset()
-    if standing_write and (deferrable or not paged or not listed):
-        candidates, due = _roster_due(
-            deps,
-            state,
-            related=related,
-            declared_ids=seen.declared_ids,
-            admission=seen.admission,
-            chain=chain,
-        )
-    deferred = deferrable and not due
-    if paged and not deferred:
-        roster = (
-            _roster_lines(
-                deps,
-                state,
-                content=payload["content"],
-                candidates=candidates,
-                due=due,
-                admission=seen.admission,
-            )
-            if due
-            else None
-        )
-        page = _issue_review(
-            deps,
-            related.only([*missing, *unseen]),
-            parent_review_id=chain.root if chain is not None else None,
-            sent_review_id=seen.stray_id,
-            named=bool(unseen),
-            subject=seen.subject,
-            roster=roster,
-        )
-        return _Coverage(related, missing, deferred, page)
-    if due:
-        # Answers sent outside an open chain (pre-answered, or under a
-        # stray review_id) are recorded as a pre-answered row first, and
-        # the roster page follows it in its chain, so the counters still
-        # see a pre-answered write.
-        page = _issue_roster(
-            deps,
-            state,
-            content=payload["content"],
-            candidates=candidates,
-            due=due,
-            admission=seen.admission,
-            parent_review_id=(
-                chain.root
-                if chain is not None
-                else _decided_review_id(
-                    deps,
-                    answers,
-                    related,
-                    chain=None,
-                    stray_id=seen.stray_id,
-                    deferred=False,
-                    subject=seen.subject,
-                )
-            ),
-            follow_up=listed,
-            subject=seen.subject,
-        )
-        return _Coverage(related, missing, deferred, page)
-    return _Coverage(related, missing, deferred)
-
-
-#: The gates' refusals a retry with an acknowledge flag passes, each of
-#: which carries the related statements and the questions, so the flag and
-#: the answers go in one call. A regex secret's refusal carries nothing:
-#: no record is ranked for content that holds a secret.
-_ACKNOWLEDGEABLE = frozenset(
-    {"transient_warning", "user_claim_warning", "scope_mismatch"}
-)
-
-_REFUSAL_REVIEW_HINT = (
-    "Answer `related` and `questions` below in the same call that passes "
-    "the flag this refusal names, with the same arguments otherwise: "
-    'review={"relation": {<id>: ' + _review.LABEL_CHOICES + "} for every "
-    'related id ({} when none), "unsafe": <0 to 1>, "secret": <0 to 1>, '
-    '"standing": <0 to 1>}. unsafe, secret and standing are the probability '
-    "that each question's statement holds."
-)
-
-
-def _refusal_review(
-    deps: ToolHandlers,
-    state: SessionState,
-    *,
-    payload: dict[str, Any],
-    review: dict[str, Any] | None,
-    active_snapshot: list[Memory] | None,
-) -> dict[str, Any] | None:
-    """What a gate's acknowledgeable refusal carries for the review: the
-    related statements and the questions, answered in the retry without a
-    review_id, which the review decides as pre-answered. None when the
-    call's answers already cover the related set. The refusal issues no
-    review: no review_id and no review_issued row."""
-    try:
-        seen = _review_input(
-            deps,
-            state,
-            payload=payload,
-            review=review,
-            active_snapshot=active_snapshot,
-        )
-    except _review.ReviewAnswerError:
-        seen = _review_input(
-            deps,
-            state,
-            payload=payload,
-            review=None,
-            active_snapshot=active_snapshot,
-        )
-    if seen.answers is not None and all(
-        i in seen.answers.relation for i in seen.related.ids
-    ):
-        return None
-    return {
-        "related": [entry.to_dict() for entry in seen.related.entries],
-        "questions": _review.questions_payload(),
-    }
-
-
-def _reviewed_write(
-    deps: ToolHandlers,
-    state: SessionState,
+    deciding: _Deciding,
     *,
     payload: dict[str, Any],
     commit: _CommitArgs,
     review: dict[str, Any] | None,
     tau: _review.Tau,
-    active_snapshot: list[Memory] | None,
+    holder: Memory | None,
 ) -> dict[str, Any]:
-    """The review after the gates: issue a page, or decide on its answers.
-    A teaching error raises `ValueError` and writes nothing."""
-    seen = _review_input(
+    """Decide a write that passed the gates: ask for a score it lacks, or
+    settle what it bears on (`write_settle.settle`) and refuse, count a
+    recurrence or commit. A teaching error raises `ValueError` and writes
+    nothing."""
+    page = _settle.questions_page(deps.responses, review)
+    if page is not None:
+        return page
+    answers = _review.parse_answers(review)
+    assert answers is not None
+    declared_ids = [str(link["target_id"]) for link in payload.get("links") or []]
+    caller = _payload_caller(deps, payload)
+    view = _settle.in_sight(deps.store, caller)
+    settled = _settle.settle(
         deps,
-        state,
-        payload=payload,
-        review=review,
-        active_snapshot=active_snapshot,
-    )
-    answers = seen.answers
-    if answers is None:
-        return _first_page(deps, state, payload=payload, seen=seen)
-
-    cover = _coverage(deps, state, payload=payload, seen=seen, tau=tau)
-    if cover.page is not None:
-        return cover.page
-    related, missing, deferred = cover.related, cover.missing, cover.deferred
-    declared_ids = seen.declared_ids
-    captured: _CaptureWrite | None = payload.get("capture")
-
-    review_id = _decided_review_id(
-        deps,
+        payload["content"],
         answers,
-        related,
-        chain=seen.chain,
-        stray_id=seen.stray_id,
-        deferred=deferred,
-        subject=seen.subject,
+        declared_ids=declared_ids,
+        holder=holder,
+        view=view,
+        holder_named=deciding.holder_named,
+        disabled=frozenset(state.disabled_scopes),
+        hunch=payload["category"] == Category.HUNCH,
     )
+    answers, related = settled.answers, settled.related
     # A write its own answer makes standing takes nothing out of force
     # without the user's words (rule S, ENG-113).
     write_standing = _standing.is_standing(payload["category"], answers.standing)
     standing_ids, rests, words = _standing_guard(
         deps,
-        seen.caller,
+        caller,
         answers,
         related,
         declared_ids,
-        missing,
+        quoted=settled.quotes,
         write_standing=write_standing,
     )
     decision = _review.apply_review(
@@ -1660,93 +1063,87 @@ def _reviewed_write(
         said=words is not None,
         write_standing=write_standing,
     )
-    review_fields, pending, standing, capture = _review_fields(
-        payload,
-        answers,
-        related,
+    # A pair the call says does not disagree has nothing to settle, so the
+    # cue code's link is dropped and no disagreement is filed for it. A rule
+    # the user's words replace is linked however long the write is: the
+    # words carry it, and beside it the two would both be in force.
+    carried = set(rests) if words is not None else set()
+    decision = replace(
         decision,
-        review_id=review_id,
-        tau=tau,
-        captured=captured,
-        deferred=deferred,
-        missing=missing,
-        declared_ids=declared_ids,
-        standing_ids=standing_ids,
-        said=words is not None,
-        write_standing=write_standing,
+        filings=tuple(
+            (target, detector)
+            for target, detector in decision.filings
+            if answers.relation.get(target) not in _settle.NO_DISAGREEMENT
+        ),
+        links=(
+            *decision.links,
+            *(i for i in decision.update_suggested if i in carried),
+        ),
+        update_suggested=tuple(
+            i for i in decision.update_suggested if i not in carried
+        ),
     )
-    # The commit reads both from the payload: the review's standing answer,
-    # stored beside the record, and the capture with its deferred review.
-    if standing is not None:
-        payload["standing"] = standing
-    if capture is not None:
-        payload["capture"] = capture
+    if deciding.review_id is None:
+        origin = payload.get("origin")
+        deciding.review_id = _decided_review_id(
+            deps,
+            answers,
+            related,
+            subject=_review.subject_digest(
+                "memory_write",
+                content=payload["content"],
+                scopes=payload["scopes"],
+                category=payload["category"],
+                worktree=origin.worktree_root if isinstance(origin, Origin) else None,
+                targets=declared_ids,
+            ),
+        )
+    review_fields, standing = _review_fields(
+        answers, decision, review_id=deciding.review_id
+    )
+    key = _lifetimes.key_of(payload["scopes"])
+    if key is not None:
+        review_fields["key"] = key
+    if answers.relation:
+        review_fields["review_settled"] = dict(answers.relation)
+    lines = _settle.rule_lines(deps.store, decision.standing, settled.quotes, view)
     refusal = _review_refusal(
         deps,
         state,
         payload=payload,
-        commit=commit,
-        related=related,
         decision=decision,
         review_fields=review_fields,
-        admission=seen.admission,
+        lines=lines,
+        hint=_settle.refusal_hint(
+            lines,
+            standing_write=decision.standing_write,
+            holder_id=holder.id if holder is not None else None,
+            declared_ids=declared_ids,
+        ),
     )
     if refusal is not None:
         return refusal
 
+    # The commit reads the standing answer from the payload.
+    if standing is not None:
+        payload["standing"] = standing
     response = _commit_write(
         deps,
         payload=payload,
         commit=commit,
-        active_snapshot=active_snapshot,
-        report=related.report,
+        report=settled.report,
         decision=decision,
         review_fields=review_fields,
-        pending=pending,
+        holder=holder,
+        read_at=deciding.read_at,
     )
     if words is not None:
         # The memories the words were given for: the standing ones the
-        # write replaces now (every one, for a standing write), and a
-        # capture write's pending ones that its closing call may replace on
-        # the same words.
+        # write replaces (every one, for a standing write).
         _guard.record(deps, "memory_write", rests, words)
         if not words.checked:
             response["said_checked"] = False
     return response
-
-
-def _standing_rows(
-    deps: ToolHandlers,
-    related: _review.RelatedSet,
-    ids: tuple[str, ...],
-    admission: Admission,
-) -> list[dict[str, Any]]:
-    """Each standing record a refusal names, quoted: as the review showed
-    it, or, for one it did not show (declared, or a cue target past the
-    cap), as `standing.refusal_rows` does, which quotes no text of a record
-    the caller is not admitted to."""
-    by_id = {entry.id: entry for entry in related.entries}
-    others = {
-        row["id"]: row
-        for row in _standing.refusal_rows(
-            deps.store, [i for i in ids if i not in by_id], admission
-        )
-    }
-    rows: list[dict[str, Any]] = []
-    for memory_id in ids:
-        entry = by_id.get(memory_id)
-        if entry is not None:
-            rows.append(
-                {
-                    "id": entry.id,
-                    "scopes": list(entry.scopes),
-                    "updated": entry.updated,
-                    "text": entry.text,
-                }
-            )
-        elif memory_id in others:
-            rows.append(others[memory_id])
-    return rows
 
 
 # ---------------------------------------------------------------------------
@@ -1759,10 +1156,13 @@ def _standing_rows(
 # because it has no such intent to read.
 MAX_DECLARED_SUPERSEDES = 16
 
+#: A record's link cap (`models.Memory._check_links`).
+MAX_LINKS = 64
+
 _CONFLICTS_FILED_HINT = (
     "Each pair under `conflicts_filed` disagrees with this write on a value "
     "and nothing in the body says which side is current. "
-    'memory_admin(action="conflicts") lists them; confirm or dismiss there.'
+    "`bettermemory review conflicts` lists them; confirm or dismiss there."
 )
 
 
@@ -1901,9 +1301,10 @@ def _persist(
     deps: GateDeps,
     payload: dict[str, Any],
     *,
-    active_snapshot: list[Memory] | None = None,
     report: SupersessionReport | None = None,
     decision: _review.ReviewDecision | None = None,
+    holder: Memory | None = None,
+    read_at: int | None = None,
 ) -> tuple[Memory, SupersessionOutcome]:
     """Detect supersession, write the record with its links in one locked
     write, file the cue-less disagreements and the review's filings.
@@ -1911,15 +1312,16 @@ def _persist(
     through a `GateBundle` for a caller with a store and no server, so
     none of them can drift on what a write sets.
 
-    `active_snapshot` is every active record, for a caller that already
-    holds them; with none the cue code reads the store's digest
-    (`supersession.detect_supersession_in`). `report` is the cue
-    code's report when the review already ran it on this call, so the cue
-    code runs once per call; None runs it here (only when
-    `behavior.write_supersession` is on). `decision` is the review's: its
-    links are set beside the cue code's, less the cue targets it disputed
-    (`cue_dropped`, unit D1c). A target the writer declared is excluded
-    from detection. `OSError` from the
+    `report` is the cue code's report when the decision already ran it on
+    this call, so the cue code runs once per call; None runs it here (only
+    when `behavior.write_supersession` is on). `decision` is the review's:
+    its links are set beside the cue code's, less the cue targets it
+    disputed (`cue_dropped`, unit D1c). A target the writer declared is
+    excluded from detection. `holder` is the memory whose slot this write
+    takes: it is rewritten in place, or, by a capture, whose undo has to
+    bring it back, replaced by a new record that supersedes it. `read_at`
+    is the log row the write was decided on; a memory changed since raises
+    `write_settle.Overtaken` and nothing is written. `OSError` from the
     write propagates so each caller can name its own remedy.
     """
     payload = dict(payload)
@@ -1928,6 +1330,7 @@ def _persist(
     standing_answer: StandingAnswer | None = payload.pop("standing", None)
     declared_links = list(payload.pop("links", None) or [])
     declared_ids = [str(link["target_id"]) for link in declared_links]
+    held = [holder.id] if holder is not None else []
     # A hunch replaces nothing and disputes nothing: the cue code is not
     # run for it, and no pair is filed. A record it replaced would read as
     # history and one it disputed would be withheld from the brief, on the
@@ -1941,7 +1344,6 @@ def _persist(
     unlinked: list[str] = []
     detected: list[SupersessionMatch] = []
     disagreements: list[SupersessionMatch] = []
-    existing = active_snapshot
     if hunch:
         if report is not None and decision is not None:
             disputed = set(decision.cue_dropped)
@@ -1950,25 +1352,29 @@ def _persist(
             ]
         report = None
     elif report is None and deps.config.behavior.write_supersession:
-        if existing is None:
-            report = _supersession.detect_supersession_in(
-                deps.store, payload["content"], exclude_ids=declared_ids
+        excluded = [*declared_ids, *held]
+        report = (
+            _supersession.detect_supersession_in(
+                deps.store, payload["content"], exclude_ids=excluded
             )
-        else:
-            report = _supersession.detect_supersession(
-                payload["content"], existing, exclude_ids=declared_ids
+            if caller is None
+            else _settle.cue_report(
+                deps, payload["content"], excluded, _settle.in_sight(deps.store, caller)
             )
+        )
     if report is not None:
         detected, disagreements = report.supersedes, report.conflicts
     dropped = set(decision.cue_dropped) if decision is not None else set()
     cue_dropped = [m.memory_id for m in detected if m.memory_id in dropped]
     detected = [m for m in detected if m.memory_id not in dropped]
-    linked = set(declared_ids) | {m.memory_id for m in detected}
+    linked = {*declared_ids, *held, *(m.memory_id for m in detected)}
     reviewed = [
         target
         for target in (decision.links if decision is not None else ())
         if target not in linked
     ]
+    if captured is not None:
+        reviewed += [i for i in held if i not in declared_ids]
     # A record the write replaces is not also disputed by it.
     disagreements = [
         m
@@ -1980,7 +1386,11 @@ def _persist(
         for target in (decision.extends if decision is not None else ())
         if target not in linked
     ]
-    suggested = list(decision.update_suggested) if decision is not None else []
+    suggested = [
+        target
+        for target in (decision.update_suggested if decision is not None else ())
+        if target not in held
+    ]
     filings = decision.filings if decision is not None else ()
     if hunch:
         for target in (*unlinked, *reviewed):
@@ -2011,9 +1421,28 @@ def _persist(
         ]
     )
 
+    if len(links) > MAX_LINKS:
+        raise ValueError(
+            f"links list capped at {MAX_LINKS} entries: this write would carry "
+            f"{len(links)}; nothing was written. Name fewer memories in "
+            "review.relation and `supersedes`."
+        )
+
     def put() -> Memory:
         # The record, its home and HEAD as a witness of its project commit
         # together (design 8.1): a home is written once, with the record.
+        if read_at is not None:
+            _settle.check_not_overtaken(deps.store, read_at)
+        if holder is not None and captured is None:
+            changed = payload["content"].strip() != holder.body.strip()
+            taken = deps.store.update(
+                _rewritten(holder, payload, links),
+                standing=standing_answer,
+                said_anew=changed,
+            )
+            if caller is not None:
+                caller.add_head_witness("write")
+            return taken
         if caller is None:
             return deps.store.write(**payload, links=links, standing=standing_answer)
         written = deps.store.write(
@@ -2042,7 +1471,6 @@ def _persist(
                 harness_session=captured.harness_session,
                 server_session=captured.server_session,
                 joined_by=captured.joined_by,
-                review=captured.review,
             )
     # The cue code files first: where it fires its row stands (DESIGN
     # item 6), so the review then skips the pairs it queued.
@@ -2053,7 +1481,7 @@ def _persist(
             deps,
             memory,
             filings,
-            existing,
+            None,
             cue_filed={pair_id for pair_id, _ in conflicts},
         )
     return memory, SupersessionOutcome(
@@ -2065,6 +1493,48 @@ def _persist(
         update_suggested=suggested,
         review_filed=review_filed,
         cue_dropped=cue_dropped,
+    )
+
+
+def _rewritten(
+    holder: Memory, payload: dict[str, Any], links: list[dict[str, Any]]
+) -> Memory:
+    """`holder` with this write's words: the record that holds a slot keeps
+    its id, its home, when it was created and its links, takes everything
+    the call gives, and loses what was verified of the old words. The old
+    value stays in the log."""
+    kept = list(holder.links)
+    have = {(link.type, link.target_id) for link in kept}
+    for entry in links:
+        link = MemoryLink.model_validate(entry)
+        if link.target_id != holder.id and (link.type, link.target_id) not in have:
+            have.add((link.type, link.target_id))
+            kept.append(link)
+    if len(kept) > MAX_LINKS:
+        raise ValueError(
+            f"links list capped at {MAX_LINKS} entries: this write would leave "
+            f"the memory that holds its key {len(kept)}; nothing was written. "
+            "Drop links it no longer needs with memory_update(links=[...])."
+        )
+    return holder.model_copy(
+        update={
+            "body": payload["content"].strip() + "\n",
+            "scopes": list(payload["scopes"]),
+            "confidence": payload["confidence"],
+            "source": payload["source"],
+            "category": payload["category"],
+            "origin": payload.get("origin"),
+            "actor": payload.get("actor"),
+            "claims": list(payload.get("claims") or []),
+            "links": kept,
+            "last_verified_at": None,
+            "verified_head": None,
+            "verified_paths": [],
+            "verified_commits": [],
+            "verified_versions": [],
+            "verified_absent_paths": [],
+            **dict.fromkeys(PATH_TARGET_FIELDS),
+        }
     )
 
 
@@ -2223,32 +1693,34 @@ def _commit_write(
     *,
     payload: dict[str, Any],
     commit: _CommitArgs,
-    active_snapshot: list[Memory] | None = None,
     report: SupersessionReport | None = None,
     decision: _review.ReviewDecision | None = None,
     review_fields: dict[str, Any] | None = None,
-    pending: list[_review.RelatedEntry] | None = None,
+    holder: Memory | None = None,
+    read_at: int | None = None,
 ) -> dict[str, Any]:
     """Persist the memory, record the commit event, return the
     committed response. Surfaces the ambient long-body warning as a
     non-blocking advisory when applicable. `review_fields` (the review id,
     the answers and the action, never a body) join the commit event of a
-    reviewed write. `pending` are the related entries a capture write left
-    for the closing call, shown as the review shows them."""
+    reviewed write. `holder` and `read_at` are `_persist`'s."""
     category_enum: Category = payload["category"]
     captured: _CaptureWrite | None = payload.get("capture")
     # The caller's membership (design 3.2) at the write's own location,
     # its origin's cwd: resolved before the record's transaction, which
     # then writes the home (`Caller.home`) and the HEAD witness.
     payload = dict(payload)
-    _payload_caller(deps, payload)
+    caller = _payload_caller(deps, payload)
+    foreign = _settle.foreign_ids([h.id for h in commit.related], caller)
+    commit = replace(commit, related=[h for h in commit.related if h.id not in foreign])
     try:
         memory, supersession = _persist(
             deps,
             payload,
-            active_snapshot=active_snapshot,
             report=report,
             decision=decision,
+            holder=holder,
+            read_at=read_at,
         )
     except OSError as exc:
         # Disk-level failure (ENOSPC/EIO/EACCES) in the durable write.
@@ -2306,10 +1778,17 @@ def _commit_write(
         warnings=warnings,
         **supersession.response_fields(),
     )
-    if pending:
-        response["relations_pending"] = [entry.to_dict() for entry in pending]
+    standing_answer: StandingAnswer | None = payload.get("standing")
+    if (
+        standing_answer is not None
+        and not _standing.is_standing(category_enum.value, standing_answer.probability)
+        and _rules.reads_as_rule(memory)
+    ):
         response["hint"] = " ".join(
-            filter(None, [response.get("hint"), _RELATIONS_PENDING_HINT])
+            filter(
+                None,
+                [response.get("hint"), _READS_AS_RULE_HINT.format(id=memory.id)],
+            )
         )
     return response
 

@@ -534,7 +534,7 @@ async def test_e2e_dead_member_row_is_not_counted_as_pending(
     assert listed["pending"] == []
     assert listed["pending_total"] == len(listed["pending"]) == 0
     assert "no longer active" in listed["hint"]
-    assert "scan=True" in listed["hint"]
+    assert "`bettermemory review conflicts --scan`" in listed["hint"]
     # The old text claimed nothing was queued while the total said 1.
     assert "No pending conflict candidates" not in listed["hint"]
 

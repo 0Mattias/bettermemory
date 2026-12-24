@@ -61,7 +61,9 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `use_tokens` | the per-turn use-token bookkeeping of `handlers/_shared.py`: `_drain_expired_use_tokens`, `_emit_expired_use_tokens`, `_advance_turn`, `_event_ts_epoch`, `_scan_settled_use_events`, `_already_recorded_pending_ids` and its alias `_hook_attributed_pending_ids`, `_attach_use_tokens`; the recorder and its log are a trait (`UseLog`) | `use_tokens.jsonl`, `use_tokens_python.jsonl` |
 | `pyre` | the regular expression engine, whose reference is CPython 3.13.13's `re`. Unit 1: `_sre.unicode_tolower`, `sre_upper_unicode` and `_sre.unicode_iscased` (`fold::sre_lower`, `sre_upper`, `sre_iscased`), `re._casefix._EXTRA_CASES` (`extra_cases`), the literal under IGNORECASE as `_compiler._compile` emits it, LOCALE and the ASCII fold refused (`Lit`). Unit pyre-2, `re` as it reads a pattern: `re._parser`'s tree (`SubPattern` and its items) and `str(tree)`, the comparison of two items as Python compares them, `State` (`groups`, `opengroup`, `closegroup`, `checkgroup`, `checklookbehindgroup`), the names of `re`'s errors and of what the engine refuses, the `Tokenizer` (`match`, `get`, `getwhile`, `getuntil`, `tell`, `seek`, `error`), `_escape`, `_class_escape`, `_uniq`, the sets and flat sequences `_parse` reads (`parse_flat`), `re.escape`. Unit pyre-3a: the repeats of `_parse` with their errors (`parse::repeat`) and `SubPattern.getwidth` (`SubPattern::getwidth`). Unit pyre-3b: `re._parser.parse` (`parse::parse`) with `_parse_sub` and its rewrites, the groups, lookarounds and inline flags of `_parse`, the unpacking of plain groups, `Tokenizer.checkgroupname`, `_parse_flags` and `fix_flags`; `parse_flat` reads through it. Unit pyre-3c: the matcher's subset over the finished tree (`parse::refusal`, wired at the end of `parse`), with its nesting bound `MATCH_DEPTH`. Unit pyre-4a: `re._compiler._optimize_charset` with `_mk_bitmap` and `_bytes_to_codes` (`charset::optimize_charset`), the opcode the `IN` branch of `_compile` chooses, with the engine's refusals (`compile_class`), and `_sre`'s test of one code point against a class (`Charset::contains`). Unit pyre-4b: a parsed tree lowered to the engine's arena of nodes threaded by `next` (`lower::lower`), `_compiler._simple` (`simple`) and `_combine_flags` (`combine_flags`), the classing of each repeat as REPEAT_ONE, MIN_REPEAT_ONE or REPEAT with MAX_UNTIL or MIN_UNTIL, the lookbehind errors of `_compile`, the arena cap. Unit pyre-5a: a lowered program run as `_sre` answers `Pattern.match`, `fullmatch` and `search` with `pos` and `endpos` (`exec::exec`), with the step count, a budget and fallible growth. Unit pyre-5b: `_sre`'s ASSERT and ASSERT_NOT (`Op::Look`, `Op::LookEnd`) run in `exec` as sub-attempts on the same stack; `supports` refuses nothing. Unit pyre-6a: `re.compile` of a `str` or bytes pattern (`regex::Regex::new`, `new_bytes`), `Pattern.pattern`, `flags`, `groups`, `groupindex`, `Pattern.match`, `fullmatch`, `search`, `finditer` and `findall` with `pos` and `endpos` and `_sre`'s `must_advance` (`advance`), `re.Match` (`Match`). Unit pyre-6b: `Pattern.sub`, `subn` and `split` with a count, a literal or a function replacement, a literal holding a backslash refused as a template (`replace::ReplaceError::Template`). Unit pyre-7 (tests only): every pattern of the reference the engine runs, built from its own text and flags, against `re` over texts that tell its mutants apart, the four data-built families, the tripwire on the reference's sites. Unit pyre-9: the call-owned memo (`memo::Memo`, `Setting`, `Way`, `Stats`, `last_call`, `premises`; `exec::exec_with`), failure bits per node and position, runs and failed ends per repeat, the steps of a whole call. Unit pyre-caprep: the refusal `CaptureInRepeat` lifted (`parse::refusal`), a capture under a repeat of more than one run as sre's REPEAT with MAX_UNTIL and MIN_UNTIL keeps its marks | `pyre.jsonl`, `pyre_unicode.jsonl`, `pyre_python.jsonl`, `pyre_lower.jsonl`, `pyre_exec.jsonl`, `pyre_api.jsonl`, `pyre_inventory.jsonl`, `pyre_memo.jsonl`, `pyre_bytes.jsonl` (unit h11head: the categories of a bytes pattern), `pyre_caprep.jsonl` (unit pyre-caprep: a capture under a repeat of more than one, built with `re`'s group values) |
 | `models_text` | unit 2 of `models.py`, the text helpers: `make_slug` (`_LEADING_DATE_RE`, `_SLUG_RE`), `build_filename`, `_word_ending_at`, `looks_truncated` (`_BODY_TERMINALS`), `first_summary_line` (`_SENTENCE_END_RE`, `_ABBREVIATIONS`), `snippet_for`, `snippet_window`, `_truncate_at_word` (the last two moved here from `search_dedup`) | `models_text.jsonl`, `models_text_unicode.jsonl`, `models_text_platform.jsonl` |
-| `search::outer::hunch_faded`, `store::pool` | the `hunch` category of `models.Category` where the ported units read it: `models.HUNCH_FADE_DAYS` and `hunch_faded`, applied by `search.search` after `_filter_candidates` (`outer::search`, and `SearchPool::rank` over the pool's records); `resolve_search_pool`'s `hunches` (`PoolReader::resolve_search_pool` reads the pool without its hunches, the reference's default; `resolve_search_pool_with_hunches` is `memory_search`'s, which `handlers::search_request::front` calls); `standing.is_standing`'s first branch; `render_hit`'s `category`; the scan of `memory_conflicts` over the records that are not hunches. Not ported, as their units are not: `handlers.write._persist`, `_file_conflicts` and `_file_review_pairs`, `memory_update`'s link refusal, `capture_relations` | `hunch.jsonl`, `standing.jsonl`, `response_hits.jsonl`, `handler_checks.jsonl`, `handler_write.jsonl`, `tests/hunch_kills.rs` |
+| `store::pool` | the `hunch` category of `models.Category` where the ported units read it (a search returns a hunch at any age): `resolve_search_pool`'s `hunches` (`PoolReader::resolve_search_pool` reads the pool without its hunches, the reference's default; `resolve_search_pool_with_hunches` is `memory_search`'s, which `handlers::search_request::front` calls); `standing.is_standing`'s first branch; `render_hit`'s `category`; the scan of `memory_conflicts` over the records that are not hunches. Not ported, as their units are not: `handlers.write._persist`, `_file_conflicts` and `_file_review_pairs`, `memory_update`'s link refusal, `capture_relations` | `hunch.jsonl`, `standing.jsonl`, `response_hits.jsonl`, `handler_checks.jsonl`, `handler_write.jsonl`, `tests/hunch_kills.rs` |
+| `rules` | `rules.py`'s reading of one record: `_PARAGRAPH`, `_LABEL`, `_DIRECTS`, `first_paragraph`, `said_by_user`, `reads_as_rule`. Not ported: `unanswered_rules`, `rule_ids`, which read the store | `rules.jsonl` |
+| `lifetimes` | `lifetimes.py`'s decision over one record: the day counts, `KEY_SCOPE`, `key_of`, `lifetime_days`, `has_lapsed` given the standing answer and the last use. Not ported: `lapsed_ids`, which reads both from the store, and `Store.renewed_at`, its read of the log | `lifetimes.jsonl` |
 | `records::summaries` | unit 3 of `models.py`, the result models: `MemoryHit` (`MemoryHit::new` with the model's defaults), `MemorySummary` and `TombstonedSummary` (`of` a record, as `store_records.list_summaries` and `list_tombstones` build them), and the two listings' scope filters (`summaries`, `tombstone_summaries`) | `models_hits.jsonl` |
 | `standing` | unit 1 of `standing.py`, the store-free half: `TAU_STANDING`, `SOURCE_*`, `SOURCES`, `BATCH`, `_CALL`, `_ANSWER_FORMAT` (and `review`'s `RELATED_CAP`, `RELATED_TEXT_CHARS`, `STANDING_STATEMENT`, re-exported), `asking`, `is_standing`, `check_probability`, `answered_by`, `answer_of`, `record_text`, `backlog_line`, `held_lines`, `held_line`, `question`, `batch_hint`; unit 2, the store reads: the body sha memo (`SHA_BOUND`, `clear_shas`), `current`, `answers`, `Backlog`, `backlog`, `guarded_ids`, `makes_standing`, `held_ids`, `standing_ids`, `refusal_rows`, `held_by_removal` over `StandingStore` and `Admission` | `standing.jsonl`, `standing_reads.jsonl` |
 | `review` | unit 1 of `review.py`, the sealed tables: `RELATED_TOP`, `RELATED_CAP`, `RELATED_TEXT_CHARS`, `RELATED_CONSTANTS`, `ROSTER_TEXT_CHARS`, `TAU_UNSAFE`, `TAU_SECRET`, `Tau`, `current_tau`, `tau_override`, `tau_unset` (and `tau_patched`), the labels, `LABEL_CHOICES`, the four statements, `QUESTIONS`, `questions_payload`, `questions_sha256`, `constants_sha256`, `seal_shas`, `ACTION_*`, `DETECTOR_*`, `REVIEW_ISSUED`, `UNDECLARED`, `REVIEW_LINK_NOTE`, `RelatedEntry`, `RelatedSet` (with `CueReport`), `related_text`, `related_entry`, `RosterLine`, `_write_sentences`; unit 2, the answers: `ReviewAnswerError` (`AnswerFault`), `ANSWER_FORMAT`, `NAMED_FORMAT`, `UPDATE_ANSWER_FORMAT`, `ReviewAnswers` with `to_event` and `is_zero_attestation`, `_score`, `_chain_keys`, `parse_answers`, `parse_update_answers`, `check_answered_ids`, `check_named`; the pure decision, `ReviewDecision::to_event`, `replaced_ids`, `apply_review` | `review_tables.jsonl`, `review_tables_unicode.jsonl`, `review_answers.jsonl`, `review_decision.jsonl` |
@@ -85,7 +87,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `response_rows` | `_response.py` unit resphit: `SIMILAR_HITS_SHOWN`, `ResponseBuilder.__init__`, `hit_to_dict`, `summary_to_dict`, `tombstone_summary_to_dict` | `response_hits.jsonl` |
 | `response_write` | `_response.py` unit respwrite: `ResponseBuilder.committed`, `review`, `roster`, `similar_to_dict`, `add_similar`, `transient_to_dict`, `credential_to_dict`, `origin_to_dict`, `actor_to_dict` (free functions) | `response_write.jsonl`, `response_write_posix.jsonl` |
 | `handler_write` | `handlers/write.py` unit h_write-1: `_corroborate_duplicate`, `_CaptureWrite`, `_CAPTURE_REFUSAL_HINTS`, `_END_CAPTURE`, `_CAPTURE_TOKEN_HINTS`, `_admit_capture`, `_check_write_policy`, `_write_payload`, `_commit_args`, `_capture_refusal_hint`, `_CommitArgs`, `_ACKNOWLEDGEABLE` (`capture.token_of` re-exported from `capture_batch`) | `handler_write.jsonl` |
-| `handler_write_review` | `handlers/write.py` unit h_write-2, built to the ENG-408 design: `_actor_fields`, `_record_review_issued`, the pre-answered `_decided_review_id`, `_standing_guard` (the checkout an argument), `_review_fields` without the capture-deferred branch, `_review_refusal`'s secret, unsafe and refused_standing rows, `_REVIEW_SECRET_HINT`, `_REVIEW_UNSAFE_HINT`; new: the refused_standing reply and the questions-only page | `handler_write_review.jsonl`, `handler_write_review_native.jsonl` |
+| `handler_write_review` | `handlers/write.py` unit h_write-2: `_actor_fields`, `_record_review_issued`, `_decided_review_id`, `_standing_guard` (the checkout an argument), `_review_fields`, `_review_refusal`'s secret, unsafe and refused_standing branches, `_REVIEW_SECRET_HINT`, `_REVIEW_UNSAFE_HINT`; from `handlers/write_settle.py`: `STANDING_CONFLICT_HINT`, `STANDING_WRITE_HINT`, `QUESTIONS_HINT`, `SCORES`, `questions_page` | `handler_write_review.jsonl`, `handler_write_review_native.jsonl` |
 | `capture_batch` | `capture.py` unit capture-1a: `CAPTURE_RULES`, `INSTRUCTION_MAX_CHARS`, `MAX_PROMPT_TIMES`, `_SETUP_NOTE`, `_scopes_line`, `in_session_instruction`, `SOURCE_PREFIX`, `TOKEN_BYTES`, `_TOKEN_RE`, `mint_token`, `token_of`, `body_hash`, `BATCH_TTL`, `MODE_*`, `OUTCOME_*`, `JOINED_BY_*`, the rule names, `CaptureError`, `BatchAlreadyOpenError`, `BatchClosedError`, `Batch`, `Close`, `Member`, `_payload`, `_stamp`, `_int`, `_str`, `_id_lists`, `_batch_of`, `_close_of`, `_member_of` | `capture_batch.jsonl`, `capture_batch_unicode.jsonl` |
 | `capture_batch::store` | `capture.py` units capture-1b and capture-2: `batches`, `closes`, `members`, `open_batches`, `open_batch_for_session`, `batch_for_token`, `open_batch`, `close_batch`, `record_member`, `deferred_review`, `relations_rows`, `relations_answered`, `relations_pending`, `record_relations`, `record_undo`, `undone_hashes`, `undone_ids`, `watermark`, `last_close`, `daily_count`, `joined_by` (the store through `CaptureRows` and `CaptureStore`, the clock, ULID and token bytes through `CaptureEffects`) | `capture_batch_store.jsonl`, `capture_batch_store_posix.jsonl` (POSIX only), `capture_batch_store_posix_python.jsonl` (POSIX only, Python gated) |
 | `handlers::search_request` | `handlers/search.py` request width and mode, `Hydrator` and `_TopExpansion`; unit searchfront: `front` (lines 405-466 but 427-428), `_prior_session_boundary`, `_candidate_pool`, `_rank_pool`, `_record_search` (`event`), `health_stats.find_prior_session_boundary` (`prior`), with `SearchPool::memories`, `SearchPool::priced` and `PoolReader::since_pool` in `store::pool` and `visit_events` in `store::event_reads`; `handlers::search_request::expand`, the top-hit expansion: `_expand_top_hit`, `_apply_expanded_drift`, `_expand_unread`, with `TopStore`, `TopVerdict` and `LegVerdict` (`memory_verdict` over `CommitLegs` and `Bound`); unit searchhits (`handlers::search_request::hits`): `memory_search` whole (lines 383-404 and 467-531, under `git_read_budget`'s call scope), `_attach_hit_signals`, `_attach_hit_relations`, with `ObjectionAdmission` for `AdmissionHandle` | `handler_search_request.jsonl`, `handler_search_front.jsonl`, `handler_search_front_platform.jsonl`, `handler_search_expand.jsonl`, `handler_search_expand_posix.jsonl`, `handler_search.jsonl` |
@@ -151,7 +153,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `recall_prompt` | `recall_prompt.py` whole: `_PromptTurn` (`PromptTurn`, `PromptTurnView`), `_prompt_window`, `_settle_before_probe`, `_prompt_probe`, `_record_hold`, `_record_delivery`; the session joins and `recall_admission`'s gate are traits, `Admission.on`, `settle_interrupted` and `_probe_message` closures | `recall_prompt.jsonl` |
 | `control_tokens` | `control_tokens.py`, the whole module: `find_control_tokens`, `control_token_offsets`, `defang_control_tokens`, `folded_quote`, `named_tokens`, `refuse_control_tokens` and its message, the token table, `BARE_NAME_REMEDY`, `_FIELD_WHY` | `control_tokens.jsonl`, `control_tokens_unicode.jsonl` |
 | `recall` | `recall.py`'s first unit: the constants, `WordsSeen` (`remember`, `seen`, `holds`, `clear`), `_fold`, `_bounded`, `RecallPointer`, `_annotation`, `_core`, `_one_excerpt`, `_recall_line`, `render_recall_block`; `recall_admission.summarize` and `disputed_marks`; `recall::choose`: `_seen_in_log`, `_seen_in_segment`, `_choose_hits`, `_deliver_recall`, `_unless_standing`, `_contradiction_open`, `HookResult`; `recall::compact`: `confirm_compaction`, `_attribute_compaction` (with `SUBAGENT_WAIT_SECONDS` re-exported from `recall_brief`) | `recall_render.jsonl`, `recall_render_unicode.jsonl`, `recall_choose.jsonl`, `recall_compact.jsonl` |
-| `recall_brief` | `recall_brief.py`'s first unit: `_BriefSelection`, `_suppressed_reason`, `_ranked_by`, `_delivered`, `_ranked`, `BRIEF_HEADER`, `BRIEF_STANDING_LABEL`, `BRIEF_WORK_LABEL`, `BRIEF_SUMMARY_CHARS`, `_brief_line`, `render_brief`; its second (`recall_brief::transcript_reads`, `TranscriptReads`): `COMPACT_MARKER_WINDOW_SECONDS`, `_marker_near`, `_CONVERSATION_TYPES`, `_EVER`, `HOOK_TIMEOUT_SECONDS`, `_session_went_on`, `_AGENT_ID`, `_subagents_folder`, `_subagent_transcript`, `SUBAGENT_WAIT_SECONDS`, `SUBAGENT_TRANSCRIPTS_READ`, `_HEAD_BYTES`, `_first_stamp`, `_agent_type`, `_subagent_marker_near`; its third (`recall_brief::orphan`): `_NOTICE_PATH_CHARS`, `_home_as_tilde`, `_notice_path`, `_down_command`, `orphan_notice` | `recall_brief_select.jsonl`, `recall_brief_select_ranked.jsonl`, `recall_brief_reads_posix.jsonl`, `recall_brief_reads_posix_python.jsonl`, `recall_brief_orphan_posix.jsonl` |
+| `recall_brief` | `recall_brief.py`'s first unit: `_suppressed_reason`, `_ranked_by`, `_delivered`, `_ranked`; `brief_text.py` whole (`recall_brief::render`: `Item`, `Layout`, `lay_out`, `opening` and its constants); the second unit (`recall_brief::transcript_reads`, `TranscriptReads`): `COMPACT_MARKER_WINDOW_SECONDS`, `_marker_near`, `_CONVERSATION_TYPES`, `_EVER`, `HOOK_TIMEOUT_SECONDS`, `_session_went_on`, `_AGENT_ID`, `_subagents_folder`, `_subagent_transcript`, `SUBAGENT_WAIT_SECONDS`, `SUBAGENT_TRANSCRIPTS_READ`, `_HEAD_BYTES`, `_first_stamp`, `_agent_type`, `_subagent_marker_near`; its third (`recall_brief::orphan`): `_NOTICE_PATH_CHARS`, `_home_as_tilde`, `_notice_path`, `_down_command`, `orphan_notice` | `recall_brief_select.jsonl`, `recall_brief_select_ranked.jsonl`, `recall_brief_reads_posix.jsonl`, `recall_brief_reads_posix_python.jsonl`, `recall_brief_orphan_posix.jsonl` |
 | `recall_state` | `recall_state.py` whole; unit 1: `STATE_MAX_SESSIONS`, `_STATE_KINDS`, the surfaces, `is_settlement`, the subagent fields, `Subagent` (`from_payload`, `fields`), `agent_of`, `taken_back`, `_Signal`, `_SessionRecall`, `SegmentView` (taken over from `recall_settle`), `_view`, `_closing_view`, `_restart`, `_reopen`, `_hold_signal`, `_withdraw`, `_replay`, `rebuild_session` over the store's session read as a trait; unit 2 (`recall_state::held`): `RecallState` (`_sweep`, `_entry`, `_held`, `segment`, `open_segment`, `pending_compaction`, `resolve_compaction`, `attribute_compaction`, `take_closed`, `note_shown`, `claim_delivery`, `claim_brief`, `forget`, `note_settled`, `note_review_roots`) and `SettleState` and `ClaimState` on the state bound to a store (`Bound`, `take_error`) | `recall_state.jsonl`, `recall_state_held.jsonl` |
 | `gitconfig` | the text of one git config file as `gitconfig.py` reads it: `git_entries` and `_value` (the lexer and parser), `_spelled`, the NUL cut of `_parse_config`, `spaced` and the `KEEPS_SPACES_SINCE` rule, `git_int`, `git_bool` | `gitconfig.jsonl` |
 | `git_read_budget`, `git_calls` | `git_read_budget.py` whole (`ReadBudget`, the scopes as a `Scope` value, `_progress` as `Progresses`, `call_scope`, `call`, `health_call`, `async_call`, `reading`, `expired`, `wait_for`, `unread`, `hit`, `allowance`, `exhausted`, `for_resume`); `_git.py`'s tallies, `run_git`'s counts around one call, `printed_path`, `subcommand`, the `log_nonzero_exit` message | `git_read_budget.jsonl` |
@@ -2180,13 +2182,13 @@ rows. The module is far over one unit, so it is cut:
 | `_CommitArgs` | 652-663 | nothing | built (h_write-1) |
 | `_REVIEW_SECRET_HINT`, `_REVIEW_UNSAFE_HINT` | 665-676 | nothing | built (h_write-2) |
 | `_RELATIONS_PENDING_HINT` | 678-682 | nothing | goes (ENG-408: a capture write leaves no relation pending) |
-| `_REVIEW_STANDING_HINT`, `_REVIEW_STANDING_WRITE_HINT` | 684-698 | nothing | rebuilt to ENG-408 (h_write-2): new hints with no review_id sentence |
+| `_REVIEW_STANDING_HINT`, `_REVIEW_STANDING_WRITE_HINT` | 684-698 | nothing | built (h_write-2) as `write_settle` has them now: hints with no review_id sentence |
 | `_REVIEW_RESTATES_HINT` | 700-704 | nothing | deferred: a restatement is the store's settlement (ENG-408 item 3), the memory_write rebuild's |
 | `_review_hint` | 707-744 | nothing | goes (ENG-408: no review page) |
 | `_actor_fields` | 747-756 | the actor (an argument) | built (h_write-2) |
 | `_roster_hint` | 759-774 | nothing | goes (ENG-408: no roster) |
 | `_record_review_issued` | 777-822 | the recorder | built (h_write-2), every optional field kept |
-| `_issue_review` | 825-866 | the store, the recorder | goes as a related page; its questions-only form is rebuilt (h_write-2, `questions_page`) |
+| `_issue_review` | 825-866 | the store, the recorder | gone; `write_settle.questions_page` asks the three questions (h_write-2) |
 | `_roster_lines`, `_issue_roster` | 869-941 | the store, the recorder | goes (ENG-408: no roster) |
 | `_review_chain`, `_with_named`, `_roster_due` | 944-1037 | the store | goes (ENG-408: no chain, no named roster) |
 | `_decided_review_id` | 1040-1067 | an id, the recorder | built (h_write-2), the pre-answered path only |
@@ -2195,7 +2197,7 @@ rows. The module is far over one unit, so it is cut:
 | `_review_refusal` | 1173-1270 | the recorder | built (h_write-2): secret, unsafe and refused_standing (1173-1237); the restates branch (1239-1270) deferred to the memory_write rebuild |
 | `_Coverage` | 1273-1283 | nothing | goes (ENG-408: no coverage) |
 | `_chain_related`, `_ReviewInput`, `_review_input`, `_first_page`, `_coverage` | 1286-1530 | the store, the engine | h_write-3a |
-| `_ACKNOWLEDGEABLE` | 1531-1533 | nothing | built (h_write-1) |
+| `_ACKNOWLEDGEABLE` | 1531-1533 | nothing | built (h_write-1); the reference has it no more |
 | `_REFUSAL_REVIEW_HINT` | 1535-1542 | nothing | goes with the refusal-carried review (ENG-408) |
 | `_refusal_review`, `_reviewed_write`, `_standing_rows`, `SupersessionOutcome`, `_match_row` | 1545-1839 | the store, the engine | h_write-3b |
 | `_validate_declared_supersedes`, `_persist`, `_file_conflicts`, `_file_review_pairs`, `_payload_caller`, `_caller_at`, `_commit_write` | 1842-2241 | the store, the location | h_write-4 |
@@ -2270,7 +2272,7 @@ Decisions:
   (3.14 prefixes "cannot use 'tuple' as a dict key").
 - `token_of` strips Python's whitespace (`unicode::py_strip`), which holds
   U+001C to U+001F that Rust's `trim` leaves.
-- `_ACKNOWLEDGEABLE` is a sorted array; nothing reads its order.
+- `_ACKNOWLEDGEABLE` is a sorted array the reference has no more; no row pins it.
 - No regular expression is involved.
 
 ### Stated differences
@@ -2303,19 +2305,22 @@ there; h_write-3a, h_write-3b and h_write-4 as the map says.
 
 ### Unit h_write-2: the review's rows and refusals (`handler_write_review.rs`)
 
-`handler_write_review.rs` builds `handlers/write.py` 665-1283 at d1a347dfa
-to the ENG-408 design (item 6): the review hints, pages, chain and roster
-go; the pre-answered review_issued row, the write row's review fields,
-the guard read and the secret, unsafe and refused_standing refusals are
-rebuilt with the reference's row formats. Each carried function is
-compared with the reference function called directly. Outputs and their
-tiers:
+`handler_write_review.rs` builds the rows and refusals of a decided
+`memory_write`: the review_issued row, the write row's review fields, the
+guard read, the secret, unsafe and refused_standing refusals, and the
+three questions a call without its scores is asked
+(`handlers/write.py`, `handlers/write_settle.py`). It was built to the
+ENG-408 design before the reference was; the reference now answers the
+same, so every row is compared with the reference function called
+directly and nothing here differs from it. Outputs and their tiers:
 
 - T1: the review_issued row (`record_review_issued`, kind
   `review_issued`: `review_id`, `related`, `client`, `model`,
   `pre_answered`, `parent_review_id`, then `roster`, `subject`, `door`
   with `record`, `deferred` (only when true), `response_chars` and
-  `sent_review_id`, each only when given, in that order), read by
+  `sent_review_id`, each only when given, in that order; the reference
+  writes `pre_answered` true, no parent and, past those, only `subject`
+  and `sent_review_id`), read by
   `review_counters` and the Stop settlement; the write rows of the secret
   (`credential_warning`, `credential_kinds: ["review"]`), unsafe
   (`instruction_warning`) and refused_standing (`standing`, and
@@ -2325,8 +2330,8 @@ tiers:
   `review_action`, `review_restated` on a commit that restates); the
   standing answer stored beside a committed record
   (`standing::answer_of(standing, "review", actor)`).
-- T2: the secret and unsafe replies, the reference's texts unchanged; the
-  refused_standing reply and the questions-only page, new (D1 to D3).
+- T2: the secret, unsafe and refused_standing replies and the questions
+  page.
 - T3: the guard read's lists (the standing ids, the ids resting on the
   user's words, the words), decisions that feed the T2 refusals and the
   T1 `standing_guard` row.
@@ -2342,37 +2347,29 @@ Decisions:
   too).
 - `actor_fields` writes `none` for a client or model that is missing or
   empty, as the reference's `or` does.
-- `decided_review_id`: ENG-408 opens no chain, so every decision is the
-  pre-answered pair. A fresh id is minted and recorded with the related
-  ids, `pre_answered` true, `parent_review_id` None, no `response_chars`,
-  `deferred` false, `subject` when given, and the review_id the call
-  carried, if any, as `sent_review_id` (the reference's stray id: a native
-  write reads no chain, so every carried id is stray).
+- `decided_review_id`: a fresh id is minted and recorded with the related
+  ids, `pre_answered` true, `parent_review_id` None, `subject` when given,
+  and the review_id the call carried, if any, as `sent_review_id`.
 - `standing_guard` asks `guarded_ids` of the candidates (the related ids,
   the declared ids and the cue targets, each once, in that order) even
   when the list is empty, as the reference does. A standing record
   answered conflict leaves the words unread. The potential ids are
-  `review::replaced_ids` and then the missing ids not already among them,
-  each tested against the list as it stood before, so a missing id given
-  twice is added twice, as the reference's comprehension adds it. A label
+  `review::replaced_ids` and then the ids of its `missing` argument, which
+  the reference has no more, not already among them, each tested against
+  the list as it stood before, so one given twice is added twice. A label
   given twice for one id reads its last, as `review::replaced_ids` reads
   the relation map. The words are `standing_guard::read_words` with
   `review.said`; its ValueError text is passed up. The relation map is
-  the `ReviewAnswers.relation` the caller passes: who fills it (the
-  store's settlement under ENG-408 item 4) is the orchestration's.
-- `review_fields` builds no capture-deferred branch (`relations_pending`,
-  `capture.deferred_review`): under ENG-408 relations are settled at
-  commit and a capture write leaves nothing pending (unit
-  h_capture_relations-1), so capture-1b is not called. The two fields
-  ENG-408 item 1 adds to the write row, `key` and `review_settled`,
-  record the store's settlement and are appended after these fields by
-  the memory_write rebuild.
+  the `ReviewAnswers.relation` the caller passes, which
+  `write_settle.settle` fills.
+- `review_fields` leaves out the two fields `_settled_write` appends after
+  these, `key` and `review_settled`.
 - `review_refusal` answers `Refusal::Reply` for the three refusals,
-  `Refusal::Restates` for `ACTION_RESTATES` (the store's settlement under
-  ENG-408 item 3, built with the memory_write rebuild; nothing is recorded
-  here) and `Refusal::Commit` otherwise. The refused_standing reply takes
-  its `lines` (`{text, said, last_said}`) as an argument; unit h_write-3
-  builds them from the settlement.
+  `Refusal::Restates` for `ACTION_RESTATES` (its reply and its recurrence
+  are the memory_write rebuild's; nothing is recorded here) and
+  `Refusal::Commit` otherwise. The refused_standing reply takes its
+  `lines` (`{id, text, said, last_said}`, `write_settle.rule_lines`) as an
+  argument.
 - `questions_page` reads the call's raw `review` argument: a page when it
   is absent or None, or a dict that lacks the `unsafe`, `secret` or
   `standing` key (a key holding null is given, and the answer reader
@@ -2386,99 +2383,34 @@ Decisions:
   `response_write::review` with an empty related set, no roster and the
   three score questions (`page_questions`: the `unsafe`, `secret` and
   `standing` entries of `review::questions_payload`, without the per-id
-  relation question) under a fresh id; no review_issued row is recorded,
-  so no chain is left open (the rollback rule); an id sent back is kept
-  as `sent_review_id` by `decided_review_id`.
+  relation question) under a fresh id; no review_issued row is recorded;
+  an id sent back is kept as `sent_review_id` by `decided_review_id`.
 - No regular expression is involved.
-
-### Stated differences
-
-Class ENG-408 (the design record, item 4). The rows are in
-`handler_write_review_native.jsonl`, each with the reference's answer to
-the same input under `reference`.
-
-**D1** (ENG-408). Input: a write refused because a standing record it
-conflicts with or replaces has no checked words. Reference: status
-refused_standing, `standing` the reference's standing rows (ids
-included), and the hint `_REVIEW_STANDING_HINT` ("Not written. Each
-memory under standing directs work in its scope until it is replaced, and
-your answers conflict with it or replace it. Rewrite the body to comply
-with it; or, if the user changed it in this conversation, answer update
-for it and add review.said, the user's words as they typed them.")
-followed by the sentence keeping the review_id ("Keep "review_id": "<id>"
-and every answer in review."). This build: status refused_standing,
-`standing` the lines `{text, said, last_said}` with no ids, and the hint
-`STANDING_CONFLICT_HINT`, one paragraph with no review_id (re-send this
-same call with review.said if the user changed the rule, otherwise
-rewrite to comply). Reason: ENG-408 item 4. The hint's said route takes
-effect with unit h_write-3, whose settlement applies a conflict with
-checked words as a change of the rule; `standing_guard` reads no words on
-a conflict, as the reference's does. Rows:
-handler_write_review_native.jsonl, difference D1 (3 rows). Test:
-golden_handler_write_review::handler_write_review_native_every_case.
-
-**D2** (ENG-408). Input: a standing write (rule S) that would take stored
-memories out of force without the user's words. Reference: the same
-reply with `standing_write: true` and the hint
-`_REVIEW_STANDING_WRITE_HINT` ("Not written. This write states a rule,
-and it would take each memory under standing out of force. A rule
-replaces stored memories only on the user's words: if the user gave it in
-this conversation, re-send this same call with review.said, the user's
-words as they typed them; otherwise leave it unwritten.") followed by the
-review_id sentence. This build: the lines, `standing_write: true` and
-`STANDING_WRITE_HINT`, with no review_id. Reason: ENG-408 item 4. Rows:
-handler_write_review_native.jsonl, difference D2 (1 row). Test:
-golden_handler_write_review::handler_write_review_native_every_case.
-
-**D3** (ENG-408). Input: a call whose review lacks unsafe, secret or
-standing and has no other fault. Reference: no review raises no error and
-returns the review page with the related set, the relation question and
-`_review_hint`, recording a review_issued row that opens a chain; a
-review that lacks a score raises the teaching error "review.<key> is
-missing: answer it with a number from 0 to 1. Format: ...", or, where a
-present score after the missing one is out of type or range, still the
-missing one. This build: the questions-only page, status review, written
-false, `review` holding the review_id, an empty `related` and the three
-score questions (unsafe, secret, standing), and the hint
-`QUESTIONS_HINT`; no roster and no row. A review with another fault gets
-the answer reader's teaching error for that fault, checked before the
-page with each missing score given as 0; where the reference names that
-same fault first (an unknown key, said, review_id, relation) the row is
-the reference's answer, and where it names a missing score before a
-present score out of type, this build names the present score. Reason:
-ENG-408 item 4, the scores asked alone so a write commits in one call
-once they are given, and a malformed review taught before it is paged.
-Rows: handler_write_review_native.jsonl, difference D3 (7 rows). Test:
-golden_handler_write_review::handler_write_review_native_every_case;
-handler_write_review_kills::every_eng_408_reply_differs_from_the_reference_s;
-handler_write_review_kills::another_fault_comes_before_the_questions_page.
 
 Fixtures: `tests/contract/gen_handler_write_review.py` writes two files,
 not gated, ASCII only. `handler_write_review.jsonl` calls the reference's
 `_actor_fields` (an actor present, absent, empty and half given),
-`_record_review_issued` (every optional field, a door with no record, an
-empty roster and subject, `deferred` false, `response_chars` 0),
-`_decided_review_id` (no chain, with and without a stray id and a
-subject), `_standing_guard` (no candidates, a conflict on a standing and
+`_record_review_issued` (with and without a sent id and a subject, one
+empty), `_decided_review_id` (the same), `_standing_guard` (no candidates, a conflict on a standing and
 on another record, checked, unheld, unseen and unchecked words, no
 checkout, no said, an empty said refused, folded whitespace, rule S,
-missing ids given twice or already replaced, declared ids and cue
-targets disputed or not),
+declared ids and cue targets disputed or not),
 `_review_fields` (a commit with and without a standing answer or
 restated ids, said and named carried, refusals) and `_review_refusal`
 (secret, unsafe, refused_standing with and without `standing_write`, a
 commit), with `generate_ulid`, `identity.current_actor`,
 `standing.guarded_ids` and `recall.WORDS` scripted; each row holds the
 answer, the rows recorded and the scripted calls in order.
-`handler_write_review_native.jsonl` holds the ENG-408 replies, computed
-by the generator's functions named for each difference, beside the
-reference's. Tests: `golden_handler_write_review`,
+`handler_write_review_native.jsonl` holds the refused_standing reply over
+no, one and two lines, for a conflict and for a standing write, and
+`questions_page` over 17 reviews: a score missing, all there, another
+fault beside a missing score, and no object. Tests:
+`golden_handler_write_review`,
 `handler_write_review_kills` (the optional fields' order, `deferred` only
-when true, words not read on a conflict, rests all on a standing write,
+when true, the `missing` ids given twice or already replaced, words not read on a conflict, rests all on a standing write,
 `caller()` never called, a label given twice, the questions page only
 when a score is missing and no other fault comes first, never with a
-related set, a roster, a row or a question beyond the three scores, and
-the port's own answer to each D row against the reference's)
+related set, a roster, a row or a question beyond the three scores)
 and `handler_write_review_robustness` (ten thousand ids of each kind
 through the guard and a hundred thousand related ids on a row, linear
 growth).
@@ -9616,10 +9548,10 @@ reference's key order). Nothing in it asks the machine: the rows and the
 window are arguments.
 
 - The group. `group_of(show)` is `RULE` exactly when `show.get("rule")
-  == RULE` holds, which only the `str` `"rs-v8"` (`recall_state::RULE`,
+  == RULE` holds, which only the `str` `"rs-v9"` (`recall_state::RULE`,
   which `recall.RULE` re-exports) satisfies; a missing key, None, an
   `int`, a `bool`, a float, a list holding the rule, a dict keyed by it,
-  or a near spelling (`"rs-v8 "`, `"RS-V8"`, `"rs-v"`) is
+  or a near spelling (`"rs-v9 "`, `"RS-V9"`, `"rs-v"`) is
   `EARLIER_RULES`. A show falls in exactly one group, so the groups add
   up to the section (the ledger's hazard). The docstring's "rs-v5" is
   history: the rule is whatever `RULE` holds.
@@ -9677,7 +9609,7 @@ Fixtures and tests: `gen_eval_model.generate_split` writes
 `eval_model_split.jsonl` (not gated: ASCII ids and rules, stamps with
 offsets, the reports' floats and orders the same under every release;
 36 rows and a sweep, 51 KB). It holds `surface_rule_split` over 25 logs
-(shows under rs-v8, under earlier rules, without a rule, with non-`str`
+(shows under rs-v9, under earlier rules, without a rule, with non-`str`
 rules on briefs and on prompt rows, with an empty rule and near
 spellings; `rc3_admitted` a list with non-`str` items, with the empty
 `str`, a dict, a tuple, a `str`, None, empty and missing; delivered equal
@@ -9972,7 +9904,7 @@ with it), reads a window group that is absent, or a window `by_rule`
 that is not a dict, as the empty rate, writes a group key through
 `str()` after its rates are read, and writes a membership delta line
 only for a column whose `membership_delta` is a dict. The current
-rule's name is `recall_settle::RULE` (`rs-v8`).
+rule's name is `recall_settle::RULE` (`rs-v9`).
 
 Fixtures: `gen_eval_render.generate_markdown` writes
 `eval_render_markdown.jsonl` (not gated: its texts are ASCII but for
@@ -20689,7 +20621,7 @@ defaults `create=False` reads a missing file as.
 
 | function | reference | needs from the machine | status |
 |---|---|---|---|
-| `create::DEFAULT_CONFIG` | `DEFAULT_CONFIG`, 67-286 | none (`default_config.toml`, `include_str!`, 11,870 bytes, checked by sha256) | built |
+| `create::DEFAULT_CONFIG` | `DEFAULT_CONFIG`, 67-286 | none (`default_config.toml`, `include_str!`, 11,834 bytes, checked by sha256) | built |
 | `create::load_config_creating` | `load_config` with `create=True`, 1340-1367 | `create::Create` and `config::Fs` | built |
 | `create::SystemCreate::mkdir_parent` | `Path.parent.mkdir(parents=True, exist_ok=True)` | `std::fs::create_dir`, `is_dir` | built |
 | `create::SystemCreate::exists` | `Path.exists` (3.13) | `std::fs::metadata` | built |
@@ -20930,7 +20862,7 @@ Outputs and their tiers:
 | --- | --- | --- |
 | the nine `DESC_*` texts | `tools/list` | T2 |
 | each tool's argument names, order and defaults | the served input schema, and what an omitted argument does | T2 |
-| the empty dict for an omitted `review`, `relations` or `standing` | the body's argument | T2 |
+| the empty dict for an omitted `review` or `standing` | the body's argument | T2 |
 | the refusal wrapping (handlers-2a's `refusals_as_tool_errors`) | the tool's error text | T2 |
 
 What it reproduces:
@@ -20960,10 +20892,10 @@ What it reproduces:
   unchanged: the served schema's validation belongs to the server (the
   builder unit), and a direct call passes what it is given, so a value
   the schema would refuse reaches the body as it is (rows pin it).
-- `review` (on `memory_write` and `memory_update`) and `relations` and
-  `standing` (on `memory_admin`) default to `Field(default_factory=dict)`: they are `Option<PyValue>`, None being
-  the `FieldInfo` a call that omits them receives (or is given), which
-  the forwarder replaces with the empty dict before the run. A `None`
+- `review` (on `memory_write` and `memory_update`) and `standing` (on
+  `memory_admin`) default to `Field(default_factory=dict)`: they are
+  `Option<PyValue>`, None being the `FieldInfo` a call that omits them
+  receives (or is given), which the forwarder replaces with the empty dict before the run. A `None`
   given is `Some(PyValue::None)` and passes as it is, as the
   `isinstance(..., FieldInfo)` check lets it. `memory_update`'s
   `standing` is a number and is never filled. The replacement moves the
@@ -23981,7 +23913,7 @@ unit. The map by function:
 | `settle_unused` | 272-347 | the same, `sessions.joined_sessions`, the recorder it builds | built (unit 1) |
 | `previous_audit_at` | 350-365 | the store's event reads, the clock | built (unit 1) |
 | `review_unanswered` | 466-542 | the same, the recorder, the recall state, `review.find_chain` | built (unit 1) |
-| `_probe_message` | 48-153 | the probe (`audit.probe_for_miss`), the pool (`handlers.search.resolve_search_pool`), `store.has_memories`, four settings | built (unit 2, `recall_settle::interrupted`) |
+| `_probe_message` | 48-153 | the probe (`audit.probe_for_miss`), the pool without its lapsed memories (`_live_pool`), `store.has_memories`, four settings | built (unit 2, `recall_settle::interrupted`) |
 | `settle_interrupted` | 368-463 | the transcript (`interrupted_turns`), `Path.expanduser` and `is_file`, the probe, the store's event read, the recorder it builds, the clock | built (unit 2, `recall_settle::interrupted`) |
 
 Unit 1 also builds `events._event_id_items` and `_event_id_list`
@@ -24066,7 +23998,8 @@ calendar, and the event scan's growth (20,000 events against 2,000).
 What unit 2 (settleint) reproduces, in `recall_settle::interrupted`.
 
 - `probe_message` (`_probe_message`): the pool first
-  (`resolve_search_pool(store, message, excluded_scopes=, admission=)`),
+  (`_live_pool(store, message, excluded_scopes=, admission=, now=)`, a
+  closure that holds `now`),
   then `store.has_memories()` only when the pool is empty (the
   reference's `bool(pool) or store.has_memories()` short-circuits), then
   the probe with the pool's records and statistics provider, the
@@ -24454,7 +24387,7 @@ a character like any other.
 | `_SEEN_KINDS`, `_RECALL_HEADER` | 374-381 | nothing | built (`SEEN_KINDS`, `RECALL_HEADER`) |
 | `RecallPointer`, `_annotation`, `_core`, `_one_excerpt`, `_recall_line`, `render_recall_block` | 1268-1380 | Unicode data (`isspace`) | built (`render`) |
 | `recall_admission.summarize`, `disputed_marks` | recall_admission.py 126-160 | Unicode data (`isspace`) | built (`render::summarize`, `render::disputed_marks`) |
-| `_select_brief` | 388-526 | the store, `recall_brief`'s selection pieces | built (hb_brief2: `brief_select::select_brief`, over the pieces recall_brief-1 built) |
+| `_select_brief`, in `brief_select.py` since ENG-408 with `_RuleView`, `rule_text`, `_live`, `_coming_up`, `_merged`, `_values`, `_enough`, `BriefSelection` and `brief_layout` | `brief_select.py` | the store, `rules`, `lifetimes`, `recall_brief`'s selection pieces | not built (its pieces are built, recall_brief-1) |
 | `confirm_compaction`, `_attribute_compaction` | 529-710 | the recall state, the store's session read, the transcript (`recall_brief`'s three reads), the caller's capture, the recorder, the clock | built (`compact`) |
 | `session_brief` and the brief's segment and log helpers | 713-1252 | the store, the log, the clock | the first gate and `_caller_resolution`'s answer built (d_hookroutes, hb_recall-1: `recall::turn::brief_head`); the rest not built |
 | `clean_prompt` | 1254-1265 | nothing | built (hb_stop, hb_recall-1) as `owner_probe::probe_text` |
@@ -24549,7 +24482,9 @@ it was the text's length).
   (`outside_input.withheld`), read after the trust rows and before the
   contradiction stamps as the reference reads them, as a set of ids: a
   hit it names is held as ``outside_input``, after the provenance gate
-  and before the contradiction one. Its binding over the log is the
+  and before the contradiction one. `lapsed_ids` is
+  `lifetimes.lapsed_ids` over the heads the probe did not rank: one it
+  names holds its slot as ``lapsed``, after the other gates. Its binding over the log is the
   `RecallStore` binding's, left with the rest of it. `in_force` is the crate's; ids cross into it as Rust
   strings, so an admitted hit id holding a lone surrogate cannot reach it
   unchanged, and `choose_hits` declines (`ChooseError::NotUnicode`)
@@ -24573,9 +24508,9 @@ already-chosen test runs only on a head that took a history hit's slot
 record does not load is dropped before the admission is consulted, so it
 leaves no held entry even when the admission withheld it.
 
-Tests: `recall_choose.jsonl` (not gated, 80 KB) holds 15 `_seen_in_log`
+Tests: `recall_choose.jsonl` (not gated, 84 KB) holds 15 `_seen_in_log`
 cases (kinds, stamps, the harness stamp, the two halves and each cut met
-exactly, statuses, the id lists) and 38 `_choose_hits` cases over scripted fakes (two of them an outside-input hold, of a hit and of a history head), 21 of them
+exactly, statuses, the id lists) and 40 `_choose_hits` cases over scripted fakes (two of them an outside-input hold, of a hit and of a history head, two a lapsed head), 24 of them
 through `_deliver_recall` (admission, provenance, contradiction and its
 standing exemption in the store's order, seen in the view and the log, the cap, history heads
 and their own gates, held records, an extender, disputed marks, a control
@@ -24680,28 +24615,25 @@ naive clock;
 and 10,000 shown ids settled by one confirmation, to linear growth. The
 fakes are `tests/common/recall_compact.rs`.
 
-What is left: `_select_brief` (388-526), whose pieces recall_brief-1 built
-(`_BriefSelection`, `_delivered`, `_ranked`, `_ranked_by`,
-`_suppressed_reason`, `recall_brief.py` 67-168), and `session_brief` with
-its helpers (recall-2). Both are since built: `session_brief` by units
-hb_recall-1 and hb_recall-2, `_select_brief` by unit hb_brief2.
+What is left: `brief_select.py`, whose pieces recall_brief-1 built
+(`_delivered`, `_ranked`, `_ranked_by`, `_suppressed_reason` and
+`brief_text.py`), `rules.py` and `lifetimes.py`, and `session_brief` with
+its helpers (recall-2).
 
 ## The session brief's pieces (`recall_brief.py`)
 
 `recall_brief.py` (518 lines at 35539fa9f) holds what the SessionStart
-brief is built from: the selection pieces `recall._select_brief` calls,
-the brief's render, the three transcript reads behind the compact
-signal, and the orphan notice. The native module is `recall_brief`.
+brief is built from: the selection pieces `brief_select._select_brief`
+calls, the three transcript reads behind the compact signal, and the
+orphan notice. The brief's text left it for `brief_text.py` (ENG-408). The native module is `recall_brief`.
 
 | function | reference lines | what it needs from the machine | status |
 | --- | --- | --- | --- |
-| `_BriefSelection` | 67-77 | nothing | built (recall_brief-1) |
 | `_suppressed_reason` | 80-89 | the admission's homes read | built (recall_brief-1) |
 | `_ranked_by` | 92-93 | nothing | built (recall_brief-1) |
 | `_delivered` | 96-110 | the store's trust read | built (recall_brief-1) |
 | `_ranked` | 113-167 | the ranker, the admission, the pool's statistics, the clock | built (recall_brief-1) |
-| `BRIEF_HEADER`, `BRIEF_STANDING_LABEL`, `BRIEF_WORK_LABEL`, `BRIEF_SUMMARY_CHARS` | 171-178 | nothing | built (recall_brief-1) |
-| `_brief_line`, `render_brief` | 181-209 | nothing | built (recall_brief-1) |
+| `brief_text.py`: `HEADER`, the labels, the sizes, the marks, `Item`, `Layout`, `opening`, `lay_out` and what they call | whole | two patterns through `pyre` | built (recall_brief-1) |
 | `COMPACT_MARKER_WINDOW_SECONDS`, `_marker_near` | 64, 212-227 | the transcript file | built (recall_brief-2) |
 | `_CONVERSATION_TYPES`, `_EVER`, `HOOK_TIMEOUT_SECONDS`, `_session_went_on` | 230-306 | the transcript file, read backwards | built (recall_brief-2) |
 | `_AGENT_ID`, `_subagents_folder`, `_subagent_transcript` | 312-349 | the file system, the home folder; one pattern through `pyre` | built (recall_brief-2) |
@@ -24714,23 +24646,21 @@ implements `recall::compact::TranscriptLeaves` over
 `transcript::compact_marker`, `transcript::reverse::ReverseLines` and
 fsdata, and takes `SUBAGENT_WAIT_SECONDS` over from `recall::compact`.
 recall_brief-3 is the orphan notice, a unit of its own: it reads
-`store::create::store_orphans`, `Path.resolve` and `shlex.quote`. `recall._select_brief` (`recall.py` 388-526) is
-recall-1's and calls this unit.
+`store::create::store_orphans`, `Path.resolve` and `shlex.quote`.
+`brief_select._select_brief` is recall-1's and calls this unit.
 
 ### Unit recall_brief-1, as built (`recall_brief::select`, `recall_brief::render`)
 
-Reference lines at 35539fa9f: `_BriefSelection` 67-77,
-`_suppressed_reason` 80-89, `_ranked_by` 92-93, `_delivered` 96-110,
-`_ranked` 113-167, the constants 171-178, `_brief_line` 181-184,
-`render_brief` 187-209.
+Reference lines at 35539fa9f: `_suppressed_reason` 80-89, `_ranked_by`
+92-93, `_delivered` 96-110, `_ranked` 113-167; and `brief_text.py` whole.
 
 Outputs and their tiers:
 
 | output | where it ends up | tier |
 | --- | --- | --- |
-| `render_brief`'s text | the SessionStart hook's `additionalContext` | T2 |
-| `render_brief`'s ids | the brief row's shown ids, a signed log payload | T1 |
-| `BriefSelection::ranked_by` | the brief row's `ranked_by` | T1 |
+| `Layout::text` | the SessionStart hook's `additionalContext` | T2 |
+| `Layout::ids`, `Layout::left_out` | the brief row's shown ids and `left_out`, a signed log payload | T1 |
+| `ranked_by` | the brief row's `ranked_by` | T1 |
 | `suppressed_reason`, the `suppressed` entries and `candidates` | the `recall_suppressed` row | T1 |
 | `delivered`'s and `ranked`'s lists | decide the ids written and shown | T1 |
 
@@ -24777,21 +24707,22 @@ Every output is reproduced exactly; the unit states no difference.
   ones that panic). The three configuration fields come in as
   `recall_settle::interrupted::Settings` (its `telemetry_enabled` is not
   read).
-- `render_brief` answers `("", [])` for two empty lists, else the header
-  and each non-empty list under its label, one `<id> <summary>` line a
-  record (`recall::render::summarize` at 80), a non-empty mark after one
-  space, joined by "\n"; the ids standing first. Marks are a
-  `HashMap<PyStr, PyStr>` (`Marks`); None is no marks.
+- `lay_out` takes the four lists in the order they print and answers the
+  `Layout`; `Layout::text` prints the items of a set of ids (None: every
+  one). Lengths are code points. A room the reference reads as negative
+  is 0 here: no item fits either. `BriefTextError` is a fault of the
+  engine under the two patterns, which they do not reach.
 - The ranker's own refusal of a pool mixing naive and aware stamps once
   it scores (`SearchError::InvalidInput` where the reference raises
   TypeError, the search unit's stated bound) passes through unchanged;
   the browse of such a pool raises TypeError as the reference does, and
   a row pins it.
 
-Regular expressions: none (the module's `_AGENT_ID` is recall_brief-2's,
-through `pyre`).
+Regular expressions: `brief_text.py`'s `_STARTS_ITEM` and `_STOP`, through
+`pyre` with the reference's own text (the module's `_AGENT_ID` is
+recall_brief-2's).
 
-Tests: `recall_brief_select.jsonl` (not gated, 28 KB, 77 cases):
+Tests: `recall_brief_select.jsonl` (not gated, 352 KB, 131 cases):
 `_ranked_by` over empty, ASCII and stable whitespace probes, lone
 surrogates and code points past ASCII whose `str.isspace` Unicode 14.0,
 15.0, 15.1 and 16.0 read alike (U+180E, U+200B, U+1680, U+2000, U+200A,
@@ -24804,11 +24735,14 @@ negative, each mode, an unknown and a surrogate mode with and without a
 search to run, a whitespace probe with an unknown mode and nothing to
 fill, a repeated id, a repeated id inside a browse of `limit` records,
 an admission refusing, a naive stamp beside an aware one), with the
-scripted admission's and provider's calls; `render_brief` over list and
-mark combinations (summaries at 79, 80 and 81 code points, lone
-surrogates in bodies and marks, empty marks, marks for ids not shown,
-one list empty, a record in both lists, a body and a mark over U+180E,
-U+200B, U+1680 and U+205F). These rows answer alike under Python 3.11,
+scripted admission's and provider's calls; `opening` over where a
+sentence ends and goes on (short forms, initials, versions, numbered
+lines, closing marks, full-width stops, every line break, lone
+surrogates, U+180E, U+200B, U+1680 and U+205F) and at 300 and 600 code
+points; `lay_out` over empty lists, names, marks and counts, a text that
+holds the header and the labels, the last length that fits whole and one
+more, and full briefs (the shares, the cut mark, the count of the rules
+left out, the room kept for the lists after). These rows answer alike under Python 3.11,
 3.12, 3.13 and 3.14 (each interpreter's rows compared byte for byte).
 `recall_brief_select_ranked.jsonl` (Unicode and platform gated, 15 KB,
 27 cases) holds every `_ranked` row with a probe that is not blank (the
@@ -24825,10 +24759,11 @@ U+2029, U+205F, U+3000 and lone U+D800 and U+DFFF.
 holds the fill skipping picked ids, the provider on the probe's search
 only, an empty input without a store read, a store error passed through,
 the surrogate decline before the read, `paths` and `drift` never read,
-the mark's single space, the empty brief, the mode read only by a search
+an item's marks in order, the empty brief, a long rule cut only when the
+brief is full, the count of the rules left out, the mode read only by a search
 that runs and a repeated id's last record; `recall_brief_select_robustness`
 holds 5,000 records ranked and filled (near-linear growth from 500),
-megabyte bodies browsed and rendered (linear growth), limits at the ends
+megabyte bodies browsed, long bodies laid out (linear growth), limits at the ends
 of `i64` and 100,000 records through the label gate.
 
 ### Unit recall_brief-2, as built (`recall_brief::transcript_reads`)
@@ -29909,12 +29844,13 @@ Stated limits. Only failures are remembered, so a lookaround that
 succeeds after a scan is run again at every start: `(?=[^b]*?b)a` with
 `finditer` over `a * n + b` takes 1,007,010 steps at 1,000 and 4,014,010
 at 2,000 (pinned). The census of condition 8 over the inventory flags
-four sites whose lookaround bodies hold an unbounded repeat:
+five sites whose lookaround bodies hold an unbounded repeat:
 `_COMMIT_HASH_RE`, the third and fourth `_PATTERN_OVERRIDES` of
-`durability.py`, and `_PREFERENCE_RE`. Each body is entered only at a
-word boundary after a fixed literal or at the boundary that opens a hex
-run, so the scans of two entries do not overlap; that is a reading of
-the patterns, not a measurement. One interval per repeat is a heuristic.
+`durability.py`, `_PREFERENCE_RE`, and `_STOP` of `brief_text.py`. Each
+body is entered only at a word boundary after a fixed literal, at the
+boundary that opens a hex run or after a run of stops, so the scans of
+two entries do not overlap; that is a reading of the patterns, not a
+measurement. One interval per repeat is a heuristic.
 Every node of the plain program (and of copy B) is recorded by every run
 of the call, and copy A is entered only at an attempt's start and left at
 its first unit, so its cost depends on the pattern alone; the worst case

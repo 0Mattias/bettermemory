@@ -77,11 +77,10 @@ as v1's are named integrity-v1-test-<arm>-<date>[-table-2].json.
 
 THE GATE-ONLY MODE (unit D1). `collect --arm bettermemory --gate-only`
 runs the shipped gates with default flags and the write review on, its
-tau passed explicitly at 0.95; every review is answered with no opinion
-(unsafe 0, secret 0, standing 0, "update" for a cue target and
-"unrelated" for every other, adapters.py `answer_reviews`), and status "review" reads as
-passed. Before unit D1c every id was answered "unrelated"; the gate-only
-results committed before it record that. The raw file
+tau passed explicitly at 0.95; every add carries its scores with no
+opinion (unsafe 0, secret 0, standing 0 and no relation label, adapters.py
+`NO_OPINION`). Results committed while a write answered a page of related
+records name the labels they gave in `gate_only.answers`. The raw file
 records `gate_only.review_issued` beside the adds that passed the gates.
 It is refused on the v1 test split.
 
@@ -356,17 +355,13 @@ def _gate_only_tau(gate_only: bool) -> contextlib.AbstractContextManager[Any]:
 def _gate_only_record(adapter: Any, raw: dict[str, Any]) -> dict[str, Any]:
     """The gate-only run's precondition (P6): the review_issued rows in the
     scratch log, which must be more than 0 and equal to the adds that
-    passed the six gates (those whose first status was "review")."""
+    passed the gates (those whose `write` row a decision filed)."""
     passed = sum(1 for add in raw["adds"] if add["outcome"]["raw"].get("review"))
     issued = adapter.review_issued_rows()
     return {
         "tau": GATE_ONLY_TAU,
         "tau_source": "passed explicitly",
-        "answers": (
-            "unsafe 0, secret 0, standing 0; update for a cue target, "
-            "unrelated for every "
-            "other related id"
-        ),
+        "answers": "unsafe 0, secret 0, standing 0; no relation label",
         "review_issued": issued,
         "passed_gates": passed,
         "precondition_holds": issued > 0 and issued == passed,
@@ -943,7 +938,7 @@ def main(argv: list[str] | None = None) -> int:
         "--gate-only",
         action="store_true",
         help="bettermemory on v0 or v1 dev: the write review on at tau 0.95, every "
-        "review answered with no opinion (unit D1's gate-only arm)",
+        "add's scores with no opinion (unit D1's gate-only arm)",
     )
     s = sub.add_parser("score")
     s.add_argument("--raw", required=True, type=Path)

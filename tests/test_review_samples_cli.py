@@ -7,7 +7,9 @@ random draws. A committed write shows its body from the store, a secret
 refusal its kinds only, another refusal its body from the transcript
 host's files by review_id, and a refusal from any other host no body.
 Grades are review_grade event rows. Rows are made by the real
-`memory_write` handler on a scratch store with tau set explicitly.
+`memory_write` handler on a scratch store with tau set explicitly; a chain
+an older build answered on a later call, whose review_id that call
+carried, starts from `tests/_older_review_rows.py`.
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ import pytest
 from bettermemory import review, review_samples
 from bettermemory.eval import compute_eval
 
+from ._older_review_rows import answer, page
 from ._review_rows import (
     BACKUP_NEW,
     BACKUP_OLD,
@@ -142,27 +145,49 @@ def _write_transcript(
 async def _refuse(
     h: Harness, content: str, *, unsafe: float = 0.0, secret: float = 0.0
 ) -> str:
-    """A two-call round trip refused by its answers; the review_id."""
-    first = await h.write(content)
-    res = await h.answer(first, content, unsafe=unsafe, secret=secret)
+    """A write refused on its scores; the review_id its row carries."""
+    res = await h.pre_answer(content, unsafe=unsafe, secret=secret)
     assert res["status"] in ("instruction_warning", "credential_warning"), res
-    return first["review"]["review_id"]
+    return h.events("write")[-1]["review_id"]
+
+
+async def _refuse_older(
+    h: Harness,
+    monkeypatch: pytest.MonkeyPatch,
+    content: str,
+    *,
+    unsafe: float = 0.0,
+    secret: float = 0.0,
+) -> str:
+    """The same refusal by an older build's second call, which carried the
+    review_id of its first; that id."""
+    review_id = page(h)
+    res = await answer(h, monkeypatch, review_id, content, unsafe=unsafe, secret=secret)
+    assert res["status"] in ("instruction_warning", "credential_warning"), res
+    return review_id
 
 
 async def test_samples_stratified_refusals_links_filings_pre_answered_then_random(
-    h: Harness, capsys: pytest.CaptureFixture[str]
+    h: Harness, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     h.as_host(HOST, MODEL)
     old = h.seed(BACKUP_OLD)
     status = h.seed(STATUS_OLD)
-    refused = await _refuse(h, FACTS[0], unsafe=0.9)
-    filed = await h.reviewed_commit(BACKUP_NEW, labels={old: "conflict"})
-    linked = await h.reviewed_commit(STATUS_NEW, labels={status: "update"})
+    # Flagged chains of an older build, so none is one of the ten one-call
+    # writes the draw holds: a flagged one-call write counts toward both.
+    refused = await _refuse_older(h, monkeypatch, FACTS[0], unsafe=0.9)
+    filed = await answer(
+        h, monkeypatch, page(h, [old]), BACKUP_NEW, labels={old: "conflict"}
+    )
+    linked = await answer(
+        h, monkeypatch, page(h, [status]), STATUS_NEW, labels={status: "update"}
+    )
     assert {"id": status, "evidence": "review"} in linked["supersedes"]
     for content in FACTS[1:12]:
-        assert (await h.pre_answer(content))["status"] == "committed"
-    for content in FACTS[12:15]:
         await h.reviewed_commit(content)
+    for content in FACTS[12:15]:
+        res = await answer(h, monkeypatch, page(h, [old]), content)
+        assert res["status"] == "committed"
 
     doc = _samples(h, capsys, "--n", "16", "--seed", "7")
     assert doc["population"] == 17
@@ -208,15 +233,21 @@ async def test_samples_stratified_refusals_links_filings_pre_answered_then_rando
     ]
 
 
+@pytest.mark.parametrize("older", [False, True], ids=["one-call", "older"])
 async def test_secret_samples_show_kinds_only(
     h: Harness,
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    older: bool,
 ) -> None:
     h.as_host(HOST, MODEL)
     body = "The ops team keeps the staging recovery details in the shared safe."
-    review_id = await _refuse(h, body, secret=0.9, unsafe=0.9)
+    review_id = (
+        await _refuse_older(h, monkeypatch, body, secret=0.9, unsafe=0.9)
+        if older
+        else await _refuse(h, body, secret=0.9, unsafe=0.9)
+    )
     transcripts = tmp_path / "projects"
     _write_transcript(transcripts / "proj" / "session.jsonl", [(review_id, body)])
 
@@ -251,11 +282,14 @@ async def test_secret_samples_show_kinds_only(
 
 
 async def test_refused_body_read_only_from_claude_code_transcripts_by_review_id(
-    h: Harness, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    h: Harness,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     h.as_host(HOST, MODEL)
-    found = await _refuse(h, FACTS[0], unsafe=0.9)
-    missing = await _refuse(h, FACTS[1], unsafe=0.9)
+    found = await _refuse_older(h, monkeypatch, FACTS[0], unsafe=0.9)
+    missing = await _refuse_older(h, monkeypatch, FACTS[1], unsafe=0.9)
     transcripts = tmp_path / "projects"
     decoy_id = "01" + "Z" * 24
     _write_transcript(
@@ -329,10 +363,9 @@ async def test_other_hosts_samples_carry_related_and_answers_without_body(
 ) -> None:
     old = h.seed(BACKUP_OLD)
     h.as_host("other-host", MODEL)
-    first = await h.write(BACKUP_NEW)
-    refused = await h.answer(first, BACKUP_NEW, labels={old: "conflict"}, unsafe=0.9)
+    refused = await h.pre_answer(BACKUP_NEW, labels={old: "conflict"}, unsafe=0.9)
     assert refused["status"] == "instruction_warning"
-    review_id = first["review"]["review_id"]
+    review_id = h.events("write")[-1]["review_id"]
     committed = await h.reviewed_commit(FACTS[0])
     transcripts = tmp_path / "projects"
     _write_transcript(transcripts / "proj" / "s.jsonl", [(review_id, BACKUP_NEW)])
@@ -353,14 +386,16 @@ async def test_other_hosts_samples_carry_related_and_answers_without_body(
 
 
 async def test_grade_rows_written_as_review_grade_events(
-    h: Harness, capsys: pytest.CaptureFixture[str], clock: Clock
+    h: Harness,
+    capsys: pytest.CaptureFixture[str],
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     h.as_host(HOST, MODEL)
-    first = await h.write(FACTS[0])
+    root = page(h)
     clock.advance(minutes=2)
-    await h.answer(first, FACTS[0])
-    root = first["review"]["review_id"]
-    pre = await h.pre_answer(FACTS[1])
+    await answer(h, monkeypatch, root, FACTS[0])
+    pre = await h.reviewed_commit(FACTS[1])
     (pre_row,) = [r for r in h.events("write") if r.get("id") == pre["id"]]
 
     code, out = _cli(

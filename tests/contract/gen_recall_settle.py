@@ -608,7 +608,7 @@ def _irun(kind: str, case: dict[str, Any]) -> dict[str, Any]:
     def call() -> Any:
         with (
             mock.patch.object(recall_settle, "probe_for_miss", f.probe),
-            mock.patch.object(handlers_search, "resolve_search_pool", f.pool),
+            mock.patch.object(recall_settle, "_live_pool", f.pool),
             mock.patch.object(recall_settle, "interrupted_turns", f.turns),
             mock.patch.object(recall_settle, "Path", f.path),
             mock.patch.object(recall_settle, "Recorder", f.recorder),

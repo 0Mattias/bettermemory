@@ -2,21 +2,22 @@
 //! ids the probe picked, the provider on the probe's search only, an
 //! empty input answered without a store read, a store error passed
 //! through `delivered`, the lone-surrogate decline before the read,
-//! `paths` and `drift` never read, the mark's single space, the empty
-//! brief, a mode checked only by a search that runs, and the last record
+//! `paths` and `drift` never read, the empty brief, an item's marks in
+//! their order, a long rule cut only when the brief is full, the count of
+//! the rules left out, the room kept for the values, a mode checked only by a search that runs, and the last record
 //! of a repeated id answering.
 
 mod common;
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use bettermemory_core::attestation_paths::Paths;
 use bettermemory_core::datetime::DateTime;
 use bettermemory_core::pyvalue::PyStr;
 use bettermemory_core::recall_brief::{
-    delivered, ranked, ranked_by, render_brief, BriefSelection, DeliveredError, Marks, TrustRead,
+    delivered, lay_out, ranked, ranked_by, DeliveredError, Item, TrustRead, CEILING, CUT_MARK,
+    DISPUTED_MARK, HEADER, LABELS,
 };
 use bettermemory_core::recall_settle::interrupted::Settings;
 use bettermemory_core::records::Memory;
@@ -357,44 +358,77 @@ fn a_lone_surrogate_id_is_declined_before_the_read() {
     assert!(store.asked.is_empty());
 }
 
+fn item(id: &str, text: &str) -> Item {
+    Item {
+        id: cps(id),
+        text: cps(text),
+        short: PyStr::new(),
+        more: false,
+        name: PyStr::new(),
+        said: 1,
+        disputed: false,
+    }
+}
+
+fn printed(lists: [&[Item]; 4]) -> (String, usize) {
+    let layout = lay_out(lists).expect("a layout");
+    let text = layout.text(None);
+    assert!(text.len() <= CEILING);
+    let text = text.iter().map(|&c| char::from_u32(c).unwrap()).collect();
+    (text, layout.left_out)
+}
+
 #[test]
-fn a_mark_follows_one_space_and_an_empty_mark_adds_nothing() {
-    let records = pool();
-    let mut marks: Marks = HashMap::new();
-    marks.insert(cps(&id(0)), cps("(disputed)"));
-    marks.insert(cps(&id(1)), PyStr::new());
-    let (text, ids) = render_brief(&records[..1], &records[1..2], Some(&marks));
-    let text: String = text.iter().map(|&c| char::from_u32(c).unwrap()).collect();
+fn an_item_s_name_and_marks_stand_around_its_text() {
+    let mut value = item("a", "Two of five.\n\nNext: docs.");
+    value.name = cps("release");
+    value.said = 2;
+    value.disputed = true;
+    let (text, _) = printed([&[], &[], &[value], &[]]);
     let lines: Vec<&str> = text.split('\n').collect();
+    assert_eq!(lines[..3], [HEADER, LABELS[2], "- release: Two of five."]);
     assert_eq!(
-        lines[2],
-        format!(
-            "{} deploy pipeline uses blue green rollout (disputed)",
-            id(0)
-        )
+        lines[3],
+        format!("  Next: docs. (said 2 times) {DISPUTED_MARK}")
     );
-    assert_eq!(lines[4], format!("{} cache warmup after deploy", id(1)));
-    assert_eq!(ids, [cps(&id(0)), cps(&id(1))]);
+    assert_eq!(lines.len(), 4, "an empty list prints no label");
 }
 
 #[test]
-fn two_empty_lists_render_nothing_not_the_header() {
-    let mut marks: Marks = HashMap::new();
-    marks.insert(cps(&id(0)), cps("(disputed)"));
+fn empty_lists_print_nothing_not_the_header() {
+    let blank = [item("a", " \n\t")];
     assert_eq!(
-        render_brief(&[], &[], Some(&marks)),
-        (PyStr::new(), Vec::new())
+        printed([&[], &[], &[], &[]]),
+        (String::new(), 0),
+        "no lists"
     );
-    let (text, _) = render_brief(&[], &pool()[..1], None);
-    let text: String = text.iter().map(|&c| char::from_u32(c).unwrap()).collect();
-    assert!(text.starts_with("bettermemory brief: pointers"));
-    assert!(!text.contains("In force:"), "an empty list prints no label");
-    assert!(!text.ends_with('\n'));
+    assert_eq!(printed([&blank, &[], &[], &blank]), (String::new(), 0));
 }
 
 #[test]
-fn the_selection_defaults_to_nothing_suppressed_and_no_candidates() {
-    let s = BriefSelection::default();
-    assert!(s.suppressed.is_empty());
-    assert_eq!(s.candidates, 0);
+fn a_long_rule_is_cut_after_a_sentence_and_only_when_the_brief_is_full() {
+    let long = "This says what is to be done here. ".repeat(100);
+    let (text, _) = printed([&[item("a", &long)], &[], &[], &[]]);
+    assert!(!text.contains(CUT_MARK) && text.contains(long.trim_end()));
+    let longer = long.repeat(2);
+    let short = item("b", "Short.");
+    let (text, left_out) = printed([&[item("a", &longer), short], &[], &[], &[]]);
+    assert!(text.contains(&format!("to be done here. {CUT_MARK}\n- Short.")));
+    assert_eq!(left_out, 0);
+}
+
+#[test]
+fn the_rules_left_out_are_counted_and_the_values_keep_their_room() {
+    let rules: Vec<Item> = (0..40)
+        .map(|i| item(&format!("r{i}"), &format!("{i} {}.", "x".repeat(400))))
+        .collect();
+    let value = item("v", &"Step one of the release is done. ".repeat(60));
+    let (text, left_out) = printed([&rules, &rules, &[value], &[item("n", "A note.")]]);
+    assert!(text.contains(&format!("\n{left_out} more rules did not fit;")));
+    assert!(text.contains("\nCurrent values:\n- Step one"));
+    assert!(left_out > 60 && left_out < 80);
+    let endless = [item("x", &"x".repeat(9_000))];
+    let (text, left_out) = printed([&endless, &[], &[], &[]]);
+    assert_eq!(left_out, 1);
+    assert!(text.ends_with("\n1 rule did not fit; memory_search finds it."));
 }

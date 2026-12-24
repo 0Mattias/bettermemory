@@ -378,7 +378,7 @@ def render_text(report: HealthReport) -> str:
         lines.append("")
         lines.append(
             f"Orphan use events: {report.orphan_use_events} — "
-            "memory_record_use events whose ids resolved to neither active "
+            "use events whose ids resolved to neither active "
             "nor tombstoned memories. A growing count is the smoke test for "
             "fabricated ULIDs."
         )

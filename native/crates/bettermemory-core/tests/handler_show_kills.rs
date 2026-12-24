@@ -179,9 +179,9 @@ fn the_held_hint_is_verbatim() {
     let (o, _, _) = shown(json!({"tau": true, "standing": [row], "returned": [ID]}));
     assert_eq!(field(&o, "held"), Some(&json!(true)));
     let hint = format!(
-        "This standing memory came back into force and is held out of force, not \
-         delivered and on no roster, until it is read against the standing roster: \
-         memory_update(id=\"{ID}\", standing=<0 to 1>) shows it the roster."
+        "This standing memory came back into force and is held out of force, and \
+         not delivered, until it is read against the rules in force: \
+         memory_update(id=\"{ID}\", standing=<0 to 1>) does that."
     );
     assert_eq!(field(&o, "held_hint"), Some(&json!(hint)));
 }

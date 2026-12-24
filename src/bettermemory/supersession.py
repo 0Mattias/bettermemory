@@ -630,6 +630,23 @@ def detect_supersession_in(
     return report
 
 
+def reachable_ids(store: Any, new_body: str) -> list[str] | None:
+    """The records `detect_supersession_in` scores for `new_body`, for a
+    caller that leaves some of them out before the rule runs. None where
+    the store has no digest to name them, empty for a body the rule does
+    not read."""
+    body = _strip_provenance(new_body)
+    if not claim_sized(body):
+        return []
+    shares = store.digest_shares(
+        raw_content_tokens(body),
+        removed=False,
+        floor=_floor(change_cues(body)),
+        claims=True,
+    )
+    return None if shares is None else [share.id for share in shares]
+
+
 #: Records `_best_first` scores at a time: one read of their tokens.
 _SCORE_BATCH = 64
 
