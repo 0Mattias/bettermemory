@@ -34,7 +34,8 @@ connection of their own: they pin pydantic-core's recursion bound, the
 CPython and 99 for CPython on Windows (CI run 48389309464 saw Windows
 refuse ``depth_255``), so the file is gated on the platform. A step or
 row whose params the SDK's params models refuse carries ``owner: mcp_params``; one whose
-arguments the tool's argument model refuses carries ``owner: mcp_args``
+arguments the tool's argument model, or the check of the names before it,
+refuses carries ``owner: mcp_args``
 (the error text quoting pydantic is those units'; this file pins the
 prefix and the defang around it).
 """
@@ -527,7 +528,13 @@ _CALLS: list[tuple[str, str, Any, Any, str | None]] = [
         ("return", _OK),
         "mcp_args",
     ),
-    ("arguments_extra", "memory_show", {"id": "x", "extra": 1}, ("return", _OK), None),
+    (
+        "arguments_extra",
+        "memory_show",
+        {"id": "x", "extra": 1},
+        ("return", _OK),
+        "mcp_args",
+    ),
 ]
 
 
