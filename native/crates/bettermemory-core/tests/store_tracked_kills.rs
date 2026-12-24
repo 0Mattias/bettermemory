@@ -201,8 +201,9 @@ fn one_that_cannot_be_sent_holds_up_no_other() {
     p.put(
         "version",
         &json!({"memory_id": m(1), "id": m(20), "parents_json": [m(19)],
-            "split_from_json": [], "device": "1".repeat(64), "commitment": "c".repeat(128),
-            "salt": "a".repeat(64), "signature": "5".repeat(128)}),
+            "split_from_json": [], "device": "1".repeat(64),
+            "commitment": "c".repeat(128) + "00000000", "salt": "a".repeat(64),
+            "signature": "5".repeat(128)}),
     );
     let mut row: Value = serde_json::from_str(
         &p.texts("SELECT payload FROM log WHERE kind = 'memory_put' ORDER BY seq")[1],

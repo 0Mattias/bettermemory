@@ -447,6 +447,7 @@ fn v(id: String, parents: Vec<String>) -> Version {
         parents,
         split_from: Vec::new(),
         restates: false,
+        changes: 0,
     }
 }
 
@@ -616,6 +617,7 @@ fn what_is_said_of_its_own_text_is_looked_at() {
             parents: Vec::new(),
             split_from: vec![m(1)],
             restates: false,
+            changes: 0,
         };
         let commitment = salt.commit(&message(&content)).expect("commits");
         let row = Row::signed(&key, &m(70), version, Some(commitment)).expect("signed");

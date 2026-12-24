@@ -1254,6 +1254,9 @@ fn written(
         .unwrap_or(None);
     store.digest = outcome;
     store.digest_reason = digest_reason;
+    if may_write {
+        store.clear_left_residue();
+    }
     Ok(Opened::Store(Box::new(store)))
 }
 

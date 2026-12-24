@@ -15,6 +15,12 @@
 //! removal is no text of its own ([`Version::restates`]), without a word of
 //! the text and without having to believe the device that says so.
 //!
+//! It holds in the clear how often the text was removed or restored, all in
+//! all: an even number for one that is active and an odd one for one that is
+//! removed. Each removal and each restore adds one to all that its device
+//! has heard of, so of two states of one text the one with the higher number
+//! is the later one ([`super::merge`]).
+//!
 //! One change to the text is no edit either: a device that forgets a memory
 //! takes the links to it out of the others ([`Rows::unlinked`]). The text is
 //! another and so is its salt, so the version's id says what it is. Here a
@@ -40,7 +46,7 @@ use subtle::ConstantTimeEq;
 
 use super::device::{unhex, DeviceKey, PublicKey, FORMAT};
 use super::devices::{field, text, Devices};
-use super::history::{ends, unlink_id, Fault, History, Version};
+use super::history::{ends, unlink_id, Fault, History, Version, MOST_CHANGES};
 use crate::datetime::DateTime;
 use crate::erasure::with_field;
 use crate::json;
@@ -104,9 +110,18 @@ impl Salt {
         hex(&self.0)
     }
 
-    /// What a row says of `content`, all of the memory that travels. None
-    /// for a content JSON does not hold.
+    /// What a row says of `content`, all of the memory that travels, where
+    /// its text is new. None for a content JSON does not hold.
     pub fn commit(self, content: &PyValue) -> Option<Commitment> {
+        self.commit_as(content, u32::from(is_removed(content)))
+    }
+
+    /// The same of a text that was removed or restored `changes` times. None
+    /// too where that is no number for a text that stands as `content` does.
+    pub fn commit_as(self, content: &PyValue, changes: u32) -> Option<Commitment> {
+        if (changes % 2 == 1) != is_removed(content) {
+            return None;
+        }
         let mac = |value: &PyValue| {
             let text = json::canonical_payload(value).ok()?;
             Some(hmac_sha256(&self.0, &[text.as_bytes()]))
@@ -115,8 +130,13 @@ impl Salt {
         Some(Commitment {
             text: mac(&text)?,
             state: mac(&state)?,
+            changes,
         })
     }
+}
+
+fn is_removed(content: &PyValue) -> bool {
+    matches!(content.get("removed"), Some(PyValue::Dict(_)))
 }
 
 /// `content` as its text, which only an edit changes, and its state.
@@ -136,18 +156,21 @@ pub fn apart(content: &PyValue) -> (PyValue, PyValue) {
 pub struct Commitment {
     text: [u8; 32],
     state: [u8; 32],
+    changes: u32,
 }
 
 impl Commitment {
     fn to_hex(self) -> String {
-        hex(&self.text) + &hex(&self.state)
+        hex(&self.text) + &hex(&self.state) + &hex(&self.changes.to_be_bytes())
     }
 
     fn from_hex(text: &str) -> Option<Commitment> {
-        let (text, state) = text.split_at_checked(64)?;
+        let (text, rest) = text.split_at_checked(64)?;
+        let (state, changes) = rest.split_at_checked(64)?;
         Some(Commitment {
             text: unhex(text)?,
             state: unhex(state)?,
+            changes: u32::from_be_bytes(unhex(changes)?),
         })
     }
 }
@@ -271,6 +294,7 @@ impl Row {
                     parents: id_list(body.get("parents"))?,
                     split_from: id_list(body.get("split_from"))?,
                     restates: false,
+                    changes: 0,
                 },
                 commitment,
                 device,
@@ -322,6 +346,7 @@ impl Row {
                 parents: id_list(row.get("parents_json"))?,
                 split_from: id_list(row.get("split_from_json"))?,
                 restates: false,
+                changes: 0,
             },
             commitment,
             device: PublicKey::from_hex(&text(row.get("device"))?)?,
@@ -378,6 +403,42 @@ fn restates(held: &BTreeMap<String, Row>, said: &BTreeMap<&str, &str>, row: &Row
     at.is_some_and(|parent| said(parent).is_some() && said(parent) == said(row))
 }
 
+/// The row that says what each of `held` stands at: a merge says nothing.
+fn said_by(held: &BTreeMap<String, Row>) -> BTreeMap<&str, &str> {
+    ends(held.keys().map(String::as_str), |id| {
+        match held.get(id)?.version.parents.as_slice() {
+            [kept, _] => Some(kept.as_str()),
+            _ => None,
+        }
+    })
+}
+
+/// Does each of `held` say a number of changes that a device can have come
+/// to? One that was removed and restored in one version has the number of the
+/// second. A device counts on from what was done to the same text in another
+/// memory, a copy or the one it was split off, which these do not show.
+fn check_changes(held: &BTreeMap<String, Row>) -> Result<(), Fault> {
+    let said = said_by(held);
+    let versions = u32::try_from(held.len()).unwrap_or(MOST_CHANGES);
+    let most = (MOST_CHANGES + 1).saturating_add(versions);
+    for row in held.values() {
+        let changes = row.version.changes;
+        let is_one = match row.version.parents.as_slice() {
+            [parent] if row.version.restates => {
+                let before = said.get(parent.as_str()).and_then(|id| held.get(*id));
+                before.is_some_and(|before| before.version.changes <= changes) && changes <= most
+            }
+            [] if !row.version.split_from.is_empty() => changes <= MOST_CHANGES + 1,
+            [_, _] => true,
+            _ => changes <= 1,
+        };
+        if !is_one {
+            return Err(Fault::Misshapen(row.version.id.clone()));
+        }
+    }
+    Ok(())
+}
+
 impl Rows {
     pub fn of(memory_id: &str, rows: impl IntoIterator<Item = Row>) -> Result<Rows, Fault> {
         let mut held: BTreeMap<String, Row> = BTreeMap::new();
@@ -394,12 +455,7 @@ impl Rows {
                 }
             }
         }
-        let said = ends(held.keys().map(String::as_str), |id| {
-            match held.get(id)?.version.parents.as_slice() {
-                [kept, _] => Some(kept.as_str()),
-                _ => None,
-            }
-        });
+        let said = said_by(&held);
         let restating: BTreeSet<String> = held
             .values()
             .filter(|row| restates(&held, &said, row))
@@ -407,7 +463,9 @@ impl Rows {
             .collect();
         for row in held.values_mut() {
             row.version.restates = restating.contains(&row.version.id);
+            row.version.changes = row.commitment.map_or(0, |c| c.changes);
         }
+        check_changes(&held)?;
         let history = History::of(memory_id, held.values().map(|r| r.version.clone()))?;
         Ok(Rows {
             history,
@@ -437,9 +495,11 @@ impl Rows {
     /// The rows of `split`, a memory that keeps the text these stand at.
     pub fn split_off(&self, split: &History, key: &DeviceKey) -> Result<Rows, Fault> {
         let id = split.memory_id();
+        // A split says a number of changes that is no higher than may be.
+        let said = |changes| self.commitment().map(|one| Commitment { changes, ..one });
         let rows = split
             .versions()
-            .map(|v| Row::signed(key, id, v.clone(), self.commitment()))
+            .map(|v| Row::signed(key, id, v.clone(), said(v.changes)))
             .collect::<Result<Vec<_>, _>>()?;
         Rows::of(id, rows)
     }
@@ -451,13 +511,14 @@ impl Rows {
         let id = self.history.memory_id();
         let head = self.history.head();
         let commitment = salt
-            .commit(content)
+            .commit_as(content, self.changes_to(content, 0))
             .ok_or_else(|| Fault::Misshapen(head.to_owned()))?;
         let version = Version {
             id: unlink_id(id, head, &commitment.to_hex()),
             parents: vec![head.to_owned()],
             split_from: Vec::new(),
             restates: false,
+            changes: 0,
         };
         Row::signed(key, id, version, Some(commitment))
     }
@@ -476,6 +537,12 @@ impl Rows {
         self.rows.get(said)?.commitment
     }
 
+    /// How often the text the memory stands at was removed or restored, once
+    /// it stands as `content` does ([`History::changes_to`]).
+    pub fn changes_to(&self, content: &PyValue, known: u32) -> u32 {
+        self.history.changes_to(is_removed(content), known)
+    }
+
     /// Does `content` differ in its state alone from where the memory
     /// stands, of which `salt` is the salt?
     pub fn is_restated(&self, salt: Salt, content: &PyValue) -> bool {
@@ -489,7 +556,8 @@ impl Rows {
         self.commitment()
             .zip(salt.commit(content))
             .is_some_and(|(said, is)| {
-                bool::from(said.text.ct_eq(&is.text) & said.state.ct_eq(&is.state))
+                said.changes % 2 == is.changes
+                    && bool::from(said.text.ct_eq(&is.text) & said.state.ct_eq(&is.state))
             })
     }
 }
