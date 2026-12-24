@@ -141,6 +141,14 @@ pub struct RecallState {
     agent_id: Option<PyStr>,
 }
 
+impl std::fmt::Debug for RecallState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RecallState")
+            .field("sessions", &self.len())
+            .finish_non_exhaustive()
+    }
+}
+
 impl Default for RecallState {
     /// `RecallState()`: the reference's bounds, the session's own scope.
     fn default() -> Self {

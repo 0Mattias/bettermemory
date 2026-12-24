@@ -63,10 +63,14 @@ use bettermemory_core::origin_capture::std_getcwd;
 use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::recall::choose::HookResult;
 use bettermemory_core::recall_hook;
+use bettermemory_core::recall_hook::prompt::PromptLive;
+use bettermemory_core::rule_check::StdLedger;
+use bettermemory_core::rule_check_hook;
 use bettermemory_core::session::SessionRegistry;
 use bettermemory_core::startup::{open_store, AtOpen, Log, OpenedStore, Started};
+use bettermemory_core::stop_live::{audit_transcript_in, AuditLive};
 use bettermemory_core::store::create::{store_orphans, System};
-use bettermemory_core::store::open::{open_for_writing, OpenError, WritableStore};
+use bettermemory_core::store::open::{open_as_owner, OpenError, WritableStore};
 use bettermemory_core::unicode::cps;
 use bettermemory_core::verify_candidates::scan::UserHome;
 use tokio::sync::watch;
@@ -92,9 +96,10 @@ pub struct Options {
 pub type HookPool = Workers<ToolsOpener>;
 
 /// The hook bodies of this build over the process's notes, shared with
-/// the tools (`LiveTools::hear`). A body no unit binds yet raises
-/// `NotImplementedError` naming it (`daemon_hooks::not_ported`), which
-/// the route answers as the reference answers that body's raise.
+/// the tools (`LiveTools::hear`). Every body is bound; a step past a
+/// body's cut raises `NotImplementedError` naming it
+/// (`daemon_hooks::not_ported`), which the route answers as the reference
+/// answers that body's raise.
 pub struct DaemonBodies {
     pub heard: Arc<Heard>,
     /// The tools whose store each worker lends the bodies.
@@ -118,15 +123,28 @@ impl HookBodies for DaemonBodies {
     ) -> Result<Option<StopStep>, PyException> {
         lent(conn.lend(|| crate::hook_capture::on_stop(&self.tools, payload)))
     }
-    fn rule_check(&self, _: &mut WorkerConn, args: RuleArgs) -> Result<PyValue, PyException> {
-        crate::hook_capture::rule_check(&self.tools, &args)
+    fn rule_check(&self, conn: &mut WorkerConn, args: RuleArgs) -> Result<PyValue, PyException> {
+        let log = |logger: &str, line: &[u32]| (self.log)("WARNING", logger, line);
+        let sides = rule_check_hook::Sides {
+            lookup: &crate::hook_capture::account_home,
+            ledger: &StdLedger::default(),
+        };
+        lent(conn.lend(|| {
+            rule_check_hook::pre_tool_check(&self.tools, &self.heard, &log, &args, &sides)
+        }))
     }
     fn audit_transcript(
         &self,
         conn: &mut WorkerConn,
         args: AuditArgs,
     ) -> Result<Option<PyValue>, PyException> {
-        lent(conn.lend(|| crate::hook_capture::audit_transcript(&self.tools, &args)))
+        let log = |logger: &str, line: &[u32]| (self.log)("WARNING", logger, line);
+        let live = AuditLive {
+            state: &self.heard.recall,
+            account_home: &crate::hook_capture::account_home,
+            now: &bettermemory_core::live::host::now,
+        };
+        lent(conn.lend(|| audit_transcript_in(&self.tools, &self.heard, &live, &log, &args)))
     }
     fn close_failed(&self, conn: &mut WorkerConn, batch_id: &[u32]) -> Result<(), PyException> {
         lent(conn.lend(|| crate::hook_capture::close_failed(&self.tools, batch_id)))
@@ -145,7 +163,16 @@ impl HookBodies for DaemonBodies {
         args: PromptArgs,
     ) -> Result<HookResult, PyException> {
         let log = |logger: &str, line: &[u32]| (self.log)("WARNING", logger, line);
-        lent(conn.lend(|| recall_hook::prompt_recall(&self.tools, &self.heard, &log, &args)))
+        let live = PromptLive {
+            state: &self.heard.recall,
+            account_home: &crate::hook_capture::account_home,
+            now: &bettermemory_core::live::host::now,
+        };
+        lent(
+            conn.lend(|| {
+                recall_hook::prompt_recall_in(&self.tools, &self.heard, &live, &log, &args)
+            }),
+        )
     }
 }
 
@@ -188,13 +215,14 @@ pub struct StoreOpener {
 }
 
 impl StoreOpener {
-    /// A store of the file waiting `busy_timeout` seconds for a lock.
+    /// A store of the file waiting `busy_timeout` seconds for a lock; one
+    /// open for reading only where its key is withheld, as the start said.
     pub fn open(&self, busy_timeout: f64) -> Result<WritableStore, String> {
-        let provider = System {
+        let mut provider = System {
             engine_version: self.version.clone(),
         };
-        let store =
-            open_for_writing(&self.path, &self.keys_dir, &provider).map_err(|e| e.to_string())?;
+        let store = open_as_owner(&self.path, &self.keys_dir, &mut provider, &mut Vec::new())
+            .map_err(|e| e.to_string())?;
         store
             .connection()
             .busy_timeout(Duration::from_secs_f64(busy_timeout))

@@ -121,6 +121,17 @@ pub struct LiveSink {
     lines: LogLines,
 }
 
+impl LiveSink {
+    /// `Store.record_event` of `store`, its warnings through the tools'
+    /// loggers.
+    pub fn of(tools: &super::LiveTools, store: &LiveStore) -> LiveSink {
+        LiveSink {
+            store: store.clone(),
+            lines: Arc::clone(&tools.lines),
+        }
+    }
+}
+
 impl EventSink for LiveSink {
     fn record_event(
         &mut self,

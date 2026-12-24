@@ -6,8 +6,7 @@
 //! bytes, the transcript read through the file system, the caller's
 //! worktree root by `origin.capture_caller` over the tools' host, and the
 //! project roots by `scope_match.project_scopes_and_roots` over the
-//! store's active records. The rule check's targets and the Stop audit's
-//! front are bound here too, ahead of the bodies they lead to.
+//! store's active records.
 
 use std::rc::Rc;
 
@@ -20,22 +19,18 @@ use bettermemory_core::capture_hook::{
     self as hook, BatchedCaptures, CaptureSettings, Sides, StopReads,
 };
 use bettermemory_core::config::{Config, Setting};
-use bettermemory_core::daemon_hooks::{
-    not_ported, rule_answer, AuditArgs, PyException, RuleArgs, StopStep,
-};
+use bettermemory_core::daemon_hooks::{PyException, StopStep};
 use bettermemory_core::datetime::DateTime;
 use bettermemory_core::fsdata::StdFs;
-use bettermemory_core::hook_audit::{audit_front, Front};
 use bettermemory_core::identity::Published;
 use bettermemory_core::live::capture::Captures;
-use bettermemory_core::live::guard::active;
+use bettermemory_core::live::digest::Actives;
 use bettermemory_core::live::{host::now, Call, LiveTools};
 use bettermemory_core::log::LogRow;
 use bettermemory_core::membership_lines::Raised;
 use bettermemory_core::owner_probe::probe;
 use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::records::Memory;
-use bettermemory_core::rule_targets::{checked_targets, Host as TargetHost};
 use bettermemory_core::scope_match::detect::{
     project_scopes_and_roots, ComputedScopes, ScopeGroup, ScopeMemoKey, ScopeStore,
 };
@@ -43,7 +38,6 @@ use bettermemory_core::scope_match::volume_probe;
 use bettermemory_core::store::membership_binding::MembershipBinding;
 use bettermemory_core::store::write::WriteError;
 use bettermemory_core::tool_handlers::Failure;
-use bettermemory_core::transcript::reverse::FsOpener;
 use bettermemory_core::unicode::cps;
 use bettermemory_core::verify_candidates::scan::UserHome;
 
@@ -221,7 +215,8 @@ impl StopReads for Reads<'_> {
     }
 
     fn project_roots(&mut self) -> Result<Vec<(PyStr, PyStr)>, PyException> {
-        let records = active(self.call).map_err(|f| failed(&f))?;
+        let actives = Actives::new(self.call);
+        let records = actives.all().map_err(|f| failed(&f))?.to_vec();
         let home = self.call.tools.host.home.clone();
         let mut probe = volume_probe(&StdFs);
         let mut store = Active(Rc::new(records));
@@ -232,7 +227,7 @@ impl StopReads for Reads<'_> {
 }
 
 #[cfg(unix)]
-fn account_home(name: &[u32]) -> UserHome {
+pub(crate) fn account_home(name: &[u32]) -> UserHome {
     let Some(text) = bettermemory_core::unicode::to_string(name) else {
         return UserHome::Refused;
     };
@@ -244,7 +239,7 @@ fn account_home(name: &[u32]) -> UserHome {
 }
 
 #[cfg(not(unix))]
-fn account_home(_: &[u32]) -> UserHome {
+pub(crate) fn account_home(_: &[u32]) -> UserHome {
     UserHome::Unknown
 }
 
@@ -291,43 +286,6 @@ pub fn on_stop(tools: &LiveTools, payload: &PyValue) -> Result<Option<StopStep>,
         };
         hook::on_stop(&settings, log, &mut sides, payload, None)
     })
-}
-
-/// `hook.audit_transcript(...)`: its front over the file system, then
-/// `run_audit`, which is not bound yet.
-pub fn audit_transcript(
-    tools: &LiveTools,
-    args: &AuditArgs,
-) -> Result<Option<PyValue>, PyException> {
-    let home = tools.host.home.clone();
-    let front = Front {
-        transcript_path: &args.transcript_path,
-        prompt_id: args.prompt_id.as_deref(),
-        assistant_message: args.assistant_message.as_deref(),
-        home: home.as_deref(),
-        lookup: &account_home,
-        probe: &probe,
-    };
-    match audit_front(&FsOpener(&StdFs), &front)? {
-        None => Ok(None),
-        Some(_) => Err(not_ported("hook.run_audit")),
-    }
-}
-
-/// `rule_check.pre_tool_check` from `checked_targets` on: a call that
-/// authors no planning or documentation file is answered empty; the
-/// rules of one that does (`find_rules`) are not bound yet.
-pub fn rule_check(tools: &LiveTools, args: &RuleArgs) -> Result<PyValue, PyException> {
-    let home = tools.host.home.clone();
-    let host = TargetHost {
-        fs: &StdFs,
-        home: home.as_deref(),
-        lookup: &account_home,
-    };
-    if checked_targets(&host, &args.payload)?.is_empty() {
-        return Ok(rule_answer());
-    }
-    Err(not_ported("rule_check.find_rules"))
 }
 
 /// `capture_hook.close_failed(store, batch_id)`.

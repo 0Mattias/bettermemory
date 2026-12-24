@@ -351,8 +351,12 @@ from . import (
     gen_daemon_hooks,
     gen_capture_hook,
     gen_rule_line,
+    gen_hook_audit,
     gen_rule_targets,
     gen_hook_recall,
+    gen_hook_brief,
+    gen_hook_prompt,
+    gen_hook_rule_check,
     gen_daemon_watch,
     gen_daemon_workers,
     gen_daemon_serve,
@@ -762,9 +766,14 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "capture_hook": gen_capture_hook.generate,
     "capture_hook_posix": gen_capture_hook.generate_posix,
     "rule_line": gen_rule_line.generate,
+    "hook_audit": gen_hook_audit.generate,
     "rule_targets": gen_rule_targets.generate,
     "rule_targets_posix": gen_rule_targets.generate_posix,
     "hook_recall": gen_hook_recall.generate,
+    "hook_brief": gen_hook_brief.generate,
+    "hook_prompt": gen_hook_prompt.generate,
+    "hook_rule_check": gen_hook_rule_check.generate,
+    "hook_rule_check_posix": gen_hook_rule_check.generate_posix,
     "daemon_watch": gen_daemon_watch.generate,
     "daemon_watch_posix": gen_daemon_watch.generate_posix,
     "daemon_workers": gen_daemon_workers.generate,
@@ -2271,6 +2280,9 @@ POSIX_ONLY = frozenset(
         # Real transcripts, links and folders under a scratch root, read
         # through `posixpath` (`gen_capture_hook`).
         "capture_hook_posix",
+        # The Stop audit over real stores, a git checkout and POSIX `Path`
+        # spellings of the hook's cwd and transcripts (`gen_hook_audit`).
+        "hook_audit",
         # `posixpath`, `~` and a scratch tree of `.git` folders, files and
         # links (`gen_rule_targets`).
         "rule_targets_posix",
@@ -2283,6 +2295,15 @@ POSIX_ONLY = frozenset(
         # The recall hooks over real stores, a git checkout and POSIX
         # `Path` spellings of the hook's cwd (`gen_hook_recall`).
         "hook_recall",
+        # The session brief over real stores, a git checkout, a saved
+        # orphan and POSIX `Path` spellings (`gen_hook_brief`).
+        "hook_brief",
+        # The prompt recall past its turn over real stores, two checkouts
+        # and POSIX `Path` spellings (`gen_hook_prompt`).
+        "hook_prompt",
+        # The rule check over real stores, a git checkout and a ledger folder
+        # judged by its POSIX owner and mode bits (`gen_hook_rule_check`).
+        "hook_rule_check_posix",
         # Store, key and head paths in the host's spelling
         # (`gen_doctor_store`).
         "doctor_store",

@@ -12,9 +12,10 @@
 //! handle over the worker's store and a model of this machine.
 //!
 //! What this build binds: the prompt recall through `_prompt_turn` (with
-//! `WORDS.remember` filling the daemon's notes) and the session brief
-//! through its `Exchange` answer. Past them each body raises
-//! `NotImplementedError` naming the step, as an unbound body does. A
+//! `WORDS.remember` filling the daemon's notes), past which it raises
+//! `NotImplementedError` naming the step, as an unbound body does; and
+//! the session brief past its resolution through the brief of a caller
+//! in a project (`brief_hook`), which raises the same way. A
 //! posted location this process cannot read itself (the witness
 //! exchange, an indeterminate probe) raises the same way.
 
@@ -22,6 +23,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::admission_handle::{AdmissionHandle, HomesSource, Sources};
+use crate::brief_hook::{brief_past_resolution, opened_by, LiveBrief, Start};
 use crate::capture::location::{Location, ObjectKey};
 use crate::capture::Key as ObjectKeyText;
 use crate::daemon_hooks::{BriefArgs, Heard, PromptArgs};
@@ -54,10 +56,16 @@ use crate::recall::turn::{
     Resolved, TurnHost,
 };
 use crate::recall_prompt::PyException;
+use crate::recall_settle::DEFAULT_HARNESS;
+use crate::recall_state::Subagent;
 use crate::search::outer::EffectError;
 use crate::store::caller::{Membership, Resolution, Surface};
+use crate::store::create::system_now;
 use crate::store::membership_binding::MembershipBinding;
+use crate::store::write::WriteError;
 use crate::unicode::cps;
+
+pub mod prompt;
 
 /// `recall`'s logger.
 pub const LOGGER: &str = "bettermemory.recall";
@@ -180,12 +188,16 @@ impl HookModel for Unbound {
 }
 
 /// The class and text of what a resolution raised, for its warning.
-fn resolve_raised(e: &ResolveError<crate::store::write::WriteError>) -> PyException {
+fn resolve_raised(e: &ResolveError<WriteError>) -> PyException {
     match e {
         ResolveError::Sight(Sight::Model(ModelRaised::Raised(r))) => exception(r.class, &r.message),
-        ResolveError::Sight(Sight::Model(ModelRaised::Store(e))) => {
-            exception("OperationalError", &e.to_string())
-        }
+        ResolveError::Sight(Sight::Model(ModelRaised::Store(e))) => PyException {
+            class: match e {
+                WriteError::Refused { class, .. } => (*class).to_owned(),
+                _ => "OperationalError".to_owned(),
+            },
+            message: e.message_points(),
+        },
         other => exception("Exception", &format!("{other:?}")),
     }
 }
@@ -423,10 +435,29 @@ fn store_failure(f: crate::tool_handlers::Failure) -> PyException {
 }
 
 /// `recall.prompt_recall(...)` as the prompt route calls it, on the
-/// worker's store.
+/// worker's store, with a new `RecallState` (`state=None`) and no user
+/// table for `~user`.
 pub fn prompt_recall(
     tools: &LiveTools,
     heard: &Heard,
+    log: HookLog<'_>,
+    args: &PromptArgs,
+) -> Result<HookResult, PyException> {
+    let state = crate::recall_state::RecallState::default();
+    let live = prompt::PromptLive {
+        state: &state,
+        account_home: &|_| crate::verify_candidates::scan::UserHome::Unknown,
+        now: &crate::live::host::now,
+    };
+    prompt_recall_in(tools, heard, &live, log, args)
+}
+
+/// `recall.prompt_recall(..., state=)` as the daemon calls it: its
+/// `RecallState` and the host's user table in `live`.
+pub fn prompt_recall_in(
+    tools: &LiveTools,
+    heard: &Heard,
+    live: &prompt::PromptLive<'_>,
     log: HookLog<'_>,
     args: &PromptArgs,
 ) -> Result<HookResult, PyException> {
@@ -453,7 +484,13 @@ pub fn prompt_recall(
                 args.harness.as_deref(),
             )? {
                 Front::Answer(result) => Ok(result),
-                Front::Turn(_) => Err(not_bound("recall.prompt_recall past _prompt_turn")),
+                Front::Turn(turn) => prompt::rest(
+                    &call,
+                    *turn,
+                    args.prompt_id.as_deref(),
+                    args.transcript_path.as_deref(),
+                    live,
+                ),
             }
         }))
     });
@@ -479,12 +516,28 @@ pub fn session_brief(
                 posted: &args.posted,
                 session: args.session_id.clone(),
             };
-            match brief_head(&mut call)? {
-                BriefFront::Answer(result) => Ok(result),
-                BriefFront::Resolved(_) => {
-                    Err(not_bound("recall.session_brief past _caller_resolution"))
-                }
-            }
+            let resolution = match brief_head(&mut call)? {
+                BriefFront::Answer(result) => return Ok(result),
+                BriefFront::Resolved(r) => r,
+            };
+            let start = Start {
+                key: (
+                    args.harness.clone().unwrap_or_else(|| cps(DEFAULT_HARNESS)),
+                    args.session_id.clone(),
+                ),
+                opened_by: opened_by(args.source.as_deref()),
+                agent: Subagent::from_payload(args.agent_id.as_deref(), args.agent_type.as_deref()),
+                transcript_path: args.transcript_path.as_deref(),
+                now: system_now(),
+            };
+            let mut host = LiveBrief {
+                tools,
+                deps,
+                state: &heard.recall,
+                cwd: call.cwd.as_deref(),
+                published: std::rc::Rc::new(Published::default()),
+            };
+            brief_past_resolution(&mut host, &start, resolution.as_ref())
         }))
     });
     answer.map_err(store_failure)?
