@@ -4,6 +4,16 @@
 `bettermemory review samples` draws its samples from the same chains, so
 the two surfaces cannot count a chain two ways.
 
+A write is decided in the call that carries its scores, so each decision is
+a chain of its own: one pre-answered row, answered as it is issued, one
+call. A call asked for its scores leaves no row. A log also holds the
+chains of earlier builds, which showed a page of related records and took
+the answers on a later call; the follow-ups, the closing calls, the
+unanswered and pending chains, the page sizes and any chain of more than
+one call come from those rows, and the rest of this describes them. So a
+pre-answered share of 1 and one call per committed write are what a current
+log reads, not a sign that a page was skipped.
+
 A chain is a root `review_issued` row with its follow-ups, which name the
 root in `parent_review_id`. It is answered when a `write` row carrying any
 review_id of the chain arrives within `ANSWER_WINDOW` of the chain's latest
@@ -40,9 +50,9 @@ from typing import Any
 from . import review as _review
 from .time_utils import isoformat_utc, parse_event_ts
 
-#: How long a review waits for its answer before the chain counts as
-#: unanswered (DESIGN item 12), and how far past --until a chain issued
-#: inside the window is judged.
+#: How long an earlier build's review waits for its answer before the chain
+#: counts as unanswered (DESIGN item 12), and how far past --until a chain
+#: issued inside the window is judged.
 ANSWER_WINDOW = timedelta(minutes=30)
 
 #: The event kind `bettermemory review grade` writes.

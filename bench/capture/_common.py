@@ -121,24 +121,18 @@ class World:
     async def capture_write(
         self, batch: Any, content: str, scopes: list[str]
     ) -> dict[str, Any]:
-        """A tagged memory_write. A write answered with a review is re-sent
-        with the latency bench's answer (every related id unrelated, unsafe
-        0, secret 0), as the chat model would answer it, at most twice."""
-        from latency import review_answer  # type: ignore[import-not-found]
+        """A tagged memory_write that carries the latency bench's scores."""
+        from latency import WRITE_REVIEW  # type: ignore[import-not-found]
 
-        arguments = {
-            "content": content,
-            "scopes": scopes,
-            "source": f"capture:{batch.token}",
-        }
-        reply = await self.call("memory_write", arguments)
-        for _ in range(2):
-            if reply.get("status") != "review":
-                break
-            reply = await self.call(
-                "memory_write", {**arguments, "review": review_answer(reply)}
-            )
-        return reply
+        return await self.call(
+            "memory_write",
+            {
+                "content": content,
+                "scopes": scopes,
+                "source": f"capture:{batch.token}",
+                "review": dict(WRITE_REVIEW),
+            },
+        )
 
 
 def cli(*args: str, timeout: float = 600) -> subprocess.CompletedProcess[str]:

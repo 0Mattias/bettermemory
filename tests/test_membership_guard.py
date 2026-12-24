@@ -67,7 +67,7 @@ _SITES = (
     "handlers/search.py",
     "hook.py",
     "review.py",
-    "handlers/write.py",
+    "handlers/write_settle.py",
     "audit.py",
     "recall_review.py",
     "_response.py",

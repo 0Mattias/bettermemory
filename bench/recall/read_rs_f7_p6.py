@@ -12,6 +12,13 @@ and the session's disabled scopes are left out. HIT: 1.00 over at least
 `conflict` answered on a named standing record. A non-standing write is
 not shown the roster."
 
+THE WINDOW. The prediction is about the builds that showed a standing
+write its roster. A later build decides a write in one call and shows no
+record (`handlers/write.py`), so its `review_issued` rows name only what
+the store settled, and every standing write of it would read as a miss:
+end the window (--until) where that build took over. The handler functions
+named below are the earlier builds'.
+
 THE FORMULAS. Probe sessions (a write row whose session, session_id or
 harness_session opens with "switch-probe") are excluded throughout and
 counted. A write is counted by its `write` row (status committed) inside
@@ -112,8 +119,8 @@ SessionState for every caller (as a test's is), whose callers share one
 set; the first can only drop a record from expected.
 
 THE UPDATE DOOR, apart. `review_issued` rows with ``door``
-"memory_update" are an update's standing roster
-(`handlers/standing_review.py`), not a write's, and are printed on their
+"memory_update" are an update's standing roster, not a write's, and are
+printed on their
 own lines, outside the count: the chains whose first row is inside the
 window, those an `update` row closed (only a commit carries the
 review_id), and each closed one read as a write is, M6 included, with the
@@ -169,7 +176,6 @@ from bettermemory.admission import Admission, recorded_caller  # noqa: E402
 from bettermemory.config import ENV_DIR_OVERRIDE, STORE_FILENAME  # noqa: E402
 from bettermemory.config import load_config  # noqa: E402
 from bettermemory.events import HARNESS_SESSION_FIELD  # noqa: E402
-from bettermemory.handlers.standing_review import UPDATE_DOOR  # noqa: E402
 from bettermemory.identity import Actor, registry_key  # noqa: E402
 from bettermemory.location_git import NO_MACHINE  # noqa: E402
 from bettermemory.log import KeyRing, LogRow, iter_rows  # noqa: E402
@@ -195,6 +201,8 @@ from bettermemory.store_schema import (  # noqa: E402
 PROBE_SESSION_PREFIX = "switch-probe"
 #: The door a write's chain answers (its rows carry no ``door``).
 WRITE_DOOR = "memory_write"
+#: The ``door`` of the rows of an update's standing roster.
+UPDATE_DOOR = "memory_update"
 #: The note `handlers.write._validate_declared_supersedes` gives a link the
 #: writer declared in `supersedes=` (a literal there; the tests pin it).
 DECLARED_NOTE = "declared at write time"

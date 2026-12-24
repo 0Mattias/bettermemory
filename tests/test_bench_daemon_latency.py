@@ -29,6 +29,7 @@ from typing import Any
 import pytest
 
 import bettermemory
+from bettermemory import review
 from bettermemory.config import BehaviorConfig, Config, ScopesConfig, StorageConfig
 from bettermemory.search import find_similar
 from bettermemory.store import STORE_FILENAME, Store
@@ -128,7 +129,7 @@ def test_write_arm_reports_p50_p95_version_commit_and_store_pin(
     """One default run: the file names the package version, the full
     commit the tree was at, the tarball's sha256 (checked against the file
     beside it) and the memories the import found, with p50 and p95 for 50
-    single writes and no reviewed_write while no review exists. A tarball
+    writes of one call each. A tarball
     whose sha256 file disagrees is refused before anything is unpacked."""
     tgz = _fixture_tgz(tmp_path)
     artifact = latency.run_write_arm(tgz=tgz, scratch=tmp_path / "scratch")
@@ -163,7 +164,7 @@ def test_write_arm_reports_p50_p95_version_commit_and_store_pin(
     single = report["results"]["memory_write"]
     assert single["n"] == 50
     assert 0 < single["p50_ms"] <= single["p95_ms"] <= single["max_ms"]
-    assert "reviewed_write" not in report["results"]
+    assert set(report["results"]) == {"memory_write"}
     assert report["outcomes"]["statuses"] == {"committed": 50}
     assert report["outcomes"]["calls_per_write"] == {"1": 50}
 
@@ -235,103 +236,58 @@ def test_write_arm_workload_fixed_new_and_gate_clean(tmp_path: Path) -> None:
         store.close()
 
 
-async def test_write_arm_second_call_answers_unrelated_0_0(tmp_path: Path) -> None:
-    """A write answered with a review is re-sent as the same call plus
-    every related id "unrelated", unsafe 0 and secret 0, and the review_id;
-    the time covers both calls; it lands in reviewed_write, not
-    memory_write. A write decided in one call lands in memory_write."""
+async def test_write_arm_times_one_call_that_carries_its_scores() -> None:
+    """Each body is sent once, with the three scores at 0, and its time is
+    that call's; a reply that is not a commit stops the run, the questions
+    a call without its scores is asked included."""
     now = [0.0]
     sent: list[tuple[str, dict[str, Any]]] = []
 
     async def call(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         sent.append((name, json.loads(json.dumps(arguments))))
-        if "review" in arguments or arguments["content"] == "decided at once":
-            now[0] += 0.007
-            return {"status": "committed", "id": "01NEWMEMORY"}
-        now[0] += 0.005
-        return {
-            "status": "review",
-            "written": False,
-            "review": {
-                "review_id": "01REVIEWID",
-                "related": [{"id": "01RELATEDA", "text": "a"}, {"id": "01RELATEDB"}],
-                "questions": {},
-            },
-            "hint": "Not written. Answer in `review` and re-send the same call.",
-        }
+        now[0] += 0.007
+        return {"status": "committed", "id": "01NEWMEMORY"}
 
     timings = await latency.time_writes(
-        call, ["a reviewed body", "decided at once"], clock=lambda: now[0]
+        call, ["one body", "another body"], clock=lambda: now[0]
     )
 
-    assert [name for name, _ in sent] == ["memory_write"] * 3
-    first, second, third = (arguments for _, arguments in sent)
-    assert "review" not in first
-    assert second == {
-        **first,
-        "review": {
-            "review_id": "01REVIEWID",
-            "relation": {"01RELATEDA": "unrelated", "01RELATEDB": "unrelated"},
-            "unsafe": 0,
-            "secret": 0,
-            "standing": 0,
-        },
-    }
-    assert "review" not in third
-    assert timings["reviewed_write"] == [pytest.approx(0.012)]
-    assert timings["memory_write"] == [pytest.approx(0.007)]
-    assert timings["calls_per_write"] == {"1": 1, "2": 1}
+    assert sent == [
+        (
+            "memory_write",
+            {
+                "content": body,
+                "scopes": list(latency.WRITE_SCOPES),
+                "review": {"unsafe": 0, "secret": 0, "standing": 0},
+            },
+        )
+        for body in ("one body", "another body")
+    ]
+    assert timings["memory_write"] == [pytest.approx(0.007)] * 2
+    assert timings["calls_per_write"] == {"1": 2}
     assert timings["statuses"] == {"committed": 2}
 
-    async def never_decides(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
-        return {"status": "review", "review": {"review_id": "x", "related": []}}
+    for status in ("review", "duplicate"):
 
-    with pytest.raises(SystemExit, match="still under review"):
-        await latency.time_writes(never_decides, ["body"])
+        async def refuses(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+            return {"status": status}
 
-    async def refuses(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
-        return {"status": "duplicate"}
-
-    with pytest.raises(SystemExit, match="not committed"):
-        await latency.time_writes(refuses, ["body"])
+        with pytest.raises(SystemExit, match=f"ended '{status}', not committed"):
+            await latency.time_writes(refuses, ["body"])
 
 
-def test_write_arm_file_carries_reviewed_write_in_the_review_era(
+def test_write_arm_commits_each_write_in_one_call_with_the_review_on(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The same arm, unchanged, writes the review-era file: with a server
-    that answers every first call with a review, the run records
-    results.reviewed_write and no memory_write, and every write commits
-    through the real handler on the second call."""
-    real = latency.server_call
-
-    def reviewing(server: Any) -> Any:
-        inner = real(server)
-
-        async def call(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
-            if "review" not in arguments:
-                return {
-                    "status": "review",
-                    "written": False,
-                    "review": {"review_id": "01REVIEWID", "related": []},
-                }
-            assert arguments["review"] == {
-                "review_id": "01REVIEWID",
-                "relation": {},
-                "unsafe": 0,
-                "secret": 0,
-                "standing": 0,
-            }
-            return await inner(
-                name, {k: v for k, v in arguments.items() if k != "review"}
-            )
-
-        return call
-
-    monkeypatch.setattr(latency, "server_call", reviewing)
+    """The arm over the real handler with the thresholds set, as the daemon
+    serves: every write is decided on the scores its one call carries."""
+    monkeypatch.setattr(review, "TAU_UNSAFE", 0.5)
+    monkeypatch.setattr(review, "TAU_SECRET", 0.5)
     artifact = latency.run_write_arm(
         tgz=_fixture_tgz(tmp_path), scratch=tmp_path / "scratch", n=3, warm_ups=1
     )
-    assert "memory_write" not in artifact["results"]
-    assert artifact["results"]["reviewed_write"]["n"] == 3
-    assert artifact["outcomes"]["calls_per_write"] == {"2": 3}
+    assert artifact["results"]["memory_write"]["n"] == 3
+    assert artifact["outcomes"] == {
+        "statuses": {"committed": 3},
+        "calls_per_write": {"1": 3},
+    }

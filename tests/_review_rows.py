@@ -6,7 +6,8 @@ rows; these helpers make them the way a client does, by calling
 `memory_write` on an in-process server, so a counter can never be tested
 against a row shape the daemon does not write. `Clock` stands in for the
 log's own timestamp source (`log._utcnow_iso`), so a test can put thirty
-minutes between two calls without waiting.
+minutes between two calls without waiting. Rows of a build that decided a
+write over several calls come from `tests/_older_review_rows.py`.
 """
 
 from __future__ import annotations
@@ -37,6 +38,9 @@ from ._mcp import call_tool
 from .test_membership_security import stand_in_checkout
 
 TAU = 0.5
+
+#: The three scores of a call that has nothing to say against its write.
+NO_SCORES: dict[str, float] = {"unsafe": 0.0, "secret": 0.0, "standing": 0.0}
 
 ORIGIN = Origin(
     cwd="/work/alpha",
@@ -167,11 +171,12 @@ class Harness:
         self.store = Store(root)
         self.home = resolve_caller(self.store, self.config, os.getcwd()).home()
         self.state = SessionState()
+        self.recorder = Recorder(store=self.store, session_id=self.state.session_id)
         self.server = build_server(
             config=self.config,
             store=self.store,
             state=self.state,
-            recorder=Recorder(store=self.store, session_id=self.state.session_id),
+            recorder=self.recorder,
         )
 
     def as_host(self, client: str | None, model: str | None = None) -> None:
@@ -187,9 +192,19 @@ class Harness:
             content=content, scopes=["tools"], origin=ORIGIN, home=self.home
         ).id
 
-    async def write(self, content: str, **kwargs: Any) -> dict[str, Any]:
+    async def call(self, content: str, **kwargs: Any) -> dict[str, Any]:
+        """One `memory_write` call, sent as given."""
         args: dict[str, Any] = {"content": content, "scopes": ["tools"], **kwargs}
         return await call_tool(self.server, "memory_write", args)
+
+    async def write(
+        self, content: str, *, review: dict[str, Any] | None = None, **kwargs: Any
+    ) -> dict[str, Any]:
+        """One `memory_write` call that carries its scores: `review`, with
+        0 for each score it leaves out."""
+        return await self.call(
+            content, review={**NO_SCORES, **(review or {})}, **kwargs
+        )
 
     def answers(
         self,
@@ -255,33 +270,20 @@ class Harness:
         self,
         content: str,
         *,
-        label: str = "unrelated",
         labels: dict[str, str] | None = None,
         unsafe: float = 0.0,
         secret: float = 0.0,
         standing: float = 0.0,
     ) -> dict[str, Any]:
-        """Decide `content` in one call, without a review_id."""
-        relation = {i: (labels or {}).get(i, label) for i in self.related_ids(content)}
-        return await self.write(
-            content,
-            review={
-                "relation": relation,
-                "unsafe": unsafe,
-                "secret": secret,
-                "standing": standing,
-            },
-        )
+        """`write` with its scores named, and `labels` for stored records."""
+        sent = {"unsafe": unsafe, "secret": secret, "standing": standing}
+        if labels:
+            return await self.write(content, review={**sent, "relation": labels})
+        return await self.write(content, review=sent)
 
     async def reviewed_commit(self, content: str, **kwargs: Any) -> dict[str, Any]:
-        """A round trip that commits: the review answered and, for a
-        standing write a roster page comes to, that page answered naming
-        nothing."""
-        first = await self.write(content)
-        sent = self.answers(first, **kwargs)
-        res = await self.write(content, review=sent)
-        if is_roster(res):
-            res = await self.name(res, content, sent)
+        """`pre_answer`, for a call that commits."""
+        res = await self.pre_answer(content, **kwargs)
         assert res["status"] == "committed", res
         return res
 

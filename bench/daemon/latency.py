@@ -65,16 +65,15 @@ part times:
 The write arm (`--arm write`, unit D1's P10) is a separate run with its own
 file:
 
-  memory_write       a single memory_write through `build_server(...)`'s
-                     `call_tool` in this process (the daemon's own answer
-                     time, no HTTP hop), for each of WRITE_N workload bodies
-                     after WRITE_WARM_UPS untimed writes; p50 and p95 in ms.
-  reviewed_write     the same, for a write the daemon answers with a
-                     review: the arm re-sends the same call with every
-                     related id answered "unrelated", unsafe 0 and secret 0,
-                     and the time covers both calls together. Recorded only
-                     when a review was issued, so one arm gives the baseline
-                     before the review exists and the review-era file after.
+  memory_write       a single memory_write that carries its three scores
+                     (WRITE_REVIEW) through `build_server(...)`'s `call_tool`
+                     in this process (the daemon's own answer time, no HTTP
+                     hop), for each of WRITE_N workload bodies after
+                     WRITE_WARM_UPS untimed writes; p50 and p95 in ms.
+
+A file recorded while a write took a second call to answer a review also
+holds `reviewed_write`, the two calls timed together; its `memory_write`,
+where it has one, is a call that carried no scores.
 
 The workload is WRITE_N synthetic bodies from a fixed seed
 (`write_workload`): made-up nouns in durable, factual sentences, each
@@ -1027,13 +1026,9 @@ WRITE_SEED = 20260930
 WRITE_N = 50
 WRITE_WARM_UPS = 3
 WRITE_SCOPES: tuple[str, ...] = ("bench:daemon-write",)
-#: Calls one write may take: the first, the answer to its review, and one
-#: follow-up review should the store move between the two. A write still
-#: under review after that stops the run.
-MAX_WRITE_CALLS = 3
-#: The answer the arm gives every related id of a review, with unsafe and
-#: secret 0: the cost of the round trip, not of any decision.
-REVIEW_LABEL = "unrelated"
+#: The scores every timed write carries: the cost of the call, not of any
+#: refusal.
+WRITE_REVIEW: dict[str, int] = {"unsafe": 0, "secret": 0, "standing": 0}
 #: The live store's directory names under the home directory: the v9 store
 #: and the v8 default (`config.GLOBAL_DIR_NAME`). `$BETTERMEMORY_DIR` is
 #: read at call time.
@@ -1156,7 +1151,11 @@ def workload_sha256(bodies: list[str]) -> str:
 
 
 def _write_arguments(body: str) -> dict[str, Any]:
-    return {"content": body, "scopes": list(WRITE_SCOPES)}
+    return {
+        "content": body,
+        "scopes": list(WRITE_SCOPES),
+        "review": dict(WRITE_REVIEW),
+    }
 
 
 def check_workload(store: Any, config: Any, bodies: list[str]) -> dict[str, Any]:
@@ -1165,8 +1164,7 @@ def check_workload(store: Any, config: Any, bodies: list[str]) -> dict[str, Any]
 
     The gates are `handlers.write._WRITE_GATES`, run through
     `apply_write_gates` with every acknowledge flag off and `force` off,
-    as the timed call will run them. A decision of status "review" counts
-    as passing, because the review sits after the gates. Overlap is the
+    as the timed call will run them. Overlap is the
     dedup measure at its medium line (`find_similar` and
     `find_similar_tombstones` return nothing), stricter than the gates'
     high line, so a body is new and not merely not a duplicate. Raises
@@ -1211,7 +1209,7 @@ def check_workload(store: Any, config: Any, bodies: list[str]) -> dict[str, Any]
         )
         decision = apply_write_gates(deps, gc)
         status = None if decision is None else decision.response.get("status")
-        if decision is not None and status != "review":
+        if decision is not None:
             counts["refused"] += 1
             problems.append(f"body {index} refused as {status}")
         if find_similar(body, active):
@@ -1240,63 +1238,28 @@ def check_workload(store: Any, config: Any, bodies: list[str]) -> dict[str, Any]
     }
 
 
-def review_answer(response: dict[str, Any]) -> dict[str, Any]:
-    """The arm's answer to a review response: every related id
-    "unrelated", unsafe 0, secret 0, standing 0, and the review_id when
-    one was given."""
-    review = response.get("review") or {}
-    related = review.get("related") or []
-    ids = [entry["id"] if isinstance(entry, dict) else entry for entry in related]
-    answer: dict[str, Any] = {
-        "relation": {str(i): REVIEW_LABEL for i in ids},
-        "unsafe": 0,
-        "secret": 0,
-        "standing": 0,
-    }
-    if review.get("review_id"):
-        answer["review_id"] = review["review_id"]
-    return answer
-
-
 async def time_writes(
     call: ToolCall,
     bodies: list[str],
     *,
     clock: Callable[[], float] = time.perf_counter,
 ) -> dict[str, Any]:
-    """One memory_write per body, timed from the first call to the
-    decision. A write answered with status "review" is re-sent as the
-    same call plus `review_answer`, and its time covers every call; it
-    lands in `reviewed_write`, a write decided in one call in
-    `memory_write`. Every write must end committed."""
-    single: list[float] = []
-    reviewed: list[float] = []
-    statuses = Counter[str]()
-    calls = Counter[int]()
+    """One memory_write per body, with its scores, timed from the call to
+    the decision. Every write must commit."""
+    seconds: list[float] = []
     for index, body in enumerate(bodies):
         arguments = _write_arguments(body)
         started = clock()
         response = await call("memory_write", arguments)
-        made = 1
-        while response.get("status") == "review":
-            if made >= MAX_WRITE_CALLS:
-                raise SystemExit(f"write {index} still under review after {made} calls")
-            response = await call(
-                "memory_write", {**arguments, "review": review_answer(response)}
-            )
-            made += 1
         elapsed = clock() - started
         status = response.get("status")
         if status != "committed":
             raise SystemExit(f"write {index} ended {status!r}, not committed")
-        (reviewed if made > 1 else single).append(elapsed)
-        statuses[str(status)] += 1
-        calls[made] += 1
+        seconds.append(elapsed)
     return {
-        "memory_write": single,
-        "reviewed_write": reviewed,
-        "statuses": dict(statuses),
-        "calls_per_write": {str(k): v for k, v in sorted(calls.items())},
+        "memory_write": seconds,
+        "statuses": {"committed": len(seconds)},
+        "calls_per_write": {"1": len(seconds)},
     }
 
 
@@ -1508,8 +1471,6 @@ def run_write_arm(
     results: dict[str, Any] = {}
     if timings["memory_write"]:
         results["memory_write"] = _summary(timings["memory_write"])
-    if timings["reviewed_write"]:
-        results["reviewed_write"] = _summary(timings["reviewed_write"])
     lengths = [len(body) for body in timed]
     commit = _git("rev-parse", "HEAD")
     return {
@@ -1538,7 +1499,10 @@ def run_write_arm(
             "warm_ups": warm_ups,
             "sha256": workload_sha256(timed),
             "generator": "write_workload in bench/daemon/latency.py",
-            "arguments": {"scopes": list(WRITE_SCOPES)},
+            "arguments": {
+                "scopes": list(WRITE_SCOPES),
+                "review": dict(WRITE_REVIEW),
+            },
             "chars": {
                 "min": min(lengths) if lengths else 0,
                 "p50": statistics.median(lengths) if lengths else 0,
@@ -1548,16 +1512,9 @@ def run_write_arm(
         "gate_check": gate_check,
         "method": {
             "memory_write": (
-                "build_server(...).call_tool memory_write in this process, from "
-                "the first call to the decision, one call per write; each body "
+                "build_server(...).call_tool memory_write in this process, one "
+                f"call per write, carrying review {WRITE_REVIEW}; each body "
                 "commits, so the store grows by one per write"
-            ),
-            "reviewed_write": (
-                "the same for a write answered with status review: the same "
-                "call re-sent with review {review_id, relation: every related "
-                f"id {REVIEW_LABEL!r}, unsafe 0, secret 0, standing 0}}, both "
-                "calls timed "
-                "together; absent when no review was issued"
             ),
             "warm_ups": (
                 f"{warm_ups} further workload bodies written untimed first, "

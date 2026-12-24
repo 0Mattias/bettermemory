@@ -59,6 +59,10 @@ NINE = {
 # control-token refusal reads in memory_write's description ("control
 # tokens (content, claims)", ENG-189), 18 characters, and under O6 its
 # `supersedes` clause "ids this replaces" became "replaced ids": 7,999.
+# A write decided in one call (ENG-408) names its three scores and the
+# key:<name> slot in memory_write's description, since no first reply
+# teaches them any more; memory_update lost its `review` object and
+# memory_admin its closing call, which left the surface at 7,986.
 SESSION_BUDGET_CHARS = 8_000
 
 # The parameters D1 removed with the groundedness gate. None may return.
@@ -124,9 +128,16 @@ async def test_memory_write_schema_has_review_and_no_groundedness_parameters(
     blob = json.dumps(write.input_schema).lower() + (write.description or "").lower()
     assert "grounded" not in blob
     assert "transcript" not in blob
-    # The answer format lives in the review response's hint, never in the
-    # description, so its cost is paid per review and not per session.
-    assert "review" not in (write.description or "").lower()
+    # A write is decided in one call, so the description names the object
+    # and its three scores: a caller that learned them from a first reply
+    # would pay a second call for every write.
+    assert "review={unsafe, secret, standing}" in (write.description or "")
+
+
+async def test_memory_update_takes_no_review(tmp_path: Path) -> None:
+    mcp = await _server(tmp_path)
+    by_name = {t.name: t for t in await mcp.list_tools()}
+    assert "review" not in by_name["memory_update"].input_schema["properties"]
 
 
 async def test_review_parameter_is_a_plain_object(tmp_path: Path) -> None:
@@ -159,7 +170,6 @@ async def test_dispatch_actions_are_enumerated(tmp_path: Path) -> None:
         "acknowledge_miss",
         "disable_scope",
         "enable_scope",
-        "relations",
         "answer_question",
         "join_project",
         "unjoin_project",
