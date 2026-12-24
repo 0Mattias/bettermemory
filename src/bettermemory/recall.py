@@ -1539,6 +1539,42 @@ def _changed_text(event: Mapping[str, Any]) -> bool:
     )
 
 
+def _wrote_text(event: Mapping[str, Any]) -> bool:
+    """Whether `event` set a record's body: an update of it, or a write (a
+    write of a memory that was there before rewrote it)."""
+    return _changed_text(event) or (
+        event.get("kind") == "write" and event.get("status", "committed") == "committed"
+    )
+
+
+def _is_own(
+    event: Mapping[str, Any], session: str, harness_session: str | None
+) -> bool:
+    """Whether `event` was recorded under `session` or carries the stamp
+    `harness_session`."""
+    return event.get("session") == session or (
+        harness_session is not None
+        and event.get(HARNESS_SESSION_FIELD) == harness_session
+    )
+
+
+def written_by_another(
+    events: Iterable[Mapping[str, Any]],
+    memory_id: str,
+    *,
+    session: str,
+    harness_session: str | None = None,
+) -> bool:
+    """Whether any of `events` set `memory_id`'s text in another session:
+    without one `changed_since_seen` is False, whatever else the log holds."""
+    return any(
+        event.get("id") == memory_id
+        and _wrote_text(event)
+        and not _is_own(event, session, harness_session)
+        for event in events
+    )
+
+
 #: The rows `changed_since_seen` reads.
 CHANGE_KINDS: frozenset[str] = _SEEN_KINDS.union(_SHOWN_FIELDS)
 
@@ -1582,14 +1618,8 @@ def changed_since_seen(
         )
         if kind not in _SEEN_KINDS or memory_id not in named:
             continue
-        # A row that writes a memory the session already knew rewrote it.
-        wrote = _changed_text(event) or (
-            kind == "write" and event.get("status", "committed") == "committed"
-        )
-        if event.get("session") != session and (
-            harness_session is None
-            or event.get(HARNESS_SESSION_FIELD) != harness_session
-        ):
+        wrote = _wrote_text(event)
+        if not _is_own(event, session, harness_session):
             changed = changed or (known and wrote)
             continue
         if kind in ("write", "update"):

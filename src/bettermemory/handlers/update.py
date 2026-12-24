@@ -52,7 +52,7 @@ from ..models import (
     snippet_for,
     validate_scope,
 )
-from ..recall import CHANGE_KINDS, changed_since_seen
+from ..recall import CHANGE_KINDS, changed_since_seen, written_by_another
 from ..store import ConcurrentUpdateError, StandingAnswer
 from ._shared import (
     Context,
@@ -341,18 +341,33 @@ def _changed_elsewhere(
     """Whether `content` replaces a text another session wrote after this one
     last saw the memory (`recall.changed_since_seen`). The store's own check
     cannot tell: it compares with the record as this call read it, and the
-    edit was made from an earlier read."""
+    edit was made from an earlier read. The log is asked for the memory's
+    writes first, and for what this session saw only when one of them was
+    another session's."""
     if content is None or content.strip() + "\n" == existing.body:
         return False
     if existing.updated == existing.created:
         return False
+    session = deps.recorder.session_for_request()
+    harness_session = identity.current_harness_session()
+    writes = deps.store.events_of_kinds(
+        ("write", "update"), since=existing.created, naming=[existing.id]
+    )
+    if not written_by_another(
+        writes, existing.id, session=session, harness_session=harness_session
+    ):
+        return False
     return changed_since_seen(
-        deps.store.events_of_kinds(
-            CHANGE_KINDS, since=existing.created, naming=[existing.id]
+        deps.store.events_known_to(
+            CHANGE_KINDS,
+            naming=existing.id,
+            since=existing.created,
+            session=session,
+            harness_session=harness_session,
         ),
         existing.id,
-        session=deps.recorder.session_for_request(),
-        harness_session=identity.current_harness_session(),
+        session=session,
+        harness_session=harness_session,
         hit_is_whole=snippet_for(existing.body) == existing.body.strip(),
     )
 

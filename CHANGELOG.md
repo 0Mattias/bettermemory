@@ -311,7 +311,9 @@ default behaviour moves.
   stopped, and neither is an update that leaves the text alone. A search hit
   that shows a part of a long text is no sight of a change in the rest of
   it. A `stale` reply always gives the text now. (`handlers/update.py`,
-  `recall.changed_since_seen`; `tests/test_update_after_another_session.py`)
+  `recall.changed_since_seen`, `store_events.py`;
+  `tests/test_update_after_another_session.py`,
+  `tests/test_events_known_to.py`)
 - **A memory removed for good is said to be, not to be unknown.** Another
   session that opened or updated one was told `no memory with id ...`, as
   for a mistyped id, and an agent that took that for a glitch saved again
