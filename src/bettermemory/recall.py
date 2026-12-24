@@ -1518,6 +1518,59 @@ def _changed_text(event: Mapping[str, Any]) -> bool:
     )
 
 
+#: The rows `changed_since_seen` reads.
+CHANGE_KINDS: frozenset[str] = _SEEN_KINDS.union(_SHOWN_FIELDS)
+
+
+def changed_since_seen(
+    events: Iterable[Mapping[str, Any]],
+    memory_id: str,
+    *,
+    session: str,
+    harness_session: str | None = None,
+) -> bool:
+    """Whether another session changed `memory_id`'s text after this one
+    last saw it, from the log in its order: what an edit made of the whole
+    text would undo.
+
+    A row is this session's when it was recorded under `session`, the
+    server's own id for the request, or is stamped with `harness_session`.
+    Its reads, its write and its own edit of the text are sights of it, and
+    so is a ``stale`` update, whose reply gave the text. A pointer a hook
+    showed and any other update of its own say that it knew the memory, not
+    that it read the text as it then stood, so a change before one still
+    counts. False for a session that never met the memory."""
+    known = changed = False
+    for event in events:
+        kind = event.get("kind")
+        if isinstance(kind, str) and kind in _SHOWN_FIELDS:
+            if harness_session is not None and event.get("session") == harness_session:
+                known = known or memory_id in _str_ids(event.get(_SHOWN_FIELDS[kind]))
+            continue
+        named = _str_ids(
+            event.get("id")
+            or event.get("returned")
+            or event.get("memory_ids")
+            or event.get("hit_ids")
+        )
+        if kind not in _SEEN_KINDS or memory_id not in named:
+            continue
+        # A row that writes a memory the session already knew rewrote it.
+        wrote = _changed_text(event) or (
+            kind == "write" and event.get("status", "committed") == "committed"
+        )
+        if event.get("session") != session and (
+            harness_session is None
+            or event.get(HARNESS_SESSION_FIELD) != harness_session
+        ):
+            changed = changed or (known and wrote)
+            continue
+        if kind not in ("write", "update") or wrote or event.get("status") == "stale":
+            changed = False
+        known = True
+    return changed
+
+
 @hook_body("prompt")
 def prompt_recall(
     *,

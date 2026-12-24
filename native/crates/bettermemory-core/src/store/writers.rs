@@ -781,7 +781,7 @@ fn dt_differ(a: &DateTime, b: &DateTime) -> bool {
 /// `Store._active_or_raise(memory_id)` (1011-1026) inside `tx`: the
 /// active record; MemoryNotFoundError "invalid id: {id!r}" for a text that
 /// is not a ULID, TombstonedError "memory {id} was removed: {reason}" for
-/// a removed one, MemoryNotFoundError "no memory with id {id}" otherwise.
+/// a removed one, MemoryNotFoundError otherwise (`forget::absent`'s words).
 pub fn active_or_raise(
     tx: &Transaction<'_>,
     memory_id: &[u32],
@@ -800,10 +800,8 @@ pub fn active_or_raise(
         message.extend(reason);
         return Err(RecordWriteError::raised("TombstonedError", message));
     }
-    Err(refused(
-        "MemoryNotFoundError",
-        format!("no memory with id {id}"),
-    ))
+    let words = super::forget::absent(tx.connection(), &id)?;
+    Err(refused("MemoryNotFoundError", words))
 }
 
 /// `Memory.model_validate(new_memory.model_dump())` as a check only: its

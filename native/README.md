@@ -42275,7 +42275,9 @@ and `delete_tombstone` 0 / 0.
 - `_active_or_raise(memory_id)` (1011-1026): not a valid ULID:
   MemoryNotFoundError "invalid id: {id!r}"; an active row: the record;
   a tombstone: TombstonedError "memory {id} was removed: {reason}"; else
-  MemoryNotFoundError "no memory with id {id}".
+  MemoryNotFoundError, for a forgotten id "memory {id} was removed for good
+  at {when} UTC. ..." (`forget::absent`, from `log.forgotten_at`), for any
+  other "no memory with id {id}".
 
 Refused as not ported, nothing written: `home` and `standing`
 arguments, `put_tombstone`, `restore`, `restore_trimmed` and relink,
@@ -42365,7 +42367,8 @@ calls, classes ii: Unicode and pydantic-core gates, POSIX only as
   verification fields, claims and `verified_head` carried, the copy
   validated as a check (857-858), then `put_memory`. Returns the copy.
 - `active_or_raise(tx, id)` (1011-1026): MemoryNotFoundError "invalid id:
-  {id!r}" / "no memory with id {id}", TombstonedError "memory {id} was
+  {id!r}" / "no memory with id {id}" / the forgotten id's words
+  (`forget::absent`), TombstonedError "memory {id} was
   removed: {reason}", each `str()` a `repr` (KeyError).
 - The unvalidated copy (857-859): no native caller can build a record
   the check would change, since a native `Memory` holds validated values.
@@ -42800,8 +42803,8 @@ What each reproduces:
 - `load_one` is `_active_or_raise` over a plain connection with the texts
   of `writers::active_or_raise`, its transaction twin: "invalid id:
   'x'" for an id `is_valid_ulid` refuses, then the active row, then
-  "memory X was removed: reason" for a tombstone, then "no memory with id
-  X". An id with both an active row and a tombstone answers the record.
+  "memory X was removed: reason" for a tombstone, then the words for a
+  forgotten id (`forget::absent`), then "no memory with id X". An id with both an active row and a tombstone answers the record.
 
 Decisions. Rows are built as `writers::one_row` builds them (column names
 from the statement, values through `store::sql_value`), in a private copy

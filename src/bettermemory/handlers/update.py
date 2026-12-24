@@ -29,6 +29,7 @@ Description-edit history:
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from .. import identity
@@ -50,6 +51,7 @@ from ..models import (
     looks_truncated,
     validate_scope,
 )
+from ..recall import CHANGE_KINDS, changed_since_seen
 from ..store import ConcurrentUpdateError, StandingAnswer
 from ._shared import (
     Context,
@@ -101,6 +103,14 @@ _CONTROL_TOKEN_HINT = (
     "`anthropic` is `Human:` or `Assistant:` opening the body or a line "
     "after a blank line: quote the line (`> Human: ...`) or name the "
     "speaker another way. Then send the update again."
+)
+
+#: What a stale reply says beside the memory's text.
+_STALE_HINT = (
+    "Not updated: this memory was changed after you last saw it, and this "
+    "edit could have undone that change. `body` is its text now; memory_show "
+    "has its scopes and links. Put both changes together and send the update "
+    "again."
 )
 
 DESC_MEMORY_UPDATE = (
@@ -204,6 +214,8 @@ async def memory_update(
     # A removed or unknown id raises the store's own error, which the tool
     # boundary refuses with its words (`_refusals_as_tool_errors`).
     existing = deps.store.load_one(id)
+    if _changed_elsewhere(deps, existing, content):
+        return _stale_reply(deps, existing, existing.updated)
 
     if metadata_only and standing_answer is not None:
         return _answer_standing_only(
@@ -319,6 +331,27 @@ async def memory_update(
     response = still_replaced(deps, response)
     return _standing_review.with_held(
         response, _standing_review.held_reply(deps, dropped)
+    )
+
+
+def _changed_elsewhere(
+    deps: ToolHandlers, existing: Memory, content: str | None
+) -> bool:
+    """Whether `content` replaces a text another session wrote after this one
+    last saw the memory (`recall.changed_since_seen`). The store's own check
+    cannot tell: it compares with the record as this call read it, and the
+    edit was made from an earlier read."""
+    if content is None or content.strip() + "\n" == existing.body:
+        return False
+    if existing.updated == existing.created:
+        return False
+    return changed_since_seen(
+        deps.store.events_of_kinds(
+            CHANGE_KINDS, since=existing.created, naming=[existing.id]
+        ),
+        existing.id,
+        session=deps.recorder.session_for_request(),
+        harness_session=identity.current_harness_session(),
     )
 
 
@@ -1216,6 +1249,25 @@ def _update_fields(
     return update_fields
 
 
+def _stale_reply(
+    deps: ToolHandlers, existing: Memory, updated: datetime
+) -> dict[str, Any]:
+    """Record a stale update and return its reply. It gives the memory's text
+    as it stands, so its row counts as a sight of it and the edit sent again
+    goes through."""
+    current = isoformat(updated)
+    deps.recorder.record(
+        "update", status="stale", id=existing.id, current_updated=current
+    )
+    return {
+        "status": "stale",
+        "memory_id": existing.id,
+        "current_updated": current,
+        "body": existing.body,
+        "hint": _STALE_HINT,
+    }
+
+
 def _commit_update(
     deps: ToolHandlers,
     id: str,
@@ -1248,25 +1300,8 @@ def _commit_update(
         # mirroring the other soft-refusal shapes in `write_gates.py`
         # (`scope_mismatch`, `transient_warning`, …) so a programmatic
         # caller can branch on the status and retry without parsing
-        # a stringified exception. The current on-disk `updated` is
-        # carried so the retry skips a redundant memory_show round
-        # trip if the caller wants to fast-path the rebase.
-        deps.recorder.record(
-            "update",
-            status="stale",
-            id=exc.memory_id,
-            current_updated=isoformat(exc.current_updated),
-        )
-        return None, {
-            "status": "stale",
-            "memory_id": exc.memory_id,
-            "current_updated": isoformat(exc.current_updated),
-            "hint": (
-                "Memory was updated concurrently. Re-fetch with "
-                "memory_show and retry your edit on top of the "
-                "current snapshot."
-            ),
-        }
+        # a stringified exception.
+        return None, _stale_reply(deps, deps.store.load_one(id), exc.current_updated)
     except OSError as exc:
         # A disk-level failure under the store's write (ENOSPC, EIO,
         # EACCES). Surface as a structured ValueError so the MCP tool

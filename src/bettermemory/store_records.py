@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any, overload
 from pydantic import ValidationError
 
 from .identity import Actor
-from .log import canonical_payload, is_forgotten
+from .log import canonical_payload, forgotten_at, is_forgotten
 from .models import (
     Category,
     record_payload,
@@ -1034,7 +1034,8 @@ def _corroborated(tx: sqlite3.Connection, memory_id: str, session: str) -> bool:
 
 def _active_or_raise(self: Store, memory_id: str) -> Memory:
     """The active record, or the v8 errors: TombstonedError for a
-    removed id, MemoryNotFoundError otherwise."""
+    removed id, MemoryNotFoundError otherwise, which says of a forgotten
+    one that it was removed for good and when."""
     if not is_valid_ulid(memory_id):
         raise MemoryNotFoundError(f"invalid id: {memory_id!r}")
     row = self._conn.execute(_MEMORY_SELECT + " WHERE id = ?", (memory_id,)).fetchone()
@@ -1046,6 +1047,13 @@ def _active_or_raise(self: Store, memory_id: str) -> Memory:
     if dead is not None:
         raise TombstonedError(
             f"memory {memory_id} was removed: {dead['removed_reason']}"
+        )
+    forgotten = forgotten_at(self._conn, memory_id)
+    if forgotten is not None:
+        at = forgotten[:16].replace("T", " ")
+        raise MemoryNotFoundError(
+            f"memory {memory_id} was removed for good at {at} UTC. Save what it "
+            "said again only if the user asks for it"
         )
     raise MemoryNotFoundError(f"no memory with id {memory_id}")
 
