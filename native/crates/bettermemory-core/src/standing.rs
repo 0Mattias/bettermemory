@@ -35,7 +35,8 @@ pub const BATCH: usize = RELATED_CAP;
 /// `_CALL`.
 pub const CALL: &str = "`bettermemory review standing`";
 /// `_ANSWER_CALL`.
-pub const ANSWER_CALL: &str = "`bettermemory review standing --answer <id>=<0 to 1> --answer <id>=<0 to 1> ...`";
+pub const ANSWER_CALL: &str =
+    "`bettermemory review standing --answer <id>=<0 to 1> --answer <id>=<0 to 1> ...`";
 
 /// The exception the reference raises: its class and message.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -362,9 +362,7 @@ pub fn uncovered_hint(id: &[u32]) -> PyValue {
         "\"). If the user says it holds again: memory_update(id=\"",
     ));
     hint.extend_from_slice(id);
-    hint.extend(cps(
-        "\", content=<its text>, standing=<0 to 1>).",
-    ));
+    hint.extend(cps("\", content=<its text>, standing=<0 to 1>)."));
     PyValue::Str(hint)
 }
 
