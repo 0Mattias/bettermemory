@@ -2,11 +2,13 @@
 //! `cli/_common.py` ([`common`]), the root parser and `main`'s
 //! dispatch of `cli/__init__.py` ([`root`]), `bettermemory index`
 //! ([`index_cmd`]), and `bettermemory eval`'s parser and plan ([`eval`]).
-//! `bettermemory sync` ([`sync_cmd`]) is native only.
+//! `bettermemory sync` ([`sync_cmd`]) and `device` ([`device_cmd`]) are
+//! native only.
 
 use crate::pyvalue::PyStr;
 
 pub mod common;
+pub mod device_cmd;
 pub mod eval;
 pub mod index_cmd;
 pub mod log_args;

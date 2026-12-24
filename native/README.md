@@ -15152,7 +15152,8 @@ and no exchange with it goes on.
 `bettermemory sync now TARGET` runs one exchange with a paired device and
 says what it did. `bettermemory sync answer` is the other end, which `ssh`
 starts. `over_ssh::call` and `over_ssh::answer` are the same for a program.
-None of them pairs a store, and one that is not paired calls nobody.
+None of them pairs a store (`bettermemory device` does), and one that is
+not paired calls nobody.
 
 On the device that answers, this line in `~/.ssh/authorized_keys` lets a key
 do that one thing (`ssh::authorized_key` makes it from a `.pub` file's text
@@ -15264,8 +15265,26 @@ Not covered:
 `pairing::add` on the admin and `pairing::join` on the new device pair two
 stores over any stream between them. `pairing::remove` takes a device off the
 list, and `pairing::reset` makes a store a device of its own again. The words
-and the questions go to the caller (`Ask`). Nothing calls them yet: the
-commands `bettermemory device add`, `remove` and `reset` come later.
+and the questions go to the caller (`Ask`).
+
+`cli::device_cmd` has the commands, native only as `sync` is, and
+`store::pair_over_ssh` runs the two halves over SSH:
+
+- The owner has to say yes at both screens, and what `sshd` starts has none.
+  So `bettermemory device join` waits at the keyboard of the new device, and
+  `bettermemory device add NAME TARGET` calls it as `sync now` would. `sync
+  answer` there passes the line on to the one that waits. The one line in
+  `authorized_keys` that lets a key sync is enough to pair too, and it pairs
+  nothing that nobody waits for.
+- The one that waits listens on a socket in a directory of its own that only
+  its user gets into. A file beside the store's keys, `<store id>.join`, says
+  where. Both go when it ends. What a killed one left counts for nothing.
+- A line that ends before there were words to compare is not the last one
+  answered. After that there is one question and one answer.
+- A person has 15 minutes for the words. A yes is the whole word. `remove`
+  and `reset` ask as well. None of these runs without a terminal.
+- `sync now` asks at a terminal whether what a limit holds back may go
+  (`Allowed`), and then syncs once more.
 
 - Both screens show the six words, and a person says yes on both. The admin
   signs the new key into its list only when it has its own owner's yes and
@@ -15351,6 +15370,7 @@ Not covered:
 | test | what | class |
 | --- | --- | --- |
 | `store_pairing` | devices added, removed, reset and added again; a no on either screen; what is refused before the words; a lost and a damaged device key; a removed device that comes back to an admin with an old backup, from before the removal and from before any list, whether it says that it was removed or not; a new list after the admin is lost; a reset that stops half way; two stores with the same memories, one of them edited, removed and forgotten in part; a copy without its key, with a yes and a no; memories altered under the old key, the new one, or between question and answer, those a newer build wrote or an exchange signed before, one that loses a link after a no, and a log that was cut or lost a version the store keeps; the limit on forgets and the projects in two stores paired by nothing else | i |
+| `device_commands` | two people at two terminals, each with a store and a program in the place of `ssh`: devices paired, listed, synced, removed, reset and paired again; a no, or less than a whole yes, on either screen; a device nobody waits on, no terminal, what a killed one left; a mass forget kept back, then let go by a yes | i |
 | `store_pairing_kills` | every field of every message altered while both say yes; a yes forged, borrowed and replayed, on either side; someone in between with keys of their own; a list from another key, or without this device; a version, a forget and an `erased` row put in the store's file; a line that breaks at any byte (each third, or all with `BM_PAIRING_STEP=1`); either store failing at each row it writes; a process that dies at each message; a device removed, a store reset and one paired with another while the words are compared | i |
 
 ## Sync: which project a memory is in (`src/store/projects.rs`)

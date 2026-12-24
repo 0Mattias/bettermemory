@@ -9,7 +9,7 @@
 
 use std::fmt;
 use std::io::{self, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::brake::MOST_FORGOTTEN;
 use super::create::{Provider, System};
@@ -18,7 +18,10 @@ use super::open::{open_for_writing, OpenError, WritableStore};
 use super::paired;
 use super::reads;
 use super::received::Limits;
+use super::writers::RecordWriteError;
 use crate::config::{fixed_of, Fixed};
+use crate::sync::device::{self, PublicKey};
+use crate::sync::devices::Devices;
 use crate::sync::ssh::{Closed, Ssh, Target};
 use crate::sync::timed::{Patience, TimeUp, Timed};
 use crate::sync::wire::WireError;
@@ -60,6 +63,22 @@ impl Opened {
             store.busy_timeout_seconds = STORE_WAIT;
         }
         Ok(Opened { store, provider })
+    }
+}
+
+impl Opened {
+    /// Where its keys are, and what it is called there.
+    pub fn place(&self) -> (PathBuf, String) {
+        let of = &self.store;
+        (of.keys_dir().to_owned(), of.store_id().to_owned())
+    }
+
+    /// The devices it is paired with, and its own key where it has one.
+    pub fn devices(&self) -> Result<(Option<Devices>, Option<PublicKey>), RecordWriteError> {
+        let (keys, id) = self.place();
+        let own = device::load(&keys, &id).ok().flatten();
+        let devices = paired::devices(self.store.connection())?;
+        Ok((devices, own.map(|key| key.public())))
     }
 }
 
@@ -172,7 +191,7 @@ pub fn call(
 }
 
 /// What `stopped` comes from, going by how `ssh` ended.
-fn why_of(stopped: Stopped, closed: Closed) -> Why {
+pub(super) fn why_of(stopped: Stopped, closed: Closed) -> Why {
     let Stopped::Wire(WireError::Lost(e)) = &stopped else {
         // The two talked: what `ssh` has to say is not about this.
         return Why::Ended(stopped, String::new());

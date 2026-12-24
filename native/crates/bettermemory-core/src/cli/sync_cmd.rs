@@ -43,7 +43,7 @@ answer      The other end of it. ssh starts this for a paired device; it is
 /// The most lines of one kind a report has.
 const MOST_LINES: usize = 20;
 
-fn ended(code: i32, stdout: &str, stderr: &str) -> Outcome {
+pub(super) fn ended(code: i32, stdout: &str, stderr: &str) -> Outcome {
     Outcome {
         code,
         stdout: cps(stdout),
@@ -51,16 +51,19 @@ fn ended(code: i32, stdout: &str, stderr: &str) -> Outcome {
     }
 }
 
-fn failed(code: i32, why: impl std::fmt::Display) -> Outcome {
+pub(super) fn failed(code: i32, why: impl std::fmt::Display) -> Outcome {
     ended(code, "", &format!("bettermemory: {why}\n"))
+}
+
+pub(super) fn words(argv: &[PyStr]) -> Vec<String> {
+    argv.iter()
+        .map(|word| unicode::to_string(word).unwrap_or_default())
+        .collect()
 }
 
 /// `bettermemory sync` with `argv` after it, for the build `version`.
 pub fn run(argv: &[PyStr], version: &str) -> Outcome {
-    let words: Vec<String> = argv
-        .iter()
-        .map(|word| unicode::to_string(word).unwrap_or_default())
-        .collect();
+    let words = words(argv);
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     match words.as_slice() {
         // Whatever else it is given: what a caller asks for is not what
@@ -76,15 +79,15 @@ pub fn run(argv: &[PyStr], version: &str) -> Outcome {
 }
 
 /// Why the store was not opened: for its owner, and for another device.
-struct Unopened {
-    code: i32,
-    why: String,
+pub(super) struct Unopened {
+    pub(super) code: i32,
+    pub(super) why: String,
     there: &'static str,
 }
 
 /// The store the owner's settings choose, as `log verify` finds it.
 #[cfg(unix)]
-fn open(version: &str, logged: &mut String) -> Result<Opened, Unopened> {
+pub(super) fn open(version: &str, logged: &mut String) -> Result<Opened, Unopened> {
     use super::common::read_only_path::{PathError, PathGuards, PathWarning, WarningError};
     use super::common::read_only_store_path;
     use crate::json::utf8_text;
@@ -138,7 +141,7 @@ fn open(version: &str, logged: &mut String) -> Result<Opened, Unopened> {
 
 /// Which store a setting chooses is not read on this system yet.
 #[cfg(not(unix))]
-fn open(_: &str, _: &mut String) -> Result<Opened, Unopened> {
+pub(super) fn open(_: &str, _: &mut String) -> Result<Opened, Unopened> {
     let there = "sync is unavailable in this native build";
     Err(Unopened {
         code: NOT_SO,
@@ -184,6 +187,19 @@ fn answer(version: &str) -> Outcome {
         Err(no) => return failed(no.code, no.there),
     };
     let (from, to) = (io::stdin(), io::stdout());
+    #[cfg(unix)]
+    {
+        use crate::store::pair_over_ssh::{bridge, waiting};
+        let (keys, id) = store.place();
+        if let Some(waits) = waiting(&keys, &id) {
+            // Its own store is what the two pair.
+            drop(store);
+            return match bridge(waits, from, to) {
+                Ok(()) => ended(DONE, "", ""),
+                Err(_) => failed(BROKE_OFF, "the line broke while the two were pairing"),
+            };
+        }
+    }
     let limits = over_ssh::limits();
     match over_ssh::answer(&mut store, from, to, Patience::default(), limits) {
         Ok(_) => ended(DONE, "", ""),
@@ -203,9 +219,15 @@ fn now(target: &Target, version: &str) -> Outcome {
             return ended(no.code, "", &stderr);
         }
     };
-    let (ssh, allowed) = (Ssh::default(), Allowed::default());
+    let (ssh, nobody) = (Ssh::default(), Allowed::default());
     let limits = over_ssh::limits();
-    match over_ssh::call(&mut store, &ssh, target, limits, &allowed) {
+    let mut done = over_ssh::call(&mut store, &ssh, target, limits, &nobody);
+    if let Ok(report) = &done {
+        if let Some(allowed) = allows(report) {
+            done = over_ssh::call(&mut store, &ssh, target, limits, &allowed);
+        }
+    }
+    match done {
         Ok(report) => ended(DONE, &told(&report), &logged),
         Err(failed) => {
             let stderr = format!("{logged}bettermemory: {failed}\n");
@@ -214,12 +236,29 @@ fn now(target: &Target, version: &str) -> Outcome {
     }
 }
 
+/// What the owner lets go of what `report` holds back, where there is any and
+/// somebody at a terminal to ask.
+fn allows(report: &Report) -> Option<Allowed> {
+    let (here, there) = (&report.held_back, &report.held_back_there);
+    let any = !here.is_empty() || !there.is_empty();
+    if !any || !io::stdin().is_terminal() || !io::stdout().is_terminal() {
+        return None;
+    }
+    print!("{}", told(report));
+    let what = "\nWhat other devices forgot stays until you allow it. Forget all of the above for \
+                good, and sync again?";
+    super::device_cmd::says_yes(what).then(|| Allowed {
+        here: here.clone(),
+        there: there.clone(),
+    })
+}
+
 /// `1 memory` or `n memories`.
-fn memories(n: usize) -> String {
+pub(super) fn memories(n: usize) -> String {
     counted(n, "memory", "memories")
 }
 
-fn counted(n: usize, one: &str, more: &str) -> String {
+pub(super) fn counted(n: usize, one: &str, more: &str) -> String {
     match n {
         1 => format!("1 {one}"),
         n => format!("{n} {more}"),
