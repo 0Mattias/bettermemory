@@ -104,7 +104,9 @@ from .doctor_store import (
     check_restore as check_restore,  # run_checks; tests/test_restore_lock.py
     check_store as check_store,  # run_checks; tests/test_key_state.py and others
 )
-from .doctor_upgrade import check_upgrade
+from .doctor_upgrade import (
+    check_upgrade as check_upgrade,  # run_checks; tests/test_migrate_v8_moved.py
+)
 
 if TYPE_CHECKING:
     from .config import Config
