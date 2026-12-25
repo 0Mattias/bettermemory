@@ -27,7 +27,7 @@ from typing import Iterator
 
 from . import _frontmatter as frontmatter
 from .models import SCHEMA_VERSION
-from .origin import Origin, capture, repos_match
+from .origin import Origin, capture, repos_match, without_login
 from .store import (
     TOMBSTONE_DIR,
     _atomic_write_post,
@@ -402,8 +402,8 @@ def migrate_origin_in_directory(
                 # write branch `pristine_metadata` re-reads `post.metadata`
                 # to size the YAML cap against the pre-repair record.
                 repaired = dict(existing_origin)
-                if action == "anchor":
-                    repaired["repo"] = repaired_repo
+                if action == "anchor" and repaired_repo is not None:
+                    repaired["repo"] = without_login(repaired_repo)
                 else:
                     # Drop rather than null out: `Origin` serializes with
                     # `exclude_none`, so a null key would be a shape the

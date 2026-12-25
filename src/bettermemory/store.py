@@ -64,7 +64,7 @@ from .models import (
     utcnow,
 )
 from .identity import SOURCE_PROCESS_CWD, Actor
-from .origin import Origin, is_full_commit_sha
+from .origin import Origin, is_full_commit_sha, without_login
 from .quarantine import quarantined_names
 
 
@@ -1408,6 +1408,7 @@ class Store:
                     f"(raced with concurrent tombstone)"
                 )
             post = frontmatter.load(path)
+            _drop_remote_login(post.metadata)
             # Measure the pristine frontmatter YAML size (before any removal
             # keys) so the removal-metadata budget below can bound the re-dump
             # on the YAML axis too — the mirror of `current_size` on the file
@@ -1782,6 +1783,7 @@ class Store:
                     f"no tombstone with id {memory_id} (raced with "
                     f"concurrent restore or prune)"
                 ) from None
+            _drop_remote_login(post.metadata)
             post.metadata.pop("removed", None)
             post.metadata.pop("removed_reason", None)
             post.metadata.pop("removed_session", None)
@@ -2137,6 +2139,7 @@ class Store:
                     if new_scopes_or_none is None:
                         continue
                     post.metadata["scopes"] = new_scopes_or_none
+                    _drop_remote_login(post.metadata)
                     tomb_id = str(post.metadata.get("id"))
                     # Atomic in-place rewrite via tmp+rename. The previous
                     # implementation used `write_bytes`, which truncates
@@ -4018,6 +4021,14 @@ def _load_commit_sha(value: object) -> str | None:
         return None
     candidate = value.strip().lower()
     return candidate if is_full_commit_sha(candidate) else None
+
+
+def _drop_remote_login(meta: dict[str, Any]) -> None:
+    """Leave a remote's login out of the origin of a record that is saved
+    again from its raw frontmatter, as `Origin` does for a parsed one."""
+    origin = meta.get("origin")
+    if isinstance(origin, dict) and isinstance(origin.get("repo"), str):
+        origin["repo"] = without_login(origin["repo"])
 
 
 def _load_str_list(value: object) -> list[str]:

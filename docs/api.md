@@ -339,7 +339,7 @@ Resets when the server process restarts. Disabled scopes are filtered from `memo
 Since 7.10.0 every request resolves one caller — `bettermemory.identity.Caller` — before its handler runs, and three things read it: the write path stamps it on the record, the event recorder stamps it on every event, and the session registry keys per-client state on it. Two blocks, never merged:
 
 - `actor {client, client_version, model, principal, session, sources}`. `principal` is **attested**: it comes only from the SDK's `authenticated_principal` — the `(client, issuer, subject)` triple of a verified OAuth token — and is `null` on every unauthenticated transport, stdio included. Everything else is **declared** and forgeable; `sources` maps each declared field that is set to the channel that supplied it. The two kinds stay in separate fields forever: a declared value can never populate `principal`.
-- `workspace {path, source}`. The directory `origin.capture` then describes (`cwd`, `repo`, `branch`, `worktree_root`), and the channel that named it.
+- `workspace {path, source}`. The directory `origin.capture` then describes (`cwd`, `repo`, `branch`, `worktree_root`), and the channel that named it. Since 8.0.4 `repo` is the remote's address without its login: `https://user:token@host/...` is kept as `https://host/...`.
 
 Channels, in precedence order, each recording its own `source`:
 
