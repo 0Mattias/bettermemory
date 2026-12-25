@@ -31,7 +31,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from collections.abc import Collection, Iterable, Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from typing import TYPE_CHECKING, Any
 
 from .events import redact_query
@@ -81,14 +81,17 @@ def content_words(text: str) -> list[str]:
 
 
 def _strings(value: Any) -> Iterator[str]:
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, dict):
-        for item in value.values():
-            yield from _strings(item)
-    elif isinstance(value, list):
-        for item in value:
-            yield from _strings(item)
+    """Every text in `value`, in no order. A damaged record can be nested
+    deeper than calls can go."""
+    left = [value]
+    while left:
+        value = left.pop()
+        if isinstance(value, str):
+            yield value
+        elif isinstance(value, dict):
+            left.extend(value.values())
+        elif isinstance(value, list):
+            left.extend(value)
 
 
 class Told:
@@ -112,7 +115,7 @@ class Told:
                 record = json.loads(row.payload)[row.kind.split("_", 1)[0]]
                 if record["id"] not in ids:
                     continue
-            except (ValueError, KeyError, TypeError):
+            except (ValueError, KeyError, TypeError, RecursionError):
                 continue
             if row.session is not None:
                 self._sessions.add(row.session)
@@ -303,11 +306,17 @@ def without_preview(fields: dict[str, Any]) -> dict[str, Any]:
 
 
 def _scopes_held(tx: sqlite3.Connection) -> set[str]:
-    """Every scope a memory or a tombstone of the store carries."""
-    held: Iterable[tuple[str]] = tx.execute(
+    """Every scope a memory or a tombstone of the store carries. One whose
+    scopes can't be read holds none, or no other could be forgotten."""
+    held: set[str] = set()
+    for (raw,) in tx.execute(
         "SELECT scopes_json FROM memories UNION SELECT scopes_json FROM tombstones"
-    )
-    return {scope for (raw,) in held for scope in _strings(json.loads(raw))}
+    ):
+        try:
+            held.update(_strings(json.loads(raw)))
+        except (ValueError, RecursionError):
+            continue
+    return held
 
 
 __all__ = ["Told", "content_words", "last_prompt_was_told", "without_preview"]

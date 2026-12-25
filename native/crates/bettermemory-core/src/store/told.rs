@@ -40,20 +40,18 @@ fn content_words(text: &[u32]) -> Vec<String> {
     strip_stopwords(&expand_kebab(&tokenize(text)))
 }
 
-/// `_strings`: every text in `value`, at any depth.
-fn strings<'v>(value: &'v PyValue, out: &mut Vec<&'v PyStr>) {
-    match value {
-        PyValue::Str(text) => out.push(text),
-        PyValue::List(items) => items.iter().for_each(|item| strings(item, out)),
-        PyValue::Dict(items) => items.iter().for_each(|(_, item)| strings(item, out)),
-        _ => {}
-    }
-}
-
+/// `_strings`: every text in `value`, at any depth, in no order. A damaged
+/// record can be nested deeper than calls can go.
 fn strings_of(value: Option<&PyValue>) -> Vec<&PyStr> {
     let mut out = Vec::new();
-    if let Some(value) = value {
-        strings(value, &mut out);
+    let mut left: Vec<&PyValue> = value.into_iter().collect();
+    while let Some(value) = left.pop() {
+        match value {
+            PyValue::Str(text) => out.push(text),
+            PyValue::List(items) => left.extend(items),
+            PyValue::Dict(items) => left.extend(items.iter().map(|(_, item)| item)),
+            _ => {}
+        }
     }
     out
 }
@@ -127,14 +125,17 @@ impl<'c> Told<'c> {
     }
 
     /// `_scopes_held`: the scopes a memory or a tombstone still carries are
-    /// not the forgotten ones' alone.
+    /// not the forgotten ones' alone. One whose scopes can't be read holds
+    /// none, or no other could be forgotten.
     fn leave_held_scopes(&mut self) -> Result<(), RecordWriteError> {
         let mut statement = self
             .conn
             .prepare("SELECT scopes_json FROM memories UNION SELECT scopes_json FROM tombstones")?;
         let mut rows = statement.query([])?;
         while let Some(row) = rows.next()? {
-            let held = json::loads(&cps(&row.get::<_, String>(0)?)).map_err(py_failed)?;
+            let Ok(held) = json::loads(&cps(&row.get::<_, String>(0)?)) else {
+                continue;
+            };
             for scope in strings_of(Some(&held)) {
                 self.scopes.remove(scope);
             }
