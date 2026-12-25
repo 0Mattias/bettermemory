@@ -45,7 +45,7 @@ fn truthy(v: Option<&PyStr>) -> bool {
 }
 
 /// `loc.root or loc.cwd`.
-fn root_or_cwd(loc: &Location) -> &PyStr {
+pub(super) fn root_or_cwd(loc: &Location) -> &PyStr {
     match &loc.root {
         Some(r) if !r.is_empty() => r,
         _ => &loc.cwd,
@@ -64,7 +64,7 @@ fn with(head: &str, tail: &[u32]) -> PyStr {
 }
 
 /// The items of `_signature(loc)`'s tuple.
-fn signature_items(loc: &Location) -> Vec<PyValue> {
+pub(super) fn signature_items(loc: &Location) -> Vec<PyValue> {
     match &signature(loc) {
         PyValue::Tuple(items) => items.clone(),
         other => vec![other.clone()],
@@ -238,6 +238,9 @@ impl<S: MembershipLog> Membership<S> {
                 if pr.kind != cps(FIRST_SIGHT) || (same && !collapsed) {
                     continue;
                 }
+                if !provisional {
+                    continue; // `asked_late`: only an answer moves it
+                }
                 self.put_proposal(&Proposal {
                     signature: Some(sig),
                     candidates: named,
@@ -247,6 +250,9 @@ impl<S: MembershipLog> Membership<S> {
                     lines.push(line);
                 }
             }
+        }
+        if !first {
+            self.asked_late(&k, loc, tenant, &p, reads)?;
         }
         if !first && !strict {
             lines.extend(rejoin(self, &k, loc, tenant)?);

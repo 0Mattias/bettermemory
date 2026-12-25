@@ -18,7 +18,8 @@ from the tables before the model runs), ``loc`` (a sighting as
 ``b``, ``token_status`` ``ts``, ``file_tracked`` ``ft`` and ``ref_tips``
 ``tips``), ``keys`` (the remote keys), ``history`` (the reader's
 answers: ``holds``, ``objects``, ``fp``, ``blobs``), ``tenant``,
-``first``, ``strict``, ``rejoin`` (the stub's lines), ``writer`` (the
+``first``, ``strict``, ``log`` (rows ``[kind, payload]`` the membership
+log holds), ``rejoin`` (the stub's lines), ``writer`` (the
 token writer's answer by checkout id; no writer where absent) and
 ``fail`` (``[method, n]``: the n-th store call of that method raises).
 It records ``o`` (``[checkout, lines, remint]``: the row of the
@@ -101,7 +102,7 @@ def _sighting(case: dict[str, Any], reader: Any) -> Any:
 
 
 def _run(case: dict[str, Any]) -> dict[str, Any]:
-    stub = _Store(case.get("tables", {}), [])
+    stub = _Store(case.get("tables", {}), case.get("log", []))
     stub.fail = case.get("fail")
     writes = case.get("writer")
 
@@ -562,6 +563,79 @@ def _first_sight_cases() -> list[dict[str, Any]]:
     ]
 
 
+def _late_cases() -> list[dict[str, Any]]:
+    """P, minted as new, from this sighting on holds Q's commits and names its
+    remote; and each fact that keeps it from being asked."""
+    minted = ["project_minted", json.dumps({"project": "P", "reason": "new"})]
+    put = [
+        "checkout_put",
+        json.dumps({"checkout": {"id": "K1", "project": "P"}}),
+    ]
+    split = ["project_minted", json.dumps({"project": "P", "reason": "declared_split"})]
+    other = ["project_unmerged", json.dumps({"project": "S"})]
+    common = ["5", "50", "b"]
+    base: dict[str, Any] = {
+        "project_remotes": _rem("Q"),
+        "project_witnesses": [_w("Q", _B, 1)],
+        "loc": {"h": _A, "t": "tok1", "c": common},
+        "keys": ["up"],
+        "history": {"holds": [_B]},
+        "log": [minted, other, put],
+        "k": {"common_birth": "b"},
+    }
+    seen = {"common_birth": "b", "last_head": _A, "remotes_json": ["up"]}
+    nine = {"common_device": "5", "common_inode": "50", "common_birth": "b"}
+    apart = _q("Q1", "first_sight", ["Q"], checkout="K9", state="answered")
+    return [
+        _case(n="late", **base),
+        _case(n="late-strict", strict=True, **base),
+        _case(first=True, **base),
+        _case(n="late-same", **base | {"k": seen}),
+        _case(**base | {"tenant": "ten"}),
+        _case(**base | {"history": {}}),
+        _case(**base | {"keys": ["up", "own"]}),
+        _case(**base | {"project_remotes": _rem("P", "Q") + _rem("P", key="own")}),
+        _case(**base | {"log": [split, put]}),
+        _case(**base | {"log": [put]}),
+        _case(
+            **base
+            | {"log": [minted, ["project_unmerged", json.dumps({"project": "P"})], put]}
+        ),
+        _case(**base | {"checkouts": [_k("K2", "P")]}),
+        _case(**base | {"project_files": [_file("P", "F9")]}),
+        _case(**base | {"proposals": [_q("Q4", "legacy", ["S"])]}),
+        _case(
+            **base
+            | {
+                "checkouts": [_k("K9", "P", **nine)],
+                "checkout_views": [_v("K9", "/w/nine", 2)],
+                "proposals": [apart],
+            }
+        ),
+        _case(
+            **base
+            | {
+                "projects": [_p("P"), _p("Q", provisional="one_witness")],
+            }
+        ),
+        _case(
+            **base
+            | {
+                "project_remotes": _rem("Q", "S"),
+                "project_witnesses": [_w("Q", _B, 1), _w("S", _B, 2)],
+            }
+        ),
+        # Asked already: another sighting's evidence joins nothing.
+        _case(
+            **base
+            | {
+                "loc": {"h": _C, "t": "tok1", "c": common},
+                "proposals": [_q("Q1", "first_sight", ["Q"], reason="connected_later")],
+            }
+        ),
+    ]
+
+
 def _rejoin_cases() -> list[dict[str, Any]]:
     return [
         _case(n="rejoin", rejoin=["alias line"], tenant="ten"),
@@ -628,6 +702,7 @@ def _rows() -> list[Any]:
         *_remote_cases(),
         *_file_cases(),
         *_first_sight_cases(),
+        *_late_cases(),
         *_rejoin_cases(),
         *_manifest_cases(),
     ]

@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from bettermemory import membership
+from bettermemory import location, membership
 from bettermemory.membership import ASK, SILENT, Resolution
 
 from .test_membership_resolution import (
@@ -175,6 +175,70 @@ def test_the_second_app_begun_from_one_starter_kit_asks(
     assert lab.view(apps["shop"])[1] == ["shop"]
     again = clone(apps["blog"], tmp_path / "again", url="https://h.invalid/o/blog.git")
     assert lab.view(again)[1] == ["blog"]
+
+
+def _connected_late(tmp_path: Path, lab: Lab, shop: Path) -> Path:
+    """`git init`, a session with a note, and only then the remote and a pull."""
+    late = tmp_path / "late"
+    late.mkdir()
+    git(late, "init", "-q", "-b", "main")
+    lab.write("late", late)
+    git(late, "remote", "add", "origin", URL)
+    git(late, "pull", "-q", str(shop), "main")
+    return late
+
+
+@pytest.mark.parametrize("looked", ["between", "after"])
+def test_a_repository_connected_after_its_first_session_asks_once(
+    tmp_path: Path, lab: Lab, looked: str
+) -> None:
+    shop = _shop(tmp_path, lab)
+    lab.view(shop)
+    late = tmp_path / "late"
+    if looked == "between":
+        late.mkdir()
+        git(late, "init", "-q", "-b", "main")
+        lab.write("late", late)
+        git(late, "remote", "add", "origin", URL)
+        assert lab.view(late)[0].outcome == SILENT
+        git(late, "pull", "-q", str(shop), "main")
+    else:
+        _connected_late(tmp_path, lab, shop)
+    res, brief = lab.view(late)
+    assert "holds its commits, names its remote" in _asked(res)
+    assert (res.candidates, brief) == ((), ["late"])
+    commit(late)
+    assert lab.view(late)[0].proposal == res.proposal  # never joined unasked
+
+    lab.answer(late, "join")
+    assert lab.view(late)[1] == lab.view(shop)[1] == ["late", "shop"]
+    commit(late)
+    assert lab.view(late)[0].outcome == SILENT
+
+
+def test_a_repository_kept_apart_is_not_asked_again(tmp_path: Path, lab: Lab) -> None:
+    shop = _shop(tmp_path, lab)
+    lab.view(shop)
+    late = _connected_late(tmp_path, lab, shop)
+    _asked(lab.view(late)[0])
+    lab.answer(late, "new")
+    commit(late)
+    res, brief = lab.view(late)
+    assert (res.outcome, brief) == (SILENT, ["late"])
+
+
+def test_a_repository_with_an_address_of_its_own_is_not_asked(
+    tmp_path: Path, lab: Lab
+) -> None:
+    lib = _shop(tmp_path, lab)
+    lab.view(lib)
+    site = make_repo(tmp_path / "site", remote="https://h.invalid/o/site.git")
+    lab.write("site", site)
+    git(site, "remote", "add", "lib", URL)
+    git(site, "fetch", "-q", str(lib))
+    commit(site)
+    res, brief = lab.view(site)
+    assert (res.outcome, brief) == (SILENT, ["site"])
 
 
 def test_a_file_an_asked_clone_showed_first_is_the_projects(

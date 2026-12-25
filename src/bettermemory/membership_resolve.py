@@ -59,6 +59,7 @@ from .membership_queries import _restatement
 from .membership_records import (
     ANSWERED,
     ASK,
+    CONNECTED_LATER,
     CONTENT_MATCH,
     CONTENT_MAX,
     DEFERRED,
@@ -98,6 +99,7 @@ from .membership_records import (
     ObjectKey,
     PLACEHOLDER,
     ProjectFileRef,
+    Project,
     Proposal,
     R,
     Resolution,
@@ -1887,6 +1889,8 @@ def _observe(
             collapsed = len(named) < len(pr.candidates)
             if pr.kind != FIRST_SIGHT or (pr.signature == sig and not collapsed):
                 continue
+            if not p.provisional:
+                continue  # `_asked_late`: its own project, which only an answer moves
             self._put_proposal(dataclasses.replace(pr, signature=sig, candidates=named))
             t = self._tally(loc, tenant, exclude={pid})
             strong = [q for q, c in t.cands.items() if self._strength(loc, q, c) >= 2]
@@ -1907,6 +1911,8 @@ def _observe(
                         codes,
                     )
                 )
+    if not first:
+        _asked_late(self, k, loc, tenant, p)
     if not first and not strict:
         lines.extend(rejoin(self, k, loc, tenant))  # an alias clone (ENG-207)
     if (not loc.born and not updated.token) or loc.kind == FOLDER:
@@ -1918,6 +1924,100 @@ def _observe(
         self._give_token(updated)
         updated = self.checkout(k.id)
     return updated, lines
+
+
+def _asked_late(
+    self: Membership, k: Checkout, loc: Location, tenant: str | None, p: Project
+) -> None:
+    """The first-sight question of a repository opened before it was connected
+    (``git init``, a session, then the remote and a pull): new when first
+    seen, for good, though from this sighting on it holds the commits and
+    names the remote of another project, which at first sight joins it. It
+    has records of its own by now, so it is asked and never joined unasked.
+
+    Asked once, and only of a project that is this repository's alone, was
+    minted as new, was never split off or taken out of another by hand, has
+    no project file, and names no address the other lacks: one with a remote
+    of its own that fetched a library's too is not that library. Read only at
+    a sighting whose HEAD or remotes changed, and past the one read of its
+    remotes only where another project has one of them."""
+    remotes = set(loc.remote_keys)
+    if not (loc.born and remotes) or loc.history is None:
+        return
+    if loc.head == k.last_head and remotes == set(k.remotes):
+        return
+    if p.provisional or p.tenant != tenant or p.parent or p.folder or p.boundary:
+        return
+    others = {
+        self._canon(str(row["project"]))
+        for row in self._store.membership_rows(
+            "project_remotes", column_in=("remote_key", sorted(remotes))
+        )
+    } - {p.id}
+    if not others:
+        return
+    named = self._remotes_of(p.id) | remotes
+    if not any(named <= self._remotes_of(q) for q in sorted(others)):
+        return
+    store = self._of_store(loc)
+    if self._open_proposals(k.id) or not self._repositorys(p.id, store):
+        return
+    if _settled_by_hand(self, p.id, [c.id for c in store]):
+        return
+    t = self._tally(loc, tenant, exclude={p.id})
+    found = [
+        q
+        for q, c in t.cands.items()
+        if R in c
+        and _HISTORY & c
+        and not self.project(q).provisional
+        and named <= self._remotes_of(q)
+    ]
+    if len(found) != 1 or t.contradictions:
+        return
+    q, codes = found[0], sorted(t.cands[found[0]])
+    name = self.project(q).name
+    self._open_proposal(
+        checkout=k.id,
+        kind=FIRST_SIGHT,
+        candidates=[q],
+        evidence={q: codes},
+        reason=CONNECTED_LATER,
+        line=lambda x: line_first_sight(
+            loc.root or loc.cwd,
+            [(name, q)],
+            ", ".join(WORDS[c] for c in codes if c in WORDS)
+            + ", both only since it was first seen",
+            question=x,
+        ),
+        signature=_signature(loc),
+    )
+
+
+def _settled_by_hand(
+    self: Membership, project_id: str, checkouts: Collection[str]
+) -> bool:
+    """Whether anything but this repository's first sight says what the
+    project is: another reason it was minted for (`project new`, an import,
+    the migration), a merge undone, a project file, or a first-sight question
+    asked at one of its `checkouts` before, whatever became of it."""
+    if self._store.membership_rows("project_files", where={"project": project_id}):
+        return True
+    if self._store.membership_rows(
+        "proposals",
+        where={"kind": FIRST_SIGHT},
+        column_in=("checkout", sorted(checkouts)),
+    ):
+        return True
+    minted = False
+    for row in self._store.membership_log(["project_minted", "project_unmerged"]):
+        payload = json.loads(row.payload)
+        if not isinstance(payload, dict) or payload.get("project") != project_id:
+            continue
+        if row.kind == "project_unmerged" or payload.get("reason") != "new":
+            return True
+        minted = True
+    return not minted
 
 
 def _held_by_placeholder(self: Membership, bound: str, pid: str) -> bool:

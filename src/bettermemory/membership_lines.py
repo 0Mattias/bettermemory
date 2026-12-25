@@ -48,6 +48,7 @@ from collections.abc import Iterable, Sequence
 
 from .history import printable, quoted
 from .membership_records import (
+    CONNECTED_LATER,
     DUPLICATE_CHECKOUT,
     FILE_CONTRADICTION,
     FIRST_SIGHT,
@@ -454,6 +455,10 @@ REASON_SAID: dict[str, str] = {
         "another and none of the named one's"
     ),
     "boundary": "its project file names a project of another boundary",
+    CONNECTED_LATER: (
+        "it now holds the commits and names the remote of a project it had nothing "
+        "of when it was first seen"
+    ),
     FILE_CONTRADICTION: (
         "its project file names another project than the checkout's own"
     ),

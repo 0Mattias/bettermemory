@@ -1058,6 +1058,12 @@ A known checkout whose remotes were all replaced asks (L5) where another
 repository of its project has an address and none of them has the new one,
 whichever address it had before.
 
+A repository opened before it was connected (`git init`, a session, then
+the remote and a pull) is a new project at first sight. From the sighting on
+that holds another project's commits and names its remote it is asked about
+once (`_asked_late`, reason `connected_later`), and an answer alone joins
+it, since it has records of its own by then.
+
 **An alias clone and its full-URL clone** (ENG-207). Before 9.0.0rc14 a
 remote spelled with an `insteadOf` alias (`gh:acme/lib`) keyed as
 written, so a clone of the alias and a clone of the URL it stands for
@@ -1178,6 +1184,7 @@ its kind (`first_sight`, `file_contradiction`, `remote_diverged`,
 its candidates, its
 evidence, its reason (the contradiction, or what fell short:
 `one_witness`, `content_only`, `several_projects`, `a3_history_join`;
+`connected_later`, above;
 the migration's `legacy_no_live_checkout`; `unresolved_location`, below)
 and its exact line. Until it is
 answered the checkout's project is provisional, nothing of another

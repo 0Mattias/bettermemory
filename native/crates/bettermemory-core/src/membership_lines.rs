@@ -701,7 +701,7 @@ pub const IMPORT: &str = "import";
 
 /// `REASON_SAID` (416-475): the sentence a restated question says for
 /// each reason, in the reference's order.
-pub const REASON_SAID: [(&str, &str); 16] = [
+pub const REASON_SAID: [(&str, &str); 17] = [
     ("several_projects", "the evidence of more than one project holds here and none outranks the others"),
     ("one_witness", "one witness names it here, and one alone does not join"),
     ("content_only", "only the folder's name and files match it, which do not join alone"),
@@ -709,6 +709,7 @@ pub const REASON_SAID: [(&str, &str); 16] = [
     ("token_shared_no_commit", "this checkout carries the checkout token of a live checkout with which it has no commit in common (a template's sibling, or a planted token), so the token is not evidence of the project"),
     ("file_names_other_history", "its project file names one project while it holds the commits of another and none of the named one's"),
     ("boundary", "its project file names a project of another boundary"),
+    ("connected_later", "it now holds the commits and names the remote of a project it had nothing of when it was first seen"),
     ("file_contradiction", "its project file names another project than the checkout's own"),
     ("remote_diverged", "its remote changed while the project elsewhere still names another"),
     ("subproject_contradiction", "a project file below the checkout's root names a project that is not part of the project around that folder, and the folder is treated as the project around it until answered"),

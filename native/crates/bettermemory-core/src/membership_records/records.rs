@@ -30,6 +30,9 @@ pub const UNRESOLVED: &str = "unresolved";
 pub const SUPERSEDED: &str = "superseded";
 /// The proposal kinds and states (design 2.1, 3.4).
 pub const FIRST_SIGHT: &str = "first_sight";
+/// The reason of a first-sight question about a settled project of its own
+/// that was first seen before it was connected.
+pub const CONNECTED_LATER: &str = "connected_later";
 pub const FILE_CONTRADICTION: &str = "file_contradiction";
 pub const REMOTE_DIVERGED: &str = "remote_diverged";
 pub const SUBPROJECT_CONTRADICTION: &str = "subproject_contradiction";

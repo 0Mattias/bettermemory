@@ -169,6 +169,9 @@ VIEW_REFRESH = timedelta(days=1)
 
 # Proposal kinds and states (design 2.1, 3.4).
 FIRST_SIGHT = "first_sight"
+#: The reason of a first-sight question about a settled project of its own
+#: that was first seen before it was connected (`membership_resolve._asked_late`).
+CONNECTED_LATER = "connected_later"
 FILE_CONTRADICTION = "file_contradiction"
 REMOTE_DIVERGED = "remote_diverged"
 SUBPROJECT_CONTRADICTION = "subproject_contradiction"
