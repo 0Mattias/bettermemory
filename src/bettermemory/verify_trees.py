@@ -57,8 +57,9 @@ __all__ = ["Trees", "settle"]
 #: How many links one path may cross, as the kernel's own bound.
 _MAX_LINKS = 40
 #: How many commits of a range are read for the ones that changed a path. The
-#: count is what a row says; past this it says one.
-_MAX_COMMITS = 2_000
+#: count is what a row says; past this it says one. Reading one takes about a
+#: millisecond, a search waits, and every new HEAD asks again.
+_MAX_COMMITS = 200
 
 _DIR, _LINK, _GITLINK = 0o040000, 0o120000, 0o160000
 

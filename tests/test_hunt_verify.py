@@ -23,6 +23,7 @@ from bettermemory.server import build_server
 from bettermemory.session import SessionState
 from bettermemory.store import Store
 from bettermemory.verify_candidates import _RELATIVE_CITATION_RE
+from bettermemory.verify_trees import Trees
 
 from ._mcp import call_tool
 from .test_claims import _unreadable_dir_is_enforceable
@@ -265,6 +266,43 @@ def test_a_link_moved_to_another_file_asks_for_a_check(shop: Shop) -> None:
     (shop.root / "conf/active.py").symlink_to("dev.py")
     shop.commit(says="use dev")
     assert (shop.verdict(cited), shop.verdict(claimed)) == (RECOMMENDED, RECOMMENDED)
+
+
+def test_a_link_moved_long_ago_is_found_without_reading_every_commit(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The commit that moved the link is looked for among the newest: with
+    thousands since, a search waited seconds after each new commit."""
+    shop.put({"staging.yaml": "a: 1\n", "production.yaml": "a: 2\n"})
+    (shop.root / "current.yaml").symlink_to("staging.yaml")
+    shop.commit()
+    id = shop.checked("The settings in force are in current.yaml.")
+    (shop.root / "current.yaml").unlink()
+    (shop.root / "current.yaml").symlink_to("production.yaml")
+    shop.commit()
+    lines = ["from refs/heads/main^0\n"] + [""] * 299
+    subprocess.run(
+        ["git", "fast-import", "--quiet"],
+        input="".join(
+            "commit refs/heads/main\ncommitter T <t@example.com> 1900000000 +0000\n"
+            f"data 1\nx\n{first}M 100644 inline n.txt\ndata <<E\n{n}\nE\n\n"
+            for n, first in enumerate(lines)
+        ),
+        cwd=shop.root,
+        text=True,
+        check=True,
+    )
+    shop.git("reset", "-q", "--hard")
+    read: set[str] = set()
+    commit = Trees.commit
+
+    def reading(self: Trees, sha: str, folder: str = "") -> Any:
+        read.add(sha)
+        return commit(self, sha, folder)
+
+    monkeypatch.setattr(Trees, "commit", reading)
+    assert shop.verdict(id) == RECOMMENDED
+    assert len(read) < 250
 
 
 def test_a_submodule_moved_to_a_commit_that_changed_the_file(shop: Shop) -> None:
