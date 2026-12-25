@@ -23,7 +23,9 @@ wall clock) and the same rule, a capture is kept only when the signature
 read the same before and after it. A known checkout then costs the
 signature's stats and no git process (design 8.9, E16); its resolution is
 the model's index lookup by object (rung 2, E29). The walk above a
-repository's root is cached apart, on `project_file.above_start`.
+repository's root is cached apart, on `project_file.above_start`. A project
+file written, changed or removed at or above the cwd drops both
+(`_files_moved`).
 
 `resolve_here` resolves the caller of this process: the machine opened
 once per process (`machine.open_machine`, decision D16) and recorded in the
@@ -892,10 +894,49 @@ _CACHE_LOCK = threading.Lock()
 _CACHE: dict[tuple[str, bool, bool], _Entry] = {}
 
 
+#: The project file's stamp in each folder at or above a captured cwd, as
+#: the last capture below it read it (`_files_moved`).
+_FILES_SEEN: dict[str, tuple[int, int, int, int, int] | None] = {}
+#: Folders whose stamps are kept; past it everything kept is dropped with
+#: them, since a capture may only stand on a stamp that is still held.
+_FILES_SEEN_CAP = 4096
+
+
 @_caches.register
 def _clear_cache() -> None:
     with _CACHE_LOCK:
         _CACHE.clear()
+        _FILES_SEEN.clear()
+
+
+def _files_moved(cwd: str) -> bool:
+    """Whether a project file at or above `cwd` was written, changed or
+    removed since a capture last looked there. A capture's signature
+    stamps the repository's own files, and the walk above a root is kept by
+    time alone, so ``project init`` in a folder above would else go unseen
+    by a running daemon for `CACHE_SECONDS`: what is saved below it
+    meanwhile would be filed outside the project, or outside its boundary,
+    for good. One stat for each folder up to the file system's root; the
+    folder is resolved here only while no capture of `cwd` is kept, which
+    holds it resolved."""
+    with _CACHE_LOCK:
+        kept = [_CACHE.get((cwd, w, m)) for w in (True, False) for m in (True, False)]
+    folder = next((e.capture.cwd for e in kept if e is not None), None)
+    try:
+        folder = folder or os.path.realpath(cwd)
+    except (OSError, ValueError):
+        return False  # nothing is read there, and nothing kept
+    now: dict[str, tuple[int, int, int, int, int] | None] = {}
+    while folder not in now:
+        now[folder] = _stamp(os.path.join(folder, _PROJECT_FILE))
+        folder = os.path.dirname(folder)
+    with _CACHE_LOCK:
+        moved = any(_FILES_SEEN.get(d, s) != s for d, s in now.items())
+        if len(_FILES_SEEN) + len(now) > _FILES_SEEN_CAP:
+            _FILES_SEEN.clear()
+            moved = True
+        _FILES_SEEN.update(now)
+    return moved
 
 
 def forget(cwd: str | None = None) -> None:
@@ -940,7 +981,11 @@ def capture(
     Where it follows a git directory kept apart (``Capture.kept_apart``),
     its folder is recorded as that git directory's working tree unless
     `record_tree` is off (the migration's read-only probe) or another
-    folder is recorded (`record_working_tree`, ENG-206), cached or not."""
+    folder is recorded (`record_working_tree`, ENG-206), cached or not.
+    Every kept capture is dropped where a project file above `cwd` came,
+    changed or went since the last one (`_files_moved`)."""
+    if _files_moved(cwd):
+        forget()
     got = _capture_cached(
         cwd,
         write_token=write_token,

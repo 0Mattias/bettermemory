@@ -733,7 +733,10 @@ git names now too, so one taken under the fallback is read again once
 git answers (R7); that check takes the process's answer without
 stating the git binary, which the capture's own re-read within
 `CACHE_SECONDS` does. Each such file costs a kept capture one stat
-(E16). The repository's config is its common config and, where that
+(E16), and so does the project file in each folder at or above the cwd:
+one written, changed or removed there drops every kept capture
+(`location._files_moved`), so `project init` in a folder above counts at
+the next call of a daemon that has already read the folder below. The repository's config is its common config and, where that
 file itself sets `extensions.worktreeConfig` true, the git directory's
 `config.worktree`, which git reads after it: a remote or a rule set
 there, or in a file it includes, is the repository's, and

@@ -7,16 +7,19 @@ import shutil
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import httpx2
 import pytest
 
-from bettermemory import _handlers, identity, location, origin, shim
+from bettermemory import _handlers, identity, location, origin, project_file, shim
 from bettermemory.events import Recorder
 from bettermemory.membership import (
     ASK,
     GLOBAL,
     INDETERMINATE,
+    SEARCH_AUTO_SCOPE,
+    SEARCH_UNSCOPED,
     Declaration,
 )
 
@@ -262,3 +265,73 @@ def test_a_checkout_that_leaves_twice_takes_its_own_along_twice(
     assert lab.project_of("mine") == first
     second = _declare(lab, a, "new", name="a3")
     assert lab.project_of("mine") == second != first
+
+
+# ---------------------------------------------------------------------------
+# A project file written above the folder, by another process
+# ---------------------------------------------------------------------------
+
+
+def _another_process_writes(folder: Path, *, boundary: bool) -> None:
+    """`bettermemory project init` beside a running daemon, whose kept
+    captures no command clears."""
+    project_file.write(folder, name=folder.name, boundary=boundary)
+
+
+def test_a_project_file_above_a_plain_folder_counts_at_once(
+    tmp_path: Path, lab: Lab
+) -> None:
+    docs = tmp_path / "acme" / "docs"
+    docs.mkdir(parents=True)
+    other = make_repo(tmp_path / "other")
+    lab.write("before", docs)
+    assert lab.project_of("before") == GLOBAL
+    _another_process_writes(docs.parent, boundary=True)
+    lab.write("after", docs)
+    assert lab.project_of("after") == lab.view(docs)[0].project != GLOBAL
+    elsewhere = lab.view(other)[0]
+    assert "after" not in lab.admitted(elsewhere, SEARCH_AUTO_SCOPE)
+    assert "after" not in lab.admitted(elsewhere, SEARCH_UNSCOPED)
+
+
+def test_a_boundary_written_above_holds_for_the_next_repository(
+    tmp_path: Path, lab: Lab
+) -> None:
+    acme = tmp_path / "acme"
+    acme.mkdir()
+    app = make_repo(acme / "app")
+    lab.write("app", app)
+    _another_process_writes(acme, boundary=True)
+    second = make_repo(acme / "app2")
+    # Opened first: the walk above `acme` was read for its neighbour.
+    seen = lab.write("second", second)
+    assert seen.tenant is not None
+    location.forget()
+    assert _brief(lab, second) == ["second"]
+
+
+def test_a_project_file_removed_above_counts_at_once(tmp_path: Path, lab: Lab) -> None:
+    docs = tmp_path / "acme" / "docs"
+    docs.mkdir(parents=True)
+    _another_process_writes(docs.parent, boundary=False)
+    lab.write("inside", docs)
+    (docs.parent / project_file.PROJECT_FILE_NAME).unlink()
+    assert lab.view(docs)[0].project == GLOBAL
+
+
+def test_an_unchanged_folder_is_still_answered_from_the_kept_capture(
+    tmp_path: Path, lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    a = make_repo(tmp_path / "a")
+    lab.view(a)
+    lab.view(a)
+    read: list[str] = []
+    real = location._capture_uncached
+
+    def counted(cwd: str, **kw: Any) -> location.Capture:
+        read.append(cwd)
+        return real(cwd, **kw)
+
+    monkeypatch.setattr(location, "_capture_uncached", counted)
+    lab.view(a)
+    assert read == []

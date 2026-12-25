@@ -83,6 +83,12 @@ _LEGACY_FOLDERS = ("remotes", "branches")
 _ORIGIN_HIT_LSTATS = {"posix": 10, "off-posix": 6}
 
 
+def _folders(repo: Path) -> int:
+    """The folders at and above `repo`, the file system's root among them:
+    a kept capture states the project file in each (`location._files_moved`)."""
+    return len(repo.resolve().parts)
+
+
 @pytest.fixture(autouse=True)
 def neutral_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """No user or system configuration reaches git, a fixed author and
@@ -389,7 +395,8 @@ def test_e16_a_migrated_checkout_is_known_and_costs_no_git(
         "gitconfig-empty",
         "remotes",
     ]
-    assert warm.stats <= _BASE_STATS + len(files) and warm.lstats <= 2
+    assert warm.stats <= _BASE_STATS + len(files) + _folders(repo)
+    assert warm.lstats <= 2
     # GIT_CONFIG_NOSYSTEM: the system config's answer is not asked for.
     assert warm.readlinks == 0
 
@@ -443,7 +450,8 @@ def test_e16_a_config_file_read_costs_one_stat_and_no_git(
     )
     print(f"config files: {len(files)}")
     assert warm.spawns == 0
-    assert warm.stats <= _BASE_STATS + len(files) and warm.lstats <= 2
+    assert warm.stats <= _BASE_STATS + len(files) + _folders(repo)
+    assert warm.lstats <= 2
     assert warm.readlinks <= _DEVELOPER_READLINKS
 
     _caches.clear_all()
@@ -517,7 +525,8 @@ def test_head_s_branch_costs_one_git_only_where_its_files_do_not_settle_it(
     assert fresh.spawns == asks
     assert warm.spawns == 0
     stub = _REFTABLE_STATS if backend == "reftable" else 0
-    assert warm.stats <= _BASE_STATS + stub + len(files) and warm.lstats <= 2
+    assert warm.stats <= _BASE_STATS + stub + len(files) + _folders(repo)
+    assert warm.lstats <= 2
 
 
 @pytest.mark.skipif(os.name != "posix", reason="counted where a path resolves by lstat")
