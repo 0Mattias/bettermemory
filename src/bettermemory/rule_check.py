@@ -146,6 +146,32 @@ class RuleLine:
     provenance: str = "local"
 
 
+_MARKS = ".,;:!?…\"'`()*_"
+_COMMENTS = frozenset({"comment", "comments", "marker", "markers"})
+_BEFORE_SHORT = frozenset({"be", "is", "are", "it", "them", "stay"})
+_NO_PLURAL = frozenset({"this", "its", "his"})
+
+
+def _speaks_of_planning(text: str) -> bool:
+    """Whether `text` holds a subject (`_SUBJECT`), less two words that a rule
+    on something else often holds in another sense: the TODO of a comment, and
+    "brief" said of what comes before it ("keep commit messages brief")."""
+    words = [word.strip(_MARKS).lower() for word in text.split()]
+    kept: list[str] = []
+    for word, before, after in zip(words, ["", *words], [*words[1:], ""], strict=False):
+        if word in ("todo", "todos") and after in _COMMENTS:
+            continue
+        if word == "brief" and (
+            before in _BEFORE_SHORT
+            or (before.endswith("s") and before not in _NO_PLURAL)
+        ):
+            continue
+        kept.append(word)
+    if len(kept) < len(words):
+        text = " ".join(kept)
+    return _SUBJECT.search(text) is not None
+
+
 def _clauses(line: str) -> list[str]:
     return line.replace(";", ",").split(", ")
 
@@ -169,7 +195,7 @@ def _keeps_out_of_the_repository(line: str) -> bool:
     for clause in _clauses(line):
         repository = _REPOSITORY.search(clause)
         said = clause[: repository.start()] if repository else ""
-        if _KEPT_OUT.search(said) and _SUBJECT.search(said):
+        if _KEPT_OUT.search(said) and _speaks_of_planning(said):
             return True
     return False
 
@@ -185,7 +211,7 @@ def rule_lines(body: str) -> list[str]:
             continue
         if not (
             _NORMATIVE.search(sentence)
-            and _SUBJECT.search(sentence)
+            and _speaks_of_planning(sentence)
             and (
                 _PLACE.search(sentence)
                 or _only_folders(sentence)

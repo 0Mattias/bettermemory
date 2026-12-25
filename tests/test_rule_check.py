@@ -389,6 +389,15 @@ def test_bash_authored_targets(command: str, targets: list[str]) -> None:
         ("Never let the docs in this repository go stale", False),
         ("Never add a dependency to the repository without the docs", False),
         ("There is no documentation in the repository yet", False),
+        # A TODO in a comment is no plan, and "brief" is also "short".
+        ("Do not leave TODO comments in source files.", False),
+        ("Never commit a TODO marker to the repository", False),
+        ("Keep commit messages brief and never list the changed files", False),
+        ("Answers must be brief: no more than two files at a time", False),
+        ("Keep todos in bettermemory, never in a file", True),
+        ("Do not write a TODO.md file", True),
+        ("Never write this brief to a file", True),
+        ("Keep it brief and never put notes in files", True),
     ],
 )
 def test_rule_lines(line: str, is_rule: bool) -> None:
