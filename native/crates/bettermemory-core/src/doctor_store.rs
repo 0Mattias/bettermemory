@@ -16,10 +16,10 @@ use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 
 use crate::config::Flavour;
-use crate::doctor_model::{from_findings, not_checked, set_item, Check, Context, Finding, Status};
+use crate::doctor_model::{Check, Context, Finding, Status, from_findings, not_checked, set_item};
 use crate::fsutil::fsdecode;
 use crate::index_check::{
-    doctor_check, sqlite_text, store_path, CheckError, Found, IndexReport, Unopened,
+    CheckError, Found, IndexReport, Unopened, doctor_check, sqlite_text, store_path,
 };
 use crate::log::Head;
 use crate::pyvalue::{PyError, PyStr, PyValue};
@@ -27,7 +27,7 @@ use crate::store::admission::SCHEMA_UNREADABLE;
 use crate::store::exception::StoreException;
 use crate::store::reads::failure_of;
 use crate::store::restore_lock::{self, State};
-use crate::store::{sqlite_text_error, Stepped, StoreError, RESOLVE_STEP, SCHEMA_VERSION};
+use crate::store::{RESOLVE_STEP, SCHEMA_VERSION, Stepped, StoreError, sqlite_text_error};
 use crate::unicode::cps;
 
 /// The flavour of the host's `Path`.
@@ -594,19 +594,15 @@ fn unfinished_checks(path: &[u32], details: Vec<(PyValue, PyValue)>) -> Vec<Chec
             [
                 path,
                 &cps(
-                    " is empty, and the bettermemory 8 store beside it is not imported: the \
-                     import did not finish, and no daemon starts there",
+                    " is empty, and the bettermemory 8 store beside it is not imported: nobody \
+                     ran the import, or it did not finish, and no daemon starts there",
                 ),
             ]
             .concat(),
-            Some(cps("run `bettermemory migrate v8` to finish it")),
+            Some(cps("run `bettermemory migrate v8` to bring it in")),
             details,
         ),
-        not_checked(
-            "key",
-            "the import did not finish",
-            "finish the import first",
-        ),
+        not_checked("key", "the import is still to do", "run the import first"),
     ]
 }
 
@@ -753,7 +749,7 @@ pub fn check_store<O>(
         other => {
             return Ok(missing_store_checks(
                 &directory, &shown, other, holds_v8, details,
-            ))
+            ));
         }
     }
     if let Some(manifest) = bundle_manifest(&path) {
@@ -783,7 +779,7 @@ pub fn check_store<O>(
                     details,
                 ),
                 not_checked("key", "the store does not open", "fix the store first"),
-            ])
+            ]);
         }
     };
     let opened = read(store).map_err(Escaped::Read)?;

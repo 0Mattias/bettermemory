@@ -985,6 +985,23 @@ at the default it had.
   said it on stderr alone, which nobody is shown when a hook ends with 0.
   Session start now prints one line that names `bettermemory migrate v8`.
   (`_daemon_client.py`)
+- **A first start that was stopped is made again.** One that ran out of
+  room on the disk, or was killed at once, could leave a store with no
+  identity, and every later start refused it ("no such table: meta"), with
+  room on the disk again. A file that holds only a store's own empty tables
+  is now replaced, by one process at a time; one with a row in it never is.
+  (`Store.open_or_create`, `store_unfinished.clear_half_made`;
+  `tests/test_store_open_or_create.py`)
+- **A second `migrate v8` leaves alone what this store let go of:** a
+  journal entry that grew old here, a conflict settled here, and a link
+  8.x made to a memory that was forgotten here, whose note could bring its
+  words back. An event line without its time came in again at every run.
+- **A memory file whose name is not Unicode text is imported,** under a
+  name made from the memory. It was left out, and doctor went on advising
+  an import that would leave it out again. A damaged file with a name from
+  before 2.6.4 is no longer reported as removed as well, and a store
+  nobody ever ran the import for is no longer said to have an unfinished
+  one. (`migrate_v8.py`; `tests/test_migrate_v8.py`)
 - **Doctor notices a plugin still on version 8.** It read only whether the
   plugin is enabled, so one that was never updated, and went on writing
   the 8.x files, was `ok`. (`doctor.py`)

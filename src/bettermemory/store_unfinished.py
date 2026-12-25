@@ -7,7 +7,9 @@ release candidates before it built the store in place, in two steps, and a
 run stopped between them left one of two files at the store's name:
 
 - half made (`half_made`): SQLite's file, with none of a store's rows in it.
-  Nothing opens it, and the migration takes its place.
+  Nothing opens it, and the migration takes its place. With no 8.x records
+  beside it, it is what a first start left that ran out of room or was
+  stopped, and the next start takes its place (`clear_half_made`).
 - empty (`never_imported`): a whole store holding no record, whose log has no
   ``migrate_v8`` row, beside 8.x records. Served as it is, it reads as a
   store that lost every memory, so no owner's opener takes it
@@ -97,6 +99,19 @@ def half_made(path: Path) -> bool:
             shutil.rmtree(scratch, ignore_errors=True)
 
 
+def clear_half_made(path: Path) -> bool:
+    """Remove the half-made store at `path`, for its caller to make a new one
+    in its place; False when the file is not one, so that nothing is removed.
+    The caller holds the lock a store is made under (`Store._create_alone`),
+    so nobody is making it now. The database file goes last: stopped before
+    that, what is left is still half made."""
+    if not half_made(path):
+        return False
+    for tail in ("-journal", "-wal", "-shm", ""):
+        path.with_name(path.name + tail).unlink(missing_ok=True)
+    return True
+
+
 def _names_an_id(page: Path) -> bool:
     """Whether a markdown file under a name 8.x did not give it is one of its
     memories all the same: its frontmatter has an ``id`` like those 8.x
@@ -180,9 +195,10 @@ def unfinished_error(path: Path) -> UnmigratedV8DirectoryError:
     """The refusal of the store file `path`, naming the way on."""
     return UnmigratedV8DirectoryError(
         f"{path.parent} holds a bettermemory 8 store, and {path.name} beside it "
-        "holds none of it: its import did not finish; run `bettermemory migrate "
-        "v8` to finish it (with the Claude Code plugin, `uvx "
-        "bettermemory@latest migrate v8`, or `uvx bettermemory==X migrate v8` for "
+        "holds none of it: it was never imported, or its import did not finish; "
+        "run `bettermemory migrate v8` to bring it in (with the Claude Code "
+        "plugin, `uvx bettermemory@latest migrate v8`, or `uvx bettermemory==X "
+        "migrate v8` for "
         "a release candidate X); the 8.x files are left as they are"
     )
 

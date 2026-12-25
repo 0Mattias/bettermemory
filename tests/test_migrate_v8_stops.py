@@ -286,11 +286,11 @@ def test_a_store_an_earlier_build_left_unfinished_is_refused_and_finished(
     assert _cli(["serve"], monkeypatch) == 1
     said = capsys.readouterr()
     assert said.out == "" and said.err.count("\n") == 1
-    assert "run `bettermemory migrate v8` to finish it" in said.err
+    assert "run `bettermemory migrate v8` to bring it in" in said.err
     assert _cli(["doctor", "--json"], monkeypatch) == 1
     checks = {c["id"]: c for c in json.loads(capsys.readouterr().out)["checks"]}
     assert checks["store"]["status"] == "fail"
-    assert "the import did not finish" in checks["store"]["summary"]
+    assert "nobody ran the import, or it did not finish" in checks["store"]["summary"]
     assert "migrate v8" in checks["store"]["remedy"]
     assert _finishes(left_behind, tmp_path / "keys", before)["memories"]
 
