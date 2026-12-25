@@ -15,6 +15,12 @@ each one offers `--json` and documents its exit codes there.
 that runs it, with the rule or variable that chose it, and creates
 nothing. `bettermemory security audit` grades the modes and owners.
 
+Write each of these paths whole, or beginning with `~`. Nothing expands a
+variable in them: a `BETTERMEMORY_DIR` or `[storage] directory` that
+begins with one (`$HOME/memories`) is refused. A relative path counts
+from the folder a session runs in, so each folder gets a store of its
+own; `config check` and `doctor` warn about it.
+
 | What | Where by default | Moved by | Mode |
 | --- | --- | --- | --- |
 | The store directory | `~/.claude-memory` | `BETTERMEMORY_DIR`, then `[storage] directory`, then `./.claude-memory` in the working directory unless `[storage] cwd_store = false` | `0700` |

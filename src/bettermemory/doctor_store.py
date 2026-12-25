@@ -231,8 +231,12 @@ def check_restore(ctx: _Context) -> Check:
 def _missing_store_checks(
     directory: Path, path: Path, details: dict[str, Any]
 ) -> list[Check]:
-    """Check a store directory with no store file in it; returns the store and key checks."""
-    from .store import STORE_FILENAME, holds_v8_files
+    """Check a store directory with no store file in it; returns the store and key checks.
+
+    A saved copy of a lost store beside the path (`store_schema.orphans_beside`)
+    comes first, ahead of a first run and of 8.x files too: it holds every
+    memory up to the loss, which neither an empty store nor a second import does."""
+    from .store import STORE_FILENAME, holds_v8_files, orphans_beside
 
     if path.exists():
         return [
@@ -244,6 +248,23 @@ def _missing_store_checks(
                 details,
             ),
             _not_checked("key", "the store does not open", "fix the store first"),
+        ]
+    orphans = orphans_beside(path)
+    if orphans:
+        name = path.name
+        return [
+            Check(
+                "store",
+                FAIL,
+                f"{path} is gone: the store that was there is saved beside it as "
+                f"{orphans[-1].name}",
+                f"to restore it: close every session using bettermemory, run "
+                f"`bettermemory down`, move {name}, {name}-wal and {name}-shm to "
+                "another folder if they are there by then, then copy the saved file "
+                f"to {name}; delete the saved file to start with an empty store",
+                {**details, "orphans": [str(orphan) for orphan in orphans]},
+            ),
+            _not_checked("key", "the store is gone", "restore the store first"),
         ]
     if holds_v8_files(directory):
         return [
@@ -421,9 +442,10 @@ def check_store(ctx: _Context) -> list[Check]:
                 f"{path} was created fresh after the previous store was lost; "
                 f"that store is saved beside it as {orphans[-1].name}",
                 f"to restore it: close every session using bettermemory, run "
-                f"`bettermemory down`, delete {name}-wal and {name}-shm, then copy "
-                f"the saved file over {name}; delete the saved file to keep the "
-                "fresh store",
+                f"`bettermemory down`, move {name}, {name}-wal and {name}-shm to "
+                "another folder (what was saved since the loss is only in them), "
+                f"then copy the saved file to {name}; delete the saved file to keep "
+                "the fresh store",
             )
         )
     wal = _file_size(path.with_name(path.name + "-wal"))

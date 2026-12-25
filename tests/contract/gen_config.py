@@ -533,6 +533,11 @@ _CASES: list[tuple[str, str | bytes | None, str | bytes | None]] = [
     ),
     ("switch_refused", '[storage]\ncwd_store = "nope"\n', None),
     ("directory_set", '[storage]\ndirectory = "~/store"\n', None),
+    ("directory_relative", '[storage]\ndirectory = "memories"\n', None),
+    ("directory_empty", '[storage]\ndirectory = ""\n', None),
+    ("directory_variable", '[storage]\ndirectory = "$HOME/store"\n', None),
+    ("directory_variable_managed", None, '[storage]\ndirectory = "%APPDATA%/m"\n'),
+    ("directory_variable_inside", '[storage]\ndirectory = "~/$me/%x"\n', None),
     (
         "removed_keys_and_sections",
         "[behavior]\ncorroboration_boost = true\nrescue_expansion = 1\n[telemetry]\n"
@@ -649,6 +654,14 @@ _PATH_CASES: list[tuple[str, dict[str, str], str | None, str | None, list[str]]]
     ("dir_variable_empty", {"BETTERMEMORY_DIR": ""}, None, None, []),
     ("dir_variable_relative", {"BETTERMEMORY_DIR": "relative/dir"}, None, None, []),
     ("dir_variable_tilde", {"BETTERMEMORY_DIR": "~/x"}, None, None, []),
+    ("dir_variable_unexpanded", {"BETTERMEMORY_DIR": "$HOME/x"}, None, None, []),
+    (
+        "dir_variable_unexpanded_and_no_config",
+        {"BETTERMEMORY_DIR": "${env:HOME}/x"},
+        "[daemon]\nport = 'x'\n",
+        None,
+        [],
+    ),
     (
         "dir_variable_dotted",
         {"BETTERMEMORY_DIR": "<scratch>/mem/../keys"},
@@ -916,6 +929,11 @@ _PYTHON_WORDED = frozenset(
 _PATH_WORDED = frozenset(
     {
         "directory_set",
+        "directory_relative",
+        "directory_empty",
+        "directory_variable",
+        "directory_variable_managed",
+        "directory_variable_inside",
         "non_ascii",
         "control_in_string",
         "tilde_user_directory",
@@ -1090,7 +1108,8 @@ _READ_CREATE = (
     "file_sha256, the file's digest after the call; cwd_store, what the "
     "loaded config holds for [storage] cwd_store; raised, the class of what "
     "escaped load_config, and message its text where the case keeps it; "
-    "mode, the new file's permission bits; parent_mode, the bits the "
+    "link, what the file is a symlink to, and still_a_link whether it is one "
+    "after the call; mode, the new file's permission bits; parent_mode, the bits the "
     "file's parent is given before the call."
 )
 
@@ -1107,6 +1126,7 @@ def _create_case(
     keep_message: bool = True,
     parent_mode: int | None = None,
     record_mode: bool = False,
+    link: str | None = None,
 ) -> dict[str, Any]:
     base = w.root / "create" / name
     base.mkdir(parents=True)
@@ -1118,7 +1138,11 @@ def _create_case(
     if before is not None:
         (base / target).parent.mkdir(parents=True, exist_ok=True)
         (base / target).write_bytes(before.encode("utf-8"))
+    if link is not None:
+        (base / target).symlink_to(link)
     row: dict[str, Any] = {"case": name, "path": path, "dirs": list(dirs)}
+    if link is not None:
+        row["link"] = link
     if files:
         row["files"] = list(files)
     if parent_mode is not None:
@@ -1155,6 +1179,8 @@ def _create_case(
     if cfg is not None:
         row["cwd_store"] = cfg.storage.cwd_store
     full = base / target
+    if link is not None:
+        row["still_a_link"] = full.is_symlink()
     if full.is_file():
         row["file_sha256"] = hashlib.sha256(full.read_bytes()).hexdigest()
         if record_mode:
@@ -1273,10 +1299,41 @@ def generate_create_posix() -> dict[str, bytes]:
             _create_case(
                 w,
                 scrub,
+                "unwritable_parent",
+                "locked/config.toml",
+                None,
+                ("locked",),
+                parent_mode=0o500,
+            )
+        )
+        rows.append(
+            _create_case(
+                w,
+                scrub,
                 "nul_in_the_name_over_a_file_parent",
                 "f/config.toml\0",
                 None,
                 files=("f",),
+            )
+        )
+        rows.append(
+            _create_case(
+                w, scrub, "link_to_a_file", "config.toml", None, files=("f",), link="f"
+            )
+        )
+        rows.append(
+            _create_case(
+                w,
+                scrub,
+                "link_to_nothing",
+                "config.toml",
+                None,
+                link="away/config.toml",
+            )
+        )
+        rows.append(
+            _create_case(
+                w, scrub, "link_to_itself", "config.toml", None, link="config.toml"
             )
         )
     return {"settings_create_posix.jsonl": jsonl(rows)}

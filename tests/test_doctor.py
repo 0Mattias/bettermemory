@@ -24,6 +24,7 @@ from collections import namedtuple
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -159,7 +160,8 @@ def _state(env: Env, **overrides: Any) -> Path:
         "token": "t" * 32,
         "version": _daemon_client.package_version(),
         "store": str(store_path),
-        "started": "2026-10-27T00:00:00Z",
+        # After the settings file was written, which the check compares.
+        "started": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
     }
     state.update(overrides)
     return _daemon_client.write_state(_daemon_client.resolve_state_dir(), state)
@@ -1436,7 +1438,9 @@ def test_claude_code_is_read_where_claude_config_dir_points(
     )
     env.write_json(config_dir / ".claude.json", registered)
     check = env.checks()["claude_code"]
-    assert check.status == "ok", check
+    # Both are on, so every memory tool is there twice.
+    assert check.status == "warn", check
+    assert str(config_dir / ".claude.json") in check.summary
     assert check.details["plugin_source"] == str(config_dir / "settings.json")
     assert check.details["mcp_registrations"] == [str(config_dir / ".claude.json")]
 
