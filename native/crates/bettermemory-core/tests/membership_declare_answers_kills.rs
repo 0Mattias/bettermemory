@@ -110,12 +110,17 @@ fn history_or_a_file_beside_the_remote_declares_nothing() {
     // H, Hf, Hb, F; no R; a deep clone (None, empty, falsy last item); a
     // code string holding H; another kind.
     for q in [
-        "QG3", "QG4", "QG5", "QG6", "QG16", "QG7", "QG8", "QG9", "QG10", "QG19", "QR11",
+        "QG3", "QG4", "QG5", "QG6", "QG16", "QG7", "QG8", "QG9", "QG10", "QG19",
     ] {
         let g = run("join", "K1", Some(q), &[]);
         assert!(of_kind(&g, "declared_remote").is_empty(), "{q}");
         assert_eq!(of_kind(&g, "project_merged").len(), 1, "{q}");
     }
+    // A changed remote's question answered with a third project moves the
+    // one checkout; its project is a settled one, which nothing merges.
+    let g = run("join", "K1", Some("QR11"), &[]);
+    assert!(of_kind(&g, "declared_remote").is_empty());
+    assert!(of_kind(&g, "project_merged").is_empty());
 }
 
 #[test]

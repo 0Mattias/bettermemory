@@ -43,7 +43,8 @@ const ROOT_CHOICES: [(&str, &str); 32] = [
         concat!(
             "Remove the memories one actor wrote, leaving every other actor's in place. ",
             "Dry-run by default; --apply --yes commits. Every removal is a tombstone, so ",
-            "`tombstones restore` puts a record back.",
+            "`tombstones restore` puts a record back. The value of a key: scope the actor ",
+            "overwrote goes back to the one before.",
         ),
     ),
     (
