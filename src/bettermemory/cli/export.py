@@ -438,6 +438,16 @@ def _cli_export(
 
     directory, store = _open_export_store(parser)
 
+    if output:
+        from .log_cmd import store_file_refusal
+
+        refusal = store_file_refusal(Path(output), store)
+        if refusal is not None:
+            store.close()
+            if parser is not None:
+                parser.error(f"--output: {refusal}")
+            raise ValueError(refusal)
+
     scope_set = _export_scope_set(scopes, parser)
 
     active, skipped_active_files = _export_active(store, scope_set)
