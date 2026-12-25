@@ -24,6 +24,7 @@ from bettermemory.membership_migrate import settle_at_open
 from bettermemory.origin import Origin
 from bettermemory.recall import WORDS
 
+from .test_membership_anchoring import _remove
 from .test_membership_migrate_apart import World
 from .test_membership_migration import git, make_repo, neutral_git
 
@@ -207,7 +208,7 @@ def test_a_fork_opened_later_is_asked_though_it_holds_their_commit(
     world: World,
 ) -> None:
     original, fork, head = _original_and_fork(world)
-    shutil.rmtree(original)
+    _remove(original)
     gone = world.memory(_APP, root=original, head=head)
     world.migrate()
     here, line = world.opened(fork)
@@ -217,7 +218,7 @@ def test_a_fork_opened_later_is_asked_though_it_holds_their_commit(
 
 def test_a_second_clone_of_the_fork_is_the_forks(world: World) -> None:
     original, fork, head = _original_and_fork(world)
-    shutil.rmtree(original)
+    _remove(original)
     mine = world.memory(_MINE, root=fork)
     gone = world.memory(_APP, root=original, head=head)
     world.migrate()
@@ -547,7 +548,7 @@ def test_a_clone_of_a_local_folder_that_is_gone_joins_it(world: World) -> None:
     clone = world.tmp / "work" / "clone"
     git(world.tmp, "clone", "-q", str(original), str(clone))
     head = git(original, "rev-parse", "HEAD")
-    shutil.rmtree(original)
+    _remove(original)
     gone = world.memory(None, root=original, head=head)
     world.migrate()
     assert world.opened(clone)[0] == world.home(gone)
