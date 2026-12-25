@@ -84,6 +84,8 @@ last try failed. `bettermemory doctor` says so too.
 
 - **New or edited on one:** the other gets it. A text that looks like it holds a
   secret is not taken, and `sync now` says so.
+- **Filed on both since the last sync**, under another scope or with a link: it gets
+  what both did. That never brings old words or a removed memory back.
 - **Edited on both since the last sync:** one text stands, the same one on every
   device. A fixed rule picks it, not the clock, so it may be the older edit. The
   other text is kept as a memory of its own, and the pair is listed for you.

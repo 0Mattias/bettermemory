@@ -133,6 +133,12 @@ fn a_rename_told_after_the_forget_names_no_scope_of_it() {
         let last = "SELECT payload FROM log ORDER BY seq DESC LIMIT 1";
         serde_json::from_str(&d.texts(last)[0]).expect("json")
     };
+    // One whose scopes can't be read holds none, and stops nothing.
+    d.write(3, "the hammer");
+    let conn = rusqlite::Connection::open(&d.file).expect("open");
+    conn.execute("UPDATE memories SET scopes_json = '[' WHERE id = ?", [m(3)])
+        .expect("changed");
+    drop(conn);
     let gone = told(&mut d, "nobody-has-it", 1);
     assert_eq!(gone, json!({"active_count": 1, "tombstoned_count": 0}));
     assert_eq!(d.holds(WORD), 0);

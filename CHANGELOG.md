@@ -387,6 +387,16 @@ at the default it had.
   yes and why the last try failed, and `device remove NAME` and `device
   reset` do the rest. (`store::met`, `store::pairing`, `store::tracked`, `store::pair_over_ssh`,
   `cli::device_cmd`)
+- **A rule is guarded on every device.** Whether a memory is a rule of
+  yours was known only where you had said so, so an agent on another device
+  could change it unasked, and the change came back to all. The answer goes
+  along with the memory now, and the one given last stands everywhere.
+  (`store::beside`)
+- **Another scope or a link is no edit of the words.** Two devices that had
+  both changed a memory, one of them only its scope, kept two: old words came
+  back beside new ones, and a removed memory came back. New words and removals
+  stand now, and one memory gets the scopes and links of both.
+  (`sync::filing`, `store::refiled`, `sync::rows`)
 - **A mistake on one device does not empty the others.** In a day your
   other devices can erase 20 memories of a store at most, or what those said
   before. Where they forgot more at once, it holds back all those forgets,

@@ -14668,18 +14668,23 @@ device that made it, and the rows of one memory beside its history.
 
 - A version's row names the memory, the version, its parents, the memories
   a split came from and the device. It holds none of the text. It says
-  which text it is by an HMAC-SHA256 under 32 random bytes (the salt),
+  which text it is by an HMAC-SHA256 under random bytes (the salt),
   which travel with the text and are erased with it. So a device that
   passes a version on cannot put another text under it, and a row whose
   text is gone gives nobody a way to test a guess.
-- The commitment is two HMACs under the one salt, 128 hex digits: of the
-  text, and of its state (removed or not, labelled or not). Eight more hold
+- The commitment is two HMACs, 128 hex digits: of the text, and of its state.
+  The text is the words, the claims, the source and the date it was first
+  written. All else is the state: removed or not, labelled or not, and how the
+  memory is filed, which is its scopes, links, confidence and category, with
+  who changed it last and when (`rows::apart`). The salt has 32 bytes for each
+  of the two. Eight more digits hold
   in the clear how often the text was removed or restored. `Rows::of`
   refuses a number that no device comes to: less than its parent's, more
   than 2^24 and there are versions for, in an edit more than 1, or, with the
-  text, one that says removed of a text that is not. A version that changes only the state keeps the
-  salt, so its text half equals its parent's, which is how a removal is
-  told from an edit. An edit draws a new salt.
+  text, one that says removed of a text that is not. A version that changes
+  only the state keeps the text's half of the salt, so its text half equals
+  its parent's, which is how a removal or another scope is told from an edit.
+  The state's half is drawn for each version. An edit draws both.
 - A merge has no text of its own and no commitment. A split keeps the
   commitment and salt of the version whose text it keeps, with the
   highest number of changes that is known of it and fits: the device that
@@ -14776,8 +14781,9 @@ as it did in every store that is not.
   of its earlier versions: a guess at the link's note could be tested with
   them. The text without the link is a version that counts as no edit, so a
   removal made elsewhere still stands. An edit no version said yet gets its
-  version first. A record that had such a link in an earlier text only loses
-  the salts of its earlier texts.
+  version first. A record that had such a link before only loses the salts of
+  its earlier texts, and of an earlier state of the text that stands the half
+  that is the state's (`Salt::of_text`).
 - The reference has no device key, so its `Store.forget` has the native
   program sign it in a paired store, and is refused without one
   (PairedStoreError). Its other writes are taken: they
@@ -14836,9 +14842,9 @@ on the other side.
   than the last. So the whole chain has to hold, up to the head kept outside
   the file, and the log has to have each version that the store keeps of the
   memory, before anything new is signed. Where that fails, every edit stays on
-  this device and the reason names `bettermemory log verify`. There is no way
-  yet to accept such a log and go on. So it is as well with a store put back
-  by hand from an older copy, until it has more rows than it had, and one that
+  this device and the reason names `bettermemory log verify`. Once its owner
+  knows why, `bettermemory log accept-history` takes such a log as it is, and
+  the next sync goes on. So it is as well with a store put back by hand from an older copy, until it has more rows than it had, and one that
   rotated its key and later lost the new one.
 - A forget rewrites rows of the log. Before it does, a memory it touches that
   was changed around the store is put back to what the log says last
@@ -14903,10 +14909,15 @@ without it lets its agent change the rule unasked.
 - It is read as strictly as the rest: no field more or less, a float from 0 to
   1, a time as `isoformat_utc` writes it, a source of `standing.SOURCES`, a
   giver of at most 513 characters with nothing hidden, no secret and no control
-  token in it, and the sha256 of the text it came with. Otherwise the memory
+  token in it, a year before 9999, and the sha256 of the text it came with. Otherwise the memory
   is refused whole. The same check holds for what this store has: a row that
-  does not pass is not sent, and holds nothing up.
-- Once a memory is settled, it and each copy split off it get the last answer
+  does not pass is not sent, and holds nothing up. A giver that does not pass
+  is sent without what is hidden in it, or as `unknown`.
+- Before an exchange each answer is held against the last row of the log about
+  it (`beside::put_back`). One that was changed in the store's file, or taken
+  out of it, is put back, and one that the log never had goes. Where the key
+  of that row is gone nobody can tell, and it stays.
+- Once a memory is settled, it and each copy that keeps a text of it get the last answer
   among this store's own, the one that came and the one they have, of those
   about the text they stand at now (`beside::settle`). So a copy keeps the
   answer of the side whose text it is. It is written as a `standing_put`.
@@ -14923,8 +14934,9 @@ without it lets its agent change the rule unasked.
   `given::heads` and `given::knows` are of versions alone. Where the two stand
   at one version and not at one answer, whoever has one sends the memory with
   it and asks for the other's.
-- A memory that this store has just as it came is taken past a limit that was
-  lowered since: it comes for its answer.
+- A memory whose text this store has is taken past a limit that was lowered
+  since: it comes for its answer, or removed. It may have as many scopes as
+  the default allows, since two devices can put them together.
 
 Not covered:
 
@@ -14937,6 +14949,8 @@ Not covered:
   this device wrote it and not when it was said, and nothing where the fact was
   replaced again meanwhile. It takes a row that stays, with the state and the
   time it was said, written wherever either build makes or drops a mark.
+- A listed device can date an answer to the last moment that is taken, and no
+  other can follow it until the text is edited. It can edit the text as well.
 - An answer that arrives makes a memory a rule here without its being read
   against the rules of this device, as an answer given here would be.
 - An answer is taken back by nothing but a later one.
@@ -14967,6 +14981,21 @@ The exchange (below) calls them.
 - Two edits that differ only in when they were made are one text.
 - An edit made here that no version says yet gets its version first, so
   what arrives never replaces it unseen.
+- How a memory is filed is no edit of its words: new words and a removal
+  stand over it, and it makes no copy. Where neither device knew the other's
+  version, and no copy is made, the memory is filed as both did it
+  (`filing::both`, `store/refiled.rs`), in one more version: all scopes and
+  links that either has, less what one of them took out, one `key:` scope, and
+  of the confidence and the category the one that was changed, or the later.
+  What each did is told by what the last version that both have said, which
+  the log still has. A device that only took out links to forgotten memories
+  did nothing. Where that is not to be found, all that either has stands, so
+  a scope that was taken out can be back. Two that together are no memory, as
+  none is left of the scopes or there are too many, go by the later one.
+- A link's note that a session wrote which had read outside content brings its
+  label along, unless what the two came from had the label already.
+- A held copy of the text gets it too where that was filed anew by a device
+  that had not heard of the copy.
 - Of two edits made apart, one stands and the other becomes a memory of
   its own in the same project. The pair is listed in `memory_conflicts`
   with the method `sync` while both are in force, also where one of them is
@@ -15062,6 +15091,8 @@ Not covered:
 
 | test | what | class |
 | --- | --- | --- |
+| `store_filed_apart` | scopes, links and confidence changed on two devices: old words and a removed memory stay gone, one memory has what both did, repeated rulings on a pair make no copy, one slot, the limits, a removal over the limits of today, and no salt that a taken out link's note could be tested with | i |
+| `store_filed_kills` | what two reviews found there: a forget beside a filing, limits that differ, scopes that leave none, labels, a scope for a text that is a copy by now and one taken off that copy, three devices in twelve orders; and answers whose text became a copy, that were changed in the file or taken out of it, whose key is gone, or whose giver can't be sent | i |
 | `store_received_kills` | each rule above on its own, from both sides; every refusal, with the memory beside it taken; no byte of a forgotten text in any file of the store | i |
 | `store_beside_kills` | what a review found around a forget and a restore: a forget that would take the other of two edits refused, a removal no version says yet, links, marks and counts after a restore, salts, line hashes and events of earlier texts, a text erased with the salt that marks it, a text split off twice, a label and a standing answer kept, a stale edit's link, half a surrogate without a limit, and the lines of a body as the reference cuts them | i |
 | `store_restores` | a restore or a removal undone by a sync: with a link forgotten before or after it, over a third device, for a text that was kept as a copy meanwhile, from both sides, and where the last removal met an older one; what is left as it is; a conflict listed on a device that had the memory removed | i |

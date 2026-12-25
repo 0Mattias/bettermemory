@@ -21,7 +21,7 @@ use crate::lexicon::{expand_kebab, fts_phrase, strip_stopwords, tokenize};
 use crate::log::LogRow;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::store::rows::not_telemetry;
-use crate::unicode::{cps, is_word, lower, to_string};
+use crate::unicode::{cps, is_word, lower};
 
 /// `_CUT_AT`: as long as a preview gets. One of this length can end inside
 /// a word.
@@ -142,18 +142,9 @@ impl<'c> Told<'c> {
     /// not the forgotten ones' alone. One whose scopes can't be read holds
     /// none, or no other could be forgotten.
     fn leave_held_scopes(&mut self) -> Result<(), RecordWriteError> {
-        let mut statement = self
-            .conn
-            .prepare("SELECT scopes_json FROM memories UNION SELECT scopes_json FROM tombstones")?;
-        let mut rows = statement.query([])?;
-        while let Some(row) = rows.next()? {
-            let Ok(held) = json::loads(&cps(&row.get::<_, String>(0)?)) else {
-                continue;
-            };
-            for scope in strings_of(Some(&held)) {
-                self.scopes.remove(scope);
-            }
-        }
+        each_held_scope(self.conn, |scope| {
+            self.scopes.remove(scope);
+        })?;
         Ok(())
     }
 
@@ -335,6 +326,20 @@ impl<'c> Told<'c> {
     }
 }
 
+/// Each scope that a memory or a tombstone carries. One whose scopes can't be
+/// read holds none.
+fn each_held_scope(conn: &Connection, mut told: impl FnMut(&PyStr)) -> rusqlite::Result<()> {
+    let mut statement =
+        conn.prepare("SELECT scopes_json FROM memories UNION SELECT scopes_json FROM tombstones")?;
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        if let Ok(held) = json::loads(&cps(&row.get::<_, String>(0)?)) {
+            strings_of(Some(&held)).into_iter().for_each(&mut told);
+        }
+    }
+    Ok(())
+}
+
 /// `without_gone_names`: the event of a rename less both names, or None where
 /// it keeps them. They go where it renamed a scope and no memory or tombstone
 /// carries the new one any more: what it renamed was forgotten before the
@@ -348,15 +353,11 @@ pub(super) fn without_gone_names(
         return Ok(None);
     };
     let new = match payload.get("new") {
-        Some(PyValue::Str(new)) => to_string(new),
+        Some(PyValue::Str(new)) => Some(new),
         _ => None,
     };
-    let is_held = conn
-        .prepare_cached(
-            "SELECT 1 FROM memories, json_each(scopes_json) WHERE value = ?1 UNION ALL \
-             SELECT 1 FROM tombstones, json_each(scopes_json) WHERE value = ?1",
-        )?
-        .exists([new])?;
+    let mut is_held = false;
+    each_held_scope(conn, |scope| is_held |= Some(scope) == new)?;
     if is_held {
         return Ok(None);
     }
