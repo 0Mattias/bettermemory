@@ -1887,10 +1887,11 @@ def test_relative_citation_regex_rejects_prose_and_urls() -> None:
     """The conservative shape rules: acronym pairs, abbreviations,
     version strings, and URL tokens must not become anchors — a URL
     anchoring a memory would re-open the exact false-positive class the
-    policy exists to close."""
+    policy exists to close. A bare address that ends in a file name does
+    match; no commit touches it, and `_is_checkable_citation` refuses it."""
     noise = (
         "CI/CD and TCP/IP pipelines, e.g. the U.S. case, i.e. at 3.16.0 "
-        "or v3.16.0rc1, docs.python.org/3/library/re.html and "
+        "or v3.16.0rc1, docs.python.org/3/library and "
         "pypi.org/simple/pkg routes"
     )
     assert [m.group(1) for m in _RELATIVE_CITATION_RE.finditer(noise)] == []

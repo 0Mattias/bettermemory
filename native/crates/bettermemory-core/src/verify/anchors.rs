@@ -24,21 +24,28 @@ use crate::verify_candidates::MAX_ANCHOR_CITATIONS;
 /// `_RELATIVE_CITATION_RE`'s pattern text, as the reference compiles it
 /// (no flags).
 pub const RELATIVE_CITATION_PATTERN: &str = concat!(
-    r"(?<![\w/~.\\-])",
-    r"((?:[A-Za-z_.][\w.\-]{0,63}/){0,12}",
-    r"[A-Za-z_.][\w.\-]{0,63}\.[A-Za-z][A-Za-z0-9_]{1,7})",
-    r"(?![\w/]|\.\w)"
+    r"(?<![\w/~.\\\-\])])((?![+$@\-])(?:",
+    r"(?=[\w.+$@\-\[(])[\w.+$@\-]{0,64}",
+    r"(?:(?:\[{1,2}[\w.\-]{1,40}\]{1,2}|\([\w.\-]{1,40}\))[\w.+$@\-]{0,64}){0,2}",
+    r"/){1,12}",
+    r"(?=[\w.+$@\-\[(])[\w.+$@\-]{0,64}",
+    r"(?:(?:\[{1,2}[\w.\-]{1,40}\]{1,2}|\([\w.\-]{1,40}\))[\w.+$@\-]{0,64}){0,2}",
+    r"\.[A-Za-z][A-Za-z0-9_]{0,9}|[\w.][\w.\-]{0,63}\.[A-Za-z][A-Za-z0-9_]{1,9}|[\w][\w\-]{1,63}\.[cChHmrRdsS])(?![\w/]|\.\w)"
 );
 
 /// `_CITED_FILE_RE`'s pattern text, as the reference compiles it (no
 /// flags).
 pub const CITED_FILE_PATTERN: &str = concat!(
-    r"(?<![\w/~.\\-])",
-    r"((?:[A-Za-z_.][\w.\-]{0,63}/){0,12}",
-    r"(?:[A-Za-z_.][\w.\-]{0,63}\.[A-Za-z][A-Za-z0-9_]{1,7}",
-    r"|(?:GNUm|M|m)akefile",
-    r"|(?:Docker|Container|Just|just|Jenkins|Vagrant|Proc|Gem|Rake|Brew|Caddy)file))",
-    r"(?![\w/]|\.\w)"
+    r"(?<![\w/~.\\\-\])])((?![+$@\-])(?:",
+    r"(?=[\w.+$@\-\[(])[\w.+$@\-]{0,64}",
+    r"(?:(?:\[{1,2}[\w.\-]{1,40}\]{1,2}|\([\w.\-]{1,40}\))[\w.+$@\-]{0,64}){0,2}",
+    r"/){1,12}",
+    r"(?=[\w.+$@\-\[(])[\w.+$@\-]{0,64}",
+    r"(?:(?:\[{1,2}[\w.\-]{1,40}\]{1,2}|\([\w.\-]{1,40}\))[\w.+$@\-]{0,64}){0,2}",
+    r"\.[A-Za-z][A-Za-z0-9_]{0,9}|[\w.][\w.\-]{0,63}\.[A-Za-z][A-Za-z0-9_]{1,9}|[\w][\w\-]{1,63}\.[cChHmrRdsS]|(?:(?![+$@\-])(?:",
+    r"(?=[\w.+$@\-\[(])[\w.+$@\-]{0,64}",
+    r"(?:(?:\[{1,2}[\w.\-]{1,40}\]{1,2}|\([\w.\-]{1,40}\))[\w.+$@\-]{0,64}){0,2}",
+    r"/){1,12})?(?:(?:GNUm|M|m)akefile|(?:Docker|Container|Just|just|Jenkins|Vagrant|Proc|Gem|Rake|Brew|Caddy)file))(?![\w/]|\.\w)"
 );
 
 /// What stops an answer: what the scan or the compare form raises, what

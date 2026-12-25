@@ -22,6 +22,7 @@ from bettermemory.identity import ENV_HARNESS_SESSION
 from bettermemory.server import build_server
 from bettermemory.session import SessionState
 from bettermemory.store import Store
+from bettermemory.verify_candidates import _RELATIVE_CITATION_RE
 
 from ._mcp import call_tool
 
@@ -362,3 +363,78 @@ def test_a_claim_the_linked_worktree_contradicts_refuses_the_check(
         shop.check(id)
     shop.stand(shop.root)
     assert shop.verdict(id) == FRESH
+
+
+# ---------------------------------------------------------------------------
+# File names the reader did not know (verify-2)
+# ---------------------------------------------------------------------------
+
+_NAMES = (
+    "src/net.c",
+    "src/net.h",
+    "core/plot.R",
+    "migrations/0002_orders.sql",
+    "docs/2fa.md",
+    "docs/übersicht.md",
+    "app/[id]/page.tsx",
+    "app/[...slug]/page.tsx",
+    "app/(auth)/login/page.tsx",
+    "src/routes/+page.svelte",
+    "packages/@acme/ui/index.ts",
+    "app/routes/$slug.tsx",
+    "lib/app/user.ex",
+    "web/index.mjs",
+    "db/schema.graphql",
+)
+
+
+def test_a_cited_file_is_compared_whatever_its_name(shop: Shop) -> None:
+    shop.commit({name: f"one {name}\n" for name in _NAMES})
+    checked = {name: shop.write(f"The rule is written in {name}.") for name in _NAMES}
+    for name, id in checked.items():
+        assert shop.check(id)["verified_paths"] == [name]
+    unchecked = {name: shop.write(f"See `{name}` for it.") for name in _NAMES}
+    shop.commit({name: f"two {name}\n" for name in _NAMES})
+    read = {name: shop.verdict(id) for name, id in checked.items()}
+    assert read == dict.fromkeys(_NAMES, RECOMMENDED)
+    assert {shop.verdict(id) for id in unchecked.values()} == {FRESH}
+    for name in _NAMES:
+        (shop.root / name).unlink()
+    shop.commit(says="gone")
+    read = {name: shop.verdict(id) for name, id in unchecked.items()}
+    assert FRESH not in read.values(), read
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Version 3.16.0 of docs.rs/serde and/or v3.16.0rc1, i.e. U.S. only at 3 p.m.",
+        "A ratio of 1/2.5 beat 9/10.The rest of read/write.access is e.g. open.",
+        "See python.org/3/library/os.html, s3://logs/2024/a.csv and me@example.com.",
+        "Call f(x)/g.py(a)[0] or list[int], then dict[str, int].",
+    ],
+)
+def test_prose_that_looks_like_a_path_asks_for_nothing(shop: Shop, text: str) -> None:
+    shop.commit({"README.md": "shop\n"})
+    never, id = shop.write(f"First: {text}"), shop.checked(f"Second: {text}")
+    shop.commit({"README.md": "the shop\n"})
+    assert (shop.verdict(never), shop.verdict(id)) == (FRESH, FRESH)
+
+
+@pytest.mark.parametrize(
+    ("text", "cited"),
+    [
+        ("[src/a.py](src/a.py)", ["src/a.py", "src/a.py"]),
+        ("(src/a.py) @src/a.py +src/a.py", ["src/a.py"] * 3),
+        (
+            "see src/a.py:12, src/net.c; and main.c.",
+            ["src/a.py", "src/net.c", "main.c"],
+        ),
+        ("-leading.md /opt/x-y/src/cli.ts", []),
+        ("build/Makefile and docker/Dockerfile", []),
+    ],
+)
+def test_a_citation_ends_where_the_sentence_goes_on(
+    text: str, cited: list[str]
+) -> None:
+    assert [m.group(1) for m in _RELATIVE_CITATION_RE.finditer(text)] == cited
