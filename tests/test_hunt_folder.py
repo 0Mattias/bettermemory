@@ -335,6 +335,8 @@ def test_an_unchanged_folder_is_still_answered_from_the_kept_capture(
     monkeypatch.setattr(location, "_capture_uncached", counted)
     lab.view(a)
     assert read == []
+
+
 # ---------------------------------------------------------------------------
 # A merge undone gives back what was written meanwhile
 # ---------------------------------------------------------------------------
