@@ -71,6 +71,7 @@ import json
 import logging
 import os
 import sys
+import time
 import unicodedata
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, fields, is_dataclass
@@ -1312,6 +1313,45 @@ def add_subparser(
     return parser
 
 
+def changed_since(started: object) -> Path | None:
+    """The settings file written after a daemon started at ``started`` (its
+    state file's timestamp), or None. A daemon reads the files once, at its
+    start (docs/operations.md), so it still uses what they held then."""
+    from .daemon_cmd import uptime_seconds
+
+    uptime = uptime_seconds(started)
+    if uptime is None:
+        return None
+    for file in read_files():
+        if isinstance(file.path, Path):
+            with contextlib.suppress(OSError):
+                if time.time() - file.path.stat().st_mtime < uptime:
+                    return file.path
+    return None
+
+
+def _running_daemon_note() -> str:
+    """The line `show` and `check` end on, on stderr, where a daemon of this
+    store started before the file it is asked about was written; empty
+    otherwise."""
+    from .. import _daemon_client as _dc
+
+    with contextlib.suppress(OSError, ValueError, RuntimeError):
+        store_path = _load().resolved_directory() / _config.STORE_FILENAME
+        state = _dc.read_state_file(
+            _dc.state_file_for(_dc.resolve_state_dir(), store_path)
+        )
+        if state is not None and _dc.pid_alive(int(state["pid"])):
+            path = changed_since(state.get("started"))
+            if path is not None:
+                return (
+                    f"\nThe running daemon started before {path} was last written "
+                    "and still uses the earlier settings: run `bettermemory down`; "
+                    "the next session starts one that reads it.\n"
+                )
+    return ""
+
+
 def _run_path(args: argparse.Namespace) -> None:
     report = path_report()
     _emit(report, render_path(report), as_json=args.json)
@@ -1333,12 +1373,16 @@ def _run_show(args: argparse.Namespace) -> None:
             )
         raise SystemExit(EXIT_ERROR) from None
     _emit(report, render_show(report), as_json=args.json)
+    if not args.json:
+        sys.stderr.write(_terminal_safe(_running_daemon_note()))
     raise SystemExit(EXIT_OK)
 
 
 def _run_check(args: argparse.Namespace) -> None:
     report = check_report()
     _emit(report, render_check(report), as_json=args.json)
+    if not args.json:
+        sys.stderr.write(_terminal_safe(_running_daemon_note()))
     raise SystemExit(report["exit_code"])
 
 

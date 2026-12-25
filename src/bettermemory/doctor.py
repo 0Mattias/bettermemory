@@ -906,6 +906,18 @@ def check_daemon(ctx: _Context) -> Check:
     details["daemon_version"] = theirs
     details["cli_version"] = mine
     if theirs == mine:
+        from .cli.config_cmd import changed_since
+
+        written = changed_since(state.get("started"))
+        if written is not None:
+            return Check(
+                "daemon",
+                WARN,
+                f"running: pid {pid}, port {port}, version {theirs}, started before "
+                f"{written} was last written, so it uses the earlier settings",
+                "`bettermemory down`; the next session starts a daemon that reads it",
+                details,
+            )
         return Check(
             "daemon",
             OK,

@@ -5,16 +5,19 @@ not there just now stays that link."""
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import shlex
 import shutil
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 
 from bettermemory import config, doctor, init
+from bettermemory import _daemon_client as client
 from bettermemory import key_lifecycle as lifecycle
 from bettermemory._daemon_client import resolved_store_path
 from bettermemory.cli import config_cmd
@@ -416,3 +419,37 @@ def test_init_changes_nothing_else_in_a_clients_file(
     target.write_text('{"a": "\\ud83d é", "mcpServers": {}}', encoding="utf-8")
     run(None, str(target))
     assert json.loads(target.read_text(encoding="utf-8"))["a"] == "\ud83d é"
+
+
+def test_a_settings_file_newer_than_the_daemon_is_said(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`config show` gave a value as the user's while the daemon that serves
+    every session still used the one from its start."""
+    path = tmp_path / "config.toml"
+    path.write_text("[behavior]\nsession_brief = false\n", encoding="utf-8")
+    monkeypatch.setattr(config, "default_config_path", lambda: path)
+    monkeypatch.setenv(config.ENV_DIR_OVERRIDE, str(tmp_path / "store"))
+    store_file = (tmp_path / "store" / STORE_FILENAME).resolve()
+
+    def shown(started: float) -> str:
+        stamp = datetime.fromtimestamp(started, timezone.utc).isoformat()
+        client.write_state(
+            client.resolve_state_dir(),
+            {
+                "pid": os.getpid(),
+                "port": 7397,
+                "token": "t",
+                "version": "9",
+                "store": str(store_file),
+                "started": stamp.replace("+00:00", "Z"),
+            },
+        )
+        with pytest.raises(SystemExit):
+            config_cmd._run_show(argparse.Namespace(json=False))
+        return capsys.readouterr().err
+
+    written = path.stat().st_mtime
+    os.utime(path, (written - 600, written - 600))
+    assert "run `bettermemory down`" in shown(written - 1200)
+    assert shown(written - 60) == ""
