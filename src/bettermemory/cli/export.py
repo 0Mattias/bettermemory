@@ -88,8 +88,9 @@ def add_subparser(
             "episodes under episodes/<session>/, byte for byte what v8 wrote. "
             "DIR must be absent, empty, or a mirror this command made before; "
             "inside a mirror, unchanged files are left alone and files the "
-            "store no longer holds are removed. Not combined with the JSON "
-            "export's flags."
+            "store no longer holds are removed. A mirror that holds a file "
+            "added or changed by anything else, or that version 8 uses as its "
+            "store, is refused. Not combined with the JSON export's flags."
         ),
     )
     parser.add_argument(

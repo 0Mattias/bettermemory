@@ -148,6 +148,9 @@ bettermemory export --mirror ~/memory-for-8
 bettermemory config path
 ```
 
+If you go back a second time, name a new folder. The first one holds what
+version 8 saved, and the command won't write over it.
+
 **2. If you put the old files away,** move them back:
 
 ```sh
