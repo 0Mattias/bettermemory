@@ -1,7 +1,7 @@
 //! Unit 4 of `verify_candidates.py`: the claim keys (`_claim_key`,
 //! `_ClaimKeys`) and the reads of the home directory and the disk
 //! (`_is_under_home`, `_home_ignores_case`, `_is_multi_segment_routelike`,
-//! `_path_exists`), on POSIX.
+//! `_path_exists`, `_unread`), on POSIX.
 //!
 //! The file system is an argument ([`Fs`]), and so is the home as unit 3
 //! takes it: `home` is what `~` expands to (`$HOME`, else the running
@@ -31,8 +31,10 @@ use std::collections::HashMap;
 
 use super::scan::{expanded_path, UserHome, UserLookup};
 use super::validate::{fold_altsep, is_lower, refused_spelling};
+use crate::disk_answers::{NOT_READABLE, NO_ANSWER};
 use crate::fsdata::{samestat, Fs, Kind, PyErr};
 use crate::gitfile_rule::follow::fsencode;
+use crate::gitfile_rule::probe::path_gone;
 use crate::gitsystem::record::surrogateescape;
 use crate::unicode::{self, is_case_ignorable, is_cased};
 
@@ -102,6 +104,11 @@ fn expanduser(
         .map_or(0, |k| k + 1);
     let out = cat(&[&userhome[..end], &path[i..]]);
     Ok(if out.is_empty() { vec![SLASH] } else { out })
+}
+
+/// `disk_answers.answers(path)`; a path that does not encode names nothing.
+fn answers<F: Fs + ?Sized>(fs: &F, path: &[u32]) -> bool {
+    encode(path).is_none_or(|b| fs.answers(&b))
 }
 
 /// `os.path.islink`: `lstat` says link; any error is False.
@@ -248,6 +255,9 @@ pub fn claim_key<F: Fs + ?Sized>(
     if expanded.first() != Some(&SLASH) {
         return Ok(expanded);
     }
+    if !answers(fs, &expanded) {
+        return Ok(expanded);
+    }
     Ok(realpath(fs, &expanded).unwrap_or(expanded))
 }
 
@@ -340,6 +350,9 @@ impl ClaimKeys {
         }
         let expanded = expanduser(path, home, lookup)?;
         if expanded.first() != Some(&SLASH) {
+            return Ok(expanded);
+        }
+        if !answers(fs, &expanded) {
             return Ok(expanded);
         }
         self.resolve(fs, &expanded)
@@ -532,33 +545,59 @@ pub fn is_multi_segment_routelike<F: Fs + ?Sized>(
     Ok(!isdir(fs, &expanduser(parent, home, lookup)?))
 }
 
-/// `_path_exists(candidate)`: `Path(candidate).expanduser().exists()`,
-/// links followed. False on any OSError and on a `ValueError` (a path
-/// that does not encode, or a `~user` name `getpwnam` refuses) and on
-/// `Path.expanduser`'s `RuntimeError` (a home nobody knows). An empty
-/// candidate is `Path("")`, which is `.`.
+/// `str(Path(candidate).expanduser())` as `_path_exists` and `_unread` ask
+/// the disk for it: None where nothing can be there (a home nobody knows, a
+/// name `getpwnam` refuses, a text that does not encode).
+fn asked(
+    candidate: &[u32],
+    home: Option<&[u32]>,
+    lookup: &mut UserLookup<'_>,
+) -> Result<Option<Vec<u8>>, Raised> {
+    if candidate.is_empty() {
+        return Ok(Some(vec![b'.']));
+    }
+    let mut refused = false;
+    let mut spy = |name: &[u32]| {
+        let answer = lookup(name);
+        refused |= answer == UserHome::Refused;
+        answer
+    };
+    if cfg!(not(unix)) {
+        return Err(Raised::NotPorted);
+    }
+    let spelled = expanded_path(candidate, home, &mut spy);
+    Ok(spelled.ok().filter(|_| !refused).and_then(|s| encode(&s)))
+}
+
+/// `_path_exists(candidate)`: `Path(candidate).expanduser()` found, links
+/// followed. False says no more than that nothing was found ([`unread`]).
+/// An empty candidate is `Path("")`, which is `.`.
 pub fn path_exists<F: Fs + ?Sized>(
     fs: &F,
     candidate: &[u32],
     home: Option<&[u32]>,
     lookup: &mut UserLookup<'_>,
 ) -> Result<bool, Raised> {
-    let spelled = if candidate.is_empty() {
-        vec![DOT]
-    } else {
-        let mut refused = false;
-        let mut spy = |name: &[u32]| {
-            let answer = lookup(name);
-            refused |= answer == UserHome::Refused;
-            answer
-        };
-        if cfg!(not(unix)) {
-            return Err(Raised::NotPorted);
-        }
-        match expanded_path(candidate, home, &mut spy) {
-            Ok(s) if !refused => s,
-            _ => return Ok(false),
-        }
+    let path = asked(candidate, home, lookup)?;
+    Ok(path.is_some_and(|b| fs.answers(&b) && fs.stat(&b).is_ok()))
+}
+
+/// `_unread(candidate)`: why nobody can tell whether a path that was not
+/// found is there, or None when it is gone.
+pub fn unread<F: Fs + ?Sized>(
+    fs: &F,
+    candidate: &[u32],
+    home: Option<&[u32]>,
+    lookup: &mut UserLookup<'_>,
+) -> Result<Option<&'static str>, Raised> {
+    let Some(path) = asked(candidate, home, lookup)? else {
+        return Ok(None);
     };
-    Ok(encode(&spelled).is_some_and(|b| fs.stat(&b).is_ok()))
+    if !fs.answers(&path) {
+        return Ok(Some(NO_ANSWER));
+    }
+    Ok(match fs.stat(&path) {
+        Err(e) if !path_gone(e.into()) => Some(NOT_READABLE),
+        _ => None,
+    })
 }

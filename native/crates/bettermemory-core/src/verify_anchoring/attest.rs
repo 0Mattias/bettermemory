@@ -41,11 +41,12 @@ pub trait AnchorView {
 }
 
 /// The module functions the write gate calls: `_normalize_for_compare`,
-/// `_path_exists` and `_absent_by_sparsity`.
+/// `_path_exists`, `_absent_by_sparsity` and `_unread`.
 pub struct Reads<'a> {
     pub normalize_for_compare: &'a dyn Fn(&[u32]) -> PyStr,
     pub path_exists: &'a dyn Fn(&[u32]) -> bool,
     pub absent_by_sparsity: &'a mut dyn FnMut(&[u32]) -> bool,
+    pub unread: &'a dyn Fn(&[u32]) -> Option<&'static str>,
 }
 
 fn flavour_of(host: &dyn Host) -> Flavour {
@@ -174,9 +175,11 @@ impl<F: Fs + ?Sized> RealFs for FlavouredFs<'_, F> {
         realpath(self.fs, self.flavour, path, cwd)
     }
 
-    /// `os.path.isdir`: `os.stat` follows links; any error is False.
+    /// `answers` and `os.path.isdir`: `os.stat` follows links; any error is
+    /// False.
     fn isdir(&self, path: &[u8]) -> bool {
-        matches!(self.fs.stat(path), Ok(st) if st.kind == Kind::Directory)
+        self.fs.answers(path)
+            && matches!(self.fs.stat(path), Ok(st) if st.kind == Kind::Directory)
     }
 
     fn flavour(&self) -> Flavour {
@@ -311,7 +314,8 @@ pub fn unverifiable_attestations(
             continue;
         };
         let Some(resolved) = resolved else { continue };
-        if !(reads.path_exists)(&(reads.normalize_for_compare)(&resolved)) {
+        let path = (reads.normalize_for_compare)(&resolved);
+        if !(reads.path_exists)(&path) && !(stored && (reads.unread)(&path).is_some()) {
             bad.push(resolved);
         }
     }
@@ -358,6 +362,9 @@ pub fn unverifiable_at(
             (joined, refuses)
         };
         if (reads.path_exists)(&(reads.normalize_for_compare)(&target)) {
+            continue;
+        }
+        if stored && (reads.unread)(&(reads.normalize_for_compare)(&target)).is_some() {
             continue;
         }
         if refuses && !(reads.absent_by_sparsity)(&target) {

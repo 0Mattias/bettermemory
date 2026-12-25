@@ -40,6 +40,7 @@ from .attestation_paths import (
 from . import _caches, gitconfig, gitfile_rule
 from .commit_anchors import expected_home, relative_under
 from ._paths import inside
+from .disk_answers import answers
 from .githead import GitDir, Stamp, head_sha, head_unborn, locate, stamp
 from .gitobjects import ObjectReader, read_regular
 from .path_history import in_past_head
@@ -60,6 +61,7 @@ from .verify_candidates import (
     _normalize_for_compare,
     _path_exists,
     _refused_spelling,
+    _unread,
 )
 
 if TYPE_CHECKING:
@@ -187,9 +189,10 @@ class PathDriftReport:
     a stand-in checkout (the rule of the stand-in), an attested claim of a
     project with no live view here (``no_live_checkout``, or the
     translation's ``unanchored``), a path a sparse checkout leaves out of
-    its working tree (``sparse_checkout``). An unconfirmed path is never in
-    `missing` and never in `claim_anchored_missing`, so it moves no
-    verdict. `present_but_attested_absent` holds the paths attested absent
+    its working tree (``sparse_checkout``), and one the disk would not say
+    is there or gone (`disk_answers`: ``not_readable``, ``no_answer``). An
+    unconfirmed path is never in `missing` and never in
+    `claim_anchored_missing`, so it moves no verdict. `present_but_attested_absent` holds the paths attested absent
     that are present in the checkout they were attested in.
 
     `failed` names the error that ended the read, None for one that ran
@@ -278,15 +281,17 @@ class PathDriftReport:
             "claim_anchored_missing": list(self.claim_anchored_missing),
         }
         if self.anchor is not None:
-            # Only a report read through a `ClaimAnchor` carries these, so
-            # a report read at a recorded root serialises as it did.
             out["anchor"] = self.anchor
+        if self.anchor is not None or self.unconfirmed:
+            # A report read at a recorded root has them only when the disk
+            # would not say, and serialises as it did otherwise.
             out["unconfirmed"] = [
                 {"path": path, "reason": reason}
                 for path, reason in zip(
                     self.unconfirmed, self.unconfirmed_reasons, strict=True
                 )
             ]
+        if self.anchor is not None:
             out["present_but_attested_absent"] = list(self.present_but_attested_absent)
         if self.failed is not None:
             out["failed"] = self.failed
@@ -324,11 +329,6 @@ UNANCHORED = "unanchored"
 #: index entry, or a sparse directory entry above it, carries the
 #: skip-worktree bit, or whose index cannot be read (E18 c).
 SPARSE_CHECKOUT = "sparse_checkout"
-
-#: The reason a path only the body cites reads unconfirmed where this process
-#: may not look (`/root`, a key folder, one macOS guards): the refusal says
-#: nothing of whether the file is there.
-NOT_READABLE = "not_readable"
 
 #: The rule of a cited commit no live store here holds (design 3.6).
 UNCONFIRMED_COMMIT = "unconfirmed"
@@ -940,9 +940,12 @@ def _absent_by_sparsity(path: str) -> bool:
     bit. A tracked path the sparse patterns keep carries no bit, so one
     deleted from the disk reads missing, as ``git status`` reads it
     deleted; a path the index does not hold reads missing too. Read from
-    the repository's files: the ``core.sparseCheckout`` switch, then the
-    index (`_skip_index`, parsed once per stamp of the index, across
-    requests, not once per path), and no git process and no object.
+    the repository's index (`_skip_index`, parsed once per stamp of the
+    index, across requests, not once per path), with no git process and no
+    object. The bit says it all: git keeps to it whatever
+    ``core.sparseCheckout`` says and wherever that is set, and a file marked
+    by hand (``git update-index --skip-worktree``) is not deleted for git
+    either.
 
     Where a sparse checkout's index cannot be read exactly (a split index,
     an object format or a layout this does not know, a failed read, no
@@ -957,14 +960,11 @@ def _absent_by_sparsity(path: str) -> bool:
     in the working tree is read by `_parts_below`, on resolved paths in
     this platform's case."""
     place = _nearest_checkout(path)
-    if place is None or not _sparse_enabled(place[0]):
+    parts = None if place is None else _place_below(place)
+    if place is None or not parts:
         return False
-    found = place[0]
-    parts = _place_below(place)
-    if not parts:
-        return False
-    index = _skip_index(found)
-    return index is None or index.skips(parts)
+    index = _skip_index(place[0])
+    return _sparse_enabled(place[0]) if index is None else index.skips(parts)
 
 
 def _nearest_checkout(path: str) -> tuple[GitDir, str, list[str]] | None:
@@ -1138,11 +1138,9 @@ def detect_path_drift(
     """Extract path-shaped tokens from `body` and check them on disk.
 
     Returns an empty report when the body is empty, contains no path
-    candidates, or every candidate failed validation. Existence checks
-    swallow OSError (permission denied, ELOOP, etc.) and treat them as
-    "missing" — the caller should treat a `missing` entry as "the path
-    couldn't be confirmed", not as "definitely deleted". The semantic
-    difference doesn't matter for the staleness signal.
+    candidates, or every candidate failed validation. A `missing` entry is
+    one the disk said is not there; one it would not say so of is
+    `unconfirmed` (`disk_answers`).
 
     Order in `checked` and `missing` is deterministic: backtick-wrapped
     paths come first (in body order), then bare paths from the
@@ -1289,6 +1287,8 @@ def _detect_unanchored(
     verified: list[str] = []
     expected_absent: list[str] = []
     dropped_as_route: list[str] = []
+    # What the disk would not say is there or gone, with why.
+    unread: dict[str, str] = {}
     # The claims read so far, by `_claim_key`: two spellings of one file
     # (through a link, or the scan's lexical dedup missing an alias) are
     # one claim and land once. Every pass below dedupes against this one
@@ -1311,6 +1311,7 @@ def _detect_unanchored(
         dropped_as_route=dropped_as_route,
         seen=seen,
         keys=keys,
+        unread=unread,
     )
 
     _check_anchored_attestations(
@@ -1324,6 +1325,7 @@ def _detect_unanchored(
         expected_absent=expected_absent,
         seen=seen,
         keys=keys,
+        unread=unread,
     )
     # Attestations FIRST, citations second: an attested path is the
     # caller's reviewed claim and carries the `verified` /
@@ -1340,6 +1342,7 @@ def _detect_unanchored(
             claim_anchored=claim_anchored,
             seen=seen,
             keys=keys,
+            unread=unread,
         )
     return PathDriftReport(
         checked=tuple(checked),
@@ -1348,6 +1351,8 @@ def _detect_unanchored(
         expected_absent=tuple(expected_absent),
         dropped_as_route=tuple(dropped_as_route),
         claim_anchored_missing=tuple(claim_anchored),
+        unconfirmed=tuple(unread),
+        unconfirmed_reasons=tuple(unread.values()),
     )
 
 
@@ -1466,17 +1471,17 @@ def _detect_anchored(
                 continue
             if drop_if_missing:
                 continue
-            if _is_multi_segment_routelike(target):
+            if _unread(target) is None and _is_multi_segment_routelike(target):
                 out.dropped_as_route.append(path)
                 continue
         if not out.first(target):
             continue
         if not exists:
-            if norm in absent_set:
+            if (why := _unread(target)) is not None:
+                out.unconfirm(target, why)
+            elif norm in absent_set:
                 out.checked.append(target)
                 out.expected_absent.append(target)
-            elif norm not in verified_set and _refused(target):
-                out.unconfirm(target, NOT_READABLE)
             else:
                 out.miss(
                     target,
@@ -1571,6 +1576,8 @@ def _read_attestations(
                 out.present_absent.append(target)
             else:
                 out.unconfirm(target, rule)
+        elif (why := _unread(target)) is not None:
+            out.unconfirm(target, why)
         elif is_absent:
             out.checked.append(target)
             out.expected_absent.append(target)
@@ -1645,6 +1652,10 @@ def _read_citations(anchor: ClaimAnchor, body: str, out: _AnchoredRead) -> None:
             if not alone:
                 out.checked.append(resolved)
             continue
+        if (why := _unread(resolved)) is not None:
+            if not alone:
+                out.unconfirm(resolved, why)
+            continue
         if not (_name_once_here if alone else _once_here)(resolved):
             continue
         out.miss(resolved, convicting=anchor.convicting, reason=anchor.rule, claim=True)
@@ -1662,6 +1673,7 @@ def _check_anchored_attestations(
     expected_absent: list[str],
     seen: set[str],
     keys: Callable[[str], str],
+    unread: dict[str, str],
 ) -> None:
     """Existence-check the attestations anchored to the memory's worktree:
     relative spellings, plus absolute ones that resolve inside it.
@@ -1762,8 +1774,12 @@ def _check_anchored_attestations(
         if norm in seen:
             continue
         seen.add(norm)
+        exists = _path_exists(resolved)
+        if not exists and (why := _unread(resolved)) is not None:
+            unread[resolved] = why
+            continue
         checked.append(resolved)
-        if _path_exists(resolved):
+        if exists:
             if norm not in absent_set:
                 verified.append(resolved)
         elif norm in absent_set:
@@ -1771,18 +1787,6 @@ def _check_anchored_attestations(
         else:
             missing.append(resolved)
             claim_anchored.append(resolved)
-
-
-def _refused(path: str) -> bool:
-    """Whether the system refused this process a look at `path`, so that its
-    absence is not known. Asked only of a path `_path_exists` did not find."""
-    try:
-        os.stat(os.path.expanduser(path))
-    except PermissionError:
-        return True
-    except (OSError, ValueError):
-        return False
-    return False
 
 
 def _join_under(root: str | Path, rel: str) -> str | None:
@@ -1852,8 +1856,7 @@ def _worktree_root_is_live(worktree_root: str | Path) -> bool:
 
     So the fail-open is scoped exactly to the thing the reversal is about:
     the ROOT's own liveness, checked once per call. Everything below the
-    root keeps the original bias — an unstattable file under a live
-    worktree still folds to `missing` via `_path_exists`.
+    root is asked by itself (`_path_exists`, `_unread`).
 
     `os.path.isdir` rather than `Path.is_dir()`: it swallows OSError and
     ValueError internally and keeps this independent of the module-level
@@ -1861,7 +1864,8 @@ def _worktree_root_is_live(worktree_root: str | Path) -> bool:
     stat-failure path (same reasoning as `_is_multi_segment_routelike`).
     """
     try:
-        return os.path.isdir(os.path.expanduser(str(worktree_root)))
+        root = os.path.expanduser(str(worktree_root))
+        return answers(root) and os.path.isdir(root)
     except (OSError, ValueError):
         return False
 
@@ -1920,6 +1924,7 @@ def _check_anchored_citations(
     claim_anchored: list[str],
     seen: set[str],
     keys: Callable[[str], str],
+    unread: dict[str, str],
 ) -> None:
     """Existence-check RELATIVE citations in body prose against `root`.
 
@@ -1983,6 +1988,10 @@ def _check_anchored_citations(
         if _path_exists(resolved):
             if not alone:
                 checked.append(resolved)
+            continue
+        if (why := _unread(resolved)) is not None:
+            if not alone:
+                unread[resolved] = why
             continue
         if not (_name_once_here if alone else _once_here)(resolved):
             continue
@@ -2110,7 +2119,8 @@ def unverifiable_attestations(
             # — and the placeholder branch above is what keeps that
             # exemption from becoming a way to launder a bogus attestation.
             continue
-        if not _path_exists(_normalize_for_compare(resolved)):
+        path = _normalize_for_compare(resolved)
+        if not _path_exists(path) and not (stored and _unread(path)):
             bad.append(resolved)
     return bad
 
@@ -2130,8 +2140,9 @@ def _unverifiable_at(
     in the home checkout: an absolute entry is read at the live view of the
     checkout it was recorded under, and only a read that convicts refuses
     it, since a stand-in's absence is no evidence about the home's file.
-    Never a refusal: an entry with no live view to read it at, and a path
-    a sparse checkout leaves out of its working tree."""
+    Never a refusal: an entry with no live view to read it at, a path a
+    sparse checkout leaves out of its working tree, and a stored one the
+    disk will not say is gone."""
     bad: list[str] = []
     for raw in verified_paths:
         spelled = raw if path_mode(verified_paths) != "reference" else raw.strip()
@@ -2164,6 +2175,8 @@ def _unverifiable_at(
                 not stored and anchor.declared_root is not None
             )
         if _path_exists(_normalize_for_compare(target)):
+            continue
+        if stored and _unread(_normalize_for_compare(target)):
             continue
         if refuses and not _absent_by_sparsity(target):
             bad.append(target)

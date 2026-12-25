@@ -55,7 +55,8 @@ impl PathDriftReport {
     }
 
     /// `to_dict`, its keys in the reference's insertion order. The three
-    /// anchored keys follow only when `anchor` is set.
+    /// anchored keys follow only when `anchor` is set, `unconfirmed` also
+    /// where it holds something.
     pub fn to_dict(&self) -> Result<Vec<(&'static str, DictField)>, ZipLengthError> {
         let p = |v: &Vec<String>| DictField::Paths(v.clone());
         let mut out = vec![
@@ -68,6 +69,8 @@ impl PathDriftReport {
         ];
         if let Some(anchor) = &self.anchor {
             out.push(("anchor", DictField::Text(anchor.clone())));
+        }
+        if self.anchor.is_some() || !self.unconfirmed.is_empty() {
             if self.unconfirmed.len() != self.unconfirmed_reasons.len() {
                 return Err(ZipLengthError);
             }
@@ -78,6 +81,8 @@ impl PathDriftReport {
                 .map(|(a, b)| (a.clone(), b.clone()))
                 .collect();
             out.push(("unconfirmed", DictField::Unconfirmed(pairs)));
+        }
+        if self.anchor.is_some() {
             out.push((
                 "present_but_attested_absent",
                 p(&self.present_but_attested_absent),

@@ -144,6 +144,7 @@ def _world(nt: bool, reads: _Reads) -> Iterator[None]:
         scripted(nt),
         mock.patch.object(va, "Path", PureWindowsPath if nt else PurePosixPath),
         mock.patch.object(va, "_path_exists", reads.exists),
+        mock.patch.object(va, "_unread", lambda _path: None),
         mock.patch.object(va, "_absent_by_sparsity", reads.sparse),
         mock.patch.object(va, "_once_here", reads.tracked),
         mock.patch.object(va, "_name_once_here", reads.named),

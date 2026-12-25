@@ -4,8 +4,8 @@
 //! The pass sorts each candidate into the buckets it is handed. What it
 //! reads from the machine and from unbuilt units reaches it as closures:
 //! `exists` is `verify_candidates._path_exists`, `routelike` is
-//! `verify_candidates._is_multi_segment_routelike` and `keys` the claim
-//! key function. They are called in the reference's order.
+//! `verify_candidates._is_multi_segment_routelike`, `unread` is
+//! `verify_candidates._unread` and `keys` the claim key function. They are called in the reference's order.
 
 use std::collections::HashSet;
 
@@ -19,6 +19,8 @@ pub struct Buckets {
     pub expected_absent: Vec<String>,
     pub dropped_as_route: Vec<String>,
     pub seen: HashSet<String>,
+    /// `unread`: what the disk would not say is there or gone, with why.
+    pub unread: Vec<(String, &'static str)>,
 }
 
 /// `path.split(" ", 1)[0]`: the text before the first U+0020.
@@ -39,6 +41,7 @@ pub fn check_body_candidates(
     exists: &mut dyn FnMut(&str) -> bool,
     routelike: &mut dyn FnMut(&str) -> bool,
     keys: &mut dyn FnMut(&str) -> String,
+    unread: &mut dyn FnMut(&str) -> Option<&'static str>,
 ) {
     for (path, drop_if_missing, bare_spaced) in candidates {
         let found = exists(path);
@@ -60,7 +63,7 @@ pub fn check_body_candidates(
             if *drop_if_missing {
                 continue;
             }
-            if routelike(path) {
+            if unread(path).is_none() && routelike(path) {
                 b.dropped_as_route.push(path.clone());
                 continue;
             }
@@ -69,6 +72,12 @@ pub fn check_body_candidates(
             continue;
         }
         b.seen.insert(norm.clone());
+        if !found {
+            if let Some(why) = unread(path) {
+                b.unread.push((path.clone(), why));
+                continue;
+            }
+        }
         b.checked.push(path.clone());
         if !found {
             if absent_set.contains(&norm) {

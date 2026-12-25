@@ -22,7 +22,6 @@ import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
 
 import pytest
 
@@ -1025,37 +1024,29 @@ def test_backtick_takes_precedence_over_bare(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_oserror_during_exists_treated_as_missing(tmp_path: Path) -> None:
-    """If `Path.exists()` raises (permission denied, ELOOP), we don't crash.
+def test_a_look_the_system_refuses_is_not_a_missing_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A refused look says nothing of whether the file is there.
 
-    The cited path is built from `tmp_path` rather than a hardcoded
-    `/tmp/...` so its PARENT genuinely exists on every platform. Since
-    3.25.2 an extensionless leading-slash candidate whose parent is
-    absent reads as an application route
-    (`_is_multi_segment_routelike`), and `/tmp` does not exist on
-    Windows — the old fixture passed on POSIX and silently changed what
-    this test exercised on the windows-latest leg.
-    """
+    The cited path is built from `tmp_path`, so its folder is there on every
+    platform and the path does not read as an application route."""
     target = tmp_path / "some-real-looking-path"
-    body = f"See `{target}` for the thing."
-    raised: list[bool] = []
+    real = os.stat
 
-    class _Boom:
-        def expanduser(self) -> _Boom:
-            return self
-
-        def exists(self) -> bool:
-            raised.append(True)
+    def refuse(path: Any, *args: Any, **more: Any) -> os.stat_result:
+        if str(path) == str(target):
             raise PermissionError("nope")
+        return real(path, *args, **more)
 
-    with patch("bettermemory.verify_candidates.Path", lambda _x: _Boom()):
-        report = detect_path_drift(body)
-    # The patch reached the existence check: `_path_exists` reads
-    # `verify_candidates.Path`, and the target is absent unpatched too.
-    assert raised, "the patched Path never reached _path_exists"
-    # The candidate was checked; PermissionError -> missing bucket.
-    assert str(target) in report.checked
-    assert str(target) in report.missing
+    monkeypatch.setattr(os, "stat", refuse)
+    report = detect_path_drift(f"See `{target}` for the thing.")
+    assert report.missing == ()
+    assert report.unconfirmed == (str(target),)
+    assert report.unconfirmed_reasons == ("not_readable",)
+    assert report.to_dict()["unconfirmed"] == [
+        {"path": str(target), "reason": "not_readable"}
+    ]
 
 
 # ---------------------------------------------------------------------------

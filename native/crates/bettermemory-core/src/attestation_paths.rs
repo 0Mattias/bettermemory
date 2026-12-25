@@ -19,7 +19,8 @@ use crate::gitfile_rule::hostpath::text::{join, normcase, normpath};
 use crate::pyvalue::PyStr;
 use crate::unicode;
 use crate::verify_candidates::validate::{
-    escapes_root, is_placeholder_path, normalize_candidate, refused_spelling, trim_candidate,
+    escapes_root, is_placeholder_path, normalize_candidate, normalize_named, refused_spelling,
+    trim_candidate,
 };
 use crate::verify_candidates::MAX_PATH_LENGTH;
 
@@ -254,7 +255,12 @@ pub fn interpret_path(
             }
         }
     }
-    reference_path(raw)
+    let found = reference_path(raw)?;
+    if found.is_none() && mode == Mode::Auto && literal.is_some() {
+        // `notes/todo list`, named as a path, is no command line.
+        return read_reference(raw, normalize_named);
+    }
+    Ok(found)
 }
 
 /// `_may_be_literal(path)`: `os.lstat` answered, or raised anything but
@@ -331,12 +337,20 @@ fn strip(text: &[u32]) -> &[u32] {
 
 /// `reference_path(raw)`.
 pub fn reference_path(raw: &[u32]) -> Result<Option<PyStr>, Raised> {
+    read_reference(raw, normalize_candidate)
+}
+
+/// `reference_path(raw, named=)`, `normalize` the validator it reads with.
+fn read_reference(
+    raw: &[u32],
+    normalize: fn(&[u32]) -> Option<PyStr>,
+) -> Result<Option<PyStr>, Raised> {
     let spelled = strip(raw);
     if spelled.is_empty() {
         return Ok(None);
     }
     if absolute_spelling(spelled) {
-        return Ok(normalize_candidate(spelled));
+        return Ok(normalize(spelled));
     }
     if escapes_root(spelled) {
         return Ok(None);
@@ -344,7 +358,7 @@ pub fn reference_path(raw: &[u32]) -> Result<Option<PyStr>, Raised> {
     let prefix = cps(&format!("{REFERENCE_ROOT}/"));
     let mut joined = prefix.clone();
     joined.extend_from_slice(spelled);
-    Ok(normalize_candidate(&joined)
+    Ok(normalize(&joined)
         .filter(|j| j.starts_with(&prefix))
         .map(|j| j[prefix.len()..].to_vec()))
 }

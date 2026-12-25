@@ -196,12 +196,11 @@ fn convicting_needs_a_root_and_declared_root_a_rule() {
 }
 
 #[test]
-fn the_report_zip_is_strict_and_only_anchored() {
-    let mut r = PathDriftReport {
-        unconfirmed: vec!["/z".into()],
-        ..PathDriftReport::default()
-    };
-    assert_eq!(r.to_dict().expect("no anchor").len(), 6);
+fn the_report_zip_is_strict() {
+    let mut r = PathDriftReport::default();
+    assert_eq!(r.to_dict().expect("nothing unconfirmed").len(), 6);
+    r.unconfirmed = vec!["/z".into()];
+    assert_eq!(r.to_dict(), Err(ZipLengthError));
     r.anchor = Some(String::new());
     assert_eq!(r.to_dict(), Err(ZipLengthError));
     r.unconfirmed_reasons = vec!["x".into()];

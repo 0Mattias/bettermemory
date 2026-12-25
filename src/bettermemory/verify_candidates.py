@@ -3,12 +3,13 @@
 The per-body caps and citation budgets, the extraction regexes with their
 ReDoS notes, the candidate scan (`_scan_candidates`) and validator
 (`_normalize_candidate`) with the route, home and placeholder rules,
-`_normalize_for_compare`, `_path_exists`, and the body parse memo
+`_normalize_for_compare`, `_path_exists`, `_unread`, and the body parse memo
 (`_CANDIDATES`, `_ANCHORS`, `BODY_PARSE_ENTRIES`) with its registered
 clearer. A test that patches `_scan_candidates`, `BODY_PARSE_ENTRIES` or
 `Path` for the existence check patches this module, where the readers are.
 It lives apart from `verify.py` to keep each module under the package's
-2,000-line bound (ENG-96). It imports nothing from the verify family,
+2,000-line bound (ENG-96). It asks the disk through `disk_answers`, and
+imports nothing from the verify family,
 which imports it; `verify.py` re-exports the names callers import from it.
 """
 
@@ -23,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from . import _caches
+from .disk_answers import GONE, absence, answers
 
 
 # ---------------------------------------------------------------------------
@@ -404,7 +406,8 @@ def _claim_key(path: str) -> str:
     on ``/tmp/x/src/gone.py``, read the same file again and reported it
     ``claim_anchored_missing``, the one path signal that escalates a
     verdict. On Windows a short 8.3 name or another case of a component
-    is the same mismatch, and ``normcase`` folds the case.
+    is the same mismatch, and ``normcase`` folds the case. A path below a
+    disk that does not answer keeps its expanded spelling.
 
     Resolved at read time, never memoised with a body's parse: what a
     link points to is the disk's, not the body's. A spelling this
@@ -421,6 +424,8 @@ def _claim_key(path: str) -> str:
         return os.path.normcase(path)
     expanded = os.path.expanduser(path)
     if not os.path.isabs(expanded):
+        return os.path.normcase(expanded)
+    if not answers(expanded):
         return os.path.normcase(expanded)
     try:
         return os.path.normcase(os.path.realpath(expanded))
@@ -466,6 +471,8 @@ class _ClaimKeys:
             return os.path.normcase(path)
         expanded = os.path.expanduser(path)
         if not os.path.isabs(expanded):
+            return os.path.normcase(expanded)
+        if not answers(expanded):
             return os.path.normcase(expanded)
         try:
             if os.name == "nt":
@@ -852,14 +859,15 @@ def _anchored_candidate(s: str) -> str | None:
     return None
 
 
-def _normalize_candidate(raw: str) -> str | None:
+def _normalize_candidate(raw: str, *, named: bool = False) -> str | None:
     """Trim trailing punctuation and validate. Returns None if the
     candidate doesn't look like a real path.
 
     Validation is intentionally cheap — we don't try to enforce filesystem
     syntax beyond shape. The disk check that follows is the source of truth
     for "does this path exist"; the validator's job is to keep prose like
-    "I/O" or "yes/no" out of the candidate set."""
+    "I/O" or "yes/no" out of the candidate set. `named` says that the caller
+    gave `raw` as a path, so that one like a command line is a path."""
     # Length gate FIRST, before the trailing-trim loops below. Those loops
     # rstrip one char per iteration with a full string copy each time, so a
     # multi-KB adversarial candidate would pay O(n^2) work only to be
@@ -920,7 +928,7 @@ def _normalize_candidate(raw: str) -> str | None:
     if any(ch in s for ch in "*?<>{}"):
         return None
 
-    if _command_shaped(s):
+    if not named and _command_shaped(s):
         return None
 
     return _anchored_candidate(s)
@@ -1286,12 +1294,19 @@ def _is_placeholder_path(s: str) -> bool:
 
 
 def _path_exists(candidate: str) -> bool:
-    """Stat a candidate path. Returns False on any OSError so a weird
-    path on disk (broken symlink loop, permission denied, ENOTDIR) doesn't
-    crash retrieval. False here means "couldn't confirm existence", which
-    folds into the `missing` bucket — semantically correct for a staleness
-    signal."""
+    """Whether something is at a candidate path. False says that nothing was
+    found, which is no more than that until `_unread` was asked: a refused
+    look and a disk that says nothing end here too, and neither ends a
+    search."""
     try:
-        return Path(candidate).expanduser().exists()
+        path = str(Path(candidate).expanduser())
     except (OSError, ValueError, RuntimeError):
         return False
+    return absence(path) is None
+
+
+def _unread(candidate: str) -> str | None:
+    """Why nobody can tell whether `candidate`, which `_path_exists` did not
+    find, is there (`disk_answers.absence`), or None when it is gone."""
+    why = absence(os.path.expanduser(candidate))
+    return None if why == GONE else why

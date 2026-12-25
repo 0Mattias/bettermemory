@@ -332,9 +332,9 @@ fn place_below<F: Fs + ?Sized>(
 /// `_absent_by_sparsity(path)`: whether `path`, absent from the disk, is
 /// one the sparse checkout of its working tree leaves out: the nearest
 /// existing folder at or above it is found, its repository located
-/// (`locate`, walking), the switch read, and the path's components below
-/// the working tree asked of the index; an index not read exactly answers
-/// True. The Windows flavour declines.
+/// (`locate`, walking), and the path's components below the working tree
+/// asked of the index; for one not read exactly the switch answers. The
+/// Windows flavour declines.
 pub fn absent_by_sparsity<F: Fs, A: Answers + ?Sized, R: Records + ?Sized>(
     rule: &Rule<'_, F, A, R>,
     env: &Env,
@@ -349,15 +349,14 @@ pub fn absent_by_sparsity<F: Fs, A: Answers + ?Sized, R: Records + ?Sized>(
     let Some(place) = nearest_checkout(rule, env, expanduser, path) else {
         return Ok(false);
     };
-    if !sparse_enabled(ctx, &place.found.gd) {
-        return Ok(false);
-    }
     let gd = place.found.gd.clone();
     let Some(all) = place_below(ctx, place)?.filter(|p| !p.is_empty()) else {
         return Ok(false);
     };
-    let index = skip_index(rule, &gd, memo)?;
-    Ok(index.is_none_or(|i| i.skips(&all)))
+    Ok(match skip_index(rule, &gd, memo)? {
+        Some(index) => index.skips(&all),
+        None => sparse_enabled(ctx, &gd),
+    })
 }
 
 /// `os.path.islink(path)`: an `lstat` that answers a link; any failure is

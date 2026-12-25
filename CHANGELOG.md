@@ -1646,6 +1646,13 @@ Fixed:
 - A deleted file is noticed in a project that lies below a folder like `work
   in progress` or `code - personal`, too. A full path below a folder such as
   `my app` is no longer read up to the space and called missing.
+- A file is called missing only when the system says that it is not there. A
+  folder you may not open, a drive that is not connected and a sparse checkout
+  set up in an included git config no longer count as that.
+- A memory that names a file on a network drive that does not answer holds a
+  search up for a second, once, instead of for as long as the drive is silent.
+- `memory verify --path` looks for a name like `notes/todo list` too. It took
+  one with a space for a command and recorded it as present.
 
 Changed:
 

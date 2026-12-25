@@ -34,6 +34,7 @@ from ..attestation_paths import (
 from .._response import isoformat, isoformat_optional
 from ..claims import check_claim, claim_reason_is_indeterminate, load_claims
 from ..control_tokens import refuse_control_tokens
+from ..disk_answers import answers
 from ..githead import locate
 from ..models import Memory
 from ..origin import head_sha
@@ -59,7 +60,7 @@ from ._shared import (
 )
 
 from ..verify_anchoring import _is_absolute_attestation
-from ..verify_candidates import _claim_key
+from ..verify_candidates import _claim_key, _unread
 
 if TYPE_CHECKING:
     from .._handlers import ToolHandlers
@@ -555,8 +556,11 @@ def _refuse_unseen_attestations(
             else unverifiable_attestations(verified_paths, worktree_root=live_root)
         )
         if unseen:
+            where = (
+                "cannot be seen" if any(map(_unread, unseen)) else "do not exist"
+            )
             raise ValueError(
-                f"cannot attest {len(unseen)} path(s) that do not exist on this "
+                f"cannot attest {len(unseen)} path(s) that {where} on this "
                 f"machine: {', '.join(unseen)}. "
                 f"{from_the_top(live_root, unseen)}Attest only paths you actually "
                 "checked here; if a path is missing on purpose, name it with "
@@ -980,20 +984,7 @@ def _spelled_in_tree(target: str, root: str | None) -> str:
 
 def _stands(target: str) -> bool:
     """Whether an absolute path is on this machine now."""
-    return os.path.isabs(target) and os.path.lexists(target)
-
-
-def _unread(target: str) -> bool:
-    """Whether this process may not ask if an absolute path is there."""
-    if not os.path.isabs(target):
-        return False
-    try:
-        os.stat(target)
-    except (FileNotFoundError, NotADirectoryError):
-        return False
-    except (OSError, ValueError):
-        return True
-    return False
+    return os.path.isabs(target) and answers(target) and os.path.lexists(target)
 
 
 def _as_found(
@@ -1048,7 +1039,7 @@ def _as_found(
             absent = was_absent
             if key in there:
                 absent = False
-            elif _unread(target):
+            elif os.path.isabs(target) and _unread(target):
                 pass
             elif key in gone:
                 absent = True

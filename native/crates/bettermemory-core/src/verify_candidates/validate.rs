@@ -392,6 +392,16 @@ pub fn line_suffix(s: &[u32]) -> Option<&[u32]> {
 /// `_normalize_candidate`: the spelling a check reads, or None when the
 /// candidate is no path claim.
 pub fn normalize_candidate(raw: &[u32]) -> Option<Vec<u32>> {
+    normalized(raw, false)
+}
+
+/// `_normalize_candidate(raw, named=True)`: of a text the caller gave as a
+/// path, so that one like a command line is a path.
+pub fn normalize_named(raw: &[u32]) -> Option<Vec<u32>> {
+    normalized(raw, true)
+}
+
+fn normalized(raw: &[u32], named: bool) -> Option<Vec<u32>> {
     if raw.is_empty() || raw.len() > MAX_PATH_LENGTH + 64 {
         return None;
     }
@@ -416,7 +426,7 @@ pub fn normalize_candidate(raw: &[u32]) -> Option<Vec<u32>> {
     {
         return None;
     }
-    if command_shaped(&s) {
+    if !named && command_shaped(&s) {
         return None;
     }
     anchored_candidate(&s).map(<[u32]>::to_vec)

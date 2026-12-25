@@ -919,6 +919,7 @@ pub mod datetime;
 pub mod declare;
 pub mod difflib;
 pub mod digest_reads;
+pub mod disk_answers;
 pub mod doctor_model;
 pub mod doctor_store;
 #[cfg(unix)]

@@ -280,6 +280,17 @@ impl<F: Fs, A: Answers + ?Sized, R: Records + ?Sized> ClaimReads for HostReads<'
         self.keys_bool(answer)
     }
 
+    fn unread(&mut self, path: &[u32]) -> Option<&'static str> {
+        if self.stopped() {
+            return None;
+        }
+        let lookup = self.lookup;
+        keys::unread(self.rule.ctx.fs, path, self.home, &mut |n| lookup(n)).unwrap_or_else(|e| {
+            self.kept.keep(key_error(e));
+            None
+        })
+    }
+
     /// `_absent_by_sparsity(path)`: its `os.path.expanduser` raises first
     /// (a refused name), then `os.fsencode`'s UnicodeEncodeError.
     fn absent_by_sparsity(&mut self, path: &[u32]) -> bool {
@@ -596,6 +607,7 @@ impl<'a, F: Fs, A: Answers + ?Sized, R: Records + ?Sized> HostDrift<'a, F, A, R>
         };
         let exists = |p: &[u32]| reads.borrow_mut().path_exists(p);
         let mut sparse = |p: &[u32]| reads.borrow_mut().absent_by_sparsity(p);
+        let unread = |p: &[u32]| reads.borrow_mut().unread(p);
         let paths = self.paths;
         let read = anchor.map(|anchor| ClaimRead { anchor, paths });
         let answer = unverifiable_attestations(
@@ -608,6 +620,7 @@ impl<'a, F: Fs, A: Answers + ?Sized, R: Records + ?Sized> HostDrift<'a, F, A, R>
                 normalize_for_compare: &normalize,
                 path_exists: &exists,
                 absent_by_sparsity: &mut sparse,
+                unread: &unread,
             },
         );
         match kept.take() {

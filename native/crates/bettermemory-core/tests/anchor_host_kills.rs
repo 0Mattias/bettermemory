@@ -130,7 +130,7 @@ fn the_kept_raise_is_raised_after_the_read() {
     let w = tree();
     let got = with_drift(&w.root, Flavour::Posix, |drift| {
         let refused = Paths {
-            kind: Kind::Plain,
+            kind: Kind::Literal,
             items: vec![cps("~bad/x.py")],
         };
         drift.detect(&cps("See /a/b now."), &refused, &nothing(), None, None)
@@ -277,7 +277,7 @@ fn the_verdict_closure_answers_a_failed_read_and_keeps_a_decline() {
     let w = tree();
     let bad = cps("~bad/x.py");
     let vp = PathRefs {
-        kind: Kind::Plain,
+        kind: Kind::Literal,
         items: vec![&bad[..]],
     };
     let none = PathRefs {

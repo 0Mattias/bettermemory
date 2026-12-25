@@ -401,6 +401,11 @@ pub trait Fs {
     }
     /// `os.stat(path)`: links followed.
     fn stat(&self, path: &[u8]) -> Result<StatResult, OsError>;
+    /// `disk_answers.answers(path)`: whether the disk that holds `path` says
+    /// anything about it in time. By default it does; `StdFs` asks.
+    fn answers(&self, _path: &[u8]) -> bool {
+        true
+    }
     /// [`Fs::stat`] with the errno's number ([`Numbered`]), for a reader
     /// that spells any errno's text. By default none: the error as
     /// [`Fs::stat`] names it; `StdFs` carries the number on POSIX.
@@ -732,6 +737,10 @@ pub struct StdFile {
 
 impl Fs for StdFs {
     type File = StdFile;
+
+    fn answers(&self, path: &[u8]) -> bool {
+        crate::disk_answers::answers(path)
+    }
 
     fn open(&self, path: &[u8]) -> Result<StdFile, PyErr> {
         let path = native_path(path)?;

@@ -8,13 +8,17 @@ tell, the reply says so.
 from __future__ import annotations
 
 import asyncio
+import errno
+import os
 import shutil
+import threading
+import time
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from bettermemory import verify_anchoring
+from bettermemory import disk_answers, verify_anchoring
 from bettermemory.store import Store
 
 from ._mcp import call_tool
@@ -111,3 +115,120 @@ def test_a_deleted_file_is_noticed_wherever_the_project_lies(
         shown = shop.call("memory_show", id=id)
         assert shown["staleness_verdict"] != FRESH, id
         assert "src/pool.py" in shown["reason"]
+
+
+# ---------------------------------------------------------------------------
+# "Gone" is what the disk said, and nothing else is
+# ---------------------------------------------------------------------------
+
+
+def _refuse(monkeypatch: pytest.MonkeyPatch, below: Path, code: int) -> None:
+    """Every look at `below` or under it ends in the error `code`."""
+    real = os.stat
+
+    def stat(path: Any, *args: Any, **more: Any) -> os.stat_result:
+        name = os.fspath(path) if not isinstance(path, int) else ""
+        if isinstance(name, str) and Path(name).is_relative_to(below):
+            raise OSError(code, os.strerror(code), name)
+        return real(path, *args, **more)
+
+    monkeypatch.setattr(os, "stat", stat)
+
+
+@pytest.mark.parametrize("code", [errno.EACCES, errno.ENOTCONN, errno.EIO])
+def test_a_checked_file_the_disk_will_not_speak_of_is_not_missing(
+    shop: Shop, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: int
+) -> None:
+    disk = tmp_path / "disk"
+    disk.mkdir()
+    (disk / "backup.sh").write_text("true\n")
+    shop.commit({"README.md": "shop\n"})
+    named = shop.write(f"The nightly job is {disk}/backup.sh.")
+    checked = shop.checked(f"The nightly job runs {disk}/backup.sh at two.")
+    with monkeypatch.context() as patched:
+        _refuse(patched, disk, code)
+        for id in (named, checked):
+            shown = shop.call("memory_show", id=id)
+            assert shown["staleness_verdict"] == FRESH
+            assert shown["paths"][f"{disk}/backup.sh"] == "unconfirmed: not_readable"
+        kept = shop.check(checked)
+        assert kept["verified_absent_paths"] == []
+        assert kept["verified_paths"] == [f"{disk}/backup.sh"]
+    (disk / "backup.sh").unlink()
+    assert FRESH not in (shop.verdict(named), shop.verdict(checked))
+
+
+def test_a_disk_that_does_not_answer_holds_one_search_up_for_a_moment(
+    shop: Shop, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    disk = tmp_path / "nas"
+    disk.mkdir()
+    shop.commit({"README.md": "shop\n"})
+    names = [f"{disk}/films/{n}.mkv" for n in range(5)]
+    ids = [shop.write(f"The film night list names {name} too.") for name in names]
+    back = threading.Event()
+    asked: list[str] = []
+    real_stat, real_lstat = os.stat, os.lstat
+
+    def slow(real: Any) -> Any:
+        def ask(path: Any, *args: Any, **more: Any) -> os.stat_result:
+            if isinstance(path, str) and Path(path).is_relative_to(disk):
+                asked.append(path)
+                back.wait(60)
+            return real(path, *args, **more)  # type: ignore[no-any-return]
+
+        return ask
+
+    monkeypatch.setattr(disk_answers, "WAIT_SECONDS", 0.3)
+    monkeypatch.setattr(os, "stat", slow(real_stat))
+    monkeypatch.setattr(os, "lstat", slow(real_lstat))
+    disk_answers._forget()
+    try:
+        began = time.monotonic()
+        hit = _hit(shop, "film night list", ids[0])
+        shown = shop.call("memory_show", id=ids[4])
+        assert time.monotonic() - began < 10
+        assert asked == [str(disk)]
+        assert hit["staleness_verdict"] == shown["staleness_verdict"] == FRESH
+        assert shown["paths"] == {names[4]: "unconfirmed: no_answer"}
+    finally:
+        back.set()
+    # It answers again, and nothing has to be told so.
+    for _ in range(100):
+        if shop.call("memory_show", id=ids[4])["paths"] == {names[4]: "missing"}:
+            break
+        time.sleep(0.05)
+    else:
+        pytest.fail("the disk's answer was never read")
+
+
+@pytest.mark.parametrize(
+    "name", ["/nope/run --x", "docs/a - b.md", "notes/todo list", "bin/run now"]
+)
+def test_a_name_like_a_command_is_looked_for(shop: Shop, name: str) -> None:
+    """It was taken for a command line and attested as present."""
+    shop.commit({"README.md": "shop\n"})
+    id = shop.write("The release list is kept beside the notes.")
+    with pytest.raises(Exception, match="do not exist on this machine"):
+        shop.call("memory_verify", id=id, verified_paths=[name])
+    if not name.startswith("/"):
+        shop.put({name: ""})
+        shop.call("memory_verify", id=id, verified_paths=[name])
+        assert shop.verdict(id) == FRESH
+        (shop.root / name).unlink()
+        assert shop.verdict(id) != FRESH
+
+
+def test_a_sparse_checkout_set_in_an_included_file_is_one(shop: Shop) -> None:
+    shop.commit({"app/run.py": "", "docs/guide.md": "", "README.md": "shop\n"})
+    id = shop.checked("The guide is docs/guide.md, for the app.")
+    shop.git("sparse-checkout", "set", "app")
+    shop.git("config", "--worktree", "--unset", "core.sparseCheckout", ok=False)
+    shop.git("config", "--unset", "core.sparseCheckout", ok=False)
+    (shop.root / ".git" / "more").write_text("[core]\n\tsparseCheckout = true\n")
+    shop.git("config", "include.path", "more")
+    assert not (shop.root / "docs/guide.md").exists()
+    assert shop.git("status", "--porcelain") == ""
+    shown = shop.call("memory_show", id=id)
+    assert shown["staleness_verdict"] == FRESH
+    assert "unconfirmed: sparse_checkout" in shown["paths"].values()

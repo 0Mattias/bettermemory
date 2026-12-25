@@ -204,6 +204,7 @@ pub fn detect_unanchored(
                     String::new()
                 })
             },
+            &mut |p| reads.borrow_mut().unread(&cps(p)),
         );
     }
     if declined.get() {
@@ -217,6 +218,8 @@ pub fn detect_unanchored(
         expected_absent: b.expected_absent.iter().map(|p| cps(p)).collect(),
         dropped_as_route: b.dropped_as_route.iter().map(|p| cps(p)).collect(),
         seen: b.seen.iter().map(|p| cps(p)).collect(),
+        unconfirmed: b.unread.iter().map(|(p, _)| cps(p)).collect(),
+        reasons: b.unread.iter().map(|(_, why)| (*why).to_owned()).collect(),
         ..AnchoredRead::default()
     };
     check_anchored_attestations(
@@ -237,6 +240,8 @@ pub fn detect_unanchored(
         expected_absent: texts(&out.expected_absent)?,
         dropped_as_route: texts(&out.dropped_as_route)?,
         claim_anchored_missing: texts(&out.claim_anchored)?,
+        unconfirmed: texts(&out.unconfirmed)?,
+        unconfirmed_reasons: out.reasons,
         ..PathDriftReport::default()
     })
 }
@@ -317,7 +322,7 @@ pub fn detect_anchored(
             if drop_if_missing {
                 continue;
             }
-            if reads.routelike(&target) {
+            if reads.unread(&target).is_none() && reads.routelike(&target) {
                 out.dropped_as_route.push(path);
                 continue;
             }
@@ -326,7 +331,9 @@ pub fn detect_anchored(
             continue;
         }
         if !exists {
-            if absent_set.contains(&norm) {
+            if let Some(why) = reads.unread(&target) {
+                out.unconfirm(&target, why);
+            } else if absent_set.contains(&norm) {
                 out.checked.push(target.clone());
                 out.expected_absent.push(target);
             } else {
