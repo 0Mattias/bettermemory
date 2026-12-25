@@ -338,3 +338,46 @@ def test_a_home_folder_nobody_has_is_no_bug_in_doctor(
         _Context(cwd=None, config=config.Config(), directory=None)
     )
     assert check.status == FAIL and "no such home folder" in check.summary
+
+
+def test_the_plugin_beside_an_entry_of_its_own_is_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Both register a server, so every memory tool is there twice."""
+    claude = tmp_path / "claude"
+    claude.mkdir()
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude))
+    monkeypatch.chdir(tmp_path)
+    binary = _script(tmp_path / "bin")
+    _script(tmp_path / "bin2").rename(tmp_path / "bin" / "uvx")
+    monkeypatch.setenv("PATH", str(binary.parent))
+
+    def add_the_entry() -> str:
+        init.cli_init(
+            client="claude-code",
+            print_only=False,
+            json_out=False,
+            name=None,
+            with_addendum=False,
+            config_path=None,
+        )
+        return capsys.readouterr().err
+
+    def claude_code() -> Check:
+        context = _Context(cwd=tmp_path, config=None, directory=None)
+        return doctor.check_claude_code(context)
+
+    assert "plugin" not in add_the_entry()
+    assert "twice" not in claude_code().summary
+    settings = claude / "settings.json"
+    settings.write_text('{"enabledPlugins": {"bettermemory@bettermemory": true}}')
+    assert "every memory tool twice" in add_the_entry()
+    check = claude_code()
+    assert check.status == WARN and "every memory tool twice" in check.summary
+    # A project that turns the plugin off has the entry alone.
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / ".claude" / "settings.json").write_text(
+        '{"enabledPlugins": {"bettermemory@bettermemory": false}}'
+    )
+    assert "twice" not in add_the_entry()
+    assert "twice" not in claude_code().summary

@@ -349,7 +349,8 @@ CLAUDE_CODE_HOOKS_NOTE = (
     "prompt recall, the turn-end settlement and the rule check) and the "
     "skill come with the plugin: /plugin marketplace add "
     "0Mattias/bettermemory, then /plugin install bettermemory@bettermemory. "
-    "The plugin brings its own server entry, so use it in place of this one."
+    "The plugin brings its own server entry, so take this one out again then "
+    "(`claude mcp remove bettermemory`)."
 )
 
 #: The client's own last word, by client.
@@ -1762,6 +1763,17 @@ def cli_init(
     # docs/clients.md.
     if client == "continue":
         sys.stderr.write(f"bettermemory init: {CONTINUE_LEGACY_WARNING}\n")
+
+    if client == "claude-code" and not print_only:
+        from .doctor import plugin_enabled_in
+
+        plugin = plugin_enabled_in(Path.cwd())
+        if plugin is not None:
+            sys.stderr.write(
+                f"bettermemory init: warning: the bettermemory plugin is on ({plugin}) "
+                "and brings its own server; with this entry beside it Claude Code "
+                "shows every memory tool twice. Keep one of the two.\n"
+            )
 
     if json_out:
         out: dict[str, Any] = {

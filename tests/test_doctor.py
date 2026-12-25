@@ -1404,7 +1404,9 @@ def test_claude_code_is_read_where_claude_config_dir_points(
     )
     env.write_json(config_dir / ".claude.json", registered)
     check = env.checks()["claude_code"]
-    assert check.status == "ok", check
+    # Both are on, so every memory tool is there twice.
+    assert check.status == "warn", check
+    assert str(config_dir / ".claude.json") in check.summary
     assert check.details["plugin_source"] == str(config_dir / "settings.json")
     assert check.details["mcp_registrations"] == [str(config_dir / ".claude.json")]
 

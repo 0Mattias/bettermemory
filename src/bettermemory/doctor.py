@@ -1146,6 +1146,38 @@ def _claude_registrations(cwd: Path | None, binary: str) -> list[str]:
     return found
 
 
+def _plugin_switch(settings: Mapping[str, Any]) -> bool | None:
+    """Whether a Claude Code settings file turns the plugin on or off;
+    None where it says neither."""
+    enabled = settings.get("enabledPlugins")
+    switch: bool | None = None
+    if isinstance(enabled, Mapping):
+        for key, value in enabled.items():
+            if (
+                isinstance(key, str)
+                and key.split("@", 1)[0] == PLUGIN_NAME
+                and isinstance(value, bool)
+            ):
+                switch = value
+    return switch
+
+
+def plugin_enabled_in(cwd: Path | None) -> Path | None:
+    """The settings file that has the plugin on for Claude Code started in
+    ``cwd``, or None. A file that cannot be read says nothing here; the
+    `claude_code` check names it."""
+    paths = [claude_paths.user_settings_path()]
+    if cwd is not None:
+        paths += list(claude_paths.project_settings_paths(cwd))
+    source: Path | None = None
+    for path in paths:
+        with contextlib.suppress(OSError, ValueError):
+            switch = _plugin_switch(_read_json_object(path))
+            if switch is not None:
+                source = path if switch else None
+    return source
+
+
 def check_claude_code(ctx: _Context) -> Check:
     """Claude Code's wiring: the plugin enabled, or the hooks in a
     settings file, each running a bettermemory this machine has, and an
@@ -1192,17 +1224,11 @@ def check_claude_code(ctx: _Context) -> Check:
                 )
             )
             continue
-        enabled = data.get("enabledPlugins")
-        if isinstance(enabled, Mapping):
-            # Later files override earlier ones, user < project < local,
-            # as Claude Code layers them.
-            for key, value in enabled.items():
-                if (
-                    isinstance(key, str)
-                    and key.split("@", 1)[0] == PLUGIN_NAME
-                    and isinstance(value, bool)
-                ):
-                    plugin, plugin_source = value, str(path)
+        # Later files override earlier ones, user < project < local, as
+        # Claude Code layers them.
+        switch = _plugin_switch(data)
+        if switch is not None:
+            plugin, plugin_source = switch, str(path)
         for event, command in _hook_commands(data.get("hooks")):
             hooks.setdefault(event, []).append(command)
             if str(path) not in hook_sources:
@@ -1293,6 +1319,16 @@ def check_claude_code(ctx: _Context) -> Check:
                 "Claude Code has no bettermemory MCP server registered",
                 f"install the plugin ({_PLUGIN_INSTALL}), or run "
                 "`bettermemory init --client claude-code`",
+            )
+        )
+    if plugin and registrations:
+        findings.append(
+            Finding(
+                WARN,
+                f"the plugin brings its own MCP server, and {registrations[0]} "
+                "registers another: Claude Code shows every memory tool twice",
+                f"delete the bettermemory entry from {registrations[0]} (`claude mcp "
+                "remove bettermemory`), unless it serves another store on purpose",
             )
         )
     if plugin:
