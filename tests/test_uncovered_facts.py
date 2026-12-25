@@ -569,3 +569,25 @@ def test_a_full_or_unsigned_memory_takes_no_link(
     )
     assert not store_returned.link_past(h.store, end, [old])
     assert h.store.load_one(end).links == []
+
+
+async def test_a_removal_names_what_still_holds_the_old_value(h: Harness) -> None:
+    """The memory that says other things too was marked by the removed one."""
+    held = await h.write("Harborside takes 60 climbers. The desk opens at nine.")
+    newer = await h.write("Harborside went from 60 to 75 climbers.")
+    assert [row["id"] for row in newer["extends"]] == [held["id"]]
+    reply = await call_tool(h.server, "memory_remove", {"id": newer["id"]})
+    assert held["id"] in reply["hint"] and "memory_update(id=<it>" in reply["hint"]
+    other = await h.write("The archive room is on the third floor.")
+    assert "hint" not in await call_tool(h.server, "memory_remove", {"id": other["id"]})
+
+
+async def test_a_removal_is_silent_on_a_memory_brought_up_to_date(h: Harness) -> None:
+    held = await h.write("Harborside takes 60 climbers. The desk opens at nine.")
+    newer = await h.write("Harborside went from 60 to 75 climbers.")
+    now = "Harborside takes 75 climbers. The desk opens at nine."
+    await call_tool(
+        h.server, "memory_update", {"id": held["id"], "content": now, "standing": 0.0}
+    )
+    reply = await call_tool(h.server, "memory_remove", {"id": newer["id"]})
+    assert "hint" not in reply

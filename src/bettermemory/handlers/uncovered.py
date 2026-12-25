@@ -26,12 +26,13 @@ as it was, not held, and every surface names what replaced it.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from .. import standing as _standing
-from ..admission import Admission, covers
+from ..admission import EVERY_RECORD, Admission, covers
+from ..in_force import changed_since, in_force
 from ..membership import SEARCH_AUTO_SCOPE
 from ..models import LinkType, Memory, MemoryLink
 from ..store_returned import link_past, replaced_by
@@ -70,6 +71,14 @@ _ELSEWHERE = (
     "and holds there, as it did all along."
 )
 
+#: What a removal says of the memories that say other things beside the value
+#: the removed one had changed, and lost their mark with it (`changed_since`).
+_OLD_VALUE = (
+    "Still in force with the value the removed memory had changed, which nothing "
+    "marks as old any more: {ids}. If that value does not hold again, take it "
+    "out: memory_update(id=<it>, content=<its whole text without that value>)."
+)
+
 #: What an update that did not settle a held fact says.
 _STILL_OUT = "The change is saved, but the memory that replaced this one was removed. "
 
@@ -80,13 +89,23 @@ _BACK = "This memory is in force again: a session brief can deliver it."
 class Removal:
     """What a removal needs to know of the memories under the memory `id`,
     read before it: `covered`, the ones it replaced for every session that
-    is shown them, `wider`, the ones it replaced only for some, and `home`,
-    where it was shown itself."""
+    is shown them, `wider`, the ones it replaced only for some, `home`,
+    where it was shown itself, and `partly`, the ones marked as changed in
+    part that it or a memory it replaced extends."""
 
     id: str
     covered: tuple[str, ...] = ()
     wider: tuple[str, ...] = ()
     home: Home | None = None
+    partly: tuple[str, ...] = ()
+
+
+def _marked(store: Store, ids: Iterable[str]) -> tuple[str, ...]:
+    """Those of `ids` that a newer memory marks as changed in part."""
+    asked = list(dict.fromkeys(ids))
+    if not asked:
+        return ()
+    return tuple(changed_since(store, in_force(store, asked, EVERY_RECORD).values()))
 
 
 def before_removal(deps: ToolHandlers, record_id: str) -> Removal:
@@ -103,17 +122,23 @@ def before_removal(deps: ToolHandlers, record_id: str) -> Removal:
     store = deps.store
     if not store.has_memory(record_id):
         return Removal(record_id)
-    targets = [
-        link.target_id
-        for link in store.load_one(record_id).links
-        if link.type == LinkType.SUPERSEDES
-    ]
+    removed = store.load_one(record_id)
+    targets = [x.target_id for x in removed.links if x.type == LinkType.SUPERSEDES]
+    partly = _marked(
+        store,
+        [
+            link.target_id
+            for memory in (removed, *store.get_many(targets))
+            for link in memory.links
+            if link.type == LinkType.EXTENDS
+        ],
+    )
     marks = store.returned_rows()
     _standing.bring_back(
         store, [i for i, row in marks.items() if row["via"] == record_id != i]
     )
     if not targets:
-        return Removal(record_id)
+        return Removal(record_id, partly=partly)
     heads = replaced_by(store, record_id)
     _, caller = caller_anchoring(store, deps.config)
     admission = Admission.of(SEARCH_AUTO_SCOPE, caller)
@@ -131,6 +156,7 @@ def before_removal(deps: ToolHandlers, record_id: str) -> Removal:
         covered=tuple(replaced),
         wider=tuple(i for i in targets if i not in replaced),
         home=admission.home(record_id),
+        partly=partly,
     )
 
 
@@ -211,8 +237,13 @@ def after_removal(
 ) -> dict[str, Any]:
     """`reply` with the memories of `back` (`settle_marks`) that are out of
     force and no rule, or in force again, under ``uncovered``, the latter
-    marked ``in_force``, and the calls that settle them."""
+    marked ``in_force``, and the calls that settle them, and what to do with
+    a memory whose mark of a changed value went with the removed one."""
     store = deps.store
+    bare = set(removal.partly).difference(_marked(store, removal.partly))
+    if bare:
+        told = _OLD_VALUE.format(ids=", ".join(sorted(bare)))
+        reply = {**reply, "hint": _joined(reply, told)}
     held = _standing.held_ids(store, back)
     out_now = _standing.uncovered_ids(store, back)
     again_ids = {i for i in back if i in removal.wider and i not in held}
