@@ -1175,13 +1175,12 @@ def _settled_write(
         review_fields=review_fields,
         holder=holder,
         read_at=deciding.read_at,
-    )
-    if words is not None:
         # The memories the words were given for: the standing ones the
         # write replaces (every one, for a standing write).
-        _guard.record(deps, "memory_write", rests, words, by=response.get("id"))
-        if not words.checked:
-            response["said_checked"] = False
+        held=_guard.Held("memory_write", tuple(rests), words) if words else None,
+    )
+    if words is not None and not words.checked:
+        response["said_checked"] = False
     for row in response.get("supersedes", ()):
         if row["id"] in retired:
             row.setdefault("summary", retired[row["id"]])
@@ -1624,10 +1623,9 @@ def _file_conflicts(
     deps: GateDeps, memory: Memory, matches: list[SupersessionMatch]
 ) -> list[tuple[str, SupersessionMatch]]:
     """Queue each cue-less disagreement for `memory_conflicts`.
-    Best-effort by contract: the memory is already committed, and a filing
-    that fails, on the disk or in the store (busy, locked, full), never
-    turns a committed write into an error; it logs, and the response omits
-    the pair. A pair with a hunch on either side is not filed: a pending
+    Best-effort by contract: a filing that fails, on the disk or in the
+    store, never turns a write that was made into an error; it logs, and the
+    response omits the pair. A pair with a hunch on either side is not filed: a pending
     pair withholds its records from the hooks, and a hunch disputes
     nothing."""
     if not matches or memory.category == Category.HUNCH:
@@ -1783,12 +1781,16 @@ def _commit_write(
     review_fields: dict[str, Any] | None = None,
     holder: Memory | None = None,
     read_at: int | None = None,
+    held: _guard.Held | None = None,
 ) -> dict[str, Any]:
     """Persist the memory, record the commit event, return the
     committed response. Surfaces the ambient long-body warning as a
     non-blocking advisory when applicable. `review_fields` (the review id,
     the answers and the action, never a body) join the commit event of a
-    reviewed write. `holder` and `read_at` are `_persist`'s."""
+    reviewed write. `holder` and `read_at` are `_persist`'s, and `held` the
+    user's words the write rests on. The memory and every row about it (the
+    pairs it files, its event, its outside-input label, the user's words)
+    are one transaction: a process that stops in between leaves none."""
     category_enum: Category = payload["category"]
     captured: _CaptureWrite | None = payload.get("capture")
     # The caller's membership (design 3.2) at the write's own location,
@@ -1796,85 +1798,75 @@ def _commit_write(
     # then writes the home (`Caller.home`) and the HEAD witness.
     payload = dict(payload)
     caller = _payload_caller(deps, payload)
+    checkout = caller.resolution.checkout
     foreign = _settle.foreign_ids([h.id for h in commit.related], caller)
     commit = replace(commit, related=[h for h in commit.related if h.id not in foreign])
     warnings: list[str] = []
-
-    def persist() -> tuple[Memory, SupersessionOutcome]:
-        return _persist(
-            deps,
-            payload,
-            report=report,
-            decision=decision,
-            holder=holder,
-            read_at=read_at,
-        )
-
-    def record(memory: Memory, supersession: SupersessionOutcome) -> None:
-        if (
-            category_enum == Category.AMBIENT
-            and len(memory.body.split()) > _AMBIENT_LONG_BODY_WORDS
-        ):
-            warnings.append("ambient_body_long")
-        deps.recorder.record(
-            "write",
-            status="committed",
-            id=memory.id,
-            category=category_enum.value,
-            scopes=memory.scopes,
-            confidence=memory.confidence.value,
-            source=memory.source.value,
-            forced=commit.forced,
-            related=[h.id for h in commit.related],
-            removed_related=[h.id for h in commit.removed_related],
-            markers_acknowledged=commit.acknowledged,
-            credentials_acknowledged=commit.credentials_acknowledged,
-            user_claims_acknowledged=commit.user_claims_acknowledged,
-            scope_mismatches_acknowledged=commit.scope_mismatches_acknowledged,
-            warnings=warnings,
-            # Conditional so the default write event keeps its exact shape —
-            # a populated field in the log means claims were actually
-            # declared, which is the only telemetry the backfill pass and a
-            # future coverage measurement can be built from.
-            **({"claims": list(memory.claims)} if memory.claims else {}),
-            **({"capture_batch": captured.batch.batch} if captured is not None else {}),
-            **supersession.event_fields(),
-            **(review_fields or {}),
-        )
-
-    rewrites = holder is not None and captured is None
     try:
-        if not rewrites:
-            memory, supersession = persist()
-        else:
-            # The slot's memory is rewritten in place, and other sessions
-            # may hold its old text. An update they made from it asks the
-            # log for this write's row (`update._changed_elsewhere`), so the
-            # row is written with the change: between a commit and a later
-            # row the update would find nothing and undo it.
-            with deps.store.batch():
-                memory, supersession = persist()
-                record(memory, supersession)
+        with deps.store.batch():
+            memory, supersession = _persist(
+                deps,
+                payload,
+                report=report,
+                decision=decision,
+                holder=holder,
+                read_at=read_at,
+            )
+            if (
+                category_enum == Category.AMBIENT
+                and len(memory.body.split()) > _AMBIENT_LONG_BODY_WORDS
+            ):
+                warnings.append("ambient_body_long")
+            deps.recorder.record(
+                "write",
+                status="committed",
+                id=memory.id,
+                category=category_enum.value,
+                scopes=memory.scopes,
+                confidence=memory.confidence.value,
+                source=memory.source.value,
+                forced=commit.forced,
+                related=[h.id for h in commit.related],
+                removed_related=[h.id for h in commit.removed_related],
+                markers_acknowledged=commit.acknowledged,
+                credentials_acknowledged=commit.credentials_acknowledged,
+                user_claims_acknowledged=commit.user_claims_acknowledged,
+                scope_mismatches_acknowledged=commit.scope_mismatches_acknowledged,
+                warnings=warnings,
+                # Conditional so the default write event keeps its exact
+                # shape: a populated field in the log means claims were
+                # actually declared, which is the only telemetry the
+                # backfill pass and a future coverage measurement can be
+                # built from.
+                **({"claims": list(memory.claims)} if memory.claims else {}),
+                **(
+                    {"capture_batch": captured.batch.batch}
+                    if captured is not None
+                    else {}
+                ),
+                **supersession.event_fields(),
+                **(review_fields or {}),
+            )
+            # The outside-input label (`outside_input`): this session called
+            # an outside tool, so the record waits for the owner before it is
+            # delivered unasked.
+            _outside.label_committed(
+                deps,
+                memory.id,
+                memory.body,
+                door="write",
+                checkout=checkout,
+                session=identity.current_harness_session(),
+            )
+            if held is not None:
+                held.write(deps, by=memory.id)
     except OSError as exc:
         # Disk-level failure (ENOSPC/EIO/EACCES) in the durable write.
         # Translate to ValueError so the MCP boundary returns a clean
         # structured error rather than leaking the bare OSError's absolute
-        # path to the client — matching the sibling lifecycle handlers
+        # path to the client, matching the sibling lifecycle handlers
         # (remove/restore/verify/rename_scope).
         raise ValueError(f"failed to write memory: {exc}") from exc
-    if not rewrites:
-        record(memory, supersession)
-    # The outside-input label (`outside_input`): this session called an
-    # outside tool, so the record waits for the owner before it is
-    # delivered unasked.
-    _outside.label_committed(
-        deps,
-        memory.id,
-        memory.body,
-        door="write",
-        checkout=_payload_caller(deps, payload).resolution.checkout,
-        session=identity.current_harness_session(),
-    )
     response = deps.responses.committed(
         memory,
         related=commit.related,
