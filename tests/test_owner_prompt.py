@@ -180,9 +180,13 @@ def test_blank_text_is_not_the_owners() -> None:
 
 
 def test_the_cut_is_part_of_the_definition() -> None:
-    long = "a" * (PROMPT_CUT_CHARS + 500)
-    assert owner_text(long) == "a" * PROMPT_CUT_CHARS
-    assert owner_prompt(_row(long)) == "a" * PROMPT_CUT_CHARS
+    assert owner_text("a" * PROMPT_CUT_CHARS) == "a" * PROMPT_CUT_CHARS
+    # The first and the last half: the question about a paste is at one end.
+    long = "a" * PROMPT_CUT_CHARS + "z" * 500
+    cut = "a" * 1_000 + "\n" + "a" * 499 + "z" * 500
+    assert len(cut) == PROMPT_CUT_CHARS
+    assert owner_text(long) == cut
+    assert owner_prompt(_row(long)) == cut
     # The envelopes go first, so a block beyond the cut costs nothing.
     padded = "b" * 10 + "<system-reminder>" + "c" * 5000 + "</system-reminder>" + "d"
     assert probe_text(padded) == "b" * 10 + " d"
@@ -237,7 +241,8 @@ def _rc3_clean_prompt(prompt: str) -> str:
         "",
         "   leading and trailing   ",
         "unicode: café € \U0001f600   line",
-        "x" * 5_000,
+        # A longer one is cut in another place since 9.0.0 (its two ends).
+        "x" * PROMPT_CUT_CHARS,
         f"{REMINDER}\n\n{QUERY}",
         f"<system-reminder a=b>one</system-reminder><system-reminder>two</system-reminder>{QUERY}",
         f'see <pasted_content id="1">{QUERY}</pasted_content> and <pasted_content r=2 /> end',

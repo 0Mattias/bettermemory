@@ -14,7 +14,7 @@ a tool call, on two hook moments.
   selection.
 - The prompt recall (`prompt_recall`), on UserPromptSubmit: the owner's
   words as the one definition reads them (`owner_prompt.owner_text`: the
-  app's envelope blocks removed, cut at 2,000 characters, nothing for a
+  app's envelope blocks removed, cut to 2,000 characters, nothing for a
   prompt the harness composed), probed through the audit's own probe
   (`_probe_message`: the production ranker, top three, over the
   pool the mode admits: the hooks' prefilter under ``"project"``, the
@@ -1164,7 +1164,7 @@ def clean_prompt(prompt: str) -> str:
     """The prompt as the probe reads it (`owner_prompt.probe_text`): every
     complete app envelope block removed (reminder blocks the app composes
     ahead of the typed text, a paste the owner handed over, an artifact
-    view), then cut at `PROMPT_CUT_CHARS`.
+    view), then cut to `PROMPT_CUT_CHARS`.
 
     The recall review hashes a transcript row through this same function
     to find the prompt a delivery answered, so a prompt without an
@@ -1517,7 +1517,7 @@ def prompt_recall(
     resolution, design 3.5, so a record no surface may deliver never takes
     a rank) and ranker over the owner's words as the one
     definition reads them (`owner_prompt.owner_text`: envelope blocks
-    removed, cut at `PROMPT_CUT_CHARS`, the bytes the Stop probes and
+    removed, cut to `PROMPT_CUT_CHARS`, the bytes the Stop probes and
     hashes for the same text), top three. Until rs-v7 the audit's
     content-token floor and acknowledgment gate held back a prompt of
     fewer than two content words or only acknowledgments (``no_signal``);

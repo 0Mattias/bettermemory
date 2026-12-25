@@ -99,7 +99,8 @@ memory verify --claim`.
   counted as shown (`events.in_time`). On UserPromptSubmit the prompt
   recall probes the owner's words as the one definition of an owner
   prompt reads them (`owner_prompt.py`: the app's envelope blocks
-  removed, reminders, pastes and artifact views, then 2,000 characters)
+  removed, reminders, pastes and artifact views, then, of a
+  longer text, its first and its last 1,000 characters)
   through the audit's probe without its content-token floor (from
   `rs-v7`: a prompt of one content word or only acknowledgments is
   probed like any other), over the memories whose lifetime has not run

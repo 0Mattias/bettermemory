@@ -188,10 +188,21 @@ def test_a_pasted_block_is_not_probed(world: PromptWorld) -> None:
     assert world.recalls() == []
 
 
-def test_the_prompt_is_cut_at_2000(world: PromptWorld) -> None:
+@pytest.mark.parametrize(
+    ("prompt", "shown"),
+    [
+        (QUERY + "\n" + "lorem " * 400, True),
+        # A paste first and the question about it behind it, as in a terminal,
+        # which hands over a paste as if it were typed.
+        ("lorem " * 400 + "\n" + QUERY, True),
+        ("lorem " * 400 + QUERY + " " + "lorem " * 400, False),
+    ],
+)
+def test_a_long_prompt_is_probed_at_both_ends(
+    world: PromptWorld, prompt: str, shown: bool
+) -> None:
     world.write()
-    assert world.recall(("lorem " * 400)[:PROMPT_CUT_CHARS] + QUERY).stdout == ""
-    assert world.recall(QUERY + " " + "lorem " * 400).stdout != ""
+    assert (world.recall(prompt).stdout != "") is shown
 
 
 @pytest.mark.parametrize(

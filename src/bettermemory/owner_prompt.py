@@ -17,8 +17,9 @@ values name who else submitted it (``task_notification``, ``peer``,
 as the payload is.
 
 Text. The complete app envelope blocks (`ENVELOPE_TAGS`) are removed
-wherever they stand, and the rest is cut at `PROMPT_CUT_CHARS`
-(`probe_text`). What is left is not the owner's when it is blank or opens
+wherever they stand, and the rest is cut to `PROMPT_CUT_CHARS`, its first
+and its last half (`probe_text`): a terminal hands over a paste as if it were
+typed, and the question about it stands before it or behind it. What is left is not the owner's when it is blank or opens
 with a shape the harness composes (`COMPOSED_OPENINGS`): a harness tag, a
 harness sentence, or an envelope tag left unclosed.
 
@@ -172,12 +173,16 @@ def _without_blocks(text: str, tag: str, envelope: re.Pattern[str]) -> str:
 
 def probe_text(text: str, *, cut: bool = True) -> str:
     """`text` as the probe reads it: every complete envelope block
-    (`ENVELOPE_TAGS`) replaced by a space, then cut at
-    `PROMPT_CUT_CHARS`. With `cut` False the words are kept whole, for a
+    (`ENVELOPE_TAGS`) replaced by a space, then, when longer than
+    `PROMPT_CUT_CHARS`, its first and its last half that many characters,
+    with a line break between them. With `cut` False the words are kept whole, for a
     reader that counts them rather than probes them (capture)."""
     for tag, envelope in zip(ENVELOPE_TAGS, _ENVELOPES, strict=True):
         text = _without_blocks(text, tag, envelope)
-    return text[:PROMPT_CUT_CHARS] if cut else text
+    if not cut or len(text) <= PROMPT_CUT_CHARS:
+        return text
+    head = PROMPT_CUT_CHARS // 2
+    return f"{text[:head]}\n{text[head + 1 - PROMPT_CUT_CHARS :]}"
 
 
 def owner_text(text: str, *, cut: bool = True) -> str | None:
