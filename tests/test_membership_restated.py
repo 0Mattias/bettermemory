@@ -271,7 +271,8 @@ _PINNED: list[tuple[str, str, str, str]] = [
         LEGACY,
         LEGACY_NO_LIVE_CHECKOUT,
         "the records of a project whose folder is gone may belong to it: this "
-        "repository holds some of their recorded commits",
+        "repository holds some of their recorded commits, or names their address "
+        "as a remote",
         f" Same project, when the user says so: {_JOIN}; separate: {_SEPARATE}",
     ),
     (

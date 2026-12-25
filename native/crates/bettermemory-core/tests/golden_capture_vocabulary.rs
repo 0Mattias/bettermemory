@@ -231,9 +231,11 @@ fn check_order(token: &PyValue, order: &[PyStr]) {
         panic!("a token dict")
     };
     let mut keys: Vec<PyStr> = items.iter().map(|(k, _)| s(k)).collect();
-    // Written last, and only where it is set.
-    if keys.last() == Some(&unicode::cps("main_tree")) {
-        keys.pop();
+    // Written last, in this order, and only where they are set.
+    for late in ["others", "main_tree"] {
+        if keys.last() == Some(&unicode::cps(late)) {
+            keys.pop();
+        }
     }
     assert_eq!(keys, order, "to_token's key order");
 }
@@ -302,6 +304,7 @@ fn location_value(record: &PyValue, bases: &[PyValue]) -> PyValue {
         e("ref_tips", list(&mut l.ref_tips.iter())),
         e("remote_keys", list(&mut l.remote_keys.iter())),
         e("alias_keys", list(&mut l.alias_keys.iter())),
+        e("other_keys", list(&mut l.other_keys.iter())),
         e("shallow", PyValue::Bool(l.shallow)),
         e("token", opt(&l.token)),
         e("token_written", opt(&l.token_written)),

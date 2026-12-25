@@ -128,6 +128,12 @@ class _Decision:
     #: Whether the overlap is worth a question
     #: (`membership_records.legacy_asks`).
     asks: bool = False
+    #: The live checkouts of other projects that name the records' address
+    #: too, each with the remotes it names.
+    near: dict[str, list[str]] = field(default_factory=dict)
+    #: Whether one of them, or a holder of a verified HEAD of theirs, is to
+    #: be told that they are kept apart from it.
+    apart: bool = False
 
 
 @dataclass
@@ -135,6 +141,17 @@ class _Live:
     checkout: str
     path: str
     history: mb.HistoryReader | None
+    #: The keys of its main remote and of every remote it has now.
+    main: frozenset[str] = frozenset()
+    remotes: frozenset[str] = frozenset()
+
+
+def _live_at(
+    checkout: str, path: str, history: mb.HistoryReader | None, cap: location.Capture
+) -> _Live:
+    """A live checkout with the remotes its capture read."""
+    remotes = frozenset(cap.remote_keys)
+    return _Live(checkout, path, history, remotes - frozenset(cap.other_keys), remotes)
 
 
 @dataclass

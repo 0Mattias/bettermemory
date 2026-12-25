@@ -1,11 +1,11 @@
 """The repositories an upgrade from 8.x cannot follow to where they are now.
 
-8.x found a memory by the folder it was written in, or by the remote its
-repository named. Version 9 knows a repository by the commits its memories
-were checked at (`membership_migrate`), so one that was moved or renamed is
-found again as soon as a session opens in it. A remote alone is one witness,
-which a fork has too: the session asks whether the two are one, and only the
-hook that opens it says so. With neither, once the folder is gone, a removed
+8.x found a memory by the folder it was written in, or by the address of its
+repository, the main remote's. Version 9 knows a repository by the commits its
+memories were checked at (`membership_migrate`) or by that same address, so
+one that was moved is found again as soon as a session opens in it. A fork
+names the address too, beside its own: the session there is told of the
+memories and gets none of them. With neither, once the folder is gone, a removed
 worktree's among them, nothing in the store says where it went. Its memories
 are kept, as a project of their own with no folder, and no search from the
 repository's new place finds them until its user has the two merged. That is
@@ -101,16 +101,29 @@ def _full(commit: str | None) -> bool:
     return commit is not None and bool(_FULL_SHA.fullmatch(commit.strip().lower()))
 
 
-def _remotes_at(folder: str) -> frozenset[str]:
-    """The remotes the repository at `folder` has now, as the first session
-    reads them, whatever its records say."""
+def _address_of(folder: str) -> frozenset[str]:
+    """The main address the repository at `folder` has now, as the first
+    session reads it, whatever its records say."""
     found = location.capture(
         folder, write_token=False, manifest=False, record_tree=False
     )
-    return frozenset(found.remote_keys)
+    return frozenset(found.remote_keys) - frozenset(found.other_keys)
 
 
-def carried(store: Store) -> frozenset[str]:
+def addresses(store: Store) -> frozenset[str]:
+    """The main addresses of the repositories a session has opened, those
+    still where they were last seen."""
+    out: frozenset[str] = frozenset()
+    for (folder,) in store.conn.execute(
+        "SELECT (SELECT v.path FROM checkout_views v WHERE v.checkout = c.id "
+        "ORDER BY v.seen_order DESC LIMIT 1) FROM checkouts c WHERE NOT c.legacy"
+    ):
+        if folder is not None:
+            out |= _address_of(str(folder))
+    return out
+
+
+def _carried(store: Store) -> frozenset[str]:
     """The remotes of the projects a session has opened a checkout of."""
     return frozenset(
         str(r[0])
@@ -122,11 +135,11 @@ def carried(store: Store) -> frozenset[str]:
 
 
 def from_records(
-    records: Iterable[Written], carried: Collection[str] = ()
+    records: Iterable[Written], known: Collection[str] = ()
 ) -> list[Unfollowed]:
     """The folders no longer there whose records name no commit, and no
-    remote that a repository still at its own folder has, or one of the
-    store's (`carried`); the most memories first. The first session places the
+    address that a repository still at its own folder has, or one of the
+    store's (`known`); the most memories first. The first session places the
     records by more than this reads, so `from_store` has the last word."""
     memories: dict[str, int] = {}
     led_away: set[str] = set()
@@ -142,10 +155,10 @@ def from_records(
             remotes.setdefault(folder, set()).add(remote)
         memories[folder] = memories.get(folder, 0) + record.counts
     gone = {folder for folder in memories if no_repository(folder)}
-    there = set(carried)
+    there = set(known)
     if any(remotes.get(folder) for folder in gone):
         for folder in memories.keys() - gone:
-            there |= _remotes_at(folder)
+            there |= _address_of(folder)
     return _sorted(
         Unfollowed(folder, count)
         for folder, count in memories.items()
@@ -204,7 +217,8 @@ def from_store(store: Store, *, empty: bool = False) -> list[Unfollowed]:
     """The projects the upgrade left with active memories and no folder: every
     checkout of one is a folder 8.x wrote in and no session has opened since,
     and it has no commit or project file of its own that a session would know
-    another checkout by; at a remote it only asks. With `empty`, the ones no
+    another checkout by. One whose address another repository takes over is
+    that one's as soon as a session opens there. With `empty`, the ones no
     active memory is left in too."""
     conn = store.conn
     if not has_homes(store):
@@ -235,7 +249,7 @@ def from_store(store: Store, *, empty: bool = False) -> list[Unfollowed]:
     }
     # Nor does a commit of a repository that is open here by its remote, and
     # does not hold it: the branch it was on is gone.
-    known -= _lost_commits(store, carried(store))
+    known -= _lost_commits(store, _carried(store))
     # Nor does what a checkout left with a project that it has left since: it
     # leads to the checkout, which is another project's now.
     now_in = {
@@ -267,12 +281,12 @@ def from_store(store: Store, *, empty: bool = False) -> list[Unfollowed]:
         now = standing(str(project))
         memories[now] = memories.get(now, 0) + int(count)
     return _sorted(
-        Unfollowed(at[-1], memories.get(project, 0), project)
+        Unfollowed(gone[-1], memories.get(project, 0), project)
         for project, at in folders.items()
         if project not in known
         and (empty or memories.get(project))
-        # Its repository is back, and the next session in it says so.
-        and all(folder in taken or no_repository(folder) for folder in at)
+        # Where a repository is back, the next session in it says so.
+        and (gone := [f for f in at if f in taken or no_repository(f)])
     )
 
 
@@ -301,7 +315,7 @@ def unplaced(store: Store) -> list[Unfollowed]:
                 records.append(Written(str(record), written, commit, counts))
     return [
         item
-        for item in from_records(records, carried(store))
+        for item in from_records(records, addresses(store))
         if item.folder not in known
     ]
 
@@ -329,9 +343,12 @@ def way_back(items: Sequence[Unfollowed]) -> str:
             "project list` names,"
         )
     return (
-        "if the repository, or the one this was a worktree of, is still "
-        f"somewhere, merge {which} into its own, with `bettermemory project "
-        "merge` and that project's id, run there; if it is gone for good, "
+        "a repository at the same address as theirs that bettermemory has not "
+        "seen yet has them as soon as a session opens there. If theirs, or the "
+        "one this was a worktree of, is one it knows already, is still "
+        f"somewhere under another address, or has none, merge {which} "
+        "into its own, with `bettermemory project merge` and that project's id, "
+        "run there; if it is gone for good, "
         "`bettermemory memory move ID --project global` keeps a memory you still "
         "need"
     )
@@ -340,7 +357,7 @@ def way_back(items: Sequence[Unfollowed]) -> str:
 __all__ = [
     "Unfollowed",
     "Written",
-    "carried",
+    "addresses",
     "has_homes",
     "from_records",
     "from_store",

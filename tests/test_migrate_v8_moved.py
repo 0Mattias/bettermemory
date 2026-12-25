@@ -176,11 +176,10 @@ def test_a_folder_a_commit_leads_away_from_is_not_named(
     assert v8.left() == []
 
 
-def test_a_folder_only_a_remote_leads_away_from_is_named_until_it_is_merged(
+def test_a_repository_that_moved_with_its_address_has_its_memories_at_once(
     v8: Upgrade,
 ) -> None:
-    """A fork has the same remote, so a session in the new place finds
-    nothing and asks, and only the hook that opened it passes that on."""
+    """Named until a session opens there; 8.x found them so."""
     make_repo(v8.work, commits=1, remote=_REMOTE)
     memory = v8.wrote(_REMOTE)
     v8.work.rename(v8.moved)
@@ -189,7 +188,23 @@ def test_a_folder_only_a_remote_leads_away_from_is_named_until_it_is_merged(
     [item] = v8.left()
     assert (item.folder, item.memories) == (str(v8.work), 1)
     assert item.project is not None
-    _seen_from(v8, v8.moved)
+    assert memory.id in _seen_from(v8, v8.moved)
+    assert v8.left() == []
+
+
+def test_a_fork_does_not_take_them_and_they_are_named_until_merged(
+    v8: Upgrade,
+) -> None:
+    make_repo(v8.work, commits=1, remote=_REMOTE)
+    memory = v8.wrote(_REMOTE)
+    v8.work.rename(v8.moved)
+    git(v8.moved, "remote", "rename", "origin", "upstream")
+    git(v8.moved, "remote", "add", "origin", "https://example.invalid/me/kiln.git")
+    v8.migrate()
+    v8.open()
+    [item] = v8.left()
+    assert item.project is not None
+    _seen_from(v8, v8.moved)  # asked, not given
     assert v8.left() == [item]
     _merge(v8, v8.moved, item.project)
     assert v8.left() == []

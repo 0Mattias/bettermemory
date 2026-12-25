@@ -109,6 +109,10 @@ DEFAULT_USE_TOKEN_TTL_TURNS = 2
 AUTO_COMMIT_MIN_AGE_SECONDS = 600.0
 
 
+#: How many (session, question) pairs a state remembers having told.
+_TOLD_KEPT = 1000
+
+
 def _new_session_id() -> str:
     """Per-process session identifier. Stamped onto every event in the log
     so retrieval-vs-write streams can be correlated to a single client."""
@@ -176,6 +180,8 @@ class SessionState:
     # values stay opaque to consumers so they can't leak the id back
     # via the wire shape.
     pending_use_tokens: dict[str, PendingUseToken] = field(default_factory=dict)
+    # What `first_time` has seen, the oldest dropped past `_TOLD_KEPT`.
+    _told: dict[tuple[str, str], None] = field(default_factory=dict)
     # Monotonic per-session turn counter. Bumped at the entry of every
     # memory_* tool call (via `advance_turn`). Auto-commit decisions
     # are based on the delta between the current turn and each
@@ -211,6 +217,16 @@ class SessionState:
     def enable(self, scope: str) -> set[str]:
         self.disabled_scopes.discard(scope)
         return set(self.disabled_scopes)
+
+    @_locked
+    def first_time(self, session: str, what: str) -> bool:
+        """Whether `session` is told `what` for the first time, as it now is."""
+        if (session, what) in self._told:
+            return False
+        self._told[(session, what)] = None
+        while len(self._told) > _TOLD_KEPT:
+            del self._told[next(iter(self._told))]
+        return True
 
     # ---- turns and use-tokens -------------------------------------------
 

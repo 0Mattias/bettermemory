@@ -595,6 +595,7 @@ pub fn rejoin_location(spec: &PyValue) -> (Location, bool) {
             .collect(),
         remote_keys: texts(field(spec, "remotes")),
         alias_keys: texts(field(spec, "aliases")),
+        other_keys: Default::default(),
         shallow: false,
         token: None,
         token_written: None,

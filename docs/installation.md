@@ -298,15 +298,17 @@ What the report can say beyond its counts:
   `memory.sqlite*` to that repository's `.gitignore` before you push it
   again.
 - **`no folder`**: 8.x wrote memories in a folder that is gone, and no
-  repository is known to be theirs now: they name no commit, no
-  repository still in its place has their remote, and a remote alone
-  could be a fork's. If the repository, or the one the folder was a
-  worktree of, is still somewhere, open a session there and ask the
+  repository is known to be theirs now: they name no commit, and no
+  repository still in its place has their address, the one its `origin`
+  names. Open a session in a repository at that address that version 9
+  hasn't seen yet and it has them. If theirs, or the one the folder was a
+  worktree of, is one it knows already, is still somewhere under another
+  address, or has none, open a session there and ask the
   agent to merge the old project into this one: "merge project P001 into
   this one, it is the same repository". The report names the project,
   and so does `bettermemory project list`, as the one last seen at the
-  old folder. `bettermemory doctor` goes on naming what is left. Merge as many as were that one repository. If it is gone
-  for good, `bettermemory memory move ID --project global` keeps a
+  old folder. `bettermemory doctor` goes on naming what is left. Merge as
+  many as were that one repository. If it is gone for good, `bettermemory memory move ID --project global` keeps a
   memory you still need. A linked worktree whose repository
   was renamed is named as well: `git worktree repair` in the repository
   mends the worktree, and its memories want the merge all the same.
@@ -323,13 +325,20 @@ the same report as the run.
 If you deleted or moved a repository and put another one at the same
 path, the first one's memories do not go to the second where they
 recorded a remote or a commit: they stay a project of their own. The old
-repository joins it again when you open it where it is now, by a commit;
-by a remote alone, the session asks you first. The memories are told
+repository joins it again when you open it where it is now, by its
+address; by a commit alone, the session asks you first. The memories are told
 apart by those, and by whether the repository there now is older than
 they are: one renamed since keeps its memories. A memory that recorded
 neither goes with its neighbours in time. Where none of them did, as in
 a repository with no remote, all of them are found in the repository at
 that path now, as in 8.x.
+
+The memories of a deleted folder go where 8.x showed them: to the
+repository whose `origin` is the address theirs had, however it is
+written. A fork that names it as `upstream`, or an app that names the
+starter it was begun from, doesn't get them. The session there says how
+many there are and how to bring them over until you answer, and in an app
+that runs no hooks the first search says it. It holds nothing up.
 
 Two cases the records cannot tell, each with its way back:
 

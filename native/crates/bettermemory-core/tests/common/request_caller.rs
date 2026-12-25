@@ -54,6 +54,7 @@ pub fn location() -> Location {
         ref_tips: Vec::new(),
         remote_keys: BTreeSet::new(),
         alias_keys: BTreeSet::new(),
+        other_keys: BTreeSet::new(),
         shallow: false,
         token: None,
         token_written: None,

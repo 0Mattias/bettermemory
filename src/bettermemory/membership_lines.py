@@ -322,12 +322,27 @@ def line_legacy(
     candidate_id: str,
     *,
     recorded: int | None = None,
+    near: str | None = None,
     question: str | None = None,
 ) -> str:
     """L6, the migration's question in the candidate checkout: `held` of
     the `recorded` commits the records carry are in this repository
-    (`recorded` defaults to `memories`)."""
+    (`recorded` defaults to `memories`), or it names their address, `near`,
+    as a remote. Records that name no folder have an empty `path`."""
     of = memories if recorded is None else recorded
+    if near is not None:
+        counts = [f"{memories} {'memory' if memories == 1 else 'memories'}"]
+        if episodes:
+            counts.append(f"{episodes} {'episode' if episodes == 1 else 'episodes'}")
+        folder = f"The folder {quoted(path)} is gone" if path else "They name no folder"
+        return (
+            f"bettermemory: kept apart from project {quoted(candidate_name)} here: "
+            f"{' and '.join(counts)} of {quoted(name)}, which no search here shows. "
+            f"{folder}, and their address, {quoted(near)}, is or was one of this "
+            "repository's remotes. Bring them over, when the user says so: "
+            f"{_answer(question, 'join', candidate_id, said=True)}; leave them "
+            f"apart: {_answer(question, 'separate')}"
+        )
     return (
         f"bettermemory: the records of {quoted(name)} ({memories} memories, "
         f"{episodes} episodes; its folder {quoted(path)} is gone) may belong to "
@@ -485,7 +500,8 @@ REASON_SAID: dict[str, str] = {
     ),
     LEGACY_NO_LIVE_CHECKOUT: (
         "the records of a project whose folder is gone may belong to it: this "
-        "repository holds some of their recorded commits"
+        "repository holds some of their recorded commits, or names their address "
+        "as a remote"
     ),
     UNRESOLVED_LOCATION: (
         "records written at a folder that could not be read may belong to it"

@@ -1544,8 +1544,7 @@ def _migrate_at_start(store: Store, config: Config) -> None:
     settled = settle_at_open(store, identity)
     if settled:
         log.info(
-            "membership: %d legacy questions closed as separate (nothing to "
-            "decide): %s",
+            "membership: %d legacy questions closed (nothing left to decide): %s",
             len(settled),
             ", ".join(settled),
         )

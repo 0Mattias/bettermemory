@@ -323,14 +323,8 @@ impl<S: MembershipStore> Run<S> {
                 Some(d) if !d.is_empty() => machine.history(d),
                 _ => None,
             };
-            self.live.insert(
-                k.id.clone(),
-                Live {
-                    checkout: k.id,
-                    path,
-                    history,
-                },
-            );
+            let live = Live::at(k.id.clone(), path, history, &cap);
+            self.live.insert(k.id, live);
         }
         Ok(&self.live)
     }
@@ -390,11 +384,7 @@ impl<S: MembershipStore> Run<S> {
                 Some(r) if !r.is_empty() => r.clone(),
                 _ => root.to_vec(),
             };
-            let live = Live {
-                checkout: checkout.clone(),
-                path,
-                history: history.clone(),
-            };
+            let live = Live::at(checkout.clone(), path, history.clone(), &cap);
             self.live.insert(checkout, live);
         }
         let mut recorded = BTreeSet::new();

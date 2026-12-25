@@ -532,6 +532,8 @@ def generate_python() -> dict[str, bytes]:
 def _default(f: dataclasses.Field[Any]) -> Any:
     """A field's default: null for none, ``["value", v]``, or the kind and
     the value of its factory (``["set", sorted]``, ``["dict", items]``)."""
+    if isinstance(f.default, frozenset):
+        return ["set", sorted(f.default)]
     if f.default is not dataclasses.MISSING:
         return ["value", neutral(f.default)]
     if f.default_factory is not dataclasses.MISSING:
@@ -568,7 +570,7 @@ _INSTANCES: list[tuple[Any, tuple[Any, ...]]] = [
 
 def _field_value(value: Any) -> Any:
     """A field's value: ``["set", sorted]`` or ``["value", neutral]``."""
-    if isinstance(value, set):
+    if isinstance(value, set | frozenset):
         return ["set", sorted(value)]
     return ["value", neutral(value)]
 

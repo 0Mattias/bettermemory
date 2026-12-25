@@ -40,6 +40,7 @@ fn none() -> Remotes {
     Remotes {
         keys: Vec::new(),
         aliases: Vec::new(),
+        others: Vec::new(),
         sources: Vec::new(),
         files: Vec::new(),
         declined: None,

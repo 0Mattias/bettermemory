@@ -31,6 +31,7 @@ from ..declare import declaring_model
 from ..membership import (
     FILE_CONTRADICTION,
     FIRST_SIGHT,
+    LEGACY,
     GLOBAL,
     OPEN,
     SUBPROJECT_CONTRADICTION,
@@ -207,14 +208,15 @@ async def answer_question(
             Declaration("new", principal, checkout=pr.checkout, proposal=pr.id)
         )
         location.forget()
+        which = f"checkout {pr.checkout} is project {_named(model, done.project)}"
+        if pr.kind == LEGACY:
+            # About records kept elsewhere: the checkout's project stands.
+            which = f"{_named(model, done.project)} is a project of its own"
         return {
             "question": pr.id,
             "answer": "separate",
             "project": done.project,
-            "line": (
-                f"question {pr.id} answered: separate; checkout {pr.checkout} is "
-                f"project {_named(model, done.project)}; nothing moved"
-            ),
+            "line": f"question {pr.id} answered: separate; {which}; nothing moved",
             "tethered": None,
         }
     named = {model.canonical(c) or c for c in pr.candidates}

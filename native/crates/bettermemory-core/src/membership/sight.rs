@@ -19,7 +19,7 @@
 
 use super::history::HistoryOrder;
 use super::shared_heal::MembershipLog;
-use super::vocab::{B, C, CONTENT_MAX, F, HISTORY, SILENT};
+use super::vocab::{A, B, C, CONTENT_MAX, F, HISTORY, R, SILENT};
 use super::{key_error, Error, Membership};
 use crate::capture::location::Location;
 use crate::membership_lines::{line_across_boundary, line_content_crowded, WORDS};
@@ -297,11 +297,55 @@ impl<S: MembershipLog> Membership<S> {
         if strict {
             strong.retain(|p| {
                 let c = codes(p);
-                !history_held(c) || has(c, F) || has(c, B)
+                !history_held(c) || has(c, F) || has(c, B) || has(c, A)
             });
         }
+        // What 8.x left at the caller's own address against a project seen
+        // here since: one at that address too goes first, one known to have
+        // another address does not count, and of one that may be either
+        // nothing says which of the two the caller is.
+        let left_here: Vec<PyStr> = strong
+            .iter()
+            .filter(|p| has(codes(p), A))
+            .cloned()
+            .collect();
+        let mut unsure = false;
+        if !left_here.is_empty() {
+            let keys = loc.main_keys();
+            let mut taken = false;
+            for (p, _) in &t.cands {
+                if !left_here.contains(p) && self.at_address(p, &keys)? {
+                    taken = true;
+                    break;
+                }
+            }
+            if taken {
+                strong.retain(|p| !left_here.contains(p));
+            } else {
+                let mut kept = Vec::with_capacity(strong.len());
+                for p in strong {
+                    let shared = codes(&p)
+                        .iter()
+                        .all(|w| [R, C].iter().chain(&HISTORY).any(|h| *w == cps(h)));
+                    let mut apart = !left_here.contains(&p) && shared;
+                    if apart && !self.away_from(&p, &keys)? {
+                        for left in &left_here {
+                            if !self.told_apart_from(&p, left)? {
+                                apart = false;
+                                break;
+                            }
+                        }
+                    }
+                    if !apart {
+                        kept.push(p);
+                    }
+                }
+                strong = kept;
+                unsure = strong.len() > 1;
+            }
+        }
         let mut unsettled: Option<Specific> = None;
-        if strong.len() > 1 {
+        if strong.len() > 1 && !unsure {
             let top = strong.iter().map(|p| level(p)).max().unwrap_or(0);
             let mut best: Vec<PyStr> = strong.iter().filter(|p| level(p) == top).cloned().collect();
             if best.len() > 1 {
@@ -526,6 +570,7 @@ impl<S: MembershipLog> Membership<S> {
                 (k, with("rekeyed:"))
             };
             let (k, more) = rungs.observe(self, k, loc, j.tenant, false, false)?;
+            self.tell_left(&k, loc)?;
             let all: Vec<PyStr> = j.lines.iter().chain(&more).cloned().collect();
             return rungs.caller(
                 self,
@@ -557,6 +602,8 @@ impl<S: MembershipLog> Membership<S> {
                 ),
             ],
         )?;
+        self.close_found(pid)?;
+        self.tell_left(&k, loc)?;
         let all: Vec<PyStr> = j.lines.iter().chain(&more).cloned().collect();
         let mut candidates: Vec<PyStr> = t.cands.iter().map(|(p, _)| p.clone()).collect();
         candidates.sort();

@@ -94,7 +94,7 @@ from .migrate_v8_compare import (
 from .migrate_v8_moved import (
     Unfollowed,
     Written,
-    carried,
+    addresses,
     from_records,
     from_store,
     no_repository,
@@ -1128,13 +1128,13 @@ def _unfollowed(
     placed: set[str] = set()
     active: set[str] = set()
     known: frozenset[str] = frozenset()
-    remotes: frozenset[str] = frozenset()
+    open_at: frozenset[str] = frozenset()
     if store is not None:
         rows = store.conn.execute
         placed = {str(r[0]) for r in rows("SELECT record_id FROM homes")}
         active = {str(r[0]) for r in rows("SELECT id FROM memories")}
         known = seen_at(store)
-        remotes = carried(store)
+        open_at = addresses(store)
         found = from_store(store, empty=True)
     gone = placed | present.forgotten | set(left_out)
     records = [
@@ -1155,7 +1155,7 @@ def _unfollowed(
     ]
     fresh = {
         item.folder: item.memories
-        for item in from_records((r for r in records if r.id not in gone), remotes)
+        for item in from_records((r for r in records if r.id not in gone), open_at)
     }
     counted = [
         replace(item, memories=item.memories + fresh.pop(norm(item.folder), 0))

@@ -182,7 +182,7 @@ def _call(
     ((d, args, kwargs),) = seen
     received = {
         "pos": list(args),
-        "kw": [[k, v] for k, v in kwargs.items() if k != "ctx"],
+        "kw": [[k, v] for k, v in kwargs.items() if k not in ("ctx", "tell")],
         "ctx": kwargs["ctx"] is marker,
         "deps": d is deps,
     }

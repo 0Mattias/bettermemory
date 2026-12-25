@@ -54,7 +54,7 @@ from ._response import ResponseBuilder
 from .config import Config, load_config
 from .control_tokens import defang_control_tokens
 from .events import Recorder
-from .handlers._arguments import REFUSE_UNKNOWN, unknown_arguments
+from .handlers._arguments import NOTES, REFUSE_UNKNOWN, unknown_arguments
 from .session import (
     SessionSource,
     SessionState,
@@ -115,6 +115,8 @@ class _Served(MCPServer[Any]):
         self, name: str, arguments: dict[str, Any], *args: Any, **kwargs: Any
     ) -> Any:
         unknown = self._unknown(name, arguments)
+        notes: list[str] = []
+        held = NOTES.set(notes.append)
         try:
             if unknown is not None and name in REFUSE_UNKNOWN:
                 raise ToolError(f"Error executing tool {name}: {unknown}")
@@ -128,10 +130,15 @@ class _Served(MCPServer[Any]):
             if named != str(exc):
                 exc.args = (named,)
             raise
-        if unknown is not None and isinstance(result, CallToolResult):
+        finally:
+            NOTES.reset(held)
+        if unknown is not None:
+            notes.append(unknown)
+        if isinstance(result, CallToolResult):
             # In the text an agent reads; the structured result keeps its shape.
-            note = json.dumps({"note": defang_control_tokens(unknown)}, indent=2)
-            result.content.append(TextContent(type="text", text=note))
+            for said in notes:
+                note = json.dumps({"note": defang_control_tokens(said)}, indent=2)
+                result.content.append(TextContent(type="text", text=note))
         return result
 
     def _unknown(self, name: str, arguments: dict[str, Any]) -> str | None:

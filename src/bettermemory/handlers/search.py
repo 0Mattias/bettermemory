@@ -84,7 +84,9 @@ if TYPE_CHECKING:
     from .._handlers import ToolHandlers
     from ..admission import Admission
     from ..models import MemoryHit
+    from ..membership import Resolution
     from ..origin import Origin
+    from ..session import SessionState
     from ..verdict import MemoryVerdict
     from ..verify import Anchoring
 
@@ -400,6 +402,27 @@ def _corpus_stats_provider(
     return _corpus_stats
 
 
+def _open_questions(
+    deps: ToolHandlers, state: SessionState, caller: Resolution | None
+) -> list[str]:
+    """The questions open on the caller's checkout that this session has not
+    been told of, for a client with no hook to say them: one asks about
+    memories no search here shows, which would look lost. None where the
+    prompt hook has run in the checkout, whose session start says them."""
+    from ..recall import WORDS, membership_model
+
+    if caller is None or caller.checkout is None:
+        return []
+    if WORDS.seen(deps.store.path, caller.checkout):
+        return []
+    session = deps.recorder.session_for_request()
+    return [
+        line
+        for question, line in membership_model(deps.store).questions_here(caller)
+        if state.first_time(session, question)
+    ]
+
+
 @git_read_budget.async_call
 async def memory_search(
     deps: ToolHandlers,
@@ -414,6 +437,7 @@ async def memory_search(
     client: str | None = None,
     model: str | None = None,
     ctx: Context | None = None,
+    tell: Callable[[str], None] | None = None,
 ) -> list[dict[str, Any]]:
     """Body of the ``memory_search`` MCP tool — pre-Round-2 was a method
     on ``ToolHandlers``. The signature mirrors the original (minus the
@@ -453,7 +477,6 @@ async def memory_search(
     surface = SEARCH_AUTO_SCOPE if auto_scope else SEARCH_UNSCOPED
     admission = Admission.of(surface, caller)
     links = admission.on(LINKS)
-
     prior_boundary = _prior_session_boundary(deps, since_prior_session)
     pool = _candidate_pool(
         deps,
@@ -556,6 +579,9 @@ async def memory_search(
         # match ("forget everything about my old job") has to know that
         # these are not all of them.
         rendered[-1]["more_matches_not_listed"] = unlisted
+    if tell is not None:
+        for line in _open_questions(deps, state, caller.resolution):
+            tell(f"Tell the user: {line}")
     return rendered
 
 

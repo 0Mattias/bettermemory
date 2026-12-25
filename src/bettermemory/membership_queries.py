@@ -211,7 +211,7 @@ def _written_afresh(self: Membership, pr: Proposal) -> str | None:
         # As the migration restates its own question (`_Run._restate`).
         path = str(ev["path"])
         return line_legacy(
-            _basename(path),
+            _basename(path) or self.project(str(ev["unresolved_project"])).name,
             int(ev["memories"]),
             int(ev["episodes"]),
             path,
@@ -219,6 +219,7 @@ def _written_afresh(self: Membership, pr: Proposal) -> str | None:
             self.project(self.canonical(cand) or cand).name,
             cand,
             recorded=int(ev.get("recorded") or 0),
+            near=str(ev["near"]) if ev.get("near") else None,
             question=pr.id,
         )
     return None
@@ -285,12 +286,18 @@ def first_output(self: Membership, res: Resolution) -> list[str]:
     """The lines a session's first output carries: the resolution's,
     and every proposal still open on its checkout."""
     lines = list(res.lines)
-    if res.checkout is not None:
-        for pr in self._open_proposals(res.checkout):
-            shown = self.restated(pr).line
-            if shown not in lines:
-                lines.append(shown)
+    for _question, shown in questions_here(self, res):
+        if shown not in lines:
+            lines.append(shown)
     return lines
+
+
+def questions_here(self: Membership, res: Resolution) -> list[tuple[str, str]]:
+    """Every question open on the caller's checkout, by its id and as it is
+    shown."""
+    if res.checkout is None:
+        return []
+    return [(p.id, self.restated(p).line) for p in self._open_proposals(res.checkout)]
 
 
 # -- run-state and anchoring (design 3.6) ----------------------------------------------------
