@@ -1,6 +1,6 @@
 //! The refusal classes and the dependency bundle of `_handlers.py`
-//! (unit handlers-2a): `RefusedError`, `_in_the_way`, `RetryableRefusal`,
-//! `KeptWriteRefusal`, `store_refusal`, `_ABSENT`, `_kept_or_retryable`,
+//! (unit handlers-2a): `RefusedError`, `_failure_code`, `_in_the_way`,
+//! `RetryableRefusal`, `StoreFailedRefusal`, `KeptWriteRefusal`, `store_refusal`, `_ABSENT`, `_kept_or_retryable`,
 //! `_refusals_as_tool_errors`, `_read_only` and `ToolHandlers`'
 //! `__init__`, `for_request`, `with_store` and `_run`.
 //!
@@ -31,6 +31,13 @@ use crate::unicode::cps;
 /// `store.STORE_FULL`, the one code `_in_the_way` and the retryable
 /// refusal's remedy single out.
 pub const STORE_FULL: &str = "store_full";
+
+/// `STORE_FAILED`: the store's file could not be read or written.
+pub const STORE_FAILED: &str = "store_failed";
+
+/// `_FAILED_CODES`: `SQLITE_PERM`, `_INTERRUPT`, `_IOERR`, `_CORRUPT`,
+/// `_CANTOPEN` and `_NOTADB`.
+const FAILED_CODES: [i64; 6] = [3, 9, 10, 11, 14, 26];
 
 /// `sqlite3.SQLITE_READONLY`.
 pub const SQLITE_READONLY: i64 = 8;
@@ -76,6 +83,8 @@ pub enum RefusalClass {
     Refused,
     /// `RetryableRefusal`.
     Retryable,
+    /// `StoreFailedRefusal`.
+    StoreFailed,
     /// `KeptWriteRefusal`.
     KeptWrite,
 }
@@ -87,22 +96,23 @@ impl RefusalClass {
             RefusalClass::ToolError => "ToolError",
             RefusalClass::Refused => "RefusedError",
             RefusalClass::Retryable => "RetryableRefusal",
+            RefusalClass::StoreFailed => "StoreFailedRefusal",
             RefusalClass::KeptWrite => "KeptWriteRefusal",
         }
     }
 
-    /// The class attribute `retryable`, which only the two store refusals
+    /// The class attribute `retryable`, which only the store refusals
     /// define.
     pub fn retryable(self) -> Option<bool> {
         match self {
             RefusalClass::Retryable => Some(true),
-            RefusalClass::KeptWrite => Some(false),
+            RefusalClass::StoreFailed | RefusalClass::KeptWrite => Some(false),
             _ => None,
         }
     }
 }
 
-/// A `ToolError` with its text and, for the two store refusals, `code`.
+/// A `ToolError` with its text and, for the store refusals, `code`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Refusal {
     pub class: RefusalClass,
@@ -127,8 +137,18 @@ pub enum Failure {
     Py(PyError),
 }
 
+/// `_failure_code(exc)`: `retryable`'s code, or [`STORE_FAILED`] when the
+/// store's file could not be read or written.
+pub fn failure_code(exc: &SqliteFailure, retryable: Retryable) -> Option<&'static str> {
+    let failed = || exc.code.is_some_and(|c| FAILED_CODES.contains(&(c & 0xFF)));
+    retryable(exc).or_else(|| failed().then_some(STORE_FAILED))
+}
+
 /// `_in_the_way(code)`.
 pub fn in_the_way(code: &str) -> &'static str {
+    if code == STORE_FAILED {
+        return "the store's file could not be read or written";
+    }
     if code == STORE_FULL {
         return "the disk or the database is full, so the store could not take a write";
     }
@@ -154,6 +174,20 @@ pub fn retryable_refusal(code: &'static str, detail: &[u32]) -> Refusal {
     }
 }
 
+/// `StoreFailedRefusal(detail)`.
+pub fn store_failed_refusal(detail: &[u32]) -> Refusal {
+    let mut text = cps(&format!("{STORE_FAILED}: {} (", in_the_way(STORE_FAILED)));
+    text.extend_from_slice(detail);
+    text.extend(cps(
+        "). Nothing this call was writing was kept. Tell the user: `bettermemory doctor` says what is wrong with the store. If the disk is well again, the call can be sent again.",
+    ));
+    Refusal {
+        class: RefusalClass::StoreFailed,
+        text,
+        code: Some(STORE_FAILED),
+    }
+}
+
 /// `KeptWriteRefusal(code, detail)`.
 pub fn kept_write_refusal(code: &'static str, detail: &[u32]) -> Refusal {
     let mut text = cps(&format!(
@@ -173,7 +207,10 @@ pub fn kept_write_refusal(code: &'static str, detail: &[u32]) -> Refusal {
 
 /// `store_refusal(exc)` for an operational error.
 pub fn store_refusal(exc: &SqliteFailure, retryable: Retryable) -> Option<Refusal> {
-    retryable(exc).map(|code| retryable_refusal(code, &exc.text))
+    failure_code(exc, retryable).map(|code| match code {
+        STORE_FAILED => store_failed_refusal(&exc.text),
+        _ => retryable_refusal(code, &exc.text),
+    })
 }
 
 /// `_read_only(exc)`: the code's low byte is `SQLITE_READONLY`. Python's
@@ -196,7 +233,7 @@ fn read_only_text(detail: &[u32]) -> PyStr {
 /// `_refusals_as_tool_errors(fn)` applied to one call: `call` is the
 /// tool method's run. A `ToolError` passes as it is; a `ValueError` and
 /// an `_ABSENT` error become a `RefusedError` with their text defanged;
-/// an operational error is a `RetryableRefusal` when `retryable` names a
+/// an operational error is a store refusal when [`failure_code`] names a
 /// code, a `RefusedError` when it is a read-only refusal, else raised as
 /// it is; anything else is raised as it is. The value is `named_tokens`
 /// of what the call answered.
@@ -266,8 +303,8 @@ pub type Body<'a, S, R, B> = &'a dyn Fn(&ToolHandlers<S, R, B>) -> Result<PyValu
 pub type Offload<S> =
     Arc<dyn Fn(&mut dyn FnMut(S) -> Result<PyValue, Failure>) -> Result<PyValue, Failure>>;
 
-/// `_kept_or_retryable(make, deps)`: the body over `deps`, a busy, locked
-/// or full store answered by whether the store's commits moved.
+/// `_kept_or_retryable(make, deps)`: the body over `deps`, a busy, locked,
+/// full or failing store answered by whether the store's commits moved.
 pub fn kept_or_retryable<S: BundleStore, R, B>(
     make: Body<S, R, B>,
     deps: &ToolHandlers<S, R, B>,
@@ -276,11 +313,12 @@ pub fn kept_or_retryable<S: BundleStore, R, B>(
     let before = deps.store.commits();
     match make(deps) {
         Err(Failure::Sqlite(exc)) => {
-            let Some(code) = retryable(&exc) else {
+            let refusal = store_refusal(&exc, retryable);
+            let (Some(refusal), Some(code)) = (refusal, failure_code(&exc, retryable)) else {
                 return Err(Failure::Sqlite(exc));
             };
             if deps.store.commits() == before {
-                Err(Failure::Tool(retryable_refusal(code, &exc.text)))
+                Err(Failure::Tool(refusal))
             } else {
                 Err(Failure::Tool(kept_write_refusal(code, &exc.text)))
             }

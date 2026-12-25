@@ -1213,6 +1213,9 @@ timeout (5 seconds), and a failure that remains fails the call:
   not, which leaves its review chain reading as open. The `use` row a
   call's turn advance writes for a retrieval it settles on its own can
   fail that call, a call of another tool, the same way.
+  A disk that is full answers `store_full` in the same two ways, and one
+  that fails otherwise (an I/O error, a damaged file) `store_failed`,
+  each saying whether the call's write was kept.
 - A hook shows nothing, writes one line on its stderr and leaves a
   WARNING in the daemon's log, so nothing is shown that the log does not
   hold. A hook's body runs under its budget: the timeout `hooks.json`
@@ -1229,7 +1232,7 @@ quota, or failing with an I/O error). The row a search, a show, the brief
 or the prompt recall leaves is then skipped with a WARNING in the
 daemon's log, and the memories are given all the same. What it costs: a
 pointer can be shown again, and a hit is not counted. Every write still
-answers `store_full (retryable)`.
+fails.
 
 **Measurement** is every kind no product module reads: `recall_held`,
 the grades (`recall_grade`, `review_grade`, `capture_grade`), the
