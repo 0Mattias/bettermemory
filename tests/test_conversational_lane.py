@@ -19,6 +19,8 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 
+import pytest
+
 from bettermemory.models import Confidence, Memory, Source, generate_ulid
 from bettermemory.search import (
     CorpusStats,
@@ -93,6 +95,38 @@ def test_month_name_builds_window_with_year_rollback() -> None:
     # Query month at or before `now`'s month stays in `now`'s year.
     r2 = _temporal_reading("What did I do in March?", _NOW)
     assert r2.window == (date(2023, 3, 1), date(2023, 3, 31))
+
+
+@pytest.mark.parametrize(
+    ("query", "window"),
+    [
+        # "since" runs to today: only the month itself was read.
+        ("what changed since october", (date(2026, 10, 1), date(2026, 12, 25))),
+        ("since last october", (date(2026, 10, 1), date(2026, 12, 25))),
+        ("since october 2024", (date(2024, 10, 1), date(2026, 12, 25))),
+        ("since 2026-10-05", (date(2026, 10, 5), date(2026, 12, 25))),
+        ("since last week", (date(2026, 12, 14), date(2026, 12, 25))),
+        ("since yesterday", (date(2026, 12, 24), date(2026, 12, 25))),
+        ("since three days ago", (date(2026, 12, 21), date(2026, 12, 25))),
+        ("since december", (date(2026, 12, 1), date(2026, 12, 31))),
+        # A range over the turn of the year: each month got its own year,
+        # and the range came out as January to November.
+        ("between november and january", (date(2025, 11, 1), date(2026, 1, 31))),
+        ("from november to january 2025", (date(2024, 11, 1), date(2025, 1, 31))),
+        ("from october until december", (date(2026, 10, 1), date(2026, 12, 31))),
+        ("from november 2024 to january", (date(2024, 11, 1), date(2026, 1, 31))),
+        # Not a range: both months, each at its own latest.
+        ("november and january", (date(2026, 1, 1), date(2026, 11, 30))),
+        # "last <this month>" is the year before's.
+        ("what did we ship last december", (date(2025, 12, 1), date(2025, 12, 31))),
+        ("what did we ship last march", (date(2026, 3, 1), date(2026, 3, 31))),
+    ],
+)
+def test_since_ranges_and_last_month_names(
+    query: str, window: tuple[date, date]
+) -> None:
+    now = datetime(2026, 12, 25, 12, tzinfo=timezone.utc)
+    assert _temporal_reading(query, now).window == window
 
 
 def test_modal_may_is_not_a_month() -> None:
