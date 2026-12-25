@@ -46,10 +46,11 @@ async def _known(h: Harness) -> str:
     return memory_id
 
 
-def _arrives(store: Store, memory_id: str, body: str) -> None:
-    """What native `store::received` writes for a newer version."""
+def _arrives(store: Store, memory_id: str, body: str, **dates: Any) -> None:
+    """What native `store::received` writes for a newer version, with the
+    `dates` that the other device gave it."""
     memory = store.load_one(memory_id)
-    newer = {"body": body, "updated": memory.updated + timedelta(seconds=9)}
+    newer = {"body": body, "updated": memory.updated + timedelta(seconds=9), **dates}
     store.put_memory(memory.model_copy(update=newer), session="sync:hub")
 
 
@@ -195,3 +196,50 @@ async def test_the_program_forgets_only_what_was_read(
     said = await call_tool(h.server, "memory_remove", {"id": known})
     assert said["forgotten"] is True
     assert len(asked) == 2 and asked[0] != asked[1]
+
+
+@pytest.mark.parametrize("ahead", [None, 3600])
+@pytest.mark.parametrize("tool", ["memory_update", "memory_remove"])
+async def test_a_text_never_edited_where_it_was_written(
+    h: Harness, ahead: int | None, tool: str
+) -> None:
+    known = await _known(h)
+    created = h.store.load_one(known).created
+    if ahead is None:
+        # Never edited on its own device: both dates are the same.
+        _arrives(h.store, known, RED, created=created, updated=created)
+    else:
+        later = created + timedelta(seconds=ahead)
+        _arrives(
+            h.store, known, RED, created=later, updated=later + timedelta(seconds=5)
+        )
+    args: dict[str, Any] = {"id": known}
+    if tool == "memory_update":
+        args |= {"content": GREEN + " Top shelf.", "standing": 0.1}
+    else:
+        args |= {"restorable": True, "reason": "x"}
+    said = await call_tool(h.server, tool, args)
+    assert said.get("status") == "stale", said
+
+
+async def test_an_edit_here_of_a_memory_from_a_clock_ahead(h: Harness) -> None:
+    """The memory came from a device whose clock is an hour ahead. One session
+    here reads it, another edits it, and the first writes over that."""
+    known = await _known(h)
+    memory = h.store.load_one(known)
+    later = memory.created + timedelta(hours=1)
+    _arrives(h.store, known, memory.body, created=later, updated=later)
+    await call_tool(h.server, "memory_show", {"id": known})
+    # The edit of another session here, and its row.
+    now = h.store.load_one(known)
+    h.store.put_memory(
+        now.model_copy(update={"body": RED, "updated": later + timedelta(seconds=1)}),
+        session="another",
+    )
+    h.store.record_event("update", id=known, fields=["content"], session="another")
+    said = await call_tool(
+        h.server,
+        "memory_update",
+        {"id": known, "content": GREEN + " Top shelf.", "standing": 0.1},
+    )
+    assert said.get("status") == "stale", said

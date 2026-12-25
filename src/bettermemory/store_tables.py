@@ -12,11 +12,13 @@ It lives apart from `store.py` to keep each module under the package's
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from .log import is_gone
+from .models import snippet_for
 from .store_schema import (
     _CONFLICT_COLUMNS,
     _IMPORT_COLUMNS,
@@ -150,7 +152,30 @@ def put_conflict(
         # was forgotten in between would have its words back for good.
         if any(is_gone(tx, str(conflict[side])) for side in ("a_id", "b_id")):
             return
+        if not _as_it_stands(tx, conflict):
+            return
         self._mutate(tx, "conflict_put", {"conflict": conflict}, session=session)
+
+
+def _as_it_stands(tx: sqlite3.Connection, conflict: dict[str, Any]) -> bool:
+    """Give `conflict` the words that stand, for a memory that a text was
+    split off which is forgotten now: whoever wrote the summary may have read
+    that one. False where such a memory is not in force."""
+    for side, summary in (("a_id", "summary_a"), ("b_id", "summary_b")):
+        lost = tx.execute(
+            "SELECT 1 FROM versions WHERE memory_id = ? "
+            "AND id IN (SELECT memory_id FROM forgets)",
+            (conflict[side],),
+        ).fetchone()
+        if lost is None:
+            continue
+        stands = tx.execute(
+            "SELECT body FROM memories WHERE id = ?", (conflict[side],)
+        ).fetchone()
+        if stands is None:
+            return False
+        conflict[summary] = snippet_for(str(stands[0]), max_chars=100)
+    return True
 
 
 def list_conflicts(self: Store) -> list[dict[str, Any]]:

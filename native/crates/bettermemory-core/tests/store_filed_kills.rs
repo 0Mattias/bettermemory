@@ -10,9 +10,11 @@ use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::store::home::Answer;
 use bettermemory_core::store::open::open_for_writing_mut;
 use bettermemory_core::store::received::Limits;
-use bettermemory_core::store::writers::{Put, Relink};
+use bettermemory_core::store::record_reads::get_memory;
+use bettermemory_core::store::writers::{Put, Relink, Update, Verify};
 use bettermemory_core::sync::device::load_or_create;
 use bettermemory_core::sync::devices::Devices;
+use bettermemory_core::unicode::cps;
 use common::bulk::{self, Replay};
 use common::created::{reference_command, reference_python};
 use common::owner::{owner, sync, two, under, LIMITS};
@@ -844,6 +846,82 @@ fn a_label_of_the_old_words_stays_off_the_new_ones() {
             );
         }
     }
+}
+
+/// A session read the memory, and a sync files it as both devices did. What the
+/// session writes of what it read is refused: the words are other ones by now,
+/// or the scopes are.
+#[test]
+fn a_write_from_before_a_filing_is_refused() {
+    let next = "2001-01-01T00:00:00.000001+00:00";
+    for case in ["words", "scopes"] {
+        let mut d = owner(&format!("filed-stale-{case}"), 2);
+        let slot = "key:port";
+        files(&mut d[0], &m(1), WORDS, &["shop", slot], &[], 0);
+        meets(&mut d, 0, 1);
+        if case == "words" {
+            files(&mut d[0], &m(1), WORDS, &["shop", slot, "ports"], &[], 2);
+            let words = "It listens on port 9090";
+            files(&mut d[1], &m(1), words, &["shop", slot], &[], 1);
+        } else {
+            // An edit of a scope moves the date by the least there is.
+            for (d, scope) in d.iter_mut().zip(["one", "two"]) {
+                let mut memory = get_memory(d.store.connection(), &m(1)).expect("read");
+                memory.fields.scopes.push(cps(scope));
+                memory.fields.updated = instant(next);
+                let put = d.store.put_memory(&mut provider(), &memory, Put::default());
+                put.expect("put");
+            }
+        }
+        let read = get_memory(d[0].store.connection(), &m(1)).expect("read");
+        meets(&mut d, 0, 1);
+        let update = Update {
+            force: false,
+            preserve_verification: true,
+            session: None,
+            standing: None,
+        };
+        let done = d[0].store.update(&mut provider(), &read, update);
+        assert!(done.is_err(), "{case}: written over what the sync brought");
+        let updated = PyValue::DateTime(read.fields.updated.clone());
+        let check = Verify {
+            expected_last_verified_at: Some(&PyValue::None),
+            expected_updated: Some(&updated),
+            check_expected: true,
+            ..Verify::default()
+        };
+        let done = d[0].store.mark_verified(&mut provider(), &m(1), check);
+        assert!(done.is_err(), "{case}: a check of what nobody read");
+        assert_eq!(dump(&d[0]), dump(&d[1]));
+        // It settles there.
+        let log = "SELECT count(*) || '' FROM log";
+        let before = d[0].texts(log);
+        meets(&mut d, 1, 0);
+        assert_eq!(d[0].texts(log), before);
+    }
+}
+
+/// Neither device went past the limit of the third. New words with the scopes
+/// of both reach it.
+#[test]
+fn new_words_with_the_scopes_of_two_others_reach_a_smaller_limit() {
+    let small = Limits {
+        max_scopes: 3,
+        ..LIMITS
+    };
+    let mut d = owner("filed-small", 3);
+    files(&mut d[0], &m(1), WORDS, &["s"], &[], 0);
+    meets(&mut d, 0, 1);
+    meets(&mut d, 0, 2);
+    let words = "It listens on port 9090";
+    files(&mut d[0], &m(1), words, &["s", "a"], &[], 1);
+    files(&mut d[1], &m(1), WORDS, &["s", "b", "c"], &[], 2);
+    meets(&mut d, 0, 1);
+    let (a, b) = two(&mut d, 0, 2);
+    for (ended, _) in under(a, b, usize::MAX, 1 << 20, [LIMITS, small]) {
+        assert!(ended.expect("it ends well").same);
+    }
+    assert_eq!(dump(&d[0]), dump(&d[2]));
 }
 
 /// A link that came in from a page has its label, whatever the old text had.

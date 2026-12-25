@@ -265,6 +265,57 @@ fn a_repeated_forget_leaves_what_others_said_since() {
     assert_eq!(d[0].all(), d[1].all());
 }
 
+/// A conflict scan read memory 1 at the text that a sync made a copy of its own,
+/// and the copy was forgotten before the scan wrote what it found.
+#[test]
+fn a_conflict_found_in_a_text_forgotten_as_a_copy_says_what_stands() {
+    let text = format!("{WORD} in the cellar");
+    let is_copy = |one: &Paired| {
+        let ids = one.texts(&format!("SELECT id FROM memories WHERE body = '{text}'"));
+        ids[0].clone()
+    };
+    let mut both = (0..40).map(|n| {
+        let mut d = owner(&format!("leftover-scan-{n}"), 2);
+        d[0].write(1, "the kettle is in the hall");
+        d[0].write(2, "the ladder");
+        sync(&mut d, 0, 1);
+        d[0].write(1, "the kettle is in the attic");
+        d[1].write(1, &text);
+        sync(&mut d, 0, 1);
+        d
+    });
+    let mut d = both.find(|d| is_copy(&d[1]) != m(1)).expect("a copy");
+    let one = &mut d[1];
+    let copy = [is_copy(one)];
+    let forget = |one: &mut Paired| {
+        one.store
+            .forget(&mut provider(), &copy, Relink::default(), None)
+    };
+    forget(one).expect("forgotten");
+    let found = json!({"id": "cf-1", "a_id": m(1), "b_id": m(2), "summary_a": text,
+        "summary_b": "as it was read", "similarity": 0.5, "method": "lexical",
+        "detector": "d", "created": "2001-01-01", "status": "pending"});
+    let found = payload(&found.to_string());
+    one.store
+        .put_conflict(&found, None, &mut provider())
+        .expect("put");
+    assert_eq!(one.holds(WORD), 0);
+    let summaries = "SELECT summary_a || ', ' || summary_b FROM conflicts WHERE id = 'cf-1'";
+    assert_eq!(
+        one.texts(summaries),
+        ["the kettle is in the attic, as it was read"]
+    );
+    // The one it is about is removed by then: nothing to list.
+    one.store
+        .tombstone(&mut provider(), &m(1), "stale", None, None)
+        .expect("removed");
+    let before = kinds(one);
+    one.store
+        .put_conflict(&found, None, &mut provider())
+        .expect("put");
+    assert_eq!(kinds(one), before);
+}
+
 /// Neither the log nor the conflicts, the checks or the imports travel: a
 /// store with a leftover sends no word of it, called or answering, to a
 /// device that has the other memory and to one that has nothing.

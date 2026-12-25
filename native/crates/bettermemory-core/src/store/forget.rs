@@ -231,6 +231,11 @@ fn forget_in(
         }
     }
     let ids = asked.as_slice();
+    let pruned = match missing {
+        Missing::Again => paired::pruned_with(tx.connection(), ids)?,
+        Missing::Pruned => ids.iter().cloned().collect(),
+        _ => BTreeSet::new(),
+    };
     if ids.is_empty() {
         return Ok(Forgotten {
             residue: Residue::Pending,
@@ -261,6 +266,7 @@ fn forget_in(
             ids: batch,
             sources,
             missing,
+            pruned: &pruned,
         };
         let done = forget_batch(tx, of, reads, session, &mut replaced)?;
         rows += done.rows;
@@ -327,6 +333,8 @@ struct Batch<'a> {
     ids: &'a [String],
     sources: Sources,
     missing: Missing,
+    /// Those that go by a prune.
+    pruned: &'a BTreeSet<String>,
 }
 
 /// Erase what the store has of `ids`, whose signed forgets it keeps
@@ -374,6 +382,7 @@ fn forget_batch(
         ids: batch,
         mut sources,
         missing,
+        pruned,
     } = of;
     let ids: BTreeSet<PyStr> = batch.iter().map(|id| unicode::cps(id)).collect();
     for id in batch {
@@ -507,7 +516,10 @@ fn forget_batch(
     let payload = dict(payload);
     let logged = session.map(unicode::cps);
     let erased = tx.append_at(&unicode::cps(ERASED), &payload, logged.as_deref(), None)?;
-    paired::sign_forgets(tx, batch, &erased.ts, missing == Missing::Pruned, session)?;
+    let (old, named): (Vec<String>, Vec<String>) =
+        batch.iter().cloned().partition(|id| pruned.contains(id));
+    paired::sign_forgets(tx, &old, &erased.ts, true, session)?;
+    paired::sign_forgets(tx, &named, &erased.ts, false, session)?;
     sources.list_again(tx, session)?;
     // Read again, so the search digest has no word of an earlier text.
     let gone: Vec<String> = batch.iter().chain(sources.ids()).cloned().collect();

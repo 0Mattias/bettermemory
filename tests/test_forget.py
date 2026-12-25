@@ -1147,6 +1147,30 @@ def test_many_forgotten_memories_are_looked_for_in_one_walk(
     assert walks == [100, 20]
 
 
+def test_a_conflict_says_the_words_that_stand(store: Store) -> None:
+    """A sync split the text that the scan read off as a copy, which was
+    forgotten since: the memory is held and that text is not."""
+    kept = store.write(content="The ladder is in the attic", scopes=["work"])
+    other = store.write(content="The kettle", scopes=["work"])
+    copy = "01J00000000000000000000009"
+    with store._transaction() as tx:
+        tx.execute(
+            "INSERT INTO versions (memory_id, id, device, signature) VALUES (?, ?, ?, ?)",
+            (kept.id, copy, "d", "s"),
+        )
+        tx.execute("INSERT INTO forgets VALUES (?, ?, ?, ?)", (copy, "t", "d", "s"))
+    pair = {"id": "cf-1", "a_id": other.id, "b_id": kept.id, "status": "pending"}
+    said = {"summary_a": "as read", "summary_b": WORD, "similarity": 1.0}
+    how = {"method": "jaccard", "detector": "numeric", "created": "t"}
+    store.put_conflict({**pair, **said, **how})
+    listed = store.list_conflicts()[0]
+    assert (listed["summary_a"], listed["summary_b"]) == ("as read", kept.body.strip())
+    store.delete_conflict("cf-1")
+    store.tombstone(kept.id, reason="stale")
+    store.put_conflict({**pair, **said, **how})
+    assert store.list_conflicts() == []
+
+
 def test_a_row_that_is_no_event_quotes_a_forgotten_memory(store: Store) -> None:
     gone = store.write(content="The shed", scopes=["work"])
     store.forget([gone.id])

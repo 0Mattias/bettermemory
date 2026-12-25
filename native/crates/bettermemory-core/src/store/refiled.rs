@@ -8,6 +8,7 @@ use rusqlite::Connection;
 use super::arrival::{check_arrival, Own};
 use super::received::{Limits, Ours, Stop, Theirs};
 use super::tracked::{record_in, text_or_none};
+use super::writers::just_after;
 use crate::json;
 use crate::pyvalue::PyValue;
 use crate::sync::content::{self, Outside, Record};
@@ -47,7 +48,14 @@ pub(super) fn filed_as_both(
         if filed == *stands {
             return Ok(None);
         }
-        if let Ok((record, _)) = content::read(id, &filed) {
+        if let Ok((mut record, _)) = content::read(id, &filed) {
+            // Whoever read one of the two here notices by the date that the
+            // memory changed. Both devices make the same of it.
+            let fields = match &mut record {
+                Record::Active(memory) => &mut memory.fields,
+                Record::Removed(removed, _) => &mut removed.fields,
+            };
+            fields.updated = just_after(&fields.updated);
             if check_arrival(&record, None, limits, Own::Text).is_ok() {
                 let was = was.as_ref().and_then(|was| was.get("outside"));
                 let was_outside = was.is_some_and(|was| *was != PyValue::None);

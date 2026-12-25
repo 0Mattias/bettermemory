@@ -761,6 +761,10 @@ fn a_paired_store_has_the_limit_and_the_projects() {
     }
     let (mac, hub) = two(&mut d, 0, 1);
     pair(mac, hub, "hub");
+    // Each says which one it is before the first sync, for the health check.
+    let own = "SELECT value FROM meta WHERE key = 'sync_own'";
+    let own = [d[0].texts(own), d[1].texts(own)];
+    assert!(own[0].len() == 1 && own[1].len() == 1 && own[0] != own[1]);
     let nobody = Allowed::default();
     let ends = meet_limited(&mut d, 0, 1, AT, &nobody);
     assert!(ends.iter().all(|end| end.same && end.no_project.is_empty()));

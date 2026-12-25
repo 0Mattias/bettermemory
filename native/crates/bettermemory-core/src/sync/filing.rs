@@ -48,10 +48,10 @@ fn one<'a>(was: Option<&'a PyValue>, later: &'a PyValue, earlier: &'a PyValue) -
 
 /// `items`, each with what names it: what `name` says, and which one of
 /// those with that name it is.
-fn named<'a, T: PartialEq>(
-    items: &'a [PyValue],
+fn named<T: PartialEq>(
+    items: &[PyValue],
     name: impl Fn(&PyValue) -> T,
-) -> Vec<((T, usize), &'a PyValue)> {
+) -> Vec<((T, usize), &PyValue)> {
     let mut out: Vec<((T, usize), &PyValue)> = Vec::new();
     for item in items {
         let is = name(item);

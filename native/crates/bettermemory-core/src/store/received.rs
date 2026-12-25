@@ -29,7 +29,7 @@ use super::beside;
 use super::brake::{stands, Brake, HeldBack, Losses, Past, Shown};
 use super::create::Provider;
 use super::forget::{forget_again, is_forgotten, is_held, reached, FORGET_BATCH};
-use super::given::{held, Held};
+use super::given::{held, pruned, Held};
 use super::open::WritableStore;
 use super::paired::{self, forgotten_of};
 use super::projects::{Arriving, Sent};
@@ -507,6 +507,10 @@ fn read(
             look(tx.connection(), brake, &ids)?;
             let would = reached(tx.connection(), &ids, None)?;
             brake.may(&would).map_err(Stop::Held)?;
+            if forgotten.is_subset(&pruned(tx.connection())?) {
+                let at = tx.log_now()?.isoformat_utc();
+                paired::sign_forgets(tx, &ids, &at, true, terms.session)?;
+            }
             losses.extend(&forget_again(tx, &ids, None, terms.session)?.losses);
         }
         return Ok(None);
@@ -526,8 +530,8 @@ fn read(
         // One that is here with that text can come for what stands beside
         // it, or as one that was removed, whatever the limits are now.
         let own = stands_here(tx.connection(), brake, &[id.to_owned()], content)?;
-        // Nor is a scope that it has here already, or that a device put to
-        // those which this one gave it.
+        // Nor is a scope of one that is held here: two devices can have put
+        // theirs together, each within its limit.
         let has = match held(tx.connection(), id)? {
             Some(Ok(held)) => held.record.fields().scopes.len(),
             _ => return Err(why),
@@ -535,12 +539,7 @@ fn read(
         let has = i64::try_from(has).unwrap_or(i64::MAX);
         let mut limits = terms.limits;
         if limits.max_scopes > 0 {
-            let most = if own == Own::Nothing {
-                has
-            } else {
-                MOST_SCOPES
-            };
-            limits.max_scopes = limits.max_scopes.max(most);
+            limits.max_scopes = limits.max_scopes.max(MOST_SCOPES).max(has);
         }
         check_arrival(&record, outside.as_ref(), limits, own)?;
     }
@@ -1891,7 +1890,7 @@ impl WritableStore {
                         // takes nothing more here, and goes on to the others.
                         let pruned = match &mut kept {
                             Some(kept) => kept,
-                            None => kept.insert(super::given::pruned(tx.connection())?),
+                            None => kept.insert(pruned(tx.connection())?),
                         };
                         if pruned.remove(id) {
                             paired::put(&mut tx, "forget", &forget.row(), terms.session)?;

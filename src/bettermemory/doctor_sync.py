@@ -86,12 +86,19 @@ def read_sync(store: Store) -> Sync:
             str(row[0]): str(row[1])
             for row in store.conn.execute(sql, (_OWN, len(_WITH), _WITH))
         }
-        row = store.conn.execute("SELECT list_json FROM device_list").fetchone()
+        row = store.conn.execute(
+            "SELECT list_json, removed_json FROM device_list"
+        ).fetchone()
         listed = json.loads(row[0])["list"]
+        # What an earlier list removed stays off, also when the device that
+        # keeps the list was put back to a backup.
+        removed = set(listed["removed"])
+        for earlier in json.loads(row[1]):
+            removed |= set(earlier["list"]["removed"])
         own = meta.get(_OWN)
         keys = {device["key"] for device in listed["devices"]}
-        is_listed = own is None or own in keys - set(listed["removed"])
-        gone = set(listed["removed"]) | {own}
+        is_listed = own is None or own in keys - removed
+        gone = removed | {own}
         devices = []
         for device in listed["devices"]:
             if device["key"] in gone:

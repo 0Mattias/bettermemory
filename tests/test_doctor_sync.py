@@ -76,6 +76,20 @@ def test_a_sync_that_worked_is_ok(store: Store) -> None:
     assert [device["name"] for device in check.details["devices"]] == ["hub"]
 
 
+def test_a_device_that_an_earlier_list_removed_is_off(store: Store) -> None:
+    """The device that keeps the list was put back to a backup, and its newer
+    list has both again."""
+    again = json.loads(json.dumps(LISTED))
+    again["list_json"]["list"]["removed"] = []
+    again["removed_json"] = [json.loads(json.dumps(LISTED["list_json"]))]
+    store.put_membership("device_list", again)
+    _notes(store, at=_ago(1), same=True)
+    assert [device["name"] for device in _checked(store).details["devices"]] == ["hub"]
+    again["removed_json"][0]["list"]["removed"] = [OWN]
+    store.put_membership("device_list", again)
+    assert "was taken off the list" in _checked(store).summary
+
+
 @pytest.mark.parametrize(
     ("met", "said"),
     [

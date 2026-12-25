@@ -197,6 +197,29 @@ pub(super) fn sign_forgets(
     Ok(())
 }
 
+/// Those of `ids` that are copies not forgotten yet, of memories that only a
+/// prune forgot. What takes them with those is that prune: a device where such
+/// a copy stands is to ask.
+pub(super) fn pruned_with(
+    conn: &Connection,
+    ids: &[String],
+) -> Result<BTreeSet<String>, RecordWriteError> {
+    let mut out = BTreeSet::new();
+    let pruned = super::given::pruned(conn)?;
+    if pruned.is_empty() {
+        return Ok(out);
+    }
+    for id in ids {
+        let from = origins_of(conn, id)?;
+        let gone = forgotten_of(conn, from.iter().map(String::as_str))?;
+        let is_new = forgotten_of(conn, [id.as_str()])?.is_empty();
+        if is_new && !gone.is_empty() && gone.is_subset(&pruned) {
+            out.insert(id.clone());
+        }
+    }
+    Ok(out)
+}
+
 /// Those of `ids` that a prune forgot here, signed again as the forgets of an
 /// owner who names them: a device where one stands need not ask any more.
 pub(super) fn sign_by_name(
@@ -1179,6 +1202,8 @@ pub(super) fn keep(
     let admin = devices.admin().to_hex();
     let before = drop_lists(tx, Some(&admin), session)?;
     put(tx, "device_list", &devices.row(), session)?;
+    let own = device_key(tx)?.public();
+    super::met::is_own(tx.connection(), own)?;
     if before == 0 {
         raise_minimums(tx.connection(), SYNC_REVISION)?;
         for (ids, at, is_pruned) in forgotten_before(tx)? {

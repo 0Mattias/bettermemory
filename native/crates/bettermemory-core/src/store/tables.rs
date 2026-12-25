@@ -30,7 +30,9 @@ use super::tx::{Committed, Transaction};
 use super::write::WriteError;
 use super::{SqlValue, StoreError};
 use crate::datetime::DateTime;
+use crate::erasure::with_field;
 use crate::log::LogRow;
+use crate::models_text::snippet_for;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::records::lax::Arg;
 use crate::records::rows::{load_json, Row};
@@ -360,6 +362,36 @@ fn names_a_gone(tx: &Transaction<'_>, kind: &str, payload: &PyValue) -> rusqlite
     Ok(false)
 }
 
+/// `_as_it_stands`: the payload of a `conflict_put` with the words that stand,
+/// for a memory that a text was split off which is forgotten now: whoever wrote
+/// the summary may have read that one. None where such a memory is not in
+/// force.
+fn as_it_stands(conn: &Connection, payload: PyValue) -> Result<Option<PyValue>, WriteError> {
+    let mut lost = conn.prepare_cached(
+        "SELECT 1 FROM versions WHERE memory_id = ? AND id IN (SELECT memory_id FROM forgets)",
+    )?;
+    let mut conflict = payload.get("conflict").cloned().unwrap_or(PyValue::None);
+    for (side, summary) in [("a_id", "summary_a"), ("b_id", "summary_b")] {
+        let id = match conflict.get(side) {
+            Some(PyValue::Str(id)) => unicode::to_string(id),
+            _ => None,
+        };
+        let Some(id) = id else { continue };
+        if !lost.exists([&id])? {
+            continue;
+        }
+        let body: Option<String> = conn
+            .query_row("SELECT body FROM memories WHERE id = ?", [&id], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        let Some(body) = body else { return Ok(None) };
+        let words = snippet_for(&unicode::cps(&body), crate::conflicts::SUMMARY_CHARS);
+        conflict = with_field(&conflict, summary, PyValue::Str(words));
+    }
+    Ok(Some(dict(vec![("conflict", conflict)])))
+}
+
 impl Transaction<'_> {
     /// `Store.put_conflict(record, session=)` inside this transaction
     /// (`_transaction()` joining a `batch()`): the record refused as
@@ -376,6 +408,9 @@ impl Transaction<'_> {
         if names_a_gone(self, "conflict_put", &payload)? {
             return Ok(None);
         }
+        let Some(payload) = as_it_stands(self.connection(), payload)? else {
+            return Ok(None);
+        };
         self.scope(|tx| tx.mutate("conflict_put", &payload, session))
             .map(Some)
     }
@@ -740,8 +775,9 @@ impl WritableStore {
         session: Option<&str>,
         provider: &mut dyn Provider,
     ) -> Result<Committed, WriteError> {
-        let payload = conflict_payload(record)?;
-        unless_gone(self, provider, "conflict_put", &payload, session)
+        let mut tx = self.begin(provider)?;
+        tx.put_conflict(record, session)?;
+        tx.commit()
     }
 
     /// `Store.delete_conflict(conflict_id, session=)`.

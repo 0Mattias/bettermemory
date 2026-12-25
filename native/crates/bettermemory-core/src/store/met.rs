@@ -116,6 +116,16 @@ fn change(
     tx.commit()
 }
 
+/// Note `own` as this device's key, for the health check, which reads no key.
+pub(super) fn is_own(conn: &Connection, own: PublicKey) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO meta(key, value) VALUES (?1, ?2) \
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE value != excluded.value",
+        [OWN, own.to_hex().as_str()],
+    )
+    .map(drop)
+}
+
 /// An exchange with the device `key` came to its end at `when`, as `report`
 /// says. Both held the same with this store's log at the row `seen`, where
 /// they did.
@@ -127,11 +137,7 @@ pub(super) fn ended(
     seen: i64,
     when: When,
 ) -> rusqlite::Result<()> {
-    conn.execute(
-        "INSERT INTO meta(key, value) VALUES (?1, ?2) \
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE value != excluded.value",
-        [OWN, own.to_hex().as_str()],
-    )?;
+    is_own(conn, own)?;
     let count = |of: &super::brake::Shown| i64::try_from(of.iter().count()).unwrap_or(i64::MAX);
     change(conn, key, |met| {
         met.at = Some(when);

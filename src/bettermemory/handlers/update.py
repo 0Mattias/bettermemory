@@ -32,7 +32,7 @@ from __future__ import annotations
 import logging
 import sqlite3
 from collections.abc import Callable, Sequence
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from .. import identity
@@ -59,6 +59,7 @@ from ..models import (
 )
 from ..recall import CHANGE_KINDS, changed_since_seen, written_by_another
 from ..store import ConcurrentUpdateError, StandingAnswer, error_code_name
+from ..store_forget import has_synced
 from ..store_slots import later_values
 from ._shared import (
     Context,
@@ -499,6 +500,10 @@ def _took_the_slot(deps: ToolHandlers, updated: Memory, before: str) -> dict[str
     return {} if said is None else {"replaced": {"id": before, **said}}
 
 
+#: Before every row of a log.
+_EVER = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+
 def _changed_elsewhere(deps: ToolHandlers, existing: Memory) -> bool:
     """Whether another session wrote the memory's text after this one last
     saw it (`recall.changed_since_seen`), or a sync brought another one. The store's own check cannot tell:
@@ -506,22 +511,29 @@ def _changed_elsewhere(deps: ToolHandlers, existing: Memory) -> bool:
     removal was decided on an earlier read. The log is asked for the memory's
     writes first, and for what this session saw only when one of them was
     another session's."""
-    if existing.updated == existing.created:
+    came = deps.store.texts_arrived(existing.id)
+    if existing.updated == existing.created and not came:
         return False
+    # The dates of a memory can be another device's, by a clock that is ahead,
+    # and the rows are stamped by the one here.
+    since = _EVER if has_synced(deps.store.conn) else existing.created
     session = deps.recorder.session_for_request()
     harness_session = identity.current_harness_session()
     writes = deps.store.events_of_kinds(
-        ("write", "update"), since=existing.created, naming=[existing.id]
+        ("write", "update"), since=since, naming=[existing.id]
     )
-    if not written_by_another(
-        writes, existing.id, session=session, harness_session=harness_session
-    ) and not deps.store.texts_arrived(existing.id):
+    if (
+        not written_by_another(
+            writes, existing.id, session=session, harness_session=harness_session
+        )
+        and not came
+    ):
         return False
     return changed_since_seen(
         deps.store.events_known_to(
             CHANGE_KINDS,
             naming=existing.id,
-            since=existing.created,
+            since=since,
             session=session,
             harness_session=harness_session,
         ),

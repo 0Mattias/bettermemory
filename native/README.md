@@ -14935,11 +14935,15 @@ without it lets its agent change the rule unasked.
   at one version and not at one answer, whoever has one sends the memory with
   it and asks for the other's.
 - A memory whose text this store has is taken past a limit that was lowered
-  since: it comes for its answer, or removed. It may have as many scopes as
-  the default allows, since two devices can put them together.
+  since: it comes for its answer, or removed. One that the store holds, with
+  whatever text, may have as many scopes as the default allows, since two
+  devices can put theirs together.
 
 Not covered:
 
+- `review standing` shows a text in one call and takes the answer in another. A
+  sync between the two can bring other words, and the answer is then about
+  those. One that would start or end a rule still asks first.
 - That a fact is out of force, since what replaced it was removed, does not
   travel. A store holds a mark for it (`returned`) and drops the mark when the
   owner says the fact holds again. A mark that was dropped leaves no row, so it
@@ -14992,6 +14996,8 @@ The exchange (below) calls them.
   did nothing. Where that is not to be found, all that either has stands, so
   a scope that was taken out can be back. Two that together are no memory, as
   none is left of the scopes or there are too many, go by the later one.
+  Its date is the later one's and the least there is after it, so an edit or a
+  check by a session that read one of the two before is refused.
 - A link's note that a session wrote which had read outside content brings its
   label along, unless what the two came from had the label already.
 - A held copy of the text gets it too where that was filed anew by a device
@@ -15092,7 +15098,9 @@ Not covered:
 | test | what | class |
 | --- | --- | --- |
 | `store_filed_apart` | scopes, links and confidence changed on two devices: old words and a removed memory stay gone, one memory has what both did, repeated rulings on a pair make no copy, one slot, the limits, a removal over the limits of today, and no salt that a taken out link's note could be tested with | i |
-| `store_filed_kills` | what two reviews found there: a forget beside a filing, limits that differ, scopes that leave none, labels, a scope for a text that is a copy by now and one taken off that copy, three devices in twelve orders; and answers whose text became a copy, that were changed in the file or taken out of it, whose key is gone, or whose giver can't be sent | i |
+| `store_filed_kills` | what two reviews found there: a forget beside a filing, limits that differ, scopes that leave none, labels, a scope for a text that is a copy by now and one taken off that copy, three devices in twelve orders; what a session writes of what it read before a filing; a link from a page on confirmed words; and answers whose text became a copy, that were changed in the file or taken out of it, whose key is gone, or whose giver can't be sent | i |
+| `store_leftover_kills` | rows that quote a forgotten memory, from a build whose writers did not ask: forgotten again they go, and nothing else does; no reason to do it a second time; sent to no other device; and a check, an import, a rename or a conflict found in a text that was forgotten before it is written | i |
+| `store_prune_copies` | a prune, and a copy that a conflict made where the pruning device could not hear of it: it reaches a third device by way of one that removed both, that said yes, or that got the copy afterwards; and random devices that edit, remove, restore, prune and meet, where nothing that stands goes. `BM_PRUNE_HISTORIES` sets how many (12), `BM_PRUNE_FROM` the first | i |
 | `store_received_kills` | each rule above on its own, from both sides; every refusal, with the memory beside it taken; no byte of a forgotten text in any file of the store | i |
 | `store_beside_kills` | what a review found around a forget and a restore: a forget that would take the other of two edits refused, a removal no version says yet, links, marks and counts after a restore, salts, line hashes and events of earlier texts, a text erased with the salt that marks it, a text split off twice, a label and a standing answer kept, a stale edit's link, half a surrogate without a limit, and the lines of a body as the reference cuts them | i |
 | `store_restores` | a restore or a removal undone by a sync: with a link forgotten before or after it, over a third device, for a text that was kept as a copy meanwhile, from both sides, and where the last removal met an older one; what is left as it is; a conflict listed on a device that had the memory removed | i |
@@ -15613,6 +15621,9 @@ nothing itself and holds no transaction meanwhile.
   for by the memory's id takes it there too, also once a prune forgot it:
   it is signed again (`paired::sign_by_name`), and takes the place of the
   prune's on each device it comes to.
+- A copy that goes since only a prune forgot the memory it was split off goes by
+  that prune (`paired::pruned_with`): the pruning device may never have heard
+  of it, and where it stands its owner is asked.
 - An `erased` row that a prune wrote says so (`"pruned": true`), so one from
   before the store was paired is signed as a prune's as well: the other device
   can have gone on from the same memory, as after an import of one 8.x folder
@@ -15624,8 +15635,8 @@ nothing itself and holds no transaction meanwhile.
   last came to its end, whether both held the same, what the limit kept on
   either side, where `ssh` found it, and when the last call failed and why.
   Both ends note it. `device list` shows it, and `device list --json` gives
-  it to other programs. `sync_own` is this device's own key, for the reference's
-  `doctor`, whose `sync` check warns of all this (`doctor_sync.py`). A call that failed is noted only for a device that
+  it to other programs. `sync_own` is this device's own key, there since the pairing, for the
+  reference's `doctor`, whose `sync` check warns of all this (`doctor_sync.py`). A call that failed is noted only for a device that
   was found at that target before, by `device add` or by a sync.
 
 Left as it is:
@@ -15633,6 +15644,11 @@ Left as it is:
 - `meta` is not signed. Who can write the store's file can have a prune
   believe that a device has heard of a removal. They could as well delete
   the memory.
+- A conflict that a scan found in a text which a sync split off as a copy, and
+  which was forgotten before the scan wrote, is listed with the words that
+  stand. A check's paths and a `use` event's excerpts, written in the same few
+  moments, are taken as they come: their memory is held, and nothing says
+  which of its texts they were read from. Forgetting the memory takes them.
 - What a prune of a build before 9.0.0 left on the log is not swept in a
   paired store (`forget_pruned`): another device may hold the memory still.
   `tombstones prune` shows the ids, and `sync forget` takes them.
