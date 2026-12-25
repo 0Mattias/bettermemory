@@ -136,6 +136,31 @@ def test_what_version_8_saved_in_a_mirror_of_this_store_has_its_project_at_once(
         assert homes[late.id] == homes[first.id]
 
 
+def test_an_import_no_session_opens_says_how_to_bring_it_into_the_store(
+    v8: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`--from` alone makes the store in that folder, where the next command
+    does not look."""
+
+    def said(*args: str) -> str:
+        monkeypatch.setattr(sys, "argv", ["bettermemory", "migrate", "v8", *args])
+        main()
+        return capsys.readouterr().err
+
+    other = tmp_path / "other"
+    other.mkdir()
+    late = _wrote(other, tmp_path, "tools")
+    assert "no session here opens" not in said("--from", str(other), "--dry-run")
+    assert f"run this again with `--to {v8}`" in said("--from", str(other))
+    assert "no session here opens" not in said("--from", str(other), "--to", str(v8))
+    assert "no session here opens" not in said("--from", str(v8))
+    with Store.open(v8, read_only=True) as store:
+        assert store.has_memory(late.id)
+
+
 def test_a_folder_that_moved_is_named_with_its_project_at_once(
     v8: Path, tmp_path: Path, run: Run
 ) -> None:

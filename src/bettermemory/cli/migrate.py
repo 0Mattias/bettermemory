@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import shlex
 import sqlite3
 import sys
 import time
@@ -210,10 +211,35 @@ def _cli_migrate_v8(
         )
     elif not dry_run:
         _give_projects(store_path, report)
+    if not dry_run and (source or target):
+        _say_whose(store_path)
     if json_out:
         sys.stdout.write(_json.dumps(report.to_dict(), indent=2) + "\n")
     else:
         sys.stdout.write(report.render_text())
+
+
+def _say_whose(store_path: Path) -> None:
+    """Say so when the store the memories went into is not the one a session
+    here opens: with ``--from`` alone it is made in that folder."""
+    from ..config import load_config
+    from ..history import printable
+    from ..store import STORE_FILENAME
+
+    try:
+        ours = load_config().resolved_directory()
+    except (OSError, ValueError, TypeError):
+        return
+    if store_path.resolve() == (ours / STORE_FILENAME).resolve():
+        return
+    sys.stderr.write(
+        printable(
+            f"migrate v8: no session here opens {store_path}, and no other command: "
+            f"the store in use is in {ours}. To bring the memories into that one, "
+            f"run this again with `--to {shlex.quote(str(ours))}`"
+        )
+        + "\n"
+    )
 
 
 def _give_projects(store_path: Path, report: MigrationReport) -> None:

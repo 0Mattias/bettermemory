@@ -262,8 +262,9 @@ bettermemory==9.0.0rcN migrate v8`.
 8.x wrote `config.toml` with every setting spelled out, some of which
 9.0 no longer reads. The migration comments out the
 lines that still hold the value 8.x wrote and leaves a line you changed,
-which gets a warning on each command until you delete it. `--from DIR` imports a directory and leaves
-`config.toml` alone.
+which gets a warning on each command until you delete it. `--from DIR` reads another directory and leaves
+`config.toml` alone. Add `--to` with the folder of your store to bring its
+memories in there: without it, a store is made in DIR itself.
 
 What the report can say beyond its counts:
 
