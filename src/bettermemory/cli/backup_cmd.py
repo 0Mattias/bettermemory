@@ -151,10 +151,12 @@ def add_subparser(
         "Remove the record a restore that did not finish left beside the "
         "store (<store>.restore-lock): while it is there, every writing open "
         "of the store is refused, since the store may be part restored. "
-        "Running the restore again finishes it instead. Without --yes prints "
-        "the record and changes nothing. "
+        "Running the restore again finishes it instead. A store that restore "
+        "had moved aside, with nothing in its place yet, is put back first. "
+        "Without --yes prints the record and changes nothing. "
         "Exit 0 when there is nothing to clear or it was cleared, 1 while a "
-        "restore holds the lock or a command reads or opens the store, 2 on a "
+        "restore holds the lock or a command reads or opens the store, or when "
+        "no store is there and the record does not say where it went, 2 on a "
         "usage error, 3 when --yes was not given."
     )
     unlock = backup_sub.add_parser("unlock", help=text, description=text)
@@ -504,6 +506,7 @@ def render_restore(report: dict[str, Any]) -> str:
         verb = "moved aside" if done else "move aside"
         for move in moves:
             lines.append(f"  {verb}: {move['from']} -> {move['to']}")
+        lines.extend(_aside_lines(report.get("earlier_aside")))
         for action in report["keys_installed"] if done else plan["keys"]:
             what = (
                 "current key" if action["action"] == "make_current" else "retired key"
@@ -563,7 +566,8 @@ def render_restore(report: dict[str, Any]) -> str:
 
 
 def _unlock(args: argparse.Namespace, *, parser: argparse.ArgumentParser) -> None:
-    from ..restore_lock import UNLOCK_EXIT, unlock
+    from ..restore_aside import UNLOCK_REFUSED, unlock
+    from ..restore_lock import UNLOCK_EXIT
 
     try:
         report = unlock(_store_file(parser), apply=args.yes)
@@ -574,11 +578,11 @@ def _unlock(args: argparse.Namespace, *, parser: argparse.ArgumentParser) -> Non
         _emit_json(report)
     else:
         sys.stdout.write(render_unlock(report))
-    raise SystemExit(UNLOCK_EXIT[report["status"]])
+    raise SystemExit({**UNLOCK_EXIT, UNLOCK_REFUSED: 1}[report["status"]])
 
 
 def render_unlock(report: dict[str, Any]) -> str:
-    """The text form of a `restore_lock.unlock` report."""
+    """The text form of a `restore_aside.unlock` report."""
     from ..restore_lock import HOLDER_READER, describe
 
     lock = report["lock"]
@@ -600,17 +604,41 @@ def render_unlock(report: dict[str, Any]) -> str:
             f"a restore holds {lock} now{record}; let it finish, or run this "
             "again once it has stopped"
         )
+    back = [m for m in report.get("put_back") or [] if not m["to"].endswith("-shm")]
+    if back:
+        # The store file's own move is the last of those made.
+        planned = (
+            f"to put the store back ({back[-1]['from']}, where that restore had "
+            "moved it before it stopped)"
+        )
+        cleared = (
+            f"the store is back from {back[-1]['from']}, where that restore had "
+            "moved it, and opens as it was before"
+        )
+    else:
+        planned = "to clear it and open the store as it stands"
+        cleared = "the store opens as it stands"
     line = {
         "clear": f"nothing to clear: {lock} records no restore",
         "held": held,
         "planned": (
             f"{lock} records a restore that did not finish{record}; run again "
-            "with --yes to clear it and open the store as it stands, or run "
-            "that restore again to finish it"
+            f"with --yes {planned}, or run that restore again to finish it"
         ),
-        "cleared": (
-            f"cleared {lock}, a restore that did not finish{record}; the store "
-            "opens as it stands"
-        ),
+        "cleared": f"cleared {lock}, a restore that did not finish{record}; {cleared}",
+        "refused": f"refused, nothing changed: {report.get('detail')}",
     }[report["status"]]
-    return _text([f"bettermemory backup unlock: {line}"])
+    return _text(
+        [f"bettermemory backup unlock: {line}", *_aside_lines(report.get("aside"))]
+    )
+
+
+def _aside_lines(aside: list[str] | None) -> list[str]:
+    """Where an unfinished restore's report says the user's own store is."""
+    if not aside:
+        return []
+    return [
+        "  the store as it was before that restore is kept at "
+        f"{aside[0]}"
+        + (f" (and, from a later try, {', '.join(aside[1:])})" * (len(aside) > 1))
+    ]

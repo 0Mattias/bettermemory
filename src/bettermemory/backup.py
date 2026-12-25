@@ -1530,6 +1530,8 @@ def _take_restore_lock(
     holds it until it closes, `restore_lock.reading`), it cannot be made,
     or a process has the store open. Every writing open and every read
     is refused from here until the lock is released (`restore_lock`)."""
+    from .restore_aside import files_aside, put_store_back
+
     lock = restore_lock.lock_path(store_file)
     try:
         ensure_owner_only_dir(store_file.parent, parents=True)
@@ -1547,8 +1549,18 @@ def _take_restore_lock(
         return None
     report["lock"] = {"path": str(lock), "unfinished": held.previous, "kept": False}
     try:
+        # A restore stopped between its moves left no store file, and the
+        # user's under another name: put back first, so that this restore
+        # moves it aside again, under a name its report and record give.
+        put_store_back(store_file, held.previous)
+        report["earlier_aside"] = [
+            str(path) for path in files_aside(store_file, held.previous)
+        ]
         held.mark(
-            bundle=str(bundle), stage="checking that no process has the store open"
+            bundle=str(bundle),
+            stage="checking that no process has the store open",
+            aside=None,
+            earlier_aside=[Path(path).name for path in report["earlier_aside"]],
         )
         reason = restore_lock.probe(store_file)
     except BaseException:
@@ -1593,6 +1605,7 @@ def _restore_report(bundle: Path, store_file: Path) -> dict[str, Any]:
         "plan": None,
         "unchecked": [],
         "moved_aside": [],
+        "earlier_aside": [],
         "keys_installed": [],
         "head": None,
         "origin": None,
@@ -1640,7 +1653,12 @@ def _apply_restore(
         expected = next(f for f in verification["files"] if f["name"] == SNAPSHOT_NAME)
         if _file_digest(prepared) != (expected["sha256"], expected["size"]):
             raise BackupError(f"{bundle / SNAPSHOT_NAME} changed after it was verified")
-        held.mark(stage="moving the store aside")
+        # Named before the first move: should this process die between the
+        # moves, the user's store is under this name and nowhere else.
+        held.mark(
+            stage="moving the store aside",
+            aside=plan.aside.name if store_file.exists() else None,
+        )
         try:
             _swap_in(prepared, store_file, plan.aside, moved)
         finally:
@@ -1818,6 +1836,8 @@ def restore_bundle(
         log_end = _replaced_log_end(
             store_file, plan.store_id, _store_facts(store_file), plan.bound
         )
+        # Read again too: a store an earlier restore had moved aside is back.
+        report["plan"]["current_store_id"] = _current_store_id(store_file)
         report["status"] = FAILED
         moved: list[dict[str, str]] = report["moved_aside"]
         try:

@@ -903,7 +903,12 @@ refuses the store, which may be part restored, naming the bundle and the
 step it reached, and `bettermemory doctor` fails its `restore` check
 with the record and both ways out, exit 1. Run the same restore again
 to finish it, or `bettermemory backup unlock --yes` to keep the store as
-it stands (without `--yes` it shows the record); after an unlock, run
+it stands (without `--yes` it shows the record). A restore that stopped
+after it moved the store aside, with nothing in its place yet, leaves no
+store file: the unlock then puts the moved file back, as does the
+restore run again before it starts over. Where the restored file is in
+place already, the unlock and the restore run again name the file the
+store before it is kept in. After an unlock, run
 `bettermemory log verify` and `bettermemory doctor`, since the store
 kept may be part restored. An unlock while a read-only command reads
 the store waits for it, then exits 1 saying a command is reading or

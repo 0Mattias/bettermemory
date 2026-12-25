@@ -2740,7 +2740,9 @@ restore reads before it changes anything.
 restore holds for its length, every writing open takes shared in
 `store._connect` and every read-only open takes shared until it closes
 (on Windows the store file held open instead), and the record a restore
-that did not finish leaves, which `backup unlock` removes.
+that did not finish leaves, which `backup unlock` removes;
+`restore_aside.py` is that command, and what such a restore moved aside,
+which it puts back when no store stands in its place.
 `restore_rows.py` is the restore record beside the head and the
 `store_restored` rows its entries still lack, which the restore and the
 owner's open append while no record row stands after the restore, and

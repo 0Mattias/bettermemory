@@ -81,8 +81,13 @@ there while no restore holds the lock is a restore that did not finish:
 it was killed, or it failed after the store file was swapped, and the
 store may be part restored. Every writing open refuses it, naming the
 two ways out: running the restore again (which takes the marker over and
-finishes the job) or `bettermemory backup unlock --yes` (`unlock`), which
-removes it and leaves the store as it stands. An opener reads the
+finishes the job) or `bettermemory backup unlock --yes`
+(`restore_aside.unlock`, over `unlock`), which removes it and leaves the
+store as it stands. It names the file the restore moves the store aside
+to (``aside``) before the first move, and what earlier restores it took
+over had moved (``earlier_aside``), so that a restore stopped with no
+store in place has it put back and no moved file goes unnamed. An opener
+reads the
 marker and never makes it.
 
 The restore opens the restored store itself, to check its log: `admit`

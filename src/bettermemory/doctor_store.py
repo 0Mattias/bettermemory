@@ -242,6 +242,24 @@ def _missing_store_checks(
             ),
             Check("key", OK, "no store yet; its key is written with it"),
         ]
+    from .restore_aside import stopped_at
+    from .restore_lock import UNFINISHED, restore_state
+
+    state, marker = restore_state(path)
+    if state == UNFINISHED:
+        aside = stopped_at(path, marker)
+        where = "" if aside is None else f": the store is in {aside}"
+        return [
+            Check(
+                "store",
+                FAIL,
+                f"no store at {path}, and a restore did not finish{where}",
+                "run the restore again, or `bettermemory backup unlock --yes`, "
+                "which puts a store that restore moved aside back",
+                details,
+            ),
+            _not_checked("key", "there is no store file", "finish the restore first"),
+        ]
     return [
         Check(
             "store",

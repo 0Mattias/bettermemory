@@ -6,14 +6,17 @@ beside a store that is still in use.
 
 from __future__ import annotations
 
+import os
 import shutil
 import sqlite3
+import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 
+from bettermemory import backup
 from bettermemory.backup import create_backup, restore_bundle
 from bettermemory.config import KEYS_DIR_ENV
 from bettermemory.log import KeyRing, fingerprint
@@ -168,3 +171,166 @@ def test_an_unsigned_backup_says_that_no_restore_takes_it(
     assert "refuses the bundle" in captured.out
     [made] = (store_file.parent / "backups").iterdir()
     assert restore_bundle(made, store_file, apply=True)["status"] == "refused"
+
+
+# ---------------------------------------------------------------------------
+# A restore stopped between its two renames
+# ---------------------------------------------------------------------------
+
+_KILLED_RESTORE = """
+import os, sys
+from bettermemory import backup
+from bettermemory.cli import main
+real, left = backup.replace_atomic, [int(sys.argv.pop(1))]
+def rename(source, target):
+    if "restore" in f"{source}{target}":
+        left[0] -= 1
+        if not left[0]:
+            os._exit(137)
+    return real(source, target)
+backup.replace_atomic = rename
+sys.argv[0] = "bettermemory"
+main()
+"""
+
+
+def _kill_restore(bundle: str, rename: int) -> None:
+    """Run `backup restore BUNDLE --yes` in a process that dies, as from a
+    power cut, just before its ``rename``-th rename of a store file."""
+    argv = [sys.executable, "-c", _KILLED_RESTORE, str(rename)]
+    ran = subprocess.run(
+        [*argv, "backup", "restore", bundle, "--yes"],
+        env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)},
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert ran.returncode == 137, ran.stderr
+
+
+def _fail_after_the_swap(
+    bundle: str, store_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> str:
+    """A restore that stops once the copy is in place; the moved store."""
+
+    def fail(*_: object) -> None:
+        raise OSError("no space")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(backup, "_install_keys", fail)
+        report = restore_bundle(Path(bundle), store_file, apply=True)
+    assert report["status"] == "failed"
+    return str(report["moved_aside"][0]["to"])
+
+
+def test_unlock_puts_back_a_store_the_restore_had_moved_aside(
+    store_file: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    made = create_backup(store_file)["bundle"]
+    _put(store_file, "gamma")
+    _kill_restore(made, 2)
+    assert not store_file.exists()
+
+    assert _run_cli(["doctor"], monkeypatch) == 1
+    said = capsys.readouterr().out
+    assert "no store yet at" not in said
+    [aside] = store_file.parent.glob(f"{STORE_FILENAME}.pre-restore-*")
+    assert f"no store at {store_file}" in said and str(aside) in said
+
+    assert _run_cli(["backup", "unlock"], monkeypatch) == 3
+    assert f"to put the store back ({aside}" in capsys.readouterr().out
+    assert _run_cli(["backup", "unlock", "--yes"], monkeypatch) == 0
+    assert f"the store is back from {aside}" in capsys.readouterr().out
+    _put(store_file, "delta")
+    assert _bodies(store_file) == {"alpha", "beta", "gamma", "delta"}
+    assert _run_cli(["log", "verify"], monkeypatch) == 0
+
+
+@pytest.mark.parametrize("swapped", [False, True])
+def test_a_restore_run_again_names_the_store_the_first_one_moved_aside(
+    store_file: Path,
+    swapped: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    made = create_backup(store_file)["bundle"]
+    _put(store_file, "gamma")
+    if swapped:
+        _fail_after_the_swap(made, store_file, monkeypatch)
+    else:
+        _kill_restore(made, 2)
+    assert _run_cli(["backup", "restore", made, "--yes"], monkeypatch) == 0
+    said = capsys.readouterr().out
+    [own] = [
+        path
+        for path in store_file.parent.glob(f"{STORE_FILENAME}.pre-restore-*")
+        if not path.name.endswith(("-wal", "-shm")) and "gamma" in _bodies(path)
+    ]
+    assert str(own) in said
+    assert _bodies(store_file) == {"alpha", "beta"}
+
+
+def test_unlock_after_the_swap_names_the_store_it_leaves_aside(
+    store_file: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    made = create_backup(store_file)["bundle"]
+    _put(store_file, "gamma")
+
+    own = _fail_after_the_swap(made, store_file, monkeypatch)
+    assert _run_cli(["backup", "unlock", "--yes"], monkeypatch) == 0
+    assert f"before that restore is kept at {own}" in capsys.readouterr().out
+
+
+def test_unlock_refuses_when_nothing_says_where_the_store_went(
+    store_file: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The record of an earlier build names no moved-aside file."""
+    from bettermemory import restore_lock
+
+    aside = store_file.with_name(f"{STORE_FILENAME}.pre-restore-20261224T000000Z")
+    store_file.rename(aside)
+    record = restore_lock.lock_path(store_file)
+    record.write_text('{"stage": "moving the store aside"}\n')
+    assert _run_cli(["backup", "unlock", "--yes"], monkeypatch) == 1
+    assert str(aside) in capsys.readouterr().out
+    assert record.read_text() and aside.is_file()
+
+
+def test_unlock_on_a_machine_that_never_had_a_store_clears_the_record(
+    store_file: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made = create_backup(store_file)["bundle"]
+    fresh = tmp_path / "fresh" / STORE_FILENAME
+    monkeypatch.setenv("BETTERMEMORY_DIR", str(fresh.parent))
+    _kill_restore(made, 1)
+    assert not fresh.exists()
+    assert _run_cli(["backup", "unlock", "--yes"], monkeypatch) == 0
+    assert _run_cli(["backup", "unlock"], monkeypatch) == 0
+
+
+def test_a_record_cannot_name_a_file_elsewhere_to_put_back(
+    store_file: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from bettermemory import restore_lock
+    from bettermemory.restore_aside import files_aside
+
+    planted = tmp_path / f"{STORE_FILENAME}.pre-restore-x"
+    planted.write_bytes(b"x")
+    for name in (
+        str(planted),
+        f"../{planted.name}",
+        f"{STORE_FILENAME}.pre-restore-/x",
+    ):
+        assert files_aside(store_file, {"aside": name, "earlier_aside": [name]}) == []
+    store_file.unlink()
+    restore_lock.lock_path(store_file).write_text(
+        '{"aside": "../%s"}' % planted.name + "\n"
+    )
+    assert _run_cli(["backup", "unlock", "--yes"], monkeypatch) == 0
+    assert planted.is_file() and not store_file.exists()
