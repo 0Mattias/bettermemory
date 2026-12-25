@@ -867,6 +867,26 @@ def _read_existing_config(
     return existing, baseline_sig
 
 
+def takes_over_legacy(entry: object, binary: str) -> bool:
+    """Whether `init` under the default name takes over an entry under the
+    1.0 name `memory`: one that runs our server
+    (`command_launches_bettermemory`), or ran it from a `bettermemory` that
+    is no longer there. Such an entry left standing beside a new one is
+    dead, and the store its `env` names is lost from sight. One that runs
+    another install that is there stays put."""
+    if not isinstance(entry, Mapping):
+        return False
+    command = entry.get("command")
+    if command_launches_bettermemory(command, entry.get("args"), binary):
+        return True
+    return (
+        isinstance(command, str)
+        and Path(command).stem.lower() == "bettermemory"
+        and Path(command).is_absolute()
+        and not Path(command).exists()
+    )
+
+
 def _merged_server_entry(
     mcp_servers: dict[str, Any], name: str, binary: str, client: str | None
 ) -> tuple[dict[str, Any], bool]:
@@ -878,14 +898,13 @@ def _merged_server_entry(
     # `command == binary`) so the blessed shapes this project's own docs
     # ship — bare `command: bettermemory`, the `uvx`+args plugin shape, a
     # `~/.local/bin` symlink — are migrated instead of silently no-op'd.
-    # A legacy entry pointing at a different binary stays put.
+    # A legacy entry pointing at a different binary that is there stays put
+    # (`takes_over_legacy`).
     legacy_raw = mcp_servers.get(LEGACY_SERVER_NAME)
     legacy_present = (
         name == DEFAULT_SERVER_NAME
         and isinstance(legacy_raw, dict)
-        and command_launches_bettermemory(
-            legacy_raw.get("command"), legacy_raw.get("args"), binary
-        )
+        and takes_over_legacy(legacy_raw, binary)
     )
 
     # Build the new-name entry as a UNION that preserves legacy-only keys

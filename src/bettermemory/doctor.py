@@ -1323,6 +1323,7 @@ def check_clients(ctx: _Context) -> Check:
         LEGACY_SERVER_NAME,
         find_binary,
         read_server_entries,
+        takes_over_legacy,
     )
 
     binary = find_binary()
@@ -1339,9 +1340,10 @@ def check_clients(ctx: _Context) -> Check:
             # regular file is named as unreadable (`read_server_entries`).
             if not path.exists():
                 continue
-            init_command = f"`bettermemory init --client {name}" + (
-                "`" if index == 0 else f" --config-path {path}`"
+            init_words = f"bettermemory init --client {name}" + (
+                "" if index == 0 else f" --config-path {shlex.quote(str(path))}"
             )
+            init_command = f"`{init_words}`"
             # A project-scoped path (`init.ClientPaths.project_paths`) is in
             # the working directory, a repository's file: read through the
             # bounded reader the claude_code check uses.
@@ -1376,10 +1378,19 @@ def check_clients(ctx: _Context) -> Check:
             files.append({"client": name, "path": str(path), "entries": ours})
             registered += len(ours)
             for key, command in commands.items():
+                # `init` writes its own name; an entry under another is
+                # rewritten where it stands only when the command names it.
+                in_place = key == DEFAULT_SERVER_NAME or (
+                    key == LEGACY_SERVER_NAME
+                    and takes_over_legacy(servers[key], binary)
+                )
+                words = init_words + (
+                    "" if in_place else f" --name {shlex.quote(str(key))}"
+                )
                 problem = launcher_problem(
                     command,
                     what=f"{name}'s `{key}` entry in {path}",
-                    remedy=_entry_remedy(command, binary, init_command),
+                    remedy=_entry_remedy(command, binary, f"`{words}`"),
                 )
                 if problem is not None:
                     findings.append(problem)

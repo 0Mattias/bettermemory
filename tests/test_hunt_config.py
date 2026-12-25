@@ -5,7 +5,9 @@ not there just now stays that link."""
 
 from __future__ import annotations
 
+import json
 import os
+import shlex
 import shutil
 import sys
 from pathlib import Path
@@ -226,3 +228,46 @@ def test_doctor_run_by_uvx_compares_no_entry_with_its_cached_copy(
     found = doctor.launcher_problem(str(cached), what="the entry", remedy="r")
     assert found is not None and found.status == WARN
     assert "a clean-up deletes" in found.summary
+
+
+def test_doctors_command_repairs_the_entry_it_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`init` writes the entry `bettermemory`: for one under another name it
+    added a second, without the store folder the first one names."""
+    binary = _script(tmp_path / "bin")
+    monkeypatch.setenv("PATH", str(binary.parent))
+    monkeypatch.setattr(doctor, "this_install_binary", lambda: binary)
+    folder = tmp_path / "My Project"
+    folder.mkdir()
+    default, target = folder / "default.json", folder / "mcp.json"
+    client = init.ClientPaths("cursor", "Cursor", (default, target))
+    monkeypatch.setattr(init, "KNOWN_CLIENTS", {"cursor": lambda: client})
+    gone = str(tmp_path / "old venv" / "bin" / binary.name)
+
+    def command_for(key: str) -> list[str]:
+        entry = {"command": gone, "args": [], "env": {"BETTERMEMORY_DIR": "/mem"}}
+        target.write_text(json.dumps({"mcpServers": {key: entry}}), encoding="utf-8")
+        check = doctor.check_clients(_Context(cwd=None, config=None, directory=None))
+        assert check.status == FAIL and check.remedy is not None
+        return shlex.split(check.remedy.split("`")[1])
+
+    assert command_for("mem work")[2:] == [
+        *["--client", "cursor", "--config-path", str(target)],
+        *["--name", "mem work"],
+    ]
+    # The 1.0 name is taken over by the plain command, its folder with it,
+    # though the program it ran is gone.
+    assert "--name" not in command_for("memory")
+    init.patch_client_config(target, binary=str(binary), client="cursor")
+    servers = json.loads(target.read_text(encoding="utf-8"))["mcpServers"]
+    assert list(servers) == ["bettermemory"]
+    assert servers["bettermemory"]["env"]["BETTERMEMORY_DIR"] == "/mem"
+
+
+def test_a_1_0_entry_of_another_install_that_is_there_is_named_in_place(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    other = _script(tmp_path / "other")
+    entry = {"command": str(other), "args": []}
+    assert not init.takes_over_legacy(entry, str(_script(tmp_path / "bin")))
