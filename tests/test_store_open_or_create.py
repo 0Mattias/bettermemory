@@ -252,3 +252,61 @@ def test_without_the_lock_a_half_made_store_is_left(
     with pytest.raises((ValueError, sqlite3.DatabaseError)):
         Store.open_or_create(path)
     assert path.is_file()
+
+
+def test_a_store_that_was_emptied_is_not_made_again(tmp_path: Path) -> None:
+    """Its key ring still names the file: a new one would hide the loss."""
+    path = tmp_path / "s" / STORE_FILENAME
+    Store.open_or_create(path).close()
+    path.write_bytes(b"")
+    for _ in range(2):
+        with pytest.raises((ValueError, sqlite3.DatabaseError)):
+            Store.open_or_create(path)
+
+
+def test_a_store_that_is_being_made_is_left(tmp_path: Path) -> None:
+    """By a release candidate that takes no lock for it."""
+    path = tmp_path / "s" / STORE_FILENAME
+    _left_half_made(path)
+    maker = sqlite3.connect(path)
+    try:
+        maker.execute("PRAGMA journal_mode = WAL")
+        maker.execute("SELECT * FROM meta").fetchall()
+        with pytest.raises((ValueError, sqlite3.DatabaseError)):
+            Store.open_or_create(path)
+        maker.execute("INSERT INTO meta(key, value) VALUES ('mine', '1')")
+        maker.commit()
+        assert maker.execute("SELECT value FROM meta").fetchall() == [("1",)]
+    finally:
+        maker.close()
+
+
+def test_a_half_made_store_behind_a_link_is_made_where_it_leads(tmp_path: Path) -> None:
+    real = tmp_path / "volume" / STORE_FILENAME
+    _left_half_made(real)
+    link = tmp_path / "here" / STORE_FILENAME
+    link.parent.mkdir()
+    try:
+        link.symlink_to(real)
+    except OSError:
+        pytest.skip("no symbolic links here")
+    Store.open_or_create(link).close()
+    assert link.is_symlink()
+    with Store.open(real) as store:
+        assert store.count_memories() == 0
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the record file is the lock")
+def test_where_nothing_can_be_locked_a_half_made_store_is_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*_args: object, **_kwargs: object) -> bool:
+        raise restore_lock._Unlockable(OSError(95, "not supported"))
+
+    path = tmp_path / "s" / STORE_FILENAME
+    _left_half_made(path)
+    monkeypatch.setattr(restore_lock, "_lock_within", refuse)
+    monkeypatch.setattr(restore_lock, "_RECORD_MODE_DIRS", set())
+    with pytest.raises((ValueError, sqlite3.DatabaseError)):
+        Store.open_or_create(path)
+    assert path.is_file()
