@@ -47,6 +47,7 @@ def _load(name: str) -> ModuleType:
 
 
 uvlock = _load("_uvlock")
+_load("_cargolock")
 audit_lock = _load("audit_lock")
 
 

@@ -3201,7 +3201,8 @@ records the pinned `section.key` names, which `config show` labels
 - Tamper evidence, not tamper protection. A writer who holds the key
   can sign anything; a writer who holds the store file but not the key
   is detected, not stopped. `SECURITY.md` draws the line.
-- One host per store. The cross-host lane is not in 9.0. A store
+- One host per store file. Devices share memories by pairing and
+  `sync now` ([sync.md](sync.md)), each with a store of its own. A store
   copied to another machine without its key is rekeyed there: its rows
   keep the labels they arrived with unless `[security]
   strict_provenance` is on, and `log verify` reports it `unverifiable`.

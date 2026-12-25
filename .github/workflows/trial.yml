@@ -63,7 +63,10 @@ jobs:
       - name: Build the wheels
         run: |
           uv build
-          BETTERMEMORY_NATIVE_BINARY="$PWD/native/target/${{ matrix.target }}/release/bettermemory" \
+          mkdir out && cp native/target/${{ matrix.target }}/release/bettermemory out/bettermemory-native
+          python3 tools/native_notices.py --target ${{ matrix.target }} --out out/THIRD-PARTY-LICENSES
+          python3 tools/audit_lock.py --lock uv.lock --cargo-lock native/Cargo.lock || true
+          BETTERMEMORY_NATIVE_BINARY="$PWD/out/bettermemory-native" \
           BETTERMEMORY_NATIVE_PLATFORM=${{ matrix.platform }} uv build --wheel
           ls -l dist
           uvx twine==7.0.0 check --strict dist/*

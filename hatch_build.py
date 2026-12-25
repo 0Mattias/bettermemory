@@ -8,6 +8,9 @@ wheel for one platform that also holds the program built from `native/`:
     BETTERMEMORY_NATIVE_PLATFORM  the wheel's platform tag, for example
                                   manylinux_2_17_x86_64 or macosx_11_0_arm64
 
+Beside the program lies THIRD-PARTY-LICENSES (tools/native_notices.py), and the
+two are packed together.
+
 pip and uv take the platform wheel where its tag fits and the pure one
 everywhere else, so a platform without a build installs as before and has
 no sync. Only release.yml sets the variables.
@@ -22,6 +25,7 @@ from typing import Any
 from hatchling.builders.hooks.plugin.interface import BuildHookInterface
 
 PROGRAM = "bettermemory/_bin/bettermemory-native"
+NOTICES = "THIRD-PARTY-LICENSES"
 
 
 class NativeProgramHook(BuildHookInterface):  # type: ignore[misc]
@@ -41,6 +45,10 @@ class NativeProgramHook(BuildHookInterface):  # type: ignore[misc]
         path = Path(binary).resolve()
         if not path.is_file() or not os.access(path, os.X_OK):
             raise RuntimeError(f"no program to pack at {path}")
+        notices = path.with_name(NOTICES)
+        if not notices.is_file():
+            raise RuntimeError(f"no {NOTICES} beside {path}")
         build_data["pure_python"] = False
         build_data["tag"] = f"py3-none-{platform}"
         build_data["force_include"][str(path)] = PROGRAM
+        build_data["force_include"][str(notices)] = f"bettermemory/_bin/{NOTICES}"

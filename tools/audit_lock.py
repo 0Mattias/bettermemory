@@ -3,7 +3,7 @@
 
     python3 tools/audit_lock.py [--lock uv.lock] [--scope all|runtime]
         [--ignore-file tools/audit-ignore.toml] [--format text|json]
-        [--offline FIXTURE]
+        [--cargo-lock native/Cargo.lock] [--offline FIXTURE]
 
 Every PyPI package the lock pins, runtime and dev alike (``--scope
 runtime`` narrows it to what the project runs with), is sent as one
@@ -16,6 +16,9 @@ audited. ``.github/workflows/audit.yml`` runs it daily,
 on pushes and on pull requests that touch the lock. It does not gate a
 release: a new advisory against a locked version is news about the world,
 not about the commit being tagged.
+
+``--cargo-lock`` asks about the crates of the native program's lock as well
+(set ``native``), which OSV answers from RustSec's advisories.
 
 An advisory can be ignored, never silently: ``tools/audit-ignore.toml``
 holds one ``[[ignore]]`` table per accepted advisory, each with the
@@ -52,9 +55,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
+import _cargolock
 import _uvlock
 
 OSV_API = "https://api.osv.dev"
+#: OSV's names for where a package comes from.
+PYPI = "PyPI"
+CRATES_IO = "crates.io"
 #: OSV's documented ceiling on queries per querybatch request.
 BATCH_LIMIT = 1000
 USER_AGENT = "bettermemory-audit-lock (+https://github.com/0Mattias/bettermemory)"
@@ -182,6 +189,7 @@ class Locked:
     name: str
     version: str
     set: str
+    ecosystem: str = PYPI
 
 
 @dataclass(frozen=True)
@@ -198,7 +206,9 @@ class IgnoreEntry:
         return today > self.expires
 
     def matches(self, advisory: Advisory, package: str) -> bool:
-        if self.package is not None and _uvlock.normalize(self.package) != package:
+        if self.package is not None and _uvlock.normalize(
+            self.package
+        ) != _uvlock.normalize(package):
             return False
         wanted = self.id.upper()
         return wanted == advisory.id.upper() or wanted in {
@@ -357,15 +367,15 @@ def _severity(doc: Mapping[str, Any]) -> str | None:
     return None
 
 
-def _fixed(doc: Mapping[str, Any], name: str) -> tuple[str, ...]:
-    """The versions OSV says fix the advisory for `name` on PyPI, in the
-    order the advisory lists them."""
+def _fixed(doc: Mapping[str, Any], name: str, ecosystem: str = PYPI) -> tuple[str, ...]:
+    """The versions OSV says fix the advisory for `name`, in the order the
+    advisory lists them."""
     found: list[str] = []
     for affected in doc.get("affected") or ():
         package = affected.get("package") or {}
-        if package.get("ecosystem") != "PyPI":
+        if package.get("ecosystem") != ecosystem:
             continue
-        if _uvlock.normalize(str(package.get("name", ""))) != name:
+        if _uvlock.normalize(str(package.get("name", ""))) != _uvlock.normalize(name):
             continue
         for span in affected.get("ranges") or ():
             for event in span.get("events") or ():
@@ -375,7 +385,7 @@ def _fixed(doc: Mapping[str, Any], name: str) -> tuple[str, ...]:
     return tuple(found)
 
 
-def advisory(doc: Mapping[str, Any], name: str) -> Advisory:
+def advisory(doc: Mapping[str, Any], name: str, ecosystem: str = PYPI) -> Advisory:
     """The parts of an OSV vulnerability the report shows, for `name`."""
     summary = doc.get("summary") or doc.get("details") or ""
     summary = " ".join(str(summary).split())
@@ -386,7 +396,7 @@ def advisory(doc: Mapping[str, Any], name: str) -> Advisory:
         aliases=tuple(str(a) for a in doc.get("aliases") or ()),
         summary=summary,
         severity=_severity(doc),
-        fixed=_fixed(doc, name),
+        fixed=_fixed(doc, name, ecosystem),
     )
 
 
@@ -402,7 +412,9 @@ def _preference(vuln_id: str) -> tuple[int, str]:
     return (len(_PREFERRED), vuln_id)
 
 
-def fold(docs: Iterable[Mapping[str, Any]], name: str) -> list[Advisory]:
+def fold(
+    docs: Iterable[Mapping[str, Any]], name: str, ecosystem: str = PYPI
+) -> list[Advisory]:
     """One advisory per vulnerability. OSV answers a query with every record
     that names the version, and one vulnerability usually has several:
     GitHub's GHSA and PyPA's PYSEC, each listing the other among its
@@ -438,13 +450,13 @@ def fold(docs: Iterable[Mapping[str, Any]], name: str) -> list[Advisory]:
         # Merging can interleave the groups' records; the lead and the order
         # of fixed versions follow the preference order either way.
         members.sort(key=lambda d: _preference(str(d["id"])))
-        lead = advisory(members[0], name)
+        lead = advisory(members[0], name, ecosystem)
         aliases = {
             str(a) for m in members for a in (m["id"], *(m.get("aliases") or ()))
         }
         fixed = list(lead.fixed)
         for member in members[1:]:
-            fixed.extend(v for v in _fixed(member, name) if v not in fixed)
+            fixed.extend(v for v in _fixed(member, name, ecosystem) if v not in fixed)
         severity = lead.severity
         for member in members[1:]:
             severity = severity or _severity(member)
@@ -470,7 +482,7 @@ def query(osv: Osv, packages: Sequence[Locked]) -> dict[Locked, list[str]]:
         queries: list[dict[str, Any]] = []
         for package, token in batch:
             q: dict[str, Any] = {
-                "package": {"name": package.name, "ecosystem": "PyPI"},
+                "package": {"name": package.name, "ecosystem": package.ecosystem},
                 "version": package.version,
             }
             if token:
@@ -521,9 +533,11 @@ def audit(
     today: dt.date,
     lock_label: str = "uv.lock",
     source: str = OSV_API,
+    crates: Iterable[_cargolock.Crate] = (),
 ) -> Report:
     entries = list(ignores)
     audited, skipped = locked_packages(lock, root, scope)
+    audited += [Locked(c.name, c.version, "native", CRATES_IO) for c in crates]
     report = Report(
         lock=lock_label, scope=scope, source=source, audited=audited, skipped=skipped
     )
@@ -541,7 +555,7 @@ def audit(
                 report.withdrawn.append(f"{vuln_id} ({package.name} {package.version})")
                 continue
             docs.append(cache[vuln_id])
-        for found in fold(docs, package.name):
+        for found in fold(docs, package.name, package.ecosystem):
             match = next(
                 (i for i, e in enumerate(entries) if e.matches(found, package.name)),
                 None,
@@ -651,6 +665,12 @@ def main(argv: Sequence[str] | None = None, *, today: dt.date | None = None) -> 
     )
     parser.add_argument("--scope", choices=("all", _uvlock.RUNTIME), default="all")
     parser.add_argument(
+        "--cargo-lock",
+        type=Path,
+        default=None,
+        help="also audit the crates of this Cargo.lock",
+    )
+    parser.add_argument(
         "--ignore-file",
         type=Path,
         default=Path(__file__).with_name("audit-ignore.toml"),
@@ -687,6 +707,7 @@ def main(argv: Sequence[str] | None = None, *, today: dt.date | None = None) -> 
             today=today,
             lock_label=str(args.lock),
             source=source,
+            crates=_cargolock.load(args.cargo_lock) if args.cargo_lock else (),
         )
     except (AuditError, _uvlock.LockError) as exc:
         print(f"audit_lock: cannot audit: {exc}", file=sys.stderr)

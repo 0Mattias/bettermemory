@@ -155,6 +155,8 @@ def set_up() -> None:
         run(
             user, "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", ".ssh/id_ed25519"
         )
+        # GitHub's machines give new files in /home wider rights than ssh takes.
+        run(user, "chmod", "600", ".ssh/id_ed25519")
     Path("/run/sshd").mkdir(parents=True, exist_ok=True) if not MAC else None
     sh("ssh-keygen", "-A")
     config = SHARED / "sshd_config"

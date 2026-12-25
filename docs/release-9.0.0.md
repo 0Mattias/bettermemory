@@ -13,7 +13,7 @@ Nothing was tagged, uploaded or announced.
 |---|---|
 | One-call save, lifetimes, five tools, the last upgrade fixes, folder changes in `serve`, the crowd test's fixes, these words | PRs 54 to 58, joined and going into `v9` as one |
 | Sync: pairing, `ssh`, forgetting on every computer | one pull request after that |
-| The Rust program in the package | a patch on `release.yml`, `pyproject.toml` and `_entry.py`, once sync is in |
+| The Rust program in the package, which does the syncing | a patch that is ready and tried, once sync is in |
 | The security audit | last |
 
 Then `main` has to join `v9`: see step 1.
@@ -43,8 +43,10 @@ Macs and Linux on ARM.
    version. Leave out steps 5 and 6, and the README line of step 1, which are for
    the stable release.
 
-3. **Use the candidate for real** on the Mac, upgrade included. The rehearsal
-   had no Mac, no Windows and no live Claude Code session.
+3. **Use the candidate for real** on the Mac, upgrade included, in a live Claude
+   Code session. Pair it with one other computer, run `sync now` from Terminal, then
+   once from `launchd`: macOS asks about the local network only there.
+   `bettermemory backup create` first: a paired store never opens in version 8 again.
 
 ## The day
 
@@ -92,7 +94,9 @@ uv tool run --from dist/bettermemory-9.0.0-py3-none-any.whl bettermemory try
 ```
 
 Check: `bettermemory 9.0.0`, both files `PASSED`, and the demo ends without an
-error.
+error. This is the package without sync. GitHub builds the two with it, for Macs
+with Apple silicon and for Linux, and tries each on a machine of its own before
+anything is uploaded.
 
 **3. Push `v9`, not `main`:**
 
@@ -114,10 +118,18 @@ The Release run tests everything again, uploads to PyPI and makes the GitHub
 release. The last candidate took about two hours. Check:
 
 ```sh
+curl -s https://pypi.org/pypi/bettermemory/9.0.0/json | jq -r '.urls[].filename'
 uvx --refresh bettermemory@9.0.0 --version
+uvx bettermemory@9.0.0 device list     # "not paired", on the Mac and on Linux
 gh release view v9.0.0
-gh attestation verify "$(gh release download v9.0.0 -p '*.whl' -D /tmp/bm9 && ls /tmp/bm9/*.whl)" -R 0Mattias/bettermemory
+gh release download v9.0.0 -p '*.whl' -D /tmp/bm9
+for f in /tmp/bm9/*.whl; do gh attestation verify "$f" -R 0Mattias/bettermemory; done
 ```
+
+PyPI has to list four files: the `.tar.gz`, and three wheels ending in `any`,
+`manylinux_2_17_x86_64` and `macosx_11_0_arm64`. If the upload stopped halfway,
+re-run the failed job. Wait for all four before step 6, or the first people to
+update the plugin get the wheel without sync and keep it.
 
 **5. Look at the MCP registry.** "Publish to MCP Registry" starts by itself when
 the Release run is green. Check that its run is green too. If it isn't, open that

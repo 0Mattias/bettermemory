@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """A deterministic CycloneDX 1.5 SBOM from uv.lock, and a license policy check.
 
-    python3 tools/sbom.py [--lock uv.lock] [--scope all|runtime] [--out FILE]
+    python3 tools/sbom.py [--lock uv.lock] [--scope all|runtime]
+        [--cargo-lock native/Cargo.lock] [--out FILE]
     python tools/sbom.py --licenses [--lock uv.lock] [--scope runtime|all]
         [--policy tools/license-policy.toml] [--format text|json]
 
@@ -14,6 +15,8 @@ cyclonedx1.5`` uses), and its scope: ``required`` for the runtime closure
 what the project's ``dev`` extra pulls in. The root component is the project
 at the version its pyproject.toml declares, and the ``dependencies`` section
 carries the graph. ``--scope runtime`` leaves the dev packages out.
+``--cargo-lock`` adds the crates of the native program's lock, ``optional``
+since only the platform wheels carry the program.
 
 The output is a function of the lock and the pyproject alone: components and
 references are sorted, the serial number is a UUID derived from the content,
@@ -58,6 +61,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
+import _cargolock
 import _uvlock
 
 SPEC_VERSION = "1.5"
@@ -162,6 +166,21 @@ def _component(package: _uvlock.Package, scope: str) -> dict[str, Any]:
     return component
 
 
+def _crate(crate: _cargolock.Crate) -> dict[str, Any]:
+    digest = [{"alg": "SHA-256", "content": crate.checksum}]
+    return {
+        "type": "library",
+        "bom-ref": crate.purl,
+        "name": crate.name,
+        "version": crate.version,
+        "scope": "optional",
+        "purl": crate.purl,
+        "externalReferences": [
+            {"type": "distribution", "url": crate.url, "hashes": digest}
+        ],
+    }
+
+
 def _root_license(text: str | None) -> list[dict[str, Any]]:
     if not text:
         return []
@@ -195,6 +214,7 @@ def build(
     version: str,
     license_text: str | None,
     scope: str = "all",
+    crates: Sequence[_cargolock.Crate] = (),
 ) -> dict[str, Any]:
     """The SBOM as a JSON-ready mapping, in the key order it is written."""
     if scope == _uvlock.RUNTIME:
@@ -216,7 +236,10 @@ def build(
     # included: the SBOM accounts for the whole lock, not only its graph.
     keys = {p.key for p in included}
     components = sorted(
-        (_component(p, sets[p.key]) for p in included),
+        (
+            *(_component(p, sets[p.key]) for p in included),
+            *(_crate(crate) for crate in crates),
+        ),
         key=lambda c: (c["name"], c["version"], c["bom-ref"]),
     )
 
@@ -252,6 +275,15 @@ def build(
         graph.append(
             {"ref": _ref(package), "dependsOn": sorted({_ref(t) for t in targets})}
         )
+    # No crate names the project: the lock says which crates its own code uses,
+    # not which of those the program is built from.
+    graph += [
+        {
+            "ref": crate.purl,
+            "dependsOn": sorted({_cargolock.purl(*need) for need in crate.needs}),
+        }
+        for crate in crates
+    ]
     graph.sort(key=lambda entry: (entry["ref"] != root_purl, entry["ref"]))
 
     metadata: dict[str, Any] = {}
@@ -852,6 +884,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="the SBOM's default is all, the license check's runtime",
     )
     parser.add_argument(
+        "--cargo-lock",
+        type=Path,
+        default=None,
+        help="also list the crates of this Cargo.lock in the SBOM",
+    )
+    parser.add_argument(
         "--out", default="-", help="the SBOM's path, - for stdout (default)"
     )
     parser.add_argument(
@@ -877,6 +915,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             version=version,
             license_text=license_text,
             scope=args.scope or "all",
+            crates=_cargolock.load(args.cargo_lock) if args.cargo_lock else (),
         )
     except (UsageError, _uvlock.LockError) as exc:
         print(f"sbom: {exc}", file=sys.stderr)
