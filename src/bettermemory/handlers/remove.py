@@ -289,7 +289,7 @@ _STALE_HINT = (
 #: mean this one learns of it before it tells the user the memory was removed.
 FOR_GOOD = (
     "Permanent: its text is gone from the store and its log, and nothing "
-    "restores it. A removal `bettermemory tombstones restore` can undo takes "
+    "restores it. A removal `bettermemory tombstones restore <id>` can undo takes "
     "restorable=True and a reason."
 )
 

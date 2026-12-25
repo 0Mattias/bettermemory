@@ -223,15 +223,13 @@ async def test_the_hint_names_a_route_that_exists(
 ) -> None:
     """A refusal with no legal escape is the failure `_CONFIRM_GATES`
     documents as its reason for excluding the body gates. This one has
-    two, and both are on `memory_write` — `category='user-inference'` for
-    a real claim, `acknowledge_user_claim` for a subject that is someone
-    or something else. The hint has to say so, because retagging this
-    record into `user-inference` is refused by the category rule above."""
+    two, `category='user-inference'` for a real claim and
+    `acknowledge_user_claim` for a subject that is someone or something
+    else, and the hint names both."""
     server, _ = server_with_events
     memory_id = await _seed_fact(server)
     res = await _call(server, "memory_update", id=memory_id, content=_CLAIM)
     hint = res["hint"]
-    assert "memory_write" in hint
     assert "user-inference" in hint
     assert "acknowledge_user_claim" in hint
     # And the second route is now on THIS call, not on a different tool.
@@ -239,7 +237,7 @@ async def test_the_hint_names_a_route_that_exists(
     # meant re-creating the record — a different id, a lost `created`, and
     # for a body already stored, no route at all. `test_the_override_*`
     # below is the proof the route the hint now names exists.
-    assert "re-issue this same memory_update with acknowledge_user_claim" in hint
+    assert "send it again with acknowledge_user_claim=True" in hint
 
 
 # ---------------------------------------------------------------------------
@@ -353,23 +351,25 @@ async def test_the_override_waves_through_one_gate_and_not_the_chain(
     assert store.load_one(memory_id).body.strip() == _CLEAN
 
 
-async def test_the_override_does_not_license_the_user_inference_retag(
+async def test_the_retag_keeps_the_claim_as_an_inference(
     server_with_events: tuple[Any, Store],
 ) -> None:
-    """The other thing the flag must not buy. A retag INTO
-    `user-inference` is refused on this surface (the category rule above;
-    `models._PROPOSABLE_CATEGORIES` records why), so acknowledging the
-    claim cannot become a back door around that rule."""
-    server, _ = server_with_events
+    """The call the hint names for a claim about the user: the edit and the
+    label it needs, in one. `memory_write` takes the same text under the same
+    label, and refused it as a repeat of the record this call corrects."""
+    server, store = server_with_events
     memory_id = await _seed_fact(server)
-    with pytest.raises(Exception, match="category must be one of"):
-        await _call(
-            server,
-            "memory_update",
-            id=memory_id,
-            category="user-inference",
-            acknowledge_user_claim=True,
-        )
+    res = await _call(
+        server,
+        "memory_update",
+        id=memory_id,
+        content=_CLAIM,
+        category="user-inference",
+    )
+    assert res["status"] == "committed"
+    held = store.load_one(memory_id)
+    assert held.category is not None and held.category.value == "user-inference"
+    assert held.body.strip() == _CLAIM
 
 
 async def test_the_override_records_the_phrase_it_waved_through(

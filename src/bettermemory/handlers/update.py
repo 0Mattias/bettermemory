@@ -1316,24 +1316,11 @@ def _new_category(existing: Memory, category: str | None) -> Category | None:
     """Take the record and the call's category; return the category it leaves."""
     new_category = existing.category
     if category is not None:
-        # A retag *into* `user-inference` stays refused: that label is
-        # set where a claim about the user is filed as one, never by a
-        # relabel after the fact. `models._PROPOSABLE_CATEGORIES` owns
-        # the reasoning, including why the refusal outlived the
-        # pending-confirm gate it was first written to protect. Allow
-        # `fact` and `ambient` only. The same closed-protocol whitelist
-        # gates the LLM-consolidation validators (`_validate_demote`,
-        # `_validate_propose_new` in `llm.py`); sharing the constant
-        # means a future ``Category`` member ships the
-        # automation-eligibility decision to one place, and silent
-        # divergence between this site and the LLM validators can't
-        # happen.
+        # Every category but `hunch` (`models._PROPOSABLE_CATEGORIES`): a
+        # doubt about something stored is a memory of its own.
         if category not in _PROPOSABLE_CATEGORIES:
             raise ValueError(
-                "category must be one of "
-                f"{sorted(_PROPOSABLE_CATEGORIES)} on update "
-                "(`user-inference` is not a retag target — file a claim "
-                "about the user with memory_write)"
+                f"category must be one of {sorted(_PROPOSABLE_CATEGORIES)} on update"
             )
         new_category = Category(category)
     return new_category
@@ -1553,12 +1540,10 @@ def _user_claim_gate(
     # body-derived data (here, `claim_phrases`) in the event log.
     #
     # Judged against the category the record will HAVE after this edit,
-    # which is what `UserClaimGate` reads off the write payload. That can
-    # only be `user-inference` when the record already was one, since the
-    # retag INTO that category is refused above — and that is exactly the
-    # structural escape this gate wants: a claim about the user belongs in
-    # a `user-inference` memory, and on this surface only `memory_write`
-    # can create one. A legacy `category=None` record is gated,
+    # which is what `UserClaimGate` reads off the write payload: a claim
+    # about the user belongs in a `user-inference` memory, so a record that
+    # is one, or that this call makes one, takes it. A legacy
+    # `category=None` record is gated,
     # matching the runtime's fact-default reading of that field.
     #
     # `acknowledge_user_claim` mirrors the write path's escape for a body
@@ -1599,18 +1584,14 @@ def _user_claim_gate(
                 {"phrase": h.phrase, "sentence": h.sentence} for h in claim_hits
             ],
             "hint": (
-                "The updated body reads as a claim ABOUT THE USER, "
-                "but this memory is filed as "
-                f"`{(new_category or Category.FACT).value}`, so the "
-                "edit would store it as an established fact. File "
-                "the claim with memory_write and "
-                "category='user-inference', which commits it "
-                "labelled as an inference about the user. Retagging "
-                "this record into `user-inference` is not available "
-                "on memory_update. When the subject is someone or "
-                "something else (a teammate, a tool that 'prefers' "
-                "a setting), re-issue this same memory_update with "
-                "acknowledge_user_claim=True."
+                "Not updated. The new text reads as a claim about a person, "
+                "and this memory is filed as "
+                f"`{(new_category or Category.FACT).value}`, which would "
+                "store it as an established fact. If it is about the user, "
+                "send this call again with category='user-inference', which "
+                "keeps it as an inference about them. If it is about someone "
+                "or something else (a teammate, a tool that 'prefers' a "
+                "setting), send it again with acknowledge_user_claim=True."
             ),
         }, []
     # Passed the gate on a body edit → the body reads clean OR the caller
@@ -1673,13 +1654,11 @@ def _truncation_gate(
             "new_length": len(new_body.strip()),
             "ends_with": new_body.strip()[-60:],
             "hint": (
-                "This edit makes the body shorter AND leaves it ending "
-                "mid-sentence, which is what a body truncated in transit "
-                "looks like. The store keeps no older copy, so if the tail "
-                "was lost it is unrecoverable once this commits. Re-send "
-                "the complete body, or pass acknowledge_truncation=True if "
-                "the record genuinely ends there (a list item or a bare "
-                "identifier is a legitimate ending)."
+                "Not updated. The new text is shorter and ends in the middle "
+                "of a sentence, as one cut off on its way here does. Send the "
+                "whole text again. If it does end there (a list item, a bare "
+                "identifier), send this call again with "
+                "acknowledge_truncation=True."
             ),
         }, False
     # Past the gate → the edit is benign OR the caller overrode. True

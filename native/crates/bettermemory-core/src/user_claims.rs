@@ -80,12 +80,11 @@ pub const PATTERNS: [(&str, &str, u32); 5] = [
 /// The refusal's hint, verbatim: the text before and after the category's
 /// value, which the reference's f-string puts between them.
 pub const USER_CLAIM_HINT: (&str, &str) = (
-    "The body reads as a claim ABOUT THE USER but was filed as `",
-    "`, which would store it as an established fact. Re-issue with \
-category='user-inference' \u{2014} it commits the same way, labelled as an inference \
-about the user so it stays distinguishable and correctable. Pass \
-acknowledge_user_claim=True when the subject is someone or something else (a teammate, \
-a tool that 'prefers' a setting).",
+    "Not written. The body reads as a claim about a person, and `",
+    "` would store it as an established fact. If it is about the user, send this call again \
+with category='user-inference', which keeps it as an inference about them. If it is about \
+someone or something else (a teammate, a tool that 'prefers' a setting), send it again with \
+acknowledge_user_claim=True.",
 );
 
 /// Why the detector answers no value. None is reachable from the

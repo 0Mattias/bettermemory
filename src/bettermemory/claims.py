@@ -682,9 +682,8 @@ def check_claim(claim: Claim, root: Path, *, annotated: bool = False) -> str | N
     target = _resolve_claim_path(root, claim.rel_path)
     if target is None:
         return (
-            f"path {claim.rel_path!r} does not resolve inside the "
-            "worktree — claims are anchored to the memory's origin "
-            "worktree; use verified_paths for out-of-tree attestations"
+            f"path {claim.rel_path!r} is outside the memory's worktree, and "
+            "a claim names a file inside it: leave this claim out"
         )
     occupancy = _occupancy(target)
     if claim.kind == "absent":

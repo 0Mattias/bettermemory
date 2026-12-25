@@ -872,14 +872,14 @@ async def test_a_repeat_with_another_value_is_not_counted_as_one(h: Harness) -> 
     stored = h.seed("The ledger gateway listens on port 8443 behind the proxy.")
     res = await h.write("The ledger gateway listens on port 9443 behind the proxy.")
     assert res["status"] == "duplicate" and res["matches"][0]["id"] == stored
-    assert "corroborations" not in res and "another value" in res["hint"]
+    assert "corroborations" not in res and "does not say the same" in res["hint"]
     assert h.store.load_one(stored).corroborations == 0
 
 
 async def test_a_repeat_that_denies_it_is_not_counted_either(h: Harness) -> None:
     stored = h.seed("Ledger deploys are automatic after a merge.")
     res = await h.write("Ledger deploys are not automatic after a merge.")
-    assert res["status"] == "duplicate" and "another value" in res["hint"]
+    assert res["status"] == "duplicate" and "does not say the same" in res["hint"]
     assert h.store.load_one(stored).corroborations == 0
 
 

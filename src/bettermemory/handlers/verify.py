@@ -130,10 +130,10 @@ def _refuse_stale_stored_claims(
         detail = "; ".join(f"{rendered}: {reason}" for rendered, reason in contradicted)
         raise ValueError(
             f"cannot verify: {len(contradicted)} stored claim(s) no longer "
-            f"hold — {detail}. A verify stamps the whole record fresh, "
-            "and its claims are part of the record. memory_update the "
-            "body (a new body drops its old claims), or re-declare "
-            "corrected claims with `bettermemory memory verify --claim`."
+            f"hold — {detail}. If the memory is out of date, correct it, which "
+            "drops its claims: memory_update(id, content=<its text as it is now>, "
+            "standing=<0 to 1>). If only a claim is: `bettermemory memory verify "
+            "<id> --claim <the claim as it is now>`."
         )
     if unchecked:
         detail = "; ".join(f"{rendered}: {reason}" for rendered, reason in unchecked)
@@ -141,8 +141,8 @@ def _refuse_stale_stored_claims(
             f"cannot verify: {len(unchecked)} stored claim(s) could not be "
             f"checked here — {detail}. A verify stamps the whole record "
             "fresh, and an unchecked claim is not a checked one. Verify from "
-            "a machine that can read the tree, or re-declare corrected "
-            "claims with `bettermemory memory verify --claim`."
+            "a machine that can read the tree, or say what it holds now: "
+            "`bettermemory memory verify <id> --claim <the claim as it is now>`."
         )
 
 

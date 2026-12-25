@@ -818,7 +818,7 @@ async def test_cue_less_divergence_files_a_conflict(store: Store) -> None:
     assert row["id"] == old["id"]
     assert (row["new_value"], row["old_value"]) == ("9443", "8443")
     assert "cue" not in row
-    assert "`bettermemory review conflicts`" in new["hint"]
+    assert "`bettermemory review conflicts --resolve" in new["hint"]
 
     (pending,) = ConflictQueue(store).pending()
     assert pending.id == row["pair_id"]

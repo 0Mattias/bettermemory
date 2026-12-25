@@ -122,18 +122,20 @@ def with_objection(verdict: str, objected: bool) -> str:
 def claims_gone_false(
     memories: Iterable[Memory], *, anchoring: Anchoring | None
 ) -> dict[str, list[str]]:
-    """The claims that no longer hold, by id, of the records of `memories` no
-    verify has stamped (`claims.claims_gone_false`).
+    """The claims that no longer hold, by id, of the records of `memories`
+    (`claims.claims_gone_false`).
 
     The commit leg counts from a stamp and answers None without one, so a
     record saved with ``app/limits.py::MAX=45.0`` read ``fresh`` after the
-    file said 30.0. Read where its path claims convict: at the home
+    file said 30.0. With a stamp it counts the commits that touched a claim
+    and does not say whether the claim still holds, and a change not
+    committed yet it never sees. Read where its path claims convict: at the home
     checkout's live view, or, for a record with no home row, at its recorded
     worktree while that is here. A stand-in's tree is no evidence about the
     home's (`ClaimAnchor.convicting`)."""
     asked: list[tuple[str, list[str], str | Path]] = []
     for memory in memories:
-        if memory.last_verified_at is not None or not memory.claims:
+        if not memory.claims:
             continue
         recorded = memory.origin.worktree_root if memory.origin is not None else None
         anchor = (

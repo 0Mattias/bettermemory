@@ -1645,6 +1645,12 @@ Fixed:
   is, also in a search over every project, and a search lists the replacement
   ahead of what it replaced. The mark that part of a memory changed no longer
   stops after ten.
+- A refusal names a call that goes through. A guess about you can be confirmed
+  where it stands (`memory_update(id, category="user-inference")`), which one
+  refusal asked for and the next one refused, and a preference for every project
+  is no longer sent back and forth between two categories.
+- A claim about the code that is false now says so on a memory that was checked
+  before, too, and before the change is committed.
 
 Changed:
 

@@ -162,7 +162,7 @@ pub fn check_claim<F: Fs + ?Sized, B: ModuleBindings + ?Sized>(
         return Ok(Msg::new()
             .s("path ")
             .r(path)
-            .s(" does not resolve inside the worktree \u{2014} claims are anchored to the memory's origin worktree; use verified_paths for out-of-tree attestations")
+            .s(" is outside the memory's worktree, and a claim names a file inside it: leave this claim out")
             .done());
     };
     let occupied = occupancy(&target, machine);

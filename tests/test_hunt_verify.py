@@ -560,3 +560,42 @@ def test_the_tenth_file_of_a_list_is_looked_at_too(shop: Shop) -> None:
     assert shop.check(checked)["verified_paths"] == names
     (shop.root / names[9]).unlink()
     assert FRESH not in (shop.verdict(id), shop.verdict(checked))
+
+
+# ---------------------------------------------------------------------------
+# A check makes a later warning no worse
+# ---------------------------------------------------------------------------
+
+
+def test_a_checked_claim_that_is_false_now_says_so(shop: Shop) -> None:
+    """After a check the reason counted the commits that touched the claims,
+    and never said that one of them no longer holds."""
+    shop.commit({"src/app.py": "PORT = 8080\n\n\ndef start():\n    pass\n"})
+    id = shop.checked(
+        "The app starts on 8080.", "src/app.py::PORT=8080", "src/app.py::start"
+    )
+    shop.put({"src/app.py": "PORT = 9000\n\n\ndef start():\n    pass\n"})
+    shown = shop.call("memory_show", id=id)
+    assert shown["staleness_verdict"] != FRESH, "a change not committed yet"
+    shop.commit(says="move the port")
+    for shown in (shop.call("memory_show", id=id), _hit(shop, id)):
+        reason = shown["reason"]
+        assert "No longer true in the code: src/app.py::PORT=8080" in reason
+        assert "is currently `9000`" in reason
+        assert reason.count("PORT=8080") == 1, reason
+
+    # And the check that is refused names the two calls that go through.
+    with pytest.raises(Exception, match="no longer hold") as refused:
+        shop.check(id)
+    assert "memory_update(id, content=" in str(refused.value)
+    assert "bettermemory memory verify <id> --claim" in str(refused.value)
+    text = "The app starts on 9000."
+    done = shop.call("memory_update", id=id, content=text, standing=0)
+    assert done["status"] == "committed" and shop.verdict(id) == FRESH
+
+
+def _hit(shop: Shop, id: str) -> dict[str, Any]:
+    found = asyncio.run(
+        call_tool(shop.server, "memory_search", {"query": "app starts"})
+    )
+    return next(row for row in found["result"] if row["id"] == id)

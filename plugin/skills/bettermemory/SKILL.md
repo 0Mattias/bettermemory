@@ -61,10 +61,10 @@ Memory is a snapshot; it does not refresh itself. Every hit and every `memory_sh
 - `fresh`: nothing failed and nothing objects.
 - `replaced`: another memory took its place; `reason` names it. Go by that one.
 - `out_of_force`: what replaced it is gone, and nobody has said since that it holds. Do not state it as current.
-- `spot_check_recommended`: a cited path is missing, commits landed on what the body cites, another record contradicts it or gives another value, the user rejected it in the last 30 days, its provenance is untrusted (`unaccounted`, or `synced` and never verified here), or the store's key is missing here.
+- `spot_check_recommended`: a claim no longer holds, a cited path the checkout held is missing, commits landed on what the body cites, another record contradicts it or gives another value, the user rejected it in the last 30 days, its provenance is untrusted (`unaccounted`, or `synced` and never verified here), or the store's key is missing here.
 - `spot_check_required`: an attested path went missing, or commits moved it, on a record never verified or past its window; a stamp this host cannot vouch for (another host's, one on an `unaccounted` row, or any on a store without its key).
 
-When the verdict is not `fresh`, `reason` names each failed check or objection; the hit and its `memory_show` give the same one. `memory_show` lists each cited path's state under `paths`.
+When the verdict is not `fresh`, `reason` names each failed check or objection; the hit and its `memory_show` give the same one. `memory_show` lists the paths it checked, with the state of each, under `paths`.
 
 - A failed check: look, then `memory_update(id, verified=True)` if the memory holds, or `memory_update(id, content=...)` if it drifted. `verified=True` goes alone. It records each path the memory names as it is found, present or absent, so say it only when you looked: a missing path that should be there means the memory drifted.
 - A contradiction: read the other record, then fix whichever is wrong or remove the link.

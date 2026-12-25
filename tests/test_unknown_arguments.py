@@ -105,6 +105,32 @@ async def test_a_misnamed_argument_that_is_missed_is_named_in_the_error(
     assert "memory_show has no `memory_id` (did you mean `id`?)" in text
 
 
+async def test_an_answer_sent_beside_the_review_is_shown_its_place(
+    server: tuple[Any, Store],
+) -> None:
+    """The refusals write `review.said`, and the scores go in `review` too.
+    An agent that sends one as an argument was read the list of fourteen."""
+    served, store = server
+    call = {"content": "Always squash.", "scopes": ["tools"]}
+    for given in ({"standing": 1}, {"review.standing": 1}):
+        text = await _refused(served, "memory_write", **call, **given)
+        assert 'takes this inside `review`: review={"standing": ...}' in text
+    text = await _refused(served, "memory_write", **call, said="squash", unsafe=0.1)
+    assert '"said": ...' in text and '"unsafe": ...' in text
+    held = store.write(content="A fact.", scopes=["tools"])
+    text = await _refused(served, "memory_update", id=held.id, **{"review.said": "no"})
+    assert "did you mean `said`?" in text
+
+
+async def test_a_call_that_failed_is_not_said_to_have_been_read(
+    server: tuple[Any, Store],
+) -> None:
+    served, _ = server
+    text = await _refused(served, "memory_search", q="heron")
+    assert "did you mean `query`?" in text and "Nothing was done." in text
+    assert "was read without it" not in text
+
+
 async def test_an_argument_of_another_action_is_refused(
     server: tuple[Any, Store],
 ) -> None:

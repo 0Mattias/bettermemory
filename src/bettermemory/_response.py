@@ -2256,24 +2256,31 @@ def check_reason(
         parts.append(
             f"Attested absent but present: {_named(list(attested_absent_present))}."
         )
-    if commits:
-        plural = "" if commits == 1 else "s"
-        if claims_drifted:
-            parts.append(
-                f"{commits} commit{plural} since the last verify touched the "
-                f"claims {_named(list(claims_drifted))}."
-            )
-        else:
-            parts.append(
-                f"{commits} commit{plural} since the last verify touched the "
-                "paths it cites."
-            )
     if claims_false:
         parts.append(
             f"No longer true in the code: {'; '.join(claims_false)}. Check the "
             "code: when the memory is out of date, correct its text with "
             "memory_update(id, content=...); when the code is wrong, say so."
         )
+    # A claim that is false says so above; the commit that made it so adds
+    # nothing to act on.
+    moved = [
+        claim
+        for claim in claims_drifted
+        if not any(said.startswith(f"{claim}: ") for said in claims_false)
+    ]
+    if commits and (moved or not claims_drifted):
+        plural = "" if commits == 1 else "s"
+        if moved:
+            parts.append(
+                f"{commits} commit{plural} since the last verify touched the "
+                f"claims {_named(moved)}."
+            )
+        else:
+            parts.append(
+                f"{commits} commit{plural} since the last verify touched the "
+                "paths it cites."
+            )
     if leg_note:
         parts.append(leg_note)
     if remote:

@@ -2986,10 +2986,8 @@ async def test_verify_stale_snapshot_returns_structured_stale_response(
 # with edits. The new `category` parameter on memory_update lets callers
 # retag a `fact` memory as `ambient` (or back) without that round trip,
 # which matters for legacy memories written before the `ambient` tier
-# existed in 1.2.0. `user-inference` is deliberately rejected here: a
-# claim about the user is filed through memory_write, not relabelled in
-# place (`models._PROPOSABLE_CATEGORIES` records why the rule outlived
-# the pending gate it was first written for).
+# existed in 1.2.0. `user-inference` is taken too, and `hunch` is not
+# (`models._PROPOSABLE_CATEGORIES`).
 # ---------------------------------------------------------------------------
 
 
@@ -3083,14 +3081,14 @@ async def test_update_omitting_category_preserves_existing(server: Any) -> None:
     assert res["category"] == "ambient"
 
 
-async def test_update_rejects_user_inference_category(server: Any) -> None:
+async def test_update_rejects_the_hunch_category(server: Any) -> None:
     written = await _call(server, "memory_write", content="x", scopes=["tools"])
     with pytest.raises(Exception, match="category must be one of"):
         await _call(
             server,
             "memory_update",
             id=written["id"],
-            category="user-inference",
+            category="hunch",
         )
 
 
@@ -3122,48 +3120,27 @@ async def test_update_category_only_satisfies_at_least_one_field(
 
 
 # ---------------------------------------------------------------------------
-# Pin {"fact", "ambient"} membership of the update-handler category gate
+# Pin the membership of the update-handler category gate
 # ---------------------------------------------------------------------------
 #
-# `handlers.update.memory_update` rejects any `category` retag whose
-# value is outside `models._PROPOSABLE_CATEGORIES` — the same closed-
-# protocol whitelist that gates the LLM-consolidation validators
-# (`_validate_demote` / `_validate_propose_new` in `llm.py`, pinned
-# in `tests/test_llm.py`). `user-inference` is deliberately excluded;
-# the constant's comment in `models.py` says why. Existing coverage hits both members
-# tangentially (`test_update_can_retag_to_ambient` exercises
-# `ambient`, `test_update_can_retag_back_to_fact` exercises `fact`)
-# but the tests below pin the contract explicitly — a deletion from
-# the source set fails the corresponding parametrise case loudly
-# instead of looking like an unrelated regression on a retag test.
-#
-# Negative-control: temporarily replacing `_PROPOSABLE_CATEGORIES`
-# in `models.py` with `frozenset({"ambient"})` fails the membership
-# guard plus this file's `[fact]` parametrise case AND both of
-# `tests/test_llm.py`'s `[fact]` validator parametrise cases (the
-# constant is shared); replacing with `frozenset({"fact"})` mirrors
-# the failure across the `[ambient]` cases. Reverted to
-# `frozenset({Category.FACT.value, Category.AMBIENT.value})`.
+# `handlers.update.memory_update` rejects any `category` retag whose value is
+# outside `models._PROPOSABLE_CATEGORIES`; the constant's comment says what
+# it leaves out and why.
 
-# Hardcoded so a deletion from `_PROPOSABLE_CATEGORIES` causes the
-# corresponding parametrise case to fail (parametrising off the
-# frozenset itself would just drop the case, silently). The
-# membership guard ensures additions still require touching this
-# list. Mirrors the same constant in `tests/test_llm.py`; the two
-# guards live independently because the two pinning surfaces
-# (test_server's MCP-server fixture vs. test_llm's parse_and_validate
-# unit) shouldn't share imports beyond the production module.
-_EXPECTED_UPDATE_PROPOSABLE_CATEGORIES: tuple[str, ...] = ("fact", "ambient")
+# Hardcoded, so that a deletion from the set fails its case here rather than
+# dropping it (the parametrise reads this tuple, not the frozenset).
+_EXPECTED_UPDATE_PROPOSABLE_CATEGORIES: tuple[str, ...] = (
+    "fact",
+    "ambient",
+    "user-inference",
+)
 
 
 def test_update_proposable_categories_match_frozenset() -> None:
     """Guard so additions to ``_PROPOSABLE_CATEGORIES`` are mirrored
     in the parametrise list below — otherwise a new tier joining the
     proposable set could ship without regression coverage on the
-    `memory_update` retag gate. Paired with the same-named guard in
-    `tests/test_llm.py` so additions to the shared constant must
-    land regression cases on every production site that consumes
-    it."""
+    `memory_update` retag gate."""
     from bettermemory.models import _PROPOSABLE_CATEGORIES
 
     assert set(_EXPECTED_UPDATE_PROPOSABLE_CATEGORIES) == set(_PROPOSABLE_CATEGORIES)
@@ -3232,7 +3209,8 @@ async def test_dedup_blocks_identical_second_write(server: Any) -> None:
     assert len(second["matches"]) == 1
     assert second["matches"][0]["id"] == first["id"]
     assert second["matches"][0]["relevance"] == "high"
-    assert "force=True" in second["hint"]
+    # Nothing to force and nothing to update: it is there.
+    assert "nothing left to do" in second["hint"]
 
 
 async def test_dedup_blocks_near_duplicate(server: Any) -> None:

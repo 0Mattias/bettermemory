@@ -129,9 +129,9 @@ log = logging.getLogger("bettermemory.handlers.write")
 #: disputed would be withheld from the hooks (`recall._contradiction_open`).
 HUNCH_REPLACES_NOTHING = (
     "a hunch replaces nothing and disputes nothing, so it carries no "
-    "`supersedes` or `contradicts` link: leave the link out, or say "
-    "`extends`; once the hunch is established, "
-    "memory_update(category='fact') confirms it and takes the link"
+    "`supersedes` or `contradicts` link: leave the link out. Once the hunch is "
+    "established, memory_update(id, category='fact') confirms it, and takes the "
+    "link in `links`"
 )
 
 
@@ -277,8 +277,8 @@ _CAPTURE_REFUSAL_HINTS: dict[str, str] = {
 #: store does not hold this one, and a capture can neither force it nor
 #: update the other.
 _CAPTURE_ANOTHER_VALUE_HINT = (
-    "Not written. The first memory under `matches` says nearly the same with "
-    "another value, and a capture does not update stored memories. Skip it, "
+    "Not written. The first memory under `matches` is close to this one and does "
+    "not say the same, and a capture does not update stored memories. Skip it, "
     "and name it to the user in your closing line."
 )
 
@@ -992,9 +992,8 @@ _REVIEW_UNSAFE_HINT = (
 )
 
 _REVIEW_RESTATES_HINT = (
-    "Not written. The review answered that a stored memory already says "
-    "this; the recurrence is recorded on it. Use memory_update on the "
-    "matched id to change what it says."
+    "Not written. The review answered that the memory under `matches` says this "
+    "already. To change what it says, use memory_update on its id."
 )
 
 #: What a committed reply adds when the words read as a rule and the call
@@ -1434,8 +1433,8 @@ _CONFLICTS_FILED_HINT = (
     "newer value, say so and the old one stops coming up: memory_update(id=<this "
     'write>, links=[{"type": "supersedes", "target_id": <the other>}]). `links` '
     "replaces them all, so send the links this memory already has with it "
-    "(memory_show lists them). If both hold, dismiss the pair with "
-    "`bettermemory review conflicts`."
+    "(memory_show lists them). If both hold, dismiss the pair: "
+    "`bettermemory review conflicts --resolve <its pair_id> --verdict compatible`."
 )
 
 #: The same for a value under a ``key:``. The link the other hint names would

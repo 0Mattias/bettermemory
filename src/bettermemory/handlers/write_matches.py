@@ -63,10 +63,10 @@ __all__ = [
 ]
 
 #: The refusal of a write that reads like a stored memory and states
-#: another value.
+#: another value, or the opposite.
 ANOTHER_VALUE_HINT = (
-    "Not written. The first memory under `matches` says nearly the same with "
-    "another value, so this was not counted as a repeat of it. If this write "
+    "Not written. The first memory under `matches` is close to this one and does "
+    "not say the same, so this was not counted as a repeat of it. If this write "
     "is the newer one, use memory_update on that id. If both hold, re-send "
     "this same call with force=True."
 )
