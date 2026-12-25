@@ -184,7 +184,7 @@ def test_a_relative_workspace_is_read_from_the_clients_folder(
 _HOST = "https://h.invalid/o/"
 
 
-def _declare(lab: Lab, cwd: Path, action: str, **kw: str | None) -> str | None:
+def _declare(lab: Lab, cwd: Path, action: str, **kw: Any) -> str | None:
     """A `bettermemory project` command in the folder `cwd`."""
     checkout = lab.caller(cwd).resolution.checkout
     done = lab._declaring().declare(

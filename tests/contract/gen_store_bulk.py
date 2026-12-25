@@ -694,7 +694,7 @@ def _residue_untraced(store: Store, trace: Callable[[str], None]) -> Iterator[No
     """`clear_residue` without the statement trace (the module docstring)."""
     real = store_forget.clear_residue
 
-    def untraced(self: Store) -> bool:
+    def untraced(self: Store) -> str:
         store.conn.set_trace_callback(None)
         try:
             return real(self)
