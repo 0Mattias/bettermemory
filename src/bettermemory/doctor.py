@@ -41,7 +41,6 @@ import json
 import os
 import re
 import shlex
-import shutil
 import stat
 import subprocess
 import sys
@@ -51,7 +50,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal, cast
 
-from . import claude_paths, search
+from . import _programs, claude_paths, search
 from .config import Config, TelemetryConfig, _coerce_search_mode, load_config
 from .durability import sentence_around
 from .eval import is_admin_recorded_event
@@ -175,7 +174,7 @@ def _check_python_version() -> Diagnosis:
 
 
 def _check_binary_on_path() -> Diagnosis:
-    binary = shutil.which("bettermemory")
+    binary = _programs.find("bettermemory")
     if binary:
         return Diagnosis(
             name="binary_on_path",

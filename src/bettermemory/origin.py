@@ -49,7 +49,7 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, PrivateAttr
 
-from . import identity
+from . import _programs, identity
 
 log = logging.getLogger("bettermemory.origin")
 
@@ -584,6 +584,27 @@ def _log_subcommand(args: tuple[str, ...]) -> str:
     return args[i] if i < len(args) else ""
 
 
+#: The one file ``subprocess`` starts for a bare ``git``: on Windows a
+#: ``git.cmd`` found first would run its arguments through a shell.
+_WINDOWS = os.name == "nt"
+_GIT = "git.exe" if _WINDOWS else "git"
+
+
+def _git_program(path: str | None) -> str | None:
+    """The file `subprocess` starts for the command's ``git``, or None to
+    leave the search to it. On POSIX it searches the PATH it is given,
+    which holds only absolute folders by now. Windows looks in the working
+    directory before PATH, so there it is handed git's full path. Raises
+    what the spawn raises where there is no git to start."""
+    if _WINDOWS:
+        found = _programs.find(_GIT, path)
+        if found is not None:
+            return found
+    elif path != "":
+        return None
+    raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), "git")
+
+
 def _git_result(
     cwd: Path, *args: str, timeout: float = 1.0
 ) -> subprocess.CompletedProcess[str] | None:
@@ -601,7 +622,7 @@ def _git_result(
     (missing binary, timeouts) reach the log at WARNING while the
     per-call non-zero exits, which `_git` logs at DEBUG, stay out of it.
     """
-    env = os.environ.copy()
+    env = _programs.environment()
     # These would conflict with literal claim paths or change the patch shape.
     for key in (
         "GIT_GLOB_PATHSPECS",
@@ -614,6 +635,7 @@ def _git_result(
     try:
         return subprocess.run(
             ["git", "-c", "log.showSignature=false", *args],
+            executable=_git_program(env.get("PATH")),
             cwd=str(cwd),
             env=env,
             capture_output=True,

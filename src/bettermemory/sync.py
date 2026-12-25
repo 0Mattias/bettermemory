@@ -52,13 +52,13 @@ from __future__ import annotations
 
 import logging
 import re
-import shutil
 import subprocess
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Iterable
 
+from . import _programs
 from ._fsutil import atomic_write_bytes, flock_excl
 from .conflicts import CONFLICTS_FILENAME
 from .consolidate import AUTO_CONSOLIDATE_CLOCK_FILENAME
@@ -499,7 +499,7 @@ def _require_git() -> str:
     """Resolve the git binary or raise a clear error. We resolve once
     per command rather than caching so a user who installs git
     mid-session doesn't have to restart the server to use sync."""
-    binary = shutil.which("git")
+    binary = _programs.find("git")
     if binary is None:
         raise SyncError(
             "git executable not found on PATH. Install git, then re-run "
@@ -599,6 +599,7 @@ def _run_git(
     result = subprocess.run(
         cmd,
         cwd=root,
+        env=_programs.environment(),
         capture_output=True,
         text=True,
         encoding="utf-8",

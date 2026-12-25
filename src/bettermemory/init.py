@@ -36,7 +36,6 @@ import errno
 import json
 import os
 import platform
-import shutil
 import stat
 import sys
 from collections.abc import Mapping
@@ -46,7 +45,7 @@ from typing import Any, Callable
 
 import yaml
 
-from . import _fsutil, claude_paths
+from . import _fsutil, _programs, claude_paths
 from .identity import ENV_CLIENT
 from .prompts import SYSTEM_PROMPT_ADDENDUM
 
@@ -234,19 +233,22 @@ def find_binary() -> str:
     that repoints the link is not visible there.
 
     Lookup order:
-    1. `shutil.which("bettermemory")` on the user's PATH.
-    2. `sys.argv[0]` if it's already absolute and exists (covers
-       `python -m bettermemory init` invocations from a venv).
+    1. `bettermemory` in the absolute folders of the user's PATH
+       (`_programs.find`): never the one in the folder `init` is run in.
+    2. `sys.argv[0]`, the program that is running, if it names a path and
+       exists. A relative one (a relative PATH entry led to it) is
+       anchored to the working directory.
     3. Bare `"bettermemory"` as a last-resort fallback — assumes the
        user can fix PATH themselves.
     """
-    binary = shutil.which("bettermemory")
+    binary = _programs.find("bettermemory")
     if binary:
-        # `absolute()`, not `resolve()`: a relative PATH entry is anchored
-        # to the working directory, and a link is not followed.
-        return str(Path(binary).absolute())
+        # Not `resolve()`: a link is not followed.
+        return str(Path(binary))
 
     candidate = Path(sys.argv[0])
+    if os.path.dirname(sys.argv[0]):
+        candidate = candidate.absolute()
     # Require the argv0 basename to actually be the bettermemory binary —
     # mirrors the guard in doctor._check_binary_on_path. Under
     # `python -m bettermemory …`, argv[0] is the package's `__main__.py`,

@@ -108,7 +108,7 @@ def test_python_version_passes_on_current_runtime() -> None:
 
 def test_binary_on_path_when_present(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "bettermemory.doctor.shutil.which",
+        "bettermemory.doctor._programs.find",
         lambda _name: "/usr/local/bin/bettermemory",
     )
     diag = _check_binary_on_path()
@@ -132,7 +132,7 @@ def test_binary_on_path_warns_when_missing(
     pretends to know which shim is canonical."""
     real_binary = tmp_path / "bettermemory"
     real_binary.write_text("#!/bin/sh\n", encoding="utf-8")
-    monkeypatch.setattr("bettermemory.doctor.shutil.which", lambda _name: None)
+    monkeypatch.setattr("bettermemory.doctor._programs.find", lambda _name: None)
     monkeypatch.setattr("bettermemory.doctor.find_binary", lambda: str(real_binary))
     # `sys.argv[0]` could be anything in pytest's process — pin it so
     # the secondary "argv0 is absolute" branch doesn't accidentally fire.
@@ -157,7 +157,7 @@ def test_binary_on_path_warn_hint_stays_generic_when_unresolved(
     back on), the hint must NOT embed the bare string — that would
     suggest `bettermemory` is the absolute path. Stay generic and
     point at `which`."""
-    monkeypatch.setattr("bettermemory.doctor.shutil.which", lambda _name: None)
+    monkeypatch.setattr("bettermemory.doctor._programs.find", lambda _name: None)
     monkeypatch.setattr("bettermemory.doctor.find_binary", lambda: "bettermemory")
     # Pin argv to a non-bettermemory absolute path so the secondary
     # branch doesn't fire either.
