@@ -73,9 +73,11 @@ __all__ = [
     "holds_again",
     "holds_in",
     "homed_everywhere",
+    "in_a_project",
     "names_all_work",
     "names_here",
     "names_here_hint",
+    "needs_words",
     "plan",
     "put_back",
     "recorded_everywhere",
@@ -142,6 +144,13 @@ _MOVE_HINT = (
     "changes which projects it directs work in. When the user asked for that "
     "in this conversation, re-send this same call with said=<the user's words "
     "as they typed them>. Otherwise ask them."
+)
+_WORDS_HINT = (
+    "Not written: everywhere=True makes a rule for all the user's projects, "
+    "and the user gave it in this one. If they meant all their work, re-send "
+    "this same call with review.said=<the user's words as they typed them>. "
+    "Otherwise leave `everywhere` out, and the rule holds in this project, or "
+    "ask them."
 )
 _ALL_WORK_HINT = (
     "If the user meant all their work, not this project alone, widen it: {call}."
@@ -275,6 +284,30 @@ def plan(deps: ToolHandlers, memory: Memory, everywhere: bool | None) -> Move | 
     if home.project not in (caller.resolution.chain or (here,)):
         raise ValueError(_ANOTHERS.format(project=_project(caller, home.project)))
     return Move(caller, None)
+
+
+def in_a_project(caller: Caller) -> bool:
+    """Whether `caller` stands in a project, or in a folder that could not be
+    read, where a rule for every project reaches further than the place it
+    was given in."""
+    return caller.resolution.project != GLOBAL
+
+
+def needs_words(
+    deps: ToolHandlers, scopes: Sequence[str], fields: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The refusal of a rule written for every project from inside one
+    without the user's words: it would direct work the user may not have
+    meant."""
+    deps.recorder.record(
+        "write",
+        status="refused_standing",
+        scopes=list(scopes),
+        forced=False,
+        standing=[],
+        **{**fields, "review_action": "refused_standing"},
+    )
+    return {"status": "refused_standing", "standing": [], "hint": _WORDS_HINT}
 
 
 def guard_move(

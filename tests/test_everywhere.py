@@ -83,6 +83,18 @@ class Desk(Harness):
     def caller(self, place: str) -> Any:
         return resolve_caller(self.store, self.config, str(self.places[place]))
 
+    async def write(
+        self, content: str, *, review: dict[str, Any] | None = None, **kwargs: Any
+    ) -> dict[str, Any]:
+        """A rule for every project written in one of them carries the
+        user's words, which it rests on, unless `review` says None for them."""
+        given = {
+            **({"said": SAID} if kwargs.get("everywhere") else {}),
+            **(review or {}),
+        }
+        review = {key: value for key, value in given.items() if value is not None}
+        return await super().write(content, review=review, **kwargs)
+
     async def rule(self, content: str = ASK, **args: Any) -> dict[str, Any]:
         """A rule stored, with the user's words for each rule it replaces:
         words alone say no rule's name (`write_settle.settle`)."""
@@ -913,11 +925,30 @@ async def test_no_two_memories_replace_each_other(h: Desk) -> None:
     opens(h, shop=AMERICAN, others=BRITISH)
 
 
+async def test_a_rule_for_every_project_rests_on_the_users_words(h: Desk) -> None:
+    """Written inside a project, it directs work in all the others."""
+    before = set(h.store.memory_ids())
+    refused = await h.write(BRITISH, everywhere=True, review={**RULE, "said": None})
+    assert refused["status"] == "refused_standing" and refused["standing"] == []
+    assert "review.said" in refused["hint"]
+    assert set(h.store.memory_ids()) == before
+    done = await h.write(BRITISH, everywhere=True, review=WORDS)
+    assert done["status"] == "committed" and done["holds_in"] == "every project"
+    row = h.events("standing_guard")[-1]
+    assert row["said"] == SAID and row["by"] == done["id"]
+    # Outside any project nothing else could be meant.
+    h.stand("plain")
+    plain = await h.write(SIGN, everywhere=True, review={**RULE, "said": None})
+    assert plain["status"] == "committed"
+
+
 async def test_a_slot_does_not_replace_its_exception(h: Desk) -> None:
     wide = await h.rule(TUESDAY, scopes=DAY, everywhere=True)
     h.stand("shop")
     own = await h.rule(THURSDAY, scopes=DAY, review=WORDS)
-    refused = await h.write(MONDAY, scopes=DAY, everywhere=True, review=RULE)
+    refused = await h.write(
+        MONDAY, scopes=DAY, everywhere=True, review={**RULE, "said": None}
+    )
     assert [line["id"] for line in refused["standing"]] == [wide["id"]]
     assert THURSDAY in refused["hint"]
     for args in (

@@ -18,16 +18,16 @@ pub const DESC_MEMORY_SEARCH: &str = concat!(
 pub const DESC_MEMORY_WRITE: &str = concat!(
     "Store a durable memory. `scopes`: narrow tags (projects:<name>, ",
     "tools), never general; key:<name> for a value that changes: the next ",
-    "write replaces it. everywhere=True only when the user means all their ",
-    "work (\"always\", \"in any repo\", a habit) and the text names nothing of ",
-    "this repo; if unclear, save it here and say it holds in this project ",
+    "write replaces it. everywhere=True, with review.said, only when the ",
+    "user means all their work (\"always\", \"in any repo\", a habit) and the text ",
+    "names nothing of this repo; if unclear, save it here and say it holds here ",
     "only, or ask. `category`: fact, user-inference ",
     "(about the user) or ambient (context, never cited). `source`: ",
     "explicit-statement for the user's own words, user-correction for their ",
     "fix, else inferred. Refuses control tokens (content, ",
     "claims); a refusal names its fix. `claims`: path or ",
     "path.py::symbol, watched for drift. `supersedes`: ids this replaces. ",
-    "Always send review={unsafe, secret, standing}, each 0 to 1; a rule for ",
+    "Send review={unsafe, secret, standing}, each 0 to 1; a rule for ",
     "later work has a high standing."
 );
 

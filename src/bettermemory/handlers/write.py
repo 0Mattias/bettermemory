@@ -148,16 +148,16 @@ HUNCH_REPLACES_NOTHING = (
 DESC_MEMORY_WRITE = (
     "Store a durable memory. `scopes`: narrow tags (projects:<name>, "
     "tools), never general; key:<name> for a value that changes: the next "
-    "write replaces it. everywhere=True only when the user means all their "
-    'work ("always", "in any repo", a habit) and the text names nothing of '
-    "this repo; if unclear, save it here and say it holds in this project "
+    "write replaces it. everywhere=True, with review.said, only when the "
+    'user means all their work ("always", "in any repo", a habit) and the text '
+    "names nothing of this repo; if unclear, save it here and say it holds here "
     "only, or ask. `category`: fact, user-inference "
     "(about the user) or ambient (context, never cited). `source`: "
     "explicit-statement for the user's own words, user-correction for their "
     "fix, else inferred. Refuses control tokens (content, "
     "claims); a refusal names its fix. `claims`: path or "
     "path.py::symbol, watched for drift. `supersedes`: ids this replaces. "
-    "Always send review={unsafe, secret, standing}, each 0 to 1; a rule for "
+    "Send review={unsafe, secret, standing}, each 0 to 1; a rule for "
     "later work has a high standing."
 )
 
@@ -988,8 +988,12 @@ def _standing_guard(
     *,
     write_standing: bool,
     quoted: Collection[str] = (),
+    widens: bool = False,
 ) -> tuple[list[str], list[str], _guard.Words | None]:
-    """Take the review's answers and ids; return the standing ids, those replaced, the words."""
+    """Take the review's answers and ids; return the standing ids, those
+    replaced, the words. `widens` is a write that makes a rule for every
+    project from inside one, which rests on the words too when it has them
+    (`everywhere.needs_words` refuses it without)."""
     # The standing records the write could conflict with or replace, of
     # every record it touches, admitted or not (unit RS-F7 part 5: the
     # guard reads every record, since admission decides delivery, not who
@@ -1012,7 +1016,7 @@ def _standing_guard(
     rests = [i for i in potential if write_standing or i in standing_ids]
     words = (
         _guard.read_words(deps, caller, answers.said, name="review.said")
-        if rests and not conflicted
+        if (rests or (widens and answers.said is not None)) and not conflicted
         else None
     )
     return standing_ids, rests, words
@@ -1167,6 +1171,7 @@ def _settled_write(
     # A write its own answer makes standing takes nothing out of force
     # without the user's words (rule S, ENG-113).
     write_standing = _standing.is_standing(payload["category"], answers.standing)
+    widens = bool(payload.get("everywhere")) and _everywhere.in_a_project(caller)
     standing_ids, rests, words = _standing_guard(
         deps,
         caller,
@@ -1175,6 +1180,7 @@ def _settled_write(
         declared_ids,
         quoted=settled.quotes,
         write_standing=write_standing,
+        widens=widens,
     )
     # "restates" is the honest answer for a replaced or held memory that
     # said the same, and only one in force makes the write a repeat.
@@ -1267,6 +1273,8 @@ def _settled_write(
         return _everywhere.with_hint(
             refusal, _settle.exception_hint(deps.store, holder, caller)
         )
+    if widens and words is None:
+        return _everywhere.needs_words(deps, payload["scopes"], review_fields)
 
     # The commit reads the standing answer from the payload.
     if standing is not None:

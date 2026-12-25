@@ -67,8 +67,9 @@ reading, and a hit on it says so.
 
 A memory holds in the project you save it in. When the user means all
 their work ("always", "in every repo", a habit of theirs) and the text
-names nothing of this repository, pass everywhere=True. When it is not
-clear, save it here and say it holds in this project only, or ask.
+names nothing of this repository, pass everywhere=True with their words
+in review.said. When it is not clear, save it here and say it holds in
+this project only, or ask.
 memory_update(id, everywhere=True, said=<their words>) widens a stored
 rule.
 

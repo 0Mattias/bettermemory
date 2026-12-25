@@ -115,8 +115,9 @@ at the default it had.
   `memory_write(everywhere=True)` saves a memory that holds in every
   project, and `memory_update(id, everywhere=True)` or `False` moves a
   stored one there or into the project you are in, keeping its id, text,
-  links and answers. The move of a rule needs your words, as any change
-  that loosens one does. The reply to a rule says where it holds
+  links and answers. A rule written for every project from inside one, and
+  the move of a rule, need your words, as any change that loosens one
+  does. The reply to a rule says where it holds
   (`holds_in`), and a rule kept to one project whose text says it is for
   all your work comes with the call that widens it. The agent is told to
   use it only when you meant all your work, and otherwise to say that the
@@ -133,8 +134,8 @@ at the default it had.
   project again and the reply says so. A rule you forgot stays out of
   force everywhere when one project writes its own in its place, or when
   it is restored beside such an exception, and one you keep in one project
-  is not lost when another drops its old exception to it. A `key:` scope with `everywhere`
-  takes a slot of its own and leaves the project's. `memory_show` and
+  is not lost when another drops its old exception to it. A `key:` scope
+  with `everywhere` takes a slot of its own and leaves the project's. `memory_show` and
   the commands say "every project" of such a memory. The served
   descriptions paid for the new words within their ceiling: what a
   staleness verdict means and what a key's next write does are said
