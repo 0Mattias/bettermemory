@@ -15433,14 +15433,18 @@ makes one, by the rules of an import (`membership::portable`).
   becomes a boundary. One that is in the boundary already is it before one that
   would come in, and is known by the name from then on. Where a clone here could
   be it, and the other device does not tell the two apart, the owner is asked.
-- A device says of a project whether the owner split it off another one
-  (`split`), as they do with `project new` for a fork that is to be apart. It
-  can show the commits and the remote of what it was forked from. So only the
-  id in a file makes it one with a project of another device, and the owner is
-  asked otherwise, in a checkout that is there. What is made for it keeps its
-  commits and not its remotes, so the next device is not told that it is what it
-  was forked from. A fork that was split off here is not taken for what comes
-  from another device either.
+- A device says of a project whether the owner told it apart from others that
+  show the same (`apart`), as they do with `project new` for a fork that is to
+  be apart: null, or the remotes it shows `alone` and those that only the others
+  show, which stand `beside` it. It can show the commits and the remote of what
+  it was forked from. So it is one with a project of another device only where
+  that one shows a remote of its own, if it has any, and none that stands
+  beside it. A clone of the fork is the fork, and one of the original is that,
+  whichever of the two the owner was asked about. The same is looked at for the
+  projects that were told apart here. Where nothing tells two apart, one that
+  was split off is no other's, and neither are two that an answer told apart: the
+  owner is asked, in a checkout that is there. What is made for one that is
+  apart keeps the remotes that tell it from the others.
   The same goes for one that the owner told apart by an answer (at the first
   sight of a checkout, or of a project that came from elsewhere) or by
   `project unjoin`, once it shows a commit and a remote of the other one, as a
@@ -15555,8 +15559,16 @@ nothing itself and holds no transaction meanwhile.
   signed with it). A device where the memory stands leaves it and asks its
   owner, whatever the number: it was restored there since, or edited after
   the device was put back to a backup, or the device came later and has the
-  memory from before. The other forgets go on. A forget that the owner asked
-  for by the memory's id takes it there too.
+  memory from before. The other forgets go on. It is asked anew at each
+  exchange, so it ends when the memory is removed there, or its owner says
+  yes. To keep the text they write it as a new memory: the other device has
+  forgotten the id and takes it from nobody. A forget that the owner asked
+  for by the memory's id takes it there too, also once a prune forgot it:
+  it is signed again (`paired::sign_by_name`).
+- An `erased` row that a prune wrote says so (`"pruned": true`), so one from
+  before the store was paired is signed as a prune's as well: the other device
+  can have gone on from the same memory, as after an import of one 8.x folder
+  on both.
 - An exchange that leaves the two apart moves no `has_to`: one memory that
   the other device refuses, or a limit that waits for its owner, holds up all
   prunes until it is settled. The prune names the devices (`apart`).

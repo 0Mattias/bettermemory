@@ -242,6 +242,10 @@ CONTROL_KINDS = CONTROL_KINDS | frozenset({KEY_IMPORTED, KEY_ADOPTED})
 # the MAC it keeps and the SHA-256 of the payload that stands there now
 # (the module docstring, "Erased rows").
 ERASED = "erased"
+# The field, true, by which an `erased` row says that a prune took its
+# memories and not an owner who named them. The store's other devices are told
+# so once it is paired (native `store::paired`).
+PRUNED = "pruned"
 CONTROL_KINDS = CONTROL_KINDS | {ERASED}
 
 # What an erased row's payload becomes when nothing in it outlives the
@@ -1710,6 +1714,7 @@ __all__ = [
     "CONTROL_KINDS",
     "ERASED",
     "ERASED_PAYLOAD",
+    "PRUNED",
     "Erasure",
     "FOREIGN_SEGMENT",
     "GENESIS_MAC",

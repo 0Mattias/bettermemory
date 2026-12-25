@@ -508,21 +508,22 @@ fn a_prune_takes_nothing_that_stands_elsewhere() {
     let prune = ["sync", "prune", "--older-than", "30"];
     let did = answered(&two, 0, 0, &prune);
     assert_eq!(did["forgotten"], json!([m(1), m(2)]));
-    // One that takes nothing there goes as well.
-    let missing = ["sync", "forget", "--missing-ok", &m(9)];
-    answered(&two, 0, 0, &missing);
-    for _ in 0..2 {
+    // One that takes nothing there goes as well, also the next time.
+    let mut ids: std::collections::BTreeSet<_> = [m(2)].into_iter().collect();
+    for n in [8, 9] {
+        answered(&two, 0, 0, &["sync", "forget", "--missing-ok", &m(n)]);
+        ids.insert(m(n));
         let (code, told) = two.runs(0, &NOW);
         assert_eq!(code, Some(0), "{told}");
         assert!(told.contains("Kept on hub"), "{told}");
         assert!(told.contains("do not hold the same yet"), "{told}");
-        let ids = [m(2), m(9)].into_iter().collect();
         assert_eq!(two.d[1].forgotten(), ids, "{told}");
         assert_eq!(two.d[1].texts("SELECT id FROM memories"), [m(1), m(3)]);
     }
     assert_eq!(two.d[0].texts("SELECT id FROM memories"), [m(3)]);
     let (code, told) = said(two.sits(0, "yes", &NOW));
     assert_eq!(code, Some(0), "{told}");
+    assert!(told.contains("write it as a new memory first"), "{told}");
     assert_eq!(two.d[1].texts("SELECT id FROM memories"), [m(3)]);
     assert_eq!(two.d[0].all(), two.d[1].all());
     // By its id one goes everywhere, whatever was done to it there.
@@ -581,4 +582,95 @@ fn a_prune_says_what_holds_it_up() {
     let (code, why) = two.runs(0, &prune);
     assert_eq!(code, Some(1), "{why}");
     assert!(why.contains("its device key is gone"), "{why}");
+}
+
+/// What waits for a yes since a prune would take it goes once it is removed
+/// there, or once its owner forgets it by its id, on the device that pruned it
+/// too.
+#[test]
+fn what_a_prune_left_elsewhere_ends_without_a_yes() {
+    let prune = ["sync", "prune", "--older-than", "30"];
+    for way in ["removed", "named"] {
+        let mut two = synced(&format!("forget-prune-ends-{way}"), 2);
+        two.d[0].removes(&m(1));
+        syncs(&two);
+        two.d[1].restores(&m(1));
+        answered(&two, 0, 0, &prune);
+        assert!(syncs(&two).contains("Kept on hub"));
+        if way == "removed" {
+            two.d[1].removes(&m(1));
+        } else {
+            let done = answered(&two, 0, 0, &["sync", "forget", &m(1)]);
+            assert_eq!(done["forgotten"], json!([m(1)]));
+        }
+        let told = syncs(&two);
+        assert!(
+            told.contains("Both devices hold the same now"),
+            "{way}: {told}"
+        );
+        assert_eq!(two.d[1].texts("SELECT id FROM memories"), [m(2)]);
+        assert_eq!(two.d[0].all(), two.d[1].all());
+    }
+}
+
+/// A prune made before the store was paired takes nothing that another device
+/// went on from; a forget by the memory's id does.
+#[test]
+fn a_prune_from_before_the_pairing_takes_nothing_that_stands() {
+    for is_pruned in [true, false] {
+        let mut two = Two::new(&format!("forget-before-{is_pruned}"));
+        for d in &mut two.d {
+            d.write(1, "the kettle");
+            d.write(2, "the ladder");
+            d.removes(&m(1));
+            d.removes(&m(2));
+        }
+        two.d[1].restores(&m(1));
+        let (store, reads) = (&mut two.d[0].store, Relink::default());
+        if is_pruned {
+            let mut clocks = provider();
+            clocks.mono = std::iter::repeat_n(0.0, 50).collect();
+            let done = store.prune_tombstones(&mut clocks, -1_000_000, None, reads, None);
+            assert_eq!(done.expect("pruned").value.len(), 2);
+        } else {
+            let ids = [m(1), m(2)];
+            store
+                .forget(&mut provider(), &ids, reads, None)
+                .expect("forgotten");
+        }
+        let [added, joined] = two.pairs(["yes", "yes"]);
+        assert_eq!((added.0, joined.0), (Some(0), Some(0)), "{added:?}");
+        let told = syncs(&two);
+        assert_eq!(told.contains("Kept on hub"), is_pruned, "{told}");
+        let left = two.d[1].texts("SELECT id FROM memories");
+        assert_eq!(left.len(), usize::from(is_pruned), "{told}");
+        assert!(two.d[1].forgotten().contains(&m(2)));
+        assert_eq!(two.d[0].texts("SELECT id FROM memories").len(), 0);
+    }
+}
+
+/// Also one that every device pruned already can be forgotten by its id. They
+/// all stay one, and a device that hears of it later is told by either.
+#[test]
+fn a_pruned_memory_can_be_forgotten_by_its_id() {
+    let mut two = synced("forget-pruned-named", 2);
+    two.d[0].removes(&m(1));
+    syncs(&two);
+    answered(&two, 0, 0, &["sync", "prune", "--older-than", "30"]);
+    syncs(&two);
+    assert!(two.d[1].forgotten().contains(&m(1)));
+    let done = answered(&two, 0, 0, &["sync", "forget", &m(1)]);
+    assert_eq!(done["forgotten"], json!([m(1)]));
+    for _ in 0..2 {
+        let told = syncs(&two);
+        assert!(told.contains("Both devices hold the same now"), "{told}");
+    }
+    let no = answered(&two, 0, 1, &["sync", "forget", &m(1)]);
+    assert_eq!(no["refused"], json!("NotFoundError"));
+    let again = ["sync", "forget", "--missing-ok", &m(1)];
+    assert_eq!(answered(&two, 0, 0, &again)["forgotten"], json!([]));
+    for d in &mut two.d {
+        assert!(d.forgotten().contains(&m(1)));
+        d.sound();
+    }
 }

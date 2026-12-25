@@ -24,7 +24,7 @@ use super::met;
 use super::open::WritableStore;
 use super::paired;
 use super::write::WriteError;
-use super::writers::RecordWriteError;
+use super::writers::{RecordWriteError, Relink};
 use crate::datetime::DateTime;
 
 /// How many memories go in one transaction, each with its copies.
@@ -218,7 +218,7 @@ impl WritableStore {
         let mut next = out.clone();
         let go = sorted(tx.connection(), own, some, cutoff, &mut next)?;
         if !go.is_empty() {
-            let done = tx.forget_as_old(&go, session)?;
+            let done = tx.forget_as_old(&go, Relink::default(), session)?;
             next.ids.extend(done.ids);
             tx.commit()?;
         }

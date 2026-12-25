@@ -43,7 +43,7 @@ use super::writers::{provenance_failed, py_failed, RecordWriteError, Relink, Wri
 use super::{log_row, sql_value, SqlValue, LOG_SELECT};
 use crate::erasure::{erased_payload, with_field, without_links};
 use crate::json;
-use crate::log::erased::{forgotten_ids, payload_sha256, ERASED};
+use crate::log::erased::{forgotten_ids, payload_sha256, ERASED, PRUNED};
 use crate::log::LogRow;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::records::{is_valid_ulid, json_text};
@@ -159,7 +159,8 @@ enum Missing {
 
 /// `forget`'s writes, inside `tx`'s own nested entry: all of `ids`, or
 /// none when one cannot be. With [`Missing::Recorded`] an id already
-/// forgotten, and not held again, is passed over.
+/// forgotten, and not held again, is passed over. One that a prune forgot is
+/// forgotten by its owner from then on ([`paired::sign_by_name`]).
 ///
 /// The memories that `ids` came of lose their earlier texts too, or those
 /// of them that are among `only`.
@@ -171,8 +172,15 @@ fn forget_in(
     reads: Relink<'_>,
     session: Option<&str>,
 ) -> Result<Forgotten, RecordWriteError> {
+    let named = match missing {
+        Missing::Refused | Missing::Recorded => paired::sign_by_name(tx, ids, session)?,
+        _ => Vec::new(),
+    };
     let mut asked = Vec::new();
     for id in ids {
+        if named.contains(id) && !is_held(tx.connection(), id)? {
+            continue;
+        }
         if missing != Missing::Recorded
             || is_held(tx.connection(), id)?
             || !is_forgotten(tx.connection(), id)?
@@ -191,6 +199,7 @@ fn forget_in(
     let ids = asked.as_slice();
     if ids.is_empty() {
         return Ok(Forgotten {
+            ids: named,
             residue: Residue::Pending,
             ..nothing_forgotten()
         });
@@ -238,8 +247,11 @@ fn forget_in(
         rows += more.rows;
         losses.extend(&more.losses);
     }
+    let ids = ids
+        .iter()
+        .chain(named.iter().filter(|id| !ids.contains(id)));
     Ok(Forgotten {
-        ids: ids.to_vec(),
+        ids: ids.cloned().collect(),
         rows,
         unlinked: unique(&unlinked),
         losses,
@@ -421,13 +433,17 @@ fn forget_batch(
         count += 1;
         replaced.push((row.seq, left));
     }
-    let payload = dict(vec![
+    let mut payload = vec![
         (
             "ids",
             PyValue::List(batch.iter().map(|id| PyValue::str(id)).collect()),
         ),
         ("rows", PyValue::List(entries)),
-    ]);
+    ];
+    if missing == Missing::Pruned {
+        payload.push((PRUNED, PyValue::Bool(true)));
+    }
+    let payload = dict(payload);
     let logged = session.map(unicode::cps);
     let erased = tx.append_at(&unicode::cps(ERASED), &payload, logged.as_deref(), None)?;
     paired::sign_forgets(tx, batch, &erased.ts, missing == Missing::Pruned, session)?;
@@ -1115,9 +1131,10 @@ impl Transaction<'_> {
     pub(super) fn forget_as_old(
         &mut self,
         ids: &[String],
+        reads: Relink<'_>,
         session: Option<&str>,
     ) -> Result<Forgotten, RecordWriteError> {
-        let (how, reads) = (Missing::Pruned, Relink::default());
+        let how = Missing::Pruned;
         self.scope(|tx| forget_in(tx, ids, None, how, reads, session))
     }
 
@@ -1278,14 +1295,7 @@ impl WritableStore {
         let mut failed = None;
         for batch in left.chunks(FORGET_BATCH) {
             let hook = Some(&mut relay as &mut dyn FnMut(_));
-            match self.commit_forget(
-                &mut *provider,
-                batch,
-                Missing::Refused,
-                reads,
-                session,
-                hook,
-            ) {
+            match self.commit_forget(&mut *provider, batch, Missing::Pruned, reads, session, hook) {
                 Ok((forgotten, committed)) => {
                     value.extend(forgotten.ids);
                     chunks.push(committed);

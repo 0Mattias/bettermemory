@@ -18,8 +18,14 @@ use crate::pyvalue::{PyStr, PyValue};
 use crate::unicode;
 
 /// `log.ERASED`: the control row a forget appends. Its payload is
-/// `{"ids": [...], "rows": [[seq, mac, sha256], ...]}`.
+/// `{"ids": [...], "rows": [[seq, mac, sha256], ...]}`, and [`PRUNED`] where
+/// a prune made it.
 pub const ERASED: &str = "erased";
+
+/// `log.PRUNED`: the field, true, by which an `erased` row says that a prune
+/// took its memories and not an owner who named them. The store's other
+/// devices are told so once it is paired.
+pub const PRUNED: &str = "pruned";
 
 /// `log.ERASED_PAYLOAD`: what an erased row's payload becomes when nothing
 /// in it outlives the record it was about.

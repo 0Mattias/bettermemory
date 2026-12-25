@@ -1343,7 +1343,7 @@ def prune_tombstones(
     def prune(batch: list[str]) -> None:
         due = [memory_id for memory_id in batch if still_due(memory_id)]
         if due:
-            pruned.extend(self.forget(due, session=session).ids)
+            pruned.extend(self.forget(due, session=session, is_pruned=True).ids)
 
     ids = [memory_id for _, memory_id in doomed]
     self._in_chunks(

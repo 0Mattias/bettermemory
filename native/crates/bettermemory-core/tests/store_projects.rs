@@ -925,7 +925,80 @@ fn what_was_answered_is_still_one_with_its_own_clones() {
     }
 }
 
+/// A clone of a fork is the fork, and one of what it was forked from is that,
+/// whichever of the two the owner was asked about, and wherever they were told
+/// apart.
+#[test]
+fn a_clone_goes_to_the_one_of_two_that_it_is_of() {
+    const FORK: &[&str] = &["example.test/b/kettle", REMOTE];
+    let ways = WAYS_APART.iter().copied().chain([SPLIT_OFF]);
+    for ((way, answered), fork) in ways.flat_map(|way| [(way, "P001"), (way, "P002")]) {
+        let clones = [(FORK, true), (&FORK[1..], false)];
+        for ((shows, is_fork), both) in clones.map(|c| [(c, true), (c, false)]).concat() {
+            let of = format!("{way}, the fork is {fork}, {is_fork}, {both}");
+            let mut d = owner(&format!("sp-clone-{way}-{fork}-{is_fork}-{both}"), 3);
+            let origin = if fork == "P001" { "P002" } else { "P001" };
+            d[0].project(origin, "kettle", &json!({}));
+            d[0].shows(origin, &[1], &[REMOTE]);
+            d[0].project(fork, "fork", &json!({}));
+            answered(&mut d[0], "P002", "P001");
+            d[0].shows(fork, &[1], FORK);
+            d[1].project("P007", "mine", &json!({}));
+            d[1].shows("P007", &[1], shows);
+            // What is in no memory is not spoken of.
+            let there = if both || is_fork { fork } else { origin };
+            writes_in(&mut d[0], 1, if both { origin } else { there });
+            writes_in(&mut d[0], 2, there);
+            writes_in(&mut d[1], 3, "P007");
+            sync(&mut d, 0, 1);
+            let it = if is_fork { fork } else { origin };
+            assert_eq!(d[0].is_in(3).0, it, "{of}");
+            let there = [1, 2].map(|n| d[1].is_in(n).0 == "P007");
+            assert_eq!(there, [!is_fork || !both, is_fork || !both], "{of}");
+            // One that was not told is not taken for the other.
+            let of_other = if is_fork { &FORK[1..] } else { FORK };
+            d[2].project("P009", "other", &json!({}));
+            d[2].shows("P009", &[1], of_other);
+            writes_in(&mut d[2], 4, "P009");
+            sync(&mut d, 1, 2);
+            assert_ne!(d[1].is_in(4).0, "P007", "{of}");
+            let there = [1, 2, 3].map(|n| d[2].is_in(n).0);
+            assert_ne!(there[usize::from(is_fork)], "P009", "{of}");
+            assert!(both || there[0] != "P009", "{of}");
+            assert_ne!(there[2], "P009", "{of}");
+        }
+    }
+}
+
+/// Two that show the same and were told apart by an answer: nothing says which
+/// of them a clone elsewhere is of, so it is neither, and the owner is asked.
+#[test]
+fn a_clone_of_two_that_show_the_same_is_asked_about() {
+    for (way, answered) in WAYS_APART {
+        let mut d = owner(&format!("sp-clone-same-{way}"), 2);
+        for id in ["P001", "P002"] {
+            d[0].project(id, "kettle", &json!({}));
+            d[0].shows(id, &[1], &[REMOTE]);
+        }
+        answered(&mut d[0], "P002", "P001");
+        d[1].project("P007", "mine", &json!({}));
+        d[1].shows("P007", &[1], &[REMOTE]);
+        writes_in(&mut d[0], 1, "P001");
+        writes_in(&mut d[0], 2, "P002");
+        writes_in(&mut d[1], 3, "P007");
+        sync(&mut d, 0, 1);
+        let is_apart = |id: String| !matches!(id.as_str(), "P001" | "P002" | "P007");
+        assert!(is_apart(d[0].is_in(3).0), "{way}");
+        assert!(
+            [1, 2].map(|n| d[1].is_in(n).0).into_iter().all(is_apart),
+            "{way}"
+        );
+    }
+}
+
 type Answered = fn(&mut Paired, &str, &str);
+
+const SPLIT_OFF: (&str, Answered) = ("split", |d, id, _| d.splits_off(id));
 
 /// How the owner says that a project is not the other: at its first sight, of
 /// one that came from elsewhere, or by taking the two apart again.
@@ -2088,7 +2161,7 @@ fn a_bad_description_costs_the_project_only() {
     let name = |key: &str, tag: &str| format!("sync:{}:{}", key.repeat(64), tag.repeat(32));
     let good = json!({"name": "notes", "known": [name("a", "1")], "file_ids": [], "witnesses": [],
         "remotes": [], "folder": false, "boundary": false, "parent": null, "wall": null,
-        "split": false});
+        "apart": null});
     let with = |key: &str, value: Value| {
         let mut one = good.clone();
         one[key] = value;
@@ -2128,7 +2201,13 @@ fn a_bad_description_costs_the_project_only() {
         (with("wall", json!(0)), json!(0)),
         (with("wall", json!(3)), json!(0)),
         (with("wall", json!("0")), json!(0)),
-        (with("split", json!(0)), json!(0)),
+        (with("apart", json!(false)), json!(0)),
+        (with("apart", json!({"alone": []})), json!(0)),
+        (with("apart", json!({"alone": [7], "beside": []})), json!(0)),
+        (
+            with("apart", json!({"alone": [], "beside": [long]})),
+            json!(0),
+        ),
     ];
     let most = bad.len();
     let report = against(&mut d, |_, end| {

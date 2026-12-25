@@ -833,7 +833,9 @@ mod posix {
                     and a prune there takes none that you have here:\n";
         assert!(out.starts_with(head), "{out}");
         assert!(out.contains(&format!("  {}: all of it would go\n", m(10))));
-        assert!(out.ends_with("  and 10 more\nThe two devices do not hold the same yet.\n"));
+        let end = "  and 10 more\nThey wait until you say yes. To keep what one says, write it \
+                   as a new memory first.\nThe two devices do not hold the same yet.\n";
+        assert!(out.ends_with(end), "{out}");
         assert!(!out.contains(WORD));
 
         // One that breaks off says why, and what it had done.

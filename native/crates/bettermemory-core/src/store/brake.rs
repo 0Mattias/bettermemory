@@ -728,8 +728,15 @@ impl Brake {
         let names = fresh.iter().map(|memory| &reach.ids[*memory as usize]);
         let too_many = self.is_past(&names.collect());
         let mut taken: HashMap<u32, Loss> = HashMap::new();
+        // What a prune would take waits as long as it stands, and is asked for
+        // anew each time: it says nothing about a forget by the memory's id.
+        let mut by_a_prune: HashMap<u32, Loss> = HashMap::new();
         for (id, of, waits) in waiting {
             if too_many || waits {
+                let taken = match alone.contains(id) {
+                    true => &mut by_a_prune,
+                    false => &mut taken,
+                };
                 forgets.insert(id.clone());
                 for (memory, loss) in of {
                     let held = taken.entry(memory).or_insert(loss);
@@ -746,6 +753,7 @@ impl Brake {
         }
         all.extend(&reach.losses(&taken.into_iter().collect::<Vec<_>>()));
         self.wait(&all);
+        all.extend(&reach.losses(&by_a_prune.into_iter().collect::<Vec<_>>()));
         Ok((forgets, all))
     }
 

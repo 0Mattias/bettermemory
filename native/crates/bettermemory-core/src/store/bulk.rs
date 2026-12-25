@@ -410,7 +410,7 @@ impl WritableStore {
                 }
             }
             if !due.is_empty() {
-                let forgotten = tx.forget(&due, reads, session)?;
+                let forgotten = tx.forget_as_old(&due, reads, session)?;
                 pruned.extend(forgotten.ids.iter().map(|id| unicode::cps(id)));
             }
             Ok::<(), RecordWriteError>(())

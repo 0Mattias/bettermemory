@@ -50,7 +50,7 @@ use super::{log_row, SqlValue, LOG_SELECT};
 use crate::datetime::DateTime;
 use crate::erasure::{is_kept, with_field, without_text};
 use crate::json;
-use crate::log::erased::{payload_sha256, ERASED, ERASED_PAYLOAD};
+use crate::log::erased::{payload_sha256, ERASED, ERASED_PAYLOAD, PRUNED};
 use crate::log::LogRow;
 use crate::models_text::snippet_for;
 use crate::pyvalue::{PyStr, PyValue};
@@ -195,6 +195,31 @@ pub(super) fn sign_forgets(
         put(tx, "forget", &forget.row(), session)?;
     }
     Ok(())
+}
+
+/// Those of `ids` that a prune forgot here, signed again as the forgets of an
+/// owner who names them: a device where one stands need not ask any more.
+pub(super) fn sign_by_name(
+    tx: &mut Transaction<'_>,
+    ids: &[String],
+    session: Option<&str>,
+) -> Result<Vec<String>, RecordWriteError> {
+    if devices(tx.connection())?.is_none()
+        || forgotten_of(tx.connection(), ids.iter().map(String::as_str))?.is_empty()
+    {
+        return Ok(Vec::new());
+    }
+    let mut pruned = forgets_kept(tx.connection())?;
+    pruned.retain(|forget| forget.is_pruned() && ids.iter().any(|id| id == forget.memory_id()));
+    let key = device_key(tx)?;
+    let mut out = Vec::new();
+    for forget in pruned {
+        let forget = Forget::signed(&key, forget.memory_id(), &time(forget.at())?)
+            .map_err(|e| raised("ValueError", &format!("a forget to sign: {e}")))?;
+        put(tx, "forget", &forget.row(), session)?;
+        out.push(forget.memory_id().to_owned());
+    }
+    Ok(out)
 }
 
 /// Every row of `kind` on the log, but those that this store did not write.
@@ -1102,8 +1127,8 @@ pub(super) fn keep(
     put(tx, "device_list", &devices.row(), session)?;
     if before == 0 {
         raise_minimums(tx.connection(), SYNC_REVISION)?;
-        for (ids, at) in forgotten_before(tx)? {
-            sign_forgets(tx, &ids, &at, false, session)?;
+        for (ids, at, is_pruned) in forgotten_before(tx)? {
+            sign_forgets(tx, &ids, &at, is_pruned, session)?;
         }
     }
     // A device can also be off a list that never said it was removed:
@@ -1150,18 +1175,19 @@ impl WritableStore {
     }
 }
 
-/// What each `erased` row of the log forgot, and when.
+/// What each `erased` row of the log forgot, when, and whether a prune did.
 fn forgotten_before(
     tx: &mut Transaction<'_>,
-) -> Result<Vec<(Vec<String>, String)>, RecordWriteError> {
+) -> Result<Vec<(Vec<String>, String, bool)>, RecordWriteError> {
     let rows = written(tx, ERASED)?;
     let forgotten = rows.into_iter().map(|row| {
-        let ids = json::loads(&unicode::cps(&row.payload))
-            .ok()
-            .and_then(|p| json::canonical_payload(p.get("ids")?).ok())
+        let said = json::loads(&unicode::cps(&row.payload)).unwrap_or(PyValue::None);
+        let ids = said
+            .get("ids")
+            .and_then(|ids| json::canonical_payload(ids).ok())
             .map(|ids| id_list(&ids))
             .unwrap_or_default();
-        (ids, row.ts)
+        (ids, row.ts, said.get(PRUNED).is_some())
     });
     Ok(forgotten.collect())
 }

@@ -667,6 +667,12 @@ impl Forget {
         self.at.ends_with(PRUNED)
     }
 
+    /// [`Forget::is_pruned`] of one as it is sent, its signature not checked.
+    pub fn says_pruned(sent: &PyValue) -> bool {
+        let at = text(sent.get("body").and_then(|body| body.get("at")));
+        at.is_some_and(|at| at.ends_with(PRUNED))
+    }
+
     pub fn device(&self) -> PublicKey {
         self.device
     }

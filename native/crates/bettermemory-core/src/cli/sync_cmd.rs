@@ -451,6 +451,12 @@ fn held(out: &mut String, report: &Report) {
     }
     let head = format!("Kept on {with} for the same reason, though forgotten elsewhere:");
     listed(out, &head, waiting(&report.held_back_there));
+    if !(report.held_back.is_empty() && report.held_back_there.is_empty()) {
+        out.push_str(
+            "They wait until you say yes. To keep what one says, write it as a new memory \
+             first.\n",
+        );
+    }
 }
 
 /// What an exchange that came to its end did.

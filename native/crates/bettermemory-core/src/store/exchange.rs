@@ -285,10 +285,7 @@ fn pruned_of<'a>(
     ids: impl Iterator<Item = &'a String>,
     forgets: &BTreeMap<String, PyValue>,
 ) -> PyValue {
-    let is_pruned = |id: &&String| {
-        let forget = forgets.get(*id).and_then(Forget::stored);
-        forget.is_some_and(|forget| forget.is_pruned())
-    };
+    let is_pruned = |id: &&String| forgets.get(*id).is_some_and(Forget::says_pruned);
     strings(ids.filter(is_pruned))
 }
 

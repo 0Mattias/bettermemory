@@ -49,7 +49,14 @@ from typing import TYPE_CHECKING, Any
 
 from . import native_program
 from .erasure import erased_payload, without_links
-from .log import ERASED, LogRow, forgotten_ids, is_forgotten, payload_sha256
+from .log import (
+    ERASED,
+    PRUNED,
+    LogRow,
+    forgotten_ids,
+    is_forgotten,
+    payload_sha256,
+)
 from .models import is_valid_ulid
 from .store_rows import _unknown_record_fields, body_sha256
 from .store_schema import NotFoundError, PairedStoreError
@@ -91,6 +98,7 @@ def forget(
     *,
     session: str | None = None,
     missing_ok: bool = False,
+    is_pruned: bool = False,
 ) -> Forgotten:
     """Forget each of `memory_ids`, active or removed (the module
     docstring): all of them, or none when one cannot be. NotFoundError for
@@ -103,6 +111,9 @@ def forget(
     that is no record's (`models.is_valid_ulid`) is a ValueError and
     nothing is written: the log is searched for what is asked here, and a
     shorter text would match rows that name no memory.
+
+    With `is_pruned` the row on the log says that a prune did it
+    (`log.PRUNED`).
 
     In a store paired with the owner's other devices the native program
     does it (`_forget_everywhere`), and signs it for them."""
@@ -133,6 +144,7 @@ def forget(
                 ids[start : start + FORGET_BATCH],
                 session=session,
                 missing_ok=missing_ok,
+                is_pruned=is_pruned,
             )
             rows += count
             unlinked.extend(relinked)
@@ -258,6 +270,7 @@ def _forget(
     *,
     session: str | None,
     missing_ok: bool,
+    is_pruned: bool,
 ) -> tuple[int, list[str]]:
     """`forget`'s writes for one batch, inside its transaction: how many
     log rows were replaced, and the records put again without a link."""
@@ -280,7 +293,8 @@ def _forget(
             continue
         tx.execute("UPDATE log SET payload = ? WHERE seq = ?", (left, row.seq))
         entries.append([row.seq, row.mac, payload_sha256(left)])
-    self._append(tx, ERASED, {"ids": list(ids), "rows": entries}, session=session)
+    said = {"ids": list(ids), "rows": entries, **({PRUNED: True} if is_pruned else {})}
+    self._append(tx, ERASED, said, session=session)
     drop_records(tx, ids)
     return len(entries), unlinked
 
@@ -526,7 +540,7 @@ def forget_pruned(self: Store, *, session: str | None = None) -> list[str]:
     found = leftover_ids(self._conn)
     for start in range(0, len(found), FORGET_BATCH):
         batch = found[start : start + FORGET_BATCH]
-        done.extend(self.forget(batch, session=session).ids)
+        done.extend(self.forget(batch, session=session, is_pruned=True).ids)
     return done
 
 

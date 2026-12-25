@@ -27,7 +27,7 @@ use crate::membership_records::records::{Checkout, Project, Proposal, FIRST_SIGH
 use crate::membership_rows::proposal_from;
 use crate::pyvalue::{repr_str, PyError, PyStr, PyValue};
 use crate::store::caller::UNRESOLVED_STATES;
-use crate::store::projects::{is_sync_name, waits_as};
+use crate::store::projects::{is_sync_name, told_elsewhere, waits_as};
 use crate::unicode::{cps, lower, to_string, upper};
 
 /// The witness codes an import weighs, in code point order.
@@ -131,6 +131,29 @@ pub struct ExportedHome {
     pub project: Option<usize>,
 }
 
+/// What tells a project from those that show the same, and that the owner
+/// said are others: a fork and what it was forked from.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Apart {
+    /// The remotes that it shows and none of the others does.
+    pub alone: Vec<PyStr>,
+    /// Those that one of the others shows and it does not.
+    pub beside: Vec<PyStr>,
+}
+
+impl Apart {
+    /// Does nothing tell it from the others?
+    fn is_untold(&self) -> bool {
+        self.alone.is_empty() && self.beside.is_empty()
+    }
+
+    /// Can a project that shows `remotes` be this one, and none of the others?
+    fn takes(&self, remotes: &[PyStr]) -> bool {
+        let shows = |some: &[PyStr]| some.iter().any(|one| remotes.contains(one));
+        !self.is_untold() && !shows(&self.beside) && (self.alone.is_empty() || shows(&self.alone))
+    }
+}
+
 /// Where a project that comes from another store stands there.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Around<'a> {
@@ -138,9 +161,9 @@ pub struct Around<'a> {
     pub parent: Option<&'a [u32]>,
     /// The boundary here that it is in, or None for its parent's.
     pub wall: Option<&'a [u32]>,
-    /// The owner split it off another project there, which can show the same
-    /// commits and remotes. So they do not say that a project here is this one.
-    pub is_split: bool,
+    /// The owner said there that it is another one than some that show the
+    /// same commits and remotes, and this is what tells it from those.
+    pub apart: Option<&'a Apart>,
     /// Is a boundary here whose parent is gone in none? The reference refuses
     /// the import then, but it is no reason to stop a sync.
     pub skips_gone: bool,
@@ -613,10 +636,16 @@ impl<S: MembershipLog> Membership<S> {
             identity.folder,
             identity.boundary,
         )?;
-        // With the remote, the next that shows it would be taken for this one.
+        // With a remote of the others, the next that shows it would be asked
+        // about, where one of those is here. Where this shows no other, one of
+        // them may be here as well, and the owner is to be asked.
         let mut shown = identity.clone();
-        if around.is_split {
-            shown.remotes.clear();
+        match around.apart {
+            Some(apart) if apart.is_untold() => shown.remotes.clear(),
+            Some(apart) if !apart.alone.is_empty() => {
+                shown.remotes.retain(|one| apart.alone.contains(one));
+            }
+            _ => {}
         }
         if around.is_asked {
             shown.file_ids.retain(|file| is_sync_name(file));
@@ -683,38 +712,101 @@ impl<S: MembershipLog> Membership<S> {
         Ok(())
     }
 
-    /// The projects that are apart from another one here because the owner said
-    /// so ([`Around::is_split`]): those split off with `project new` or
-    /// `project init --new`, and those they told apart
-    /// ([`Self::told_apart`]) that show the same as the other one by now.
-    /// Any other one that was told apart shows what no other does, so its own
-    /// clones are known by it.
-    pub fn split_off_here(&mut self) -> Result2<BTreeSet<PyStr>, S::Error> {
+    /// The projects that are apart from others here because the owner said so,
+    /// and what tells each from those ([`Apart`]): one split off with `project
+    /// new` or `project init --new` from all that show the same, and two they
+    /// told apart ([`Self::told_apart`]) from each other, where those show the
+    /// same by now. And what another device said is apart ([`told_elsewhere`]),
+    /// from what here shows one of the remotes that it does not.
+    pub fn apart_here(&mut self) -> Result2<BTreeMap<PyStr, Apart>, S::Error> {
         let store = std::rc::Rc::clone(&self.store);
-        let mut split = BTreeSet::new();
+        let mut declared = Vec::new();
         log_each(&*store, Some(&["project_minted"]), None, |row| {
             let of = fields_of(&row, ["project", "reason"]);
             if let [Some(id), Some(reason)] = of {
                 if is(&reason, "declared_split") {
-                    split.insert(id);
+                    declared.push(id);
                 }
             }
             Ok(ControlFlow::Continue(()))
         })?;
-        for (one, others) in self.told_apart()? {
+        // Whom each one is apart from, and those the owner spoke of, which
+        // are apart also where nothing tells them from the others.
+        let mut others: BTreeMap<PyStr, BTreeSet<PyStr>> = BTreeMap::new();
+        let mut named = BTreeSet::new();
+        let told = told_elsewhere(self)?;
+        let declared: BTreeSet<PyStr> = declared.into_iter().collect();
+        for one in declared.iter().chain(told.keys()) {
+            let Some(one) = self.canonical(Some(one))? else {
+                continue;
+            };
+            let shown = PortableIdentity {
+                witnesses: self.witness_commits(Some(&one))?,
+                remotes: self.remotes_of(&one)?.into_iter().collect(),
+                ..PortableIdentity::named(PyStr::new())
+            };
+            let mut same = self.shown_of(&shown)?.with(&[H, R]);
+            same.retain(|other| *other != one);
+            if let (Some(told), false) = (told.get(&one), declared.contains(&one)) {
+                let mut from = Vec::new();
+                for other in same {
+                    let remotes = self.remotes_of(&other)?;
+                    if told.beside.iter().any(|one| remotes.contains(one)) {
+                        from.push(other);
+                    }
+                }
+                same = from;
+            }
+            for other in &same {
+                others.entry(other.clone()).or_default().insert(one.clone());
+            }
+            others.entry(one.clone()).or_default().extend(same);
+            named.insert(one);
+        }
+        for (one, from) in self.told_apart()? {
             let Some(one) = self.canonical(Some(&one))? else {
                 continue;
             };
-            for other in others {
+            for other in from {
                 let Some(other) = self.canonical(Some(&other))? else {
                     continue;
                 };
-                if one != other && !split.contains(&one) && self.shows_the_same(&one, &other)? {
-                    split.insert(one.clone());
+                if one != other && self.shows_the_same(&one, &other)? {
+                    for (one, other) in [(&one, &other), (&other, &one)] {
+                        others.entry(one.clone()).or_default().insert(other.clone());
+                        named.insert(one.clone());
+                    }
                 }
             }
         }
-        Ok(split)
+        let mut apart = BTreeMap::new();
+        for (one, others) in others {
+            let mine = self.remotes_of(&one)?;
+            let mut theirs = BTreeSet::new();
+            for other in &others {
+                theirs.extend(self.remotes_of(other)?);
+            }
+            let none = Apart::default();
+            let told = told.get(&one).unwrap_or(&none);
+            theirs.extend(told.beside.iter().cloned());
+            let mut alone: Vec<PyStr> = match others.is_empty() {
+                true => told.alone.clone(),
+                false => mine.difference(&theirs).cloned().collect(),
+            };
+            alone.retain(|one| {
+                mine.contains(one) && (told.alone.is_empty() || told.alone.contains(one))
+            });
+            let is = Apart {
+                alone,
+                beside: theirs.difference(&mine).cloned().collect(),
+            };
+            // The owner joined it with what stood beside it.
+            let is_joined = is.is_untold() && others.is_empty() && !told.beside.is_empty();
+            if !is_joined && named.contains(&one) || !is.is_untold() {
+                apart.insert(one, is);
+            }
+        }
+        Ok(apart)
     }
 
     /// Each project that the owner said is none of some others, and those: a
@@ -930,10 +1022,27 @@ impl<S: MembershipLog> Membership<S> {
             .collect();
         codes.sort();
         let (filed, mut strong) = (shown.with(&[F]), shown.with(&[H, R]));
-        // One that the owner split off here shows what it was split off from.
+        // A fork shows what it was forked from shows, so where the owner told
+        // two apart, here or there, only what tells them apart says which one
+        // this is.
+        let shows_the_same = strong.len();
         if around.skips_gone && !strong.is_empty() {
-            let split = self.split_off_here()?;
-            strong.retain(|one| !split.contains(one));
+            let apart = self.apart_here()?;
+            strong.retain(|one| {
+                apart
+                    .get(one)
+                    .is_none_or(|one| one.takes(&identity.remotes))
+            });
+        }
+        if let Some(apart) = around.apart {
+            let mut kept = Vec::new();
+            for one in strong {
+                let remotes: Vec<PyStr> = self.remotes_of(&one)?.into_iter().collect();
+                if apart.takes(&remotes) {
+                    kept.push(one);
+                }
+            }
+            strong = kept;
         }
         // The file says one project and the commits say another.
         let seen = shown.with(&[H]);
@@ -941,7 +1050,7 @@ impl<S: MembershipLog> Membership<S> {
             if !identity.witnesses.is_empty() && !seen.is_empty() && !seen.contains(one));
         let target = match (filed.as_slice(), strong.as_slice()) {
             ([one], _) if !contradiction => Some(one),
-            ([], [one]) if !around.is_split => Some(one),
+            ([], [one]) => Some(one),
             _ => None,
         };
         let target = target.filter(|_| !around.is_asked);
@@ -957,7 +1066,7 @@ impl<S: MembershipLog> Membership<S> {
         });
         let reason = if contradiction {
             IMPORT_CONTRADICTION
-        } else if filed.len() > 1 || strong.len() > 1 {
+        } else if filed.len() > 1 || shows_the_same > 1 {
             IMPORT_SEVERAL
         } else {
             IMPORT_ONE_WITNESS
