@@ -62,7 +62,7 @@ from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, TypeVar
 
 from pydantic import ValidationError
@@ -73,6 +73,7 @@ from ._paths import norm
 from ._printable import printable
 from .claims import load_claims
 from .config_upgrade import ConfigUpgrade
+from .erasure import without_links
 from .log import canonical_payload, forgotten_ids
 from .migrate_v8_compare import (
     CHECKED,
@@ -106,11 +107,13 @@ from .mirror_format import (
     TOMBSTONE_DIR,
     active_filename_for_tombstone,
     is_legacy_tombstone_name,
+    memory_filename,
 )
 from .models import (
     Episode,
     Memory,
     TombstonedMemory,
+    build_filename,
     PATH_TARGET_FIELDS,
     validate_path_targets,
 )
@@ -825,6 +828,36 @@ class MigrationReport:
 # ---------------------------------------------------------------------------
 
 
+def _deleted(conn: sqlite3.Connection, kind: str) -> set[str]:
+    """The ids the log's rows of `kind` took out of the store."""
+    out: set[str] = set()
+    for (text,) in conn.execute("SELECT payload FROM log WHERE kind = ?", (kind,)):
+        with contextlib.suppress(ValueError, KeyError, TypeError):
+            out.add(str(json.loads(text)["id"]))
+    return out
+
+
+def _linked(memory: Memory, forgotten: Collection[str]) -> Memory:
+    """`memory` less its links to records this store was told to forget: the
+    note of one can hold the forgotten words, and a forget takes such links
+    out of the store."""
+    if not any(link.target_id in forgotten for link in memory.links):
+        return memory
+    links = [link for link in memory.links if link.target_id not in forgotten]
+    return memory.model_copy(update={"links": links})
+
+
+def _storable(name: str, otherwise: str) -> str:
+    """The name to keep a file's record under: its own, unless it is not
+    Unicode text, which no store can hold and which says nothing of the
+    record."""
+    try:
+        name.encode()
+    except UnicodeEncodeError:
+        return otherwise
+    return name
+
+
 @dataclass
 class _Present:
     """What the target store already holds, by key."""
@@ -832,6 +865,8 @@ class _Present:
     records: set[str] = field(default_factory=set)
     #: The 8.x directories whose import has committed into the store.
     migrated: frozenset[str] = frozenset()
+    # The journal entries and conflicts, with the ones this store let go of:
+    # what grew old or was settled here does not come back from 8.x's copy.
     episodes: set[str] = field(default_factory=set)
     conflicts: set[str] = field(default_factory=set)
     imports: set[str] = field(default_factory=set)
@@ -853,18 +888,13 @@ class _Present:
         records |= {str(r["id"]) for r in conn.execute("SELECT id FROM tombstones")}
         erased = frozenset(forgotten_ids(conn))
         forgotten = erased | set(leftover_ids(conn))
+        episodes = {str(r["id"]) for r in conn.execute("SELECT id FROM episodes")}
+        conflicts = {str(c["id"]) for c in store.list_conflicts()}
         return cls(
             records=records | forgotten,
             migrated=imported_directories(conn),
-            # The deleted ones too: `episodes prune` is for good.
-            episodes={
-                str(r[0])
-                for r in conn.execute(
-                    "SELECT id FROM episodes UNION SELECT json_extract(payload, "
-                    "'$.id') FROM log WHERE kind = 'episode_delete'"
-                )
-            },
-            conflicts={c["id"] for c in store.list_conflicts()},
+            episodes=episodes | _deleted(conn, "episode_delete"),
+            conflicts=conflicts | _deleted(conn, "conflict_delete"),
             imports={i["source"] for i in store.list_imports()},
             events=store.imported_event_keys(IMPORTED_FROM_V8),
             forgotten=forgotten,
@@ -888,6 +918,7 @@ def _scan_new_events(
     kinds: Counter[str] = Counter()
     new_events: list[dict[str, Any]] = []
     found = present_events = redacted = unstamped = malformed = 0
+    untimed = {key[1:] for key in present.events}
     for event in iter_all_events(inv.root):
         found += 1
         kinds[str(event.get("kind"))] += 1
@@ -898,12 +929,14 @@ def _scan_new_events(
         except ValueError:
             malformed += 1
             continue
-        if ts is None:
+        if no_time := ts is None:
             unstamped += 1
             ts = stamp
             event = {**event, "ts": ts}
         key = (ts, session_id, kind, canonical_payload(payload))
-        if key in present.events or present.names_erased(key[3]):
+        # A line without its time was given one of the run that read it.
+        known = key[1:] in untimed if no_time else key in present.events
+        if known or present.names_erased(key[3]):
             present_events += 1
             continue
         if _has_query_text(event):
@@ -980,13 +1013,17 @@ def _missing(inv: Inventory, store: Store, present: _Present) -> dict[str, str]:
     files = {memory.id for _path, memory in inv.memories}
     files |= {source.dead.id for source in inv.tombstones}
     damaged = " ".join(item.file for item in inv.skipped).upper()
+    # A name from before 2.6.4 ends in six letters of the id, not in all.
+    names = {PurePosixPath(item.file).name for item in inv.skipped}
     return {
         str(r["id"]): str(r["filename"])
         for r in store.conn.execute(
             "SELECT id, filename FROM memories WHERE provenance = ? ORDER BY rowid",
             (IMPORTED,),
         )
-        if r["id"] not in files and str(r["id"]).upper() not in damaged
+        if r["id"] not in files
+        and str(r["id"]).upper() not in damaged
+        and str(r["filename"]) not in names
     }
 
 
@@ -1171,7 +1208,11 @@ def _plan(
     new_events, kinds, report.events = _scan_new_events(
         inv, isoformat_utc(instant), present
     )
-    new = [m for m in memories if m[1].id not in present.records]
+    new = [
+        (path, _linked(memory, present.forgotten))
+        for path, memory in memories
+        if memory.id not in present.records
+    ]
     if store is not None:
         new, report.beside = beside_corrections(
             store, new, (m for _path, m in memories), inv.spelled
@@ -1180,7 +1221,11 @@ def _plan(
         inv=inv,
         present=present,
         memories=new,
-        tombstones=[t for t in tombstones if t.dead.id not in present.records],
+        tombstones=[
+            replace(t, links=without_links(t.links, present.forgotten))
+            for t in tombstones
+            if t.dead.id not in present.records
+        ],
         episodes=[e for e in inv.episode_files if e[1].id not in present.episodes],
         conflicts=[
             c
@@ -1291,7 +1336,7 @@ def _write(
             store.put_memory,
             memory,
             provenance=IMPORTED,
-            filename=path.name,
+            filename=_storable(path.name, memory_filename(memory)),
         )
     for source in plan.tombstones:
         put(
@@ -1302,7 +1347,10 @@ def _write(
             store.put_tombstone,
             source.dead,
             provenance=IMPORTED,
-            filename=source.filename,
+            filename=_storable(
+                source.filename,
+                build_filename(source.dead.created, source.dead.id.lower()),
+            ),
             links=source.links,
             corroborations=source.corroborations,
             last_corroborated=source.last_corroborated,
