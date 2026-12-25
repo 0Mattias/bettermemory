@@ -35,9 +35,10 @@ The manual path also skips the plugin's **hooks**, which carry real behavior on 
 
 - The Stop hook (`bettermemory hook stop`) settles retrievals at turn end and runs the silent-miss audit. With `[capture] stop_checkpoint = true` it also asks the chat model to save what the conversation established since its last capture.
 - The UserPromptSubmit hook (`bettermemory hook prompt`) prints up to three pointers to this project's memories that match the prompt.
-- The SessionStart hook (`bettermemory hook session-start`) prints the session brief, in at most 6,000 characters: the rules that apply in the project, whole while they fit, the project's current values (the memories in a `key:` scope), and up to eight recent memories by their first sentences.
+- The SessionStart hook (`bettermemory hook session-start`) prints the session brief, in at most 6,000 characters: the rules that apply in the project, whole while they fit, the project's current values (the memories in a `key:` scope), and up to eight recent memories by their first sentences. In a folder that is no project it prints the rules kept for everywhere alone.
+- The PreToolUse hook (`bettermemory hook pre-tool`) shows the agent your rules on where notes and plans go before it writes such a file. It also notes when a session has read the web or another MCP server: what is saved after that isn't brought up by itself until you run `bettermemory outside confirm ID`. Its two entries in `hooks.json` are both needed.
 
-Without the Stop hook, the health report suppresses its dead-weight and cold-endorsement verdicts rather than misread the silence. To wire the hooks on a manual install, copy the shapes in the plugin's `hooks/hooks.json`. Other hosts have no hook surface; the in-process settlement and the suppressed verdicts are the designed degradation.
+Without the Stop hook, the health report suppresses its dead-weight and cold-endorsement verdicts rather than misread the silence. To wire the hooks on a manual install, copy the shapes in the plugin's `hooks/hooks.json`. Each command there names one version (`uvx bettermemory==X`), so a copy stays on it: after every upgrade, change the version in your copies too. Other hosts have no hook surface; the in-process settlement and the suppressed verdicts are the designed degradation.
 
 ## Claude Desktop
 
@@ -54,6 +55,8 @@ Patches the platform-standard `claude_desktop_config.json`:
 | Windows | `%APPDATA%/Claude/claude_desktop_config.json` |
 
 Restart Claude Desktop after the patch; it loads config at startup and does not watch the file.
+
+Claude Desktop opens no folder, so it stands in no project. What it saves is found from every project, and its searches read only what was saved outside any. They come back empty, or with something else, when the answer was saved in a project: ask it to search all projects (`auto_scope=False`). If you use it for one project, add `"BETTERMEMORY_WORKSPACE": "/path/to/project"` to the entry's `env` block.
 
 ## Cursor
 
@@ -130,15 +133,27 @@ mcp_servers:
 
 The patch is a splice, not a rewrite. Only the `bettermemory` entry is inserted or replaced; every other line of the file (your key order, your comments, the commented-out sections Hermes's installer leaves for you) stays exactly as it was. Keys you add to the entry (`idle_timeout_seconds`, `enabled`, a `tools` filter) survive a re-run, and a `BETTERMEMORY_CLIENT` you set yourself is kept. `bettermemory init --client hermes --print-only` prints the YAML entry without writing anything.
 
-Two things follow from Hermes's shape. One gateway process serves every chat platform from one directory and passes no `cwd` to a stdio server. A memory written from Hermes therefore records the gateway's own directory, which the stdio shim forwards as the workspace (`origin.source: header`), not a project. If your Hermes work is one project, add `BETTERMEMORY_WORKSPACE: /path/to/project` to the `env` block and writes record that project, its git remote and branch instead. And Hermes recycles idle stdio servers, so per-process session state (an unsettled use token) does not outlive a quiet gap between tool calls; the store itself is unaffected.
+Two things follow from Hermes's shape. One gateway process serves every chat platform from one directory and passes no `cwd` to a stdio server. A memory written from Hermes therefore records the gateway's own directory, which the stdio shim forwards as the workspace (`origin.source: header`), not a project. If your Hermes work is one project, add `BETTERMEMORY_WORKSPACE: /path/to/project` to the `env` block and writes record that project, its git remote and branch instead, and searches read that project's memories. Without it a search from Hermes reads only what was saved outside any project: what Codex or Claude Code saved in a repository is not in the answer, also with `scopes=["projects:NAME"]`, and nothing in the answer says so. If your Hermes work is on several projects, tell it to search with `auto_scope=False`, which reads them all but one behind a [boundary](api.md#membership). And Hermes recycles idle stdio servers, so per-process session state (an unsettled use token) does not outlive a quiet gap between tool calls; the store itself is unaffected.
 
 A running interactive Hermes session reloads its MCP connections when the file changes; a gateway started before the patch reads the block at its next start.
 
 Once two clients write to one store (Claude Code declaring itself through `clientInfo`, Hermes through the `env` block above) the search can be narrowed to one of them: `memory_search(query=…, client="claude-code")`. The match is exact and case-sensitive on whatever the client declared; `memory_show` renders the `client` / `model` a record was written with, and the health report's `actor_slices` lists every spelling in the store, so they are there to read rather than guess. Records written before 7.10.0 carry no actor and match no value: a filtered search shows what is labelled, not a census of who wrote what. And since the value is declared by the client itself, the filter is for attribution and cleanup, never a boundary between clients: any client can call itself anything.
 
+## Codex
+
+`init` has no `--client codex`: add the entry by hand. Codex reads TOML, so the JSON that plain `init` prints doesn't fit as it is. This goes into `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.bettermemory]
+command = "/absolute/path/to/bettermemory"   # `command -v bettermemory` prints it
+args = []
+```
+
+Then restart Codex.
+
 ## Other clients
 
-For anything not listed, run `bettermemory init` (no flags) to print the canonical snippet plus known config locations. Copy by hand into your client's MCP config file. If your client doesn't accept raw JSON config, embed the `mcp` SDK directly; see [`../examples/programmatic_client.py`](../examples/programmatic_client.py) for the wire-protocol shape.
+For anything not listed, Gemini CLI and Copilot included, run `bettermemory init` (no flags) to print the canonical snippet plus known config locations. Copy by hand into your client's MCP config file; its own docs say where that is. If the file names its server list something other than `mcpServers`, or isn't JSON, keep the `command` and `args` and use the client's own shape. If your client doesn't accept raw JSON config, embed the `mcp` SDK directly; see [`../examples/programmatic_client.py`](../examples/programmatic_client.py) for the wire-protocol shape.
 
 ## Verifying setup
 
@@ -154,7 +169,7 @@ After a few sessions, the health report (`bettermemory health`) says whether the
 
 ## Snippet shape
 
-The MCP wire protocol is the same across hosts; the config shape and location vary. Every JSON client takes this entry (Hermes takes the YAML entry above):
+The MCP wire protocol is the same across hosts; the config shape and location vary. Most JSON clients take this entry (Hermes takes the YAML entry above, Codex the TOML one):
 
 ```json
 {
@@ -182,6 +197,7 @@ If you find a JSON client that does not take this shape, please file an issue.
 | Continue        | `~/.continue/config.json` (legacy shape; current Continue wants a YAML list in `config.yaml`, see the caveat above) | writes + warns |
 | Cline           | VS Code `globalStorage/saoudrizwan.claude-dev/...` | yes (default VS Code only) |
 | Hermes Agent    | `~/.hermes/config.yaml` (a YAML `mcp_servers` map, spliced in place) | yes |
+| Codex           | `~/.codex/config.toml` (a TOML `mcp_servers` table) | no, by hand |
 
 ## Declaring who is calling
 

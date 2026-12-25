@@ -1663,6 +1663,9 @@ Added:
   folder holds.
 - A new rule that stands beside older ones like it names them, with the call
   that puts it in the place of one.
+- The installation page says how to uninstall without the plugin. The upgrade
+  guide takes a project's own store back to version 8 too, says what stays
+  behind, and says what to do when you come back.
 
 ### 9.0.0rc19
 

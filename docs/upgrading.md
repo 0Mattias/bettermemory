@@ -79,7 +79,9 @@ If the report named a problem, look its word up under
   `bettermemory memory move ID --project global`. The agent finds shared ones
   when it searches, and a rule among them is shown when any session opens. A
   memory with a `projects:<name>` scope stays with that project until the scope
-  is taken off, and the command says so.
+  is taken off, and the command says so. A project with its own
+  `.claude-memory` folder is a store of its own, and nothing you share reaches
+  it: have it saved there too.
 - **Removing is final.** "Forget that" now erases the text for good. If you
   may want it back, say so ("remove it, but keep it restorable").
   The old files still hold it: see [the last step](#4-put-the-old-files-away).
@@ -96,8 +98,9 @@ If the report named a problem, look its word up under
 - **Version 8 took a memory for your own words** unless the agent said otherwise.
   Imported ones keep that label. In version 9 it's the other way round.
 - **Some settings are gone,** the one that asked you before each save
-  (`require_write_confirmation`) among them. The import comments out the ones you
-  never changed in `config.toml`, and `bettermemory config check` names the rest.
+  (`require_write_confirmation`) among them. The import comments out most of the
+  lines you never changed in `config.toml`. `bettermemory config check` names the
+  rest, and you can delete those.
 - **Sharing through git is gone.** `bettermemory sync` now goes
   from computer to computer over `ssh`. Import on one computer, then
   [pair the others](sync.md). If one of them runs Windows or has an Intel Mac chip,
@@ -134,12 +137,14 @@ moves them out of the store's folder and leaves version 9's own:
 
 ```sh
 bettermemory down
-mkdir ~/bettermemory-8-files
-find ~/.claude-memory -mindepth 1 -maxdepth 1 ! -name 'memory.sqlite*' ! -name backups -exec mv {} ~/bettermemory-8-files/ \;
+mkdir ~/bettermemory-8-files &&
+  find ~/.claude-memory -mindepth 1 -maxdepth 1 ! -name 'memory.sqlite*' ! -name backups -exec mv {} ~/bettermemory-8-files/ \;
 ```
 
 If `bettermemory config path` prints another folder as your store, use that one.
-Keep `~/bettermemory-8-files` as a copy, or delete it.
+A project with its own `.claude-memory` folder needs this too. Give each store a
+new folder instead of `~/bettermemory-8-files`, or their files get mixed. Keep
+those folders as copies, or delete them.
 
 ## Going back to version 8
 
@@ -147,7 +152,8 @@ Version 8 picks up where it was on the day you upgraded. Close every session
 first.
 
 **1. If you want to take along what you saved in version 9,** write it out while
-version 9 is still installed, and note where your `config.toml` is:
+version 9 is still installed, and note where your `config.toml` is. Run this in
+your home folder:
 
 ```sh
 bettermemory export --mirror ~/memory-for-8
@@ -160,7 +166,21 @@ version 8 saved, and the command won't write over it.
 Version 8 has no hunches. Yours come along as ordinary memories that open with
 "Hunch, not checked:".
 
-**2. If you put the old files away,** move them back:
+After step 4, version 8 reads this one folder and no other. So if a project has
+its own `.claude-memory` folder, add its memories too, or that project has none.
+Run this inside each such project, with a new folder name each time:
+
+```sh
+bettermemory export --mirror ~/memory-for-8-PROJECT
+cp -a ~/memory-for-8-PROJECT/. ~/memory-for-8/
+```
+
+Two things stay behind, since version 8 has no place for them: which memories
+hold in all your projects, and which ones are rules. They're gone too if you
+come back to version 9 with this folder.
+
+**2. If you put the old files away,** move them back, each to the folder it came
+from:
 
 ```sh
 bettermemory down
@@ -199,3 +219,21 @@ claude plugin marketplace remove bettermemory
 claude plugin marketplace add 0Mattias/bettermemory
 claude plugin install bettermemory@bettermemory
 ```
+
+### Coming back to version 9
+
+Update and import as [above](#2-update-and-import). If you did step 1,
+`bettermemory config path` now names `~/memory-for-8` as your store, for every
+project. Every memory is there as version 8 left it. Then:
+
+- **Share again** what holds in all your projects, with
+  `bettermemory memory move ID --project global`. Your agent is asked again which
+  memories are rules.
+- **Delete the older copies** once you're happy. What you ask version 9 to forget
+  from now on stays in them: `~/.claude-memory` with the first version 9 store,
+  `~/bettermemory-8-files`, the `~/memory-for-8-PROJECT` folders and a project's
+  own `.claude-memory`. Delete none that `config path` still names as your store.
+
+If you didn't do step 1, version 9 opens the store it left, and the import adds
+what you saved in version 8. What you changed or removed there stays as version 9
+had it: the report lists it under `changed`, so tell your agent again.

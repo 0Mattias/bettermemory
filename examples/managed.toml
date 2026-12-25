@@ -74,8 +74,9 @@ forbid_acknowledge = ["credential"]
 
 [telemetry]
 # Telemetry is the store's own event log on this machine: one row per tool
-# call and hook delivery, never sent anywhere. Off keeps those rows out of
-# the log; the session brief and the prompt recall then deliver nothing,
-# since an unlogged delivery is refused. Pin it true instead where the
-# organisation reads the health report and the gates' override rates.
+# call and hook delivery, never sent anywhere. Off drops what only `health`
+# and `eval` read, such as the text of searches. The session brief and
+# the prompt recall work as before. Pin it true instead, or leave this
+# section out, where the organisation reads the health report and the
+# gates' override rates.
 enabled = false

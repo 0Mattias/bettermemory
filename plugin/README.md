@@ -54,8 +54,8 @@ and never blocks the turn.
   reads outside content (the web, another MCP server), it notes that the
   session has read some. What that session saves afterwards, your own
   rules too, waits for you: a search finds it, but no session opens with
-  it until you run `bettermemory outside confirm ID` in a terminal
-  (`bettermemory outside list` names what waits).
+  it until you run `uvx bettermemory@latest outside confirm ID` in a
+  terminal (`uvx bettermemory@latest outside list` names what waits).
 
 ## Troubleshooting
 
@@ -66,6 +66,10 @@ uvx bettermemory@latest doctor
 It checks the setup and gives a fix for anything that's wrong. If the tools
 still don't appear, `claude mcp list` says whether Claude Code can reach
 bettermemory.
+
+If the tools fail in one window only and both of these say all is well, that
+window has lost its connection. Close it and open it again. Your memories are
+safe; only what that window tried to save in the meantime is missing.
 
 ## Uninstall
 
