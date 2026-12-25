@@ -1222,6 +1222,13 @@ timeout (5 seconds), and a failure that remains fails the call:
   busy, so the recall was not shown: another writer held it past this
   hook's time; run bettermemory doctor`.
 
+A reading is not failed by a disk that takes no write (full, over a
+quota, or failing with an I/O error). The row a search, a show, the brief
+or the prompt recall leaves is then skipped with a WARNING in the
+daemon's log, and the memories are given all the same. What it costs: a
+pointer can be shown again, and a hit is not counted. Every write still
+answers `store_full (retryable)`.
+
 **Measurement** is every kind no product module reads: `recall_held`,
 the grades (`recall_grade`, `review_grade`, `capture_grade`), the
 conflict scans and verdicts (`conflict_scan`, `conflict_verdict`),
