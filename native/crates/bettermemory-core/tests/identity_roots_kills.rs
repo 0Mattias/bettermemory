@@ -127,11 +127,11 @@ fn the_raised_messages_are_cpythons() {
 
 #[test]
 fn the_declared_bound_applies_after_unquoting() {
-    assert!(root(&format!("file:///{}", "a".repeat(255)))
+    assert!(root(&format!("file:///{}", "a".repeat(4095)))
         .unwrap()
         .is_some());
-    assert_eq!(root(&format!("file:///{}", "a".repeat(256))), Ok(None));
-    assert!(root(&format!("file:///{}", "%41".repeat(255)))
+    assert_eq!(root(&format!("file:///{}", "a".repeat(4096))), Ok(None));
+    assert!(root(&format!("file:///{}", "%41".repeat(4095)))
         .unwrap()
         .is_some());
 }

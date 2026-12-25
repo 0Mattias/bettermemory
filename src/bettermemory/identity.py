@@ -112,6 +112,7 @@ HEADER_CLIENT_VERSION = "x-bettermemory-client-version"
 HEADER_MODEL = "x-bettermemory-model"
 HEADER_WORKSPACE = "x-bettermemory-workspace"
 HEADER_WORKSPACE_JSON = "x-bettermemory-workspace-json"
+_WORKSPACE_HEADERS = (HEADER_WORKSPACE, HEADER_WORKSPACE_JSON)
 #: The streamable-HTTP transport's session header, per the MCP spec.
 HEADER_MCP_SESSION = "mcp-session-id"
 #: The session a client declares when the transport carries none: the
@@ -139,6 +140,11 @@ ENV_HARNESS_SESSION = "CLAUDE_CODE_SESSION_ID"
 #: Declared values are client input and land in YAML frontmatter, which
 #: has a hard byte cap. Anything longer than this is not an identity.
 MAX_DECLARED_LEN = 256
+
+#: A path is no label: the folder it names is where a save is filed, so its
+#: cap is the longest one a system takes (Linux's ``PATH_MAX``), not a
+#: name's.
+MAX_PATH_LEN = 4096
 
 #: The longest non-ASCII value `_clean` walks for format characters, four
 #: times the cap. The walk reads a code point at a time in Python, and a
@@ -241,8 +247,9 @@ def actor_matches(
 class Workspace(BaseModel):
     """The WHERE of a request, before git is asked about it.
 
-    `path` is the directory the declaration named; `None` only when the
-    process cwd itself could not be read. `source` is one of
+    `path` is the directory the declaration named; `None` when a header
+    named one that cannot be used (or said the client has none), or when
+    the process cwd itself could not be read. `source` is one of
     `WORKSPACE_SOURCES` and is never `None`: an undeclared workspace is
     the process cwd, and it says so.
     """
@@ -288,9 +295,11 @@ def _strip_format_characters(text: str) -> str:
     return "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
 
 
-def _clean(value: object, *, strip_format: bool = True) -> str | None:
+def _clean(
+    value: object, *, strip_format: bool = True, limit: int = MAX_DECLARED_LEN
+) -> str | None:
     """A declared value, or None when it is not a usable identity: not a
-    string, blank, control characters, or longer than `MAX_DECLARED_LEN`.
+    string, blank, control characters, or longer than `limit`.
     Silently dropping a bad value is the right failure here — the fields
     are evidence, and a mangled header is no evidence of anything.
 
@@ -318,13 +327,19 @@ def _clean(value: object, *, strip_format: bool = True) -> str | None:
         if len(text) > _MAX_FORMAT_WALK_LEN:
             return None
         text = _strip_format_characters(text).strip()
-    if not text or len(text) > MAX_DECLARED_LEN:
+    if not text or len(text) > limit:
         return None
     if any(ch.isspace() and ch != " " for ch in text) or any(
         ord(ch) < 32 or ord(ch) == 127 for ch in text
     ):
         return None
     return text
+
+
+def _clean_path(value: object) -> str | None:
+    """A declared workspace path: every code point kept, up to
+    `MAX_PATH_LEN`."""
+    return _clean(value, strip_format=False, limit=MAX_PATH_LEN)
 
 
 def _headers_of(request_context: Any) -> dict[str, str]:
@@ -391,7 +406,7 @@ def _request_id_of(request_context: Any) -> str | None:
 
 def _json_workspace(value: str | None) -> str | None:
     """An ASCII JSON header carries an exact native directory, never header syntax."""
-    if not isinstance(value, str) or len(value) > 6 * MAX_DECLARED_LEN + 2:
+    if not isinstance(value, str) or len(value) > 6 * MAX_PATH_LEN + 2:
         return None
     try:
         path = json.loads(value)
@@ -400,7 +415,7 @@ def _json_workspace(value: str | None) -> str | None:
     if (
         not isinstance(path, str)
         or not path
-        or len(path) > MAX_DECLARED_LEN
+        or len(path) > MAX_PATH_LEN
         or "\x00" in path
     ):
         return None
@@ -422,7 +437,7 @@ def _first_file_root(roots: Any) -> str | None:
         if parsed.netloc and parsed.netloc != "localhost":
             # A UNC host: `file://server/share/dir`.
             path = f"//{parsed.netloc}{path}"
-        cleaned = _clean(path, strip_format=False)
+        cleaned = _clean_path(path)
         if cleaned is not None:
             return cleaned
     return None
@@ -569,19 +584,26 @@ def resolve(
     )
 
     workspace = Workspace()
-    declared_path = _clean(headers.get(HEADER_WORKSPACE), strip_format=False)
+    declared_path = _clean_path(headers.get(HEADER_WORKSPACE))
     if declared_path is None:
         declared_path = _json_workspace(headers.get(HEADER_WORKSPACE_JSON))
     if declared_path is not None:
         workspace = Workspace(path=declared_path, source=SOURCE_HEADER)
     else:
-        declared_path = _clean(env.get(ENV_WORKSPACE), strip_format=False)
+        declared_path = _clean_path(env.get(ENV_WORKSPACE))
         if declared_path is not None:
             workspace = Workspace(path=declared_path, source=SOURCE_ENV)
         else:
             root = _roots_of(request_context)
             if root is not None:
                 workspace = Workspace(path=root, source=SOURCE_ROOTS)
+            elif any(headers.get(h, "").strip() for h in _WORKSPACE_HEADERS):
+                # The client spoke of its folder and none can be read from
+                # what it said: a path past the cap, or the shim's ``null``
+                # for a folder it never had. This process's own folder is
+                # not the client's, and would file the save outside every
+                # project, for all of them to read.
+                workspace = Workspace(path=None, source=SOURCE_HEADER)
             else:
                 try:
                     workspace = Workspace(
@@ -711,6 +733,18 @@ def workspace_declaration() -> tuple[Path, str] | None:
     if not workspace.declared or workspace.path is None:
         return None
     return Path(workspace.path).expanduser(), workspace.source
+
+
+def workspace_unknown() -> bool:
+    """Whether the published caller's own channel left its folder without
+    a name (`Workspace.path` None under another source than the process
+    cwd). `workspace_declaration` answers None then too, and must not be
+    read as leave to use this process's folder: that one is somebody
+    else's."""
+    caller = _CURRENT.get()
+    if caller is None or caller.workspace.path is not None:
+        return False
+    return caller.workspace.source != SOURCE_PROCESS_CWD
 
 
 def registry_key(actor: Actor) -> str | None:

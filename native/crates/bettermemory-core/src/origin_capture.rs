@@ -26,7 +26,7 @@ use crate::gitfile_rule::discovery::Rule;
 use crate::gitfile_rule::follow::Records;
 use crate::githead::discovery::{Env as HeadEnv, Host, Owners};
 use crate::gitsystem::record::surrogateescape;
-use crate::identity::{self, Published, SOURCE_PROCESS_CWD};
+use crate::identity::{self, Published, SOURCE_HEADER, SOURCE_PROCESS_CWD};
 use crate::origin_cache::{
     capture_signature, CaptureSignature, Config, OriginCache, OriginEntry, SignatureError,
 };
@@ -63,6 +63,11 @@ pub enum Error {
 pub trait CaptureReads {
     /// `identity.workspace_declaration()`: `(str(path), source)`.
     fn declaration(&mut self) -> Result<Option<(PyStr, PyStr)>, Error>;
+    /// `identity.workspace_unknown()`, asked only where nothing is
+    /// declared.
+    fn workspace_unknown(&self) -> bool {
+        false
+    }
     /// `os.getcwd()`, which `Path.cwd()` reads; None where it raised an
     /// OSError (a deleted directory).
     fn process_cwd(&mut self) -> Result<Option<PyStr>, Error>;
@@ -168,6 +173,14 @@ pub fn capture<R: CaptureReads + ?Sized, M: Registry + ?Sized>(
     if cwd.is_none() {
         match reads.declaration()? {
             Some((path, declared)) => (cwd, source) = (Some(path), Some(declared)),
+            None if reads.workspace_unknown() => {
+                return Ok(CapturedOrigin::new(Origin {
+                    source: source
+                        .filter(|s| !s.is_empty())
+                        .or_else(|| Some(cps(SOURCE_HEADER))),
+                    ..Origin::default()
+                }));
+            }
             None if source.is_none() => source = Some(cps(SOURCE_PROCESS_CWD)),
             None => {}
         }
@@ -480,6 +493,9 @@ impl<F: Fs, A: Answers + ?Sized, R: Records + ?Sized, O: Owners + ?Sized> Captur
             flavour,
         )
         .map_err(Error::Declaration)
+    }
+    fn workspace_unknown(&self) -> bool {
+        self.published.workspace_unknown()
     }
     fn process_cwd(&mut self) -> Result<Option<PyStr>, Error> {
         Ok((self.getcwd)())

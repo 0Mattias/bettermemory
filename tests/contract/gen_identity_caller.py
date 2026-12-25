@@ -222,6 +222,10 @@ _JWS: list[Any] = [
     " " * 1281 + '"/x"' + " " * 254,
     '"/x"' + " " * 1534,
     '"/x"' + " " * 1535,
+    '"' + "a" * 4096 + '"',
+    '"' + "a" * 4097 + '"',
+    " " * 24574 + '"/x"',
+    " " * 24575 + '"/x"',
     _NotStr("none"),
     _NotStr("int"),
 ]
@@ -559,6 +563,10 @@ _RESOLVES: list[tuple[Any, list[list[str]], str | None]] = [
         "/cwd",
     ),
     ({"http": True, "h": [[H + "workspace-json", "bad"]], "root": "/root"}, [], "/cwd"),
+    ({"http": True, "h": [[H + "workspace-json", "null"]]}, [], "/cwd"),
+    ({"http": True, "h": [[H + "workspace", "/" + "w" * 4095]]}, [], "/cwd"),
+    ({"http": True, "h": [[H + "workspace", "/" + "w" * 4096]]}, [], "/cwd"),
+    ({"http": True, "h": [[H + "workspace", " "]]}, [], "/cwd"),
     (
         {"http": True, "h": [[H + "workspace-json", "bad"]]},
         [["BETTERMEMORY_WORKSPACE", "/e"]],

@@ -155,8 +155,9 @@ def capture(cwd: Path | None = None, *, source: str | None = None) -> Origin:
     memory written from one worktree from leaking into a search run from
     a sibling worktree.
 
-    Returns an all-null Origin when the process's working directory has
-    been deleted (`Path.cwd()` raises FileNotFoundError). Hits in the
+    Returns an all-null Origin when the request's folder is not known
+    (`identity.workspace_unknown`: the process's own directory is another
+    one), and when the process's working directory has been deleted (`Path.cwd()` raises FileNotFoundError). Hits in the
     Stop hook, where the user can `rm -rf` the dir they were working in
     before the turn ends — we'd rather log a `null`-origin event than
     let the audit explode.
@@ -182,6 +183,8 @@ def capture(cwd: Path | None = None, *, source: str | None = None) -> Origin:
         declared = identity.workspace_declaration()
         if declared is not None:
             cwd, source = declared
+        elif identity.workspace_unknown():
+            return Origin(source=source or identity.SOURCE_HEADER)
         elif source is None:
             source = identity.SOURCE_PROCESS_CWD
     resolved = _resolved(cwd)

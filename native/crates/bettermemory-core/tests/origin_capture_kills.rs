@@ -58,6 +58,7 @@ struct Fake<'c> {
     remote: Remote,
     branch: Option<PyStr>,
     moves: Option<&'static str>,
+    unknown: bool,
     count: u64,
     calls: Vec<String>,
     on_signature: Option<Hook<'c>>,
@@ -76,6 +77,7 @@ impl<'c> Fake<'c> {
             remote: (None, Vec::new(), false),
             branch: None,
             moves: None,
+            unknown: false,
             count: 0,
             calls: Vec::new(),
             on_signature: None,
@@ -106,6 +108,9 @@ impl CaptureReads for Fake<'_> {
     fn declaration(&mut self) -> Result<Option<(PyStr, PyStr)>, Error> {
         self.note("decl".into());
         Ok(self.decl.clone())
+    }
+    fn workspace_unknown(&self) -> bool {
+        self.unknown
     }
     fn process_cwd(&mut self) -> Result<Option<PyStr>, Error> {
         self.note("cwd".into());
@@ -179,6 +184,23 @@ fn at(cache: &Mutex<OriginCache>, key: &str) -> Option<OriginEntry> {
 fn explicit(fake: &mut Fake<'_>, key: &str, calls: &Calls) -> CapturedOrigin {
     let cache = fake.cache;
     capture(Some(&s(key)), None, fake, cache, calls).unwrap()
+}
+
+#[test]
+fn an_unknown_workspace_never_becomes_the_process_s_folder() {
+    let cache = Mutex::new(OriginCache::default());
+    let calls = Calls::default();
+    let mut fake = Fake::new(&cache);
+    fake.unknown = true;
+    let got = capture(None, None, &mut fake, &cache, &calls).unwrap();
+    assert_eq!(got.origin.cwd, None);
+    assert_eq!(got.origin.source, Some(s("header")));
+    assert_eq!(fake.calls, ["decl"]);
+    // Asked only where nothing is declared and no folder is given.
+    explicit(&mut fake, "/w/r", &calls);
+    fake.decl = Some((s("/w/d"), s("env")));
+    let got = capture(None, None, &mut fake, &cache, &calls).unwrap();
+    assert_eq!(got.origin.cwd, Some(s("/w/d")));
 }
 
 #[test]

@@ -442,7 +442,7 @@ stored origin retains the original native text for identity and drift reads.
 The shim forwards a directory which HTTP header syntax cannot represent in
 `x-bettermemory-workspace-json`, an ASCII JSON string. It preserves native
 bytes and embedded or trailing whitespace; decoding rejects NUL and paths
-past the existing declared-length bound. An ordinary workspace header takes
+past 4096 characters. An ordinary workspace header takes
 precedence when both are supplied. File-URI roots preserve percent-encoded
 native bytes instead of replacing them with a different Unicode filename.
 
@@ -464,13 +464,13 @@ Under the default topology a stdio client talks to the shim, which forwards each
 
 - the client's `BETTERMEMORY_CLIENT`, `BETTERMEMORY_CLIENT_VERSION`, `BETTERMEMORY_MODEL` and `BETTERMEMORY_WORKSPACE`, as the matching `x-bettermemory-*` headers;
 - its `clientInfo` name and version, for whichever of the two the environment left unset;
-- its working directory as `x-bettermemory-workspace`, when no workspace is declared;
+- its working directory as `x-bettermemory-workspace`, when no workspace is declared. When that folder has been deleted since, the path the shim was started in, which is where the client still is; when there never was one, `null` as `x-bettermemory-workspace-json`;
 - a per-process `x-bettermemory-session`;
 - Claude Code's session id (`CLAUDE_CODE_SESSION_ID`) as `x-bettermemory-harness-session`. It fills no actor field. It stamps tool events so they join the hook rows.
 
 The daemon therefore records `header` for the client, the workspace and the session. It serves stateless HTTP and issues no `mcp-session-id`. `client-info`, `roots` and `process-cwd` answer under `bettermemory serve` and the shim's in-process fallback, where the client talks to its own server process.
 
-Declared values are bounded client input: whitespace-trimmed, no control characters, at most 256 characters; anything else is dropped, not stored.
+Declared values are bounded client input: whitespace-trimmed, no control characters, at most 256 characters, a workspace path at most 4096; anything else is dropped, not stored. A workspace header that names no usable folder counts as a folder nothing could be read for: its saves are kept apart ([internals.md](internals.md#locations-nothing-could-be-read-for)), never filed under the daemon's own folder.
 
 The `actor` block is stored only when something is set, and `origin.source` is always stored. The read surfaces (`memory_show`, the `committed` response) render the full actor shape, nulls included, and label the origin's source. Events carry `actor` when it is non-empty.
 

@@ -64,6 +64,21 @@ log = logging.getLogger("bettermemory.shim")
 _INTERNAL_ERROR = -32603
 
 
+def _own_folder() -> str | None:
+    """This process's working directory, None when it is gone."""
+    try:
+        return os.getcwd()
+    except OSError:
+        return None
+
+
+#: The folder this process was started in. The shim never changes its
+#: directory, but the folder can be deleted under it: an agent removes the
+#: worktree it worked in, or clones its project again at the same path.
+#: `os.getcwd` fails from then on, and the path is still where the client is.
+_STARTED_IN: str | None = _own_folder()
+
+
 def _client_info_of(ctx: Any) -> tuple[str | None, str | None]:
     session = getattr(ctx, "session", None)
     params = getattr(session, "client_params", None)
@@ -91,7 +106,7 @@ def _forward_headers(ctx: Any) -> dict[str, str]:
         (identity.ENV_HARNESS_SESSION, identity.HEADER_HARNESS_SESSION),
     ):
         value = env.get(env_key)
-        if value:
+        if value and value.strip():
             headers[header] = value.strip()
     if (
         identity.HEADER_CLIENT not in headers
@@ -102,13 +117,18 @@ def _forward_headers(ctx: Any) -> dict[str, str]:
             headers[identity.HEADER_CLIENT] = name
         if version and identity.HEADER_CLIENT_VERSION not in headers:
             headers[identity.HEADER_CLIENT_VERSION] = version
-    if identity.HEADER_WORKSPACE not in headers:
-        try:
-            headers[identity.HEADER_WORKSPACE] = os.getcwd()
-        except OSError:
-            pass
-    workspace = headers.get(identity.HEADER_WORKSPACE)
-    if workspace is not None and (
+    folder = _own_folder() or _STARTED_IN
+    workspace = headers.get(identity.HEADER_WORKSPACE, folder)
+    if workspace is None:
+        # Said, not left out: with no word the daemon would take its own
+        # folder, outside every project, for this client's.
+        headers[identity.HEADER_WORKSPACE_JSON] = "null"
+        return headers
+    if folder is not None and not workspace.startswith("~"):
+        # Relative to this process, never to the daemon's folder.
+        workspace = os.path.join(folder, workspace)
+    headers[identity.HEADER_WORKSPACE] = workspace
+    if (
         not workspace.isascii()
         or workspace.strip() != workspace
         or any(ord(ch) < 32 or ord(ch) == 127 for ch in workspace)

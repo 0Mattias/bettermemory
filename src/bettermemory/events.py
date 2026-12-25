@@ -876,7 +876,10 @@ class Recorder:
         """The worktree of the workspace the current request declared, else
         the one this process was started in. A daemon's own directory says
         nothing about the client it is answering."""
-        if identity.workspace_declaration() is None:
+        if (
+            identity.workspace_declaration() is None
+            and not identity.workspace_unknown()
+        ):
             return self.worktree_root
         from . import _handlers as _h
 

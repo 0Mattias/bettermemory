@@ -42,7 +42,6 @@ from bettermemory.identity import (
     HEADER_MCP_SESSION,
     HEADER_MODEL,
     HEADER_WORKSPACE,
-    MAX_DECLARED_LEN,
     SOURCE_CLIENT_INFO,
     SOURCE_ENV,
     SOURCE_HEADER,
@@ -856,7 +855,7 @@ def test_declared_values_are_bounded_client_input() -> None:
             headers={
                 HEADER_CLIENT: "  spaced name  ",
                 HEADER_MODEL: "line\nbreak",
-                HEADER_WORKSPACE: "x" * (MAX_DECLARED_LEN + 1),
+                HEADER_WORKSPACE: "x" * (identity.MAX_PATH_LEN + 1),
                 HEADER_MCP_SESSION: "   ",
             }
         ).request_context,
@@ -866,7 +865,9 @@ def test_declared_values_are_bounded_client_input() -> None:
     assert caller.actor.model is None
     assert caller.actor.client_version is None
     assert caller.actor.session is None
-    assert caller.workspace.source == SOURCE_PROCESS_CWD
+    # A folder that was named and cannot be used is nobody's, not this
+    # process's.
+    assert caller.workspace == identity.Workspace(path=None, source=SOURCE_HEADER)
     assert caller.actor.sources == {"client": SOURCE_HEADER}
 
 
