@@ -22,12 +22,12 @@ use super::rung::{token_file, token_read, TokenBoard};
 use super::{Error, Result2};
 use crate::checkout_token::read::Fault as TokenFault;
 use crate::checkout_token::token_path;
-use crate::fsdata::{Flavour, Fs};
+use crate::fsdata::{Flavour, Fs, Kind};
 use crate::git_calls::RunRaised;
 use crate::gitfile_rule::follow::fsencode;
 use crate::gitfile_rule::format::GitFacts;
 use crate::gitfile_rule::gitdir::Ctx;
-use crate::gitfile_rule::hostpath::text::Process;
+use crate::gitfile_rule::hostpath::text::{join, Process};
 use crate::gitobjects::files::ObjectReader;
 use crate::gitsystem::record::surrogateescape;
 use crate::location::leaves::evicted;
@@ -38,11 +38,11 @@ use crate::location_view::project_file_path;
 use crate::membership_folder::{declared_batch, DeclaredBatch, ViewRead};
 use crate::membership_lines::Raised;
 use crate::membership_records::records::{HistoryReader, IndependentReader, ReachRead};
-use crate::project_file::{self, Found};
+use crate::project_file::{self, ErrorReason, Found};
 use crate::pyvalue::PyStr;
 use crate::repository_history::{Done, GitRun, RepositoryHistory};
 use crate::repository_history_readers::ReaderDeclined;
-use crate::unicode::to_string;
+use crate::unicode::{cps, to_string};
 
 /// `os.stat`'s ValueError for a path holding a NUL.
 pub const STAT_NUL_TEXT: &str = "stat: embedded null character in path";
@@ -232,5 +232,37 @@ where
 
     fn dir_paths(&self) -> Flavour {
         self.flavour
+    }
+
+    fn lexists(&self, path: &[u32]) -> bool {
+        fsencode(path).is_some_and(|p| self.fs.lstat(&p).is_ok())
+    }
+
+    fn is_damaged(&self, entry: &[u32], repository: bool) -> bool {
+        let Some(path) = fsencode(entry) else {
+            return true;
+        };
+        let st = self.fs.stat(&path);
+        if repository {
+            let head = join(self.flavour, entry, &[&cps("HEAD")]);
+            return !st.is_ok_and(|st| st.kind == Kind::Directory)
+                || Machine::<E>::lexists(self, &head);
+        }
+        let host = project_file::Host {
+            fs: &self.fs,
+            flavour: self.flavour,
+            process: self.process,
+            darwin: self.darwin,
+        };
+        match project_file::parse(&host, entry) {
+            Ok(Found::Error(e)) if e.reason == ErrorReason::NoProjectTable => {
+                st.is_ok_and(|st| st.size == 0)
+            }
+            Err(project_file::Fault::NotPorted) => {
+                self.declined.set(true);
+                true
+            }
+            _ => true,
+        }
     }
 }

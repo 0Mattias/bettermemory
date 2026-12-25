@@ -947,7 +947,9 @@ and the root commit are no witness.
 The first rung that answers decides (`Membership.resolve`):
 
 0. Nothing readable (the cwd unreadable to the session, a dropped mount,
-   an rc3 client posting a path the daemon cannot see): nothing from any
+   an rc3 client posting a path the daemon cannot see, or a folder where
+   this machine's store saw a checkout whose `.git` entry or project file
+   is still there and damaged, `_unreadable_checkout`): nothing from any
    project, line L8 and a `resolution_indeterminate` row. An evicted HEAD
    or config at first sight whose fetch outruns the capture's budget: the
    same for that prompt, line L9 and a `resolution_deferred` row; the next
