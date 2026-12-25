@@ -43,7 +43,8 @@ No model judges anything: matching is lexical. There is no setting
 once-per-session ledger
 lives in the host temp directory, keyed by a hash of store and session:
 host-local state that must never travel, and losing it costs one more
-restatement, not a missed one.
+restatement, not a missed one. It names a rule's line by a hash, since a
+forget of the rule does not reach it.
 """
 
 from __future__ import annotations
@@ -302,6 +303,15 @@ def _ledger_path(root: Path, session_id: str) -> Path:
     return Path(tempfile.gettempdir()) / "bettermemory-rule-check" / f"{key}.json"
 
 
+def _seen_as(session_id: str, line: str) -> str:
+    """What the ledger of `session_id` calls a rule's line."""
+    return hashlib.sha256(f"{session_id}\0{line}".encode()).hexdigest()
+
+
+def _is_hashed(name: str) -> bool:
+    return len(name) == 64 and not name.strip("0123456789abcdef")
+
+
 def _ledger_dir_trusted(directory: Path) -> bool:
     """True when the ledger directory is a real directory this user owns
     and nobody else can write to. The ledger lives in the shared temp dir,
@@ -332,8 +342,9 @@ def _ledger_read(path: Path) -> dict[str, list[str]]:
         return {}
     if not isinstance(loaded, dict):
         return {}
+    # Through 9.0.0rc20 it held the lines themselves, which go here.
     return {
-        k: [x for x in v if isinstance(x, str)]
+        k: [x for x in v if isinstance(x, str) and _is_hashed(x)]
         for k, v in loaded.items()
         if isinstance(k, str) and isinstance(v, list)
     }
@@ -464,11 +475,12 @@ def pre_tool_check(
     lines = {
         t: {r.text for r in rules if not _allows(r.text, t, worktree)} for t in targets
     }
-    unseen = [t for t in targets if not lines[t] <= set(ledger.get(t, []))]
+    names = {t: {_seen_as(str(session_id), x) for x in lines[t]} for t in targets}
+    unseen = [t for t in targets if not names[t] <= set(ledger.get(t, []))]
     if not unseen:
         return _answer()
     for target in unseen:
-        ledger[target] = sorted(set(ledger.get(target, [])) | lines[target])
+        ledger[target] = sorted(set(ledger.get(target, [])) | names[target])
     _ledger_write(ledger_path, ledger)
     rules = [r for r in rules if any(r.text in lines[t] for t in unseen)]
     shown = rules[:_MAX_LINES]

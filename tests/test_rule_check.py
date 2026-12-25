@@ -248,6 +248,24 @@ def test_replay_eng_430_session(tmp_path: Path, home_dir: Path) -> None:
     assert "Ask before spending" not in reason
 
 
+def test_the_ledger_holds_no_word_of_a_rule(tmp_path: Path, home_dir: Path) -> None:
+    """A forget clears the store and not the host's temp directory, so what
+    lies there says a rule by its hash. Lines an earlier build left there go
+    at the next write."""
+    world = World(tmp_path)
+    world.seed_eng_430()
+    [(_, breach)] = [p for p in world.session() if p[0] == "deny"][:1]
+    folder = tmp_path / "tmp" / "bettermemory-rule-check"
+    assert world.hook(breach) is not None and world.hook(breach) is None
+    (ledger,) = folder.iterdir()
+    held = ledger.read_text(encoding="utf-8")
+    assert OWNER_2026_11_28 not in held and "shouldnt" not in held
+    seen = json.loads(held)
+    ledger.write_text(json.dumps({t: [OWNER_2026_11_28] for t in seen}))
+    assert world.hook(breach) is not None and world.hook(breach) is None
+    assert json.loads(ledger.read_text(encoding="utf-8")) == seen
+
+
 def test_rc19_bound_nothing_at_the_tool_call() -> None:
     """The bug's other half: of the plugin's hook events only PreToolUse
     fires between a tool call's parameters and its run, and before this
@@ -503,9 +521,9 @@ def test_ledger_ignored_in_world_writable_dir(tmp_path: Path) -> None:
     shared.mkdir()
     shared.chmod(0o777)
     ledger = shared / "k.json"
-    ledger.write_text('{"/w/a.md": ["x"]}', encoding="utf-8")
+    ledger.write_text(json.dumps({"/w/a.md": ["a" * 64, "x"]}), encoding="utf-8")
     assert rule_check._ledger_read(ledger) == {}
     rule_check._ledger_write(ledger, {"/w/b.md": ["y"]})
     assert "b.md" not in ledger.read_text(encoding="utf-8")
     shared.chmod(0o700)
-    assert rule_check._ledger_read(ledger) == {"/w/a.md": ["x"]}
+    assert rule_check._ledger_read(ledger) == {"/w/a.md": ["a" * 64]}
