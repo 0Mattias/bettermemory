@@ -294,7 +294,7 @@ What the report can say beyond its counts:
   uses, most of them because the value is fixed now. `bettermemory config
   check` says why for each.
 - **The store is in a git repository**: 8.x's `sync` made one of it, and
-  that command is gone. `memory.sqlite` holds every memory whole, so add
+  version 9 shares nothing through git. `memory.sqlite` holds every memory whole, so add
   `memory.sqlite*` to that repository's `.gitignore` before you push it
   again.
 - **`no folder`**: 8.x wrote memories in a folder that is gone, and no

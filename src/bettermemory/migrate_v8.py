@@ -782,7 +782,7 @@ class MigrationReport:
         lines.extend(self._notes())
         if self.in_git:
             lines.append(
-                "The store is in a git repository. Version 9 has no `sync` command, and "
+                "The store is in a git repository. Version 9 shares nothing through git, and "
                 f"{STORE_FILENAME} holds every memory whole, removed ones too: put "
                 f"`{STORE_FILENAME}*` in `.gitignore` before you push it again."
             )

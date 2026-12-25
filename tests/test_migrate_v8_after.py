@@ -251,7 +251,9 @@ def test_the_report_says_each_in_a_line() -> None:
     assert "2 scoped `global`: a search in another repository" in said
     assert "2 you set to a value of your own are no longer used" in said
     assert "[a] b, [c] d" in said
-    assert f"no `sync` command, and {STORE_FILENAME} holds every memory" in said
+    assert (
+        f"shares nothing through git, and {STORE_FILENAME} holds every memory" in said
+    )
 
 
 def test_a_store_git_would_take_up_is_said(v8: Path) -> None:
