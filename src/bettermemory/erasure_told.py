@@ -302,6 +302,18 @@ def without_preview(fields: dict[str, Any]) -> dict[str, Any]:
     return {**fields, "probe_query": stand_in}
 
 
+def without_gone_names(
+    tx: sqlite3.Connection, payload: dict[str, Any]
+) -> dict[str, Any]:
+    """The event of a rename less both names, where it renamed a scope and no
+    memory or tombstone carries the new one any more: what it renamed was
+    forgotten before the event was written."""
+    did = payload.get("active_count") or payload.get("tombstoned_count")
+    if not did or payload.get("new") in _scopes_held(tx):
+        return payload
+    return {k: v for k, v in payload.items() if k not in ("old", "new")}
+
+
 def _scopes_held(tx: sqlite3.Connection) -> set[str]:
     """Every scope a memory or a tombstone of the store carries."""
     held: Iterable[tuple[str]] = tx.execute(
@@ -310,4 +322,10 @@ def _scopes_held(tx: sqlite3.Connection) -> set[str]:
     return {scope for (raw,) in held for scope in _strings(json.loads(raw))}
 
 
-__all__ = ["Told", "content_words", "last_prompt_was_told", "without_preview"]
+__all__ = [
+    "Told",
+    "content_words",
+    "last_prompt_was_told",
+    "without_gone_names",
+    "without_preview",
+]

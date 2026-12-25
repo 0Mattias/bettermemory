@@ -696,3 +696,34 @@ async def test_the_flag_off_leaves_links_to_the_writer(store: Store) -> None:
         supersedes=[old["id"]],
     )
     assert declared["supersedes"] == [{"id": old["id"], "evidence": "declared"}]
+
+
+async def test_a_pair_with_a_memory_forgotten_meanwhile_is_not_filed(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The write read the other memory to compare the two. Another agent
+    forgets it after the commit and before the pair is filed."""
+    server = _build(store)
+    old = await _call(
+        server, "memory_write", content=_PORT_OLD, scopes=["infrastructure"]
+    )
+    file_pair = ConflictQueue.file_pair
+    asked = []
+
+    def after_the_forget(self: ConflictQueue, cand: Any, **kwargs: Any) -> str:
+        asked.append(cand.b_id)
+        store.forget([cand.b_id])
+        return file_pair(self, cand, **kwargs)
+
+    monkeypatch.setattr(ConflictQueue, "file_pair", after_the_forget)
+    new = await _call(
+        server,
+        "memory_write",
+        content=_PORT_OLD.replace("8443", "9443"),
+        scopes=["infrastructure"],
+        force=True,
+    )
+    assert asked == [old["id"]]
+    assert new["status"] == "committed"
+    assert store.list_conflicts() == []
+    assert not [row for row in store.log_rows() if "8443" in row.payload]

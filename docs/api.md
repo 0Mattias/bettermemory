@@ -246,7 +246,7 @@ Once the reply is gone, the `held: true` of a search hit is what names a fact he
 
 Forgets the memory: what it said is taken out of the store, and nothing restores it. [What a forget erases](#what-a-forget-erases) says what that covers and what it cannot reach. With `restorable=True` it sets the memory aside as a tombstone instead, which [`bettermemory tombstones restore`](#bettermemory-tombstones-restore-id---json) brings back whole.
 
-- `id: str`. Required. An active memory, or, for a forget, one already removed: its tombstone goes, and so does what the log kept of a record whose tombstone an earlier build pruned.
+- `id: str`. Required. An active memory, or, for a forget, one already removed: its tombstone goes, and so does what the log kept of a record whose tombstone an earlier build pruned. So does an id forgotten before, where the store still quotes it: an earlier candidate of 9.0.0 could write such a row, from what it had read before the forget, and forgetting the id once more takes it.
 - `restorable: bool = False`. Keep a tombstone. Through 9.0.0rc19 every removal did.
 - `reason: str = ""`. Required, non-empty, with `restorable=True`, and otherwise neither read nor kept, because a reason that says why a fact is wrong usually says the fact. Captured into the tombstone's `removed_reason` and surfaced by future `memory_write` calls whose new body overlaps. One carrying a chat-template control token is a raised error ([control tokens beside the body](#control-tokens-beside-the-body)).
 - `said: str | None`. [The user's words](#the-users-words-said), required to remove a standing memory; without them the call returns `{status: "refused_standing", standing, hint}` and removes nothing.

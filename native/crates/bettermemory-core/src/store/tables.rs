@@ -346,11 +346,11 @@ pub fn verifications_for(
     Ok(out)
 }
 
-/// Does a `conflict_put` pair a memory that was forgotten? A scan reads the
+/// Is a mutation of `kind` about a memory that was forgotten? A scan reads the
 /// memories before it writes what it found, and one that was forgotten in
 /// between would have its words back for good.
-fn pairs_a_gone(tx: &Transaction<'_>, payload: &PyValue) -> rusqlite::Result<bool> {
-    for id in crate::erasure::record_ids("conflict_put", payload) {
+fn names_a_gone(tx: &Transaction<'_>, kind: &str, payload: &PyValue) -> rusqlite::Result<bool> {
+    for id in crate::erasure::record_ids(kind, payload) {
         if let Some(id) = unicode::to_string(&id) {
             if is_gone(tx.connection(), &id)? {
                 return Ok(true);
@@ -373,7 +373,7 @@ impl Transaction<'_> {
         session: Option<&str>,
     ) -> Result<Option<LogRow>, WriteError> {
         let payload = conflict_payload(record)?;
-        if pairs_a_gone(self, &payload)? {
+        if names_a_gone(self, "conflict_put", &payload)? {
             return Ok(None);
         }
         self.scope(|tx| tx.mutate("conflict_put", &payload, session))
@@ -560,6 +560,22 @@ fn one(
     tx.commit()
 }
 
+/// The mutation in a transaction of its own, which writes nothing where the
+/// memory it is about was forgotten since it was read.
+fn unless_gone(
+    store: &mut WritableStore,
+    provider: &mut dyn Provider,
+    kind: &str,
+    payload: &PyValue,
+    session: Option<&str>,
+) -> Result<Committed, WriteError> {
+    let mut tx = store.begin(provider)?;
+    if !names_a_gone(&tx, kind, payload)? {
+        tx.mutate(kind, payload, session)?;
+    }
+    tx.commit()
+}
+
 impl WritableStore {
     /// `Store.put_episode(episode, session=, home=)`: one transaction;
     /// `_home_row` (which may read the wall clock once), `episode_put` with
@@ -632,7 +648,7 @@ impl WritableStore {
 
     /// `Store.put_verification(...)`: `verification_put` with the stamp
     /// (`verified_at` as `datetime.isoformat()` writes it; each target map
-    /// only when given).
+    /// only when given), and nothing of a memory that was forgotten.
     pub fn put_verification(
         &mut self,
         v: &Verification,
@@ -677,14 +693,7 @@ impl WritableStore {
                 items.push((field, PyValue::Dict(out)));
             }
         }
-        one(
-            self,
-            provider,
-            "verification_put",
-            &dict(items),
-            session,
-            None,
-        )
+        unless_gone(self, provider, "verification_put", &dict(items), session)
     }
 
     /// `Store.delete_verification(memory_id, machine_id=, session=)`:
@@ -732,11 +741,7 @@ impl WritableStore {
         provider: &mut dyn Provider,
     ) -> Result<Committed, WriteError> {
         let payload = conflict_payload(record)?;
-        let mut tx = self.begin(provider)?;
-        if !pairs_a_gone(&tx, &payload)? {
-            tx.mutate("conflict_put", &payload, session)?;
-        }
-        tx.commit()
+        unless_gone(self, provider, "conflict_put", &payload, session)
     }
 
     /// `Store.delete_conflict(conflict_id, session=)`.
@@ -757,7 +762,8 @@ impl WritableStore {
         )
     }
 
-    /// `Store.put_import(source, content_hash=, imported_at=, memory_id=)`.
+    /// `Store.put_import(source, content_hash=, imported_at=, memory_id=)`:
+    /// nothing of a memory that was forgotten.
     pub fn put_import(
         &mut self,
         source: &PyValue,
@@ -773,7 +779,7 @@ impl WritableStore {
             ("imported_at", imported_at.clone()),
             ("memory_id", memory_id.clone()),
         ]);
-        one(self, provider, "import_put", &payload, session, None)
+        unless_gone(self, provider, "import_put", &payload, session)
     }
 
     /// `Store.delete_import(source, session=)`.

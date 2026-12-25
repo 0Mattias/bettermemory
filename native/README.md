@@ -49136,7 +49136,9 @@ verification), reproduced with the crate's `repr`.
   36-72): `Verification`; the payload `{memory_id, machine_id,
   verified_at: verified_at.isoformat(), verified_head, the four lists}`
   plus each target map when given (`dict(targets)`); `verification_put`.
-  No check of its own: the fold refuses what the payload cannot hold.
+  Nothing of a memory forgotten since it was read (`log.is_gone`), as in
+  `put_import`. No other check of its own: the fold refuses what the
+  payload cannot hold.
 - `delete_verification(memory_id, *, machine_id=)` (111-133): a row whose
   `COALESCE(machine_id, '')` matches, else `NotFoundError((memory_id,
   machine_id))`; `verification_delete`.
