@@ -463,6 +463,59 @@ async def test_search_hit_carries_claim_drift(
 
 
 # ---------------------------------------------------------------------------
+# A record no verify has stamped
+# ---------------------------------------------------------------------------
+
+
+async def _hit(server: Any, memory_id: str) -> dict[str, Any]:
+    found = await _call(server, "memory_search", query="drift gate mod.py")
+    hits = found["result"] if isinstance(found, dict) and "result" in found else found
+    (hit,) = [h for h in hits if h["id"] == memory_id]
+    return dict(hit)
+
+
+async def test_a_claim_gone_false_is_named_on_a_record_never_verified(
+    server_in_repo,
+) -> None:
+    """The commit leg counts from a stamp, and a write sets none: a record
+    whose own claim the file contradicts came back as `fresh`."""
+    server, repo = server_in_repo
+    memory_id = await _write_claimed(
+        server, "pkg/mod.py::TIMEOUT=30", "pkg/mod.py::handler"
+    )
+    assert (await _hit(server, memory_id))["staleness_verdict"] == "fresh"
+    _edit_and_commit(
+        repo, "pkg/mod.py", "TIMEOUT = 30", "TIMEOUT = 90", "raise", when=_FUTURE
+    )
+
+    shown = await _call(server, "memory_show", id=memory_id)
+    hit = await _hit(server, memory_id)
+    assert shown["staleness_verdict"] == "spot_check_recommended"
+    assert "pkg/mod.py::TIMEOUT=30: " in shown["reason"]
+    assert "currently `90`, not `30`" in shown["reason"]
+    assert "pkg/mod.py::handler" not in shown["reason"]
+    assert (hit["staleness_verdict"], hit["reason"]) == (
+        shown["staleness_verdict"],
+        shown["reason"],
+    )
+
+    _edit_and_commit(
+        repo, "pkg/mod.py", "TIMEOUT = 90", "TIMEOUT = 30", "back", when=_FUTURE
+    )
+    assert (await _hit(server, memory_id))["staleness_verdict"] == "fresh"
+
+
+async def test_a_file_that_does_not_parse_says_nothing_of_a_claim(
+    server_in_repo,
+) -> None:
+    """An edit half done is no evidence against the memory."""
+    server, repo = server_in_repo
+    memory_id = await _write_claimed(server, "pkg/mod.py::TIMEOUT=30")
+    (repo / "pkg" / "mod.py").write_text("TIMEOUT = (\n")
+    assert (await _hit(server, memory_id))["staleness_verdict"] == "fresh"
+
+
+# ---------------------------------------------------------------------------
 # The absence shape end to end (T2)
 # ---------------------------------------------------------------------------
 

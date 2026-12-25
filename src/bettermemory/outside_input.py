@@ -43,7 +43,9 @@ Confirming. `bettermemory outside confirm ID` writes the
 typed back, which keeps the session that wrote the memory from
 confirming it in passing; an agent with a pseudo-terminal can still
 drive it, so it is defense in depth and not a boundary (SECURITY.md:
-an agent running as the user holds the store's key).
+an agent running as the user holds the store's key). Nothing else says
+that a memory waits, so the reply of the call that left it waiting, or that
+was refused as a repeat of it, names the memory and the command (`say_waiting`).
 
 What it misses. A daemon restart forgets the notes, so a write right
 after one is not labeled. A client that declares no harness session is
@@ -85,6 +87,7 @@ __all__ = [
     "note_pre_tool",
     "owner_lines",
     "pending",
+    "say_waiting",
     "withheld",
 ]
 
@@ -373,6 +376,34 @@ class Unconfirmed:
 def pending(store: Store) -> dict[str, Label]:
     """Every record whose label stands, for `bettermemory outside list`."""
     return fold(store.events_of_kinds(KINDS, since=_EPOCH))
+
+
+def say_waiting(store: Store, response: dict[str, Any], ids: Sequence[str]) -> None:
+    """Add to a tool's reply that the memories `ids` wait for the user, when
+    every one of them does: ``waits_for_user``, each with the tools its
+    session had called, and what settles it, at the end of the ``hint``. With
+    one among them that is delivered the statement comes up all the same, and
+    nothing is said."""
+    labels = withheld(store, ids)
+    if not labels or len(labels) < len(set(ids)):
+        return
+    response["waits_for_user"] = [
+        {"id": memory_id, "tools": list(label.tools)}
+        for memory_id, label in labels.items()
+    ]
+    given = response.get("hint") or ""
+    commands = [f"`bettermemory outside confirm {i}`" for i in labels]
+    if all(command in given for command in commands):
+        return  # `write_settle.waits_hint` said it of a value beside its slot.
+    said = _WAITS_HINT.format(commands=", ".join(commands))
+    response["hint"] = f"{given} {said}" if given else said
+
+
+_WAITS_HINT = (
+    "No later session is shown this memory by itself: it was written after text "
+    "from outside was read, and waits for the user (a search finds it). Tell the "
+    "user, who confirms it in a terminal of their own: {commands}."
+)
 
 
 def confirm(recorder: Any, memory_id: str) -> None:

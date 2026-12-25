@@ -169,6 +169,19 @@ fn view_case(root: &str, case: &PyValue) -> (PyValue, PyValue) {
     (got, want)
 }
 
+fn damaged_case(root: &str, case: &PyValue) -> (PyValue, PyValue) {
+    build(root, field(case, "tree"));
+    let process = NoCwd;
+    let machine = live(&process);
+    let got = Machine::<Declined>::is_damaged(
+        &machine,
+        &spelled(root, field(case, "entry")),
+        *field(case, "repository") == PyValue::Bool(true),
+    );
+    assert!(!machine.declined.get(), "every case's read is ported");
+    (PyValue::Bool(got), field(case, "o").clone())
+}
+
 fn token_case(root: &str, case: &PyValue) -> (PyValue, PyValue) {
     let git_dir = Path::new(root).join(".git");
     if case.get("git_dir") != Some(&PyValue::Bool(false)) {
@@ -200,7 +213,7 @@ fn membership_live_posix_every_case() {
     fs::create_dir_all(&top).expect("a scratch folder");
     let top = fs::canonicalize(&top).expect("its real path");
     let mut ledger = Ledger::new("membership_live_posix_every_case", FILE);
-    let mut kinds = [0usize; 3];
+    let mut kinds = [0usize; 4];
     for (i, case) in cases.iter().enumerate() {
         let f = name(field(case, "f"));
         let root = top.join(format!("c{i}"));
@@ -218,6 +231,10 @@ fn membership_live_posix_every_case() {
             "token_read" => {
                 kinds[2] += 1;
                 token_case(root, case)
+            }
+            "damaged" => {
+                kinds[3] += 1;
+                damaged_case(root, case)
             }
             other => panic!("unknown case kind {other}"),
         };

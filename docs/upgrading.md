@@ -53,6 +53,10 @@ file stays where it is.
   won't start.
 - **If a project has its own `.claude-memory` folder,** run the import inside that
   project too.
+- **If your settings name the folder with a variable,** as in
+  `directory = "$HOME/memories"`, nothing opens until you write the whole path.
+  Earlier versions made a folder named `$HOME` in each project instead, and your
+  memories are in those. Move the one to keep to the new path first.
 
 ## 3. Check it
 
@@ -73,7 +77,9 @@ If the report named a problem, look its word up under
   or a memory with the scope `global`. To share one
   with all your projects, find its id with `bettermemory export`, then run
   `bettermemory memory move ID --project global`. The agent finds shared ones
-  when it searches, and a rule among them is shown when any session opens.
+  when it searches, and a rule among them is shown when any session opens. A
+  memory with a `projects:<name>` scope stays with that project until the scope
+  is taken off, and the command says so.
 - **Removing is final.** "Forget that" now erases the text for good. If you
   may want it back, say so ("remove it, but keep it restorable").
   The old files still hold it: see [the last step](#4-put-the-old-files-away).
@@ -150,6 +156,9 @@ bettermemory config path
 
 If you go back a second time, name a new folder. The first one holds what
 version 8 saved, and the command won't write over it.
+
+Version 8 has no hunches. Yours come along as ordinary memories that open with
+"Hunch, not checked:".
 
 **2. If you put the old files away,** move them back:
 

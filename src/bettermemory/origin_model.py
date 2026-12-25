@@ -3,14 +3,18 @@ the repository's remote, the branch and the worktree root a write's
 caller stood in, which `origin.capture` fills and every record carries.
 
 It lives apart from `origin.py` to keep that module under the package's
-2,000-line bound (ENG-96). It is a leaf: it imports pydantic and no
-module of the package. `origin` imports it and re-exports `Origin`, so
-every caller keeps reading `origin.Origin`.
+2,000-line bound (ENG-96). It imports pydantic and `origin_remote`,
+which imports nothing of the package. `origin` imports it and re-exports
+`Origin`, so every caller keeps reading `origin.Origin`.
 """
 
 from __future__ import annotations
 
+from typing import Any
+
 from pydantic import BaseModel, PrivateAttr
+
+from .origin_remote import without_login
 
 
 class Origin(BaseModel):
@@ -41,7 +45,7 @@ class Origin(BaseModel):
     """
 
     cwd: str | None = None
-    repo: str | None = None  # raw remote URL or null
+    repo: str | None = None  # remote URL without its login, or null
     branch: str | None = None  # current branch or null (detached HEAD → null)
     worktree_root: str | None = None  # `git rev-parse --show-toplevel` or null
     # Which channel named the directory this origin describes — one of
@@ -56,8 +60,8 @@ class Origin(BaseModel):
     source: str | None = None
 
     # Other official spellings of the remote `repo` was read from — every
-    # raw `git config --null --get-all remote.<name>.url` value other than the
-    # captured URL itself. Populated by `capture()` on the CALLER-side
+    # raw `git config --null --get-all remote.<name>.url` value (less its
+    # login) other than the captured URL itself. Populated by `capture()` on the CALLER-side
     # Origin only; a PRIVATE attribute, so it is never serialized into
     # memory frontmatter or event payloads (the on-disk format and event
     # schemas are unchanged). Exists because releases through v3.9.0
@@ -85,6 +89,16 @@ class Origin(BaseModel):
     # PRIVATE like the alternates above: never serialized into frontmatter
     # or an event payload; a fact about this capture, not about a memory.
     _git_indeterminate: bool = PrivateAttr(default=False)
+
+    @classmethod
+    def read(cls, raw: Any) -> Origin:
+        """The origin a row or a file holds. One written before the capture
+        left the login out of `repo` can still hold it: it is left out here,
+        so nothing that shows, exports or saves the record again has it."""
+        origin = cls.model_validate(raw)
+        if origin.repo is not None:
+            origin.repo = without_login(origin.repo)
+        return origin
 
     @property
     def git_indeterminate(self) -> bool:

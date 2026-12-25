@@ -395,10 +395,18 @@ def test_the_prompt_hook_keeps_the_users_words_per_checkout(bench: Bench) -> Non
     assert not recall.WORDS.holds(bench.store.path, bench.checkout, "task-notification")
     for i in range(recall.WORDS_PER_CHECKOUT):
         recall.WORDS.remember(
-            bench.store.path, bench.checkout, f"prompt number {i} here"
+            bench.store.path, bench.checkout, f"prompt number {i} here", "s-words"
         )
     assert not recall.WORDS.holds(bench.store.path, bench.checkout, "join the fork")
     assert recall.WORDS.holds(bench.store.path, bench.checkout, "prompt number 19 here")
+    # Another session's prompts push none of these out: a busy window beside
+    # this one had the agent's true quote refused.
+    for i in range(recall.WORDS_PER_CHECKOUT):
+        recall.WORDS.remember(
+            bench.store.path, bench.checkout, f"another window asks {i}", "s-other"
+        )
+    assert recall.WORDS.holds(bench.store.path, bench.checkout, "prompt number 19 here")
+    assert recall.WORDS.holds(bench.store.path, bench.checkout, "another window asks 0")
 
 
 def test_a_legacy_question_line_names_the_call_with_its_id(bench: Bench) -> None:

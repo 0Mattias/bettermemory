@@ -78,6 +78,11 @@ pub struct Decision {
     pub held: OrderedMap<PyStr, i64>,
     /// Whether the overlap is worth a question.
     pub asks: bool,
+    /// The live checkouts of other projects that name the records' address
+    /// too, each with the remotes it names.
+    pub near: OrderedMap<PyStr, Vec<PyStr>>,
+    /// Whether one is to be told that they are kept apart from it.
+    pub apart: bool,
 }
 
 impl Decision {
@@ -99,6 +104,8 @@ impl Decision {
             recorded: 0,
             held: OrderedMap::default(),
             asks: false,
+            near: OrderedMap::default(),
+            apart: false,
         }
     }
 }
@@ -110,6 +117,33 @@ pub struct Live<E> {
     pub checkout: PyStr,
     pub path: PyStr,
     pub history: Option<Rc<dyn MigrationHistory<E>>>,
+    /// The keys of its main remote and of every remote it has now.
+    pub main: BTreeSet<PyStr>,
+    pub remotes: BTreeSet<PyStr>,
+}
+
+impl<E> Live<E> {
+    /// `_live_at(checkout, path, history, cap)`.
+    pub fn at(
+        checkout: PyStr,
+        path: PyStr,
+        history: Option<Rc<dyn MigrationHistory<E>>>,
+        cap: &Capture,
+    ) -> Live<E> {
+        let remotes: BTreeSet<PyStr> = cap.remote_keys.iter().cloned().collect();
+        let main = remotes
+            .iter()
+            .filter(|k| !cap.other_keys.contains(k))
+            .cloned()
+            .collect();
+        Live {
+            checkout,
+            path,
+            history,
+            main,
+            remotes,
+        }
+    }
 }
 
 impl<E> Clone for Live<E> {
@@ -118,6 +152,8 @@ impl<E> Clone for Live<E> {
             checkout: self.checkout.clone(),
             path: self.path.clone(),
             history: self.history.clone(),
+            main: self.main.clone(),
+            remotes: self.remotes.clone(),
         }
     }
 }

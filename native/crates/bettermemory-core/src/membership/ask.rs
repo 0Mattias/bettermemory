@@ -233,6 +233,7 @@ impl<S: MembershipLog> Membership<S> {
             distinct: None,
         };
         let pr = self.open_proposal_with(&opening, Some(items))?;
+        self.tell_left(&k, loc)?;
         let lines: Vec<PyStr> = a.lines.iter().cloned().chain(more).collect();
         rungs.caller(
             self,

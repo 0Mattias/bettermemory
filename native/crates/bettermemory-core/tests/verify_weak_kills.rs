@@ -189,6 +189,6 @@ fn the_legs_keep_first_seen_order() {
     let (u, g) = claim_legs(r, &[cps("x")], &claims)
         .expect("an answer")
         .expect("legs");
-    assert_eq!(u, vec![cps("z.py"), cps("a.py"), cps("c.py")]);
+    assert_eq!(u, vec![cps("z.py"), cps("a.py"), cps("b.py"), cps("c.py")]);
     assert_eq!(g, vec![cps("b.py")]);
 }

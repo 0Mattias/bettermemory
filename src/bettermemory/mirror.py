@@ -32,9 +32,10 @@ from __future__ import annotations
 import hashlib
 import json
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -46,6 +47,7 @@ from .mirror_format import (
     episode_metadata,
     memory_filename,
     memory_metadata,
+    mirror_body,
     tombstone_filename,
 )
 from .models import Episode, Memory, MemoryLink, TombstonedMemory
@@ -58,8 +60,11 @@ _MARKER_VERSION = 1
 # What bettermemory 8 leaves in a directory it uses as its store: the index
 # its `reindex` and first search build, and its event log.
 _V8_STORE_FILES = (".index.sqlite", ".events.jsonl")
-# How many files a refusal names before it only counts them.
+# How many files or records a line names before it only counts them.
 _NAMED_FILES = 5
+# How much a free text keeps when a record's frontmatter passes the format's
+# cap: version 8 cut the reason for a removal too.
+_CUT_TEXT = 800
 
 
 class MirrorRefused(ValueError):
@@ -81,9 +86,23 @@ def _dump(body: str, metadata: dict[str, object]) -> bytes:
     )
 
 
-def render_memory(memory: Memory) -> bytes:
-    """The active record's file, as ``Store._write_path`` wrote it."""
-    return _dump(memory.body, memory_metadata(memory))
+def _cut(text: str) -> str:
+    return text if len(text) <= _CUT_TEXT else text[: _CUT_TEXT - 1] + "…"
+
+
+def _cut_note(link: MemoryLink) -> MemoryLink:
+    if link.note is None:
+        return link
+    return link.model_copy(update={"note": _cut(link.note)})
+
+
+def render_memory(memory: Memory, *, cut: bool = False) -> bytes:
+    """The active record's file, as ``Store._write_path`` wrote it; with
+    `cut`, its links' notes no longer than `_CUT_TEXT`."""
+    if cut:
+        links = [_cut_note(link) for link in memory.links]
+        memory = memory.model_copy(update={"links": links})
+    return _dump(mirror_body(memory.category, memory.body), memory_metadata(memory))
 
 
 def render_tombstone(
@@ -92,25 +111,29 @@ def render_tombstone(
     links: Sequence[MemoryLink | Mapping[str, Any]] = (),
     corroborations: int = 0,
     last_corroborated: datetime | None = None,
+    cut: bool = False,
 ) -> bytes:
     """The tombstone's file, as ``Store.tombstone`` wrote it: the active
-    record's frontmatter with the removal keys appended."""
+    record's frontmatter with the removal keys appended; with `cut`, the
+    reason and the links' notes no longer than `_CUT_TEXT`."""
+    kept = [MemoryLink.model_validate(link) for link in links]
     as_memory = Memory(
         **{
             name: getattr(dead, name)
             for name in Memory.model_fields
             if name not in ("links", "corroborations", "last_corroborated")
         },
-        links=[MemoryLink.model_validate(link) for link in links],
+        links=[_cut_note(link) for link in kept] if cut else kept,
         corroborations=corroborations,
         last_corroborated=last_corroborated,
     )
     metadata = memory_metadata(as_memory)
     metadata["removed"] = dead.removed
-    metadata["removed_reason"] = dead.removed_reason
+    reason = dead.removed_reason
+    metadata["removed_reason"] = _cut(reason) if cut else reason
     if dead.removed_session is not None:
         metadata["removed_session"] = dead.removed_session
-    return _dump(dead.body, metadata)
+    return _dump(mirror_body(dead.category, dead.body), metadata)
 
 
 def render_episode(episode: Episode) -> bytes:
@@ -134,6 +157,10 @@ class MirrorReport:
     written: int = 0
     unchanged: int = 0
     removed: int = 0
+    #: The records whose removal reason or link notes were cut to fit, and the
+    #: ones that did not fit even so and are not in the mirror.
+    cut: list[str] = field(default_factory=list)
+    left_out: list[str] = field(default_factory=list)
     seconds: float = 0.0
     files: list[str] = field(default_factory=list, repr=False)
 
@@ -146,16 +173,35 @@ class MirrorReport:
             "written": self.written,
             "unchanged": self.unchanged,
             "removed": self.removed,
+            "cut": list(self.cut),
+            "left_out": list(self.left_out),
             "seconds": round(self.seconds, 3),
         }
 
     def render_text(self) -> str:
-        return (
+        text = (
             f"Mirrored {self.active} active memories, {self.tombstones} tombstones "
             f"and {self.episodes} episodes to {self.target}: {self.written} written, "
             f"{self.unchanged} unchanged, {self.removed} removed "
             f"({self.seconds:.2f} s).\n"
         )
+        if self.cut:
+            text += (
+                f"{len(self.cut)} with the reason for the removal or a link's note cut "
+                f"to {_CUT_TEXT} characters, too long for the format whole: "
+                f"{_named(self.cut)}.\n"
+            )
+        if self.left_out:
+            text += (
+                f"{len(self.left_out)} not in the mirror, too large for the format: "
+                f"{_named(self.left_out)}. The store holds them whole.\n"
+            )
+        return text
+
+
+def _named(names: Sequence[str]) -> str:
+    more = len(names) - _NAMED_FILES
+    return ", ".join(names[:_NAMED_FILES]) + (f" and {more} more" * (more > 0))
 
 
 def _read_marker(target: Path) -> dict[str, Any] | None:
@@ -264,12 +310,10 @@ def _check_untouched(
         elif _digest(data) not in known.get(name, ()) and planned.get(path) != data:
             changed.append(name)
     if changed:
-        more = len(changed) - _NAMED_FILES
-        named = ", ".join(changed[:_NAMED_FILES]) + (f" and {more} more" * (more > 0))
         raise MirrorRefused(
             f"{target} holds files that were added or changed since this command "
-            f"wrote it: {named}. The mirror would remove or overwrite them. Move "
-            "them away, or pick a new directory"
+            f"wrote it: {_named(changed)}. The mirror would remove or overwrite "
+            "them. Move them away, or pick a new directory"
         )
     return known
 
@@ -321,10 +365,32 @@ def write_mirror(store: Store, target: Path | str) -> MirrorReport:
     # has changed nothing.
     planned: dict[Path, bytes] = {}
 
+    def plan(path: Path, record: str, render: Callable[..., bytes]) -> int:
+        """Render a record, its longest texts cut where the format's cap asks
+        for it. One that can't be rendered is named and left out: it must not
+        keep the mirror as it was, with what the store forgot since in it."""
+        try:
+            planned[path] = render()
+        except ValueError:
+            try:
+                planned[path] = render(cut=True)
+            except ValueError:
+                report.left_out.append(record)
+                return 0
+            report.cut.append(record)
+        return 1
+
+    names: set[str] = set()
     for row in store.iter_memory_rows():
         name = row.filename or memory_filename(row.memory)
-        planned[target / name] = render_memory(row.memory)
-        report.active += 1
+        if name.casefold() in names:
+            # Two 8.x directories can hold one name for two memories, from
+            # before the name held the id. Case tells no files apart on macOS
+            # and Windows.
+            name = memory_filename(row.memory)
+        names.add(name.casefold())
+        render = partial(render_memory, row.memory)
+        report.active += plan(target / name, row.memory.id, render)
     for dead in store.iter_tombstone_rows():
         active_name = dead.filename or memory_filename(
             Memory(
@@ -336,16 +402,22 @@ def write_mirror(store: Store, target: Path | str) -> MirrorReport:
             )
         )
         name = tombstone_filename(active_name, dead.tombstone.id)
-        planned[target / TOMBSTONE_DIR / name] = render_tombstone(
+        render = partial(
+            render_tombstone,
             dead.tombstone,
             links=dead.links,
             corroborations=dead.corroborations,
             last_corroborated=dead.last_corroborated,
         )
-        report.tombstones += 1
+        path = target / TOMBSTONE_DIR / name
+        report.tombstones += plan(path, dead.tombstone.id, render)
     for episode in store.iter_episodes():
         path = target / EPISODES_DIR / episode.session_id / f"{episode.id}.md"
-        planned[path] = render_episode(episode)
+        try:
+            planned[path] = render_episode(episode)
+        except ValueError:
+            report.left_out.append(episode.id)
+            continue
         report.episodes += 1
 
     known = _check_untouched(target, marker, planned)

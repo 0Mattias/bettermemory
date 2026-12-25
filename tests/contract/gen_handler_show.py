@@ -376,11 +376,23 @@ def _plain_cases() -> list[dict[str, Any]]:
             standing=[_srow(probability=0.8, body_sha256=_sha("before"))],
         ),
         _c("standing not asked: the review is off", standing=[_srow()]),
+        _c("held in every project", standing=[_srow(recorded="global")]),
+        _c(
+            "written outside any project, for the ones its scopes name",
+            standing=[_srow(recorded="global", scopes=["tools", "projects:a"])],
+        ),
         _c(
             "held: ambient and come back into force",
             tau=True,
             returned=[ID],
             standing=[_srow(category="ambient")],
+            m=_m(category="ambient"),
+        ),
+        _c(
+            "held: a rule of every project holds in none",
+            tau=True,
+            returned=[ID],
+            standing=[_srow(category="ambient", recorded="global")],
             m=_m(category="ambient"),
         ),
         _c(

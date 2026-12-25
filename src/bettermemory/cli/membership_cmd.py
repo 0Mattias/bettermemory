@@ -131,6 +131,7 @@ def _export(output: str | None) -> None:
     from ..membership import EXPORT_FORMAT, EXPORT_FORMAT_VERSION, portable_export
     from ..models import utcnow
     from ..store import STORE_FILENAME, Store
+    from .log_cmd import store_file_refusal
 
     path = load_config().resolved_directory() / STORE_FILENAME
     if not path.is_file():
@@ -140,6 +141,10 @@ def _export(output: str | None) -> None:
         _fail(refusal)
     store = Store.open(path, allow_rekey=False)
     try:
+        if output is not None:
+            refusal = store_file_refusal(Path(output), store)
+            if refusal is not None:
+                _fail(f"--output: {quoted(refusal)}")
         body = portable_export(store)
     finally:
         store.close()

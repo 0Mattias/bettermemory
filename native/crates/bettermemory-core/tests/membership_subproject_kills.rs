@@ -21,7 +21,7 @@ use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::unicode::cps;
 use common::membership_rows::{field, lines, list, name};
 use membership_subproject_cases::{
-    binding, calls, checkout, location, model, project, question, s, sub_case,
+    binding, calls, checkout, filed, location, model, project, question, s, sub_case,
 };
 
 const FILE: &str = "membership_subproject.jsonl";
@@ -53,7 +53,7 @@ fn b() -> (&'static str, &'static str, &'static str, bool) {
 fn walk(case: &PyValue) -> (Option<String>, Vec<PyValue>) {
     let mut m = model(case);
     let (parent, _) = m
-        .subproject(&location(case), &checkout(case), &cps("P1"))
+        .subproject(&location(case), &checkout(case), &cps("P1"), &filed(case))
         .expect("an answer");
     let parent = parent.map(|p| String::from_iter(p.iter().map(|c| char::from_u32(*c).unwrap())));
     (parent, calls(&m))

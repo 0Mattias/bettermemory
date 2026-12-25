@@ -44,6 +44,24 @@ def _named(event: dict[str, Any], wanted: set[str]) -> bool:
     return bool(wanted & {i for i in ids if isinstance(i, str)})
 
 
+def test_the_whole_log_is_read_without_a_search_for_its_start(store: Store) -> None:
+    """A window that starts in 1970 holds every row. Its floor was looked up
+    all the same, a walk over every stamp in the log, and a session start reads
+    such a window three times."""
+    _use(store, ["A1"])
+    _use(store, ["B2"])
+    known = list(store.events_of_kinds(("use",), since=SINCE))
+    assert len(known) == 2
+    said: list[str] = []
+    store.conn.set_trace_callback(said.append)
+    try:
+        epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
+        assert list(store.events_of_kinds(("use",), since=epoch)) == known
+    finally:
+        store.conn.set_trace_callback(None)
+    assert said and not any("MIN(seq)" in statement for statement in said)
+
+
 def test_naming_keeps_every_row_that_names_one(store: Store) -> None:
     _use(store, ["A1", "B2"])
     store.record_event("search", session="s", query="A1")

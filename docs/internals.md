@@ -33,7 +33,11 @@ A verification records the origin checkout's HEAD on the record as
 per distinct anchor and HEAD, memoised, the anchored count read off the
 walk in Python. A record with no anchor, or one whose anchor a rewritten
 history no longer reaches, keeps the older count, the commits authored
-after `last_verified_at` (`basis: "author-date"`). The difference is a
+after `last_verified_at` (`basis: "author-date"`). Beside either count
+`verify_trees.py` compares the cited files in the tree of `verified_head`
+with HEAD's, read from the object files: a file that differs without a
+counted commit is drift, and files that are the same in both are none
+(`basis: "content"`). The difference between the two counts is a
 merge: a branch authored before the stamp and merged after it is inside
 the range and outside the author-date window, so the author-date count
 reads zero on exactly the work that landed. `bench/rot`'s two basis
@@ -56,7 +60,9 @@ memory verify --claim`.
   a conversation (a startup or a clear; a resume shows none, and a
   compaction the rules alone:
   [eval.md](eval.md#rule-rs-v8-no-brief-at-a-resume-the-rules-alone-at-a-compaction))
-  inside a project it shows (`brief_select`):
+  inside a project it shows (`brief_select`; one outside any project shows
+  only the rules written outside any whose scopes name no project, and
+  nothing when there is none):
   - the rules (`rules.rule_ids`: the standing records in force, and the
     records with no standing answer whose words read as a rule), first the
     ones of the caller's project, then the ones written outside any
@@ -77,7 +83,9 @@ memory verify --claim`.
 
   A record of another label than local, imported or synced, one waiting
   after an outside call, a hunch, and one that is history or held out of force
-  (`in_force`) are in none of the three; a lapsed memory (`lifetimes`) and
+  (`in_force`) are in none of the three. A link counts here when it comes from
+  the project or from a memory written outside every project (`rules.RuleView`),
+  which the brief itself shows only as a rule. A lapsed memory (`lifetimes`) and
   one with an open contradiction are not in the last two. The rules and
   the recent memories rank by the probe through the search ranker, and by
   recency when it is empty. The brief takes 6,000 characters at most
@@ -89,10 +97,16 @@ memory verify --claim`.
   least. What is cut is marked. When they do not fit even so, room is kept
   for the rules from outside the project and for the values, a rule whose
   first sentence is over 600 characters comes after the others, and a line
-  counts the rules left out. The recent memories take what is left. No sentence is cut. On UserPromptSubmit the prompt
+  counts the rules left out. The recent memories take what is left. No sentence is cut. A session whose SessionStart hook got no
+  answer in its time (a slow or busy daemon) has no `session_brief` or
+  `segment_opened` row, so its first prompt is answered with that brief
+  (`recall_opening.py`). A hook's time runs from its arrival at the daemon,
+  and a brief or recall that is ready only after it is neither printed nor
+  counted as shown (`events.in_time`). On UserPromptSubmit the prompt
   recall probes the owner's words as the one definition of an owner
   prompt reads them (`owner_prompt.py`: the app's envelope blocks
-  removed, reminders, pastes and artifact views, then 2,000 characters)
+  removed, reminders, pastes and artifact views, then, of a
+  longer text, its first and its last 1,000 characters)
   through the audit's probe without its content-token floor (from
   `rs-v7`: a prompt of one content word or only acknowledgments is
   probed like any other), over the memories whose lifetime has not run
@@ -108,7 +122,8 @@ memory verify --claim`.
   characters dropped, and then trailing pointers go. A disputed record
   carries a `[disputed: cf-…]` mark there, and `(disputed by another
   memory)` in the brief. The mark comes from pending conflict pairs
-  (`recall_admission.disputed_marks`), not from `contradicts` links or
+  (`recall_admission.disputed_marks`) whose two sides are active and neither
+  of which replaced the other, not from `contradicts` links or
   recorded rejections, so a record a search hit asks a check for can
   reach a hook without a mark. A recall pointer to a record that is not
   the user's own statement ends its marks with `[source: inferred]` or
@@ -252,7 +267,8 @@ memory verify --claim`.
   model (`outside_input.py`). Until `bettermemory outside confirm ID`,
   the session brief leaves it out, prompt recall holds it back
   (`outside_input`) and the rule check restates only the rule lines the
-  user typed. Search, show and list read it as any record.
+  user typed. Search, show and list read it as any record. The reply that
+  leaves a memory waiting says so (`say_waiting`).
 - Write gates instead of trust: durability check (rejects transient
   state), credential check (rejects secret-shaped tokens),
   control-token check (rejects chat-template control tokens), duplicate
@@ -949,8 +965,11 @@ and the root commit are no witness.
 The first rung that answers decides (`Membership.resolve`):
 
 0. Nothing readable (the cwd unreadable to the session, a dropped mount,
-   an rc3 client posting a path the daemon cannot see): nothing from any
-   project, line L8 and a `resolution_indeterminate` row. An evicted HEAD
+   an rc3 client posting a path the daemon cannot see, or a folder where
+   this machine's store saw a checkout whose `.git` entry or project file
+   is still there and damaged, `_unreadable_checkout`, inside another
+   repository too): nothing from any project, line L8 and a
+   `resolution_indeterminate` row. An evicted HEAD
    or config at first sight whose fetch outruns the capture's budget: the
    same for that prompt, line L9 and a `resolution_deferred` row; the next
    prompt decides. Outside any repository and any project file: global.
@@ -1042,8 +1061,9 @@ for it.
 
 Every sighting adds its HEAD as a witness, its remotes and its root file.
 A provisional project re-tallies when its evidence signature (HEAD,
-remotes, file, token, shallow) changes and joins by itself when two
-witnesses now agree; the question is answered by evidence, with a
+remotes, file, token, shallow) changes, or when a project its question
+names has learned its HEAD, a remote of its or its project file since
+(`_learned`), and joins by itself when two witnesses now agree; the question is answered by evidence, with a
 `proposal_answered` row naming it.
 
 The provisional project of a checkout with a first-sight question open is a
@@ -1058,7 +1078,21 @@ question too (`_asked_there`), and one answer settles both.
 
 A known checkout whose remotes were all replaced asks (L5) where another
 repository of its project has an address and none of them has the new one,
-whichever address it had before.
+whichever address it had before. The question closes when the checkout
+names a remote of its project again: changed back, or the new address
+brought to the project by another clone's answer.
+
+A repository opened before it was connected (`git init`, a session, then
+the remote and a pull) is a new project at first sight. From the sighting on
+that holds another project's commits and names its remote it is asked about
+once (`_asked_late`, reason `connected_later`), and an answer alone joins
+it, since it has records of its own by then. Until then it is no candidate
+beside others, like a placeholder (`_without_late`). On a disk that keeps no birth time
+it is not asked: a git directory's number may be a deleted one's there.
+
+The question about a root project file (L3) is withdrawn, its answer
+`withdrawn`, by the sighting that finds no file there, one of the checkout's
+own project, or one of a third project, which is then asked about.
 
 **An alias clone and its full-URL clone** (ENG-207). Before 9.0.0rc14 a
 remote spelled with an `insteadOf` alias (`gh:acme/lib`) keyed as
@@ -1180,6 +1214,7 @@ its kind (`first_sight`, `file_contradiction`, `remote_diverged`,
 its candidates, its
 evidence, its reason (the contradiction, or what fell short:
 `one_witness`, `content_only`, `several_projects`, `a3_history_join`;
+`connected_later`, above;
 the migration's `legacy_no_live_checkout`; `unresolved_location`, below)
 and its exact line. Until it is
 answered the checkout's project is provisional, nothing of another
@@ -1189,7 +1224,9 @@ it; so does evidence arriving. The lines (`line_*` in `membership_lines.py`):
 L1 a checkout that may be a known project, L2 a new project, L3 a project
 file naming another project, L4 joined, L5 a remote that diverged, L6 the
 records of a gone folder that may belong here, L7 a sub-project file
-naming a project outside its repository, L8 unreadable, L9 deferred, L10
+naming a project outside its repository, or one copied from another
+folder in it (`_copied_from`, reason `copied_part`; a join answered in one
+checkout holds in all, `_said_one_part`), L8 unreadable, L9 deferred, L10
 an imported project that may be one here.
 
 A command's directory is stored data, never shell text (ENG-234).
@@ -1219,7 +1256,7 @@ else decides delivery (`admission.py` caches its answers for a request):
 
 | Surface | Caller in a project | Caller outside any project |
 | --- | --- | --- |
-| `session_brief` | `same_project`, `global_named` | nothing |
+| `session_brief` | `same_project`, `global_named` | nothing but the rules below |
 | `prompt_recall` | `same_project`, `global_named` | nothing |
 | `review_strata` (what a write is settled against) | `same_project`, `global_named` | nothing |
 | `search_auto_scope` (`memory_search` with `auto_scope` on) | `same_project`, `sub_project`, `global`, `global_named` | `global` |
@@ -1230,7 +1267,23 @@ else decides delivery (`admission.py` caches its answers for a request):
 The session brief reads its rules through `search_auto_scope` less
 `sub_project` (`rules.RuleView`), so a rule written outside any project
 reaches a session in one, unless its `projects:` scopes name only other
-projects; its other lists keep to its own row.
+projects; its other lists keep to its own row. A session outside any
+project is shown the rules of `global` records whose scopes name no
+project, and no other list. A rule is written there from a project with
+`everywhere=True` (`handlers.everywhere`), or moved with
+`memory_update(everywhere=True)`. A project's record that supersedes one
+takes it out of force in that project; for the guard on a change
+(`standing.guarded_anywhere`) it stays in force until a record that holds in
+every project supersedes it. A text for every project is compared under
+that project's view and under `in_force.EveryProject`, what holds in all
+of them (`write_settle.views_of`). A project's exception to a rule that a
+new one replaced gets a ``supersedes`` link to the new one as well
+(`everywhere.carry_exceptions`), and no record gets one to a record that
+supersedes it (`write_settle.check_no_circle`).
+
+A search lists a sub-project's memories, and names one under `superseded_by`
+only for a hit of that sub-project: elsewhere in the project the hit is in
+force (`handlers.search._leave_out_exceptions`).
 
 `unknown` and `other_tenant` are admitted nowhere. A record with no home
 row is admitted nowhere. A record written where nothing could be read
@@ -2132,14 +2185,52 @@ only: a capture with the token write off.
   its records re-homed there; `lineage`, a checkout of the one live
   project holding its records' verified heads, remotes compatible;
   `lineage_cited+same_name`, of the one holding their cited commits under
-  the same folder name; `remote`, of the one carrying its remote when no
-  commit was recorded; else `none`, a project of its own with no live
-  checkout, or `ambiguous` when several live projects hold its verified
-  heads. The verified heads and remotes no live project holds become that
-  project's evidence.
-- A `legacy` question (reason `legacy_no_live_checkout`, line L6) opens
-  once for each such project whose recorded commits a live checkout
-  partly holds, in the live checkout holding the most of them.
+  the same folder name; `remote`, of the one at its address when no
+  compatible one holds a commit it recorded; else `none`, a project of its
+  own with no live checkout, `remote_no_live_checkout`, the project
+  another gone folder of the same address left, or `ambiguous` when several
+  live projects hold its verified heads. The verified heads no live project
+  holds and its remotes become that project's evidence.
+- **A gone folder's memories go to its main address alone.** The address is
+  that of the repository's main remote (`origin`, or where there is none the
+  first by name: `Location.main_keys`), the one 8.x read, whatever way it is
+  written. A repository that names it beside its own, a fork by its `upstream`
+  or an app by the starter it was begun from, takes none of them without a yes,
+  whatever commits it holds. Joined by any remote, both showed another
+  project's memories without a word, and that is worse than having to ask for
+  some of one's own. What 8.x did wrong stays so: another project later given
+  the same address has the old one's memories, visibly, and `memory move`, or
+  `project new` there, undoes it.
+- The ladder keeps the same rule for a repository first opened after the
+  migration. At the main address of a project 8.x left
+  (`Membership.left_addresses`: every checkout of it is a folder a migration
+  found gone, or it has none, its records naming no folder), it joins that one
+  on witness A alone, before a project whose history and remotes it shares.
+  Anywhere else a shared remote (R) counts for nothing beside another witness
+  of a project that holds what 8.x left (`_left_elsewhere`), so a fork holding
+  its commits is asked, whether the original is back by then or not. A project
+  version 9 has seen at that address since goes before one 8.x left there: a
+  clone of the repository is the repository's (`at_address`). One that names
+  another remote too may be a fork, or the original with a mirror: where its
+  checkouts name other addresses alone (`_away_from`), or a question between
+  the two was asked of it at another one (`_told_apart_from`), it doesn't
+  count. Otherwise the caller is asked: an answer that the two are separate
+  doesn't say which of them the address is.
+- Nothing kept apart looks lost. A `legacy` question (reason
+  `legacy_no_live_checkout`, line L6) opens for each such project in the live
+  checkout that holds the most of its recorded commits, and in one checkout of
+  each project that names its address beside its own, that named it before it
+  was renamed, or whose folder is away while the migration runs (`_near`). A
+  repository known at that very address whose folder is away has the records
+  without a question (`_away_at`). One first seen after the migration, or that
+  names the address since, gets the same question then, once for each two
+  projects (`_tell_left`). It says how many memories there are and the command
+  that brings them over, and holds nothing up. A session's start says it; where
+  no hook has run in the checkout, the session's first `memory_search` does, in
+  a `{"note"}` beside its result (`handlers.search._open_questions`). Once the
+  records are in a live project, by an answer or by their own repository's
+  return, the other questions about them close (`_close_found`): a later yes
+  would merge that project into the asking one.
 - A recorded commit is evidence whether it is a full id or an
   abbreviated one (a memory's `verified_commits` carry the short ids
   models write, B19): the repository resolves an abbreviation to the one
@@ -2149,7 +2240,9 @@ only: a capture with the token write off.
   Witness rows carry the full id only.
 - A record with no root: no origin is `global:no_origin`. A remote key
   joins the one project carrying it, live or not: the one live carrier
-  (`remote_no_root`), else the one carrier with no live checkout, decided
+  (`remote_no_root`), else the project the ladder gives the cwd, where the
+  repository there has that remote (`cwd:<rule>`; these are homed before
+  the others), else the one carrier with no live checkout, decided
   in this run or an earlier one (`remote_no_live_checkout`); with several
   carriers nothing is minted and the record goes to the first minted
   (`remote_ambiguous`), the report naming them all. Only a remote no
@@ -2295,7 +2388,7 @@ question's line names the command that answers it, which the agent runs:
 `bettermemory project answer` with `separate` on the agent's own
 judgement (it moves nothing), or with `join` on the user's words, quoted
 in `--said`. The quote is logged with the join and not checked, since the
-prompts the hook saw (`recall.WORDS`, the last twenty per checkout) are
+prompts the hook saw (`recall.WORDS`, each session's last twenty per checkout) are
 in the daemon's memory alone; the daemon checks the words for a change to
 a rule, which comes through a tool. `bettermemory project unjoin` undoes
 a merge. Every declaration (`project answer`, `project join`, `project
@@ -2632,6 +2725,7 @@ what the brief shows (`brief_select.py`) and how it prints
 (`brief_text.py`), the pieces of its selection, the compact signal's
 reads and the orphan notice (`recall_brief.py`), the prompt recall's
 steps that read the log, probe and record its rows (`recall_prompt.py`),
+the opening a session missed (`recall_opening.py`),
 the probe both hooks run with the Stop's settlement
 (`recall_settle.py`) and what a hook endpoint answers
 (`recall_result.py`);
@@ -2742,7 +2836,9 @@ restore reads before it changes anything.
 restore holds for its length, every writing open takes shared in
 `store._connect` and every read-only open takes shared until it closes
 (on Windows the store file held open instead), and the record a restore
-that did not finish leaves, which `backup unlock` removes.
+that did not finish leaves, which `backup unlock` removes;
+`restore_aside.py` is that command, and what such a restore moved aside,
+which it puts back when no store stands in its place.
 `restore_rows.py` is the restore record beside the head and the
 `store_restored` rows its entries still lack, which the restore and the
 owner's open append while no record row stands after the restore, and

@@ -145,6 +145,7 @@ tool_args! {
         claims: PyValue = none(),
         supersedes: PyValue = none(),
         review: Option<PyValue> = None,
+        everywhere: PyValue = no(),
     }
 }
 
@@ -165,6 +166,7 @@ tool_args! {
         said: PyValue = none(),
         verified: PyValue = no(),
         review: Option<PyValue> = None,
+        everywhere: PyValue = none(),
     }
 }
 

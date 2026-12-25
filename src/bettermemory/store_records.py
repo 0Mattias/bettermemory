@@ -16,6 +16,7 @@ It lives apart from `store.py` to keep each module under the package's
 
 from __future__ import annotations
 
+import functools
 import json
 import math
 import sqlite3
@@ -74,7 +75,7 @@ from .store_rows import (
     body_sha256,
 )
 from . import store_returned as _returned
-from .store_forget import FORGET_BATCH, clear_residue, has_residue
+from .store_forget import FORGET_BATCH, Found, clear_residue, has_residue, look
 
 if TYPE_CHECKING:
     from .store import Store
@@ -254,6 +255,13 @@ def put_standing(
     return row
 
 
+@functools.lru_cache(maxsize=4096)
+def _scopes_of(text: str | None) -> tuple[str, ...]:
+    """The scopes a row's ``scopes_json`` spells. A store's thousands of
+    records spell the same few lists again and again."""
+    return tuple(_load_json(text, []))
+
+
 def standing_rows(
     self: Store, ids: Collection[str] | None = None
 ) -> list[dict[str, Any]]:
@@ -303,7 +311,7 @@ def standing_rows(
             "id": str(raw[0]),
             "category": None if raw[1] is None else str(raw[1]),
             "updated": str(raw[2]),
-            "scopes": tuple(_load_json(raw[3], [])),
+            "scopes": _scopes_of(raw[3]),
             "recorded": None if raw[4] is None else str(raw[4]),
             "log_mac": None if raw[5] is None else str(raw[5]),
             "probability": None if raw[6] is None else float(raw[6]),
@@ -727,11 +735,12 @@ def _put_restored(
     session: str | None,
 ) -> None:
     """A restore's writes, inside its transaction: the tombstone taken
-    away and the record put back, labelled ``local``; then the index rows
-    of the links into it, which removing it dropped, put back by putting
-    each active record whose links name it again unchanged (`relink`); then
-    the record named for its ``returned`` mark, which the commit writes
-    when no active record supersedes it (ENG-200, `store_returned`). The
+    away and the record put back, labelled ``local``; the record named for
+    its ``returned`` mark, which the commit writes when no active record
+    supersedes it wherever it is shown (ENG-200, `store_returned`); then the
+    index rows of the links into it, which removing it dropped, put back by
+    putting each active record whose links name it again unchanged
+    (`relink`). The
     record's put follows its tombstone's delete directly, which is how the
     history reads a restore."""
     payload = {
@@ -741,8 +750,9 @@ def _put_restored(
     }
     self._mutate(tx, "tombstone_delete", {"id": memory.id}, session=session)
     self._mutate(tx, "memory_put", payload, session=session)
-    self._relink(tx, memory.id, session=session)
+    # Named first: its own restore brings it back, not a link put again.
     self._tx_returns.setdefault(memory.id, (memory.id, session))
+    self._relink(tx, memory.id, session=session)
 
 
 def _relink(
@@ -1354,10 +1364,10 @@ def prune_tombstones(
     """Forget the memories removed longer than `older_than` ago
     (`Store.forget`: the tombstone and what the log kept of the record).
     Returns the ids pruned, oldest removal first. They go in batches of
-    `store_forget.FORGET_BATCH`, since each batch walks the log once, and
-    the batches in chunks (`_in_chunks`), each tombstone's age read again
-    under its chunk's write lock, so one restored or replaced meanwhile is
-    left alone. The freed space is cleared once, at the end.
+    `store_forget.FORGET_BATCH`, since each batch walks the log once
+    (`store_forget.look`, before its write lock), and each batch in a chunk
+    of its own (`_in_chunks`), each tombstone's age read again under its
+    chunk's write lock, so one restored or replaced meanwhile is left alone. The freed space is cleared once, at the end.
 
     A tombstone a later build wrote with a field this build does not
     define (`UnknownFieldsError`) is left for that build, and the prune
@@ -1375,6 +1385,11 @@ def prune_tombstones(
     )
     pruned: list[str] = []
 
+    def prune(batch: list[str], *, found: Found | None) -> None:
+        due = [memory_id for memory_id in batch if still_due(memory_id)]
+        if due:
+            pruned.extend(self.forget(due, session=session, found=found).ids)
+
     def still_due(memory_id: str) -> bool:
         raw = self._conn.execute(
             _TOMBSTONE_SELECT + " WHERE id = ?", (memory_id,)
@@ -1385,15 +1400,17 @@ def prune_tombstones(
             and not _unknown_record_fields(self._conn, memory_id)
         )
 
-    def prune(batch: list[str]) -> None:
-        due = [memory_id for memory_id in batch if still_due(memory_id)]
-        if due:
-            pruned.extend(self.forget(due, session=session).ids)
-
     ids = [memory_id for _, memory_id in doomed]
-    self._in_chunks(
-        [ids[i : i + FORGET_BATCH] for i in range(0, len(ids), FORGET_BATCH)], prune
-    )
+    for start in range(0, len(ids), FORGET_BATCH):
+        batch = ids[start : start + FORGET_BATCH]
+        found = None
+        if not self._tx_depth:
+            if start:
+                self._yield_between_chunks()
+            # The walk over the log is most of the work. It is done before the
+            # lock is taken, so other writers don't wait for it.
+            found = look(self, batch)
+        self._in_chunks([batch], functools.partial(prune, found=found))
     # Also what an earlier forget was kept from clearing: a prune that finds
     # nothing to prune is how its message says to try again.
     if not self._tx_depth and has_residue(self):

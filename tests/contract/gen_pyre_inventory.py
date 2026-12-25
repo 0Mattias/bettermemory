@@ -200,6 +200,7 @@ BUILDERS = frozenset(
         "githead.py:packed_names.line",
         "scope_match.py:_declared_root_spans.pattern",
         "scope_match.py:_project_name_matches.pattern",
+        "store_forget.py:_naming_rows.names",
         "store_schema.py:_add_membership_tables.lacking",
         "store_schema.py:_add_membership_tables.wanted",
     }
@@ -212,7 +213,7 @@ REPLACE_COUNTS = (0, 1)
 #: The methods of a site that make its pattern's row hold ``replace``.
 REPLACING = {"sub", "subn", "split"}
 #: The SHA-256 of the site lines (`_site_lines`), one per line.
-SITES_SHA256 = "2bf6862efd3a0ddaff47e7afd1398f2e4b0848b86c9fadd4dc2a58474b330cad"
+SITES_SHA256 = "4c667044afdef8a36c571ef9f23764216c8872fcf6b085e683270f49c3dd32db"
 
 
 def _kind(site: Site) -> str:

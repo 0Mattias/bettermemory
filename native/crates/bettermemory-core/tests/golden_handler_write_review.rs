@@ -380,10 +380,18 @@ fn the_replies_constants_are_the_reference_s() {
     let lines = common::jsonl("handler_write_review_native.jsonl");
     let c = &lines[0]["constants"];
     assert_eq!(c["standing_conflict_hint"], STANDING_CONFLICT_HINT);
+    assert_eq!(c["more_only_hint"], MORE_ONLY_HINT);
+    assert_eq!(c["more_hint"], MORE_HINT);
     assert_eq!(c["standing_write_hint"], STANDING_WRITE_HINT);
     assert_eq!(c["questions_hint"], QUESTIONS_HINT);
     assert_eq!(c["scores"], json!(SCORES));
-    for hint in [STANDING_CONFLICT_HINT, STANDING_WRITE_HINT, QUESTIONS_HINT] {
+    for hint in [
+        STANDING_CONFLICT_HINT,
+        MORE_ONLY_HINT,
+        MORE_HINT,
+        STANDING_WRITE_HINT,
+        QUESTIONS_HINT,
+    ] {
         assert!(hint.len() <= 600, "{hint}");
         assert!(!hint.contains("review_id"), "{hint}");
     }

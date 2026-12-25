@@ -39,6 +39,7 @@ import pytest
 from bettermemory import _git as git_runner
 from bettermemory import (
     _caches,
+    _programs,
     gitconfig,
     gitfile_rule,
     gitsystem,
@@ -689,7 +690,7 @@ class _FakeGit:
             )
 
         monkeypatch.setattr(git_runner, "run_git", run_git)
-        monkeypatch.setattr(shutil, "which", lambda _name: str(binary))
+        monkeypatch.setattr(_programs, "find", lambda _name: str(binary))
 
 
 @pytest.mark.usefixtures("git_answered")
@@ -948,7 +949,7 @@ def test_a_git_that_does_not_answer_reads_as_the_fallback_until_asked_again(
     assert gitsystem.sources() == fallback
     assert len(fake.asked) == 3
 
-    monkeypatch.setattr(shutil, "which", lambda _name: None)
+    monkeypatch.setattr(_programs, "find", lambda _name: None)
     monkeypatch.setenv("PATH", str(tmp_path / "no-git-here"))
     assert gitsystem.sources() == fallback
     assert len(fake.asked) == 3

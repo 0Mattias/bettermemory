@@ -242,9 +242,7 @@ def _record_fields(meta: dict[str, Any], body: str) -> dict[str, Any]:
         "confidence": Confidence(meta["confidence"]),
         "source": Source(meta["source"]),
         "body": body.strip() + "\n",
-        "origin": (
-            Origin.model_validate(origin_raw) if isinstance(origin_raw, dict) else None
-        ),
+        "origin": Origin.read(origin_raw) if isinstance(origin_raw, dict) else None,
         "actor": (
             Actor.model_validate(actor_raw) if isinstance(actor_raw, dict) else None
         ),
@@ -438,7 +436,7 @@ def parse_episode_file(path: Path) -> Episode:
     origin_raw = meta.get("origin")
     origin_obj: Origin | None = None
     if isinstance(origin_raw, dict):
-        origin_obj = Origin.model_validate(origin_raw)
+        origin_obj = Origin.read(origin_raw)
     is_floor = bool(meta.get("is_floor", False))
     swarm_raw = meta.get("swarm_id")
     swarm_id = str(swarm_raw) if swarm_raw is not None else None

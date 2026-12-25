@@ -57,7 +57,10 @@ any depth of the payload, becomes
 ``{"sha256": <hex of its UTF-8>, "len": <characters>}``.
 A list of strings under such a name becomes a list of those. The hash
 lets a consumer see that two rows carry the same text, and a body it
-already holds be matched, without the text leaving the host. Ids,
+already holds be matched, without the text leaving the host. The name of
+an 8.x memory file, which a put of an imported record keeps, holds the
+first words of its body: it is exported as its date and id
+(`redact_filename`). Ids,
 scopes, timestamps, provenance, paths, repository and branch names stay
 as they are: they are what an audit is about. Queries are redacted in
 the log itself (`events.redact_query`) and that stand-in passes through
@@ -66,7 +69,8 @@ redacted here like a body. A payload that is not a JSON object is
 redacted whole. With
 ``include_bodies`` every payload is exported as the log holds it, every
 version of every body included, which makes the output as sensitive as
-the store file.
+the store file. Without it the login of a repository's address
+(``https://user:token@host/...``), which an earlier build kept, is cut.
 
 Streaming. The rows are read through one cursor inside one read
 transaction, so the export is a consistent snapshot even while the
@@ -87,6 +91,7 @@ import bisect
 import contextlib
 import hashlib
 import json
+import re
 import sqlite3
 from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass
@@ -106,6 +111,7 @@ from .log import (
     history_replaced_row,
     row_stands,
 )
+from .origin_remote import without_login
 from .store import MEMBERSHIP_EVENT_KINDS, MUTATION_KINDS, Store
 from .time_utils import isoformat_utc, parse_event_ts
 
@@ -154,6 +160,29 @@ def redact_text(text: str) -> dict[str, Any]:
     return {"sha256": digest, "len": len(text)}
 
 
+#: The fields that hold the name of an 8.x memory file, which starts with
+#: the first words of its body: a put's ``filename``, an import's
+#: ``source``, a quarantine entry's ``name``.
+_FILE_FIELDS = frozenset({"filename", "name", "source"})
+
+_FILE_NAME = re.compile(
+    r"(?P<date>\d{4}-\d{2}-\d{2}-).+?(?P<id>-[0-7][0-9a-hjkmnp-tv-z]{25})?"
+    r"(?P<end>(?:\.[0-9A-HJKMNP-TV-Z]{26})?(?:\.tombstone)?\.md)",
+    re.DOTALL,
+)
+
+
+def redact_filename(name: str) -> str:
+    """An 8.x memory file's name or path less the words of the body in it:
+    the date and the id stay. Any other string as it is."""
+    head, slash, last = name.rpartition("/")
+    found = _FILE_NAME.fullmatch(last)
+    if found is None:
+        return name
+    kept = f"{found['date']}[redacted]{found['id'] or ''}{found['end']}"
+    return f"{head}{slash}{kept}"
+
+
 def _redact_field(value: Any) -> Any:
     if isinstance(value, str):
         return redact_text(value)
@@ -164,17 +193,33 @@ def _redact_field(value: Any) -> Any:
     return value
 
 
+def _redact_named(key: str, value: Any) -> Any:
+    if key in REDACTED_FIELDS:
+        return _redact_field(value)
+    if key in _FILE_FIELDS and isinstance(value, str):
+        return redact_filename(value)
+    return redact_payload(value)
+
+
 def redact_payload(value: Any) -> Any:
     """``value`` with every string under a `REDACTED_FIELDS` name, at any
-    depth, replaced by `redact_text`; everything else as it is."""
+    depth, replaced by `redact_text`, and the words of a body taken out of an
+    8.x file's name (`redact_filename`); everything else as it is."""
     if isinstance(value, dict):
-        return {
-            key: _redact_field(item) if key in REDACTED_FIELDS else redact_payload(item)
-            for key, item in value.items()
-        }
+        return {key: _redact_named(key, item) for key, item in value.items()}
     if isinstance(value, list):
         return [redact_payload(item) for item in value]
     return value
+
+
+def _without_logins(value: Any) -> Any:
+    """``value`` less the login of an address in it: a repository's, in a
+    row from before the capture cut it (`origin_remote.without_login`)."""
+    if isinstance(value, dict):
+        return {key: _without_logins(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_without_logins(item) for item in value]
+    return without_login(value) if isinstance(value, str) else value
 
 
 def nests_deeper_than(value: Any, limit: int) -> bool:
@@ -446,7 +491,7 @@ def _audit_lines(
             exported: Any = payload if parsed else text
         elif isinstance(payload, dict):
             try:
-                exported = redact_payload(payload)
+                exported = _without_logins(redact_payload(payload))
             except RecursionError:
                 exported = redact_text(text)
         else:
@@ -636,6 +681,7 @@ __all__ = [
     "rewinds_across",
     "record_actor",
     "record_ids",
+    "redact_filename",
     "redact_payload",
     "redact_text",
     "row_actor",

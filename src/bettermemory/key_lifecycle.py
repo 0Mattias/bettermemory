@@ -102,6 +102,7 @@ from .store_keys import (
     ring_fit,
     write_key_once,
 )
+from .store_schema import orphans_beside
 from .time_utils import isoformat_utc
 
 if TYPE_CHECKING:
@@ -1360,8 +1361,10 @@ def _shown_gone(bound: Path, store_id: str) -> tuple[str, str]:
     when it holds the store ``store_id``; orphaned only when it is shown
     gone: no entry by its name, and the nearest directory on the way up
     that is there (its own, or an ancestor when the directory was deleted
-    with the store) readable and not empty. Kept otherwise, with why: that
-    directory empty (a mount point whose volume is not mounted), or the
+    with the store) readable and not empty. Kept otherwise, with why: the
+    store saved beside ``bound`` when it was lost
+    (`store_schema.orphans_beside`), which verifies under this ring once it
+    is copied back; that directory empty (a mount point whose volume is not mounted), or the
     nearest entry there not a directory. OSError when it cannot be read to
     tell, which the caller keeps."""
     try:
@@ -1378,6 +1381,11 @@ def _shown_gone(bound: Path, store_id: str) -> tuple[str, str]:
                 "store keeps its key ring)"
             )
         return RING_KEPT, f"{bound} holds another store now ({held})"
+    for orphan in orphans_beside(bound):
+        if _store_id_at(orphan) == store_id:
+            return RING_KEPT, (
+                f"{bound} is gone and its store is saved beside it as {orphan.name}"
+            )
     there, entries = _nearest_there(bound.parent)
     if entries is None:
         return RING_KEPT, (
@@ -1607,7 +1615,10 @@ def _quarantine_ring(
             f"--yes` moved the key ring of store {store_id} here: it was bound to "
             f"{standing.bound_to}, and {standing.reason}. To take it back, run "
             "`bettermemory key import FILE` for each .key file here with "
-            "BETTERMEMORY_DIR naming the store's directory.\n"
+            "BETTERMEMORY_DIR naming the store's directory. When the store is to "
+            "come back from a backup, give them to the restore instead: "
+            "`bettermemory backup restore BUNDLE --key-file FILE`, once for each "
+            ".key file.\n"
         )
         with open(target / QUARANTINE_NOTE, "a", encoding="utf-8") as handle:
             handle.write(note)

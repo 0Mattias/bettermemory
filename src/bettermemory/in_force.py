@@ -25,7 +25,9 @@ removing the newer value does not say that the older one holds again.
 
 Admission is the surface's own (`admission.Admission`): a link from a
 record the caller may not be shown changes nothing, so no surface names
-an id it could not deliver. Search is unchanged: it renders
+an id it could not deliver. `HeldEverywhere` is the view under which a
+record that holds in every project is read for being replaced in all of
+them. Search is unchanged: it renders
 ``superseded_by`` on the hit and leaves the choice to the reader.
 """
 
@@ -35,6 +37,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from .membership_records import GLOBAL, PROJECT_SCOPE
 from .models import LinkType
 
 if TYPE_CHECKING:
@@ -42,7 +45,17 @@ if TYPE_CHECKING:
     from .models import Memory
     from .store import Store
 
-__all__ = ["CHANGE_NOTE", "InForce", "brought_up", "changed_since", "in_force"]
+__all__ = [
+    "CHANGE_NOTE",
+    "EveryProject",
+    "HeldEverywhere",
+    "InForce",
+    "brought_up",
+    "changed_since",
+    "in_force",
+    "replacing",
+    "superseding",
+]
 
 #: How the note of a link opens that the cue code set
 #: (`supersession.SupersessionMatch.note`).
@@ -71,6 +84,88 @@ class InForce:
     @property
     def history(self) -> bool:
         return self.replaces is not None
+
+
+class HeldEverywhere:
+    """The view under which records written outside any project are read for
+    being replaced in every project: the ones among their successors that
+    hold in every project too. A project's record takes the place of one in
+    that project alone, and one whose scopes name projects in those alone
+    (`rules.RuleView`)."""
+
+    def __init__(self, store: Store, ids: Sequence[str]) -> None:
+        self._ids: set[str] = set()
+        seen = set(ids)
+        frontier = list(ids)
+        while frontier:
+            found = store.inbound_links(frontier, _WALKED)
+            sources = [source for t in frontier for _, source, _ in found.get(t, [])]
+            sources = [i for i in dict.fromkeys(sources) if i not in seen]
+            seen.update(sources)
+            frontier = [
+                str(row["id"])
+                for row in (store.standing_rows(sources) if sources else ())
+                if row["recorded"] == GLOBAL
+                and not any(scope.startswith(PROJECT_SCOPE) for scope in row["scopes"])
+            ]
+            self._ids.update(frontier)
+
+    def prime(self, record_ids: Iterable[str]) -> None:
+        """Nothing to read: the view was read when it was made."""
+
+    def admits_id(self, record_id: str) -> bool:
+        return record_id in self._ids
+
+    def admits_row(self, scopes: Sequence[str], recorded: str | None) -> bool:
+        return recorded == GLOBAL
+
+
+class EveryProject:
+    """The records that hold in every project: what a session in a project
+    with no memories of its own has in force. A write for every project is
+    compared with these too, since a rule of them may be out of force where
+    the caller stands, for an exception made there."""
+
+    def __init__(self, store: Store) -> None:
+        self._store = store
+        self._read: dict[str, bool] = {}
+
+    def prime(self, record_ids: Iterable[str]) -> None:
+        wanted = [i for i in dict.fromkeys(record_ids) if i not in self._read]
+        if not wanted:
+            return
+        self._read.update(dict.fromkeys(wanted, False))
+        for row in self._store.standing_rows(wanted):
+            self._read[row["id"]] = self.admits_row(row["scopes"], row["recorded"])
+
+    def admits_id(self, record_id: str) -> bool:
+        self.prime((record_id,))
+        return self._read[record_id]
+
+    def admits_row(self, scopes: Sequence[str], recorded: str | None) -> bool:
+        return recorded == GLOBAL and not any(
+            scope.startswith(PROJECT_SCOPE) for scope in scopes
+        )
+
+
+def superseding(store: Store, record_ids: Sequence[str]) -> list[str]:
+    """The active records that supersede one of `record_ids` directly,
+    wherever they hold."""
+    rows = store.inbound_links(record_ids, (LinkType.SUPERSEDES.value,))
+    found = [source for t in record_ids for _, source, _ in rows.get(t, [])]
+    return list(dict.fromkeys(found))
+
+
+def replacing(store: Store, record_id: str) -> set[str]:
+    """The active records that supersede `record_id`, directly or through
+    one another, wherever they hold. It can supersede none of them in turn:
+    of two records that replace each other neither is in force."""
+    found: set[str] = set()
+    frontier = [record_id]
+    while frontier:
+        frontier = sorted({*superseding(store, frontier)} - found - {record_id})
+        found.update(frontier)
+    return found
 
 
 def in_force(

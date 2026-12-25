@@ -95,6 +95,21 @@ def _open_remedy(path: Path, exc: Exception) -> str:
     return "restore the store from a copy; doctor leaves the file as it is"
 
 
+#: The least size of the store's ``-wal`` file that doctor names, when it is
+#: also more than twice the store: a store nobody keeps from checkpointing
+#: stays near SQLite's 1,000 pages, 8 MB, and a forget's rewrite of the file
+#: leaves one about as large as the store.
+WAL_WARN_BYTES = 64 * 2**20
+
+
+def _file_size(path: Path) -> int:
+    """The size of the file at `path`, 0 for none that can be read."""
+    try:
+        return path.stat().st_size
+    except OSError:
+        return 0
+
+
 #: The remedy of a head checkpoint the log does not end at: the commands
 #: that read it, roll back to a backup, or accept an older copy on the
 #: record, never a key-ring file to place or delete.
@@ -216,8 +231,14 @@ def check_restore(ctx: _Context) -> Check:
 def _missing_store_checks(
     directory: Path, path: Path, details: dict[str, Any]
 ) -> list[Check]:
-    """Check a store directory with no store file in it; returns the store and key checks."""
-    from .store import STORE_FILENAME, holds_v8_files
+    """Check a store directory with no store file in it; returns the store and key checks.
+
+    A saved copy of a lost store beside the path (`store_schema.orphans_beside`)
+    comes ahead of a first run and of 8.x files too: it holds every memory up
+    to the loss, which neither an empty store nor a second import does. Only a
+    restore that did not finish comes before it, since the newest store is then
+    in the folder that restore moved it to."""
+    from .store import STORE_FILENAME, holds_v8_files, orphans_beside
 
     if path.exists():
         return [
@@ -229,6 +250,41 @@ def _missing_store_checks(
                 details,
             ),
             _not_checked("key", "the store does not open", "fix the store first"),
+        ]
+    from .restore_aside import stopped_at
+    from .restore_lock import UNFINISHED, restore_state
+
+    state, marker = restore_state(path)
+    if state == UNFINISHED:
+        aside = stopped_at(path, marker)
+        where = "" if aside is None else f": the store is in {aside}"
+        return [
+            Check(
+                "store",
+                FAIL,
+                f"no store at {path}, and a restore did not finish{where}",
+                "run the restore again, or `bettermemory backup unlock --yes`, "
+                "which puts a store that restore moved aside back",
+                details,
+            ),
+            _not_checked("key", "there is no store file", "finish the restore first"),
+        ]
+    orphans = orphans_beside(path)
+    if orphans:
+        name = path.name
+        return [
+            Check(
+                "store",
+                FAIL,
+                f"{path} is gone: the store that was there is saved beside it as "
+                f"{orphans[-1].name}",
+                f"to restore it: close every session using bettermemory, run "
+                f"`bettermemory down`, move {name}, {name}-wal and {name}-shm to "
+                "another folder if they are there by then, then copy the saved file "
+                f"to {name}; delete the saved file to start with an empty store",
+                {**details, "orphans": [str(orphan) for orphan in orphans]},
+            ),
+            _not_checked("key", "the store is gone", "restore the store first"),
         ]
     if holds_v8_files(directory):
         return [
@@ -388,9 +444,23 @@ def check_store(ctx: _Context) -> list[Check]:
                 f"{path} was created fresh after the previous store was lost; "
                 f"that store is saved beside it as {orphans[-1].name}",
                 f"to restore it: close every session using bettermemory, run "
-                f"`bettermemory down`, delete {name}-wal and {name}-shm, then copy "
-                f"the saved file over {name}; delete the saved file to keep the "
-                "fresh store",
+                f"`bettermemory down`, move {name}, {name}-wal and {name}-shm to "
+                "another folder (what was saved since the loss is only in them), "
+                f"then copy the saved file to {name}; delete the saved file to keep "
+                "the fresh store",
+            )
+        )
+    wal = _file_size(path.with_name(path.name + "-wal"))
+    if wal > max(WAL_WARN_BYTES, 2 * _file_size(path)):
+        findings.append(
+            Finding(
+                WARN,
+                f"{path.name}-wal is {wal // 2**20} MB beside a store of "
+                f"{_file_size(path) // 2**20} MB: most likely a program holds "
+                "the store open in a read, so that nothing written since can move "
+                "into the store file and the -wal file goes on growing",
+                f"find it with `lsof {path}` (a database browser, a script) and "
+                "close it, then run `bettermemory down`; delete neither file",
             )
         )
     store_check = _from_findings(

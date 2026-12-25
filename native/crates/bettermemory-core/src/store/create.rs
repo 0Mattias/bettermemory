@@ -910,7 +910,7 @@ pub fn sweep_temps(dir: &Path) -> usize {
 /// `store_schema.orphans_beside`: the saved orphans beside the store file,
 /// `memory.sqlite.orphaned-*.sqlite` regular files, oldest first
 /// (`orphan_order`); none when the directory cannot be listed.
-fn orphans_beside(file: &Path) -> Vec<PyStr> {
+pub(crate) fn orphans_beside(file: &Path) -> Vec<PyStr> {
     let dir = parent_of(file);
     let Ok(entries) = fs::read_dir(&dir) else {
         return Vec::new();

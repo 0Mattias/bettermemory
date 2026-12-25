@@ -184,6 +184,9 @@ pub struct Capture {
     pub manifest: Option<Manifest>,
     pub hostname: Option<PyStr>,
     pub alias_keys: Vec<PyStr>,
+    /// `other_keys`: the keys of the remotes beside the main one. In the
+    /// token only where there are any.
+    pub other_keys: Vec<PyStr>,
     /// `main_tree`: a linked worktree's common directory is the `.git` of
     /// a main working tree that is the folder holding it (ENG-441). In the
     /// token only where it is.
@@ -229,6 +232,7 @@ impl Capture {
             manifest: None,
             hostname: None,
             alias_keys: Vec::new(),
+            other_keys: Vec::new(),
             main_tree: false,
             kept_apart: false,
             tree_recorded: false,
@@ -335,6 +339,9 @@ impl Capture {
         if self.main_tree {
             items.push(entry("main_tree", PyValue::Bool(true)));
         }
+        if !self.other_keys.is_empty() {
+            items.push(entry("others", strs(&self.other_keys)));
+        }
         PyValue::Dict(items)
     }
 
@@ -440,6 +447,10 @@ fn read(raw: &PyValue) -> R<Capture> {
         .iter()
         .map(text)
         .collect::<R<Vec<_>>>()?;
+    let other_keys = bounded(get("others"), REMOTES_MAX)?
+        .iter()
+        .map(text)
+        .collect::<R<Vec<_>>>()?;
     let shallow = truth(get("shallow"));
     let token = opt_text(get("token"))?;
     let token_written = opt_text(get("token_written"))?;
@@ -539,6 +550,7 @@ fn read(raw: &PyValue) -> R<Capture> {
         manifest,
         hostname,
         alias_keys,
+        other_keys,
         main_tree: matches!(get("main_tree"), Some(PyValue::Bool(true))),
         kept_apart: false,
         tree_recorded: false,

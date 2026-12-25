@@ -46,7 +46,22 @@ in its scope until the user changes it, and this write reads as breaking or repl
 rule the user changed in this conversation, re-send this same call with review.said, the user's \
 words as they typed them, and review.relation={\"<that rule's id>\": \"update\"}, and it takes \
 that rule's place. For a rule about something else, answer \"unrelated\" there, and it stays. \
+If the code differs from a rule that still stands, say both, answer \"extends\", and tell the user. \
 Otherwise rewrite the body to comply with it.";
+
+/// `write_settle._MORE_ONLY_HINT`: how that refusal opens where each rule
+/// says more than the write contradicts, so naming it as updated in
+/// `review.relation` would only be refused again.
+pub const MORE_ONLY_HINT: &str = "Not written. Each rule under `standing` directs work in its \
+scope until the user changes it, and this write reads as breaking or replacing it. For a rule \
+about something else, answer review.relation={\"<that rule's id>\": \"unrelated\"}, and it stays. \
+Otherwise rewrite the body to comply with it.";
+
+/// `write_settle.MORE_HINT`: what the refusal adds for such a rule.
+pub const MORE_HINT: &str = "A rule marked `more` says other things too, so this does not take \
+its place: once the user has changed the one thing, change it in the rule, with memory_update on \
+its id, its whole text with that one thing changed, and said. Only a rule named in `supersedes` \
+is replaced whole.";
 
 /// `write_settle.STANDING_WRITE_HINT`: the refusal of a rule that would
 /// take stored memories out of force without the user's words (rule S).
@@ -338,7 +353,9 @@ pub fn review_refusal<D: GuardDeps + ?Sized>(
 }
 
 /// The refused_standing reply: the rules' lines, `standing_write` on a
-/// rule S refusal, and one paragraph of hint.
+/// rule S refusal, and one paragraph of hint, which names only the ways on
+/// that lead on (`write_settle.refusal_hint` but for the write's own key and
+/// `supersedes`).
 pub fn standing_reply(lines: &[PyValue], standing_write: bool) -> PyValue {
     let mut items = vec![
         ("status", text(ACTION_STANDING)),
@@ -348,7 +365,18 @@ pub fn standing_reply(lines: &[PyValue], standing_write: bool) -> PyValue {
         items.push(("standing_write", PyValue::Bool(true)));
         items.push(("hint", text(STANDING_WRITE_HINT)));
     } else {
-        items.push(("hint", text(STANDING_CONFLICT_HINT)));
+        let more = lines.iter().filter(|l| l.get("more").is_some()).count();
+        let first = if more > 0 && more == lines.len() {
+            MORE_ONLY_HINT
+        } else {
+            STANDING_CONFLICT_HINT
+        };
+        let hint = if more == 0 {
+            text(first)
+        } else {
+            text(&format!("{first} {MORE_HINT}"))
+        };
+        items.push(("hint", hint));
     }
     reply(items)
 }

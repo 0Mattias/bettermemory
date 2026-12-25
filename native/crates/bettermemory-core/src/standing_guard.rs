@@ -27,8 +27,10 @@ call with said=<the user's words as they typed them>; otherwise leave those link
 pub fn unseen(name: &[u32]) -> PyStr {
     let mut m = name.to_vec();
     m.extend(cps(
-        " is not in any prompt the hook saw in this checkout (the last twenty, word for word, \
-whitespace and case folded, eight characters or more): quote the user's words as they typed them.",
+        " is not in any prompt the hook saw in this checkout (each session's last twenty since \
+the daemon started, word for word, whitespace and case folded, eight characters or more): quote \
+the user's words as they typed them, or, when they are from before that, ask the user to say it \
+again.",
     ));
     m
 }
@@ -46,7 +48,7 @@ pub trait GuardDeps {
     /// `caller_anchoring(store, config)`'s caller, with its
     /// `resolution.checkout`.
     fn caller(&mut self) -> Result<(Option<PyStr>, Self::Caller), Self::Error>;
-    /// `standing.refusal_rows(store, ids, Admission.of(REVIEW_STRATA, caller))`.
+    /// `standing.refusal_rows(store, ids, Admission.of(SEARCH_AUTO_SCOPE, caller))`.
     fn refusal_rows(&mut self, ids: &[PyStr], caller: &Self::Caller) -> PyValue;
     /// `caller.model.same_repository(checkout)`
     /// ([`crate::membership::Membership::same_repository`]): `checkout`

@@ -66,7 +66,7 @@ from weakref import WeakKeyDictionary
 
 from bettermemory import _git, git_read_budget as grb
 
-from ._common import jsonl
+from ._common import git_answered_by, jsonl
 
 
 def _f(x: Any) -> Any:
@@ -275,7 +275,7 @@ class _Run:
         answer: Any
         caught: BaseException | None = None
         with (
-            mock.patch("subprocess.run", run),
+            git_answered_by(run),
             mock.patch("os.path.isdir", is_dir),
         ):
             try:

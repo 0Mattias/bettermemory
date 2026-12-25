@@ -17,9 +17,13 @@ would then leave the session with no search either.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
+from contextvars import ContextVar
 from typing import Any
 
+#: Where a tool's body puts a note for the end of its reply's text, beside
+#: the structured result, while the server that writes it runs the call.
+NOTES: ContextVar[Callable[[str], None] | None] = ContextVar("notes", default=None)
 
 #: The tools that refuse a call with a name they do not have.
 REFUSE_UNKNOWN = frozenset({"memory_write", "memory_update", "memory_remove"})
@@ -77,4 +81,4 @@ def refuse_unused(
         raise ValueError(_refusal(f"{tool}(action={action!r})", unused, takes))
 
 
-__all__ = ["REFUSE_UNKNOWN", "refuse_unused", "unknown_arguments"]
+__all__ = ["NOTES", "REFUSE_UNKNOWN", "refuse_unused", "unknown_arguments"]

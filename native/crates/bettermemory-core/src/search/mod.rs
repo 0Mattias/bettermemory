@@ -160,11 +160,20 @@ pub struct Legs {
 }
 
 /// `search_steps._query_tokens(query, allow_empty_query)`: the query's
-/// tokens less stopwords, or all of them (and the fallback flag) when that
+/// tokens less stopwords and the everyday words of
+/// [`lexicon::QUERY_FILLER`], or all of them (and the fallback flag) when that
 /// leaves none of a non-empty list and the query may not be empty.
 pub fn query_tokens(query: &[u32], allow_empty_query: bool) -> (Vec<String>, bool) {
+    lane_tokens(query, allow_empty_query, false)
+}
+
+/// The same with its `keep_filler`, which the rescue-expansion lane sets.
+fn lane_tokens(query: &[u32], allow_empty_query: bool, keep_filler: bool) -> (Vec<String>, bool) {
     let raw = lexicon::tokenize(query);
-    let tokens = lexicon::strip_stopwords(&raw);
+    let mut tokens = lexicon::strip_stopwords(&raw);
+    if !keep_filler {
+        tokens = lexicon::without_filler(tokens, &raw);
+    }
     if tokens.is_empty() && !raw.is_empty() && !allow_empty_query {
         return (raw, true);
     }
@@ -443,7 +452,8 @@ impl Corpus {
         if !now.is_valid() || opts.half_life_days.is_nan() {
             return Err(SearchError::InvalidInput);
         }
-        let (query_tokens, stopword_fallback) = query_tokens(query, opts.allow_empty_query);
+        let (query_tokens, stopword_fallback) =
+            lane_tokens(query, opts.allow_empty_query, opts.rescue_expansion);
         if query_tokens.is_empty() && !opts.allow_empty_query {
             return Ok(Vec::new());
         }

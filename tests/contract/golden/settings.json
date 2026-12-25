@@ -2240,17 +2240,32 @@
      "warned": false
     },
     {
-     "check": [],
+     "check": [
+      [
+       "warning",
+       "relative_directory"
+      ]
+     ],
      "value": "on",
      "warned": false
     },
     {
-     "check": [],
+     "check": [
+      [
+       "warning",
+       "relative_directory"
+      ]
+     ],
      "value": " Off ",
      "warned": false
     },
     {
-     "check": [],
+     "check": [
+      [
+       "warning",
+       "relative_directory"
+      ]
+     ],
      "value": "ture",
      "warned": false
     },
@@ -2300,17 +2315,32 @@
      "warned": false
     },
     {
-     "check": [],
+     "check": [
+      [
+       "warning",
+       "relative_directory"
+      ]
+     ],
      "value": "42",
      "warned": false
     },
     {
-     "check": [],
+     "check": [
+      [
+       "warning",
+       "relative_directory"
+      ]
+     ],
      "value": "x",
      "warned": false
     },
     {
-     "check": [],
+     "check": [
+      [
+       "warning",
+       "relative_directory"
+      ]
+     ],
      "value": "Everywhere",
      "warned": false
     },

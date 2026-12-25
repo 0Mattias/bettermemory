@@ -73,7 +73,8 @@ Round 1 (its section 6 (c)) rejected an id file in `.git`. The token is that fil
 | H | holds witness commits of the project | one batch over every project's bounded set |
 | Hf | holds commits with a witness's fingerprint (a rewritten history) | no witness commit is held |
 | Hb | holds the file contents of witness commits: at least 2 blobs and half of one witness's sample | a remote names the project and history did not speak; never with a file alone (a template's product holds the template's files, E22 e) |
-| R | names a remote key of the project (every remote, not only origin; a `file://` or path remote names the views seen there) | always |
+| R | names a remote key of the project (every remote, not only origin; a `file://` or path remote names the views seen there) | but for a project that holds what 8.x left at another address (A), whose fork has its commits as well: there it adds nothing to another witness |
+| A | is at the main address (`origin`'s) of a project that 8.x left: every checkout of it is a folder the migration found gone (section 8.6) | alone, as 8.x joined them; a fork's `upstream` is no main address, and is R |
 | D | names a remote the user declared for the project when answering a remote-only question in a shallow clone | the caller is shallow |
 | F | carries a project file whose id is bound to the project | always; with R alone counts as two only where history cannot speak (unborn, shallow) |
 | T | carries the checkout token of one of the project's checkouts | with another witness; alone only when caller and project are both commit-less (section 2.1) and no live checkout carries it; dropped when history disagrees, and the checkout then gets a token of its own (E21 g) |
@@ -106,7 +107,7 @@ The first rung that answers decides (`Registry._resolve`).
 5. **A contradiction, one witness, or content alone**: ASK ONCE (section 3.4).
 6. **No witness**: NEW, line L2.
 
-Every sighting adds its HEAD as a witness, its remotes and its root file. A provisional project re-tallies when its evidence signature changes (HEAD, remotes, file, token, shallow) and merges by itself when two witnesses now agree (`proposal_answered` by evidence; E32 b).
+Every sighting adds its HEAD as a witness, its remotes and its root file. A provisional project re-tallies when its evidence signature changes (HEAD, remotes, file, token, shallow), or a project its question names learns its HEAD, a remote or its file, and merges by itself when two witnesses now agree (`proposal_answered` by evidence; E32 b).
 
 ### 3.3 Contradictions
 
@@ -117,7 +118,7 @@ Every sighting adds its HEAD as a witness, its remotes and its root file. A prov
 
 ### 3.4 Proposals
 
-A proposal is opened once per checkout and question and named in every session's first output there until answered; `bettermemory project pending` lists all of them. A first-sight proposal re-tallies when the checkout's evidence changes, so a commit, a fetch or a committed project file answers it by evidence, on every machine whose checkout sees it. Answering `join` to a question that rested on the remote alone in a shallow clone declares that remote the project's for shallow clones (witness D), so a CI fleet is asked once per store (E32 e, f). The exact lines are in section 5.4 (L1 to L10).
+A proposal is opened once per checkout and question and named in every session's first output there until answered; `bettermemory project pending` lists all of them. A first-sight proposal re-tallies when the checkout's evidence changes, or a project it names learns of it, so a commit, a fetch or a committed project file answers it by evidence, on every machine whose checkout sees it. Answering `join` to a question that rested on the remote alone in a shallow clone declares that remote the project's for shallow clones (witness D), so a CI fleet is asked once per store (E32 e, f). The exact lines are in section 5.4 (L1 to L10).
 
 ### 3.5 One membership function
 
@@ -128,6 +129,8 @@ A proposal is opened once per checkout and question and named in every session's
 | session brief, prompt recall, review strata | same_project | nothing |
 | search auto-scope, the hook's pool prefilter, links | same_project, sub_project, global | global |
 | search with auto_scope off (an explicit request) | every project except other_tenant | global, other_project |
+
+The brief's rules are read more widely since ENG-408: the ones written outside any project whose scopes name no other project are shown in every project, and are all that a session outside any project is shown.
 
 `unknown` is admitted nothing, with a row. Copies, clones, worktrees, containers and other machines of one project share its memories (D1).
 
@@ -182,7 +185,7 @@ Every line the closed cases print, as the prototype prints them (`<...>` filled 
 - **L3 file contradiction**: `bettermemory: <root> is project "<name>" (<id>) but its project file names "<name>" (<id>). Keep: bettermemory project init --rebind; move this checkout: bettermemory project join <id>`
 - **L4 joined by evidence**: `bettermemory: <root> is project "<name>" (<id>) (<witness words>); what was written here joined it`
 - **L5 remote diverged**: `bettermemory: <root> now names <new key>, while project "<name>" (<id>) elsewhere still names <old key>. Still the same project: bettermemory project join <id>; a project of its own: bettermemory project new`
-- **L6 legacy** (the migration): `bettermemory: the records of <name> (<n> memories, <m> episodes; its folder <path> is gone) may belong to project "<name>" here: this repository holds <k> of their <n> recorded commits. Same project: bettermemory project join <id>; ...`
+- **L6 legacy** (the migration): `bettermemory: the records of <name> (<n> memories, <m> episodes; its folder <path> is gone) may belong to project "<name>" here: this repository holds <k> of their <n> recorded commits. Same project: bettermemory project join <id>; ...`; where only the address is shared: `bettermemory: <n> memories and <m> episodes of <name> are kept apart from project "<name>" here, and no search here shows them: their folder <path> is gone, and their address, <key>, is or was one of this repository's remotes. Bring them over ...`
 - **L7 sub-project contradiction**: `bettermemory: <file> names "<name>" (<id>), which is not part of "<repo project>"; treated as "<parent>" until you decide. That folder is "<name>" (<id>): bettermemory project join <id>; a part of "<parent>" with an id of its own: bettermemory project init --new (in that folder)`
 - **L8 nothing readable**: `bettermemory: cannot tell what <cwd> is (<detail>); nothing from any project is shown here`
 - **L9 deferred**: `bettermemory: <root>: <file> is not on this disk yet (evicted by the file provider); it was asked for; this prompt shows nothing from any project and the next one decides`
@@ -296,6 +299,7 @@ Witness codes as in section 2.2; lines L1 to L10 as in section 5.4. Every ASK ON
 | X4 | a note written in a client's folder outside any repository | workspace file | F | that client's repositories only, never global | E34 f |
 | X5 | a monorepo with nested project files | file ids | F chain | SILENT; a package gets its own and the root's, never a sibling's | E35 a to c |
 | X6 | a nested file whose id belongs to another repository | a binding elsewhere | contradiction | ASK ONCE, L7; `project join` or `project init --new` | E35 e to g |
+| X6a | a package copied inside its repository with its nested file | the part's folder, whose file has the id still | contradiction | ASK ONCE, L7; `project init --new` in the copy, or `project join`, which holds for the two folders in every clone and worktree | |
 | X7 | a policy against writes into repositories | no token | A2, C, H, R, F | as the rows above, the line saying skipped:policy | E15 f, g, E17, E20 d, E33 |
 | X8 | read-only checkouts; NFS (no birth time; exports read-only or another account's) | object, token, stamps | O with T or A2; H+R | SILENT; no token where it cannot be written | E20 a to c, E15; NFS argued, CI leg |
 | X9 | SMB (renumbered objects, no hard links) | path, commits, token | B+H+T | SILENT, re-keyed; the token by exclusive create | E11 c; SMB argued, CI leg |
@@ -336,7 +340,7 @@ As in round 1 (its section 8.4): episodes are homed to checkouts, the handoff se
 
 ### 8.6 Migration
 
-Runs once when the upgraded daemon or CLI first opens the store, and on demand as `bettermemory membership migrate --dry-run`, which prints E17's report. Idempotent, logged (`membership_migrated` with its counts), zero manual steps, and it writes no token and no file into any repository (the probe reads; tokens are written at each checkout's next sighting, in the caller's namespace). The steps are round 1's (its section 8.6): live roots become checkouts, but a live repository takes only the records it can have written, by their remote, the commits they recorded and the age of its git directory (one older than every record that names another remote was renamed since), and those other repositories wrote before it stood at that path are placed as a gone root's are, each repository's apart, their checkouts' views beneath the live one's (9.0.0rc20); a gone root becomes a prior view of a live checkout when the log shows its records re-homed there, else a checkout of the one project holding its records' verified heads, else of the one holding its cited commits under the same folder name, else of the one carrying its remote, where no other live project holds a commit of it (a commit nobody holds says nothing: a branch squashed on merge and deleted takes its own along; 9.0.0rc20); the rest are projects with no live checkout. New in round 2: each of those whose recorded commits a live checkout partly holds becomes a durable `legacy` proposal in that checkout (L6), so the question is asked where the answer can be given; a folder of theirs that returns is a first sight like any other and joins their project by its own evidence.
+Runs once when the upgraded daemon or CLI first opens the store, and on demand as `bettermemory membership migrate --dry-run`, which prints E17's report. Idempotent, logged (`membership_migrated` with its counts), zero manual steps, and it writes no token and no file into any repository (the probe reads; tokens are written at each checkout's next sighting, in the caller's namespace). The steps are round 1's (its section 8.6): live roots become checkouts, but a live repository takes only the records it can have written, by their remote, the commits they recorded and the age of its git directory (one older than every record that names another remote was renamed since), and those other repositories wrote before it stood at that path are placed as a gone root's are, each repository's apart, their checkouts' views beneath the live one's (9.0.0rc20); a gone root becomes a prior view of a live checkout when the log shows its records re-homed there, else a checkout of the one project holding its records' verified heads, else of the one holding its cited commits under the same folder name, else of the one at its address, that of the main remote alone as 8.x read it (9.0.0; before, any remote, and a fork then had the original's memories by its `upstream`), where no other live project at that address holds a commit of it (a commit nobody holds says nothing: a branch squashed on merge and deleted takes its own along; 9.0.0rc20); the rest are projects with no live checkout, the folders of one address one project. New in round 2: each of those whose recorded commits a live checkout partly holds, or whose address one names as another remote, becomes a durable `legacy` proposal in that checkout, and one in each project that names the address (L6), so the question is asked where the answer can be given; a folder of theirs that returns is a first sight like any other and joins their project by its own evidence, or by its main address alone (A).
 
 A dry run on a copy of the owner's store (E17) rewrote no memory or episode row, homed every memory and episode, and wrote no token into any repository.
 
@@ -361,7 +365,7 @@ A dry run on a copy of the owner's store (E17) rewrote no memory or episode row,
 
 Membership is a delivery policy, not the boundary around the store: any process running as the owner reads the store and the daemon's token. The threat is inadvertent or induced delivery: a repository that arrives (a download, a clone, an archive, an agent's creation) receiving another project's memories, writing into another project, or claiming a project's identity.
 
-- **Receive.** Two independent witnesses or a declaration. The remote alone, the token alone against a project with commits, a file alone, a file over another project's history: ASK ONCE and nothing delivered (E07, E12 a, E21). A1 is folded: a remote-less repository holding a project's commits has one witness and asks (E12 d).
+- **Receive.** Two independent witnesses or a declaration. The remote alone (but for A: the main address of a project 8.x left with no live folder), the token alone against a project with commits, a file alone, a file over another project's history: ASK ONCE and nothing delivered (E07, E12 a, E21). A1 is folded: a remote-less repository holding a project's commits has one witness and asks (E12 d).
 - **Write into another project.** Writes in a provisional project stay there until answered (E12 a, E21).
 - **Plant identity.** The token is 130 random bits in the git directory; a planted copy is a contradiction while its carrier lives (E21 a3). A committed file names a project only with its history or, where history cannot speak, its remote.
 - **Tenants.** Nothing crosses a boundary (E34 d).

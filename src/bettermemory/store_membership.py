@@ -20,7 +20,7 @@ import sqlite3
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from .log import LogRow, canonical_payload
+from .log import LogRow, canonical_payload, is_forgotten
 from . import store_native
 from .native_text import encoded_json, has_surrogates
 from .store_schema import (
@@ -306,7 +306,8 @@ def membership_log(
 
 def wrote_record(self: Store, record_id: str) -> bool:
     """Whether this store's own log ever put the record `record_id`: a
-    memory, tombstone or episode row naming it, or its home."""
+    memory, tombstone or episode row naming it, or its home. A forget takes
+    the id out of both, so one forgotten here counts too."""
     if (
         self._conn.execute(
             "SELECT 1 FROM homes WHERE record_id = ?", (record_id,)
@@ -323,7 +324,7 @@ def wrote_record(self: Store, record_id: str) -> bool:
             (needle,),
         ).fetchone()
         is not None
-    )
+    ) or is_forgotten(self._conn, record_id)
 
 
 def reissue_membership_store_id(

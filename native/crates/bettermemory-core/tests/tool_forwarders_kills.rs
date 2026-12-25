@@ -93,7 +93,7 @@ fn signature_order() {
     assert_eq!(at("review"), at("verified") + 1);
     let w = WriteArgs::new(s("c"), s("x"));
     assert_eq!(names(w.fields())[..2], ["content", "scopes"]);
-    assert_eq!(names(w.fields()).last(), Some(&"review"));
+    assert_eq!(names(w.fields()).last(), Some(&"everywhere"));
     assert_eq!(WriteArgs::REQUIRED, ["content", "scopes"]);
 }
 
@@ -225,7 +225,6 @@ fn descriptions() {
         assert!(!d.ends_with(' ') && !d.contains("  "), "{d}");
         assert!(all[i + 1..].iter().all(|e| e != d));
     }
-    assert!(DESC_MEMORY_UPDATE
-        .contains("verified=True, alone: you checked it and it still holds. `links`"));
+    assert!(DESC_MEMORY_UPDATE.contains("verified=True, alone: checked, still holds. `links`"));
     assert!(DESC_MEMORY_SEARCH.starts_with("Rank stored memories for `query`. "));
 }

@@ -34,6 +34,9 @@ pub struct Remotes {
     pub files: Files,
     pub named: Vec<Vec<u8>>,
     pub declined: Option<Vec<u8>>,
+    /// The URLs, as written, of the repository's main remote
+    /// ([`main_urls`]).
+    pub main: Vec<PyStr>,
 }
 
 /// `RemoteKeys`.
@@ -44,6 +47,7 @@ pub struct RemoteKeys {
     pub files: Files,
     pub sources: Vec<Vec<u8>>,
     pub declined: Option<Vec<u8>>,
+    pub others: Vec<PyStr>,
 }
 
 /// `_Rewrites` (and, of the same shape, `_spellings`' remotes: each
@@ -147,7 +151,8 @@ pub fn undecided_matters(
 
 /// What `_spellings` answers past its own declines.
 enum Spelled {
-    Out(Vec<Spelling>),
+    /// The spellings, and the main remote's URLs as written.
+    Out(Vec<Spelling>, Vec<PyStr>),
     Declined(Vec<u8>),
 }
 
@@ -278,6 +283,7 @@ fn spellings(
     if let Some(why) = undecided_matters(&plain, &best, !pending.is_empty(), &rewrites) {
         return declined(&why);
     }
+    let main = main_urls(&remotes);
     Ok(Spelled::Out(
         best.into_iter()
             .map(|(url, rule)| match rule {
@@ -288,7 +294,27 @@ fn spellings(
                 }
             })
             .collect(),
+        main,
     ))
+}
+
+/// `_main_urls` of the remotes with a URL of the repository's own: the URLs
+/// of ``origin``, or where there is none of the first by name.
+fn main_urls(remotes: &Rewrites) -> Vec<PyStr> {
+    let own = |found: &[(Vec<u8>, bool)]| -> Vec<PyStr> {
+        found
+            .iter()
+            .filter(|(url, mine)| *mine && !url.is_empty())
+            .map(|(url, _)| url_text(url))
+            .collect()
+    };
+    remotes
+        .iter()
+        .map(|(name, found)| (name, own(found)))
+        .filter(|(_, urls)| !urls.is_empty())
+        .min_by_key(|(name, _)| (name.as_slice() != b"origin", name.as_slice()))
+        .map(|(_, urls)| urls)
+        .unwrap_or_default()
 }
 
 /// `_rewrites(common_dir, git_dir)`.
@@ -337,6 +363,7 @@ fn spelled<F: Fs>(
                 files,
                 named,
                 declined: Some(why),
+                main: Vec::new(),
             })
         }
         Outcome::NoRemotes => {
@@ -345,6 +372,7 @@ fn spelled<F: Fs>(
                 files,
                 named,
                 declined: None,
+                main: Vec::new(),
             })
         }
         Outcome::Reads {
@@ -362,15 +390,16 @@ fn spelled<F: Fs>(
     let spelled = spellings(&reads, &legacy, inputs, consulted, |name, against| {
         legacy_remote(fs, flavour, common_dir, name, &mut files, against)
     })?;
-    let (spellings, declined) = match spelled {
-        Spelled::Out(out) => (out, None),
-        Spelled::Declined(why) => (Vec::new(), Some(why)),
+    let (spellings, main, declined) = match spelled {
+        Spelled::Out(out, main) => (out, main, None),
+        Spelled::Declined(why) => (Vec::new(), Vec::new(), Some(why)),
     };
     Ok(Remotes {
         spellings,
         files,
         named,
         declined,
+        main,
     })
 }
 
@@ -393,6 +422,7 @@ pub fn read_remotes(found: Remotes, key: &dyn Fn(&[u32]) -> Option<PyStr>) -> Re
     let mut keys: Vec<PyStr> = Vec::new();
     let mut fetched: HashSet<PyStr> = HashSet::new();
     let mut aliased: Vec<PyStr> = Vec::new();
+    let mut main: HashSet<PyStr> = HashSet::new();
     for (url, rewritten, machine) in &found.spellings {
         let written = some(key(url));
         let as_fetched = match rewritten {
@@ -401,6 +431,9 @@ pub fn read_remotes(found: Remotes, key: &dyn Fn(&[u32]) -> Option<PyStr>) -> Re
         };
         keys.extend(written.iter().chain(as_fetched.iter()).cloned());
         fetched.extend(as_fetched.iter().cloned());
+        if found.main.contains(url) {
+            main.extend(written.iter().chain(as_fetched.iter()).cloned());
+        }
         if let (Some(w), Some(f)) = (&written, &as_fetched) {
             if *machine && f != w {
                 aliased.push(w.clone());
@@ -418,6 +451,11 @@ pub fn read_remotes(found: Remotes, key: &dyn Fn(&[u32]) -> Option<PyStr>) -> Re
     aliases.sort();
     aliases.dedup();
     RemoteKeys {
+        others: keys
+            .iter()
+            .filter(|k| !main.contains(*k))
+            .cloned()
+            .collect(),
         keys,
         aliases,
         files: found.files,

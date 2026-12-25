@@ -96,6 +96,15 @@ impl Raised {
         }
     }
 
+    /// `_paths.PathRefusedError`, a ValueError: a configured path no store is
+    /// opened on.
+    pub(crate) fn path_refused(message: impl Into<String>) -> Raised {
+        Raised {
+            class: PATH_REFUSED,
+            message: message.into(),
+        }
+    }
+
     /// An `OSError` subclass: `str()` is `[Errno N] strerror: 'path'`.
     pub fn os(err: &OsFailure, path: &str) -> Raised {
         Raised {
@@ -109,16 +118,28 @@ impl Raised {
         }
     }
 
+    /// Caught by `except ValueError`, of the two classes the config's own
+    /// checks raise.
+    pub(crate) fn is_value(&self) -> bool {
+        self.class == "ValueError" || self.class == PATH_REFUSED
+    }
+
     /// Caught by `except (ValueError, OSError)`.
     pub fn is_value_or_os(&self) -> bool {
         value_or_os(self.class)
     }
 }
 
+const PATH_REFUSED: &str = "PathRefusedError";
+
 pub(crate) fn value_or_os(class: &str) -> bool {
     matches!(
         class,
-        "ValueError" | "UnicodeEncodeError" | "UnicodeDecodeError" | "TOMLDecodeError"
+        "ValueError"
+            | PATH_REFUSED
+            | "UnicodeEncodeError"
+            | "UnicodeDecodeError"
+            | "TOMLDecodeError"
     ) || OS_CLASSES.contains(&class)
 }
 const OS_CLASSES: [&str; 9] = [
@@ -1015,6 +1036,55 @@ fn coerce_optional_str(
     }
 }
 
+/// `_paths.names_a_variable`: a configured path that begins with
+/// `$HOME`, `${HOME}` or `%USERPROFILE%`, which nothing expands.
+fn names_a_variable(path: &str) -> bool {
+    path.starts_with('$')
+        || path
+            .strip_prefix('%')
+            .is_some_and(|rest| rest.contains('%'))
+}
+
+/// `_paths.KEPT_THERE`: where the memories saved under such a path are.
+const KEPT_THERE: &str = "an earlier version made a folder of this very name in each folder a \
+                          session ran in, and what it saved is still there: move the one to keep \
+                          to the path you write";
+
+/// `_paths.refuse_a_variable`: the PathRefusedError for a path variable's value
+/// that [`names_a_variable`].
+fn refuse_a_variable(source: &str, path: &str) -> Result<(), Raised> {
+    if names_a_variable(path) {
+        return Err(Raised::path_refused(format!(
+            "{source} is set to {path}, and nothing expands a variable there: write the whole \
+             path, or one that begins with ~ ({KEPT_THERE})"
+        )));
+    }
+    Ok(())
+}
+
+/// `_coerce_store_directory`: `[storage] directory`, refused where it
+/// [`names_a_variable`].
+fn coerce_store_directory(
+    value: Option<&Value>,
+    label: &str,
+    path: Option<&[u32]>,
+) -> Result<Option<String>, ConfigError> {
+    let directory = coerce_optional_str(value, label, path)?;
+    match (value, &directory) {
+        (Some(v), Some(d)) if names_a_variable(d) => {
+            let expected = format!(
+                "a whole path, or one that begins with ~ (nothing expands a variable here; \
+                 {KEPT_THERE})"
+            );
+            Err(ConfigError {
+                class: PATH_REFUSED,
+                ..malformed(label, v, path, &expected)?
+            })
+        }
+        _ => Ok(directory),
+    }
+}
+
 fn coerce_switch(
     value: Option<&Value>,
     default: bool,
@@ -1243,7 +1313,7 @@ pub(crate) fn evaluate(
     let mut values: Vec<Setting> = Vec::new();
     let storage = section("storage");
     values.push(
-        match coerce_optional_str(storage.get("directory"), "[storage] directory", path)? {
+        match coerce_store_directory(storage.get("directory"), "[storage] directory", path)? {
             Some(s) => Setting::Str(s),
             None => Setting::None,
         },
@@ -1612,8 +1682,34 @@ pub(crate) fn user_bytes(raw: &[u8], path: &[u32]) -> Result<Table, ConfigError>
     parsed(&text, path, "malformed config in ")
 }
 
+/// What follows the path in the message of `dangling_link`.
+pub(crate) const DANGLING_LINK: &str =
+    " is a symlink to a file that does not exist; bettermemory will not start on the defaults in \
+     place of the settings it holds. Restore its target, or remove the link.";
+
+/// What `config.load_config` raises for a config.toml that is a symlink to
+/// a file that does not exist: the settings are kept elsewhere, so neither
+/// the defaults nor the first-run write may stand in for them.
+pub(crate) fn dangling_link(fs: &dyn Fs, path: &str) -> Option<Raised> {
+    // `Path.exists` is false for a link to nothing and for one in a loop.
+    let gone = match fs.read(path) {
+        Ok(_) => false,
+        Err(None) => true,
+        Err(Some(failure)) => create::ignored_code(failure.errno),
+    };
+    if !gone || !fs.is_symlink(path) {
+        return None;
+    }
+    Some(Raised::path_refused(format!(
+        "config {path}{DANGLING_LINK}"
+    )))
+}
+
 /// `config.load_config(path, create=False)`.
 pub fn load_config(world: &World, path: &str, ctx: &mut Ctx) -> Result<Config, Raised> {
+    if let Some(raised) = dangling_link(world.fs, path) {
+        return Err(raised);
+    }
     let data = match read_config_file(world.fs, path) {
         Ok(data) => data,
         Err(FileError::NotFound) => Table::new(),

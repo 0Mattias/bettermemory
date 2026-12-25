@@ -489,11 +489,15 @@ def _cases() -> list[dict[str, Any]]:
         ),
         _rcd([CTRL], {}, u=11),
         _rcd([GATE, ROOTED], {"count": 5}),
-        _rcd([L30, P, ABS], {"pairs": [_pairs(A, B, C)], "stream": ALL}, top="/w"),
+        _rcd(
+            [L30, P, ABS],
+            {"pairs": [_pairs(B), _pairs(A, B, C)], "stream": ALL},
+            top="/w",
+        ),
         _rcd(
             [L30, P],
             {
-                "pairs": [_pairs(A, B)],
+                "pairs": [_pairs(B), _pairs(A, B)],
                 "stream": None,
                 "split": [LIT, [B], ["p.txt"], []],
             },

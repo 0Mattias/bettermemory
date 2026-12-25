@@ -12,7 +12,7 @@
 //! board and the machine `_live_set` probes through, and the file system
 //! `_remote_keys` resolves a local key on.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::helpers::basename;
 use super::leaves::{
@@ -20,8 +20,8 @@ use super::leaves::{
     Record,
 };
 use super::probe::{MigrationMachine, ProbeBoard};
-use super::run::Run;
-use super::{LIVE, RULE_PREFIX};
+use super::run::{Away, Run};
+use super::{APART, LIVE, RULE_PREFIX};
 use crate::capture::paths::norm;
 use crate::fsdata::realpath::Unresolved;
 use crate::fsdata::{Flavour, Fs};
@@ -29,7 +29,7 @@ use crate::membership::reads::full_sha;
 use crate::membership::{Error, MembershipStore, Result2};
 use crate::membership_lines::Raised;
 use crate::membership_records::legacy_asks;
-use crate::membership_records::records::PRIMARY;
+use crate::membership_records::records::{PRIMARY, UNRESOLVED};
 use crate::pyvalue::{py_str_limited, PyStr, PyValue};
 use crate::session::OrderedMap;
 use crate::unicode::cps;
@@ -78,6 +78,11 @@ fn dict(pairs: Vec<(&str, PyValue)>) -> PyValue {
 
 fn is(value: &[u32], word: &str) -> bool {
     value.iter().copied().eq(word.chars().map(u32::from))
+}
+
+/// `_id_order`: an id's order, by length first.
+fn id_order(id: &[u32]) -> (usize, &[u32]) {
+    (id.len(), id)
 }
 
 /// `_remote_keys(recs, root)` over the machine's file system.
@@ -193,8 +198,9 @@ impl<S: MembershipStore> Run<S> {
 
     /// `_placed(root, recs, state, beneath=beneath)`: the decision of a root
     /// that no earlier decision, view or move places: lineage, citation under
-    /// the same name or a remote, else a project minted for it, with the
-    /// legacy checkout every one of these ends in.
+    /// the same name or the address of the repository, its main remote's
+    /// alone, else the project left at that address or one minted for it,
+    /// with the legacy checkout every one of these ends in.
     #[allow(clippy::too_many_lines)]
     pub(super) fn placed<F: Fs + ?Sized>(
         &mut self,
@@ -215,6 +221,16 @@ impl<S: MembershipStore> Run<S> {
         let (strong, weak) = commit_sets(recs);
         let keys = keys_of(at, recs, root)?;
         let remotes = self.remotes()?;
+        let mut mains: BTreeMap<PyStr, BTreeSet<PyStr>> = BTreeMap::new();
+        for x in &live {
+            let project = self.live_project(x)?;
+            mains
+                .entry(project)
+                .or_default()
+                .extend(x.main.iter().cloned());
+        }
+        let at_address =
+            |p: &PyStr| -> bool { mains.get(p).is_some_and(|ks| !ks.is_disjoint(&keys)) };
         let by_strong = self.holders(&live, &strong)?;
         let by_weak = self.holders(&live, &weak)?;
         let compatible = |found: &Holders| -> Vec<PyStr> {
@@ -222,9 +238,8 @@ impl<S: MembershipStore> Run<S> {
                 .keys()
                 .filter(|p| {
                     keys.is_empty()
-                        || remotes
-                            .get(p)
-                            .is_none_or(|ks| ks.is_empty() || !ks.is_disjoint(&keys))
+                        || remotes.get(p).is_none_or(BTreeSet::is_empty)
+                        || at_address(p)
                 })
                 .cloned()
                 .collect();
@@ -246,25 +261,25 @@ impl<S: MembershipStore> Run<S> {
             (chosen, rule) = (Some(comp_s[0].clone()), cps("lineage"));
         } else if comp_s.is_empty() && comp_w.len() == 1 && same_name.contains(&comp_w[0]) {
             (chosen, rule) = (Some(comp_w[0].clone()), cps("lineage_cited+same_name"));
-        } else if by_strong.is_empty() && !keys.is_empty() {
+        } else if comp_s.is_empty() && !keys.is_empty() {
             // The recorded commits no live repository holds say nothing
-            // against its remote: a branch squashed on merge and deleted
+            // against its address: a branch squashed on merge and deleted
             // takes its own with it, and the worktree's records name them.
-            let mut projects = BTreeSet::new();
-            for x in &live {
-                projects.insert(self.live_project(x)?);
+            // Nor do those a fork holds.
+            let mut carriers: Vec<PyStr> =
+                mains.keys().filter(|p| at_address(p)).cloned().collect();
+            if carriers.is_empty() {
+                carriers = self.away_at(&live, &keys)?;
             }
-            let carriers: Vec<&PyStr> = projects
-                .iter()
-                .filter(|p| remotes.get(p).is_some_and(|ks| !ks.is_disjoint(&keys)))
-                .collect();
-            if let [only] = carriers[..] {
-                if by_weak.keys().all(|p| p == only) {
+            if let [only] = &carriers[..] {
+                if comp_w.iter().all(|p| p == only) {
                     (chosen, rule) = (Some(only.clone()), cps("remote"));
                 }
             }
         }
         let mut asks = false;
+        let mut apart = false;
+        let mut near: OrderedMap<PyStr, Vec<PyStr>> = OrderedMap::default();
         let chosen = match chosen {
             Some(p) => p,
             None => {
@@ -273,15 +288,35 @@ impl<S: MembershipStore> Run<S> {
                 } else {
                     "none"
                 });
+                near = self.near(&live, &keys, &remotes)?;
+                // A repository of another address that holds a HEAD they
+                // were checked at, or names their address beside its own, is
+                // told.
+                apart = is(&rule, "none") && !(near.is_empty() && by_strong.is_empty());
                 // Whether the overlap decides anything
                 // (`membership_records.legacy_asks`).
                 asks = legacy_asks(
                     &rule,
                     comp_w.iter().any(|p| same_name.contains(p)),
                     !(comp_s.is_empty() && comp_w.is_empty()),
+                    apart,
                 );
-                let provisional = is(&rule, "ambiguous").then(|| cps("ambiguous_lineage"));
-                let pid = self.mint(&name, "migration_no_live_checkout", provisional)?;
+                let left = if is(&rule, "none") {
+                    self.left(&keys)?
+                } else {
+                    None
+                };
+                let pid = match left {
+                    // 8.x read the folders of one repository as one project.
+                    Some(pid) => {
+                        rule = cps("remote_no_live_checkout");
+                        pid
+                    }
+                    None => {
+                        let provisional = is(&rule, "ambiguous").then(|| cps("ambiguous_lineage"));
+                        self.mint(&name, "migration_no_live_checkout", provisional)?
+                    }
+                };
                 let anywhere = held_anywhere(&by_strong, &by_weak);
                 // A witness row carries a full id only (B19).
                 let source = cps("migration:verified_head");
@@ -290,10 +325,16 @@ impl<S: MembershipStore> Run<S> {
                         self.model.add_witness(&pid, sha, &source, None)?;
                     }
                 }
-                let carried: BTreeSet<&PyStr> = remotes.iter().flat_map(|(_, ks)| ks).collect();
-                for key in keys.iter().filter(|k| !carried.contains(k)) {
+                let carried = remotes.get(&pid);
+                for key in keys
+                    .iter()
+                    .filter(|k| carried.is_none_or(|ks| !ks.contains(*k)))
+                {
                     let row = dict(vec![("project", s(&pid)), ("remote_key", s(key))]);
                     self.put("project_remote", &row)?;
+                }
+                if !is(&rule, "ambiguous") {
+                    self.leave(&pid, &keys);
                 }
                 pid
             }
@@ -301,11 +342,116 @@ impl<S: MembershipStore> Run<S> {
         let kid = self.legacy_checkout(&chosen, root, &rule, &keys, &first, &last, beneath)?;
         let mut d = Decision::new(root.to_vec(), state.to_vec(), chosen, Some(kid), rule);
         d.recorded = (strong.len() + weak.len()) as i64;
-        if is(&d.rule, "none") || is(&d.rule, "ambiguous") {
+        if APART.iter().any(|rule| is(&d.rule, rule)) {
             d.held = held;
         }
-        d.asks = asks;
+        (d.asks, d.near, d.apart) = (asks, near, apart);
         Ok(d)
+    }
+
+    /// `_away()`, read once: the checkouts no probe finds of each project that
+    /// has none live, with the remotes each had.
+    fn read_away(&mut self, live: &[Live<S::Error>]) -> Result2<(), S::Error> {
+        if self.away.is_some() {
+            return Ok(());
+        }
+        let mut here = BTreeSet::new();
+        for x in live {
+            here.insert(self.live_project(x)?);
+        }
+        let mut away = Away::default();
+        for k in self.model.checkouts(None)? {
+            let project = self.canon(&k.project)?;
+            if !k.legacy && !is(&k.kind, UNRESOLVED) && !here.contains(&project) {
+                away.get_or_insert_default(project)
+                    .push((k.id, k.remotes.into_iter().collect()));
+            }
+        }
+        self.away = Some(away);
+        Ok(())
+    }
+
+    /// `_away_at(keys)`: the projects of `_away` at one of the addresses
+    /// `keys`: one of their checkouts names it and no other remote.
+    fn away_at(
+        &mut self,
+        live: &[Live<S::Error>],
+        keys: &BTreeSet<PyStr>,
+    ) -> Result2<Vec<PyStr>, S::Error> {
+        self.read_away(live)?;
+        let away = self.away.as_ref().expect("read above");
+        let mut out: Vec<PyStr> = away
+            .iter()
+            .filter(|(_, ks)| ks.iter().any(|(_, r)| !r.is_empty() && r.is_subset(keys)))
+            .map(|(p, _)| p.clone())
+            .collect();
+        out.sort();
+        Ok(out)
+    }
+
+    /// `_near(keys, remotes)`: the checkouts that name one of `keys`, with
+    /// what they name: the live ones, one whose project named it before and
+    /// one whose folder is away.
+    fn near(
+        &mut self,
+        live: &[Live<S::Error>],
+        keys: &BTreeSet<PyStr>,
+        remotes: &OrderedMap<PyStr, BTreeSet<PyStr>>,
+    ) -> Result2<OrderedMap<PyStr, Vec<PyStr>>, S::Error> {
+        let mut out = OrderedMap::default();
+        if keys.is_empty() {
+            return Ok(out);
+        }
+        let shared = |had: &BTreeSet<PyStr>| keys.intersection(had).cloned().collect::<Vec<_>>();
+        for x in live {
+            let mut named = shared(&x.remotes);
+            if named.is_empty() {
+                let project = self.live_project(x)?;
+                named = remotes.get(&project).map(&shared).unwrap_or_default();
+            }
+            if !named.is_empty() {
+                out.insert(x.checkout.clone(), named);
+            }
+        }
+        self.read_away(live)?;
+        for (_, ks) in self.away.as_ref().expect("read above").iter() {
+            for (k, had) in ks {
+                let named = shared(had);
+                if !named.is_empty() {
+                    out.insert(k.clone(), named);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// `_left(keys)`: the project left at one of `keys`, the one minted first
+    /// of several, an ambiguous one passed over: an earlier run's, read once,
+    /// or this run's (`_leave`).
+    fn left(&mut self, keys: &BTreeSet<PyStr>) -> Result2<Option<PyStr>, S::Error> {
+        if self.left.is_none() {
+            self.left = Some(BTreeMap::new());
+            for (p, named) in self.model.left_addresses(None)? {
+                if self.model.project(&p)?.provisional.is_none() {
+                    self.leave(&p, &named);
+                }
+            }
+        }
+        let left = self.left.as_ref().expect("read above");
+        let at = keys.iter().filter_map(|key| left.get(key));
+        Ok(at.min_by_key(|p| id_order(p)).cloned())
+    }
+
+    /// `_leave(project, keys)`: `project` has no live checkout and is at the
+    /// addresses `keys`.
+    fn leave(&mut self, project: &[u32], keys: &BTreeSet<PyStr>) {
+        let Some(left) = &mut self.left else { return };
+        for key in keys {
+            let at = left.entry(key.clone()).or_insert_with(|| project.to_vec());
+            if id_order(project) < id_order(at) {
+                *at = project.to_vec();
+            }
+        }
     }
 
     /// `holders(commits)`: `{project: {live checkout: the commits it

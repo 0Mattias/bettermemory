@@ -135,7 +135,7 @@ def slow_stop(
     monkeypatch.setattr(_daemon_client, "post", post)
     monkeypatch.setattr(os, "kill", signalled)
     monkeypatch.setattr(
-        _daemon_client, "_stopped", lambda *_a: slow_start[0] >= seen["stops"]
+        _daemon_client, "_stopped", lambda *_a, **_k: slow_start[0] >= seen["stops"]
     )
     monkeypatch.setattr(_daemon_client, "_answering", answering)
     monkeypatch.setattr(_daemon_client, "package_version", lambda: "9.0.0")

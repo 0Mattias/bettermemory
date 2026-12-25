@@ -146,6 +146,7 @@ pub fn location(spec: &PyValue) -> Location {
         remote_keys: g("remote_keys")
             .map_or(BTreeSet::new(), |v| list(v).iter().map(a_str).collect()),
         alias_keys: BTreeSet::new(),
+        other_keys: BTreeSet::new(),
         shallow: false,
         token: t("token"),
         token_written: t("token_written"),

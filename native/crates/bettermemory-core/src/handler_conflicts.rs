@@ -27,7 +27,7 @@ use crate::pyvalue::{list_sort, repr_str, PyError, PyStr, PyValue};
 use crate::recall::choose::SUMMARY_CHARS;
 use crate::recall::render::summarize;
 use crate::recall::words::join_words;
-use crate::records::{is_valid_ulid, Category, LinkType, Memory, MemoryLink};
+use crate::records::{is_valid_ulid, LinkType, Memory, MemoryLink};
 use crate::session::{Effects, SessionState};
 use crate::store::reads::failure_of;
 use crate::store::record_reads::ReadError;
@@ -51,18 +51,18 @@ because it counts the queue rather than judgeable work.";
 /// `_COLLECT_BY_SCANNING`.
 pub const COLLECT_BY_SCANNING: &str = "The rows sit in the queue until a full scan collects \
 them: `bettermemory review conflicts --scan`. A scan collects nothing and reports \
-`gc_deferred=1` instead whenever it cannot prove its snapshot accounted for every `.md` file \
-under the store root \u{2014} a file it could not read must not look like a dead conflict member \
-and take a settled verdict with it.";
+`gc_deferred=1` instead whenever it cannot prove its snapshot accounted for every memory in \
+the store \u{2014} one it could not read must not look like a dead conflict member and take a \
+settled verdict with it.";
 /// `_GC_WAS_DEFERRED`.
 pub const GC_WAS_DEFERRED: &str = "The scan just run reported `gc_deferred=1`: it could not \
-prove its snapshot accounted for every `.md` file under the store root, so it collected nothing \
+prove its snapshot accounted for every memory in the store, so it collected nothing \
 rather than delete a settled verdict on the evidence of a bad read. These rows are what it left \
 behind; the next pass that reads the store completely collects the ones whose member is really \
 gone.";
 /// `_GC_RAN_ANYWAY`.
 pub const GC_RAN_ANYWAY: &str = "The scan just run did collect (`gc_deferred=0`), so these rows \
-turned one-sided only after its snapshot \u{2014} a member removed, or a file that stopped \
+turned one-sided only after its snapshot \u{2014} a member removed, or a memory that stopped \
 reading, in the moment since. The next scan collects them or lists them again, depending on \
 which it was.";
 /// `_NOTHING_PENDING`.
@@ -340,12 +340,7 @@ where
         let resolved = resolve_verdict(log, utcnow, store, id, args.verdict, args.note)?;
         out.push((s("resolved"), resolved));
     } else if args.scan {
-        // A hunch is not a claim, so the scan pairs it with nothing.
-        let memories: Vec<Memory> = store
-            .load_all()?
-            .into_iter()
-            .filter(|m| m.fields.category != Some(Category::Hunch))
-            .collect();
+        let memories: Vec<Memory> = store.load_all()?;
         let now = utcnow();
         let counters: Upserted =
             scan_conflicts(store, &memories, None, None, &now, warn).map_err(queue_failure)?;

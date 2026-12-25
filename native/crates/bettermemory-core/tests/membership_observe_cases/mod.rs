@@ -20,7 +20,7 @@ use bettermemory_core::unicode::{cps, lower, to_string};
 
 use super::common::membership_core::{raised, tables_of, Fake};
 use super::common::membership_rows::{enc, field, int, list, name};
-use super::sight::{history_order, kv, location, text, SightStore};
+use super::sight::{history_order, kv, location, log_rows, text, SightStore};
 
 pub type Model = Membership<SightStore>;
 
@@ -160,7 +160,7 @@ pub fn model(case: &PyValue) -> Model {
     Membership::new(
         SightStore {
             inner: fake,
-            log: Vec::new(),
+            log: log_rows(case),
         },
         cps("M1"),
         Options {

@@ -185,6 +185,7 @@ fn answer(case: &Value) -> Value {
                 let list = |l: &[Vec<u32>]| l.iter().map(|t| label(t)).collect::<Vec<_>>();
                 out.insert("ky".into(), json!(list(&remotes.keys)));
                 out.insert("al".into(), json!(list(&remotes.aliases)));
+                out.insert("ot".into(), json!(list(&remotes.others)));
                 out.insert("nm".into(), json!(list(&remotes.sources)));
                 out.insert(
                     "dc".into(),

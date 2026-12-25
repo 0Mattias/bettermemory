@@ -112,8 +112,8 @@ const PINS: [(&str, u64, usize, f64); 36] = [
     ("userinfo never closed", 6, 1, 0.0),
     ("capitalised words, no separator", 12, 8, 0.34),
     ("the same, many starts", 12, 22, 0.0),
-    ("dotted run", 4, 2, 0.0),
-    ("folders without a file", 8, 3, 0.0),
+    ("dotted run", 4, 4, 0.0),
+    ("folders without a file", 17, 6, 0.0),
     ("labels without a slash", 9, 8, 0.5),
     ("hyphen run", 7, 1, 0.0),
     ("symbol then spaces", 5, 1, 0.0),
@@ -334,7 +334,7 @@ fn the_steps_with_the_memo_on_are_pinned() {
 }
 
 /// The sums as measured, with the intervals and without.
-const STEPS_ON: [u64; 2] = [1_026_298, 22_860_135];
+const STEPS_ON: [u64; 2] = [1_052_303, 22_886_140];
 
 /// A pattern with no loop over a group runs on a 64 KiB thread: the Rust
 /// call stack does not grow with the text, the memo or the matches.

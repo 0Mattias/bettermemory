@@ -9,6 +9,7 @@ process-spawn floor a hook pays.
 from __future__ import annotations
 
 import http.server
+import io
 import json
 import logging
 import os
@@ -57,7 +58,7 @@ def _hook(
         env=env,
         input=json.dumps(payload),
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         timeout=60,
     )
 
@@ -109,34 +110,36 @@ def test_session_start_prints_the_block_through_the_daemon(
     assert alias.stdout == result.stdout
 
 
-def test_a_block_stdout_cannot_encode_is_one_stderr_line_and_exit_0(
+def test_the_block_is_utf_8_whatever_encoding_stdout_has(
     tmp_path: Path, daemon_env: dict[str, str]
 ) -> None:
-    """The client's write-failure arm on an encode error: a stdout that
-    cannot encode the block (`PYTHONIOENCODING=ascii` against a memory
-    with a non-ASCII line) raises UnicodeEncodeError at the write, and the
-    arm turns it into the hook's one stderr line; the hook exits 0 and
-    prints nothing. The daemon is started first under the usual encoding,
-    so only the hook's own stdout is ASCII. (A reader that hung up, in
-    test_cli_smoke, pins the arm's stdout salvage, which an encode error
-    never needs: it fails before a byte is buffered.)"""
-    repo = _briefable_repo(tmp_path, content="prefer naïve release notes here")
+    """Python writes to a pipe on Windows in the computer's code page
+    (cp1252, cp932; `PYTHONIOENCODING` stands in for it here), which lacks an
+    arrow or an accent. One such character in one memory kept the whole block
+    from the session, every other rule with it."""
+    repo = _briefable_repo(tmp_path, content="deploy api \u2192 na\u00efve web here")
     assert _cli(["up", "--port", "0"], daemon_env).returncode == 0
     _wait_running(tmp_path)
-    payload = {"cwd": str(repo), "session_id": "sess_ascii", "source": "startup"}
+    payload = {"cwd": str(repo), "session_id": "sess_utf8", "source": "startup"}
     shown = _hook(["hook", "session-start"], daemon_env, payload)
-    assert "naïve" in shown.stdout, shown.stderr
-    ascii_env = {**daemon_env, "PYTHONIOENCODING": "ascii"}
-    result = _hook(
-        ["hook", "session-start"], ascii_env, {**payload, "session_id": "sess_2"}
-    )
-    assert result.returncode == 0, result.stderr
-    assert result.stdout == ""
-    assert result.stderr.startswith(
-        "bettermemory hook session-start: could not write the context block: "
-        "UnicodeEncodeError"
-    ), result.stderr
-    assert len(result.stderr.splitlines()) == 1, result.stderr
+    assert "deploy api \u2192 na\u00efve web here" in shown.stdout, shown.stderr
+    for encoding in ("ascii", "cp1252", "cp932"):
+        result = _hook(
+            ["hook", "session-start"],
+            {**daemon_env, "PYTHONIOENCODING": encoding},
+            {**payload, "session_id": encoding},
+        )
+        assert result.returncode == 0, result.stderr
+        assert (result.stdout, result.stderr) == (shown.stdout, ""), encoding
+
+
+def test_half_a_surrogate_pair_does_not_keep_the_block_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    written = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(written, encoding="cp1252"))
+    _daemon_client._write_block("api \u2192 web \ud83d")
+    assert written.getvalue() == "api \u2192 web \\ud83d\n".encode()
 
 
 def test_hook_starts_the_daemon_when_none_answers(

@@ -158,7 +158,11 @@ def _store_file(parser: argparse.ArgumentParser) -> Path:
     try:
         mode = path.stat().st_mode
     except (FileNotFoundError, NotADirectoryError):
-        parser.error(f"no bettermemory 9 store at {path}")
+        parser.error(
+            f"no bettermemory 9 store at {path}; to bring a backup back here "
+            "with a key kept apart from it, run `bettermemory backup restore "
+            "BUNDLE --key-file FILE`"
+        )
     except OSError as exc:
         parser.error(f"cannot read the store at {path}: {exc}")
     if not stat.S_ISREG(mode):

@@ -108,6 +108,7 @@ from .origin_model import Origin as Origin
 # The remote URL parser lives in `origin_remote`, which imports nothing
 # from here; `_parse_remote` stays importable from here for the tests.
 from .origin_remote import _parse_remote as _parse_remote
+from .origin_remote import without_login
 
 log = logging.getLogger("bettermemory.origin")
 
@@ -580,8 +581,9 @@ def _spellings_match(memory_repo: str, current_repo: str) -> bool:
     parsed_b = _parse_remote(current_repo)
     if parsed_a is None or parsed_b is None:
         # Unparseable on either side — fall back to raw equality so we
-        # don't let opaque URLs through under "global" by mistake.
-        return memory_repo == current_repo
+        # don't let opaque URLs through under "global" by mistake. An older
+        # row can hold the login the capture leaves out.
+        return without_login(memory_repo) == without_login(current_repo)
     # Compare host/owner/name case-insensitively. GitHub treats user/org
     # names as case-insensitive; in practice GitLab and Bitbucket too.
     a = tuple(s.lower() for s in parsed_a)
@@ -895,6 +897,10 @@ def _git_remote_url_and_alternates(
     get-url selects the first URL and expands insteadOf. A failed origin
     probe is not evidence that origin is absent: only a successful remote
     listing that omits it permits selecting the first other remote.
+
+    Each URL comes back without its login (`without_login`): the origin is
+    stored with every memory, exported and shown, and a clone made with
+    ``https://user:token@host/...`` keeps the token in its remote.
     """
     name = "origin"
     result = _identity_result(cwd, "remote", "get-url", name)
@@ -914,7 +920,7 @@ def _git_remote_url_and_alternates(
         if result is None or result.returncode:
             return None, (), True
     # get-url adds one LF; spaces and other bytes belong to the URL.
-    url = result.stdout.removesuffix("\n")
+    url = without_login(result.stdout.removesuffix("\n"))
     if not url:
         return None, (), False
     raw = _identity_result(cwd, "config", "--null", "--get-all", f"remote.{name}.url")
@@ -922,7 +928,7 @@ def _git_remote_url_and_alternates(
         return url, (), False
     seen: set[str] = {url}
     alternates: list[str] = []
-    for candidate in raw.stdout.split("\0"):
+    for candidate in map(without_login, raw.stdout.split("\0")):
         if candidate and candidate not in seen:
             seen.add(candidate)
             alternates.append(candidate)

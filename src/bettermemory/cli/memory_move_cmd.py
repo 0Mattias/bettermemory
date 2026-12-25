@@ -2,7 +2,9 @@
 (design 2.1, 8.8) that re-homes one record to another project, or to
 ``global``. Like `bettermemory project join`, it prints what it is about
 to do and runs `Membership.declare` with the OS user as the principal,
-from any stdin.
+from any stdin. Then it says what the move does not do by itself
+(`_who_sees_it`, `_left_behind`): who is shown the memory from here on, and
+which older memory counts again in the project it left.
 
 `bettermemory memory history <record id>` reads instead of declaring:
 every log row that made, changed, verified, removed or restored the
@@ -19,6 +21,11 @@ from __future__ import annotations
 
 import argparse
 import sys
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ..membership import Home, Membership
+    from ..store import Store
 
 
 def add_subparser(
@@ -177,6 +184,77 @@ def _move(record_id: str, project_id: str) -> None:
         Declaration("move", principal(), record=record_id, target=target)
     )
     print(f"bettermemory: {record_id} is in {named(model, done.project)}")
+    if not ctx.store.has_memory(record_id):
+        return
+    if target == GLOBAL:
+        print(f"  {_who_sees_it(ctx.store, record_id)}")
+    for line in _left_behind(ctx.store, model, record_id, home):
+        print(f"  {line}")
+
+
+def _who_sees_it(store: Store, record_id: str) -> str:
+    """Which sessions are shown a memory that belongs to no project now: a
+    `projects:` scope keeps it to the projects it names, and only a rule is
+    in a session's opening (`rules.RuleView`)."""
+    from ..admission import EVERY_RECORD
+    from ..membership import PROJECT_SCOPE
+    from ..rules import rule_ids
+
+    scopes = store.load_one(record_id).scopes
+    naming = list(dict.fromkeys(s for s in scopes if s.startswith(PROJECT_SCOPE)))
+    if naming:
+        rest = [s for s in scopes if s not in naming] or ["<another scope>"]
+        listed = ", ".join(f'"{s}"' for s in rest)
+        return (
+            f"Not shown in every project: its scope {' and '.join(naming)} keeps it "
+            "to that project, and elsewhere only a search finds it. To share it "
+            "with every project, take the scope off: your agent does it with "
+            f'memory_update(id="{record_id}", scopes=[{listed}]).'
+        )
+    if any(record_id in ids for ids in rule_ids(store, EVERY_RECORD)):
+        return "A rule: every session in every project is shown it when it opens."
+    return (
+        "Not a rule, so no session is shown it when it opens; a search in any "
+        "project finds it."
+    )
+
+
+def _left_behind(
+    store: Store, model: Membership, record_id: str, was: Home
+) -> list[str]:
+    """A line for each older memory the moved one had replaced and, from
+    where it is now, replaces no longer, unless another still does."""
+    from ..admission import Admission, covers
+    from ..control_tokens import defang_control_tokens
+    from ..membership import SEARCH_AUTO_SCOPE
+    from ..models import LinkType
+    from ..recall_admission import summarize
+    from ..store_returned import replaced_by
+    from .project_cmd import named
+
+    admission = Admission(SEARCH_AUTO_SCOPE, None, model)
+    now = model.home(record_id)
+    lines = []
+    for link in store.load_one(record_id).links:
+        older = link.target_id
+        if link.type != LinkType.SUPERSEDES or not store.has_memory(older):
+            continue
+        its = model.home(older)
+        if its is None or not covers(admission, was, its):
+            continue
+        if any(
+            covers(admission, now if by == record_id else model.home(by), its)
+            for by in replaced_by(store, older)
+        ):
+            continue
+        text = defang_control_tokens(summarize(store.load_one(older).body))
+        lines.append(
+            f'{older} counts again in {named(model, its.project)}: "{text}" The '
+            "memory you moved had replaced it there. If it is out of date, move it "
+            f"too (`bettermemory memory move {older} --project ID`), or have your "
+            f'agent forget it: memory_remove(id="{older}").'
+        )
+    return lines
 
 
 def _history(

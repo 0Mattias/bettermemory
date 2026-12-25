@@ -36,6 +36,7 @@ from .recall_state import _DELIVERED_PROVENANCE, AGENT_FROM_TRANSCRIPT, Subagent
 from .search import SearchMode
 from .search import search as rank_search
 from .store import Store
+from .store_keys import KEY_BOUND_ELSEWHERE, KEY_UNCLAIMED
 from .time_utils import parse_event_ts
 from .transcript import CompactMarker, ReverseLines, compact_marker
 
@@ -437,6 +438,24 @@ def _down_command(store: Store) -> str:
     )
 
 
+def keyless_notice(store: Store) -> str:
+    """The line the brief leads with while the store is open without a key
+    to sign with (`Store.key_state`), so that nothing this session saves is
+    kept: why, and what settles it, in the words doctor says it in. A copy
+    of a store beside its original is the usual way there; searches go on,
+    so without this line nobody notices. Empty otherwise, a key that is
+    missing or another store's included: the owner's open replaces it, and
+    only a reader meets that state."""
+    state = store.key_state
+    if state.state not in (KEY_BOUND_ELSEWHERE, KEY_UNCLAIMED):
+        return ""
+    remedy = f" To settle it: {state.remedy}." if state.remedy else ""
+    return (
+        f"bettermemory: {_notice_path(store.path)} is open for reading only and "
+        f"saves nothing: {state.summary}.{remedy}"
+    )
+
+
 def orphan_notice(store: Store) -> str:
     """The line the brief leads with while the store was created fresh
     after a daemon saved the one it lost (`Store.store_orphans`), naming
@@ -446,7 +465,8 @@ def orphan_notice(store: Store) -> str:
 
     The steps are all needed: an open session's shim starts a daemon
     again on its next call, and a WAL left beside the store is read over
-    the copied file, which then reads as the fresh store."""
+    the copied file, which then reads as the fresh store. The fresh store
+    is moved, not written over: what was saved since the loss is only there."""
     orphans = store.store_orphans()
     if not orphans:
         return ""
@@ -456,6 +476,7 @@ def orphan_notice(store: Store) -> str:
         f"bettermemory: {_notice_path(store.path)} was created fresh after the "
         f"previous store was lost; that store is saved beside it as "
         f"{orphans[-1].name}. To restore it: close every session using "
-        f"bettermemory (Claude Code, Codex, ...), run `{down}`, delete "
-        f"{name}-wal and {name}-shm there, then copy the saved file over {name}."
+        f"bettermemory (Claude Code, Codex, ...), run `{down}`, move {name}, "
+        f"{name}-wal and {name}-shm there aside (only they hold what was saved "
+        f"since), then copy the saved file to {name}."
     )

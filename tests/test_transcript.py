@@ -25,7 +25,7 @@ from typing import Any
 import pytest
 
 from bettermemory import transcript as transcript_module
-from bettermemory.owner_prompt import PROMPT_CUT_CHARS
+from bettermemory.owner_prompt import PROMPT_CUT_CHARS, probe_text
 from bettermemory.time_utils import isoformat_utc
 from bettermemory.transcript import (
     CHUNK_BYTES,
@@ -311,7 +311,8 @@ def test_an_owner_row_longer_than_a_chunk(tmp_path: Path) -> None:
     path = tmp_path / "t.jsonl"
     data, start = _pinned(path, prompt, point=CHUNK + 5, distance=3 * CHUNK + 500)
     assert any(_inside(data, start, length, k * CHUNK) for k in range(1, 6))
-    assert _turn(path, "p1") == (text[:PROMPT_CUT_CHARS], REPLY, MODEL)
+    assert _turn(path, "p1") == (probe_text(text), REPLY, MODEL)
+    assert len(probe_text(text)) == PROMPT_CUT_CHARS
 
 
 def test_an_owner_row_at_byte_zero(tmp_path: Path) -> None:

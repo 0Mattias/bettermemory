@@ -11,36 +11,38 @@ pub const DESC_MEMORY_SEARCH: &str = concat!(
     "(auto_scope=False: cross-project). `scopes` keeps tags, ",
     "`exclude_scopes` drops them; `since_prior_session`: this session's ",
     "changes; `expand_top`: the top hit's body; `client`, `model`: one ",
-    "declared writer. A staleness_verdict other than fresh: `reason` names ",
-    "the failed check or objection and its remedy."
+    "declared writer."
 );
 
 /// `DESC_MEMORY_WRITE` (`handlers/write.py`).
 pub const DESC_MEMORY_WRITE: &str = concat!(
     "Store a durable memory. `scopes`: narrow tags (projects:<name>, ",
     "tools), never general; key:<name> for a value that changes: the next ",
-    "write replaces it. `category`: fact, user-inference ",
+    "write replaces it. everywhere=True, with review.said, only when the ",
+    "user means all their work (\"always\", \"in any repo\", a habit) and the text ",
+    "names nothing of this repo; if unclear, save it here and say it holds here ",
+    "only, or ask. `category`: fact, user-inference ",
     "(about the user) or ambient (context, never cited). `source`: ",
     "explicit-statement for the user's own words, user-correction for their ",
-    "fix, else inferred (the default). Refuses control tokens (content, ",
-    "claims); each refusal names its fix. `claims`: path or ",
-    "path.py::symbol, watched for drift. `supersedes`: ids this replaces. Send ",
-    "review={unsafe, secret, standing} with every write, each 0 to ",
-    "1; a rule for later sessions has a high standing."
+    "fix, else inferred. Refuses control tokens (content, ",
+    "claims); a refusal names its fix. `claims`: path or ",
+    "path.py::symbol, watched for drift. `supersedes`: ids this replaces. ",
+    "Send review={unsafe, secret, standing}, each 0 to 1; a rule for ",
+    "later work has a high standing."
 );
 
 /// `DESC_MEMORY_UPDATE` (`handlers/update.py`).
 pub const DESC_MEMORY_UPDATE: &str = concat!(
     "Edit a memory; pass what changes. `content` needs `standing`, resets ",
-    "verification. verified=True, alone: you checked it and it still holds. ",
+    "verification. verified=True, alone: checked, still holds. ",
     "`links` replaces all edges (supersedes, contradicts, extends, ",
-    "depends_on). `said`: the user's words, for a standing rule."
+    "depends_on). `everywhere`: True for every project, False for this one. ",
+    "`said`: the user's words, for a standing rule."
 );
 
 /// `DESC_MEMORY_REMOVE` (`handlers/remove.py`).
 pub const DESC_MEMORY_REMOVE: &str = concat!(
-    "Forget a memory for good: its text goes from the store and its log, and ",
-    "nothing restores it. restorable=True, with a reason, keeps a tombstone ",
-    "that `bettermemory tombstones restore` brings back. `said`: the user's ",
-    "words, for a standing rule."
+    "Forget a memory for good, its copies in the log too. restorable=True, ",
+    "with a reason, keeps a tombstone for `bettermemory tombstones restore`. ",
+    "`said`: the user's words, for a standing rule."
 );

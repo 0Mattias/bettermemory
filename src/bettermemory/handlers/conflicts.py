@@ -50,7 +50,7 @@ from ..conflicts import (
     split_judgeable,
 )
 from ..control_tokens import refuse_control_tokens
-from ..models import Category, LinkType, Memory, MemoryLink
+from ..models import LinkType, Memory, MemoryLink
 from ..recall_admission import summarize
 from ..store import ConcurrentUpdateError, MemoryNotFoundError, TombstonedError
 from ..store_schema import absent_text
@@ -86,12 +86,7 @@ async def memory_conflicts(
             deps, queue, candidate_id=resolve, verdict=verdict, note=note
         )
     elif scan:
-        counters = scan_conflicts(
-            deps.store,
-            # A hunch is not a claim, so the scan pairs it with nothing: a
-            # pending pair withholds its records from the hooks.
-            [m for m in deps.store.load_all() if m.category != Category.HUNCH],
-        )
+        counters = scan_conflicts(deps.store, deps.store.load_all())
         out["scan"] = counters
         deps.recorder.record("conflict_scan", **counters)
 
@@ -125,13 +120,13 @@ _COLLECT_BY_SCANNING = (
     "`bettermemory review conflicts --scan`. A scan collects "
     "nothing and reports "
     "`gc_deferred=1` instead whenever it cannot prove its snapshot "
-    "accounted for every `.md` file under the store root — a file it could "
-    "not read must not look like a dead conflict member and take a settled "
+    "accounted for every memory in the store — one it could not read must "
+    "not look like a dead conflict member and take a settled "
     "verdict with it."
 )
 _GC_WAS_DEFERRED = (
     "The scan just run reported `gc_deferred=1`: it could not prove its "
-    "snapshot accounted for every `.md` file under the store root, so it "
+    "snapshot accounted for every memory in the store, so it "
     "collected nothing rather than delete a settled verdict on the evidence "
     "of a bad read. These rows are what it left behind; the next pass that "
     "reads the store completely collects the ones whose member is really "
@@ -139,7 +134,7 @@ _GC_WAS_DEFERRED = (
 )
 _GC_RAN_ANYWAY = (
     "The scan just run did collect (`gc_deferred=0`), so these rows turned "
-    "one-sided only after its snapshot — a member removed, or a file that "
+    "one-sided only after its snapshot — a member removed, or a memory that "
     "stopped reading, in the moment since. The next scan collects them or "
     "lists them again, depending on which it was."
 )

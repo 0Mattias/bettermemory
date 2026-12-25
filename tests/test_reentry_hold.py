@@ -27,10 +27,11 @@ import pytest
 
 from bettermemory import review, standing, store_returned, store_schema
 from bettermemory.admission import EVERY_RECORD
+from bettermemory.handlers.everywhere import HOME
 from bettermemory.handlers.restore import restore_with_trust_check
 from bettermemory.in_force import in_force
 from bettermemory.recall import WORDS
-from bettermemory.store import StandingAnswer, Store
+from bettermemory.store import RecordHome, StandingAnswer, Store
 
 from ._mcp import call_tool
 from ._review_rows import FACTS, Harness, fix_origin_and_identity, set_tau
@@ -269,6 +270,33 @@ def test_a_removed_record_loses_its_mark_and_a_restore_marks_it_again(
     restore_with_trust_check(h.store, plan)
     assert h.store.returned_rows()[plan]["via"] == plan
     assert h.store.log_verify()["status"] == "ok"
+
+
+def test_a_record_of_one_project_settles_no_mark_of_every_project(h: Harness) -> None:
+    """It replaces the rule in its own project alone: it marks nothing, lets
+    go of no mark, and keeps none from being put."""
+
+    def put(text: str, home: RecordHome, *targets: str) -> str:
+        links = [{"type": "supersedes", "target_id": i} for i in targets]
+        return h.store.write(content=text, scopes=["tools"], home=home, links=links).id
+
+    rule = put(PLAN, HOME)
+    assert h.home is not None
+    own = put(FACTS[3], h.home, rule)
+    assert store_returned.returned_rows(h.store) == {}
+    newer = put(FACTS[4], HOME, rule)
+    h.store.tombstone(newer, "gone")
+    assert store_returned.returned_rows(h.store)[rule]["via"] == newer
+    h.store.restore(newer)
+    assert rule not in store_returned.returned_rows(h.store)
+    h.store.tombstone(newer, "gone")
+    h.store.tombstone(own, "gone")
+    put(FACTS[5], h.home, rule)
+    assert store_returned.returned_rows(h.store)[rule]["via"] == newer
+    h.store.restore(own)
+    h.store.tombstone(rule, "gone")
+    h.store.restore(rule)
+    assert store_returned.returned_rows(h.store)[rule]["via"] == rule
 
 
 def test_a_record_that_replaces_it_again_drops_its_mark(h: Harness) -> None:

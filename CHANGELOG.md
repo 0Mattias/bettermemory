@@ -109,6 +109,45 @@ at the default it had.
 
 #### Added
 
+- **A rule for all your work (`everywhere`).** "Always use British
+  spelling" or "never commit without asking, in any repo" was saved in
+  the project it was said in, and the next project did not know it.
+  `memory_write(everywhere=True)` saves a memory that holds in every
+  project, and `memory_update(id, everywhere=True)` or `False` moves a
+  stored one there or into the project you are in, keeping its id, text,
+  links and answers. A rule written for every project from inside one, and
+  the move of a rule, need your words, as any change that loosens one
+  does. The reply to a rule says where it holds
+  (`holds_in`), and a rule kept to one project whose text says it is for
+  all your work comes with the call that widens it. The agent is told to
+  use it only when you meant all your work, and otherwise to say that the
+  rule holds in this project only, or to ask. It is for rules and
+  preferences: a plain fact is refused, since no session would open with
+  it. Claims and a `projects:` scope tie a memory to a project, so
+  neither goes with it, and a text that names the project or a file in it
+  is sent back once. A rule another project keeps is no repeat; one your
+  own project keeps is widened rather than stored twice. A rule that
+  comes to hold everywhere, written or moved, is compared with the rules
+  that hold everywhere, also where your project made an exception to one,
+  and takes their place on your words. An exception stays when the rule
+  is changed or replaced, and when you drop it the rule holds in that
+  project again and the reply says so. A rule you forgot stays out of
+  force everywhere when one project writes its own in its place, or when
+  it is restored beside such an exception, and one you keep in one project
+  is not lost when another drops its old exception to it. A `key:` scope
+  with `everywhere` takes a slot of its own and leaves the project's.
+  `memory_show` and the commands say "every project" of such a memory. A
+  rule saved after a web page was read waits for you, as any memory does;
+  its reply now says so, and the rule it is to replace stays in sight until
+  you confirm it. The served
+  descriptions paid for the new words within their ceiling: what a
+  staleness verdict means and what a key's next write does are said
+  once, not twice. (`handlers/everywhere.py`, `slots.py`, `write_settle.py`,
+  `write_gates.py`, `update.py`, `write.py`. `tests/test_everywhere.py`.)
+- **A session outside any project opens with the rules that hold in
+  every project.** It was shown nothing. It is shown no project's
+  memory, and no rule whose scopes name a project. (`brief_select.py`,
+  `recall.py`.)
 - **Lifetimes: a memory nobody uses stops coming up by itself.** The
   hooks showed a fact for as long as it was stored, so in an old store
   the prompt recall filled its three places with records no session had
@@ -507,6 +546,16 @@ at the default it had.
 
 #### Fixed
 
+- **The fixes of 8.0.4 are in version 9 too.** `git`, and the
+  `bettermemory` that `init` writes into a client's config, are looked for
+  only in the folders PATH names by an absolute path. The login in a git
+  remote's address (`https://user:token@host/...`) is no longer saved with
+  your memories, shown or exported; a store written by an earlier
+  candidate keeps it in its signed log until the memory is forgotten, so
+  replace such a token. A release is built with the build backend and
+  every package it needs held to one version and its hashes, before
+  anything else is installed on the machine.
+
 - A background process started from a git hook no longer files every project's
   memories under that hook's repository.
 - A clone with an unanswered "may be project X" question no longer takes in
@@ -559,6 +608,25 @@ at the default it had.
   does.
 - Forgetting a memory also clears the start of the prompts and searches
   that said it, and a refused first try to save it.
+- **A rule for every project stays guarded when one project makes an
+  exception.** Its replacement in one project made it read as replaced
+  everywhere, so in any other project it could be edited or removed
+  without your words, and its `key:` slot counted as empty. It is out of
+  force in that project alone. A refusal to change such a rule quotes it
+  now, where it gave `text: null`, and a memory moved to every project
+  stays there when the checkout it was written in joins another project.
+  (`standing.py`, `_guard.py`; natively `standing::reads`.
+  `tests/test_everywhere.py`.)
+- **Dropping a project's exception no longer hides the rule everywhere.**
+  The rule was held out of force in every project until an agent read it
+  again. It holds in that project again at once, and the reply says so
+  (`holds_again`). And no two memories replace each other any more: a
+  change of the rule from the project with the exception took both out of
+  force there. A project's rule that one of every project replaced no
+  longer prints under `Recent:` or comes up at a prompt.
+  (`standing.py`, `in_force.py`, `handlers/remove.py`,
+  `standing_review.py`, `brief_select.py`, `recall.py`.
+  `tests/test_everywhere.py`.)
 - **Agents that save at the same moment store one copy.** The checks for a
   duplicate, a slot and a conflict read the store before the write took
   its lock, so callers that arrived together each found nothing. Six
@@ -1065,6 +1133,21 @@ at the default it had.
   by the remote. A commit nobody holds no longer counts against the
   remote; one another live repository holds does.
   (`membership_migrate.py`, natively `membership_migrate::roots`)
+- **A deleted folder's memories go to the repository at the same
+  address, and to no other.** The migration joined them to any
+  repository that named their address among its remotes, so a fork had
+  the original's by its `upstream`, and an app those of the starter it
+  was begun from; 8.x kept them apart. Now the main remote decides
+  alone, as in 8.x, whatever way the address is written, and a
+  repository opened after the upgrade has them by it at once, where it
+  was asked. One that names the address beside its own, or holds their
+  commits under another, now or later, is told how many are kept apart
+  and how to bring them over: at a session's start, or, in a client that
+  runs no hooks, beside its first search, which is where any open
+  question now shows. The folders of one address are one project.
+  (`membership_migrate.py`, `membership_resolve.py`, `location_git.py`,
+  `handlers/search.py`, natively `membership_migrate::roots`,
+  `membership_resolve::tally`; `tests/test_membership_main_address.py`)
 - **Memories left in the 8.x files are named.** An empty store that a
   stopped import of an earlier candidate left was refused only until
   something was written to it, and what a version 8 session wrote after
@@ -1353,6 +1436,218 @@ at the default it had.
   the last verify touch the claims" reads "touched", as its sibling line
   does, and the claim-drift recommendation reads "1 commit ...
   implicates". (`_response.py`, `verify.py`)
+
+**From a last hunt over the whole of version 9**, each with a test:
+
+Fixed:
+
+- `memory_update` with `links` or `scopes` from an old read no longer drops
+  what another session set, and `verified=True`, `standing` or `category`
+  alone no longer vouch for a text another session changed: the reply is
+  `stale`, with the memory's text, scopes and links.
+- Agents working at once in one conversation no longer silently overwrite each
+  other's additions to a memory: an edit that lacks what the conversation just
+  added gets a `stale` reply once.
+- A save under a `key:` scope names every value it takes out of force, with
+  its first words, and is no longer refused where a merge had left the slot
+  more values than one memory can link to.
+- A new value under a `key:` scope is no longer marked as disputed for what
+  the old value said.
+- `memory_write` no longer replaces a memory whose newer text the writer
+  hasn't seen; it asks to read it first.
+- A write with a stored memory's words in another order, such as two exchanged
+  values, no longer counts as a repeat of it.
+- Forgetting one project's exception to a rule no longer switches the rule off
+  in every other project.
+- After "forget who owns shipping", the owner before is no longer given as
+  current because another part of the repository had an answer of its own.
+- A changed rule sent with the user's words and `relation: "update"` is
+  stored, not refused as a duplicate, and the old rule isn't counted as said
+  again.
+- Short memories, and those in Japanese or Chinese, count as used when a reply
+  uses them, so they no longer stop coming up after 90 days (a `key:` value
+  after 14).
+- A memory found in one turn and used in the next, or at the end of a long
+  turn, counts as used.
+- After two projects were merged by mistake, a save under a key both hold no
+  longer overwrites the other project's value, and `project unjoin` gives each
+  its own back.
+- `bettermemory health` no longer calls `key:` scopes typos of each other, no
+  longer advises removing standing rules, and lists no memory as never
+  retrieved that replies have used.
+- A held rule that the user says is no rule comes back as a plain fact.
+- A rule whose text changed no longer shows how often the old one was said.
+- A fact that 9.0.0rc19 put back in force and that was rewritten since stays
+  in force after the upgrade.
+- A search in a repository no longer marks its rule as replaced by an
+  exception of one sub-project.
+- `bettermemory capture undo` keeps what the user has since said themself or
+  made a rule, unless told otherwise.
+- `review conflicts --scan` drops the pairs of removed memories again in a
+  store that holds a hunch.
+- `bettermemory doctor` names the saved copy of a store whose file was
+  deleted, keeps its key, and its steps to restore it no longer overwrite what
+  was saved since.
+- A config.toml that is a link into a folder that is away for a moment is no
+  longer replaced by the default settings.
+- `bettermemory init` run through `uvx` no longer writes a path in uv's cache
+  into a client's config.
+- The `init` command that `doctor` names repairs the entry it means, also
+  under another name.
+- `bettermemory doctor` finds settings and file permissions that keep the
+  daemon from starting, and a config folder that can't be written no longer
+  stops every command.
+- `bettermemory init` leaves accents and other letters in a client's config as
+  they are.
+- A repository opened before its remote was added is asked once whether it is
+  the project it turns out to be a clone of.
+- The question about another project's `bettermemory.toml` goes away with the
+  file.
+- After a repository moves to a new address, one answer settles the question
+  in every clone.
+- A package copied inside its repository, project file and all, is asked about
+  instead of sharing the original's memories.
+- A worktree whose main folder was moved or deleted, a repository with a
+  damaged HEAD, and a folder with merge marks in its `bettermemory.toml` no
+  longer save into no project, where every project found it: the save is kept
+  apart, and the reply says so.
+- Memories can be saved in a folder whose name is not valid UTF-8.
+- `export -o` and `membership export -o` refuse the store's own files.
+- Importing a store's own membership export after a forget no longer gives the
+  store a new id.
+- Memories saved before version 1.5.0 are found in their own repository right
+  after an upgrade.
+- `migrate v8` counts only waiting writes as dropped.
+- One very long removal reason no longer stops `export --mirror`.
+- `export --mirror` writes both of two memories that carry the same old file
+  name.
+- A hunch taken back to version 8 says that it is one.
+- A read-only command that is stopped leaves no copy of the store in the
+  temporary directory.
+- Forgetting or pruning memories no longer keeps other sessions from saving
+  while the log is read through.
+- A session that still quotes a memory another one has forgotten doesn't bring
+  its words back into the log.
+- Running a stopped rollback again also puts back the facts the first run
+  uncovered.
+- `log export` leaves the words out of the file names of memories imported
+  from version 8.
+- `backup restore` takes a bundle whose store once lost its key, and says
+  which old rows can no longer be checked; `backup create` warns when a
+  restore would refuse the bundle.
+- `backup unlock` puts back a store that an interrupted restore had moved
+  aside, instead of leaving an empty one to start.
+- `key rotate`, `key import` and `backup restore` work again after a full disk
+  or a kill left a key file cut short.
+- An interrupted `backup restore` is always seen as unfinished.
+- The session brief says when a store is open for reading only because its
+  keys belong to a copy elsewhere; such a store answers searches, and a write
+  there says why nothing is saved and what settles it.
+- A fresh install's first processes agree on one machine id.
+- `backup verify` says when it has no room to check a bundle.
+- `backup create` after an interrupted `key rotate` writes a signed bundle.
+- On a full or failing disk, searches, shows and the session start go on
+  answering; only what saves fails.
+- `bettermemory status` and `down` in a container or sandbox no longer lose a
+  daemon that runs outside it, and `down` stops one that is still starting.
+- A tool call whose text was cut in the middle of an emoji is answered; the
+  half reads as U+FFFD.
+- A failing disk or a damaged store is named in the tool's answer, with
+  whether the write was kept.
+- A quote of the user's words is found although another window in the same
+  checkout was busy.
+- A server left open through `bettermemory key rotate` trusts what is written
+  after it.
+- A clock that ran ahead for one session no longer empties
+  `since_prior_session` searches.
+- A memory moved to global with `memory move` no longer brings back the older
+  one it had replaced.
+- When the hook at a session's start gets no answer, because the background
+  process is slow or busy, the first prompt brings the rules instead.
+- `memory move` says which sessions are shown the moved memory, and which
+  older one counts again.
+- Two memories that disagreed are no longer marked as disputed once one is
+  corrected, removed or replaced.
+- An update can no longer make two memories replace each other, which left
+  neither in force.
+- A memory saved after a web search or a call to another MCP server waits for
+  your confirmation, and now the reply says so and names the command. Filing a
+  memory under another scope after a search no longer makes it wait.
+- A paste with thousands of `<system-reminder>` lines no longer holds up every
+  open session.
+- On Windows a memory with an arrow, an emoji or an accent no longer keeps the
+  session's opening from being printed.
+- Memories used in a turn started with a slash command count as used.
+- The rule check reads shell commands of more than one line.
+- On a computer with several accounts, repeating a write that the rule check
+  stopped goes through.
+- A question typed below a long paste brings up memories.
+- A question in a sentence finds the memory it names in a store of many short
+  notes; its function words filled the candidates and left the subject out.
+- Every replaced memory a search lists names its replacement, also past the
+  tenth and when `exclude_scopes` keeps the replacement out of the list.
+- A memory whose claim on a name or value has gone false asks for a check on a
+  search and a show, though nobody ever verified it.
+- "Since October", "between November and January" and "last December" are read
+  as said.
+- A memory that claims a whole file now asks for a check after any commit to
+  that file, not only one that touches a word of the claim.
+- A squash merge, an amend, a rebase or a switch of branch no longer hides a
+  change to a cited file, and no longer raises a warning when the cited files
+  are the same as when they were checked.
+- Checking a memory from a linked git worktree now records that worktree's
+  commit and tests the claims against its files.
+- File names with one letter, a leading number, brackets, `@`, `+` or accents
+  are now read as citations, and so are more file types.
+- Paths in a memory written in a subfolder are now read from that subfolder
+  too.
+- A path you may not read is reported as unconfirmed, no longer as missing.
+- Up to 24 cited files are compared with the disk, before only the first
+  eight.
+- A repository that cannot be read for a moment, inside another repository, no
+  longer saves its memories into the outer one's project.
+- A forget also takes the start of a prompt that is cut behind the stem of one
+  of the memory's words.
+- One hunch outside a project no longer empties the opening of a project whose
+  own memories are older than the newest 200.
+- An answer about a memory that another session changed or replaced
+  (`restates`, a `supersedes` link of an update) is refused until the new text
+  is read.
+- A dozen sessions opening at once on a store of 15,000 memories all get their
+  brief. On a busy machine two dozen can still lose a few, and the first
+  prompt then brings the rules.
+- On a full disk, searches, shows and the brief also answer in a folder the
+  store has not recorded.
+- What a session saves after it deleted its scratch folder is still shown
+  everywhere.
+
+Changed:
+
+- A save refused as a duplicate of a guess, or of a fact now stated as a rule,
+  says which call makes the stored memory one.
+- The refusal of a write against a rule says how to note that the code now
+  differs from it.
+- A store folder written as `$HOME/...` in config.toml or `BETTERMEMORY_DIR`
+  is refused with the reason, instead of making a store in every folder;
+  `config check` and `doctor` warn about one that is not a whole path; the
+  refusal says where the memories saved under such a path are.
+- `backup restore` into another directory than the store's asks for
+  `--move-store` while the original is still there, since that one then opens
+  for reading only.
+- Everyday question words (did, made, one, our, shall, should, use) no longer
+  push the memory a question names out of the answers.
+
+Added:
+
+- `bettermemory doctor` says when the Claude Code plugin and a separate entry
+  both register the server.
+- `config show`, `config check` and `doctor` say when the running daemon still
+  uses earlier settings.
+- `backup restore` and `backup verify` take `--key-file FILE`, so a key export
+  brings a backup back on a new machine.
+- `bettermemory doctor` names a `-wal` file that keeps growing.
+- After an upgrade, forgetting a memory says which of version 8's files still
+  hold it.
 
 ### 9.0.0rc19
 
@@ -10823,6 +11118,48 @@ store back out as an 8.x directory at any time. A `config.toml` that
 sets a removed key keeps loading, with a warning naming it. Client
 registrations do not change: the server key, the binary and the
 `instructions` block are served as before.
+
+## 8.0.4 - 2026-12-25
+
+A security release. Update if you use version 8, above all on Windows or if
+a project you work in was cloned with a login in its address.
+
+### Security
+
+- `git`, and the `bettermemory` that `bettermemory init` writes into a
+  client's config, are looked for only in the absolute PATH folders. Before,
+  a program of that name that came with a project could be the one that
+  ran: on Windows in every session opened in the project's folder, on
+  macOS and Linux only where PATH has an empty or relative entry. Git
+  itself gets a PATH of those folders too. On Windows, check that the
+  `command` for bettermemory in your clients' configs is not a file inside
+  a project; `bettermemory init --client <name>` writes it again.
+- `bettermemory doctor` starts no program that a project's own config
+  (`.mcp.json`, `.cursor/mcp.json`) names. It reports the entry and says
+  that its version was not checked.
+- A login in a git remote's address (`https://user:token@host/...`) is no
+  longer kept with what a memory records about where it was written. It
+  was saved in memories, episodes and the event log, shown to the model,
+  exported, and pushed by `bettermemory sync`. Memories saved by an
+  earlier version are read without it, but the files keep it until they
+  are saved again, the event log keeps it, and a sync repository keeps it
+  in its history. If you use such an address, **replace that token or
+  password.** These two find the files that hold one:
+
+      grep -rlE '://[^/ ]*:[^/ ]*@|https?://[^/ ]*@' ~/.claude-memory
+      zgrep -lE '://[^/ ]*:[^/ ]*@|https?://[^/ ]*@' ~/.claude-memory/.events-*.gz
+- The git calls that check a memory against a project's history take that
+  history as stored: they fetch nothing and start no other program,
+  whatever the project's own git settings say. (`ffbec5ae`)
+- A release is built with the build backend and every package it needs
+  held to one version and its hashes, before the development packages are
+  installed on the machine. The files of 8.0.3 on PyPI were built again
+  from its tag and hold the same content.
+
+### Changed
+
+- A relative or empty entry on PATH no longer leads bettermemory to `git`.
+  If yours is found only that way, name its folder by an absolute path.
 
 ## 8.0.3 - 2026-12-09
 

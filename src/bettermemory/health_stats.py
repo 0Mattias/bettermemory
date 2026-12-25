@@ -30,15 +30,17 @@ from .events import _event_id_list, is_audit_row
 from .models import Memory, first_summary_line
 from .origin import commits_since_anchor
 from .origin_history import Walked, given_up_since, unwalked
-from .claims import load_claims
+from .claims import Claim, load_claims
 from .verify import (
     BASIS_AUTHOR_DATE,
     BASIS_REACHABILITY,
+    ResolvedCommitDrift,
     _quiescent_drift_applicable,
     applicable_unread,
     resolve_commit_drift,
 )
 from .verify_basis import CommitDriftUnread, date_count_uncertainty, dates_since
+from .verify_trees import Trees, settle
 from .time_utils import ensure_utc, parse_event_ts
 from .health_model import (
     ActorSlice,
@@ -775,6 +777,7 @@ def _drift_rows_for_candidates(
     # verified at one dead anchor forks one walk for it, and so does one
     # anchor where the walk memo cannot key the walk.
     walked: Walked = {}
+    trees = Trees(toplevel) if toplevel is not None else None
     for stats in candidates:
         result = _candidate_drift(
             stats,
@@ -786,6 +789,7 @@ def _drift_rows_for_candidates(
             verified_head_by_id=verified_head_by_id,
             head=head,
             walked=walked,
+            trees=trees,
         )
         if isinstance(result, CommitDriftUnread):
             unread[stats.id] = result
@@ -807,15 +811,67 @@ def _candidate_drift(
     verified_head_by_id: dict[str, str | None] | None,
     head: str | None,
     walked: Walked,
+    trees: Trees | None,
 ) -> CommitDriftRow | CommitDriftUnread | None:
     """Resolve one candidate; a deadline supplies no affirmative clean count."""
+    stored_claims = claims_by_id.get(stats.id, ()) if claims_by_id else ()
+    parsed_claims = load_claims(list(stored_claims)) if stored_claims else []
+    anchors = anchor_paths_by_id.get(stats.id, ())
+    verified_head = verified_head_by_id.get(stats.id) if verified_head_by_id else None
+    counted = _candidate_count(
+        stats,
+        root=root,
+        timestamps=timestamps,
+        toplevel=toplevel,
+        anchors=anchors,
+        parsed_claims=parsed_claims,
+        verified_head=verified_head,
+        head=head,
+        walked=walked,
+    )
+    # What the two trees say beside the count, as on memory_show and the hit.
+    counted = settle(
+        counted,
+        trees,
+        cwd=root,
+        toplevel=toplevel,
+        head=head,
+        verified_head=verified_head,
+        anchors=anchors,
+        claims=parsed_claims,
+        walked=walked,
+    )
+    if counted is None or isinstance(counted, CommitDriftUnread):
+        return counted
+    if counted.count > 0:
+        return CommitDriftRow(
+            id=stats.id,
+            scopes=list(stats.scopes),
+            summary=stats.summary,
+            last_verified_at=stats.last_verified_at,
+            commits_since_verify=counted.count,
+            basis=counted.basis,
+        )
+    return None
+
+
+def _candidate_count(
+    stats: MemoryStats,
+    *,
+    root: Path,
+    timestamps: list[datetime] | CommitDriftUnread,
+    toplevel: Path | None,
+    anchors: tuple[str, ...],
+    parsed_claims: list[Claim],
+    verified_head: str | None,
+    head: str | None,
+    walked: Walked,
+) -> ResolvedCommitDrift | CommitDriftUnread | None:
+    """One candidate's commits since its stamp, counted and narrowed."""
     since = stats.last_verified_at
     assert since is not None  # callers filter on this
     if since.tzinfo is None:
         since = since.replace(tzinfo=timezone.utc)
-    stored_claims = claims_by_id.get(stats.id, ()) if claims_by_id else ()
-    parsed_claims = load_claims(list(stored_claims)) if stored_claims else []
-    anchors = anchor_paths_by_id.get(stats.id, ())
     # The basis, per memory: the reachable walk from the stamp's
     # recorded HEAD when the record carries one and the anchor is
     # still an ancestor of this root's HEAD (memoised per anchor,
@@ -823,11 +879,10 @@ def _candidate_drift(
     # rollup); the author-date bisect otherwise — the rule
     # `verify.compute_commit_drift` applies on memory_show.
     walk = None
-    anchor = verified_head_by_id.get(stats.id) if verified_head_by_id else None
-    if anchor is not None and head is not None:
+    if verified_head is not None and head is not None:
         given_up = unwalked()
         walk = commits_since_anchor(
-            root, anchor, toplevel=toplevel, head=head, walked=walked
+            root, verified_head, toplevel=toplevel, head=head, walked=walked
         )
         given_up_why = None if walk is not None else given_up_since(given_up)
         if given_up_why is not None:
@@ -899,16 +954,7 @@ def _candidate_drift(
         _quiescent_drift_applicable(root, anchors, parsed_claims, toplevel=toplevel)
     ):
         return why
-    if count > 0:
-        return CommitDriftRow(
-            id=stats.id,
-            scopes=list(stats.scopes),
-            summary=stats.summary,
-            last_verified_at=stats.last_verified_at,
-            commits_since_verify=count,
-            basis=basis,
-        )
-    return None
+    return ResolvedCommitDrift(count, basis=basis)
 
 
 # ---------------------------------------------------------------------------

@@ -17,6 +17,7 @@ from hypothesis import strategies as st
 
 from bettermemory import brief_text as bt
 from bettermemory import outside_input, rules
+from bettermemory.membership import GLOBAL, Declaration
 from bettermemory.models import Category, LinkType, Memory, MemoryLink, Source
 from bettermemory.recall import HookResult, RecallState, session_brief
 from bettermemory.recall_settle import settle_shown
@@ -111,6 +112,48 @@ def session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Session:
     for memory in made.store.load_all():
         made.store.tombstone(memory.id, "not this test's")
     return made
+
+
+# ---------------------------------------------------------------------------
+# What was replaced from outside the project
+# ---------------------------------------------------------------------------
+
+
+def _move(session: Session, memory: Memory) -> None:
+    """`bettermemory memory move ID --project global`."""
+    session.lab.model().declare(
+        Declaration("move", "user:test", record=memory.id, target=GLOBAL)
+    )
+
+
+def test_a_replacement_moved_out_of_the_project_still_replaces(
+    session: Session,
+) -> None:
+    """Moving the newer record to ``global`` shares it; the rule, the fact
+    and the value it replaced stay replaced where they were written."""
+    tabs = session.put("Always use tabs for indentation.", rule=0.9, days=2)
+    old = session.put("The label printer is at 10.0.0.5.", days=2)
+    port = session.put("The port is 8080.", scopes=("key:port",), days=2)
+    spaces = session.put(
+        "Always use spaces for indentation.", rule=0.9, days=1, replaces=tabs
+    )
+    moved = session.put("The label printer is at 10.0.0.9.", days=1, replaces=old)
+    port_now = session.put("The port is 9090.", days=1, replaces=port)
+    for memory in (spaces, moved, port_now):
+        _move(session, memory)
+    assert session.shown() == {
+        bt.EVERYWHERE_LABEL: ["Always use spaces for indentation."]
+    }
+    # A rule of the project that replaces the shared one leaves neither.
+    session.put("Always use two spaces.", rule=0.9, replaces=spaces)
+    assert session.shown() == {bt.RULES_LABEL: ["Always use two spaces."]}
+
+
+def test_a_record_of_another_project_replaces_nothing_here(session: Session) -> None:
+    """The caller is not admitted to it, so its link counts for nothing."""
+    old = session.put("The label printer is at 10.0.0.5.", days=2)
+    session.put("The label printer is at 10.0.0.9.", at="other", replaces=old)
+    assert session.shown() == {bt.RECENT_LABEL: ["The label printer is at 10.0.0.5."]}
 
 
 # ---------------------------------------------------------------------------
@@ -300,9 +343,29 @@ def test_a_sub_project_has_its_own_rules_and_its_parents(session: Session) -> No
     }
 
 
-def test_no_brief_outside_a_project(session: Session) -> None:
-    session.put("Rule for all.", at="plain", rule=0.9)
+def test_outside_a_project_only_the_rules_for_every_project(session: Session) -> None:
+    """No project's memory, no fact, no value, and no rule for a project
+    its scopes name, wherever it was written."""
+    session.put("Release notes stay under ten lines.", rule=0.9)
+    session.put("The window is Tuesday.")
+    session.put("The status.", at="plain", scopes=("key:release",))
+    session.put("The office is in Oslo.", at="plain")
+    session.put(
+        "Never deploy it on Friday.", at="plain", rule=0.9, scopes=("projects:root",)
+    )
     assert session.start("plain").stdout == ""
+    session.put("Rule for all.", at="plain", rule=0.9)
+    assert session.shown("plain") == {bt.EVERYWHERE_LABEL: ["Rule for all."]}
+    row = session.row()
+    assert len(row["standing"]) == 1 and row["work"] == [] and row["checkout"] is None
+
+
+def test_outside_a_project_an_exception_of_one_changes_nothing(
+    session: Session,
+) -> None:
+    base = session.put("Rule for all: rebase.", at="plain", rule=0.9)
+    session.put("Here, merge instead.", rule=0.9, replaces=base)
+    assert session.shown("plain") == {bt.EVERYWHERE_LABEL: ["Rule for all: rebase."]}
 
 
 def test_a_replaced_rule_yields_to_the_one_that_replaced_it(session: Session) -> None:
@@ -484,6 +547,22 @@ def test_a_hunch_is_shown_nowhere(session: Session) -> None:
     session.put("Ruling: maybe?", category=Category.HUNCH)
     session.put("Maybe red.", category=Category.HUNCH, scopes=("key:ci",))
     assert session.start().stdout == ""
+
+
+def test_a_hunch_does_not_end_the_search_for_the_projects_own(
+    session: Session,
+) -> None:
+    """The newest records are read a pool's worth at a time until enough of
+    them can be shown. A hunch among them, which no pool returns, is not the
+    end of the store."""
+    from bettermemory.handlers.search import POOL_SIZE
+
+    session.put("The window is Tuesday.", days=9)
+    for i in range(POOL_SIZE):
+        session.put(f"A note kept outside any project, number {i}.", at="plain", days=1)
+    assert session.shown()[bt.RECENT_LABEL] == ["The window is Tuesday."]
+    session.put("Maybe red.", at="plain", category=Category.HUNCH)
+    assert session.shown().get(bt.RECENT_LABEL) == ["The window is Tuesday."]
 
 
 def test_lapsed_memories_give_their_places_to_live_ones(session: Session) -> None:

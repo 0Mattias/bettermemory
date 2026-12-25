@@ -30,9 +30,13 @@ def route_hook_word(argv: list[str]) -> None:
 
 def main() -> None:
     route_hook_word(sys.argv[1:])
+    from ._paths import PathRefusedError
     from .cli import main as cli_main
 
-    cli_main()
+    try:
+        cli_main()
+    except PathRefusedError as exc:
+        sys.exit(f"bettermemory: {exc}")
 
 
 __all__ = ["main", "route_hook_word"]

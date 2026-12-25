@@ -474,6 +474,8 @@ def _reply_rows() -> list[dict[str, Any]]:
         _standing_row(LINES, False),
         _standing_row(LINES[:1], False),
         _standing_row([], False),
+        _standing_row([{**LINES[0], "more": True}, LINES[1]], False),
+        _standing_row([{**line, "more": True} for line in LINES], False),
         _standing_row(LINES, True),
         _page_row(None),
         _page_row({}),
@@ -524,6 +526,8 @@ def generate() -> dict[str, bytes]:
         "constants": {
             "scores": list(settle.SCORES),
             "standing_conflict_hint": settle.STANDING_CONFLICT_HINT,
+            "more_only_hint": settle._MORE_ONLY_HINT,
+            "more_hint": settle.MORE_HINT,
             "standing_write_hint": settle.STANDING_WRITE_HINT,
             "questions_hint": settle.QUESTIONS_HINT,
         },

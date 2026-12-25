@@ -86,7 +86,9 @@ def test_a_restore_into_another_directory_prints_the_binding_moving(
     assert moving in plan
     assert f"the log it replaces ended at seq {end} (read from {old.resolve()})" in plan
 
-    assert _run_cli(["backup", "restore", str(bundle), "--yes"], monkeypatch) == 0
+    # The store at the old place is whole, so the move is asked for by name.
+    argv = ["backup", "restore", str(bundle), "--yes", "--move-store"]
+    assert _run_cli(argv, monkeypatch) == 0
     result = capsys.readouterr().out
     assert "backup restore: restored" in result
     assert f"origin anchor: {anchor}, unchanged" in result

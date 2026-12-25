@@ -420,13 +420,14 @@ def caller(ctx: CliContext) -> tuple[str, Resolution]:
 
 
 def named(model: Membership, project_id: str | None) -> str:
-    """``"name" (P001)``, or ``global``: the project as the membership lines
-    spell it (`membership_lines._named`), its name quoted (ENG-193)."""
+    """``"name" (P001)``, or ``every project`` for ``global``: the project as
+    the membership lines spell it (`membership_lines._named`), its name quoted
+    (ENG-193)."""
     from ..membership import GLOBAL
     from ..membership_lines import _named
 
     if project_id is None or project_id == GLOBAL:
-        return "global"
+        return "every project"
     pid = model.canonical(project_id) or project_id
     try:
         return _named(model.project(pid).name, pid)

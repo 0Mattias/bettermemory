@@ -61,6 +61,8 @@ FORBIDDEN: dict[str, frozenset[str]] = {
     "bettermemory.recall_prompt": frozenset(
         {"bettermemory.hook", "bettermemory.recall"}
     ),
+    # Above `recall`: it calls both surfaces.
+    "bettermemory.recall_opening": frozenset({"bettermemory.hook"}),
     "bettermemory.sessions": frozenset({*RECALL_FAMILY, "bettermemory.hook"}),
 }
 

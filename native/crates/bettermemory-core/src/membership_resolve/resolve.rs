@@ -34,7 +34,7 @@ use crate::membership::vocab::{
 use crate::membership::{Error, Membership, MembershipStore, Result2};
 use crate::membership_folder::{Declared, FolderReads};
 use crate::membership_lines::{line_asked_there, line_deferred, line_unreadable, Raised};
-use crate::membership_records::records::{Checkout, NeedIndependent, FIRST_SIGHT};
+use crate::membership_records::records::{Checkout, NeedIndependent, FIRST_SIGHT, WITHDRAWN};
 use crate::membership_resolve::observe::Rejoin;
 use crate::membership_rows::root_file;
 use crate::membership_shared::HEAL;
@@ -251,6 +251,16 @@ impl<'a, S: MembershipLog> Rungs<'a, S> {
         let mut outcome = c.outcome;
         let mut proposal = c.proposal.map(<[u32]>::to_vec);
         for pr in m.open_proposals(Some(&k.id))? {
+            if m.copy_is_gone(&pr, self.file) {
+                m.close(&pr, &cps(WITHDRAWN), &cps("evidence:project_file"), None)?;
+                continue;
+            }
+            if m.copy_is_one_part(&pr)? {
+                let part = pr.candidates.first().cloned().unwrap_or_default();
+                let answer = [cps("join:"), part].concat();
+                m.close(&pr, &answer, &cps("rule:subproject_joined"), None)?;
+                continue;
+            }
             let shown = m.restated(&pr, self.file)?.line;
             if held.insert(shown.clone()) {
                 out.push(shown);

@@ -85,7 +85,7 @@ python3 tools/changelog_section.py CHANGELOG.md 9.0.0     # read it: this is the
 
 ```sh
 rm -r dist                             # if there is one from the candidate
-uv build
+uv build --build-constraint tools/build-requirements.txt --require-hashes
 uvx twine check dist/*
 uv tool run --from dist/bettermemory-9.0.0-py3-none-any.whl bettermemory --version
 uv tool run --from dist/bettermemory-9.0.0-py3-none-any.whl bettermemory try

@@ -81,8 +81,13 @@ there while no restore holds the lock is a restore that did not finish:
 it was killed, or it failed after the store file was swapped, and the
 store may be part restored. Every writing open refuses it, naming the
 two ways out: running the restore again (which takes the marker over and
-finishes the job) or `bettermemory backup unlock --yes` (`unlock`), which
-removes it and leaves the store as it stands. An opener reads the
+finishes the job) or `bettermemory backup unlock --yes`
+(`restore_aside.unlock`, over `unlock`), which removes it and leaves the
+store as it stands. It names the file the restore moves the store aside
+to (``aside``) before the first move, and what earlier restores it took
+over had moved (``earlier_aside``), so that a restore stopped with no
+store in place has it put back and no moved file goes unnamed. An opener
+reads the
 marker and never makes it.
 
 The restore opens the restored store itself, to check its log: `admit`
@@ -955,7 +960,13 @@ class RestoreLock:
     def mark(self, **fields: Any) -> None:
         """Write the marker, with `fields` over what it held, durably:
         what a refused opener and `backup unlock` read if this process
-        dies before it releases the lock."""
+        dies before it releases the lock.
+
+        Written over what is there, filled up to its length, and cut to its
+        own only then: emptied first, the record of a restore that was
+        killed before the write (or met a disk error in it) was an empty
+        file, which says that no restore is unfinished, and the part-restored
+        store opened for writing."""
         if not self._marker:
             self._marker = {
                 "format": MARKER_FORMAT,
@@ -965,10 +976,14 @@ class RestoreLock:
             }
         self._marker.update(fields)
         data = (json.dumps(self._marker, sort_keys=True) + "\n").encode("utf-8")
-        os.ftruncate(self._fd, 0)
+        before = os.fstat(self._fd).st_size
         os.lseek(self._fd, 0, os.SEEK_SET)
-        os.write(self._fd, data)
+        view = memoryview(data.ljust(before))
+        while view:
+            view = view[os.write(self._fd, view) :]
         fsync_file(self._fd)
+        if before > len(data):
+            os.ftruncate(self._fd, len(data))
 
     def release(self, *, clear: bool) -> None:
         """Give the lock back; with `clear`, remove the marker first (the

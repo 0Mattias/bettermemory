@@ -19,7 +19,7 @@ use bettermemory_core::unicode::cps;
 use super::common::membership_core::{raised, tables_of, Fake};
 use super::common::membership_rows::{enc, field, int, list, name};
 use super::ladder;
-use super::membership_sight_cases::{l, text, Model, SightStore};
+use super::membership_sight_cases::{l, log_rows, text, Model, SightStore};
 
 fn st(v: &[u32]) -> PyValue {
     PyValue::Str(v.to_vec())
@@ -41,11 +41,16 @@ pub fn model(case: &PyValue) -> Model {
     Membership::new(
         SightStore {
             inner: Rc::new(Fake::new(tables, fail, false)),
-            log: Vec::new(),
+            log: log_rows(case),
         },
         cps("M1"),
         Options {
-            liveness: LivenessSeam::Given(Box::new(|_: &Checkout, _: &View| cps("gone"))),
+            // The location's own, as the reference's model here has: the
+            // files a sighting names are read.
+            liveness: LivenessSeam::Default {
+                one: Box::new(|_: &Checkout, _: &View| cps("gone")),
+                many: Box::new(|todo| todo.iter().map(|_| Some(cps("gone"))).collect()),
+            },
             token_writer: None,
             now: Box::new(move || dt),
             session: Some(cps("S1")),
@@ -68,13 +73,25 @@ pub fn checkout(case: &PyValue) -> Checkout {
     ladder::from_tables(&tables, &PyValue::str("K1"), &PyValue::None)
 }
 
+/// `_file_id_in` as the case's `filed` answers it: the id by folder.
+pub fn filed(case: &PyValue) -> impl Fn(&[u32]) -> Result<Option<PyStr>, std::io::Error> {
+    let known = case.get("filed").cloned();
+    move |folder| {
+        let id = known.as_ref().and_then(|d| match d {
+            PyValue::Dict(pairs) => pairs.iter().find(|(k, _)| text(k) == folder),
+            _ => None,
+        });
+        Ok(id.map(|(_, id)| text(id)))
+    }
+}
+
 /// The case's answer on `m`, spelled as the file spells it.
 pub fn answer_on(m: &mut Model, case: &PyValue) -> PyValue {
     let loc = location(case);
     match name(field(case, "f")).as_str() {
         "sub" => {
             let k = checkout(case);
-            match m.subproject(&loc, &k, &text(field(case, "pid"))) {
+            match m.subproject(&loc, &k, &text(field(case, "pid")), &filed(case)) {
                 Ok((parent, lines)) => l(vec![
                     opt(parent.as_deref()),
                     l(lines.iter().map(|x| st(x)).collect()),

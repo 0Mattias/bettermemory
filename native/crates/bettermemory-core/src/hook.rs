@@ -3,7 +3,7 @@
 //! and the Stop's attribution settlement. The store, the recorder, the
 //! clock and the in-process session join are arguments.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::attribution::attribute_uses;
 use crate::datetime::{parse_event_ts, DateTime};
@@ -17,6 +17,10 @@ use crate::verify_status::micros_to_seconds;
 /// aliases as `_ATTRIBUTION_LOOKBACK_SECONDS`. Its home is `audit.py`; it
 /// is defined here until that module is ported.
 pub const ATTRIBUTION_LOOKBACK_SECONDS: i64 = 600;
+
+/// `audit.REAUDIT_DEDUP_WINDOW_SECONDS`: the Stop's whole window, which its
+/// settlement reads.
+pub const SETTLEMENT_WINDOW_SECONDS: i64 = 3600;
 
 /// `_STDIN_PAYLOAD_CAP_BYTES`: the most stdin bytes a hook reads.
 pub const STDIN_PAYLOAD_CAP_BYTES: usize = 64 * 1024;
@@ -97,11 +101,13 @@ fn first_truthy<'a>(event: &'a PyValue, names: &[&str]) -> Option<&'a PyValue> {
     last
 }
 
-fn str_items(value: Option<&PyValue>, into: &mut BTreeSet<PyStr>) {
+/// Each `str` of a list `value` with the newest instant it was noted at.
+fn note(value: Option<&PyValue>, at: f64, into: &mut BTreeMap<PyStr, f64>) {
     if let Some(PyValue::List(items)) = value {
         for item in items {
             if let PyValue::Str(s) = item {
-                into.insert(s.clone());
+                let newest = into.entry(s.clone()).or_insert(at);
+                *newest = newest.max(at);
             }
         }
     }
@@ -116,18 +122,21 @@ fn timestamp(dt: &DateTime) -> f64 {
 
 /// `_pending_retrievals(events, retrieval_session_id=...,
 /// used_session_ids=..., lookback_seconds=...)` with `utcnow()` as `now`:
-/// the ids retrieved in the window less those used in it, in code-point
-/// order. The window test is the reference's float comparison.
+/// the ids retrieved in the window that no reply is known to have used
+/// since, in code-point order, each with whether an ``auto`` row settled it
+/// already. The window test is the reference's float comparison.
 pub fn pending_retrievals(
     events: &[PyValue],
     now: &DateTime,
     retrieval_session_id: &[u32],
     used_session_ids: &[&[u32]],
     lookback_seconds: i64,
-) -> Result<BTreeSet<PyStr>, ScanError> {
+) -> Result<BTreeMap<PyStr, bool>, ScanError> {
     let cutoff_ts = timestamp(now) - lookback_seconds as f64;
-    let mut retrieved = BTreeSet::new();
-    let mut used = BTreeSet::new();
+    let recent = timestamp(now) - ATTRIBUTION_LOOKBACK_SECONDS as f64;
+    let mut retrieved = BTreeMap::new();
+    let mut used = BTreeMap::new();
+    let mut auto = BTreeMap::new();
     for event in events {
         if !matches!(event, PyValue::Dict(_)) {
             return Err(ScanError::NotADict);
@@ -136,10 +145,10 @@ pub fn pending_retrievals(
             Some(PyValue::Str(s)) => parse_event_ts(s),
             _ => None,
         };
-        match ts {
-            Some(ts) if timestamp(&ts) >= cutoff_ts => {}
+        let at = match ts.map(|ts| timestamp(&ts)) {
+            Some(at) if at >= cutoff_ts => at,
             _ => continue,
-        }
+        };
         let session = first_truthy(event, &["session", "session_id"]);
         let kind = event.get("kind");
         let of_kind = |k: &str| is_str(kind, &cps(k));
@@ -147,8 +156,9 @@ pub fn pending_retrievals(
             if !is_str(session, retrieval_session_id) {
                 continue;
             }
-            str_items(
+            note(
                 first_truthy(event, &["returned", "memory_ids", "hit_ids"]),
+                at,
                 &mut retrieved,
             );
         } else if of_kind("show") {
@@ -156,7 +166,8 @@ pub fn pending_retrievals(
                 continue;
             }
             if let Some(PyValue::Str(mid)) = event.get("id") {
-                retrieved.insert(mid.clone());
+                let id = PyValue::List(vec![PyValue::Str(mid.clone())]);
+                note(Some(&id), at, &mut retrieved);
             }
         } else if of_kind("use") {
             if session.is_some_and(|s| !hashable(s)) {
@@ -165,10 +176,22 @@ pub fn pending_retrievals(
             if !used_session_ids.iter().any(|u| is_str(session, u)) {
                 continue;
             }
-            str_items(first_truthy(event, &["ids", "memory_ids"]), &mut used);
+            let by_itself = matches!(event.get("auto"), Some(PyValue::Bool(true)));
+            let into = if by_itself { &mut auto } else { &mut used };
+            note(first_truthy(event, &["ids", "memory_ids"]), at, into);
         }
     }
-    Ok(retrieved.difference(&used).cloned().collect())
+    let settled = |by: &BTreeMap<PyStr, f64>, id: &PyStr, at: f64| {
+        by.get(id).is_some_and(|&used_at| used_at >= at.min(recent))
+    };
+    Ok(retrieved
+        .into_iter()
+        .filter(|(id, at)| !settled(&used, id, *at))
+        .map(|(id, at)| {
+            let already = settled(&auto, &id, at);
+            (id, already)
+        })
+        .collect())
 }
 
 /// `Recorder.record(kind, **fields)`, the fields in the call's order.
@@ -209,7 +232,7 @@ fn field(name: &str, value: PyValue) -> (PyStr, PyValue) {
 /// `load_one` answers a memory's body, None where the store raises
 /// `MemoryNotFoundError` or `TombstonedError`; `latest_session` is
 /// `sessions._latest_in_process_session`, asked only when
-/// `server_session` is None. Answers the ids settled.
+/// `server_session` is None. Answers the ids this turn settled.
 pub fn emit_hook_attributions<E, S, L, J>(
     turn: &Turn<'_>,
     mut load_one: L,
@@ -234,13 +257,13 @@ where
         turn.now,
         retrieval_session,
         &[retrieval_session, turn.session_id],
-        ATTRIBUTION_LOOKBACK_SECONDS,
+        SETTLEMENT_WINDOW_SECONDS,
     )
     .map_err(EmitError::Scan)?;
     let mut bodies: Vec<(PyStr, PyStr)> = Vec::new();
-    for memory_id in pending {
-        if let Some(body) = load_one(&memory_id).map_err(EmitError::Effect)? {
-            bodies.push((memory_id, body));
+    for memory_id in pending.keys() {
+        if let Some(body) = load_one(memory_id).map_err(EmitError::Effect)? {
+            bodies.push((memory_id.clone(), body));
         }
     }
     if bodies.is_empty() {
@@ -270,15 +293,18 @@ where
         model(&mut fields);
         recorder.record("use", fields).map_err(EmitError::Effect)?;
     }
-    let matched: BTreeSet<&PyStr> = matches.iter().map(|m| &m.memory_id).collect();
-    let unmatched: Vec<PyValue> = bodies
-        .iter()
-        .filter(|(id, _)| !matched.contains(id))
-        .map(|(id, _)| text(id))
+    let mut settled: BTreeSet<PyStr> = matches.into_iter().map(|m| m.memory_id).collect();
+    let unmatched: Vec<PyStr> = bodies
+        .into_iter()
+        .map(|(id, _)| id)
+        .filter(|id| !settled.contains(id) && !pending[id])
         .collect();
     if !unmatched.is_empty() {
         let mut fields = vec![
-            field("ids", PyValue::List(unmatched)),
+            field(
+                "ids",
+                PyValue::List(unmatched.iter().map(|id| text(id)).collect()),
+            ),
             field("outcome", PyValue::str("applied")),
             field("auto", PyValue::Bool(true)),
             field("attribution", PyValue::str("auto")),
@@ -287,5 +313,6 @@ where
         model(&mut fields);
         recorder.record("use", fields).map_err(EmitError::Effect)?;
     }
-    Ok(bodies.into_iter().map(|(id, _)| id).collect())
+    settled.extend(unmatched);
+    Ok(settled)
 }

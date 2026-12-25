@@ -34,6 +34,7 @@ import argparse
 import json
 import secrets
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -44,9 +45,10 @@ CHECK_RUNNING = 0
 #: No state file, or one whose daemon is provably gone (removed on the
 #: way, as `status` always did).
 CHECK_NOT_RUNNING = 1
-#: A state file whose daemon does not answer but may be alive: its pid
-#: exists and the store's lock is held (or cannot be checked). Starting,
-#: busy or hung; the file is kept.
+#: A daemon that does not answer but may be alive: the store's lock is held,
+#: with a state file or without one, or the lock cannot be checked and the
+#: file's pid exists. Starting, busy, hung, or out of this process's sight
+#: in another namespace; the file is kept.
 CHECK_NOT_ANSWERING = 2
 #: Something answers on the state file's port, but not as this store's
 #: daemon: a /health reply naming another store or pid, or a reply that
@@ -300,17 +302,56 @@ def uptime_seconds(started: object, *, now: datetime | None = None) -> int | Non
 
 def _gone(state: dict[str, Any], lock_path: Path) -> tuple[bool, bool, bool | None]:
     """(gone, pid alive, lock held) for the daemon `state` names: gone when
-    its process does not exist, or when nobody holds the store's lock. A
-    lock that cannot be checked under a live pid is not proof, so that
-    daemon is not gone."""
+    nobody holds the store's lock, or, where the lock cannot be checked,
+    when its process does not exist. A held lock is never a daemon gone,
+    whatever its pid says: a container or a sandbox that shares the state
+    directory does not see the pids outside it, and removing the file there
+    left the daemon running with no client able to find it."""
     from .._daemon_client import pid_alive
 
     alive = pid_alive(int(state["pid"]))
-    held = lock_held(lock_path) if alive else None
-    return (not alive or held is False), alive, held
+    held = lock_held(lock_path)
+    return (held is False or (held is None and not alive)), alive, held
 
 
-def _why_kept(pid: int, held: bool | None, *, gone: bool = False) -> str:
+#: How often `down` looks again for the state file of a daemon that is
+#: starting (`_await_state`).
+_START_POLL_SECONDS = 0.05
+
+#: What a held lock beside no state file says.
+_NO_STATE_FILE = (
+    "no state file, but a process holds the store's lock (a daemon that is "
+    "starting, or one whose state file was removed)"
+)
+
+
+def _await_state(state_dir: Path, store_path: Path) -> dict[str, Any] | None:
+    """The state file of a daemon that is starting, or None. A daemon takes
+    the store's lock before it writes the file, and the client that starts
+    one holds the spawn lock from before that until the daemon answers: with
+    either held there is, or is about to be, a daemon to stop. Waits for the
+    file until both are free, for a start's time at most."""
+    from .._daemon_client import (
+        SERVER_START_TIMEOUT_SECONDS,
+        lock_file_for,
+        read_state,
+        spawn_lock_file_for,
+    )
+
+    locks = (
+        lock_file_for(state_dir, store_path),
+        spawn_lock_file_for(state_dir, store_path),
+    )
+    deadline = time.monotonic() + SERVER_START_TIMEOUT_SECONDS
+    while True:
+        starting = any(lock_held(lock) for lock in locks)
+        state = read_state(state_dir, store_path)
+        if state is not None or not starting or time.monotonic() >= deadline:
+            return state
+        time.sleep(_START_POLL_SECONDS)
+
+
+def _why_kept(pid: int, alive: bool, held: bool | None, *, gone: bool = False) -> str:
     """Why a state file whose daemon does not answer is kept: the daemon
     may be alive, or, when it is `gone`, the file could not be removed or
     names a daemon started since (`_remove_stale`)."""
@@ -318,6 +359,12 @@ def _why_kept(pid: int, held: bool | None, *, gone: bool = False) -> str:
         return (
             f"the daemon of pid {pid} is gone, but the file could not be "
             "removed or names a daemon started since"
+        )
+    if held and not alive:
+        return (
+            f"a process holds the store's lock and pid {pid} is not seen from "
+            "here: the daemon runs outside this container or sandbox (stop it "
+            "there), or another is starting"
         )
     if held:
         return f"pid {pid} holds the lock"
@@ -380,6 +427,13 @@ def daemon_report(
     }
     state = read_state(state_dir, store_path)
     if state is None:
+        if lock_held(lock_path):
+            report.update(
+                state=NOT_ANSWERING,
+                check=_CHECK_OF[NOT_ANSWERING],
+                lock_held=True,
+                message=f"bettermemory daemon: {_NO_STATE_FILE}",
+            )
         return report
     pid = int(state["pid"])
     report.update(
@@ -428,7 +482,7 @@ def daemon_report(
             report["message"] = (
                 f"bettermemory daemon: port {state['port']} answers for {who}, "
                 f"not the daemon of {store_path}; its state file is kept "
-                f"({_why_kept(pid, held)})"
+                f"({_why_kept(pid, alive, held)})"
             )
     elif gone:
         report["state"] = STALE
@@ -437,7 +491,7 @@ def daemon_report(
         report["state"] = NOT_ANSWERING
         report["message"] = (
             "bettermemory daemon: state present, daemon not answering "
-            f"({_why_kept(pid, held)}); the state file {report['state_file']} is kept"
+            f"({_why_kept(pid, alive, held)}); the state file {report['state_file']} is kept"
         )
     report["check"] = _CHECK_OF[report["state"]]
     return report
@@ -560,6 +614,10 @@ def _run_foreground(port: int | None) -> None:
         stream=sys.stderr,
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
     )
+    # The SDK says "Terminating session: None" at INFO for every request of a
+    # stateless server, which tells a reader nothing and was most of a log
+    # that nothing ever cuts: one line for each call and hook.
+    logging.getLogger("mcp.server.streamable_http").setLevel(logging.WARNING)
     # The daemon runs the migration under the store's lock
     # (`daemon._migrate_at_start`), not here before the lock is taken.
     ctx = cli_context(migrate=False)
@@ -581,7 +639,6 @@ def run_down(args: argparse.Namespace) -> None:
     from .._daemon_client import (
         lock_file_for,
         pid_alive,
-        read_state,
         remove_state,
         resolve_state_dir,
         resolved_store_path,
@@ -604,8 +661,16 @@ def run_down(args: argparse.Namespace) -> None:
         "lock_held": None,
         "state_file_kept": False,
     }
-    state = read_state(state_dir, store_path)
+    state = _await_state(state_dir, store_path)
     if state is None:
+        if lock_held(lock_path):
+            outcome.update(result="did_not_stop", lock_held=True)
+            outcome["message"] = (
+                f"bettermemory daemon: nothing was stopped: {_NO_STATE_FILE}; "
+                "`bettermemory doctor` says what to do"
+            )
+            _emit(outcome, json_out=json_out, text=outcome["message"], err=True)
+            raise SystemExit(1)
         outcome["message"] = f"bettermemory daemon: not running for {store_path}"
         _emit(outcome, json_out=json_out, text=outcome["message"])
         return
@@ -620,7 +685,7 @@ def run_down(args: argparse.Namespace) -> None:
         # is not posted to it and no pid is signalled on its say-so. The
         # daemon the file named is gone when its pid is, or when the
         # store's lock is free, and the file is then removed.
-        gone, _, held = _gone(state, lock_path)
+        gone, alive, held = _gone(state, lock_path)
         removed = gone and _remove_stale(state_dir, store_path, pid)
         outcome.update(
             result="not_ours",
@@ -640,7 +705,7 @@ def run_down(args: argparse.Namespace) -> None:
         outcome["message"] = (
             f"bettermemory daemon: port {port} answers for {who}, not pid {pid}; "
             "nothing was stopped and the state file is kept "
-            f"({_why_kept(pid, held, gone=gone)})"
+            f"({_why_kept(pid, alive, held, gone=gone)})"
         )
         _emit(outcome, json_out=json_out, text=outcome["message"], err=True)
         raise SystemExit(1)
@@ -654,13 +719,13 @@ def run_down(args: argparse.Namespace) -> None:
         outcome["message"] = f"bettermemory daemon: stopped pid {pid} (port {port})"
         _emit(outcome, json_out=json_out, text=outcome["message"])
         return
-    gone, _, held = _gone(state, lock_path)
+    gone, alive, held = _gone(state, lock_path)
     removed = gone and _remove_stale(state_dir, store_path, pid)
     outcome.update(result="did_not_stop", lock_held=held, state_file_kept=not removed)
     if removed:
         why = "the state file is removed (no process holds the store's lock)"
     else:
-        why = f"the state file is kept ({_why_kept(pid, held, gone=gone)})"
+        why = f"the state file is kept ({_why_kept(pid, alive, held, gone=gone)})"
     outcome["message"] = f"bettermemory daemon: pid {pid} did not stop; {why}"
     _emit(outcome, json_out=json_out, text=outcome["message"], err=True)
     raise SystemExit(1)

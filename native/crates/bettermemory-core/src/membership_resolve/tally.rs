@@ -14,7 +14,9 @@ use crate::membership::ladder::{boundary_files, main_root};
 use crate::membership::{column, shared_heal::token_error, str_of, vocab::*, Query, Result2};
 use crate::membership_records::{
     identity::WALK_LIMIT,
-    records::{Checkout, HistoryReader, Specific, PRIMARY, UNRESOLVED},
+    records::{
+        Checkout, HistoryReader, Specific, CONNECTED_LATER, FIRST_SIGHT, OPEN, PRIMARY, UNRESOLVED,
+    },
 };
 use crate::membership_rows::{root_file, Tally};
 use crate::printable::quoted;
@@ -175,6 +177,11 @@ pub fn tally_with_reads<M: TallyModel>(
             }
         }
     }
+    for pid in model.left_at(&loc.main_keys())? {
+        if !excluded.contains(pid.as_slice()) {
+            add(&mut candidates, Rc::new(pid), A);
+        }
+    }
     if loc.shallow {
         for row in model.rows(
             "declared_remotes",
@@ -250,6 +257,7 @@ pub fn tally_with_reads<M: TallyModel>(
         reads,
     )?;
     without_placeholders(model, loc, &mut candidates)?;
+    without_late(model, &mut candidates)?;
     if let Some(pid) = bound.as_ref().filter(|pid| {
         candidates
             .get_borrowed(*pid)
@@ -327,6 +335,43 @@ fn without_placeholders<M: TallyModel>(
     Ok(())
 }
 
+/// A project still asked whether it is another one is no candidate beside
+/// others, but where its own checkout stood at this path (B) or is copied
+/// here (T).
+fn without_late<M: TallyModel>(
+    model: &mut M,
+    candidates: &mut Candidates,
+) -> Result2<(), M::Error> {
+    if candidates.keys().count() < 2 {
+        return Ok(());
+    }
+    let query = Query {
+        where_: Some(vec![
+            (cps("state"), PyValue::str(OPEN)),
+            (cps("kind"), PyValue::str(FIRST_SIGHT)),
+        ]),
+        ..Query::default()
+    };
+    let mut late = BTreeSet::new();
+    for row in model.rows("proposals", &query)? {
+        if *column(&row, "reason")? == PyValue::str(CONNECTED_LATER) {
+            let k = model.checkout(&row_id(&row, "checkout")?)?;
+            late.insert(model.canon(&k.project)?);
+        }
+    }
+    let projects: Vec<_> = candidates.keys().cloned().collect();
+    if projects.iter().all(|p| late.contains(p.as_ref())) {
+        return Ok(());
+    }
+    for pid in projects.into_iter().filter(|p| late.contains(p.as_ref())) {
+        let codes = candidates.get(&pid).expect("a candidate");
+        if !codes.contains(B) && !codes.contains(T) {
+            candidates.remove(&pid);
+        }
+    }
+    Ok(())
+}
+
 fn at_the_path<M: TallyModel>(
     model: &mut M,
     loc: &Location,
@@ -392,7 +437,7 @@ fn blob_witnesses<M: TallyModel>(
     let mut per_project = Vec::new();
     for (pid, _) in candidates
         .iter()
-        .filter(|(_, c)| has_any(c, &[F, R]) && !has_any(c, &[H, HF]))
+        .filter(|(_, c)| has_any(c, &[F, R]) && !has_any(c, &[H, HF, A]))
     {
         let mut per_witness: BTreeMap<PyStr, BTreeSet<PyStr>> = BTreeMap::new();
         let members = model.members(pid)?;
@@ -516,6 +561,16 @@ pub fn strength<M: TallyModel>(
         && !model.has_witnesses(project)?
     {
         count = 2;
+    }
+    if codes.contains(cps(A).as_slice()) {
+        return Ok(count.max(2));
+    }
+    if count > 1
+        && codes.contains(cps(R).as_slice())
+        && !codes.contains(cps(D).as_slice())
+        && model.left_elsewhere(project, loc)?
+    {
+        count -= 1;
     }
     Ok(count)
 }

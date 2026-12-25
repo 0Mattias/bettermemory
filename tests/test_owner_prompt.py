@@ -13,13 +13,15 @@ byte for byte as 9.0.0rc3 read it, pinned against that implementation.
 
 from __future__ import annotations
 
+import random
 import re
+import time
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from bettermemory import capture_hook
+from bettermemory import capture_hook, owner_prompt as owner_module
 from bettermemory.events import redact_query
 from bettermemory.hook import audit_transcript, human_prompt, is_synthetic_prompt
 from bettermemory.owner_prompt import (
@@ -178,9 +180,13 @@ def test_blank_text_is_not_the_owners() -> None:
 
 
 def test_the_cut_is_part_of_the_definition() -> None:
-    long = "a" * (PROMPT_CUT_CHARS + 500)
-    assert owner_text(long) == "a" * PROMPT_CUT_CHARS
-    assert owner_prompt(_row(long)) == "a" * PROMPT_CUT_CHARS
+    assert owner_text("a" * PROMPT_CUT_CHARS) == "a" * PROMPT_CUT_CHARS
+    # The first and the last half: the question about a paste is at one end.
+    long = "a" * PROMPT_CUT_CHARS + "z" * 500
+    cut = "a" * 1_000 + "\n" + "a" * 499 + "z" * 500
+    assert len(cut) == PROMPT_CUT_CHARS
+    assert owner_text(long) == cut
+    assert owner_prompt(_row(long)) == cut
     # The envelopes go first, so a block beyond the cut costs nothing.
     padded = "b" * 10 + "<system-reminder>" + "c" * 5000 + "</system-reminder>" + "d"
     assert probe_text(padded) == "b" * 10 + " d"
@@ -235,7 +241,8 @@ def _rc3_clean_prompt(prompt: str) -> str:
         "",
         "   leading and trailing   ",
         "unicode: café € \U0001f600   line",
-        "x" * 5_000,
+        # A longer one is cut in another place since 9.0.0 (its two ends).
+        "x" * PROMPT_CUT_CHARS,
         f"{REMINDER}\n\n{QUERY}",
         f"<system-reminder a=b>one</system-reminder><system-reminder>two</system-reminder>{QUERY}",
         f'see <pasted_content id="1">{QUERY}</pasted_content> and <pasted_content r=2 /> end',
@@ -443,3 +450,62 @@ def test_a_reminder_wrapped_prompt_hashes_alike_on_the_recall_and_the_stop(
     owner = owner_text(prompt)
     assert owner is not None
     assert recall_row["probe_query"]["hash"] == redact_query(owner)["hash"]
+
+
+# ---------------------------------------------------------------------------
+# A text with many openings is read once
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("tag", ENVELOPE_TAGS)
+@pytest.mark.parametrize("seed", range(3))
+def test_the_reading_for_many_openings_finds_what_the_pattern_finds(
+    tag: str, seed: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    odd = tag.replace("s", "\u017f").replace("i", "\u0130")
+    pieces = [
+        f"<{tag}",
+        f"</{tag}",
+        f"<{tag}>",
+        f"</{tag}>",
+        f"<{tag}/>",
+        f"</{tag} \n>",
+        f"<{tag}x>",
+        f"<{tag}_>",
+        f"<{tag}-a b='/'>",
+        f"<{tag.upper()}>",
+        f"</{odd}>",
+        "/>",
+        ">",
+        "/",
+        "<",
+        " ",
+        "\n",
+        "x",
+        "\u00e9",
+    ]
+    choose = random.Random(seed)
+    texts = [
+        "".join(choose.choices(pieces, k=choose.randint(1, 14))) for _ in range(2_000)
+    ]
+    by_pattern = [probe_text(text) for text in texts]
+    monkeypatch.setattr(owner_module, "_FEW_OPENINGS", -1)
+    assert [probe_text(text) for text in texts] == by_pattern
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'src/log.ts:12:  if (text.includes("<system-reminder>")) continue;\n',
+        "<system-reminder ",
+        "<system-reminder></system-reminder",
+    ],
+)
+def test_a_paste_of_many_openings_does_not_stop_the_daemon(line: str) -> None:
+    """400 KB of `grep "<system-reminder>"` took 5 seconds and more of the
+    interpreter, at the prompt, at the Stop and at every later reading of the
+    transcript, while no other session got an answer."""
+    text = "why so many?\n" + line * (400_000 // len(line))
+    before = time.process_time()
+    assert probe_text(text, cut=False) == text
+    assert time.process_time() - before < 1.0

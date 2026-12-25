@@ -54,7 +54,7 @@ from ._response import ResponseBuilder
 from .config import Config, load_config
 from .control_tokens import defang_control_tokens
 from .events import Recorder
-from .handlers._arguments import REFUSE_UNKNOWN, unknown_arguments
+from .handlers._arguments import NOTES, REFUSE_UNKNOWN, unknown_arguments
 from .session import (
     SessionSource,
     SessionState,
@@ -82,8 +82,8 @@ INSTRUCTIONS = (
     "memory_update(id, verified=True) if it holds, its new `content` if it "
     "does not.\n"
     "Say briefly when a memory shaped your reply. Keep work in progress in "
-    "one memory with a key:<name> scope: the next write replaces it.\n"
-    "`bettermemory ...` in a reply is a shell command; where it is not "
+    "one memory with a key:<name> scope.\n"
+    "`bettermemory ...` in a reply is a shell command; if it is not "
     "installed, `uvx bettermemory@latest ...`."
 )
 
@@ -98,10 +98,25 @@ class _Served(MCPServer[Any]):
     `max_results`, and read it back. The error keeps its type and cause, so the SDK still logs field
     names alone for a rejected argument; only its text changes."""
 
+    async def run_stdio_async(self) -> None:
+        """The SDK's, over lines with half an emoji mended
+        (`shim.MendedLines`), which `serve` meets as the shim does."""
+        from mcp.server.stdio import stdio_server
+
+        from .shim import MendedLines
+
+        server = self._lowlevel_server
+        async with stdio_server() as (stdin, stdout):
+            await server.run(
+                MendedLines(stdin), stdout, server.create_initialization_options()
+            )
+
     async def call_tool(
         self, name: str, arguments: dict[str, Any], *args: Any, **kwargs: Any
     ) -> Any:
         unknown = self._unknown(name, arguments)
+        notes: list[str] = []
+        held = NOTES.set(notes.append)
         try:
             if unknown is not None and name in REFUSE_UNKNOWN:
                 raise ToolError(f"Error executing tool {name}: {unknown}")
@@ -115,10 +130,15 @@ class _Served(MCPServer[Any]):
             if named != str(exc):
                 exc.args = (named,)
             raise
-        if unknown is not None and isinstance(result, CallToolResult):
+        finally:
+            NOTES.reset(held)
+        if unknown is not None:
+            notes.append(unknown)
+        if isinstance(result, CallToolResult):
             # In the text an agent reads; the structured result keeps its shape.
-            note = json.dumps({"note": defang_control_tokens(unknown)}, indent=2)
-            result.content.append(TextContent(type="text", text=note))
+            for said in notes:
+                note = json.dumps({"note": defang_control_tokens(said)}, indent=2)
+                result.content.append(TextContent(type="text", text=note))
         return result
 
     def _unknown(self, name: str, arguments: dict[str, Any]) -> str | None:

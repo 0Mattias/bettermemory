@@ -27,8 +27,7 @@ from typing import Any
 import pytest
 
 from bettermemory import standing, store_returned
-from bettermemory.admission import EVERY_RECORD, Admission
-from bettermemory.handlers import uncovered
+from bettermemory.admission import EVERY_RECORD, Admission, covers
 from bettermemory.handlers.restore import restore_with_trust_check
 from bettermemory.identity import Actor
 from bettermemory.in_force import in_force
@@ -316,6 +315,26 @@ async def test_a_dropped_link_says_the_older_fact_holds(h: Harness) -> None:
     assert _delivered(h, old)
 
 
+async def test_two_memories_cannot_replace_each_other(h: Harness) -> None:
+    """Going back to an earlier value by linking it to what replaced it, or
+    to what replaced that, is refused with the write that does it; the
+    current value stays in force."""
+    old = h.seed(OLD)
+    new = _replace(h, old, NEW)
+    newer = _replace(h, new, NEWER)
+    for target in (new, newer):
+        link = {"type": "supersedes", "target_id": target}
+        with pytest.raises(Exception, match="neither would be in force") as refused:
+            await _tool(h, "memory_update", id=old, links=[link], standing=0)
+        assert f'memory_remove(id="{target}"' in str(refused.value)
+    assert h.store.load_one(old).links == [] and _brief(h, "after") == (newer,)
+    # Forwards is an ordinary link, and one it has already is no new one.
+    other = h.seed("Billing questions go to the finance channel.")
+    ahead = [{"type": "supersedes", "target_id": i} for i in (new, other)]
+    res = await _tool(h, "memory_update", id=newer, links=ahead, standing=0)
+    assert res["status"] == "committed"
+
+
 def test_a_fact_restored_itself_is_in_force(h: Harness) -> None:
     old = h.seed(OLD)
     h.store.tombstone(old, "set aside")
@@ -435,27 +454,27 @@ async def test_a_fact_shown_where_the_removed_one_was_not_stays_in_force(
 
 
 @pytest.mark.parametrize(
-    ("newer", "older", "covers"),
+    ("newer", "older", "covered"),
     [
         ("part", "part", True),
         ("root", "part", True),
         ("part", "root", False),
         ("other", "root", False),
-        ("plain", "root", False),
+        ("plain", "root", True),
         ("plain", "plain", True),
         ("root", "plain", False),
         ("vault", "root", False),
     ],
 )
 def test_who_is_shown_a_replacement(
-    tmp_path: Path, newer: str, older: str, covers: bool
+    tmp_path: Path, newer: str, older: str, covered: bool
 ) -> None:
     lab = Lab(tmp_path)
     view = Admission.of("search_auto_scope", lab.callers["root"])
     homes = [view.home(lab.records[name]) for name in (newer, older)]
-    assert uncovered._covers(view, *homes) is covers
-    assert not uncovered._covers(view, None, homes[1])
-    assert not uncovered._covers(view, homes[0], None)
+    assert covers(view, *homes) is covered
+    assert not covers(view, None, homes[1])
+    assert not covers(view, homes[0], None)
 
 
 def test_a_memory_that_names_a_project_is_covered_by_that_project_s(
@@ -470,11 +489,11 @@ def test_a_memory_that_names_a_project_is_covered_by_that_project_s(
     )
     assert root is not None and other is not None and plain is not None
     named = dataclasses.replace(plain, named=frozenset({root.project}))
-    assert uncovered._covers(view, root, named)
-    assert uncovered._covers(view, named, root)
-    assert not uncovered._covers(view, other, named)
-    assert not uncovered._covers(view, plain, named)
-    assert uncovered._covers(view, named, plain)
+    assert covers(view, root, named)
+    assert covers(view, named, root)
+    assert not covers(view, other, named)
+    assert covers(view, plain, named)
+    assert covers(view, named, plain)
 
 
 async def test_a_fact_an_earlier_candidate_put_back_stays_in_force(
@@ -498,6 +517,25 @@ async def test_the_tombstones_answer_lists_every_held_fact(h: Harness) -> None:
     res = await _tool(h, "memory_admin", action="tombstones")
     assert res["uncovered_total"] == 1 and res["uncovered"][0]["id"] == old
     assert 'memory_update(id="<id>", content=' in res["uncovered_hint"]
+
+
+async def test_forgetting_a_shared_replacement_leaves_the_fact_held(
+    h: Harness, tmp_path: Path
+) -> None:
+    """The memory that replaced it was moved out of every project
+    (`memory move ID --project global`); it replaced the fact here still, so
+    forgetting it does not say that the old value holds again."""
+    old = h.seed(OLD)
+    new = h.store.write(
+        content=NEW,
+        scopes=["tools"],
+        home=_outside(h, tmp_path / "outside"),
+        links=[{"type": "supersedes", "target_id": old}],
+    ).id
+    assert not _delivered(h, old)
+    res = await _remove(h, new, "forget")
+    assert [row["id"] for row in res["uncovered"]] == [old]
+    assert "in_force" not in res["uncovered"][0] and not _delivered(h, old)
 
 
 async def test_the_end_of_a_chain_takes_over_only_what_it_covers(

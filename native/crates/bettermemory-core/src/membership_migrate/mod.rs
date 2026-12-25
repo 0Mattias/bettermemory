@@ -52,6 +52,8 @@ pub const UNREACHABLE: &str = "unreachable";
 pub const RULE_PREFIX: &str = "migration:";
 /// The reason of the migration's `legacy` questions.
 pub const LEGACY_REASON: &str = crate::membership::queries::LEGACY_NO_LIVE_CHECKOUT;
+/// `_APART`: the rules of the roots whose records no live project took.
+pub const APART: [&str; 3] = ["none", "ambiguous", "remote_no_live_checkout"];
 /// The membership row the run ends with.
 pub const MIGRATED: &str = "membership_migrated";
 /// `_RECORD_TABLES`: each record table and the kind of its records.
