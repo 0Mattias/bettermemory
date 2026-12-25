@@ -17,6 +17,7 @@ the migrated store is byte-identical to the fixture.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sqlite3
 import sys
@@ -33,7 +34,7 @@ from bettermemory.eval import compute_report, render_report_markdown
 from bettermemory.events import redact_query
 from bettermemory.log import MIGRATE_V8, STORE_CREATED
 from bettermemory.migrate_v8 import MigrationReport, inventory, migrate
-from bettermemory.mirror import write_mirror
+from bettermemory.mirror import render_memory, write_mirror
 from bettermemory.mirror_format import (
     EPISODES_DIR,
     TOMBSTONE_DIR,
@@ -41,7 +42,7 @@ from bettermemory.mirror_format import (
     memory_filename,
     tombstone_filename,
 )
-from bettermemory.models import Episode, Memory
+from bettermemory.models import Episode, LinkType, Memory, MemoryLink, generate_ulid
 from bettermemory.store import IMPORTED, STORE_FILENAME, Store
 from bettermemory.v8 import (
     EVENT_LOG_FILENAME,
@@ -710,3 +711,94 @@ def test_export_mirror_command_finds_the_store_in_the_resolved_directory(
     for source in v8.root.iterdir():
         if source.is_file() and source.suffix == ".md":
             assert (target / source.name).read_bytes() == source.read_bytes()
+
+
+def test_what_the_store_let_go_of_does_not_come_back(
+    v8: V8Fixture, store_path: Path, keys_dir: Path
+) -> None:
+    """A journal entry grown old here, and a conflict settled here."""
+    migrate(v8.root, store_path, keys_dir=keys_dir)
+    gone = v8.episodes[0].id
+    with Store.open(store_path, keys_dir=keys_dir) as store:
+        store.delete_episode(gone)
+        store.delete_conflict("pair1")
+    again = migrate(v8.root, store_path, keys_dir=keys_dir)
+    assert again.episodes["imported"] == again.conflicts["imported"] == 0
+    assert again.episodes["present"] == len(v8.episodes)
+    with Store.open(store_path, keys_dir=keys_dir) as store:
+        assert not store.list_conflicts()
+        assert gone not in {
+            str(r[0]) for r in store.conn.execute("SELECT id FROM episodes")
+        }
+
+
+def test_a_later_link_to_a_forgotten_memory_stays_out(
+    v8: V8Fixture, store_path: Path, keys_dir: Path
+) -> None:
+    """Its note may quote the words that were forgotten."""
+    migrate(v8.root, store_path, keys_dir=keys_dir)
+    with Store.open(store_path, keys_dir=keys_dir) as store:
+        store.forget([v8.plain.id])
+    links = [
+        MemoryLink(target_id=v8.plain.id, type=LinkType.EXTENDS, note="see zqsecretq"),
+        MemoryLink(target_id=v8.full.id, type=LinkType.EXTENDS, note="kept"),
+    ]
+    later = v8.verified.model_copy(update={"id": generate_ulid(), "links": links})
+    (v8.root / memory_filename(later)).write_bytes(render_memory(later))
+    again = migrate(v8.root, store_path, keys_dir=keys_dir)
+    assert again.memories["imported"] == 1 and not again.changed
+    with Store.open(store_path, keys_dir=keys_dir) as store:
+        assert [link.note for link in store.get_memory(later.id).links] == ["kept"]
+        assert not store.conn.execute(
+            "SELECT 1 FROM log WHERE instr(payload, 'zqsecretq')"
+        ).fetchone()
+    assert not migrate(v8.root, store_path, keys_dir=keys_dir).changed
+
+
+def test_a_file_whose_name_is_no_text_is_brought_in(
+    v8: V8Fixture, store_path: Path, keys_dir: Path
+) -> None:
+    for path, tail in (
+        (v8.root / MANIFEST["memories"]["plain"]["filename"], b".md"),
+        (v8.tombstoned_path, f".{v8.tombstoned_id}.tombstone.md".encode()),
+    ):
+        odd = os.path.join(os.fsencode(path.parent), b"caf\xe9" + tail)
+        try:
+            os.rename(path, odd)
+        except OSError:
+            pytest.skip("this disk keeps no such name")
+    report = migrate(v8.root, store_path, keys_dir=keys_dir)
+    assert not [s for s in report.skipped if s.id in (v8.plain.id, v8.tombstoned_id)]
+    with Store.open(store_path, keys_dir=keys_dir) as store:
+        assert store.get_memory(v8.plain.id).body == v8.plain.body
+        assert store.get_tombstone(v8.tombstoned_id)
+    again = migrate(v8.root, store_path, keys_dir=keys_dir)
+    assert again.memories["imported"] == 0 and not again.changed
+
+
+def test_a_damaged_file_with_an_old_short_name_is_not_called_gone(
+    v8: V8Fixture, store_path: Path, keys_dir: Path
+) -> None:
+    named = v8.root / MANIFEST["memories"]["plain"]["filename"]
+    short = named.rename(v8.root / f"2024-01-02-a-note-{v8.plain.id[-6:].lower()}.md")
+    migrate(v8.root, store_path, keys_dir=keys_dir)
+    short.write_bytes(b"\xff half")
+    again = migrate(v8.root, store_path, keys_dir=keys_dir)
+    assert short.name in {item.file for item in again.skipped}
+    assert not again.changed
+
+
+def test_a_line_without_its_time_is_brought_in_once(
+    v8: V8Fixture, store_path: Path, keys_dir: Path
+) -> None:
+    """It gets the time of the run that reads it, so the next run did not
+    know it again and wrote one more row."""
+    migrate(v8.root, store_path, keys_dir=keys_dir)
+    _append_event(v8.root, {"kind": "search", "session": "s-untimed"})
+    later = datetime.fromisoformat("2027-01-01T00:00:00+00:00")
+    first = migrate(v8.root, store_path, keys_dir=keys_dir, now=later)
+    assert first.events["imported"] == 1
+    again = migrate(
+        v8.root, store_path, keys_dir=keys_dir, now=later + timedelta(days=1)
+    )
+    assert again.events["imported"] == 0
