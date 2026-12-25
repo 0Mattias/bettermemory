@@ -159,7 +159,7 @@ async def _forget(
     said: str | None,
     *,
     session: str | None,
-    is_again: bool = False,
+    tries: int = 5,
 ) -> dict[str, Any]:
     """Forget the memory `id`, active or already removed (`Store.forget`).
     One the store holds nothing of goes to the tool boundary as the store
@@ -186,10 +186,10 @@ async def _forget(
                 changed = _changed_reply(deps, id)
                 if changed is not None:
                     return changed
-                if is_again:
+                if tries <= 1:
                     raise
                 # Its text is the same: a check, or a scope. Ask again.
-                return await _forget(deps, id, said, session=session, is_again=True)
+                return await _forget(deps, id, said, session=session, tries=tries - 1)
             residue = done.residue
         else:
             with deps.store.batch():

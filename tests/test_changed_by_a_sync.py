@@ -77,6 +77,54 @@ async def test_a_text_that_a_sync_brought_is_not_written_over(h: Harness) -> Non
     assert h.store.load_one(known).body.strip() == edit["content"]
 
 
+async def test_a_text_that_came_with_its_removal_is_new(h: Harness) -> None:
+    known = await _known(h)
+    h.store.tombstone(known, "stale", session="sync:hub")
+    # Native writes the record as it ended there: removed, with its new text.
+    last = "SELECT payload FROM log WHERE kind = 'tombstone_put'"
+    payload = json.loads(h.store.conn.execute(last).fetchone()[0])
+    later = {"body": RED, "updated": "2030-01-02T03:04:05+00:00"}
+    payload["tombstone"] |= later
+    with h.store._transaction() as tx:
+        h.store._mutate(tx, "tombstone_put", payload, session="sync:hub")
+    h.store.restore(known)
+    said = await call_tool(h.server, "memory_remove", {"id": known})
+    assert said["status"] == "stale" and RED in said["body"]
+
+
+@pytest.mark.parametrize("index", ["log_by_session", "log_by_kind", None])
+async def test_what_a_forget_or_damage_took_hides_no_text(
+    h: Harness, index: str | None
+) -> None:
+    """The forget of a conflict's copy erases the rows before the one the
+    memory stands on, and a sync's row of its version is what is left."""
+    known = await _known(h)
+    if index is None:
+        h.store.record_event("noise", id=known)
+        h.store.conn.execute(
+            "UPDATE log SET kind = 'memory_put', payload = payload || 'x' "
+            "WHERE kind = 'noise'"
+        )
+        _arrives(h.store, known, RED)
+        version = {"memory_id": known, "id": "1" * 64, "salt": None}
+        h.store.conn.execute(
+            "UPDATE log SET payload = '{\"erased\":true}' WHERE kind = 'memory_put' "
+            "AND json_valid(payload)"
+        )
+        h.store.record_event("noise", version=version, session="sync:hub")
+        h.store.conn.execute(
+            "UPDATE log SET kind = 'version_put', session = 'sync:hub' "
+            "WHERE kind = 'noise'"
+        )
+        h.store.put_memory(h.store.load_one(known), session="other")
+    else:
+        _arrives(h.store, known, RED)
+        h.store.conn.execute(f"DROP INDEX {index}")
+    said = await call_tool(h.server, "memory_remove", {"id": known})
+    assert said["status"] == "stale" and RED in said["body"]
+    assert h.store.texts_arrived(known)
+
+
 async def test_a_sync_that_leaves_the_text_holds_up_nothing(h: Harness) -> None:
     known = await _known(h)
     _arrives(h.store, known, h.store.load_one(known).body)

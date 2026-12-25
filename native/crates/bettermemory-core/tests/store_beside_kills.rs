@@ -979,3 +979,39 @@ fn what_repeats_a_copy_goes_where_the_split_is_not_known() {
     }
     assert!(met > 0, "no copy was of the device that typed it");
 }
+
+/// What repeats a text that stands is about a memory that stays: one that a
+/// check put twice, and one that only had a link to the forgotten copy.
+#[test]
+fn what_repeats_a_text_that_stays_stays() {
+    let nobody = Allowed::default();
+    let mut met = 0;
+    for n in 0..12 {
+        let mut d = owner(&format!("beside-stays-{n}"), 2);
+        d[0].write(1, HALL);
+        meet(&mut d, 0, 1, AT, &nobody);
+        d[0].write(1, ATTIC);
+        d[0].write(1, ATTIC);
+        let typed = format!("{WORD} whispered secretly {n}");
+        d[1].write(1, &typed);
+        meet(&mut d, 0, 1, AT, &nobody);
+        let copy = d[0].that_say(&typed).remove(0);
+        if copy == m(1) {
+            continue;
+        }
+        met += 1;
+        let link = json!([{"type": "supersedes", "target_id": copy, "note": "see"}]);
+        d[0].says(2, "the ladder is by the garage door", &link);
+        let asked = ["is the kettle in the attic", "is the ladder by the garage"];
+        for preview in asked {
+            let query = json!({"query": {"preview": preview, "chars": preview.len()}});
+            d[0].event("prompt_recall", &query);
+        }
+        d[0].forgets(&[copy]).expect("forgotten");
+        let previews = "SELECT json_extract(payload, '$.query.preview') FROM log \
+                        WHERE kind = 'prompt_recall' ORDER BY seq";
+        assert_eq!(d[0].texts(previews), asked);
+        d[0].sound();
+    }
+    assert!(met > 0, "no copy was of the other device");
+}

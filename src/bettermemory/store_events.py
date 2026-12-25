@@ -441,6 +441,9 @@ _STAMPED_SESSIONS_SQL = (
 )
 
 
+_LOG_COLUMNS = "seq, ts, session, kind, payload, prev_mac, mac"
+
+
 def events_known_to(
     self: Store,
     kinds: Collection[str],
@@ -461,13 +464,16 @@ def events_known_to(
     searches, which are most of a log: over a second where 122,000 rows
     named one memory. Here a session's rows come through `log_by_session`
     and the writes through `log_by_kind`. A store without one of the
-    indexes refuses the hint and is read by `events_of_kinds`."""
+    indexes refuses the hint and is read as that does."""
     names = sorted(set(kinds))
     cut = _iso(since.astimezone(timezone.utc)).replace("+00:00", "Z")[:19]
     floor = self._window_floor(cut)
     if floor is None or not names:
         return
     sessions = {session}
+
+    named = json.dumps(naming, ensure_ascii=False)[1:-1]
+    these = f"kind IN ({','.join('?' * len(names))}) AND instr(payload, ?) > 0"
     try:
         if harness_session:
             stamp = json.dumps(harness_session, ensure_ascii=False)[1:-1]
@@ -477,27 +483,43 @@ def events_known_to(
                 for row in self._conn.execute(_STAMPED_SESSIONS_SQL, (stamp,))
             )
         rows = self._conn.execute(
-            "SELECT seq, ts, session, kind, payload, prev_mac, mac FROM log "
+            f"SELECT {_LOG_COLUMNS} FROM log "
             "WHERE seq IN (SELECT seq FROM log INDEXED BY log_by_session WHERE "
             f"session IN ({','.join('?' * len(sessions))}) UNION "
             "SELECT seq FROM log INDEXED BY log_by_kind "
             "WHERE kind IN ('update', 'write') AND seq >= ?) "
-            f"AND kind IN ({','.join('?' * len(names))}) "
-            "AND instr(payload, ?) > 0 ORDER BY seq",
-            (
-                *sorted(sessions),
-                floor,
-                *names,
-                json.dumps(naming, ensure_ascii=False)[1:-1],
-            ),
+            f"AND {these} ORDER BY seq",
+            (*sorted(sessions), floor, *names, named),
         )
     except sqlite3.OperationalError:
-        yield from self.events_of_kinds(names, since=since, naming=[naming])
-        return
+        rows = self._conn.execute(
+            f"SELECT {_LOG_COLUMNS} FROM log WHERE seq >= ? AND {these} ORDER BY seq",
+            (floor, *names, named),
+        )
     known = ((int(raw["seq"]), self._event_from_raw(raw)) for raw in rows)
     for _, event in merge(known, texts_arrived(self, naming), key=itemgetter(0)):
         if event is not None:
             yield event
+
+
+#: Each row that put the memory or its removal, and whether it says another
+#: text than the one before. A row that was damaged is `log_verify`'s to tell.
+_TEXTS_SQL = (
+    "SELECT seq, ts, session, coalesce(json_extract(payload, '$.memory.body'), "
+    "json_extract(payload, '$.tombstone.body')) IS NOT "
+    "lag(coalesce(json_extract(payload, '$.memory.body'), "
+    "json_extract(payload, '$.tombstone.body'))) OVER (ORDER BY seq) AS is_other "
+    "FROM log WHERE kind IN ('memory_put', 'tombstone_put') "
+    "AND instr(payload, ?1) > 0 AND CASE WHEN json_valid(payload) THEN "
+    "coalesce(json_extract(payload, '$.memory.id'), "
+    "json_extract(payload, '$.tombstone.id')) END = ?1 ORDER BY seq"
+)
+
+_CAME_SQL = (
+    "SELECT max(seq) AS seq, ts, session FROM log "
+    "WHERE kind IN ('memory_put', 'tombstone_put', 'version_put') AND seq > ? "
+    "AND substr(session, 1, ?) = ? AND instr(payload, ?) > 0"
+)
 
 
 def texts_arrived(
@@ -506,31 +528,34 @@ def texts_arrived(
     """The rows past `after` by which a sync gave the memory another text
     than it had, each with its number, as the ``update`` of another session.
     No session here wrote them, so the log holds no such event: the device
-    where the change was made has it."""
+    where the change was made has it. A text can come with its removal, and
+    a restore here only brings it back.
+
+    Where a forget erased what the memory said before its one row, nothing
+    says whether a text came, and the last row of a sync that names the
+    memory counts: at most one ``stale`` reply too many."""
+    if not has_synced(self._conn):
+        return []
     came = self._conn.execute(
-        "SELECT 1 FROM log WHERE kind = 'memory_put' AND seq > ? "
-        "AND substr(session, 1, ?) = ? AND instr(payload, ?) > 0 LIMIT 1",
-        (after, len(SYNC_SESSION), SYNC_SESSION, memory_id),
-    )
-    if not has_synced(self._conn) or came.fetchone() is None:
+        _CAME_SQL, (after, len(SYNC_SESSION), SYNC_SESSION, memory_id)
+    ).fetchone()
+    if came["seq"] is None:
         return []
     out: list[tuple[int, dict[str, Any]]] = []
-    before: str | None = None
-    for raw in self._conn.execute(
-        "SELECT seq, ts, session, json_extract(payload, '$.memory.body') AS body "
-        "FROM log WHERE kind = 'memory_put' "
-        "AND instr(payload, ?) > 0 "
-        "AND json_extract(payload, '$.memory.id') = ? ORDER BY seq",
-        (memory_id, memory_id),
-    ):
-        body, by = raw["body"], str(raw["session"] or "")
-        if by.startswith(SYNC_SESSION) and body != before and raw["seq"] > after:
-            event: dict[str, Any] = {"kind": "update", "id": memory_id}
-            event["ts"] = str(raw["ts"])
-            event |= {"fields": ["content"], "session": by}
-            out.append((int(raw["seq"]), event))
-        before = body
+    puts = self._conn.execute(_TEXTS_SQL, (memory_id,)).fetchall()
+    for raw in puts:
+        by = str(raw["session"] or "").startswith(SYNC_SESSION)
+        if by and raw["is_other"] and raw["seq"] > after:
+            out.append((int(raw["seq"]), _as_update(raw, memory_id)))
+    if not out and len(puts) == 1 and came["seq"] < puts[0]["seq"]:
+        out.append((int(came["seq"]), _as_update(came, memory_id)))
     return out
+
+
+def _as_update(raw: Any, memory_id: str) -> dict[str, Any]:
+    event: dict[str, Any] = {"kind": "update", "id": memory_id, "ts": str(raw["ts"])}
+    event |= {"fields": ["content"], "session": str(raw["session"])}
+    return event
 
 
 def events_after(

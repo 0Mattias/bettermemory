@@ -78,12 +78,12 @@ pub(super) struct Told<'c> {
 }
 
 impl<'c> Told<'c> {
-    /// Read from rows, each lot with the ids whose texts there are forgotten,
-    /// inside the transaction that forgets them, when no table holds those
-    /// texts any more.
+    /// Read from rows, each lot with the ids whose texts there are forgotten
+    /// and the one text of each that is not, inside the transaction that
+    /// forgets them, when no table holds the others any more.
     pub(super) fn new(
         conn: &'c Connection,
-        lots: &[(&Vec<LogRow>, &BTreeSet<PyStr>)],
+        lots: &[(&Vec<LogRow>, BTreeMap<PyStr, Option<PyStr>>)],
     ) -> Result<Self, RecordWriteError> {
         let mut told = Told {
             conn,
@@ -95,7 +95,7 @@ impl<'c> Told<'c> {
         };
         let named = lots
             .iter()
-            .flat_map(|(rows, ids)| rows.iter().map(move |row| (row, *ids)));
+            .flat_map(|(rows, ids)| rows.iter().map(move |row| (row, ids)));
         for (row, ids) in named {
             let key = match row.kind.as_str() {
                 "memory_put" => "memory",
@@ -109,9 +109,16 @@ impl<'c> Told<'c> {
                 continue;
             };
             let id = match record.get("id") {
-                Some(PyValue::Str(id)) if ids.contains(id) => id,
+                Some(PyValue::Str(id)) if ids.contains_key(id) => id,
                 _ => continue,
             };
+            // A check or a scope puts the text that stands again.
+            if let (Some(Some(stays)), Some(PyValue::Str(body))) = (ids.get(id), record.get("body"))
+            {
+                if stays == body {
+                    continue;
+                }
+            }
             if row.session.is_some() {
                 told.sessions.insert(row.session.clone());
             }

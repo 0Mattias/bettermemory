@@ -214,9 +214,12 @@ impl WritableStore {
             }
         }
         // Also what an earlier forget was kept from clearing.
-        if !is_only_asked && self.has_residue()? {
-            out.residue = self.clear_residue();
-        }
+        out.residue = match self.has_residue() {
+            Ok(false) => Residue::Cleared,
+            Ok(true) if is_only_asked => Residue::Pending,
+            Ok(true) => self.clear_residue(),
+            Err(e) => Residue::Failed(e.to_string()),
+        };
         Ok(out)
     }
 

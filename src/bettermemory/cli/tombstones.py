@@ -448,6 +448,7 @@ def _prune_everywhere(
             "kept_beside_a_conflict": beside,
             "left_on_log": left,
             "freed_space_cleared": done["cleared"],
+            "failed": done.get("failed"),
             "stopped": stopped,
         }
         sys.stdout.write(_json.dumps(report, indent=2) + "\n")

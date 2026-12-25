@@ -89,8 +89,8 @@ def _run(
         raise PairedStoreError(
             "this store syncs with your other devices, or did, and this install "
             "of bettermemory has no sync to forget with. Nothing was forgotten. "
-            "Install the release for your system again, or forget it on another "
-            "of your devices."
+            "Install the release for your system again. While the store is still "
+            "paired, you can also forget it on another of your devices."
         )
     args = [str(program), "sync", word, "--json", "--store", str(store.path)]
     args += ["--keys", str(store.keys_dir)]

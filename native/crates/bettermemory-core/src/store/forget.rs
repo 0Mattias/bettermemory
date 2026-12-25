@@ -382,9 +382,14 @@ fn forget_batch(
     let mut digests = body_digests(&named, &ids);
     // What those that stay said before. A forgotten text that was split off
     // on another device is one of these, where it was written.
-    let of: BTreeSet<PyStr> = sources.ids().map(|id| unicode::cps(id)).collect();
     let mut earlier = Vec::new();
+    let mut apart = BTreeMap::new();
     if !sources.is_empty() {
+        for id in sources.kept() {
+            let stands = paired::body_of(tx.connection(), id)?;
+            apart.insert(unicode::cps(id), stands.map(|body| unicode::cps(&body)));
+        }
+        let of = sources.ids().map(|id| unicode::cps(id)).collect();
         for row in &named {
             if !is_live(tx.connection(), row)? {
                 earlier.push(row.clone());
@@ -442,7 +447,8 @@ fn forget_batch(
     }
     // The rows that repeat a forgotten memory and name none.
     let done = replaced[before..].iter().map(|(seq, _)| *seq).collect();
-    let told = Told::new(tx.connection(), &[(&named, &ids), (&earlier, &of)])?.rows(&done)?;
+    let whole = ids.iter().map(|id| (id.clone(), None)).collect();
+    let told = Told::new(tx.connection(), &[(&named, whole), (&earlier, apart)])?.rows(&done)?;
     let of: Vec<LogRow> = told.iter().map(|(row, _)| row.clone()).collect();
     let broken = match paired::devices(tx.connection())?.is_some() {
         true => broken_rows(tx, &of)?,
