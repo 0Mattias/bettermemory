@@ -37,7 +37,9 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
+from .. import identity
 from .. import lifetimes as _lifetimes
+from .. import outside_input as _outside
 from .. import review as _review
 from .. import rules as _rules
 from .. import standing as _standing
@@ -83,6 +85,7 @@ __all__ = [
     "STANDING_WRITE_HINT",
     "Alike",
     "Overtaken",
+    "check_repeats_stand",
     "Reading",
     "Settlement",
     "check_not_overtaken",
@@ -107,6 +110,8 @@ __all__ = [
     "settle",
     "slot_holder",
     "slot_report",
+    "slot_turn",
+    "waits_hint",
 ]
 
 #: The refusal of a write that conflicts with a rule, or replaces one.
@@ -283,6 +288,27 @@ def check_not_overtaken(store: Store, read_at: Reading) -> None:
         raise Overtaken
 
 
+def check_repeats_stand(
+    store: Store, read_at: Reading, repeats: Mapping[str, str]
+) -> None:
+    """Raise `Overtaken` when one of the memories a `duplicate` names, each
+    with the body it was read against, was removed or says something else
+    since `read_at`: the caller would hear that a body is stored that no
+    memory holds. Called inside the transaction that counts the repeat. What
+    else changed does not matter to that answer."""
+    if not repeats:
+        return
+    now = {m.id: m.body for m in store.get_many(list(repeats))}
+    if now != dict(repeats):
+        raise Overtaken
+    for kind, payload in store.conn.execute(_RECORDS_CHANGED, (read_at.seq,)):
+        if kind != "memory_put" or is_erased(payload):
+            continue
+        memory = json.loads(payload)["memory"]
+        if memory["body"] != repeats.get(memory["id"], memory["body"]):
+            raise Overtaken
+
+
 def _stored_since(
     store: Store, read_at: Reading, rows: Iterable[Sequence[Any]]
 ) -> dict[str, Mapping[str, Any]] | None:
@@ -428,15 +454,26 @@ def slot_holder(
 ) -> Memory | None:
     """The memory in force whose slot a write of `scopes` from `origin`
     takes: the one of the caller's project that carries the write's ``key:``
-    scope and names the same projects (`_slot_names`), the last
-    updated where an older store has several. None with no key, where the
+    scope and names the same projects (`_slot_names`). Of several, one that
+    waits for the user (`outside_input`) where this session read outside
+    content too, else one that does not wait, then the last updated. None
+    with no key, where the
     caller's project could not be read, and for a hunch, which replaces
     nothing. A hunch that carries the key holds nothing either, nor does a
     memory another one replaced: a value written into that would be history
     from the start."""
     if category == Category.HUNCH:
         return None
-    return _holder(store, scopes, caller, caller.resolution.project, origin)
+    held = _holders(store, scopes, caller, caller.resolution.project, origin)
+    if len(held) < 2:
+        return next(iter(held), None)
+    waiting = store.outside_withheld([memory.id for memory in held])
+    outside = _read_outside(store)
+    return max(
+        held,
+        key=lambda m: ((m.id in waiting) == outside, m.updated, m.id),
+        default=None,
+    )
 
 
 def _slot_names(
@@ -463,17 +500,23 @@ def _slot_folder(project: str, origin: Origin | None) -> str | None:
     return norm(origin.cwd)
 
 
-def _holder(
+def _read_outside(store: Store) -> bool:
+    """Whether this session read outside content (`outside_input`)."""
+    session = identity.current_harness_session()
+    return bool(_outside.OUTSIDE.tools(store.path, session))
+
+
+def _holders(
     store: Store,
     scopes: Sequence[str],
     caller: Caller,
     project: str | None,
     origin: Origin | None,
-) -> Memory | None:
-    """`slot_holder` in `project`, for a memory that is no hunch."""
+) -> list[Memory]:
+    """The memories of `project` in force that carry the key of `scopes`."""
     key = _lifetimes.key_of(scopes)
     if key is None or project is None:
-        return None
+        return []
     scope = _lifetimes.KEY_SCOPE + key
     names = _slot_names(scopes, project, caller.model)
     folder = _slot_folder(project, origin)
@@ -486,21 +529,76 @@ def _holder(
         and _slot_folder(project, memory.origin) == folder
     ]
     if not found:
-        return None
+        return []
     homes = caller.model.homes([memory.id for memory in found])
     # Read as a session there reads it: a memory only another project's
     # sessions see replaces nothing here.
     here = project == caller.resolution.project
     view = in_sight(store, caller) if here else EVERY_RECORD
     forced = in_force(store, [memory.id for memory in found], view)
-    held = [
+    return [
         memory
         for memory in found
         if (home := homes.get(memory.id)) is not None
         and home.project == project
         and not forced[memory.id].history
     ]
-    return max(held, key=lambda memory: (memory.updated, memory.id), default=None)
+
+
+@dataclass(frozen=True)
+class SlotTurn:
+    """How a write enters a slot that is held. The mark that a memory waits
+    for the user (`outside_input`) belongs to its id, so the words of a
+    session that read outside content do not go under an id sessions open
+    with: they are stored beside its holder, which keeps the slot until the
+    user confirms them. A clean session's do not go under an id that waits:
+    they replace it."""
+
+    #: The write goes under an id of its own.
+    anew: bool = False
+    #: The holder stays in force beside it.
+    beside: bool = False
+    #: What else holds the slot, which a clean write replaces: a value that
+    #: waited, and one an older store or a removal left.
+    others: tuple[str, ...] = ()
+
+
+def slot_turn(
+    store: Store, scopes: Sequence[str], caller: Caller | None, holder: Memory | None
+) -> SlotTurn:
+    """The `SlotTurn` of a write of `scopes` whose slot `holder` holds. A
+    rule is replaced on the user's own words, whatever the session read."""
+    if holder is None:
+        return SlotTurn()
+    outside = _read_outside(store)
+    if outside:
+        anew = holder.id not in store.outside_withheld([holder.id])
+        if anew and _standing.guarded_anywhere(store, [holder.id]):
+            return SlotTurn()
+        return SlotTurn(anew=anew, beside=anew)
+    others: list[str] = []
+    if caller is not None:
+        project = caller.resolution.project
+        held = _holders(store, scopes, caller, project, holder.origin)
+        others = [memory.id for memory in held if memory.id != holder.id]
+        rules = _standing.guarded_anywhere(store, others) if others else ()
+        others = [i for i in others if i not in rules]
+    waits = holder.id in store.outside_withheld([holder.id])
+    return SlotTurn(anew=waits, others=tuple(others))
+
+
+def waits_hint(memory: Memory, holder: Memory) -> str:
+    """What the reply says of a value stored beside its slot's holder."""
+    return _WAITS_HINT.format(
+        id=memory.id, holder=holder.id, key=_lifetimes.key_of(memory.scopes)
+    )
+
+
+_WAITS_HINT = (
+    "This session read outside content, so {id} waits for the user: until "
+    "they run `bettermemory outside confirm {id}`, sessions open with the "
+    "value key:{key} had before, {holder}."
+)
 
 
 def check_slot_free(
@@ -531,8 +629,10 @@ def check_slot_free(
     )
     if not takes:
         return
-    holder = _holder(store, scopes, caller, project, memory.origin)
-    if holder is not None and holder.id != memory.id:
+    held = _holders(store, scopes, caller, project, memory.origin)
+    others = [m for m in held if m.id != memory.id]
+    if len(others) == len(held) and others:
+        holder = max(others, key=lambda m: (m.updated, m.id))
         raise ValueError(
             f"key:{key} is the slot of the memory {holder.id}. To change its "
             f"value, write the new one with memory_write and the scope key:{key}."
@@ -573,14 +673,29 @@ def in_sight(store: Store, caller: Caller) -> RecordView:
 
 
 def cue_report(
-    deps: GateDeps, body: str, exclude_ids: Iterable[str], view: RecordView
+    deps: GateDeps,
+    body: str,
+    exclude_ids: Iterable[str],
+    view: RecordView,
+    *,
+    keyed: bool = False,
 ) -> SupersessionReport | None:
     """What the cue code says `body` replaces and disagrees with among the
     memories in force that `view` admits; None with
-    `behavior.write_supersession` off."""
+    `behavior.write_supersession` off. A write into a slot (`keyed`) says
+    the value of its key, so no memory that holds a slot is read: what is in
+    its own is replaced by the write, and another's is another value."""
     if not deps.config.behavior.write_supersession:
         return None
-    return _seen_report(deps, body, exclude_ids, view)
+    slots = _slots_near(deps.store, body) if keyed else []
+    return _seen_report(deps, body, [*exclude_ids, *slots], view)
+
+
+def _slots_near(store: Store, body: str) -> list[str]:
+    """The memories `body` could be about that carry a ``key:`` scope."""
+    near = _supersession.reachable_ids(store, body)
+    slots = store.ids_scoped(_lifetimes.KEY_SCOPE)
+    return [i for i in slots if near is None or i in near]
 
 
 def slot_report(
@@ -881,7 +996,7 @@ def settle(
     (`slot_report`). Raises `review.ReviewAnswerError` for an answer about a
     memory that is not active."""
     held = [holder.id] if holder is not None else []
-    report = cue_report(deps, body, [*declared_ids, *held], view)
+    report = cue_report(deps, body, [*declared_ids, *held], view, keyed=keyed)
     if keyed:
         report = slot_report(deps.store, report)
     given = list(answers.relation)
@@ -906,6 +1021,8 @@ def settle(
         )
     wanted = list(dict.fromkeys([*given, *rules, *held]))
     memories = {m.id: m for m in deps.store.get_many(wanted)} if wanted else {}
+    if not memories.keys() >= {*rules, *held}:
+        raise Overtaken  # One was removed since it was read.
     relation = dict(answers.relation)
     for memory_id in rules:
         relation[memory_id] = _review.LABEL_CONFLICT
@@ -944,7 +1061,7 @@ _PART = re.compile(
 #: What opens a part that asks for nothing more: the reason, how far the rest
 #: goes, or when and where it holds.
 _NOTHING_MORE = re.compile(
-    r"\W*(?:(?:and|but|plus|or)\s+)?(?:because|since|so|why|reasons?|otherwise|"
+    r"[\s\x22'(*_,;:.-]*(?:(?:and|but|plus|or)\s+)?(?:because|since|so|why|reasons?|otherwise|"
     r"(?:not\s+)?even|no|if|when|while|once|as|unless|until|except|before|after|"
     r"during|on|in|at|for|from|to|by)\b",
     re.IGNORECASE,
