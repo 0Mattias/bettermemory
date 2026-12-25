@@ -901,7 +901,7 @@ def _standing_guard(
     )
     # And the ones `quoted` found in force where the caller stands: another
     # project's memory may have replaced one there and not here.
-    guarded = _standing.guarded_ids(deps.store, candidates)
+    guarded = _standing.guarded_anywhere(deps.store, candidates)
     standing_ids = list(dict.fromkeys([*guarded, *quoted]))
     # The standing records the write replaces rest on the user's words
     # (`_guard.read_words`), and so does every record a standing write
@@ -1881,6 +1881,10 @@ def _commit_write(
     )
     if supersession.replaced is not None:
         response["replaced"] = supersession.replaced
+    replaced = [str(row["id"]) for row in response.get("supersedes") or ()]
+    elsewhere = _settle.elsewhere_hint(caller.model, memory.id, replaced)
+    if elsewhere:
+        response["hint"] = " ".join(filter(None, [response.get("hint"), elsewhere]))
     standing_answer: StandingAnswer | None = payload.get("standing")
     if (
         standing_answer is not None

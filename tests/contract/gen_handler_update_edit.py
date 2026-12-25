@@ -8,7 +8,7 @@ The native build reads them in
 generator calls the reference's own functions: `_new_category`,
 `_gate_body_edit` (and through it the five gates), `_parse_link`,
 `_new_links`, `_guard_change` and `_asks_standing`, with a duck-typed
-deps holding the real `ResponseBuilder`. `standing.guarded_ids` (each
+deps holding the real `ResponseBuilder`. `standing.guarded_anywhere` (each
 asked id that is in the row's guarded set, in the asked order),
 `standing.answers`, `standing.asking`, `standing.refusal_rows`, the
 store's `has_memory`, the guard's `caller_anchoring`, `recall.WORDS` and
@@ -537,7 +537,7 @@ def _guard_row(
 
     deps: Any = types.SimpleNamespace(store=Store(), config=None)
     patches: list[Any] = [
-        mock.patch.object(standing, "guarded_ids", guarded_ids),
+        mock.patch.object(standing, "guarded_anywhere", guarded_ids),
         mock.patch.object(standing, "answers", answers),
         mock.patch.object(standing, "asking", ask),
         mock.patch.object(standing, "refusal_rows", refusal_rows),

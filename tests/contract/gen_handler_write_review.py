@@ -8,7 +8,7 @@ The native build reads them in
 directly, with the review id, the actor, the standing records and the
 prompt hook's words scripted: ``generate_ulid`` answers ``IDS`` in order
 from the start of each row, ``identity.current_actor`` the row's actor,
-``standing.guarded_ids`` the row's ``guarded`` list, and ``recall.WORDS``
+``standing.guarded_anywhere`` the row's ``guarded`` list, and ``recall.WORDS``
 its ``seen`` and ``holds``. A row's ``k`` is the leaf: ``actor``
 (`_actor_fields`), ``issued`` (`_record_review_issued`), ``decided``
 (`_decided_review_id`), ``guard`` (`_standing_guard`), ``fields``
@@ -147,7 +147,9 @@ def _run(row: dict[str, Any], leaf: Any) -> dict[str, Any]:
         stack.enter_context(mock.patch.object(w, "generate_ulid", ulid))
         stack.enter_context(mock.patch.object(settle, "generate_ulid", ulid))
         stack.enter_context(mock.patch.object(identity, "current_actor", lambda: actor))
-        stack.enter_context(mock.patch.object(_standing, "guarded_ids", guarded_ids))
+        stack.enter_context(
+            mock.patch.object(_standing, "guarded_anywhere", guarded_ids)
+        )
         stack.enter_context(mock.patch.object(recall, "WORDS", words))
         try:
             r = leaf(deps)
