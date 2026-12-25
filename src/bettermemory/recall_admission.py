@@ -139,8 +139,9 @@ def disputed_marks(pairs: Iterable[tuple[str, str, str]]) -> dict[str, str]:
     """``{memory id: mark}`` for every member of an open conflict pair.
 
     A memory is disputed when it is either side of any conflicts row
-    whose status is ``pending``, whatever the detector, while both sides are
-    active and neither replaces the other (`Store.open_conflict_pairs`). The mark names one
+    that is pending, or ruled a contradiction and not dealt with, whatever
+    the detector, while both sides are active and neither replaces the other
+    (`Store.open_conflict_pairs`). The mark names one
     pair (the lowest id, so the mark is stable) and, when the memory sits
     in several, how many more: ``[disputed: cf-0123456789ab]`` or
     ``[disputed: cf-0123456789ab +2]``, never more than 31 characters.

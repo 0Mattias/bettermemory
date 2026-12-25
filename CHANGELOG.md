@@ -1479,6 +1479,11 @@ Fixed:
   refused and names both.
 - What a session saved after reading the web no longer keeps a removed or moved
   value from coming back to its slot.
+- `bettermemory review conflicts --scan` pairs only memories that can disagree:
+  not a value with the one it replaced, not a fact out of force, not two
+  projects'. A true memory no longer reads as disputed for one of those.
+- Two memories you ruled a contradiction stay marked as disputed at session
+  start until one of them is changed, removed or replaced.
 - `bettermemory memory move` of a memory that a merge brought along keeps it in
   the project when the merge is undone.
 - `project answer ... separate` says when what was written in the folder leaves
