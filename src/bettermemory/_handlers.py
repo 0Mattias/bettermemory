@@ -54,6 +54,7 @@ from .store import (
     NotFoundError,
     NotTombstonedError,
     Store,
+    StoreKeylessError,
     StoreSource,
     TombstonedError,
     retryable_code,
@@ -216,7 +217,9 @@ def _refusals_as_tool_errors(
     would otherwise send the client only ``Error executing tool <name>``.
     A store that was busy, locked or full is answered inside the body's
     run (`_kept_or_retryable`), by what the call kept; one met outside it
-    is a ``RetryableRefusal``. ``functools.wraps`` keeps the signature the
+    is a ``RetryableRefusal``. A store open without its key
+    (`StoreKeylessError`: one copied beside its original) is answered with
+    why, and with the command that settles it. ``functools.wraps`` keeps the signature the
     SDK introspects for the served schema, and ``str(exc)`` is the text
     the SDK forwarded before 2.1, so the wire form does not change.
 
@@ -244,6 +247,11 @@ def _refusals_as_tool_errors(
             raise RefusedError(defang_control_tokens(str(exc))) from exc
         except _ABSENT as exc:
             raise RefusedError(defang_control_tokens(absent_text(exc))) from exc
+        except StoreKeylessError as exc:
+            raise RefusedError(
+                "this call wrote nothing, and no other will until it is settled; "
+                f"tell the user: {defang_control_tokens(str(exc))}"
+            ) from exc
         except sqlite3.OperationalError as exc:
             refusal = store_refusal(exc)
             if refusal is not None:

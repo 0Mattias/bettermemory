@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterable, Mapping
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -202,8 +203,14 @@ def _resolve_caller(
     The caller stands at `cwd`, else at the cwd of the `origin` it was
     given, else (in-process) where the request declared
     (`identity.workspace_declaration`) or at the process cwd. None, with
-    a warning, when the resolution raised: a hook never fails its turn."""
+    a warning, when the resolution raised: a hook never fails its turn.
+
+    On a store this process may not write (its versions, or a key it does
+    not hold) the resolution is made in a transaction that is rolled back,
+    as a tool's is (`handlers._shared.caller_anchoring`), so that the hook
+    shows what the store holds."""
     from .location import resolve_hook
+    from .store_schema import writes_rolled_back
 
     where: Path | None = cwd
     if where is None and origin is not None and origin.cwd:
@@ -213,13 +220,18 @@ def _resolve_caller(
         if declared is not None:
             where = declared[0]
     try:
-        return resolve_hook(
-            store,
-            cfg,
-            None if where is None else str(where),
-            posted,
-            session=session_id,
-        )
+        with writes_rolled_back(store) as rolled_back:
+            if rolled_back:
+                cfg = replace(
+                    cfg, membership=replace(cfg.membership, write_token=False)
+                )
+            return resolve_hook(
+                store,
+                cfg,
+                None if where is None else str(where),
+                posted,
+                session=session_id,
+            )
     except Exception as exc:  # noqa: BLE001 - reported, never raised at the hook
         log.warning("membership resolution failed: %s: %s", exc.__class__.__name__, exc)
         return None

@@ -102,6 +102,14 @@ def _signs_a_segment(segments: Sequence[Segment], key: bytes) -> bool:
 _NOT_A_STORE_CODES = frozenset({1, 11, 26})
 
 
+class StoreKeylessError(RuntimeError):
+    """A write to a store that is open without a key to sign its row
+    (`KeyState.refusal`, whose words it carries): a copy whose key ring is
+    bound to the original, a key that is missing or cannot be read. Of its
+    own type so that a tool answers it with those words (`_handlers`),
+    where any other RuntimeError is a crash and tells the agent nothing."""
+
+
 class KeysDirUnreadableError(KeyUnreadableError):
     """The keys directory a new store's key would go in, or a directory on
     the way to it, is a symbolic link to nothing (a keys directory kept on

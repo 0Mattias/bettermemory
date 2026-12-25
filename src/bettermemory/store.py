@@ -218,6 +218,7 @@ from .store_rows import (
 from .store_keys import (
     KEY_PRESENT as KEY_PRESENT,
     KeyState as KeyState,
+    StoreKeylessError as StoreKeylessError,
     _claim_key_ring,
     key_state as key_state,
     _signing_key,
@@ -1523,8 +1524,15 @@ class Store:
         ts: str | None = None,
     ) -> LogRow:
         if self._key is None:
-            # In the words the open read the key's state in (`key_state`).
-            raise RuntimeError(self.key_state.refusal(self._path))
+            if not self._version_readback:
+                # In the words the open read the key's state in (`key_state`).
+                raise StoreKeylessError(self.key_state.refusal(self._path))
+            # A read that records as it goes, in a transaction that is
+            # rolled back at its end (`store_versions.writes_rolled_back`):
+            # no row it appends is ever kept, so it is signed with none.
+            return append_row(
+                conn, key=b"", kind=kind, payload=payload, session=session, ts=ts
+            )
         # Meta read again under the write lock: a rekey another connection
         # committed since this one opened names the key to sign with.
         key = _signing_key(conn, self._keyring, self._path, self._key)

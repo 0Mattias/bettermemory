@@ -1047,9 +1047,12 @@ def _note_brief_suppressed(
 ) -> None:
     """Take an empty selection; record `recall_suppressed` when it withheld records.
 
-    Not on a store open without its key: the row would be refused, and the
-    hook would show nothing, `keyless_notice` included."""
-    if selection.suppressed and resolution is not None and store.has_key:
+    Not on a store open for reading only (no key here, or its versions):
+    the row would be refused, and the hook would show nothing at all,
+    `keyless_notice` included."""
+    if not store.has_key or store.conn.execute("PRAGMA query_only").fetchone()[0]:
+        return
+    if selection.suppressed and resolution is not None:
         store.record_membership(
             "recall_suppressed",
             {

@@ -431,7 +431,7 @@ its fix.
   copy of the store in another directory, say), and the key ring is
   bound to the other one, whose key, head and anchor it keeps. Searches
   go on and nothing is saved: the session brief says so in its first
-  line, for the agent to tell you. Move or
+  line, and a call that would write answers with the reason. Move or
   remove one of the two, or run `bettermemory key adopt --yes` with
   `BETTERMEMORY_DIR` naming the directory of the file to keep, which
   binds the key ring to it on the record; the other then opens for
