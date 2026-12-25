@@ -18,6 +18,7 @@ the caller's project, in the transaction that writes the stamp (design
 from __future__ import annotations
 
 import os
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -33,6 +34,7 @@ from ..attestation_paths import (
 from .._response import isoformat, isoformat_optional
 from ..claims import check_claim, claim_reason_is_indeterminate, load_claims
 from ..control_tokens import refuse_control_tokens
+from ..githead import locate
 from ..models import Memory
 from ..origin import head_sha
 from ..store import ConcurrentUpdateError
@@ -610,6 +612,33 @@ def _verify_claims(
     return normalized_claims
 
 
+def _linked_worktree(snapshot: Memory, anchor: ClaimAnchor | None) -> str | None:
+    """The root of the caller's checkout where it is another working tree of
+    the home checkout's repository (``git worktree add``), or None.
+
+    That is the tree the caller looked at, and the one the commit leg counts
+    in for a caller who stands there (`commit_legs.counted_at_caller`, which
+    asks for a remote, as here). Checked and stamped at the home checkout, the
+    count ran from the home's HEAD to the caller's and held the branch's own
+    commit after every check, and the home read fresh on the word of a caller
+    who had looked at another version."""
+    if (
+        anchor is None
+        or not anchor.convicting
+        or anchor.root is None
+        or anchor.caller_root is None
+        or anchor.caller_root == anchor.root
+        or snapshot.origin is None
+        or snapshot.origin.repo is None
+    ):
+        return None
+    home = locate(Path(anchor.root), walk=False)
+    here = locate(Path(anchor.caller_root), walk=False)
+    if home is None or here is None or home.commondir != here.commondir:
+        return None
+    return anchor.caller_root
+
+
 def _verified_head(
     snapshot: Memory,
     anchoring: Anchoring | None,
@@ -835,7 +864,11 @@ async def memory_verify(
         _refuse_unseen_attestations(
             checked_paths, snapshot, origin_root, anchor, live_root
         )
-    normalized_claims = _verify_claims(claims, snapshot, origin_root, anchor)
+    # The claims and the commit are the caller's where it stands in another
+    # working tree of the home's repository; the paths stay the home's.
+    linked = _linked_worktree(snapshot, anchor)
+    seen = replace(anchor, root=linked) if anchor and linked else anchor
+    normalized_claims = _verify_claims(claims, snapshot, origin_root, seen)
 
     # The stamp has to name something it checked when there is something
     # to check. Evidence is what this call attests or what a `None`
@@ -875,7 +908,7 @@ async def memory_verify(
     symbol_drift = check_symbol_citations(
         snapshot.body, worktree_root=origin_root, anchor=anchor
     )
-    verified_head = _verified_head(snapshot, anchoring, anchor, origin_root)
+    verified_head = _verified_head(snapshot, anchoring, seen, origin_root)
     outcome = _stamp_or_stale(
         deps,
         id,

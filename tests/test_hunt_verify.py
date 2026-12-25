@@ -316,3 +316,49 @@ def test_a_change_taken_back_is_no_drift(shop: Shop) -> None:
     assert shop.verdict(id) == RECOMMENDED
     shop.git("revert", "--no-edit", "HEAD")
     assert shop.verdict(id) == FRESH
+
+
+# ---------------------------------------------------------------------------
+# Another working tree of the repository (git-7)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("claims", [(), ("src/a.py::A=1",)])
+def test_a_check_in_a_linked_worktree_clears_its_own_warning(
+    shop: Shop, claims: tuple[str, ...]
+) -> None:
+    shop.git("remote", "add", "origin", "https://example.com/acme/shop.git")
+    shop.commit({"src/a.py": "A = 1\nB = 1\n", "README.md": "shop\n"})
+    feat = shop.root.parent / "feat"
+    shop.git("worktree", "add", "-q", "-b", "feat", str(feat))
+    id = shop.checked("src/a.py holds the constant A for the importer.", *claims)
+    (feat / "src/a.py").write_text("A = 1\nB = 2\n")
+    shop.git("commit", "-q", "-a", "-m", "b is 2", at=feat)
+    shop.stand(feat)
+    assert shop.verdict(id) == (FRESH if claims else RECOMMENDED)
+    stamped = shop.check(id)["verified_head"]
+    assert stamped == shop.git("rev-parse", "HEAD", at=feat)
+    assert shop.verdict(id) == FRESH
+    # The home's file is another version: what was looked at says nothing of it
+    # beyond the value a claim names.
+    shop.stand(shop.root)
+    assert (shop.verdict(id) == FRESH) is bool(claims)
+    shop.git("merge", "-q", "feat")
+    assert shop.verdict(id) == FRESH
+
+
+def test_a_claim_the_linked_worktree_contradicts_refuses_the_check(
+    shop: Shop,
+) -> None:
+    shop.git("remote", "add", "origin", "https://example.com/acme/shop.git")
+    shop.commit({"src/a.py": "A = 1\n"})
+    feat = shop.root.parent / "feat"
+    shop.git("worktree", "add", "-q", "-b", "feat", str(feat))
+    id = shop.checked("The importer needs one.", "src/a.py::A=1")
+    (feat / "src/a.py").write_text("A = 2\n")
+    shop.git("commit", "-q", "-a", "-m", "a is 2", at=feat)
+    shop.stand(feat)
+    with pytest.raises(Exception, match="currently `2`, not `1`"):
+        shop.check(id)
+    shop.stand(shop.root)
+    assert shop.verdict(id) == FRESH

@@ -1587,6 +1587,8 @@ def _handler_lines() -> list[dict[str, Any]]:
             "record_paths": paths_of,
             "_refuse_evidence_free_stamp": evidence,
             "check_symbol_citations": symbols,
+            # The caller's linked worktree has no native twin yet.
+            "_linked_worktree": lambda *_args: None,
             "_verified_head": head,
             "_stamp_or_stale": stamp,
             "_verify_response": respond,
