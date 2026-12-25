@@ -1533,14 +1533,17 @@ def _self_signed_refusal(verification: Mapping[str, Any], keys_root: Path) -> st
 
 
 def _daemon_locks(
-    state_dir: Path, store_file: Path
+    state_dir: Path, store_file: Path, *others: Path
 ) -> contextlib.AbstractContextManager[str | None]:
-    """The store's spawn lock and daemon lock for the block, or the reason
+    """The store's spawn lock and daemon lock for the block, and those of
+    `others` (the store a restore takes the key ring from), or the reason
     they could not be taken (`_daemon_client.daemon_locks`, which the `key`
     commands take too)."""
     from . import _daemon_client as client
 
-    return client.daemon_locks(state_dir, [store_file], command="backup restore")
+    return client.daemon_locks(
+        state_dir, [store_file, *others], command="backup restore"
+    )
 
 
 def _take_restore_lock(
@@ -1632,6 +1635,7 @@ def _restore_report(bundle: Path, store_file: Path) -> dict[str, Any]:
         "verify": None,
         "plan": None,
         "unchecked": [],
+        "displaced": None,
         "moved_aside": [],
         "earlier_aside": [],
         "keys_installed": [],
@@ -1761,6 +1765,7 @@ def restore_bundle(
     now: datetime | None = None,
     trust_bundle_key: bool = False,
     key_files: Sequence[Path] = (),
+    move_store: bool = True,
 ) -> dict[str, Any]:
     """Restore the bundle at `bundle` over the store at `store_file` and
     return the report; ``status`` is ``restored``, ``planned`` (`apply`
@@ -1789,6 +1794,12 @@ def restore_bundle(
     that first on a new machine, since it files a key only for a store that
     is there.
 
+    A restore into another directory takes the key ring from the store the
+    bundle was made of when that one is still there, and it opens for reading
+    only from then on. Unless `move_store` (the command's ``--move-store``) a
+    restore that would is refused; one that does holds that store's daemon
+    locks and openers off too, as `key adopt` does.
+
     A bundle some of whose rows were signed with a key held nowhere (the
     store was once opened without its key, which started a new segment
     under a new one) is restored when nothing else is wrong with it: its
@@ -1798,7 +1809,13 @@ def restore_bundle(
     ``unverifiable``, as the bundle's own did."""
     from . import _daemon_client as client
     from . import store as _store
-    from .backup_restore import _plan_restore, _unverified_detail
+    from .backup_restore import (
+        _displaced,
+        _displaced_detail,
+        _hold_displaced,
+        _plan_restore,
+        _unverified_detail,
+    )
     from .backup_verify import given_keys
 
     bundle = Path(bundle)
@@ -1821,8 +1838,14 @@ def restore_bundle(
             "into a store directory outside every bundle"
         )
         return report
+    displaced = _displaced(bundle, keys_root, store_file)
+    report["displaced"] = _path_str(displaced)
+    if displaced is not None and apply and not move_store:
+        report["detail"] = _displaced_detail(displaced, bundle)
+        return report
+    others = [displaced] if displaced is not None and apply else []
     with (
-        _daemon_locks(state_root, store_file) as reason,
+        _daemon_locks(state_root, store_file, *others) as reason,
         contextlib.ExitStack() as stack,
     ):
         if reason is not None:
@@ -1870,6 +1893,11 @@ def restore_bundle(
             return report
         swapped = [False]
         stack.callback(_release_restore_lock, held, report, swapped)
+        for other in others:
+            reason = _hold_displaced(other, stack)
+            if reason is not None:
+                report["detail"] = reason
+                return report
         # Read again now that no process has the store open: a writer that
         # closed after the plan was read may have moved the log on.
         log_end = _replaced_log_end(

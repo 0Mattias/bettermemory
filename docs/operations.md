@@ -950,9 +950,21 @@ file, so the file is not placed again; the restore record keeps the
 restore either way.
 
 A restore into another store directory, while the store the bundle was
-taken from is still there, moves the key ring's binding to the restored
-file: the old store then opens for reading only and says why, until it
-is moved or removed.
+taken from is still there, would move the key ring's binding to the
+restored file: the old store then opens for reading only, and every
+session that uses it stops saving. So `--yes` alone refuses it, with
+nothing changed, and names that store. `--move-store` says that the store
+is to live in the new directory from now on: with every session on the
+old one closed (its daemon and any process that has it open refuse the
+restore), the keys move, and the old store says why it no longer writes,
+until it is moved or removed. To take the keys back for the old store,
+run `bettermemory log accept-history --yes` with `BETTERMEMORY_DIR`
+naming its directory.
+
+To only look into a backup, don't restore it: copy `memory.sqlite` out of
+the bundle into an empty directory and name that directory in
+`BETTERMEMORY_DIR`. A copy opens for reading only, whatever sessions are
+open on the store, and takes nothing from it.
 
 The head checkpoint only moves forward in normal use, which is how a
 deleted tail is caught; restore is the one path that rewinds it, and it

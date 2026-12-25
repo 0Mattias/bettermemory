@@ -307,7 +307,8 @@ def test_unlock_refuses_when_nothing_says_where_the_store_went(
 def test_unlock_on_a_machine_that_never_had_a_store_clears_the_record(
     store_file: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    made = create_backup(store_file)["bundle"]
+    made = create_backup(store_file, out_dir=tmp_path / "disk")["bundle"]
+    shutil.rmtree(store_file.parent)
     fresh = tmp_path / "fresh" / STORE_FILENAME
     monkeypatch.setenv("BETTERMEMORY_DIR", str(fresh.parent))
     _kill_restore(made, 1)
@@ -599,3 +600,69 @@ def test_a_restore_that_cannot_write_its_record_changes_nothing(
     assert report["status"] == "refused" and "cannot be written" in report["detail"]
     assert store_file.read_bytes() == before
     assert not restore_lock.lock_path(store_file).exists()
+
+
+# ---------------------------------------------------------------------------
+# A restore beside a store that is still in use
+# ---------------------------------------------------------------------------
+
+
+def test_a_restore_into_another_folder_does_not_take_the_keys_unasked(
+    store_file: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    made = create_backup(store_file)["bundle"]
+    _put(store_file, "gamma")
+    peek = tmp_path / "peek"
+    monkeypatch.setenv("BETTERMEMORY_DIR", str(peek))
+    assert _run_cli(["backup", "restore", made], monkeypatch) == 3
+    said = capsys.readouterr().out
+    assert f"the store at {store_file} is still there" in said
+    assert "--move-store" in said
+    assert _run_cli(["backup", "restore", made, "--yes"], monkeypatch) == 1
+    assert "stops saving" in capsys.readouterr().out
+    assert not (peek / STORE_FILENAME).exists()
+    _put(store_file, "delta")
+
+    # What the refusal says to do instead: a copy opens and takes nothing.
+    peek.mkdir(exist_ok=True)
+    shutil.copy(Path(made) / STORE_FILENAME, peek)
+    with Store.open_or_create(peek / STORE_FILENAME) as looked:
+        assert not looked.has_key
+        assert {m.body.strip() for m in looked.load_all()} == {"alpha", "beta"}
+    _put(store_file, "epsilon")
+
+    (peek / STORE_FILENAME).unlink()
+    argv = ["backup", "restore", made, "--yes", "--move-store"]
+    assert _run_cli(argv, monkeypatch) == 0
+    assert f"{store_file} is still there: it opens for reading only now" in (
+        capsys.readouterr().out
+    )
+    with Store.open_or_create(store_file) as old:
+        assert not old.has_key
+
+
+def test_a_move_waits_for_the_sessions_on_the_store_it_takes_the_keys_from(
+    store_file: Path, tmp_path: Path
+) -> None:
+    from bettermemory import _daemon_client
+
+    made = Path(create_backup(store_file)["bundle"])
+    target = tmp_path / "elsewhere" / STORE_FILENAME
+    state = tmp_path / "state"
+    state.mkdir()
+    daemon = _daemon_client.try_lock(_daemon_client.lock_file_for(state, store_file))
+    assert daemon is not None
+    try:
+        report = restore_bundle(made, target, apply=True, state_dir=state)
+    finally:
+        _daemon_client.release_lock(daemon)
+    assert report["status"] == "refused" and str(store_file) in report["detail"]
+    with Store.open(store_file):
+        report = restore_bundle(made, target, apply=True, state_dir=state)
+    assert report["status"] == "refused" and str(store_file) in report["detail"]
+    assert not target.exists()
+    report = restore_bundle(made, target, apply=True, state_dir=state)
+    assert report["status"] == "restored", report["detail"]

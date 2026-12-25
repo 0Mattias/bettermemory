@@ -17,6 +17,7 @@ restore writes (``backup.restore_record_path``).
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -54,6 +55,57 @@ class _RestorePlan:
     trusted_key: str | None
     #: Keys the user named (`backup_verify.given_keys`), never printed.
     given: Mapping[str, bytes] = field(default_factory=dict, repr=False)
+
+
+def _displaced(bundle: Path, keys_root: Path, store_file: Path) -> Path | None:
+    """The store file the key ring is bound to when that is another one than
+    `store_file` and still holds the store the bundle is of (or cannot be
+    read to tell), else None: the store a restore to `store_file` leaves
+    open for reading only, since the ring's key, head and binding become the
+    restored file's."""
+    from .store_keys import _key_ring_elsewhere
+
+    try:
+        store_id = str(_backup.read_manifest(bundle)["store_id"])
+    except _backup._ManifestProblem:
+        return None
+    return _key_ring_elsewhere(
+        KeyRing(keys_root, store_id), store_file, store_id, warn=False
+    )[0]
+
+
+def _displaced_detail(displaced: Path, bundle: Path) -> str:
+    """Why a restore beside a store still in use waits for its own word, and
+    how to only look into a backup."""
+    return (
+        f"the store this bundle was made of is still in use at {displaced}. A "
+        "restore here takes its keys, and that store then opens for reading only: "
+        "every session that uses it stops saving. To move the store here all the "
+        "same, close those sessions and run this again with --move-store. To look "
+        f"into the backup and change nothing, copy {_backup.SNAPSHOT_NAME} out of "
+        f"{bundle} into an empty directory and name that directory in "
+        "BETTERMEMORY_DIR: such a copy opens for reading only"
+    )
+
+
+def _hold_displaced(displaced: Path, stack: contextlib.ExitStack) -> str | None:
+    """Keep every opener off the store at `displaced` until `stack` ends, or
+    say why that cannot be done now. A session that has it open goes on
+    writing with the key it read, and moves the head checkpoint past the
+    restored log, which then reads ``tampered``."""
+    try:
+        held = restore_lock.acquire(displaced)
+    except OSError:
+        # Not to be opened by this account, so no session of it has it open
+        # (a volume that is away); the user has said that it moves.
+        return None
+    if held is None:
+        return (
+            f"a process is opening or reading the store at {displaced}; run the "
+            "restore again when it has finished"
+        )
+    stack.callback(held.release, clear=held.previous is None)
+    return restore_lock.probe(displaced)
 
 
 def _unverified_detail(

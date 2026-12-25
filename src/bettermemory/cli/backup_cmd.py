@@ -155,6 +155,16 @@ def add_subparser(
         ),
     )
     restore.add_argument(
+        "--move-store",
+        action="store_true",
+        help=(
+            "Restore into this directory though the store the bundle was made "
+            "of is still in use in another one. The keys go with the restored "
+            "store, and the other opens for reading only from then on; without "
+            "this such a restore is refused."
+        ),
+    )
+    restore.add_argument(
         "--key-file",
         action="append",
         default=[],
@@ -423,6 +433,7 @@ def _restore(args: argparse.Namespace, *, parser: argparse.ArgumentParser) -> No
         apply=args.yes,
         trust_bundle_key=args.trust_bundle_key,
         key_files=_key_files(args),
+        move_store=args.move_store,
     )
     if args.json:
         _emit_json(report)
@@ -523,6 +534,19 @@ def render_restore(report: dict[str, Any]) -> str:
             lines.append(
                 f"  current store {current}; the bundle is a different store, "
                 f"{plan['bundle_store_id']}"
+            )
+        if report.get("displaced") is not None:
+            lines.append(
+                f"  the store at {report['displaced']} is still there: "
+                + (
+                    "it opens for reading only now, and every session that uses "
+                    "it no longer saves"
+                    if status == "restored"
+                    else "it opens for reading only once this restore is done, so "
+                    "the restore waits for --move-store beside --yes"
+                    if status == "planned"
+                    else "a finished restore leaves it open for reading only"
+                )
             )
         if plan.get("trusted_bundle_key"):
             lines.append(
