@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import contextlib
 import threading
+import time
 from collections import OrderedDict
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -68,11 +69,12 @@ SUMMARY_CHARS = 80
 # -- the session cooldown -----------------------------------------------------
 
 STATE_IDLE_SECONDS = 24 * 3600
-#: How long a session's opening waits for another one in this process to end
-#: (`RecallState.one_start`) before it goes on beside it: far over what one
-#: takes (0.1 s of CPU at 4,400 memories), far under a hook's time, so one
-#: that waits on a slow git costs the others this much and no more.
-START_TURN_SECONDS = 2.0
+#: How long one session's opening may hold the others in this process up
+#: (`RecallState.one_start`) before they go on beside it: over what one takes
+#: (0.5 s of CPU at 15,000 memories, so a second or two on a busy computer),
+#: far under a hook's time, so one that waits on a slow git costs the others
+#: this much and no more.
+START_TURN_SECONDS = 3.0
 STATE_MAX_SESSIONS = 1_000
 
 # The event kinds a session's state is rebuilt from: the two show
@@ -544,6 +546,7 @@ class RecallState:
     ) -> None:
         self._lock = threading.Lock()
         self._starting = threading.Lock()
+        self._started_at: float | None = None
         self._sessions: OrderedDict[tuple[str, str], _SessionRecall] = OrderedDict()
         self._told: OrderedDict[tuple[str, str], str] = OrderedDict()
         self._max_sessions = max_sessions
@@ -575,13 +578,27 @@ class RecallState:
         reads thousands of rows, and `sqlite3` gives the interpreter's lock up
         at every one: openings side by side on the hook workers spend nearly
         all their time handing it round. Twelve at once on a store of 4,400
-        memories took 12 s so, and take 1.1 s one after the other. After
-        `START_TURN_SECONDS` the block runs all the same."""
-        mine = self._starting.acquire(timeout=START_TURN_SECONDS)
+        memories took 12 s so, and take 1.1 s one after the other. Once one
+        opening has held the turn for `START_TURN_SECONDS` the block runs all
+        the same. The time is that opening's, not the wait: several quick
+        ones ahead of this one are no reason to run beside them, and one that
+        hangs is waited for once and not again by each that comes after."""
+        mine = False
+        while not mine:
+            held_from = self._started_at
+            left = START_TURN_SECONDS
+            if held_from is not None:
+                left += held_from - time.monotonic()
+            mine = self._starting.acquire(timeout=max(left, 0.0))
+            if not mine and self._started_at == held_from:
+                break
+        if mine:
+            self._started_at = time.monotonic()
         try:
             yield
         finally:
             if mine:
+                self._started_at = None
                 self._starting.release()
 
     def _sweep(self, now: datetime) -> None:

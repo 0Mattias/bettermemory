@@ -210,3 +210,55 @@ async def test_openings_are_made_one_at_a_time(
         )
     assert [reply.status_code for reply in replies] == [200] * 4
     assert max(at_once) == together
+
+
+def test_a_turn_is_counted_from_when_the_opening_ahead_began(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Openings that each take less than a turn go one after another however
+    many there are: on a store of 15,000 memories the last of four gave up
+    waiting for the three ahead of it and read beside them. One that hangs is
+    waited for once, not once more by each that comes later."""
+    from bettermemory import recall_state
+
+    monkeypatch.setattr(recall_state, "START_TURN_SECONDS", 1.0)
+    state = recall_state.RecallState()
+    running = 0
+    at_once: list[int] = []
+
+    def opening(seconds: float) -> None:
+        nonlocal running
+        with state.one_start():
+            running += 1
+            at_once.append(running)
+            time.sleep(seconds)
+            running -= 1
+
+    def together(*seconds: float) -> list[threading.Thread]:
+        threads = [threading.Thread(target=opening, args=(s,)) for s in seconds]
+        for thread in threads:
+            thread.start()
+        return threads
+
+    for thread in together(*[0.4] * 5):
+        thread.join()
+    assert at_once == [1] * 5
+
+    hung = threading.Event()
+
+    def hangs() -> None:
+        with state.one_start():
+            hung.wait(30)
+
+    holder = threading.Thread(target=hangs)
+    holder.start()
+    try:
+        for thread in together(0.0):
+            thread.join()
+        begun = time.monotonic()
+        for thread in together(0.0):
+            thread.join()
+        assert time.monotonic() - begun < 0.8
+    finally:
+        hung.set()
+        holder.join()

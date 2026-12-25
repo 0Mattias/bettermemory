@@ -764,7 +764,10 @@ Beyond 10x, five things grow:
   searches and hooks wait for it beside the writers. Session starts take
   turns (`RecallState.one_start`): side by side, twelve at once took 12 s
   on 4,400 memories and 24 took 22 s, past the hook's time; one after the
-  other they take 1.1 s and 2.1 s.
+  other they take 1.1 s and 2.1 s. At 16,000 memories and 408,000 log rows
+  one takes 0.46 s of CPU, so about 12 at once are the most a busy computer
+  answers in a hook's time; a session whose start got no answer has its
+  brief with its first prompt.
 
 Membership resolution barely grows with the store: a first sight takes
 5 to 7 ms at p50 from 1x to 100x. ENG-159's arm at 400 projects (300
