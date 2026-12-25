@@ -149,21 +149,34 @@ class RuleLine:
 _MARKS = ".,;:!?…\"'`()*_"
 _COMMENTS = frozenset({"comment", "comments", "marker", "markers"})
 _BEFORE_SHORT = frozenset({"be", "is", "are", "it", "them", "stay"})
+_KEPT_SHORT = frozenset({"keep", "keeps", "make", "write"})
+_AFTER_SHORT = frozenset({"", "and", "or", "but"})
 _NO_PLURAL = frozenset({"this", "its", "his"})
 
 
 def _speaks_of_planning(text: str) -> bool:
     """Whether `text` holds a subject (`_SUBJECT`), less two words that a rule
     on something else often holds in another sense: the TODO of a comment, and
-    "brief" said of what comes before it ("keep commit messages brief")."""
-    words = [word.strip(_MARKS).lower() for word in text.split()]
+    "brief" said of what comes before it ("keep commit messages brief"). The
+    "brief" of "the sales brief" or "a client's brief" is a document, so after a
+    plural it is read as short only where the words say to keep them so."""
+    raw = text.replace("\u2019", "'").split()
+    words = [word.strip(_MARKS).lower() for word in raw]
     kept: list[str] = []
-    for word, before, after in zip(words, ["", *words], [*words[1:], ""], strict=False):
+    for at, word in enumerate(words):
+        before = words[at - 1] if at else ""
+        after = words[at + 1] if at + 1 < len(words) else ""
         if word in ("todo", "todos") and after in _COMMENTS:
             continue
         if word == "brief" and (
             before in _BEFORE_SHORT
-            or (before.endswith("s") and before not in _NO_PLURAL)
+            or (
+                before.endswith("s")
+                and before not in _NO_PLURAL
+                and not raw[at - 1].endswith(("'s", "'"))
+                and not _KEPT_SHORT.isdisjoint(words[:at])
+                and (after in _AFTER_SHORT or raw[at][-1] in _MARKS)
+            )
         ):
             continue
         kept.append(word)

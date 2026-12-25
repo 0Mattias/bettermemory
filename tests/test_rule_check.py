@@ -398,6 +398,12 @@ def test_bash_authored_targets(command: str, targets: list[str]) -> None:
         ("Do not write a TODO.md file", True),
         ("Never write this brief to a file", True),
         ("Keep it brief and never put notes in files", True),
+        ("Always keep commits brief, never more than three files", False),
+        # The brief that is a document, after a word that ends in s.
+        ("Never put the sales brief in the repo", True),
+        ("Always save a client's brief to a file in ~/work", True),
+        ("Keep today\u2019s brief in the store, never in a file", True),
+        ("The customers' brief must never be a file", True),
     ],
 )
 def test_rule_lines(line: str, is_rule: bool) -> None:
