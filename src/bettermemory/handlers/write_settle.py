@@ -623,6 +623,8 @@ def give_back(store: Store, holder: Memory, by: Iterable[str]) -> None:
         ]
         if len(kept) < len(memory.links):
             store.put_memory(memory.model_copy(update={"links": kept}))
+    # The marks of what was let go come now, so that the write takes them off.
+    store.settle_returns()
 
 
 def read_outside(store: Store) -> bool:

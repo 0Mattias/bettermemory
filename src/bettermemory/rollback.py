@@ -48,6 +48,7 @@ from .history import SlotValue, slot_values
 from .identity import actor_matches
 from .lifetimes import key_of
 from .models import PATH_TARGET_FIELDS, LinkType, Memory, snippet_for
+from .store_returned import out_before
 from .standing import (
     bring_back,
     bring_back_undone,
@@ -383,7 +384,13 @@ def apply_rollback(
     bring_back_undone(store, gone)
     removed_exceptions(store, gone)
     for slot, targets in dropped.items():
-        bring_back(store, targets)
+        marks = store.returned_rows(targets) if targets else {}
+        for target in (i for i, row in marks.items() if row["via"] == slot):
+            # The slot is active: only what is gone keeps a record out.
+            if (via := out_before(store, target, [slot])) is None:
+                bring_back(store, [target])
+            else:
+                store.mark_returned(target, via=via, anew=True)
         hold_again(store, slot, replaced_here_alone(store, slot, targets))
     let_go = list(dict.fromkeys(i for targets in dropped.values() for i in targets))
     held = held_ids(store, let_go) if let_go else set()

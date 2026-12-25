@@ -521,9 +521,9 @@ def bring_back_undone(store: Store, removed: Sequence[str]) -> None:
     removed one is older than the value now in force, so it stays out. Nor
     one that was out before those writes (`store_returned.out_before`)."""
     back = store.returned_rows(brought_back(store, removed))
-    later = {i for i in {row["via"] for row in back.values()} if replaced_by(store, i)}
-    back = {i: row for i, row in back.items() if row["via"] not in later}
-    bring_back(store, [i for i in back if not out_before(store, i)])
+    later = {via: replaced_by(store, via) for via in {r["via"] for r in back.values()}}
+    held = [i for i, row in back.items() if not set(later[row["via"]]) - {i}]
+    bring_back(store, [i for i in held if out_before(store, i, removed) is None])
 
 
 def made_rules(store: Store, ids: Sequence[str]) -> set[str]:

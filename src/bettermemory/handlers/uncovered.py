@@ -182,6 +182,11 @@ def settle_marks(
         where = admission.home(i) if i in removal.covered else removal.home
         return any(covers(admission, admission.home(head), where) for head in left[i])
 
+    def at_home(i: str) -> bool:
+        """Whether one that is left replaces it in its own project."""
+        where = admission.home(i)
+        return any(covers(admission, admission.home(head), where) for head in left[i])
+
     marks = store.returned_rows(old)
 
     def was_out(i: str) -> bool:
@@ -191,7 +196,7 @@ def settle_marks(
             i,
         )
 
-    back = [i for i in old if not still(i) and not was_out(i)]
+    back = [i for i in old if not still(i) and not was_out(i) and not at_home(i)]
     # Another memory replaces the rest wherever the removed one did, by the
     # chain it was part of or from a project above: the store reads neither,
     # and its mark would take them out of force where they hold.

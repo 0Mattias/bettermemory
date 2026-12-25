@@ -58,7 +58,7 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any, NamedTuple
@@ -431,24 +431,35 @@ def overtaken(store: Store, source_id: str, target_id: str) -> bool:
     return row is not None
 
 
-def out_before(store: Store, record_id: str) -> bool:
-    """Whether the marked record was out of force already before what put the
-    mark on it: the word before the last one says so, if it was not removed
-    since."""
-    rows = store._conn.execute(
-        "SELECT json_extract(payload, '$.returned.via') AS via, "
-        "json_extract(payload, '$.dropped') AS dropped FROM log "
+def _words(conn: sqlite3.Connection, record_id: str) -> Iterator[dict[str, str] | None]:
+    """What the log said of whether the record holds, the last first: the mark
+    that put it out, or None where it was said to hold. Nothing from before the
+    record was removed, nor that a mark went as another one replaces it."""
+    rows = conn.execute(
+        "SELECT kind, payload FROM log "
         "WHERE kind IN ('returned_put', 'returned_delete') AND instr(payload, ?) "
         "AND coalesce(json_extract(payload, '$.returned.record_id'), "
         "json_extract(payload, '$.record_id')) = ? ORDER BY seq DESC",
         (record_id, record_id),
-    ).fetchall()
-    for row in rows[1:]:
-        if row["dropped"] is None:
-            return row["via"] not in (None, record_id)
-        if row["dropped"] != "superseded":
-            return False
-    return False
+    )
+    for kind, payload in rows.fetchall():
+        said = json.loads(payload)
+        if kind == "returned_put":
+            yield said["returned"]
+        elif "dropped" not in said:
+            yield None
+        elif said["dropped"] != "superseded":
+            return
+
+
+def out_before(store: Store, record_id: str, undone: Collection[str]) -> str | None:
+    """What had put the record out of force already before the records `undone`
+    replaced it, by the last word that is not about one of those; None where
+    it held."""
+    for mark in _words(store._conn, record_id):
+        if mark is None or mark["via"] not in undone:
+            return None if mark is None or mark["via"] == record_id else mark["via"]
+    return None
 
 
 def link_past(

@@ -1606,16 +1606,21 @@ class Store:
             self._mutate(conn, "returned_delete", deletion, session=session)
 
     def mark_returned(
-        self, record_id: str, *, via: str, session: str | None = None
+        self,
+        record_id: str,
+        *,
+        via: str,
+        session: str | None = None,
+        anew: bool = False,
     ) -> bool:
         """Mark the active record as come back into force through `via`
         where `_flush_returns` did not: an active record supersedes it
-        still, but one its own project's sessions are not shown. Returns
-        whether a mark was put."""
+        still, but one its own project's sessions are not shown. One that is
+        marked is marked `anew` only where that is said. Returns whether a mark
+        was put."""
         with self._transaction() as tx:
-            if not self.has_memory(record_id) or _returned.returned_rows(
-                self, [record_id]
-            ):
+            marked = bool(_returned.returned_rows(self, [record_id]))
+            if not self.has_memory(record_id) or (marked and not anew):
                 return False
             mark = {
                 "record_id": record_id,
