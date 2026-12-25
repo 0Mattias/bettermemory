@@ -116,6 +116,32 @@ def test_a_copy_of_an_asked_clone_keeps_its_notes_and_the_question(
     assert f"project answer {question} join P001" in _asked(res)
 
 
+def test_the_second_app_begun_from_one_starter_kit_asks(
+    tmp_path: Path, lab: Lab
+) -> None:
+    starter = "https://h.invalid/o/kit.git"
+    kit = make_repo(tmp_path / "kit", commits=2)
+    apps = {}
+    for name in "shop", "blog":
+        app = apps[name] = clone(kit, tmp_path / name, url=starter)
+        lab.view(app)
+        git(app, "remote", "set-url", "origin", f"https://h.invalid/o/{name}.git")
+        commit(app)
+        if name == "shop":
+            lab.write(name, app)
+    res, _ = lab.view(apps["blog"])
+    line = _asked(res)
+    assert 'now names "h.invalid/o/blog"' in line
+    assert 'elsewhere still names "h.invalid/o/shop"' in line
+
+    lab.answer(apps["blog"], "new")
+    lab.write("blog", apps["blog"])
+    assert lab.view(apps["blog"])[1] == ["blog"]
+    assert lab.view(apps["shop"])[1] == ["shop"]
+    again = clone(apps["blog"], tmp_path / "again", url="https://h.invalid/o/blog.git")
+    assert lab.view(again)[1] == ["blog"]
+
+
 def test_a_file_an_asked_clone_showed_first_is_the_projects(
     tmp_path: Path, lab: Lab
 ) -> None:

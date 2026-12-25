@@ -710,7 +710,7 @@ pub const REASON_SAID: [(&str, &str); 16] = [
     ("file_names_other_history", "its project file names one project while it holds the commits of another and none of the named one's"),
     ("boundary", "its project file names a project of another boundary"),
     ("file_contradiction", "its project file names another project than the checkout's own"),
-    ("remote_diverged", "its remote changed while the project elsewhere still names the old remote"),
+    ("remote_diverged", "its remote changed while the project elsewhere still names another"),
     ("subproject_contradiction", "a project file below the checkout's root names a project that is not part of the project around that folder, and the folder is treated as the project around it until answered"),
     ("duplicate_checkout", "this checkout is a second record of a git directory another machine shares, registered by a sighting that did not read that machine's re-mint of the token as the first record's, while the first record is in the first project named; what was written here since stays in this checkout's project until answered"),
     ("legacy_no_live_checkout", "the records of a project whose folder is gone may belong to it: this repository holds some of their recorded commits"),

@@ -458,7 +458,7 @@ REASON_SAID: dict[str, str] = {
         "its project file names another project than the checkout's own"
     ),
     REMOTE_DIVERGED: (
-        "its remote changed while the project elsewhere still names the old remote"
+        "its remote changed while the project elsewhere still names another"
     ),
     SUBPROJECT_CONTRADICTION: (
         "a project file below the checkout's root names a project that is not "

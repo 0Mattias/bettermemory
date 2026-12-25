@@ -1053,6 +1053,10 @@ caller is a copy of that checkout (T). Another checkout in a placeholder, a
 linked worktree or such a copy, names the question too (`_asked_there`),
 and one answer settles both.
 
+A known checkout whose remotes were all replaced asks (L5) where another
+repository of its project has an address and none of them has the new one,
+whichever address it had before.
+
 **An alias clone and its full-URL clone** (ENG-207). Before 9.0.0rc14 a
 remote spelled with an `insteadOf` alias (`gh:acme/lib`) keyed as
 written, so a clone of the alias and a clone of the URL it stands for

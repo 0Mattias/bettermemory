@@ -293,6 +293,15 @@ def _remote_cases() -> list[dict[str, Any]]:
         # common object; the root file bound here; a question open; first;
         # a key the project already has; no keys recorded.
         _case(n="diverged", keys=["new", "b-new"], k=old, **other),
+        _case(
+            n="diverged-elsewhere", keys=["new"], k={"remotes_json": ["kit"]}, **other
+        ),
+        _case(
+            n="diverged-no-address",
+            keys=["new"],
+            k=old,
+            checkouts=[_k("K2", "P", common_device="6", common_inode="60")],
+        ),
         _case(keys=["new"], k=old),
         _case(n="same-common", keys=["new"], k=old, **same_common),
         _case(

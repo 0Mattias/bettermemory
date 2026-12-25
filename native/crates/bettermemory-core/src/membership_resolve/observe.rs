@@ -128,19 +128,24 @@ impl<S: MembershipLog> Membership<S> {
             && remotes.is_disjoint(&last)
             && remotes.is_disjoint(&self.remotes_of(&pid)?)
         {
-            let others = self.checkouts_of(&pid)?.into_iter().any(|o| {
-                o.id != k.id
-                    && o.common_object_key != k.common_object_key
-                    && o.remotes.iter().any(|r| last.contains(r))
-            });
+            // Any other repository of the project that has an address, the
+            // old one or another.
+            let others: BTreeSet<PyStr> = self
+                .checkouts_of(&pid)?
+                .into_iter()
+                .filter(|o| o.id != k.id && o.common_object_key != k.common_object_key)
+                .flat_map(|o| o.remotes)
+                .collect();
             let filed = match rf {
                 Some(f) => self.file_binding_read(&f.id)?.as_deref() == Some(pid.as_slice()),
                 None => false,
             };
-            if others && !filed && self.open_proposals(Some(&k.id))?.is_empty() {
+            if !others.is_empty() && !filed && self.open_proposals(Some(&k.id))?.is_empty() {
                 let old_all: Vec<PyStr> = last.iter().cloned().collect();
                 let new_all: Vec<PyStr> = remotes.iter().cloned().collect();
-                let (old, new) = (old_all[0].clone(), new_all[0].clone());
+                let kept = others.intersection(&last).next();
+                let old = kept.or_else(|| others.first()).expect("a remote").clone();
+                let new = new_all[0].clone();
                 let list =
                     |v: &[PyStr]| PyValue::List(v.iter().cloned().map(PyValue::Str).collect());
                 let at = root_or_cwd(loc);

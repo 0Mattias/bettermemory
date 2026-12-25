@@ -1762,7 +1762,7 @@ def _observe(
 ) -> tuple[Checkout, list[str]]:
     """Every sighting adds its HEAD as a witness, its remotes and its
     root file (design 3.2); a remote replaced on a known checkout while
-    the project's other repositories keep the old one asks (L5); a
+    the project's other repositories name others asks (L5); a
     root file naming another project asks (L3); an open first-sight
     proposal re-tallies when the evidence signature changed, or a merge
     made two of its candidates one, and is answered by evidence when two
@@ -1791,17 +1791,20 @@ def _observe(
         and not (remotes & last)
         and not (remotes & self._remotes_of(pid))
     ):
-        others = [
-            o
+        # Any other repository of the project that has an address: none names
+        # this one, or the project would hold it. Asked only where one kept
+        # the old address, two apps begun from one starter kit were one
+        # project, as the first had left the starter's address long before.
+        others = {
+            key
             for o in self._checkouts_of(pid)
-            if o.id != k.id
-            and o.common_object_key != k.common_object_key
-            and (set(o.remotes) & last)
-        ]
+            if o.id != k.id and o.common_object_key != k.common_object_key
+            for key in o.remotes
+        }
         rf = loc.root_file
         filed = rf is not None and self._file_binding(rf.id) == pid
         if others and not filed and not self._open_proposals(k.id):
-            old, new = sorted(last)[0], sorted(remotes)[0]
+            old, new = sorted(others & last or others)[0], sorted(remotes)[0]
             self._open_proposal(
                 checkout=k.id,
                 kind=REMOTE_DIVERGED,
