@@ -68,7 +68,7 @@ from __future__ import annotations
 
 import threading
 from collections import OrderedDict
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import timezone
 from typing import TYPE_CHECKING, Any
@@ -105,6 +105,7 @@ __all__ = [
     "bring_back_undone",
     "brought_back",
     "check_probability",
+    "guarded_anywhere",
     "guarded_ids",
     "held_by_removal",
     "held_ids",
@@ -286,6 +287,58 @@ def guarded_ids(store: Store, ids: Sequence[str]) -> list[str]:
     if not ids:
         return []
     return standing_ids(store, EVERY_RECORD, ids, held=True)
+
+
+def guarded_anywhere(store: Store, ids: Sequence[str]) -> list[str]:
+    """`guarded_ids`, and after them the records of `ids` that only another
+    project's record replaced: such a rule is still in force in its own
+    project, and one written outside any project everywhere else
+    (`_AtHome`). What a change through the tools is guarded by."""
+    from .admission import EVERY_RECORD
+
+    found = guarded_ids(store, ids)
+    rest = [i for i in ids if i not in found]
+    replaced = in_force(store, rest, EVERY_RECORD) if rest else {}
+    rest = [i for i in replaced if replaced[i].history]
+    if rest:
+        view = _AtHome(store)
+        for record_id in rest:
+            view.stand_at(record_id)
+            found += standing_ids(store, view, [record_id], held=True)
+    return found
+
+
+class _AtHome:
+    """The records that count where one record is at home: the ones of its
+    own project, the ones written outside any, and the ones with no home."""
+
+    def __init__(self, store: Store) -> None:
+        from .membership import GLOBAL, Membership
+
+        # Its homes are read, with merges followed; no machine is asked for.
+        self._model = Membership(store, "")
+        self._global = GLOBAL
+        self._homes: dict[str, str | None] = {}
+        self._here: str | None = None
+
+    def stand_at(self, record_id: str) -> None:
+        self.prime([record_id])
+        self._here = self._homes[record_id]
+
+    def prime(self, record_ids: Iterable[str]) -> None:
+        wanted = [i for i in dict.fromkeys(record_ids) if i not in self._homes]
+        found = self._model.homes(wanted) if wanted else {}
+        for record_id in wanted:
+            home = found.get(record_id)
+            self._homes[record_id] = None if home is None else home.project
+
+    def admits_id(self, record_id: str) -> bool:
+        self.prime([record_id])
+        home = self._homes[record_id]
+        return self._here is None or home in (None, self._global, self._here)
+
+    def admits_row(self, scopes: Sequence[str], recorded: str | None) -> bool:
+        return True
 
 
 def makes_standing(

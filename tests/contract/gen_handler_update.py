@@ -6,7 +6,7 @@ The native build reads it in
 reference's own functions: `_guarded_change`, `_dropped_supersedes`,
 `_words_written`, `_answer_for`, `_check_update_policy`,
 `_check_update_request`, `_new_scopes` and `_new_confidence`, over stub
-collaborators. `standing.guarded_ids` and `standing.answers` are patched
+collaborators. `standing.guarded_anywhere` and `standing.answers` are patched
 to answer from the row's script, the store's `has_memory` answers from it
 too, the request's actor (`identity.current_actor`) is patched, and every
 call to them and to the recorder is logged in order.
@@ -24,7 +24,7 @@ Rows by ``k``:
 - ``guarded``: `_guarded_change`; the arguments ``body``, ``scopes``,
   ``cat`` (a category value or None), ``links`` and ``p`` (the call's
   answer's probability as ``repr``, or None); the script ``g`` (what
-  `guarded_ids` returns), ``a`` (the `answers` dict, as pairs, with the
+  `guarded_anywhere` returns), ``a`` (the `answers` dict, as pairs, with the
   probability as ``repr`` or None) and ``has`` (the ids the store holds);
   ``o`` is ``[out, rule_s]``.
 - ``dropped``: `_dropped_supersedes(ex, up)`.
@@ -186,7 +186,7 @@ def _patched(log: list[Any], g: list[str], a: list[list[Any]]) -> Any:
         return {k: (None if p is None else float(p)) for k, p in a}
 
     return (
-        mock.patch.object(standing, "guarded_ids", guarded_ids),
+        mock.patch.object(standing, "guarded_anywhere", guarded_ids),
         mock.patch.object(standing, "answers", answers),
     )
 

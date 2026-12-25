@@ -141,7 +141,7 @@ def _guarded_change(
     standing_answer: StandingAnswer | None,
 ) -> tuple[list[str], list[str]]:
     """The memories on which this edit rests on the user's words: the
-    standing memories it changes (`standing.guarded_ids`, unit RS-F7 part
+    standing memories it changes (`standing.guarded_anywhere`, unit RS-F7 part
     5), and the ones rule S guards (ENG-113). The first are the record
     itself when its body is edited, a scope is dropped from it (a global
     record's scopes name the projects it is delivered in) or it is left
@@ -157,7 +157,7 @@ def _guarded_change(
     added = sorted(
         {link.target_id for link in new_links if link.type == supersedes} - kept
     )
-    guarded = set(_standing.guarded_ids(deps.store, [existing.id, *added]))
+    guarded = set(_standing.guarded_anywhere(deps.store, [existing.id, *added]))
     edited = new_body != existing.body
     # An edit still owing its answer is read on the record's current one,
     # as `check_rules` reads it, so the reply that asks for the answer names every
@@ -420,6 +420,12 @@ def _decide_update(
     response = deps.responses.committed(updated)
     response.update(extras)
     response.update(unchecked)
+    replaced = _dropped_supersedes(updated, existing)
+    if replaced:
+        _, caller = caller_anchoring(deps.store, deps.config)
+        elsewhere = _settle.elsewhere_hint(caller.model, id, replaced)
+        if elsewhere:
+            response["hint"] = " ".join(filter(None, [response.get("hint"), elsewhere]))
     # A supersedes link this edit dropped may bring a standing memory back
     # into force, held until it is read (ENG-200). A plain fact is in force
     # again at once: dropping the link says that it holds.

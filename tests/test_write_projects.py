@@ -1,6 +1,6 @@
 """What a save in one project says of the others: no memory of another
 project, of one behind a boundary or of a sub-project refuses it or shows in
-its answer."""
+its answer, and what it replaces holds on where it is not seen."""
 
 from __future__ import annotations
 
@@ -11,6 +11,8 @@ from typing import Any
 import pytest
 
 from bettermemory import _handlers
+from bettermemory.handlers.write_settle import in_sight
+from bettermemory.in_force import in_force
 from bettermemory.location import Caller, resolve_caller
 from bettermemory.origin import Origin
 from bettermemory.project_file import PROJECT_FILE_NAME
@@ -71,6 +73,10 @@ class Places:
         if rule:
             self.h.store.put_standing(memory_id, StandingAnswer(0.9, "asked", "t/t"))
         return memory_id
+
+    def holds(self, place: str, memory_id: str) -> bool:
+        view = in_sight(self.h.store, self.caller(place))
+        return not in_force(self.h.store, [memory_id], view)[memory_id].history
 
 
 @pytest.fixture
@@ -168,3 +174,74 @@ async def test_a_scope_behind_a_boundary_is_not_suggested(
         res = await places.h.write(body, scopes=["projects:mine"])
         assert res["status"] == ("scope_mismatch" if told else "committed"), res
         assert ("projects:acmeledger" in json.dumps(res)) is told
+
+
+async def test_a_change_saved_outside_any_project_replaces_nothing_inside_one(
+    places: Places,
+) -> None:
+    fact = places.seed("a", FACT)
+    places.at("plain")
+    for body in (MOVED, "The staging API now listens on port 9443, not 8443."):
+        done = await places.h.write(body, force=True)
+        assert done["status"] == "committed" and "supersedes" not in done
+    assert places.holds("a", fact)
+
+
+@pytest.mark.parametrize(
+    ("writer", "owner", "elsewhere"),
+    [("a", "plain", ["b", "client", "plain"]), ("part", "a", ["a"])],
+)
+async def test_a_change_in_one_project_leaves_the_old_value_to_the_others(
+    places: Places, writer: str, owner: str, elsewhere: list[str]
+) -> None:
+    fact = places.seed(owner, FACT)
+    places.at(writer)
+    done = await places.h.write(MOVED)
+    assert [row["id"] for row in done["supersedes"]] == [fact]
+    assert f"{fact} was written outside this project" in done["hint"]
+    assert not places.holds(writer, fact)
+    assert all(places.holds(place, fact) for place in elsewhere)
+    if owner == "plain":
+        places.at("b")
+        again = await places.h.write(FACT)
+        assert again["status"] == "duplicate" and done["id"] not in str(again)
+
+
+async def test_a_change_beside_the_old_value_says_no_more(places: Places) -> None:
+    places.seed("a", FACT)
+    places.at("a")
+    done = await places.h.write(MOVED)
+    assert done["supersedes"] and "hint" not in done
+
+
+async def test_an_update_that_replaces_for_one_project_says_so(places: Places) -> None:
+    fact = places.seed("plain", FACT)
+    mine = places.seed("a", "The staging API answers elsewhere.")
+    places.at("a")
+    link = {"type": "supersedes", "target_id": fact}
+    done = await call_tool(
+        places.h.server, "memory_update", {"id": mine, "links": [link]}
+    )
+    assert f"{fact} was written outside this project" in done["hint"]
+
+
+@pytest.mark.parametrize("tool", ["memory_update", "memory_remove"])
+async def test_a_rule_replaced_in_one_project_is_guarded_for_the_others(
+    places: Places, tool: str
+) -> None:
+    rule = places.seed("plain", RULE, rule=True)
+    places.at("a")
+    said = {"standing": 0.9, "said": "never sign commits here"}
+    done = await places.h.write(OPPOSITE, review=said)
+    assert done["status"] == "committed"
+    args: dict[str, Any] = {"id": rule}
+    if tool == "memory_update":
+        args |= {"content": "Sign what you like.", "standing": 0.0}
+    else:
+        args |= {"reason": "unused", "restorable": True}
+    for place in ("a", "b"):
+        places.at(place)
+        res = await call_tool(places.h.server, tool, args)
+        assert res["status"] == "refused_standing", res
+        assert [row["id"] for row in res["standing"]] == [rule]
+    assert places.h.store.load_one(rule).body.strip() == RULE

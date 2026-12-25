@@ -1,6 +1,6 @@
 """The guard on a change to a standing memory (unit RS-F7 part 5).
 
-A standing memory (`standing.guarded_ids`: standing and in force, in
+A standing memory (`standing.guarded_anywhere`: standing and in force, in
 any project) is the user's rule. Through the tools it is replaced,
 edited, removed, demoted or taken out of force only with ``said``, the
 user's words for the change, and every door reads them here: memory_write
@@ -168,7 +168,7 @@ def check(
     from ..admission import Admission
     from ..membership import REVIEW_STRATA
 
-    own = _standing.guarded_ids(deps.store, records) if records else []
+    own = _standing.guarded_anywhere(deps.store, records) if records else []
     extra = [i for i in dict.fromkeys(rule_s or []) if i not in own]
     guarded = [*own, *extra]
     if not guarded or not _standing.asking():
