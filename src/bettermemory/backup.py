@@ -603,6 +603,7 @@ def create_backup(
     with a warning."""
     from . import store as _store
     from .backup_create import _bundle_manifest, _ring_standing, _write_bundle_keys
+    from .store_keys import finish_rotation
 
     store_file = Path(store_file)
     if not store_file.is_file():
@@ -634,6 +635,11 @@ def create_backup(
         _snapshot(store_file, snapshot)
         facts = _snapshot_facts(snapshot)
         live = KeyRing(keys_root, facts.store_id)
+        if live.key_for_fingerprint(facts.key_fingerprint) is None:
+            # A `key rotate` stopped after its commit left the key beside the
+            # ring, and the store's next open would file it: a backup may be
+            # first, and its bundle would be unsigned.
+            finish_rotation(live, store_file, facts.key_fingerprint)
         held = {fp: live.key_for_fingerprint(fp) for fp in facts.key_fingerprints}
         current_key = held.get(facts.key_fingerprint)
         unreadable = _unreadable_key_files(

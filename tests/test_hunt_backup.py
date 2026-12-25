@@ -762,3 +762,24 @@ def test_a_restore_over_a_linked_store_says_where_the_store_is_now(
     bound = KeyRing(keys_dir, _store_id(store_file)).read_binding()
     assert bound == store_file and not store_file.is_symlink()
     assert f"-> {bound}" in said
+
+
+# ---------------------------------------------------------------------------
+# A backup after a rotation that was killed
+# ---------------------------------------------------------------------------
+
+
+def test_a_backup_after_a_killed_rotation_is_signed(
+    store_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Killed between its commit and the rename of its new key, a rotation
+    is finished by the store's next open; the nightly backup comes first."""
+    from bettermemory import key_lifecycle
+
+    with monkeypatch.context() as patched:
+        patched.setattr(key_lifecycle, "finish_rotation", lambda *_: None)
+        assert _run_cli(["key", "rotate", "--yes"], patched) == 0
+    made = create_backup(store_file)
+    assert made["warnings"] == [] and "mac" in made["manifest"]
+    report = restore_bundle(Path(made["bundle"]), store_file, apply=True)
+    assert report["status"] == "restored", report["detail"]
