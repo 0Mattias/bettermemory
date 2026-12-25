@@ -2031,6 +2031,10 @@ without the flag.
 
 ### Locations nothing could be read for
 
+A folder whose `.git` file names a git directory that is gone or cannot be
+read is one of them: a linked worktree whose repository was moved or
+renamed, until `git worktree repair`, or is on a mount that dropped. Its first output says so (`location._lost_git_dir`).
+
 A write at a location nothing could be read for, or deferred, is never
 refused and never global. It is homed in a provisional project of its
 own, keyed on the machine and the cwd path as a view records it

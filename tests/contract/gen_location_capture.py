@@ -38,6 +38,7 @@ _DEFAULT: dict[str, Any] = {
     "keys": {},
     "host": "h",
     "discover": None,
+    "lost": None,
     "kept": False,
     "real_git": None,
     "stat_each": ["c", "g", "t"],
@@ -124,6 +125,10 @@ class _World:
             }[d["raise"]]
             raise cls(d["text"])
         return self._git(d)
+
+    def lost_git_dir(self, real: str) -> Any:
+        self.note("lost_git_dir", real)
+        return self.s["lost"]
 
     def kept_apart(self, git: Any) -> bool:
         self.note("kept_apart", git.git_dir)
@@ -304,6 +309,7 @@ def _world(w: _World, cap: int | None = None) -> Iterator[None]:
                 object_key=w.object_key,
                 _hostname=w.hostname,
                 _discover=w.discover,
+                _lost_git_dir=w.lost_git_dir,
                 kept_apart=w.kept_apart,
                 has_main_tree=w.has_main_tree,
                 _real_git=w.real_git,
@@ -465,6 +471,8 @@ def _capture_rows() -> Iterator[dict[str, Any]]:
     # Outside a repository: no file, a folder project, with and without
     # the manifest.
     yield _run({"keys": _KEYS})
+    # Outside too, but for a `.git` file whose git directory is gone.
+    yield _run({"lost": "is gone, /R/g", "keys": _KEYS})
     folder: dict[str, Any] = {
         "keys": _KEYS,
         "walk": {

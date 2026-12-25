@@ -94,6 +94,7 @@ from .gitfile_rule import (
     _SF_DATALESS,
     _WINDOWS_RECALL,
     _common_of,
+    _gitfile_target,
     _headref_content,
     _is_link,
     _recorded_reading,
@@ -577,6 +578,19 @@ def _capture_uncached(
         walk, files, errors = _walk_files(real, None)
         folder = walk.folder
         if folder is None:
+            lost = _lost_git_dir(real)
+            if lost is not None:
+                # git dies here too, and there is a repository: a linked
+                # worktree whose repository was moved, until `git worktree
+                # repair`. Read as a folder outside one, what was saved in
+                # it was global, a boundary around the repository or not.
+                return _indeterminate(
+                    real,
+                    f"its .git names a git directory that {lost}; for a "
+                    "worktree whose repository moved, git worktree repair, run in "
+                    "that repository, mends it",
+                    cwd_key,
+                )
             return Capture(
                 cwd=real,
                 state=OUTSIDE,
@@ -697,6 +711,24 @@ def _capture_uncached(
         main_tree=has_main_tree(git),
         kept_apart=kept,
     )
+
+
+def _lost_git_dir(cwd: str) -> str | None:
+    """What became of the git directory a ``.git`` file names that git meets
+    first from `cwd` up, where the OS says that nothing is there
+    (`path_gone`) or cannot say (a dropped mount). A file that names another
+    folder's git directory, or one that names none, is none: discovery passed
+    over it (`gitfile_refusal`)."""
+    for d in githead.probed(cwd, None):
+        dotgit = os.path.join(d, ".git")
+        if os.path.isfile(dotgit):
+            named = _gitfile_target(dotgit)
+            state = "present" if named is None else _path_state(named)[0]
+            if state == "present":
+                return None
+            how = "is gone" if state == "gone" else "cannot be read"
+            return f"{how}, {named}"
+    return None
 
 
 def has_main_tree(found: _Git) -> bool:

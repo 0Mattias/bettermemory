@@ -25,7 +25,7 @@ pub fn st(t: &[u32]) -> String {
 fn defaults() -> Value {
     json!({
         "path_state": ["present", "cwd", ""], "realpath": "/w/r", "keys": {}, "host": "h",
-        "discover": null, "kept": false, "real_git": null, "stat_each": ["c", "g", "t"],
+        "discover": null, "lost": null, "kept": false, "real_git": null, "stat_each": ["c", "g", "t"],
         "stats": {}, "evicted": [], "fetched": [], "token": ["absent", null],
         "write": ["written", "TOK"], "head": [null, null], "tips": [], "remotes": {},
         "manifest": null, "stamps": [], "ticks": null, "files": [],
@@ -179,6 +179,10 @@ impl Steps for S<'_> {
                 }
             }
         })
+    }
+    fn lost_git_dir(&mut self, real: &[u32]) -> Res<Option<PyStr>> {
+        self.0.note(&["lost_git_dir", &st(real)]);
+        Ok(opt(&self.0.s("lost")))
     }
     fn kept_apart(&mut self, g: &GitPaths) -> Res<bool> {
         self.0.note(&["kept_apart", &st(&g.git_dir)]);
