@@ -15,6 +15,7 @@ use super::sync_cmd::{
 use crate::argparse::Outcome;
 use crate::json;
 use crate::pyvalue::{PyStr, PyValue};
+use crate::store::forget::Residue;
 use crate::store::key_directory::os_path;
 use crate::store::over_ssh::Opened;
 use crate::store::prune::Pruned;
@@ -33,6 +34,8 @@ struct Asked {
     older_than: Option<u32>,
     dry_run: bool,
     missing_ok: bool,
+    /// The row of the log the one memory was read at, by its MAC.
+    read_at: Option<String>,
     json: bool,
     session: Option<String>,
     place: Option<(PathBuf, PathBuf)>,
@@ -49,6 +52,7 @@ fn asked(argv: &[PyStr]) -> Option<Asked> {
             "--dry-run" => out.dry_run = true,
             "--missing-ok" => out.missing_ok = true,
             "--older-than" => out.older_than = Some(plain.next()?.0.parse().ok()?),
+            "--read-at" => out.read_at = Some(plain.next()?.0),
             "--session" => out.session = Some(plain.next()?.0),
             "--store" => store = Some(os_path(plain.next()?.1).ok()?),
             "--keys" => keys = Some(os_path(plain.next()?.1).ok()?),
@@ -130,24 +134,49 @@ Another program is reading this store, so some of what was forgotten is still
 in its files. The next forget or sync clears it.
 ";
 
+/// What kept the store's files from being cleared, but another program.
+fn failed_to_clear(residue: &Residue) -> PyValue {
+    match residue {
+        Residue::Failed(why) => PyValue::str(why),
+        _ => PyValue::None,
+    }
+}
+
+fn not_cleared(residue: &Residue) -> String {
+    match residue {
+        Residue::Cleared => String::new(),
+        Residue::Failed(why) => format!(
+            "The store's file could not be cleared of what was forgotten ({why}), so some of it \
+             is still there. The next forget or sync tries again.\n"
+        ),
+        Residue::Pending | Residue::Held => NOT_CLEARED.to_owned(),
+    }
+}
+
 /// `sync forget` with `argv` after it.
 pub(super) fn forget(argv: &[PyStr], version: &str) -> Outcome {
     let Some(asked) = asked(argv) else {
         return ended(NOT_SO, "", USAGE);
     };
-    if asked.ids.is_empty() || asked.dry_run || asked.older_than.is_some() {
+    let too_many = asked.read_at.is_some() && (asked.ids.len() != 1 || asked.missing_ok);
+    if asked.ids.is_empty() || asked.dry_run || asked.older_than.is_some() || too_many {
         return ended(NOT_SO, "", USAGE);
     }
     on_the_store(
         &asked,
         version,
         |store| {
-            let done = store.forget(&asked.ids, asked.missing_ok, asked.session.as_deref())?;
+            let session = asked.session.as_deref();
+            let done = match &asked.read_at {
+                Some(at) => store.forget_read_at(&asked.ids[0], at, session)?,
+                None => store.forget(&asked.ids, asked.missing_ok, session)?,
+            };
             Ok((done, store.has_others()))
         },
         |(done, _)| {
             vec![
                 ("cleared", PyValue::Bool(done.residue.cleared())),
+                ("failed", failed_to_clear(&done.residue)),
                 ("forgotten", strings(&done.ids)),
                 ("rows", PyValue::int(done.rows as i128)),
                 ("unlinked", strings(&done.unlinked)),
@@ -161,9 +190,7 @@ pub(super) fn forget(argv: &[PyStr], version: &str) -> Outcome {
                     "Your other devices forget {them} when they sync next.\n"
                 ));
             }
-            if !done.residue.cleared() {
-                out.push_str(NOT_CLEARED);
-            }
+            out.push_str(&not_cleared(&done.residue));
             out
         },
         |_| true,
@@ -176,7 +203,7 @@ pub(super) fn prune(argv: &[PyStr], version: &str) -> Outcome {
         return ended(NOT_SO, "", USAGE);
     };
     let days = match asked.older_than {
-        Some(days) if asked.ids.is_empty() && !asked.missing_ok => days,
+        Some(days) if asked.ids.is_empty() && !asked.missing_ok && asked.read_at.is_none() => days,
         _ => return ended(NOT_SO, "", USAGE),
     };
     if days == 0 {
@@ -189,7 +216,8 @@ pub(super) fn prune(argv: &[PyStr], version: &str) -> Outcome {
         |done| {
             vec![
                 ("beside", strings(&done.beside)),
-                ("cleared", PyValue::Bool(done.cleared)),
+                ("cleared", PyValue::Bool(done.residue.cleared())),
+                ("failed", failed_to_clear(&done.residue)),
                 ("forgotten", strings(&done.ids)),
                 (
                     "stopped",
@@ -262,9 +290,7 @@ fn told_of_prune(done: &Pruned, days: u32, dry_run: bool) -> String {
             "It stopped before it was through: {why}. Run it again for the rest.\n"
         ));
     }
-    if !done.cleared {
-        out.push_str(NOT_CLEARED);
-    }
+    out.push_str(&not_cleared(&done.residue));
     out
 }
 

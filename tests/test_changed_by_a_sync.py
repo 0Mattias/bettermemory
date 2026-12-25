@@ -1,0 +1,147 @@
+"""A sync brings a memory another text while a session knows the one before.
+
+No session here wrote it, so the log has no ``update`` of it: an edit and a
+removal ask the log's rows of the memory itself."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from datetime import timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from bettermemory import native_program
+from bettermemory.store import Store
+
+from ._mcp import call_tool
+from ._review_rows import Harness, fix_origin_and_identity, set_tau
+from .test_native_program import LISTED
+
+GREEN = "The deploy key is in the green safe."
+RED = "The deploy key is in the red safe, and the code is with Dana."
+FORGET: dict[str, Any] = {"cleared": True, "rows": 1, "unlinked": [], "failed": None}
+
+
+@pytest.fixture
+def h(
+    tmp_path: Path,
+    tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Harness:
+    fix_origin_and_identity(monkeypatch, tmp_path_factory.mktemp("cwd"))
+    set_tau(monkeypatch)
+    harness = Harness(tmp_path / "store", monkeypatch)
+    harness.store.put_membership("device_list", LISTED)
+    return harness
+
+
+async def _known(h: Harness) -> str:
+    """A memory this session wrote and was shown."""
+    written = await h.write(GREEN, scopes=["ops"])
+    memory_id = str(written["id"])
+    await call_tool(h.server, "memory_show", {"id": memory_id})
+    return memory_id
+
+
+def _arrives(store: Store, memory_id: str, body: str) -> None:
+    """What native `store::received` writes for a newer version."""
+    memory = store.load_one(memory_id)
+    newer = {"body": body, "updated": memory.updated + timedelta(seconds=9)}
+    store.put_memory(memory.model_copy(update=newer), session="sync:hub")
+
+
+async def test_a_text_that_a_sync_brought_is_not_removed_unseen(h: Harness) -> None:
+    known = await _known(h)
+    _arrives(h.store, known, RED)
+    for how in ({"restorable": True, "reason": "x"}, {}):
+        said = await call_tool(h.server, "memory_remove", {"id": known, **how})
+        assert said["status"] == "stale" and RED in said["body"]
+        assert h.store.load_one(known).body.strip() == RED
+        # It was shown by that reply. What came after it is new again.
+        _arrives(h.store, known, RED + " Again.")
+        _arrives(h.store, known, RED)
+
+
+async def test_a_text_that_a_sync_brought_is_not_written_over(h: Harness) -> None:
+    known = await _known(h)
+    _arrives(h.store, known, RED)
+    edit = {"id": known, "content": GREEN + " Top shelf."}
+    said = await call_tool(h.server, "memory_update", edit)
+    assert said["status"] == "stale"
+    assert h.store.load_one(known).body.strip() == RED
+    # Sent again it goes through: the reply showed the text.
+    await call_tool(h.server, "memory_update", {**edit, "standing": 0.1})
+    assert h.store.load_one(known).body.strip() == edit["content"]
+
+
+async def test_a_sync_that_leaves_the_text_holds_up_nothing(h: Harness) -> None:
+    known = await _known(h)
+    _arrives(h.store, known, h.store.load_one(known).body)
+    assert h.store.texts_arrived(known) == []
+    gone = {"id": known, "restorable": True, "reason": "x"}
+    assert (await call_tool(h.server, "memory_remove", gone))["removed"] == known
+
+
+async def test_a_text_that_came_while_the_old_one_was_shown_is_unseen(
+    h: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    known = await _known(h)
+    real = h.recorder.record
+
+    def record(kind: str, **fields: Any) -> Any:
+        # The sync commits after the text was read and before the row of it.
+        if kind == "show" and not fields.get("overtaken"):
+            monkeypatch.setattr(h.recorder, "record", real)
+            _arrives(h.store, known, RED)
+        return real(kind, **fields)
+
+    monkeypatch.setattr(h.recorder, "record", record)
+    await call_tool(h.server, "memory_show", {"id": known})
+    said = await call_tool(h.server, "memory_remove", {"id": known})
+    assert said["status"] == "stale" and RED in said["body"]
+
+
+async def test_the_program_forgets_only_what_was_read(
+    h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A change that comes while the program waits for the lock."""
+    known = await _known(h)
+    program = tmp_path / "program"
+    program.write_bytes(b"")
+    monkeypatch.setattr(native_program, "PROGRAM", program)
+    comes: list[str] = [RED, "", ""]
+    asked: list[str] = []
+    real = subprocess.run
+
+    def run(args: list[str], **how: Any) -> Any:
+        if args[0] != str(program):
+            return real(args, **how)
+        at = args[args.index("--read-at") + 1]
+        asked.append(at)
+        other = Store(h.store.path.parent)
+        try:
+            body = comes.pop(0)
+            if body:
+                _arrives(other, known, body)
+            row = other.conn.execute(
+                "SELECT log_mac FROM memories WHERE id = ?", (known,)
+            ).fetchone()
+        finally:
+            other.close()
+        said: dict[str, Any] = {**FORGET, "forgotten": [known]}
+        if row[0] != at:
+            said = {"refused": "ChangedError", "why": "the memory was changed"}
+        return subprocess.CompletedProcess(args, 0, json.dumps(said).encode(), b"")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    said = await call_tool(h.server, "memory_remove", {"id": known})
+    assert said["status"] == "stale" and RED in said["body"]
+    # One that says the same is only asked about again.
+    comes[0] = RED
+    asked.clear()
+    said = await call_tool(h.server, "memory_remove", {"id": known})
+    assert said["forgotten"] is True
+    assert len(asked) == 2 and asked[0] != asked[1]

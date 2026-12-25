@@ -935,3 +935,47 @@ fn a_body_is_cut_into_the_lines_the_reference_cuts() {
         assert_eq!(line_hashes(&cps(body)), of, "{body:?}");
     }
 }
+
+/// A device that has not heard of a split has its own text under the first
+/// memory's id. What repeats that text there without a name goes with it,
+/// when the copy is forgotten elsewhere.
+#[test]
+fn what_repeats_a_copy_goes_where_the_split_is_not_known() {
+    let nobody = Allowed::default();
+    let mut met = 0;
+    for n in 0..12 {
+        let mut d = owner(&format!("beside-told-{n}"), 3);
+        d[0].write(1, HALL);
+        meet(&mut d, 0, 1, AT, &nobody);
+        meet(&mut d, 0, 2, AT, &nobody);
+        d[0].write(1, ATTIC);
+        let typed = format!("{WORD} whispered secretly {n}");
+        d[1].write(1, &typed);
+        let seen = json!({"query": {"preview": format!("{WORD} whispered secretly"), "chars": 30}});
+        d[1].event("prompt_recall", &seen);
+        let kept = json!({"query": {"preview": "where is the ladder", "chars": 19}});
+        d[1].event("prompt_recall", &kept);
+        meet(&mut d, 1, 2, AT, &nobody);
+        meet(&mut d, 2, 0, AT, &nobody);
+        let of = d[0].that_say(&typed);
+        let [copy] = of.as_slice() else {
+            panic!("{of:?}")
+        };
+        if *copy == m(1) {
+            continue;
+        }
+        met += 1;
+        assert_eq!(d[1].that_say(&typed), [m(1)]);
+        d[0].forgets(&[copy.clone()]).expect("forgotten");
+        let [_, there] = meet(&mut d, 0, 1, AT, &nobody);
+        assert!(there.same && there.cleared, "{there:?}");
+        let previews = "SELECT json_extract(payload, '$.query.preview') FROM log \
+                        WHERE kind = 'prompt_recall' AND payload LIKE '%preview%'";
+        assert_eq!(d[1].texts(previews), ["where is the ladder"]);
+        let said = format!("SELECT kind FROM log WHERE payload LIKE '%{WORD}%'");
+        assert_eq!(d[1].texts(&said), Vec::<String>::new());
+        assert_eq!(d[1].that_say(ATTIC), [m(1)]);
+        d[1].sound();
+    }
+    assert!(met > 0, "no copy was of the device that typed it");
+}

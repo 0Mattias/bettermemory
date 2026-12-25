@@ -21,7 +21,7 @@ from bettermemory import native_program
 from bettermemory.cli import tombstones
 from bettermemory.config import Config
 from bettermemory.store import NotFoundError, Store
-from bettermemory.store_forget import forget_everywhere
+from bettermemory.store_forget import HELD, forget_everywhere, is_paired
 from bettermemory.store_schema import PairedStoreError
 
 LISTED = {
@@ -92,6 +92,37 @@ def test_the_program_forgets_in_the_store_that_is_open(
     assert program.asked[1][-2:] == ["--missing-ok", NEVER_HELD]
     # Nothing is done here as well: this build could not tell the others.
     assert store.has_memory(kept)
+
+
+def test_a_store_that_did_sync_needs_the_program_too(
+    store: Store,
+    program: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    kept = _paired(store)
+    store.delete_membership("device_list", {"admin": LISTED["admin"]})
+    assert not is_paired(store.conn)
+    program.answer = _forgot([kept])
+    assert store.forget([kept]).cleared
+    assert len(program.asked) == 1
+    left = dict.fromkeys(["beside", "unheard", "waits_for", "apart"], [])
+    said = {**left, "forgotten": [kept], "stopped": None, "cleared": False}
+    program.answer = (0, json.dumps({**said, "failed": "disk full"}).encode())
+    _prunes(store, monkeypatch, dry_run=False, json_out=False)
+    out = capsys.readouterr().out
+    assert "Deleted 1 tombstone(s) older than 7 days:\n" in out
+    assert "could not be cleared of what was deleted (disk full)" in out
+
+
+def test_why_the_files_were_not_cleared_is_passed_on(
+    store: Store, program: SimpleNamespace
+) -> None:
+    kept = _paired(store)
+    said = {"cleared": False, "forgotten": [kept], "rows": 3, "unlinked": []}
+    for failed, residue in ((None, HELD), ("disk full", "disk full")):
+        program.answer = (0, json.dumps({**said, "failed": failed}).encode())
+        assert store.forget([kept]).residue == residue
 
 
 def test_a_store_that_does_not_sync_needs_no_program(
@@ -213,9 +244,10 @@ def test_a_prune_says_what_it_leaves(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     kept = _paired(store)
-    said = {
+    said: dict[str, Any] = {
         "beside": ["B"],
         "cleared": False,
+        "failed": None,
         "forgotten": [kept],
         "stopped": None,
         "unheard": ["U", "V"],
@@ -236,6 +268,7 @@ def test_a_prune_says_what_it_leaves(
     _prunes(store, monkeypatch, dry_run=True, json_out=True)
     report = json.loads(capsys.readouterr().out)
     assert report["would_delete"] == [kept] and report["kept_unheard"] == ["U", "V"]
+    assert report["freed_space_cleared"] is False
     assert program.asked[1][-1] == "--dry-run"
     program.answer = (1, json.dumps({**said, "stopped": "it is locked"}).encode())
     with pytest.raises(SystemExit):

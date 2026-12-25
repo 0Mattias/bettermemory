@@ -131,6 +131,17 @@ impl Opened {
         done.map(|(forgotten, _)| forgotten)
     }
 
+    /// [`WritableStore::forget_read_at`]
+    pub fn forget_read_at(
+        &mut self,
+        id: &str,
+        at: &str,
+        session: Option<&str>,
+    ) -> Result<Forgotten, RecordWriteError> {
+        let (store, provider) = (&mut self.store, &mut self.provider);
+        store.forget_read_at(provider, id, at, Relink::default(), session)
+    }
+
     /// [`WritableStore::prune_everywhere`] of what was removed more than
     /// `days` ago.
     pub fn prune(

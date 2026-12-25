@@ -290,7 +290,7 @@ def _cli_tombstones_prune(
     import json as _json
     from datetime import timedelta
 
-    from ..store_forget import has_residue, is_paired, leftover_ids
+    from ..store_forget import has_residue, has_synced, leftover_ids
     from ..store_schema import PairedStoreError
 
     ctx = cli_context()
@@ -311,7 +311,7 @@ def _cli_tombstones_prune(
     cutoff = timedelta(days=days)
 
     store = ctx.store
-    if is_paired(store.conn):
+    if has_synced(store.conn):
         _prune_everywhere(store, days, dry_run=dry_run, json_out=json_out)
         return
 
@@ -413,13 +413,13 @@ def _cli_tombstones_prune(
 def _prune_everywhere(
     store: Store, days: int, *, dry_run: bool, json_out: bool
 ) -> None:
-    """The prune of a store that syncs with the owner's other devices, which
-    forget the same (`native_program.prune`). A removal that one of them may
+    """The prune of a store that syncs with the owner's other devices, or did
+    (`store_forget.has_synced`): those forget the same (`native_program.prune`). A removal that one of them may
     not have heard of stays."""
     import json as _json
 
     from ..native_program import GaveUpError, prune
-    from ..store_forget import leftover_ids
+    from ..store_forget import is_paired, leftover_ids
     from ..store_schema import PairedStoreError
 
     try:
@@ -447,6 +447,7 @@ def _prune_everywhere(
             "apart": done["apart"],
             "kept_beside_a_conflict": beside,
             "left_on_log": left,
+            "freed_space_cleared": done["cleared"],
             "stopped": stopped,
         }
         sys.stdout.write(_json.dumps(report, indent=2) + "\n")
@@ -455,9 +456,9 @@ def _prune_everywhere(
         return
     if ids:
         did = "Would delete" if dry_run else "Deleted"
+        there = ", on your other devices too" if is_paired(store.conn) else ""
         sys.stdout.write(
-            f"{did} {len(ids)} tombstone(s) older than {days} days, on your "
-            f"other devices too:\n"
+            f"{did} {len(ids)} tombstone(s) older than {days} days{there}:\n"
         )
         for memory_id in ids:
             sys.stdout.write(f"  {memory_id}\n")
@@ -487,7 +488,13 @@ def _prune_everywhere(
             f"where you name them: bettermemory sync forget {' '.join(left[:3])}"
             f"{' ...' if len(left) > 3 else ''}\n"
         )
-    if not done["cleared"]:
+    if done.get("failed"):
+        sys.stdout.write(
+            f"The store's file could not be cleared of what was deleted "
+            f"({done['failed']}), so some of it is still there. The next forget "
+            f"or sync tries again.\n"
+        )
+    elif not done["cleared"]:
         sys.stdout.write(
             "Another program is reading the store, so some of what was deleted "
             "is still in its files. The next forget or sync clears it.\n"

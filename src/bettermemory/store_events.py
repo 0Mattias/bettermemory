@@ -20,6 +20,8 @@ import sqlite3
 import time
 from collections.abc import Callable, Collection, Iterator, Mapping
 from datetime import datetime, timezone
+from heapq import merge
+from operator import itemgetter
 from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
@@ -37,6 +39,7 @@ from .log import (
     iter_rows,
     verify_chain,
 )
+from .store_forget import has_synced
 from .store_schema import (
     FOLDED_TABLES,
     IMPORTED_FROM_V8,
@@ -71,6 +74,10 @@ log = logging.getLogger("bettermemory.store")
 #: chunk boundary to come round (`store.CHUNK_YIELD_SECONDS`), short
 #: beside the busy wait the try that failed has already spent.
 EVENT_RETRY_PAUSE_SECONDS = 0.05
+
+#: How the session of a row begins that a sync wrote (native
+#: `store::exchange`), before the other device's name.
+SYNC_SESSION = "sync:"
 
 
 def _primary_code(exc: BaseException) -> int | None:
@@ -447,7 +454,8 @@ def events_known_to(
     session knew of it and who wrote it, in log order: its own rows, those
     a hook recorded under `harness_session`, those another server of that
     conversation stamped with it, and every ``write`` and ``update`` row
-    since `since`, whosever it is.
+    since `since`, whosever it is. The texts a sync brought are among them
+    (`texts_arrived`).
 
     `events_of_kinds` reads the same rows and every other session's
     searches, which are most of a log: over a second where 122,000 rows
@@ -486,10 +494,43 @@ def events_known_to(
     except sqlite3.OperationalError:
         yield from self.events_of_kinds(names, since=since, naming=[naming])
         return
-    for raw in rows:
-        event = self._event_from_raw(raw)
+    known = ((int(raw["seq"]), self._event_from_raw(raw)) for raw in rows)
+    for _, event in merge(known, texts_arrived(self, naming), key=itemgetter(0)):
         if event is not None:
             yield event
+
+
+def texts_arrived(
+    self: Store, memory_id: str, *, after: int = 0
+) -> list[tuple[int, dict[str, Any]]]:
+    """The rows past `after` by which a sync gave the memory another text
+    than it had, each with its number, as the ``update`` of another session.
+    No session here wrote them, so the log holds no such event: the device
+    where the change was made has it."""
+    came = self._conn.execute(
+        "SELECT 1 FROM log WHERE kind = 'memory_put' AND seq > ? "
+        "AND substr(session, 1, ?) = ? AND instr(payload, ?) > 0 LIMIT 1",
+        (after, len(SYNC_SESSION), SYNC_SESSION, memory_id),
+    )
+    if not has_synced(self._conn) or came.fetchone() is None:
+        return []
+    out: list[tuple[int, dict[str, Any]]] = []
+    before: str | None = None
+    for raw in self._conn.execute(
+        "SELECT seq, ts, session, json_extract(payload, '$.memory.body') AS body "
+        "FROM log WHERE kind = 'memory_put' "
+        "AND instr(payload, ?) > 0 "
+        "AND json_extract(payload, '$.memory.id') = ? ORDER BY seq",
+        (memory_id, memory_id),
+    ):
+        body, by = raw["body"], str(raw["session"] or "")
+        if by.startswith(SYNC_SESSION) and body != before and raw["seq"] > after:
+            event: dict[str, Any] = {"kind": "update", "id": memory_id}
+            event["ts"] = str(raw["ts"])
+            event |= {"fields": ["content"], "session": by}
+            out.append((int(raw["seq"]), event))
+        before = body
+    return out
 
 
 def events_after(

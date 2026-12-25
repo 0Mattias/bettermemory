@@ -31,7 +31,7 @@ use crate::datetime::DateTime;
 const AT_ONCE: usize = 100;
 
 /// What a prune did, or would do.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pruned {
     /// The memories forgotten, copies of theirs among them.
     pub ids: Vec<String>,
@@ -44,10 +44,24 @@ pub struct Pruned {
     pub apart: BTreeSet<String>,
     /// Those that stay for a copy of theirs that is not to go.
     pub beside: Vec<String>,
-    /// Is nothing of what was forgotten left in the store's files?
-    pub cleared: bool,
+    /// What is left of the forgotten in the store's files.
+    pub residue: Residue,
     /// Why it stopped before it was through, with the rest above done.
     pub stopped: Option<String>,
+}
+
+impl Default for Pruned {
+    fn default() -> Self {
+        Pruned {
+            ids: Vec::new(),
+            unheard: Vec::new(),
+            waits_for: BTreeSet::new(),
+            apart: BTreeSet::new(),
+            beside: Vec::new(),
+            residue: Residue::Cleared,
+            stopped: None,
+        }
+    }
 }
 
 /// Up to which row of the log each other device has heard of everything, and
@@ -199,8 +213,10 @@ impl WritableStore {
                 break;
             }
         }
-        out.cleared =
-            is_only_asked || out.ids.is_empty() || matches!(self.clear_residue(), Residue::Cleared);
+        // Also what an earlier forget was kept from clearing.
+        if !is_only_asked && self.has_residue()? {
+            out.residue = self.clear_residue();
+        }
         Ok(out)
     }
 

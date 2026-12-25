@@ -138,8 +138,8 @@ def forget(
     With `is_pruned` the row on the log says that a prune did it
     (`log.PRUNED`).
 
-    In a store paired with the owner's other devices the native program
-    does it (`_forget_everywhere`), and signs it for them."""
+    In a store that syncs with the owner's other devices, or did once
+    (`has_synced`), the native program does it (`_forget_everywhere`), and signs it for them."""
     ids = tuple(dict.fromkeys(str(i) for i in memory_ids))
     if not ids:
         return Forgotten((), 0, ())
@@ -147,12 +147,12 @@ def forget(
         for memory_id in ids:
             if not is_valid_ulid(memory_id):
                 raise ValueError(f"not a memory's id: {memory_id}")
-    if is_paired(self._conn):
+    if has_synced(self._conn):
         return _forget_everywhere(self, ids, session=session, missing_ok=missing_ok)
     rows = 0
     unlinked: list[str] = []
     with self._transaction() as tx:
-        if is_paired(tx):
+        if has_synced(tx):
             # Since it was asked, a moment ago.
             raise PairedStoreError(
                 "this store was just paired with another of your devices, and "
@@ -227,6 +227,16 @@ def is_paired(conn: sqlite3.Connection) -> bool:
     )
 
 
+def has_synced(conn: sqlite3.Connection) -> bool:
+    """Is the store paired (`is_paired`), or was it once? One that was reset
+    (``bettermemory device reset``) still holds what the syncs made of its
+    memories: a text split off as a memory of its own stands on the log
+    under the first one's id too, and only the native program looks for it
+    there."""
+    held = "SELECT 1 FROM log WHERE kind = 'device_list_put' LIMIT 1"
+    return conn.execute(held).fetchone() is not None
+
+
 def _forget_everywhere(
     self: Store, ids: tuple[str, ...], *, session: str | None, missing_ok: bool
 ) -> Forgotten:
@@ -244,17 +254,31 @@ def _forget_everywhere(
     return _as_forgotten(done)
 
 
+def put_at(self: Store, memory_id: str) -> str | None:
+    """The row of the log that put the memory as it stands, by its MAC."""
+    row = self._conn.execute(
+        "SELECT log_mac FROM memories WHERE id = ?", (memory_id,)
+    ).fetchone()
+    return None if row is None or row[0] is None else str(row[0])
+
+
 async def forget_everywhere(
-    self: Store, memory_id: str, *, session: str | None
+    self: Store, memory_id: str, *, session: str | None, read_at: str | None = None
 ) -> Forgotten:
     """The same for a server, which answers others meanwhile: the program can
     wait for a writer and read a long log, and only its call is in a thread
-    of its own."""
+    of its own. A memory that no longer stands at `read_at` (`put_at`) by
+    then stays, and that is `native_program.ChangedError`."""
     ids = (memory_id,)
     _refuse_no_ids(ids)
     try:
         done = await asyncio.to_thread(
-            native_program.forget, self, ids, session=session, missing_ok=False
+            native_program.forget,
+            self,
+            ids,
+            session=session,
+            missing_ok=False,
+            read_at=read_at,
         )
     except native_program.GaveUpError:
         return _done_anyway(self, ids)
@@ -282,7 +306,7 @@ def _as_forgotten(done: Mapping[str, Any]) -> Forgotten:
         tuple(done["forgotten"]),
         int(done["rows"]),
         tuple(done["unlinked"]),
-        "" if done["cleared"] else HELD,
+        "" if done["cleared"] else str(done.get("failed") or HELD),
     )
 
 
@@ -583,9 +607,9 @@ def erased_places(conn: sqlite3.Connection) -> set[tuple[str, str | None, str]]:
 
 def forget_pruned(self: Store, *, session: str | None = None) -> list[str]:
     """Forget what `leftover_ids` finds, a batch to a transaction, and
-    return the ids. In a paired store nothing: that its time was up here says
+    return the ids. In a store that has synced nothing: that its time was up here says
     nothing of the memory on another device, where a forget would go too."""
-    if is_paired(self._conn):
+    if has_synced(self._conn):
         return []
     done: list[str] = []
     found = leftover_ids(self._conn)

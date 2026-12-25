@@ -78,12 +78,12 @@ pub(super) struct Told<'c> {
 }
 
 impl<'c> Told<'c> {
-    /// Read from the rows that name `ids`, inside the transaction that
-    /// forgets them, when no table holds them any more.
+    /// Read from rows, each lot with the ids whose texts there are forgotten,
+    /// inside the transaction that forgets them, when no table holds those
+    /// texts any more.
     pub(super) fn new(
         conn: &'c Connection,
-        named: &[LogRow],
-        ids: &BTreeSet<PyStr>,
+        lots: &[(&Vec<LogRow>, &BTreeSet<PyStr>)],
     ) -> Result<Self, RecordWriteError> {
         let mut told = Told {
             conn,
@@ -93,7 +93,10 @@ impl<'c> Told<'c> {
             sessions: BTreeSet::new(),
             scopes: BTreeSet::new(),
         };
-        for row in named {
+        let named = lots
+            .iter()
+            .flat_map(|(rows, ids)| rows.iter().map(move |row| (row, *ids)));
+        for (row, ids) in named {
             let key = match row.kind.as_str() {
                 "memory_put" => "memory",
                 "tombstone_put" => "tombstone",

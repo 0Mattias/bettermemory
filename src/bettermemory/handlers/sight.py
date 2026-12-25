@@ -35,6 +35,10 @@ def note_overtaken(
     after `read_at` and before the text was read is marked too, which costs
     a later edit one ``stale`` reply and never a change."""
     changes = list(deps.store.events_after(read_at, ("update", "write")))
+    for i in dict.fromkeys(ids):
+        # What a sync brought has no row of a session's.
+        came = deps.store.texts_arrived(i, after=read_at)
+        changes += [event for _, event in came]
     if not changes:
         return
     session = deps.recorder.session_for_request()

@@ -292,7 +292,7 @@ fn a_prune_that_stops_part_way_says_what_it_did() {
         .store
         .prune_everywhere(&mut provider(), day, false, None);
     let done = done.expect("a part");
-    assert_eq!((done.ids.len(), done.cleared), (100, true));
+    assert_eq!((done.ids.len(), done.residue.cleared()), (100, true));
     let why = done.stopped.expect("why");
     assert_eq!(why, "IntegrityError");
     assert_eq!(two.d[0].files_with(&format!("{WORD} 100")), "");
@@ -720,3 +720,119 @@ fn a_forget_by_name_goes_past_one_that_a_prune_made() {
         one.sound();
     }
 }
+
+/// Two devices edited a memory apart and synced. What `d[1]` typed is a copy
+/// of its own then, by its id.
+fn split_at_the_second(name: &str) -> (Two, String) {
+    for n in 0..20 {
+        let mut two = synced(&format!("{name}-{n}"), 1);
+        two.d[0].write(1, "the kettle is in the attic");
+        two.d[1].write(1, &format!("{WORD} whispered in cellar {n}"));
+        syncs(&two);
+        let copy = two.d[1].all().into_keys().find(|id| *id != m(1));
+        let body = format!("SELECT id FROM memories WHERE body LIKE '{WORD}%'");
+        if two.d[1].texts(&body) == copy.iter().cloned().collect::<Vec<_>>() {
+            return (two, copy.expect("a copy"));
+        }
+    }
+    panic!("the first one's text is the copy each time")
+}
+
+const FORGETS: &str = r#"
+import sys
+from pathlib import Path
+from bettermemory import native_program
+from bettermemory.store import Store
+
+native_program.PROGRAM = Path(sys.argv[1])
+store = Store.open(Path(sys.argv[2]), keys_dir=Path(sys.argv[2]) / "keys")
+done = store.forget([sys.argv[3]])
+assert done.cleared, done
+assert store.log_verify()["status"] == "ok", store.log_verify()
+store.close()
+"#;
+
+/// A store that left the others still holds a copy's text under the id of
+/// the memory it was split off, where it was typed. The Python build alone
+/// does not look there.
+#[test]
+fn a_store_that_was_reset_forgets_what_the_syncs_made_too() {
+    let Some(python) = python("a_store_that_was_reset_forgets_what_the_syncs_made_too") else {
+        return;
+    };
+    let (mut two, copy) = split_at_the_second("forget-reset");
+    let (code, told) = said(two.sits(1, "yes", &["device", "reset"]));
+    assert_eq!(code, Some(0), "{told}");
+    let output = reference_command(&python, &two.d[1].c.join("home"))
+        .args(["-c", FORGETS, BIN])
+        .arg(&two.d[1].c)
+        .arg(&copy)
+        .output()
+        .expect("run");
+    let err = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{err}");
+    let d = &mut two.d[1];
+    assert_eq!(d.files_with(WORD), "");
+    assert_eq!(d.all().into_keys().collect::<Vec<_>>(), [m(1)]);
+    d.sound();
+}
+
+/// The Python build decides on a memory it read, and another program can put
+/// it again before the forget has the lock.
+#[test]
+fn a_memory_that_was_put_again_is_not_forgotten_unread() {
+    let mut two = synced("forget-read-at", 2);
+    let at = "SELECT log_mac FROM memories ORDER BY id LIMIT 1";
+    let read = two.d[0].texts(at).remove(0);
+    two.d[0].write(1, "the owner's edit");
+    let words = ["sync", "forget", "--read-at", &read, &m(1)];
+    let no = answered(&two, 0, 1, &words);
+    assert_eq!(no["refused"], json!("ChangedError"));
+    let first = "SELECT id FROM memories ORDER BY id LIMIT 1";
+    assert_eq!(two.d[0].texts(first), [m(1)]);
+    let read = two.d[0].texts(at).remove(0);
+    let words = ["sync", "forget", "--read-at", &read, &m(1)];
+    assert_eq!(answered(&two, 0, 0, &words)["forgotten"], json!([m(1)]));
+    // It is of one memory.
+    for more in [&[&m(2)[..]][..], &["--missing-ok"]] {
+        assert_eq!(two.runs(0, &[&words[..], more].concat()).0, Some(2));
+    }
+    let gone = answered(&two, 0, 1, &words);
+    assert_eq!(gone["refused"], json!("NotFoundError"));
+    let prune = ["sync", "prune", "--older-than", "3", "--read-at", &read];
+    assert_eq!(two.runs(0, &prune).0, Some(2));
+}
+
+/// What a reader kept a forget from clearing is still owed, and a prune with
+/// nothing to take says so, or does it.
+#[test]
+fn a_prune_clears_what_a_forget_could_not() {
+    let two = synced("forget-owed", 2);
+    let mut reader = Command::new("python3")
+        .args(["-c", HOLDS_A_READ])
+        .arg(&two.d[0].file)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("run");
+    let mut line = [0; 3];
+    std::io::Read::read_exact(reader.stdout.as_mut().expect("out"), &mut line).expect("it reads");
+    let gone = answered(&two, 0, 0, &["sync", "forget", &m(1)]);
+    assert_eq!(gone["cleared"], json!(false));
+    assert_eq!(gone["failed"], json!(null));
+    let prune = ["sync", "prune", "--older-than", "30"];
+    assert_eq!(answered(&two, 0, 0, &prune)["cleared"], json!(false));
+    drop(reader.stdin.take());
+    assert!(reader.wait().expect("ended").success());
+    assert_eq!(answered(&two, 0, 0, &prune)["cleared"], json!(true));
+    assert_eq!(two.d[0].files_with(&format!("{WORD} 1")), "");
+}
+
+const HOLDS_A_READ: &str = r#"
+import sqlite3, sys
+conn = sqlite3.connect(sys.argv[1], isolation_level=None)
+conn.execute("BEGIN")
+conn.execute("SELECT count(*) FROM log").fetchone()
+print("in", flush=True)
+sys.stdin.read()
+"#;

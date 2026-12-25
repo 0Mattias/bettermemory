@@ -77,6 +77,10 @@ const ULID_LENGTH: usize = 26;
 /// The error of a forget that would take a copy nobody named.
 pub const COPIES_HELD: &str = "CopiesHeldError";
 
+/// The class of the error for a memory that no longer stands at the row it
+/// was read at ([`WritableStore::forget_read_at`]).
+pub const CHANGED: &str = "ChangedError";
+
 /// The fields a put carries beside its record that say why that put was
 /// made (`_PUT_MARKS`).
 const PUT_MARKS: [&str; 2] = ["corroboration", "relink"];
@@ -376,9 +380,11 @@ fn forget_batch(
         named = naming_rows(tx.connection(), &[searched, more].concat())?;
     }
     let mut digests = body_digests(&named, &ids);
+    // What those that stay said before. A forgotten text that was split off
+    // on another device is one of these, where it was written.
+    let of: BTreeSet<PyStr> = sources.ids().map(|id| unicode::cps(id)).collect();
+    let mut earlier = Vec::new();
     if !sources.is_empty() {
-        let of = sources.ids().map(|id| unicode::cps(id)).collect();
-        let mut earlier = Vec::new();
         for row in &named {
             if !is_live(tx.connection(), row)? {
                 earlier.push(row.clone());
@@ -436,7 +442,7 @@ fn forget_batch(
     }
     // The rows that repeat a forgotten memory and name none.
     let done = replaced[before..].iter().map(|(seq, _)| *seq).collect();
-    let told = Told::new(tx.connection(), &named, &ids)?.rows(&done)?;
+    let told = Told::new(tx.connection(), &[(&named, &ids), (&earlier, &of)])?.rows(&done)?;
     let of: Vec<LogRow> = told.iter().map(|(row, _)| row.clone()).collect();
     let broken = match paired::devices(tx.connection())?.is_some() {
         true => broken_rows(tx, &of)?,
@@ -1313,6 +1319,42 @@ impl WritableStore {
         let mut tx = super::writers::start(self, provider, hook)?;
         let forgotten = forget_in(&mut tx, ids, None, missing, reads, session)?;
         Ok((forgotten, tx.commit()?))
+    }
+
+    /// [`WritableStore::forget`] of one memory, for a caller that decided it
+    /// on the memory as the log row with the MAC `at` put it. Where another
+    /// session or a sync put it again since, that is [`CHANGED`] and nothing
+    /// is forgotten: it is asked in the transaction that forgets, so no
+    /// change comes in between.
+    pub fn forget_read_at(
+        &mut self,
+        provider: &mut dyn Provider,
+        id: &str,
+        at: &str,
+        reads: Relink<'_>,
+        session: Option<&str>,
+    ) -> Result<Forgotten, RecordWriteError> {
+        let mut tx = super::writers::start(self, provider, None)?;
+        let stands: Option<Option<String>> = tx
+            .connection()
+            .query_row(
+                "SELECT log_mac FROM memories WHERE id = ?1 UNION ALL \
+                 SELECT log_mac FROM tombstones WHERE id = ?1",
+                [id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if stands.is_some_and(|mac| mac.as_deref() != Some(at)) {
+            return Err(RecordWriteError::Raised {
+                class: CHANGED,
+                message: unicode::cps(&format!("the memory {id} was changed meanwhile")),
+            });
+        }
+        let ids = [id.to_owned()];
+        let mut forgotten = forget_in(&mut tx, &ids, None, Missing::Refused, reads, session)?;
+        tx.commit()?;
+        forgotten.residue = self.clear_residue();
+        Ok(forgotten)
     }
 
     /// `Store.forget_pruned(session=)`: what [`leftover_ids`] finds

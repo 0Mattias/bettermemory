@@ -449,7 +449,7 @@ def _decide_update(
 
 def _changed_elsewhere(deps: ToolHandlers, existing: Memory) -> bool:
     """Whether another session wrote the memory's text after this one last
-    saw it (`recall.changed_since_seen`). The store's own check cannot tell:
+    saw it (`recall.changed_since_seen`), or a sync brought another one. The store's own check cannot tell:
     it compares with the record as this call read it, and the edit or the
     removal was decided on an earlier read. The log is asked for the memory's
     writes first, and for what this session saw only when one of them was
@@ -463,7 +463,7 @@ def _changed_elsewhere(deps: ToolHandlers, existing: Memory) -> bool:
     )
     if not written_by_another(
         writes, existing.id, session=session, harness_session=harness_session
-    ):
+    ) and not deps.store.texts_arrived(existing.id):
         return False
     return changed_since_seen(
         deps.store.events_known_to(

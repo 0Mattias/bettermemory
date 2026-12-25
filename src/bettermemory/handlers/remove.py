@@ -8,7 +8,8 @@ from .. import standing as _standing
 from .._response import isoformat
 from ..control_tokens import refuse_control_tokens
 from ..credentials import find_credential_markers, secret_spans
-from ..store_forget import HELD, clear_residue, forget_everywhere, is_paired
+from ..native_program import ChangedError
+from ..store_forget import HELD, clear_residue, forget_everywhere, has_synced, put_at
 from . import _guard
 from . import standing_review as _standing_review
 from . import uncovered as _uncovered
@@ -153,11 +154,18 @@ async def memory_remove(
 
 
 async def _forget(
-    deps: ToolHandlers, id: str, said: str | None, *, session: str | None
+    deps: ToolHandlers,
+    id: str,
+    said: str | None,
+    *,
+    session: str | None,
+    is_again: bool = False,
 ) -> dict[str, Any]:
     """Forget the memory `id`, active or already removed (`Store.forget`).
     One the store holds nothing of goes to the tool boundary as the store
     raised it."""
+    # Read before the text is, so a change after it is seen.
+    read_at = put_at(deps.store, id)
     changed = _changed_reply(deps, id)
     if changed is not None:
         return changed
@@ -167,9 +175,21 @@ async def _forget(
         return refusal
     removal = _uncovered.before_removal(deps, id)
     try:
-        if is_paired(deps.store.conn):
-            # The native program does it, on a connection of its own.
-            done = await forget_everywhere(deps.store, id, session=session)
+        if has_synced(deps.store.conn):
+            # The native program does it, on a connection of its own, and
+            # asks under its lock whether the memory is the one that was read.
+            try:
+                done = await forget_everywhere(
+                    deps.store, id, session=session, read_at=read_at
+                )
+            except ChangedError:
+                changed = _changed_reply(deps, id)
+                if changed is not None:
+                    return changed
+                if is_again:
+                    raise
+                # Its text is the same: a check, or a scope. Ask again.
+                return await _forget(deps, id, said, session=session, is_again=True)
             residue = done.residue
         else:
             with deps.store.batch():
