@@ -67,6 +67,7 @@ OPENING_TWO = 300
 _COUNT_ROOM = 80
 
 DISPUTED_MARK = "(disputed by another memory)"
+CHANGED_MARK = "(part of this changed since; memory_search finds the newer one)"
 CUT_MARK = "(cut here; memory_search finds the rest)"
 
 _BULLET = "- "
@@ -95,8 +96,9 @@ class Item:
     the brief is full (`short`, the text itself when it is empty), whether
     another record says more of it (`more`), the name before it (a current
     value's key), how often the user said it, whether an open conflict names
-    it, and for a rule the ``source`` of one that is not the user's own
-    statement, since the header calls the rules the user's."""
+    it, for a rule the ``source`` of one that is not the user's own
+    statement, since the header calls the rules the user's, and whether
+    a newer record says that a part of it changed."""
 
     id: str
     text: str
@@ -106,6 +108,7 @@ class Item:
     said: int = 1
     disputed: bool = False
     source: str = ""
+    changed: bool = False
 
 
 @dataclass(frozen=True)
@@ -233,6 +236,8 @@ def _printed(block: _Block, share: int | None) -> str:
         marks.append(f"(said {item.said} times)")
     if item.disputed:
         marks.append(DISPUTED_MARK)
+    if item.changed:
+        marks.append(CHANGED_MARK)
     if item.source:
         marks.append(f"[source: {item.source}]")
     name = " ".join(item.name.split())
