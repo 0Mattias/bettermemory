@@ -87,7 +87,7 @@ from .verify import (
     commit_drift_status,
     staleness_verdict_from_report,
     compute_verification_status,
-    detect_path_drift,
+    path_drift_or_failed,
 )
 from .verify_anchoring import _absent_by_sparsity, _worktree_root_is_live
 
@@ -347,7 +347,7 @@ def _verdict(
         if anchoring is not None
         else None
     )
-    path_drift = detect_path_drift(
+    path_drift = path_drift_or_failed(
         memory.body,
         verified_paths=record_paths(memory),
         absent_paths=absent_paths(memory),

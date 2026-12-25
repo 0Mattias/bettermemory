@@ -219,6 +219,7 @@ pub fn sweep() -> Vec<CheckReason> {
                                                     untrusted: ut.map(str::to_owned),
                                                     contradicted_by: strs(&p[..cb]),
                                                     rejections: rej(rj),
+                                                    check_failed: PyValue::None,
                                                 });
                                             }
                                         }

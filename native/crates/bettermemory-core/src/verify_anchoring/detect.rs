@@ -75,6 +75,22 @@ impl From<ScanError> for DriftError {
     }
 }
 
+/// `path_drift_or_failed`: an error in one record's check is that record's
+/// (`PathDriftReport::failed`, its class), not the end of the search or the
+/// show it is part of. A decline is no error of the reference's and stays.
+pub fn or_failed(answer: Result<PathDriftReport, DriftError>) -> Result<PathDriftReport, DriftError> {
+    let class = match answer {
+        Err(DriftError::Raised(Raised::Value(_))) => "ValueError".to_owned(),
+        Err(DriftError::Raised(Raised::Os(class))) => class.name().to_owned(),
+        Err(DriftError::Raised(Raised::Other(class))) => class,
+        other => return other,
+    };
+    Ok(PathDriftReport {
+        failed: Some(class),
+        ..PathDriftReport::default()
+    })
+}
+
 fn flavour_of(host: &dyn Host) -> Flavour {
     if host.nt() {
         Flavour::Windows
@@ -236,6 +252,7 @@ pub fn anchored_report(out: &AnchoredRead, rule: &str) -> Result<PathDriftReport
         unconfirmed_reasons: out.reasons.clone(),
         present_but_attested_absent: texts(&out.present_absent)?,
         anchor: Some(rule.to_owned()),
+        failed: None,
     })
 }
 

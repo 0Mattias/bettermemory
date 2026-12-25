@@ -376,12 +376,16 @@ def _normalize_for_compare(raw: str) -> str:
     to (it could have been verified from a different machine; its
     existence is the responsibility of the disk check that runs
     separately).
+
+    A ``~name`` whose home is unknown (``~$report.docx``, the lock file an
+    office program leaves) is that spelling and nothing more:
+    `Path.expanduser` raises RuntimeError for it.
     """
     if not raw:
         return ""
     try:
         return str(Path(raw).expanduser())
-    except (OSError, ValueError):
+    except (OSError, ValueError, RuntimeError):
         return raw
 
 
@@ -791,6 +795,9 @@ def _command_shaped(s: str) -> bool:
     # entry.
     if " " in s or "\t" in s:
         parts = s.split()
+        if not parts:
+            # Escaped spaces around punctuation, trimmed to blanks alone.
+            return True
         first = parts[0]
         boundaries = first.count("/") + first.count("\\")
         if (
@@ -1286,5 +1293,5 @@ def _path_exists(candidate: str) -> bool:
     signal."""
     try:
         return Path(candidate).expanduser().exists()
-    except (OSError, ValueError):
+    except (OSError, ValueError, RuntimeError):
         return False

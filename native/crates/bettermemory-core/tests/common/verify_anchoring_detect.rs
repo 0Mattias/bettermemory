@@ -118,8 +118,6 @@ impl ReadAnchor for Extended {
 pub fn error_text(e: DriftError) -> String {
     match e {
         DriftError::Raised(r) => text(&raised(r)),
-        DriftError::Scan(ScanError::Index(_)) => "!IndexError".into(),
-        DriftError::Scan(ScanError::Home(_)) => "!RuntimeError".into(),
         DriftError::Scan(ScanError::NotPorted) => panic!("declined"),
     }
 }

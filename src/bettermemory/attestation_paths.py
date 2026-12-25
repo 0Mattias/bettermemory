@@ -103,7 +103,12 @@ _REFERENCE_ROOT = "/__attested_reference__"
 
 
 def absolute_spelling(path: str) -> bool:
-    """An absolute, home or drive spelling, independent of this host."""
+    """An absolute, home or drive spelling, independent of this host.
+
+    ``~$`` opens no home: no user name starts with ``$``, and an office
+    program names its lock files so (``~$report.docx``)."""
+    if path.startswith("~$"):
+        return False
     return path.startswith(("/", "~", "$HOME/", "${HOME}/")) or (
         len(path) >= 3 and path[0].isalpha() and path[1] == ":" and path[2] in "/\\"
     )

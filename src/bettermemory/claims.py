@@ -95,6 +95,7 @@ from __future__ import annotations
 
 import ast
 import itertools
+import logging
 import math
 import os
 import re
@@ -110,6 +111,8 @@ from typing import Any
 from . import _caches
 from ._location_probe import path_missing
 from .credentials import secret_spans
+
+_LOG = logging.getLogger(__name__)
 
 __all__ = [
     "MAX_CLAIMS",
@@ -552,7 +555,8 @@ def _resolve_claim_path(root: Path, rel_path: str) -> Path | None:
         if not target.is_relative_to(resolved_root):
             return None
         return target
-    except (OSError, ValueError):
+    except (OSError, ValueError, RuntimeError):
+        # RuntimeError: a ring of links, before Python 3.13.
         return None
 
 
@@ -903,44 +907,57 @@ def claims_gone_false(
     left = _GONE_FALSE_BYTES
     found: dict[str, list[str]] = {}
     for record_id, stored, base in records:
-        root = Path(base)
-        for claim in load_claims(stored):
-            if claim.kind == "absent":
-                continue
-            target = _resolve_claim_path(root, claim.rel_path)
-            if target is None:
-                continue
-            if _occupancy(target) is False:
-                if not left_out(os.path.join(root, claim.rel_path)):
-                    found.setdefault(record_id, []).append(
-                        f"{claim.render()}: {FILE_GONE}"
-                    )
-                continue
-            if claim.kind == "path":
-                continue
-            try:
-                if not _is_regular_file(target):
-                    continue
-                st = target.stat()
-            except (OSError, ValueError):
-                continue
-            if st.st_size > left:
-                continue
-            left -= st.st_size
-            reason = _checked(claim, root, target, st)
-            if reason is None or any(
-                mark in reason
-                for mark in (
-                    INDETERMINATE_REASON_MARKER,
-                    _NOT_PARSED,
-                    _TOO_LARGE,
-                    _NAMES_UNREAD,
-                )
-            ):
-                continue
-            stated = replace(claim, value=_clipped(claim.value)).render()
-            found.setdefault(record_id, []).append(f"{stated}: {_says(claim, reason)}")
+        try:
+            said, left = _gone_false(load_claims(stored), Path(base), left, left_out)
+        except Exception:  # noqa: BLE001 - one record's, never the whole read's
+            _LOG.warning("a memory's claims could not be read again", exc_info=True)
+            continue
+        if said:
+            found[record_id] = said
     return found
+
+
+def _gone_false(
+    claims: list[Claim], root: Path, left: int, left_out: Callable[[str], bool]
+) -> tuple[list[str], int]:
+    """`claims_gone_false` for one record: what the tree at `root` says
+    against its claims, and how much of `left` is left to read."""
+    said: list[str] = []
+    for claim in claims:
+        if claim.kind == "absent":
+            continue
+        target = _resolve_claim_path(root, claim.rel_path)
+        if target is None:
+            continue
+        if _occupancy(target) is False:
+            if not left_out(os.path.join(root, claim.rel_path)):
+                said.append(f"{claim.render()}: {FILE_GONE}")
+            continue
+        if claim.kind == "path":
+            continue
+        try:
+            if not _is_regular_file(target):
+                continue
+            st = target.stat()
+        except (OSError, ValueError):
+            continue
+        if st.st_size > left:
+            continue
+        left -= st.st_size
+        reason = _checked(claim, root, target, st)
+        if reason is None or any(
+            mark in reason
+            for mark in (
+                INDETERMINATE_REASON_MARKER,
+                _NOT_PARSED,
+                _TOO_LARGE,
+                _NAMES_UNREAD,
+            )
+        ):
+            continue
+        stated = replace(claim, value=_clipped(claim.value)).render()
+        said.append(f"{stated}: {_says(claim, reason)}")
+    return said, left
 
 
 def _binding_token(content: str) -> tuple[str, str] | None:

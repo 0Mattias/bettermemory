@@ -24,8 +24,8 @@ them and not the git on PATH, and no git runs here.
 
 Each drift row's ``o`` is the report's dict (``unconfirmed`` as path and
 reason pairs), or ``{"raised": class}`` for what the call raised: an
-outcome row, the class without its message. ``~nosuchuser/x.py`` is
-ENG-283: `_path_exists` lets ``Path.expanduser``'s ``RuntimeError`` out.
+outcome row, the class without its message. ``~nosuchuser/x.py`` names a
+home nobody has: ``Path.expanduser`` refuses it, and the path is not there.
 
 POSIX only: links on disk, paths spelled by ``posixpath``, and discovery
 through ``os.path.realpath``. No row uses a linked common directory, a

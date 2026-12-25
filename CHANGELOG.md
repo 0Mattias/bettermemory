@@ -1640,6 +1640,9 @@ Fixed:
   longer proposes that scope first.
 - `key import` with the key of another store names the restore that brings a
   backup back on a new computer.
+- A memory with an odd run of backslashes in its text, or one marked absent
+  under a name like `~$report.docx`, no longer makes every search that finds
+  it fail. A file check that breaks is said on that memory alone.
 
 Changed:
 

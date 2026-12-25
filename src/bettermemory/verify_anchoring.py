@@ -18,6 +18,7 @@ family it imports `verify_candidates` and `path_drift_steps` alone;
 from __future__ import annotations
 
 import bisect
+import logging
 import os
 import threading
 from collections import OrderedDict
@@ -29,6 +30,7 @@ from typing import TYPE_CHECKING, Any
 
 from .attestation_paths import (
     PathMode,
+    absolute_spelling,
     interpret_path,
     joined_path,
     path_mode,
@@ -61,6 +63,8 @@ from .verify_candidates import (
 
 if TYPE_CHECKING:
     from .membership import Home, Membership, Resolution
+
+_LOG = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -186,6 +190,10 @@ class PathDriftReport:
     `missing` and never in `claim_anchored_missing`, so it moves no
     verdict. `present_but_attested_absent` holds the paths attested absent
     that are present in the checkout they were attested in.
+
+    `failed` names the error that ended the read, None for one that ran
+    (`path_drift_or_failed`). Such a report holds nothing else, and the
+    record it is of never reads ``fresh`` on it.
     """
 
     checked: tuple[str, ...]
@@ -198,6 +206,7 @@ class PathDriftReport:
     unconfirmed_reasons: tuple[str, ...] = ()
     present_but_attested_absent: tuple[str, ...] = ()
     anchor: str | None = None
+    failed: str | None = None
 
     @property
     def has_drift(self) -> bool:
@@ -249,6 +258,7 @@ class PathDriftReport:
             or self.verified
             or self.expected_absent
             or self.present_but_attested_absent
+            or self.failed
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -277,6 +287,8 @@ class PathDriftReport:
                 )
             ]
             out["present_but_attested_absent"] = list(self.present_but_attested_absent)
+        if self.failed is not None:
+            out["failed"] = self.failed
         return out
 
 
@@ -1153,6 +1165,31 @@ def detect_path_drift(
     )
 
 
+def path_drift_or_failed(
+    body: str,
+    *,
+    verified_paths: tuple[str, ...] | list[str] = (),
+    absent_paths: tuple[str, ...] | list[str] = (),
+    worktree_root: str | Path | None = None,
+    anchor: ClaimAnchor | None = None,
+) -> PathDriftReport:
+    """`detect_path_drift` for a read of many records: an error in one
+    record's check is that record's (`PathDriftReport.failed`), not the end
+    of the search or the show it is part of. One stored text nobody can
+    read as a path took every search down that found it."""
+    try:
+        return detect_path_drift(
+            body,
+            verified_paths=verified_paths,
+            absent_paths=absent_paths,
+            worktree_root=worktree_root,
+            anchor=anchor,
+        )
+    except Exception as exc:  # noqa: BLE001
+        _LOG.warning("a memory's file check failed", exc_info=True)
+        return PathDriftReport(checked=(), missing=(), failed=type(exc).__name__)
+
+
 def _detect_unanchored(
     body: str,
     candidates: list[tuple[str, bool, bool]],
@@ -1917,16 +1954,7 @@ def _is_absolute_attestation(s: str) -> bool:
     refused there, which is the correct reading of "attest only what you
     checked here". The READ side stays lenient for the synced case.
     """
-    if s.startswith(("/", "~")):
-        return True
-    # `$HOME/` / `${HOME}/` — the env-var spellings of `~/`, which
-    # `_normalize_candidate` canonicalizes to `~` before validating.
-    # Home-anchored, so no worktree is needed to resolve them.
-    if s.startswith(("$HOME/", "${HOME}/")):
-        return True
-    # Windows drive-absolute, both separators — the same test
-    # `_normalize_candidate` applies in its own trailing branch.
-    return len(s) >= 3 and s[0].isalpha() and s[1] == ":" and s[2] in "/\\"
+    return absolute_spelling(s)
 
 
 def unverifiable_attestations(

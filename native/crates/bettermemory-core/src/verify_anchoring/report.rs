@@ -15,6 +15,8 @@ pub struct PathDriftReport {
     pub unconfirmed_reasons: Vec<String>,
     pub present_but_attested_absent: Vec<String>,
     pub anchor: Option<String>,
+    /// The class of the error that ended the read; nothing else is set then.
+    pub failed: Option<String>,
 }
 
 /// One value of `to_dict`: a list of paths, the anchor's rule, or the
@@ -43,12 +45,13 @@ impl PathDriftReport {
     }
 
     /// `should_report`: any of missing, verified, expected_absent or
-    /// present_but_attested_absent.
+    /// present_but_attested_absent, or a read that failed.
     pub fn should_report(&self) -> bool {
         !(self.missing.is_empty()
             && self.verified.is_empty()
             && self.expected_absent.is_empty()
-            && self.present_but_attested_absent.is_empty())
+            && self.present_but_attested_absent.is_empty()
+            && self.failed.is_none())
     }
 
     /// `to_dict`, its keys in the reference's insertion order. The three
@@ -79,6 +82,9 @@ impl PathDriftReport {
                 "present_but_attested_absent",
                 p(&self.present_but_attested_absent),
             ));
+        }
+        if let Some(failed) = &self.failed {
+            out.push(("failed", DictField::Text(failed.clone())));
         }
         Ok(out)
     }

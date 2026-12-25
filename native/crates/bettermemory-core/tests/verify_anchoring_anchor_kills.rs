@@ -13,7 +13,7 @@ use bettermemory_core::verify_anchoring::anchor::{
     AnchorPaths, Anchoring, CallerView, Checkout, ClaimAnchor, Home, MembershipModel,
     UnknownCheckout, View, HELD_COMMIT_MEMO_CAP, UNANCHORED,
 };
-use bettermemory_core::verify_anchoring::report::{PathDriftReport, ZipLengthError};
+use bettermemory_core::verify_anchoring::report::{DictField, PathDriftReport, ZipLengthError};
 
 struct Plain;
 
@@ -209,6 +209,17 @@ fn the_report_zip_is_strict_and_only_anchored() {
     assert!(!r.should_report());
     r.present_but_attested_absent = vec!["/a".into()];
     assert!(r.should_report() && !r.has_drift());
+}
+
+#[test]
+fn a_read_that_failed_is_reported_by_its_class() {
+    let r = PathDriftReport {
+        failed: Some("ValueError".into()),
+        ..PathDriftReport::default()
+    };
+    assert!(r.should_report() && !r.has_drift());
+    let dict = r.to_dict().expect("no anchor");
+    assert_eq!(dict[6], ("failed", DictField::Text("ValueError".into())));
 }
 
 #[test]

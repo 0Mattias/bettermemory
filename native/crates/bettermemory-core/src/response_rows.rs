@@ -68,8 +68,9 @@ impl ResponseBuilder {
 
     /// `hit_to_dict(hit, now=now)`: the fifteen fixed keys, then the
     /// `path_drift` block when the missing, verified, expected-absent or
-    /// present-but-attested-absent bucket is not empty, its three fixed
-    /// keys followed by each additive key whose bucket is not empty.
+    /// present-but-attested-absent bucket is not empty or the check failed,
+    /// its three fixed keys followed by each additive key whose bucket is
+    /// not empty.
     pub fn hit_to_dict(&self, hit: &MemoryHit, now: DateTime) -> Result<PyValue, NaiveAwareMix> {
         let verification =
             compute_verification_status(hit.last_verified_at, now, self.stale_after_days)?;
@@ -107,6 +108,7 @@ impl ResponseBuilder {
             || !hit.path_drift_verified_paths.is_empty()
             || !hit.path_drift_expected_absent_paths.is_empty()
             || !hit.path_drift_present_but_attested_absent.is_empty()
+            || hit.path_check_failed.is_some()
         {
             let mut drift = vec![
                 (key("checked"), texts(&hit.path_drift_checked_paths)),
@@ -129,6 +131,9 @@ impl ResponseBuilder {
                 if !bucket.is_empty() {
                     drift.push((key(name), texts(bucket)));
                 }
+            }
+            if let Some(failed) = &hit.path_check_failed {
+                drift.push((key("failed"), text(failed)));
             }
             out.push((key("path_drift"), PyValue::Dict(drift)));
         }

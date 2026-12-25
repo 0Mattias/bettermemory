@@ -39,6 +39,8 @@ pub struct MemoryHit {
     pub path_drift_present_but_attested_absent: Vec<PyStr>,
     pub path_drift_dropped_as_route_paths: Vec<PyStr>,
     pub path_drift_claim_anchored_missing_paths: Vec<PyStr>,
+    /// The error that ended this hit's file check.
+    pub path_check_failed: Option<PyStr>,
     pub category: Option<Category>,
     pub query_unique: i64,
 }
@@ -76,6 +78,7 @@ impl MemoryHit {
             path_drift_present_but_attested_absent: Vec::new(),
             path_drift_dropped_as_route_paths: Vec::new(),
             path_drift_claim_anchored_missing_paths: Vec::new(),
+            path_check_failed: None,
             category: None,
             query_unique: 0,
         }

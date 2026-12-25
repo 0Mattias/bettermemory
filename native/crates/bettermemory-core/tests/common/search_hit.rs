@@ -123,6 +123,7 @@ pub fn report(rep: &Value) -> PathDriftReport {
         unconfirmed_reasons: strs(&rep["unconfirmed_reasons"]),
         present_but_attested_absent: strs(&rep["present_but_attested_absent"]),
         anchor: rep["anchor"].as_str().map(str::to_string),
+        failed: rep["failed"].as_str().map(str::to_owned),
     }
 }
 

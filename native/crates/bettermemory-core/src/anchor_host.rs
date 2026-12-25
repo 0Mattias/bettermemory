@@ -40,7 +40,9 @@ use crate::verify_anchoring::attest::{
     resolves_under, unverifiable_attestations, worktree_root_is_live, AnchorView, FlavouredFs,
     Reads, RealFs,
 };
-use crate::verify_anchoring::detect::{detect_path_drift, DriftError, DriftReads, Effects};
+use crate::verify_anchoring::detect::{
+    detect_path_drift, or_failed, DriftError, DriftReads, Effects,
+};
 use crate::verify_anchoring::passes::{CitationMatches, ClaimReads, ReadAnchor};
 use crate::verify_anchoring::report::PathDriftReport;
 use crate::verify_anchoring::skip::{
@@ -78,7 +80,6 @@ pub fn key_error(e: keys::Raised) -> DriftError {
     match e {
         keys::Raised::Value => Raised::Value(Vec::new()).into(),
         keys::Raised::Recursion => Raised::Other("RecursionError".into()).into(),
-        keys::Raised::Home(h) => ScanError::Home(h).into(),
         keys::Raised::NotPorted => Raised::NotPorted.into(),
     }
 }
@@ -516,8 +517,8 @@ impl<'a, F: Fs, A: Answers + ?Sized, R: Records + ?Sized> HostDrift<'a, F, A, R>
         }
     }
 
-    /// The verdict's `detect_path_drift` (`PathDriftFn`, `PathDrift`): the
-    /// report, or the empty report with the first error kept for the
+    /// The verdict's `path_drift_or_failed` (`PathDriftFn`, `PathDrift`):
+    /// the report, or the empty report with the first decline kept for the
     /// caller to raise right after the verdict ([`HostDrift::take_error`]);
     /// nothing is read once an error is kept.
     pub fn verdict_drift(
@@ -544,7 +545,7 @@ impl<'a, F: Fs, A: Answers + ?Sized, R: Records + ?Sized> HostDrift<'a, F, A, R>
             worktree_root,
             read.as_ref().map(|r| r as &dyn ReadAnchor),
         );
-        answer.unwrap_or_else(|e| {
+        or_failed(answer).unwrap_or_else(|e| {
             self.error = Some(e);
             PathDriftReport::default()
         })

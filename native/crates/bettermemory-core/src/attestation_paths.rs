@@ -70,8 +70,6 @@ pub type PathRefs<'a> = Paths<&'a [u32]>;
 /// What a call raises.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Raised {
-    /// `IndexError` from `_normalize_candidate`; no clause here catches it.
-    Index,
     /// `ValueError`, with its message where the code here words it.
     Value(PyStr),
     /// An `OSError` (or a `RuntimeError`) of the host's call.
@@ -287,8 +285,13 @@ pub fn joined_path(
     }
 }
 
-/// `absolute_spelling(path)`.
+/// `absolute_spelling(path)`: a `/`, `~`, `$HOME/` or `${HOME}/` start, or
+/// a drive letter (`str.isalpha`, the crate's table), a colon and either
+/// slash. `~$` opens no home: an office program names its lock files so.
 pub fn absolute_spelling(path: &[u32]) -> bool {
+    if starts(path, "~$") {
+        return false;
+    }
     ["/", "~", "$HOME/", "${HOME}/"]
         .iter()
         .any(|p| starts(path, p))
@@ -333,7 +336,7 @@ pub fn reference_path(raw: &[u32]) -> Result<Option<PyStr>, Raised> {
         return Ok(None);
     }
     if absolute_spelling(spelled) {
-        return normalize_candidate(spelled).map_err(|_| Raised::Index);
+        return Ok(normalize_candidate(spelled));
     }
     if escapes_root(spelled) {
         return Ok(None);
@@ -341,8 +344,7 @@ pub fn reference_path(raw: &[u32]) -> Result<Option<PyStr>, Raised> {
     let prefix = cps(&format!("{REFERENCE_ROOT}/"));
     let mut joined = prefix.clone();
     joined.extend_from_slice(spelled);
-    let joined = normalize_candidate(&joined).map_err(|_| Raised::Index)?;
-    Ok(joined
+    Ok(normalize_candidate(&joined)
         .filter(|j| j.starts_with(&prefix))
         .map(|j| j[prefix.len()..].to_vec()))
 }

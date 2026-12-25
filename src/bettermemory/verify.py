@@ -184,6 +184,7 @@ from .verify_anchoring import (
     PathDriftReport,
     detect_path_drift,
     holds_commit,
+    path_drift_or_failed,
 )
 from .verify_anchoring import (
     _absent_by_sparsity as _absent_by_sparsity,
@@ -1814,14 +1815,19 @@ def staleness_verdict_from_report(
     """The product's verdict for a record from its path report and commit
     leg: each path signal taken from the report as every read surface
     takes it. Callers holding a `PathDriftReport` (memory_show's verdict,
-    the rot bench) compose it here rather than restating the keywords."""
-    return compute_staleness_verdict(
+    the rot bench) compose it here rather than restating the keywords. A
+    report whose read failed says nothing of the record, so it is not fresh
+    on it."""
+    verdict = compute_staleness_verdict(
         verification=verification,
         path_drift_missing=len(path_drift.claim_anchored_missing),
         commit_drift_count=commit_drift_count,
         cited_missing=len(path_drift.missing),
         attested_absent_present=len(path_drift.present_but_attested_absent),
     )
+    if path_drift.failed and verdict == "fresh":
+        return "spot_check_recommended"
+    return verdict
 
 
 __all__ = [
@@ -1847,6 +1853,7 @@ __all__ = [
     "compute_verification_status",
     "detect_path_drift",
     "holds_commit",
+    "path_drift_or_failed",
     "resolve_commit_drift",
     "resolve_commit_drift_count",
     "staleness_verdict_from_report",

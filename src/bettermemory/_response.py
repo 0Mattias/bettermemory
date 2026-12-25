@@ -862,6 +862,7 @@ class ResponseBuilder:
             or hit.path_drift_verified_paths
             or hit.path_drift_expected_absent_paths
             or hit.path_drift_present_but_attested_absent
+            or hit.path_check_failed
         ):
             out["path_drift"] = {
                 "checked": list(hit.path_drift_checked_paths),
@@ -902,6 +903,8 @@ class ResponseBuilder:
                 out["path_drift"]["claim_anchored_missing"] = list(
                     hit.path_drift_claim_anchored_missing_paths
                 )
+            if hit.path_check_failed:
+                out["path_drift"]["failed"] = hit.path_check_failed
         return out
 
     def render_hit(self, row: dict[str, Any]) -> dict[str, Any]:
@@ -2230,16 +2233,19 @@ def check_reason(
     contradicted_by: Sequence[str] = (),
     rejections: Sequence[dict[str, Any]] = (),
     claims_false: Sequence[str] = (),
+    check_failed: str | None = None,
 ) -> str | None:
-    """Why a row asks for a check, naming what to check: the missing
-    paths, the paths attested absent that are present, the commits since the stamp and the claims they touch, a
-    commit leg that could not be read and why, a stamp this host did not
+    """Why a row asks for a check, naming what to check: a check of its
+    files that failed, the missing paths, the paths attested absent that are
+    present, the commits since the stamp and the claims they touch, a commit leg that could not be read and why, a stamp this host did not
     make, the records a link says it contradicts, and the uses that
     rejected it lately. None when there is nothing a check could act on."""
     parts: list[str] = []
     anchored = [path for path in missing if path in set(anchored_missing)]
     anchored += [path for path in anchored_missing if path not in anchored]
     prose = [path for path in missing if path not in set(anchored)]
+    if check_failed:
+        parts.append(f"The files it names could not be checked ({check_failed}).")
     if anchored:
         parts.append(f"Attested or anchored path missing: {_named(anchored)}.")
     if prose:
@@ -2324,9 +2330,10 @@ def verdict_and_reason(row: dict[str, Any]) -> tuple[str, str | None]:
     record (`verdict.with_objection`): a contradiction among the
     admitted, active records (`contradicting_ids`, kept on the row as
     `_contradicted_by`), a claim of a record never verified that no longer
-    holds (`verdict.claims_gone_false`, `_claims_false`), a recent rejection, a store opened without its
-    key, or a trust row that says the record did not come through this
-    host's log (`_untrusted`). One function for both surfaces, so they
+    holds (`verdict.claims_gone_false`, `_claims_false`), a check of its files
+    that failed, a recent rejection, a store opened without its key, or a
+    trust row that says the record did not come through this host's log
+    (`_untrusted`). One function for both surfaces, so they
     cannot read one record two ways."""
     from .verdict import with_objection
 
@@ -2335,6 +2342,7 @@ def verdict_and_reason(row: dict[str, Any]) -> tuple[str, str | None]:
     objected = bool(
         contradicted_by
         or row.get("_claims_false")
+        or (row.get("path_drift") or {}).get("failed")
         or row.get("recent_negative_outcomes")
         or row.get("trust_unavailable")
         or untrusted
@@ -2389,6 +2397,7 @@ def _row_reason(
         untrusted=untrusted,
         contradicted_by=contradicted_by,
         rejections=row.get("recent_negative_outcomes") or (),
+        check_failed=drift.get("failed"),
         claims_false=[
             said
             for said in row.get("_claims_false") or ()

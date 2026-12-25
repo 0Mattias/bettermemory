@@ -15,7 +15,8 @@
 use std::collections::BTreeSet;
 
 use crate::attestation_paths::{
-    interpret_path, joined_path, path_mode, placeholder_spelling, Host, Mode, Paths, Raised,
+    absolute_spelling, interpret_path, joined_path, path_mode, placeholder_spelling, Host, Mode,
+    Paths, Raised,
 };
 use crate::config::pure_path;
 use crate::fsdata::realpath::{realpath, Unresolved};
@@ -28,7 +29,6 @@ use crate::verify_anchoring::anchor::CONVICTING_ANCHORS;
 use crate::verify_candidates::validate::{escapes_root, normalize_candidate};
 
 const SLASH: u32 = b'/' as u32;
-const BACKSLASH: u32 = b'\\' as u32;
 
 /// What `_unverifiable_at` reads of a `ClaimAnchor`: `root`,
 /// `convicting`, `declared_root` (only whether it is None is read) and
@@ -48,13 +48,6 @@ pub struct Reads<'a> {
     pub absent_by_sparsity: &'a mut dyn FnMut(&[u32]) -> bool,
 }
 
-fn starts(s: &[u32], prefix: &str) -> bool {
-    s.len() >= prefix.len()
-        && s.iter()
-            .zip(prefix.chars())
-            .all(|(&a, b)| a == u32::from(b))
-}
-
 fn flavour_of(host: &dyn Host) -> Flavour {
     if host.nt() {
         Flavour::Windows
@@ -63,20 +56,9 @@ fn flavour_of(host: &dyn Host) -> Flavour {
     }
 }
 
-/// `_is_absolute_attestation(s)`: a `/` or `~` start, `$HOME/` or
-/// `${HOME}/`, or a drive letter (`str.isalpha`, the crate's table), a
-/// colon and either slash.
+/// `_is_absolute_attestation(s)`: [`absolute_spelling`].
 pub fn is_absolute_attestation(s: &[u32]) -> bool {
-    if starts(s, "/") || starts(s, "~") {
-        return true;
-    }
-    if starts(s, "$HOME/") || starts(s, "${HOME}/") {
-        return true;
-    }
-    s.len() >= 3
-        && unicode::is_alpha(s[0])
-        && s[1] == u32::from(b':')
-        && (s[2] == SLASH || s[2] == BACKSLASH)
+    absolute_spelling(s)
 }
 
 /// `str(PurePath(text))` under `flavour`. The POSIX form is written over
@@ -151,13 +133,13 @@ pub fn pure_text(flavour: Flavour, text: &[u32]) -> Result<PyStr, Raised> {
 }
 
 /// `_join_under(root, rel)`: None when `rel` escapes; else
-/// `_normalize_candidate(str(Path(root) / rel))`, its IndexError raised.
+/// `_normalize_candidate(str(Path(root) / rel))`.
 pub fn join_under(flavour: Flavour, root: &[u32], rel: &[u32]) -> Result<Option<PyStr>, Raised> {
     if escapes_root(rel) {
         return Ok(None);
     }
     let joined = pure_text(flavour, &join(flavour, root, &[rel]))?;
-    normalize_candidate(&joined).map_err(|_| Raised::Index)
+    Ok(normalize_candidate(&joined))
 }
 
 fn real(fs: &dyn RealFs, path: &[u8], cwd: &[u8]) -> Result<Option<Vec<u8>>, Raised> {

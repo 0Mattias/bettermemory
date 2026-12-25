@@ -112,7 +112,7 @@ from .search_steps import (
     _query_tokens,
     _record_matched_legs,
 )
-from .verify import PathDriftReport, detect_path_drift
+from .verify import PathDriftReport, path_drift_or_failed
 
 if TYPE_CHECKING:
     from .admission import Admission
@@ -1054,7 +1054,7 @@ def _build_hit(
     anchor, as `memory_show` reads them; with None (a record with no home row,
     or a search with no anchoring) at the worktree its origin recorded.
 
-    `detect_path_drift` is the only call here that touches the
+    `path_drift_or_failed` is the only call here that touches the
     filesystem — one regex pass + up to 8 stat() calls per hit — and
     with `path_drift` False it is not made: the hit carries an empty
     drift report, for a caller that reads only the ranking. The
@@ -1071,7 +1071,7 @@ def _build_hit(
     trimmed.
     """
     drift = (
-        detect_path_drift(
+        path_drift_or_failed(
             memory.body,
             verified_paths=record_paths(memory),
             absent_paths=absent_paths(memory),
@@ -1113,6 +1113,7 @@ def _build_hit(
         # verdict is computed and a bare path string carries no trace of
         # where it came from.
         path_drift_claim_anchored_missing_paths=list(drift.claim_anchored_missing),
+        path_check_failed=drift.failed,
     )
 
 

@@ -29,7 +29,7 @@
 
 use std::collections::HashMap;
 
-use super::scan::{normalize_for_compare, CompareError, HomeError, UserHome, UserLookup};
+use super::scan::{expanded_path, UserHome, UserLookup};
 use super::validate::{fold_altsep, is_lower, refused_spelling};
 use crate::fsdata::{samestat, Fs, Kind, PyErr};
 use crate::gitfile_rule::follow::fsencode;
@@ -55,8 +55,6 @@ pub enum Raised {
     /// `RecursionError` out of `_ClaimKeys._resolve` (one Python frame per
     /// component it has not resolved before).
     Recursion,
-    /// `RuntimeError` out of `Path.expanduser` (`_path_exists`).
-    Home(HomeError),
     /// The Windows flavour, or a `samestat` this file system does not
     /// port: a decline.
     NotPorted,
@@ -536,8 +534,8 @@ pub fn is_multi_segment_routelike<F: Fs + ?Sized>(
 
 /// `_path_exists(candidate)`: `Path(candidate).expanduser().exists()`,
 /// links followed. False on any OSError and on a `ValueError` (a path
-/// that does not encode, or a `~user` name `getpwnam` refuses);
-/// `Path.expanduser`'s `RuntimeError` escapes ([`Raised::Home`]). An empty
+/// that does not encode, or a `~user` name `getpwnam` refuses) and on
+/// `Path.expanduser`'s `RuntimeError` (a home nobody knows). An empty
 /// candidate is `Path("")`, which is `.`.
 pub fn path_exists<F: Fs + ?Sized>(
     fs: &F,
@@ -554,11 +552,12 @@ pub fn path_exists<F: Fs + ?Sized>(
             refused |= answer == UserHome::Refused;
             answer
         };
-        match normalize_for_compare(candidate, home, &mut spy) {
-            Ok(_) if refused => return Ok(false),
-            Ok(s) => s,
-            Err(CompareError::Home(e)) => return Err(Raised::Home(e)),
-            Err(CompareError::NotPorted) => return Err(Raised::NotPorted),
+        if cfg!(not(unix)) {
+            return Err(Raised::NotPorted);
+        }
+        match expanded_path(candidate, home, &mut spy) {
+            Ok(s) if !refused => s,
+            _ => return Ok(false),
         }
     };
     Ok(encode(&spelled).is_some_and(|b| fs.stat(&b).is_ok()))
