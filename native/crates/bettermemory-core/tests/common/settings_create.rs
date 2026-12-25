@@ -74,6 +74,10 @@ pub fn run_case(row: &Value) -> Vec<String> {
         std::fs::write(&target, before.as_bytes()).unwrap();
     }
     #[cfg(unix)]
+    if let Some(link) = row["link"].as_str() {
+        std::os::unix::fs::symlink(link, &target).unwrap();
+    }
+    #[cfg(unix)]
     if let Some(mode) = row["parent_mode"].as_str() {
         use std::os::unix::fs::PermissionsExt;
         let bits = u32::from_str_radix(mode.trim_start_matches("0o"), 8).unwrap();
@@ -156,6 +160,9 @@ pub fn run_case(row: &Value) -> Vec<String> {
             }
         }
     }
+    if row["link"].is_string() {
+        got.insert("still_a_link".into(), Value::from(target.is_symlink()));
+    }
     if target.is_file() {
         got.insert(
             "file_sha256".into(),
@@ -176,6 +183,7 @@ pub fn run_case(row: &Value) -> Vec<String> {
         "message",
         "file_sha256",
         "mode",
+        "still_a_link",
     ] {
         let want = row.get(key).cloned().unwrap_or(Value::Null);
         let have = got.get(key).cloned().unwrap_or(Value::Null);

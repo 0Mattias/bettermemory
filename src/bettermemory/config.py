@@ -1359,6 +1359,14 @@ def read_config_file(path: Path) -> dict[str, Any]:
         raise ValueError(f"malformed config in {path}: {exc}") from exc
 
 
+def _dangling_link_msg(path: Path) -> str:
+    return (
+        f"config {path} is a symlink to a file that does not exist; bettermemory "
+        "will not start on the defaults in place of the settings it holds. "
+        "Restore its target, or remove the link."
+    )
+
+
 def load_config(path: Path | None = None, *, create: bool = True) -> Config:
     """Load config from `path`, creating it with defaults if missing, and
     pin every key the organisation-managed file sets, when the machine has
@@ -1376,8 +1384,17 @@ def load_config(path: Path | None = None, *, create: bool = True) -> Config:
     sets no key), and the managed file is still applied over them. The
     read-only commands use it (`bettermemory config`), so a machine with a
     managed file and no config.toml reports the pins in force rather than
-    the bare defaults."""
+    the bare defaults.
+
+    A symlink whose target is gone is not a missing file: the user keeps
+    the file elsewhere (a dotfiles folder on a volume not mounted yet, or
+    with another branch checked out). The first-run write would replace the
+    link itself, and the defaults would open another store than the user's,
+    so it fails the load, as a dangling managed file does
+    (`managed.read_managed`)."""
     config_path = path or default_config_path()
+    if config_path.is_symlink() and not config_path.exists():
+        raise ValueError(_dangling_link_msg(config_path))
     if not create:
         # Missing means FileNotFoundError and nothing else. `Path.exists`
         # answers False on 3.14 for a file in a directory this account

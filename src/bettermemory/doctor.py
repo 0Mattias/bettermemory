@@ -487,7 +487,7 @@ def check_config(ctx: _Context) -> Check:
 
     path = _config.default_config_path()
     details: dict[str, Any] = {"path": str(path), "exists": path.is_file()}
-    if not path.exists():
+    if not path.exists() and not path.is_symlink():
         # The defaults, with the organisation-managed file over them, as
         # the daemon loads them: a freshly provisioned account has a
         # managed file and no config.toml yet, and its store is the one
@@ -515,6 +515,15 @@ def check_config(ctx: _Context) -> Check:
         raw = path.read_bytes()
     except OSError as exc:
         ctx.config_failed = True
+        if isinstance(exc, FileNotFoundError) and path.is_symlink():
+            return Check(
+                "config",
+                FAIL,
+                f"{path} is a symlink to a file that does not exist",
+                f"restore the file {path} points to, or remove the link: no "
+                "daemon starts until it loads",
+                details,
+            )
         return Check(
             "config",
             FAIL,

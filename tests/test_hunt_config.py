@@ -1,12 +1,17 @@
 """What setting up and diagnosing tell a user whose store, config file or
 client entry is not where it should be: doctor names the saved copy of a
-lost store and keeps its key ring."""
+lost store and keeps its key ring; a config file that is a link to a folder
+not there just now stays that link."""
 
 from __future__ import annotations
 
 import shutil
+import sys
 from pathlib import Path
 
+import pytest
+
+from bettermemory import config, doctor
 from bettermemory import key_lifecycle as lifecycle
 from bettermemory.doctor_model import FAIL, Check, _Context
 from bettermemory.doctor_store import check_store
@@ -85,3 +90,28 @@ def test_the_restore_advice_keeps_what_was_saved_since(
         assert (restored.store_id, restored.key_state.state) == (store_id, "present")
     with Store.open(aside / name, read_only=True) as fresh:
         assert fresh.count_memories() == 1
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="links need a privilege there")
+def test_a_linked_config_whose_folder_is_away_stays_a_link(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The first-run write replaced the link with the defaults, for good:
+    another store than the user's, and telemetry switched on again."""
+    dotfiles = tmp_path / "dotfiles"
+    dotfiles.mkdir()
+    kept = dotfiles / "config.toml"
+    kept.write_text("[telemetry]\nenabled = false\n", encoding="utf-8")
+    path = tmp_path / "config.toml"
+    path.symlink_to(kept)
+    away = dotfiles.rename(tmp_path / "away")
+    for create in (True, False):
+        with pytest.raises(ValueError, match="symlink to a file that does not exist"):
+            config.load_config(path, create=create)
+    assert path.is_symlink() and capsys.readouterr().err == ""
+    monkeypatch.setattr(config, "default_config_path", lambda: path)
+    check = doctor.check_config(_Context(cwd=None, config=None, directory=None))
+    assert check.status == FAIL
+    assert "symlink to a file that does not exist" in check.summary
+    away.rename(dotfiles)
+    assert config.load_config(path).telemetry.enabled is False

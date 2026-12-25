@@ -1,6 +1,7 @@
 //! `config.load_config(path, create=True)`: the first-run write.
 //!
-//! The reference makes the file's parent directories
+//! The reference refuses a symlink to a file that does not exist
+//! (`dangling_link`), makes the file's parent directories
 //! (`parent.mkdir(parents=True, exist_ok=True)`), writes [`DEFAULT_CONFIG`]
 //! with `_fsutil.atomic_write_bytes` when `Path.exists` says there is no
 //! file, prints [`created_notice`] on stderr, then reads the file as
@@ -12,7 +13,9 @@
 use std::io;
 use std::path::Path;
 
-use super::{overlay_managed, read_config_file, Config, Ctx, FileError, OsFailure, Raised, World};
+use super::{
+    dangling_link, overlay_managed, read_config_file, Config, Ctx, FileError, OsFailure, Raised, World,
+};
 use crate::toml::Table;
 
 /// `config.DEFAULT_CONFIG`, byte for byte (`settings_create.jsonl` holds
@@ -48,6 +51,9 @@ pub fn load_config_creating(
 ) -> (bool, Result<Config, Raised>) {
     #[cfg(unix)]
     debug_assert!(is_posix_spelled(path), "path not spelled as Path spells it");
+    if let Some(raised) = dangling_link(world.fs, path) {
+        return (false, Err(raised));
+    }
     if let Err(raised) = create.mkdir_parent(path) {
         return (false, Err(raised));
     }
