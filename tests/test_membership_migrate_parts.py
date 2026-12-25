@@ -66,7 +66,7 @@ from bettermemory.origin import Origin
 from bettermemory.store import Store
 
 from .test_membership_hung_view import _NOW, _folder_with_a_part, lab
-from .test_membership_resolution import birth_reported, known_rule
+from .test_membership_resolution import birth_reported, known_rule, remove
 from .test_membership_security import _git, checkout
 
 __all__ = ["lab"]
@@ -993,7 +993,7 @@ def test_a_git_init_undone_in_the_home_folder_takes_no_other_memory(
     (home / "notes").mkdir()
     app = checkout(home / "code" / "app")
     _rooted(store, home)
-    shutil.rmtree(home / ".git")
+    remove(home / ".git")
     at_home = _rootless(store, home, "in the home folder")
     in_notes = _rootless(store, home / "notes", "in a folder")
     gone = _rootless(store, home / "old", "in a folder deleted since")
@@ -1024,7 +1024,7 @@ def test_a_later_run_reads_what_a_root_is_now(
         project = first.roots[0].project
     during = _rootless(store, home / "notes", "while it is a repository")
     migrate(store, location.process_machine(), now=lambda: _NOW)
-    shutil.rmtree(home / ".git")
+    remove(home / ".git")
     after = _rootless(store, home / "notes", "after it was one")
     location.forget()
     migrate(store, location.process_machine(), now=lambda: _NOW)
@@ -1049,7 +1049,7 @@ def test_a_folder_that_is_gone_keeps_its_records_with_a_project_live_elsewhere(
     in_old = _rootless(store, old / "src", "below the old path")
     in_lost = _rootless(store, lost / "src", "below a repository that is gone")
     old.rename(tmp_path / "moved")
-    shutil.rmtree(lost)
+    remove(lost)
     assert _live(store, config, tmp_path / "moved")[0] == project
 
     migrate(store, location.process_machine(), now=lambda: _NOW)
@@ -1068,7 +1068,7 @@ def test_a_wall_keeps_what_was_written_behind_it_when_its_folder_is_gone(
     project_file.write(client, name="client", boundary=True)
     project, _ = _live(store, config, client)
     record = _rootless(store, client / "src", "The contract is at four percent.")
-    shutil.rmtree(client)
+    remove(client)
     location.forget()
     migrate(store, location.process_machine(), now=lambda: _NOW)
     assert _home_of(store, record)[0] == project
