@@ -15,16 +15,17 @@
 //! after it, anywhere, comes later. Whoever says a word knowing an earlier one
 //! says it later than that one ([`after`]).
 //!
-//! It is sent only for a memory that is active and that nothing replaces:
-//! for any other its links say it. A word that comes for one that is replaced
-//! here is written, and its mark dropped at once: the removal that it goes with
-//! may come after it, and says it again ([`since`]).
+//! It is sent for every memory, also for one that is removed or replaced, for
+//! which nothing asks it: whoever puts that one back, or removes what replaced
+//! it, has to know what was said before. A word that comes for such a one is
+//! written, and its mark dropped at once.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::{Connection, OptionalExtension};
 
+use super::forget::is_held;
 use super::paired::{dict, is_active, told};
 use super::tx::Transaction;
 use super::write::{WriteError, SUPERSEDES};
@@ -41,9 +42,10 @@ const DELETE: &str = "returned_delete";
 /// The last year there is. A word from it could be followed by none.
 const END: &str = "9999";
 
-/// Why a mark is taken off: another memory replaces the one it is on, or the
-/// log says nothing of it.
+/// Why a mark is taken off: another memory replaces the one it is on, that one
+/// was removed, or this store said nothing of it, ever.
 const REPLACED_AGAIN: &str = "superseded";
+const REMOVED: &str = "removed";
 const UNWRITTEN: &str = "unwritten";
 
 /// The memories that another active one replaces.
@@ -151,6 +153,7 @@ enum Said {
     Word(Option<Word>),
     Dropped,
     Removed,
+    Unwritten,
 }
 
 impl Last {
@@ -168,6 +171,7 @@ impl Last {
                 self.word = None;
                 self.is_replaced = false;
             }
+            Said::Unwritten => *self = Last::default(),
         }
     }
 }
@@ -185,13 +189,11 @@ fn said(kind: &str, ts: &str, payload: &str) -> Option<(String, Said)> {
     }
     let id = string(payload.get("record_id"))?;
     if let Some(why) = payload.get("dropped") {
-        let is_replaced = string(Some(why)).is_some_and(|why| why == REPLACED_AGAIN);
-        let why = if is_replaced {
-            Said::Dropped
-        } else {
-            Said::Removed
-        };
-        return Some((id, why));
+        return Some(match string(Some(why)).as_deref() {
+            Some(REPLACED_AGAIN) => (id, Said::Dropped),
+            Some(UNWRITTEN) => (id, Said::Unwritten),
+            _ => (id, Said::Removed),
+        });
     }
     let released = match payload.get("released") {
         Some(said) => string(Some(said)),
@@ -235,58 +237,92 @@ fn is_replaced(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
         .exists([SUPERSEDES, id])
 }
 
-/// The last word on the memory `id`, whatever it is now.
-fn known(conn: &Connection, id: &str) -> rusqlite::Result<Option<Word>> {
-    Ok(last(conn, Some(id))?.remove(id).and_then(|last| last.word))
+fn known(conn: &Connection, id: &str) -> rusqlite::Result<Last> {
+    Ok(last(conn, Some(id))?.remove(id).unwrap_or_default())
 }
 
 /// The word that is sent beside the memory `id`.
 pub(super) fn word(conn: &Connection, id: &str) -> rusqlite::Result<Option<Word>> {
-    if !is_active(conn, id)? || is_replaced(conn, id)? {
-        return Ok(None);
-    }
-    known(conn, id)
+    Ok(known(conn, id)?.ever)
 }
 
 /// The word that is sent beside each memory that has one.
 pub(super) fn words(conn: &Connection) -> rusqlite::Result<BTreeMap<String, Word>> {
-    let all = last(conn, None)?;
-    if all.is_empty() {
-        return Ok(BTreeMap::new());
-    }
-    let mut statement = conn.prepare_cached(REPLACED)?;
-    let replaced = statement.query_map([SUPERSEDES], |row| row.get::<_, String>(0))?;
-    let replaced: BTreeSet<String> = replaced.collect::<rusqlite::Result<_>>()?;
-    let mut out = BTreeMap::new();
-    for (id, last) in all {
-        if let Some(word) = last.word {
-            if !replaced.contains(&id) && is_active(conn, &id)? {
-                out.insert(id, word);
-            }
-        }
-    }
-    Ok(out)
+    let all = last(conn, None)?.into_iter();
+    Ok(all
+        .filter_map(|(id, last)| Some((id, last.ever?)))
+        .collect())
 }
 
-/// Take `theirs` as the last word on the memory `id`, where it comes after
-/// what is known here.
+/// Take `theirs` as a word on the memory `id`: the last one of all stands.
 pub(super) fn settle(
     tx: &mut Transaction<'_>,
     id: &str,
     theirs: &Word,
     session: Option<&str>,
 ) -> Result<(), WriteError> {
-    let conn = tx.connection();
-    if !is_active(conn, id)?
-        || known(conn, id)?.is_some_and(|own| own.order(theirs) != Ordering::Less)
-    {
+    let is_active = is_active(tx.connection(), id)?;
+    if !is_active && !is_held(tx.connection(), id)? {
         return Ok(());
     }
-    theirs.write(tx, id, session)?;
-    if theirs.via.is_some() && is_replaced(tx.connection(), id)? {
-        drop_mark(tx, id, REPLACED_AGAIN, session)?;
+    let own = known(tx.connection(), id)?;
+    let stands = match &own.ever {
+        Some(ever) if ever.order(theirs) != Ordering::Less => ever,
+        _ => theirs,
+    };
+    // One that came back from a removal has no mark, whatever was said before.
+    let said = if is_active { &own.word } else { &own.ever };
+    if said.as_ref() == Some(stands) {
+        return Ok(());
     }
-    Ok(())
+    say(tx, id, stands, session)
+}
+
+/// Write `word` as the last one on the memory `id`, with a mark only where it
+/// is active and nothing replaces it.
+fn say(
+    tx: &mut Transaction<'_>,
+    id: &str,
+    word: &Word,
+    session: Option<&str>,
+) -> Result<(), WriteError> {
+    word.write(tx, id, session)?;
+    if !is_active(tx.connection(), id)? {
+        drop_mark(tx, id, REMOVED, session)
+    } else if word.via.is_some() && is_replaced(tx.connection(), id)? {
+        drop_mark(tx, id, REPLACED_AGAIN, session)
+    } else {
+        Ok(())
+    }
+}
+
+/// The memory `id` was removed here, and is active now: restored on another
+/// device, or edited there before that one heard of the removal.
+///
+/// What put it out of force before the removal still does. Otherwise, where it
+/// is a rule, nobody has read it here against the rules of the time in which it
+/// was gone, and it is held until somebody does, like one that is restored here.
+pub(super) fn came_back(
+    tx: &mut Transaction<'_>,
+    id: &str,
+    is_rule: bool,
+    updated: DateTime,
+    session: Option<&str>,
+) -> Result<(), WriteError> {
+    let known = known(tx.connection(), id)?;
+    if known.word.is_some() {
+        return Ok(());
+    }
+    match known.ever {
+        Some(word) if word.via.as_ref().is_some_and(|via| via != id) => say(tx, id, &word, session),
+        _ if is_rule => {
+            tx.arriving(Some(updated));
+            tx.name_returned(id, id, session);
+            tx.arriving(None);
+            Ok(())
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Take the mark off the memory `id`, which is no word on it.
@@ -321,7 +357,7 @@ pub(super) fn is_out(tx: &Transaction<'_>, id: &str) -> rusqlite::Result<bool> {
     if is_replaced(conn, id)? {
         return Ok(false);
     }
-    let known = known(conn, id)?;
+    let known = known(conn, id)?.word;
     let via = match tx.named(id) {
         Some((via, Some(then))) => since(conn, id, via, then)?.map(|(via, _)| via),
         Some((via, None)) => Some(via.to_owned()),
@@ -336,8 +372,9 @@ pub(super) fn is_out(tx: &Transaction<'_>, id: &str) -> rusqlite::Result<bool> {
 /// When a word that is said of the memory `id` at `now` is said: a moment
 /// after the last one, where that is from a clock that runs ahead.
 pub(super) fn after(conn: &Connection, id: &str, now: DateTime) -> rusqlite::Result<DateTime> {
-    let ever = last(conn, Some(id))?.remove(id).and_then(|last| last.ever);
-    let ahead = ever.filter(|word| now.instant_us() <= Some(word.at));
+    let ahead = known(conn, id)?
+        .ever
+        .filter(|word| now.instant_us() <= Some(word.at));
     let after = ahead
         .and_then(|word| DateTime::from_isoformat(&cps(&word.said)).ok())
         .and_then(|said| said.minus_micros(-1).ok());
@@ -353,7 +390,7 @@ pub(super) fn since(
     via: &str,
     then: &DateTime,
 ) -> rusqlite::Result<Option<(String, String)>> {
-    Ok(match known(conn, id)? {
+    Ok(match known(conn, id)?.ever {
         Some(word) if then.instant_us() <= Some(word.at) => word.via.map(|via| (via, word.said)),
         _ => Some((via.to_owned(), then.isoformat_utc())),
     })
@@ -392,8 +429,9 @@ pub(super) fn put_back(
         match (is_ours, said) {
             (None, _) => *last = None,
             // Whatever was said before it.
-            (_, said @ Said::Word(_)) => last.insert(Last::default()).then(said),
-            (_, Said::Removed) => last.get_or_insert_default().then(Said::Removed),
+            (_, said @ (Said::Word(_) | Said::Unwritten)) => {
+                last.insert(Last::default()).then(said);
+            }
             (_, said) => {
                 if let Some(last) = last {
                     last.then(said);
@@ -418,18 +456,17 @@ pub(super) fn put_back(
             }) if !said.is_replaced => Some((Some(&**via), Some(&**at))),
             _ => None,
         };
-        if read.get(id) == Some(&said) && marked == should {
+        if read.get(id).unwrap_or(&Last::default()) == &said && marked == should {
             continue;
         }
-        match &said.word {
-            Some(word) if word.via.is_none() || is_active(tx.connection(), id)? => {
-                word.write(tx, id, session)?;
-                if said.is_replaced {
-                    drop_mark(tx, id, REPLACED_AGAIN, session)?;
-                }
-            }
-            _ if read.get(id).is_none_or(|read| *read == said) && marked.is_none() => {}
-            _ => drop_mark(tx, id, UNWRITTEN, session)?,
+        match &said.ever {
+            Some(word) => word.write(tx, id, session)?,
+            None => drop_mark(tx, id, UNWRITTEN, session)?,
+        }
+        if said.ever.is_some() && said.word.is_none() {
+            drop_mark(tx, id, REMOVED, session)?;
+        } else if said.is_replaced {
+            drop_mark(tx, id, REPLACED_AGAIN, session)?;
         }
     }
     Ok(())

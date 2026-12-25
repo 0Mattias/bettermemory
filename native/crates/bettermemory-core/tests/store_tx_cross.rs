@@ -79,6 +79,7 @@ def unstamped(kind, payload):
     p = json.loads(payload)
     if kind == "returned_put":
         p["returned"].pop("returned")
+    p.pop("released", None)  # one of the two clocks stands still
     return p
 
 def view(store):

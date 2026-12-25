@@ -213,6 +213,11 @@ pub(super) fn answer(conn: &Connection, id: &str) -> rusqlite::Result<Option<Ans
     Ok(found.flatten())
 }
 
+/// How sure it was said that the memory `id` is a rule, at the text it has.
+pub(super) fn probability(conn: &Connection, id: &str) -> rusqlite::Result<Option<f64>> {
+    Ok(answer(conn, id)?.map(|answer| answer.probability))
+}
+
 /// What is sent beside the memory `id`: nothing, where nothing is.
 pub(super) fn sent(
     conn: &Connection,

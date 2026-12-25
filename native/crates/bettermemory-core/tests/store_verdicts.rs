@@ -267,6 +267,14 @@ fn a_ruling_written_around_the_store_is_put_back() {
     meets(&mut d, 0, 1);
     assert!(d[0].ruled()[0].starts_with("pending"));
     assert_eq!(d[1].ruled(), [""; 0]);
+    // One that was taken out of the file is one all the same.
+    d[0].rules([1, 2], "dismissed", LATER);
+    let forge = "UPDATE conflicts SET status = 'pending', verdict_ts = NULL";
+    d[0].store.connection().execute_batch(forge).expect("sql");
+    meets(&mut d, 0, 1);
+    for one in &d {
+        assert!(one.ruled()[0].starts_with("dismissed"));
+    }
 }
 
 #[test]

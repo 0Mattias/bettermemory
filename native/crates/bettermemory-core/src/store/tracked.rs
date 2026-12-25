@@ -28,8 +28,8 @@ use super::given::{held_with, Held};
 use super::keys::load_key_ring;
 use super::open::WritableStore;
 use super::paired::{self, id_list, raised};
+use super::pairs;
 use super::provenance::{ConnSource, Provenance, Source};
-use super::received;
 use super::record_reads::{load_all, ReadError};
 use super::tombstone_reads::{iter_tombstones, tombstone_links};
 use super::tx::{Committed, Transaction};
@@ -850,7 +850,7 @@ pub(super) fn list_restored(
         return Ok(());
     }
     for id in paired::copies_of(tx.connection(), restored)? {
-        received::list_with_source(tx, &id, session)?;
+        pairs::list_with_source(tx, &id, session)?;
     }
     Ok(())
 }

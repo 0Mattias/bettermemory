@@ -35,11 +35,19 @@ fn clock(at: &str) -> Replay {
 impl Paired {
     /// Write the memory `n`, which replaces those of `replaces`, or change it.
     fn says(&mut self, n: u64, body: &str, replaces: &[u64], at: &str) {
+        self.says_as(None, n, body, replaces, at);
+    }
+
+    /// The same for a memory of a category; an ambient one is a rule.
+    fn says_as(&mut self, category: Option<&str>, n: u64, body: &str, replaces: &[u64], at: &str) {
         let link = |n: &u64| json!({"type": "supersedes", "target_id": m(*n), "note": null});
         let links: Vec<Value> = replaces.iter().map(link).collect();
-        let record = json!({"id": m(n), "body": body, "scopes": ["global"],
+        let mut record = json!({"id": m(n), "body": body, "scopes": ["global"],
             "confidence": "high", "source": "explicit-statement", "links": links,
             "created": "2001-01-01T00:00:00+00:00", "updated": at});
+        if let Some(category) = category {
+            record["category"] = json!(category);
+        }
         self.store
             .put_memory(&mut clock(at), &memory(&record), Put::default())
             .expect("put");
@@ -291,6 +299,29 @@ fn a_word_written_around_the_store_is_put_back() {
     }
 }
 
+/// A row about a memory was changed in the log, and the memory was removed or
+/// replaced again since. One exchange says it anew, and the next ones nothing.
+#[test]
+fn a_changed_row_of_the_log_is_answered_once() {
+    for is_removed in [false, true] {
+        let mut d = replaced(&format!("out-log-{is_removed}"), 2);
+        d[0].removes(2, &hour(3));
+        let forged = "UPDATE log SET payload = replace(payload, 'T03', 'T04') \
+                      WHERE kind = 'returned_put'";
+        d[0].store.connection().execute_batch(forged).expect("sql");
+        if is_removed {
+            d[0].removes(1, &hour(4));
+        } else {
+            d[0].says(3, "Mara owns billing for the quagga shop.", &[1], &hour(4));
+        }
+        let nobody = Allowed::default();
+        meet(&mut d, 0, 1, AT, &nobody);
+        let rows = d[0].log_rows().len();
+        meet(&mut d, 0, 1, AT, &nobody);
+        assert_eq!(d[0].log_rows().len(), rows, "{is_removed}");
+    }
+}
+
 #[test]
 fn a_word_that_is_spelled_wrong_is_refused_whole() {
     let mut d = replaced("out-spelled", 2);
@@ -447,6 +478,114 @@ fn the_copy_of_a_fact_that_holds_is_listed() {
     }
 }
 
+/// The link that puts the first fact out of force can come after it, and so can
+/// the word that it holds again.
+#[test]
+fn a_copy_is_settled_with_what_comes_after_its_memory() {
+    let texts = [
+        "Dmitri of the quagga shop bills.",
+        "Dmitri has the quagga bills.",
+    ];
+    for [old, new] in [[1, 2], [2, 1]] {
+        for [caller, other] in [[0, 1], [1, 0]] {
+            let mut d = owner(&format!("out-link-news-{old}-{caller}"), 2);
+            d[0].says(old, OLD, &[], &hour(1));
+            d[0].says(new, NEW, &[], &hour(1));
+            meets(&mut d, 0, 1);
+            d[0].says(new, NEW, &[old], &hour(2));
+            d[0].says(old, texts[0], &[], &hour(4));
+            d[1].says(old, texts[1], &[], &hour(5));
+            meets(&mut d, caller, other);
+            for one in &d {
+                assert_eq!(one.in_force(), [NEW]);
+                assert_eq!(one.texts("SELECT id FROM conflicts"), [""; 0]);
+            }
+        }
+    }
+    for [caller, other] in [[0, 1], [1, 0]] {
+        let mut d = replaced(&format!("out-word-news-{caller}"), 2);
+        d[0].removes(2, &hour(3));
+        meets(&mut d, 0, 1);
+        d[0].says(1, texts[0], &[], &hour(4));
+        assert!(d[0].holds_again(1, &hour(4)));
+        d[1].says(1, texts[1], &[], &hour(5));
+        meets(&mut d, caller, other);
+        for one in &d {
+            assert_eq!(one.in_force().len(), 2);
+            assert_eq!(one.texts("SELECT status FROM conflicts"), ["pending"]);
+        }
+    }
+}
+
+/// What was said of a memory is known where it is removed or replaced too. The
+/// clock of the first device is hours ahead in each.
+#[test]
+fn what_is_done_last_is_the_last_word() {
+    // A rule was restored and read there, and removed. Nobody has read it here.
+    let mut d = owner("out-last-rule", 2);
+    d[0].says(1, OLD, &[], &hour(6));
+    meets(&mut d, 0, 1);
+    d[0].removes(1, &hour(8));
+    d[0].restores(1, &hour(9));
+    assert!(d[0].holds_again(1, &hour(10)));
+    d[0].removes(1, &hour(11));
+    meets(&mut d, 0, 1);
+    d[1].restores(1, &hour(7));
+    meets(&mut d, 0, 1);
+    for one in &d {
+        assert_eq!(one.texts("SELECT via FROM returned"), [m(1)]);
+    }
+    // It was said to hold there, and what replaced it was restored.
+    let mut d = replaced("out-last-removal", 2);
+    d[0].removes(2, &hour(8));
+    assert!(d[0].holds_again(1, &hour(9)));
+    d[0].restores(2, &hour(10));
+    meets(&mut d, 0, 1);
+    d[1].removes(2, &hour(6));
+    meets(&mut d, 0, 1);
+    assert_eq!(d[0].out(), [OLD]);
+    // It was put out of force there, and replaced again.
+    let mut d = replaced("out-last-word", 2);
+    d[0].removes(2, &hour(8));
+    d[0].says(3, "Mara owns billing for the quagga shop.", &[1], &hour(9));
+    meets(&mut d, 0, 1);
+    d[1].removes(3, &hour(6));
+    assert!(d[1].holds_again(1, &hour(7)));
+    meets(&mut d, 0, 1);
+    assert_eq!(d[0].in_force(), [OLD]);
+}
+
+/// An edit on a device that had not heard of the removal stands. Where the
+/// memory was gone nobody has read it against the rules of that time.
+#[test]
+fn a_rule_that_comes_back_is_read_again() {
+    for category in [None, Some("ambient")] {
+        let mut d = owner(&format!("out-came-back-{}", category.is_some()), 2);
+        d[0].says_as(category, 1, OLD, &[], &hour(1));
+        meets(&mut d, 0, 1);
+        d[0].removes(1, &hour(2));
+        d[1].says_as(category, 1, NEW, &[], &hour(3));
+        meets(&mut d, 0, 1);
+        let held = usize::from(category.is_some());
+        for one in &d {
+            assert_eq!(one.texts("SELECT record_id FROM returned").len(), held);
+            assert_eq!(one.in_force(), [NEW], "a fact is not");
+        }
+        // Once is enough.
+        assert_eq!(d[1].holds_again(1, &hour(4)), held == 1);
+        meets(&mut d, 0, 1);
+        assert_eq!(d[0].texts("SELECT record_id FROM returned"), [""; 0]);
+    }
+    // One that was out of force before its removal is out again.
+    let mut d = replaced("out-came-back-out", 2);
+    d[0].removes(2, &hour(3));
+    meets(&mut d, 0, 1);
+    d[0].removes(1, &hour(4));
+    d[1].says(1, "Dmitri of the quagga shop bills.", &[], &hour(5));
+    meets(&mut d, 0, 1);
+    assert_eq!(d[0].out(), ["Dmitri of the quagga shop bills."]);
+}
+
 /// The clock of the second device is six hours ahead. There the fact was said
 /// to hold again and then replaced once more, and no word goes with a memory
 /// that is replaced.
@@ -569,7 +708,11 @@ const STEPS: u32 = 24;
 /// What the clock of the device `at` says at a step. In every other history
 /// two of them are hours ahead.
 fn minute(seed: u64, at: usize, step: u32) -> String {
-    let ahead = if seed % 2 == 0 { 0 } else { [0, 5, 2][at] };
+    let ahead = if seed.is_multiple_of(2) {
+        0
+    } else {
+        [0, 5, 2][at]
+    };
     format!("2001-02-02T{ahead:02}:{step:02}:00+00:00")
 }
 

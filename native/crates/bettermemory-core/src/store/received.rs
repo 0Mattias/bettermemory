@@ -31,8 +31,9 @@ use super::create::Provider;
 use super::forget::{forget_again, is_forgotten, is_held, reached, FORGET_BATCH};
 use super::given::{held, pruned, Held};
 use super::open::WritableStore;
-use super::out_of_force::{self, Word};
+use super::out_of_force::Word;
 use super::paired::{self, forgotten_of};
+use super::pairs::{self, home_too, home_with, Left};
 use super::projects::{Arriving, Sent};
 use super::put_here::write;
 use super::refiled::{filed_as_both, split_at};
@@ -42,7 +43,6 @@ use super::tracked::{
 use super::tx::{Committed, Transaction};
 use super::write::WriteError;
 use super::writers::RecordWriteError;
-use crate::conflicts::{pair_id, ConflictCandidate};
 use crate::datetime::DateTime;
 use crate::erasure::with_field;
 use crate::json;
@@ -713,110 +713,6 @@ fn keep_rows(
     Ok(())
 }
 
-/// `copy` is in the project its memory is in.
-fn home_with(
-    tx: &mut Transaction<'_>,
-    copy: &str,
-    memory: &str,
-    session: Option<&str>,
-) -> Result<(), RecordWriteError> {
-    let home = |tx: &Transaction<'_>, id: &str| {
-        let of = [(unicode::cps("record_id"), PyValue::str(id))];
-        super::membership::membership_rows(tx.connection(), "homes", Some(&of), None, &[])
-    };
-    if !home(tx, copy)?.is_empty() {
-        return Ok(());
-    }
-    for row in home(tx, memory)? {
-        let row = with_field(&row, "record_id", PyValue::str(copy));
-        paired::put(tx, "home", &row, session)?;
-    }
-    Ok(())
-}
-
-/// List `copy` and the memory it was split off as a conflict, once, while
-/// both hold. Which of two texts was right is no question of one that was
-/// replaced.
-fn list_pair(
-    tx: &mut Transaction<'_>,
-    memory: &str,
-    copy: &str,
-    session: Option<&str>,
-) -> Result<(), Stop> {
-    let (a, b) = (unicode::cps(memory), unicode::cps(copy));
-    let pair = pair_id(&a, &b).map_err(|e| refused(e.name()))?;
-    let listed = tx
-        .connection()
-        .prepare_cached("SELECT 1 FROM conflicts WHERE id = ?")?
-        .exists([&pair])?;
-    let is_out = |id| out_of_force::is_out(tx, id);
-    if listed || is_out(memory)? || is_out(copy)? {
-        return Ok(());
-    }
-    let summary = |id: &str| paired::summary_of(tx.connection(), id);
-    let (Some(summary_a), Some(summary_b)) = (summary(memory)?, summary(copy)?) else {
-        return Ok(());
-    };
-    let conflict = ConflictCandidate {
-        id: unicode::cps(&pair),
-        summary_a,
-        summary_b,
-        a_id: a,
-        b_id: b,
-        similarity: 0.0,
-        method: unicode::cps(METHOD),
-        detector: unicode::cps(METHOD),
-        created: unicode::cps(&tx.wall_now()?.isoformat()),
-        status: unicode::cps("pending"),
-        verdict_ts: None,
-        note: None,
-        verdict_hash_a: None,
-        verdict_hash_b: None,
-    };
-    tx.put_conflict(&conflict.to_dict(), session)?;
-    Ok(())
-}
-
-/// List the memory `id` with the one it was split off, if it was and both
-/// are in force.
-pub(super) fn list_with_source(
-    tx: &mut Transaction<'_>,
-    id: &str,
-    session: Option<&str>,
-) -> Result<(), RecordWriteError> {
-    match list_pairs(tx, id, &[], session) {
-        Err(Stop::Failed(e)) => Err(e),
-        // A pair that cannot be listed is no reason to stop.
-        _ => Ok(()),
-    }
-}
-
-/// List `id`, new to the store, with the memory it was split off and with
-/// the `copies` split off it. Either may have come first.
-fn list_pairs(
-    tx: &mut Transaction<'_>,
-    id: &str,
-    copies: &[String],
-    session: Option<&str>,
-) -> Result<(), Stop> {
-    if let Some(memory) = paired::split_from(tx.connection(), id)?.last() {
-        home_with(tx, id, memory, session)?;
-        list_pair(tx, memory, id, session)?;
-    }
-    for copy in copies {
-        if copy != id
-            && paired::split_from(tx.connection(), copy)?
-                .last()
-                .map(String::as_str)
-                == Some(id)
-        {
-            home_with(tx, copy, id, session)?;
-            list_pair(tx, id, copy, session)?;
-        }
-    }
-    Ok(())
-}
-
 /// `record` under another id.
 fn renamed(mut record: Record, id: &str) -> Record {
     match &mut record {
@@ -839,7 +735,7 @@ fn kept_now(conn: &Connection, split: &Split) -> rusqlite::Result<Option<String>
 }
 
 /// Keep the text that does not stand as a memory of its own: its id, and the
-/// word that puts it out of force, for [`settle_copies`].
+/// word that puts it out of force, for [`super::pairs::settle`].
 fn split_off(
     tx: &mut Transaction<'_>,
     key: &DeviceKey,
@@ -883,54 +779,6 @@ fn split_off(
     Ok((id.to_owned(), Word::out(&updated, copy.head())))
 }
 
-/// The conflicts that sync listed of the memories `ids`, and nobody ruled on.
-fn listed(conn: &Connection, ids: &[String]) -> rusqlite::Result<BTreeMap<String, [String; 2]>> {
-    let mut statement = conn.prepare_cached(
-        "SELECT id, a_id, b_id FROM conflicts WHERE status = 'pending' AND method = ?1 \
-         AND ?2 IN (a_id, b_id)",
-    )?;
-    let mut out = BTreeMap::new();
-    for id in ids {
-        let rows =
-            statement.query_map([METHOD, id], |r| Ok((r.get(0)?, [r.get(1)?, r.get(2)?])))?;
-        for row in rows {
-            let (pair, both) = row?;
-            out.insert(pair, both);
-        }
-    }
-    Ok(out)
-}
-
-/// Settle the copies `made` of the memory `id`, now that all that came with it
-/// is taken. `before` are its conflicts as they were listed.
-///
-/// What replaced the memory names it by its id, and a copy has another. So
-/// where the memory is out of force the copy is put out of force too: both say
-/// what no longer holds. Which of the two was right is then no question.
-fn settle_copies(
-    tx: &mut Transaction<'_>,
-    (id, copies): (&str, &[String]),
-    made: &[(String, Option<Word>)],
-    before: &BTreeMap<String, [String; 2]>,
-    session: Option<&str>,
-) -> Result<(), Stop> {
-    if !made.is_empty() && out_of_force::is_out(tx, id)? {
-        for (copy, word) in made {
-            if let Some(word) = word {
-                out_of_force::settle(tx, copy, word, session)?;
-            }
-        }
-    }
-    let ids = [&[id.to_owned()], copies].concat();
-    for (pair, [a, b]) in listed(tx.connection(), &ids)? {
-        let is_new = !before.contains_key(&pair);
-        if is_new && (out_of_force::is_out(tx, &a)? || out_of_force::is_out(tx, &b)?) {
-            tx.delete_conflict(&pair, session)?;
-        }
-    }
-    Ok(())
-}
-
 /// The provenance label of the memory `id`, which `is` as it stands. Another
 /// one in the file than in the log is nobody's word, and is not signed for.
 fn label_of(tx: &mut Transaction<'_>, id: &str, is: &Record) -> Result<String, Stop> {
@@ -967,6 +815,8 @@ struct Taken {
     keep: Vec<String>,
     /// The copies made of it, each with what puts it out of force.
     made: Vec<(String, Option<Word>)>,
+    /// It was removed here, and is active now.
+    came_back: bool,
 }
 
 /// A copy as it would be made now ([`copies_now`]), and the last that is
@@ -1001,6 +851,7 @@ fn take(
             copies: Vec::new(),
             keep: Vec::new(),
             made: Vec::new(),
+            came_back: false,
         });
     };
     let history = theirs.rows.history();
@@ -1034,6 +885,7 @@ fn take(
         copies: Vec::new(),
         keep: Vec::new(),
         made: Vec::new(),
+        came_back: false,
     })
 }
 
@@ -1067,6 +919,7 @@ fn take_copy(
         copies: Vec::new(),
         keep: Vec::new(),
         made: Vec::new(),
+        came_back: false,
     };
     if was != Some(history.head()) {
         taken.new.insert(history.head().to_owned());
@@ -1230,7 +1083,6 @@ fn join(
     }
     for copy in &copies {
         home_with(tx, copy, id, session)?;
-        list_pair(tx, id, copy, session)?;
     }
     let settled = merged.history.head() != ours.rows.history().head()
         && merged.history.head() != theirs.rows.history().head();
@@ -1247,6 +1099,7 @@ fn join(
         copies: now,
         keep,
         made,
+        came_back: false,
     })
 }
 
@@ -1619,7 +1472,7 @@ fn take_all(
     terms: Terms<'_>,
     brake: &mut Brake,
     seen: &Seen,
-) -> Result<(Took, News), Stop> {
+) -> Result<(Took, News, Left), Stop> {
     if id.is_empty() {
         return Err(refused("it came without its id"));
     }
@@ -1627,15 +1480,19 @@ fn take_all(
     let came = (id, Came::Sent(sent));
     // An answer is about the text that stands, before another takes its place.
     let ours = beside::Beside::of(tx.connection(), id)?;
-    let before = listed(tx.connection(), &[id.to_owned()])?;
     let taken = take_one(tx, devices, key, came, terms, brake, (seen, &mut losses))?;
     if taken.took != Took::Forgotten {
         let theirs = beside::read(sent).map_err(refused)?;
         let copies = [taken.took.copies(), &taken.keep].concat();
         let body = beside::body_sent(sent);
         beside::settle(tx, (id, &copies), [ours, theirs], &body, terms.session)?;
-        settle_copies(tx, (id, &copies), &taken.made, &before, terms.session)?;
     }
+    let mut left = Left::default();
+    left.came_back
+        .extend(taken.came_back.then(|| id.to_owned()));
+    let made = taken.made.into_iter();
+    left.made
+        .extend(made.map(|(copy, word)| (id.to_owned(), copy, word)));
     let mut news = vec![(id.to_owned(), taken.new)];
     let mut tried = 0;
     for copy in taken.copies {
@@ -1659,6 +1516,7 @@ fn take_all(
         match done {
             Ok(taken) => {
                 losses.extend(&more);
+                left.came_back.extend(taken.came_back.then(|| id.clone()));
                 news.push((id, taken.new));
             }
             // Where only this message has no more room, nothing would ask
@@ -1668,7 +1526,8 @@ fn take_all(
         }
     }
     brake.charge(&losses).map_err(Stop::Held)?;
-    Ok((taken.took, news))
+    left.taken.extend(news.iter().map(|(id, _)| id.clone()));
+    Ok((taken.took, news, left))
 }
 
 /// Take the memory `id` ([`take`]), with what goes when it is, and what will:
@@ -1697,13 +1556,14 @@ fn take_one(
     let before = pending(tx.connection(), brake, &[&id], &stood)?;
     let row = stands(tx.connection(), &id)?;
     let was_active = paired::is_active(tx.connection(), &id)?;
-    let taken = take(tx, devices, key, (&id, came), terms, brake, losses)?;
+    let mut taken = take(tx, devices, key, (&id, came), terms, brake, losses)?;
+    let is_active = paired::is_active(tx.connection(), &id)?;
+    taken.came_back = had && !was_active && is_active;
     let (done, new) = (&taken.took, &taken.new);
     // What it said when it came is an earlier text by now.
     let is_written = had && stands(tx.connection(), &id)? != row;
-    // Only what is in force has a conflict.
-    if !was_active && paired::is_active(tx.connection(), &id)? {
-        list_pairs(tx, &id, seen.copies_of(&id), terms.session)?;
+    if !was_active && is_active {
+        home_too(tx, &id, seen.copies_of(&id), terms.session)?;
     }
     // What names a text names one memory's, or a forget of it reaches both.
     let mut others = new.iter().filter_map(|v| seen.memory_of.get(v));
@@ -1888,6 +1748,7 @@ impl WritableStore {
         let mut came = BTreeSet::new();
         let mut projects = Arriving::of(key.public(), terms.from, terms.projects);
         let mut no_project = BTreeMap::new();
+        let mut left = Left::default();
         for one in sent {
             brake.next();
             if !came.insert(text(one.get("memory_id"))) {
@@ -1902,7 +1763,8 @@ impl WritableStore {
                 take_all(tx, &devices, &key, came, terms, &mut brake, &seen)
             });
             memories.push(match done {
-                Ok((done, news)) => {
+                Ok((done, news, more)) => {
+                    left.add(more);
                     let copies = done.copies();
                     for (one, new) in news {
                         let copies = if one == id { copies } else { &[] };
@@ -1928,6 +1790,12 @@ impl WritableStore {
                 }
                 Err(Stop::Failed(e)) => return Err(e),
             });
+        }
+        let copies_of = |id: &str| seen.copies_of(id);
+        match pairs::settle(&mut tx, &left, copies_of, terms.session) {
+            Err(Stop::Failed(e)) => return Err(e),
+            // A pair that cannot be listed is no reason to stop.
+            Err(_) | Ok(()) => {}
         }
         brake.keep(tx.connection())?;
         let held_back = held_back.shown(tx.connection())?;

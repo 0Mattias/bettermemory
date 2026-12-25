@@ -217,11 +217,8 @@ pub(super) fn put_back(
     session: Option<&str>,
 ) -> Result<(), RecordWriteError> {
     const SAID: [&str; 4] = ["status", "verdict_ts", "verdict_hash_a", "verdict_hash_b"];
-    let ruled: BTreeMap<String, Vec<Option<String>>> = {
-        let sql = format!(
-            "SELECT id, {} FROM conflicts WHERE status != 'pending'",
-            SAID.join(", ")
-        );
+    let mut listed: BTreeMap<String, Vec<Option<String>>> = {
+        let sql = format!("SELECT id, {} FROM conflicts", SAID.join(", "));
         let mut statement = tx.connection().prepare_cached(&sql)?;
         let rows = statement.query_map([], |row| {
             let said = (1..=SAID.len()).map(|i| row.get(i).ok());
@@ -229,7 +226,7 @@ pub(super) fn put_back(
         })?;
         rows.collect::<rusqlite::Result<_>>()?
     };
-    if ruled.is_empty() {
+    if listed.is_empty() {
         return Ok(());
     }
     let mut rows = told(tx, "conflict_put")?;
@@ -247,16 +244,25 @@ pub(super) fn put_back(
             last.insert(id, is_ours.map(|_| said.clone()));
         }
     }
-    for (id, ruled) in ruled {
+    let is_ruled = |said: &[Option<String>]| said[0].as_deref() != Some("pending");
+    // A pair that is not listed any more waits for a scan to find it again.
+    listed.retain(|id, said| is_ruled(said) || last.contains_key(id));
+    for (id, listed) in listed {
         let said = match last.remove(&id) {
             Some(None) => continue,
             Some(said) => said.filter(|said| said.get("status").is_some()),
             None => None,
         };
-        match said {
-            Some(said) if SAID.map(|name| string(said.get(name)))[..] == ruled[..] => {}
-            Some(said) => tx.put_conflict(&said, session).map(drop)?,
-            None => tx.delete_conflict(&id, session).map(drop)?,
+        let should = said
+            .as_ref()
+            .map(|said| SAID.map(|name| string(said.get(name))));
+        match (said, should) {
+            (_, Some(should)) if should[..] == listed[..] => {}
+            // Neither of the two is a ruling.
+            (_, Some(should)) if !is_ruled(&should) && !is_ruled(&listed) => {}
+            (Some(said), _) => tx.put_conflict(&said, session).map(drop)?,
+            (None, _) if is_ruled(&listed) => tx.delete_conflict(&id, session).map(drop)?,
+            (None, _) => {}
         }
     }
     Ok(())
