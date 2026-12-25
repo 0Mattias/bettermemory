@@ -16,12 +16,19 @@ edit of its own can come in between.
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 from .. import identity
-from ..recall import written_by_another
+from ..events import HARNESS_SESSION_FIELD
+from ..models import Memory, is_valid_ulid
+from ..recall import CHANGE_KINDS, written_by_another
 from ..search import raw_content_tokens
+from ..store import MemoryNotFoundError, TombstonedError
+from ..store_returned import replaced_by
+from ._shared import caller_anchoring
+from .write_matches import Sight, _head
 
 if TYPE_CHECKING:
     from .._handlers import ToolHandlers
@@ -54,6 +61,73 @@ def note_overtaken(
     else:
         for i in late:
             deps.recorder.record("show", id=i, overtaken=True)
+
+
+def _met(deps: ToolHandlers, memory_id: str, since: datetime) -> bool:
+    """Whether a row of this session, or a pointer a hook showed it, names
+    the memory."""
+    session = deps.recorder.session_for_request()
+    harness_session = identity.current_harness_session()
+    return any(
+        event.get("session") in (session, harness_session)
+        or (
+            harness_session is not None
+            and event.get(HARNESS_SESSION_FIELD) == harness_session
+        )
+        for event in deps.store.events_known_to(
+            CHANGE_KINDS,
+            naming=memory_id,
+            since=since,
+            session=session,
+            harness_session=harness_session,
+        )
+    )
+
+
+def _replaced_unseen(deps: ToolHandlers, memory: Memory) -> str | None:
+    """The memory that took the place of `memory`, when this session, which
+    knows `memory`, never met it."""
+    if not replaced_by(deps.store, memory.id):
+        return None
+    _, caller = caller_anchoring(deps.store, deps.config)
+    head = _head(deps.store, memory.id, Sight.of(caller))
+    if head is None or _met(deps, head, memory.created):
+        return None
+    return head if _met(deps, memory.id, memory.created) else None
+
+
+def refuse_unseen(deps: ToolHandlers, memory_ids: Iterable[str]) -> None:
+    """Refuse a call that says of each of `memory_ids` that it replaces or
+    repeats it, where another session changed its text since this one last saw
+    it, or replaced it with a memory this one never met. The caller judged the
+    text it had read. Applied to the newer one, the answer takes the other
+    session's text out of force, drops the caller's own as a repeat, or leaves
+    two current versions of one fact, with neither session told. A memory_show
+    is the sight the call needs to go through."""
+    from .update import _changed_elsewhere
+
+    for memory_id in dict.fromkeys(memory_ids):
+        if not is_valid_ulid(memory_id):
+            continue
+        try:
+            memory = deps.store.load_one(memory_id)
+        except (MemoryNotFoundError, TombstonedError):
+            continue
+        if _changed_elsewhere(deps, memory):
+            raise ValueError(
+                f"nothing was written: another session changed {memory_id}, "
+                "which this call replaces or repeats, since this session last saw "
+                "it. Read it with memory_show, and send the call again if that "
+                "still holds."
+            )
+        head = _replaced_unseen(deps, memory)
+        if head is not None:
+            raise ValueError(
+                f"nothing was written: another session replaced {memory_id}, "
+                f"which this call replaces or repeats, with {head}, which this "
+                f"session has not seen. Read it with memory_show(id={head!r}), and "
+                "send the call again, naming that one if it is the one meant."
+            )
 
 
 def _statements(text: str) -> set[str]:

@@ -79,7 +79,7 @@ from . import slots as _slots
 from . import standing_review as _standing_review
 from . import uncovered as _uncovered
 from . import write_settle as _settle
-from .sight import leaves_out_own_edit, note_overtaken
+from .sight import leaves_out_own_edit, note_overtaken, refuse_unseen
 from .verify import memory_confirm
 from .write import (
     _REVIEW_SECRET_HINT,
@@ -410,6 +410,11 @@ def _decide_update(
     new_body = body_edit.body
     new_links = _new_links(id, existing, links)
     _refuse_replacing_back(deps, existing, new_links)
+    named = {link.target_id for link in _replacing(existing.links)}
+    refuse_unseen(
+        deps,
+        [i.target_id for i in _replacing(new_links) if i.target_id not in named],
+    )
     if new_category == Category.HUNCH and any(
         link.type in (LinkType.SUPERSEDES, LinkType.CONTRADICTS) for link in new_links
     ):

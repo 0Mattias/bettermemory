@@ -95,7 +95,7 @@ from ._shared import (
 # this module (a public name `__all__` omits, or a private name another
 # module or a test reads), which the type checkers would otherwise see as
 # not exported.
-from .sight import note_overtaken
+from .sight import note_overtaken, refuse_unseen
 from .write_gates import GateDeps, Reject
 from .write_gates import (
     _WRITE_GATES as _WRITE_GATES,
@@ -1527,34 +1527,19 @@ def _refuse_unseen_change(
     deps: ToolHandlers, payload: dict[str, Any], review: Any
 ) -> None:
     """Refuse a write that replaces a memory another session changed since
-    this one last saw it: named in `supersedes`, or answered ``update`` in
-    ``review.relation``. The writer judged the text it had read, and the
-    other session's newer one would go out of force with neither told. A
-    memory_show is the sight the call needs to go through."""
-    from .update import _changed_elsewhere
-
-    replaced = [str(link["target_id"]) for link in payload.get("links") or ()]
+    this one last saw it (`sight.refuse_unseen`): named in `supersedes`, or
+    answered ``update`` in ``review.relation``. So is a ``restates``, which
+    would drop what this call says as a repeat of a text it never read."""
+    judged = [str(link["target_id"]) for link in payload.get("links") or ()]
     relation = review.get("relation") if isinstance(review, dict) else None
     if isinstance(relation, dict):
-        replaced += [
+        judged += [
             memory_id
             for memory_id, answer in relation.items()
-            if isinstance(memory_id, str) and answer == _review.LABEL_UPDATE
+            if isinstance(memory_id, str)
+            and answer in (_review.LABEL_UPDATE, _review.LABEL_RESTATES)
         ]
-    for memory_id in dict.fromkeys(replaced):
-        if not is_valid_ulid(memory_id):
-            continue
-        try:
-            target = deps.store.load_one(memory_id)
-        except (MemoryNotFoundError, TombstonedError):
-            continue
-        if _changed_elsewhere(deps, target):
-            raise ValueError(
-                f"nothing was written: another session changed {memory_id}, "
-                "which this call replaces, since this session last saw it. Read "
-                "it with memory_show, and send the call again if it is still "
-                "replaced."
-            )
+    refuse_unseen(deps, judged)
 
 
 def _persist(

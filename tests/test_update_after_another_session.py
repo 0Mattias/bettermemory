@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
+from bettermemory import review
 from bettermemory.config import Config, StorageConfig, TelemetryConfig
 from bettermemory.events import Recorder
 from bettermemory.identity import ENV_HARNESS_SESSION
@@ -329,3 +330,92 @@ async def test_a_write_that_replaces_a_changed_memory_asks_to_read_it_first(
     await call_tool(ours, "memory_show", {"id": id})
     written = await call_tool(ours, "memory_write", call)
     assert written["status"] == "committed", written
+
+
+async def test_a_repeat_of_a_text_another_session_changed_is_not_dropped(
+    store: Store, opened: Open
+) -> None:
+    """``restates`` was given for the text the writer had read. The new one
+    was refused as a repeat of a memory that says something else by now."""
+    ours, theirs = opened(), opened()
+    id = await _saved(theirs)
+    await call_tool(ours, "memory_show", {"id": id})
+    await _update(theirs, id, content=THEIRS)
+    call = {
+        "content": MINE,
+        "scopes": ["shop"],
+        "review": {
+            "unsafe": 0,
+            "secret": 0,
+            "standing": 0,
+            "relation": {id: "restates"},
+        },
+    }
+    with review.tau_override(0.3):
+        with pytest.raises(ToolError, match=f"another session changed {id}"):
+            await call_tool(ours, "memory_write", call)
+        await call_tool(ours, "memory_show", {"id": id})
+        assert (await call_tool(ours, "memory_write", call))["status"] == "duplicate"
+
+
+async def test_a_link_an_update_adds_to_a_changed_memory_asks_to_read_it_first(
+    store: Store, opened: Open
+) -> None:
+    ours, theirs = opened(), opened()
+    id = await _saved(theirs)
+    await call_tool(ours, "memory_show", {"id": id})
+    mine = await _saved(ours, content="Refund windows live in shop.toml.")
+    await _update(theirs, id, content=THEIRS)
+    links = [{"type": "supersedes", "target_id": id}]
+    with pytest.raises(ToolError, match=f"another session changed {id}"):
+        await _update(ours, mine, links=links)
+    assert not store.load_one(mine).links
+    await call_tool(ours, "memory_show", {"id": id})
+    assert (await _update(ours, mine, links=links))["status"] == "committed"
+    # A link that is there already says nothing new.
+    await _update(theirs, id, content=BOTH)
+    assert (await _update(ours, mine, links=links))["status"] == "committed"
+
+
+@pytest.mark.parametrize("by", ["supersedes", "link"])
+async def test_replacing_a_memory_another_session_replaced_names_the_new_one(
+    store: Store, opened: Open, by: str
+) -> None:
+    """Two sessions replaced one memory, each with its own text. Both texts
+    stayed in force and neither session heard of the other's."""
+    ours, theirs = opened(), opened()
+    id = await _saved(theirs)
+    await call_tool(ours, "memory_show", {"id": id})
+    mine = await _saved(ours, content="Refund windows live in shop.toml.")
+    newer = await call_tool(
+        theirs,
+        "memory_write",
+        {"content": THEIRS, "scopes": ["shop"], "supersedes": [id]},
+    )
+
+    async def replace(server: Any, target: str) -> Any:
+        if by == "link":
+            links = [{"type": "supersedes", "target_id": target}]
+            return await _update(server, mine, links=links)
+        call = {"content": MINE, "scopes": ["shop"], "supersedes": [target]}
+        return await call_tool(server, "memory_write", call)
+
+    with pytest.raises(ToolError, match=f"replaced {id}.* with {newer['id']}"):
+        await replace(ours, id)
+    await call_tool(ours, "memory_show", {"id": newer["id"]})
+    assert (await replace(ours, newer["id"]))["status"] == "committed"
+
+
+async def test_who_replaced_it_or_never_met_it_may_replace_it_again(
+    opened: Open,
+) -> None:
+    theirs, third = opened(), opened()
+    id = await _saved(theirs)
+    for server, desk in ((theirs, "Ada"), (theirs, "Ben"), (third, "Cleo")):
+        call = {
+            "content": f"{desk} keeps the desk for parcels sent back.",
+            "scopes": ["shop"],
+            "supersedes": [id],
+        }
+        written = await call_tool(server, "memory_write", call)
+        assert written["status"] == "committed", written
