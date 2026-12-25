@@ -261,3 +261,19 @@ async def test_what_a_reply_used_is_not_cold(h: Harness) -> None:
     used, cold = h.seed("Invoices go out on Monday."), h.seed("Tea is upstairs.")
     h.recorder.record("use", ids=[used], outcome="applied", auto=False)
     assert [s.id for s in _months_on(h).cold_memories] == [cold]
+
+
+# ---- a rule that changes, or is none after all -----------------------------
+
+
+async def test_a_held_rule_that_is_no_rule_holds_as_a_fact(h: Harness) -> None:
+    old = h.seed_rule("Release notes go into CHANGELOG.md.")
+    links = [{"type": "supersedes", "target_id": old}]
+    text = "Release notes go into docs/news.md."
+    new = h.store.write(content=text, scopes=["tools"], home=h.home, links=links).id
+    await call_tool(h.server, "memory_remove", {"id": new})
+    assert standing.held_ids(h.store) == {old}
+    said = "that is no rule, just where they are"
+    answer = {"id": old, "standing": 0.1, "said": said}
+    assert (await call_tool(h.server, "memory_update", answer))["status"] == "committed"
+    assert standing.out_of_force(h.store) == set() == set(h.store.returned_rows())

@@ -790,6 +790,9 @@ def _answer_standing_only(
         said=said,
         review=review,
         disabled=disabled,
+        # The notice of a held rule asks for this answer to settle it. A low
+        # one says that it is no rule, and not that it no longer holds.
+        holds=bool(_standing.held_ids(deps.store, [id])),
     )
     if check is not None and check.refusal is not None:
         refusals.append(_rule_refusal(check.refusal))
