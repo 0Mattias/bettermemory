@@ -252,6 +252,8 @@ _WRITERS: dict[str, Callable[[str], str]] = {
     "boundary_added": lambda h: membership_lines.line_boundary_added(h, h, h),
     "boundary_dropped": lambda h: membership_lines.line_boundary_dropped(h, h, h, h, h),
     "across_boundary": lambda h: membership_lines.line_across_boundary(h, [h], [h]),
+    "came_inside": lambda h: membership_lines.line_came_inside(h, h, h, h, h),
+    "outside_wall": lambda h: membership_lines.line_outside_wall(h, h, h, h, h),
     "content_crowded": lambda h: membership_lines.line_content_crowded(h, 4, 3),
     "restated": lambda h: membership_lines.line_restated(
         h, "subproject_contradiction", h, [(h, h)], folder=h
@@ -343,6 +345,10 @@ _VALUED: dict[str, Callable[[str], str]] = {
     ),
     "across_boundary": lambda v: membership_lines.line_across_boundary(
         v, [_spelled(v)]
+    ),
+    "came_inside": lambda v: membership_lines.line_came_inside(v, v, "P002", v, "P003"),
+    "outside_wall": lambda v: membership_lines.line_outside_wall(
+        v, v, "P002", v, "P003"
     ),
     "content_crowded": lambda v: membership_lines.line_content_crowded(v, 4, 3),
     "restated": lambda v: membership_lines.line_restated(

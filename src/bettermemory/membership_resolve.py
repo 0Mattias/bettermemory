@@ -45,6 +45,7 @@ from .membership_lines import (
     line_legacy,
     line_across_boundary,
     line_asked_there,
+    line_came_inside,
     line_content_crowded,
     line_deferred,
     line_file_contradiction,
@@ -53,6 +54,7 @@ from .membership_lines import (
     line_joined,
     line_new,
     line_new_folder,
+    line_outside_wall,
     line_remote_diverged,
     line_subproject,
     line_unreadable,
@@ -76,6 +78,7 @@ from .membership_records import (
     HB,
     HF,
     INDETERMINATE,
+    LINKED,
     LIVE,
     NEW,
     OPEN,
@@ -1178,6 +1181,38 @@ def _passed_wall(self: Membership, loc: Location, project_id: str) -> str | None
     return tenant if any(self._file_binding(f.id) == tenant for f in passed) else None
 
 
+def _across_the_wall(
+    self: Membership, loc: Location, k: Checkout, caller: str, wall: str
+) -> str:
+    """A checkout in the folder of a boundary its project is not in: moved
+    there, made there as a linked worktree, or joined to a project outside.
+    Its session is in the boundary (D17), so it was shown nothing the
+    project holds, what it had just saved included. Where every other
+    checkout seen here is in that folder too, or is a worktree of this one,
+    the project goes inside, as it does where the boundary's file comes
+    after it (`_make_boundary`). Returns the line that says so, or that what
+    is saved here is not found here."""
+    root = loc.root or loc.cwd
+    pid = self._canon(k.project)
+    at = next(
+        (f.dir for f in loc.enclosing_files if self._file_binding(f.id) == wall), None
+    )
+    others = [
+        views[-1].path
+        for x in self._checkouts_of(pid)
+        if x.id != k.id and not x.retired and (views := x.views_on(self.machine))
+        if k.kind == LINKED
+        or x.kind != LINKED
+        or x.common_object_key != k.common_object_key
+    ]
+    if at is not None and all(_inside(path, at) for path in others):
+        self._to_tenant(pid, wall)
+    p, w = self.project(caller), self.project(wall)
+    if p.tenant == wall:
+        return line_came_inside(root, p.name, caller, w.name, wall)
+    return line_outside_wall(root, p.name, caller, w.name, wall)
+
+
 def _caller(
     self: Membership,
     k: Checkout,
@@ -1228,6 +1263,8 @@ def _caller(
     tenant = next((c for c in chain if self.project(c).boundary), None)
     if tenant is not None and tenant not in own:
         tenant = self._passed_wall(loc, caller) or tenant
+        if caller != GLOBAL and self.project(caller).tenant != tenant:
+            sub_lines.append(_across_the_wall(self, loc, k, caller, tenant))
     if tenant is None and caller != GLOBAL:
         # A known checkout may lie outside the workspace that assigned
         # its project a tenant. Keep that affiliation unless a boundary

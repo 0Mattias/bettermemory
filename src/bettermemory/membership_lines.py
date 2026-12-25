@@ -708,6 +708,30 @@ def line_across_boundary(
     return line
 
 
+def line_came_inside(
+    root: str, name: str, project_id: str, wall: str, wall_id: str
+) -> str:
+    """A project whose checkout came into a boundary's folder."""
+    return (
+        f"bettermemory: {quoted(root)} came inside the boundary "
+        f"{_named(wall, wall_id)}: what project {_named(name, project_id)} holds "
+        "is found only inside it from now on"
+    )
+
+
+def line_outside_wall(
+    root: str, name: str, project_id: str, wall: str, wall_id: str
+) -> str:
+    """A checkout in a boundary's folder whose project is outside it."""
+    return (
+        f"bettermemory: {quoted(root)} is inside the boundary "
+        f"{_named(wall, wall_id)} and its project {_named(name, project_id)} is "
+        "not: what is saved here goes to that project and is not found here, nor "
+        "is anything else it holds. A project of its own inside the boundary, "
+        "with what was saved here: bettermemory project new"
+    )
+
+
 def line_content_crowded(root: str, count: int, limit: int) -> str:
     """More commit-less projects match the content than a question names."""
     return (

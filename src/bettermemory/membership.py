@@ -863,6 +863,18 @@ class Membership:
                 continue
             self._put_project(dataclasses.replace(q, tenant=pid))
 
+    def _to_tenant(self, project_id: str, tenant: str | None) -> None:
+        """Put a project that is no boundary, with its sub-projects down to
+        the next boundary, in `tenant`."""
+        for q in list(self._all_projects().values()):
+            if q.merged_into is not None or q.tenant == tenant:
+                continue
+            chain = self.chain_of(q.id)
+            if project_id in chain and not any(
+                self.project(x).boundary for x in chain[: chain.index(project_id) + 1]
+            ):
+                self._put_project(dataclasses.replace(q, tenant=tenant))
+
     # -- checkouts -------------------------------------------------------------------
 
     def _checkouts(

@@ -707,6 +707,49 @@ pub fn line_across_boundary(root: &[u32], named: &[PyStr], joins: &[PyStr]) -> P
     o.done()
 }
 
+/// `line_came_inside`: a project whose checkout came into a boundary's folder.
+pub fn line_came_inside(
+    root: &[u32],
+    name: &[u32],
+    project_id: &[u32],
+    wall: &[u32],
+    wall_id: &[u32],
+) -> PyStr {
+    Out::new()
+        .s("bettermemory: ")
+        .q(root)
+        .s(" came inside the boundary ")
+        .named(wall, wall_id)
+        .s(": what project ")
+        .named(name, project_id)
+        .s(" holds is found only inside it from now on")
+        .done()
+}
+
+/// `line_outside_wall`: a checkout in a boundary's folder whose project is
+/// outside it.
+pub fn line_outside_wall(
+    root: &[u32],
+    name: &[u32],
+    project_id: &[u32],
+    wall: &[u32],
+    wall_id: &[u32],
+) -> PyStr {
+    Out::new()
+        .s("bettermemory: ")
+        .q(root)
+        .s(" is inside the boundary ")
+        .named(wall, wall_id)
+        .s(" and its project ")
+        .named(name, project_id)
+        .s(
+            " is not: what is saved here goes to that project and is not found here, \
+            nor is anything else it holds. A project of its own inside the boundary, \
+            with what was saved here: bettermemory project new",
+        )
+        .done()
+}
+
 /// `line_content_crowded` (652-660).
 pub fn line_content_crowded(root: &[u32], count: i64, limit: i64) -> PyStr {
     Out::new()

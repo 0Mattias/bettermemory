@@ -2029,6 +2029,15 @@ the first output says the file no longer declares it, and `bettermemory
 project init --rebind` in that folder lifts it by binding a fresh file
 without the flag.
 
+A repository that comes into a boundary's folder with its project outside
+it goes inside with that project, where no other checkout of it was last
+seen outside the folder. Where one was (a linked worktree made there of a
+repository outside, a checkout joined to a project outside), the project
+stays where it is and the session in the boundary: nothing the project
+holds is shown there, what was saved there included, and a line in each
+session's first output says so and names `bettermemory project new`
+(`_across_the_wall`).
+
 ### Locations nothing could be read for
 
 A folder whose `.git` file names a git directory that is gone or cannot be

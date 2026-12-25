@@ -381,6 +381,35 @@ impl<S: MembershipStore> Membership<S> {
         Ok(())
     }
 
+    /// `_to_tenant(project_id, tenant)`: a project that is no boundary, with
+    /// its sub-projects down to the next boundary, put in `tenant`.
+    pub fn to_tenant(
+        &mut self,
+        project_id: &[u32],
+        tenant: Option<&[u32]>,
+    ) -> Result2<(), S::Error> {
+        for q in self.snapshot()? {
+            if q.merged_into.is_some() || q.tenant.as_deref() == tenant {
+                continue;
+            }
+            let chain = self.chain_of(Some(&q.id))?;
+            let Some(at) = chain.iter().position(|x| x == project_id) else {
+                continue;
+            };
+            let mut walled = false;
+            for x in &chain[..=at] {
+                walled = walled || self.project(x)?.boundary;
+            }
+            if !walled {
+                self.put_project(Project {
+                    tenant: tenant.map(<[u32]>::to_vec),
+                    ..q
+                })?;
+            }
+        }
+        Ok(())
+    }
+
     /// `_refresh_object(k, loc)` (885-910): the object keys read anew
     /// (decision B20).
     pub fn refresh_object(&mut self, k: Checkout, loc: &Location) -> Result2<Checkout, S::Error> {

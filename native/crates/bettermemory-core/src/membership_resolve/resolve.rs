@@ -19,9 +19,10 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::capture::location::Location;
+use crate::capture::paths::inside;
 use crate::capture::{Kind, State};
 use crate::fsdata::Flavour;
-use crate::membership::ladder::{main_file, Planned, Unread};
+use crate::membership::ladder::{enclosing_files, main_file, Planned, Unread};
 use crate::membership::queries::ProjectFileId;
 use crate::membership::rung::TokenNow;
 use crate::membership::shared_heal::MembershipLog;
@@ -33,8 +34,12 @@ use crate::membership::vocab::{
 };
 use crate::membership::{Error, Membership, MembershipStore, Result2};
 use crate::membership_folder::{Declared, FolderReads};
-use crate::membership_lines::{line_asked_there, line_deferred, line_unreadable, Raised};
-use crate::membership_records::records::{Checkout, NeedIndependent, FIRST_SIGHT, WITHDRAWN};
+use crate::membership_lines::{
+    line_asked_there, line_came_inside, line_deferred, line_outside_wall, line_unreadable, Raised,
+};
+use crate::membership_records::records::{
+    Checkout, NeedIndependent, FIRST_SIGHT, LINKED, WITHDRAWN,
+};
 use crate::membership_resolve::observe::Rejoin;
 use crate::membership_rows::root_file;
 use crate::membership_shared::HEAL;
@@ -190,6 +195,47 @@ fn bare(outcome: &str, project: Option<&str>, rule: &str) -> Resolution {
     }
 }
 
+/// `_across_the_wall(loc, k, caller, wall)`: a checkout in the folder of a
+/// boundary its project is not in. The project goes inside where every other
+/// checkout of it seen here is in that folder too, or is a worktree of this
+/// one; the line says so, or that what is saved here is not found here.
+fn across_the_wall<S: MembershipLog>(
+    m: &mut Membership<S>,
+    loc: &Location,
+    k: &Checkout,
+    caller: &PyStr,
+    wall: &PyStr,
+) -> Result2<PyStr, S::Error> {
+    let pid = m.canon(&k.project)?;
+    let mut at = None;
+    for f in enclosing_files(loc) {
+        if m.file_binding_read(&f.id)?.as_ref() == Some(wall) {
+            at = Some(f.dir.clone());
+            break;
+        }
+    }
+    let machine = m.machine.clone();
+    let linked = cps(LINKED);
+    let within = m.checkouts_of(&pid)?.iter().all(|x| {
+        x.id == k.id
+            || x.retired
+            || (k.kind != linked && x.kind == linked && x.common_object_key == k.common_object_key)
+            || x.views_on(&machine)
+                .last()
+                .is_none_or(|v| at.as_ref().is_some_and(|at| inside(&v.path, at)))
+    });
+    if at.is_some() && within {
+        m.to_tenant(&pid, Some(wall))?;
+    }
+    let (p, w) = (m.project(caller)?, m.project(wall)?);
+    let line = if p.tenant.as_ref() == Some(wall) {
+        line_came_inside
+    } else {
+        line_outside_wall
+    };
+    Ok(line(here(loc), &p.name, caller, &w.name, wall))
+}
+
 impl<'a, S: MembershipLog> Rungs<'a, S> {
     /// `_caller(k, loc, rule, outcome, enclosing, tenant, lines, ...)`
     /// (786-847): the caller's resolution at checkout `k`.
@@ -239,6 +285,11 @@ impl<'a, S: MembershipLog> Rungs<'a, S> {
         if tenant.as_ref().is_some_and(|t| !own_line.contains(t)) {
             if let Some(wall) = m.passed_wall(loc, &caller)? {
                 tenant = Some(wall);
+            }
+            if let Some(wall) = tenant.clone() {
+                if caller != cps(GLOBAL) && m.project(&caller)?.tenant.as_ref() != Some(&wall) {
+                    sub_lines.push(across_the_wall(m, loc, k, &caller, &wall)?);
+                }
             }
         }
         if tenant.is_none() && caller != cps(GLOBAL) {
