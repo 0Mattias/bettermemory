@@ -47,12 +47,20 @@ from .. import supersession as _supersession
 from ..admission import EVERY_RECORD
 from ..in_force import in_force
 from ..log import is_erased
-from ..models import Category, Memory, SimilarHit, generate_ulid, snippet_for
+from ..models import (
+    Category,
+    LinkType,
+    Memory,
+    SimilarHit,
+    generate_ulid,
+    snippet_for,
+)
 from ..opposition import opposing_clause
 from ..scope_match import detect_scope_mismatch, project_scopes_and_roots
 from ..search import raw_content_tokens
 from ..search_dedup import find_similar_in
 from ..store import STORE_BUSY, retryable_code
+from ..store_returned import replaced_by
 from ..supersession import SupersessionReport
 from ..time_utils import isoformat_utc
 from . import slots as _slots
@@ -463,8 +471,9 @@ def slot_holder(
     waits for the user (`outside_input`) where this session read outside
     content too, else one that does not wait, then one written in this
     checkout, then the last updated: two projects merged for a while hold one
-    each, and a write into the other's could not be undone with the merge. None
-    with no key, where the
+    each, and a write into the other's could not be undone with the merge. So
+    the one this checkout has is taken where the other's write replaced it, too
+    (`_set_aside`). None with no key, where the
     caller's project could not be read, and for a hunch, which replaces
     nothing. A hunch that carries the key holds nothing either, nor does a
     memory another one replaced: a value written into that would be history
@@ -472,6 +481,9 @@ def slot_holder(
     if category == Category.HUNCH:
         return None
     held = _holders(store, scopes, caller, caller.resolution.project, origin)
+    own = _set_aside(store, scopes, caller, held)
+    if own is not None:
+        return own
     if len(held) < 2:
         return next(iter(held), None)
     waiting = store.outside_withheld([memory.id for memory in held])
@@ -485,6 +497,55 @@ def slot_holder(
         key=lambda m: ((m.id in waiting) == outside, m.id in here, m.updated, m.id),
         default=None,
     )
+
+
+def _set_aside(
+    store: Store, scopes: Sequence[str], caller: Caller, held: Sequence[Memory]
+) -> Memory | None:
+    """The value of this checkout that a write from another one took out of
+    the slot (`BESIDE_NOTE`), when `held`, what is in force there, was all
+    written elsewhere. The write takes it back (`give_back`): under the id of
+    the other checkout's value it would stay there when the merge is undone,
+    and this checkout would open with the value from before. None for a rule,
+    or beside one, and where a value waits for the user."""
+    here = caller.resolution.checkout
+    by = {memory.id for memory in held}
+    if not held or here is None or read_outside(store):
+        return None
+    aside = {
+        link.target_id
+        for memory in held
+        for link in memory.links
+        if link.type == LinkType.SUPERSEDES and link.note == BESIDE_NOTE
+    }
+    homes = caller.model.homes([*by, *aside])
+    mine = [i for i in aside if i in homes and homes[i].checkout == here]
+    if not mine or any(i in homes and homes[i].checkout == here for i in by):
+        return None
+    if _standing.guarded_anywhere(store, [*by, *mine]) or store.outside_withheld(
+        [*by, *mine]
+    ):
+        return None
+    scope = f"{_lifetimes.KEY_SCOPE}{_lifetimes.key_of(scopes)}"
+    found = [
+        memory
+        for memory in store.get_many(mine)
+        if scope in memory.scopes and by.issuperset(replaced_by(store, memory.id))
+    ]
+    return max(found, key=lambda m: (m.updated, m.id), default=None)
+
+
+def give_back(store: Store, holder: Memory, by: Iterable[str]) -> None:
+    """Drop the links with which the values `by` took `holder` out of its
+    slot, before a write into it replaces them."""
+    for memory in store.get_many(list(by)):
+        kept = [
+            link
+            for link in memory.links
+            if (link.type, link.target_id) != (LinkType.SUPERSEDES, holder.id)
+        ]
+        if len(kept) < len(memory.links):
+            store.put_memory(memory.model_copy(update={"links": kept}))
 
 
 def read_outside(store: Store) -> bool:

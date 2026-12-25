@@ -1736,6 +1736,7 @@ def _persist(
             _settle.check_not_overtaken(deps.store, read_at)
         if holder is not None and not anew:
             changed = payload["content"].strip() != holder.body.strip()
+            _settle.give_back(deps.store, holder, beside)
             taken = deps.store.update(
                 _rewritten(holder, payload, links),
                 standing=standing_answer,

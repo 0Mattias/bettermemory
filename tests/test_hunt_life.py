@@ -15,7 +15,7 @@ from bettermemory.admission import Admission
 from bettermemory.health import report_for_store
 from bettermemory.in_force import in_force
 from bettermemory.location import resolve_caller
-from bettermemory.membership import SESSION_BRIEF
+from bettermemory.membership import SESSION_BRIEF, Declaration
 from bettermemory.origin import Origin
 from bettermemory.project_file import PROJECT_FILE_NAME
 from bettermemory.store import StandingAnswer
@@ -244,6 +244,22 @@ async def test_a_write_after_a_merge_takes_the_slot_of_its_own_checkout(
     assert await note("other", "Theme work: step 2 of 3.") == blog
     kept = places.store.load_one(shop).body.strip()
     assert kept == "Checkout rewrite: step 5 of 6, invoices left."
+
+    # The other checkout's next write goes into its own as well, though the
+    # first one took that out of force, and so on in turn.
+    assert await note("root", "Checkout rewrite: step 6 of 6.") == shop
+    assert places.holds("root", shop) and not places.holds("root", blog)
+    assert await note("other", "Theme work: step 3 of 3.") == blog
+    assert places.holds("root", blog) and not places.holds("root", shop)
+
+    undo = Declaration("unjoin", "os:tester", target=ids["other"])
+    places.caller("root").model.declare(undo)
+    for place, mine, text in (
+        ("other", blog, "Theme work: step 3 of 3."),
+        ("root", shop, "Checkout rewrite: step 6 of 6."),
+    ):
+        assert places.holds(place, mine)
+        assert places.store.load_one(mine).body.strip() == text
 
 
 # ---- what the health report advises ----------------------------------------
