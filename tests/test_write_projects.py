@@ -101,7 +101,9 @@ WRITES: list[tuple[str, dict[str, Any]]] = [
 ]
 
 
-async def _says_nothing(places: Places, owner: str, *, updates: bool) -> None:
+async def _says_nothing(
+    places: Places, owner: str, *, updates: bool, nowhere: bool = False
+) -> None:
     """Save what `owner`'s memories say, and the opposite, where the caller
     stands: each goes in, and no answer holds an id or a reason of theirs."""
     h = places.h
@@ -112,14 +114,18 @@ async def _says_nothing(places: Places, owner: str, *, updates: bool) -> None:
         places.seed(owner, REMOVED),
     ]
     h.store.tombstone(ids[3], "their own reason")
-    for body, args in WRITES:
+    for body, given in WRITES:
+        args = dict(given)
+        if nowhere and "review" in args:
+            # A rule from no project is one for every project.
+            args = {"everywhere": True, "review": {**args["review"], "said": body}}
         done = await h.write(body, **args)
         assert done["status"] == "committed", done
         answers = [done]
         if updates:
             h.store.forget([done["id"]])
             mine = (await h.write("Lunch is served at noon."))["id"]
-            edit = {"id": mine, "content": body, "standing": 0.9}
+            edit = {"id": mine, "content": body, "standing": 0.9, "said": body}
             answers.append(await call_tool(h.server, "memory_update", edit))
             assert answers[-1]["status"] == "committed", answers[-1]
             done = answers[-1]
@@ -147,7 +153,7 @@ async def test_a_save_says_nothing_of_another_project(
     places: Places, caller: str, owner: str
 ) -> None:
     places.at(caller)
-    await _says_nothing(places, owner, updates=True)
+    await _says_nothing(places, owner, updates=True, nowhere=caller == "plain")
 
 
 @pytest.mark.parametrize("origin", [None, Origin(cwd=None)])

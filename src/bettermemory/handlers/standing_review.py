@@ -181,6 +181,11 @@ def check_rules(
         dict.fromkeys([*_standing.guarded_anywhere(deps.store, named), *quotes])
     )
     if not rules:
+        if states and _everywhere.raises_everywhere(deps.store, memory):
+            words = _guard.read_words(deps, caller, said)
+            if words is None:
+                return RuleCheck(_everywhere.raised_refusal(), releases=releases)
+            return RuleCheck(words=words, releases=releases)
         return RuleCheck(releases=releases)
     lines = _settle.rule_lines(deps.store, rules, quotes, views[0], body=body)
     unnamed = [
@@ -319,9 +324,8 @@ def after_commit(
     opposite, ``standing`` with its ``hint``."""
     if check is None or check.words is None:
         return {}
-    touched = [*check.replaces, *(str(line["id"]) for line in check.still)]
-    if not touched:
-        return {}
+    # Words that named no rule had this memory hold in every project.
+    touched = [*check.replaces, *(str(line["id"]) for line in check.still)] or [by]
     _guard.record(deps, "memory_update", touched, check.words, by=by)
     out: dict[str, Any] = {}
     if check.replaces:

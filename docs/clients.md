@@ -56,7 +56,7 @@ Patches the platform-standard `claude_desktop_config.json`:
 
 Restart Claude Desktop after the patch; it loads config at startup and does not watch the file.
 
-Claude Desktop opens no folder, so it stands in no project. What it saves is found from every project, and its searches read only what was saved outside any. They come back empty, or with something else, when the answer was saved in a project: ask it to search all projects (`auto_scope=False`). If you use it for one project, add `"BETTERMEMORY_WORKSPACE": "/path/to/project"` to the entry's `env` block.
+Claude Desktop opens no folder, so it stands in no project. What it saves is found from every project, a rule only on your own words that it is for all your work, and its searches read only what was saved outside any. They come back empty, or with something else, when the answer was saved in a project: ask it to search all projects (`auto_scope=False`). If you use it for one project, add `"BETTERMEMORY_WORKSPACE": "/path/to/project"` to the entry's `env` block.
 
 ## Cursor
 
