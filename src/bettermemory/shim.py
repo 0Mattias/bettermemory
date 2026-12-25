@@ -80,6 +80,47 @@ def _own_folder() -> str | None:
 _STARTED_IN: str | None = _own_folder()
 
 
+def _in_no_project(folder: str) -> bool:
+    """Whether neither `folder` nor any above it is a repository or holds a
+    project file, by names alone: one that only looks like it (``HEAD``, which
+    a bare repository has) answers False."""
+    if "GIT_DIR" in os.environ:
+        return False
+    while True:
+        for name in (".git", "HEAD", "bettermemory.toml"):
+            if os.path.lexists(os.path.join(folder, name)):
+                return False
+        above = os.path.dirname(folder)
+        if above == folder:
+            return True
+        folder = above
+
+
+#: Whether that folder lay in no project (a scratch folder) when it was last
+#: there: at the start, then at each call.
+_outside = _STARTED_IN is not None and _in_no_project(_STARTED_IN)
+
+
+def _folder() -> str | None:
+    """Where the client is: this process's folder, or the path it had once it
+    is gone. What a session in a scratch folder saves belongs to no project and
+    is shown everywhere, before the folder is deleted and after it, so such a
+    session then stands in the nearest folder above that is still there and in
+    no project either. At the path itself nothing can be read, and what it
+    saves would be kept apart from every session."""
+    global _outside
+    folder = _own_folder()
+    if folder is not None:
+        _outside = _in_no_project(folder)
+        return folder
+    folder = _STARTED_IN
+    if folder is None or not _outside:
+        return folder
+    while not os.path.isdir(folder) and os.path.dirname(folder) != folder:
+        folder = os.path.dirname(folder)
+    return folder if _in_no_project(folder) else _STARTED_IN
+
+
 class MendedLines:
     """The SDK's stdin messages, with a line that holds half an emoji read
     as the rest of the package reads bytes that are no text: the half as
@@ -182,7 +223,7 @@ def _forward_headers(ctx: Any) -> dict[str, str]:
             headers[identity.HEADER_CLIENT] = name
         if version and identity.HEADER_CLIENT_VERSION not in headers:
             headers[identity.HEADER_CLIENT_VERSION] = version
-    folder = _own_folder() or _STARTED_IN
+    folder = _folder()
     workspace = headers.get(identity.HEADER_WORKSPACE, folder)
     if workspace is None:
         # Said, not left out: with no word the daemon would take its own

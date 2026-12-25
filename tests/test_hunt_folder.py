@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import os
 import shutil
 from collections.abc import Iterator
@@ -117,6 +118,41 @@ def test_a_save_after_the_folder_is_deleted_is_never_global(
     _over_http(headers)
     lab.write("after", origin.capture().cwd)
     assert lab.project_of("after") != GLOBAL
+
+
+@posix
+@pytest.mark.parametrize("became", ["nothing", "a repository"])
+def test_a_save_after_a_scratch_folder_is_deleted_is_in_no_project_still(
+    tmp_path: Path,
+    lab: Lab,
+    daemon_folder: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    became: str,
+) -> None:
+    """A session in no project saves for every session. Once it deleted its
+    folder, what it saved was kept apart and shown to none. A folder that was
+    made a repository meanwhile is a project's, and stays one."""
+    monkeypatch.setattr(shim, "_outside", False, raising=False)
+    scratch = tmp_path / "scratch" / "deep"
+    scratch.mkdir(parents=True)
+    _shim_in(scratch, monkeypatch)
+    lab.write("before", shim._forward_headers(None)[identity.HEADER_WORKSPACE])
+    assert lab.project_of("before") == GLOBAL
+    if became == "a repository":
+        make_repo(scratch)
+        shim._forward_headers(None)
+    shutil.rmtree(tmp_path / "scratch")
+    headers = shim._forward_headers(None)
+    os.chdir(daemon_folder)
+    _over_http(headers)
+    lab.write("after", origin.capture().cwd)
+    assert (lab.project_of("after") == GLOBAL) is (became == "nothing")
+
+
+def test_the_shim_knows_a_project_file_by_its_name() -> None:
+    from bettermemory.project_file import PROJECT_FILE_NAME
+
+    assert f'"{PROJECT_FILE_NAME}"' in inspect.getsource(shim._in_no_project)
 
 
 @posix
