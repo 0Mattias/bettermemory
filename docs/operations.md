@@ -1133,6 +1133,10 @@ claim excerpt, note, reason or quoted word, and no transcript path.
 | `standing_guard` | `door`, `standing`, `said_checked` | the audit trail |
 | `outside_input` | `id`, `door`, `tools`, `owner_lines` | the outside-input label's hold on the brief, prompt recall and the rule check (`outside_input.withheld`) |
 | `outside_confirmed` | `id` | the same |
+| `other_words` | `id`, `body_hash`, `words` (each its `body`), `run` | the search, which ranks a memory by them beside its body (`other_words.wordings`), `bettermemory care` |
+| `care_page` | `run`, `issued`, `asked`, `shown`, `looked` | `bettermemory care apply`, which holds the answers against it |
+| `care_change` | `id`, `run`, `action`, `before`, `after_hash`, `note` | `bettermemory care log` and `care undo` |
+| `care_seen` | `project`, `head`, `run` | `bettermemory care next`: the commits that came since |
 
 The audit rows among them are `standing_guard`; a `write` or `update`
 that used an escape hatch (`force`, or an `acknowledge_*` flag that

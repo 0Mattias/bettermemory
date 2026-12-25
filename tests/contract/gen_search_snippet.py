@@ -128,7 +128,7 @@ def _case(c: dict[str, Any]) -> dict[str, Any]:
                     s.clear_token_cache()
                     r.append(None)
                     continue
-                mem = SimpleNamespace(body=op[1], scopes=list(op[2]))
+                mem = SimpleNamespace(body=op[1], scopes=list(op[2]), other_words="")
                 if op[0] == "m":
                     r.append(_toks(s._memory_tokens(mem)))  # type: ignore[arg-type]
                 else:

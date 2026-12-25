@@ -111,6 +111,7 @@ def _probe_message(
         user_message,
         excluded_scopes=excluded_scopes,
         admission=admission,
+        other_words=True,
     )
     # The ranker knobs production `memory_search` threads (the recency
     # half-life and the Lane L conversational repairs) are read straight

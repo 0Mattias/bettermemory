@@ -34,6 +34,17 @@ default behaviour moves.
 
 #### Added
 
+- **`bettermemory care`: the store can be looked after.** `care next`
+  hands out memories a page at a time with what to answer, a model outside
+  the product reads them, `care apply` checks the answers and writes them,
+  `care log` shows every change and `care undo` puts a run back. The
+  answers are other words to be found by, `supersedes` marks taken off or
+  set, and text the code has outgrown put right. Nothing is removed and no
+  rule of the user's is changed. On the committed retrieval bench the right
+  memory is among the first five for 67% of the questions asked in other
+  words instead of 48% (`bench/retrieval/run.py --other-words`). Python
+  only so far. `tests/test_care.py` pins it. (`care.py`, `other_words.py`,
+  `cli/care_cmd.py`, `search.py`, `handlers/search.py`)
 - **A category for a hunch (`memory_write(category="hunch")`).** A
   half-formed thought or an open question had nowhere to go: a memory
   is a claim the store vouches for and an episode is a session's

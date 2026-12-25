@@ -182,6 +182,14 @@ validated ships as declared claims on `memory_write` / `memory_verify`.
   state), credential check (rejects secret-shaped tokens),
   control-token check (rejects chat-template control tokens), duplicate
   and tombstone dedup, scope-mismatch check.
+- Care (`care.py`, `bettermemory care`): a model outside the product reads
+  the memories a page at a time and answers; `apply` checks each answer
+  against the page's row and writes it as a `care_change` row that holds
+  what stood before, which is what `undo` puts back. The other wordings it
+  brings (`other_words.py`) are state rows and never content: the ranker
+  reads them beside the body, for a memory whose body they were written
+  for, and no response, gate or review does. A rule of the user's is never
+  changed, a labeled or a hunch record never read, and nothing is removed.
 - Write-time supersession (`supersession.py`): a claim-sized write that
   carries a change cue and diverges on a value from a stored claim about
   the same subject gets a `supersedes` link to it, so the stale hit

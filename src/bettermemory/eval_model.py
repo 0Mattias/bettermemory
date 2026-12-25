@@ -1249,6 +1249,10 @@ _KNOWN_SIDE_EFFECT_KINDS: frozenset[str] = frozenset(
         "standing_guard",
         "outside_input",
         "outside_confirmed",
+        "other_words",
+        "care_page",
+        "care_change",
+        "care_seen",
     }
 )
 
@@ -1273,7 +1277,9 @@ _KNOWN_SIDE_EFFECT_KINDS: frozenset[str] = frozenset(
 # called from handlers/write.py and handlers/update.py), inside the
 # write or update whose session had called an outside tool.
 # ``outside_confirmed`` stays admin by kind: only the
-# ``bettermemory outside confirm`` CLI writes it, at a terminal.
+# ``bettermemory outside confirm`` CLI writes it, at a terminal, and
+# the ``care_`` kinds and ``other_words`` too: only the ``bettermemory
+# care`` CLI writes them.
 # ``silent_miss_cutoff`` stays
 # admin by kind, the classification its v8 CLI writer had: a cutoff on
 # its own must never publish a session, and the session that issued

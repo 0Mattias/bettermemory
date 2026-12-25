@@ -1755,6 +1755,7 @@ class Store:
     record_capture = _events.record_capture
     capture_rows = _events.capture_rows
     events_of_kinds = _events.events_of_kinds
+    newest_seq = _events.newest_seq
     # The outside-input label's read (outside_input.py): the records of
     # `ids` whose ``outside_input`` row has no confirmation after it.
     outside_withheld = _outside.withheld

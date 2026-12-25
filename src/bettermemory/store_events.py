@@ -331,6 +331,15 @@ def capture_rows(
 NAMING_BOUND = 200
 
 
+def newest_seq(self: Store, kind: str) -> int:
+    """The sequence number of the newest log row of `kind`, 0 for none:
+    one step into the log's kind index."""
+    row = self._conn.execute(
+        "SELECT MAX(seq) FROM log WHERE kind = ?", (kind,)
+    ).fetchone()
+    return int(row[0] or 0)
+
+
 def events_of_kinds(
     self: Store,
     kinds: Collection[str],

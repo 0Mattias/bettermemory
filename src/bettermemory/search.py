@@ -541,6 +541,8 @@ def _memory_tokens(memory: Memory) -> _MemoryTokens:
     expressions mirror the scorers' recompute paths token for token; see
     `_MemoryTokens` for why equality is load-bearing, and the comment on
     `TOKEN_CACHE_ENTRIES` for the cache."""
+    if memory.other_words:
+        return _with_other_words(memory)
     key = (memory.body, tuple(memory.scopes))
     with _TOKEN_CACHE_LOCK:
         cached = _TOKEN_CACHE.get(key)
@@ -562,6 +564,21 @@ def _memory_tokens(memory: Memory) -> _MemoryTokens:
         while len(_TOKEN_CACHE) > TOKEN_CACHE_ENTRIES:
             _TOKEN_CACHE.popitem(last=False)
     return tokens
+
+
+def _with_other_words(memory: Memory) -> _MemoryTokens:
+    """The streams of a candidate a pool gave other words
+    (`other_words`): its body's, then the words', as if the body ended with
+    them. Built from the body's own entry, which stays as it is."""
+    own = _memory_tokens(memory.with_other_words(""))
+    words = memory.other_words.split(" ")
+    body = [*own.body, *words]
+    return _MemoryTokens(
+        body=body,
+        content=[*own.content, *_strip_stopwords(words)],
+        scope_set=own.scope_set,
+        body_tf=term_counts(body),
+    )
 
 
 def seed_memory_tokens(memory: Memory, index_text: str) -> None:

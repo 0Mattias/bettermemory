@@ -42,6 +42,7 @@
       "membership",
       "eval",
       "review",
+      "care",
       "outside",
       "capture",
       "recall",
@@ -2456,6 +2457,197 @@
    ],
    "description": "Record the grade of one sampled write as a review_grade event: whether the answers were right and whether the action was right.",
    "help": "Record the grade of one sampled write as a review_grade event: whether the answers were right and whether the action was right."
+  },
+  {
+   "arguments": [
+    {
+     "action": "help",
+     "dest": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ],
+     "help": "show this help message and exit",
+     "required": false
+    },
+    {
+     "action": "subcommands",
+     "aliases": {},
+     "choices": [
+      "next",
+      "apply",
+      "log",
+      "undo"
+     ],
+     "dest": "care_cmd",
+     "flags": [],
+     "help": null,
+     "required": false
+    }
+   ],
+   "command": [
+    "care"
+   ],
+   "description": "Look after the memory: words that people would ask with, marks that hide a memory still true, and facts the code has outgrown. `next` prints memories to read, with what to answer; `apply` takes the answers; `log` shows every change and `undo` puts a run back. Nothing is ever removed, and your rules are never changed.",
+   "help": "Look after the memory: words that people would ask with, marks that hide a memory still true, and facts the code has outgrown. `next` prints memories to read, with what to answer; `apply` takes the answers; `log` shows every change and `undo` puts a run back. Nothing is ever removed, and your rules are never changed."
+  },
+  {
+   "arguments": [
+    {
+     "action": "help",
+     "dest": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ],
+     "help": "show this help message and exit",
+     "required": false
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": 20,
+     "dest": "limit",
+     "flags": [
+      "--limit"
+     ],
+     "help": "At most N memories that nobody has read yet. Default: 20.",
+     "metavar": "N",
+     "nargs": null,
+     "required": false,
+     "type": "int"
+    }
+   ],
+   "command": [
+    "care",
+    "next"
+   ],
+   "description": "Print the next memories to read as JSON, with what to answer under \"how\". Exit 3 when nothing waits.",
+   "help": "Print the next memories to read as JSON, with what to answer under \"how\". Exit 3 when nothing waits."
+  },
+  {
+   "arguments": [
+    {
+     "action": "help",
+     "dest": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ],
+     "help": "show this help message and exit",
+     "required": false
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": "-",
+     "dest": "file",
+     "flags": [],
+     "help": "The answers, one JSON object. Default: standard input.",
+     "metavar": "FILE",
+     "nargs": "?",
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store_true",
+     "choices": null,
+     "default": false,
+     "dest": "json",
+     "flags": [
+      "--json"
+     ],
+     "help": "Emit JSON instead of text.",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    }
+   ],
+   "command": [
+    "care",
+    "apply"
+   ],
+   "description": "Check the answers to a page and write them. An answer that is refused is named and leaves its memory waiting; the others are written. Exit 2 when the answers can't be read at all.",
+   "help": "Check the answers to a page and write them. An answer that is refused is named and leaves its memory waiting; the others are written. Exit 2 when the answers can't be read at all."
+  },
+  {
+   "arguments": [
+    {
+     "action": "help",
+     "dest": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ],
+     "help": "show this help message and exit",
+     "required": false
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "run",
+     "flags": [],
+     "help": "Only this run.",
+     "metavar": "RUN",
+     "nargs": "?",
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store_true",
+     "choices": null,
+     "default": false,
+     "dest": "json",
+     "flags": [
+      "--json"
+     ],
+     "help": "Emit JSON instead of text.",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    }
+   ],
+   "command": [
+    "care",
+    "log"
+   ],
+   "description": "Show what each run changed, newest first.",
+   "help": "Show what each run changed, newest first."
+  },
+  {
+   "arguments": [
+    {
+     "action": "help",
+     "dest": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ],
+     "help": "show this help message and exit",
+     "required": false
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "run",
+     "flags": [],
+     "help": "The run's name, from `care log`.",
+     "metavar": "RUN",
+     "nargs": null,
+     "required": true,
+     "type": null
+    }
+   ],
+   "command": [
+    "care",
+    "undo"
+   ],
+   "description": "Put back everything a run changed, but for the memories somebody changed since, which it names.",
+   "help": "Put back everything a run changed, but for the memories somebody changed since, which it names."
   },
   {
    "arguments": [

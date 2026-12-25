@@ -97,6 +97,8 @@ if str(_BENCH) not in sys.path:
 
 
 from interval import min_n_for, read_delta, wilson  # noqa: E402
+from bettermemory import other_words  # noqa: E402
+from bettermemory.events import Recorder  # noqa: E402
 from bettermemory.handlers.search import (  # noqa: E402
     POOL_SIZE,
     resolve_search_pool,
@@ -302,6 +304,20 @@ def build_store(
     return slug_to_id, n
 
 
+def add_other_words(store: Store, words_path: Path, slug_to_id: dict[str, str]) -> int:
+    """Give each memory the words of `words_path` through the product's own
+    row (`other_words.record`); how many got some."""
+    recorder = Recorder(store=store, session_id="bench", enabled=False)
+    n = 0
+    for row in _read_jsonl(words_path):
+        memory = store.load_one(slug_to_id[row["slug"]])
+        other_words.record(
+            recorder, memory, other_words.check(row["words"]), run="bench"
+        )
+        n += 1
+    return n
+
+
 # ---------------------------------------------------------------------------
 # Probes
 # ---------------------------------------------------------------------------
@@ -463,6 +479,7 @@ def run_arm_prefiltered(
             query,
             scopes=None,
             excluded_scopes=None,
+            other_words=True,
         )
         # A pool always carries its corpus-statistics provider. One that
         # does not was not drawn by production's loader, and would score
@@ -808,6 +825,16 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--other-words",
+        metavar="FILE",
+        help=(
+            "Give the memories the other words of FILE (JSONL: slug, words; "
+            "other-words.jsonl for the canonical corpus) before ranking, as "
+            "`bettermemory care` does. Needs --prefilter on, since the words "
+            "reach a ranking through production's pool."
+        ),
+    )
+    parser.add_argument(
         "--prefilter",
         choices=("off", "on", "both"),
         default="off",
@@ -937,6 +964,8 @@ def main() -> int:
         print(f"missing corpus or questions under {_HERE}", file=sys.stderr)
         return 1
 
+    if args.other_words and args.prefilter != "on":
+        parser.error("--other-words needs --prefilter on")
     arms = [a.strip() for a in args.arms.split(",") if a.strip()]
     notes: list[str] = []
     modes = {"off": [False], "on": [True], "both": [False, True]}[args.prefilter]
@@ -962,6 +991,9 @@ def main() -> int:
     try:
         slug_to_id, corpus_n = build_store(root, corpus_path, pad_to=args.pad_to)
         store = scratch_store(root, scratch_keys(root))
+        if args.other_words:
+            given = add_other_words(store, Path(args.other_words), slug_to_id)
+            notes.append(f"{given} memories carried the words of {args.other_words}.")
         # Both arms start from this one store: the off arm gets the whole
         # thing up front, the on arm lets production choose per query.
         memories = store.load_all()
