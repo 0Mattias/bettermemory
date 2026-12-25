@@ -102,10 +102,12 @@ must be at most `MAX_CLAIM_TOKENS` content tokens and
 `MAX_CLAIM_SENTENCES` sentences; a session record or a ruling is never
 a candidate on either side, however many change cues it carries.
 
-MEASURED. On 874 pairs of true facts, most of them easy to take for one
-another, the rule replaces none; before `_surely_one` it replaced 62. 303
-of them it read only once it was written. Of 591 changed facts it replaces
-154 and reports 177 more, in doubt or without a cue. On the sealed corpus's
+MEASURED. On 1,082 pairs of true facts, most of them easy to take for one
+another, the rule replaces none; before `_surely_one` it replaced 62 of the
+first 874. 511 of them it read only once it was written. Of 651 changed facts
+it replaces 185 and reports 179 more, in doubt or without a cue. A value one
+of the two names more closely ("the debug port is 9100" beside "listens on
+port 8080") disagrees with nothing (`labelled_apart`). On the sealed corpus's
 ingestion order it reports 27 of the 40 update statements against the
 statement each replaces and links none, since each says more than its
 value; it sets nothing on any distractor, hard negative, reversion that
@@ -1138,6 +1140,17 @@ def _one_amount(new: _Claim, old: _Claim, pair: _Pair) -> bool:
     )
 
 
+def _labelled_apart(new: _Claim, old: _Claim, pair: _Pair) -> bool:
+    at_new, at_old = pair.at or (_where(new, pair.new), _where(old, pair.old))
+    return (
+        at_new is not None
+        and at_old is not None
+        and _change.labelled_apart(
+            new.reading, at_new, old.reading, at_old, (new.raw, old.raw)
+        )
+    )
+
+
 def _names_it(new: _Claim, old: _Claim, pair: _Pair) -> bool:
     """Whether what `new` says its value of, less the light words, is all in
     `old`: "the standup moved to 3pm" beside "the daily standup is at 9:30",
@@ -1306,6 +1319,8 @@ def _rule(body: str, ordered: Iterable[tuple[float, _Old]]) -> SupersessionRepor
         if pair.marker is None and _one_amount(new, old, pair):
             continue
         if _numbered(new, old, pair) and (not cues or _own_words(old, new)):
+            continue
+        if not (cues or stated) and _labelled_apart(new, old, pair):
             continue
 
         def _match(outcome: str, pair: _Pair) -> SupersessionMatch:

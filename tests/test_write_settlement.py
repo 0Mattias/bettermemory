@@ -532,14 +532,14 @@ async def test_a_rule_about_another_service_refuses_nothing(h: Harness) -> None:
     assert standing.guarded_ids(h.store, [rule]) == [rule]
 
 
-#: Two ports of one thing, which the cue code takes for one.
-HOST_PORT = "Postgres in docker-compose is exposed on host port 5433."
-NETWORK_PORT = "Inside the compose network, Postgres is reached on port 5432."
+#: Two rules on one server, which the cue code takes for one.
+PLAIN_PORT = "The proxy forwards port 80 to 8080 on the blog server."
+SECURE_PORT = "The proxy forwards port 443 to 8080 on the blog server too."
 
 
 async def test_the_caller_can_say_a_rule_is_about_something_else(h: Harness) -> None:
-    rule = h.seed_rule(HOST_PORT)
-    body = NETWORK_PORT
+    rule = h.seed_rule(PLAIN_PORT)
+    body = SECURE_PORT
     refused = await h.write(body)
     assert refused["status"] == "refused_standing"
     assert "unrelated" in refused["hint"]
@@ -551,11 +551,11 @@ async def test_the_caller_can_say_a_rule_is_about_something_else(h: Harness) -> 
 
 
 async def test_an_update_can_say_so_too(h: Harness) -> None:
-    rule = h.seed_rule(HOST_PORT)
+    rule = h.seed_rule(PLAIN_PORT)
     record = h.seed("The network is young.")
     edit = {
         "id": record,
-        "content": NETWORK_PORT,
+        "content": SECURE_PORT,
         "standing": 0.9,
     }
     refused = await call_tool(h.server, "memory_update", edit)

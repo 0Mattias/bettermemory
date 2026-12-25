@@ -571,6 +571,10 @@ at the default it had.
 - The user's words replace a rule only when the call says which one, so a
   new rule never retires an older one about something else unasked. The
   reply quotes what it took out of force.
+- A change of something in a thing, like "the office kitchen moved from the
+  second to the first floor", no longer replaces a memory of the thing itself,
+  and a second value named more closely ("the debug port is 9100") is no longer
+  filed as a dispute with the first.
 - `bettermemory rollback` puts a `key:` value another client wrote back,
   instead of leaving the bad one or removing both.
 - `project unjoin` gives a project back what was saved in its folders while
