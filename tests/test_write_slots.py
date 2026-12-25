@@ -268,9 +268,9 @@ async def test_an_edit_after_a_web_page_leaves_the_slots_value(
     h: Harness, web: Callable[[bool], None]
 ) -> None:
     web(False)
-    held = (await h.write("Release train: step one.", scopes=[KEY]))["id"]
+    held = (await h.write("Release train: step one.", scopes=KEY))["id"]
     web(True)
-    with pytest.raises(ToolError, match=f"memory_write and the scope {KEY}"):
+    with pytest.raises(ToolError, match=f"memory_write and the scope {KEY[0]}"):
         await _update(h, held, content="Release train: step two.", standing=0)
     assert _shown(h) == ["Release train: step one."]
 

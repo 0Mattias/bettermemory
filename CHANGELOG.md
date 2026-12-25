@@ -595,7 +595,7 @@ at the default it had.
 - **A memory that says more than what changed stays in sight.** A write that
   changed one value took the whole stored memory out of force, with whatever
   else it said. On 545 notes of four made-up projects the store set 55 such
-  marks, 7 of them fully right. A memory is now replaced by itself only when
+  marks, 9 of them fully right. A memory is now replaced by itself only when
   the change covers all it says. One that says other things too stays in
   force: the write extends it, the reply says how to bring it up to date, a
   search hit names the newer memory under `partly_superseded_by`, and the
@@ -603,7 +603,10 @@ at the default it had.
   little else in common set nothing. On the same notes no true memory is out
   of force, 12 are marked, and 11 of those marks are right. On 280 notes of
   two more projects, kept aside until then, one was replaced that said more
-  (a price beside the one that changed, since fixed), against 8 before.
+  (a price beside the one that changed, since fixed), against 8 before. What
+  a change has no word about counts as more: another figure, the weekday
+  where the time moved, or two words such as an owner or a host. An edit
+  that ends a filed dispute closes its pair.
   `supersedes` and a `key:` scope replace a memory whole, as before.
   (`write_settle.clear_report`, `in_force.changed_since`;
   `tests/test_write_settlement.py`, `tests/test_recall_disputed.py`)
@@ -613,7 +616,9 @@ at the default it had.
   save took the slot out of every later session start, whatever clean
   sessions saved there. It is now stored beside the holder, which sessions
   keep opening with until the user confirms the new one, and the reply says
-  so. A clean value replaces what waited. A write with a key also no longer
+  so. An edit of such a value after a web page is refused in favour of that,
+  and a plain change saved then marks the old fact and does not replace it.
+  A clean value replaces what waited. A write with a key also no longer
   replaces or disputes a memory that holds another key.
   (`handlers/write_settle.py`; `tests/test_write_slots.py`)
 - **A slot has one holder at every door.** A restore, a dropped link, a held
