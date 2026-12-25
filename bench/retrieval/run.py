@@ -306,14 +306,13 @@ def build_store(
 
 def add_other_words(store: Store, words_path: Path, slug_to_id: dict[str, str]) -> int:
     """Give each memory the words of `words_path` through the product's own
-    row (`other_words.record`); how many got some."""
+    row (`other_words.keep`); how many got some."""
     recorder = Recorder(store=store, session_id="bench", enabled=False)
     n = 0
     for row in _read_jsonl(words_path):
         memory = store.load_one(slug_to_id[row["slug"]])
-        other_words.record(
-            recorder, memory, other_words.check(row["words"]), run="bench"
-        )
+        words = other_words.check(row["words"])
+        other_words.keep(recorder, memory, words, run="bench")
         n += 1
     return n
 

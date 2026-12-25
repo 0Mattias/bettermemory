@@ -133,7 +133,8 @@ def _stream(words: Iterable[str]) -> tuple[str, ...]:
     return tuple(_expand_kebab(tokenize("\n".join(words))))
 
 
-def _fold(rows: Iterable[Mapping[str, Any]]) -> Wordings:
+def _fold(rows: Iterable[Mapping[str, Any]], onto: Wordings) -> Wordings:
+    """`onto` with the rows that came after it."""
     newest: dict[str, tuple[str, tuple[str, ...]]] = {}
     for row in rows:
         memory_id, sha, words = row.get("id"), row.get("body_hash"), row.get("words")
@@ -144,20 +145,30 @@ def _fold(rows: Iterable[Mapping[str, Any]]) -> Wordings:
         ):
             kept = (w.get("body") for w in words if isinstance(w, dict))
             newest[memory_id] = (sha, tuple(w for w in kept if isinstance(w, str)))
-    streams = {i: _stream(words) for i, (_sha, words) in newest.items() if words}
-    terms: dict[str, set[str]] = {}
-    for memory_id, stream in streams.items():
-        for term in set(_strip_stopwords(list(stream))):
-            terms.setdefault(term, set()).add(memory_id)
+    streams = dict(onto.streams)
+    moved: dict[str, set[str]] = {}
+
+    def ids_of(term: str) -> set[str]:
+        return moved.setdefault(term, set(onto.terms.get(term, ())))
+
+    for memory_id, (_sha, words) in newest.items():
+        for term in set(_strip_stopwords(list(streams.pop(memory_id, ())))):
+            ids_of(term).discard(memory_id)
+        if words:
+            streams[memory_id] = _stream(words)
+            for term in set(_strip_stopwords(list(streams[memory_id]))):
+                ids_of(term).add(memory_id)
+    terms = {**onto.terms, **{term: frozenset(ids) for term, ids in moved.items()}}
     return Wordings(
-        rows=newest,
+        rows={**onto.rows, **newest},
         streams=streams,
-        terms={term: frozenset(ids) for term, ids in terms.items()},
+        terms={term: ids for term, ids in terms.items() if ids},
     )
 
 
 # One store's fold, kept while neither the newest row of the kind nor the
-# newest erase (which can take a row's words away) has moved. Exact.
+# newest erase (which can take a row's words away) has moved. New rows are
+# folded onto it, an erase starts it over. Exact.
 _LOCK = threading.Lock()
 _HELD: dict[str, tuple[tuple[int, int], Wordings]] = {}
 _HELD_STORES = 8
@@ -181,7 +192,10 @@ def wordings(store: Store) -> Wordings:
         held = _HELD.get(key)
     if held is not None and held[0] == mark:
         return held[1]
-    folded = _fold(store.events_of_kinds((KIND,), since=_EPOCH))
+    onto, after = Wordings(), 0
+    if held is not None and held[0][1] == mark[1] and held[0][0] < mark[0]:
+        onto, after = held[1], held[0][0]
+    folded = _fold(store.events_of_kinds((KIND,), since=_EPOCH, after=after), onto)
     with _LOCK:
         while len(_HELD) >= _HELD_STORES and key not in _HELD:
             _HELD.pop(next(iter(_HELD)))

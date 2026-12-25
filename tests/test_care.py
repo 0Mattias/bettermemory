@@ -10,6 +10,9 @@ What is pinned here:
   text that grew, a credential, or a memory changed meanwhile is left out,
   named, and comes up again;
 * a rule of the user's is never changed, and nothing is ever removed;
+* a mark is set only on what the page showed, never both ways between two
+  memories, and a corrected memory keeps its place in the order;
+* a change and its row are one write;
 * `undo` puts back the text, the links and the words, and leaves alone what
   somebody changed since;
 * a hunch and a memory that waits for the user after outside content are not
@@ -44,6 +47,7 @@ from .test_rule_check import World
 OLD = "The release script reads the version from setup.cfg, one line."
 NEW = "The release script now reads the version from pyproject.toml, one line."
 PLAIN = "Backups of the ledger leave the box at 02:30 and stay for 35 days."
+SHORT = "Backups of the ledger stay for 35 days."
 ASKED = "how far back can i restore the accounts"
 
 
@@ -332,7 +336,7 @@ def test_an_answer_that_is_refused_changes_nothing(
         {"id": other.id, "words": ["y"]},
         {"id": "nobody", "words": []},
     )
-    assert len(done.refused) == 2 and why in done.refused[0]
+    assert len(done.refused) == 2 and why in done.refused[1]
     assert world.store.load_one(memory.id) == memory
     # The good answer went in, the refused one's memory comes up again.
     assert _ids(_given(world)) == [memory.id]
@@ -378,6 +382,241 @@ def test_a_rule_is_never_changed(world: World) -> None:
     assert [item["id"] for item in done.look] == [rule.id, rule.id]
 
 
+def test_a_merge_of_two_long_branches_is_looked_at_once(world: World) -> None:
+    memory = _write(world, OLD)
+    world.resolve(world.worktree)
+    page = _given(world)
+    if "checkout" not in page["memories"][0]:
+        pytest.skip("this checkout has no witness here")
+    _git(world, "commit", "-q", "--allow-empty", "-m", "start")
+    _apply(world, page, {"id": memory.id, "words": ["x"]})
+    assert _page(world) is None
+    _git(world, "branch", "side")
+    for n in range(13):
+        for branch in ("side", "-"):
+            _git(world, "checkout", "-q", branch)
+            (world.worktree / f"{branch}{n}.txt").write_text("release version\n")
+            _git(world, "add", "-A")
+            _git(world, "commit", "-qm", f"release version {branch} {n}")
+    _git(world, "merge", "-q", "--no-ff", "--no-edit", "side")
+    subjects: list[str] = []
+    while (page := _page(world)) is not None:
+        assert len(subjects) < 20
+        subjects += [commit["subject"] for commit in page["commits"]]
+        _apply(world, page)
+    # The merge stands for the whole branch, and nothing comes up twice.
+    assert len(subjects) == len(set(subjects)) == 14
+    assert "Merge branch" in subjects[-1]
+
+
+def test_commits_nobody_needs_to_see_make_no_page(world: World) -> None:
+    memory = _write(world, OLD)
+    world.resolve(world.worktree)
+    page = _given(world)
+    if "checkout" not in page["memories"][0]:
+        pytest.skip("this checkout has no witness here")
+    _git(world, "commit", "-q", "--allow-empty", "-m", "start")
+    _apply(world, page, {"id": memory.id, "words": ["x"]})
+    assert _page(world) is None
+    for n in range(12):
+        (world.worktree / "zebra.txt").write_text(f"{n}\n")
+        _git(world, "add", "-A")
+        _git(world, "commit", "-qm", f"zebra {n}")
+    assert _page(world) is None
+    seen = list(world.store.events_of_kinds((care.SEEN_KIND,), since=care._EPOCH))
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=world.worktree, capture_output=True, text=True
+    )
+    assert seen[-1]["head"] == head.stdout.strip()
+
+
+def test_a_rewritten_history_is_followed_by_date(world: World) -> None:
+    memory = _write(world, OLD)
+    world.resolve(world.worktree)
+    page = _given(world)
+    if "checkout" not in page["memories"][0]:
+        pytest.skip("this checkout has no witness here")
+    _apply(world, page, {"id": memory.id, "words": ["x"]})
+    project = Membership(world.store, location.process_machine().id).home(memory.id)
+    assert project is not None
+    world.store.record_event(
+        care.SEEN_KIND, project=project.project, head="0" * 39 + "1", run=""
+    )
+    (world.worktree / "release.sh").write_text("version from pyproject.toml\n")
+    _git(world, "add", "-A")
+    _git(world, "commit", "-qm", "release script reads pyproject.toml")
+    subjects = [c["subject"] for c in _given(world)["commits"]]
+    assert subjects[-1] == "release script reads pyproject.toml"
+
+
+def test_a_rule_keeps_its_links_and_stays_replaced(world: World) -> None:
+    fact = _write(world, OLD, hours=3)
+    rule = _write(world, "Never deploy on Fridays.", hours=2, category=Category.AMBIENT)
+    rule = _replace(world, rule, fact)
+    newer = _replace(world, _write(world, "Deploying on Fridays is fine now."), rule)
+    page = _given(world)
+    entries = {entry["id"]: entry for entry in page["memories"]}
+    assert entries[newer.id]["replaces"] == [rule.id]
+    done = _apply(
+        world,
+        page,
+        {"id": fact.id, "words": ["a"]},
+        {"id": rule.id, "words": ["b"], "not_replaced": [fact.id]},
+        {"id": newer.id, "words": ["c"], "not_replaced": [rule.id]},
+    )
+    assert (done.changes, done.refused) == ([], [])
+    assert _links(world, rule.id) == {fact.id}
+    assert _links(world, newer.id) == {rule.id}
+    assert [item["id"] for item in done.look] == [rule.id, rule.id]
+
+
+def test_only_what_the_page_showed_is_replaced(world: World) -> None:
+    old, new = _write(world, OLD, hours=1), _write(world, NEW)
+    page = _given(world)
+    soon = datetime.now(timezone.utc) + timedelta(seconds=5)
+    other = "The release script prints the version, then the checksum.\n"
+    world.store.put_memory(old.model_copy(update={"body": other, "updated": soon}))
+    done = _apply(world, page, {"id": new.id, "words": ["c"], "replaces": [old.id]})
+    assert any(f"{old.id} changed since" in line for line in done.refused)
+    world.store.tombstone(old.id, reason="gone")
+    done = _apply(world, page, {"id": new.id, "words": ["c"], "replaces": [old.id]})
+    assert any(f"{old.id} was removed" in line for line in done.refused)
+    assert _links(world, new.id) == set()
+
+
+def test_a_corrected_memory_keeps_its_place(world: World) -> None:
+    old, new = _write(world, OLD, hours=2), _write(world, NEW, hours=1)
+    page = _given(world, limit=1)
+    text = "The release script reads the version from setup.cfg, two lines."
+    _apply(world, page, {"id": old.id, "words": ["a"], "text": text})
+    # The later one still sees it as earlier, though its text is newer.
+    page = _given(world)
+    (entry,) = page["memories"]
+    assert entry["id"] == new.id
+    assert [m["id"] for m in entry["older"]] == [old.id]
+    assert entry["older"][0]["written"] < entry["written"]
+    done = _apply(world, page, {"id": new.id, "words": ["b"], "replaces": [old.id]})
+    assert not done.refused and _links(world, new.id) == {old.id}
+
+
+def test_two_memories_never_replace_each_other(world: World) -> None:
+    old, new = _write(world, OLD, hours=2), _write(world, NEW, hours=1)
+    page = _given(world)
+    # Somebody marks the earlier one as the one that holds, by way of a third.
+    third = _replace(world, _write(world, PLAIN, hours=3), new)
+    _replace(world, old, third)
+    done = _apply(
+        world,
+        page,
+        {"id": old.id, "words": ["a"]},
+        {"id": new.id, "words": ["b"], "replaces": [old.id]},
+    )
+    assert any("replaces it already" in line for line in done.refused)
+    assert _links(world, new.id) == set()
+
+
+def test_a_change_without_its_row_is_no_change(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    memory = _write(world, PLAIN)
+    page = _given(world)
+    record = Rows.record
+
+    def failing(self: Rows, kind: str, **fields: Any) -> None:
+        if kind == care.CHANGE_KIND:
+            raise OSError("the disk is full")
+        record(self, kind, **fields)
+
+    monkeypatch.setattr(Rows, "record", failing)
+    answer = {"id": memory.id, "words": ["x"], "text": SHORT}
+    with pytest.raises(OSError):
+        _apply(world, page, answer)
+    assert world.store.load_one(memory.id) == memory
+    monkeypatch.undo()
+    assert len(_apply(world, page, answer).changes) == 1
+
+
+def test_a_text_that_keeps_little_goes_to_the_user(world: World) -> None:
+    memory = _write(world, PLAIN)
+    done = _apply(world, _given(world), {"id": memory.id, "words": ["x"], "text": "."})
+    assert done.changes == [] and [i["id"] for i in done.look] == [memory.id]
+    assert world.store.load_one(memory.id).body == memory.body
+    assert care._kept("服务器在柏林", "服务器在巴黎") > care._KEPT
+
+
+async def test_a_mark_the_page_left_out_stays(world: World) -> None:
+    planted = _write(world, OLD, hours=1)
+    world.store.record_event(
+        outside_input.LABEL_KIND, id=planted.id, tools=["WebFetch"], owner_lines=[]
+    )
+    new = _replace(world, _write(world, NEW), planted)
+    page = _given(world)
+    answer = {"id": new.id, "words": ["x"], "not_replaced": [planted.id]}
+    assert "didn't give" in _apply(world, page, answer).refused[0]
+    assert _links(world, new.id) == {planted.id}
+
+
+@pytest.mark.parametrize("look", [5, "x", {"id": "y"}])
+def test_a_look_that_is_no_list_is_refused_first(world: World, look: Any) -> None:
+    memory = _write(world, PLAIN)
+    page = _given(world)
+    with pytest.raises(ValueError, match="look"):
+        _apply(world, page, {"id": memory.id, "words": ["x"]}, look=look)
+    assert _ids(_given(world)) == [memory.id]
+    done = _apply(
+        world, page, {"id": memory.id, "words": ["x"]}, look=[{"id": ["a"]}, 3]
+    )
+    assert (done.words, done.look) == (1, [])
+
+
+def test_a_refused_memory_goes_last_and_then_to_the_user(world: World) -> None:
+    first, second = _write(world, PLAIN, hours=1), _write(world, NEW)
+    wrong = {"id": first.id, "words": "no list"}
+    page = _given(world, limit=1)
+    _apply(world, page, wrong)
+    page = _given(world, limit=1)
+    assert _ids(page) == [second.id]
+    _apply(world, page, {"id": second.id, "words": ["x"]})
+    done = _apply(world, _given(world), wrong)
+    assert done.look == []
+    done = _apply(world, _given(world))
+    assert "no answer came" in done.refused[0]
+    assert [item["id"] for item in done.look] == [first.id]
+    assert _page(world) is None
+    # Another text is another question.
+    changed = world.store.load_one(first.id).model_copy(update={"body": "Else.\n"})
+    world.store.update(changed)
+    assert _ids(_given(world)) == [first.id]
+
+
+def test_the_words_are_read_once_for_a_page(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    memories = [_write(world, f"{PLAIN} Box {n}.", hours=n) for n in range(4)]
+    page = _given(world)
+    calls: list[int] = []
+    fold = other_words.wordings
+    monkeypatch.setattr(
+        other_words, "wordings", lambda store: (calls.append(1), fold(store))[1]
+    )
+    done = _apply(world, page, *({"id": m.id, "words": ["x"]} for m in memories))
+    assert done.words == 4 and len(calls) == 1
+
+
+def test_new_words_are_folded_onto_the_old(world: World) -> None:
+    first, second = _write(world, PLAIN), _write(world, NEW)
+    rows = Rows(world)
+    other_words.keep(rows, first, ["how long do copies live"], run="a")
+    other_words.wordings(world.store)
+    other_words.keep(rows, second, ["copies of the number"], run="a")
+    other_words.keep(rows, first, ["restore accounts"], run="b")
+    onto = other_words.wordings(world.store)
+    other_words._clear()
+    assert onto == other_words.wordings(world.store)
+    assert {first.id, second.id} == set(onto.streams)
+    assert onto.candidates(onto.streams[second.id], 5) == [second.id]
+
+
 # ---------------------------------------------------------------------------
 # Undo, and the command
 # ---------------------------------------------------------------------------
@@ -391,7 +630,7 @@ async def test_undo_puts_text_links_and_words_back(world: World) -> None:
         world,
         page,
         {"id": old.id, "words": ["a"]},
-        {"id": plain.id, "words": [ASKED], "text": "The ledger's backups stay."},
+        {"id": plain.id, "words": [ASKED], "text": SHORT},
         {"id": new.id, "words": ["c"], "replaces": [old.id]},
     )
     assert await _found(world, ASKED)
@@ -411,7 +650,7 @@ async def test_undo_puts_text_links_and_words_back(world: World) -> None:
 def test_undo_leaves_alone_what_somebody_changed_since(world: World) -> None:
     memory = _write(world, PLAIN)
     page = _given(world)
-    _apply(world, page, {"id": memory.id, "words": ["x"], "text": "Backups stay."})
+    _apply(world, page, {"id": memory.id, "words": ["x"], "text": SHORT})
     mine = world.store.load_one(memory.id).model_copy(update={"body": "Mine.\n"})
     world.store.update(mine)
     assert care.undo(world.store, Rows(world), page["page"]) == ([], [memory.id])
@@ -430,7 +669,7 @@ def test_the_command_from_page_to_undo(
     assert page["how"] == care.HOW and _ids(page) == [memory.id]
     reply = {
         "page": page["page"],
-        "answers": [{"id": memory.id, "words": ["x"], "text": "Backups stay."}],
+        "answers": [{"id": memory.id, "words": ["x"], "text": SHORT}],
     }
     # A model may write around its answer.
     said = f"Here it is:\n```json\n{json.dumps(reply)}\n```\n"
@@ -438,7 +677,7 @@ def test_the_command_from_page_to_undo(
     care_cmd._apply("-", json_out=False)
     out = capsys.readouterr().out
     assert "1 memories got other words, 1 changed" in out
-    assert f"was: {PLAIN}" in out and "now: Backups stay." in out
+    assert f"was: {PLAIN}" in out and f"now: {SHORT}" in out
 
     care_cmd._log(None, json_out=True)
     (entry,) = json.loads(capsys.readouterr().out)
@@ -462,3 +701,63 @@ def test_next_exits_3_when_nothing_waits(
     with pytest.raises(SystemExit) as done:
         care_cmd._next(limit=5)
     assert done.value.code == 3
+
+
+def test_undo_gives_back_what_was_checked(world: World) -> None:
+    memory = _write(world, PLAIN)
+    world.store.mark_verified(memory.id, verified_paths=["ops/backup.sh"])
+    before = world.store.load_one(memory.id)
+    page = _given(world)
+    _apply(world, page, {"id": memory.id, "words": ["x"], "text": SHORT})
+    assert world.store.load_one(memory.id).last_verified_at is None
+    assert care.undo(world.store, Rows(world), page["page"]) == ([memory.id], [])
+    after = world.store.load_one(memory.id)
+    assert after == before.model_copy(update={"updated": after.updated})
+    # Undoing is an answer too: the same isn't asked again.
+    assert _page(world) is None
+
+
+@pytest.mark.parametrize("what", ["verified", "rule"])
+def test_undo_leaves_a_text_the_user_stood_behind(world: World, what: str) -> None:
+    memory = _write(world, PLAIN)
+    page = _given(world)
+    _apply(world, page, {"id": memory.id, "words": ["x"], "text": SHORT})
+    if what == "verified":
+        world.store.mark_verified(memory.id)
+    else:
+        held = world.store.load_one(memory.id)
+        world.store.update(held.model_copy(update={"category": Category.AMBIENT}))
+    assert care.undo(world.store, Rows(world), page["page"]) == ([], [memory.id])
+    assert world.store.load_one(memory.id).body.strip() == SHORT
+
+
+def test_undo_leaves_a_text_nobody_read_waiting(world: World) -> None:
+    memory = _write(world, PLAIN)
+    page = _given(world)
+    _apply(world, page, {"id": memory.id, "words": ["x"]})
+    mine = world.store.load_one(memory.id).model_copy(update={"body": "Mine.\n"})
+    world.store.update(mine)
+    care.undo(world.store, Rows(world), page["page"])
+    assert _ids(_given(world)) == [memory.id]
+
+
+def test_two_runs_on_one_memory_are_undone_newest_first(world: World) -> None:
+    memory = _write(world, PLAIN)
+    page = _given(world)
+    _apply(world, page, {"id": memory.id, "words": ["x"], "text": SHORT})
+    later = _write(world, "Backups of the ledger stay for 40 days now.", hours=-0.5)
+    again = _given(world)
+    text = "Backups of the ledger stay for 40 days."
+    done = _apply(
+        world,
+        again,
+        {"id": later.id, "words": ["y"]},
+        {"id": memory.id, "text": text, "seen": later.id},
+    )
+    assert len(done.changes) == 1
+    runs = [page["page"], again["page"]]
+    rows = Rows(world)
+    assert care.undo(world.store, rows, runs[0]) == ([], [memory.id])
+    assert care.undo(world.store, rows, runs[1]) == ([memory.id], [])
+    assert care.undo(world.store, rows, runs[0]) == ([memory.id], [])
+    assert world.store.load_one(memory.id).body == memory.body

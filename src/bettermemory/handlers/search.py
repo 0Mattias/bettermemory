@@ -303,7 +303,7 @@ def _with_other_words(
     size: int,
 ) -> list[Any]:
     """`memories` with the words each carries, and behind them the records
-    only those words match, at most `size` in all. The ranking filters
+    only those words match, at most `size` more. The ranking filters
     them by the request as it does every candidate (`search.search`)."""
     tokens = _strip_stopwords(_expand_kebab(tokenize(query)))
     have = {memory.id for memory in memories}

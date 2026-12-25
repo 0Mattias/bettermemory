@@ -522,6 +522,10 @@ def _conversational_rerank(
 TOKEN_CACHE_ENTRIES = 5000
 
 _TOKEN_CACHE: OrderedDict[tuple[str, tuple[str, ...]], _MemoryTokens] = OrderedDict()
+# The same for a candidate with other words, which are a third input.
+_WORDED_CACHE: OrderedDict[tuple[str, tuple[str, ...], str], _MemoryTokens] = (
+    OrderedDict()
+)
 _TOKEN_CACHE_LOCK = threading.Lock()
 
 
@@ -530,6 +534,7 @@ def clear_token_cache() -> None:
     any body and scopes tokenises them again."""
     with _TOKEN_CACHE_LOCK:
         _TOKEN_CACHE.clear()
+        _WORDED_CACHE.clear()
 
 
 _caches.register(clear_token_cache)
@@ -569,16 +574,28 @@ def _memory_tokens(memory: Memory) -> _MemoryTokens:
 def _with_other_words(memory: Memory) -> _MemoryTokens:
     """The streams of a candidate a pool gave other words
     (`other_words`): its body's, then the words', as if the body ended with
-    them. Built from the body's own entry, which stays as it is."""
+    them. Built from the body's own entry, which stays as it is, and kept
+    beside it."""
+    key = (memory.body, tuple(memory.scopes), memory.other_words)
+    with _TOKEN_CACHE_LOCK:
+        cached = _WORDED_CACHE.get(key)
+        if cached is not None:
+            _WORDED_CACHE.move_to_end(key)
+            return cached
     own = _memory_tokens(memory.with_other_words(""))
     words = memory.other_words.split(" ")
     body = [*own.body, *words]
-    return _MemoryTokens(
+    tokens = _MemoryTokens(
         body=body,
         content=[*own.content, *_strip_stopwords(words)],
         scope_set=own.scope_set,
         body_tf=term_counts(body),
     )
+    with _TOKEN_CACHE_LOCK:
+        _WORDED_CACHE[key] = tokens
+        while len(_WORDED_CACHE) > TOKEN_CACHE_ENTRIES:
+            _WORDED_CACHE.popitem(last=False)
+    return tokens
 
 
 def seed_memory_tokens(memory: Memory, index_text: str) -> None:

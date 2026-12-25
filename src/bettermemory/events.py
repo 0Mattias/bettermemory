@@ -322,14 +322,17 @@ def _kept(*names: str, **inside: tuple[str, ...]) -> KeptFields:
 #:   `bettermemory care` handed out (ids and commits, no text), what it
 #:   changed and the commit it last held a project's memories against (`care`): a
 #:   change's ``id``, ``run`` and ``action``, the ``before`` its undo puts
-#:   back, the sha256 of what it left (``after_hash``) and its ``note``.
+#:   back, the sha256 of what it left (``after_hash``), its ``note``, the
+#:   memory's date after it (``left``) and the one it counts by (``written``).
 #: - ``other_words``, the wordings a search ranks a memory by beside its
 #:   body (`other_words`): its ``id``, the ``body_hash`` they were
 #:   written for, the ``words`` and the ``run`` that brought them.
 STATE_FIELDS: Mapping[str, KeptFields] = MappingProxyType(
     {
-        "care_change": _kept("action", "after_hash", "before", "id", "note", "run"),
-        "care_page": _kept("asked", "issued", "looked", "run", "shown"),
+        "care_change": _kept(
+            "action", "after_hash", "before", "id", "left", "note", "run", "written"
+        ),
+        "care_page": _kept("asked", "issued", "looked", "marked", "run", "shown"),
         "care_seen": _kept("head", "project", "run"),
         "episode_handoff": _kept(),
         "episode_write": _kept(),
