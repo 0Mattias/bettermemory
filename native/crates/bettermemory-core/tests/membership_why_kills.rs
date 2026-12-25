@@ -514,7 +514,7 @@ fn a_home_put_kept_without_a_mapping_raises() {
     let mut m = over(homes, imports(), &[("home_put", r#"{"checkout": "K1"}"#)]);
     let w = why(&mut m, "R2");
     assert_eq!(seqs(&w), vec![1]);
-    assert!(text(&w).starts_with("R2: global (written outside"));
+    assert!(text(&w).starts_with("R2: every project (it belongs to none)"));
 }
 
 #[test]

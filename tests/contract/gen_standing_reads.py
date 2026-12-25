@@ -257,9 +257,10 @@ def rec(
     mac: str | None = "m",
     body: str | None = "b",
     rp: str | None = None,
+    scopes: Sequence[str] = ("global",),
 ) -> list[Any]:
     """A standing row whose answer was given for `body` (None: no sha)."""
-    return [rid, cat, upd, ["global"], rp, mac, p, body]
+    return [rid, cat, upd, list(scopes), rp, mac, p, body]
 
 
 BODIES = {A: "b", B: "b", C_: "b", D: "b", E_: "b"}
@@ -410,6 +411,45 @@ CASES = [
         [rec(A, 1.0)],
         bodies=BODIES,
         links={A: [[S, B, "1"], [X, C_, "2"]]},
+    ),
+    # guarded_ids and makes_standing of a record written outside any project:
+    # history only where one that holds in every project replaced it. A
+    # project's record did not, nor one whose scopes name projects, nor one
+    # behind either; a cycle ends; a project's own is history as before.
+    *(
+        K(
+            [["guarded", [A, A, D]], ["makes", A, None, 1.0, True]],
+            [rec(A, 1.0, rp=home), rec(D, 0.1, rp="global"), *others],
+            bodies=BODIES,
+            links=links,
+        )
+        for home, others, links in (
+            ("global", [rec(B, 1.0, rp="p")], {A: [[S, B, "1"]]}),
+            ("global", [rec(B, 1.0, rp="global")], {A: [[S, B, "1"]]}),
+            (
+                "global",
+                [rec(B, 1.0, rp="global", scopes=("tools", "projects:p"))],
+                {A: [[S, B, "1"]]},
+            ),
+            (
+                "global",
+                [rec(B, 1.0, rp="p"), rec(C_, 1.0, rp="global")],
+                {A: [[S, B, "1"]], B: [[S, C_, "2"]]},
+            ),
+            (
+                "global",
+                [rec(B, 1.0, rp="p"), rec(C_, 0.1, rp="global")],
+                {A: [[S, B, "3"], [S, C_, "2"]], C_: [[S, A, "1"]]},
+            ),
+            ("p", [rec(B, 1.0, rp="p")], {A: [[S, B, "1"]]}),
+        )
+    ),
+    K(
+        [["guarded", [A]], ["makes", A, None, 1.0, False]],
+        [rec(A, 1.0, rp="global"), rec(B, 1.0, rp="p")],
+        bodies=BODIES,
+        links={A: [[S, B, "1"]]},
+        returned=[A],
     ),
     # held_ids: the review off, no marks, marks of records not standing.
     K(

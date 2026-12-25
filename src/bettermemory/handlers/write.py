@@ -79,6 +79,7 @@ from ..store import (
 from ..store_schema import absent_text
 from ..supersession import SupersessionMatch, SupersessionReport
 from . import _guard
+from . import everywhere as _everywhere
 from . import write_settle as _settle
 from ._shared import (
     Context,
@@ -112,7 +113,7 @@ from .write_gates import (
     _find_user_claims as _find_user_claims,
     apply_write_gates as apply_write_gates,
 )
-from .write_matches import Matches, in_force_among
+from .write_matches import Matches, in_force_in_any
 
 if TYPE_CHECKING:
     from .._handlers import ToolHandlers
@@ -148,14 +149,17 @@ HUNCH_REPLACES_NOTHING = (
 DESC_MEMORY_WRITE = (
     "Store a durable memory. `scopes`: narrow tags (projects:<name>, "
     "tools), never general; key:<name> for a value that changes: the next "
-    "write replaces it. `category`: fact, user-inference "
+    "write replaces it. everywhere=True, with review.said, only when the "
+    'user means all their work ("always", "in any repo", a habit) and the text '
+    "names nothing of this repo; if unclear, save it here and say it holds here "
+    "only, or ask. `category`: fact, user-inference "
     "(about the user) or ambient (context, never cited). `source`: "
     "explicit-statement for the user's own words, user-correction for their "
-    "fix, else inferred (the default). Refuses control tokens (content, "
-    "claims); each refusal names its fix. `claims`: path or "
-    "path.py::symbol, watched for drift. `supersedes`: ids this replaces. Send "
-    "review={unsafe, secret, standing} with every write, each 0 to "
-    "1; a rule for later sessions has a high standing."
+    "fix, else inferred. Refuses control tokens (content, "
+    "claims); a refusal names its fix. `claims`: path or "
+    "path.py::symbol, watched for drift. `supersedes`: ids this replaces. "
+    "Send review={unsafe, secret, standing}, each 0 to 1; a rule for "
+    "later work has a high standing."
 )
 
 
@@ -620,6 +624,7 @@ async def memory_write(
     claims: list[str] | None = None,
     supersedes: list[str] | None = None,
     review: dict[str, Any] | None = None,
+    everywhere: bool = False,
     ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Validate the payload, run the gate chain and decide the write on its
@@ -629,9 +634,15 @@ async def memory_write(
 
     A write is decided on the memories as they stand when it commits: one
     that another call overtook is decided again, so a body eight callers
-    send at once is stored once and a slot has one holder."""
+    send at once is stored once and a slot has one holder.
+
+    With `everywhere` the memory is homed outside any project from the
+    start (`handlers.everywhere`), wherever the caller stands."""
     state = deps.sessions.for_request(ctx)
     _advance_turn(state, deps.recorder)
+    if everywhere:
+        _everywhere.check_widened(scopes, claims=bool(claims))
+        _everywhere.check_scored_rule(content, category, source, review)
     deciding = _Deciding()
     reply = _settle.decided(
         deps,
@@ -653,6 +664,7 @@ async def memory_write(
             claims=claims,
             supersedes=supersedes,
             review=review,
+            everywhere=everywhere,
         ),
     )
     if reply is None:
@@ -705,6 +717,7 @@ def _decide_write(
     claims: list[str] | None,
     supersedes: list[str] | None,
     review: dict[str, Any] | None,
+    everywhere: bool,
 ) -> dict[str, Any]:
     """One decision over the memories as they stand, and its commit.
     Raises `write_settle.Overtaken`, nothing written, when another call
@@ -746,7 +759,12 @@ def _decide_write(
     if deciding.caller is not None:
         payload["caller"] = deciding.caller
     _refuse_unseen_change(deps, payload, review)
+    if everywhere:
+        payload["everywhere"] = True
     holder: Memory | None = None
+    # What the write leaves as it is: the project's own slot of its key, and
+    # the project's exception to the holder.
+    apart: list[str] = []
     if _lifetimes.key_of(payload["scopes"]) is not None:
         holder = _settle.slot_holder(
             deps.store,
@@ -754,8 +772,16 @@ def _decide_write(
             _payload_caller(deps, payload),
             category=payload["category"],
             origin=payload.get("origin"),
+            everywhere=everywhere,
+            rule=_everywhere.scored_a_rule(payload["category"], review),
         )
-
+        apart = _settle.apart_from(
+            deps.store,
+            holder.id if holder is not None and captured is None else None,
+            payload["scopes"],
+            _payload_caller(deps, payload),
+            everywhere=everywhere,
+        )
         # The write goes into the slot, so a link from it to its holder is
         # one from a memory to itself. A capture writes beside the holder.
         # Named there, the holder is replaced whole even as a rule that says
@@ -770,6 +796,9 @@ def _decide_write(
                 for link in payload.get("links") or []
                 if link["target_id"] != holder.id
             ]
+            _settle.check_no_circle(
+                deps.store, holder.id, [i["target_id"] for i in payload["links"]]
+            )
 
     compared: dict[str, str] = {}
 
@@ -786,6 +815,7 @@ def _decide_write(
                 *_told_apart(review, payload["content"], compared),
             ],
             may_replace=payload["category"] != Category.HUNCH,
+            everywhere=everywhere,
         )
         # A hunch is refused by no rule, so the gate keeps the rule's hit.
         if payload["category"] == Category.HUNCH:
@@ -804,6 +834,12 @@ def _decide_write(
         alike=alike,
         standing=_standing_score(review),
         matches=Matches(deps.store, lambda: _payload_caller(deps, payload)),
+        everywhere=everywhere,
+        here=lambda: _everywhere.names_here(
+            payload["content"],
+            _payload_caller(deps, payload),
+            getattr(payload.get("origin"), "repo", None),
+        ),
     )
     decision = apply_write_gates(deps, gc)
     if decision is not None:
@@ -852,6 +888,7 @@ def _decide_write(
         review=review,
         tau=tau,
         holder=holder,
+        apart=apart,
     )
     if captured is not None:
         _capture_refusal_hint(response)
@@ -1007,8 +1044,12 @@ def _standing_guard(
     *,
     write_standing: bool,
     quoted: Collection[str] = (),
+    widens: bool = False,
 ) -> tuple[list[str], list[str], _guard.Words | None]:
-    """Take the review's answers and ids; return the standing ids, those replaced, the words."""
+    """Take the review's answers and ids; return the standing ids, those
+    replaced, the words. `widens` is a write that makes a rule for every
+    project from inside one, which rests on the words too when it has them
+    (`everywhere.needs_words` refuses it without)."""
     # The standing records the write could conflict with or replace, of
     # every record it touches, admitted or not (unit RS-F7 part 5: the
     # guard reads every record, since admission decides delivery, not who
@@ -1031,7 +1072,7 @@ def _standing_guard(
     rests = [i for i in potential if write_standing or i in standing_ids]
     words = (
         _guard.read_words(deps, caller, answers.said, name="review.said")
-        if rests and not conflicted
+        if (rests or (widens and answers.said is not None)) and not conflicted
         else None
     )
     return standing_ids, rests, words
@@ -1154,6 +1195,7 @@ def _settled_write(
     review: dict[str, Any] | None,
     tau: _review.Tau,
     holder: Memory | None,
+    apart: Sequence[str] = (),
 ) -> dict[str, Any]:
     """Decide a write that passed the gates: ask for a score it lacks, or
     settle what it bears on (`write_settle.settle`) and refuse, count a
@@ -1166,23 +1208,27 @@ def _settled_write(
     assert answers is not None
     declared_ids = [str(link["target_id"]) for link in payload.get("links") or []]
     caller = deciding.caller = _payload_caller(deps, payload)
-    view = _settle.in_sight(deps.store, caller)
+    views = _settle.views_of(
+        deps.store, caller, everywhere=bool(payload.get("everywhere"))
+    )
     settled = _settle.settle(
         deps,
         payload["content"],
         answers,
         declared_ids=declared_ids,
         holder=holder,
-        view=view,
+        views=views,
         holder_named=deciding.holder_named,
         disabled=frozenset(state.disabled_scopes),
         hunch=payload["category"] == Category.HUNCH,
         keyed=_lifetimes.key_of(payload["scopes"]) is not None,
+        apart=apart,
     )
     answers, related = settled.answers, settled.related
     # A write its own answer makes standing takes nothing out of force
     # without the user's words (rule S, ENG-113).
     write_standing = _standing.is_standing(payload["category"], answers.standing)
+    widens = bool(payload.get("everywhere")) and _everywhere.in_a_project(caller)
     standing_ids, rests, words = _standing_guard(
         deps,
         caller,
@@ -1191,13 +1237,14 @@ def _settled_write(
         declared_ids,
         quoted=settled.quotes,
         write_standing=write_standing,
+        widens=widens,
     )
     # "restates" is the honest answer for a replaced or held memory that
     # said the same, and only one in force makes the write a repeat.
-    restated = in_force_among(
+    restated = in_force_in_any(
         deps.store,
         [i for i in related.ids if answers.relation.get(i) == _review.LABEL_RESTATES],
-        view,
+        views,
     )
     decision = _review.apply_review(
         answers,
@@ -1260,7 +1307,7 @@ def _settled_write(
         deps.store,
         decision.standing,
         settled.quotes,
-        view,
+        views[0],
         body=payload["content"],
     )
     refusal = _review_refusal(
@@ -1278,12 +1325,18 @@ def _settled_write(
         ),
     )
     if refusal is not None:
-        return refusal
+        if holder is None or refusal["status"] != _review.ACTION_STANDING:
+            return refusal
+        return _everywhere.with_hint(
+            refusal, _settle.exception_hint(deps.store, holder, caller)
+        )
+    if widens and words is None:
+        return _everywhere.needs_words(deps, payload["scopes"], review_fields)
 
     # The commit reads the standing answer from the payload.
     if standing is not None:
         payload["standing"] = standing
-    retired = _settle.retired_texts(deps.store, rests if words else (), view)
+    retired = _settle.retired_texts(deps.store, rests if words else (), views[0])
     response = _commit_write(
         deps,
         payload=payload,
@@ -1575,6 +1628,7 @@ def _persist(
     captured: _CaptureWrite | None = payload.pop("capture", None)
     caller: Caller | None = payload.pop("caller", None)
     standing_answer: StandingAnswer | None = payload.pop("standing", None)
+    everywhere = bool(payload.pop("everywhere", False))
     declared_links = list(payload.pop("links", None) or [])
     declared_ids = [str(link["target_id"]) for link in declared_links]
     held = [holder.id] if holder is not None else []
@@ -1644,7 +1698,18 @@ def _persist(
         for target in (decision.links if decision is not None else ())
         if target not in linked
     ]
-    turn = _settle.slot_turn(deps.store, payload["scopes"], caller, holder)
+    turn = _settle.slot_turn(
+        deps.store,
+        payload["scopes"],
+        caller,
+        holder,
+        origin=payload.get("origin"),
+        everywhere=everywhere,
+        rule=_everywhere.rule_after(
+            payload.get("category"),
+            standing_answer.probability if standing_answer is not None else None,
+        ),
+    )
     anew = captured is not None or turn.anew
     if not turn.beside and anew:
         reviewed += [i for i in held if i not in {*declared_ids, *reviewed}]
@@ -1755,6 +1820,12 @@ def _persist(
             return taken
         if caller is None:
             return deps.store.write(**payload, links=links, standing=standing_answer)
+        if everywhere:
+            # As a write outside any project: its home, and no commit of
+            # this one as its witness.
+            return deps.store.write(
+                **payload, links=links, home=_everywhere.HOME, standing=standing_answer
+            )
         written = deps.store.write(
             **payload, links=links, home=caller.home(), standing=standing_answer
         )
@@ -1767,12 +1838,16 @@ def _persist(
         else:
             with deps.store.batch():
                 memory = put()
+                if links:
+                    _everywhere.carry_exceptions(deps.store, memory)
     else:
         # A capture write and its member row commit in one transaction, so
         # a batch interrupted at any point still names every memory it
         # wrote and an undo can find them all.
         with deps.store.batch():
             memory = put()
+            if links:
+                _everywhere.carry_exceptions(deps.store, memory)
             _capture.record_member(
                 deps.store,
                 captured.batch,
@@ -2116,14 +2191,34 @@ def _commit_write(
     )
     if supersession.replaced is not None:
         response["replaced"] = supersession.replaced
-    replaced = [str(row["id"]) for row in response.get("supersedes") or ()]
-    elsewhere = _settle.elsewhere_hint(caller.model, memory.id, replaced)
+    standing_answer: StandingAnswer | None = payload.get("standing")
+    _everywhere.reply_fields(
+        deps,
+        caller,
+        memory,
+        response,
+        rule=_everywhere.rule_after(
+            category_enum,
+            standing_answer.probability if standing_answer is not None else None,
+        ),
+        asked=bool(payload.get("everywhere")),
+    )
+    rows = response.get("supersedes") or ()
+    replaced = [str(row["id"]) for row in rows]
+    elsewhere = _settle.elsewhere_hint(
+        caller.model,
+        memory.id,
+        # A row that says where its rule holds on needs no second word.
+        [str(row["id"]) for row in rows if "holds_in" not in row],
+    )
     if holder is not None and memory.id != holder.id and holder.id not in replaced:
         waits = _settle.waits_hint(memory, holder)
         response["hint"] = " ".join(filter(None, [response.get("hint"), waits]))
     if elsewhere:
         response["hint"] = " ".join(filter(None, [response.get("hint"), elsewhere]))
-    standing_answer: StandingAnswer | None = payload.get("standing")
+    if payload.get("everywhere"):
+        hint = _settle.exception_hint(deps.store, memory, caller)
+        response = _everywhere.with_hint(response, hint)
     if (
         standing_answer is not None
         and not _standing.is_standing(category_enum.value, standing_answer.probability)
@@ -2135,7 +2230,7 @@ def _commit_write(
                 [response.get("hint"), _READS_AS_RULE_HINT.format(id=memory.id)],
             )
         )
-    if caller.unread:
+    if caller.unread and not payload.get("everywhere"):
         response["hint"] = " ".join(
             filter(None, [response.get("hint"), _KEPT_APART_HINT.format(id=memory.id)])
         )

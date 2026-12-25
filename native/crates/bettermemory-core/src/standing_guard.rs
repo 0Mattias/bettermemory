@@ -48,7 +48,7 @@ pub trait GuardDeps {
     /// `caller_anchoring(store, config)`'s caller, with its
     /// `resolution.checkout`.
     fn caller(&mut self) -> Result<(Option<PyStr>, Self::Caller), Self::Error>;
-    /// `standing.refusal_rows(store, ids, Admission.of(REVIEW_STRATA, caller))`.
+    /// `standing.refusal_rows(store, ids, Admission.of(SEARCH_AUTO_SCOPE, caller))`.
     fn refusal_rows(&mut self, ids: &[PyStr], caller: &Self::Caller) -> PyValue;
     /// `caller.model.same_repository(checkout)`
     /// ([`crate::membership::Membership::same_repository`]): `checkout`

@@ -177,11 +177,12 @@ def check(
     memory is in `rule_s`, or the write review is off, under which a
     replacing write is not guarded either); (None, held) when `said` reads
     (`read_words`), the row to write once the change commits; else (the
-    refused_standing response, quoting the memories, None). `rule_s`
+    refused_standing response, quoting the memories a search from here
+    would show, a rule of every project among them, None). `rule_s`
     names memories a standing record takes out of force (rule S), guarded
     whether they are standing or not."""
     from ..admission import Admission
-    from ..membership import REVIEW_STRATA
+    from ..membership import SEARCH_AUTO_SCOPE
 
     own = _standing.guarded_anywhere(deps.store, records) if records else []
     extra = [i for i in dict.fromkeys(rule_s or []) if i not in own]
@@ -193,7 +194,7 @@ def check(
     if words is not None:
         return None, Held(door=door, records=tuple(guarded), words=words)
     rows = _standing.refusal_rows(
-        deps.store, guarded, Admission.of(REVIEW_STRATA, caller)
+        deps.store, guarded, Admission.of(SEARCH_AUTO_SCOPE, caller)
     )
     hints = ([_HINT] if own else []) + ([_RULE_S_HINT] if extra else [])
     response: dict[str, Any] = {

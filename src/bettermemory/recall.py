@@ -97,6 +97,7 @@ from typing import Any
 
 from . import identity
 from . import origin as _origin
+from . import standing as _standing
 from .audit import MissReport
 from .brief_select import (
     BRIEF_WORK as BRIEF_WORK,
@@ -897,8 +898,9 @@ def _brief_in_segment(
     What the brief may show is the SESSION_BRIEF surface's admission for
     the caller's `resolution` (design 3.5): its own project's memories
     (the home on the caller's chain), and from ENG-408 the rules written
-    outside any project (`rules.RuleView`); nothing for a caller
-    outside any project. A caller whose resolution raised (None), read nothing
+    outside any project (`rules.RuleView`). A caller outside any project is
+    shown those rules alone, and with none nothing is shown or recorded. A
+    caller whose resolution raised (None), read nothing
     (INDETERMINATE) or is deferred (DEFERRED) is shown nothing and its
     row says so (``membership: "admitted nothing: <outcome>"``, no ids);
     the origin columns never stand in. A brief whose candidates the
@@ -979,8 +981,6 @@ def _brief_in_segment(
         return HookResult(
             stdout="", surface="session_brief", rule=RULE, event_id=event_id
         )
-    if not admission.in_project:
-        return empty
     probe = (
         owner_words(Path(transcript_path).expanduser(), chars=BRIEF_PROBE_CHARS)
         if transcript_path
@@ -991,6 +991,8 @@ def _brief_in_segment(
     if rules_only:
         selection = replace(selection, work=[])
     if not selection.standing and not selection.work:
+        if not admission.in_project:
+            return empty
         _note_brief_suppressed(store, key[1], resolution, selection)
         return empty
     return _print_brief(
@@ -1729,9 +1731,24 @@ def prompt_recall(
     model = turn.admission.model
     if model is None or turn.resolution is None:
         return empty
+    # This surface shows no rule of every project, which a session opens
+    # with, so a memory that one replaced is held here and not left to it.
+    replaced: list[dict[str, str]] = []
+    if turn.surface == PROMPT_RECALL:
+        gone = _standing.replaced_for_all(
+            turn.store, [hit.id for hit in report.top_hits]
+        )
+        replaced = [
+            {"id": hit.id, "reason": "superseded"}
+            for hit in report.top_hits
+            if hit.id in gone
+        ]
+        left = tuple(hit for hit in report.top_hits if hit.id not in gone)
+        report = replace(report, top_hits=left)
     chosen, suppressed, rc3_candidates = _choose_hits(
         turn, report, view, model, turn.resolution, own_since=own_since, recent=recent
     )
+    suppressed = [*replaced, *suppressed]
     if not chosen:
         return recorded_hold("every_hit_held", suppressed)
     # A chosen id the segment has shown is one another session changed since.

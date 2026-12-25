@@ -49,6 +49,7 @@ if TYPE_CHECKING:
     from .._response import ResponseBuilder
     from ..config import Config
     from ..store import Store
+    from .everywhere import Named
     from .write_matches import Matches
 
 
@@ -113,6 +114,11 @@ class GateContext:
     # Which removed memories the caller saw, and what replaced one
     # (`write_matches.Matches`). None for a caller that stands nowhere.
     matches: Matches | None = None
+    # Whether the write is to hold in every project (`handlers.everywhere`).
+    everywhere: bool = False
+    # What of the caller's project the text of such a write names
+    # (`everywhere.names_here`).
+    here: Callable[[], Sequence[Named]] | None = None
     # Whether the duplicate gate's first match states another value: two
     # statements, and no recurrence of one.
     top_disputed: bool = False
@@ -569,17 +575,23 @@ class ScopeMismatchGate(WriteGate):
                 for scope, root in project_roots.items()
                 if scope not in unknown
             }
-        if not mismatch.has_mismatch:
+        # A write for every project is not to name the one it is made in,
+        # whose name and paths no scope need tell.
+        here = gc.here() if gc.everywhere and gc.here is not None else ()
+        matches: list[Any] = [*here, *mismatch.matches]
+        if not matches:
             return Continue()
         if gc.acknowledge_scope_mismatch:
-            gc.scope_mismatch_hits = list(mismatch.matches)
+            gc.scope_mismatch_hits = matches
             return Continue()
         return Reject(
             response={
                 "status": "scope_mismatch",
-                "matches": [m.to_dict() for m in mismatch.matches],
+                "matches": [m.to_dict() for m in matches],
                 "suggested_scopes": list(mismatch.suggested_scopes),
-                "hint": (
+                "hint": EVERYWHERE_NAMES_HINT
+                if gc.everywhere
+                else (
                     "The body cites paths or project names that suggest "
                     "this memory belongs to a different scope. Either "
                     "add one of `suggested_scopes` to the declared "
@@ -594,11 +606,32 @@ class ScopeMismatchGate(WriteGate):
                 "scopes": gc.payload["scopes"],
                 "forced": False,
                 "suggested_scopes": list(mismatch.suggested_scopes),
-                "mismatch_kinds": [m.kind for m in mismatch.matches],
+                "mismatch_kinds": [m.kind for m in matches],
             },
         )
 
 
+#: The reply to a write for every project whose text names one, or a path in
+#: it: the scopes it would otherwise suggest are the ones `everywhere` does
+#: not go with.
+EVERYWHERE_NAMES_HINT = (
+    "Not written. The text names a project or a path in it, and "
+    "everywhere=True is for what holds in every one: say it without that, or "
+    "leave `everywhere` out and save it in the project it is about. Pass "
+    "acknowledge_scope_mismatch=True if it holds everywhere all the same."
+)
+#: The reply to a write for every project that repeats what the caller's
+#: project keeps to itself.
+WIDEN_HINT = (
+    "Not written. The first memory under `matches` says this already, in this "
+    "project only. To have it hold in every project: {call}."
+)
+#: The same for a rule every project but the caller's holds already.
+EXCEPTED_HINT = (
+    "Not written. The first memory under `matches` says this already and holds "
+    "in every project but this one, which keeps {id} in its place. To have it "
+    'hold here too: memory_remove(id="{id}", said=<the user\'s words>).'
+)
 #: The reply to the first write of a key whose value is stored without it.
 KEY_HINT = (
     "Not written. The first memory under `matches` says this already without "
@@ -647,6 +680,34 @@ def _kind_hint(deps: GateDeps, gc: GateContext, top: str, alike: Alike) -> str |
     return None
 
 
+def _duplicate_hint(
+    deps: GateDeps, gc: GateContext, top: str, alike: Alike, *, keyed: bool
+) -> str:
+    """What a duplicate's reply says of its first match, `top`: the call
+    that does what the write asked for on the memory that is there."""
+    if gc.top_disputed:
+        return ANOTHER_VALUE_HINT
+    if gc.top_rearranged:
+        return REARRANGED_HINT
+    kind = _kind_hint(deps, gc, top, alike)
+    # A guess is made a claim before it can hold in every project.
+    if kind is not None and top in alike.hunches:
+        return kind
+    if top in alike.widens:
+        return WIDEN_HINT.format(call=alike.widens[top])
+    if top in alike.excepted:
+        return EXCEPTED_HINT.format(id=alike.excepted[top])
+    if kind is not None:
+        return kind
+    if keyed:
+        return KEY_HINT
+    return (
+        "An existing memory has high content overlap with this write. Prefer "
+        "memory_update on the matched id over creating a parallel entry. Pass "
+        "force=True if the new memory is meaningfully different."
+    )
+
+
 class DedupActiveGate(WriteGate):
     """Content dedup against the active set. High overlap → reject as
     duplicate (the right move is memory_update on the matched id);
@@ -679,10 +740,11 @@ class DedupActiveGate(WriteGate):
         ]
         # The memories that say the same lead the ones that differ, and a
         # write that changes a slot's value is no repeat, whatever else holds
-        # the value.
+        # the value. One that holds everywhere already comes before a
+        # project's.
         high = sorted(
             (h for h in similar if h.relevance == "high" and gc.holder_id is None),
-            key=lambda h: h.id in alike.disputed,
+            key=lambda h: (h.id in alike.disputed, h.id in alike.widens),
         )
         keyed = _lifetimes.key_of(gc.payload["scopes"]) is not None
         if keyed:
@@ -694,31 +756,21 @@ class DedupActiveGate(WriteGate):
                 if h.id in alike.takes_key and h.id not in alike.disputed
             ]
         if high:
-            gc.top_disputed = high[0].id in alike.disputed
+            top = high[0].id
+            gc.top_disputed = top in alike.disputed
             if reads and not gc.top_disputed and not keyed:
                 gc.top_rearranged = any(
                     rearranges(gc.payload["content"], memory)
-                    for memory in deps.store.get_many([high[0].id])
+                    for memory in deps.store.get_many([top])
                 )
             response: dict[str, Any] = {"status": "duplicate"}
             deps.responses.add_similar(response, "matches", high)
+            if gc.everywhere and not gc.top_disputed and top not in alike.widens:
+                response["holds_in"] = "every project"
             return Reject(
                 response={
                     **response,
-                    "hint": (
-                        ANOTHER_VALUE_HINT
-                        if gc.top_disputed
-                        else REARRANGED_HINT
-                        if gc.top_rearranged
-                        else kind
-                        if (kind := _kind_hint(deps, gc, high[0].id, alike)) is not None
-                        else KEY_HINT
-                        if keyed
-                        else "An existing memory has high content overlap with "
-                        "this write. Prefer memory_update on the matched "
-                        "id over creating a parallel entry. Pass force=True "
-                        "if the new memory is meaningfully different."
-                    ),
+                    "hint": _duplicate_hint(deps, gc, top, alike, keyed=keyed),
                 },
                 event_kwargs={
                     "status": "duplicate",

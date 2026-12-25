@@ -15,6 +15,7 @@ from .. import standing as _standing
 from .._response import isoformat, isoformat_optional, verdict_and_reason
 from ..models import utcnow
 from ..verdict import claims_gone_false, memory_verdict
+from . import everywhere as _everywhere
 from ._shared import Context, _advance_turn, caller_anchoring
 from .sight import note_overtaken
 from .write_settle import log_end
@@ -26,10 +27,7 @@ if TYPE_CHECKING:
     from ..verdict import MemoryVerdict
 
 
-DESC_MEMORY_SHOW = (
-    "One memory in full: body, links both ways, verification and drift. A "
-    "staleness_verdict other than fresh: act on what `reason` names first."
-)
+DESC_MEMORY_SHOW = "One memory in full: body, links both ways, verification and drift."
 
 
 @git_read_budget.async_call
@@ -80,7 +78,10 @@ async def memory_show(
         ),
     )
     note_overtaken(deps, [memory.id], read_at)
-    return deps.responses.render_show(shown_state, memory, drift)
+    out = deps.responses.render_show(shown_state, memory, drift)
+    if _everywhere.recorded_everywhere(deps.store, memory.id):
+        out["holds_in"] = _everywhere.EVERY_PROJECT
+    return out
 
 
 def _apply_objection(

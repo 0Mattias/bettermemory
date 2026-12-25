@@ -224,9 +224,8 @@ def _left_behind(
 ) -> list[str]:
     """A line for each older memory the moved one had replaced and, from
     where it is now, replaces no longer, unless another still does."""
-    from ..admission import Admission
+    from ..admission import Admission, covers
     from ..control_tokens import defang_control_tokens
-    from ..handlers.uncovered import _covers
     from ..membership import SEARCH_AUTO_SCOPE
     from ..models import LinkType
     from ..recall_admission import summarize
@@ -241,10 +240,10 @@ def _left_behind(
         if link.type != LinkType.SUPERSEDES or not store.has_memory(older):
             continue
         its = model.home(older)
-        if its is None or not _covers(admission, was, its):
+        if its is None or not covers(admission, was, its):
             continue
         if any(
-            _covers(admission, now if by == record_id else model.home(by), its)
+            covers(admission, now if by == record_id else model.home(by), its)
             for by in replaced_by(store, older)
         ):
             continue

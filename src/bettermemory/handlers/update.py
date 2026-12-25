@@ -65,7 +65,6 @@ from ..recall import (
 )
 from ..search import raw_content_tokens
 from ..store import ConcurrentUpdateError, StandingAnswer, error_code_name
-from ..store_returned import replaced_by
 from ._shared import (
     Context,
     _advance_turn,
@@ -74,6 +73,7 @@ from ._shared import (
     caller_anchoring,
 )
 from . import _guard
+from . import everywhere as _everywhere
 from . import settled_disputes as _settled_disputes
 from . import slots as _slots
 from . import standing_review as _standing_review
@@ -99,6 +99,14 @@ _STANDING_HINT = (
     "Not updated. Re-send this same call, with the same arguments and "
     "acknowledge flags, adding standing=<0 to 1>: the probability that the "
     "statement holds of the new content."
+)
+
+#: The reply to a move of a rule to every project that another memory has
+#: hold there, word for word.
+_HELD_ALREADY_HINT = (
+    "Not changed: the memory under `matches` says this already and holds in "
+    "every project. {id} stays with its project; remove it if it says nothing "
+    "of its own."
 )
 
 #: The key under which a refusal carries its ``update`` row's fields to
@@ -157,9 +165,10 @@ _STALE_TEXT_HINT = (
 
 DESC_MEMORY_UPDATE = (
     "Edit a memory; pass what changes. `content` needs `standing`, resets "
-    "verification. verified=True, alone: you checked it and it still holds. "
+    "verification. verified=True, alone: checked, still holds. "
     "`links` replaces all edges (supersedes, contradicts, extends, "
-    "depends_on). `said`: the user's words, for a standing rule."
+    "depends_on). `everywhere`: True for every project, False for this one. "
+    "`said`: the user's words, for a standing rule."
 )
 
 
@@ -233,10 +242,11 @@ async def memory_update(
     said: str | None = None,
     verified: bool = False,
     review: dict[str, Any] | None = None,
+    everywhere: bool | None = None,
     ctx: Context | None = None,
 ) -> dict[str, Any]:
     if verified:
-        changes = (content, scopes, confidence, category, links, standing)
+        changes = (content, scopes, confidence, category, links, standing, everywhere)
         if any(change is not None for change in changes):
             raise ValueError(
                 "verified=True says the memory holds as it stands, so it takes "
@@ -278,14 +288,20 @@ async def memory_update(
     answers = _review.parse_update_answers(review)
     if standing is None and answers is not None:
         standing = answers.standing
-    metadata_only, standing_answer = _check_update_request(
-        deps,
-        content=content,
-        scopes=scopes,
-        confidence=confidence,
-        category=category,
-        links=links,
-        standing=standing,
+    edits = (content, scopes, confidence, category, links, standing)
+    metadata_only, standing_answer = (
+        # A move alone (`handlers.everywhere`) edits nothing of the memory.
+        (True, None)
+        if everywhere is not None and all(edit is None for edit in edits)
+        else _check_update_request(
+            deps,
+            content=content,
+            scopes=scopes,
+            confidence=confidence,
+            category=category,
+            links=links,
+            standing=standing,
+        )
     )
 
     # An update is decided on the memories as they stand when it commits, as
@@ -302,13 +318,17 @@ async def memory_update(
         existing = deps.store.load_one(id)
         if read_as is not None and existing.updated != read_as:
             return _stale_reply(deps, existing, existing.updated, read_at.seq)
+        # A move takes the text to other projects, so it rests on what this
+        # session read of it too.
         stale_hint = _undoes_another(
             deps,
             existing,
             content=content,
             scopes=scopes,
             links=links,
-            judged=standing is not None or category is not None,
+            judged=standing is not None
+            or category is not None
+            or everywhere is not None,
         )
         if stale_hint is not None:
             return _stale_reply(
@@ -335,6 +355,7 @@ async def memory_update(
             said=said,
             review=review,
             disabled=disabled,
+            everywhere=everywhere,
         )
 
     decided = _settle.decided(deps, DECISIONS, decide)
@@ -366,11 +387,13 @@ def _decide_update(
     said: str | None,
     review: dict[str, Any] | None,
     disabled: frozenset[str],
+    everywhere: bool | None,
 ) -> dict[str, Any]:
     """One decision over the memories as they stand at `read_at`, and its
     commit. Raises `write_settle.Overtaken`, nothing
     written, when another call changed a memory in between."""
-    if metadata_only and standing_answer is not None:
+    move = _everywhere.plan(deps, existing, everywhere)
+    if metadata_only and standing_answer is not None and move is None:
         return _answer_standing_only(
             deps,
             id,
@@ -387,10 +410,21 @@ def _decide_update(
     new_category = _new_category(existing, category)
     if content is not None and content.strip() != existing.body.strip():
         _check_slot_edit(deps, existing)
+    if everywhere:
+        _everywhere.check_widened(
+            new_scopes,
+            claims=bool(existing.claims) and content is None,
+            stored=lambda: _everywhere.held_call(deps, existing),
+        )
     if _lifetimes.key_of(new_scopes) is not None:
         _, caller = caller_anchoring(deps.store, deps.config)
         _settle.check_slot_free(
-            deps.store, existing, new_scopes, caller, category=new_category
+            deps.store,
+            existing,
+            new_scopes,
+            caller,
+            category=new_category,
+            moves_to=move.target if move is not None else None,
         )
     body_edit = _gate_body_edit(
         deps,
@@ -409,12 +443,11 @@ def _decide_update(
         return _owed_reply(deps, id, [refusal], False)
     new_body = body_edit.body
     new_links = _new_links(id, existing, links)
-    _refuse_replacing_back(deps, existing, new_links)
-    named = {link.target_id for link in _replacing(existing.links)}
-    refuse_unseen(
-        deps,
-        [i.target_id for i in _replacing(new_links) if i.target_id not in named],
-    )
+    named = _supersedes(existing.links)
+    replaces = [i.target_id for i in new_links if i.type == LinkType.SUPERSEDES]
+    added = [i for i in replaces if i not in named]
+    _settle.check_no_circle(deps.store, id, added)
+    refuse_unseen(deps, added)
     if new_category == Category.HUNCH and any(
         link.type in (LinkType.SUPERSEDES, LinkType.CONTRADICTS) for link in new_links
     ):
@@ -448,7 +481,27 @@ def _decide_update(
     )
     if guard_refusal is not None:
         refusals.append(guard_refusal)
+    probability = _answer_for(deps, existing, standing_answer)
+    rule = _everywhere.rule_after(new_category, probability)
     asks_standing = _asks_standing(existing, new_body, standing_answer)
+    widens = move is not None and move.widens
+    stands = rule
+    if move is not None and move.target is not None:
+        stated = (new_body, _category_value(new_category), existing.source.value)
+        stands = _everywhere.shown_as_rule(*stated, probability)
+        if widens and not asks_standing:
+            _everywhere.check_is_rule(*stated, probability)
+            twin = _everywhere.twin_of(deps, existing, new_body)
+            if twin is not None:
+                return _held_already(deps, id, twin)
+    uncovers = _everywhere.rules_uncovered(deps.store, existing, move)
+    place = _place_hint(deps, existing, move, new_body)
+    move_refusal, move_held = _everywhere.guard_move(
+        deps, existing, move, stands=stands, said=said
+    )
+    # The words an edit of the rule rests on carry its move too.
+    if move_refusal is not None and guard_refusal is None:
+        refusals.append(_rule_refusal(move_refusal))
 
     # A change that makes a rule is read against the rules in force
     # (`standing_review`). An edit still owing its standing answer is read
@@ -457,19 +510,25 @@ def _decide_update(
         deps,
         existing,
         body=new_body,
-        category=new_category.value if new_category is not None else None,
-        probability=_answer_for(deps, existing, standing_answer),
+        category=_category_value(new_category),
+        probability=probability,
         links=new_links,
         said=said,
         review=review,
         disabled=disabled,
         holds=_uncovered.says_it_holds(existing, content, new_links),
+        scopes=new_scopes,
+        widens=widens and stands,
     )
     if check is not None and check.refusal is not None:
         refusals.append(_rule_refusal(check.refusal))
     _check_released(deps, existing, new_scopes, check)
     if refusals or asks_standing:
-        return _owed_reply(deps, id, refusals, asks_standing)
+        owed = _owed_reply(deps, id, refusals, asks_standing)
+        if not refusals:
+            return owed
+        owed = _everywhere.holds_again(deps, owed, uncovers, done=False)
+        return _everywhere.with_hint(owed, place)
 
     settled_links = _standing_review.rule_links(list(new_links), check)
     update_fields = _update_fields(
@@ -481,28 +540,39 @@ def _decide_update(
         new_links=settled_links,
     )
     merged = existing.model_copy(update=update_fields)
+    # A move alone writes the memory's home and leaves its record, its last
+    # edit's time included, as it is.
+    edited = not metadata_only or standing_answer is not None
+    edited = edited or settled_links != list(existing.links)
+    dropped = _dropped_supersedes(existing, merged)
+    excepted = _everywhere.excepted(deps.store, existing, dropped)
     was_out = _uncovered.is_out(deps, id)
     label = _outside_label(deps, existing, standing_answer)
-    # The edit and every row about it are one transaction: its event, its
-    # outside-input label, the user's words it rests on, the pairs it
-    # settles, and the release of a held memory the check read (ENG-200).
+    updated = existing
+    # The edit and every row about it are one transaction: the memory's move,
+    # the exceptions it carries, its event, its outside-input label, the
+    # user's words it rests on, the pairs it settles, and the release of a
+    # held memory the check read (ENG-200).
     with deps.store.batch():
         _settle.check_not_overtaken(deps.store, read_at)
-        commit = _commit_update(
-            deps,
-            id,
-            merged,
-            content,
-            standing_answer,
-            # Nobody has said the changed rule again: its count was the old
-            # one's.
-            said_anew=new_body.strip() != existing.body.strip()
-            and bool(_standing.guarded_ids(deps.store, [id])),
-        )
-        if commit[1] is not None:
-            return commit[1]
-        updated = commit[0]
+        if edited:
+            commit = _commit_update(
+                deps,
+                id,
+                merged,
+                content,
+                standing_answer,
+                # Nobody has said the changed rule again: its count was the
+                # old one's.
+                said_anew=new_body.strip() != existing.body.strip()
+                and bool(_standing.guarded_ids(deps.store, [id])),
+            )
+            if commit[1] is not None:
+                return commit[1]
+            updated = commit[0]
         _standing_review.release(deps, id, check)
+        _everywhere.apply(updated, move)
+        _everywhere.carry_exceptions(deps.store, updated)
         extras = _standing_review.after_commit(deps, check, by=id)
         _record_update(
             deps,
@@ -516,27 +586,46 @@ def _decide_update(
             standing=standing,
             standing_answer=standing_answer,
             rule_linked=settled_links != list(new_links),
+            everywhere=everywhere,
         )
         label(updated)
         # Named in the reply first: what it leaves filed is closed after it.
         agreed = _settled_disputes.settled_by(deps, existing, updated)
         _settle_disputes(deps, existing, updated)
-        unchecked = _words_written(deps, held, check, by=id)
+        unchecked = _words_written(deps, _with_move(held, move_held), check, by=id)
     response = deps.responses.committed(updated)
     response.update(extras)
     response.update(unchecked)
     response = _settled_disputes.named_in(response, agreed)
-    replaced = _dropped_supersedes(updated, existing)
+    _add_place(
+        deps,
+        updated,
+        response,
+        rule=rule,
+        move=move,
+        new_words=content is not None or standing is not None,
+    )
+    # A row that says where its rule holds on needs no second word.
+    holding = {
+        row["id"] for row in response.get("supersedes") or () if "holds_in" in row
+    }
+    replaced = [i for i in _dropped_supersedes(updated, existing) if i not in holding]
     if replaced:
         _, caller = caller_anchoring(deps.store, deps.config)
         elsewhere = _settle.elsewhere_hint(caller.model, id, replaced)
-        if elsewhere:
-            response["hint"] = " ".join(filter(None, [response.get("hint"), elsewhere]))
+        response = _everywhere.with_hint(response, elsewhere or None)
+    if move is not None or content is not None or standing is not None:
+        response = _everywhere.with_hint(
+            response, place or _place_hint(deps, updated, None, None)
+        )
+    response = _everywhere.holds_again(deps, response, uncovers)
     # A supersedes link this edit dropped may bring a standing memory back
-    # into force, held until it is read (ENG-200). A plain fact is in force
+    # into force: held until it is read (ENG-200), but for a rule that was
+    # out of force in this memory's project alone. A plain fact is in force
     # again at once: dropping the link says that it holds.
-    dropped = _dropped_supersedes(existing, updated)
+    deps.store.settle_returns()
     _standing.bring_back(deps.store, dropped)
+    response = _everywhere.put_back(deps, excepted, response)
     response = _uncovered.settled(deps, still_replaced(deps, response), was_out)
     response = _standing_review.with_held(
         response, _standing_review.held_reply(deps, dropped)
@@ -686,6 +775,85 @@ def _lacks_own_edit(deps: ToolHandlers, existing: Memory, content: str) -> bool:
         return False
     read = deps.store.body_at(existing.id, read_at, since=existing.created)
     return read is not None and leaves_out_own_edit(read, existing.body, content)
+
+
+def _place_hint(
+    deps: ToolHandlers,
+    memory: Memory,
+    move: _everywhere.Move | None,
+    body: str | None,
+) -> str | None:
+    """What the reply to a change of a rule says of the caller's project: the
+    rule it keeps in the place of one of every project
+    (`write_settle.exception_hint`), or what of it the text `body` names,
+    where the `move` takes it to every project."""
+    widens = move is not None and move.widens
+    if not widens and not _everywhere.recorded_everywhere(deps.store, memory.id):
+        return None
+    _, caller = caller_anchoring(deps.store, deps.config)
+    if not widens or body is None:
+        return _settle.exception_hint(deps.store, memory, caller)
+    repo = memory.origin.repo if memory.origin is not None else None
+    return _everywhere.names_here_hint(_everywhere.names_here(body, caller, repo))
+
+
+def _held_already(deps: ToolHandlers, id: str, twin: Memory) -> dict[str, Any]:
+    """The reply to the widening of a copy: `twin` says it everywhere."""
+    refusal = {
+        _ROW: {"status": "duplicate", "matches": [twin.id]},
+        "status": "duplicate",
+        "matches": [{"id": twin.id, "text": _standing.record_text(twin.body)}],
+        "holds_in": _everywhere.EVERY_PROJECT,
+        "hint": _HELD_ALREADY_HINT.format(id=id),
+    }
+    return _owed_reply(deps, id, [refusal], False)
+
+
+def _category_value(category: Category | None) -> str | None:
+    return category.value if category is not None else None
+
+
+def _supersedes(links: Sequence[MemoryLink]) -> set[str]:
+    return {link.target_id for link in links if link.type == LinkType.SUPERSEDES}
+
+
+def _with_move(
+    held: _guard.Held | None, move_held: _guard.Held | None
+) -> _guard.Held | None:
+    """The one row of a call whose edit and move rest on the same words."""
+    if held is None or move_held is None:
+        return held or move_held
+    records = tuple(dict.fromkeys([*held.records, *move_held.records]))
+    return _guard.Held(held.door, records, held.words)
+
+
+def _add_place(
+    deps: ToolHandlers,
+    updated: Memory,
+    response: dict[str, Any],
+    *,
+    rule: bool,
+    move: _everywhere.Move | None,
+    new_words: bool,
+) -> None:
+    """Say in a committed reply where the memory holds, when it is a rule or
+    the call moved it (`everywhere.reply_fields`). The caller is resolved
+    only for such a one."""
+    if move is not None:
+        caller = move.caller
+    elif rule:
+        _, caller = caller_anchoring(deps.store, deps.config)
+    else:
+        return
+    _everywhere.reply_fields(
+        deps,
+        caller,
+        updated,
+        response,
+        rule=rule,
+        asked=move is not None,
+        new_words=new_words and move is None,
+    )
 
 
 def _outside_label(
@@ -969,7 +1137,7 @@ def _check_update_request(
     if metadata_only and standing is None:
         raise ValueError(
             "memory_update needs at least one of content, scopes, "
-            "confidence, category, links, standing, or verified"
+            "confidence, category, links, standing, everywhere, or verified"
         )
     # The standing answer (unit RS-F7 part 1): for the body this call
     # leaves, read before anything else so a malformed one writes nothing.
@@ -1032,8 +1200,9 @@ def _answer_standing_only(
     if check is not None and check.refusal is not None:
         refusals.append(_rule_refusal(check.refusal))
     _check_released(deps, existing, existing.scopes, check)
+    place = _place_hint(deps, existing, None, None)
     if refusals:
-        return _owed_reply(deps, id, refusals, False)
+        return _everywhere.with_hint(_owed_reply(deps, id, refusals, False), place)
     links = _standing_review.rule_links(list(existing.links), check)
     updated = existing
     was_out = _uncovered.is_out(deps, id)
@@ -1047,6 +1216,7 @@ def _answer_standing_only(
             if commit[1] is not None:
                 return commit[1]
             updated = commit[0]
+            _everywhere.carry_exceptions(deps.store, updated)
         else:
             deps.store.put_standing(id, standing_answer)
         _standing_review.release(deps, id, check)
@@ -1061,6 +1231,15 @@ def _answer_standing_only(
     response = deps.responses.committed(updated)
     response.update(extras)
     response.update(unchecked)
+    _add_place(
+        deps,
+        updated,
+        response,
+        rule=_everywhere.rule_after(updated.category, standing_answer.probability),
+        move=None,
+        new_words=True,
+    )
+    response = _everywhere.with_hint(response, place)
     return _uncovered.settled(deps, still_replaced(deps, response), was_out)
 
 
@@ -1597,38 +1776,6 @@ def _new_links(
     return new_links
 
 
-def _refuse_replacing_back(
-    deps: ToolHandlers, existing: Memory, new_links: list[MemoryLink]
-) -> None:
-    """Refuse a new ``supersedes`` link to a memory that replaced this one,
-    itself or through others. The older link stays, so each of the two would
-    be replaced by the other and neither delivered: "go back to tabs" would
-    leave no rule at all."""
-    kept = {link.target_id for link in _replacing(existing.links)}
-    added = {link.target_id for link in _replacing(new_links)} - kept
-    if not added:
-        return
-    seen: set[str] = {existing.id}
-    frontier = [existing.id]
-    while frontier:
-        newer = [by for at in frontier for by in replaced_by(deps.store, at)]
-        frontier = [by for by in dict.fromkeys(newer) if by not in seen]
-        seen.update(frontier)
-        back = sorted(added.intersection(frontier))
-        if back:
-            raise ValueError(
-                f"{back[0]} replaced this memory, so a `supersedes` link back to it "
-                "would leave neither of the two in force; nothing was changed. If "
-                "what this one says holds again, store it as a new memory: "
-                f'memory_write(content=<its text>, supersedes=["{back[0]}"], '
-                "review={...}), with the user's words in review.said for a rule."
-            )
-
-
-def _replacing(links: Sequence[MemoryLink]) -> list[MemoryLink]:
-    return [link for link in links if link.type == LinkType.SUPERSEDES]
-
-
 def _guard_change(
     deps: ToolHandlers,
     id: str,
@@ -1819,6 +1966,7 @@ def _record_update(
     standing: float | None,
     standing_answer: StandingAnswer | None,
     rule_linked: bool,
+    everywhere: bool | None = None,
 ) -> None:
     """Take the committed record and the call; record the `update` success
     row (``links`` among the fields when the change replaced a rule)."""
@@ -1831,6 +1979,7 @@ def _record_update(
             ("category", category),
             ("links", links),
             ("standing", standing),
+            ("everywhere", everywhere),
         )
         if value is not None
     ]

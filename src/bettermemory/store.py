@@ -1624,6 +1624,15 @@ class Store:
             self._mutate(tx, "returned_put", {"returned": mark}, session=session)
         return True
 
+    def settle_returns(self) -> None:
+        """Write the ``returned`` rows of the open transaction now, for a
+        caller inside it that reads or drops one of the change it made
+        (`handlers.write_settle.decided`, whose last try is one transaction).
+        Outside one each commit has written its own."""
+        if self._tx_depth:
+            with self._transaction() as tx:
+                self._flush_returns(tx)
+
     def release_returned(self, record_id: str, *, session: str | None = None) -> bool:
         """Drop the record's ``returned`` mark (`store_returned`): a
         memory_update read it against the rules. Joins the caller's transaction, so the

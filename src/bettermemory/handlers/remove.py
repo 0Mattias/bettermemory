@@ -12,9 +12,11 @@ from ..mirror_format import TOMBSTONE_DIR, tombstone_filename
 from ..store_forget import HELD, clear_residue, look
 from ..store_unfinished import imported_directories
 from . import _guard
+from . import everywhere as _everywhere
 from . import standing_review as _standing_review
 from . import uncovered as _uncovered
-from ._shared import Context, _advance_turn
+from . import write_settle as _settle
+from ._shared import Context, _advance_turn, caller_anchoring
 from .sight import note_overtaken
 from .update import _changed_elsewhere
 from .write_settle import log_end
@@ -26,10 +28,9 @@ if TYPE_CHECKING:
 
 
 DESC_MEMORY_REMOVE = (
-    "Forget a memory for good: its text goes from the store and its log, and "
-    "nothing restores it. restorable=True, with a reason, keeps a tombstone "
-    "that `bettermemory tombstones restore` brings back. `said`: the user's "
-    "words, for a standing rule."
+    "Forget a memory for good, its copies in the log too. restorable=True, "
+    "with a reason, keeps a tombstone for `bettermemory tombstones restore`. "
+    "`said`: the user's words, for a standing rule."
 )
 
 
@@ -84,11 +85,12 @@ async def memory_remove(
         return changed
     # A standing memory is removed only on the user's words (unit RS-F7
     # part 5): the guard reads which of the ids are standing.
-    refusal = _guard.guard(deps, "memory_remove", [id], said)
+    refusal = _refused(deps, id, said)
     if refusal is not None:
         deps.recorder.record("remove", id=id, status="refused_standing")
         return refusal
     removal = _uncovered.before_removal(deps, id)
+    excepted = _everywhere.before_removal(deps.store, id)
     # An id already removed (TombstonedError) or one the store does not
     # hold (NotFoundError) goes to the tool boundary as the store raised
     # it, which refuses with its words (`_refusals_as_tool_errors`).
@@ -152,7 +154,18 @@ async def memory_remove(
         )
     else:
         deps.recorder.record("remove", id=id, reason=reason)
-    return _with_brought_back(deps, removal, {"removed": id})
+    return _with_brought_back(deps, removal, excepted, {"removed": id})
+
+
+def _refused(deps: ToolHandlers, id: str, said: str | None) -> dict[str, Any] | None:
+    """The refusal of a rule's removal without the user's words, which names
+    the rule that the caller's project keeps in its place; else None."""
+    refusal = _guard.guard(deps, "memory_remove", [id], said)
+    if refusal is None:
+        return None
+    _, caller = caller_anchoring(deps.store, deps.config)
+    hint = _settle.exception_hint(deps.store, deps.store.load_one(id), caller)
+    return _everywhere.with_hint(refusal, hint)
 
 
 def _forget(
@@ -164,12 +177,13 @@ def _forget(
     changed = _changed_reply(deps, id)
     if changed is not None:
         return changed
-    refusal = _guard.guard(deps, "memory_remove", [id], said)
+    refusal = _refused(deps, id, said)
     if refusal is not None:
         deps.recorder.record("remove", id=id, status="refused_standing")
         return refusal
     removal = _uncovered.before_removal(deps, id)
     old_files = _version_8_files(deps.store, id)
+    excepted = _everywhere.before_removal(deps.store, id)
     try:
         found = look(deps.store, [id])
         with deps.store.batch():
@@ -191,7 +205,7 @@ def _forget(
     if left := [str(path) for path in old_files if path.is_file()]:
         reply["left_in_files"] = left
         reply["hint"] = LEFT_IN_FILES
-    return _with_brought_back(deps, removal, reply)
+    return _with_brought_back(deps, removal, excepted, reply)
 
 
 def _changed_reply(deps: ToolHandlers, id: str) -> dict[str, Any] | None:
@@ -241,15 +255,23 @@ def _version_8_files(store: Store, id: str) -> list[Path]:
 
 
 def _with_brought_back(
-    deps: ToolHandlers, removal: _uncovered.Removal, reply: dict[str, Any]
+    deps: ToolHandlers,
+    removal: _uncovered.Removal,
+    excepted: _everywhere.Excepted,
+    reply: dict[str, Any],
 ) -> dict[str, Any]:
-    """`reply` with the memories the removed one had replaced: ``held``, the
-    standing ones, until each is read against the rules in force (ENG-200),
-    and ``uncovered``, the plain facts, held until the user says one holds
-    again, and whatever is in force where the removed one did not cover it
-    (`uncovered.after_removal`)."""
-    back = _uncovered.settle_marks(deps, removal)
-    out = _standing_review.with_held(reply, _standing_review.held_reply(deps, back))
+    """`reply` with the memories the removed one had replaced:
+    ``holds_again``, the rules of every project it was one project's
+    exception to, in force there again (`everywhere.put_back`); ``held``, the
+    other standing ones, until each is read against the rules in force
+    (ENG-200); and ``uncovered``, the plain facts, held until the user says
+    one holds again, and whatever is in force where the removed one did not
+    cover it (`uncovered.after_removal`)."""
+    out = _everywhere.put_back(deps, excepted, reply)
+    # A rule held before the removed memory replaced it has an older mark.
+    back = _uncovered.settle_marks(deps, removal, excepted.rules)
+    back = [*back, *excepted.rules]
+    out = _standing_review.with_held(out, _standing_review.held_reply(deps, back))
     return _uncovered.after_removal(deps, removal, back, out)
 
 

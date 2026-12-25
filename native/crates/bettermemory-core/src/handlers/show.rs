@@ -38,7 +38,8 @@ use crate::response_trust::{
 use crate::response_write::{actor_to_dict, origin_to_dict, UnicodeEncodeError};
 use crate::session::{Effects, SessionState};
 use crate::standing::{
-    answers, asking, held_ids, out_of_force, question, ReadError, StandingStore,
+    answers, asking, held_ids, out_of_force, question, recorded_everywhere, ReadError,
+    StandingStore,
 };
 use crate::store::exception::StoreException;
 use crate::store::provenance::TrustRow;
@@ -49,10 +50,8 @@ use crate::verify_anchoring::anchor::ClaimAnchor;
 use crate::verify_anchoring::report::{DictField, PathDriftReport, ZipLengthError};
 
 /// `DESC_MEMORY_SHOW`.
-pub const DESC_MEMORY_SHOW: &str = concat!(
-    "One memory in full: body, links both ways, verification and drift. A ",
-    "staleness_verdict other than fresh: act on what `reason` names first."
-);
+pub const DESC_MEMORY_SHOW: &str =
+    "One memory in full: body, links both ways, verification and drift.";
 
 /// The name `async_call` opens the call's budget scope under.
 pub const QUALIFIED: &str = "bettermemory.handlers.show.memory_show";
@@ -600,5 +599,10 @@ where
             .map(|c| (cps(c.kind.name()), c.rel_path))
             .map_err(|_| ClaimRejected)
     };
-    render_show(&row, &memory, &drift_lists(drift), &mut parse).map_err(ShowError::Render)
+    let mut out =
+        render_show(&row, &memory, &drift_lists(drift), &mut parse).map_err(ShowError::Render)?;
+    if recorded_everywhere(store, &record_id) {
+        set(&mut out, "holds_in", PyValue::str("every project"));
+    }
+    Ok(out)
 }

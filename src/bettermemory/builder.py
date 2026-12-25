@@ -82,8 +82,8 @@ INSTRUCTIONS = (
     "memory_update(id, verified=True) if it holds, its new `content` if it "
     "does not.\n"
     "Say briefly when a memory shaped your reply. Keep work in progress in "
-    "one memory with a key:<name> scope: the next write replaces it.\n"
-    "`bettermemory ...` in a reply is a shell command; where it is not "
+    "one memory with a key:<name> scope.\n"
+    "`bettermemory ...` in a reply is a shell command; if it is not "
     "installed, `uvx bettermemory@latest ...`."
 )
 

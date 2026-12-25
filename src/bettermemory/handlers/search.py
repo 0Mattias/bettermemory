@@ -94,8 +94,7 @@ DESC_MEMORY_SEARCH = (
     "(auto_scope=False: cross-project). `scopes` keeps tags, "
     "`exclude_scopes` drops them; `since_prior_session`: this session's "
     "changes; `expand_top`: the top hit's body; `client`, `model`: one "
-    "declared writer. A staleness_verdict other than fresh: `reason` names "
-    "the failed check or objection and its remedy."
+    "declared writer."
 )
 
 

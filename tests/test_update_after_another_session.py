@@ -107,6 +107,22 @@ async def test_a_change_made_since_is_given_back_not_undone(
     assert (await _update(theirs, id, content=READ))["status"] == "stale"
 
 
+async def test_a_move_of_a_text_changed_since_is_asked_about_again(
+    store: Store, opened: Open
+) -> None:
+    """``everywhere`` takes a text to other projects, so it is given back too
+    when it is not the one this session read."""
+    ours, theirs = opened(), opened()
+    id = await _saved(theirs)
+    await call_tool(ours, "memory_show", {"id": id})
+    assert (await _update(theirs, id, content=THEIRS))["status"] == "committed"
+    move: dict[str, Any] = {"everywhere": True, "standing": 0.9, "said": "in every one"}
+    reply = await _update(ours, id, **move)
+    assert reply["status"] == "stale" and reply["body"] == f"{THEIRS}\n"
+    done = await _update(ours, id, **move)
+    assert done["status"] == "committed" and done["holds_in"] == "every project"
+
+
 LONG = (
     "The billing service runs in the payments cluster and is deployed from the "
     "release branch by the platform team, who also keep its dashboards and "

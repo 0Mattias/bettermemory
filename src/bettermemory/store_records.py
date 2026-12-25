@@ -735,11 +735,12 @@ def _put_restored(
     session: str | None,
 ) -> None:
     """A restore's writes, inside its transaction: the tombstone taken
-    away and the record put back, labelled ``local``; then the index rows
-    of the links into it, which removing it dropped, put back by putting
-    each active record whose links name it again unchanged (`relink`); then
-    the record named for its ``returned`` mark, which the commit writes
-    when no active record supersedes it (ENG-200, `store_returned`). The
+    away and the record put back, labelled ``local``; the record named for
+    its ``returned`` mark, which the commit writes when no active record
+    supersedes it wherever it is shown (ENG-200, `store_returned`); then the
+    index rows of the links into it, which removing it dropped, put back by
+    putting each active record whose links name it again unchanged
+    (`relink`). The
     record's put follows its tombstone's delete directly, which is how the
     history reads a restore."""
     payload = {
@@ -749,8 +750,9 @@ def _put_restored(
     }
     self._mutate(tx, "tombstone_delete", {"id": memory.id}, session=session)
     self._mutate(tx, "memory_put", payload, session=session)
-    self._relink(tx, memory.id, session=session)
+    # Named first: its own restore brings it back, not a link put again.
     self._tx_returns.setdefault(memory.id, (memory.id, session))
+    self._relink(tx, memory.id, session=session)
 
 
 def _relink(

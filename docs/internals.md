@@ -60,7 +60,9 @@ memory verify --claim`.
   a conversation (a startup or a clear; a resume shows none, and a
   compaction the rules alone:
   [eval.md](eval.md#rule-rs-v8-no-brief-at-a-resume-the-rules-alone-at-a-compaction))
-  inside a project it shows (`brief_select`):
+  inside a project it shows (`brief_select`; one outside any project shows
+  only the rules written outside any whose scopes name no project, and
+  nothing when there is none):
   - the rules (`rules.rule_ids`: the standing records in force, and the
     records with no standing answer whose words read as a rule), first the
     ones of the caller's project, then the ones written outside any
@@ -1253,7 +1255,7 @@ else decides delivery (`admission.py` caches its answers for a request):
 
 | Surface | Caller in a project | Caller outside any project |
 | --- | --- | --- |
-| `session_brief` | `same_project`, `global_named` | nothing |
+| `session_brief` | `same_project`, `global_named` | nothing but the rules below |
 | `prompt_recall` | `same_project`, `global_named` | nothing |
 | `review_strata` (what a write is settled against) | `same_project`, `global_named` | nothing |
 | `search_auto_scope` (`memory_search` with `auto_scope` on) | `same_project`, `sub_project`, `global`, `global_named` | `global` |
@@ -1264,7 +1266,19 @@ else decides delivery (`admission.py` caches its answers for a request):
 The session brief reads its rules through `search_auto_scope` less
 `sub_project` (`rules.RuleView`), so a rule written outside any project
 reaches a session in one, unless its `projects:` scopes name only other
-projects; its other lists keep to its own row.
+projects; its other lists keep to its own row. A session outside any
+project is shown the rules of `global` records whose scopes name no
+project, and no other list. A rule is written there from a project with
+`everywhere=True` (`handlers.everywhere`), or moved with
+`memory_update(everywhere=True)`. A project's record that supersedes one
+takes it out of force in that project; for the guard on a change
+(`standing.guarded_anywhere`) it stays in force until a record that holds in
+every project supersedes it. A text for every project is compared under
+that project's view and under `in_force.EveryProject`, what holds in all
+of them (`write_settle.views_of`). A project's exception to a rule that a
+new one replaced gets a ``supersedes`` link to the new one as well
+(`everywhere.carry_exceptions`), and no record gets one to a record that
+supersedes it (`write_settle.check_no_circle`).
 
 A search lists a sub-project's memories, and names one under `superseded_by`
 only for a hit of that sub-project: elsewhere in the project the hit is in
