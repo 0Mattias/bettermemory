@@ -83,9 +83,12 @@ def _merge(self: Membership, source: str, target: str, *, evidence: str) -> None
     project = self.project(src)
     moving = _merging_projects(self, project)
     self._put_project(dataclasses.replace(project, merged_into=dst, provisional=None))
-    self._event("project_merged", project=src, into=dst, evidence=evidence)
     joined = self.project(dst)
-    if project.boundary and not joined.boundary:
+    walls = project.boundary and not joined.boundary
+    # The tenant `dst` leaves for a wall of its own, for `_unmerge`.
+    outer = {"outer": joined.tenant} if walls else {}
+    self._event("project_merged", project=src, into=dst, evidence=evidence, **outer)
+    if walls:
         # The file that made it a tenant names the merged project now. What
         # was used in its folders here goes inside, as where that file says so.
         self._make_boundary(dst)
@@ -611,13 +614,15 @@ def _unmerge(self: Membership, target: str, by: str) -> str:
     """The agent's ``unjoin_project``: the merge of project `target`
     undone, its records its own again; one project row and one
     ``project_unmerged`` row. What was written meanwhile in the project's
-    own checkouts goes back with it (`_written_meanwhile`). A project not
-    merged into another raises ValueError."""
+    own checkouts goes back with it (`_written_meanwhile`), and each side
+    is in the boundary it was in (`_walls_back`). A project not merged into
+    another raises ValueError."""
     p = self.project(target)
     if p.merged_into is None:
         raise ValueError(f"project {target} is not merged into another")
     was = p.merged_into
-    meanwhile = _written_meanwhile(self, p)
+    merge = _last_merge(self, p.id)
+    meanwhile = _written_meanwhile(self, p, merge)
     self._put_project(dataclasses.replace(p, merged_into=None))
     self._event("project_unmerged", project=p.id, was_into=was, evidence=by)
     for k, parts, homes in meanwhile:
@@ -626,11 +631,78 @@ def _unmerge(self: Membership, target: str, by: str) -> str:
                 "home", {**row, "project": p.id, "rule": f"{row['rule']}|{by}:unjoin"}
             )
         self._reparent_parts(k, parts, p.id, by, "project unjoin")
+    _walls_back(self, p, was, merge)
     return p.id
 
 
+def _last_merge(self: Membership, project_id: str) -> dict[str, Any]:
+    """The payload of the project's last ``project_merged`` row, without
+    its ``outer`` where a file was bound to the merged project since: that
+    file's command said whether the project is a boundary."""
+    merge: dict[str, Any] = {}
+    for row in self._store.membership_log(["project_merged", "project_file_bound"]):
+        payload = json.loads(row.payload)
+        if row.kind == "project_merged":
+            if payload.get("project") == project_id:
+                merge = payload
+        elif merge and self._canon(str(payload.get("project"))) == self._canon(
+            project_id
+        ):
+            merge.pop("outer", None)
+    return merge
+
+
+def _merged_through(self: Membership, at: str) -> list[str]:
+    """The projects merged into `at`, by way of others included, `at`
+    itself merged on or not."""
+    out = []
+    for pid in self._members(at):
+        up = self.project(pid).merged_into
+        while up is not None and up != at:
+            up = self.project(up).merged_into
+        if up is not None:
+            out.append(pid)
+    return out
+
+
+def _walls_back(
+    self: Membership, p: Project, was: str, merge: Mapping[str, Any]
+) -> None:
+    """The tenants a merge of `p` into `was` moved, as they were before it,
+    now that it is undone. The merge made `was` a boundary where `p` is one
+    (its row then names the tenant around it, ``outer``), which it stays only
+    where another boundary merged into it is left; so did a merge of `was`
+    into another. And it took what sat in `p` along: left there, a
+    sub-project's memories were found from the other side and no longer from
+    its own folder."""
+    at: str | None = was
+    while at is not None and "outer" in merge:
+        if any(self.project(m).boundary for m in _merged_through(self, at)):
+            break
+        joined = self.project(at)
+        if joined.merged_into is None:
+            self._lift_boundary(at, merge["outer"])
+        else:
+            self._put_project(
+                dataclasses.replace(joined, boundary=False, tenant=merge["outer"])
+            )
+            merge = _last_merge(self, at)
+        at = joined.merged_into
+    here = self.project(self._canon(was)).tenant
+    if p.boundary:
+        self._take_inside(p.id, around=None, outer=here)
+        for k in self._checkouts_of(p.id):
+            if not k.retired and (path := self.live_view(k)) is not None:
+                self._take_inside(p.id, around=path, outer=here)
+        return
+    if here == p.tenant:
+        return
+    for pid in _merging_projects(self, dataclasses.replace(p, tenant=here)):
+        self._put_project(dataclasses.replace(self.project(pid), tenant=p.tenant))
+
+
 def _written_meanwhile(
-    self: Membership, p: Project
+    self: Membership, p: Project, merge: Mapping[str, Any]
 ) -> list[tuple[Checkout, list[tuple[Project, str, str | None]], list[dict[str, Any]]]]:
     """What a declared merge of `p` filed under the project it went into
     though it was written in a checkout of `p`, by checkout: the parts
@@ -640,12 +712,7 @@ def _written_meanwhile(
     Empty where evidence made the merge: an alias clone and the clone it
     was joined to are one repository, and its line says that what is
     written before an undo stays."""
-    merges = [
-        payload
-        for row in self._store.membership_log(["project_merged"])
-        if (payload := json.loads(row.payload)).get("project") == p.id
-    ]
-    if not merges or not str(merges[-1].get("evidence")).startswith("declaration:"):
+    if not str(merge.get("evidence")).startswith("declaration:"):
         return []
     over: list[str] = []
     into = p.merged_into

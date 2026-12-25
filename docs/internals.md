@@ -1982,6 +1982,9 @@ repository's, not a workspace (`Location.main_file`, ENG-441):
 - A path, or an inode number, that a deleted repository left behind makes
   none of its projects this one's (`_of_store`). A worktree split off
   behind a boundary stays behind that one (`_passed_wall`).
+- Undoing a merge gives each side the boundary it had (`_walls_back`): a
+  project that a merge made a boundary is none any more, and the
+  sub-projects that went along come back out, or in.
 - A store that an earlier client split in two over this file keeps its two
   projects, and the worktree goes on reading the main checkout's
   (`_split_before`).

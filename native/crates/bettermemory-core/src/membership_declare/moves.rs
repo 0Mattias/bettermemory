@@ -254,7 +254,9 @@ impl<S: MembershipLog> Membership<S> {
             );
         };
         let id = p.id.clone();
-        let meanwhile = self.written_meanwhile(&p)?;
+        let merge = self.last_merge(&id)?;
+        let meanwhile = self.written_meanwhile(&p, merge.as_ref().map(|(m, _)| m))?;
+        let before = p.clone();
         self.put_project(Project {
             merged_into: None,
             ..p
@@ -274,33 +276,133 @@ impl<S: MembershipLog> Membership<S> {
             }
             self.reparent_parts(&k, &parts, &id, by, "project unjoin")?;
         }
+        self.walls_back(before, &was, merge)?;
         Ok(id)
     }
 
-    /// `_written_meanwhile(p)`: what a declared merge of `p` filed under
-    /// the project it went into, by the checkouts of `p` it was written in.
-    #[allow(clippy::type_complexity)]
-    fn written_meanwhile(
-        &mut self,
-        p: &Project,
-    ) -> Result2<Vec<(Checkout, Vec<Part>, Vec<PyValue>)>, S::Error> {
-        let mut evidence: Option<PyStr> = None;
+    /// `_last_merge(project_id)`: the payload of the project's last
+    /// `project_merged` row, and whether its `outer` still holds: no file was
+    /// bound to the merged project since.
+    fn last_merge(&mut self, id: &PyStr) -> Result2<Option<(PyValue, bool)>, S::Error> {
+        let mut last = None;
+        let here = self.canon(id)?;
         let store = Rc::clone(&self.store);
-        log_each(&*store, Some(&["project_merged"]), None, |row| {
+        let kinds = ["project_merged", "project_file_bound"];
+        log_each(&*store, Some(&kinds), None, |row| {
             let payload = json::loads_detailed(&cps(&row.payload)).map_err(|e| {
                 Error::Raised(Raised {
                     class: e.name(),
                     message: String::new(),
                 })
             })?;
-            if matches!(payload.get("project"), Some(PyValue::Str(x)) if *x == p.id) {
-                evidence = Some(match payload.get("evidence") {
-                    Some(v) => str_of(v)?,
-                    None => PyStr::new(),
-                });
+            let of = match payload.get("project") {
+                Some(PyValue::Str(x)) => x.clone(),
+                _ => return Ok(ControlFlow::Continue(())),
+            };
+            if row.kind == "project_merged" {
+                if of == *id {
+                    last = Some((payload, true));
+                }
+            } else if let Some((_, holds)) = last.as_mut() {
+                *holds = *holds && self.canon(&of)? != here;
             }
             Ok(ControlFlow::Continue(()))
         })?;
+        Ok(last)
+    }
+
+    /// `_merged_through(at)`: the projects merged into `at`, by way of
+    /// others included.
+    fn merged_through(&mut self, at: &PyStr) -> Result2<Vec<PyStr>, S::Error> {
+        let mut out = Vec::new();
+        for pid in self.members(at)? {
+            let mut up = self.project(&pid)?.merged_into;
+            while let Some(x) = up.take() {
+                if x == *at {
+                    out.push(pid);
+                    break;
+                }
+                up = self.project(&x)?.merged_into;
+            }
+        }
+        Ok(out)
+    }
+
+    /// `_walls_back(p, was, merge)`: the tenants the undone merge of `p` into
+    /// `was` moved, as they were before it.
+    fn walls_back(
+        &mut self,
+        p: Project,
+        was: &PyStr,
+        mut merge: Option<(PyValue, bool)>,
+    ) -> Result2<(), S::Error> {
+        let mut next = Some(was.clone());
+        while let (Some(at), Some((payload, true))) = (next.take(), merge.take()) {
+            let outer = match payload.get("outer") {
+                Some(PyValue::Str(x)) => Some(x.clone()),
+                Some(_) => None,
+                None => break,
+            };
+            let mut walled = false;
+            for m in self.merged_through(&at)? {
+                walled = walled || self.project(&m)?.boundary;
+            }
+            if walled {
+                break;
+            }
+            let joined = self.project(&at)?;
+            next = joined.merged_into.clone();
+            if next.is_none() {
+                self.lift_boundary(&at, outer.as_deref())?;
+            } else {
+                self.put_project(Project {
+                    boundary: false,
+                    tenant: outer,
+                    ..joined
+                })?;
+                merge = self.last_merge(&at)?;
+            }
+        }
+        let at = self.canon(was)?;
+        let here = self.project(&at)?.tenant;
+        if p.boundary {
+            self.take_inside(&p.id, None, here.as_deref())?;
+            for k in self.checkouts_of(&p.id)? {
+                if k.retired {
+                    continue;
+                }
+                if let Some(path) = self.live_view(&k) {
+                    self.take_inside(&p.id, Some(&path), here.as_deref())?;
+                }
+            }
+            return Ok(());
+        }
+        let tenant = p.tenant.clone();
+        if here == tenant {
+            return Ok(());
+        }
+        for pid in self.merging_projects(&Project { tenant: here, ..p })? {
+            let current = self.project(&pid)?;
+            self.put_project(Project {
+                tenant: tenant.clone(),
+                ..current
+            })?;
+        }
+        Ok(())
+    }
+
+    /// `_written_meanwhile(p, merge)`: what a declared merge of `p` filed under
+    /// the project it went into, by the checkouts of `p` it was written in.
+    #[allow(clippy::type_complexity)]
+    fn written_meanwhile(
+        &mut self,
+        p: &Project,
+        merge: Option<&PyValue>,
+    ) -> Result2<Vec<(Checkout, Vec<Part>, Vec<PyValue>)>, S::Error> {
+        let evidence = match merge.and_then(|m| m.get("evidence")) {
+            Some(v) => Some(str_of(v)?),
+            None => None,
+        };
         if !evidence.is_some_and(|e| e.starts_with(&lit("declaration:"))) {
             return Ok(Vec::new());
         }

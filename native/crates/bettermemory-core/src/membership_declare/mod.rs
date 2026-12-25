@@ -82,16 +82,19 @@ impl<S: MembershipStore> Membership<S> {
             provisional: None,
             ..project
         })?;
-        self.event(
-            "project_merged",
-            vec![
-                ("project", s(&src)),
-                ("into", s(&dst)),
-                ("evidence", s(evidence)),
-            ],
-        )?;
         let joined = self.project(&dst)?;
-        if boundary && !joined.boundary {
+        let walls = boundary && !joined.boundary;
+        let mut payload = vec![
+            ("project", s(&src)),
+            ("into", s(&dst)),
+            ("evidence", s(evidence)),
+        ];
+        if walls {
+            // The tenant `dst` leaves for a wall of its own, for `unmerge`.
+            payload.push(("outer", opt(joined.tenant.as_deref())));
+        }
+        self.event("project_merged", payload)?;
+        if walls {
             // What was used in its folders here goes inside, as where the file
             // that says so is read.
             self.make_boundary(&dst, None)?;
