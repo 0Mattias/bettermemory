@@ -432,6 +432,10 @@ def test_a_cited_file_is_compared_whatever_its_name(shop: Shop) -> None:
     for name, id in checked.items():
         assert shop.check(id)["verified_paths"] == [name]
     unchecked = {name: shop.write(f"See `{name}` for it.") for name in _NAMES}
+    # "Written in one file" against "written in another" is filed as a
+    # disagreement, which is not what is asked here.
+    for row in shop.store.list_conflicts():
+        shop.store.delete_conflict(row["id"])
     shop.commit({name: f"two {name}\n" for name in _NAMES})
     read = {name: shop.verdict(id) for name, id in checked.items()}
     assert read == dict.fromkeys(_NAMES, RECOMMENDED)

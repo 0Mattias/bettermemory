@@ -1285,7 +1285,11 @@ supersedes it (`write_settle.check_no_circle`).
 
 A search lists a sub-project's memories, and names one under `superseded_by`
 only for a hit of that sub-project: elsewhere in the project the hit is in
-force (`handlers.search._leave_out_exceptions`).
+force (`_response_objections.holding_here`). A search with
+``auto_scope=False`` and a `memory_show` of another project's memory look for
+replacements and disputes on that wider surface, and count a replacement the
+caller's own project does not hold only where it covers the memory
+(`admission.covers`).
 
 `unknown` and `other_tenant` are admitted nowhere. A record with no home
 row is admitted nowhere. A record written where nothing could be read

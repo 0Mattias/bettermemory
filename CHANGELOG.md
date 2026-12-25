@@ -1640,6 +1640,11 @@ Fixed:
   longer proposes that scope first.
 - `key import` with the key of another store names the restore that brings a
   backup back on a new computer.
+- A memory that was replaced, that another one disputes, or whose replacement
+  was removed no longer reads `fresh`. The verdict and its reason say which it
+  is, also in a search over every project, and a search lists the replacement
+  ahead of what it replaced. The mark that part of a memory changed no longer
+  stops after ten.
 
 Changed:
 

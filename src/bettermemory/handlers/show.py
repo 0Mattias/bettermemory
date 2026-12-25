@@ -94,13 +94,31 @@ def _apply_objection(
 ) -> None:
     """Take the record and the show's state; keep on the state what on
     record objects to it, as the search keeps it on a hit: the active, admitted records
-    a `contradicts` link names in either direction
-    (`_response.contradicting_ids`) and the recent uses that rejected it
-    (`_response.recent_rejections`). `_response.verdict_and_reason` reads
-    both."""
-    from .._response import contradicting_ids, recent_rejections
+    that replaced it (`_response.superseding_ids`), those a `contradicts` link
+    names in either direction (`_response.contradicting_ids`), the open pairs
+    it is in (`_response_objections.disputing`) and the recent uses that
+    rejected it (`_response.recent_rejections`).
+    `_response.verdict_and_reason` reads them.
+
+    A memory the caller's own project does not hold is read as a search over
+    every project reads it."""
+    from .._response import contradicting_ids, recent_rejections, superseding_ids
+    from .._response_objections import disputing, holding_here
+    from ..membership import SEARCH_UNSCOPED
 
     record_id = shown_state["id"]
+    if not links.admits_id(record_id):
+        links = links.on(SEARCH_UNSCOPED)
+    replaced = superseding_ids(
+        deps.store, [record_id], admission=links, excluded_scopes=excluded
+    )
+    shown_state["_superseded_by"] = holding_here(
+        links, record_id, replaced.get(record_id, [])
+    )
+    disputed = disputing(
+        deps.store, [record_id], admission=links, excluded_scopes=excluded
+    )
+    shown_state["_disputed_by"] = disputed.get(record_id, [])
     contradicted = contradicting_ids(
         deps.store, [record_id], admission=links, excluded_scopes=excluded
     )

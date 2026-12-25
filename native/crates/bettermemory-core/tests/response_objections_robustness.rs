@@ -25,6 +25,10 @@ struct Big {
 }
 
 impl ObjectionStore for Big {
+    fn open_conflict_pairs(&mut self) -> Result<Vec<(PyStr, PyStr, PyStr)>, ReadError> {
+        Ok(Vec::new())
+    }
+
     fn links_for_many(&mut self, _ids: &[PyStr]) -> Result<LinkMap, ReadError> {
         if self.fail_links {
             return Err(ReadError::Sqlite);

@@ -134,6 +134,15 @@ impl Scripted<'_> {
 }
 
 impl ObjectionStore for Scripted<'_> {
+    fn open_conflict_pairs(&mut self) -> Result<Vec<(PyStr, PyStr, PyStr)>, ReadError> {
+        self.log(json!(["open_conflict_pairs"]));
+        let word = |v: &Value| cps(v.as_str().expect("an id"));
+        let pairs = self.script["pairs"].as_array().into_iter().flatten();
+        Ok(pairs
+            .map(|p| (word(&p[0]), word(&p[1]), word(&p[2])))
+            .collect())
+    }
+
     fn links_for_many(&mut self, ids: &[PyStr]) -> Result<LinkMap, ReadError> {
         let mut wanted: Vec<String> = Vec::new();
         for id in ids.iter().map(|i| text(i)) {

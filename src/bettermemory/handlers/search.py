@@ -516,6 +516,10 @@ async def memory_search(
     surface = SEARCH_AUTO_SCOPE if auto_scope else SEARCH_UNSCOPED
     admission = Admission.of(surface, caller)
     links = admission.on(LINKS)
+    # What replaced or disputes a hit is looked for as far as the hits are: a
+    # search over every project lists a memory whose replacement the LINKS
+    # surface, which is the caller's own project, would not admit.
+    relations = links if auto_scope else admission
     prior_boundary = _prior_session_boundary(deps, since_prior_session)
     pool = _candidate_pool(
         deps,
@@ -570,7 +574,7 @@ async def memory_search(
         out,
         hits,
         memories,
-        links=links,
+        links=relations,
         excluded=excluded,
         disabled=set(state.disabled_scopes),
         now=now,
@@ -905,7 +909,7 @@ def _attach_hit_relations(
     now: datetime,
 ) -> None:
     """Take the response rows; attach recent negative outcomes and link
-    relations. `excluded` keeps records out of the annotation pass; only
+    relations, and put a listed replacement ahead of what it replaced. `excluded` keeps records out of the annotation pass; only
     `disabled`, the session's disabled scopes, keeps the record that
     contradicts or replaces a hit from being named on it."""
     # Per-hit `recent_negative_outcomes`: a hit that was ignored or
@@ -952,6 +956,7 @@ def _attach_hit_relations(
         # hit are read the same way: a hit whose replacement goes unnamed
         # reads as current.
         from .._response import contradicting_ids, superseding_ids
+        from .._response_objections import disputing, replacements_first
 
         contradicted = contradicting_ids(
             deps.store,
@@ -967,9 +972,16 @@ def _attach_hit_relations(
             excluded_scopes=disabled,
             links_map=links_map,
         )
+        disputed = disputing(
+            deps.store,
+            [str(row["id"]) for row in out],
+            admission=links,
+            excluded_scopes=disabled,
+        )
         for row in out:
             row["_contradicted_by"] = contradicted.get(row["id"], [])
             row["_superseded_by"] = superseded.get(row["id"], [])
+            row["_disputed_by"] = disputed.get(row["id"], [])
             _leave_out_exceptions(row, links)
         # A hit held out of force (a standing record no roster has read,
         # ENG-200, or a fact whose replacement was removed) is flagged, so
@@ -980,36 +992,21 @@ def _attach_hit_relations(
         for row in out:
             if row["id"] in held:
                 row["held"] = True
+        replacements_first(out, hits)
 
 
-def _leave_out_exceptions(row: dict[str, Any], links: Admission | None) -> None:
+def _leave_out_exceptions(row: dict[str, Any], links: Admission) -> None:
     """Drop from a hit's replacements those that hold in a part of the
-    caller's project alone. A search in a repository lists the memories of
-    its sub-projects too, but a rule of one part replaces the repository's
-    only there (`uncovered`): at the root "write tests with pytest" is in
-    force, whatever ``legacy/`` says. The annotated entries and the whole
-    list of ids (`_superseded_by`) alike."""
-    if links is None or links.caller is None:
-        return
-    found = links.home(row["id"])
-    if found is None:
-        return
-    here = links.caller.project
-
-    def holds(other: str) -> bool:
-        home = links.home(other)
-        return (
-            home is None
-            or home.project in (here, *found.chain)
-            or here not in home.chain
-        )
+    caller's project alone (`_response_objections.holding_here`): the
+    annotated entries and the whole list of ids (`_superseded_by`) alike."""
+    from .._response_objections import holding_here
 
     for key in ("superseded_by", "partly_superseded_by"):
-        kept = [entry for entry in row.pop(key, ()) if holds(entry["id"])]
-        if kept:
-            row[key] = kept
-    if "_superseded_by" in row:
-        row["_superseded_by"] = [i for i in row["_superseded_by"] if holds(i)]
+        entries = row.pop(key, ())
+        here = set(holding_here(links, row["id"], [entry["id"] for entry in entries]))
+        if here:
+            row[key] = [entry for entry in entries if entry["id"] in here]
+    row["_superseded_by"] = holding_here(links, row["id"], row["_superseded_by"])
 
 
 def _expand_unread(

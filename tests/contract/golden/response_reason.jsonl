@@ -1,4 +1,4 @@
-{"count":257,"k":"header"}
+{"count":266,"k":"header"}
 {"a":{},"f":"cr","o":null}
 {"a":{"missing":["a"]},"f":"cr","o":"Cited path missing: a."}
 {"a":{"anchored_missing":["b","z"],"missing":["a","b"]},"f":"cr","o":"Attested or anchored path missing: b, z. Cited path missing: a."}
@@ -66,6 +66,15 @@
 {"a":{"_contradicted_by":"m","staleness_verdict":"fresh"},"f":"vr","o":["spot_check_recommended","A recorded link says it contradicts m: read it, then fix whichever is wrong or remove the link; memory_update(id, verified=True) does not clear it."]}
 {"a":{"_contradicted_by":0,"staleness_verdict":"fresh"},"f":"vr","o":["fresh",null]}
 {"a":{"_contradicted_by":4,"staleness_verdict":"fresh"},"f":"vr","o":{"raised":"TypeError"}}
+{"a":{"_superseded_by":["m2"],"staleness_verdict":"fresh"},"f":"vr","o":["replaced","Replaced by m2. Go by what it says, not by this."]}
+{"a":{"_contradicted_by":["m2"],"_superseded_by":["a.py","b/c.md","d","e.txt","f"],"held":true,"staleness_verdict":"spot_check_required"},"f":"vr","o":["replaced","Replaced by a.py, b/c.md, d and 2 more. Go by what they say, not by this."]}
+{"a":{"_superseded_by":[],"held":true,"staleness_verdict":"fresh"},"f":"vr","o":["out_of_force","Out of force: what replaced it was removed or unlinked, or a restore brought it back, and nobody has said since that it holds. Do not state it as current. memory_show's `held_hint` gives the calls that settle it."]}
+{"a":{"commit_drift_count":2,"held":true,"staleness_verdict":"stale"},"f":"vr","o":["out_of_force","Out of force: what replaced it was removed or unlinked, or a restore brought it back, and nobody has said since that it holds. Do not state it as current. memory_show's `held_hint` gives the calls that settle it."]}
+{"a":{"_disputed_by":[],"held":false,"staleness_verdict":"fresh"},"f":"vr","o":["fresh",null]}
+{"a":{"_disputed_by":[["m2","cf-1"]],"staleness_verdict":"fresh"},"f":"vr","o":["spot_check_recommended","Disputed: m2 says something else. Read both and correct or remove the wrong one; memory_update(id, verified=True) does not clear it. If both hold, `bettermemory review conflicts --resolve cf-1 --verdict compatible` does."]}
+{"a":{"_contradicted_by":["m2"],"_disputed_by":[["m2","cf-1"],["m3","cf-2"],["m4","cf-3"]],"staleness_verdict":"spot_check_required"},"f":"vr","o":["spot_check_required","A recorded link says it contradicts m2: read it, then fix whichever is wrong or remove the link; memory_update(id, verified=True) does not clear it. Disputed: m3 says something else. So does 1 more. Read both and correct or remove the wrong one; memory_update(id, verified=True) does not clear it. If both hold, `bettermemory review conflicts --resolve cf-2 --verdict compatible` does."]}
+{"a":{"_disputed_by":[["m2","cf-1"],["m3","cf-2"],["m4","cf-3"]],"staleness_verdict":"fresh"},"f":"vr","o":["spot_check_recommended","Disputed: m2 says something else. So do 2 more. Read both and correct or remove the wrong one; memory_update(id, verified=True) does not clear it. If both hold, `bettermemory review conflicts --resolve cf-1 --verdict compatible` does."]}
+{"a":{"_contradicted_by":["m2"],"_disputed_by":[["m2","cf-1"]],"staleness_verdict":"fresh"},"f":"vr","o":["spot_check_recommended","A recorded link says it contradicts m2: read it, then fix whichever is wrong or remove the link; memory_update(id, verified=True) does not clear it."]}
 {"a":{"recent_negative_outcomes":[{"count_in_window":1,"most_recent_ts":"2026-01-02T03:04:05Z","outcome":"ignored"}],"staleness_verdict":"fresh"},"f":"vr","o":["spot_check_recommended","A use marked it ignored on 2026-01-02. It clears once the memory's text is corrected, it is verified, or a later use applies it."]}
 {"a":{"recent_negative_outcomes":[],"staleness_verdict":"fresh"},"f":"vr","o":["fresh",null]}
 {"a":{"staleness_verdict":"fresh","trust_unavailable":true},"f":"vr","o":["spot_check_recommended","This machine does not hold the store's key, so whether this host made this stamp is unknown. Spot-check a claim before relying on the memory; `bettermemory log verify` reports the same condition. Nothing in these tools clears it; the store's owner restores the key."]}

@@ -250,6 +250,18 @@ impl Store {
 }
 
 impl ObjectionStore for Store {
+    fn open_conflict_pairs(&mut self) -> Result<Vec<(PyStr, PyStr, PyStr)>, ReadError> {
+        self.log.borrow_mut().push(json!(["pairs"]));
+        let word = |v: &Value| cps(v.as_str().expect("an id"));
+        Ok(self
+            .answer("pairs")?
+            .as_array()
+            .expect("pairs")
+            .iter()
+            .map(|p| (word(&p[0]), word(&p[1]), word(&p[2])))
+            .collect())
+    }
+
     fn links_for_many(&mut self, ids: &[PyStr]) -> Result<LinkMap, ReadError> {
         self.log.borrow_mut().push(json!(["links", spell_ids(ids)]));
         Ok(map_of(&self.answer("links")?))

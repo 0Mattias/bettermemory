@@ -144,6 +144,15 @@ impl ObjectionStore for StoreReads<'_, '_> {
         }
     }
 
+    fn open_conflict_pairs(&mut self) -> Result<Vec<(PyStr, PyStr, PyStr)>, Family> {
+        let read = crate::use_reads::open_conflict_pairs(self.conn);
+        let pairs = read.map_err(|e| self.objection(errors::event(e)))?;
+        Ok(pairs
+            .into_iter()
+            .map(|(a, b, pair)| (unicode::cps(&a), unicode::cps(&b), unicode::cps(&pair)))
+            .collect())
+    }
+
     fn negative_uses(&mut self, since: &DateTime) -> Result<Vec<Row>, Family> {
         let read = self.uses.negative_uses(self.conn, since, self.local_offset);
         let events = read.map_err(|e| self.objection(errors::event(e)))?;
