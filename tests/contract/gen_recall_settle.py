@@ -585,6 +585,10 @@ class _IFakes:
         )
 
     def probe(self, memories: Any, user_message: str, **kw: Any) -> Any:
+        # Read off the floor by both builds (`recall_hook/prompt.rs`), so the
+        # row does not name it again.
+        shield = kw.pop("creation_shield_seconds")
+        assert shield == (60 if kw["floor"] else 0)
         self.log.append(["probe", list(memories), user_message, {k: kw[k] for k in kw}])
         reps = self.case.get("reps", [{}])
         rep = reps[min(self.calls, len(reps) - 1)]

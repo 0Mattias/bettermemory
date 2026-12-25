@@ -71,7 +71,7 @@ from ..search import (
 )
 from ..store import MemoryNotFoundError, Store, TombstonedError
 from ..time_utils import parse_event_ts
-from ..verdict import memory_verdict
+from ..verdict import claims_gone_false, memory_verdict
 from ..commit_legs import UNCHECKED_RECOMMENDATIONS
 from ..verify_basis import UNREAD_RECOMMENDATIONS
 from ._shared import Context, _advance_turn, _attach_use_tokens, caller_anchoring
@@ -806,6 +806,15 @@ def _attach_hit_signals(
     # has not classified the row; never read from the file.
     deps.responses.attach_provenance(out, store=deps.store)
     _attach_sources(out, memories)
+    # The commit leg counts from a verify's stamp; a hit without one has its
+    # claims on names asked again, as `memory_show` asks them.
+    wanted = {row["id"] for row in out}
+    gone_false = claims_gone_false(
+        (m for m in memories if m.id in wanted), anchoring=anchoring
+    )
+    for row in out:
+        if row["id"] in gone_false:
+            row["_claims_false"] = gone_false[row["id"]]
 
 
 def _attach_sources(out: list[dict[str, Any]], memories: list[Any]) -> None:
@@ -839,9 +848,9 @@ def _attach_hit_relations(
     now: datetime,
 ) -> None:
     """Take the response rows; attach recent negative outcomes and link
-    relations. `excluded` keeps records out of the displayed annotations;
-    only `disabled`, the session's disabled scopes, keeps a contradiction
-    from objecting."""
+    relations. `excluded` keeps records out of the annotation pass; only
+    `disabled`, the session's disabled scopes, keeps the record that
+    contradicts or replaces a hit from being named on it."""
     # Per-hit `recent_negative_outcomes`: a hit that was ignored or
     # contradicted inside the window and not applied, corrected or verified
     # since says so, so the model does not keep re-suggesting what was
@@ -884,8 +893,10 @@ def _attach_hit_relations(
         # (`verdict_and_reason`, `render_hit`), the same read memory_show
         # makes. Only the session's disabled scopes keep a contradicting
         # record out: `exclude_scopes` narrows what the search lists, not
-        # what objects to a record it lists.
-        from .._response import contradicting_ids
+        # what objects to a record it lists. The records that supersede a
+        # hit are read the same way: a hit whose replacement goes unnamed
+        # reads as current.
+        from .._response import contradicting_ids, superseding_ids
 
         contradicted = contradicting_ids(
             deps.store,
@@ -894,8 +905,16 @@ def _attach_hit_relations(
             excluded_scopes=disabled,
             links_map=links_map,
         )
+        superseded = superseding_ids(
+            deps.store,
+            [str(row["id"]) for row in out],
+            admission=links,
+            excluded_scopes=disabled,
+            links_map=links_map,
+        )
         for row in out:
             row["_contradicted_by"] = contradicted.get(row["id"], [])
+            row["_superseded_by"] = superseded.get(row["id"], [])
         # A hit held out of force (a standing record no roster has read,
         # ENG-200, or a fact whose replacement was removed) is flagged, so
         # a search is not read as putting it back in force.

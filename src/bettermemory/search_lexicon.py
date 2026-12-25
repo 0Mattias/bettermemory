@@ -28,6 +28,8 @@ import re
 import unicodedata
 from functools import lru_cache
 
+from .query_words import without_filler
+
 
 # Strip punctuation, keep word characters (incl. unicode letters) and dashes
 # inside tokens. NFKC-fold, lowercase, and diacritic-fold (see
@@ -915,14 +917,18 @@ def fts_match_query(query: str) -> str:
     'cpp' also trying '"c++"' — is gone: the indexed text already says
     'cpp'.)
 
-    Stopwords are kept: the rankers strip them from the query, so
-    stopword terms only ever ADD candidates ahead of authoritative
-    scoring — dropping them here could not widen recall, and keeping
-    them matches the raw-split builder's historical candidate sets.
+    Stopwords are left out as the rankers leave them out
+    (`search_steps._query_tokens`), with the everyday words of
+    `query_words`: kept only when the query holds nothing else. A pool takes the index's best few hundred rows and no
+    more, so a row matched on "is" and "it" alone takes the place of one
+    that holds the query's subject and then scores nothing: with enough
+    short notes in the store, "what is the zanzibar" found no memory where
+    "zanzibar" found one.
     Returns '' when the query yields no tokens; callers treat that as
     "nothing to match"."""
     groups: list[str] = []
-    for tok in dict.fromkeys(tokenize(query)):
+    tokens = tokenize(query)
+    for tok in dict.fromkeys(without_filler(_strip_stopwords(tokens)) or tokens):
         variants = [_fts_phrase(tok)]
         parts = _kebab_parts(tok)
         if parts:

@@ -18,7 +18,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::hit::{build_hit, claim_anchors, Drift, RecordAnchors, Scored};
 use super::snippet::SnippetMemo;
-use super::{query_tokens, slice_len, Corpus, Legs, Options, SearchError};
+use super::{lane_tokens, query_tokens, slice_len, Corpus, Legs, Options, SearchError};
 use crate::datetime::DateTime;
 use crate::identity::{self, actor_matches};
 use crate::pyvalue::PyStr;
@@ -353,7 +353,7 @@ pub fn search(
     fx: &mut Effects<'_>,
     legs_out: Option<&mut LegsOut>,
 ) -> Result<Vec<MemoryHit>, OuterError> {
-    let (tokens, _) = query_tokens(query, opts.allow_empty_query);
+    let (tokens, _) = lane_tokens(query, opts.allow_empty_query, opts.rescue_expansion);
     if tokens.is_empty() && !opts.allow_empty_query {
         return Ok(Vec::new());
     }

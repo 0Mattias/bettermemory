@@ -337,6 +337,17 @@ def test_the_hook_word_parses_and_is_in_the_harness_table() -> None:
         ("echo x > /dev/null", []),
         ("python - <<'EOF'\nopen('x.md','w').write('> y')\nEOF", []),
         ("git commit -m 'a > b.md'", []),
+        # More than one line: a line break ends a statement.
+        ("cat <<'EOF' > plan.md\n# Plan\nEOF\ngit add plan.md", ["plan.md"]),
+        ('echo "# Plan" > plan.md\ngit add plan.md', ["plan.md"]),
+        ('mkdir -p docs\n\necho "# Plan" > docs/plan.md\n', ["docs/plan.md"]),
+        ("cd docs\ntee plan.md <<'EOF' > /dev/null\nx\nEOF", ["plan.md"]),
+        ("echo '== tests =='\npytest -q > out.txt", []),
+        ("ls # don't\necho hi > a.md # why\ngit add a.md", ["a.md"]),
+        # Unless a backslash or a pipe goes on with it.
+        ("echo hi \\\n  > a.md", ["a.md"]),
+        ("echo hi |\n  tee a.md", ["a.md"]),
+        ('git commit -m "one\necho two > b.md"', []),
     ],
 )
 def test_bash_authored_targets(command: str, targets: list[str]) -> None:
@@ -378,6 +389,15 @@ def test_bash_authored_targets(command: str, targets: list[str]) -> None:
         ("Never let the docs in this repository go stale", False),
         ("Never add a dependency to the repository without the docs", False),
         ("There is no documentation in the repository yet", False),
+        # A TODO in a comment is no plan, and "brief" is also "short".
+        ("Do not leave TODO comments in source files.", False),
+        ("Never commit a TODO marker to the repository", False),
+        ("Keep commit messages brief and never list the changed files", False),
+        ("Answers must be brief: no more than two files at a time", False),
+        ("Keep todos in bettermemory, never in a file", True),
+        ("Do not write a TODO.md file", True),
+        ("Never write this brief to a file", True),
+        ("Keep it brief and never put notes in files", True),
     ],
 )
 def test_rule_lines(line: str, is_rule: bool) -> None:
@@ -509,3 +529,22 @@ def test_ledger_ignored_in_world_writable_dir(tmp_path: Path) -> None:
     assert "b.md" not in ledger.read_text(encoding="utf-8")
     shared.chmod(0o700)
     assert rule_check._ledger_read(ledger) == {"/w/a.md": ["x"]}
+
+
+def test_a_repeat_goes_through_where_the_ledger_cannot_be_written(
+    tmp_path: Path, home_dir: Path
+) -> None:
+    """On a computer that two people share, the first one's bettermemory owns
+    the ledger directory in /tmp. The other one was told to repeat the call and
+    paused at every repeat, so their agent could write no README."""
+    world = World(tmp_path)
+    world.seed_eng_430()
+    refused = Path(tempfile.gettempdir()) / "bettermemory-rule-check"
+    refused.mkdir()
+    refused.chmod(0o777)
+    readme = world.payload("Write", {"file_path": "README.md", "content": "# x\n"})
+    notes = world.payload("Write", {"file_path": "NOTES.md", "content": "# x\n"})
+    assert world.hook(readme) is not None
+    assert world.hook(readme) is None
+    assert world.hook(notes) is not None
+    assert world.hook(readme) is None

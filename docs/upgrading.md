@@ -73,7 +73,9 @@ If the report named a problem, look its word up under
   or a memory with the scope `global`. To share one
   with all your projects, find its id with `bettermemory export`, then run
   `bettermemory memory move ID --project global`. The agent finds shared ones
-  when it searches, and a rule among them is shown when any session opens.
+  when it searches, and a rule among them is shown when any session opens. A
+  memory with a `projects:<name>` scope stays with that project until the scope
+  is taken off, and the command says so.
 - **Removing is final.** "Forget that" now erases the text for good. If you
   may want it back, say so ("remove it, but keep it restorable").
   The old files still hold it: see [the last step](#4-put-the-old-files-away).

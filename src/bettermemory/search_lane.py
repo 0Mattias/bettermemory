@@ -19,6 +19,7 @@ package's 2,000-line bound (ENG-96); from the family it imports
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from datetime import date, datetime, timedelta, timezone
 from typing import NamedTuple
 
@@ -351,12 +352,84 @@ def _month_window(month: int, year: int) -> tuple[date, date]:
     return start, end
 
 
+# What stands before a window is read in this many characters before it.
+_CONV_BEFORE_CHARS = 40
+#: The words that join the two ends of a range.
+_CONV_RANGE_WORDS = frozenset({"and", "to", "until", "till", "through"})
+
+
+def _less_word(text: str, word: str) -> str | None:
+    """What stands before `word` in a text that ends in it and white space;
+    None for one that does not."""
+    head = text.rstrip()
+    if head == text or not head.endswith(word):
+        return None
+    return head[: -len(word)]
+
+
+def _follows(lower: str, start: int, words: tuple[str, ...]) -> bool:
+    """Whether one of `words` stands before `start`, whole, with "last"
+    between them or not: "since", or "since last"."""
+    before = lower[max(0, start - _CONV_BEFORE_CHARS) : start]
+    for text in (before, _less_word(before, "last")):
+        for word in words if text is not None else ():
+            head = _less_word(text or "", word)
+            if head is not None and not (head[-1:].isalnum() or head[-1:] == "_"):
+                return True
+    return False
+
+
+def _joins_range(gap: str) -> bool:
+    """Whether the text between two months joins them to one range."""
+    return gap.strip() in _CONV_RANGE_WORDS and gap[0].isspace() and gap[-1].isspace()
+
+
+def _month_windows(lower: str, today: date) -> Iterator[tuple[int, tuple[date, date]]]:
+    """The window of every month `lower` names, with where it is named.
+
+    A month without a year is its most recent occurrence not after `today`;
+    "last december" said in December is the year before's. The first month
+    of a range ("between november and january") is its latest occurrence not
+    after the second: read apart, each gets a year of its own, and in
+    December that range came out as January to November."""
+    named = list(_CONV_MONTH_RE.finditer(lower))
+    years: list[int] = []
+    for m in named:
+        month = _MONTH_NO[m.group(1)]
+        if m.group(2):
+            years.append(int(m.group(2)))
+            continue
+        year = today.year if month <= today.month else today.year - 1
+        if month == today.month and _follows(lower, m.start(), ("last",)):
+            year -= 1
+        years.append(year)
+    for i, (m, nxt) in enumerate(zip(named, named[1:])):
+        if (
+            not m.group(2)
+            and _joins_range(lower[m.end() : nxt.start()])
+            and _follows(lower, m.start(), ("between", "from"))
+        ):
+            later = _MONTH_NO[m.group(1)] > _MONTH_NO[nxt.group(1)]
+            years[i] = years[i + 1] - (1 if later else 0)
+    for m, year in zip(named, years):
+        try:
+            window = _month_window(_MONTH_NO[m.group(1)], year)
+        except ValueError:
+            # An explicit year outside date's range — "december 9999"
+            # (the never-expires sentinel, so it shows up in ordinary
+            # cert/expiry talk; month 12 touches year+1) or "january
+            # 0000" — is not a window, same as the date branch.
+            continue
+        yield m.start(), window
+
+
 def _temporal_reading(query: str, now: datetime) -> _TemporalReading:
     """Parse the query's temporal shape against the caller's clock.
 
     Windows collected from every explicit form are merged to their
     envelope (min start, max end), which is what makes "between March
-    and May" one range instead of two competing ones. Relative periods
+    and May" one range instead of two competing ones. One said to be
+    "since" a past window runs from its start to today. Relative periods
     resolve calendar-correct against `now` — "last month" is the
     previous calendar month, not a 30-day rollback. Selector precedence
     per the declaration: an explicit window wins over a selector; the
@@ -367,40 +440,34 @@ def _temporal_reading(query: str, now: datetime) -> _TemporalReading:
     today = now.date()
     windows: list[tuple[date, date]] = []
 
+    def add(start: int, window: tuple[date, date]) -> None:
+        # "since october" runs from there to today, not to October's end.
+        if window[1] < today and _follows(lower, start, ("since",)):
+            window = (window[0], today)
+        windows.append(window)
+
     for m in _CONV_DATE_RE.finditer(lower):
         y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
         if 1 <= mo <= 12 and 1 <= d <= 31:
             try:
-                windows.append((date(y, mo, d), date(y, mo, d)))
+                add(m.start(), (date(y, mo, d), date(y, mo, d)))
             except ValueError:
                 pass
-    for m in _CONV_MONTH_RE.finditer(lower):
-        month = _MONTH_NO[m.group(1)]
-        if m.group(2):
-            year = int(m.group(2))
-        else:
-            # The most recent occurrence of that month not after now.
-            year = today.year if month <= today.month else today.year - 1
-        try:
-            windows.append(_month_window(month, year))
-        except ValueError:
-            # An explicit year outside date's range — "december 9999"
-            # (the never-expires sentinel, so it shows up in ordinary
-            # cert/expiry talk; month 12 touches year+1) or "january
-            # 0000" — is not a window, same as the sibling date branch.
-            pass
+    for start, window_of in _month_windows(lower, today):
+        add(start, window_of)
     for m in _CONV_LAST_PERIOD_RE.finditer(lower):
         unit = m.group(1)
         if unit == "week":
             start_this = today - timedelta(days=today.weekday())
-            windows.append(
-                (start_this - timedelta(days=7), start_this - timedelta(days=1))
+            add(
+                m.start(),
+                (start_this - timedelta(days=7), start_this - timedelta(days=1)),
             )
         elif unit == "month":
             prev_last = date(today.year, today.month, 1) - timedelta(days=1)
-            windows.append(_month_window(prev_last.month, prev_last.year))
+            add(m.start(), _month_window(prev_last.month, prev_last.year))
         else:
-            windows.append((date(today.year - 1, 1, 1), date(today.year - 1, 12, 31)))
+            add(m.start(), (date(today.year - 1, 1, 1), date(today.year - 1, 12, 31)))
     for m in _CONV_THIS_PERIOD_RE.finditer(lower):
         unit = m.group(1)
         if unit == "week":
@@ -410,15 +477,18 @@ def _temporal_reading(query: str, now: datetime) -> _TemporalReading:
             windows.append(_month_window(today.month, today.year))
         else:
             windows.append((date(today.year, 1, 1), date(today.year, 12, 31)))
-    if _CONV_YESTERDAY_RE.search(lower):
+    if found := _CONV_YESTERDAY_RE.search(lower):
         yday = today - timedelta(days=1)
-        windows.append((yday, yday))
+        add(found.start(), (yday, yday))
     for m in _CONV_AGO_RE.finditer(lower):
         count = _CONV_AGO_NUMBERS.get(m.group(1)) or int(m.group(1))
         unit_days = _CONV_AGO_UNIT_DAYS[m.group(2)]
         target = today - timedelta(days=count * unit_days)
         half = max(1, unit_days // 2)
-        windows.append((target - timedelta(days=half), target + timedelta(days=half)))
+        add(
+            m.start(),
+            (target - timedelta(days=half), target + timedelta(days=half)),
+        )
 
     window: tuple[date, date] | None = None
     if windows:

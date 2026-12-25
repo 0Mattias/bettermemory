@@ -21,7 +21,7 @@ import sqlite3
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeAlias
@@ -946,7 +946,10 @@ class ResponseBuilder:
             # Set by the search for a record that is not the user's own
             # statement (`handlers.search._attach_sources`).
             out["source"] = row["source"]
-        superseded_by = [entry["id"] for entry in row.get("superseded_by") or ()]
+        if "_superseded_by" in row:
+            superseded_by = list(row["_superseded_by"])
+        else:
+            superseded_by = [entry["id"] for entry in row.get("superseded_by") or ()]
         if superseded_by:
             out["superseded_by"] = superseded_by
         changed_by = [entry["id"] for entry in row.get("partly_superseded_by") or ()]
@@ -1981,7 +1984,7 @@ def contradicting_ids(
 ) -> dict[str, list[str]]:
     """The records each of `ids` is in a `contradicts` link with, in either
     direction, by id: uncapped, active (a removed record counts for
-    nothing), outside `excluded_scopes` (the session's disabled scopes),
+    nothing), neither replacing the other, outside `excluded_scopes` (the session's disabled scopes),
     and admitted by `admission` (an omitted admission admits every
     record). Both surfaces read a record's contradictions here
     (`verdict_and_reason`).
@@ -1994,6 +1997,63 @@ def contradicting_ids(
     and in scope is read for all of them in one batched query
     (`Store.scopes_for`), after admission and without loading a record, so
     the cost does not grow with the number of links."""
+    return _linked_ids(
+        store,
+        ids,
+        _disagreeing,
+        admission=admission,
+        excluded_scopes=excluded_scopes,
+        links_map=links_map,
+    )
+
+
+def _disagreeing(outbound: list[Any], inbound: list[Any]) -> Iterator[str]:
+    """The other ends of a record's `contradicts` links, less the records it
+    replaced or was replaced by: that settled which of the two holds."""
+    rows = [*outbound, *inbound]
+    replaced = {other for kind, other, _note in rows if kind == "supersedes"}
+    for kind, other, _note in rows:
+        if kind == "contradicts" and other not in replaced:
+            yield other
+
+
+def superseding_ids(
+    store: Any,
+    ids: Sequence[str],
+    *,
+    admission: Admission | None = None,
+    excluded_scopes: frozenset[str] | set[str] = frozenset(),
+    links_map: dict[str, Any] | None = None,
+) -> dict[str, list[str]]:
+    """The records that supersede each of `ids` (inbound ``supersedes``
+    links), by id: uncapped, active, admitted and outside
+    `excluded_scopes`, read as `contradicting_ids` reads its own. A search
+    marks its hits from here: the annotation pass stops at ten entries in
+    all, and a replaced record listed past the tenth read as current."""
+    return _linked_ids(
+        store,
+        ids,
+        lambda _outbound, inbound: (
+            other for kind, other, _note in inbound if kind == "supersedes"
+        ),
+        admission=admission,
+        excluded_scopes=excluded_scopes,
+        links_map=links_map,
+    )
+
+
+def _linked_ids(
+    store: Any,
+    ids: Sequence[str],
+    pick: Callable[[list[Any], list[Any]], Iterable[str]],
+    *,
+    admission: Admission | None,
+    excluded_scopes: frozenset[str] | set[str],
+    links_map: dict[str, Any] | None,
+) -> dict[str, list[str]]:
+    """The active, admitted records outside `excluded_scopes` that `pick`
+    names from the outbound and inbound link rows of each of `ids`
+    (`contradicting_ids`, `superseding_ids`)."""
     from .store import MemoryNotFoundError, TombstonedError
 
     wanted = list(dict.fromkeys(ids))
@@ -2023,9 +2083,7 @@ def contradicting_ids(
     others = {
         record_id: list(
             dict.fromkeys(
-                other
-                for kind, other, _note in [*outbound, *inbound]
-                if kind == "contradicts" and other != record_id
+                other for other in pick(outbound, inbound) if other != record_id
             )
         )
         for record_id, (outbound, inbound) in (
@@ -2169,6 +2227,7 @@ def check_reason(
     untrusted: str | None = None,
     contradicted_by: Sequence[str] = (),
     rejections: Sequence[dict[str, Any]] = (),
+    claims_false: Sequence[str] = (),
 ) -> str | None:
     """Why a row asks for a check, naming what to check: the missing
     paths, the paths attested absent that are present, the commits since the stamp and the claims they touch, a
@@ -2199,6 +2258,12 @@ def check_reason(
                 f"{commits} commit{plural} since the last verify touched the "
                 "paths it cites."
             )
+    if claims_false:
+        parts.append(
+            f"No longer true in the code: {'; '.join(claims_false)}. Read the "
+            "file: when the memory is out of date, correct its text with "
+            "memory_update(id, content=...); when the code is wrong, say so."
+        )
     if leg_note:
         parts.append(leg_note)
     if remote:
@@ -2256,7 +2321,8 @@ def verdict_and_reason(row: dict[str, Any]) -> tuple[str, str | None]:
     row: the row's own verdict, raised by what on record objects to the
     record (`verdict.with_objection`): a contradiction among the
     admitted, active records (`contradicting_ids`, kept on the row as
-    `_contradicted_by`), a recent rejection, a store opened without its
+    `_contradicted_by`), a claim of a record never verified that no longer
+    holds (`verdict.claims_gone_false`, `_claims_false`), a recent rejection, a store opened without its
     key, or a trust row that says the record did not come through this
     host's log (`_untrusted`). One function for both surfaces, so they
     cannot read one record two ways."""
@@ -2266,6 +2332,7 @@ def verdict_and_reason(row: dict[str, Any]) -> tuple[str, str | None]:
     untrusted = _untrusted(row)
     objected = bool(
         contradicted_by
+        or row.get("_claims_false")
         or row.get("recent_negative_outcomes")
         or row.get("trust_unavailable")
         or untrusted
@@ -2320,6 +2387,7 @@ def _row_reason(
         untrusted=untrusted,
         contradicted_by=contradicted_by,
         rejections=row.get("recent_negative_outcomes") or (),
+        claims_false=row.get("_claims_false") or (),
     )
 
 

@@ -638,6 +638,23 @@ class StoreBusy(RuntimeError):
     client prints."""
 
 
+class TooLate(RuntimeError):
+    """A hook body came to its end after its deadline (`in_time`)."""
+
+
+def in_time(event: str) -> None:
+    """Raise `TooLate` once the hook's deadline has passed: asked right
+    before a surface notes ids as shown. The client is about to give the hook
+    up, or has, so the text would reach nobody, and what is noted as shown
+    does not come up again."""
+    at = deadline()
+    if at is not None and time.monotonic() > at:
+        raise TooLate(
+            f"the daemon was too busy to answer in this hook's time, so "
+            f"{_NOT_DONE.get(event, 'nothing was shown')}"
+        )
+
+
 def deadline() -> float | None:
     """The `time.monotonic()` reading by which the current hook body's
     rows are tried, or None outside one (a tool call waits its busy

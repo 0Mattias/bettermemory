@@ -18,7 +18,7 @@ use crate::audit::report::{MissHit, MissReport};
 use crate::control_tokens::defang_control_tokens;
 use crate::datetime::{parse_event_ts, DateTime};
 use crate::events::{str_ids, truthy, HARNESS_SESSION_FIELD};
-use crate::in_force::{in_force, InForce, LinkReader, RecordView};
+use crate::in_force::{InForce, LinkReader, RecordView};
 use crate::pyvalue::{PyStr, PyValue};
 use crate::recall_settle::{Key, Sessions, RULE};
 use crate::recall_state::agent_of;
@@ -85,6 +85,8 @@ pub trait PromptTurnView {
     type View: RecordView;
     /// `(turn.store, turn.admission)`.
     fn parts(&mut self) -> (&mut Self::Store, &mut Self::View);
+    /// `in_force(turn.store, asked, turn.replacing)`.
+    fn in_force(&mut self, asked: &[String]) -> Vec<InForce>;
     /// `turn.surface`, the admission's name.
     fn surface(&self) -> &[u32];
     fn key(&self) -> &Key;
@@ -446,8 +448,8 @@ pub fn choose_hits<T: PromptTurnView, J: Sessions>(
         .collect::<Option<_>>()
         .ok_or(ChooseError::NotUnicode)?;
     let now = *turn.now();
+    let forced_list = turn.in_force(&asked);
     let (store, admission) = turn.parts();
-    let forced_list = in_force(store, &asked, admission);
     let forced: HashMap<PyStr, InForce> = forced_list
         .iter()
         .map(|e| (cps(&e.asked), e.clone()))
@@ -513,7 +515,8 @@ pub fn choose_hits<T: PromptTurnView, J: Sessions>(
                     Some(head)
                         if !own.contains(&head_id)
                             && !seen.contains(&head_id)
-                            && !choice.chosen.iter().any(|c| c.1.id == head_id) =>
+                            && !choice.chosen.iter().any(|c| c.1.id == head_id)
+                            && admission.admits_id(&entry.id) =>
                     {
                         memory = head;
                         held = gate(memory, row, &outside, &contradicted, &seen, &lapsed);

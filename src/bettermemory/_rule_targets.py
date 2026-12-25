@@ -101,14 +101,58 @@ def _strip_heredoc_bodies(command: str) -> tuple[str, bool]:
     return "\n".join(kept), found
 
 
+_PUNCTUATION = ";&|()<>\n"
+
+
+class _Command:
+    """A command as `shlex` reads one. It skips a comment with ``readline``,
+    which leaves the line break here: the break ends the statement in front
+    of the comment."""
+
+    def __init__(self, text: str) -> None:
+        self._text = text
+        self._at = 0
+
+    def read(self, size: int, /) -> str:
+        start = self._at
+        self._at = min(start + size, len(self._text))
+        return self._text[start : self._at]
+
+    def readline(self) -> str:
+        end = self._text.find("\n", self._at)
+        return self.read((len(self._text) if end < 0 else end) - self._at)
+
+    def close(self) -> None:
+        pass
+
+
 def _tokens(text: str) -> list[str] | None:
-    lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|()<>")
+    """The words and operators of a command, a line break outside quotes a
+    token of its own; None when a quote does not close. A break behind a
+    backslash or a pipe goes on with the statement and is no token."""
+    lexer = shlex.shlex(
+        _Command(text.replace("\\\n", "")), posix=True, punctuation_chars=_PUNCTUATION
+    )
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
+    out: list[str] = []
     try:
-        return list(lexer)
+        for token in lexer:
+            if "\n" not in token or token.strip(_PUNCTUATION):
+                out.append(token)
+                continue
+            # `shlex` gives operators that touch as one token.
+            first, *rest = token.split("\n")
+            if first:
+                out.append(first)
+            for part in rest:
+                if out[-1:] not in (["|"], ["\n"]):
+                    out.append("\n")
+                if part:
+                    out.append(part)
     except ValueError:
         return None
+    return out
 
 
 def bash_authored_targets(command: str) -> list[str]:

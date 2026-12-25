@@ -872,6 +872,28 @@ def pending_conflict_pairs(self: Store) -> list[tuple[str, str, str]]:
     ]
 
 
+def open_conflict_pairs(self: Store) -> list[tuple[str, str, str]]:
+    """The rows of `pending_conflict_pairs` that still ask something: both
+    memories are active and neither replaces the other. A side that was
+    removed, forgotten or replaced leaves nothing to choose between, and its
+    row stays pending until a scan drops it (`conflicts.upsert_scan`)."""
+    pairs = pending_conflict_pairs(self)
+    if not pairs:
+        return []
+    closed = {
+        str(row["id"])
+        for row in self._conn.execute(
+            "SELECT id FROM conflicts AS c WHERE status = 'pending' AND ("
+            "NOT EXISTS (SELECT 1 FROM memories WHERE id = c.a_id) "
+            "OR NOT EXISTS (SELECT 1 FROM memories WHERE id = c.b_id) "
+            "OR EXISTS (SELECT 1 FROM memory_links WHERE type = 'supersedes' "
+            "AND ((source_id = c.a_id AND target_id = c.b_id) "
+            "OR (source_id = c.b_id AND target_id = c.a_id))))"
+        )
+    }
+    return [pair for pair in pairs if pair[2] not in closed]
+
+
 def contradicted_at(self: Store, memory_ids: Sequence[str]) -> dict[str, datetime]:
     """The newest ``use`` event with outcome ``contradicted`` naming
     each of `memory_ids`, by id; ids never contradicted are absent.

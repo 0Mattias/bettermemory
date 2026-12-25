@@ -66,11 +66,14 @@ record has no commit leg, as before.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import os
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 from typing import TYPE_CHECKING
 
+from . import claims as _claims
 from .attestation_paths import absent_paths, record_paths
 from .commit_legs import CommitLegs, CommitLegUnchecked, unchecked_verdict
 from .models import Memory
@@ -86,6 +89,7 @@ from .verify import (
     compute_verification_status,
     detect_path_drift,
 )
+from .verify_anchoring import _worktree_root_is_live
 
 if TYPE_CHECKING:
     from .admission import DriftScope
@@ -93,6 +97,7 @@ if TYPE_CHECKING:
 __all__ = [
     "MemoryVerdict",
     "UnresolvedVerdict",
+    "claims_gone_false",
     "memoised_verdicts",
     "memory_verdict",
     "resolve_verdicts",
@@ -105,12 +110,44 @@ _OBJECTED = "spot_check_recommended"
 
 def with_objection(verdict: str, objected: bool) -> str:
     """The verdict of a row something on record objects to: a
-    `contradicts` link in either direction, or a use recorded through
+    `contradicts` link in either direction, a claim of an unstamped record
+    that no longer holds (`claims_gone_false`), or a use recorded through
     memory_record_use that rejected it (ignored or contradicted) inside
     the window and was not followed by an applied use
     (`_response.recent_rejections`). Never ``fresh``; a row already
     asking for a check keeps its tier."""
     return _OBJECTED if objected and verdict == "fresh" else verdict
+
+
+def claims_gone_false(
+    memories: Iterable[Memory], *, anchoring: Anchoring | None
+) -> dict[str, list[str]]:
+    """The claims on a name or a value that no longer hold, by id, of the
+    records of `memories` no verify has stamped (`claims.claims_gone_false`).
+
+    The commit leg counts from a stamp and answers None without one, so a
+    record saved with ``app/limits.py::MAX=45.0`` read ``fresh`` after the
+    file said 30.0. Read where its path claims convict: at the home
+    checkout's live view, or, for a record with no home row, at its recorded
+    worktree while that is here. A stand-in's tree is no evidence about the
+    home's (`ClaimAnchor.convicting`)."""
+    asked: list[tuple[str, list[str], str | Path]] = []
+    for memory in memories:
+        if memory.last_verified_at is not None or not memory.claims:
+            continue
+        recorded = memory.origin.worktree_root if memory.origin is not None else None
+        anchor = (
+            anchoring.for_record(memory.id, origin_root=recorded)
+            if anchoring is not None
+            else None
+        )
+        if anchor is not None:
+            root = anchor.root if anchor.convicting else None
+        else:
+            root = recorded
+        if root is not None and _worktree_root_is_live(root):
+            asked.append((memory.id, list(memory.claims), os.path.expanduser(root)))
+    return _claims.claims_gone_false(asked)
 
 
 @dataclass(frozen=True)

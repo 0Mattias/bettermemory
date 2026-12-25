@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 from .admission import Admission
 from .audit import (
     ATTRIBUTION_LOOKBACK_SECONDS,
+    DEFAULT_CREATION_SHIELD_SECONDS,
     REAUDIT_DEDUP_WINDOW_SECONDS,
     MissReport,
     probe_for_miss,
@@ -138,8 +139,9 @@ def _probe_message(
 
     `floor` is `probe_for_miss`'s: the prompt recall passes False and
     probes a message too thin for the audit (ENG-115), which ranks it over
-    the same pool the same way; the Stop and the settlement keep the
-    floor.
+    the same pool the same way, with the memories saved in the last minute
+    in it; the Stop and the settlement keep the floor and the creation
+    shield.
     """
     # Candidate pool: production's, not every record of the store.
     # `resolve_search_pool` is the same helper `memory_search` builds its
@@ -189,6 +191,11 @@ def _probe_message(
         # reads the hits, not this verdict: its anti-spam bound is its
         # own per-session cooldown (`RecallState`).
         lookback_seconds=ATTRIBUTION_LOOKBACK_SECONDS,
+        # What is younger than a turn cannot have been missed in it, which is
+        # the audit's question. The prompt recall asks before the turn, and
+        # what another window saved a moment ago is news to this one; its own
+        # session's saves are held as seen in the segment.
+        creation_shield_seconds=DEFAULT_CREATION_SHIELD_SECONDS if floor else 0,
         admission=admission,
         worktree_root=worktree_root,
         excluded_scopes=excluded_scopes,

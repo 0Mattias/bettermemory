@@ -1853,6 +1853,7 @@ class Store:
     _keep_doc_freqs = staticmethod(_index._keep_doc_freqs)
     declared_scopes = _index.declared_scopes
     pending_conflict_pairs = _index.pending_conflict_pairs
+    open_conflict_pairs = _index.open_conflict_pairs
     contradicted_at = _index.contradicted_at
     renewed_at = _index.renewed_at
     negative_uses = _index.negative_uses

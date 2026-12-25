@@ -21,6 +21,7 @@ from bettermemory.audit import no_owner_prompt_report, turn_audited_fields
 from bettermemory.events import Recorder
 from bettermemory.recall import RecallState
 
+from . import _transcript_rows as tr
 from .test_recall_prompt import BODY, QUERY, PromptWorld, config
 from .test_recall_settlement import (
     SESSION,
@@ -144,6 +145,52 @@ def test_a_stop_that_settled_nothing_counts_zero(world: PromptWorld) -> None:
     _stop_with(world, state, "Nothing of the kind.", user_message="ok thanks")
     _stop_with(world, state, f"The answer: {BODY}.", user_message=None)
     assert [row["settled_count"] for row in _rows(world, "turn_audited")] == [0, 0, 0]
+
+
+COMMAND = (
+    "<command-message>deploy</command-message>\n<command-name>/deploy</command-name>\n"
+    "<command-args>to staging please</command-args>"
+)
+
+
+@pytest.mark.parametrize(
+    ("row", "count"),
+    [
+        (tr.user(COMMAND, "p1"), 1),
+        (tr.user(COMMAND, "p1", turnOrigin="human"), 1),
+        # Not the owner's turn: nobody typed it.
+        (tr.user(COMMAND, "p1", turnOrigin="sdk"), 0),
+        (tr.user(COMMAND, "p1", isMeta=True), 0),
+        (tr.user("<task-notification>done</task-notification>", "p1"), 0),
+    ],
+)
+def test_what_a_slash_command_used_is_counted(
+    world: PromptWorld, tmp_path: Path, row: dict[str, Any], count: int
+) -> None:
+    """The prompt hook takes "/deploy to staging please" for the owner's words
+    and shows a pointer; the transcript holds the harness's text of it. A
+    memory used every day through a command lapsed as one never used."""
+    used = world.write()
+    state = RecallState()
+    _brief(world, state)
+    transcript = tr.write(
+        tmp_path / "t.jsonl",
+        row,
+        tr.user("Deploy the project.", "p1", isMeta=True),
+        tr.assistant(f"The answer: {BODY}."),
+    )
+    report = hook_module.audit_transcript(
+        transcript_path=transcript,
+        session_id=SESSION,
+        config=world.config,
+        store=world.store,
+        state=state,
+        prompt_id="p1",
+    )
+    assert report is not None and report["no_signal_reason"] == "no_owner_prompt"
+    assert [e["ids"] for e in _rows(world, "use")] == [[used.id]] * count
+    [audited] = _rows(world, "turn_audited")
+    assert audited["settled_count"] == count
 
 
 def test_a_repeat_stop_does_not_count_a_pointer_twice(world: PromptWorld) -> None:

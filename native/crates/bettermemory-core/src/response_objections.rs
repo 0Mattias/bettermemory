@@ -381,6 +381,41 @@ fn resolve(
 pub fn contradicting_ids(
     store: &mut dyn ObjectionStore,
     ids: &[PyStr],
+    admission: Option<&mut dyn ObjectionAdmission>,
+    excluded_scopes: &[PyStr],
+    links_map: Option<&LinkMap>,
+) -> Result<Vec<(PyStr, Vec<PyStr>)>, Fault> {
+    let pick = Pick::Contradicts;
+    linked_ids(store, ids, pick, admission, excluded_scopes, links_map)
+}
+
+/// `superseding_ids`: per id of `ids`, the active, admitted records outside
+/// `excluded_scopes` that supersede it (inbound `supersedes` links); ids
+/// with none are left out.
+pub fn superseding_ids(
+    store: &mut dyn ObjectionStore,
+    ids: &[PyStr],
+    admission: Option<&mut dyn ObjectionAdmission>,
+    excluded_scopes: &[PyStr],
+    links_map: Option<&LinkMap>,
+) -> Result<Vec<(PyStr, Vec<PyStr>)>, Fault> {
+    let pick = Pick::SupersededBy;
+    linked_ids(store, ids, pick, admission, excluded_scopes, links_map)
+}
+
+/// The link rows `linked_ids` reads: `contradicts` in either direction, or
+/// `supersedes` inbound.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pick {
+    Contradicts,
+    SupersededBy,
+}
+
+/// `_linked_ids`.
+fn linked_ids(
+    store: &mut dyn ObjectionStore,
+    ids: &[PyStr],
+    pick: Pick,
     mut admission: Option<&mut dyn ObjectionAdmission>,
     excluded_scopes: &[PyStr],
     links_map: Option<&LinkMap>,
@@ -420,11 +455,26 @@ pub fn contradicting_ids(
         .iter()
         .map(|rid| {
             let (outbound, inbound) = at.get(rid).map_or(&empty, |&i| &edges[i].1);
-            let found = first_order(
-                outbound
+            let (own, wanted) = match pick {
+                Pick::Contradicts => (outbound.as_slice(), "contradicts"),
+                Pick::SupersededBy => (&[][..], "supersedes"),
+            };
+            // One that replaced the other settled which of the two holds.
+            let replaced: HashSet<&PyStr> = match pick {
+                Pick::Contradicts => outbound
                     .iter()
                     .chain(inbound)
-                    .filter(|(kind, other, _)| same(kind, "contradicts") && other != rid)
+                    .filter(|(kind, _, _)| same(kind, "supersedes"))
+                    .map(|(_, other, _)| other)
+                    .collect(),
+                Pick::SupersededBy => HashSet::new(),
+            };
+            let found = first_order(
+                own.iter()
+                    .chain(inbound)
+                    .filter(|(kind, other, _)| {
+                        same(kind, wanted) && other != rid && !replaced.contains(other)
+                    })
                     .map(|(_, other, _)| other),
             );
             (rid.clone(), found)

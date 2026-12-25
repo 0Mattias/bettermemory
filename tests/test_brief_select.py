@@ -17,6 +17,7 @@ from hypothesis import strategies as st
 
 from bettermemory import brief_text as bt
 from bettermemory import outside_input, rules
+from bettermemory.membership import GLOBAL, Declaration
 from bettermemory.models import Category, LinkType, Memory, MemoryLink, Source
 from bettermemory.recall import HookResult, RecallState, session_brief
 from bettermemory.recall_settle import settle_shown
@@ -111,6 +112,48 @@ def session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Session:
     for memory in made.store.load_all():
         made.store.tombstone(memory.id, "not this test's")
     return made
+
+
+# ---------------------------------------------------------------------------
+# What was replaced from outside the project
+# ---------------------------------------------------------------------------
+
+
+def _move(session: Session, memory: Memory) -> None:
+    """`bettermemory memory move ID --project global`."""
+    session.lab.model().declare(
+        Declaration("move", "user:test", record=memory.id, target=GLOBAL)
+    )
+
+
+def test_a_replacement_moved_out_of_the_project_still_replaces(
+    session: Session,
+) -> None:
+    """Moving the newer record to ``global`` shares it; the rule, the fact
+    and the value it replaced stay replaced where they were written."""
+    tabs = session.put("Always use tabs for indentation.", rule=0.9, days=2)
+    old = session.put("The label printer is at 10.0.0.5.", days=2)
+    port = session.put("The port is 8080.", scopes=("key:port",), days=2)
+    spaces = session.put(
+        "Always use spaces for indentation.", rule=0.9, days=1, replaces=tabs
+    )
+    moved = session.put("The label printer is at 10.0.0.9.", days=1, replaces=old)
+    port_now = session.put("The port is 9090.", days=1, replaces=port)
+    for memory in (spaces, moved, port_now):
+        _move(session, memory)
+    assert session.shown() == {
+        bt.EVERYWHERE_LABEL: ["Always use spaces for indentation."]
+    }
+    # A rule of the project that replaces the shared one leaves neither.
+    session.put("Always use two spaces.", rule=0.9, replaces=spaces)
+    assert session.shown() == {bt.RULES_LABEL: ["Always use two spaces."]}
+
+
+def test_a_record_of_another_project_replaces_nothing_here(session: Session) -> None:
+    """The caller is not admitted to it, so its link counts for nothing."""
+    old = session.put("The label printer is at 10.0.0.5.", days=2)
+    session.put("The label printer is at 10.0.0.9.", at="other", replaces=old)
+    assert session.shown() == {bt.RECENT_LABEL: ["The label printer is at 10.0.0.5."]}
 
 
 # ---------------------------------------------------------------------------

@@ -315,6 +315,7 @@ def audit_transcript(
         transcript_path=str(transcript_path),
         state=state,
         posted=posted,
+        by_command=turn.command,
     )
 
 
@@ -335,6 +336,7 @@ def run_audit(
     transcript_path: str | None = None,
     state: RecallState | None = None,
     posted: Mapping[str, Any] | None = None,
+    by_command: bool = False,
 ) -> dict[str, Any]:
     """Pure-function entry point: given a user message and session
     id, run the probe and emit events. Returns a small dict suitable
@@ -347,7 +349,10 @@ def run_audit(
     verdict ``no_signal`` and reason ``no_owner_prompt``
     (`audit.no_owner_prompt_report`), nothing is probed, no `search_miss`
     is recorded and nothing is settled; the unanswered reviews are still
-    counted, since the next turn's window opens at this row.
+    counted, since the next turn's window opens at this row. With
+    `by_command` the owner began that turn with a slash command, whose text in
+    the transcript is the harness's: nothing is probed, but the reply is one
+    the owner asked for, and what it used is settled.
 
     `client_model` is the transcript-derived model id (the turn's
     newest assistant row, `transcript.stop_turn`); stamped as
@@ -431,6 +436,7 @@ def run_audit(
                 transcript_path=transcript_path,
                 state=None,
                 posted=posted,
+                by_command=by_command,
             )
     return _audit_turn(
         user_message=user_message,
@@ -446,6 +452,7 @@ def run_audit(
         transcript_path=transcript_path,
         state=state,
         posted=posted,
+        by_command=by_command,
     )
 
 
@@ -464,6 +471,7 @@ def _audit_turn(
     transcript_path: str | None,
     state: RecallState | None,
     posted: Mapping[str, Any] | None,
+    by_command: bool,
 ) -> dict[str, Any]:
     """Take `run_audit`'s arguments past its dry-run switch; return its report dict.
 
@@ -538,7 +546,8 @@ def _audit_turn(
         recorder=recorder,
         recent=recent,
         session_id=session_id,
-        user_message=user_message,
+        # A command has no words here; a turn of the owner's all the same.
+        user_message="" if by_command and user_message is None else user_message,
         assistant_response=assistant_response,
         worktree_root=caller_origin.worktree_root,
         client_model=client_model,
@@ -776,7 +785,8 @@ def _settle_stop_turn(
         recent, harness_session=session_id, worktree_root=worktree_root
     )
     # A turn with no owner prompt settles nothing: its reply answered rows
-    # the harness composed.
+    # the harness composed. A slash command is the owner's, with no words
+    # ("", `_audit_turn`).
     settled_count = 0
     if user_message is not None and assistant_response:
         settled = _emit_hook_attributions(

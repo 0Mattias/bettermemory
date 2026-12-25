@@ -14,7 +14,7 @@ a tool call, on two hook moments.
   selection.
 - The prompt recall (`prompt_recall`), on UserPromptSubmit: the owner's
   words as the one definition reads them (`owner_prompt.owner_text`: the
-  app's envelope blocks removed, cut at 2,000 characters, nothing for a
+  app's envelope blocks removed, cut to 2,000 characters, nothing for a
   prompt the harness composed), probed through the audit's own probe
   (`_probe_message`: the production ranker, top three, over the
   pool the mode admits: the hooks' prefilter under ``"project"``, the
@@ -108,8 +108,10 @@ from .control_tokens import defang_control_tokens
 from .events import (
     HARNESS_SESSION_FIELD,
     Recorder,
+    TooLate,
     wrote_text,
     hook_body,
+    in_time,
     redact_query,
 )
 from .lifetimes import lapsed_ids
@@ -678,6 +680,7 @@ def session_brief(
     empty = HookResult.empty("session_brief")
     if not session_id:
         return empty
+    in_time("session-start")
     cfg = config or load_config(None)
     if store is None:
         store = _open_store(cfg)
@@ -735,6 +738,8 @@ def session_brief(
         _record_segment_opened(
             store, cfg, key, origin, cwd, opened_by, view.segment, compaction
         )
+    if agent is None:
+        state.note_opened(key, now=now)
     return _lead_brief(result, lines, store, caller_resolution)
 
 
@@ -1101,10 +1106,15 @@ def _print_brief(
     # with the session's held state, which is read back from the log.
     layout = brief_layout(
         selection,
-        disputed=disputed_marks(store.pending_conflict_pairs()),
+        disputed=disputed_marks(store.open_conflict_pairs()),
         shown=() if again else shown,
     )
     fits = set(layout.ids())
+    try:
+        in_time("session-start")
+    except TooLate:
+        state.forget(key)
+        raise
     # The cooldown decides atomically: a concurrent prompt of the same
     # session may have shown some of these ids since `_open_brief_segment`
     # read the segment's view, and what the claim keeps is noted as shown
@@ -1173,7 +1183,7 @@ def clean_prompt(prompt: str) -> str:
     """The prompt as the probe reads it (`owner_prompt.probe_text`): every
     complete app envelope block removed (reminder blocks the app composes
     ahead of the typed text, a paste the owner handed over, an artifact
-    view), then cut at `PROMPT_CUT_CHARS`.
+    view), then cut to `PROMPT_CUT_CHARS`.
 
     The recall review hashes a transcript row through this same function
     to find the prompt a delivery answered, so a prompt without an
@@ -1595,7 +1605,7 @@ def prompt_recall(
     resolution, design 3.5, so a record no surface may deliver never takes
     a rank) and ranker over the owner's words as the one
     definition reads them (`owner_prompt.owner_text`: envelope blocks
-    removed, cut at `PROMPT_CUT_CHARS`, the bytes the Stop probes and
+    removed, cut to `PROMPT_CUT_CHARS`, the bytes the Stop probes and
     hashes for the same text), top three. Until rs-v7 the audit's
     content-token floor and acknowledgment gate held back a prompt of
     fewer than two content words or only acknowledgments (``no_signal``);
@@ -1670,6 +1680,10 @@ def prompt_recall(
         resolution=resolution,
     )
     if isinstance(resolved, HookResult):
+        told = resolved.stdout
+        key = (harness or DEFAULT_HARNESS, str(session_id))
+        if told and state is not None and not state.tell_once(key, told):
+            return HookResult.empty("prompt_recall")
         return resolved
     turn, empty = resolved
     state = state if state is not None else RecallState()
@@ -1889,9 +1903,10 @@ def _choose_hits(
     hit_ids = [hit.id for hit in report.top_hits]
     # What is in force (RS-F7 part 3): an admitted hit some admitted
     # record supersedes yields its slot to its head; a head shown in its
-    # own slot, or already in the segment, holds the slot (``superseded``).
+    # own slot, or already in the segment, holds the slot (``superseded``),
+    # and so does one this surface may not show (`_PromptTurn.replacing`).
     forced = in_force(
-        store, [rid for rid in hit_ids if rid in admitted_here], admission
+        store, [rid for rid in hit_ids if rid in admitted_here], turn.replacing
     )
     own = {
         entry.id for entry in forced.values() if not entry.history and not entry.held
@@ -1956,6 +1971,7 @@ def _choose_hits(
                 or head_id in own
                 or head_id in seen
                 or any(taken.id == head_id for _hit, taken, _row, _f in chosen)
+                or not admission.admits_id(head_id)
             ):
                 held = "superseded"
             else:
@@ -1990,7 +2006,7 @@ def _deliver_recall(
     hold: Callable[[str, Sequence[Mapping[str, str]]], HookResult],
 ) -> HookResult:
     """Take the chosen hits; return the block claimed and recorded, or a hold."""
-    marks = disputed_marks(turn.store.pending_conflict_pairs())
+    marks = disputed_marks(turn.store.open_conflict_pairs())
     changed = changed_since(turn.store, [f for *_, f in chosen if f is not None])
     pointers = [
         RecallPointer(
@@ -2011,6 +2027,7 @@ def _deliver_recall(
         return hold(
             "nothing_rendered", [{"id": p.id, "reason": "cap"} for p in pointers]
         )
+    in_time("prompt")
     # The cooldown decides atomically: a concurrent prompt of the same
     # session may have shown some of these ids since `prompt_recall` read
     # the segment's view.

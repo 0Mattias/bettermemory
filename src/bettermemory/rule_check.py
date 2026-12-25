@@ -43,7 +43,8 @@ No model judges anything: matching is lexical. There is no setting
 once-per-session ledger
 lives in the host temp directory, keyed by a hash of store and session:
 host-local state that must never travel, and losing it costs one more
-restatement, not a missed one.
+restatement, not a missed one. What cannot be written there is kept in this
+process (`_UNWRITTEN`).
 """
 
 from __future__ import annotations
@@ -54,6 +55,7 @@ import os
 import re
 import stat
 import tempfile
+from collections import OrderedDict
 from collections.abc import Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass
 from pathlib import Path
@@ -144,6 +146,32 @@ class RuleLine:
     provenance: str = "local"
 
 
+_MARKS = ".,;:!?…\"'`()*_"
+_COMMENTS = frozenset({"comment", "comments", "marker", "markers"})
+_BEFORE_SHORT = frozenset({"be", "is", "are", "it", "them", "stay"})
+_NO_PLURAL = frozenset({"this", "its", "his"})
+
+
+def _speaks_of_planning(text: str) -> bool:
+    """Whether `text` holds a subject (`_SUBJECT`), less two words that a rule
+    on something else often holds in another sense: the TODO of a comment, and
+    "brief" said of what comes before it ("keep commit messages brief")."""
+    words = [word.strip(_MARKS).lower() for word in text.split()]
+    kept: list[str] = []
+    for word, before, after in zip(words, ["", *words], [*words[1:], ""], strict=False):
+        if word in ("todo", "todos") and after in _COMMENTS:
+            continue
+        if word == "brief" and (
+            before in _BEFORE_SHORT
+            or (before.endswith("s") and before not in _NO_PLURAL)
+        ):
+            continue
+        kept.append(word)
+    if len(kept) < len(words):
+        text = " ".join(kept)
+    return _SUBJECT.search(text) is not None
+
+
 def _clauses(line: str) -> list[str]:
     return line.replace(";", ",").split(", ")
 
@@ -167,7 +195,7 @@ def _keeps_out_of_the_repository(line: str) -> bool:
     for clause in _clauses(line):
         repository = _REPOSITORY.search(clause)
         said = clause[: repository.start()] if repository else ""
-        if _KEPT_OUT.search(said) and _SUBJECT.search(said):
+        if _KEPT_OUT.search(said) and _speaks_of_planning(said):
             return True
     return False
 
@@ -183,7 +211,7 @@ def rule_lines(body: str) -> list[str]:
             continue
         if not (
             _NORMATIVE.search(sentence)
-            and _SUBJECT.search(sentence)
+            and _speaks_of_planning(sentence)
             and (
                 _PLACE.search(sentence)
                 or _only_folders(sentence)
@@ -339,16 +367,44 @@ def _ledger_read(path: Path) -> dict[str, list[str]]:
     }
 
 
-def _ledger_write(path: Path, ledger: dict[str, list[str]]) -> None:
+def _ledger_write(path: Path, ledger: dict[str, list[str]]) -> bool:
+    """Write the ledger; whether it is on the disk."""
     from ._fsutil import atomic_write_bytes
 
     try:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         if not _ledger_dir_trusted(path.parent):
-            return
+            return False
         atomic_write_bytes(path, json.dumps(ledger, sort_keys=True).encode("utf-8"))
     except OSError:
-        pass
+        return False
+    return True
+
+
+#: What was shown and no file could take, in this process, a session's
+#: ledger by its path. The temp directory is one for the whole machine on
+#: Linux, so the first account to use it owns the ledger directory, and every
+#: other account is refused, as is a person whose first run was as root.
+#: Without this the call that the pause says to repeat is paused every time.
+_UNWRITTEN: OrderedDict[str, dict[str, list[str]]] = OrderedDict()
+_UNWRITTEN_SESSIONS = 200
+
+
+def _shown_before(path: Path) -> dict[str, list[str]]:
+    """The rule lines the session was shown for each target."""
+    ledger = _ledger_read(path)
+    for target, lines in _UNWRITTEN.get(str(path), {}).items():
+        ledger[target] = sorted({*ledger.get(target, []), *lines})
+    return ledger
+
+
+def _remember_shown(path: Path, ledger: dict[str, list[str]]) -> None:
+    if _ledger_write(path, ledger):
+        _UNWRITTEN.pop(str(path), None)
+        return
+    _UNWRITTEN[str(path)] = ledger
+    while len(_UNWRITTEN) > _UNWRITTEN_SESSIONS:
+        _UNWRITTEN.popitem(last=False)
 
 
 def _opening(labels: Set[str]) -> str:
@@ -458,7 +514,7 @@ def pre_tool_check(
     if not rules:
         return _answer()
     ledger_path = _ledger_path(store.path, str(session_id))
-    ledger = _ledger_read(ledger_path)
+    ledger = _shown_before(ledger_path)
     cwd_sent = payload.get("cwd")
     worktree = worktree_of(cwd_sent if isinstance(cwd_sent, str) else None)
     lines = {
@@ -469,7 +525,7 @@ def pre_tool_check(
         return _answer()
     for target in unseen:
         ledger[target] = sorted(set(ledger.get(target, [])) | lines[target])
-    _ledger_write(ledger_path, ledger)
+    _remember_shown(ledger_path, ledger)
     rules = [r for r in rules if any(r.text in lines[t] for t in unseen)]
     shown = rules[:_MAX_LINES]
     return _answer(

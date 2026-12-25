@@ -757,7 +757,10 @@ Beyond 10x, five things grow:
   127 s, lock waits reached 5.5 s, and one CLI command of five failed
   on the lock after 14 s. A read that finds the digest behind the log
   applies the missing rows under the write lock (`digest_mark`), so
-  searches and hooks wait for it beside the writers.
+  searches and hooks wait for it beside the writers. Session starts take
+  turns (`RecallState.one_start`): side by side, twelve at once took 12 s
+  on 4,400 memories and 24 took 22 s, past the hook's time; one after the
+  other they take 1.1 s and 2.1 s.
 
 Membership resolution barely grows with the store: a first sight takes
 5 to 7 ms at p50 from 1x to 100x. ENG-159's arm at 400 projects (300

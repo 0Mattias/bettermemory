@@ -64,6 +64,7 @@ from ..recall import (
     written_by_another,
 )
 from ..store import ConcurrentUpdateError, StandingAnswer, error_code_name
+from ..store_returned import replaced_by
 from ._shared import (
     Context,
     _advance_turn,
@@ -72,6 +73,7 @@ from ._shared import (
     caller_anchoring,
 )
 from . import _guard
+from . import settled_disputes as _settled_disputes
 from . import slots as _slots
 from . import standing_review as _standing_review
 from . import uncovered as _uncovered
@@ -393,6 +395,7 @@ def _decide_update(
         return _owed_reply(deps, id, [refusal], False)
     new_body = body_edit.body
     new_links = _new_links(id, existing, links)
+    _refuse_replacing_back(deps, existing, new_links)
     if new_category == Category.HUNCH and any(
         link.type in (LinkType.SUPERSEDES, LinkType.CONTRADICTS) for link in new_links
     ):
@@ -457,7 +460,7 @@ def _decide_update(
     )
     merged = existing.model_copy(update=update_fields)
     was_out = _uncovered.is_out(deps, id)
-    label = _outside_label(deps)
+    label = _outside_label(deps, existing, standing_answer)
     # The edit and every row about it are one transaction: its event, its
     # outside-input label, the user's words it rests on, the pairs it
     # settles, and the release of a held memory the check read (ENG-200).
@@ -498,6 +501,7 @@ def _decide_update(
     response = deps.responses.committed(updated)
     response.update(extras)
     response.update(unchecked)
+    response = _settled_disputes.with_settled(deps, existing, updated, response)
     replaced = _dropped_supersedes(updated, existing)
     if replaced:
         _, caller = caller_anchoring(deps.store, deps.config)
@@ -510,9 +514,12 @@ def _decide_update(
     dropped = _dropped_supersedes(existing, updated)
     _standing.bring_back(deps.store, dropped)
     response = _uncovered.settled(deps, still_replaced(deps, response), was_out)
-    return _standing_review.with_held(
+    response = _standing_review.with_held(
         response, _standing_review.held_reply(deps, dropped)
     )
+    if updated.category != Category.HUNCH:
+        _outside.say_waiting(deps.store, response, [id])
+    return response
 
 
 def _check_released(
@@ -636,18 +643,28 @@ def _lacks_own_edit(deps: ToolHandlers, existing: Memory, content: str) -> bool:
     return read is not None and leaves_out_own_edit(read, existing.body, content)
 
 
-def _outside_label(deps: ToolHandlers) -> Callable[[Memory], None]:
+def _outside_label(
+    deps: ToolHandlers, existing: Memory, standing_answer: StandingAnswer | None
+) -> Callable[[Memory], None]:
     """What writes the outside-input label (`outside_input`) of a committed
-    update, for a session that called an outside tool: any change counts, a
-    body edit, a category that makes the record ambient or a re-scope alike.
-    The caller is resolved here, only for such a session, so the label itself
-    can be written inside the update's transaction."""
+    update, for a session that called an outside tool: an edit of the body, or
+    a category or standing answer that changed, which could make a rule of it.
+    A change of scopes, confidence or links brings in no text, and labeling it
+    would take a rule that has long been the user's out of every later
+    session. The caller is resolved here, only for such a session, so the
+    label itself can be written inside the update's transaction."""
     session = identity.current_harness_session()
     if not _outside.OUTSIDE.tools(deps.store.path, session):
         return lambda _updated: None
     _, caller = caller_anchoring(deps.store, deps.config)
 
     def label(updated: Memory) -> None:
+        if (
+            updated.body == existing.body
+            and updated.category == existing.category
+            and standing_answer is None
+        ):
+            return
         _outside.label_committed(
             deps,
             updated.id,
@@ -1478,6 +1495,38 @@ def _new_links(
             )
         new_links = parsed_links
     return new_links
+
+
+def _refuse_replacing_back(
+    deps: ToolHandlers, existing: Memory, new_links: list[MemoryLink]
+) -> None:
+    """Refuse a new ``supersedes`` link to a memory that replaced this one,
+    itself or through others. The older link stays, so each of the two would
+    be replaced by the other and neither delivered: "go back to tabs" would
+    leave no rule at all."""
+    kept = {link.target_id for link in _replacing(existing.links)}
+    added = {link.target_id for link in _replacing(new_links)} - kept
+    if not added:
+        return
+    seen: set[str] = {existing.id}
+    frontier = [existing.id]
+    while frontier:
+        newer = [by for at in frontier for by in replaced_by(deps.store, at)]
+        frontier = [by for by in dict.fromkeys(newer) if by not in seen]
+        seen.update(frontier)
+        back = sorted(added.intersection(frontier))
+        if back:
+            raise ValueError(
+                f"{back[0]} replaced this memory, so a `supersedes` link back to it "
+                "would leave neither of the two in force; nothing was changed. If "
+                "what this one says holds again, store it as a new memory: "
+                f'memory_write(content=<its text>, supersedes=["{back[0]}"], '
+                "review={...}), with the user's words in review.said for a rule."
+            )
+
+
+def _replacing(links: Sequence[MemoryLink]) -> list[MemoryLink]:
+    return [link for link in links if link.type == LinkType.SUPERSEDES]
 
 
 def _guard_change(

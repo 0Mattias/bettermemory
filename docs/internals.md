@@ -81,7 +81,9 @@ memory verify --claim`.
 
   A record of another label than local, imported or synced, one waiting
   after an outside call, a hunch, and one that is history or held out of force
-  (`in_force`) are in none of the three; a lapsed memory (`lifetimes`) and
+  (`in_force`) are in none of the three. A link counts here when it comes from
+  the project or from a memory written outside every project (`rules.RuleView`),
+  which the brief itself shows only as a rule. A lapsed memory (`lifetimes`) and
   one with an open contradiction are not in the last two. The rules and
   the recent memories rank by the probe through the search ranker, and by
   recency when it is empty. The brief takes 6,000 characters at most
@@ -93,10 +95,16 @@ memory verify --claim`.
   least. What is cut is marked. When they do not fit even so, room is kept
   for the rules from outside the project and for the values, a rule whose
   first sentence is over 600 characters comes after the others, and a line
-  counts the rules left out. The recent memories take what is left. No sentence is cut. On UserPromptSubmit the prompt
+  counts the rules left out. The recent memories take what is left. No sentence is cut. A session whose SessionStart hook got no
+  answer in its time (a slow or busy daemon) has no `session_brief` or
+  `segment_opened` row, so its first prompt is answered with that brief
+  (`recall_opening.py`). A hook's time runs from its arrival at the daemon,
+  and a brief or recall that is ready only after it is neither printed nor
+  counted as shown (`events.in_time`). On UserPromptSubmit the prompt
   recall probes the owner's words as the one definition of an owner
   prompt reads them (`owner_prompt.py`: the app's envelope blocks
-  removed, reminders, pastes and artifact views, then 2,000 characters)
+  removed, reminders, pastes and artifact views, then, of a
+  longer text, its first and its last 1,000 characters)
   through the audit's probe without its content-token floor (from
   `rs-v7`: a prompt of one content word or only acknowledgments is
   probed like any other), over the memories whose lifetime has not run
@@ -112,7 +120,8 @@ memory verify --claim`.
   characters dropped, and then trailing pointers go. A disputed record
   carries a `[disputed: cf-…]` mark there, and `(disputed by another
   memory)` in the brief. The mark comes from pending conflict pairs
-  (`recall_admission.disputed_marks`), not from `contradicts` links or
+  (`recall_admission.disputed_marks`) whose two sides are active and neither
+  of which replaced the other, not from `contradicts` links or
   recorded rejections, so a record a search hit asks a check for can
   reach a hook without a mark. A recall pointer to a record that is not
   the user's own statement ends its marks with `[source: inferred]` or
@@ -256,7 +265,8 @@ memory verify --claim`.
   model (`outside_input.py`). Until `bettermemory outside confirm ID`,
   the session brief leaves it out, prompt recall holds it back
   (`outside_input`) and the rule check restates only the rule lines the
-  user typed. Search, show and list read it as any record.
+  user typed. Search, show and list read it as any record. The reply that
+  leaves a memory waiting says so (`say_waiting`).
 - Write gates instead of trust: durability check (rejects transient
   state), credential check (rejects secret-shaped tokens),
   control-token check (rejects chat-template control tokens), duplicate
@@ -2658,6 +2668,7 @@ what the brief shows (`brief_select.py`) and how it prints
 (`brief_text.py`), the pieces of its selection, the compact signal's
 reads and the orphan notice (`recall_brief.py`), the prompt recall's
 steps that read the log, probe and record its rows (`recall_prompt.py`),
+the opening a session missed (`recall_opening.py`),
 the probe both hooks run with the Stop's settlement
 (`recall_settle.py`) and what a hook endpoint answers
 (`recall_result.py`);

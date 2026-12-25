@@ -99,6 +99,7 @@ import math
 import os
 import re
 import unicodedata
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -116,6 +117,7 @@ __all__ = [
     "lone_surrogate",
     "load_claims",
     "check_claim",
+    "claims_gone_false",
     "claim_reason_is_indeterminate",
     "claim_paths",
     "claim_is_addressable",
@@ -613,6 +615,17 @@ def claim_reason_is_indeterminate(reason: str) -> bool:
     return INDETERMINATE_REASON_MARKER in reason
 
 
+#: The other reasons that say nothing of the claim itself: the file was not
+#: read for its names. `claims_gone_false` drops them, as an edit half done
+#: leaves a file that does not parse for a moment.
+_NOT_PARSED = "does not parse as Python"
+_TOO_LARGE = "is too large to AST-check"
+_NAMES_UNREAD = "names after `::` are checked only in Python files"
+
+#: How much source one call of `claims_gone_false` reads, over all its
+#: records. Parsing takes about a second for 2 MiB, and a search waits.
+_GONE_FALSE_BYTES = 1024 * 1024
+
 _PYTHON_SUFFIXES = (".py", ".pyi", ".pyw")
 
 
@@ -635,7 +648,7 @@ def _names_unread(rel_path: str) -> str | None:
     if rel_path.endswith(_PYTHON_SUFFIXES) or "." not in rel_path.rpartition("/")[2]:
         return None
     return (
-        f"names after `::` are checked only in Python files, and {rel_path!r} "
+        f"{_NAMES_UNREAD}, and {rel_path!r} "
         f"is not one — claim the path alone (`{rel_path}`)"
     )
 
@@ -705,10 +718,7 @@ def check_claim(claim: Claim, root: Path) -> str | None:
         return None
     try:
         if target.stat().st_size > _MAX_MODULE_BYTES:
-            return (
-                f"{claim.rel_path!r} is too large to AST-check "
-                f"(> {_MAX_MODULE_BYTES} bytes)"
-            )
+            return f"{claim.rel_path!r} {_TOO_LARGE} (> {_MAX_MODULE_BYTES} bytes)"
         source = target.read_text(encoding="utf-8", errors="replace")
     except (OSError, ValueError):
         return f"{claim.rel_path!r} {INDETERMINATE_REASON_MARKER}"
@@ -719,7 +729,7 @@ def check_claim(claim: Claim, root: Path) -> str | None:
         # 3.12, and deeply nested literals raise RecursionError. A file
         # that does not parse cannot support a claim about its bindings.
         return _names_unread(claim.rel_path) or (
-            f"{claim.rel_path!r} does not parse as Python, so no name in it "
+            f"{claim.rel_path!r} {_NOT_PARSED}, so no name in it "
             f"can be checked — claim the path alone (`{claim.rel_path}`)"
         )
     return _check_bindings(claim, parsed)
@@ -790,6 +800,54 @@ def _check_bindings(claim: Claim, parsed: ast.Module) -> str | None:
         f"`{claim.name}: T = ...` are not readable as literal claims; "
         "claim the path alone instead)"
     )
+
+
+def claims_gone_false(
+    records: Iterable[tuple[str, list[str], str | Path]],
+) -> dict[str, list[str]]:
+    """The name claims the tree contradicts, by record: `records` gives each
+    record's id, its stored claims and the root they are read at, and the
+    answer gives, for each id with any, ``<claim>: <what the tree says>``.
+
+    The read side of a record no verify has stamped. Its claims were checked
+    when they were declared and no stamp says when, so the commit leg has
+    nothing to count from; the claim is asked again instead. Only a file
+    that is there and was read for its names convicts: a missing file is the
+    path drift's finding, and one that could not be read, does not parse, is
+    over the size `check_claim` reads or past this call's
+    `_GONE_FALSE_BYTES` says nothing."""
+    left = _GONE_FALSE_BYTES
+    found: dict[str, list[str]] = {}
+    for record_id, stored, base in records:
+        root = Path(base)
+        for claim in load_claims(stored):
+            if claim.kind not in ("symbol", "literal"):
+                continue
+            target = _resolve_claim_path(root, claim.rel_path)
+            try:
+                if target is None or not _is_regular_file(target):
+                    continue
+                size = target.stat().st_size
+            except (OSError, ValueError):
+                continue
+            if size > left:
+                continue
+            left -= size
+            reason = check_claim(claim, root)
+            if reason is None or any(
+                mark in reason
+                for mark in (
+                    INDETERMINATE_REASON_MARKER,
+                    _NOT_PARSED,
+                    _TOO_LARGE,
+                    _NAMES_UNREAD,
+                )
+            ):
+                continue
+            # What follows the dash is advice to whoever declares the claim.
+            says = reason.partition(" — ")[0]
+            found.setdefault(record_id, []).append(f"{claim.render()}: {says}")
+    return found
 
 
 def _binding_token(content: str) -> tuple[str, str] | None:

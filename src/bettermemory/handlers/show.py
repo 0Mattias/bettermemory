@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 from .. import standing as _standing
 from .._response import isoformat, isoformat_optional, verdict_and_reason
 from ..models import utcnow
-from ..verdict import memory_verdict
+from ..verdict import claims_gone_false, memory_verdict
 from ._shared import Context, _advance_turn, caller_anchoring
 from .sight import note_overtaken
 from .write_settle import log_end
@@ -43,7 +43,7 @@ async def memory_show(
     # A removed or unknown id raises the store's own error, which the tool
     # boundary refuses with its words (`_refusals_as_tool_errors`).
     memory = deps.store.load_one(id)
-    shown, links = _show_verdict(deps, memory)
+    shown, links, gone_false = _show_verdict(deps, memory)
     drift = shown.path_drift
     commit_drift = shown.commit_drift
     # The links payload carries `provenance` too: how the record entered
@@ -61,6 +61,8 @@ async def memory_show(
     # turn if the model doesn't override.
     token_map = state.issue_use_tokens([memory.id])
     shown_state = _show_response(deps, memory, shown, index_reads, token_map[memory.id])
+    if gone_false:
+        shown_state["_claims_false"] = gone_false
     _apply_show_trust_and_standing(
         deps, memory, shown_state, trust_unavailable, verified_locally_at
     )
@@ -108,9 +110,10 @@ def _apply_objection(
 
 def _show_verdict(
     deps: ToolHandlers, memory: Memory
-) -> tuple[MemoryVerdict, Admission]:
+) -> tuple[MemoryVerdict, Admission, list[str]]:
     """Take the shown memory; return its verdict for the caller's checkout,
-    and the caller's LINKS admission."""
+    the caller's LINKS admission, and the claims of an unstamped record that
+    no longer hold (`verdict.claims_gone_false`)."""
     from .. import _handlers as _h
 
     # One verdict for show and search (`verdict.memory_verdict`): the
@@ -143,7 +146,8 @@ def _show_verdict(
         anchoring=anchoring,
         admission=links,
     )
-    return verdict, links
+    gone_false = claims_gone_false([memory], anchoring=anchoring)
+    return verdict, links, gone_false.get(memory.id, [])
 
 
 def _show_response(
