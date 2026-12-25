@@ -286,12 +286,12 @@ async def memory_update(
             disabled=disabled,
         )
 
-    reply = _settle.decided(deps, DECISIONS, decide)
-    if reply is None:
+    decided = _settle.decided(deps, DECISIONS, decide)
+    if decided is None:
         raise ValueError(
             "the store changed under every try of this update; send it again"
         )
-    return reply
+    return decided
 
 
 def _decide_update(

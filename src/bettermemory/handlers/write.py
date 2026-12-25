@@ -1512,10 +1512,10 @@ def _persist(
     turn = _settle.slot_turn(deps.store, payload["scopes"], caller, holder)
     anew = captured is not None or turn.anew
     if not turn.beside:
-        replaced = held if anew else []
+        superseded = held if anew else []
         named = {*declared_ids, *reviewed}
         reviewed += [
-            i for i in dict.fromkeys([*replaced, *turn.others]) if i not in named
+            i for i in dict.fromkeys([*superseded, *turn.others]) if i not in named
         ]
     # A record the write replaces is not also disputed by it.
     disagreements = [
@@ -1585,7 +1585,7 @@ def _persist(
 
     replaced = (
         _settle.replaced_value(deps.store, holder, payload["content"])
-        if holder is not None and captured is None
+        if holder is not None and captured is None and not turn.beside
         else None
     )
 

@@ -44,11 +44,9 @@ from .. import review as _review
 from .. import rules as _rules
 from .. import standing as _standing
 from .. import supersession as _supersession
-from .._paths import norm
 from ..admission import EVERY_RECORD
 from ..in_force import in_force
 from ..log import is_erased
-from ..membership_records import GLOBAL, PROJECT_SCOPE
 from ..models import Category, Memory, SimilarHit, generate_ulid, snippet_for
 from ..opposition import opposing_clause
 from ..scope_match import detect_scope_mismatch, project_scopes_and_roots
@@ -57,6 +55,7 @@ from ..search_dedup import find_similar_in
 from ..store import STORE_BUSY, retryable_code
 from ..supersession import SupersessionReport
 from ..time_utils import isoformat_utc
+from . import slots as _slots
 from ._shared import caller_held
 from .write_matches import (
     Sight,
@@ -455,7 +454,7 @@ def slot_holder(
 ) -> Memory | None:
     """The memory in force whose slot a write of `scopes` from `origin`
     takes: the one of the caller's project that carries the write's ``key:``
-    scope and names the same projects (`_slot_names`). Of several, one that
+    scope and names the same projects (`slots.place`). Of several, one that
     waits for the user (`outside_input`) where this session read outside
     content too, else one that does not wait, then the last updated. None
     with no key, where the
@@ -477,30 +476,6 @@ def slot_holder(
     )
 
 
-def _slot_names(
-    scopes: Sequence[str], project: str, model: Membership
-) -> frozenset[str]:
-    """The projects the ``projects:<name>`` scopes of a memory of `project`
-    name, but `project` itself, which its home already says. One folder can
-    hold the work on several projects (a notes or an infrastructure
-    repository), and where one of them stands says nothing of another."""
-    return frozenset(
-        scope.casefold()
-        for scope in scopes
-        if scope.startswith(PROJECT_SCOPE) and project not in model.named([scope])
-    )
-
-
-def _slot_folder(project: str, origin: Origin | None) -> str | None:
-    """The folder a slot outside any project belongs to. Every such folder
-    has the one home ``global``, and two of them have no more to do with each
-    other than two projects have. None in a project, whose slots hold in all
-    of it."""
-    if project != GLOBAL or origin is None or origin.cwd is None:
-        return None
-    return norm(origin.cwd)
-
-
 def _read_outside(store: Store) -> bool:
     """Whether this session read outside content (`outside_input`)."""
     session = identity.current_harness_session()
@@ -519,15 +494,13 @@ def _holders(
     if key is None or project is None:
         return []
     scope = _lifetimes.KEY_SCOPE + key
-    names = _slot_names(scopes, project, caller.model)
-    folder = _slot_folder(project, origin)
+    slot = _slots.place(caller.model, scopes, project, origin)
     found = [
         memory
         for memory in store.get_many(store.ids_scoped(scope))
         if scope in memory.scopes
         and memory.category != Category.HUNCH
-        and _slot_names(memory.scopes, project, caller.model) == names
-        and _slot_folder(project, memory.origin) == folder
+        and _slots.place(caller.model, memory.scopes, project, memory.origin) == slot
     ]
     if not found:
         return []
@@ -625,8 +598,8 @@ def check_slot_free(
     takes = (
         memory.category == Category.HUNCH
         or key != _lifetimes.key_of(memory.scopes)
-        or _slot_names(scopes, project, caller.model)
-        != _slot_names(memory.scopes, project, caller.model)
+        or _slots.place(caller.model, scopes, project, memory.origin)
+        != _slots.place(caller.model, memory.scopes, project, memory.origin)
     )
     if not takes:
         return
