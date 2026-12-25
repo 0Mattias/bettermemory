@@ -463,6 +463,7 @@ def _refuse_gated_write(
     captured: _CaptureWrite | None,
     *,
     another_value: bool,
+    rearranged: bool,
     compared: Mapping[str, str],
     read_at: _settle.Reading,
 ) -> dict[str, Any]:
@@ -479,7 +480,12 @@ def _refuse_gated_write(
     with deps.store.batch() if repeats else nullcontext():
         _settle.check_repeats_stand(deps.store, read_at, repeats)
         return _recorded_refusal(
-            deps, state, decision, captured, another_value=another_value
+            deps,
+            state,
+            decision,
+            captured,
+            another_value=another_value,
+            rearranged=rearranged,
         )
 
 
@@ -490,6 +496,7 @@ def _recorded_refusal(
     captured: _CaptureWrite | None,
     *,
     another_value: bool,
+    rearranged: bool,
 ) -> dict[str, Any]:
     # Recurrence-as-evidence: a duplicate rejection IS the stored
     # claim re-entering a conversation. Record the corroboration
@@ -498,11 +505,14 @@ def _recorded_refusal(
     # for a capture: the model restating its own context is not an
     # independent recurrence, and the bump would change a record an
     # undo of the batch could not restore. Nor for a match that states
-    # another value: run 18 is no evidence of run 17.
+    # another value: run 18 is no evidence of run 17. Nor for one that holds
+    # the words in another order (`write_matches.rearranges`): the same words
+    # with two values exchanged are the opposite of a confirmation.
     if (
         decision.response.get("status") == "duplicate"
         and captured is None
         and not another_value
+        and not rearranged
     ):
         _corroborate_duplicate(deps, state, decision)
     if captured is not None:
@@ -768,6 +778,7 @@ def _decide_write(
             decision,
             captured,
             another_value=gc.top_disputed,
+            rearranged=gc.top_rearranged,
             compared=compared,
             read_at=deciding.read_at,
         )

@@ -40,7 +40,7 @@ from ..search_dedup import find_similar_in, find_similar_tombstones_in
 from .. import capture as _capture
 from .. import lifetimes as _lifetimes
 from .. import standing as _standing
-from .write_matches import ANOTHER_VALUE_HINT
+from .write_matches import ANOTHER_VALUE_HINT, REARRANGED_HINT, rearranges
 from .write_settle import Alike
 
 if TYPE_CHECKING:
@@ -116,6 +116,9 @@ class GateContext:
     # Whether the duplicate gate's first match states another value: two
     # statements, and no recurrence of one.
     top_disputed: bool = False
+    # Whether it holds the body's words in another order, or a number more
+    # or less (`write_matches.rearranges`): a repeat or a correction.
+    top_rearranged: bool = False
     # The write's own standing score, None where the call gives none that can
     # be read yet: the review refuses a malformed one after the gates.
     standing: float | None = None
@@ -692,6 +695,11 @@ class DedupActiveGate(WriteGate):
             ]
         if high:
             gc.top_disputed = high[0].id in alike.disputed
+            if reads and not gc.top_disputed and not keyed:
+                gc.top_rearranged = any(
+                    rearranges(gc.payload["content"], memory)
+                    for memory in deps.store.get_many([high[0].id])
+                )
             response: dict[str, Any] = {"status": "duplicate"}
             deps.responses.add_similar(response, "matches", high)
             return Reject(
@@ -700,6 +708,8 @@ class DedupActiveGate(WriteGate):
                     "hint": (
                         ANOTHER_VALUE_HINT
                         if gc.top_disputed
+                        else REARRANGED_HINT
+                        if gc.top_rearranged
                         else kind
                         if (kind := _kind_hint(deps, gc, high[0].id, alike)) is not None
                         else KEY_HINT
