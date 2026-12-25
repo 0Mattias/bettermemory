@@ -715,8 +715,7 @@ def _unseen(self: Membership, k: Checkout) -> bool:
     (`Membership.live_view`: its folder gone or replaced, or a share
     that does not answer). Another machine's checkout, whose views are
     read on that machine alone, is unseen once none of them was sighted
-    for `RETIRE_AFTER`, the quiet after which health retires a checkout
-    (`membership_queries.retire_quiet`, decision D15): its folder gone
+    for `RETIRE_AFTER`: its folder gone
     there, or the machine itself, as a container removed. A bounded read
     of the liveness of `k`'s views where it is this machine's and not
     retired; another's last sightings are read from its row."""
@@ -785,12 +784,11 @@ def retired_into(self: Membership, k: Checkout) -> str | None:
     """The record `k` is retired into (`_retire_into`): the ``into`` of
     its latest ``checkout_retired`` row, where `k` is retired. None where
     it is not retired (a sighting brought it back since, `_touch_view`),
-    or where its latest retirement names none (retired as quiet since,
-    `membership_queries.retire_quiet`): a later revival or a quiet
-    retirement supersedes an earlier ``into``, and rung 2 and B then read
-    `k` as any other. No read for a checkout that is not retired; for
-    one that is, one read of the log's kind index filtered on `k` in
-    SQL."""
+    or where its latest retirement names none (retired as quiet since): a
+    later revival or a quiet retirement supersedes an earlier ``into``, and
+    rung 2 and B then read `k` as any other. No read for a checkout that is not
+    retired; for one that is, one read of the log's kind index filtered on `k`
+    in SQL."""
     if not k.retired:
         return None
     into: str | None = None

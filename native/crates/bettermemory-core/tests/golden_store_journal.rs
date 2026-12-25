@@ -75,7 +75,6 @@ fn answer(conn: &Connection, call: &Value) -> Value {
         "iter" => journal::iter_episodes(conn, a).map(|l| episodes(&l)),
         "count" => journal::count_episodes(conn).map(|n| json!(n)),
         "session" => journal::episodes_by_session(conn, a.unwrap()).map(|l| episodes(&l)),
-        "swarm" => journal::episodes_by_swarm(conn, a.unwrap()).map(|l| episodes(&l)),
         "ids" => journal::episode_session_ids(conn).map(|l| json!(l)),
         "prunable" => journal::prunable_episode_sessions(conn, ttl, now).map(|l| json!(l)),
         "volume" => journal::episode_volume(conn, ttl, now).map(|v| {

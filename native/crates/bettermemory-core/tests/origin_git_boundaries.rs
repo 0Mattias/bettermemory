@@ -180,11 +180,7 @@ fn denial_precedes_budget_and_deadlines_stop_followups() {
 fn path_streams_keep_native_names_and_separate_stderr_decoding() {
     let raw_subcommand = vec![0xd800];
     assert_eq!(
-        bettermemory_core::origin_git::log_subcommand(&[
-            cps("-c"),
-            cps("x=1"),
-            raw_subcommand.clone()
-        ]),
+        bettermemory_core::git_run::subcommand_of(&[cps("-c"), cps("x=1"), raw_subcommand.clone()]),
         raw_subcommand
     );
     let scope = Scope::default();
@@ -402,17 +398,17 @@ fn unavailable_windows_relative_directory_propagates_before_process_or_counts() 
 
 #[test]
 fn subcommand_borrows_the_selected_argument_even_with_a_long_trailing_pathspec() {
-    use bettermemory_core::origin_git::log_subcommand;
+    use bettermemory_core::git_run::subcommand_of;
     let mut args = vec![cps("-c"), cps("x=1"), cps("-c"), cps("y=2"), vec![0xd800]];
     args.extend((0..20_000).map(|_| vec![97; 96]));
-    let named = log_subcommand(&args);
+    let named = subcommand_of(&args);
     assert!(std::ptr::eq(named, args[4].as_slice()));
     let standalone = vec![cps("-c")];
     assert!(std::ptr::eq(
-        log_subcommand(&standalone),
+        subcommand_of(&standalone),
         standalone[0].as_slice()
     ));
-    assert!(log_subcommand(&standalone[..0]).is_empty());
+    assert!(subcommand_of(&standalone[..0]).is_empty());
 }
 
 #[test]

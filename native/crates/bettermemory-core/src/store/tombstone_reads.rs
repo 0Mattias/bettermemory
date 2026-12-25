@@ -1,20 +1,19 @@
-//! The tombstone reads of `store_records.py` and its two listings, each
+//! The tombstone reads of `store_records.py` and its listing, each
 //! over a `&Connection` (the reference's `self._conn`): `get_tombstone`,
 //! `tombstone_links`, `iter_tombstones`, `iter_tombstone_rows`,
 //! `count_tombstones`, `load_tombstones`, `load_tombstone`,
-//! `list_summaries` and `list_tombstones`. The rule, with the reference's
+//! and `list_tombstones`. The rule, with the reference's
 //! lines, is the README's "The remaining plain reads of the records".
 
 use rusqlite::Connection;
 
 use super::record_reads::{
-    col, each_row, first_row, load_all, not_found, py_int_text, py_items, py_text, text_opt,
-    ReadError,
+    col, each_row, first_row, not_found, py_int_text, py_items, py_text, text_opt, ReadError,
 };
 use crate::datetime::DateTime;
 use crate::pyvalue::{repr_str, PyStr, PyValue};
 use crate::records::rows::{self, Row};
-use crate::records::summaries::{summaries, tombstone_summaries, MemorySummary, TombstonedSummary};
+use crate::records::summaries::{tombstone_summaries, TombstonedSummary};
 use crate::records::{is_valid_ulid, MemoryLink, Tombstone};
 use crate::unicode;
 
@@ -140,17 +139,9 @@ pub fn load_tombstones(conn: &Connection) -> Result<Vec<Tombstone>, ReadError> {
     tombstones(conn, TOMBSTONES_NEWEST)
 }
 
-/// `list_summaries(scopes)` (1053-1074): `load_all` body-stripped, kept
-/// when it carries one of `scopes` (None or empty keeps every record).
-pub fn list_summaries(
-    conn: &Connection,
-    scopes: Option<&[PyStr]>,
-) -> Result<Vec<MemorySummary>, ReadError> {
-    Ok(summaries(&load_all(conn)?, scopes))
-}
-
 /// `list_tombstones(scopes)` (1087-1110): `load_tombstones`
-/// body-stripped, filtered as `list_summaries` filters.
+/// body-stripped, kept when it carries one of `scopes` (None or empty
+/// keeps every record).
 pub fn list_tombstones(
     conn: &Connection,
     scopes: Option<&[PyStr]>,

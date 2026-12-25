@@ -45,9 +45,8 @@ pub const SHARED_LEAD_CHARS: usize = 24;
 /// `_UNJUDGEABLE_ROWS`, `{n}` the count of omitted rows.
 pub const UNJUDGEABLE_ROWS: &str = "{n} queued candidate(s) name a memory that is no longer \
 active, so they are omitted from `pending` and `pending_total` \u{2014} a one-sided pair cannot be \
-judged. No count of arbitration work advertises them: the health report runs the same rows \
-through the same filter. A scan's `pending_rows_on_disk` is the counter that does include them, \
-because it counts the queue rather than judgeable work.";
+judged. No count of arbitration work includes them. A scan's `pending_rows_on_disk` is the \
+counter that does include them, because it counts the queue rather than judgeable work.";
 /// `_COLLECT_BY_SCANNING`.
 pub const COLLECT_BY_SCANNING: &str = "The rows sit in the queue until a full scan collects \
 them: `bettermemory review conflicts --scan`. A scan collects nothing and reports \

@@ -1,5 +1,5 @@
 //! Every case of `models_hits.jsonl` against `records::summaries`:
-//! `MemoryHit` with its defaults, and the two listings' summaries under
+//! `MemoryHit` with its defaults, and the listing's summaries under
 //! each scope filter over the header's records.
 
 mod common;
@@ -8,10 +8,8 @@ use bettermemory_core::datetime::DateTime;
 use bettermemory_core::float_repr;
 use bettermemory_core::json;
 use bettermemory_core::pyvalue::PyStr;
-use bettermemory_core::records::summaries::{
-    summaries, tombstone_summaries, MemoryHit, MemorySummary, TombstonedSummary,
-};
-use bettermemory_core::records::{Actor, Category, Confidence, Memory, Tombstone};
+use bettermemory_core::records::summaries::{tombstone_summaries, MemoryHit, TombstonedSummary};
+use bettermemory_core::records::{Category, Confidence, Tombstone};
 use bettermemory_core::unicode;
 use common::jsonl;
 use common::parity::Ledger;
@@ -43,35 +41,6 @@ fn float(f: f64) -> Value {
 
 fn ot(v: &Option<PyStr>) -> Value {
     v.as_ref().map_or(Value::Null, |s| t(s))
-}
-
-fn actor(a: &Option<Actor>) -> Value {
-    let Some(a) = a else { return Value::Null };
-    json!([
-        ot(&a.client),
-        ot(&a.client_version),
-        ot(&a.model),
-        ot(&a.principal),
-        ot(&a.session),
-        a.sources
-            .iter()
-            .map(|(k, v)| json!([t(k), t(v)]))
-            .collect::<Vec<_>>()
-    ])
-}
-
-fn summary(s: &MemorySummary) -> Value {
-    json!([
-        ["id", t(&s.id)],
-        ["scopes", ts(&s.scopes)],
-        ["confidence", s.confidence.value()],
-        ["summary", t(&s.summary)],
-        ["created", dt(&s.created)],
-        ["updated", dt(&s.updated)],
-        ["last_verified_at", odt(&s.last_verified_at)],
-        ["category", cat(&s.category)],
-        ["actor", actor(&s.actor)],
-    ])
 }
 
 fn tomb(s: &TombstonedSummary) -> Value {
@@ -157,12 +126,6 @@ fn models_hits_every_case() {
     let name = "models_hits.jsonl";
     let lines = jsonl(name);
     let header = &lines[0];
-    let memories: Vec<Memory> = header["memories"]
-        .as_array()
-        .expect("memories")
-        .iter()
-        .map(|v| Memory::from_payload(&payload(v)).expect("a memory"))
-        .collect();
     let tombstones: Vec<Tombstone> = header["tombstones"]
         .as_array()
         .expect("tombstones")
@@ -177,10 +140,6 @@ fn models_hits_every_case() {
             let scopes: Option<Vec<PyStr>> =
                 case["s"].as_array().map(|a| a.iter().map(cps).collect());
             let r = match case["k"].as_str().expect("k") {
-                "ls" => json!(summaries(&memories, scopes.as_deref())
-                    .iter()
-                    .map(summary)
-                    .collect::<Vec<_>>()),
                 "lt" => json!(tombstone_summaries(&tombstones, scopes.as_deref())
                     .iter()
                     .map(tomb)

@@ -135,8 +135,7 @@ def recorded_caller(model: Membership, path: str) -> Resolution | None:
     project with merges followed, the project's chain and tenant
     (outcome SILENT, rule ``recorded_view``). None when no view was
     recorded at `path` or above it. For a reader that replays what a
-    caller saw over a store it does not resolve in (the recall review,
-    the parity bench)."""
+    caller saw over a store it does not resolve in (the parity bench)."""
     wanted = os.path.normpath(path)
     found: tuple[int, int, str, str] | None = None
     for k in model.checkouts():

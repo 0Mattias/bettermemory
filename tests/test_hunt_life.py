@@ -4,7 +4,6 @@ projects share for a while."""
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +11,6 @@ import pytest
 
 from bettermemory import _handlers, standing
 from bettermemory.admission import Admission
-from bettermemory.health import report_for_store
 from bettermemory.in_force import in_force
 from bettermemory.location import resolve_caller
 from bettermemory.membership import SESSION_BRIEF, Declaration
@@ -314,40 +312,6 @@ async def test_a_write_after_a_merge_takes_the_slot_of_its_own_checkout(
 
 
 # ---- what the health report advises ----------------------------------------
-
-
-def _months_on(h: Harness) -> Any:
-    now = datetime.now(timezone.utc) + timedelta(days=60)
-    return report_for_store(h.store, now=now)
-
-
-async def test_two_slots_with_near_names_are_no_typo(h: Harness) -> None:
-    await h.write("The api listens on port 4100.", scopes=["key:api-port"])
-    await h.write("The app listens on port 5200.", scopes=["key:app-port"])
-    await h.write("Lunch is at noon.", scopes=["tool"])
-    await h.write("The oven is on the ground floor.", scopes=["tools"])
-    report = _months_on(h)
-    assert set(report.rare_scopes) == {"tool", "tools"}
-    (advice,) = [r for r in report.recommendations if r.kind == "fix_typo_scopes"]
-    assert "key:" not in (advice.scope or "")
-
-
-async def test_a_rule_is_neither_dead_weight_nor_cold(h: Harness) -> None:
-    rule = h.seed_rule("Always run the linter before pushing to main.")
-    fact = h.seed("The linter runs on the green runner before a push.")
-    unread = h.seed_rule("Never paste a customer's name into a ticket.")
-    # The Stop settled something once, so the report judges at all.
-    h.recorder.record("turn_audited", triggered_from="stop_hook")
-    h.recorder.record("search", returned=[rule, fact])
-    report = _months_on(h)
-    assert [s.id for s in report.dead_weight] == [fact]
-    assert unread not in {s.id for s in report.cold_memories}
-
-
-async def test_what_a_reply_used_is_not_cold(h: Harness) -> None:
-    used, cold = h.seed("Invoices go out on Monday."), h.seed("Tea is upstairs.")
-    h.recorder.record("use", ids=[used], outcome="applied", auto=False)
-    assert [s.id for s in _months_on(h).cold_memories] == [cold]
 
 
 # ---- a rule that changes, or is none after all -----------------------------

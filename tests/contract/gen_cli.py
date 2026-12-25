@@ -215,7 +215,7 @@ _RUNS: list[tuple[list[str], str, str | None]] = [
         "bettermemory config: error: argument config_cmd: invalid choice: ",
     ),
     (["rename-scope"], "last", None),
-    (["health", "--min-applied", "many"], "last", None),
+    (["episodes", "prune", "--ttl-days", "many"], "last", None),
     (["stats", "--since", "0"], "last", None),
     (["config", "check", "--bogus"], "last", None),
 ]

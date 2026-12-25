@@ -441,7 +441,7 @@ impl Setting {
 
 /// The settings' sections and keys, in `Config`'s dataclass order, each
 /// with its TOML type name and default (`config_cmd.settings_catalogue`).
-pub const CATALOGUE: [(&str, &str, &str); 18] = [
+pub const CATALOGUE: [(&str, &str, &str); 17] = [
     ("storage", "directory", "string, or absent"),
     ("storage", "cwd_store", "boolean"),
     ("behavior", "write_supersession", "boolean"),
@@ -449,7 +449,6 @@ pub const CATALOGUE: [(&str, &str, &str); 18] = [
     ("behavior", "session_brief", "boolean"),
     ("behavior", "tombstone_retention_days", "integer"),
     ("scopes", "allowed", "array of strings"),
-    ("scopes", "typo_exceptions", "array of strings"),
     ("policy", "forbid_force", "boolean"),
     ("policy", "forbid_acknowledge", "array of strings"),
     ("telemetry", "enabled", "boolean"),
@@ -493,7 +492,7 @@ pub fn default_of(section: &str, key: &str) -> Setting {
         ("behavior", "prompt_recall") => Setting::Str("project".into()),
         ("behavior", "session_brief") => Setting::Bool(true),
         ("behavior", "tombstone_retention_days") => Setting::Int(Int::from_i128(0)),
-        ("scopes", _) | ("policy", "forbid_acknowledge") => Setting::List(Vec::new()),
+        ("scopes", "allowed") | ("policy", "forbid_acknowledge") => Setting::List(Vec::new()),
         ("policy", "forbid_force") => Setting::Bool(false),
         ("telemetry", "enabled") => Setting::Bool(true),
         ("daemon", "port") => Setting::Int(Int::from_i128(7397)),
@@ -528,7 +527,7 @@ impl Fixed {
 }
 
 /// `config.FIXED_SETTINGS`, in order: every one is in `[behavior]`.
-pub const FIXED_SETTINGS: [(&str, &str, Fixed); 11] = [
+pub const FIXED_SETTINGS: [(&str, &str, Fixed); 8] = [
     ("behavior", "default_max_results", Fixed::Int(5)),
     (
         "behavior",
@@ -537,15 +536,8 @@ pub const FIXED_SETTINGS: [(&str, &str, Fixed); 11] = [
     ),
     ("behavior", "conversational", Fixed::Bool(true)),
     ("behavior", "search_mode", Fixed::Str("hybrid")),
-    ("behavior", "heavily_used_min_applied", Fixed::Int(3)),
-    (
-        "behavior",
-        "cold_endorsement_ratio_threshold",
-        Fixed::Float(0.0),
-    ),
     ("behavior", "verification_stale_days", Fixed::Int(30)),
     ("behavior", "max_content_bytes", Fixed::Int(1_000_000)),
-    ("behavior", "max_takeaway_bytes", Fixed::Int(4_096)),
     ("behavior", "max_scopes_per_write", Fixed::Int(64)),
     ("behavior", "min_content_tokens", Fixed::Int(0)),
 ];
@@ -560,21 +552,20 @@ pub fn fixed_of(section: &str, key: &str) -> Option<Fixed> {
 /// `config.FIXED_LIMITS`: the direction a stricter value takes.
 pub fn fixed_limit(section: &str, key: &str) -> Option<&'static str> {
     match (section, key) {
-        ("behavior", "max_content_bytes")
-        | ("behavior", "max_takeaway_bytes")
-        | ("behavior", "max_scopes_per_write") => Some("below"),
+        ("behavior", "max_content_bytes" | "max_scopes_per_write") => Some("below"),
         ("behavior", "min_content_tokens") => Some("above"),
         _ => None,
     }
 }
 
 const NINE: &str = "9.0.0";
-const HINT_GONE: &str = "the one-shot curation hint on memory_write left with the nine-tool \
-     surface; `bettermemory health` carries the counts";
+const HINT_GONE: &str =
+    "the one-shot curation hint on memory_write left with the nine-tool surface";
+const HEALTH_GONE: &str = "it left with the health report that read it";
 const WASH: &str = "measured a wash on the owner's labelled replay and ruled out of 9.0";
 
 /// `_REMOVED_BEHAVIOR_KEYS`, in order.
-pub const REMOVED_BEHAVIOR_KEYS: [(&str, &str, &str); 11] = [
+pub const REMOVED_BEHAVIOR_KEYS: [(&str, &str, &str); 14] = [
     (
         "corroboration_boost",
         "8.0.0",
@@ -616,10 +607,20 @@ pub const REMOVED_BEHAVIOR_KEYS: [(&str, &str, &str); 11] = [
     (
         "endorsement_debt_ratio_threshold",
         NINE,
-        "it was renamed `cold_endorsement_ratio_threshold` in 3.2.0 and read under that \
-         name until 9.0; that key is a fixed value (0.0) since 9.0.0rc20",
+        "it was renamed `cold_endorsement_ratio_threshold` in 3.2.0, and left with the \
+         health report that read it",
+    ),
+    ("cold_endorsement_ratio_threshold", NINE, HEALTH_GONE),
+    ("heavily_used_min_applied", NINE, HEALTH_GONE),
+    (
+        "max_takeaway_bytes",
+        NINE,
+        "it bounded the notes a session wrote, and 9.0 writes none",
     ),
 ];
+
+/// `_REMOVED_SCOPES_KEYS`.
+pub const REMOVED_SCOPES_KEYS: [(&str, &str, &str); 1] = [("typo_exceptions", NINE, HEALTH_GONE)];
 
 /// `_REMOVED_TELEMETRY_KEYS`.
 pub const REMOVED_TELEMETRY_KEYS: [(&str, &str, &str); 2] = [
@@ -651,8 +652,7 @@ pub const REMOVED_SECTIONS: [(&str, &str, &str); 2] = [
     (
         "consolidate",
         NINE,
-        "unattended consolidation left with the nine-tool surface; `bettermemory health` \
-         carries the counts it acted on",
+        "unattended consolidation left with the nine-tool surface",
     ),
     (
         "proposals",
@@ -682,6 +682,10 @@ fn written_by_8x(section: &str, key: &str, value: &Value) -> bool {
             *value == Value::Boolean(true)
         }
         ("behavior", "curation_hint_threshold") => *value == Value::Integer(Int::from_i128(5)),
+        ("behavior", "cold_endorsement_ratio_threshold") => *value == Value::Float(0.0),
+        ("behavior", "heavily_used_min_applied") => *value == Value::Integer(Int::from_i128(3)),
+        ("behavior", "max_takeaway_bytes") => *value == Value::Integer(Int::from_i128(4_096)),
+        ("scopes", "typo_exceptions") => *value == Value::Array(Vec::new()),
         ("telemetry", "max_bytes") => *value == Value::Integer(Int::from_i128(10_000_000)),
         ("consolidate", "auto_apply_interval_hours") => *value == Value::Float(24.0),
         ("consolidate", "auto_apply_max_memories") => *value == Value::Integer(Int::from_i128(500)),
@@ -694,6 +698,7 @@ fn written_by_8x(section: &str, key: &str, value: &Value) -> bool {
 pub fn removed_keys(section: &str) -> &'static [(&'static str, &'static str, &'static str)] {
     match section {
         "behavior" => &REMOVED_BEHAVIOR_KEYS,
+        "scopes" => &REMOVED_SCOPES_KEYS,
         "telemetry" => &REMOVED_TELEMETRY_KEYS,
         "capture" => &REMOVED_CAPTURE_KEYS,
         _ => &[],
@@ -1257,6 +1262,7 @@ pub(crate) fn evaluate(
     }
     for (section, registry) in [
         ("behavior", &REMOVED_BEHAVIOR_KEYS[..]),
+        ("scopes", &REMOVED_SCOPES_KEYS[..]),
         ("telemetry", &REMOVED_TELEMETRY_KEYS[..]),
         ("capture", &REMOVED_CAPTURE_KEYS[..]),
     ] {
@@ -1351,11 +1357,6 @@ pub(crate) fn evaluate(
     values.push(Setting::List(coerce_str_list(
         scopes.get("allowed"),
         "[scopes] allowed",
-        path,
-    )?));
-    values.push(Setting::List(coerce_str_list(
-        scopes.get("typo_exceptions"),
-        "[scopes] typo_exceptions",
         path,
     )?));
     let policy = section("policy");

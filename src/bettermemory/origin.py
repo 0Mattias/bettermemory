@@ -686,12 +686,6 @@ def should_include_for_caller(
 # ---------------------------------------------------------------------------
 
 
-def _log_subcommand(args: tuple[str, ...]) -> str:
-    """The subcommand in a git argv, for failure log lines
-    (`_git.subcommand`)."""
-    return _git_runner.subcommand(args)
-
-
 def unanswered_git_calls() -> int:
     """How many git invocations since import could not run at all (the
     None `_git_result` returns), on every thread (`_git.unanswered_calls`).
@@ -1033,13 +1027,6 @@ def _agreed(cwd: Path, toplevel: str) -> bool:
     return False
 
 
-def _git_worktree_root(cwd: Path) -> str | None:
-    """The worktree root alone, for callers that treat "could not ask"
-    and "not a repository" the same way (doctor's attestation-anchor
-    scoping declines on either)."""
-    return _probe_worktree_root(cwd)[0]
-
-
 def is_full_commit_sha(value: object) -> bool:
     """Whether `value` is a complete lowercase commit hash — 40 hex
     characters for SHA-1 repositories, 64 for SHA-256 ones. The one
@@ -1057,7 +1044,7 @@ def repo_toplevel(cwd: Path | None) -> Path | None:
 
     Returns the resolved absolute root, or None when git can't answer
     (cwd is None, git not on PATH, not a repo, unresolvable output).
-    Split out so batch callers (the health rollups walk many memories
+    Split out so batch callers (a walk over many memories
     against ONE repo) can resolve the root once and thread it through
     `resolve_repo_pathspecs(..., toplevel=...)` instead of paying a
     ``rev-parse`` fork+exec per memory.
@@ -1280,7 +1267,7 @@ def commit_reachable(cwd: Path | None, sha: str) -> bool | None:
 # where its names met it, or why it was given up where the listing met it
 # too or failed at an anchor the repository holds (`origin_history.
 # unwalked`: ``TIMEOUT``, ``ERROR``). Each costs a 5 s bound or two, which every
-# call in that minute would pay again: a health rollup walks each verified
+# call in that minute would pay again: a walk over a store reads each verified
 # head again on every call, with no per-row memo (ENG-220's review, round
 # E). It is served as the pass's `walked` serves it, counted as a timeout
 # again, so a caller keeps nothing from it past its own timeout memo; a

@@ -57,8 +57,6 @@ from bettermemory.recall import (
     RecallState,
     session_brief,
 )
-from bettermemory.recall_counters import STRATUM_BRIEF, compute_surface_report
-from bettermemory.recall_review import candidates
 from bettermemory.store import StandingAnswer, Store
 
 from . import _transcript_rows as tr
@@ -879,25 +877,3 @@ def test_the_cli_path_reads_the_omission_from_the_log_past_the_idle_window(
     fresh = RecallState().segment(world.store, BRIEF_KEY, now=past_the_window)
     evicted = world.state.segment(world.store, BRIEF_KEY, now=past_the_window)
     assert fresh.shown == evicted.shown == held
-
-
-def test_an_all_omitted_startup_is_no_show_for_eval_and_the_review(
-    world: _World,
-) -> None:
-    """The row with no ids is not a show: eval's surfaces count no brief
-    and no characters for it, and the review does not draw it."""
-    world.fresh("prefer short release notes in this project")
-    startup = world.brief(source="startup")
-    again = world.brief(source="startup")
-    assert again.ids == () and again.event_id is not None
-    events = list(world.store.iter_events())
-    surfaces = compute_surface_report(events, start=None, end=None)
-    assert surfaces is not None
-    brief = surfaces[SURFACE_BRIEF]
-    assert (brief["deliveries"], brief["shown"], brief["chars_p50"]) == (
-        1,
-        1,
-        startup.chars,
-    )
-    population = candidates(events, start=None, end=None, memories={})
-    assert [c.sample_id for c in population[STRATUM_BRIEF]] == [startup.event_id]

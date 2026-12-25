@@ -21,7 +21,7 @@ from typing import Any
 
 import pytest
 
-from bettermemory import capture, capture_review, identity, review, review_counters
+from bettermemory import capture, capture_review, identity, review
 from bettermemory.admission import EVERY_RECORD
 from bettermemory.conflicts import ConflictCandidate, ConflictQueue
 from bettermemory.in_force import in_force
@@ -123,12 +123,14 @@ async def test_a_capture_write_commits_and_joins_its_batch_in_one_call(
     (issued,) = world.events(review.REVIEW_ISSUED)
     assert "deferred" not in issued
     if telemetry:
-        (chain,) = review_counters.build_chains(
-            world.store.iter_events(), now=datetime.now(timezone.utc)
+        # One review row and the row that decides it, from the one call.
+        assert issued["pre_answered"] is True
+        (decided,) = [e for e in world.events("write") if e.get("review_id")]
+        assert decided["review_id"] == issued["review_id"]
+        assert (decided["review_action"], decided["id"]) == (
+            review.ACTION_COMMIT,
+            res["id"],
         )
-        assert (chain.outcome, chain.calls) == (review.ACTION_COMMIT, 1)
-        assert chain.pre_answered
-        assert chain.decided is not None and chain.decided.memory_id == res["id"]
 
 
 async def test_a_capture_write_without_its_scores_joins_nothing(

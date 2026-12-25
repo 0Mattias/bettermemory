@@ -15,7 +15,6 @@
 mod timing;
 
 use bettermemory_core::datetime::{self, DateError, DateTime};
-use bettermemory_core::eval_model as em;
 
 fn cps(s: &str) -> Vec<u32> {
     s.chars().map(u32::from).collect()
@@ -250,7 +249,6 @@ fn a_seeded_sweep_reads_by_the_rule() {
 
 #[test]
 fn every_reader_takes_hostile_offsets() {
-    let now = DateTime::new(2026, 11, 25, 12, 0, 0, 0, Some(0)).expect("now");
     let long = "1".repeat(100_000);
     let texts = [
         format!("{STAMP}+00:00:00.{long}"),
@@ -276,10 +274,6 @@ fn every_reader_takes_hostile_offsets() {
         let _ = datetime::parse_event_ts(&t);
         let _ = datetime::parse_record_dt(&t);
         let _ = datetime::git_instant(&t);
-        for flag in ["--since", "--until"] {
-            let _ = em::parse_timestamp_utc(&t, flag);
-            let _ = em::parse_window_bound(Some(t.as_slice()), flag, &now);
-        }
     }
     // The first six digits, the rest skipped.
     check(&texts[0], Some(111_111));
@@ -289,11 +283,7 @@ fn every_reader_takes_hostile_offsets() {
     check(&texts[9], Some(-(DAY_US - 1)));
     check(&texts[10], None);
     check(&texts[11], None);
-    // The calendar's ends: read, then refused once taken to UTC.
-    for flag in ["--since", "--until"] {
-        assert!(em::parse_timestamp_utc(&cps(&texts[13]), flag).is_err());
-        assert!(em::parse_timestamp_utc(&cps(&texts[14]), flag).is_err());
-    }
+    // The calendar's end is read, though it has no UTC spelling.
     assert!(datetime::parse_event_ts(&cps(&texts[13])).is_some());
 }
 

@@ -582,7 +582,7 @@ What the daemon's log and the clients say when something is wrong:
 
 ### Claim-drift latency
 
-A search, `memory show` or `health` reads the commit drift of each hit
+A search or `memory_show` reads the commit drift of each hit
 whose memory cites or claims a file in a git repository (the counts and
 their bases are in [api.md](api.md)). Every git that read runs reads the
 history as its objects hold it, past the repository's commit-graph, so
@@ -792,8 +792,7 @@ Membership resolution barely grows with the store: a first sight takes
 commit-less repositories and 100 provisional projects) reads a
 commit-less first sight's content candidates in 4 store reads and
 20.4 ms at p50, against 1,201 reads and 73.4 ms on the tree before
-ENG-159's fix, and health in 5 reads and 10.2 ms, against 104 reads and
-26.5 ms.
+ENG-159's fix.
 
 ## Backup and restore
 
@@ -1272,15 +1271,15 @@ claim excerpt, note, reason or quoted word, and no transcript path.
 
 | Kind | Kept with telemetry off | Read by |
 | --- | --- | --- |
-| `show` | `id`, `overtaken` | the recall's seen gate, the Stop's settlement, a segment's close, the lifetimes (`lifetimes.py`), an update's check for another session's change, `health` |
-| `search` | `returned`, `overtaken` | the seen gate, the Stop's settlement, the miss probe's shield, an update's check for another session's change, `health` |
-| `write` | `id`, `status`, `review_id`, `forced`, `markers`, `credential_kinds`, `control_token_kinds`, `mismatch_kinds`, `policy_flags`, `policy_keys`, `policy_managed`, every `*_acknowledged` | the seen gate, review chains, the override rate, the secret scan, the audit trail |
-| `update` | `id`, `status`, `fields` (the names of what it set), `review_id`, `forced`, `markers`, `credential_kinds`, `control_token_kinds`, `policy_flags`, `policy_keys`, `policy_managed`, every `*_acknowledged` | the seen gate, review chains, `health`, the secret scan, the audit trail |
-| `verify` | `id`, `status`, `verified_head`, `verified_commits` | the membership migration, `health` |
-| `use` | `ids`, `outcome`, `auto`, `surface`, `shown_event_id`, `segment`, `harness`, `agent_id` | the contradiction hold-back, the search response's recent outcomes, the settlements, the lifetimes (`lifetimes.py`), `health` |
-| `turn_audited` | `verdict`, `repeat`, `no_signal_reason`, `prompt_id`, `settled_count`, `probe_query` (its `hash` and `len`) | the next turn's window, the interrupted-turn audit, the re-audit dedup, the miss rate |
-| `search_miss` | `event_id`, `top_hits` (each hit's `id`) | `health`'s silent misses, `bettermemory review misses` |
-| `miss_ack` | `event_id` | the same |
+| `show` | `id`, `overtaken` | the recall's seen gate, the Stop's settlement, a segment's close, the lifetimes (`lifetimes.py`), an update's check for another session's change |
+| `search` | `returned`, `overtaken` | the seen gate, the Stop's settlement, the miss probe's shield, an update's check for another session's change |
+| `write` | `id`, `status`, `review_id`, `forced`, `markers`, `credential_kinds`, `control_token_kinds`, `mismatch_kinds`, `policy_flags`, `policy_keys`, `policy_managed`, every `*_acknowledged` | the seen gate, review chains, the secret scan, the audit trail |
+| `update` | `id`, `status`, `fields` (the names of what it set), `review_id`, `forced`, `markers`, `credential_kinds`, `control_token_kinds`, `policy_flags`, `policy_keys`, `policy_managed`, every `*_acknowledged` | the seen gate, review chains, the secret scan, the audit trail |
+| `verify` | `id`, `status`, `verified_head`, `verified_commits` | the membership migration |
+| `use` | `ids`, `outcome`, `auto`, `surface`, `shown_event_id`, `segment`, `harness`, `agent_id` | the contradiction hold-back, the search response's recent outcomes, the settlements, the lifetimes (`lifetimes.py`) |
+| `turn_audited` | `verdict`, `repeat`, `no_signal_reason`, `prompt_id`, `settled_count`, `probe_query` (its `hash` and `len`) | the next turn's window, the interrupted-turn audit, the re-audit dedup |
+| `search_miss` | `event_id`, `top_hits` (each hit's `id`) | nothing; kept for a reader of the log |
+| `miss_ack` | `event_id` | nothing; written by 8.x and by candidates through 9.0.0rc19, which could mark a miss as a false alarm |
 | `silent_miss_cutoff` | `cutoff_ts` | the same |
 | `session_brief` | `event_id`, `ids`, `segment`, `source`, `harness`, `marker`, `marker_absent`, `checkout`, `agent_id` | a session's recall state, the join after a clear, a resume or a fork |
 | `prompt_recall` | `event_id`, `shown_ids`, `segment`, `harness`, `checkout`, `agent_id` | the same |
@@ -1336,24 +1335,23 @@ pointer can be shown again, and a hit is not counted. Every write still
 fails.
 
 **Measurement** is every kind no product module reads: `recall_held`,
-the grades (`recall_grade`, `review_grade`, `capture_grade`), the
+the grades (`recall_grade`, `review_grade`, `capture_grade`; candidates
+through 9.0.0rc19 had commands that wrote them), the
 conflict scans and verdicts (`conflict_scan`, `conflict_verdict`),
 `remove`, `restore`, `rename_scope`, `list_tombstones`,
 `answer_standing` and `use_token_expired`. `[telemetry] enabled = false`
 records none of them. A measurement row is best-effort (a failed write
 is logged at WARNING and the call goes on) and prunable at any age.
 
-So telemetry off strips what `health` and `eval` measure: queries and
-their previews, scores, snippets and timings, the held recalls and the
-grades. It refuses the grade commands. A memory's history loses its
+So telemetry off strips what only a person counting would read: queries
+and their previews, scores, snippets and timings, and the held recalls.
+A memory's history loses its
 `remove` and `restore` events (the removal itself is a store row and
 stays). With no text kept, the search response's recent negative
-outcomes carry no note or claim excerpt, `health`'s silent misses no
-query preview and its resolution timeline no notes. It does not turn off
+outcomes carry no note or claim excerpt. It does not turn off
 the session brief, the prompt recall, the Stop's settlement of what a
 turn searched or was shown, the contradiction hold-back, review chains,
-scope toggles, the miss acknowledgements or the audit trail. `health`'s
-override rate reads the same either way: a refusal and the override
+scope toggles or the audit trail. A refusal and the override
 that answers it are both audit rows and keep their markers. A store
 open for reading only (its key is not held here, or a later build's
 writer revision) records no row of either class, with one warning per
@@ -1365,8 +1363,8 @@ An organisation pins settings with a managed config, which takes
 config.toml's sections and keys; every key it sets is pinned, so the
 user's own config cannot loosen it. `examples/managed.toml` is the
 starting point. It also turns telemetry off ([what that
-drops](#telemetry-and-product-state)); take that section out if you read
-the health report:
+drops](#telemetry-and-product-state)); take that section out if you want
+the text of searches in the log:
 
 ```toml
 [storage]
@@ -1498,8 +1496,8 @@ in config.toml, saying the file's value is not used when it differs.
 `bettermemory security audit` names each such line as
 `config.managed_fixed`, with the fixed value in force and whether the
 managed value is not enforced: a warning where the line set a write
-limit stricter than the fixed one (`max_content_bytes`,
-`max_takeaway_bytes` or `max_scopes_per_write` below its cap,
+limit stricter than the fixed one (`max_content_bytes`
+or `max_scopes_per_write` below its cap,
 `min_content_tokens` above 0), since that limit no longer holds, and
 an info otherwise. `bettermemory config path` counts the lines that pin
 nothing. Nothing is logged on a start. After upgrading, run `config
@@ -1526,8 +1524,7 @@ store ahead of a pinned `[storage] directory`. SECURITY.md has the rest.
    it under a `/` only administrators can write, on a mount with access
    lists, or it is refused ([The managed config](#the-managed-config)). Decide telemetry on purpose:
    `[telemetry] enabled = false` drops the measurement rows (held
-   recalls, grades, conflict scans: the usage figures in `health` and
-   `eval`) and keeps of each state row only the fields its readers read:
+   recalls, conflict scans) and keeps of each state row only the fields its readers read:
    ids, statuses, counts and stamps, never a query, a prompt, a body
    snippet or the user's quoted words. The session brief, the prompt
    recall, the Stop's settlement and the audit rows work either way

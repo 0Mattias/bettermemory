@@ -197,18 +197,6 @@ async def test_remove_records_reason(
     assert rm[0]["reason"] == "superseded"
 
 
-async def test_scope_disable_enable_record_events(
-    server_with_events: tuple[Any, Store, SessionState],
-) -> None:
-    server, store, _ = server_with_events
-    await _call(server, "memory_admin", action="disable_scope", scope="projects:foo")
-    await _call(server, "memory_admin", action="enable_scope", scope="projects:foo")
-
-    kinds = [e["kind"] for e in _events(store)]
-    assert "scope_disable" in kinds
-    assert "scope_enable" in kinds
-
-
 # ---------------------------------------------------------------------------
 # Telemetry-disabled config
 # ---------------------------------------------------------------------------

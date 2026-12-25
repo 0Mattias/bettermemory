@@ -206,7 +206,7 @@ fn repr_doubles_a_backslash_and_lone_surrogates_sort_by_code_point() {
 
 mod outcome_defaults {
     use bettermemory_core::membership_records::outcomes::{
-        Declaration, Declared, Handoff, Health, RecallAdmission,
+        Declaration, Declared, Handoff, RecallAdmission,
     };
     use bettermemory_core::unicode::cps;
 
@@ -238,14 +238,6 @@ mod outcome_defaults {
         assert_eq!(d.rows, vec![3, 4]);
         assert_eq!(d.project, Some(cps("p")));
         assert!(d.remint_checkout.is_none());
-    }
-
-    #[test]
-    fn health_new_has_nothing_unresolved() {
-        let h = Health::new(vec![], vec![], vec![(cps("s"), 2)], 1, 5, vec![cps("x")]);
-        assert_eq!((h.indeterminate, h.deferred), (1, 5));
-        assert_eq!(h.suppressed_turns, vec![(cps("s"), 2)]);
-        assert!(h.unresolved.is_empty());
     }
 
     #[test]

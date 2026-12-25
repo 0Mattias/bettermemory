@@ -39,8 +39,8 @@ path of a non-live primary checkout with its commits, C the content.
 
 `relation` and `admitted` are the one membership function and the fixed
 surface policy of design 3.5; `Membership.handoff`, `anchor` and
-`translate` are the run-state and anchoring rules of 3.6; `why` and
-`health` are design 8.10's audit and health data. Lines L1 to L10 (design
+`translate` are the run-state and anchoring rules of 3.6; `why` is
+design 8.10's audit data. Lines L1 to L10 (design
 5.4) are written by the `line_*` functions and nowhere else.
 
 The model reads the repository only through the `HistoryReader` a
@@ -58,7 +58,7 @@ it. It keeps the `Membership` class: its state, plumbing, machines,
 projects, evidence, checkouts, history, proposals and `why`, with the
 method groups it binds by name from `membership_resolve` (the ladder),
 `membership_declare` (declarations and the B6 writes),
-`membership_queries` (homes, surfaces, run-state, anchoring and health),
+`membership_queries` (homes, surfaces, run-state and anchoring),
 `membership_portable` (export and import) and `membership_shared` (a git
 directory several machines see, ENG-215). Below them,
 `membership_records` holds the vocabulary, the records, `relation`,
@@ -183,7 +183,6 @@ from .membership_records import (
     F,
     H,
     Handoff,
-    Health,
     HistoryReader,
     Home,
     ImportedProject,
@@ -208,7 +207,6 @@ from .membership_records import (
     Specific,
     T,
     TokenWriter,
-    UnresolvedProject,
     View,
     Why,
     admitted,
@@ -504,7 +502,7 @@ class Membership:
         built in one pass over the projects and kept while they are the
         ones read (ENG-159): `_members` was a pass over every project per
         call, and the rules that ask it of every project (the content
-        candidates, health's record counts) read the projects squared."""
+        candidates) read the projects squared."""
         projects = self._all_projects()
         if self._index is None or self._index[0] is not projects:
             groups: dict[str, list[str]] = defaultdict(list)
@@ -1914,7 +1912,7 @@ class Membership:
             named=named,
         )
 
-    # Homes, surfaces, run-state, anchoring and health (membership_queries.py).
+    # Homes, surfaces, run-state and anchoring (membership_queries.py).
     home = membership_queries.home
     homes = membership_queries.homes
     admit_recall = membership_queries.admit_recall
@@ -1926,8 +1924,6 @@ class Membership:
     anchor = membership_queries.anchor
     translate = membership_queries.translate
     same_repository = membership_queries.same_repository
-    retire_quiet = membership_queries.retire_quiet
-    health = membership_queries.health
 
     def why(self, record_id: str) -> Why:
         """``bettermemory project why <id>`` (design 8.10, E37 d): the
@@ -2140,7 +2136,6 @@ __all__ = [
     "LEGACY_SEPARATE",
     "EpisodeRef",
     "Handoff",
-    "Health",
     "HistoryReader",
     "Home",
     "ImportedProject",
@@ -2160,7 +2155,6 @@ __all__ = [
     "RecordHome",
     "Resolution",
     "TokenWriter",
-    "UnresolvedProject",
     "View",
     "Why",
     "admitted",

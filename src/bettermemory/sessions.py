@@ -12,8 +12,10 @@ session id as their `events.HARNESS_SESSION_FIELD`), the worktree bridge
 session-disabled scope replay (`_disabled_scopes_from_events`) is anchored
 by the same join.
 
-The Stop audit (`hook`), the recall surface (`recall`), the recall review
-and its counters, and the capture batch read the join. This module
+The Stop audit (`hook`), the recall surface (`recall`) and the capture
+batch read the join. Where another session ended
+(`find_prior_session_boundary`) is read here too, for a search of what
+changed since. This module
 imports only `events` and `time_utils`, so each of them reads it without
 importing another; `hook` re-exports every name here under the path it
 had before the join moved out of it.
@@ -22,11 +24,11 @@ had before the join moved out of it.
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
 from .events import HARNESS_SESSION_FIELD
-from .time_utils import parse_event_ts
+from .time_utils import ensure_utc, parse_event_ts
 
 if TYPE_CHECKING:
     from .store import Store
@@ -278,8 +280,9 @@ def runs_beside(
     lately it ran. For one that has, an id whose hooks all came before
     that start, or that shows none, may be this window's own under its
     old name, and one with a hook row at or after it is another window.
-    The hooks' join (`bridged_session`) and the eval's surfaces section
-    (`recall_counters`) both read a stamp by this rule."""
+    The hooks' join (`bridged_session`) and the count of what the shown
+    memories were used for (`bench/surface_use.py`) both read a stamp by
+    this rule."""
     start = renamed.get(conversation)
     if start is None:
         return True
@@ -425,10 +428,78 @@ def event_joined(
     return _session_of(event) in sessions
 
 
+def find_prior_session_boundary(
+    events: Iterable[dict[str, Any]],
+    current_session_id: str | None,
+    *,
+    current_harness_session_id: str | None = None,
+    latest_first: bool = False,
+    now: datetime | None = None,
+) -> datetime | None:
+    """Latest event timestamp belonging to a session other than the current one.
+
+    Used by `memory_search(since_prior_session=True)` to narrow the
+    candidates to memories written after the prior session. Returns
+    ``None`` when the event log carries no events outside the current
+    session — typical on a fresh install or the very first session
+    after a memory directory was wiped; the search then returns no
+    rows.
+
+    An event dated after `now` was written while the clock was ahead, and
+    no boundary is read from it: it would hide every memory of the current
+    session until that date. When no other session's event is left, the
+    boundary is the epoch, so the answer is everything rather than nothing.
+
+    Walks the events and tracks the max ts among entries whose
+    `session` (or legacy `session_id`) field differs from
+    `current_session_id`. When the caller declares its harness session,
+    rows under that id belong to this conversation too: hooks record
+    under the transcript id rather than the tool server's session id.
+    Other conversations' hooks still establish a boundary. Both legacy
+    and canonical event-shape field names are accepted to stay
+    compatible with archives written before the field-name unification.
+
+    `latest_first` says the events come by their stamps, the latest first
+    (`Store.iter_events_by_stamp_backward`): the walk then ends at the
+    first one stamped a second or more before the latest it found, instead
+    of at the log's start.
+    """
+    if not current_session_id:
+        return None
+    latest: datetime | None = None
+    ahead = False
+    for ev in events:
+        if not isinstance(ev, dict):
+            continue
+        session_id = ev.get("session") or ev.get("session_id")
+        if not isinstance(session_id, str) or session_id in (
+            current_session_id,
+            current_harness_session_id,
+        ):
+            continue
+        ts = parse_event_ts(ev.get("ts"))
+        if ts is None:
+            continue
+        ts = ensure_utc(ts)
+        if ts is None:
+            continue
+        if now is not None and ts > now:
+            ahead = True
+            continue
+        if latest is None or ts > latest:
+            latest = ts
+        elif latest_first and latest - ts >= timedelta(seconds=1):
+            break
+    if latest is None and ahead:
+        return datetime(1970, 1, 1, tzinfo=timezone.utc)
+    return latest
+
+
 __all__ = [
     "RENAMING_SOURCES",
     "bridged_session",
     "event_joined",
+    "find_prior_session_boundary",
     "harness_joined_sessions",
     "hook_spans",
     "join_window",

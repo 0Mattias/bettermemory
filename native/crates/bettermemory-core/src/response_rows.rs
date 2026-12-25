@@ -1,16 +1,15 @@
-//! `_response.py`'s search and list serializers: `ResponseBuilder` with
-//! `hit_to_dict`, `summary_to_dict` and `tombstone_summary_to_dict`, and
-//! the constant `SIMILAR_HITS_SHOWN`.
+//! `_response.py`'s search serializer: `ResponseBuilder` with
+//! `hit_to_dict`, and the constant `SIMILAR_HITS_SHOWN`.
 //!
-//! Each method answers the reference's dict as a [`PyValue::Dict`] with
-//! the keys in the reference's insertion order. The clock reaches the two
-//! methods that read it as the argument `now`. A naive `now` against an
+//! It answers the reference's dict as a [`PyValue::Dict`] with the keys in
+//! the reference's insertion order. The clock reaches it as the argument
+//! `now`. A naive `now` against an
 //! aware stamp is the reference's `TypeError` from
 //! `compute_verification_status`, answered here as [`NaiveAwareMix`].
 
 use crate::datetime::DateTime;
 use crate::pyvalue::{PyStr, PyValue};
-use crate::records::summaries::{MemoryHit, MemorySummary, TombstonedSummary};
+use crate::records::summaries::MemoryHit;
 use crate::records::Category;
 use crate::verdict_signals::compute_staleness_verdict;
 use crate::verify_status::{compute_verification_status, NaiveAwareMix};
@@ -36,10 +35,6 @@ fn text(value: &PyStr) -> PyValue {
 
 fn texts(values: &[PyStr]) -> PyValue {
     PyValue::List(values.iter().map(text).collect())
-}
-
-fn opt_text(value: &Option<PyStr>) -> PyValue {
-    value.as_ref().map_or(PyValue::None, text)
 }
 
 fn category(value: Option<Category>) -> PyValue {
@@ -133,57 +128,5 @@ impl ResponseBuilder {
             out.push((key("path_drift"), PyValue::Dict(drift)));
         }
         Ok(PyValue::Dict(out))
-    }
-
-    /// `summary_to_dict(summary, now=now)`: nine keys, then `actor` with
-    /// the declared `client` and `model` (in that order) when either is
-    /// not None.
-    pub fn summary_to_dict(
-        &self,
-        summary: &MemorySummary,
-        now: DateTime,
-    ) -> Result<PyValue, NaiveAwareMix> {
-        let verification =
-            compute_verification_status(summary.last_verified_at, now, self.stale_after_days)?;
-        let mut row = vec![
-            (key("id"), text(&summary.id)),
-            (key("scopes"), texts(&summary.scopes)),
-            (key("confidence"), PyValue::str(summary.confidence.value())),
-            (key("category"), category(summary.category)),
-            (key("summary"), text(&summary.summary)),
-            (key("created"), iso(&summary.created)),
-            (key("updated"), iso(&summary.updated)),
-            (key("last_verified_at"), iso_opt(&summary.last_verified_at)),
-            (key("verification"), verification.to_dict()),
-        ];
-        if let Some(actor) = &summary.actor {
-            let declared: Vec<(PyValue, PyValue)> =
-                [("client", &actor.client), ("model", &actor.model)]
-                    .into_iter()
-                    .filter_map(|(name, value)| value.as_ref().map(|v| (key(name), text(v))))
-                    .collect();
-            if !declared.is_empty() {
-                row.push((key("actor"), PyValue::Dict(declared)));
-            }
-        }
-        Ok(PyValue::Dict(row))
-    }
-
-    /// `tombstone_summary_to_dict(summary)`: the summary's eight stored
-    /// keys and the three removal keys; no verification block and no clock.
-    pub fn tombstone_summary_to_dict(&self, summary: &TombstonedSummary) -> PyValue {
-        PyValue::Dict(vec![
-            (key("id"), text(&summary.id)),
-            (key("scopes"), texts(&summary.scopes)),
-            (key("confidence"), PyValue::str(summary.confidence.value())),
-            (key("category"), category(summary.category)),
-            (key("summary"), text(&summary.summary)),
-            (key("created"), iso(&summary.created)),
-            (key("updated"), iso(&summary.updated)),
-            (key("last_verified_at"), iso_opt(&summary.last_verified_at)),
-            (key("removed"), iso(&summary.removed)),
-            (key("removed_reason"), text(&summary.removed_reason)),
-            (key("removed_session"), opt_text(&summary.removed_session)),
-        ])
     }
 }

@@ -33,7 +33,6 @@ import pytest
 
 from bettermemory.config import BehaviorConfig, Config, StorageConfig
 from bettermemory.events import Recorder
-from bettermemory.health import report_for_store
 from bettermemory.origin import Origin, head_sha
 from bettermemory.server import build_server
 from bettermemory.session import SessionState
@@ -220,67 +219,6 @@ async def test_unknown_category_rejected(server: Any) -> None:
             scopes=["tools"],
             category="not-a-category",
         )
-
-
-async def test_ambient_excluded_from_dead_weight_via_health(
-    server: Any, memory_dir: Path
-) -> None:
-    """An ambient memory with no use signal must not appear in dead_weight."""
-    written = await _call(
-        server,
-        "memory_write",
-        content="User prefers code-driven tutorials.",
-        scopes=["learning-style"],
-        category="ambient",
-        acknowledge_user_claim=True,  # user claim filed as ambient; see above
-    )
-    # Generate a search hit so the memory has retrieval_count > 0 — the
-    # condition under which a non-ambient memory would land in dead_weight.
-    await _call(server, "memory_search", query="code-driven tutorials")
-    health = report_for_store(Store.open(memory_dir), window_days=0).to_dict()
-    dead_ids = {m["id"] for m in health["dead_weight"]}
-    cold_ids = {m["id"] for m in health["cold_memories"]}
-    assert written["id"] not in dead_ids
-    assert written["id"] not in cold_ids
-
-
-# ---------------------------------------------------------------------------
-# Change 2 — cold_memories bucket exposed via memory_health
-# ---------------------------------------------------------------------------
-
-
-async def test_cold_memories_field_returned_by_health(
-    server: Any, memory_dir: Path
-) -> None:
-    """A fact memory never retrieved (no `memory_search`) and older than
-    `window_days` lands in the `cold_memories` bucket — not
-    `dead_weight`. The prior version of this test only asserted that
-    the key existed and was a list, which a regression that always
-    returned `[]` would pass. Drive the routing predicate end-to-end
-    so the bucket has to actually carry the written id."""
-    written = await _call(
-        server,
-        "memory_write",
-        content="Database connection pool size is 32.",
-        scopes=["infrastructure"],
-    )
-    # `window_days=0` makes any freshly-created memory older than the
-    # cutoff (cutoff == now), so the cold predicate (`created < cutoff
-    # AND retrieval_count == 0 AND not ambient`) holds without us
-    # needing to backdate the file on disk.
-    res = report_for_store(Store.open(memory_dir), window_days=0).to_dict()
-    assert "cold_memories" in res
-    cold = res["cold_memories"]
-    assert isinstance(cold, list)
-    cold_ids = {row["id"] for row in cold}
-    assert written["id"] in cold_ids, (
-        "never-retrieved fact memory must land in cold_memories"
-    )
-    # And NOT in dead_weight — that's the retrieved-but-not-applied
-    # axis. Pinning both buckets ensures a regression that misroutes
-    # cold memories into dead_weight (or vice versa) fails here.
-    dead_ids = {row["id"] for row in res["dead_weight"]}
-    assert written["id"] not in dead_ids
 
 
 # ---------------------------------------------------------------------------

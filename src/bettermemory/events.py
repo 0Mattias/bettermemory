@@ -77,7 +77,7 @@ _QUERY_HASH_PREFIX = 16
 # enough of its high-entropy tail land in the preview to be usable.
 # The query log is local 0o600, so the primary defense is filesystem
 # permissions; pattern-strip closes the gap when logs leave that
-# perimeter (a `bettermemory eval` export, an attached transcript,
+# perimeter (a log export, an attached transcript,
 # a shared bug report). Patterns are applied BEFORE the 32-char
 # truncation so the truncation never captures a partial secret.
 #
@@ -126,8 +126,7 @@ HARNESS_SESSION_FIELD = "harness_session"
 # acknowledged writes with no trail at all, while the guard itself still
 # ran. Their kinds are state kinds (`STATE_FIELDS`), recorded whatever
 # `[telemetry] enabled` says; `is_audit_row` names the rows among them that
-# are the trail, which health's override rate counts and whose evidence
-# telemetry off keeps.
+# are the trail, whose evidence telemetry off keeps.
 #
 #: The kinds that are audit rows whatever their fields: the standing
 #: guard's row (`handlers._guard.record`), one per change the user's
@@ -161,14 +160,13 @@ AUDIT_STATUSES: frozenset[str] = frozenset({"policy_refused"})
 #: hatch that passes it: the fire side of an override, as `forced` and the
 #: `*_acknowledged` fields on a committed row are its other side. A row of
 #: `OVERRIDE_EVIDENCE_KINDS` with one of these statuses is an audit row
-#: (ENG-108), so health's override rate (`health_model.MarkerStats`:
-#: overrides over fires plus overrides) counts both sides off rows the
-#: writer records under one rule. Before 9.0.0rc14 the refusals were
-#: measurement and the overrides audit rows, so the rate read 1.0 with
+#: (ENG-108), so a rate of overrides over fires plus overrides counts both
+#: sides off rows the writer records under one rule. Before 9.0.0rc14 the
+#: refusals were measurement and the overrides audit rows, so the rate read 1.0 with
 #: telemetry off, every fire dropped and every override kept, and above
 #: its true value whenever a busy store dropped a fire. A refusal no flag
 #: passes (`control_token_warning`, an update's `stale`) is no fire. The
-#: gates spell their statuses as literals; tests/test_override_rate.py
+#: gates spell their statuses as literals; tests/test_overridable_refusals.py
 #: ties this table to the write handler's refusal statuses and to
 #: memory_update's.
 OVERRIDABLE_REFUSALS: Mapping[str, str] = MappingProxyType(
@@ -262,13 +260,13 @@ def _kept(*names: str, **inside: tuple[str, ...]) -> KeptFields:
 #: beside `STATE_STAMP_FIELDS` (and, on a write or an update, the override
 #: evidence by its suffix). The one table of the state class: the writer
 #: (`Recorder.record`) and a pruning (`prunable`) read it through
-#: `row_class`, and health reads the audit rows among its rows through
-#: `is_audit_row`. The readers, by kind:
+#: `row_class`; `is_audit_row` tells the audit rows among its rows. The
+#: readers, by kind:
 #:
 #: - ``show`` (``id``) and ``search`` (``returned``, the ids): the prompt
 #:   recall's seen gate (`recall._seen_in_log`), the Stop's settlement of
 #:   the turn's retrievals (`hook._pending_retrievals`), the probe's shield
-#:   (`audit._RETRIEVAL_EVENT_KINDS`) and health's retrieval counts; a
+#:   (`audit._RETRIEVAL_EVENT_KINDS`); a
 #:   show also closes a segment's opened pointer
 #:   (`recall_settle.settle_unused`) and renews the memory's lifetime
 #:   (`lifetimes.lapsed_ids`). ``overtaken`` marks the row that says another
@@ -278,14 +276,13 @@ def _kept(*names: str, **inside: tuple[str, ...]) -> KeptFields:
 #:   a committed one's id, and in an update's ``fields``, the names of what
 #:   it set, whether the text changed), a write's ``review_id`` and an
 #:   update's, when its standing roster decided it (`review.find_chain`),
-#:   the gates' detector kinds and markers (health's override rate,
-#:   `secret_scan`'s acknowledged credentials), ``forced`` and the policy
-#:   refusal's flags (the audit trail).
+#:   the gates' detector kinds and markers (`secret_scan`'s acknowledged
+#:   credentials), ``forced`` and the policy refusal's flags (the audit trail).
 #: - ``verify``: ``id``, ``status``, ``verified_head`` and
 #:   ``verified_commits`` (`membership_migrate`'s evidence).
 #: - ``use``, every outcome: ``ids``, ``outcome`` and ``auto``
 #:   (`Store.contradicted_at`, which holds a contradicted record back from
-#:   both recall surfaces; the search response's recent outcomes; health;
+#:   both recall surfaces; the search response's recent outcomes;
 #:   the auto settlement's dedup; `lifetimes.lapsed_ids`), and a shown pointer's ``surface``,
 #:   ``shown_event_id``, ``segment``, ``harness`` and ``agent_id`` (the
 #:   session's rebuild, `recall_state`).
@@ -294,11 +291,11 @@ def _kept(*names: str, **inside: tuple[str, ...]) -> KeptFields:
 #:   turns already audited (`settle_interrupted`); ``probe_query``'s hash
 #:   is the re-audit dedup's key (`audit.is_duplicate_audit`), kept with
 #:   its length and never its preview; ``verdict``, ``repeat`` and
-#:   ``no_signal_reason`` are health's miss rate; ``settled_count`` says
+#:   ``no_signal_reason`` say how the turn read; ``settled_count`` says
 #:   what the Stop settled.
 #: - ``search_miss`` (``event_id`` and each top hit's ``id``), ``miss_ack``
-#:   (``event_id``) and ``silent_miss_cutoff`` (``cutoff_ts``): health's
-#:   silent misses and `memory_acknowledge_miss`.
+#:   (``event_id``) and ``silent_miss_cutoff`` (``cutoff_ts``): the
+#:   misses, and the answers an earlier version recorded to them.
 #: - ``session_brief``, ``prompt_recall``, ``segment_opened`` and
 #:   ``review_unanswered``: the rows a session's recall state is rebuilt
 #:   from (`recall_state._STATE_KINDS`, with ``turn_audited`` and
@@ -496,10 +493,10 @@ class RowClass(enum.Enum):
     (`MEASUREMENT_KINDS`): the grades, the held recalls, the conflict
     scans and verdicts, the removals, restores and renames, the tombstone
     listings, the standing answers and the expired use tokens. Only the
-    reports read one (eval, the recall and review reports, a memory's
-    history), and they report on what is there. Opt-out: with telemetry
-    off none is recorded. Best-effort: a write that fails is logged at
-    WARNING and the call it describes goes on. Prunable at any age.
+    reports read one (`stats`, a memory's history), and they report on
+    what is there. Opt-out: with telemetry off none is recorded. Best-effort: a
+    write that fails is logged at WARNING and the call it describes goes on.
+    Prunable at any age.
     """
 
     STATE = "state"
@@ -811,9 +808,9 @@ def redact_query(text: str) -> dict[str, Any]:
 #: reader joins on (the handler matched them before the row is written);
 #: the user's words (`said` on a ``standing_guard`` row, and inside a
 #: write's `review_answers`); a `note` (memory_verify, memory_record_use,
-#: a capture grade, the miss cutoff) and a `reason` (memory_remove,
-#: acknowledge_miss); memory_record_use's `claim_excerpts`; and each hit's
-#: `snippet` of a body in a hook probe's `top_hits`.
+#: a capture grade, the miss cutoff) and a `reason` (memory_remove);
+#: memory_record_use's `claim_excerpts`; and each hit's `snippet` of a body in
+#: a hook probe's `top_hits`.
 #:
 #: An allow-list rather than a deny-list of identity keys, because the two
 #: fail differently. A text field it misses keeps its token in the row,
@@ -823,13 +820,11 @@ def redact_query(text: str) -> dict[str, Any]:
 #: longer equal its live value, and every join on it fails silently: the
 #: round-2 review's `[INST]` checkout lost the Stop audit's anchor
 #: (`sessions._latest_in_process_session`), the foreign-window filter
-#: (`sessions.joined_sessions`), the handoff's quiet session
-#: (`episode_handoff._quiet_session`), the prompt recall's `here` join and
-#: the capture, review and counter joins on `worktree_root`,
+#: (`sessions.joined_sessions`), the prompt recall's `here` join and
+#: the capture and review joins on `worktree_root`,
 #: `transcript_path` and `checkout`. Everything else is kept as given: a
 #: path, a session, an id, a declared client or model name (`actor`,
-#: `client_model`), a scope. An explicit `prior_session_id` is an id no
-#: reader joins on: the handoff refuses one carrying a token instead.
+#: `client_model`), a scope.
 #: tests/test_named_control_tokens.py pins the list.
 NAMED_EVENT_FIELDS: KeptFields = _kept(
     "claim_excerpts",
@@ -903,8 +898,8 @@ class Recorder:
 
     `attribution` is stamped on every event when set: the CLI records
     under a throwaway session id, often under kinds a live client session
-    also emits, and `eval.is_admin_recorded_event` reads the `cli_` prefix
-    of this field to keep those rows out of the client census.
+    also emits, and the `cli_` prefix of this field keeps those rows out
+    of a client census.
     `triggered_from` marks an out-of-process writer (the hooks) the same
     way, so the session-anchoring walk can tell a hook's rows from the
     server's.
@@ -1072,7 +1067,7 @@ def _event_id_items(value: Any) -> list[tuple[int, str]]:
     whose ELEMENTS are lists/dicts (`ids=[[id]]`) passes a container
     check but blows up at the first hash/lookup of the element. One bad
     event in the active log would otherwise take down every consumer of
-    the walk — memory_health blanked this way in 3.14.x, and
+    the walk —
     memory_search / memory_audit_turn did in 3.15.0 via their own raw
     reads. This is the single choke point: consumers never iterate the
     raw field.

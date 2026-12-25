@@ -124,7 +124,7 @@ def _show_verdict(
     # per-hit memo, so a show of a row nothing has moved under forks no
     # git process. The commit leg is counted in the caller's checkout when
     # the caller's admission counts the record's home there (design 3.5),
-    # else where health's estate check counts it (`commit_legs`, ENG-229),
+    # else where the record is at home (`commit_legs`, ENG-229),
     # and a leg that applies and that nothing here reads is flagged and
     # never fresh. It is claim-anchored: narrowed to commits that touch
     # what the record cites, attests or claims, and None for a record

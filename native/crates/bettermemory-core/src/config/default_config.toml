@@ -99,23 +99,6 @@
 # name, so the exemption cannot be borrowed to plant an unallowed scope.
 # allowed = []
 
-# Decide which look-alike scopes are yours on purpose.
-# Singleton scopes the `fix_typo_scopes` health check must stop flagging.
-# That check looks for a one-memory scope that resembles a more common one
-# ("projct:foo" against "projects:foo") and recommends folding it with
-# `bettermemory rename-scope`. When two projects legitimately share
-# a name stem it
-# is a FALSE POSITIVE, and it had no off switch: the recommendation
-# re-fired on every curation pass, so every pass had to re-adjudicate the
-# same question, and the cost of getting it wrong is asymmetric. On
-# 2026-09-15 a client folded a scope this way that the memory it was
-# folding forbids in bold on the owner's confirmation, after several
-# earlier passes had each declined it. Its siblings (`dead_weight`,
-# `cold_endorsement`) already carry suppression flags; this is that.
-# Name the scope exactly as it appears; entries that are not currently
-# flagged are simply inert.
-# typo_exceptions = []
-
 [policy]
 # The write gates' escape hatches are parameters the agent sets itself:
 # `force` on memory_write skips the duplicate gates, and each
@@ -146,10 +129,9 @@
 # Decide whether usage is measured in your store's log.
 # Telemetry events are rows of the store's own signed log: one per tool
 # call (search queries redacted to a hash and a short preview, returned
-# ids, write, update and remove events). The health report and
-# `bettermemory eval` read them. Same file, same trust boundary, no new
-# permissions story. Set `enabled = false` to opt out of measurement:
-# the held recalls, grades and conflict scans are not recorded. The rows
+# ids, write, update and remove events). Same file, same trust boundary,
+# no new permissions story. Set `enabled = false` to opt out of
+# measurement: the held recalls and conflict scans are not recorded. The rows
 # the product reads back (the shows and searches, the writes, the uses,
 # the Stop's audit, the recall's and the review's rows) and the audit
 # trail are kept either way, with only the ids, statuses, counts and

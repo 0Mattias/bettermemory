@@ -7,16 +7,15 @@ rows written per day over a window, the tombstones, the journal, the log
 by kind, and the oldest and newest records. `Store.status()`, which no
 other command shows, is the report's ``store`` section.
 
-Why not `health`: the health report goes through `cli_context`, which
-creates, migrates and rekeys a store, and it computes commit and
-cross-repo drift through git, so it is slow and opinionated. This report
+It does not go through `cli_context`, which creates, migrates and rekeys
+a store. It
 opens the store read-only (``Store.open(..., read_only=True)``, as
 `log verify` does, so not a byte of the file or beside it changes),
 never runs git, and is aggregate SQL only: no row's
 MAC is checked and no body is read beyond the journal's byte count, so
 its cost grows with the number of rows a ``GROUP BY`` walks, not with an
-HMAC per row. Provenance is therefore not here; `log verify` and the
-health report's census answer that question at that price.
+HMAC per row. Provenance is therefore not here; `log verify`
+answers that question at that price.
 
 The window: ``--since DAYS`` is the last DAYS UTC days, today included.
 A log row's day is the first ten characters of its ``ts``, which the log

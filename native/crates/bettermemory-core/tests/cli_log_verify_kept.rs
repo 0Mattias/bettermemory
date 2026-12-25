@@ -166,7 +166,6 @@ fn run(store_case: &str, ops: &[Value], writer: bool) -> Answer {
         || unreachable!("no shim"),
         |args, parser| log_verify::verify_with(&args, parser, VERSION, &mut between),
         || unreachable!("no index"),
-        || unreachable!("no clock"),
     );
     drop(saved);
     assert_eq!(commits, usize::from(writer), "the writer ran as asked");

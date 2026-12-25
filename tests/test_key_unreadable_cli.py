@@ -206,7 +206,7 @@ def _assert_the_line(err: str, case: Unreadable) -> str:
 @pytest.mark.parametrize(
     ("argv", "code"),
     [
-        (["health"], 1),
+        (["episodes", "list"], 1),
         (["rollback", "--by-actor", "some-client"], 1),
         (["serve"], 1),
         (["up", "--foreground", "--port", "0"], 1),

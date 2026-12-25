@@ -99,7 +99,6 @@ _OTHER: dict[tuple[str, str], Any] = {
     ("behavior", "session_brief"): False,
     ("behavior", "tombstone_retention_days"): 30,
     ("scopes", "allowed"): ["tools"],
-    ("scopes", "typo_exceptions"): ["tools"],
     ("policy", "forbid_force"): True,
     ("policy", "forbid_acknowledge"): ["credential"],
     ("telemetry", "enabled"): False,
@@ -509,8 +508,7 @@ _CASES: list[tuple[str, str | bytes | None, str | bytes | None]] = [
     ("unicode_digits", '[daemon]\nport = "\uff17\uff14\uff10\uff10"\n', None),
     (
         "bad_scopes",
-        '[scopes]\nallowed = ["Projects:Foo", "ok", "a b", "x-"]\n'
-        'typo_exceptions = ["X", " y "]\n',
+        '[scopes]\nallowed = ["Projects:Foo", "ok", "a b", "x-"]\n',
         None,
     ),
     ("scope_list_of_ints", "[scopes]\nallowed = [1, 2]\n", None),
@@ -575,6 +573,19 @@ _CASES: list[tuple[str, str | bytes | None, str | bytes | None]] = [
         None,
         "[behavior]\nstanding_tier = true\n[consolidate]\nx = 1\n",
     ),
+    (
+        "report_keys_as_written",
+        "[behavior]\nheavily_used_min_applied = 3\nmax_takeaway_bytes = 4096\n"
+        "cold_endorsement_ratio_threshold = 0.0\n[scopes]\ntypo_exceptions = []\n",
+        None,
+    ),
+    (
+        "report_keys_chosen",
+        '[behavior]\nheavily_used_min_applied = "3"\nmax_takeaway_bytes = 100\n'
+        "cold_endorsement_ratio_threshold = 0\n"
+        '[scopes]\ntypo_exceptions = ["tools"]\n',
+        "[behavior]\nmax_takeaway_bytes = 100\n[scopes]\ntypo_exceptions = []\n",
+    ),
     ("scalar_sections_tolerated", "daemon = 5\ncapture = []\nmembership = {}\n", None),
     ("scalar_section_refused", "security = true\n", None),
     ("scalar_section_inline_table", "telemetry = {enabled = false}\n", None),
@@ -585,15 +596,14 @@ _CASES: list[tuple[str, str | bytes | None, str | bytes | None]] = [
     (
         "fixed_keys_every_spelling",
         '[behavior]\nsearch_mode = " BM25 "\nconversational = "no"\n'
-        'recency_boost_half_life_days = "30"\ncold_endorsement_ratio_threshold = 0\n'
-        "verification_stale_days = 30.0\nmax_scopes_per_write = true\n"
-        'heavily_used_min_applied = "3"\n',
+        'recency_boost_half_life_days = "30"\n'
+        "verification_stale_days = 30.0\nmax_scopes_per_write = true\n",
         None,
     ),
     (
         "managed_fixed_limits",
         None,
-        "[behavior]\nmax_takeaway_bytes = 100\nmax_scopes_per_write = 0\n"
+        "[behavior]\nmax_scopes_per_write = 0\n"
         'min_content_tokens = 5\nmax_content_bytes = "1000000"\nsearch_mode = "bm25"\n',
     ),
     ("prompt_recall_spellings", '[behavior]\nprompt_recall = " Everywhere "\n', None),

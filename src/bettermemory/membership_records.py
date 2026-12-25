@@ -149,20 +149,16 @@ CONTENT_MATCH = 0.9
 #: commit-less repository matching three empty projects asks naming them,
 #: one matching four is new and names the count.
 CONTENT_MAX = 3
-#: A checkout unseen this long leaves health (decision D15,
-#: `retire_quiet`), and another machine's checkout whose views were last
-#: sighted this long ago shows its questions at no sighting
-#: (`membership_shared._unseen`, ENG-215): they are asked where a live
-#: checkout of their project is sighted, and hold no alias clone's join.
-#: A sighting undoes a retirement (`_touch_view`) and keeps its view's
-#: sighting fresh, so an early one costs a health line, or a question
-#: asked at another checkout of its project, and a late one keeps a dead
-#: checkout listed and its questions where no sighting shows them longer
-#: (ENG-160).
+#: Another machine's checkout whose views were last sighted this long ago
+#: (the value is decision D15's) shows its questions at no sighting
+#: (`membership_shared._unseen`, ENG-215): they are asked where a live checkout of their project is
+#: sighted, and hold no alias clone's join. A sighting keeps its view's
+#: stamp fresh, so an early one costs a question asked at another checkout
+#: of its project, and a late one keeps a dead checkout's questions where
+#: no sighting shows them longer (ENG-160).
 RETIRE_AFTER = timedelta(days=180)
 #: How stale a view's last sighting may get before a sighting writes it
-#: again: only health's retirement and `_unseen` read it, at
-#: `RETIRE_AFTER`, so a sighting at a known
+#: again: only `_unseen` reads it, at `RETIRE_AFTER`, so a sighting at a known
 #: path writes nothing more often. A day is 1/180 of `RETIRE_AFTER`, and a
 #: prompt at a known path writes its view once a day, not each prompt
 #: (ENG-160). Measured (macOS): a steady resolution at a known path took
@@ -912,36 +908,6 @@ class Why:
     rule: str | None
     rows: tuple[LogRow, ...]
     text: str
-
-
-@dataclass(frozen=True)
-class UnresolvedProject:
-    """A provisional project of decision B6, as health lists it among the
-    open questions: the writes made at `path` while nothing could be read
-    there, waiting for the resolution that settles them."""
-
-    project: str
-    name: str
-    state: str
-    checkout: str | None
-    path: str | None
-    memories: int
-    episodes: int
-
-
-@dataclass(frozen=True)
-class Health:
-    """The membership section of health (design 8.10). ``unresolved``
-    lists the provisional projects of decision B6 with their record
-    counts, beside the open proposals; ``provisional`` holds the others."""
-
-    open_proposals: tuple[Proposal, ...]
-    provisional: tuple[Project, ...]
-    suppressed_turns: Mapping[str, int]
-    indeterminate: int
-    deferred: int
-    without_live_view: tuple[str, ...]
-    unresolved: tuple[UnresolvedProject, ...] = ()
 
 
 @dataclass(frozen=True)

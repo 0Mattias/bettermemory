@@ -272,7 +272,7 @@ reportMissingImports = "error"
 #
 # reportUnreachable stays off deliberately: the handlers carry
 # defense-in-depth `isinstance` / None guards at the MCP-JSON boundary
-# (e.g. verify.py, acknowledge_miss.py) that the static type system proves
+# (e.g. verify.py, update.py) that the static type system proves
 # "unreachable" but which validate runtime input the types can't enforce.
 # This matches the mypy config, which likewise does not enable
 # `warn_unreachable`.

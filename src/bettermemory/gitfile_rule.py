@@ -694,11 +694,6 @@ def inside_reading(git_dir: str) -> tuple[str | None, str | None]:
     return why, parent if why is None else None
 
 
-def inside_refusal(git_dir: str) -> str | None:
-    """`inside_reading`'s `why` alone."""
-    return inside_reading(git_dir)[0]
-
-
 def _recorded_refusal(
     pin: gitdir_pin.Pin | None, target: str, directory: str
 ) -> str | None:
@@ -1435,7 +1430,7 @@ def reading_at(directory: str) -> Reading | None:
     refusal (`_foreign_commondir`, review M G5), since git reads that
     repository's refs, objects and config through it while membership
     reads none of them; so is the folder itself where its config names a
-    working tree membership does not root it at (`inside_refusal`,
+    working tree membership does not root it at (`inside_reading`,
     ENG-211)."""
     dotgit = os.path.join(directory, ".git")
     try:

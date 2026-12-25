@@ -173,14 +173,6 @@ def test_default_config_round_trips_through_load_config(tmp_path: Path) -> None:
     )
     assert loaded.behavior.prompt_recall == fresh.behavior.prompt_recall
     assert (
-        loaded.behavior.heavily_used_min_applied
-        == fresh.behavior.heavily_used_min_applied
-    )
-    assert (
-        loaded.behavior.cold_endorsement_ratio_threshold
-        == fresh.behavior.cold_endorsement_ratio_threshold
-    )
-    assert (
         loaded.behavior.tombstone_retention_days
         == fresh.behavior.tombstone_retention_days
     )
@@ -196,11 +188,6 @@ def test_default_config_round_trips_through_load_config(tmp_path: Path) -> None:
     # equality with `Config()` defaults that this test pins.
     assert loaded.behavior.search_mode == fresh.behavior.search_mode
     assert loaded.behavior.max_content_bytes == fresh.behavior.max_content_bytes
-    assert loaded.behavior.max_takeaway_bytes == fresh.behavior.max_takeaway_bytes
-    # Document the takeaway cap default — the absolute number matters
-    # for the bug class this field closes (a takeaway > 64 KB corrupts
-    # the YAML frontmatter; default must stay well under that).
-    assert loaded.behavior.max_takeaway_bytes == 4_096
     assert loaded.behavior.conversational == fresh.behavior.conversational
     assert loaded.behavior.write_supersession == fresh.behavior.write_supersession
     assert loaded.behavior.session_brief == fresh.behavior.session_brief
@@ -449,8 +436,7 @@ def test_the_pre_3_2_threshold_key_is_removed_with_a_notice_naming_its_successor
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     """The old key loads with the removal notice, which names the key it
-    was renamed to; its value is not read under the new name, and a value
-    that would not parse cannot fail the load."""
+    was renamed to, and a value that would not parse cannot fail the load."""
     _reset_deprecated_key_guard()
     config_path = tmp_path / "config.toml"
     config_path.write_text(
@@ -458,7 +444,7 @@ def test_the_pre_3_2_threshold_key_is_removed_with_a_notice_naming_its_successor
     )
     with caplog.at_level("WARNING", logger="bettermemory.config"):
         cfg = load_config(config_path)
-    assert cfg.behavior.cold_endorsement_ratio_threshold == 0.0
+    assert cfg.behavior == Config().behavior
     (notice,) = _old_key_notices(caplog)
     assert "[behavior] `endorsement_debt_ratio_threshold`" in notice
     assert "was removed in bettermemory 9.0.0" in notice
@@ -469,34 +455,42 @@ def test_the_pre_3_2_threshold_key_is_removed_with_a_notice_naming_its_successor
     config_path.write_text(
         '[behavior]\nendorsement_debt_ratio_threshold = "abc"\n', encoding="utf-8"
     )
-    assert load_config(config_path).behavior.cold_endorsement_ratio_threshold == 0.0
+    assert load_config(config_path).behavior == Config().behavior
 
 
-def test_the_threshold_key_by_its_3_2_name_is_a_fixed_value(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
+@pytest.mark.parametrize(
+    ("section", "key", "shipped", "chosen"),
+    [
+        ("behavior", "cold_endorsement_ratio_threshold", "0.0", "0.15"),
+        ("behavior", "heavily_used_min_applied", "3", "1"),
+        ("behavior", "max_takeaway_bytes", "4096", "0"),
+        ("scopes", "typo_exceptions", "[]", '["tool"]'),
+    ],
+)
+def test_a_line_only_the_removed_reports_read_loads(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    section: str,
+    key: str,
+    shipped: str,
+    chosen: str,
 ) -> None:
-    """`cold_endorsement_ratio_threshold` is a fixed value since 9.0.0rc20:
-    a file's line is dropped unread and without a notice, beside the
-    removed old name, which is dropped with its notice."""
+    """The setting left. A file that carries it as 8.x wrote it loads without
+    a word, and a value somebody chose is named once."""
     _reset_deprecated_key_guard()
     config_path = tmp_path / "config.toml"
-    config_path.write_text(
-        "[behavior]\ncold_endorsement_ratio_threshold = 0.15\n", encoding="utf-8"
-    )
+    config_path.write_text(f"[{section}]\n{key} = {shipped}\n", encoding="utf-8")
     with caplog.at_level("WARNING", logger="bettermemory.config"):
-        cfg = load_config(config_path)
-    assert cfg.behavior.cold_endorsement_ratio_threshold == 0.0
+        loaded = load_config(config_path)
+    assert (loaded.behavior, loaded.scopes) == (Config().behavior, Config().scopes)
     assert caplog.records == []
 
-    config_path.write_text(
-        "[behavior]\nendorsement_debt_ratio_threshold = 0.99\n"
-        "cold_endorsement_ratio_threshold = 0.15\n",
-        encoding="utf-8",
-    )
+    config_path.write_text(f"[{section}]\n{key} = {chosen}\n", encoding="utf-8")
     with caplog.at_level("WARNING", logger="bettermemory.config"):
-        cfg = load_config(config_path)
-    assert cfg.behavior.cold_endorsement_ratio_threshold == 0.0
-    (notice,) = _old_key_notices(caplog)
+        loaded = load_config(config_path)
+    assert (loaded.behavior, loaded.scopes) == (Config().behavior, Config().scopes)
+    (notice,) = [record.getMessage() for record in caplog.records]
+    assert f"[{section}] `{key}`" in notice
     assert "was removed in bettermemory 9.0.0" in notice
 
 

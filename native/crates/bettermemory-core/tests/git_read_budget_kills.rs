@@ -203,23 +203,3 @@ fn subcommand_keeps_a_lone_trailing_c() {
     assert_eq!(gc::subcommand::<&str>(&[]), "");
     assert_eq!(gc::subcommand(&["-c", "a"]), "");
 }
-
-#[test]
-fn wait_for_without_time_never_acquires() {
-    struct L(u32);
-    impl grb::WaitLock for L {
-        fn acquire(&mut self, _: Option<f64>) -> bool {
-            self.0 += 1;
-            true
-        }
-        fn release(&mut self) {}
-    }
-    let mut s = Scope::default();
-    let p = Progresses::<u8>::default();
-    grb::call_scope(&mut s, &p, &Store::Absent, "", |s, b| {
-        b.borrow_mut().deadline = Some(2.0);
-        let mut l = L(0);
-        assert!(!grb::wait_for(s, &clock(&[2.0]), &mut l, |g| g));
-        assert_eq!(l.0, 0);
-    });
-}

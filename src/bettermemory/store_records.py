@@ -1,7 +1,7 @@
 """The `Store` methods that write and read records, answers and tombstones.
 
 The put and its standing answer (`put_memory`, `put_standing`), the reads
-of active records (`get_memory`, `load_one`, `load_all`, `list_summaries`
+of active records (`get_memory`, `load_one`, `load_all`,
 ...), tombstones and their restore, and the record surface the handlers
 use (`write`, `update`, `mark_verified`, `record_corroboration`,
 `rename_scope`, `prune_tombstones`). Each is a function of `self: Store`
@@ -35,7 +35,6 @@ from .models import (
     Confidence,
     Memory,
     MemoryLink,
-    MemorySummary,
     Source,
     TombstonedMemory,
     TombstonedSummary,
@@ -1127,30 +1126,6 @@ def load_all(self: Store) -> list[Memory]:
 
 def iter_active(self: Store) -> Iterator[Memory]:
     return self.iter_memories()
-
-
-def list_summaries(self: Store, scopes: list[str] | None = None) -> list[MemorySummary]:
-    """Like `load_all` but body-stripped, filtered to memories carrying
-    at least one of `scopes` when given."""
-    out: list[MemorySummary] = []
-    wanted = set(scopes) if scopes else None
-    for memory in self.iter_memories():
-        if wanted is not None and not (set(memory.scopes) & wanted):
-            continue
-        out.append(
-            MemorySummary(
-                id=memory.id,
-                scopes=memory.scopes,
-                confidence=memory.confidence,
-                summary=first_summary_line(memory.body),
-                created=memory.created,
-                updated=memory.updated,
-                last_verified_at=memory.last_verified_at,
-                category=memory.category,
-                actor=memory.actor,
-            )
-        )
-    return out
 
 
 def load_tombstones(self: Store) -> list[TombstonedMemory]:

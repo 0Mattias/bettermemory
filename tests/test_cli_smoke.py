@@ -1,7 +1,7 @@
 """CLI surface smoke tests for the `bettermemory` argparse parser.
 
-The unit tests cover the helpers (`server_snippet`, `patch_client_config`,
-`compute_health`, etc.) directly; this file pins the *argparse* glue
+The unit tests cover the helpers (`server_snippet`, `patch_client_config`
+and the rest) directly; this file pins the *argparse* glue
 that sits on top. A typo in the parser definition or a broken dispatch
 site would not show up in the helper tests but would silently break
 every user invocation.
@@ -251,34 +251,6 @@ def test_rename_scope_rejects_identical_old_and_new(
     assert exc.value.code == 2
 
 
-def test_health_subcommand_runs_against_empty_store(
-    capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    """Empty store should produce a clean report, not a crash. Health
-    returns normally rather than raising SystemExit — the report is
-    informational, not a pass/fail signal like doctor."""
-    _run_main(["health"], monkeypatch=monkeypatch, storage=tmp_path)
-    out = capsys.readouterr().out
-    assert "Memory health" in out
-    assert "Active memories: 0" in out
-
-
-def test_health_json_subcommand_emits_machine_readable_output(
-    capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    """`--json` is the integration surface for downstream tooling
-    (dashboards, curation scripts). Pin that the output is parseable."""
-    _run_main(["health", "--json"], monkeypatch=monkeypatch, storage=tmp_path)
-    payload = json.loads(capsys.readouterr().out)
-    assert "total_active_memories" in payload
-    assert payload["total_active_memories"] == 0
-    assert "verification_debt" in payload
-
-
 def _seed_weakly_endorsed_memory(store: Store) -> str:
     """Seed one memory that only the RATIO half of the cold-endorsement
     predicate can catch, and return its id.
@@ -329,126 +301,6 @@ def _config_with_ratio_threshold(
     cfg_path = cfg_dir / "config.toml"
     monkeypatch.setattr(config_sections, "_behavior_config", with_threshold)
     monkeypatch.setattr("bettermemory.config.default_config_path", lambda: cfg_path)
-
-
-def test_health_honours_configured_cold_endorsement_ratio_threshold(
-    capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    """`bettermemory health` must compute the same
-    `cold_endorsement_memories` bucket `memory_health` computes on the
-    same store. The CLI dropped `cold_endorsement_ratio_threshold`,
-    pinning its bucket to the strict `explicit == 0` semantics — so a
-    user reading the CLI got a different answer than the model read
-    from the MCP tool whenever the knob was set.
-
-    Both renderers are pinned because both are user-facing surfaces
-    fed by the single `report_for_store` call.
-    """
-    storage = tmp_path / "store"
-    storage.mkdir()
-    _config_with_ratio_threshold(tmp_path, monkeypatch, "0.25")
-    store = _seeded_store(storage, monkeypatch)
-    memory_id = _seed_weakly_endorsed_memory(store)
-
-    _run_main(["health", "--json"], monkeypatch=monkeypatch, storage=storage)
-    payload = json.loads(capsys.readouterr().out)
-    bucket = payload["cold_endorsement_memories"]
-    assert bucket["total"] == 1, "ratio-only row missing — threshold was dropped"
-    assert [row["id"] for row in bucket["rows"]] == [memory_id]
-
-    _run_main(["health"], monkeypatch=monkeypatch, storage=storage)
-    assert "Cold-endorsement memories (1)" in capsys.readouterr().out
-
-
-def test_health_default_ratio_threshold_keeps_strict_bucket(
-    capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    """Control for the test above: the same store under the default
-    `0.0` threshold must NOT surface the row. Without this the ratio
-    assertion would still pass if the bucket started flagging
-    everything, and the threading fix would be indistinguishable from
-    a broken predicate."""
-    storage = tmp_path / "store"
-    storage.mkdir()
-    _config_with_ratio_threshold(tmp_path, monkeypatch, "0.0")
-    store = _seeded_store(storage, monkeypatch)
-    _seed_weakly_endorsed_memory(store)
-
-    _run_main(["health", "--json"], monkeypatch=monkeypatch, storage=storage)
-    payload = json.loads(capsys.readouterr().out)
-    assert payload["cold_endorsement_memories"]["total"] == 0
-
-
-@pytest.mark.parametrize(("threshold", "listed"), [("0.25", True), ("0.0", False)])
-def test_eval_reads_the_ratio_threshold_health_reads(
-    capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    threshold: str,
-    listed: bool,
-) -> None:
-    """`bettermemory eval` replays the log under the cold-endorsement
-    ratio threshold `bettermemory health` reads (ENG-192): the memory
-    only the ratio half catches is listed at 0.25 and not at 0.0, as in
-    health's bucket, with its explicit share (1 of 10) on the row and
-    the threshold beside the floor. Eval read no threshold before, so its
-    bucket was the strict one whatever the knob said."""
-    storage = tmp_path / "store"
-    storage.mkdir()
-    _config_with_ratio_threshold(tmp_path, monkeypatch, threshold)
-    store = _seeded_store(storage, monkeypatch)
-    memory_id = _seed_weakly_endorsed_memory(store)
-
-    _run_main(["health", "--json"], monkeypatch=monkeypatch, storage=storage)
-    health = json.loads(capsys.readouterr().out)["cold_endorsement_memories"]
-    _run_main(
-        ["eval", "--since", "all", "--json"], monkeypatch=monkeypatch, storage=storage
-    )
-    bucket = json.loads(capsys.readouterr().out)["cold_endorsement_memories"]
-    assert bucket["ratio_threshold"] == float(threshold)
-    assert [row["id"] for row in bucket["rows"]] == [r["id"] for r in health["rows"]]
-    assert [row["id"] for row in bucket["rows"]] == ([memory_id] if listed else [])
-    if listed:
-        row = bucket["rows"][0]
-        assert (row["auto_applied_count"], row["explicit_applied_count"]) == (9, 1)
-        assert row["endorsement_ratio"] == health["rows"][0]["endorsement_ratio"] == 0.1
-
-
-def test_eval_report_reads_the_ratio_threshold_health_reads(
-    capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    """`bettermemory eval --report` composes the replays rate mode prints
-    and reads the same knob for them (ENG-192, review N5). The markdown
-    renders no cold-endorsement bucket, so the document is read where the
-    CLI builds it."""
-    from bettermemory import eval as eval_module
-
-    storage = tmp_path / "store"
-    storage.mkdir()
-    _config_with_ratio_threshold(tmp_path, monkeypatch, "0.25")
-    store = _seeded_store(storage, monkeypatch)
-    memory_id = _seed_weakly_endorsed_memory(store)
-    documents: list[Any] = []
-    real = eval_module.compute_report
-
-    def recorded(*args: Any, **kwargs: Any) -> Any:
-        doc = real(*args, **kwargs)
-        documents.append(doc)
-        return doc
-
-    monkeypatch.setattr(eval_module, "compute_report", recorded)
-    _run_main(["eval", "--report"], monkeypatch=monkeypatch, storage=storage)
-    capsys.readouterr()
-    (doc,) = documents
-    for report in (doc.alltime_eval, doc.window_eval):
-        assert report.cold_endorsement_ratio_threshold == 0.25
-        assert [r.id for r in report.cold_endorsement_memories_rows] == [memory_id]
 
 
 def test_try_subcommand_reproduces_path_drift_offline(
@@ -715,15 +567,10 @@ def _flat_help(
 
 def test_every_cli_recorder_attribution_carries_the_admin_prefix() -> None:
     """Every `cli_recorder(ctx, attribution="...")` in the CLI package
-    names an attribution `eval.is_admin_recorded_event` reads as admin.
-    The helper does not check the prefix itself (the classification has
-    one definition, in `eval`, and its parity scan refuses a second copy
-    in `src/`), so this scan holds the coupling from the test side: a
-    CLI path that forgets the prefix would put its throwaway session
-    into the client census and its rows into the tool tallies."""
+    names an attribution that starts with `cli_`, which the helper does
+    not check: whoever reads the log tells a command's rows from a
+    client's by it."""
     import ast
-
-    from bettermemory.eval import ADMIN_RECORDED_ATTRIBUTION_PREFIX
 
     cli_root = Path(__file__).resolve().parents[1] / "src" / "bettermemory" / "cli"
     found: list[tuple[str, str]] = []
@@ -758,18 +605,14 @@ def test_every_cli_recorder_attribution_carries_the_admin_prefix() -> None:
             )
             found.append((py_file.name, literal))
     assert found, "no cli_recorder call sites discovered; the scan is broken"
-    bad = [
-        (name, value)
-        for name, value in found
-        if not value.startswith(ADMIN_RECORDED_ATTRIBUTION_PREFIX)
-    ]
+    bad = [(name, value) for name, value in found if not value.startswith("cli_")]
     assert not bad, f"CLI attributions without the admin prefix: {bad}"
     assert {name for name, _ in found} >= {
         "_curate.py",
         "rename_scope.py",
         "tombstones.py",
     }
-    assert len([name for name, _ in found if name == "_curate.py"]) == 7
+    assert len([name for name, _ in found if name == "_curate.py"]) == 6
 
 
 def test_tombstones_list_subcommand_runs_on_empty_store(

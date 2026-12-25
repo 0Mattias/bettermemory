@@ -2,8 +2,8 @@
 
 The handler is the busiest of the five tools: it issues use-tokens,
 attaches per-hit drift signals, optionally expands the top hit, and
-records its own event with a generous payload shape so the eval CLI
-can rebuild what the model saw.
+records its own event with a generous payload shape so a reader of
+the log can rebuild what the model saw.
 
 Description-edit history:
 
@@ -680,7 +680,7 @@ def _prior_session_boundary(
     # cheap regardless of store size).
     prior_boundary = None
     if since_prior_session:
-        from ..health import find_prior_session_boundary
+        from ..sessions import find_prior_session_boundary
 
         prior_boundary = find_prior_session_boundary(
             deps.store.iter_events_by_stamp_backward(),

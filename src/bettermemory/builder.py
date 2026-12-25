@@ -213,8 +213,7 @@ def build_server(
         # state's session_id — unchanged from the pre-registry behavior.
         recorder_session_id = sessions.for_request(None).session_id
         # Capture the server's worktree once at construction (stable for
-        # the process lifetime) so events carry it for episode_handoff's
-        # worktree match (queue #28). Routed through the `_handlers`
+        # the process lifetime) so events carry it. Routed through the `_handlers`
         # shim to honor the test-monkeypatch contract other origin
         # captures use.
         from . import _handlers as _h

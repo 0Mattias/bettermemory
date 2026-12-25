@@ -1,7 +1,7 @@
 """The lines an 8.x release wrote into config.toml that 9.0 no longer reads.
 
 8.x created config.toml with every setting spelled out at its default, so
-every user of it has some eighteen lines for settings that left in 9.0.0,
+every user of it has some twenty lines for settings that left in 9.0.0,
 none of them a choice (`config.WRITTEN_BY_8X`). The loader passes over them;
 `bettermemory config check` and doctor name them. `bettermemory migrate v8`
 comments them out once it has imported the store, and only them: a line
@@ -173,6 +173,7 @@ def unused(path: Path) -> list[str]:
             continue
         gone = {
             "behavior": config._REMOVED_BEHAVIOR_KEYS,
+            "scopes": config._REMOVED_SCOPES_KEYS,
             "telemetry": config._REMOVED_TELEMETRY_KEYS,
             "capture": config._REMOVED_CAPTURE_KEYS,
         }.get(section, {})

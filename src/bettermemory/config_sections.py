@@ -84,11 +84,6 @@ def _scopes_config(
             label="[scopes] allowed",
             config_path=config_path,
         ),
-        typo_exceptions=_config._coerce_str_list(
-            scopes_raw.get("typo_exceptions"),
-            label="[scopes] typo_exceptions",
-            config_path=config_path,
-        ),
     )
 
 

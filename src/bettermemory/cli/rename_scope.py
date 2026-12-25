@@ -62,9 +62,8 @@ def _cli_rename_scope(
 ) -> None:
     """`bettermemory rename-scope OLD NEW` — bulk scope rename.
 
-    The CLI counterpart of the `memory_rename_scope` MCP tool, mirroring its
-    validation (scope grammar, OLD != NEW, allowed-scopes whitelist) so the two
-    entry points can't drift. Routes validation failures and genuine disk
+    Checks the scope grammar, OLD != NEW and the allowed-scopes list, and
+    routes validation failures and genuine disk
     errors through `parser.error` for a clean `bettermemory: error: …` + exit 2
     instead of an uncaught traceback; the `parser is None` fallback (direct
     callers / tests) re-raises so programmatic callers still see the exception.
@@ -101,7 +100,7 @@ def _cli_rename_scope(
     except OSError as exc:
         # Store.rename_scope swallows per-file races/malformed files; a genuine
         # disk-level failure still propagates. Surface it as a clean CLI error,
-        # mirroring the memory_rename_scope MCP tool's OSError arm. The rename
+        # not a traceback. The rename
         # is applied file-by-file and is idempotent, so a re-run safely
         # finishes any remaining files.
         msg = (
@@ -114,9 +113,8 @@ def _cli_rename_scope(
 
     active = result["active"]
     tombstoned = result["tombstoned"]
-    # Mirrors the `memory_rename_scope` MCP tool's event, field for
-    # field, so the audit log reads one shape whichever entry point ran
-    # the rename; the recorder's attribution tells them apart.
+    # Field for field the event the earlier versions' tool recorded, so the
+    # audit log reads one shape; the recorder's attribution tells them apart.
     cli_recorder(ctx, attribution="cli_rename_scope").record(
         "rename_scope",
         old=clean_old,

@@ -23,7 +23,7 @@ This skill is the long-form companion to the server's `instructions` block, whic
 
 ## The five tools
 
-`memory_search`, `memory_show`, `memory_write`, `memory_update` and `memory_remove`. The `bettermemory` command does the rest, from your shell when you have one: `health`, `review`, `tombstones`, `project`, `rename-scope`, `memory verify`, `export`, `log verify`.
+`memory_search`, `memory_show`, `memory_write`, `memory_update` and `memory_remove`. The `bettermemory` command does the rest, from your shell when you have one: `review`, `tombstones`, `project`, `rename-scope`, `memory verify`, `export`, `log verify`.
 
 ## When to retrieve
 
@@ -116,4 +116,4 @@ Read a hunch's hit as a lead to check, never as an answer. Once you have checked
 
 ## Curation
 
-The command line, not a tool. The plugin puts no `bettermemory` on the PATH: where the shell does not find it, write `uvx bettermemory==9.0.0rc19` in its place, here and wherever a reply names a command. `bettermemory health` reports what needs care, `review conflicts` lists the pairs that may contradict each other and takes a verdict, `review misses` marks a missed search as a false alarm, `review standing` asks which memories are rules, `rename-scope` fixes a typo in a scope, and `tombstones list` and `tombstones restore` handle removals. Common scopes: `tools`, `learning-style`, `projects:<name>`, `infrastructure`, `career`, `personal-context`. Avoid the catch-all `general`.
+The command line, not a tool. The plugin puts no `bettermemory` on the PATH: where the shell does not find it, write `uvx bettermemory==9.0.0rc19` in its place, here and wherever a reply names a command. `bettermemory review conflicts` lists the pairs that may contradict each other and takes a verdict, `review standing` asks which memories are rules, `rename-scope` fixes a typo in a scope, and `tombstones list` and `tombstones restore` handle removals. Common scopes: `tools`, `learning-style`, `projects:<name>`, `infrastructure`, `career`, `personal-context`. Avoid the catch-all `general`.

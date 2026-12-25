@@ -151,7 +151,6 @@ LOCAL = "local"
 IMPORTED = "imported"
 SYNCED = "synced"
 UNACCOUNTED = "unaccounted"
-PROVENANCE_LABELS = frozenset({LOCAL, IMPORTED, SYNCED, UNACCOUNTED})
 _WRITABLE_PROVENANCE = frozenset({LOCAL, IMPORTED, SYNCED})
 
 # The tables a replay of the log reproduces, and the log kinds that
@@ -596,10 +595,9 @@ class TrustRow(NamedTuple):
 
 @dataclass(frozen=True)
 class EpisodeVolume:
-    """How big the journal is: the growth gauge the health report
-    carries. ``prunable_sessions`` counts the sessions whose newest
-    episode is past the TTL, which the next ``prune_episode_sessions``
-    takes."""
+    """How big the journal is: its growth gauge. ``prunable_sessions`` counts
+    the sessions whose newest episode is past the TTL, which the next
+    ``prune_episode_sessions`` takes."""
 
     sessions: int
     episodes: int

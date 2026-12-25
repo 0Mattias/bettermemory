@@ -4,8 +4,8 @@ bettermemory 9 serves five tools. What `memory_verify` and `memory_admin`
 did beyond them is here: one function per command, each over the handler
 body that did the work, so a command and the native port's comparison read
 one implementation. The commands stay with their parsers:
-`bettermemory memory verify` (`memory_move_cmd`), `review conflicts`,
-`review misses` and `review standing` (`review_cmd`), `project answer`,
+`bettermemory memory verify` (`memory_move_cmd`), `review conflicts` and
+`review standing` (`review_cmd`), `project answer`,
 `project merge` and `project unjoin` (`project_cmd`).
 
 A command prints text for a person, or with ``--json`` the body's own reply.
@@ -28,7 +28,6 @@ if TYPE_CHECKING:
     from .._handlers import ToolHandlers
 
 __all__ = [
-    "acknowledge",
     "answer_question",
     "conflicts",
     "merge",
@@ -207,38 +206,6 @@ def conflicts(
             _say(f"    {row[side]['id']}: {row[side]['summary']}")
     if "hint" in reply:
         _say(reply["hint"])
-
-
-def acknowledge(
-    *, event: str | None, before: str | None, reason: str | None, json_out: bool
-) -> None:
-    """`bettermemory review misses`: mark missed searches as false alarms,
-    one or all before a time."""
-    from ..handlers.acknowledge_miss import (
-        acknowledge_misses_before,
-        memory_acknowledge_miss,
-    )
-
-    if (event is None) == (before is None):
-        _refuse("name one missed search with --acknowledge, or a time with --before")
-    if event is not None and reason is None:
-        _refuse("--acknowledge needs --reason")
-
-    def make(deps: ToolHandlers) -> Coroutine[Any, Any, dict[str, Any]]:
-        if before is not None:
-            return acknowledge_misses_before(deps, before, reason=reason)
-        return memory_acknowledge_miss(deps, event or "", reason or "")
-
-    reply = _run("cli_review_misses", make)
-    if reply["status"] in ("not_found", "wrong_kind"):
-        _refuse(reply["hint"])
-    if json_out:
-        _json(reply)
-        return
-    if before is not None:
-        _say(f"Every missed search before {reply['cutoff_ts']} is acknowledged")
-    else:
-        _say(f"Acknowledged {reply['event_id']}")
 
 
 def standing(*, answers: Mapping[str, float], said: str | None, json_out: bool) -> None:

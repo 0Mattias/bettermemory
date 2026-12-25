@@ -11,8 +11,8 @@ so a patch on `origin` reaches the reads here.
 
 This module lives apart from `origin.py` to keep that module under the
 package's 2,000-line bound (ENG-96). It imports `origin`; `origin` never
-imports it, and the drift readers (`verify`, `verify_basis`, `_response`,
-`health`) import these names from here.
+imports it, and the drift readers (`verify`, `verify_basis`,
+`_response`) import these names from here.
 """
 
 from __future__ import annotations
@@ -79,7 +79,7 @@ def commit_author_timestamps(
     same-tzinfo fast path, and a date holds 56 bytes with its slot where
     one parsed with its author's own offset held about 106.
 
-    Used by the health rollup to count commits-since for many memories
+    Used to count commits-since for many memories
     from one git invocation; a per-memory ``git rev-list --count`` would
     otherwise pay a fork+exec for every row.
 

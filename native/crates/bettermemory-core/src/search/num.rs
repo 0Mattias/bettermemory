@@ -1,7 +1,7 @@
 //! The floating-point operations of the ranker that are not one IEEE-754
 //! operation: Python's `int / int` (correctly rounded at any size),
 //! `round(x, ndigits)` (decimal rounding, half to even, of the exact
-//! binary value; `round4` at four digits, `health_model` at three), `max`
+//! binary value; `round4` at four digits), `max`
 //! as Python picks between two floats, and `math.log` with its domain
 //! errors.
 

@@ -61,7 +61,6 @@ from bettermemory.models import Memory, generate_ulid, utcnow
 from bettermemory.server import build_server
 from bettermemory.session import SessionState
 from bettermemory.store import (
-    DEFAULT_EPISODE_TTL_DAYS,
     STORE_BUSY,
     STORE_FULL,
     ConcurrentUpdateError,
@@ -1086,38 +1085,6 @@ async def test_a_damaged_store_is_named_to_the_agent_and_by_log_verify(
         cli_main()
     assert ended.value.code == 1
     assert "malformed" in capsys.readouterr().err
-
-
-async def test_an_episode_write_is_kept_when_its_prune_meets_a_busy_store(
-    store: Store,
-    episode_server: Any,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """The write path's prune runs after the episode committed: a lock
-    another process holds there leaves the old session for the next write
-    and the call answers committed, with one new episode, never a refusal
-    a client would retry into a second one."""
-    old = utcnow() - timedelta(days=DEFAULT_EPISODE_TTL_DAYS + 1)
-    store.write_episode(session_id="sess_old", body="an old session", now=old)
-    real = Store.prune_episode_sessions
-
-    def prune_held(self: Store, **kwargs: Any) -> list[str]:
-        self.set_busy_timeout(0.2)
-        with _held(self):
-            return real(self, **kwargs)
-
-    monkeypatch.setattr(Store, "prune_episode_sessions", prune_held)
-    with caplog.at_level(logging.WARNING):
-        done = await call_tool(
-            episode_server,
-            "episode",
-            {"action": "write", "body": "iteration 3: shipped the fix"},
-        )
-    assert done["status"] == "committed" and done["pruned_sessions"] == []
-    assert store.count_episodes() == 2
-    assert any("SQLITE_BUSY" in r.getMessage() for r in caplog.records)
-    assert store.conn.in_transaction is False
 
 
 def test_only_busy_locked_and_full_are_retryable(tmp_path: Path) -> None:

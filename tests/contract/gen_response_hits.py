@@ -1,16 +1,14 @@
-"""Fixtures: `ResponseBuilder`'s search and list serializers
+"""Fixtures: `ResponseBuilder`'s search serializer
 (``response_hits.jsonl``, not gated).
 
 The native build reads it in
 ``native/crates/bettermemory-core/src/response_rows.rs``. This pins
-`_response.ResponseBuilder.hit_to_dict`, `summary_to_dict`,
-`tombstone_summary_to_dict` and `SIMILAR_HITS_SHOWN`.
+`_response.ResponseBuilder.hit_to_dict` and `SIMILAR_HITS_SHOWN`.
 
 One JSON object per line, keys sorted, ASCII. The first line is the
 header ``{"k": "header", "count": n, "shown": SIMILAR_HITS_SHOWN}``.
-Every other line has ``k`` (``"hit"``, ``"summary"`` or ``"tomb"``),
-``s`` the builder's ``stale_after_days``, ``now`` (absent for ``tomb``)
-and ``i`` the value built: every datetime as its ``isoformat()`` text
+Every other line has ``k`` ``"hit"``, ``s`` the builder's
+``stale_after_days``, ``now`` and ``i`` the value built: every datetime as its ``isoformat()`` text
 (read back by ``fromisoformat``), ``None`` as null, a text that may hold a
 surrogate through `text_field`, the enums by value, ``score`` as the hex
 of its IEEE-754 bits, an actor as ``{client, model}`` or null. The answer
@@ -27,13 +25,10 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from bettermemory import _response
-from bettermemory.identity import Actor
 from bettermemory.models import (
     Category,
     Confidence,
     MemoryHit,
-    MemorySummary,
-    TombstonedSummary,
 )
 
 from ._common import jsonl, text_field
@@ -147,46 +142,6 @@ def _spell_common(fields: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _summary(
-    s: int, now: datetime, actor: dict[str, Any] | None, **over: Any
-) -> dict[str, Any]:
-    fields = _common_fields(over)
-    fields["actor"] = None if actor is None else Actor(**actor)
-    summary = MemorySummary.model_construct(**fields)
-    spelled = _spell_common(fields)
-    spelled["actor"] = actor
-    builder = _response.ResponseBuilder(stale_after_days=s)
-    return {
-        "k": "summary",
-        "s": s,
-        "now": now.isoformat(),
-        "i": spelled,
-        **_answer(lambda: builder.summary_to_dict(summary, now=now)),
-    }
-
-
-def _tomb(**over: Any) -> dict[str, Any]:
-    removed = over.pop("removed", datetime(2026, 2, 1, tzinfo=UTC))
-    reason = over.pop("removed_reason", "obsolete")
-    session = over.pop("removed_session", None)
-    fields = _common_fields(over)
-    fields.update(
-        {"removed": removed, "removed_reason": reason, "removed_session": session}
-    )
-    tomb = TombstonedSummary.model_construct(**fields)
-    spelled = _spell_common(fields)
-    spelled.update(
-        {"removed": _iso(removed), "removed_reason": reason, "removed_session": session}
-    )
-    builder = _response.ResponseBuilder(stale_after_days=30)
-    return {
-        "k": "tomb",
-        "s": 30,
-        "i": spelled,
-        **_answer(lambda: builder.tombstone_summary_to_dict(tomb)),
-    }
-
-
 def _hits() -> list[dict[str, Any]]:
     fresh = NOW - timedelta(days=2)
     stale = NOW - timedelta(days=90)
@@ -296,38 +251,8 @@ def _hits() -> list[dict[str, Any]]:
     return rows
 
 
-def _summaries() -> list[dict[str, Any]]:
-    fresh = NOW - timedelta(days=1)
-    return [
-        _summary(30, NOW, None),
-        _summary(30, NOW, {"client": None, "model": None}),
-        _summary(
-            30, NOW, {"client": "claude-code", "model": None}, last_verified_at=fresh
-        ),
-        _summary(30, NOW, {"client": None, "model": "m-1"}, category=Category.FACT),
-        _summary(30, NOW, {"client": "", "model": "m"}),
-        _summary(1, NOW, None, last_verified_at=NOW - timedelta(days=5)),
-        _summary(30, NOW.replace(tzinfo=None), None, last_verified_at=fresh),
-        _summary(30, NOW, None, summary="é\udc81", confidence=Confidence.HIGH),
-    ]
-
-
-def _tombs() -> list[dict[str, Any]]:
-    return [
-        _tomb(),
-        _tomb(removed_session="sess-1", last_verified_at=NOW, category=Category.FACT),
-        _tomb(
-            removed=datetime(2026, 2, 1),
-            removed_reason="",
-            summary="x\udc82",
-            confidence=Confidence.LOW,
-        ),
-        _tomb(removed=datetime(2026, 2, 1, tzinfo=timezone(timedelta(hours=-1)))),
-    ]
-
-
 def generate() -> dict[str, bytes]:
     """``response_hits.jsonl``: not gated."""
-    cases = [*_hits(), *_summaries(), *_tombs()]
+    cases = _hits()
     header = {"k": "header", "count": len(cases), "shown": _response.SIMILAR_HITS_SHOWN}
     return {"response_hits.jsonl": jsonl([header, *cases])}

@@ -1,7 +1,7 @@
 """memory_search's ranking front and its search event.
 
 ``handler_search_front.jsonl`` (ungated) holds the ``prior`` rows: they
-run `health_stats.find_prior_session_boundary` over scripted events:
+run `sessions.find_prior_session_boundary` over scripted events:
 both session field names, the harness session, naive, offset and
 malformed timestamps, rows that are not dicts.
 
@@ -48,7 +48,7 @@ from bettermemory._response import ResponseBuilder
 from bettermemory.config import BehaviorConfig
 from bettermemory.handlers import search as hs
 from bettermemory.handlers._shared import _advance_turn
-from bettermemory.health_stats import find_prior_session_boundary
+from bettermemory.sessions import find_prior_session_boundary
 from bettermemory.membership import SEARCH_AUTO_SCOPE, SEARCH_UNSCOPED
 from bettermemory.models import validate_scope
 from bettermemory.session import SessionState

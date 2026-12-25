@@ -358,15 +358,11 @@ def cli_recorder(
     product module reads back, so a CLI mutation that recorded nothing
     would be missing from every reader of the log.
 
-    `attribution` is required and must carry the admin prefix
-    `eval.is_admin_recorded_event` reads: a CLI run records under a
-    throwaway session id, often under kinds a live client session also
-    emits, and the attribution is what keeps it out of the client
-    session census and the tool-usage tallies. The prefix is not
-    checked here on purpose (that classification has exactly one
-    definition, in `eval`, and the parity scan there refuses a second
-    copy anywhere in `src/`); `tests/test_cli_smoke.py` scans every
-    call site against the real constant instead. `session_id` lets a
+    `attribution` is required and must start with ``cli_``: a CLI run
+    records under a throwaway session id, often under kinds a live client
+    session also emits, and the attribution is what tells a reader of the
+    log the two apart. The prefix is not checked here;
+    `tests/test_cli_smoke.py` scans every call site. `session_id` lets a
     command reuse an id it already stamped (8.x's `consolidate` did, on
     its tombstones); no command passes one now, and the default mints a
     fresh one. `triggered_from` marks an

@@ -237,14 +237,6 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         | "toml.jsonl"
         // The TypeError's text of an unhashable set element (`gen_use_tokens`).
         | "use_tokens_python.jsonl"
-        // `fromisoformat` at its edges: 3.14 and later 3.13 releases read
-        // an hour of 24, which 3.13.13 refuses; and `int()`'s digit-limit
-        // text (`gen_eval_model`).
-        | "eval_model_python.jsonl"
-        // Stamps whose offset is zero hours, minutes and seconds with a
-        // fraction: 3.13.13 reads UTC, 3.14 keeps the offset
-        // (`gen_health_stats_acc`).
-        | "health_stats_acc_python.jsonl"
         // Where the JSON decoder stops recursing (`gen_transcript`).
         | "transcript_python.jsonl"
         | "settings_python.json"
@@ -265,9 +257,6 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         | "cli_root_python.jsonl"
         // The `index` parser's exits and bare help (`gen_cli_index_cmd`).
         | "cli_index_cmd_python.jsonl"
-        // `eval`'s help, refusals and `type=int` texts, `int()`'s digit
-        // limit and `fromisoformat` at its edges (`gen_cli_eval`).
-        | "cli_eval_python.jsonl"
         // The tokenizer and `literal_eval` of 3.13.13 (`gen_pysyntax`);
         // `pysyntax.jsonl`, the values alone, is not gated.
         | "pysyntax_python.jsonl"
@@ -308,15 +297,6 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         | "log_keyfiles_posix_python.jsonl"
         | "machine_facts_python.jsonl"
         | "capture_vocabulary_python.jsonl" => &[Python],
-        // `history.printable` and code-point padding past ASCII
-        // (`gen_eval_render`).
-        "eval_render_unicode.jsonl" => &[Unicode],
-        // `str.strip` of excerpts and the summary line of bodies past ASCII
-        // (`gen_eval_rates`).
-        "eval_rates_unicode.jsonl" => &[Unicode],
-        // The same through `compute_eval`, and a scope past ASCII
-        // (`gen_eval`).
-        "eval_unicode.jsonl" => &[Unicode],
         // `str.isspace` and `str.isalnum` past ASCII (`gen_control_tokens`).
         "control_tokens_unicode.jsonl" => &[Unicode],
         // `str.isalnum`, `str.isspace` and `str.casefold` past the stable

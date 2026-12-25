@@ -329,14 +329,14 @@ def test_a_managed_files_pre_3_2_threshold_key_pins_nothing(
 ) -> None:
     """The pre-3.2 name is a removed key in the managed file too: dropped
     with its notice, it pins nothing. The user's line for the 3.2 name is
-    a fixed value since 9.0.0rc20 and is not read either."""
+    a removed key as well."""
     managed_config_path.write_text(
         "[behavior]\nendorsement_debt_ratio_threshold = 0.25\n", encoding="utf-8"
     )
     loaded = load_config(
         _user_config(tmp_path, "[behavior]\ncold_endorsement_ratio_threshold = 0.5\n")
     )
-    assert loaded.behavior.cold_endorsement_ratio_threshold == 0.0
+    assert loaded.behavior == Config().behavior
     assert loaded.managed_keys == frozenset()
 
 
@@ -350,7 +350,7 @@ def test_a_managed_file_pinning_a_fixed_key_pins_nothing(
     is in force and `managed_keys` does not list it. The user's line for
     the pre-3.2 name is still a removed key with its notice."""
     managed_config_path.write_text(
-        "[behavior]\ncold_endorsement_ratio_threshold = 0.25\n", encoding="utf-8"
+        "[behavior]\ndefault_max_results = 9\n", encoding="utf-8"
     )
     with caplog.at_level(logging.WARNING, logger="bettermemory.config"):
         loaded = load_config(
@@ -358,7 +358,7 @@ def test_a_managed_file_pinning_a_fixed_key_pins_nothing(
                 tmp_path, '[behavior]\nendorsement_debt_ratio_threshold = "abc"\n'
             )
         )
-    assert loaded.behavior.cold_endorsement_ratio_threshold == 0.0
+    assert loaded.behavior == Config().behavior
     assert loaded.managed_keys == frozenset()
     messages = [r.getMessage() for r in caplog.records]
     notices = [m for m in messages if "was removed" in m]

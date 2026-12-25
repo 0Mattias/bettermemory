@@ -86,33 +86,25 @@ def _reads_of(
         patch.setattr(Store, "membership_rows", counted)
         model._projects = None
         model._content_candidates(loc, None)
-        candidates = count[0]
-        count[0] = 0
-        model.health()
-        health = count[0]
-    return candidates, health
+    return count[0]
 
 
-def test_the_content_candidates_and_health_read_the_store_once_for_all_projects(
+def test_the_content_candidates_read_the_store_once_for_all_projects(
     tmp_path: Path, config: Config, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A commit-less first sight's content candidates make the same store
-    reads with 3 commit-less projects as with 12, and health the same with
-    2 provisional projects of unreadable writes as with 8: one read of the
+    reads with 3 commit-less projects as with 12: one read of the
     witnesses, of the checkouts and of the homes, not one per project."""
     small = _store_of(tmp_path / "small", config, 3, 2)
     large = _store_of(tmp_path / "large", config, 12, 8)
     try:
         few = _reads_of(small, tmp_path / "small", monkeypatch)
         many = _reads_of(large, tmp_path / "large", monkeypatch)
-        model = Membership(large, location.process_machine().id)
-        unresolved = model.health().unresolved
     finally:
         small.close()
         large.close()
     assert few == many, (few, many)
-    assert many[0] <= 4 and many[1] <= 6, many
-    assert [u.memories for u in unresolved] == [1] * 8
+    assert many <= 4, many
 
 
 def test_the_members_index_is_the_members_of_each_project(tmp_path: Path) -> None:

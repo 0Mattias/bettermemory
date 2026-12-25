@@ -5,8 +5,7 @@ loop story. Mirrors `bettermemory tombstones` in shape: `list` to
 inspect, `prune` to clear by TTL. Same `cli_context` plumbing.
 
 Episodes are journal-shaped run-state writes (loop-iteration
-takeaways, "what we tried"), excluded from memory_search /
-memory_health / memory_list. Version 9 serves no tool that writes or reads one: an
+takeaways, "what we tried"), excluded from memory_search. Version 9 serves no tool that writes or reads one: an
 import from version 8 brings the old ones over, and this CLI is where they
 are read and pruned. Nothing prunes them by itself.
 """
@@ -157,11 +156,7 @@ def _cli_episodes_prune(*, ttl_days: int, dry_run: bool, json_out: bool) -> None
         # `prunable_session_ids` is the shared predicate — read-only (it
         # stats, it never deletes). It is what this block used to
         # transcribe for itself, under a comment asking the next reader
-        # to keep the two aligned. `memory_health`'s
-        # `episode_volume.prunable_sessions` reports the same number but
-        # reaches it inline inside `volume()`'s single directory pass
-        # rather than by calling here — a parity test is what holds those
-        # two together, not a shared call.
+        # to keep the two aligned.
         # The store-side docstring records the two guards that matter
         # here: `ttl_days <= 0` is a no-op (a non-positive TTL never
         # means "delete everything" — without that guard the dry-run

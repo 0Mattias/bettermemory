@@ -38,7 +38,7 @@ The manual path also skips the plugin's **hooks**, which carry real behavior on 
 - The SessionStart hook (`bettermemory hook session-start`) prints the session brief, in at most 6,000 characters: the rules that apply in the project, whole while they fit, the project's current values (the memories in a `key:` scope), and up to eight recent memories by their first sentences. In a folder that is no project it prints the rules kept for everywhere alone.
 - The PreToolUse hook (`bettermemory hook pre-tool`) shows the agent your rules on where notes and plans go before it writes such a file. It also notes when a session has read the web or another MCP server: what is saved after that isn't brought up by itself until you run `bettermemory outside confirm ID`. Its two entries in `hooks.json` are both needed.
 
-Without the Stop hook, the health report suppresses its dead-weight and cold-endorsement verdicts rather than misread the silence. To wire the hooks on a manual install, copy the shapes in the plugin's `hooks/hooks.json`. Each command there names one version (`uvx bettermemory==X`), so a copy stays on it: after every upgrade, change the version in your copies too. Other hosts have no hook surface; the in-process settlement and the suppressed verdicts are the designed degradation.
+Without the Stop hook, nothing notes which memories a reply used. To wire the hooks on a manual install, copy the shapes in the plugin's `hooks/hooks.json`. Each command there names one version (`uvx bettermemory==X`), so a copy stays on it: after every upgrade, change the version in your copies too. Other hosts have no hook surface; there a retrieval settles by itself after about two turns.
 
 ## Claude Desktop
 
@@ -137,7 +137,7 @@ Two things follow from Hermes's shape. One gateway process serves every chat pla
 
 A running interactive Hermes session reloads its MCP connections when the file changes; a gateway started before the patch reads the block at its next start.
 
-Once two clients write to one store (Claude Code declaring itself through `clientInfo`, Hermes through the `env` block above) the search can be narrowed to one of them: `memory_search(query=…, client="claude-code")`. The match is exact and case-sensitive on whatever the client declared; `memory_show` renders the `client` / `model` a record was written with, and the health report's `actor_slices` lists every spelling in the store, so they are there to read rather than guess. Records written before 7.10.0 carry no actor and match no value: a filtered search shows what is labelled, not a census of who wrote what. And since the value is declared by the client itself, the filter is for attribution and cleanup, never a boundary between clients: any client can call itself anything.
+Once two clients write to one store (Claude Code declaring itself through `clientInfo`, Hermes through the `env` block above) the search can be narrowed to one of them: `memory_search(query=…, client="claude-code")`. The match is exact and case-sensitive on whatever the client declared; `memory_show` renders the `client` / `model` a record was written with, and `bettermemory stats` lists every spelling in the store, so they are there to read rather than guess. Records written before 7.10.0 carry no actor and match no value: a filtered search shows what is labelled, not a census of who wrote what. And since the value is declared by the client itself, the filter is for attribution and cleanup, never a boundary between clients: any client can call itself anything.
 
 ## Codex
 
@@ -165,7 +165,7 @@ The offline demo writes a memory citing a file into a throwaway store, deletes t
 
 In the host itself, ask the model *"what memory tools do you have?"*. If the five tools are not listed, the server failed to start. `bettermemory doctor` checks the install, the config, the store, the daemon and the client registrations `init` writes, and names a fix for each failure; `bettermemory status` names the store, and `bettermemory up --foreground` logs the store it opens and any config problem.
 
-After a few sessions, the health report (`bettermemory health`) says whether the Stop hook is wired: `telemetry_coverage.covered` is true when Stop-hook settlement telemetry is landing, and the dead-weight and cold-endorsement verdicts are suppressed, with the reason, when it is not.
+After a few turns, `bettermemory stats` says whether the Stop hook is wired: it writes one `turn_audited` row a turn, so a log without that kind has never met it.
 
 ## Snippet shape
 

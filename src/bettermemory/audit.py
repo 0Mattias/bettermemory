@@ -66,12 +66,8 @@ Design notes:
 - **Threshold rule is a string in the report.** v1 is `top-1 hit
   relevance == "high"`. The relevance label comes from
   `_relevance_label(matched_unique, query_unique)` which classifies on
-  coverage >= 0.75. **Calibration is empirical**, and as of 2.7.0
-  there's a tool for it: `bettermemory eval --threshold-sweep` runs
-  a counterfactual replay of logged `search_miss` events under the
-  bundled stricter rules (v2 score floor, v3 dominance, v4
-  intersection) and reports `v1_drift` so a divergence between this
-  in-process rule and what production actually flagged is visible.
+  coverage >= 0.75. **Calibration is empirical**: the logged `search_miss`
+  events are what a stricter rule would be tried on.
   Single-token user messages structurally always score "high" if the
   token appears anywhere (1/1 = 1.0); multi-token natural language
   with stopwords often lands at 2/3 = "medium" and does not fire.
@@ -291,7 +287,7 @@ _ACK_TOKENS: frozenset[str] = frozenset(
 # SessionStart hook's stamp on its `session_brief` event
 # (`recall.session_brief`). Pinning the set at the builder boundary mirrors the search-mode runtime guard in
 # `search.search` — without this check, a typo elsewhere silently
-# produces unsplittable eval rows (downstream consumers `groupby`-split
+# produces unsplittable rows (consumers `groupby`-split
 # on this field). Mirrors the same Literal-at-types-only situation:
 # Python doesn't enforce it at call time. Any out-of-process value
 # added here must ALSO join `sessions._OUT_OF_PROCESS_TRIGGERS`, or its
@@ -564,13 +560,13 @@ def turn_audited_fields(
     - ``repeat`` — True when `is_duplicate_audit` matched an earlier
       audit of the same (session, message) inside
       `REAUDIT_DEDUP_WINDOW_SECONDS`. Repeat events keep cadence
-      visible while eval/health exclude them from denominators, and
+      visible while the counts exclude them, and
       producers skip the companion `search_miss` entirely.
     - ``client_model`` — the model id the Stop hook read off the
       transcript's latest assistant row (e.g. "claude-sonnet-5").
       The MCP channel carries no model identity, so the hook is the
-      only producer that can stamp it; per-model usage slices in
-      `bettermemory eval` read this field.
+      only producer that can stamp it; per-model usage slices
+      read this field.
     - ``prompt_id``: the harness turn the Stop payload names (Claude
       Code's ``prompt_id``, the same id its ``UserPromptSubmit`` payload
       carries), so a delivery's turn joins its Stop row without a
@@ -660,18 +656,11 @@ def search_miss_fields(
     :func:`turn_audited_fields` — see that docstring for the
     drift-prevention rationale.
 
-    Carries ``recent_retrieval_count`` so
-    ``eval_model._silent_miss_from_event`` can render it: the 2.6.4
-    audit found that consumer reading the field off the ``search_miss``
-    event while every producer emitted it on ``turn_audited`` only —
-    the eval column was always blank.
+    Carries ``recent_retrieval_count``, as ``turn_audited`` does.
 
     ``event_id`` is a stable per-event ULID stamped at emission time.
-    Surfaced so ``memory_acknowledge_miss`` can reference one specific
-    miss for resolution (the per-event escape hatch documented in T4 —
-    distinct from the bulk ``silent_miss_cutoff`` written by
-    ``memory_admin(action="acknowledge_miss", before=...)``, which
-    wipes EVERY pre-cutoff miss). When omitted a fresh ULID is
+    It names one specific miss: an older store's ``miss_ack`` rows refer
+    to a miss by it. When omitted a fresh ULID is
     generated; callers should not pass an explicit value outside of
     tests that pin specific ids.
     """
@@ -809,7 +798,7 @@ def prompt_recall_fields(
       delivered: ``"project"`` (memories of the caller's repository
       only) or ``"everywhere"``. Events written before the recall
       surface carry ``"miss"`` or ``"project_cohort"``, the two lanes
-      of the old one-hit rule; eval slices on the field either way.
+      of the old one-hit rule.
     - ``shown_ids`` (the delivered ids, in block order),
       ``suppressed`` (``{"id", "reason"}`` per candidate held back:
       ``seen_in_segment``, ``other_project``, ``provenance``,
@@ -1383,8 +1372,8 @@ def _caller_in_top_hit_project(
     top hits, so in practice the home test usually holds. Checking it
     explicitly keeps the suppression self-contained — the rule reads
     correctly without relying on transitive search behavior, and a
-    future caller that bypasses the admission (offline curation, eval
-    replays, which pass none) doesn't accidentally suppress real
+    future caller that bypasses the admission (offline curation, which
+    passes none) doesn't accidentally suppress real
     cross-project misses.
     """
     if admission is None:
@@ -1448,8 +1437,8 @@ def _count_recent_retrievals(
       deliberately keeps its single-session semantics:
       reset-on-restart is load-bearing there, not here.
 
-    Defensive against the same malformed-event cases the rest of the
-    health pipeline handles: missing ts, non-string ts, non-session
+    Defensive against the same malformed-event cases the other readers of
+    the log handle: missing ts, non-string ts, non-session
     events. A single bad row never raises.
     """
     cutoff = now - timedelta(seconds=lookback_seconds)

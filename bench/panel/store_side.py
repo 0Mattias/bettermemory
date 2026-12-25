@@ -3,15 +3,13 @@
 The copy is taken through a read-only connection (`snapshot`): SQLite's
 backup API reads the live file under a shared lock and writes nothing to
 it, and every read here is of the copy. Events come from the product's
-own row reader (`store_events.iter_events`) and the helped rate from its
-own eval (`eval.compute_eval`), so the panel and ``bettermemory eval``
-read one definition.
+own row reader (`store_events.iter_events`), and the use of what is shown
+from `bench/surface_use.py`, so the two programs read one definition.
 
 Four readings:
 
-- ``eval``: the helped rate (Y1), the endorsement and silent-miss rates,
-  the write review's chains (calls and characters per committed write,
-  Y6) and the recall surfaces, as ``bettermemory eval`` computes them.
+- ``surfaces``: of the memories the session brief and the prompt recall
+  showed, how many were opened and used (`surface_use.measure`).
 - ``verdicts`` (Y5): each served ``memory_show`` whose staleness verdict
   asked for a check, and what came of it within `CHECK_WINDOW`: a
   ``memory_verify`` of the record (the check found it held), a committed
@@ -31,6 +29,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import sys
 import types
 from collections import Counter, defaultdict
 from collections.abc import Iterable
@@ -38,9 +37,14 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from bettermemory import eval as _eval
 from bettermemory import standing as _standing
 from bettermemory import store_events
+
+_BENCH = Path(__file__).resolve().parents[1]
+if str(_BENCH) not in sys.path:
+    sys.path.insert(0, str(_BENCH))
+
+import surface_use  # noqa: E402
 
 #: How long after a flagged show a verify, update or remove of the record
 #: is read as that show's check.
@@ -105,45 +109,6 @@ def _rate(numerator: int, denominator: int) -> dict[str, Any]:
         "numerator": numerator,
         "denominator": denominator,
         "rate": round(numerator / denominator, 4) if denominator else None,
-    }
-
-
-# -- eval ----------------------------------------------------------------
-
-_REVIEW_KEYS = (
-    "chains",
-    "calls_per_committed_write",
-    "response_chars_p50",
-    "response_chars_n",
-    "committed_chains",
-    "refused_chains",
-    "unanswered_chains",
-    "unanswered_share",
-    "actions",
-    "update_suggested",
-)
-
-
-def eval_section(
-    evs: list[dict[str, Any]],
-    *,
-    since: datetime | None,
-    until: datetime | None,
-    now: datetime,
-) -> dict[str, Any]:
-    report = _eval.compute_eval([], evs, now=now, since=since, until=until).to_dict()
-    surfaces = report.get("surfaces") or {}
-    return {
-        "memory_helped_rate": report["memory_helped_rate"],
-        "endorsement_rate": report["endorsement_rate"],
-        "silent_miss_rate": report["silent_miss_rate"],
-        "counts": report["counts"],
-        "events_in_window": report["events_in_window"],
-        "review": {k: (report.get("review") or {}).get(k) for k in _REVIEW_KEYS},
-        "surfaces": {
-            name: surfaces.get(name)
-            for name in ("brief", "recall", "settlements", "segments")
-        },
     }
 
 
@@ -450,7 +415,7 @@ def read(
     rows = record_rows(conn, evs, now=now)
     sections = {
         "log_rows": conn.execute("SELECT count(*) FROM log").fetchone()[0],
-        "eval": eval_section(evs, since=since, until=until, now=now),
+        "surfaces": surface_use.measure(evs, start=since, end=until),
         "verdicts": verdict_section(evs, since=since, until=until),
         "pointers": pointer_section(evs, since=since, until=until),
         "records": record_section(rows),

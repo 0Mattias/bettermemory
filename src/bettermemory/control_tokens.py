@@ -10,7 +10,7 @@ with no flag.
 
 `refuse_control_tokens` is the same refusal for the free-text arguments
 an agent can store beside a body and a tool reads back (ENG-189):
-`reason` on memory_remove and acknowledge_miss, the `note` of
+`reason` on memory_remove, the `note` of
 memory_verify, memory_record_use and a conflict verdict,
 memory_record_use's `claim_excerpts`, a link's `note` on memory_update,
 `claims` (as given and in the form the record keeps) and the
@@ -455,7 +455,7 @@ def named_tokens(value: Any) -> Any:
 #: matches, a link's or a conflict verdict's note, a claim and an
 #: attestation in `memory_show`, a use's note and claim excerpt in
 #: memory_search's `recent_negative_outcomes`, a use's and a verify's
-#: note in the health report's `resolution_timeline`. Each one the signed
+#: note in the memory's history. Each one the signed
 #: log records stays there, since no path rewrites the log. A flag would
 #: pass a steered writer as readily as an honest one, as on the body
 #: (ENG-105). The user's words are not refused but kept by name

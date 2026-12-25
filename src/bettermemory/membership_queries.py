@@ -1,4 +1,4 @@
-"""The read side of `membership.py`: homes, surfaces, run-state, health.
+"""The read side of `membership.py`: homes, surfaces, run-state.
 
 `home` and `homes` read records' homes as `relation` reads them,
 `admit_recall` and `first_output` serve the prompt recall and a
@@ -6,9 +6,8 @@ session's first output (design 3.5), `restated` shows an open
 question where it is shown again and `filed_elsewhere` reads the answer
 its separate takes (ENG-193), `handoff`,
 `anchor` and `translate` are the run-state and anchoring rules of design
-3.6, `same_repository` the checkouts the prompt hook's words are read
-across (ENG-429), and `retire_quiet` and `health` the health data of
-design 8.10.
+3.6, and `same_repository` the checkouts the prompt hook's words are read
+across (ENG-429).
 
 Each function takes the model as `self: Membership` and reaches its state
 (`_store`, `_projects`, `machine`, `_now`) and core methods through it;
@@ -21,10 +20,7 @@ the records and lines modules, and `membership` only under TYPE_CHECKING.
 from __future__ import annotations
 
 import dataclasses
-import json
-from collections import defaultdict
 from collections.abc import Sequence
-from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -41,20 +37,16 @@ from .membership_records import (
     OPEN,
     PRIMARY,
     PROMPT_RECALL,
-    RETIRE_AFTER,
     SUBPROJECT_CONTRADICTION,
     UNRESOLVED,
     UNRESOLVED_LOCATION,
-    UNRESOLVED_STATES,
     Checkout,
     EpisodeRef,
     Handoff,
-    Health,
     Home,
     Proposal,
     RecallAdmission,
     Resolution,
-    UnresolvedProject,
     View,
     admitted,
     relation,
@@ -64,7 +56,6 @@ from .membership_records import (
     _rebase,
     _same_number,
 )
-from .time_utils import parse_event_ts
 
 if TYPE_CHECKING:
     from .membership import Membership
@@ -145,7 +136,7 @@ _QUOTED_LINE = 'bettermemory: "'
 def restated(self: Membership, pr: Proposal) -> Proposal:
     """An open question as it is shown (a session's first output, the
     caller's resolution, ``project pending``, ``show``, ``join``, ``new``
-    and ``init``, health, an import's and the migration's report), never
+    and ``init``, an import's and the migration's report), never
     written back: the reads that close or re-sign a question
     (`_open_proposals`, `proposal`) read its row as stored (ENG-193).
 
@@ -501,102 +492,4 @@ def same_repository(self: Membership, checkout_id: str) -> list[str]:
         and s.kind not in (FOLDER, UNRESOLVED)
         and self._canon(s.project) == pid
         and _same_number(s.common_object_key or s.object_key, key)
-    )
-
-
-# -- health -------------------------------------------------------------------------------------
-
-
-def retire_quiet(self: Membership, *, quiet: timedelta = RETIRE_AFTER) -> list[str]:
-    """Checkouts unseen for `quiet` leave the health lists
-    (``checkout_retired``); their rows stay (D15, X12), and a question
-    open on one is asked where a sighting shows it
-    (`membership_shared._unseen`, which reads a checkout of another
-    machine unseen this long as retired). A sighting brings one back.
-    No flow calls it: health lists such checkouts still."""
-    with self._call():
-        cutoff = self._now() - quiet
-        out: list[str] = []
-        for k in self._checkouts():
-            if k.retired:
-                continue
-            seen = [parse_event_ts(v.last_seen) for v in k.views]
-            newest = max((s for s in seen if s is not None), default=None)
-            if newest is not None and newest < cutoff:
-                self._put_checkout(dataclasses.replace(k, retired=True))
-                self._event("checkout_retired", checkout=k.id)
-                out.append(k.id)
-        return out
-
-
-def health(self: Membership) -> Health:
-    """The membership section of health (design 8.10): open proposals
-    with their lines, provisional projects, suppressed recall turns per
-    checkout, indeterminate and deferred captures, the checkouts on
-    this machine with no live view, retired ones excluded, and the
-    provisional projects of writes made where nothing could be read,
-    with their record counts (decision B6)."""
-    self._projects = None
-    suppressed: dict[str, int] = defaultdict(int)
-    counts = {"resolution_indeterminate": 0, "resolution_deferred": 0}
-    for row in self._store.membership_log(
-        ["recall_suppressed", "resolution_indeterminate", "resolution_deferred"]
-    ):
-        if row.kind == "recall_suppressed":
-            try:
-                payload = json.loads(row.payload)
-            except ValueError:
-                payload = {}
-            checkout = payload.get("checkout") if isinstance(payload, dict) else None
-            suppressed[str(checkout) if checkout else "none"] += 1
-        else:
-            counts[row.kind] += 1
-    checkouts = self._checkouts()
-    here = [
-        k
-        for k in checkouts
-        if k.machine == self.machine and k.kind != UNRESOLVED and not k.retired
-    ]
-    with self.liveness_held():
-        # Every view's liveness in one batch, each read bounded (ENG-159).
-        self.prefetch_liveness([(k, v) for k in here for v in k.views_on(self.machine)])
-        without = sorted(k.id for k in here if self.live_view(k) is None)
-    gone = [
-        p
-        for p in self.projects()
-        if p.provisional in UNRESOLVED_STATES and p.merged_into is None
-    ]
-    # One read of the homes for every such project (ENG-159).
-    records = self._records_by_project([p.id for p in gone])
-    unresolved: list[UnresolvedProject] = []
-    for p in gone:
-        k = next(
-            (x for x in checkouts if x.kind == UNRESOLVED and x.project == p.id),
-            None,
-        )
-        newest = k.newest_view if k is not None else None
-        memories, episodes = records.get(p.id, (0, 0))
-        unresolved.append(
-            UnresolvedProject(
-                project=p.id,
-                name=p.name,
-                state=str(p.provisional),
-                checkout=None if k is None else k.id,
-                path=None if newest is None else newest.path,
-                memories=memories,
-                episodes=episodes,
-            )
-        )
-    return Health(
-        open_proposals=tuple(self.pending()),
-        provisional=tuple(
-            p
-            for p in self.projects()
-            if p.provisional and p.provisional not in UNRESOLVED_STATES
-        ),
-        suppressed_turns=dict(suppressed),
-        indeterminate=counts["resolution_indeterminate"],
-        deferred=counts["resolution_deferred"],
-        without_live_view=tuple(without),
-        unresolved=tuple(unresolved),
     )

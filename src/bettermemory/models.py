@@ -609,25 +609,6 @@ class MemoryHit(BaseModel):
     query_unique: int = 0
 
 
-class MemorySummary(BaseModel):
-    """One row of `Store.list_summaries`, which 8.x's memory_list served —
-    body stripped, just a one-line summary."""
-
-    id: str
-    scopes: list[str]
-    confidence: Confidence
-    summary: str
-    created: datetime
-    updated: datetime
-    last_verified_at: datetime | None = None
-    category: Category | None = None
-    #: Who wrote the record, when the writing request declared anything.
-    #: Carried on the summary so an unfiltered listing shows the exact
-    #: spellings the `client` / `model` filters match on — an exact-match
-    #: filter whose values cannot be discovered is a guessing game.
-    actor: Actor | None = None
-
-
 class TombstonedMemory(BaseModel):
     """A removed memory loaded from `.tombstones/`.
 
@@ -713,8 +694,7 @@ class TombstonedMemory(BaseModel):
 
 class TombstonedSummary(BaseModel):
     """One row from `memory_list_tombstones` — body stripped, plus removal
-    metadata. Mirrors `MemorySummary` in shape so triage tooling can treat
-    the two uniformly modulo the extra `removed_*` fields."""
+    metadata."""
 
     id: str
     scopes: list[str]
@@ -766,10 +746,9 @@ class SimilarHit(BaseModel):
 # durability gate (durability.TRANSIENT_PHRASE_MARKERS) explicitly rejects on
 # memory_write: loop-iteration state, "what we tried", run-local takeaways.
 # Stored as rows of the store's `episodes` table, pruned by session past the
-# TTL (default 30 days). Excluded from memory_search and the health report's
-# memory buckets — episodes are a sibling primitive, not a tier of memory.
-# (8.x could *promote* an episodic takeaway into a durable memory through
-# `episode_promote`; 9.x has no promote.)
+# TTL (default 30 days). Excluded from memory_search — episodes are a sibling
+# primitive, not a tier of memory. (8.x could *promote* an episodic takeaway
+# into a durable memory through `episode_promote`; 9.x has no promote.)
 
 
 class Episode(BaseModel):
@@ -808,14 +787,13 @@ class Episode(BaseModel):
     - `swarm_id`: optional cohort link for multi-agent swarm fan-in.
       When a coordinator fans out N parallel sub-agents, each sub-agent
       stamps its episodes with the coordinator's id here; the
-      coordinator then gathers every sub-agent's takeaways across their
-      sessions by it (`Store.episodes_by_swarm`; 8.x's
-      `episode_search(swarm_id=…)`). Distinct from the single-chain
-      `episode_handoff` predecessor link (1:1, temporal "my previous
-      self") — a swarm is an N:1 cohort. Optional/additive like
-      `is_floor`: legacy episodes load as None and the writer only
-      emits the frontmatter key when set, so the on-disk shape is
-      unchanged when absent (no SCHEMA_VERSION bump needed).
+      coordinator then gathered every sub-agent's takeaways across their
+      sessions by it (8.x's `episode_search(swarm_id=…)`). Distinct from the
+      single-chain `episode_handoff` predecessor link (1:1, temporal "my
+      previous self") — a swarm is an N:1 cohort. Optional/additive like
+      `is_floor`: legacy episodes load as None and the writer only emits the
+      frontmatter key when set, so the on-disk shape is unchanged when absent
+      (no SCHEMA_VERSION bump needed).
     """
 
     id: str
@@ -1145,7 +1123,6 @@ __all__ = [
     "Source",
     "Memory",
     "MemoryHit",
-    "MemorySummary",
     "SimilarHit",
     "TombstonedMemory",
     "TombstonedSummary",

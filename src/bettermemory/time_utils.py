@@ -2,7 +2,7 @@
 pair used everywhere we read or write a `ts` field on an event, frontmatter
 key, or response body.
 
-Pre-Round-2 these duplicated across `audit.py`, `health.py`, `eval.py`,
+Pre-Round-2 these duplicated across `audit.py`, the report modules,
 `_handlers.py`, `_response.py` and a few render paths. The duplicates
 all had the same shape — strip the trailing ``Z``, parse with
 ``datetime.fromisoformat``, stamp UTC on the naive result — but each

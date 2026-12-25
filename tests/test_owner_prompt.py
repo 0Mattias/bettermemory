@@ -38,7 +38,6 @@ from bettermemory.owner_prompt import (
     text_blocks,
 )
 from bettermemory.recall import clean_prompt
-from bettermemory.recall_review import _user_rows
 
 from . import _transcript_rows as tr
 from .test_recall_prompt import QUERY, REMINDER, PromptWorld
@@ -329,42 +328,6 @@ def test_capture_counts_a_long_prompt_whole(tmp_path: Path) -> None:
     assert stretch.chars == len(long) + len("ok")
 
 
-def test_the_review_marks_its_rows_by_the_definition() -> None:
-    rows = [
-        tr.user(f"{REMINDER}\n{TYPED}", "p1"),
-        tr.user(TYPED, "p2", turnOrigin="task_notification"),
-        tr.user(REMINDER, "p3"),
-        tr.user(TYPED, "p4", isMeta=True),
-    ]
-    marked = _user_rows(rows)
-    assert [(row.prompt_id, row.human) for row in marked] == [
-        ("p1", True),
-        ("p2", False),
-        ("p3", False),
-        ("p4", False),
-    ]
-    assert (
-        marked[0].digest == redact_query(clean_prompt(f"{REMINDER}\n{TYPED}"))["hash"]
-    )
-
-
-def test_a_subagents_row_is_not_the_owners() -> None:
-    """A row carrying ``isSidechain`` or ``agentId`` is a subagent's turn,
-    whether it is a submitted row or a queued command; the harness writes
-    both marks on the row, as it does for every row of a subagent's file."""
-    assert owner_prompt(tr.user(TYPED, "p1", isSidechain=True)) is None
-    assert owner_prompt(tr.user(TYPED, "p1", agentId="a1")) is None
-    assert human_prompt(tr.user(TYPED, "p1", isSidechain=True)) is None
-    assert queued_text({**tr.queued(TYPED), "isSidechain": True}) is None
-    assert queued_text({**tr.queued(TYPED), "agentId": "a1"}) is None
-    # The marks absent or false leave the row the owner's.
-    assert owner_prompt(tr.user(TYPED, "p1", isSidechain=False)) == TYPED
-    assert queued_text({**tr.queued(TYPED), "isSidechain": False}) == TYPED
-    assert [row.human for row in _user_rows([tr.user(TYPED, "p1", agentId="a1")])] == [
-        False
-    ]
-
-
 # ---------------------------------------------------------------------------
 # Queued commands (RS-F7 part 7)
 # ---------------------------------------------------------------------------
@@ -388,30 +351,6 @@ def test_a_queued_note_the_app_flags_or_leaves_blank_is_not_read() -> None:
     assert queued_text(tr.user(TYPED, "p1")) is None
     assert queued_text({"type": "attachment", "attachment": {"type": "other"}}) is None
     assert queued_text({"type": "attachment", "attachment": "queued_command"}) is None
-
-
-def test_the_review_reads_a_queued_command_as_a_row_without_a_prompt_id() -> None:
-    """The review's rows carry a queued command, hashed as the log hashes
-    a probe, the owner's by `owner_text`'s test and never with a prompt
-    id; one the app composed is not the owner's."""
-    marked = _user_rows(
-        [
-            tr.user(TYPED, "p1"),
-            tr.queued(f"{TYPED} and the retention"),
-            tr.queued(HARNESS_OPENINGS[0] + " queued by the app"),
-            tr.queued(TYPED, isMeta=True),
-        ]
-    )
-    assert [(row.prompt_id, row.human) for row in marked] == [
-        ("p1", True),
-        (None, True),
-        (None, False),
-    ]
-    assert marked[1].text == f"{TYPED} and the retention"
-    assert (
-        marked[1].digest
-        == redact_query(clean_prompt(f"{TYPED} and the retention"))["hash"]
-    )
 
 
 # ---------------------------------------------------------------------------

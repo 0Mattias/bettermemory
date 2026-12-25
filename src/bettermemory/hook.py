@@ -240,7 +240,7 @@ def is_synthetic_prompt(text: str) -> bool:
 def human_prompt(row: dict[str, Any]) -> str | None:
     """The owner's typed text of a transcript row, as the probe reads it,
     or None for any other row: `owner_prompt.owner_prompt`, the one
-    definition the Stop audit, capture and the recall review read."""
+    definition the Stop audit and capture read."""
     return owner_prompt(row)
 
 
@@ -357,7 +357,7 @@ def run_audit(
     `client_model` is the transcript-derived model id (the turn's
     newest assistant row, `transcript.stop_turn`); stamped as
     `client_model` on the `turn_audited` / `search_miss` / `use` events
-    this hook emits so eval can slice telemetry per-model. None
+    this hook emits so a report can slice telemetry per-model. None
     (unknown) omits the field.
 
     `dry_run` computes the audit and returns the same dict while writing
@@ -491,7 +491,7 @@ def _audit_turn(
     # The hook reads a transcript, not the wire: publish its caller so
     # the events below carry `actor` (client, transcript-derived model,
     # transcript id as the session — every value declared, the principal
-    # stays None) beside the top-level `client_model` eval slices on.
+    # stays None) beside the top-level `client_model` a report slices on.
     identity.bind_transcript(session_id=session_id, model=client_model)
     # Capture once; stamped on the hook's events and read by the session
     # joins below (queue #28). The hook runs as a fresh process in the
@@ -728,7 +728,7 @@ def _is_repeat_audit(
     # re-flag it (7 identical `search_miss` events from one ship-go
     # message on the 2026-07-03 dogfood log). A repeat still records
     # `turn_audited` — with `repeat=True`, so cadence stays observable
-    # and eval/health can exclude it — but never a second
+    # and a count of turns can leave it out — but never a second
     # `search_miss`. The hash is computed with the production
     # `redact_query` so it compares equal to what the Recorder wrote.
     return user_message is not None and is_duplicate_audit(
@@ -1178,8 +1178,7 @@ def _emit_hook_attributions(
     # (instead of the in-process ~2-turn TTL, which fired mid-turn and
     # starved the matcher) is the whole point of the wall-clock floor
     # in `session.consume_old_tokens`. Same event shape the in-process
-    # fallback emits, so every downstream consumer (eval's
-    # auto/explicit split, health's endorsement ratio, the
+    # fallback emits, so every downstream consumer (the
     # `_already_recorded_pending_ids` purge) reads it identically.
     matched_ids = {m.memory_id for m in matches}
     unmatched = [mid for mid in bodies if mid not in matched_ids and not pending[mid]]

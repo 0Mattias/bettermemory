@@ -8,11 +8,11 @@ use std::collections::{HashMap, HashSet};
 use crate::control_tokens::named_tokens;
 use crate::datetime::{parse_event_ts, DateError, DateTime};
 use crate::events::{event_id_items, truthy, wrote_text};
-use crate::health_model::timestamp;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::response_objections::{ObjectionStore, ReadError};
 use crate::response_reason::{claim_at_index, NEGATIVE_OUTCOME_WINDOW_DAYS};
 use crate::response_trust::{get, set, Row};
+use crate::time_utils::timestamp;
 
 /// `_response.settled_at` by id: when each record was made or last
 /// verified. A rejection at or before that moment objects to nothing, and
@@ -92,7 +92,7 @@ fn timelines(events: &[Row], hit_ids: &HashSet<&PyStr>, cutoff: f64) -> HashMap<
             continue;
         };
         // `parse_event_ts` answers an aware value, so both are there.
-        let (Some(instant), Ok(stamp)) = (ts.instant_us(), timestamp(&ts)) else {
+        let (Some(instant), Some(stamp)) = (ts.instant_us(), timestamp(&ts)) else {
             continue;
         };
         if stamp < cutoff {
@@ -164,7 +164,7 @@ pub fn attach_recent_negative_outcomes(
     }
     let hit_ids: HashSet<&PyStr> = hits.iter().collect();
     // `timestamp` fails only on a naive value.
-    let now_ts = timestamp(now).map_err(|_| NaiveNowNotPorted)?;
+    let now_ts = timestamp(now).ok_or(NaiveNowNotPorted)?;
     // `float - int`: the product is converted to the nearest float first.
     let cutoff = now_ts - (i128::from(window_days) * 86_400) as f64;
     let mut per_id = timelines(events, &hit_ids, cutoff);

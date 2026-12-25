@@ -36,6 +36,7 @@ from bettermemory.recall import RecallState, session_brief
 from bettermemory.rollback import apply_rollback, plan_rollback
 from bettermemory.store import StandingAnswer
 
+from bettermemory.handlers import uncovered
 from ._mcp import call_tool
 from ._review_rows import FACTS, Harness, fix_origin_and_identity, set_tau
 from .test_membership_security import Lab, checkout
@@ -510,11 +511,12 @@ async def test_a_fact_an_earlier_candidate_put_back_stays_in_force(
     assert _delivered(h, old)
 
 
-async def test_the_tombstones_answer_lists_every_held_fact(h: Harness) -> None:
-    assert "uncovered" not in await _tool(h, "memory_admin", action="tombstones")
+async def test_every_held_fact_is_listed(h: Harness) -> None:
+    deps = h.server._tool_manager._tools["memory_show"].fn.__self__
+    assert uncovered.uncovered_facts(deps) == {}
     old = h.seed(OLD)
     await _remove(h, _replace(h, old, NEW), "forget")
-    res = await _tool(h, "memory_admin", action="tombstones")
+    res = uncovered.uncovered_facts(deps)
     assert res["uncovered_total"] == 1 and res["uncovered"][0]["id"] == old
     assert 'memory_update(id="<id>", content=' in res["uncovered_hint"]
 

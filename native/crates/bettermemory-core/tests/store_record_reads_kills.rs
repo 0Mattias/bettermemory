@@ -109,25 +109,19 @@ fn standing_rows_order_and_dedup() {
     assert_eq!(got, vec![ulid(4), ulid(2), ulid(1)]);
 }
 
-/// The listings keep a record that shares one scope with the filter;
+/// The listing keeps a record that shares one scope with the filter;
 /// an empty filter keeps every record, as None does.
 #[test]
 fn listings_filter_by_scope() {
     let conn = main_store();
     let x = vec![unicode::cps("proj:x")];
-    let got: Vec<PyStr> = tr::list_summaries(&conn, Some(&x))
-        .unwrap()
-        .into_iter()
-        .map(|s| s.id)
-        .collect();
-    assert_eq!(got, cps(&[ulid(2), ulid(5)]));
     let dead: Vec<PyStr> = tr::list_tombstones(&conn, Some(&x))
         .unwrap()
         .into_iter()
         .map(|s| s.id)
         .collect();
     assert_eq!(dead, cps(&[ulid(10)]));
-    assert_eq!(tr::list_summaries(&conn, Some(&[])).unwrap().len(), 5);
+    assert_eq!(tr::list_tombstones(&conn, Some(&[])).unwrap().len(), 3);
     assert_eq!(tr::list_tombstones(&conn, None).unwrap().len(), 3);
 }
 

@@ -423,8 +423,8 @@ def _dump_yaml(post: Post, max_yaml_bytes: int) -> str:
     # serialized frontmatter exceeds `_MAX_YAML_BYTES` (e.g. many/long
     # `links` notes or `verified_paths`/`verified_commits` entries) succeeds
     # on disk but then fails to PARSE on every subsequent read — the store's
-    # malformed-file skip silently drops the record from search/list/show/
-    # health while the write reported committed. Catching it here, at the one
+    # malformed-file skip silently drops the record from search and
+    # show while the write reported committed. Catching it here, at the one
     # chokepoint every persist routes through, turns that silent permanent
     # data loss into a clean ValueError (surfaced as a structured tool error)
     # for ALL frontmatter fields, present and future — not field-by-field.
@@ -470,7 +470,7 @@ def _check_file_cap(final: str, max_file_bytes: int) -> None:
     # the handler-boundary `max_content_bytes` cap (fixed at 1 MB since
     # 9.0.0rc20; code-only) can push the serialized total over that read cap — whereupon the
     # store's malformed-file skip silently drops the record from every read
-    # surface (load_all / load_one / search / health) while the write reported
+    # surface (load_all / load_one / search) while the write reported
     # committed. The byte count here matches exactly what `bounded_read` will
     # measure on read: the mirror (`mirror.py`) persists
     # `dumps(post).encode("utf-8")`, i.e. this same string. Catching it at the

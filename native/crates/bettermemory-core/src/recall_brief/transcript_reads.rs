@@ -19,12 +19,12 @@ use crate::datetime::{self, DateTime};
 use crate::fsdata::{Flavour, Fs, Kind, OsError, PyErr};
 use crate::gitfile_rule::follow::fsencode;
 use crate::gitsystem::record::surrogateescape;
-use crate::health_model;
 use crate::pyre::regex::{Regex, RegexError};
 use crate::pyvalue::{PyError, PyStr, PyValue};
 use crate::recall::compact::TranscriptLeaves;
 use crate::recall_prompt::PyException;
 use crate::recall_state::{Subagent, AGENT_FROM_TRANSCRIPT};
+use crate::time_utils::timestamp;
 use crate::transcript::{
     compact_marker, row, CompactMarker, FsOpener, Opener, ReverseLines, CHUNK_BYTES, WALK_BYTES,
 };
@@ -440,8 +440,7 @@ fn read_head<F: Fs>(fs: &F, path: &[u8], limit: usize) -> Option<Vec<u8>> {
 /// local time by the reference, which is not ported.
 fn earliest(at: &DateTime) -> Result<f64, PyException> {
     let start = plus(at, -i128::from(COMPACT_MARKER_WINDOW_SECONDS) * SECOND)?;
-    health_model::timestamp(&start)
-        .map_err(|_| raise(NOT_PORTED, "timestamp() of a naive datetime"))
+    timestamp(&start).ok_or_else(|| raise(NOT_PORTED, "timestamp() of a naive datetime"))
 }
 
 /// CPython's `st_mtime`: `sec + nsec * 1e-9` in doubles.

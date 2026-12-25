@@ -277,9 +277,9 @@ Every major bump ships with:
 
 ## High-leverage contributions
 
-- Run `bettermemory eval` against your own usage and file anomalies.
-  The silent-miss threshold rule is calibrated on one user's data;
-  more distributions is the open question.
+- Run `python bench/surface_use.py` against your own store and tell us the
+  counts it prints: how much of what bettermemory shows by itself gets used
+  is known from one user's data.
 - Setup notes for MCP clients beyond the ones in
   [docs/clients.md](docs/clients.md).
 - Reports of stored memories that misled you in a way the verification

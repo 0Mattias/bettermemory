@@ -38,9 +38,7 @@ from . import (
     daemon_cmd,
     doctor_cmd,
     episodes,
-    eval as eval_cmd,
     export,
-    health_cmd,
     index_cmd,
     init as init_cmd,
     key_cmd,
@@ -50,7 +48,6 @@ from . import (
     memory_move_cmd,
     migrate,
     project_cmd,
-    recall_cmd,
     rename_scope,
     review_cmd,
     rollback,
@@ -62,13 +59,11 @@ from . import (
     try_cmd,
 )
 
-# Several CLI modules carry a ``_cmd`` suffix (``cli/health_cmd.py``,
-# ``cli/review_cmd.py`` and their kin). The handler side keeps the
-# established "strip the memory_ prefix" convention
-# (``handlers/health.py``), and a bare ``cli/health.py`` beside it made
-# a grep for the name return both files with no hint at which was
-# which. The suffix keeps the basenames apart; the subcommand strings
-# (``bettermemory health`` and the rest) are unchanged.
+# Several CLI modules carry a ``_cmd`` suffix (``cli/review_cmd.py`` and
+# its kin): a module of the package's own bears the bare name
+# (``review.py``), and two files of one basename made a grep for it return
+# both with no hint at which was which. The subcommand strings
+# (``bettermemory review`` and the rest) carry no suffix.
 
 
 def _build_parser() -> tuple[
@@ -115,7 +110,6 @@ def _build_parser() -> tuple[
     # enforced is that every key here has a matching `if cmd == "<key>"`
     # arm in `main()` below (`test_subparser_registry_matches_main_dispatch`).
     subparsers: dict[str, argparse.ArgumentParser] = {
-        "health": health_cmd.add_subparser(sub),
         "init": init_cmd.add_subparser(sub),
         "migrate": migrate.add_subparser(sub),
         "export": export.add_subparser(sub),
@@ -128,11 +122,9 @@ def _build_parser() -> tuple[
         "project": project_cmd.add_subparser(sub),
         "memory": memory_move_cmd.add_subparser(sub),
         "membership": membership_cmd.add_subparser(sub),
-        "eval": eval_cmd.add_subparser(sub),
         "review": review_cmd.add_subparser(sub),
         "outside": outside_cmd.add_subparser(sub),
         "capture": capture_cmd.add_subparser(sub),
-        "recall": recall_cmd.add_subparser(sub),
         "rename-scope": rename_scope.add_subparser(sub),
         "try": try_cmd.add_subparser(sub),
         "backup": backup_cmd.add_subparser(sub),
@@ -163,12 +155,14 @@ def _add_hook_subparser(
     parser = sub.add_parser(
         "hook",
         help=(
-            "Run a harness hook through the daemon: session-start, stop or "
-            "prompt. Reads the hook's stdin JSON, prints the daemon's answer, "
+            "Run a harness hook through the daemon: session-start, stop, prompt "
+            "or pre-tool. Reads the hook's stdin JSON, prints the daemon's answer, "
             "always exits 0."
         ),
     )
-    parser.add_argument("event", choices=["session-start", "stop", "prompt"])
+    parser.add_argument(
+        "event", choices=["session-start", "stop", "prompt", "pre-tool"]
+    )
     parser.add_argument("--quiet", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--transcript-path", default=None)
@@ -180,10 +174,8 @@ def _add_hook_subparser(
 def main() -> None:
     """CLI entry point. By default runs the stdio shim in front of the
     local daemon (``bettermemory``); ``bettermemory serve`` runs the
-    in-process stdio server. Subcommands provide offline tooling:
-    ``bettermemory health`` prints the aggregate report, mirroring the
-    ``memory_admin`` health action in human-readable form. The hook
-    words go to the hook client before the parser runs, as from the
+    in-process stdio server. The subcommands are for a person at
+    a terminal. The hook words go to the hook client before the parser runs, as from the
     process entry point (`_entry.route_hook_word`), so they have one
     implementation whoever calls this."""
     from .._entry import route_hook_word
@@ -215,9 +207,6 @@ def main() -> None:
     # ``parser.error(…)`` should report the root prog name on validation
     # failure, while ``.print_help()`` on the subparser shows the right
     # help block when a sub-sub-command was missing.
-    if cmd == "health":
-        health_cmd.run(args)
-        return
     if cmd == "init":
         init_cmd.run(args)
         return
@@ -251,9 +240,6 @@ def main() -> None:
     if cmd == "membership":
         membership_cmd.run(args, sub_parser=subparsers["membership"])
         return
-    if cmd == "eval":
-        eval_cmd.run(args, sub_parser=subparsers["eval"])
-        return
     if cmd == "review":
         review_cmd.run(args, sub_parser=subparsers["review"])
         return
@@ -262,9 +248,6 @@ def main() -> None:
         return
     if cmd == "capture":
         capture_cmd.run(args, sub_parser=subparsers["capture"])
-        return
-    if cmd == "recall":
-        recall_cmd.run(args, sub_parser=subparsers["recall"])
         return
     if cmd == "rename-scope":
         rename_scope.run(args, root_parser=parser)

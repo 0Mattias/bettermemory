@@ -1,13 +1,11 @@
 //! The remaining frozen records of `membership_records.py` (725-768 and
-//! 805-889): `Declaration`, `Declared`, `Why`, `UnresolvedProject`,
-//! `Health`, `EpisodeRef`, `Handoff` and `RecallAdmission`. Plain
+//! 805-889): `Declaration`, `Declared`, `Why`, `EpisodeRef`, `Handoff` and `RecallAdmission`. Plain
 //! records; a field with a default in the reference has a constructor
 //! that takes the reference's default. `Resolution` is
 //! `store::caller::Resolution`.
 
 use crate::datetime::DateTime;
 use crate::log::LogRow;
-use crate::membership_records::records::{Project, Proposal};
 use crate::pyvalue::PyStr;
 
 /// `Declaration` (design 8.8): a statement that outranks evidence.
@@ -86,54 +84,6 @@ pub struct Why {
     pub rule: Option<PyStr>,
     pub rows: Vec<LogRow>,
     pub text: PyStr,
-}
-
-/// `UnresolvedProject`: a provisional project of decision B6.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct UnresolvedProject<N = i64> {
-    pub project: PyStr,
-    pub name: PyStr,
-    pub state: PyStr,
-    pub checkout: Option<PyStr>,
-    pub path: Option<PyStr>,
-    pub memories: N,
-    pub episodes: N,
-}
-
-/// `Health`: the membership section of health. `suppressed_turns` keeps
-/// the mapping's order. `unresolved` defaults to empty.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Health<N = i64> {
-    pub open_proposals: Vec<Proposal>,
-    pub provisional: Vec<Project>,
-    pub suppressed_turns: Vec<(PyStr, N)>,
-    pub indeterminate: N,
-    pub deferred: N,
-    pub without_live_view: Vec<PyStr>,
-    pub unresolved: Vec<UnresolvedProject<N>>,
-}
-
-impl<N> Health<N> {
-    /// `Health(open_proposals, provisional, suppressed_turns,
-    /// indeterminate, deferred, without_live_view)`: nothing unresolved.
-    pub fn new(
-        open_proposals: Vec<Proposal>,
-        provisional: Vec<Project>,
-        suppressed_turns: Vec<(PyStr, N)>,
-        indeterminate: N,
-        deferred: N,
-        without_live_view: Vec<PyStr>,
-    ) -> Self {
-        Health {
-            open_proposals,
-            provisional,
-            suppressed_turns,
-            indeterminate,
-            deferred,
-            without_live_view,
-            unresolved: Vec::new(),
-        }
-    }
 }
 
 /// `EpisodeRef`: an episode as the handoff selects it.

@@ -11,8 +11,6 @@
 
 use bettermemory_core::cli::common::parse_iso_cutoff;
 use bettermemory_core::datetime::{self, DateError, DateTime};
-use bettermemory_core::eval_model::{self as em, Bound};
-use bettermemory_core::pyvalue::PyValue;
 
 fn cps(s: &str) -> Vec<u32> {
     s.chars().map(u32::from).collect()
@@ -101,43 +99,6 @@ fn d1_texts_are_not_read_as_utc() {
             "2026-11-15T08:09:10-00:00:00.000001",
         ]
     );
-}
-
-#[test]
-fn eval_model_bounds_read_the_kept_offset() {
-    let now = utc(2026, 11, 25, 12, 0, 0, 0);
-    for (text, _, instant) in d1_texts() {
-        let t = cps(&text);
-        let at = em::parse_timestamp_utc(&t, "--until").expect("a bound");
-        assert_eq!(at, instant, "parse_timestamp_utc({text})");
-        match em::parse_window_bound(Some(t.as_slice()), "--until", &now) {
-            Ok(Some(Bound::At(at))) => assert_eq!(at, instant, "parse_window_bound({text})"),
-            other => panic!("parse_window_bound({text}): {other:?}"),
-        }
-    }
-    // A microsecond after now: refused as later than now, where the
-    // collapsed reading is now itself and accepted.
-    let late = cps("2026-11-25T12:00:00-00:00:00.000001");
-    assert!(em::parse_window_bound(Some(late.as_slice()), "--since", &now).is_err());
-    // A microsecond before the calendar: refused, where the collapsed
-    // reading is its first instant.
-    let early = cps("0001-01-01T00:00:00+00:00:00.000001");
-    assert!(em::parse_window_bound(Some(early.as_slice()), "--since", &now).is_err());
-}
-
-#[test]
-fn the_window_test_reads_the_kept_offset() {
-    let show = |ts: &str| PyValue::Dict(vec![(PyValue::str("ts"), PyValue::str(ts))]);
-    let start = utc(2026, 1, 1, 0, 0, 0, 0);
-    let end = utc(2026, 2, 1, 0, 0, 0, 0);
-    // A microsecond before the start, and at the end itself.
-    let before = show("2026-01-01T00:00:00+00:00:00.000001");
-    assert_eq!(em::show_in_window(&before, Some(&start), None), Ok(false));
-    let at_end = show("2026-01-31T23:59:59.999999-00:00:00.000001");
-    assert_eq!(em::show_in_window(&at_end, None, Some(&end)), Ok(false));
-    // Half a second late on the wall clock, at the start in UTC.
-    let at_start = show("2025-12-31T23:59:59.5-00:00:00.5");
-    assert_eq!(em::show_in_window(&at_start, Some(&start), None), Ok(true));
 }
 
 #[test]
@@ -286,10 +247,6 @@ fn a_time_3_14_refuses_reads_as_3_13_13() {
             ("parse_event_ts", datetime::parse_event_ts(&t)),
             ("parse_record_dt", datetime::parse_record_dt(&t).ok()),
             ("git_instant", datetime::git_instant(&t)),
-            (
-                "parse_timestamp_utc",
-                em::parse_timestamp_utc(&t, "--since").ok(),
-            ),
         ];
         for (reader, got) in read {
             let got = got.unwrap_or_else(|| panic!("{reader} reads {text}"));

@@ -25,7 +25,6 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
 from bettermemory import review, standing
-from bettermemory.eval import compute_tool_usage
 from bettermemory.events import Recorder
 from bettermemory.handlers.update import DESC_MEMORY_UPDATE
 from bettermemory.models import LinkType, generate_ulid
@@ -271,17 +270,6 @@ async def test_a_reply_owing_one_thing_leaves_one_plain_row(h: Harness) -> None:
     (row,) = h.events("update")
     assert row["status"] == "standing_question"
     assert "owed" not in row
-
-
-async def test_tool_usage_counts_one_call_per_reply(h: Harness) -> None:
-    """Readers that count calls from `update` rows see one per reply."""
-    ruling = h.seed_rule(RULING)
-    args = {"id": ruling, "content": EDITED_RULING}
-    await _update(h, **args)
-    await _update(h, **args, said=QUOTE, standing=0.9)
-    usage = compute_tool_usage(list(h.store.iter_events())).to_dict()
-    (row,) = [r for r in usage["rows"] if r["tool"] == "memory_update"]
-    assert row["count"] == 2
 
 
 # ---------------------------------------------------------------------------

@@ -109,9 +109,8 @@ _SETTLEMENT_SURFACES: frozenset[str] = frozenset(_SURFACE_OF_KIND.values())
 
 def is_settlement(event: Mapping[str, Any]) -> bool:
     """True for a shown pointer's settlement: a `use` row naming the
-    surface that showed it (`settle_shown`). The eval's trio and tool
-    count leave exactly these out, and its surfaces section counts
-    exactly these, so the two never disagree on a row."""
+    surface that showed it (`settle_shown`). The share of what was
+    shown that got used counts exactly these (`bench/surface_use.py`)."""
     return event.get("kind") == "use" and event.get("surface") in _SETTLEMENT_SURFACES
 
 
