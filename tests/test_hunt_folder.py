@@ -83,6 +83,7 @@ def _shim_in(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """This process as a shim started in `folder`."""
     os.chdir(folder)
     monkeypatch.setattr(shim, "_STARTED_IN", shim._own_folder(), raising=False)
+    monkeypatch.setattr(shim, "_outside", shim._in_no_project(str(folder)))
 
 
 @posix
