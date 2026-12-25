@@ -159,6 +159,10 @@ mod posix {
         let initial_bytes = fs::read(&store).unwrap();
         let initial_keys = tree_contents(&keys);
         let acquire = || restore_lock::acquire(&store, Duration::ZERO).unwrap();
+        // A lock let go here can be held a moment longer by a process
+        // another test starts just then, which carries the open file until
+        // it runs its own program.
+        let released = || restore_lock::acquire(&store, Duration::from_secs(10)).unwrap();
         let owner = open_read_only(&parser(), &store, 1, reader).unwrap();
         assert!(owner
             .meta()
@@ -172,7 +176,7 @@ mod posix {
             .iter()
             .any(|(key, _)| key == "store_id"));
         drop(owner);
-        let restore = acquire().expect("reader released exclusive access");
+        let restore = released().expect("reader released exclusive access");
         std::thread::scope(|scope| {
             scope
                 .spawn(|| match open_read_only(&parser(), &store, 2, reader) {
@@ -196,7 +200,7 @@ mod posix {
             )))
         });
         assert!(matches!(result, Err(ReadOnlyError::Open(_))));
-        acquire()
+        released()
             .expect("constructor error released the read hold")
             .release(true);
         assert_eq!(fs::read(&store).unwrap(), initial_bytes);
