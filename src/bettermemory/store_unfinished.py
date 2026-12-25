@@ -9,7 +9,7 @@ run stopped between them left one of two files at the store's name:
 - half made (`half_made`): SQLite's file, with none of a store's rows in it.
   Nothing opens it, and the migration takes its place. With no 8.x records
   beside it, it is what a first start left that ran out of room or was
-  stopped, and the next start takes its place (`clear_half_made`).
+  stopped, and the next start takes its place (`set_half_made_aside`).
 - empty (`never_imported`): a whole store holding no record, whose log has no
   ``migrate_v8`` row, beside 8.x records. Served as it is, it reads as a
   store that lost every memory, so no owner's opener takes it
@@ -29,6 +29,7 @@ import os
 import shutil
 import sqlite3
 import time
+from datetime import datetime, timezone
 from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn
@@ -44,6 +45,7 @@ from .store_schema import (
     connect_read_only,
     holds_v8_files,
     is_v8_memory_name,
+    orphans_beside,
 )
 
 if TYPE_CHECKING:
@@ -137,7 +139,7 @@ def _left_alone(path: Path) -> bool:
 
 def _was_a_store(path: Path, keys_dir: Path) -> bool:
     """Whether a key ring is bound to `path`, which is done once a store is
-    made: the file held one and was emptied, and is nobody's to replace."""
+    made: one was there before, and was deleted or emptied."""
     try:
         for binding in keys_dir.glob("*.path"):
             with contextlib.suppress(ValueError):
@@ -148,32 +150,45 @@ def _was_a_store(path: Path, keys_dir: Path) -> bool:
     return False
 
 
-def clear_half_made(path: Path, keys_dir: Path) -> bool:
-    """Remove the half-made store at `path`, for its caller to make a new one
-    in its place; False, with nothing removed that holds anything, when the
-    file is not one, when a store was there before (`_was_a_store`), when
-    somebody may be making it now (`_left_alone`), or when it cannot be
-    removed. The caller holds the lock a store is made under
-    (`Store._create_alone`). The database file goes last: stopped before that,
-    what is left is still half made. A link to it stays, and the new store is
-    made where it leads."""
+def _aside(path: Path, keys_dir: Path) -> Path:
+    """The name a half-made store at `path` is kept under. One where a store
+    was before is a saved orphan (`store_schema.orphans_beside`), which the
+    session brief and doctor name: what was in it is gone. Any other takes the
+    place of the last: on a full disk every start leaves one."""
+    if _was_a_store(path, keys_dir) and not orphans_beside(path):
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        return path.with_name(f"{path.name}.orphaned-{stamp}.sqlite")
+    return path.with_name(f"{path.name}.half-made")
+
+
+def set_half_made_aside(path: Path, keys_dir: Path) -> bool:
+    """Rename the half-made store at `path`, for its caller to make a new one
+    in its place; False when the file is not one, when somebody may be making
+    it now (`_left_alone`), or when it cannot be renamed. Nothing is deleted
+    but what an earlier call kept. The caller holds the lock a store is made
+    under (`Store._create_alone`). The database file goes last: stopped before
+    that, what is left is still half made. A link to it stays, and the new
+    store is made where it leads."""
     path = path.resolve()
-    if (
-        not half_made(path)
-        or _was_a_store(path, keys_dir)
-        or not _left_alone(path)
-        or not half_made(path)
-    ):
+    if not half_made(path) or not _left_alone(path) or not half_made(path):
         return False
+    kept = _aside(path, keys_dir)
     try:
-        for tail in ("-journal", "-wal", "-shm", ""):
-            path.with_name(path.name + tail).unlink(missing_ok=True)
+        for tail in ("-journal", "-wal", ""):
+            left = path.with_name(path.name + tail)
+            to = kept.with_name(kept.name + tail)
+            if left.exists():
+                os.replace(left, to)
+            else:
+                to.unlink(missing_ok=True)
+        path.with_name(f"{path.name}-shm").unlink(missing_ok=True)
     except OSError:
         return False
     log.warning(
-        "store %s: a first start was stopped before it had made the store; the "
-        "empty file it left is removed and the store is made again",
+        "store %s: the file held no store, only what a stopped first start "
+        "leaves; it is kept as %s and the store is made anew",
         path,
+        kept.name,
     )
     return True
 

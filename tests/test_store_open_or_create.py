@@ -7,6 +7,7 @@ answer, and the error names it."""
 from __future__ import annotations
 
 import contextlib
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -254,18 +255,40 @@ def test_without_the_lock_a_half_made_store_is_left(
     assert path.is_file()
 
 
-def test_a_store_that_was_emptied_is_not_made_again(tmp_path: Path) -> None:
-    """Its key ring still names the file: a new one would hide the loss."""
+def test_a_store_that_was_emptied_is_said_to_be_lost(tmp_path: Path) -> None:
+    """Its key ring still names the file. The start works, as it does for one
+    who deleted a store and was stopped making the next."""
     path = tmp_path / "s" / STORE_FILENAME
-    Store.open_or_create(path).close()
-    path.write_bytes(b"")
     for _ in range(2):
-        with pytest.raises((ValueError, sqlite3.DatabaseError)):
-            Store.open_or_create(path)
+        Store.open_or_create(path).close()
+        path.write_bytes(b"")
+    with Store.open_or_create(path) as store:
+        assert len(store.store_orphans()) == 1
+        assert store.count_memories() == 0
 
 
-def test_a_store_that_is_being_made_is_left(tmp_path: Path) -> None:
+def test_one_half_made_store_is_kept_with_what_it_held(tmp_path: Path) -> None:
+    path = tmp_path / "s" / STORE_FILENAME
+    kept = path.with_name(f"{path.name}.half-made")
+    for n in range(2):
+        shutil.rmtree(path.parent, ignore_errors=True)
+        _left_half_made(path)
+        whole = path.read_bytes()
+        Store.open_or_create(path, keys_dir=tmp_path / f"keys{n}").close()
+        assert kept.read_bytes()[100:] == whole[100:]
+    names = {p.name for p in path.parent.iterdir()}
+    assert names - {f"{path.name}.restore-lock"} <= {
+        path.name,
+        kept.name,
+        f"{kept.name}-wal",
+    }
+
+
+def test_a_store_that_is_being_made_is_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """By a release candidate that takes no lock for it."""
+    monkeypatch.setattr(store_module, "CREATE_WAIT_SECONDS", 1.0)
     path = tmp_path / "s" / STORE_FILENAME
     _left_half_made(path)
     maker = sqlite3.connect(path)
