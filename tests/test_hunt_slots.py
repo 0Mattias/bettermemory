@@ -1,0 +1,126 @@
+"""What a `key:` slot holds and what a write to one may take away: whose slot
+it is, what the reply says of the value it replaced, and the ways a slot
+could hide a memory that has nothing to do with it."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+from mcp.server.mcpserver.exceptions import ToolError
+
+from bettermemory import _handlers
+from bettermemory.brief_select import _values
+from bettermemory.admission import Admission
+from bettermemory.location import resolve_caller
+from bettermemory.membership import SESSION_BRIEF
+from bettermemory.origin import Origin
+
+from ._mcp import call_tool
+from ._review_rows import Harness, fix_origin_and_identity, set_tau
+
+SHOP = "Shop rollout: payments done, search still open."
+BLOG = "Blog rollout: theme done, comments still open."
+
+
+@pytest.fixture
+def h(
+    tmp_path: Path,
+    tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Harness:
+    fix_origin_and_identity(monkeypatch, tmp_path_factory.mktemp("cwd"))
+    set_tau(monkeypatch)
+    return Harness(tmp_path / "store", monkeypatch)
+
+
+def _stand(h: Harness, folder: Path) -> None:
+    """Send the next writes from `folder`, which is in no repository."""
+    folder.mkdir(parents=True, exist_ok=True)
+    here = Origin(cwd=str(folder))
+    h.monkeypatch.setattr(_handlers, "capture_origin", lambda *a, **k: here)
+
+
+def _bodies(h: Harness) -> set[str]:
+    return {memory.body.strip() for memory in h.store.load_all()}
+
+
+# ---- whose slot it is ------------------------------------------------------
+
+
+async def test_one_key_in_two_plain_folders_is_two_slots(
+    h: Harness, tmp_path: Path
+) -> None:
+    novel = "Novel: chapter 7 is drafted, Mara's letter still has no reply."
+    taxes = "Tax return: forms collected, waiting for the bank letter."
+    _stand(h, tmp_path / "novel")
+    first = await h.write(novel, scopes=["key:wip"])
+    _stand(h, tmp_path / "taxes")
+    second = await h.write(taxes, scopes=["key:wip"])
+    assert second["status"] == "committed" and second["id"] != first["id"]
+    assert "replaced" not in second and _bodies(h) == {novel, taxes}
+    _stand(h, tmp_path / "novel")
+    third = await h.write("Novel: chapter 8 is drafted.", scopes=["key:wip"])
+    assert third["id"] == first["id"]
+    assert _bodies(h) == {"Novel: chapter 8 is drafted.", taxes}
+
+
+async def test_a_key_of_two_projects_named_by_their_scopes_is_two_slots(
+    h: Harness,
+) -> None:
+    shop = await h.write(SHOP, scopes=["key:status", "projects:shop"])
+    blog = await h.write(BLOG, scopes=["key:status", "projects:blog"])
+    assert blog["status"] == "committed" and blog["id"] != shop["id"]
+    assert _bodies(h) == {SHOP, BLOG}
+    caller = resolve_caller(h.store, h.config, str(Path.cwd()))
+    values = _values(
+        h.store,
+        Admission.of(SESSION_BRIEF, caller),
+        frozenset(),
+        datetime.now(timezone.utc),
+    )
+    assert values is not None and {m.id for m in values} == {shop["id"], blog["id"]}
+
+
+async def test_the_scope_that_names_the_project_itself_changes_no_slot(
+    h: Harness,
+) -> None:
+    assert h.home.project is not None
+    caller = resolve_caller(h.store, h.config, str(Path.cwd()))
+    name = caller.model.project(h.home.project).name
+    first = await h.write(SHOP, scopes=["key:status", f"projects:{name}"])
+    second = await h.write(BLOG, scopes=["key:status"])
+    assert second["id"] == first["id"] and _bodies(h) == {BLOG}
+
+
+async def test_an_update_cannot_move_a_value_into_a_held_slot(h: Harness) -> None:
+    await h.write(SHOP, scopes=["key:status", "projects:shop"])
+    blog = await h.write(BLOG, scopes=["key:status", "projects:blog"])
+    with pytest.raises(ToolError, match="is the slot of the memory"):
+        await call_tool(
+            h.server,
+            "memory_update",
+            {"id": blog["id"], "scopes": ["key:status", "projects:shop"]},
+        )
+
+
+# ---- what the reply says of it ---------------------------------------------
+
+
+async def test_a_reply_says_what_the_write_replaced(h: Harness) -> None:
+    first = await h.write(SHOP, scopes=["key:status"])
+    assert "replaced" not in first
+    second = await h.write(BLOG, scopes=["key:status"])
+    assert second["id"] == first["id"] and second["replaced"]["text"] == SHOP
+    again = await h.write(BLOG, scopes=["key:status"])
+    assert again["status"] == "committed" and "replaced" not in again
+
+
+async def test_a_value_that_waits_for_the_user_is_not_quoted(
+    h: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await h.write(SHOP, scopes=["key:status"])
+    monkeypatch.setattr(type(h.store), "outside_withheld", lambda _s, ids: set(ids))
+    second = await h.write(BLOG, scopes=["key:status"])
+    assert second["replaced"]["text"] is None

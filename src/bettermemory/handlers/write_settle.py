@@ -12,7 +12,8 @@ store:
   and quotes the rule's sentence. Any other is filed for
   `bettermemory review conflicts`;
 - a ``key:<name>`` scope is a slot. The active record of the same project
-  that carries it holds the slot, and a write with the key replaces it;
+  that carries it and names the same ``projects:`` holds the slot, and a
+  write with the key replaces it;
 - a body that reads like a stored memory and states another value is no
   repeat of it (`read_alike`).
 
@@ -37,12 +38,15 @@ from .. import review as _review
 from .. import rules as _rules
 from .. import standing as _standing
 from .. import supersession as _supersession
+from .._paths import norm
 from ..admission import EVERY_RECORD
 from ..in_force import in_force
-from ..models import Category, Memory, SimilarHit, generate_ulid
+from ..membership_records import GLOBAL, PROJECT_SCOPE
+from ..models import Category, Memory, SimilarHit, generate_ulid, snippet_for
 from ..opposition import opposing_clause
 from ..search import raw_content_tokens
 from ..supersession import SupersessionReport
+from ..time_utils import isoformat_utc
 from .write_matches import (
     Sight,
     in_force_among,
@@ -54,6 +58,8 @@ if TYPE_CHECKING:
     from .._response import ResponseBuilder
     from ..admission import RecordView
     from ..location import Caller
+    from ..membership import Membership
+    from ..origin_model import Origin
     from ..store import Store
     from .write_gates import GateDeps
 
@@ -77,6 +83,7 @@ __all__ = [
     "questions_page",
     "read_alike",
     "refusal_hint",
+    "replaced_value",
     "rule_hint",
     "rule_line",
     "rule_lines",
@@ -192,10 +199,16 @@ def check_not_overtaken(store: Store, read_at: int) -> None:
 
 
 def slot_holder(
-    store: Store, scopes: Sequence[str], caller: Caller, *, category: Category | None
+    store: Store,
+    scopes: Sequence[str],
+    caller: Caller,
+    *,
+    category: Category | None,
+    origin: Origin | None = None,
 ) -> Memory | None:
-    """The memory in force whose slot a write of `scopes` takes: the one of
-    the caller's project that carries the write's ``key:`` scope, the last
+    """The memory in force whose slot a write of `scopes` from `origin`
+    takes: the one of the caller's project that carries the write's ``key:``
+    scope and names the same projects (`_slot_names`), the last
     updated where an older store has several. None with no key, where the
     caller's project could not be read, and for a hunch, which replaces
     nothing. A hunch that carries the key holds nothing either, nor does a
@@ -203,21 +216,54 @@ def slot_holder(
     from the start."""
     if category == Category.HUNCH:
         return None
-    return _holder(store, scopes, caller, caller.resolution.project)
+    return _holder(store, scopes, caller, caller.resolution.project, origin)
+
+
+def _slot_names(
+    scopes: Sequence[str], project: str, model: Membership
+) -> frozenset[str]:
+    """The projects the ``projects:<name>`` scopes of a memory of `project`
+    name, but `project` itself, which its home already says. One folder can
+    hold the work on several projects (a notes or an infrastructure
+    repository), and where one of them stands says nothing of another."""
+    return frozenset(
+        scope.casefold()
+        for scope in scopes
+        if scope.startswith(PROJECT_SCOPE) and project not in model.named([scope])
+    )
+
+
+def _slot_folder(project: str, origin: Origin | None) -> str | None:
+    """The folder a slot outside any project belongs to. Every such folder
+    has the one home ``global``, and two of them have no more to do with each
+    other than two projects have. None in a project, whose slots hold in all
+    of it."""
+    if project != GLOBAL or origin is None or origin.cwd is None:
+        return None
+    return norm(origin.cwd)
 
 
 def _holder(
-    store: Store, scopes: Sequence[str], caller: Caller, project: str | None
+    store: Store,
+    scopes: Sequence[str],
+    caller: Caller,
+    project: str | None,
+    origin: Origin | None,
 ) -> Memory | None:
     """`slot_holder` in `project`, for a memory that is no hunch."""
     key = _lifetimes.key_of(scopes)
     if key is None or project is None:
         return None
     scope = _lifetimes.KEY_SCOPE + key
+    names = _slot_names(scopes, project, caller.model)
+    folder = _slot_folder(project, origin)
     found = [
         memory
         for memory in store.get_many(store.ids_scoped(scope))
-        if scope in memory.scopes and memory.category != Category.HUNCH
+        if scope in memory.scopes
+        and memory.category != Category.HUNCH
+        and _slot_names(memory.scopes, project, caller.model) == names
+        and _slot_folder(project, memory.origin) == folder
     ]
     if not found:
         return None
@@ -245,18 +291,46 @@ def check_slot_free(
     would give `memory` a slot that another memory of its own project holds:
     a slot has one holder."""
     key = _lifetimes.key_of(scopes)
-    takes = key != _lifetimes.key_of(memory.scopes) or (
-        memory.category == Category.HUNCH
-    )
-    if key is None or category == Category.HUNCH or not takes:
+    if key is None or category == Category.HUNCH:
         return
     home = caller.model.homes([memory.id]).get(memory.id)
-    holder = _holder(store, scopes, caller, home.project if home is not None else None)
+    project = home.project if home is not None else None
+    if project is None:
+        return
+    # A change of the key or of the projects the scopes name is a change of
+    # slot. An edit that leaves the memory where it is takes none.
+    takes = (
+        memory.category == Category.HUNCH
+        or key != _lifetimes.key_of(memory.scopes)
+        or _slot_names(scopes, project, caller.model)
+        != _slot_names(memory.scopes, project, caller.model)
+    )
+    if not takes:
+        return
+    holder = _holder(store, scopes, caller, project, memory.origin)
     if holder is not None and holder.id != memory.id:
         raise ValueError(
             f"key:{key} is the slot of the memory {holder.id}. To change its "
             f"value, write the new one with memory_write and the scope key:{key}."
         )
+
+
+#: The most characters of the old value a reply quotes.
+_REPLACED_CHARS = 200
+
+
+def replaced_value(store: Store, holder: Memory, body: str) -> dict[str, Any] | None:
+    """What the reply says of the value that `body` takes the place of: the
+    call that writes a slot was shown nothing of it, so one that meant
+    another thing under the same key learns here what it overwrote. None for
+    the same words. A value no session is shown (`_unshown`) is not quoted."""
+    if body.strip() == holder.body.strip():
+        return None
+    shown = holder.id not in _unshown(store, [holder])
+    return {
+        "text": snippet_for(holder.body, max_chars=_REPLACED_CHARS) if shown else None,
+        "updated": isoformat_utc(holder.updated),
+    }
 
 
 # ---------------------------------------------------------------------------

@@ -32,6 +32,7 @@ from .brief_text import Item, Layout, lay_out, opening
 from .config import Config
 from .in_force import in_force
 from .membership import GLOBAL_RELATION, POOL_PREFILTER
+from .membership_records import PROJECT_SCOPE
 from .models import Category, Memory, Source
 from .recall_admission import _contradiction_open
 from .recall_brief import _delivered, _ranked, _ranked_by, _suppressed_reason
@@ -146,6 +147,13 @@ def _merged(
     return [m for m in rules if m.id in chosen], said, frozenset(varied)
 
 
+def _projects_named(memory: Memory) -> frozenset[str]:
+    """The ``projects:<name>`` scopes of `memory`, case-folded."""
+    return frozenset(
+        scope.casefold() for scope in memory.scopes if scope.startswith(PROJECT_SCOPE)
+    )
+
+
 def _values(
     store: Store, admission: Admission, rules: Collection[str], now: datetime
 ) -> list[Memory] | None:
@@ -169,6 +177,8 @@ def _values(
         return None
     # A key is a slot of its project, so the caller's own is its value here,
     # whatever a project around it or a record outside any holds under it.
+    # Two of the caller's own that name other projects in their scopes are
+    # two slots (`handlers.write_settle._slot_names`).
     own = {
         memory.id
         for memory in held
@@ -176,11 +186,19 @@ def _values(
         and admission.caller is not None
         and home.project == admission.caller.project
     }
-    newest: dict[str, Memory] = {}
+    newest: dict[tuple[str, frozenset[str]], Memory] = {}
+    here: set[str] = set()
     for memory in sorted(held, key=lambda memory: memory.id not in own):
         key = _lifetimes.key_of(memory.scopes)
-        if key is not None:
-            newest.setdefault(key, memory)
+        if key is None:
+            continue
+        names: frozenset[str] = frozenset()
+        if memory.id in own:
+            here.add(key)
+            names = _projects_named(memory)
+        elif key in here:
+            continue
+        newest.setdefault((key, names), memory)
     shown = sorted(newest.values(), key=lambda m: (m.updated, m.id), reverse=True)
     return _coming_up(store, shown, now)
 

@@ -676,6 +676,7 @@ def _decide_write(
             payload["scopes"],
             _payload_caller(deps, payload),
             category=payload["category"],
+            origin=payload.get("origin"),
         )
 
         # The write goes into the slot, so a link from it to its holder is
@@ -1212,7 +1213,8 @@ class SupersessionOutcome:
     answers that did not link, `review_filed` the `(pair id, target,
     detector)` rows its conflict and disagreement answers filed, and
     `cue_dropped` the cue code's targets whose links the review's
-    disagreement dropped (unit D1c)."""
+    disagreement dropped (unit D1c). `replaced` is the value the write took
+    the place of in its slot (`write_settle.replaced_value`)."""
 
     declared: list[str] = field(default_factory=list)
     detected: list[SupersessionMatch] = field(default_factory=list)
@@ -1222,6 +1224,7 @@ class SupersessionOutcome:
     update_suggested: list[str] = field(default_factory=list)
     review_filed: list[tuple[str, str, str]] = field(default_factory=list)
     cue_dropped: list[str] = field(default_factory=list)
+    replaced: dict[str, Any] | None = None
 
     def event_fields(self) -> dict[str, Any]:
         """Conditional, so a write that set nothing keeps the event's
@@ -1469,6 +1472,12 @@ def _persist(
             "review.relation and `supersedes`."
         )
 
+    replaced = (
+        _settle.replaced_value(deps.store, holder, payload["content"])
+        if holder is not None and captured is None
+        else None
+    )
+
     def put() -> Memory:
         # The record, its home and HEAD as a witness of its project commit
         # together (design 8.1): a home is written once, with the record.
@@ -1538,6 +1547,7 @@ def _persist(
         update_suggested=suggested,
         review_filed=review_filed,
         cue_dropped=cue_dropped,
+        replaced=replaced,
     )
 
 
@@ -1823,6 +1833,8 @@ def _commit_write(
         warnings=warnings,
         **supersession.response_fields(),
     )
+    if supersession.replaced is not None:
+        response["replaced"] = supersession.replaced
     standing_answer: StandingAnswer | None = payload.get("standing")
     if (
         standing_answer is not None
