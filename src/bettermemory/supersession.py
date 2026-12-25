@@ -842,6 +842,11 @@ def _claim(body: str, raw: AbstractSet[str], *, anchored: bool) -> _Claim:
     )
 
 
+def given_up_tokens(body: str) -> frozenset[str]:
+    """The tokens of the values `body` says are no longer so."""
+    return _change.read(body, _word_tokens, cues=change_cues(body)).gone_tokens
+
+
 def hold_other_values(body: str, other: str) -> bool:
     """Whether each of two bodies holds a value-shaped token (`value_tokens`)
     the other lacks, whatever the two are about."""

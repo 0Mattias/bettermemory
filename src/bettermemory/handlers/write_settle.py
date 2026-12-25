@@ -98,6 +98,7 @@ __all__ = [
     "log_end",
     "questions_page",
     "read_alike",
+    "read_outside",
     "reading",
     "refusal_hint",
     "retired_texts",
@@ -468,7 +469,7 @@ def slot_holder(
     if len(held) < 2:
         return next(iter(held), None)
     waiting = store.outside_withheld([memory.id for memory in held])
-    outside = _read_outside(store)
+    outside = read_outside(store)
     return max(
         held,
         key=lambda m: ((m.id in waiting) == outside, m.updated, m.id),
@@ -476,7 +477,7 @@ def slot_holder(
     )
 
 
-def _read_outside(store: Store) -> bool:
+def read_outside(store: Store) -> bool:
     """Whether this session read outside content (`outside_input`)."""
     session = identity.current_harness_session()
     return bool(_outside.OUTSIDE.tools(store.path, session))
@@ -544,7 +545,7 @@ def slot_turn(
     rule is replaced on the user's own words, whatever the session read."""
     if holder is None:
         return SlotTurn()
-    outside = _read_outside(store)
+    outside = read_outside(store)
     if outside:
         anew = holder.id not in store.outside_withheld([holder.id])
         if anew and _standing.guarded_anywhere(store, [holder.id]):
@@ -1120,10 +1121,15 @@ def _untouched(sentence: str, body: str) -> bool:
 def _holds_a_figure(memory: Memory, body: str, given_up: str | None) -> bool:
     """Whether `memory` states a figure beside the one `given_up` that `body`
     has no word about: the price of the large box, where the small one's
-    changed."""
+    changed. A figure it gives up itself ("now 45 instead of 30") is none."""
     if given_up is None:
         return False
-    return bool(_figures(memory.body) - _figures(body) - _figures(given_up))
+    return bool(
+        _figures(memory.body)
+        - _figures(body)
+        - _figures(given_up)
+        - _supersession.given_up_tokens(memory.body)
+    )
 
 
 def _figures(text: str) -> set[str]:

@@ -14,7 +14,7 @@ from bettermemory.admission import EVERY_RECORD
 from bettermemory.config import BehaviorConfig
 from bettermemory.handlers import write as write_handler
 from bettermemory.handlers import standing_review, write_settle
-from bettermemory.in_force import in_force
+from bettermemory.in_force import changed_since, in_force
 from bettermemory.location import resolve_caller
 from bettermemory.models import LinkType, MemoryLink
 from bettermemory.opposition import opposing_clause
@@ -1116,6 +1116,38 @@ async def test_a_memory_brought_up_to_date_is_no_longer_marked(h: Harness) -> No
     done = await call_tool(h.server, "memory_update", edit)
     assert done["status"] == "committed"
     assert "partly_superseded_by" not in (await _hits(h, "Harborside desk"))[held]
+
+
+async def test_a_later_edit_of_the_newer_memory_brings_no_mark_back(
+    h: Harness,
+) -> None:
+    held = (await h.write(CAPACITY))["id"]
+    newer = (await h.write(CAPACITY_NOW))["id"]
+    edit = {"id": held, "content": CAPACITY.replace("60", "75"), "standing": 0}
+    await call_tool(h.server, "memory_update", edit)
+    scoped = {"id": newer, "scopes": ["tools", "climbing"]}
+    done = await call_tool(h.server, "memory_update", scoped)
+    assert done["status"] == "committed"
+    assert "partly_superseded_by" not in (await _hits(h, "Harborside desk"))[held]
+
+
+async def test_the_mark_follows_the_newest_value_past_other_links(h: Harness) -> None:
+    held = (await h.write("CI runs on Jenkins. Its agents live on host marmot."))["id"]
+    await h.write("CI switched from Jenkins to Buildkite.")
+    last = (await h.write("CI switched from Buildkite to Forgejo."))["id"]
+    extra = "The CI agents on host marmot restart each night."
+    await h.write(extra, review={"standing": 0, "relation": {held: "extends"}})
+    forced = in_force(h.store, [held], EVERY_RECORD).values()
+    assert changed_since(h.store, forced) == {held: last}
+
+
+async def test_a_value_changed_twice_leaves_only_the_last(h: Harness) -> None:
+    await h.write("The worker timeout is 30 seconds.")
+    second = await h.write("The worker timeout is now 45 seconds instead of 30.")
+    third = await h.write(
+        "The worker timeout is now 90 seconds instead of 45.", force=True
+    )
+    assert [row["id"] for row in third["supersedes"]] == [second["id"]]
 
 
 async def test_a_figure_a_change_leaves_out_keeps_the_memory(h: Harness) -> None:
