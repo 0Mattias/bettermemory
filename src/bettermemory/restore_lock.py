@@ -945,6 +945,13 @@ class RestoreLock:
     thread: int = field(default_factory=threading.get_ident)
     nominal: bool = False
 
+    @property
+    def shuts_out_older_builds(self) -> bool:
+        """Whether a build that takes no lock to make a store is kept out as
+        well: its writing open holds the directory's, and on Windows nothing
+        moves a file it has open. A record file it never looks at."""
+        return not self.nominal and (not self.record or sys.platform == "win32")
+
     def mark(self, **fields: Any) -> None:
         """Write the marker, with `fields` over what it held, durably:
         what a refused opener and `backup unlock` read if this process

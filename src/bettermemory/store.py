@@ -346,6 +346,10 @@ class _CreatedElsewhere(Exception):
     (`Store._create_alone`)."""
 
 
+class _NotReplaced(Exception):
+    """A half-made store stays, where no lock keeps its maker out."""
+
+
 # Whether a connection found inside a transaction nothing owned has been
 # logged in this process (`note_residue`): the first is, later ones are
 # not, so a store that keeps failing its rollbacks does not flood the log.
@@ -827,7 +831,7 @@ class Store:
         # one may stay that an opener still waited on
         # (`RestoreLock.release`).
         deadline = time.monotonic() + CREATE_WAIT_SECONDS
-        replaced = False
+        final = False
         while True:
             try:
                 if path.is_file():
@@ -836,15 +840,20 @@ class Store:
                             path, keys_dir=keys_dir, strict_provenance=strict_provenance
                         )
                     except (ValueError, sqlite3.DatabaseError):
-                        # Once: a file that is still there after that is not
-                        # this process's to replace.
-                        if replaced or not half_made(path):
+                        # Until the deadline: another opener's look at the
+                        # file, or one that makes it, is over by then. A file
+                        # that is whole now may have been finished since.
+                        if final or time.monotonic() >= deadline:
                             raise
-                        replaced = True
+                        if not half_made(path):
+                            final = True
+                            continue
                 refuse_unmigrated_v8(path)
                 return cls._create_alone(
                     path, keys_dir=keys_dir, strict_provenance=strict_provenance
                 )
+            except _NotReplaced:
+                final = True
             except _CreatedElsewhere:
                 pass
             except _restore_lock.RestoreLockedError as exc:
@@ -901,8 +910,9 @@ class Store:
         `restore_lock.RestoreLockedError` when the lock is held elsewhere or
         a restore that did not finish left its marker. A directory where the
         lock cannot be opened gets no lock, and `create` meets the reason
-        itself. A half-made store there is cleared away first, only under a
-        lock that keeps others out (`store_unfinished.clear_half_made`)."""
+        itself. A half-made store there is set aside first, only under a lock
+        that keeps others out (`store_unfinished.set_half_made_aside`); raises
+        `_NotReplaced` where there is none."""
         from . import store_unfinished
 
         if not path.exists():
@@ -923,13 +933,11 @@ class Store:
             if path.is_file():
                 # Under the lock no other owner is making it: what is there
                 # is whole by now, or was left half made.
-                if (
-                    held is None
-                    or held.nominal
-                    or not store_unfinished.clear_half_made(
-                        path,
-                        resolve_keys_dir() if keys_dir is None else Path(keys_dir),
-                    )
+                if held is None or not held.shuts_out_older_builds:
+                    raise _NotReplaced
+                if not store_unfinished.set_half_made_aside(
+                    path,
+                    resolve_keys_dir() if keys_dir is None else Path(keys_dir),
                 ):
                     raise _CreatedElsewhere
             return cls.create(

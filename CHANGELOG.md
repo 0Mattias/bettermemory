@@ -451,10 +451,11 @@ default behaviour moves.
   room on the disk, or was killed at once, could leave a store with no
   identity, and every later start refused it ("no such table: meta"), with
   room on the disk again. A file that holds only a store's own empty tables
-  is now replaced once it has lain still for 1.5 seconds and no process has
-  it open, under a lock that keeps other makers out. One with a row in it,
-  or one a key ring is bound to, which held a store before, never is.
-  (`Store.open_or_create`, `store_unfinished.clear_half_made`;
+  is now kept as `memory.sqlite.half-made` and a new store takes its place,
+  once it has lain still for 1.5 seconds and no process has it open, under a
+  lock that keeps other makers out. One with a row in it stays. Where a store
+  was at that name before, the session brief and doctor say that it is lost.
+  (`Store.open_or_create`, `store_unfinished.set_half_made_aside`;
   `tests/test_store_open_or_create.py`)
 - **A second `migrate v8` leaves alone what this store let go of:** a
   journal entry that grew old here, a conflict settled here, and a link
