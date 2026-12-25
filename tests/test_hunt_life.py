@@ -152,6 +152,50 @@ async def test_one_of_two_replacements_in_a_project_uncovers_nothing(
     assert "uncovered" not in res and not places.holds("root", old)
 
 
+@pytest.mark.parametrize("wide", ["plain", "other"])
+async def test_the_middle_of_a_chain_goes_and_the_fact_holds_elsewhere(
+    places: Places, wide: str
+) -> None:
+    """The newest value stands for the oldest in its own project alone."""
+    old = places.keep(wide, "The office printer is at 10.0.0.5.")
+    middle = places.keep("root", "The office printer is at 10.0.0.9.", old)
+    places.keep("root", "The office printer is at 10.0.0.8.", middle)
+    await places.forget("root", middle)
+    assert places.holds("other", old) and not places.holds("root", old)
+    assert standing.out_of_force(places.store, [old]) == set()
+
+
+@pytest.mark.parametrize("how", ["forget", "unlink"])
+async def test_what_the_project_above_replaced_too_is_not_held(
+    places: Places, how: str
+) -> None:
+    fact = places.keep("part", "Shipping is owned by Dmitri.")
+    rule = places.keep("part", SPACES, rule=True)
+    mine = places.keep("part", "Shipping is owned by Farid.", fact, rule)
+    places.keep("root", "Shipping is owned by Elena.", fact, rule)
+    if how == "forget":
+        res = await places.forget("part", mine, said="forget it")
+    else:
+        places.go("part")
+        args = {"id": mine, "links": [], "standing": 0.0}
+        res = await call_tool(places.server, "memory_update", args)
+    assert not res.keys() & {"held", "uncovered"}
+    assert standing.out_of_force(places.store, [fact, rule]) == set()
+    assert not places.holds("part", rule) and not places.holds("part", fact)
+
+
+async def test_a_rollback_of_the_middle_leaves_the_fact_in_force_elsewhere(
+    places: Places,
+) -> None:
+    old = places.keep("plain", "The office printer is at 10.0.0.5.")
+    middle = places.keep("root", "The office printer is at 10.0.0.9.", old)
+    places.keep("root", "The office printer is at 10.0.0.8.", middle)
+    places.store.tombstone(middle, reason="undone")
+    standing.bring_back_undone(places.store, [middle])
+    standing.removed_exceptions(places.store, [middle])
+    assert places.holds("other", old) and not places.holds("root", old)
+
+
 # ---- a rule whose change is one word ---------------------------------------
 
 OPENAPI = "Never edit the client files by hand; the openapi script writes them."
@@ -227,12 +271,13 @@ async def test_a_search_above_a_part_reads_its_exception_as_the_parts(
 # ---- a slot two projects share for a while ---------------------------------
 
 
+@pytest.mark.parametrize("named", [None, "supersedes", "relation"])
 async def test_a_write_after_a_merge_takes_the_slot_of_its_own_checkout(
-    places: Places,
+    places: Places, named: str | None
 ) -> None:
-    async def note(place: str, text: str) -> str:
+    async def note(place: str, text: str, **more: Any) -> str:
         places.go(place)
-        res = await places.write(text, scopes=["key:wip"])
+        res = await places.write(text, scopes=["key:wip"], **more)
         assert res["status"] == "committed", res
         return str(res["id"])
 
@@ -246,8 +291,14 @@ async def test_a_write_after_a_merge_takes_the_slot_of_its_own_checkout(
     assert kept == "Checkout rewrite: step 5 of 6, invoices left."
 
     # The other checkout's next write goes into its own as well, though the
-    # first one took that out of force, and so on in turn.
-    assert await note("root", "Checkout rewrite: step 6 of 6.") == shop
+    # first one took that out of force, and so on in turn. Naming the value
+    # it takes the place of changes nothing.
+    ways: dict[str, dict[str, Any]] = {
+        "supersedes": {"supersedes": [blog]},
+        "relation": {"review": {"relation": {blog: "update"}}},
+    }
+    more = ways.get(named or "", {})
+    assert await note("root", "Checkout rewrite: step 6 of 6.", **more) == shop
     assert places.holds("root", shop) and not places.holds("root", blog)
     assert await note("other", "Theme work: step 3 of 3.") == blog
     assert places.holds("root", blog) and not places.holds("root", shop)

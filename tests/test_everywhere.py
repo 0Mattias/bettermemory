@@ -275,6 +275,16 @@ async def test_the_way_to_widen_drops_what_ties_it_to_the_project(h: Desk) -> No
     assert moved["holds_in"] == "every project"
 
 
+async def test_a_guess_is_made_a_claim_before_it_is_widened(h: Desk) -> None:
+    guess = await h.write(ASK, review=RULE, category="hunch")
+    first = await h.write(ASK, review=RULE, everywhere=True, force=False)
+    assert first["status"] == "duplicate" and "as a hunch" in first["hint"]
+    await h.update(guess["id"], content=ASK, category="fact", standing=0.95)
+    again = await h.write(ASK, review=RULE, everywhere=True, force=False)
+    assert "everywhere=True" in again["hint"]
+    assert h.lives_in(guess["id"]) == h.project("demo")
+
+
 async def test_a_copy_held_everywhere_already_comes_first(h: Desk) -> None:
     await h.rule()
     wide = await h.rule(everywhere=True, force=True)

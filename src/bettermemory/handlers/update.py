@@ -495,6 +495,8 @@ def _decide_update(
             if twin is not None:
                 return _held_already(deps, id, twin)
     uncovers = _everywhere.rules_uncovered(deps.store, existing, move)
+    # One whose link goes with the move is told of as any such one is.
+    uncovers = {i: where for i, where in uncovers.items() if i not in dropped}
     place = _place_hint(deps, existing, move, new_body)
     move_refusal, move_held = _everywhere.guard_move(
         deps, existing, move, stands=stands, said=said
@@ -626,6 +628,8 @@ def _decide_update(
     deps.store.settle_returns()
     _standing.bring_back(deps.store, dropped)
     response = _everywhere.put_back(deps, excepted, response)
+    if dropped:
+        _uncovered.release_covered(deps, id, dropped)
     response = _uncovered.settled(deps, still_replaced(deps, response), was_out)
     response = _standing_review.with_held(
         response, _standing_review.held_reply(deps, dropped)
