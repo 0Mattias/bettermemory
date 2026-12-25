@@ -129,6 +129,7 @@ __all__ = [
     "claim_level_drift",
     "string_fragment",
     "anchors_from_value",
+    "claim_false_in",
 ]
 
 # Caps mirror the `verified_*` attestation caps at the memory_verify
@@ -716,6 +717,25 @@ def check_claim(claim: Claim, root: Path) -> str | None:
             f"{claim.rel_path!r} does not parse as Python, so no name in it "
             f"can be checked — claim the path alone (`{claim.rel_path}`)"
         )
+    return _check_bindings(claim, parsed)
+
+
+def claim_false_in(claim: Claim, source: bytes) -> bool:
+    """Whether `source`, a file's text as git stores it, contradicts `claim`,
+    one on a name (`check_claim`, for a text that is in no working tree). A
+    text that does not parse or is over the size read contradicts nothing."""
+    if len(source) > _MAX_MODULE_BYTES:
+        return False
+    try:
+        parsed = ast.parse(source.decode("utf-8", errors="replace"))
+    except (SyntaxError, ValueError, RecursionError):
+        return False
+    return _check_bindings(claim, parsed) is not None
+
+
+def _check_bindings(claim: Claim, parsed: ast.Module) -> str | None:
+    """The part of `check_claim` that reads the parsed file: None where the
+    claimed name is bound as the claim says, else why not."""
     if claim.kind == "symbol":
         for node in parsed.body:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):

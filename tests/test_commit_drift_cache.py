@@ -802,8 +802,7 @@ def test_every_hit_at_an_anchor_whose_names_timed_out_is_kept_a_minute(
     memory_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Two memories verified at one anchor whose walk's names meet their
-    timeout: the walk lists its commits alone, once for the search, and
-    each hit counts them all. The first hit's value was kept for a minute,
+    timeout: the walk lists its commits alone, once for the search. The first hit's value was kept for a minute,
     as a timeout's is; the second, served the search's walk with no
     process, counted no failure, and its value was kept until the head
     moved (ENG-220's review, round D). Each is kept a minute, and then
@@ -841,7 +840,9 @@ def test_every_hit_at_an_anchor_whose_names_timed_out_is_kept_a_minute(
     monkeypatch.setattr(subprocess, "run", names_time_out)
     out, _ = _attach(memories, caller, monkeypatch)
     assert len(walks) == 2, "premise: the names, then the commits alone, once"
-    assert [_by_id(out)[i]["commit_drift_count"] for i in ids] == [1, 1]
+    # Each hit counts the listed commit; the trees say the second file is the
+    # same (`verify_trees.settle`).
+    assert [_by_id(out)[i]["commit_drift_count"] for i in ids] == [1, 0]
     assert not _response._DRIFT_MEMO
     assert len(_response._DRIFT_TIMED_OUT) == 2, _STORES
     out, calls = _attach(memories, caller, monkeypatch)
@@ -849,7 +850,7 @@ def test_every_hit_at_an_anchor_whose_names_timed_out_is_kept_a_minute(
     clock[0] += _response._TIMED_OUT_SECONDS
     out, calls = _attach(memories, caller, monkeypatch)
     assert len(walks) == 4, "each resolved again: one walk for the search"
-    assert [_by_id(out)[i]["commit_drift_count"] for i in ids] == [1, 1]
+    assert [_by_id(out)[i]["commit_drift_count"] for i in ids] == [1, 0]
 
 
 @pytest.mark.usefixtures("discovery")

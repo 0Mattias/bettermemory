@@ -271,6 +271,8 @@ def _case(
                 walk_files_signature=walk,
                 files_held=held,
                 resolve_hit_drift=resolve,
+                # The comparison of the cited files has no native twin yet.
+                settle=lambda resolved, *_args, **_kw: resolved,
                 failed_git_calls=lambda: counts["failed"],
                 timed_out_calls=lambda: counts["timed_out"],
                 time=clock,

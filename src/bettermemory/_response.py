@@ -61,6 +61,7 @@ from .origin import (
 from .origin_dates import commit_author_timestamps
 from .origin_history import Walked, note_unread
 from .verify_basis import CommitDriftUnread, unread_recommendation
+from .verify_trees import Trees, settle
 from .time_utils import isoformat_utc as _isoformat_utc
 from .time_utils import isoformat_utc_optional as _isoformat_utc_optional
 from .time_utils import parse_event_ts
@@ -416,6 +417,8 @@ class _DriftPass:
         # anchor fork one walk, and so do several at one anchor where the
         # walk memo cannot key the walk (`commits_since_anchor`).
         self._walked: Walked = {}
+        # The trees `settle` reads, shared by the pass's rows.
+        self._trees: Trees | None = None
         # The files the hits key on: the repository's attribute files read
         # once per pass, the working tree's once per set of governed
         # files, the files beside the walk once per pass; and the stamps
@@ -597,6 +600,20 @@ class _DriftPass:
             verified_head=record.verified_head,
             walked=self._walked,
         )
+        if located is not None:
+            if self._trees is None:
+                self._trees = Trees(located[0])
+            resolved = settle(
+                resolved,
+                self._trees,
+                cwd=self.cwd,
+                toplevel=located[0],
+                head=located[1],
+                verified_head=record.verified_head,
+                anchors=anchors,
+                claims=parsed_claims,
+                walked=self._walked,
+            )
         if (
             key is not None
             and resolved is not CommitDriftUnread.CALL_BUDGET
