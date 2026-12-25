@@ -1099,14 +1099,14 @@ def _emit_hook_attributions(
     already resolved it (`bridged_session`: the harness join first); None
     resolves it here through the worktree bridge, as before.
 
-    `pending` is the set of memory_ids retrieved (via `search`, `show`,
-    or `list`/`list_active`) within the lookback window, MINUS ids that
-    already have any
-    `use` event in the same window — those have either been explicitly
-    recorded by the model or auto-committed already, and re-attributing
-    would double-count. The matcher's heuristics (≥6-token, ≥30-char,
-    stopword-filtered candidate sentences) cap false positives; the
-    "no-already-used" filter caps double-counting.
+    `pending` holds the memory_ids retrieved (via `search`, `show`,
+    or `list`/`list_active`) in the Stop's window, MINUS ids a `use`
+    event settles that a model recorded or a reply showed: re-attributing
+    those would double-count. One the server settled by itself
+    (``auto``) stays, since a fact found in one turn is used in the next,
+    and only gets no second ``auto`` row. The matcher's heuristics
+    (`attribution`) cap false positives; the "no-already-used" filter caps
+    double-counting.
 
     Session-id bridge (load-bearing): `session_id` is the Claude Code
     transcript id, but the in-process MCP server wrote its `search`/`show`/
@@ -1131,7 +1131,7 @@ def _emit_hook_attributions(
         recent_events,
         retrieval_session_id=retrieval_session,
         used_session_ids={retrieval_session, session_id},
-        lookback_seconds=_ATTRIBUTION_LOOKBACK_SECONDS,
+        lookback_seconds=REAUDIT_DEDUP_WINDOW_SECONDS,
     )
     if not pending:
         return set()
@@ -1172,7 +1172,7 @@ def _emit_hook_attributions(
     # auto/explicit split, health's endorsement ratio, the
     # `_already_recorded_pending_ids` purge) reads it identically.
     matched_ids = {m.memory_id for m in matches}
-    unmatched = [mid for mid in bodies if mid not in matched_ids]
+    unmatched = [mid for mid in bodies if mid not in matched_ids and not pending[mid]]
     if unmatched:
         auto_fields: dict[str, Any] = {
             "ids": unmatched,
@@ -1184,7 +1184,7 @@ def _emit_hook_attributions(
         if client_model is not None:
             auto_fields["client_model"] = client_model
         recorder.record("use", **auto_fields)
-    return set(bodies)
+    return matched_ids.union(unmatched)
 
 
 def _pending_retrievals(
@@ -1193,17 +1193,23 @@ def _pending_retrievals(
     retrieval_session_id: str,
     used_session_ids: set[str],
     lookback_seconds: int,
-) -> set[str]:
-    """Memory_ids retrieved within the lookback window that have NOT yet
-    been recorded via `record_use`.
+) -> dict[str, bool]:
+    """The memory_ids retrieved in `events` that no reply is known to have
+    used since, each with whether the server has settled that retrieval by
+    itself already (an ``auto`` row).
+
+    Rows older than `lookback_seconds` are left out. The Stop passes its
+    whole window (`_stop_window`, an hour): a turn of edits and tests
+    outlives ten minutes, and what one turn found is often used in the next.
 
     A retrieval is the `search`/`list`/`list_active` event's `returned`
     list or the `show` event's `id` — a `list` row, 8.x's `memory_list`,
     surfaced ids the same way a search does, so listed ids are eligible
-    for attribution too. A `use` event for the same id within the window counts
-    as already-recorded and removes the id from the pending set. This
-    approximates the in-process SessionState's `pending_use_tokens` from
-    the event log alone, which is what the hook has access to.
+    for attribution too. A `use` event for the same id settles it when it
+    came after the retrieval, or within the last
+    ``ATTRIBUTION_LOOKBACK_SECONDS``. A use a model recorded or a reply showed removes the id from the
+    pending ones. An ``auto`` row says only that the reply of that turn did
+    not quote it, so the id stays: a later reply can use it.
 
     The session filter is SPLIT by event kind to bridge the two id
     spaces (see `_emit_hook_attributions`): `search`/`show`/`list`
@@ -1213,13 +1219,23 @@ def _pending_retrievals(
     transcript id, since prior-turn hook attributions live under the
     latter).
     """
-    cutoff_ts = utcnow().timestamp() - lookback_seconds
-    retrieved: set[str] = set()
-    used: set[str] = set()
+    now = utcnow().timestamp()
+    cutoff_ts = now - lookback_seconds
+    recent = now - ATTRIBUTION_LOOKBACK_SECONDS
+    retrieved: dict[str, float] = {}
+    used: dict[str, float] = {}
+    auto: dict[str, float] = {}
+
+    def note(into: dict[str, float], ids: Any, at: float) -> None:
+        for mid in ids if isinstance(ids, list) else ():
+            if isinstance(mid, str):
+                into[mid] = max(at, into.get(mid, at))
+
     for event in events:
         ts = parse_event_ts(event.get("ts"))
         if ts is None or ts.timestamp() < cutoff_ts:
             continue
+        at = ts.timestamp()
         # Canonical-first session lookup with legacy fallback — same
         # discipline 70e41a4 established for llm.py.
         session = event.get("session") or event.get("session_id")
@@ -1243,26 +1259,22 @@ def _pending_retrievals(
                 or event.get("hit_ids")
                 or []
             )
-            if isinstance(returned, list):
-                for mid in returned:
-                    if isinstance(mid, str):
-                        retrieved.add(mid)
+            note(retrieved, returned, at)
         elif kind == "show":
             if session != retrieval_session_id:
                 continue
-            mid = event.get("id")
-            if isinstance(mid, str):
-                retrieved.add(mid)
+            note(retrieved, [event.get("id")], at)
         elif kind == "use":
             if session not in used_session_ids:
                 continue
             # Legacy fallback for `memory_ids` — same class as above.
             ids = event.get("ids") or event.get("memory_ids") or []
-            if isinstance(ids, list):
-                for mid in ids:
-                    if isinstance(mid, str):
-                        used.add(mid)
-    return retrieved - used
+            note(auto if event.get("auto") is True else used, ids, at)
+
+    def settled(by: dict[str, float], mid: str) -> bool:
+        return mid in by and by[mid] >= min(retrieved[mid], recent)
+
+    return {mid: settled(auto, mid) for mid in retrieved if not settled(used, mid)}
 
 
 def main(argv: list[str] | None = None) -> int:

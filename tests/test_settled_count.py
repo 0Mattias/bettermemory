@@ -18,6 +18,7 @@ import pytest
 
 from bettermemory import hook as hook_module
 from bettermemory.audit import no_owner_prompt_report, turn_audited_fields
+from bettermemory.events import Recorder
 from bettermemory.recall import RecallState
 
 from .test_recall_prompt import BODY, QUERY, PromptWorld, config
@@ -185,3 +186,52 @@ def test_the_builder_takes_a_count_or_nothing(bad: Any) -> None:
     assert turn_audited_fields(report, settled_count=3, **kwargs)["settled_count"] == 3
     with pytest.raises(ValueError, match="settled_count"):
         turn_audited_fields(report, settled_count=bad, **kwargs)
+
+
+def _found(world: PromptWorld, memory_id: str) -> None:
+    """The `search` row of a retrieval in this conversation."""
+    Recorder(store=world.store, session_id=SESSION, enabled=True).record(
+        "search", returned=[memory_id]
+    )
+
+
+def _uses(world: PromptWorld) -> list[tuple[bool, list[str]]]:
+    return [(e["auto"], e["ids"]) for e in _rows(world, "use") if "auto" in e]
+
+
+@pytest.mark.parametrize("shown", [True, False], ids=["shown", "found"])
+def test_what_one_turn_found_and_the_next_one_used_counts(
+    world: PromptWorld, shown: bool
+) -> None:
+    """The first reply quotes nothing, so the server settles the hit by
+    itself; that says nothing against the reply that uses it."""
+    used = world.write()
+    state = RecallState()
+    if shown:
+        _brief(world, state)
+    _found(world, used.id)
+    _stop_with(world, state, "Let me look at the code first.")
+    assert _uses(world) == [(True, [used.id])]
+    assert used.id not in world.store.renewed_at([used.id])
+    _stop_with(world, state, "Still nothing to say.", user_message="go on")
+    assert _uses(world) == [(True, [used.id])]
+    _stop_with(world, state, f"The answer: {BODY}.", user_message="and then?")
+    assert _uses(world) == [(True, [used.id]), (False, [used.id])]
+    assert used.id in world.store.renewed_at([used.id])
+    _stop_with(world, state, f"Again: {BODY}.", user_message="say it again")
+    assert len(_uses(world)) == 2
+    assert [e["settled_count"] for e in _rows(world, "turn_audited")] == [1, 0, 1, 0]
+
+
+@pytest.mark.parametrize(("minutes", "counts"), [(15, True), (61, False)])
+def test_a_long_turn_settles_what_its_start_found(
+    world: PromptWorld, monkeypatch: pytest.MonkeyPatch, minutes: int, counts: bool
+) -> None:
+    used = world.write()
+    then = datetime.now(timezone.utc) - timedelta(minutes=minutes)
+    with monkeypatch.context() as patched:
+        stamp = then.isoformat().replace("+00:00", "Z")
+        patched.setattr("bettermemory.log._utcnow_iso", lambda: stamp)
+        _found(world, used.id)
+    _stop_with(world, RecallState(), f"The answer: {BODY}.")
+    assert _uses(world) == ([(False, [used.id])] if counts else [])
