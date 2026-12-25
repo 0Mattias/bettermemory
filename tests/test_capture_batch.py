@@ -490,7 +490,9 @@ async def test_an_ordinary_refusal_keeps_its_hint(
 ) -> None:
     refused = await _refused(world, body, seed, captured=False)
     assert refused["status"] == status, refused
-    digest = hashlib.sha256(refused["hint"].encode("utf-8")).hexdigest()
+    # `ORIGIN` is no folder here, which a duplicate's hint goes on to say.
+    hint = refused["hint"].partition(" Nothing could be read")[0]
+    digest = hashlib.sha256(hint.encode("utf-8")).hexdigest()
     assert digest[:16] == pin, status
 
 

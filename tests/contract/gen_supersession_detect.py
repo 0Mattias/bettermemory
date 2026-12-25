@@ -438,6 +438,73 @@ def _filler(i: int, shared: int = 12, claim: int = 12) -> list[Any]:
     return [f"f{i:03d}", claim, False, shared]
 
 
+# The same claim but for the value, so surely the same thing.
+PORT_SURE = PORT_OLD.replace("listens on port 8443", "moved to port 9443")
+# Calls the other way round tie in score with a record of the same thing.
+CALLS_NEW = "The gateway now takes calls to billing on port 9443."
+CALLS_TO = "The gateway takes calls to billing on port 8443."
+CALLS_FROM = "The gateway takes calls from billing on port 8443."
+GATEWAY_NEW = "The gateway moved from port 8443 to 9443."
+GATEWAY = "The gateway listens on port 8443."
+GATEWAY_ON = "The gateway on staging listens on port 8443."
+GATEWAY_IN = "The gateway in production listens on port 8443."
+#: A note and the stored one it may be about another thing than, or not
+#: (`_surely_one`).
+ROOM_PAIRS = [
+    # A question, a hedge, a qualifier behind the value, a label.
+    ("Did we say the gateway moved from port 8443 to 9443? ", GATEWAY),
+    ("The gateway might have moved from port 8443 to 9443.", GATEWAY),
+    ("The gateway moved from port 8443 to 9443 on staging.", GATEWAY),
+    ("Staging: the gateway now listens on port 9443.", GATEWAY),
+    # Whose it is, and which way it goes.
+    ("Our gateway moved from port 8443 to 9443.", "Their gateway is on port 8443."),
+    ("The door code for the way in is now 4711.", "The door code for out is 1147."),
+    # What only says why.
+    ("The gateway moved from port 8443 to 9443 because of the audit.", GATEWAY),
+    ("Since the audit the gateway is on port 9443 instead of 8443.", GATEWAY),
+    ("With the new release the gateway moved from port 8443 to 9443.", GATEWAY),
+    # One more time, one more of them, one of the things given up.
+    ("The gateway listens on port 9443 again.", GATEWAY),
+    ("The shop now accepts PayPal.", "The shop accepts Stripe."),
+    ("The gateway moved from port 8443 (staging) to 9443.", GATEWAY),
+    # Joined names.
+    (
+        "The proxy image was renamed from auth-proxy to auth-proxy-init.",
+        "The proxy image is auth-proxy.",
+    ),
+    ("Orders now live in the billing-db host.", "Orders live in the orders-db host."),
+    (
+        "Order_events is now partitioned by day instead of order_items.",
+        "The order_items table is partitioned by day.",
+    ),
+    ("The host moved to brn-hist-tnh03.", "The host is brn-hist-tnh01."),
+    # One word with two endings, and two words that start alike.
+    ("The limit is 200 instead of 100 for deploy.", "The deployment limit is 100."),
+    ("The limit is 200 instead of 100 for caching.", "The limit for cached is 100."),
+    ("The limit is 200 instead of 100 for checks.", "The limit for checkout is 100."),
+    # What the clause speaks of; one more of them, and a value of one.
+    ("Server 9 now needs a reboot.", "Server 8 needs a reboot."),
+    ("The Lisbon office is no longer open.", "The Porto office is open."),
+    ("The gateway can now be on port 9443.", GATEWAY),
+    ("The API now allows 200 calls per day.", "The API allows 100 calls per month."),
+    ("The API now allows 200 calls a day.", "The API allows 100 calls a day."),
+    # Which ones, by a verb or a word of change before the noun.
+    ("Failed jobs are now retried 5 times.", "Jobs are retried 3 times."),
+    ("The delayed jobs now run on port 9443.", "The jobs run on port 8443."),
+    ("The limit for new users is now 20.", "The limit for users is 10."),
+    ("The new rate limit is 20 instead of 10.", "The rate limit is 10."),
+    # What the next sentence says of it, and for a while alone.
+    (f"{GATEWAY_NEW} That's the staging one.", GATEWAY),
+    (f"{GATEWAY_NEW} It was once on 7443.", GATEWAY),
+    ("The gateway moved from port 8443 to 9443, and that is final.", GATEWAY),
+    ("This week the gateway moved from port 8443 to 9443.", GATEWAY),
+    ("The gateway moved from port 8443 to 9443 in summer.", GATEWAY),
+    # Who does it.
+    ("He now works from desk 12.", "She works from desk 14."),
+    ("He now sits at desk 12.", "He sits at desk 14."),
+]
+
+
 def _ascii_cases() -> list[dict[str, Any]]:
     cases: list[dict[str, Any]] = []
     # Every outcome path, by both entry points.
@@ -656,6 +723,25 @@ def _ascii_cases() -> list[dict[str, Any]]:
             ],
         }
     )
+    # Sure of one thing, and the cap reached by it before the second batch.
+    cases += _both(PORT_SURE, _recs(PORT_OLD))
+    same = _recs(*[PORT_OLD] * 6)
+    cases.append(_in(PORT_SURE, same, shares=[*_shares(PORT_SURE, same), *tail]))
+    # A pair in doubt does not stand in for the sure one behind it, but the
+    # 64th ends the walk.
+    for doubts in (1, 63, 64):
+        cases += _both(CALLS_NEW, _recs(*[CALLS_FROM] * doubts, CALLS_TO))
+    # Two claims that carry the value given up: each says more, both say
+    # the same more, and one says no more. What is not linked is filed.
+    cases += _both(GATEWAY_NEW, _recs(GATEWAY_ON, GATEWAY_IN))
+    cases += _both(GATEWAY_NEW, _recs(GATEWAY_ON, "The staging gateway is on 8443."))
+    cases += _both(GATEWAY_NEW, _recs(GATEWAY_ON, GATEWAY, GATEWAY_IN))
+    # Beside a link, the ones in doubt that hold the value given up are
+    # filed, and one that holds another value is not.
+    other = CALLS_FROM.replace("8443", "8125")
+    cases += _both(CALLS_NEW, _recs(other, CALLS_FROM, CALLS_TO))
+    cases += _both(CALLS_NEW, _recs(*[CALLS_FROM] * 6, CALLS_TO))
+    cases += [_scan(new, _recs(old)) for new, old in ROOM_PAIRS]
     cases += [_sweep(*sweep) for sweep in SWEEPS]
     return cases
 
@@ -720,6 +806,24 @@ def _unicode_cases() -> list[dict[str, Any]]:
         "Dana\u2019s sister moved from Lisbon to Porto.",
         _recs("Dana lives in Lisbon.", "Dana\u2019s sister lives in Lisbon."),
     )
+    # Two spellings of one word, counted in code points: letters of two bytes
+    # that the tokenizer keeps, and a digit that is no letter; a question
+    # before spaces.
+    for new, old in (
+        ("caf\u00e9ing", "caf\u00e9ed"),
+        ("\u00f8\u00e6", "\u00f8\u00e6al"),
+        ("\u00f8\u00e6\u00f8", "\u00f8\u00e6\u00f8al"),
+        ("\u00f8\u00e6\u00f8\u00b2", "\u00f8\u00e6\u00f8\u00b2al"),
+        ("\u00f8\u00e6\u00f8ion", "\u00f8\u00e6\u00f8ed"),
+        ("\u00f8\u00e6\u00f8\u00f8ion", "\u00f8\u00e6\u00f8\u00f8ed"),
+    ):
+        cases.append(
+            _scan(
+                f"The limit is 200 instead of 100 for {new}.",
+                _recs(f"The limit for {old} is 100."),
+            )
+        )
+    cases.append(_scan(GATEWAY_NEW[:-1] + "\u2003?\u00a0", _recs(GATEWAY)))
     # Whitespace and digits past ASCII.
     cases += _both(
         "The auth service moved to port ٩٤٤٣ last week.",

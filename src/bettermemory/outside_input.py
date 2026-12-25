@@ -63,6 +63,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from .admission import RecordView
     from .store import Store
 
 __all__ = [
@@ -73,6 +74,7 @@ __all__ = [
     "OUTSIDE",
     "Label",
     "OutsideSeen",
+    "Unconfirmed",
     "confirm",
     "fold",
     "is_outside_tool",
@@ -263,11 +265,13 @@ def label_committed(
 
 @dataclass(frozen=True)
 class Label:
-    """A record's standing label: the tools its newest row names and the
-    rule lines (by `line_sha`) the user typed."""
+    """A record's standing label: the tools its newest row names, the
+    rule lines (by `line_sha`) the user typed, and whether such a session
+    wrote the record itself (`born`) and did not only edit it."""
 
     tools: tuple[str, ...]
     owner_lines: frozenset[str]
+    born: bool = False
 
 
 def _str_list(value: object) -> list[str]:
@@ -290,7 +294,9 @@ def fold(
             continue
         kind = row.get("kind")
         if kind == LABEL_KIND:
+            standing = out.get(rid)
             out[rid] = Label(
+                born=standing.born if standing else row.get("door") == "write",
                 tools=tuple(_str_list(row.get("tools"))[:MAX_TOOLS]),
                 owner_lines=frozenset(_str_list(row.get("owner_lines"))),
             )
@@ -306,6 +312,30 @@ def withheld(store: Store, ids: Sequence[str]) -> dict[str, Label]:
         return {}
     rows = store.events_of_kinds(KINDS, since=_EPOCH, naming=wanted)
     return fold(rows, wanted)
+
+
+class Unconfirmed:
+    """`view` less the records a session that called an outside tool wrote
+    and the user has not confirmed: what waits takes nothing out of force, or
+    a reader that leaves it out would show neither. One it only edited had
+    replaced what it replaces before."""
+
+    def __init__(self, store: Store, view: RecordView) -> None:
+        self._store = store
+        self._view = view
+        self._waits: set[str] = set()
+
+    def prime(self, record_ids: Iterable[str]) -> None:
+        ids = list(record_ids)
+        self._view.prime(ids)
+        labels = withheld(self._store, ids)
+        self._waits.update(rid for rid, label in labels.items() if label.born)
+
+    def admits_id(self, record_id: str) -> bool:
+        return record_id not in self._waits and self._view.admits_id(record_id)
+
+    def admits_row(self, scopes: Sequence[str], recorded: str | None) -> bool:
+        return self._view.admits_row(scopes, recorded)
 
 
 def pending(store: Store) -> dict[str, Label]:

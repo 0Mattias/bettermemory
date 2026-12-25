@@ -226,8 +226,10 @@ def values_disagree(memory: Memory, other: Memory) -> bool:
 
 
 def replaces_memory(body: str, memory: Memory) -> bool:
-    """Whether `body` says that what `memory` states has changed."""
-    return bool(_supersession.detect_supersession(body, [memory]).supersedes)
+    """Whether `body` says that what `memory` states has changed, or may be
+    saying so (a conflict with a cue): it is no repeat of it in either case."""
+    report = _supersession.detect_supersession(body, [memory])
+    return bool(report.supersedes) or any(m.cue for m in report.conflicts)
 
 
 class Matches:

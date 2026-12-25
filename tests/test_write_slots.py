@@ -13,6 +13,7 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
 from bettermemory import _handlers, cli, identity
+from bettermemory.brief_select import _live
 from bettermemory.admission import EVERY_RECORD
 from bettermemory.in_force import in_force
 from bettermemory.location import resolve_caller
@@ -286,6 +287,27 @@ async def test_a_change_after_a_web_page_leaves_the_old_fact(
     assert [row["id"] for row in done["extends"]] == [held]
     assert "waits for the user" in done["hint"]
     assert in_force(h.store, [held], EVERY_RECORD)[held].id == held
+
+
+async def test_a_fact_that_waits_takes_nothing_out_of_the_sessions_start(
+    h: Harness, web: Callable[[bool], None]
+) -> None:
+    """What a session after a web page says it replaces is shown until the
+    user confirms the new one."""
+
+    def shown() -> list[str]:
+        return [m.id for m in _live(h.store, h.store.load_all(), EVERY_RECORD) or []]
+
+    held = (await h.write(OLD, scopes=KEY))["id"]
+    web(True)
+    new = await h.write("Release train: step nine.", supersedes=[held])
+    assert [row["id"] for row in new["supersedes"]] == [held]
+    assert shown() == [held]
+    h.recorder.record("outside_confirmed", id=new["id"])
+    assert shown() == [new["id"]]
+    # An edit of it takes nothing back.
+    await _update(h, new["id"], content="Release train: step ten.")
+    assert shown() == []
 
 
 async def test_a_rule_in_a_slot_goes_on_the_users_words(

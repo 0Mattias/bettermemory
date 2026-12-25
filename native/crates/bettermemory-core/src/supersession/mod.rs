@@ -37,10 +37,12 @@ pub const MIN_JACCARD: f64 = 0.10;
 pub const SURE_JACCARD: f64 = 0.20;
 pub const MIN_CONFLICT_JACCARD: f64 = 0.30;
 pub const MIN_CONFLICT_KIN_JACCARD: f64 = 0.15;
-/// `CONTEXT_WIDTH`, `MIN_CONTEXT_SHARED`, `MAX_LINKS_PER_WRITE`.
+/// `CONTEXT_WIDTH`, `MIN_CONTEXT_SHARED`, `MAX_LINKS_PER_WRITE`,
+/// `MAX_DOUBTS`.
 pub const CONTEXT_WIDTH: usize = 3;
 pub const MIN_CONTEXT_SHARED: usize = 2;
 pub const MAX_LINKS_PER_WRITE: usize = 5;
+pub const MAX_DOUBTS: usize = 64;
 
 /// `CHANGE_CUES`, in the dict's insertion order: each cue, and whether
 /// the new value follows it directly (true) or after a preposition.
@@ -170,6 +172,13 @@ pub const EXTRA_CUE_TOKENS: [&str; 8] = [
     "replacement",
     "again",
 ];
+
+/// The words `_SAYS_CHANGE` adds to the tokens of the cues that do not
+/// start with "new ".
+pub const SAYS_CHANGE_TOKENS: [&str; 6] = ["old", "previous", "new", "former", "prior", "legacy"];
+
+/// `_ONCE_MORE`.
+pub const ONCE_MORE: [&str; 2] = ["again", "once more"];
 
 /// The patterns' texts as the reference writes them, all compiled with
 /// no flags. `_CUE_RE`'s is built at run time ([`cue_pattern`]).

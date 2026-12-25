@@ -592,6 +592,18 @@ at the default it had.
   `change_reading.py`, `handlers/write_settle.py`, `handlers/update.py`;
   natively `supersession::reading`. `tests/test_supersession.py`,
   `tests/test_write_settlement.py`)
+- **A change that may be about another thing hides nothing.** "The gateway
+  moved to port 9443 on staging" took the port of the other gateway out of
+  force: a word of change and two values of one shape were enough. A write
+  now replaces a memory by itself only when both say the same but for the
+  value, or when it names the value it gives up and says nothing more of what
+  it is about. Any other change leaves both in force: the write extends the
+  older memory, which names the newer one. Of 841 made-up pairs of true
+  memories, 303 of them read only once the rule was written, 27 were replaced
+  before and none is now. The cost: of 591 changed ones 185 are replaced
+  unasked, from 303, and more are marked instead. (`supersession.py`,
+  `change_reading.py`, `handlers/write_settle.py`; natively `supersession`.
+  `tests/test_supersession.py`)
 - **A memory that says more than what changed stays in sight.** A write that
   changed one value took the whole stored memory out of force, with whatever
   else it said. On 545 notes of four made-up projects the store set 55 such
@@ -618,7 +630,8 @@ at the default it had.
   keep opening with until the user confirms the new one, and the reply says
   so. An edit of such a value after a web page is refused in favour of that,
   and a plain change saved then marks the old fact and does not replace it.
-  A clean value replaces what waited. A write with a key also no longer
+  A clean value replaces what waited, and what waits takes nothing out of a
+  session's start, whatever it says it replaces. A write with a key also no longer
   replaces or disputes a memory that holds another key.
   (`handlers/write_settle.py`; `tests/test_write_slots.py`)
 - **A slot has one holder at every door.** A restore, a dropped link, a held
@@ -630,8 +643,9 @@ at the default it had.
   "CI builds with Node 20. Never publish from a laptop." went out of force
   when a write moved the first half. The write is refused, and the reply
   says how to change the one sentence. A second denial in a rule ("not even
-  for a hotfix") no longer turns the rule round. (`handlers/write_settle.py`,
-  `opposition.py`)
+  for a hotfix"), or a reason that denies ("nobody is around to fix it"), no
+  longer turns the rule round, and a sentence that denies two things counts
+  as two. (`handlers/write_settle.py`, `opposition.py`)
 - **A process stopped during a save leaves no half of it.** The memory, the
   pairs it files, its event, the mark that it waits for the user and the
   user's words for replacing a rule are one transaction.

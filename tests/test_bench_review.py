@@ -1566,7 +1566,9 @@ def test_gate_only_arm_matches_pre_review_statuses_on_v0_and_v1_dev(
         for r in add["outcome"]["raw"].get("supersedes") or []
         if r.get("evidence") not in ("review", "declared")
     )
-    assert cue_links == parent_cue_links > 0
+    assert cue_links == parent_cue_links
+    # The two topics of v0 say more than the change, so theirs are filed.
+    assert parent_cue_links > 0 or corpus == V0
     assert result["review_disagrees_filed"] == 0
     vocabulary = {*durability.TRANSIENT_PHRASE_MARKERS, durability._AS_OF_DATE_MARKER}
     for bucket in result["transient_markers"].values():

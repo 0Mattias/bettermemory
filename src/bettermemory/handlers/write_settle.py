@@ -48,7 +48,7 @@ from ..admission import EVERY_RECORD
 from ..in_force import in_force
 from ..log import is_erased
 from ..models import Category, Memory, SimilarHit, generate_ulid, snippet_for
-from ..opposition import opposing_clause
+from ..opposition import denies_several, opposing_clause
 from ..scope_match import detect_scope_mismatch, project_scopes_and_roots
 from ..search import raw_content_tokens
 from ..search_dedup import find_similar_in
@@ -694,7 +694,10 @@ def clear_report(
     """What `detect` finds for the ids it is to leave out, less what is not
     clear enough to take a memory out of sight by itself. A memory that says
     other things beside the value that changed stays in force (`partly`): the
-    write extends it, so both are shown and the older one names the newer. A
+    write extends it, so both are shown and the older one names the newer. So
+    does one the change may not be about ("... on staging"), which the cue
+    code reports as a conflict with a cue: a dispute would keep both out of
+    the session's start, and one of them is true in either case. A
     guess (`SURE_CONTEXT`) sets nothing, nor does a value a write only
     differs from in a memory that says more, since a dispute keeps both out
     of the session's start. A missed change leaves two notes standing, and a
@@ -706,6 +709,15 @@ def clear_report(
         if not found:
             return report
         rules = set(_standing.guarded_anywhere(store, found))
+        doubtful = [m for m in report.conflicts if m.cue is not None]
+        report = replace(
+            report,
+            supersedes=[
+                *report.supersedes,
+                *(replace(m, outcome="supersedes") for m in doubtful),
+            ],
+            conflicts=[m for m in report.conflicts if m.cue is None],
+        )
         given_up = {m.memory_id: m.old_value for m in report.supersedes}
         more = {
             memory.id
@@ -713,6 +725,7 @@ def clear_report(
             if says_more(memory, body)
             or _leaves_out(memory, body, given_up.get(memory.id))
         }
+        more.update(m.memory_id for m in doubtful if m.memory_id not in rules)
         unclear = [
             m.memory_id
             for m in report.supersedes
@@ -1194,8 +1207,8 @@ _ORDINALS = ("st", "nd", "rd", "th")
 def says_more(memory: Memory, body: str) -> bool:
     """Whether the rule `memory` holds more than one statement, so that
     `body`, which changes one of them, cannot take the place of the whole: two
-    sentences, or a sentence with a part `body` leaves out. A sentence that
-    only gives the reason is none."""
+    sentences, or a sentence with a part `body` leaves out or one that denies
+    something further. A sentence that only gives the reason is none."""
     said = [
         sentence
         for sentence in _review.write_sentences(memory.body)
@@ -1203,6 +1216,7 @@ def says_more(memory: Memory, body: str) -> bool:
     ]
     return (
         len(said) > 1
+        or denies_several(memory.body)
         or not _supersession.claim_sized(memory.body)
         or any(_untouched(sentence, body) for sentence in said)
     )

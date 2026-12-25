@@ -10,7 +10,7 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard, Once, OnceLock};
 use super::{
     SupersessionError, ASCII_DIGIT_PATTERN, CHANGE_CUES, CLAUSE_PATTERN, CONTEXT_WIDTH,
     DOTTED_PATTERN, EXTRA_CUE_TOKENS, INTEGER_PATTERN, NUMERIC_TOKEN_PATTERN, PROPER_NOUN_PATTERN,
-    VALUE_PREPS, WORD_PATTERN,
+    SAYS_CHANGE_TOKENS, VALUE_PREPS, WORD_PATTERN,
 };
 use crate::caches;
 use crate::lexicon::{is_stopword, kebab_parts, tokenize, tokenize_str};
@@ -395,6 +395,19 @@ pub fn cue_tokens() -> &'static BTreeSet<String> {
             .iter()
             .flat_map(|(cue, _)| tokenize_str(cue))
             .chain(EXTRA_CUE_TOKENS.iter().map(|t| (*t).to_string()))
+            .collect()
+    })
+}
+
+/// `_SAYS_CHANGE`: [`cue_tokens`] less the nouns of a cue like "new rate".
+pub fn says_change() -> &'static BTreeSet<String> {
+    static TOKENS: OnceLock<BTreeSet<String>> = OnceLock::new();
+    TOKENS.get_or_init(|| {
+        CHANGE_CUES
+            .iter()
+            .filter(|(cue, _)| !cue.starts_with("new "))
+            .flat_map(|(cue, _)| tokenize_str(cue))
+            .chain(SAYS_CHANGE_TOKENS.iter().map(|t| (*t).to_string()))
             .collect()
     })
 }

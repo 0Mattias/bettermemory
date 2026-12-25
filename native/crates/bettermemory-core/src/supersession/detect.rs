@@ -14,14 +14,16 @@
 //! cache ends in the reference's order.
 
 use std::collections::{BTreeSet, HashMap};
+use std::ops::Range;
 use std::sync::Arc;
 
 use super::reading::{self, LeadWord, Near, Reading, Side};
 use super::{
     anchored_values, change_cues, claim_sized, content_stream, context, cue_tokens, numeric_shape,
-    strip_provenance, surface_form, surface_forms, value_tokens, values_are_kin, whole_number,
-    word_tokens, SupersessionError, SupersessionMatch, SupersessionReport, MAX_LINKS_PER_WRITE,
-    MIN_CONFLICT_JACCARD, MIN_CONFLICT_KIN_JACCARD, MIN_CONTEXT_SHARED, MIN_JACCARD, SURE_JACCARD,
+    says_change, strip_provenance, surface_form, surface_forms, value_tokens, values_are_kin,
+    whole_number, word_tokens, SupersessionError, SupersessionMatch, SupersessionReport,
+    MAX_DOUBTS, MAX_LINKS_PER_WRITE, MIN_CONFLICT_JACCARD, MIN_CONFLICT_KIN_JACCARD,
+    MIN_CONTEXT_SHARED, MIN_JACCARD, ONCE_MORE, SURE_JACCARD,
 };
 use crate::lexicon::kebab_parts;
 use crate::models_text;
@@ -715,6 +717,88 @@ fn place_of(claim: &Claim, surface: &[u32]) -> Option<usize> {
     })
 }
 
+/// `_span_of(claim, surface, at)`.
+fn span_of(claim: &Claim, surface: &[u32], at: Option<usize>) -> Range<usize> {
+    let Some(start) = at.or_else(|| place_of(claim, surface)) else {
+        return 0..0;
+    };
+    let words = surface
+        .split(|&c| unicode::is_space(c))
+        .filter(|w| !w.is_empty())
+        .count();
+    start..start + words
+}
+
+/// `_surely_one(new, old, pair, cues)`: None where the two bodies leave
+/// room for two things, else the words the old one says more with.
+fn surely_one(new: &Claim, old: &Claim, pair: &Pair, cues: &[PyStr]) -> Option<BTreeSet<String>> {
+    let named = pair.evidence == "stated";
+    let is = |cue: &PyStr, text: &str| *cue == unicode::cps(text);
+    if old.reading.words.is_empty() {
+        return None; // Too long to be read: it can say more.
+    }
+    if reading::asks(&new.body) || reading::turned(&new.reading, &old.reading) {
+        return None;
+    }
+    if !named && cues.iter().all(|c| ONCE_MORE.iter().any(|t| is(c, t))) {
+        return None;
+    }
+    let value = span_of(new, &pair.new, pair.at.map(|at| at.0));
+    let ours = reading::own_words(&new.reading, &value, &old.reading, &old.raw, says_change());
+    if ours.hedged || ours.said_of || (!ours.words.is_empty() && !named) {
+        return None;
+    }
+    if reading::gives_up_another(&new.reading, pair.given_up_at, &old.raw) {
+        return None;
+    }
+    if !named && reading::names_what_changed(&new.reading, &value) {
+        return None;
+    }
+    if !pair.dated && joined_apart(new, old, pair, value.start) {
+        return None;
+    }
+    let digits = !pair.new.is_empty() && pair.new.iter().all(|&c| unicode::is_digit(c));
+    if !cues.is_empty()
+        && cues.iter().all(|c| is(c, "now"))
+        && !named
+        && !digits
+        && !value.is_empty()
+        && reading::takes_another(&new.reading, value.start)
+    {
+        return None;
+    }
+    let held = span_of(old, &pair.old, pair.at.map(|at| at.1));
+    let theirs = reading::own_words(&old.reading, &held, &new.reading, &new.raw, says_change());
+    if !theirs.words.is_empty() && (!ours.words.is_empty() || !named) {
+        return None;
+    }
+    Some(theirs.words)
+}
+
+/// `_joined_apart(new, old, pair, at)`.
+fn joined_apart(new: &Claim, old: &Claim, pair: &Pair, at: usize) -> bool {
+    let joined = |low: &str| low.contains('-') || low.contains('_');
+    let goes_on = |long: &str, short: &str| {
+        long.strip_prefix(short)
+            .is_some_and(|end| end.starts_with(['-', '_']))
+    };
+    let name = reading::plain(&unicode::lower(&pair.new));
+    if !joined(&name) {
+        return false;
+    }
+    if pair.evidence != "stated" && !one_family(&pair.new, &pair.old) {
+        return true;
+    }
+    if reading::opens(&new.reading, at, pair.marker.as_deref()) {
+        return true;
+    }
+    old.reading.words.iter().any(|word| {
+        joined(&word.low)
+            && word.low != name
+            && (goes_on(&word.low, &name) || goes_on(&name, &word.low))
+    })
+}
+
 /// `_one_family(a, b)`.
 fn one_family(a: &[u32], b: &[u32]) -> bool {
     let parts = |text: &[u32]| {
@@ -810,7 +894,7 @@ fn one_subject_at(
                     && !reading::of_two_things(&new.reading, at_new, &old.reading, at_old)
                     && !reading::part_of(&new.reading, at_new, &old.raw, cue_tokens())
                     && !described_apart(new, old, at_new, at_old)
-                    && (stated || !reading::gives_up_another(&new.reading, &old.raw))
+                    && (stated || !reading::gives_up_elsewhere(&new.reading, &old.raw))
                     && !reading::two_subjects(&ours, &others, strict, stated),
             );
         }
@@ -983,7 +1067,8 @@ fn apart(new: &Claim, old: &Claim, forms: &Forms) -> Paired {
 }
 
 /// `_rule`: each record in `ordered`'s order, until a list holds
-/// `MAX_LINKS_PER_WRITE`.
+/// `MAX_LINKS_PER_WRITE` or `MAX_DOUBTS` records may be about another
+/// thing.
 fn rule(
     cache: &RawTokenCache,
     body: &[u32],
@@ -993,8 +1078,11 @@ fn rule(
     let new = claim(body, cache.tokens(body)?, !cues.is_empty())?;
     let forms = surface_forms(body)?;
 
-    let mut supersedes: Vec<SupersessionMatch> = Vec::new();
+    // Each sure match with the words its record says more with.
+    let mut supersedes: Vec<(SupersessionMatch, BTreeSet<String>)> = Vec::new();
     let mut conflicts: Vec<SupersessionMatch> = Vec::new();
+    let mut doubtful: Vec<SupersessionMatch> = Vec::new();
+    let mut doubts = 0;
     let mut replaced: Option<(PyStr, Vec<String>)> = None;
     while let Some((similarity, record)) = ordered.next_scored()? {
         if new.reading.units.is_empty()
@@ -1039,11 +1127,14 @@ fn rule(
             continue;
         }
 
-        let found = |outcome: &str, cue: Option<PyStr>| SupersessionMatch {
+        let found = |outcome: &str| SupersessionMatch {
             memory_id: record.id.clone(),
             outcome: unicode::cps(outcome),
             evidence: unicode::cps(pair.evidence),
-            cue,
+            cue: cues
+                .first()
+                .cloned()
+                .or_else(|| pair.marker.as_deref().map(unicode::cps)),
             new_value: pair.new.clone(),
             old_value: pair.old.clone(),
             similarity: round4(similarity),
@@ -1051,6 +1142,14 @@ fn rule(
         };
         if changes {
             let lowered = unicode::lower(&pair.old);
+            let Some(more) = surely_one(&new, &old, &pair, &cues) else {
+                doubtful.push(found("conflict"));
+                doubts += 1;
+                if doubts >= MAX_DOUBTS {
+                    break;
+                }
+                continue;
+            };
             let (first, _) = replaced.get_or_insert_with(|| {
                 let tokens = word_tokens(&pair.old)
                     .iter()
@@ -1060,11 +1159,7 @@ fn rule(
                 (lowered.clone(), tokens)
             });
             if *first == lowered {
-                let cue = cues
-                    .first()
-                    .cloned()
-                    .or_else(|| pair.marker.as_deref().map(unicode::cps));
-                supersedes.push(found("supersedes", cue));
+                supersedes.push((found("supersedes"), more));
                 if supersedes.len() >= MAX_LINKS_PER_WRITE {
                     break;
                 }
@@ -1074,12 +1169,41 @@ fn rule(
         if similarity >= MIN_CONFLICT_JACCARD
             || (pair.evidence == "kin" && similarity >= MIN_CONFLICT_KIN_JACCARD)
         {
-            conflicts.push(found("conflict", None));
+            conflicts.push(found("conflict"));
             if conflicts.len() >= MAX_LINKS_PER_WRITE {
                 break;
             }
         }
     }
+
+    // Of the claims that carry the value given up, the ones that say no
+    // more than it; where each says more, all if they say the same more.
+    let alike = supersedes.windows(2).all(|two| two[0].1 == two[1].1);
+    let plain = supersedes.iter().any(|(_, more)| more.is_empty());
+    let (linked, unsure): (Vec<_>, Vec<_>) = supersedes
+        .into_iter()
+        .partition(|(_, more)| more.is_empty() || (alike && !plain));
+    let supersedes: Vec<_> = linked.into_iter().map(|(found, _)| found).collect();
+    // What stays in force and has the value given up, or is more like the
+    // body than the claim replaced, is filed, beside a link too. With no
+    // link, that value is the first doubtful one's.
+    let least = supersedes.first().map_or(f64::INFINITY, |m| m.similarity);
+    let given_up = if supersedes.is_empty() {
+        doubtful
+            .first()
+            .map(|first| unicode::lower(&first.old_value))
+    } else {
+        replaced.map(|(value, _)| value)
+    };
+    doubtful.retain(|m| {
+        given_up.as_ref() == Some(&unicode::lower(&m.old_value)) || m.similarity >= least
+    });
+    let unsure = unsure.into_iter().map(|(found, _)| SupersessionMatch {
+        outcome: unicode::cps("conflict"),
+        ..found
+    });
+    let mut conflicts: Vec<_> = unsure.chain(doubtful).chain(conflicts).collect();
+    conflicts.truncate(MAX_LINKS_PER_WRITE);
     Ok(SupersessionReport {
         eligible: true,
         supersedes,

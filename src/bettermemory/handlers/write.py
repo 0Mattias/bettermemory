@@ -1380,12 +1380,14 @@ class SupersessionOutcome:
         return out
 
 
-#: What a reply adds when a memory holds the old value beside other things.
+#: What a reply adds when a memory holds the old value beside other things, or
+#: may be about something else.
 _PARTLY_HINT = (
-    "Each memory under `extends` with an `old_value` still holds that value "
-    "beside other things, so it stays in force and names this one as newer. "
-    "Bring it up to date: memory_update(id=<it>, content=<its whole text with "
-    "the new value>). If nothing else in it holds, remove it."
+    "Each memory under `extends` with an `old_value` says other things too, or "
+    "may be about something else, so it stays in force and names this one as "
+    "newer. If this one changes it, bring it up to date: memory_update(id=<it>, "
+    "content=<its whole text with the new value>), or remove it if nothing "
+    "else in it holds. If it is about something else, leave it as it is."
 )
 #: The same in a session that read outside content, whose edit would keep all
 #: of the memory back until the user confirms it.

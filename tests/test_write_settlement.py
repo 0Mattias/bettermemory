@@ -322,6 +322,64 @@ async def test_a_new_value_was_said_once(h: Harness) -> None:
             "Never push without tests or without a review.",
         ),
         ("Skip the hook.", "Always sign commits, never skip the hook."),
+        # A denial said again, or a reason that denies, is no second one.
+        ("Push hotfixes to main.", "Never push to main, not even for a hotfix."),
+        ("Merge to release.", "Nobody may merge to release not even on a Friday."),
+        ("Not even admins push to main.", "Admins push to main."),
+        ("Push to main in the ledger.", "Never push to main, no exceptions."),
+        (
+            "Deploy on Fridays.",
+            "Do not deploy on Fridays, nobody is around on the weekend to fix it.",
+        ),
+        (
+            "Retry payment calls automatically.",
+            "Never retry payment calls automatically because the provider does "
+            "not deduplicate them.",
+        ),
+        (
+            "Raise the memory limit.",
+            "Do not raise the memory limit unless nobody needs it.",
+        ),
+        # Two statements in one clause.
+        ("Commit build output.", "Never commit secrets, never commit build output."),
+        (
+            "Push to release branches.",
+            "Never push to main and never to release branches.",
+        ),
+        (
+            "Deploy from the tools folder.",
+            "Deploy from the infra folder, not the tools folder.",
+        ),
+        ("Push to main.", "Push to a feature branch, never to main."),
+        # Two words of one denial still turn it round, wherever they stand.
+        ("Merge without a green build.", "Never merge without a green build."),
+        ("Merge without a review.", "Never commit, push or merge without a review."),
+        (
+            "Push branches without a review.",
+            "Never commit code, push branches, or merge requests without a review.",
+        ),
+        ("Stop the nightly backup.", "Do not stop the nightly backup."),
+        # An exception both state does not make up for the denial one lacks.
+        (
+            "Disable a test without an issue number.",
+            "Never disable a test without an issue number.",
+        ),
+        (
+            "Disable the cache unless the test needs it.",
+            "Do not disable the cache unless the test needs it.",
+        ),
+        (
+            "Write try/except blocks that don't log the error.",
+            "Avoid try/except blocks that don't log the error.",
+        ),
+        (
+            "A new endpoint ships without a feature flag.",
+            "Without a feature flag, no new endpoint ships.",
+        ),
+        (
+            "Merge the branch if the tests are not green.",
+            "If the tests are not green, do not merge the branch.",
+        ),
     ],
 )
 def test_two_clauses_that_cannot_both_hold_are_opposed(text: str, stored: str) -> None:
@@ -370,10 +428,51 @@ def test_two_clauses_that_cannot_both_hold_are_opposed(text: str, stored: str) -
         ("The gateway runs without a proxy.", "The gateway never runs a proxy."),
         ("", SIGN),
         (SIGN, ""),
+        ("Never push to main.", "Never push to main, not even for a hotfix."),
+        ("Nobody pushes to main.", "Not even admins push to main, no exceptions."),
+        (
+            "No deploys on Fridays.",
+            "Do not deploy on Fridays, nobody is around on the weekend to fix it.",
+        ),
+        (
+            "Fix it on the weekend.",
+            "Do not deploy on Fridays, nobody is around on the weekend to fix it.",
+        ),
+        (
+            "Ask before deleting.",
+            "Never run the seed script because it does not ask before deleting.",
+        ),
+        (
+            "Never push to release branches.",
+            "Never push to main and never to release branches.",
+        ),
+        (
+            "Deploy from the infra folder.",
+            "Deploy from the infra folder, not the tools folder.",
+        ),
+        (
+            "The tools folder holds an icon.",
+            "Deploy from the infra folder, not the tools folder.",
+        ),
+        ("Push to a feature branch.", "Push to a feature branch, never to main."),
+        (
+            "Do not deploy to production unless Dana approves.",
+            "Nobody deploys to production without an approval from Dana.",
+        ),
+        ("Always merge with a green build.", "Never merge without a green build."),
+        (
+            "No new endpoint ships without a feature flag.",
+            "Without a feature flag, no new endpoint ships.",
+        ),
+        (
+            "The feature flag service is LaunchDarkly.",
+            "Without a feature flag, no new endpoint ships.",
+        ),
     ],
 )
 def test_two_that_can_are_not(text: str, stored: str) -> None:
     assert opposing_clause(text, stored) is None
+    assert opposing_clause(stored, text) is None
 
 
 async def test_the_opposite_of_a_rule_is_refused_and_quotes_it(h: Harness) -> None:
@@ -1101,7 +1200,7 @@ async def test_a_change_to_part_of_a_memory_leaves_it_in_force(h: Harness) -> No
     assert reply["status"] == "committed" and "supersedes" not in reply
     (row,) = reply["extends"]
     assert (row["id"], row["old_value"], row["new_value"]) == (held, "60", "75")
-    assert "Bring it up to date" in reply["hint"]
+    assert "bring it up to date" in reply["hint"]
     assert _links(h, reply["id"]) == [(LinkType.EXTENDS, held)]
     assert "conflicts_filed" not in reply
     hits = await _hits(h, "Harborside desk")
@@ -1222,7 +1321,7 @@ async def test_a_figure_a_change_leaves_out_keeps_the_memory(h: Harness) -> None
 
 async def test_a_change_to_all_of_a_memory_replaces_it(h: Harness) -> None:
     held = (await h.write("Harborside takes 60 climbers."))["id"]
-    reply = await h.write(CAPACITY_NOW)
+    reply = await h.write("Harborside went from 60 to 75 climbers.")
     assert [row["id"] for row in reply["supersedes"]] == [held]
     assert "extends" not in reply
 
@@ -1264,3 +1363,79 @@ async def test_a_rule_scored_as_none_is_named_in_the_reply(h: Harness) -> None:
         review={"standing": 0.9},
     )
     assert "hint" not in scored
+
+
+async def test_a_rule_refuses_though_a_plain_note_holds_its_value_too(
+    h: Harness,
+) -> None:
+    """The write replaces the plain note alone; the rule is about more, and
+    still stands against it."""
+    rule = await h.write(
+        "The gateway listens on port 8443 for all mobile clients.",
+        review={"standing": 0.9},
+    )
+    note = await h.write("The gateway listens on port 8443.", force=True)
+    assert note["status"] == "committed", note
+    res = await h.write("The gateway moved to port 9443.")
+    assert res["status"] == "refused_standing", res
+    assert [line["id"] for line in res["standing"]] == [rule["id"]]
+
+
+@pytest.mark.parametrize(
+    ("rule", "opposite", "agrees"),
+    [
+        (
+            "Never push to main, not even for a hotfix.",
+            "Push hotfixes to main.",
+            "Never push to main.",
+        ),
+        (
+            "Do not deploy on Fridays, nobody is around on the weekend to fix it.",
+            "Deploy on Fridays.",
+            "No deploys on Fridays.",
+        ),
+    ],
+)
+async def test_a_rule_that_denies_twice_refuses_its_opposite_and_no_restatement(
+    h: Harness, rule: str, opposite: str, agrees: str
+) -> None:
+    stored = h.seed_rule(rule)
+    refused = await h.write(opposite, review={"standing": 0.9})
+    assert refused["status"] == "refused_standing"
+    assert [line["id"] for line in refused["standing"]] == [stored]
+    assert (await h.write(agrees))["status"] != "refused_standing"
+
+
+@pytest.mark.parametrize(
+    ("rule", "body", "more"),
+    [
+        (
+            "Never commit secrets, never commit build output.",
+            "Commit build output.",
+            True,
+        ),
+        (
+            "Never push to main and never to release branches.",
+            "Push to release branches.",
+            True,
+        ),
+        ("Never push to main, not even for a hotfix.", "Push to main.", False),
+        (
+            "Deploy from the infra folder, not the tools folder.",
+            "Deploy from the tools folder.",
+            False,
+        ),
+    ],
+)
+async def test_a_sentence_that_denies_two_things_says_more(
+    h: Harness, rule: str, body: str, more: bool
+) -> None:
+    stored = h.seed_rule(rule)
+    review = {
+        "standing": 0.9,
+        "said": "allow that one from now on",
+        "relation": {stored: "update"},
+    }
+    res = await h.write(body, review=review)
+    assert res["status"] == ("refused_standing" if more else "committed"), res
+    assert (stored in standing.guarded_ids(h.store, [stored])) is more

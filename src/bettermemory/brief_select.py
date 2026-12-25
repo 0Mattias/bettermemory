@@ -26,6 +26,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from . import lifetimes as _lifetimes
+from . import outside_input as _outside
 from . import rules as _rules
 from .admission import Admission
 from .brief_text import Item, Layout, lay_out, opening
@@ -92,7 +93,7 @@ def _live(
         return found
     ids = [memory.id for memory in found]
     outside = store.outside_withheld(ids)
-    forced = in_force(store, ids, view)
+    forced = in_force(store, ids, _outside.Unconfirmed(store, view))
     return [
         memory
         for memory in found
