@@ -255,6 +255,13 @@ def put_standing(
     return row
 
 
+@functools.lru_cache(maxsize=4096)
+def _scopes_of(text: str | None) -> tuple[str, ...]:
+    """The scopes a row's ``scopes_json`` spells. A store's thousands of
+    records spell the same few lists again and again."""
+    return tuple(_load_json(text, []))
+
+
 def standing_rows(
     self: Store, ids: Collection[str] | None = None
 ) -> list[dict[str, Any]]:
@@ -304,7 +311,7 @@ def standing_rows(
             "id": str(raw[0]),
             "category": None if raw[1] is None else str(raw[1]),
             "updated": str(raw[2]),
-            "scopes": tuple(_load_json(raw[3], [])),
+            "scopes": _scopes_of(raw[3]),
             "recorded": None if raw[4] is None else str(raw[4]),
             "log_mac": None if raw[5] is None else str(raw[5]),
             "probability": None if raw[6] is None else float(raw[6]),

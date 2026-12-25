@@ -332,6 +332,10 @@ def capture_rows(
 #: The most strings `events_of_kinds` narrows by (`naming`): one
 #: ``instr`` term each. A longer list reads every row of the kinds.
 NAMING_BOUND = 200
+#: The start of a window no row is stamped before. It is the whole log and
+#: its floor is not looked up: that is a walk over every stamp, 25 ms on
+#: 400,000 rows, which a session start made two or three times.
+_WHOLE_LOG = "1970-01-01T00:00:00"
 
 
 def events_of_kinds(
@@ -369,7 +373,7 @@ def events_of_kinds(
         if len(needles) > NAMING_BOUND:
             needles = []
     cut = _iso(since.astimezone(timezone.utc)).replace("+00:00", "Z")[:19]
-    floor = self._window_floor(cut)
+    floor = 0 if cut <= _WHOLE_LOG else self._window_floor(cut)
     if floor is None:
         return
     placeholders = ",".join("?" * len(names))
