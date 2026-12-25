@@ -1102,5 +1102,5 @@ def test_a_memory_with_its_remote_and_no_root_goes_to_the_repository_it_is_in(
     project = _live(store, config, app)[0]
     assert _pending(store) == []
     assert _home_of(store, here)[0] == project
-    assert _home_of(store, lost)[::2] == (project, "migration:remote_no_live_checkout")
+    assert _home_of(store, lost)[::2] == (project, "migration:remote_no_root")
     assert _home_of(store, other)[0] != project
