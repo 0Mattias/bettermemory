@@ -161,6 +161,7 @@ from ._fsutil import (
 )
 from . import restore_lock
 from . import restore_rows as _restore_rows
+from . import scratch as scratch_dirs
 from .config import STORE_FILENAME
 from .log import (
     REKEY,
@@ -1039,7 +1040,7 @@ def verify_bundle(bundle: Path, *, keys_dir: Path | None = None) -> dict[str, An
             }
         )
     with tempfile.TemporaryDirectory(
-        prefix="bettermemory-backup-", ignore_cleanup_errors=True
+        prefix=scratch_dirs.prefix("backup"), ignore_cleanup_errors=True
     ) as scratch:
         copy = Path(scratch) / "store" / STORE_FILENAME
         ensure_owner_only_dir(copy.parent)
@@ -1604,7 +1605,7 @@ def _apply_restore(
 
     ensure_owner_only_dir(store_file.parent, parents=True)
     handle, temp_name = tempfile.mkstemp(
-        prefix=f".{store_file.name}.restore-",
+        prefix=scratch_dirs.restore_prefix(store_file),
         suffix=".tmp",
         dir=store_file.parent,
     )

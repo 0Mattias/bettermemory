@@ -545,7 +545,10 @@ def keeps_digest(open_: Callable[_P, Store]) -> Callable[_P, Store]:
     no search or hook waits for it. A reader's open leaves the digest as
     it is, and a store that cannot be written opens as it stands
     (`digest_mark` answers None and says why once). After it the file is
-    cleared of what a forget had to leave (`store_forget.clear_left_residue`)."""
+    cleared of what a forget had to leave (`store_forget.clear_left_residue`),
+    and the copies of the store that stopped commands left are removed
+    (`scratch`)."""
+    from .scratch import sweep, sweep_restores
     from .store_forget import clear_left_residue
 
     @functools.wraps(open_)
@@ -554,6 +557,8 @@ def keeps_digest(open_: Callable[_P, Store]) -> Callable[_P, Store]:
         if kwargs.get("allow_rekey") and _may_write(store):
             store.digest_mark()
             clear_left_residue(store)
+            sweep()
+            sweep_restores(store.path)
         return store
 
     return opened

@@ -18,7 +18,8 @@ SQLite freed and did not clear. `forget` takes all of that out of the store:
    `log verify` still answers for the whole chain;
 3. the index and the digest lose its words, and after the commit the
    file's freed pages and its write-ahead log are cleared
-   (`clear_residue`).
+   (`clear_residue`), and the copies of the store that stopped commands
+   left behind are removed (`scratch`).
 
 What stays in the store: the id, the seq, stamp, session and kind of each
 row, each row's MAC, and the ids, scores and codes of events that named
@@ -59,6 +60,7 @@ from .log import (
     payload_sha256,
 )
 from .models import is_valid_ulid
+from .scratch import sweep, sweep_restores
 from .store_rows import _unknown_record_fields, body_sha256
 from .store_schema import NotFoundError, PairedStoreError
 from .store_versions import raise_minimums
@@ -160,6 +162,9 @@ def forget(
             raise_minimums(tx, ERASE_REVISION)
             _merge_index(tx)
     residue = clear_residue(self) if clear and not self._tx_depth else HELD
+    if ids:
+        sweep()
+        sweep_restores(self._path)
     return Forgotten(ids, rows, tuple(dict.fromkeys(unlinked)), residue)
 
 

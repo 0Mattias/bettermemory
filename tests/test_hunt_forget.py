@@ -6,8 +6,13 @@ searched for its bytes, before the forget (it is there) and after it.
 
 from __future__ import annotations
 
+import os
 import random
 import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import timedelta
@@ -21,10 +26,11 @@ from bettermemory.hook import run_audit
 from bettermemory.log import ERASED
 from bettermemory.models import LinkType, MemoryLink
 from bettermemory.recall import WORDS
-from bettermemory.store import Store
+from bettermemory.store import Store, resolve_keys_dir
 
 from ._mcp import call_tool
 from ._review_rows import Harness, fix_origin_and_identity, set_tau
+from .conftest import shielded_child_env
 from .test_forget import WORD, _bytes_with
 
 RULE = "Always sign commits in the ledger repository."
@@ -373,4 +379,99 @@ def test_a_rewrite_keeps_the_digest(tmp_path: Path) -> None:
         == before
     )
     assert store.digest_mark() is not None
+    store.close()
+
+
+# -- copies of the store that stopped commands leave --------------------------
+
+
+@pytest.fixture
+def scratch_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The system's temporary directory, for this test alone."""
+    root = tmp_path / "scratch"
+    root.mkdir()
+    monkeypatch.setenv("TMPDIR", str(root))
+    monkeypatch.setattr(tempfile, "tempdir", str(root))
+    return root
+
+
+_READS = """
+import os, sys
+from bettermemory.store import Store
+store = Store.open(sys.argv[1], keys_dir=sys.argv[2], read_only=True)
+assert store.log_verify()["status"] == "ok"
+os.kill(os.getpid(), 9)
+"""
+
+
+@pytest.mark.skipif(os.name != "posix", reason="an open file keeps its name there")
+def test_a_command_that_is_ended_leaves_no_copy_of_the_store(
+    tmp_path: Path, scratch_root: Path
+) -> None:
+    store = Store(tmp_path / "s")
+    memory = store.write(content=f"{WORD} is private.", scopes=["x"])
+    keys = resolve_keys_dir()
+    store.close()
+    env = shielded_child_env()
+    env["TMPDIR"] = str(scratch_root)
+    ended = subprocess.run(
+        [sys.executable, "-c", _READS, str(store.path), str(keys)],
+        env=env,
+        capture_output=True,
+    )
+    assert ended.returncode == -9, ended.stderr
+    assert list(scratch_root.iterdir()) == []
+    # And one read here goes on after its copy has lost its name.
+    reader = Store.open(store.path, read_only=True)
+    assert list(scratch_root.iterdir()) == []
+    assert reader.show(memory.id).body.startswith(WORD)
+    assert reader.log_verify()["status"] == "ok"
+    reader.close()
+
+
+def _dead_pid() -> int:
+    ended = subprocess.Popen([sys.executable, "-c", ""])
+    ended.wait()
+    return ended.pid
+
+
+@pytest.mark.parametrize("when", ["forget", "open", "read"])
+def test_what_stopped_commands_left_is_removed(
+    tmp_path: Path, scratch_root: Path, when: str
+) -> None:
+    """A copy of a command that still runs, one an earlier build may still
+    read, and everything that isn't such a copy stay."""
+    store = Store(tmp_path / "s")
+    memory = store.write(content=f"{WORD} is private.", scopes=["x"])
+    dead, alive = _dead_pid(), os.getpid()
+    day_old = time.time() - 90_000
+    left = [
+        f"bettermemory-read-{dead}-abcd_123",
+        f"bettermemory-backup-{dead}-abcd_123",
+        f"bettermemory-dry-run-{dead}-abcd_123",
+        "bettermemory-read-old_1234",
+    ]
+    kept = [
+        f"bettermemory-read-{alive}-abcd_123",
+        "bettermemory-read-new_1234",
+        f"bettermemory-other-{dead}-abcd_123",
+        f"bettermemory-read-{dead}-abcd_123-mine",
+    ]
+    for name in left + kept:
+        (scratch_root / name).mkdir()
+        (scratch_root / name / "memory.sqlite").write_text(WORD)
+    os.utime(scratch_root / "bettermemory-read-old_1234", (day_old, day_old))
+    beside = store.path.parent / ".memory.sqlite.restore-abcd_123.tmp"
+    beside.write_text(WORD)
+
+    if when == "forget":
+        store.forget([memory.id])
+        assert _bytes_with(store.path.parent) == {}
+    else:
+        store.close()
+        Store.open(
+            store.path, allow_rekey=when == "open", read_only=when == "read"
+        ).close()
+    assert sorted(p.name for p in scratch_root.iterdir()) == sorted(kept)
+    assert beside.exists() is (when == "read")
     store.close()

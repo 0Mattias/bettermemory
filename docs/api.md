@@ -269,11 +269,13 @@ In one transaction (`src/bettermemory/store_forget.py`):
 
 After the commit the pages SQLite freed are cleared. Every connection overwrites what it frees, but SQLite can leave a copy of a moved row in the unused part of a page, and earlier builds freed pages without clearing them. So each forget rewrites the file from the rows it holds; then the write-ahead log is copied into the file and cut to nothing. That needs free disk space for about the size of the store, takes a fraction of a second at some thousand memories, and lets others read meanwhile while a save waits. Where another connection or a full disk keeps it from finishing, the reply says so under `pending` and `tombstones prune` prints it, and the next forget, prune or start of bettermemory finishes it.
 
+A read-only command (`doctor`, `stats`, `log verify`, `log export` with no daemon running) reads a copy of the store in the temporary directory. Its name is removed as soon as it is open, except on Windows, and each forget, each start and each such command removes the copies that ended commands left there, or beside the store in a restore that was stopped.
+
 What stays in the store: the id, and the seq, stamp, session, kind and MAC of each row. The log still verifies: a signed `erased` row names each row whose payload was replaced, with the MAC it keeps and the SHA-256 of the payload that stands there now, `log verify` counts them under `erased`, and an anchor taken before still holds. Putting an old payload back, or blanking a row without the key, reads as tampering.
 
 What it does not reach, and what somebody could still recover:
 
-- backup bundles, JSON and `--mirror` exports, saved orphans and 8.x directories made or left from before it. Restoring such a backup brings the memory back. `migrate v8` run again does not: it skips an id the store has forgotten;
+- backup bundles, JSON and `--mirror` exports, saved orphans, 8.x directories made or left from before it, and the store a `backup restore` moved aside (`memory.sqlite.pre-restore-<stamp>`, beside the store). Restoring such a backup brings the memory back. `migrate v8` run again does not: it skips an id the store has forgotten;
 - the client's own transcripts, and the prompts and replies in them;
 - any other memory or episode that says the same thing in its own text;
 - the kept MACs are keyed hashes of the old rows. Somebody with the store file and the key could test an exact guess at an old row against one; the file alone gives nothing;
