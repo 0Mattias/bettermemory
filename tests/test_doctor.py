@@ -15,6 +15,7 @@ from __future__ import annotations
 import http.server
 import json
 import os
+import shlex
 import shutil
 import sqlite3
 import sys
@@ -798,7 +799,9 @@ def test_a_store_under_a_system_directory_warns(
     monkeypatch.setenv("BETTERMEMORY_DIR", "/etc/bettermemory-doctor-probe")
     check = env.checks()["store_location"]
     assert check.status == "warn"
-    assert "system directory" in check.summary
+    # On Windows, where the path names no drive, that is said first.
+    summaries = [finding["summary"] for finding in check.details["findings"]]
+    assert any("system directory" in summary for summary in summaries)
 
 
 # ---------------------------------------------------------------------------
@@ -1915,7 +1918,7 @@ def test_a_project_scope_entry_names_its_config_path(env: Env) -> None:
     check = env.checks()["clients"]
     assert check.status == "fail"
     assert "not on PATH" in check.summary
-    assert f"--config-path {mcp_json}" in (check.remedy or "")
+    assert f"--config-path {shlex.quote(str(mcp_json))}" in (check.remedy or "")
 
 
 def test_an_entry_of_another_install_warns(
