@@ -101,7 +101,12 @@ def _extended(spec: tuple[str | None, str, bool]) -> Any:
         return base.absolute(p)
 
     return types.SimpleNamespace(
-        root=base.root, rule=base.rule, convicting=base.convicting, absolute=absolute
+        root=base.root,
+        rule=base.rule,
+        convicting=base.convicting,
+        absolute=absolute,
+        # A record written at the root: its folder has no native twin yet.
+        placed=lambda cited: cited,
     )
 
 

@@ -95,6 +95,7 @@ from ._shared import (
 # this module (a public name `__all__` omits, or a private name another
 # module or a test reads), which the type checkers would otherwise see as
 # not exported.
+from .sight import note_overtaken
 from .write_gates import GateDeps, Reject
 from .write_gates import (
     _WRITE_GATES as _WRITE_GATES,
@@ -463,6 +464,7 @@ def _refuse_gated_write(
     captured: _CaptureWrite | None,
     *,
     another_value: bool,
+    rearranged: bool,
     compared: Mapping[str, str],
     read_at: _settle.Reading,
 ) -> dict[str, Any]:
@@ -479,7 +481,12 @@ def _refuse_gated_write(
     with deps.store.batch() if repeats else nullcontext():
         _settle.check_repeats_stand(deps.store, read_at, repeats)
         return _recorded_refusal(
-            deps, state, decision, captured, another_value=another_value
+            deps,
+            state,
+            decision,
+            captured,
+            another_value=another_value,
+            rearranged=rearranged,
         )
 
 
@@ -490,6 +497,7 @@ def _recorded_refusal(
     captured: _CaptureWrite | None,
     *,
     another_value: bool,
+    rearranged: bool,
 ) -> dict[str, Any]:
     # Recurrence-as-evidence: a duplicate rejection IS the stored
     # claim re-entering a conversation. Record the corroboration
@@ -498,13 +506,22 @@ def _recorded_refusal(
     # for a capture: the model restating its own context is not an
     # independent recurrence, and the bump would change a record an
     # undo of the batch could not restore. Nor for a match that states
-    # another value: run 18 is no evidence of run 17.
+    # another value: run 18 is no evidence of run 17. Nor for one that holds
+    # the words in another order (`write_matches.rearranges`): the same words
+    # with two values exchanged are the opposite of a confirmation.
     if (
         decision.response.get("status") == "duplicate"
         and captured is None
         and not another_value
+        and not rearranged
     ):
         _corroborate_duplicate(deps, state, decision)
+    if decision.response.get("status") == "duplicate" and captured is None:
+        _outside.say_waiting(
+            deps.store,
+            decision.response,
+            [match["id"] for match in decision.response["matches"]],
+        )
     if captured is not None:
         decision.event_kwargs.setdefault("capture_batch", captured.batch.batch)
         _capture_refusal_hint(decision.response)
@@ -642,7 +659,32 @@ async def memory_write(
         raise ValueError(
             "the store changed under every try of this write; send it again"
         )
+    if reply.get("status") == _review.ACTION_STANDING and deciding.read_at is not None:
+        # The refusal quotes the rules, which is a sight of them.
+        quoted = [str(row["id"]) for row in reply["standing"]]
+        note_overtaken(deps, quoted, deciding.read_at.seq)
     return reply
+
+
+#: The answers that say of a memory that the write is no repeat of it.
+_NO_REPEAT = (_review.LABEL_UPDATE, _review.LABEL_CONFLICT, _review.LABEL_EXTENDS)
+
+
+def _told_apart(review: Any, body: str, near: Mapping[str, str]) -> list[str]:
+    """The memories of `near` (id to body) that the call's own answers say
+    the write changes, contradicts or adds to: the gate reads words, and "the
+    openapi script" is one word from "the buf script". One that says the very
+    same is a repeat whatever the answer. The review checks the answers after
+    the gates, so a malformed one names nothing here; without it none is
+    read."""
+    given = review.get("relation") if isinstance(review, dict) else None
+    if not isinstance(given, dict) or _review.current_tau() is None:
+        return []
+    return [
+        record_id
+        for record_id, text in near.items()
+        if given.get(record_id) in _NO_REPEAT and text.split() != body.split()
+    ]
 
 
 def _decide_write(
@@ -703,6 +745,7 @@ def _decide_write(
     )
     if deciding.caller is not None:
         payload["caller"] = deciding.caller
+    _refuse_unseen_change(deps, payload, review)
     holder: Memory | None = None
     if _lifetimes.key_of(payload["scopes"]) is not None:
         holder = _settle.slot_holder(
@@ -738,7 +781,10 @@ def _decide_write(
             payload["content"],
             hits,
             _payload_caller(deps, payload),
-            replaces=[link["target_id"] for link in payload.get("links") or ()],
+            replaces=[
+                *(link["target_id"] for link in payload.get("links") or ()),
+                *_told_apart(review, payload["content"], compared),
+            ],
             may_replace=payload["category"] != Category.HUNCH,
         )
         # A hunch is refused by no rule, so the gate keeps the rule's hit.
@@ -756,6 +802,7 @@ def _decide_write(
         capture=captured.batch if captured is not None else None,
         holder_id=holder.id if holder is not None else None,
         alike=alike,
+        standing=_standing_score(review),
         matches=Matches(deps.store, lambda: _payload_caller(deps, payload)),
     )
     decision = apply_write_gates(deps, gc)
@@ -766,6 +813,7 @@ def _decide_write(
             decision,
             captured,
             another_value=gc.top_disputed,
+            rearranged=gc.top_rearranged,
             compared=compared,
             read_at=deciding.read_at,
         )
@@ -808,6 +856,14 @@ def _decide_write(
     if captured is not None:
         _capture_refusal_hint(response)
     return response
+
+
+def _standing_score(review: Any) -> float | None:
+    """The standing score `review` carries, before it is checked."""
+    score = review.get("standing") if isinstance(review, dict) else None
+    if isinstance(score, bool) or not isinstance(score, (int, float)):
+        return None
+    return float(score) if 0.0 <= score <= 1.0 else None
 
 
 def _capture_refusal_hint(response: dict[str, Any]) -> None:
@@ -1082,6 +1138,7 @@ def _review_refusal(
         # and skipped for a capture the same way.
         if payload.get("capture") is None:
             _corroborate_duplicate(deps, state, reject)
+            _outside.say_waiting(deps.store, reject.response, decision.restated)
         deps.recorder.record("write", **reject.event_kwargs)
         return reject.response
     return None
@@ -1297,8 +1354,10 @@ class SupersessionOutcome:
     detector)` rows its conflict and disagreement answers filed, and
     `cue_dropped` the cue code's targets whose links the review's
     disagreement dropped (unit D1c). `replaced` is the value the write took
-    the place of in its slot (`write_settle.replaced_value`), and `keyed`
-    says that the write has a slot."""
+    the place of in its slot (`write_settle.replaced_value`), `beside` the
+    first words of each other value of the slot it took out of force
+    (`write_settle.SlotTurn.others`), and `keyed` says that the write has a
+    slot."""
 
     declared: list[str] = field(default_factory=list)
     detected: list[SupersessionMatch] = field(default_factory=list)
@@ -1310,6 +1369,7 @@ class SupersessionOutcome:
     review_filed: list[tuple[str, str, str]] = field(default_factory=list)
     cue_dropped: list[str] = field(default_factory=list)
     replaced: dict[str, Any] | None = None
+    beside: dict[str, str | None] = field(default_factory=dict)
     keyed: bool = False
     outside: bool = False
 
@@ -1320,10 +1380,14 @@ class SupersessionOutcome:
         a detector-set link removed by a later `memory_update(links=[])`
         is judged against."""
         out: dict[str, Any] = {}
-        if self.declared or self.detected or self.reviewed:
-            out["supersedes"] = (
-                self.declared + [m.memory_id for m in self.detected] + self.reviewed
-            )
+        linked = [
+            *self.declared,
+            *(m.memory_id for m in self.detected),
+            *self.reviewed,
+            *self.beside,
+        ]
+        if linked:
+            out["supersedes"] = linked
         if self.detected:
             out["supersedes_detected"] = [m.memory_id for m in self.detected]
         if self.reviewed:
@@ -1346,9 +1410,15 @@ class SupersessionOutcome:
         return out
 
     def response_fields(self) -> dict[str, Any]:
-        rows = [{"id": target, "evidence": "declared"} for target in self.declared]
+        rows: list[dict[str, Any]] = [
+            {"id": target, "evidence": "declared"} for target in self.declared
+        ]
         rows += [_match_row(m) for m in self.detected]
         rows += [{"id": target, "evidence": "review"} for target in self.reviewed]
+        rows += [
+            {"id": target, "evidence": "key", "summary": words}
+            for target, words in self.beside.items()
+        ]
         out: dict[str, Any] = {}
         if rows:
             out["supersedes"] = rows
@@ -1451,6 +1521,40 @@ def _validate_declared_supersedes(deps: ToolHandlers, ids: Any) -> list[dict[str
             }
         )
     return links
+
+
+def _refuse_unseen_change(
+    deps: ToolHandlers, payload: dict[str, Any], review: Any
+) -> None:
+    """Refuse a write that replaces a memory another session changed since
+    this one last saw it: named in `supersedes`, or answered ``update`` in
+    ``review.relation``. The writer judged the text it had read, and the
+    other session's newer one would go out of force with neither told. A
+    memory_show is the sight the call needs to go through."""
+    from .update import _changed_elsewhere
+
+    replaced = [str(link["target_id"]) for link in payload.get("links") or ()]
+    relation = review.get("relation") if isinstance(review, dict) else None
+    if isinstance(relation, dict):
+        replaced += [
+            memory_id
+            for memory_id, answer in relation.items()
+            if isinstance(memory_id, str) and answer == _review.LABEL_UPDATE
+        ]
+    for memory_id in dict.fromkeys(replaced):
+        if not is_valid_ulid(memory_id):
+            continue
+        try:
+            target = deps.store.load_one(memory_id)
+        except (MemoryNotFoundError, TombstonedError):
+            continue
+        if _changed_elsewhere(deps, target):
+            raise ValueError(
+                f"nothing was written: another session changed {memory_id}, "
+                "which this call replaces, since this session last saw it. Read "
+                "it with memory_show, and send the call again if it is still "
+                "replaced."
+            )
 
 
 def _persist(
@@ -1557,24 +1661,19 @@ def _persist(
     ]
     turn = _settle.slot_turn(deps.store, payload["scopes"], caller, holder)
     anew = captured is not None or turn.anew
-    if not turn.beside:
-        superseded = held if anew else []
-        named = {*declared_ids, *reviewed}
-        reviewed += [
-            i for i in dict.fromkeys([*superseded, *turn.others]) if i not in named
-        ]
+    if not turn.beside and anew:
+        reviewed += [i for i in held if i not in {*declared_ids, *reviewed}]
+    beside = [i for i in turn.others if i not in {*linked, *reviewed}]
     # A record the write replaces is not also disputed by it.
     disagreements = [
-        m
-        for m in disagreements
-        if m.memory_id not in linked and m.memory_id not in reviewed
+        m for m in disagreements if m.memory_id not in {*linked, *reviewed, *beside}
     ]
     extended = [
         target
         for target in (decision.extends if decision is not None else ())
         if target not in linked
     ]
-    taken = {*linked, *reviewed, *extended}
+    taken = {*linked, *reviewed, *extended, *beside}
     partly = [m for m in partly if m.memory_id not in taken]
     suggested = [
         target
@@ -1621,6 +1720,17 @@ def _persist(
             for m in partly
         ]
     )
+    # The newest of the slot's other values, as many as there is room for: a
+    # merge of projects or an older store can leave more, and the next writes
+    # take the rest.
+    room = MAX_LINKS - len(links)
+    if holder is not None and not anew:
+        room -= len(holder.links)
+    beside = beside[: max(0, min(room, _settle.MAX_BESIDE))]
+    links += [
+        {"type": "supersedes", "target_id": target, "note": _settle.BESIDE_NOTE}
+        for target in beside
+    ]
 
     if len(links) > MAX_LINKS:
         raise ValueError(
@@ -1634,6 +1744,7 @@ def _persist(
         if holder is not None and captured is None and not turn.beside
         else None
     )
+    told = _settle.first_words(deps.store, beside)
 
     def put() -> Memory:
         # The record, its home and HEAD as a witness of its project commit
@@ -1642,11 +1753,14 @@ def _persist(
             _settle.check_not_overtaken(deps.store, read_at)
         if holder is not None and not anew:
             changed = payload["content"].strip() != holder.body.strip()
+            _settle.give_back(deps.store, holder, beside)
             taken = deps.store.update(
                 _rewritten(holder, payload, links),
                 standing=standing_answer,
                 said_anew=changed,
             )
+            if changed:
+                ConflictQueue(deps.store).drop_pending(holder.id)
             # The slot's value is this write's, read against the rules in
             # `_settled_write`: whatever held the old one out of force
             # (`standing.out_of_force`) says nothing of it.
@@ -1706,6 +1820,7 @@ def _persist(
         review_filed=review_filed,
         cue_dropped=cue_dropped,
         replaced=replaced,
+        beside=told,
         keyed=_lifetimes.key_of(payload["scopes"]) is not None,
         outside=outside,
     )
@@ -1936,6 +2051,7 @@ def _commit_write(
     foreign = _settle.foreign_ids([h.id for h in commit.related], caller)
     commit = replace(commit, related=[h for h in commit.related if h.id not in foreign])
     warnings: list[str] = []
+    labeled = False
     try:
         with deps.store.batch():
             memory, supersession = _persist(
@@ -1989,7 +2105,7 @@ def _commit_write(
             # The outside-input label (`outside_input`): this session called
             # an outside tool, so the record waits for the owner before it is
             # delivered unasked.
-            _outside.label_committed(
+            labeled = _outside.label_committed(
                 deps,
                 memory.id,
                 memory.body,
@@ -2038,6 +2154,12 @@ def _commit_write(
         response["hint"] = " ".join(
             filter(None, [response.get("hint"), _KEPT_APART_HINT.format(id=memory.id)])
         )
+    if (
+        (labeled or holder is not None)
+        and captured is None
+        and category_enum != Category.HUNCH
+    ):
+        _outside.say_waiting(deps.store, response, [memory.id])
     return response
 
 

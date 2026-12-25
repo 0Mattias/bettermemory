@@ -39,6 +39,15 @@ false positives low:
   high-stopword sentence isn't distinctive enough to attribute on
   substring match alone.
 
+A body that holds no such sentence is matched whole (`_short_candidates`):
+most one-line facts ("The deploy branch is release-2.") are shorter, and a
+text in Japanese or Chinese, written without spaces, is one token. The whole
+of it, or a sentence of a text without spaces, has to stand in the reply on
+word borders, or pass the containment tier, whose floor of four distinct
+words holds for it as well. A match renews the memory's lifetime
+(`lifetimes`), so without this one a reply that quoted it to the letter each
+day did not keep it from lapsing.
+
 One match per memory: the first matching sentence wins. The event log
 records the matched sentence as the `claim_excerpt`, capped at 500
 characters to match the `memory_record_use` contract.
@@ -189,6 +198,19 @@ _STOPWORD_RATIO_MAX = 0.80
 # corpus rarely contain prose abbreviations of that shape.
 _SENTENCE_SPLIT_RE = re.compile(r"(?:[.!?]\s+|\n+)")
 
+# A body with no candidate sentence counts whole from this width on, a
+# character of a script written without spaces as two: "Use Node 22" is
+# eleven wide. Below it a match says nothing.
+_MIN_SHORT_WIDTH = 10
+
+# The first code point of the scripts written without spaces (CJK radicals
+# on, through kana and the ideographs). A character from here on borders on
+# any other: such a text has no word borders to look for.
+_UNSPACED_FROM = 0x2E80
+
+# The marks that end a sentence in those scripts, with no space after them.
+_UNSPACED_ENDS = "\u3002\uff01\uff1f"
+
 # Strip trailing punctuation tokens for the stopword ratio check, so
 # "config." reads as "config" before lookup.
 _PUNCT_STRIP_RE = re.compile(r"^[^\w]+|[^\w]+$")
@@ -216,12 +238,7 @@ def _candidate_sentences(body: str) -> list[str]:
         tokens = sentence.split()
         if len(tokens) < _MIN_TOKEN_COUNT:
             continue
-        stopword_count = 0
-        for token in tokens:
-            cleaned = _PUNCT_STRIP_RE.sub("", token).lower()
-            if cleaned in _STOPWORDS:
-                stopword_count += 1
-        if stopword_count / len(tokens) >= _STOPWORD_RATIO_MAX:
+        if _stopword_ratio(tokens) >= _STOPWORD_RATIO_MAX:
             continue
         # Strip terminal punctuation so a sentence ending in `.` still
         # matches against a reply that quoted the same content followed
@@ -232,6 +249,59 @@ def _candidate_sentences(body: str) -> list[str]:
             continue
         out.append(cleaned[:_MAX_EXCERPT_CHARS])
     return out
+
+
+def _width(text: str) -> int:
+    return sum(2 if ord(c) >= _UNSPACED_FROM else 1 for c in text)
+
+
+def _short_candidates(body: str) -> list[str]:
+    """What stands for a `body` that `_candidate_sentences` finds nothing
+    in: the body itself without its closing marks, then, where it is written
+    without spaces, each of its sentences. Each is at least
+    `_MIN_SHORT_WIDTH` wide and under ``_STOPWORD_RATIO_MAX`` stopwords."""
+    whole = body.strip().rstrip(".!?" + _UNSPACED_ENDS).strip()
+    pieces = [whole]
+    if any(ord(c) >= _UNSPACED_FROM for c in whole):
+        lines = whole
+        for mark in _UNSPACED_ENDS:
+            lines = lines.replace(mark, "\n")
+        parts = [part.strip() for part in lines.split("\n")]
+        pieces += [part for part in parts if part != whole]
+    return [
+        piece[:_MAX_EXCERPT_CHARS]
+        for piece in pieces
+        if _width(piece) >= _MIN_SHORT_WIDTH
+        and _stopword_ratio(piece.split()) < _STOPWORD_RATIO_MAX
+    ]
+
+
+def _stopword_ratio(tokens: list[str]) -> float:
+    """The share of the non-empty `tokens` that are stopwords."""
+    found = [_PUNCT_STRIP_RE.sub("", token).lower() in _STOPWORDS for token in tokens]
+    return sum(found) / len(found)
+
+
+def _stands_in(needle: str, haystack: str) -> bool:
+    """Whether the normalized `needle` stands in `haystack` on word
+    borders: "node 2" does not stand in "node 22"."""
+    at = haystack.find(needle)
+    while at >= 0:
+        end = at + len(needle)
+        if not (
+            (at > 0 and _joined(haystack[at - 1], needle[0]))
+            or (end < len(haystack) and _joined(needle[-1], haystack[end]))
+        ):
+            return True
+        at = haystack.find(needle, at + 1)
+    return False
+
+
+def _joined(left: str, right: str) -> bool:
+    """Whether two neighbouring characters belong to one word."""
+    return all(
+        ord(c) < _UNSPACED_FROM and (c.isalnum() or c == "_") for c in (left, right)
+    )
 
 
 def _normalize(text: str) -> str:
@@ -299,8 +369,10 @@ def attribute_uses(
     for memory_id, body in memories.items():
         if not body:
             continue
-        for sentence in _candidate_sentences(body):
-            if _sentence_matches(sentence, haystack, reply_tokens):
+        sentences = _candidate_sentences(body)
+        matches = _sentence_matches if sentences else _short_matches
+        for sentence in sentences or _short_candidates(body):
+            if matches(sentence, haystack, reply_tokens):
                 out.append(
                     AttributionMatch(memory_id=memory_id, claim_excerpt=sentence)
                 )
@@ -332,6 +404,20 @@ def _sentence_matches(
     # Tier 1: verbatim substring.
     if needle in haystack:
         return True
+    return _contained(sentence, reply_tokens)
+
+
+def _short_matches(sentence: str, haystack: str, reply_tokens: frozenset[str]) -> bool:
+    """`_sentence_matches` for one of `_short_candidates`, whose verbatim
+    tier looks for word borders."""
+    needle = _normalize(sentence)
+    if not needle:
+        return False
+    return _stands_in(needle, haystack) or _contained(sentence, reply_tokens)
+
+
+def _contained(sentence: str, reply_tokens: frozenset[str]) -> bool:
+    """The containment tier of `_sentence_matches`."""
     # Tier 2: distinctive-token containment. The matched-token floor doubles
     # as the precision guard and the divide-by-zero guard — a candidate with
     # fewer than `_MIN_CONTAINMENT_TOKENS` content tokens can never clear it.

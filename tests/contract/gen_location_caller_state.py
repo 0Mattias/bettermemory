@@ -195,7 +195,7 @@ def _machine(ops: Any) -> dict[str, Any]:
                     raise OSError("unrecorded")
 
             model = types.SimpleNamespace(record_machine=record)
-            store = types.SimpleNamespace(path=op[1])
+            store = types.SimpleNamespace(path=op[1], _version_readback=False)
             ident = types.SimpleNamespace(id=op[2])
             try:
                 L._recorded(store, model, ident)  # type: ignore[arg-type]

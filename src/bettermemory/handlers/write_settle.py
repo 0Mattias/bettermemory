@@ -47,12 +47,20 @@ from .. import supersession as _supersession
 from ..admission import EVERY_RECORD
 from ..in_force import changed_since, in_force
 from ..log import is_erased
-from ..models import Category, Memory, SimilarHit, generate_ulid, snippet_for
+from ..models import (
+    Category,
+    LinkType,
+    Memory,
+    SimilarHit,
+    generate_ulid,
+    snippet_for,
+)
 from ..opposition import denies_several, opposing_clause
 from ..scope_match import detect_scope_mismatch, project_scopes_and_roots
 from ..search import raw_content_tokens
 from ..search_dedup import find_similar_in
 from ..store import STORE_BUSY, retryable_code
+from ..store_returned import replaced_by
 from ..supersession import SupersessionReport
 from ..time_utils import isoformat_utc
 from . import slots as _slots
@@ -75,6 +83,8 @@ if TYPE_CHECKING:
     from .write_gates import GateDeps
 
 __all__ = [
+    "BESIDE_NOTE",
+    "MAX_BESIDE",
     "NO_DISAGREEMENT",
     "QUESTIONS_HINT",
     "STILL_SAYS_HINT",
@@ -93,6 +103,7 @@ __all__ = [
     "cue_report",
     "decided",
     "elsewhere_hint",
+    "first_words",
     "foreign_ids",
     "in_sight",
     "log_end",
@@ -123,8 +134,9 @@ STANDING_CONFLICT_HINT = (
     "with review.said, the user's words as they typed them, and "
     'review.relation={"<that rule\'s id>": "update"}, and it takes that '
     "rule's place. For a rule about something else, answer "
-    '"unrelated" there, and it stays. Otherwise rewrite the body to comply '
-    "with it."
+    '"unrelated" there, and it stays. If the code differs from a rule that '
+    'still stands, say both, answer "extends", and tell the user. Otherwise '
+    "rewrite the body to comply with it."
 )
 
 #: What a refusal adds for a rule the write replaces because the call says
@@ -466,8 +478,11 @@ def slot_holder(
     takes: the one of the caller's project that carries the write's ``key:``
     scope and names the same projects (`slots.place`). Of several, one that
     waits for the user (`outside_input`) where this session read outside
-    content too, else one that does not wait, then the last updated. None
-    with no key, where the
+    content too, else one that does not wait, then one written in this
+    checkout, then the last updated: two projects merged for a while hold one
+    each, and a write into the other's could not be undone with the merge. So
+    the one this checkout has is taken where the other's write replaced it, too
+    (`_set_aside`). None with no key, where the
     caller's project could not be read, and for a hunch, which replaces
     nothing. A hunch that carries the key holds nothing either, nor does a
     memory another one replaced: a value written into that would be history
@@ -475,15 +490,71 @@ def slot_holder(
     if category == Category.HUNCH:
         return None
     held = _holders(store, scopes, caller, caller.resolution.project, origin)
+    own = _set_aside(store, scopes, caller, held)
+    if own is not None:
+        return own
     if len(held) < 2:
         return next(iter(held), None)
     waiting = store.outside_withheld([memory.id for memory in held])
     outside = read_outside(store)
+    homes = caller.model.homes([memory.id for memory in held])
+    here = {
+        i for i, home in homes.items() if home.checkout == caller.resolution.checkout
+    }
     return max(
         held,
-        key=lambda m: ((m.id in waiting) == outside, m.updated, m.id),
+        key=lambda m: ((m.id in waiting) == outside, m.id in here, m.updated, m.id),
         default=None,
     )
+
+
+def _set_aside(
+    store: Store, scopes: Sequence[str], caller: Caller, held: Sequence[Memory]
+) -> Memory | None:
+    """The value of this checkout that a write from another one took out of
+    the slot (`BESIDE_NOTE`), when `held`, what is in force there, was all
+    written elsewhere. The write takes it back (`give_back`): under the id of
+    the other checkout's value it would stay there when the merge is undone,
+    and this checkout would open with the value from before. None for a rule,
+    or beside one, and where a value waits for the user."""
+    here = caller.resolution.checkout
+    by = {memory.id for memory in held}
+    if not held or here is None or read_outside(store):
+        return None
+    aside = {
+        link.target_id
+        for memory in held
+        for link in memory.links
+        if link.type == LinkType.SUPERSEDES and link.note == BESIDE_NOTE
+    }
+    homes = caller.model.homes([*by, *aside])
+    mine = [i for i in aside if i in homes and homes[i].checkout == here]
+    if not mine or any(i in homes and homes[i].checkout == here for i in by):
+        return None
+    if _standing.guarded_anywhere(store, [*by, *mine]) or store.outside_withheld(
+        [*by, *mine]
+    ):
+        return None
+    scope = f"{_lifetimes.KEY_SCOPE}{_lifetimes.key_of(scopes)}"
+    found = [
+        memory
+        for memory in store.get_many(mine)
+        if scope in memory.scopes and by.issuperset(replaced_by(store, memory.id))
+    ]
+    return max(found, key=lambda m: (m.updated, m.id), default=None)
+
+
+def give_back(store: Store, holder: Memory, by: Iterable[str]) -> None:
+    """Drop the links with which the values `by` took `holder` out of its
+    slot, before a write into it replaces them."""
+    for memory in store.get_many(list(by)):
+        kept = [
+            link
+            for link in memory.links
+            if (link.type, link.target_id) != (LinkType.SUPERSEDES, holder.id)
+        ]
+        if len(kept) < len(memory.links):
+            store.put_memory(memory.model_copy(update={"links": kept}))
 
 
 def read_outside(store: Store) -> bool:
@@ -542,9 +613,17 @@ class SlotTurn:
     anew: bool = False
     #: The holder stays in force beside it.
     beside: bool = False
-    #: What else holds the slot, which a clean write replaces: a value that
-    #: waited, and one an older store or a removal left.
+    #: What else holds the slot, the last updated first, which a clean write
+    #: replaces: a value that waited, and one a merge of two projects, a
+    #: second device, an older store or a removal left.
     others: tuple[str, ...] = ()
+
+
+#: The most other values of its slot one write takes out of force.
+MAX_BESIDE = 16
+
+#: The note of the link that does it.
+BESIDE_NOTE = "set at write time: another value of the same key"
 
 
 def slot_turn(
@@ -564,6 +643,7 @@ def slot_turn(
     if caller is not None:
         project = caller.resolution.project
         held = _holders(store, scopes, caller, project, holder.origin)
+        held.sort(key=lambda m: (m.updated, m.id), reverse=True)
         others = [memory.id for memory in held if memory.id != holder.id]
         rules = _standing.guarded_anywhere(store, others) if others else ()
         others = [i for i in others if i not in rules]
@@ -631,14 +711,27 @@ def replaced_value(store: Store, holder: Memory, body: str) -> dict[str, Any] | 
     """What the reply says of the value that `body` takes the place of: the
     call that writes a slot was shown nothing of it, so one that meant
     another thing under the same key learns here what it overwrote. None for
-    the same words. A value no session is shown (`_unshown`) is not quoted."""
+    the same words."""
     if body.strip() == holder.body.strip():
         return None
-    shown = holder.id not in _unshown(store, [holder])
     return {
-        "text": snippet_for(holder.body, max_chars=_REPLACED_CHARS) if shown else None,
+        "text": first_words(store, [holder.id])[holder.id],
         "updated": isoformat_utc(holder.updated),
     }
+
+
+def first_words(store: Store, ids: Sequence[str]) -> dict[str, str | None]:
+    """The first words of each active memory of `ids`, in that order, None
+    for one no session is shown (`_unshown`)."""
+    memories = store.get_many(ids) if ids else []
+    unshown = _unshown(store, memories)
+    words = {
+        memory.id: None
+        if memory.id in unshown
+        else snippet_for(memory.body, max_chars=_REPLACED_CHARS)
+        for memory in memories
+    }
+    return {i: words[i] for i in ids if i in words}
 
 
 # ---------------------------------------------------------------------------
@@ -937,12 +1030,14 @@ class Alike:
     cue code replaces them with it, a newer memory changed a value of theirs,
     or they are held out of force; `disputed`, the ones that state another value
     or deny it; and `rules`, the rules in force among those; `takes_key`, the
-    ones that a ``key:`` scope would make the slot's holder."""
+    ones that a ``key:`` scope would make the slot's holder; `hunches`, the
+    ones that are a guess and not yet a claim."""
 
     apart: AbstractSet[str] = frozenset()
     disputed: AbstractSet[str] = frozenset()
     rules: AbstractSet[str] = frozenset()
     takes_key: AbstractSet[str] = frozenset()
+    hunches: AbstractSet[str] = frozenset()
 
 
 def read_alike(
@@ -1006,6 +1101,7 @@ def read_alike(
         disputed=frozenset(disputed),
         rules=frozenset(rules),
         takes_key=frozenset(takes_key),
+        hunches=frozenset(m.id for m in memories if m.category == Category.HUNCH),
     )
 
 

@@ -14,7 +14,7 @@ a tool call, on two hook moments.
   selection.
 - The prompt recall (`prompt_recall`), on UserPromptSubmit: the owner's
   words as the one definition reads them (`owner_prompt.owner_text`: the
-  app's envelope blocks removed, cut at 2,000 characters, nothing for a
+  app's envelope blocks removed, cut to 2,000 characters, nothing for a
   prompt the harness composed), probed through the audit's own probe
   (`_probe_message`: the production ranker, top three, over the
   pool the mode admits: the hooks' prefilter under ``"project"``, the
@@ -108,8 +108,10 @@ from .control_tokens import defang_control_tokens
 from .events import (
     HARNESS_SESSION_FIELD,
     Recorder,
+    TooLate,
     wrote_text,
     hook_body,
+    in_time,
     redact_query,
 )
 from .lifetimes import lapsed_ids
@@ -141,6 +143,7 @@ from .recall_brief import (
     _session_went_on,
     _subagent_marker_near,
     _subagent_transcript,
+    keyless_notice as keyless_notice,
     orphan_notice as orphan_notice,
 )
 from .recall_prompt import (
@@ -280,15 +283,18 @@ SNIPPET_CHARS = 100
 # dozen characters of matched text tells the model nothing.
 _MIN_SNIPPET_CHARS = 12
 
-#: The words the prompt hook keeps per checkout, for a join to rest on.
+#: The words the prompt hook keeps per checkout and session, for a join and
+#: a change to a rule to rest on, and how many of these it keeps in all.
 WORDS_PER_CHECKOUT = 20
 WORDS_CHECKOUTS = 500
 
 
 class WordsSeen:
-    """The user's own words, as the prompt hook saw them, per store and
-    checkout: the last `WORDS_PER_CHECKOUT` prompts of each, in this
-    process only, never written anywhere. A join of two projects rests on
+    """The user's own words, as the prompt hook saw them, per store,
+    checkout and session: the last `WORDS_PER_CHECKOUT` prompts of each, in
+    this process only, never written anywhere. Per session, so that a busy
+    window does not push another one's words out before its agent quotes
+    them. A join of two projects rests on
     them (design 8.8, `handlers.questions`): the agent quotes the user,
     and the quote must be in a prompt the hook saw in that checkout or
     another checkout of its repository (`Membership.same_repository`,
@@ -299,10 +305,12 @@ class WordsSeen:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._words: OrderedDict[tuple[str, str], deque[str]] = OrderedDict()
+        self._words: OrderedDict[tuple[str, str, str], deque[str]] = OrderedDict()
 
-    def remember(self, store_path: object, checkout: str, words: str) -> None:
-        key = (str(store_path), checkout)
+    def remember(
+        self, store_path: object, checkout: str, words: str, session: str = ""
+    ) -> None:
+        key = (str(store_path), checkout, session)
         with self._lock:
             held = self._words.get(key)
             if held is None:
@@ -316,7 +324,7 @@ class WordsSeen:
 
     def seen(self, store_path: object, checkout: str) -> bool:
         with self._lock:
-            return (str(store_path), checkout) in self._words
+            return any(key[:2] == (str(store_path), checkout) for key in self._words)
 
     def holds(self, store_path: object, checkout: str, quote: str) -> bool:
         """Whether `quote` is in a prompt the hook saw in `checkout`:
@@ -332,7 +340,12 @@ class WordsSeen:
         if len(wanted) < MIN_QUOTE_CHARS:
             return False
         with self._lock:
-            held = list(self._words.get((str(store_path), checkout), ()))
+            held = [
+                text
+                for key, texts in self._words.items()
+                if key[:2] == (str(store_path), checkout)
+                for text in texts
+            ]
         return any(
             _bounded(wanted, _fold(text))
             or (
@@ -650,7 +663,8 @@ def session_brief(
     was created fresh after a daemon saved the one it lost
     (`orphan_notice`): it is a data-loss alarm, so it shows with
     `session_brief` off, outside a project and on an empty store as
-    well, given a session id.
+    well, given a session id. So does the line of a store that is open
+    without its key and saves nothing (`keyless_notice`).
 
     The caller's membership is resolved first (`location.resolve_hook`
     over what the hook `posted`, or `resolution` when the caller already
@@ -666,6 +680,7 @@ def session_brief(
     empty = HookResult.empty("session_brief")
     if not session_id:
         return empty
+    in_time("session-start")
     cfg = config or load_config(None)
     if store is None:
         store = _open_store(cfg)
@@ -723,6 +738,8 @@ def session_brief(
         _record_segment_opened(
             store, cfg, key, origin, cwd, opened_by, view.segment, compaction
         )
+    if agent is None:
+        state.note_opened(key, now=now)
     return _lead_brief(result, lines, store, caller_resolution)
 
 
@@ -838,13 +855,14 @@ def _lead_brief(
     store: Store,
     resolution: Resolution | None,
 ) -> HookResult:
-    """Take the brief's result; return it led by its lines and the orphan notice."""
+    """Take the brief's result; return it led by its lines and the store's notices."""
     lead = "\n".join(lines)
     if lead:
         stdout = f"{lead}\n{result.stdout}" if result.stdout else lead
         result = replace(result, stdout=stdout, chars=len(stdout))
-    notice = orphan_notice(store)
-    if notice:
+    for notice in (keyless_notice(store), orphan_notice(store)):
+        if not notice:
+            continue
         stdout = f"{notice}\n{result.stdout}" if result.stdout else notice
         result = replace(result, stdout=stdout, chars=len(stdout))
     if resolution is not None and resolution.remint_token:
@@ -1042,7 +1060,13 @@ def _note_brief_suppressed(
     resolution: Resolution | None,
     selection: BriefSelection,
 ) -> None:
-    """Take an empty selection; record `recall_suppressed` when it withheld records."""
+    """Take an empty selection; record `recall_suppressed` when it withheld records.
+
+    Not on a store open for reading only (no key here, or its versions):
+    the row would be refused, and the hook would show nothing at all,
+    `keyless_notice` included."""
+    if not store.has_key or store.conn.execute("PRAGMA query_only").fetchone()[0]:
+        return
     if selection.suppressed and resolution is not None:
         store.record_membership(
             "recall_suppressed",
@@ -1082,10 +1106,15 @@ def _print_brief(
     # with the session's held state, which is read back from the log.
     layout = brief_layout(
         selection,
-        disputed=disputed_marks(store.pending_conflict_pairs()),
+        disputed=disputed_marks(store.open_conflict_pairs()),
         shown=() if again else shown,
     )
     fits = set(layout.ids())
+    try:
+        in_time("session-start")
+    except TooLate:
+        state.forget(key)
+        raise
     # The cooldown decides atomically: a concurrent prompt of the same
     # session may have shown some of these ids since `_open_brief_segment`
     # read the segment's view, and what the claim keeps is noted as shown
@@ -1154,7 +1183,7 @@ def clean_prompt(prompt: str) -> str:
     """The prompt as the probe reads it (`owner_prompt.probe_text`): every
     complete app envelope block removed (reminder blocks the app composes
     ahead of the typed text, a paste the owner handed over, an artifact
-    view), then cut at `PROMPT_CUT_CHARS`.
+    view), then cut to `PROMPT_CUT_CHARS`.
 
     The recall review hashes a transcript row through this same function
     to find the prompt a delivery answered, so a prompt without an
@@ -1387,6 +1416,20 @@ def _wrote_text(event: Mapping[str, Any]) -> bool:
     return wrote_text(event)
 
 
+def _set_part(event: Mapping[str, Any], part: str) -> bool:
+    """Whether `event` set `part` of a record: its ``scopes`` or its
+    ``links``, or, with none named, its text. A write that rewrote a memory set all."""
+    if not part or event.get("kind") == "write":
+        return _wrote_text(event)
+    fields = event.get("fields")
+    return (
+        event.get("kind") == "update"
+        and event.get("status", "committed") == "committed"
+        and isinstance(fields, list)
+        and part in fields
+    )
+
+
 def _is_own(
     event: Mapping[str, Any], session: str, harness_session: str | None
 ) -> bool:
@@ -1404,12 +1447,14 @@ def written_by_another(
     *,
     session: str,
     harness_session: str | None = None,
+    part: str = "",
 ) -> bool:
-    """Whether any of `events` set `memory_id`'s text in another session:
-    without one `changed_since_seen` is False, whatever else the log holds."""
+    """Whether any of `events` set `part` of `memory_id` (`_set_part`) in
+    another session: without one `changed_since_seen` is False, whatever else
+    the log holds."""
     return any(
         event.get("id") == memory_id
-        and _wrote_text(event)
+        and _set_part(event, part)
         and not _is_own(event, session, harness_session)
         for event in events
     )
@@ -1426,6 +1471,7 @@ def changed_since_seen(
     session: str,
     harness_session: str | None = None,
     hit_is_whole: bool = False,
+    part: str = "",
 ) -> bool:
     """Whether another session changed `memory_id`'s text after this one
     last saw it, from the log in its order: what an edit made of the whole
@@ -1439,7 +1485,8 @@ def changed_since_seen(
     snippet: the whole text when that is short, which the caller says with
     `hit_is_whole` (of the text as it stands, the only one a hit after the
     last change can have shown), else a part that need not hold what was
-    changed. Such a hit, a pointer a hook showed and any other update of
+    changed. A write refused for a rule quotes the rule and counts as such
+    a hit: its hint has the call sent again to replace it. Such a hit, a pointer a hook showed and any other update of
     its own say that it knew the memory, not that it read the text as it
     then stood, so a change before one still counts. False for a session
     that never met the memory.
@@ -1447,7 +1494,11 @@ def changed_since_seen(
     A change's row is written in its own transaction and stands where the
     change does. A sight's is written after the text was read, and one that
     another session's change got ahead of is followed by a row that says so,
-    ``overtaken``: what it showed may be the text from before."""
+    ``overtaken``: what it showed may be the text from before.
+
+    With `part` ``scopes`` or ``links`` the same is asked of that list, which
+    an update replaces as it does the text. A `memory_show` and a ``stale``
+    reply give both; no hit gives either."""
     known = changed = False
     for event in events:
         kind = event.get("kind")
@@ -1461,9 +1512,12 @@ def changed_since_seen(
             or event.get("memory_ids")
             or event.get("hit_ids")
         )
-        if kind not in _SEEN_KINDS or memory_id not in named:
+        quoted = event.get("status") == "refused_standing" and memory_id in _str_ids(
+            event.get("standing")
+        )
+        if kind not in _SEEN_KINDS or not (quoted or memory_id in named):
             continue
-        wrote = _wrote_text(event)
+        wrote = _set_part(event, part)
         if not _is_own(event, session, harness_session):
             changed = changed or (known and wrote)
             continue
@@ -1471,15 +1525,67 @@ def changed_since_seen(
             known = changed = True
             continue
         if kind in ("write", "update"):
-            whole = wrote or event.get("status") == "stale"
-        else:
             whole = (
-                kind == "show" or hit_is_whole or event.get("expanded_id") == memory_id
+                wrote
+                or event.get("status") == "stale"
+                or (quoted and hit_is_whole and not part)
+            )
+        else:
+            whole = kind == "show" or (
+                not part and (hit_is_whole or event.get("expanded_id") == memory_id)
             )
         if whole:
             changed = False
         known = True
     return changed
+
+
+def read_before_own_edits(
+    events: Iterable[Mapping[str, Any]],
+    memory_id: str,
+    *,
+    session: str,
+    harness_session: str | None = None,
+    hit_is_whole: bool = False,
+) -> int | None:
+    """The ``seq`` of the row at which this session last read `memory_id`
+    before it edited the text, when nothing gave it the text since; None
+    when it has read the text as it stands, never read it, or did not edit
+    it since. `events` are numbered (`Store.events_known_to`).
+
+    One agent knows what it wrote. Agents that run at once in one
+    conversation share its session, and what one of them wrote is here as
+    much the session's own: only the row they both read from tells that a
+    text may be made without it (`handlers.sight.leaves_out_own_edit`)."""
+    edited = False
+    for event in reversed(list(events)):
+        kind = event.get("kind")
+        if not _is_own(event, session, harness_session):
+            continue
+        returned = _str_ids(event.get("returned"))
+        read = (
+            (kind == "show" and event.get("id") == memory_id)
+            or (kind == "search" and memory_id in returned)
+            or (
+                kind == "update"
+                and event.get("status") == "stale"
+                and event.get("id") == memory_id
+            )
+        )
+        if read and edited:
+            seq = event.get("seq")
+            return seq if isinstance(seq, int) else None
+        if read:
+            # A hit with a part of the text is no sight of the edit.
+            if (
+                kind != "search"
+                or hit_is_whole
+                or event.get("expanded_id") == memory_id
+            ):
+                return None
+        elif event.get("id") == memory_id and _wrote_text(event):
+            edited = True
+    return None
 
 
 @hook_body("prompt")
@@ -1507,7 +1613,7 @@ def prompt_recall(
     resolution, design 3.5, so a record no surface may deliver never takes
     a rank) and ranker over the owner's words as the one
     definition reads them (`owner_prompt.owner_text`: envelope blocks
-    removed, cut at `PROMPT_CUT_CHARS`, the bytes the Stop probes and
+    removed, cut to `PROMPT_CUT_CHARS`, the bytes the Stop probes and
     hashes for the same text), top three. Until rs-v7 the audit's
     content-token floor and acknowledgment gate held back a prompt of
     fewer than two content words or only acknowledgments (``no_signal``);
@@ -1582,6 +1688,10 @@ def prompt_recall(
         resolution=resolution,
     )
     if isinstance(resolved, HookResult):
+        told = resolved.stdout
+        key = (harness or DEFAULT_HARNESS, str(session_id))
+        if told and state is not None and not state.tell_once(key, told):
+            return HookResult.empty("prompt_recall")
         return resolved
     turn, empty = resolved
     state = state if state is not None else RecallState()
@@ -1704,7 +1814,9 @@ def _prompt_turn(
         # what a join of two projects must quote (design 8.8).
         whole = owner_text(prompt, cut=False)
         if whole:
-            WORDS.remember(store.path, caller_resolution.checkout, whole)
+            WORDS.remember(
+                store.path, caller_resolution.checkout, whole, str(session_id)
+            )
     # The admission the switch names (decision B21): the prompt recall's
     # own under "project", the unscoped search's under "everywhere".
     surface = PROMPT_RECALL if mode == "project" else SEARCH_UNSCOPED
@@ -1799,9 +1911,10 @@ def _choose_hits(
     hit_ids = [hit.id for hit in report.top_hits]
     # What is in force (RS-F7 part 3): an admitted hit some admitted
     # record supersedes yields its slot to its head; a head shown in its
-    # own slot, or already in the segment, holds the slot (``superseded``).
+    # own slot, or already in the segment, holds the slot (``superseded``),
+    # and so does one this surface may not show (`_PromptTurn.replacing`).
     forced = in_force(
-        store, [rid for rid in hit_ids if rid in admitted_here], admission
+        store, [rid for rid in hit_ids if rid in admitted_here], turn.replacing
     )
     own = {
         entry.id for entry in forced.values() if not entry.history and not entry.held
@@ -1866,6 +1979,7 @@ def _choose_hits(
                 or head_id in own
                 or head_id in seen
                 or any(taken.id == head_id for _hit, taken, _row, _f in chosen)
+                or not admission.admits_id(head_id)
             ):
                 held = "superseded"
             else:
@@ -1900,7 +2014,7 @@ def _deliver_recall(
     hold: Callable[[str, Sequence[Mapping[str, str]]], HookResult],
 ) -> HookResult:
     """Take the chosen hits; return the block claimed and recorded, or a hold."""
-    marks = disputed_marks(turn.store.pending_conflict_pairs())
+    marks = disputed_marks(turn.store.open_conflict_pairs())
     changed = changed_since(turn.store, [f for *_, f in chosen if f is not None])
     pointers = [
         RecallPointer(
@@ -1921,6 +2035,7 @@ def _deliver_recall(
         return hold(
             "nothing_rendered", [{"id": p.id, "reason": "cap"} for p in pointers]
         )
+    in_time("prompt")
     # The cooldown decides atomically: a concurrent prompt of the same
     # session may have shown some of these ids since `prompt_recall` read
     # the segment's view.

@@ -19,9 +19,10 @@ from typing import Any
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
-from bettermemory import anchor, backup, store_schema
+from bettermemory import anchor, backup, log, store_schema
 from bettermemory.audit_export import export_lines
 from bettermemory.capture import body_hash
+from bettermemory.cli import main as cli_main
 from bettermemory.cli import tombstones
 from bettermemory.config import BehaviorConfig, Config, StorageConfig
 from bettermemory.erasure import erased_payload
@@ -49,6 +50,7 @@ from bettermemory.store import (
 from bettermemory.store_forget import _is_merged
 from bettermemory.store_schema import PairedStoreError
 from bettermemory.store_versions import StoreVersionError
+from bettermemory.time_utils import isoformat_utc
 
 from ._mcp import call_tool
 from .test_daemon import _auth, mcp_session, running_app
@@ -717,6 +719,24 @@ def test_only_a_store_that_forgot_something_keeps_earlier_builds_out(
 # -- pruning ------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    "raw", ["[", "[" * 100_000 + "]" * 100_000], ids=["cut", "deep"]
+)
+@pytest.mark.parametrize("prune", [False, True])
+def test_a_damaged_memory_keeps_no_other_from_being_forgotten(
+    store: Store, memory_dir: Path, raw: str, prune: bool
+) -> None:
+    old, new = _told_everywhere(store)
+    if prune:
+        store.tombstone(old.id, reason=f"{WORD} wrong")
+    _edit(store, "UPDATE memories SET scopes_json = ? WHERE id = ?", raw, new.id)
+    if prune:
+        assert store.prune_tombstones(timedelta(0)) == [old.id]
+    else:
+        assert store.forget([old.id]).rows > 0
+    assert _bytes_with(memory_dir) == {}
+
+
 def test_a_prune_forgets(store: Store, memory_dir: Path) -> None:
     old, _ = _told_everywhere(store)
     store.tombstone(old.id, reason=f"{WORD} wrong")
@@ -797,6 +817,30 @@ async def test_a_restorable_removal_keeps_its_tombstone_until_it_is_forgotten(
     assert _bytes_with(memory_dir) == {}
 
 
+async def test_a_session_under_a_wrong_clock_does_not_hide_what_came_after_it(
+    store: Store, memory_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The clock stood an hour ahead during one session, as before a
+    computer's first time sync. Every later session was told that nothing
+    had changed since, until that hour had passed."""
+    config = Config(storage=StorageConfig(directory=str(memory_dir)))
+    Recorder(store=store, session_id="sess_first").record("search", query="right")
+    ahead = isoformat_utc(utcnow() + timedelta(hours=1))
+    with monkeypatch.context() as wrong:
+        wrong.setattr(log, "_utcnow_iso", lambda: ahead)
+        Recorder(store=store, session_id="sess_ahead").record("search", query="wrong")
+    assert [row["ts"] for row in store.iter_events()][-1] == ahead
+    kept = store.write(content="Deploys go through the vault.", scopes=["x"])
+    async with running_app(config, store) as client:
+        async with mcp_session(
+            client, headers=_auth(**{HEADER_SESSION: "sess_second"})
+        ) as session:
+            said = await session.call_tool(
+                "memory_search", {"query": "", "since_prior_session": True}
+            )
+    assert kept.id in str(said.structured_content)
+
+
 async def test_a_forget_does_not_move_the_prior_sessions_end(
     store: Store, memory_dir: Path
 ) -> None:
@@ -827,3 +871,16 @@ async def test_a_forget_does_not_move_the_prior_sessions_end(
             said = await session.call_tool("memory_remove", {"id": gone.id})
             assert not said.is_error
             assert await new_here(session) == {kept.id}
+
+
+def test_a_prune_of_everything_says_why_it_is_refused(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`--older-than 0` was answered "--older-than is required"."""
+    monkeypatch.setattr(
+        "sys.argv", ["bettermemory", "tombstones", "prune", "--older-than", "0"]
+    )
+    with pytest.raises(SystemExit) as ended:
+        cli_main()
+    assert ended.value.code == 2
+    assert "--older-than 0: 1 day is the least" in capsys.readouterr().err

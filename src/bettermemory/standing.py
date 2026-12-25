@@ -484,6 +484,19 @@ def bring_back_undone(store: Store, removed: Sequence[str]) -> None:
     bring_back(store, [i for i, row in back.items() if row["via"] not in later])
 
 
+def made_rules(store: Store, ids: Sequence[str]) -> set[str]:
+    """The records of `ids` that a call after their write made standing: the
+    answer in place is not the write's own (`SOURCE_REVIEW`)."""
+    wanted = list(ids)
+    marks = ",".join("?" * len(wanted))
+    rows = store._conn.execute(
+        "SELECT record_id, probability FROM standing "
+        f"WHERE source != ? AND record_id IN ({marks})",
+        (SOURCE_REVIEW, *wanted),
+    )
+    return {str(row[0]) for row in rows if is_standing(None, row[1])}
+
+
 def standing_ids(
     store: Store,
     admission: RecordView,

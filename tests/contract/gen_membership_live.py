@@ -11,6 +11,8 @@ the cases; each other row has ``f``:
   class}``.
 - ``view``: `location.view_path` of ``folder``, as `prefetch_declared`
   reads a declared folder. ``o`` is the spelling, or ``{"raised": class}``.
+- ``damaged``: `location._is_damaged` of ``entry``, the ``.git`` (where
+  ``repository``) or the project file of a folder.
 - ``token_read``: `membership_resolve._token_read`, the cases of
   `gen_membership_rung` that patch no eviction.
 
@@ -104,6 +106,37 @@ def _file_cases() -> list[dict[str, Any]]:
     ]
 
 
+def _damaged_cases() -> list[dict[str, Any]]:
+    git, file = "<R>/a/.git", f"<R>/a/{_NAME}"
+    head = f"{git}/HEAD"
+    repositories: list[tuple[str, list[list[str]]]] = [
+        ("shell", [[f"{git}/objects", "dir"]]),
+        ("empty_head", [[head, "file", ""]]),
+        ("head_link", [[head, "link", "refs/heads/gone"]]),
+        ("pointer", [[git, "file", "gitdir: /nowhere\n"]]),
+        ("link", [[git, "link", "nowhere"]]),
+        ("linked_shell", [["<R>/b/objects", "dir"], [git, "link", "../b"]]),
+    ]
+    files: list[tuple[str, list[list[str]]]] = [
+        ("table_out", [[file, "file", '[tool]\nname = "x"\n']]),
+        ("commented", [[file, "file", "# [project]\n"]]),
+        ("emptied", [[file, "file", ""]]),
+        ("marks", [[file, "file", "<<<<<<< HEAD\n" + _GOOD]]),
+        ("wrong_id", [[file, "file", '[project]\nid = "bmp_no"\n']]),
+        ("folder", [[file, "dir"]]),
+    ]
+    return [
+        {
+            "n": f"damaged_{n}",
+            "tree": tree,
+            "entry": git if repository else file,
+            "repository": repository,
+        }
+        for repository, cases in ((True, repositories), (False, files))
+        for n, tree in cases
+    ]
+
+
 def _filed(view: str) -> tuple[Any, list[str]]:
     asked: list[str] = []
 
@@ -191,6 +224,13 @@ def generate() -> dict[str, bytes]:
             _build(root, case["tree"])
             got = enc(_viewed(root, case["folder"]))
             rows.append({"f": "view", **case, "folder": enc(case["folder"]), "o": got})
+        for i, case in enumerate(_damaged_cases()):
+            root = os.path.join(top, f"d{i}")
+            os.makedirs(root)
+            _build(root, case["tree"])
+            entry = case["entry"].replace("<R>", root)
+            got = location._is_damaged(entry, case["repository"])
+            rows.append({"f": "damaged", **case, "o": got})
         reads = [
             r for r in _token_read_cases(os.path.join(top, "t")) if not r.get("evicted")
         ]

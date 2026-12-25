@@ -33,7 +33,11 @@ A verification records the origin checkout's HEAD on the record as
 per distinct anchor and HEAD, memoised, the anchored count read off the
 walk in Python. A record with no anchor, or one whose anchor a rewritten
 history no longer reaches, keeps the older count, the commits authored
-after `last_verified_at` (`basis: "author-date"`). The difference is a
+after `last_verified_at` (`basis: "author-date"`). Beside either count
+`verify_trees.py` compares the cited files in the tree of `verified_head`
+with HEAD's, read from the object files: a file that differs without a
+counted commit is drift, and files that are the same in both are none
+(`basis: "content"`). The difference between the two counts is a
 merge: a branch authored before the stamp and merged after it is inside
 the range and outside the author-date window, so the author-date count
 reads zero on exactly the work that landed. `bench/rot`'s two basis
@@ -77,7 +81,9 @@ memory verify --claim`.
 
   A record of another label than local, imported or synced, one waiting
   after an outside call, a hunch, and one that is history or held out of force
-  (`in_force`) are in none of the three; a lapsed memory (`lifetimes`) and
+  (`in_force`) are in none of the three. A link counts here when it comes from
+  the project or from a memory written outside every project (`rules.RuleView`),
+  which the brief itself shows only as a rule. A lapsed memory (`lifetimes`) and
   one with an open contradiction are not in the last two. The rules and
   the recent memories rank by the probe through the search ranker, and by
   recency when it is empty. The brief takes 6,000 characters at most
@@ -89,10 +95,16 @@ memory verify --claim`.
   least. What is cut is marked. When they do not fit even so, room is kept
   for the rules from outside the project and for the values, a rule whose
   first sentence is over 600 characters comes after the others, and a line
-  counts the rules left out. The recent memories take what is left. No sentence is cut. On UserPromptSubmit the prompt
+  counts the rules left out. The recent memories take what is left. No sentence is cut. A session whose SessionStart hook got no
+  answer in its time (a slow or busy daemon) has no `session_brief` or
+  `segment_opened` row, so its first prompt is answered with that brief
+  (`recall_opening.py`). A hook's time runs from its arrival at the daemon,
+  and a brief or recall that is ready only after it is neither printed nor
+  counted as shown (`events.in_time`). On UserPromptSubmit the prompt
   recall probes the owner's words as the one definition of an owner
   prompt reads them (`owner_prompt.py`: the app's envelope blocks
-  removed, reminders, pastes and artifact views, then 2,000 characters)
+  removed, reminders, pastes and artifact views, then, of a
+  longer text, its first and its last 1,000 characters)
   through the audit's probe without its content-token floor (from
   `rs-v7`: a prompt of one content word or only acknowledgments is
   probed like any other), over the memories whose lifetime has not run
@@ -108,7 +120,8 @@ memory verify --claim`.
   characters dropped, and then trailing pointers go. A disputed record
   carries a `[disputed: cf-…]` mark there, and `(disputed by another
   memory)` in the brief. The mark comes from pending conflict pairs
-  (`recall_admission.disputed_marks`), not from `contradicts` links or
+  (`recall_admission.disputed_marks`) whose two sides are active and neither
+  of which replaced the other, not from `contradicts` links or
   recorded rejections, so a record a search hit asks a check for can
   reach a hook without a mark. A recall pointer to a record that is not
   the user's own statement ends its marks with `[source: inferred]` or
@@ -252,7 +265,8 @@ memory verify --claim`.
   model (`outside_input.py`). Until `bettermemory outside confirm ID`,
   the session brief leaves it out, prompt recall holds it back
   (`outside_input`) and the rule check restates only the rule lines the
-  user typed. Search, show and list read it as any record.
+  user typed. Search, show and list read it as any record. The reply that
+  leaves a memory waiting says so (`say_waiting`).
 - Write gates instead of trust: durability check (rejects transient
   state), credential check (rejects secret-shaped tokens),
   control-token check (rejects chat-template control tokens), duplicate
@@ -949,8 +963,11 @@ and the root commit are no witness.
 The first rung that answers decides (`Membership.resolve`):
 
 0. Nothing readable (the cwd unreadable to the session, a dropped mount,
-   an rc3 client posting a path the daemon cannot see): nothing from any
-   project, line L8 and a `resolution_indeterminate` row. An evicted HEAD
+   an rc3 client posting a path the daemon cannot see, or a folder where
+   this machine's store saw a checkout whose `.git` entry or project file
+   is still there and damaged, `_unreadable_checkout`, inside another
+   repository too): nothing from any project, line L8 and a
+   `resolution_indeterminate` row. An evicted HEAD
    or config at first sight whose fetch outruns the capture's budget: the
    same for that prompt, line L9 and a `resolution_deferred` row; the next
    prompt decides. Outside any repository and any project file: global.
@@ -1042,8 +1059,9 @@ for it.
 
 Every sighting adds its HEAD as a witness, its remotes and its root file.
 A provisional project re-tallies when its evidence signature (HEAD,
-remotes, file, token, shallow) changes and joins by itself when two
-witnesses now agree; the question is answered by evidence, with a
+remotes, file, token, shallow) changes, or when a project its question
+names has learned its HEAD, a remote of its or its project file since
+(`_learned`), and joins by itself when two witnesses now agree; the question is answered by evidence, with a
 `proposal_answered` row naming it.
 
 The provisional project of a checkout with a first-sight question open is a
@@ -1058,7 +1076,20 @@ question too (`_asked_there`), and one answer settles both.
 
 A known checkout whose remotes were all replaced asks (L5) where another
 repository of its project has an address and none of them has the new one,
-whichever address it had before.
+whichever address it had before. The question closes when the checkout
+names a remote of its project again: changed back, or the new address
+brought to the project by another clone's answer.
+
+A repository opened before it was connected (`git init`, a session, then
+the remote and a pull) is a new project at first sight. From the sighting on
+that holds another project's commits and names its remote it is asked about
+once (`_asked_late`, reason `connected_later`), and an answer alone joins
+it, since it has records of its own by then. Until then it is no candidate
+beside others, like a placeholder (`_without_late`).
+
+The question about a root project file (L3) is withdrawn, its answer
+`withdrawn`, by the sighting that finds no file there, one of the checkout's
+own project, or one of a third project, which is then asked about.
 
 **An alias clone and its full-URL clone** (ENG-207). Before 9.0.0rc14 a
 remote spelled with an `insteadOf` alias (`gh:acme/lib`) keyed as
@@ -1180,6 +1211,7 @@ its kind (`first_sight`, `file_contradiction`, `remote_diverged`,
 its candidates, its
 evidence, its reason (the contradiction, or what fell short:
 `one_witness`, `content_only`, `several_projects`, `a3_history_join`;
+`connected_later`, above;
 the migration's `legacy_no_live_checkout`; `unresolved_location`, below)
 and its exact line. Until it is
 answered the checkout's project is provisional, nothing of another
@@ -1189,7 +1221,9 @@ it; so does evidence arriving. The lines (`line_*` in `membership_lines.py`):
 L1 a checkout that may be a known project, L2 a new project, L3 a project
 file naming another project, L4 joined, L5 a remote that diverged, L6 the
 records of a gone folder that may belong here, L7 a sub-project file
-naming a project outside its repository, L8 unreadable, L9 deferred, L10
+naming a project outside its repository, or one copied from another
+folder in it (`_copied_from`, reason `copied_part`; a join answered in one
+checkout holds in all, `_said_one_part`), L8 unreadable, L9 deferred, L10
 an imported project that may be one here.
 
 A command's directory is stored data, never shell text (ENG-234).
@@ -1231,6 +1265,10 @@ The session brief reads its rules through `search_auto_scope` less
 `sub_project` (`rules.RuleView`), so a rule written outside any project
 reaches a session in one, unless its `projects:` scopes name only other
 projects; its other lists keep to its own row.
+
+A search lists a sub-project's memories, and names one under `superseded_by`
+only for a hit of that sub-project: elsewhere in the project the hit is in
+force (`handlers.search._leave_out_exceptions`).
 
 `unknown` and `other_tenant` are admitted nowhere. A record with no home
 row is admitted nowhere. A record written where nothing could be read
@@ -2149,7 +2187,9 @@ only: a capture with the token write off.
   Witness rows carry the full id only.
 - A record with no root: no origin is `global:no_origin`. A remote key
   joins the one project carrying it, live or not: the one live carrier
-  (`remote_no_root`), else the one carrier with no live checkout, decided
+  (`remote_no_root`), else the project the ladder gives the cwd, where the
+  repository there has that remote (`cwd:<rule>`; these are homed before
+  the others), else the one carrier with no live checkout, decided
   in this run or an earlier one (`remote_no_live_checkout`); with several
   carriers nothing is minted and the record goes to the first minted
   (`remote_ambiguous`), the report naming them all. Only a remote no
@@ -2295,7 +2335,7 @@ question's line names the command that answers it, which the agent runs:
 `bettermemory project answer` with `separate` on the agent's own
 judgement (it moves nothing), or with `join` on the user's words, quoted
 in `--said`. The quote is logged with the join and not checked, since the
-prompts the hook saw (`recall.WORDS`, the last twenty per checkout) are
+prompts the hook saw (`recall.WORDS`, each session's last twenty per checkout) are
 in the daemon's memory alone; the daemon checks the words for a change to
 a rule, which comes through a tool. `bettermemory project unjoin` undoes
 a merge. Every declaration (`project answer`, `project join`, `project
@@ -2632,6 +2672,7 @@ what the brief shows (`brief_select.py`) and how it prints
 (`brief_text.py`), the pieces of its selection, the compact signal's
 reads and the orphan notice (`recall_brief.py`), the prompt recall's
 steps that read the log, probe and record its rows (`recall_prompt.py`),
+the opening a session missed (`recall_opening.py`),
 the probe both hooks run with the Stop's settlement
 (`recall_settle.py`) and what a hook endpoint answers
 (`recall_result.py`);
@@ -2742,7 +2783,9 @@ restore reads before it changes anything.
 restore holds for its length, every writing open takes shared in
 `store._connect` and every read-only open takes shared until it closes
 (on Windows the store file held open instead), and the record a restore
-that did not finish leaves, which `backup unlock` removes.
+that did not finish leaves, which `backup unlock` removes;
+`restore_aside.py` is that command, and what such a restore moved aside,
+which it puts back when no store stands in its place.
 `restore_rows.py` is the restore record beside the head and the
 `store_restored` rows its entries still lack, which the restore and the
 owner's open append while no record row stands after the restore, and

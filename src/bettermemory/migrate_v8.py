@@ -68,6 +68,7 @@ from typing import Any, TypeVar
 from pydantic import ValidationError
 
 from . import _frontmatter
+from . import scratch as scratch_dirs
 from ._git import run_git
 from ._paths import norm
 from ._printable import printable
@@ -108,6 +109,7 @@ from .mirror_format import (
     active_filename_for_tombstone,
     is_legacy_tombstone_name,
     memory_filename,
+    store_body,
 )
 from .models import (
     Episode,
@@ -265,7 +267,9 @@ class Inventory:
             return str(path)
 
 
-def _count_json_lines(path: Path) -> int:
+def _count_json_lines(path: Path, *, but: Collection[str] = ()) -> int:
+    """The JSON objects of a file of one a line, less the ones that have a
+    value under a name in `but`."""
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
@@ -279,7 +283,7 @@ def _count_json_lines(path: Path) -> int:
             parsed = json.loads(line)
         except (ValueError, RecursionError):
             continue
-        if isinstance(parsed, dict):
+        if isinstance(parsed, dict) and all(parsed.get(n) is None for n in but):
             count += 1
     return count
 
@@ -345,6 +349,10 @@ def _mirror_targets(path: Path, record: _Record) -> _Record:
         if not isinstance(native, str):
             raise ValueError("native_origin must hold an encoded JSON object")
         added["origin"] = Origin.model_validate(json.loads(native))
+    if not isinstance(record, Episode):
+        body = store_body(record.category, record.body)
+        if body != record.body:
+            added["body"] = body
     if not added:
         return record
     restored = type(record).model_validate({**record.model_dump(), **added})
@@ -491,7 +499,10 @@ def inventory(root: Path | str) -> Inventory:
         )
 
     dropped = {
-        "pending_writes": _count_json_lines(root / PENDING_WRITES_FILENAME),
+        # 8.x keeps a row for each write it saved or let expire.
+        "pending_writes": _count_json_lines(
+            root / PENDING_WRITES_FILENAME, but=("consumed_at", "expired_at")
+        ),
         "proposals": _count_json_lines(root / PROPOSALS_FILENAME),
     }
     lock_files = 0
@@ -1468,7 +1479,7 @@ def refused(memories: Iterable[Memory]) -> set[str]:
 
 @contextlib.contextmanager
 def _throwaway() -> Iterator[Store]:
-    with tempfile.TemporaryDirectory(prefix="bettermemory-dry-run-") as scratch:
+    with tempfile.TemporaryDirectory(prefix=scratch_dirs.prefix("dry-run")) as scratch:
         with Store.create(
             Path(scratch) / STORE_FILENAME, keys_dir=Path(scratch) / "keys"
         ) as trial:

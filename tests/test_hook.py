@@ -949,7 +949,7 @@ def test_pending_retrievals_treats_naive_ts_as_utc(
             used_session_ids={"sess_server"},
             lookback_seconds=600,
         )
-        assert pending == {"mem_naive"}, (
+        assert set(pending) == {"mem_naive"}, (
             "a naive event ts 60s old must be treated as UTC and stay "
             "inside the lookback window; got it dropped (local-time parse "
             "regression)"
@@ -987,7 +987,7 @@ def test_pending_retrievals_includes_list_event_ids(
             used_session_ids={"sess_server"},
             lookback_seconds=600,
         )
-        assert pending == {"mem_listed"}, f"{kind} event ids should be pending"
+        assert set(pending) == {"mem_listed"}, f"{kind} event ids should be pending"
 
     # And a `use` event for the same id still dedups it back out, just
     # like the search path.
@@ -1009,7 +1009,7 @@ def test_pending_retrievals_includes_list_event_ids(
         used_session_ids={"sess_server"},
         lookback_seconds=600,
     )
-    assert pending == set(), "a recorded use must dedup a listed id out"
+    assert not pending, "a recorded use must dedup a listed id out"
 
 
 def test_hook_attributes_use_when_listed_body_appears_in_reply(

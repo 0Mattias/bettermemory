@@ -443,69 +443,19 @@
     "candidates": [
      [
       "01MAE8H28TBRDYTZT91WYXMA36",
-      "c015a5c0e3efdcb3"
-     ],
-     [
-      "01MAE8H28P8Y9N9RQSNP2TTREE",
-      "c00651ad27550c6d"
+      "c0065657bfd034c8"
      ],
      [
       "01MAE8H2878BP3Q3RHEY71PWH3",
-      "c000de3dbb66f4cc"
-     ],
-     [
-      "01MAE8H2845WDYXZC8E0YKMQGX",
-      "beb6ed6e7e6ae4e0"
-     ],
-     [
-      "01MAE8H28EQ8VVN65N1MQXGCV5",
-      "beb6ed6e7e6ae4e0"
-     ],
-     [
-      "01MAE8H28YS5F43QCEGFQKFRVD",
-      "beb6ed6e7e6ae4e0"
-     ],
-     [
-      "01MAE8H28D1QBXKN94MK7PKKEV",
-      "beb437f133b40a86"
-     ],
-     [
-      "01MAE8H28Q7ZZQ3N1NRQ9T0K8P",
-      "beb3842711e51e05"
-     ],
-     [
-      "01MAE8H28A0E7AZ6ACKTCM52W3",
-      "beb23f9c2bcd2e2d"
-     ],
-     [
-      "01MAE8H28V4Z4DQ3RG8SH84YE6",
-      "beb23f9c2bcd2e2d"
-     ],
-     [
-      "01MAE8H28GGW77JNZPCYT79PW3",
-      "beadbc7c437616db"
-     ],
-     [
-      "01MAE8H288CTHMEWT7T3NJD2RW",
-      "beab8c9762f8aa8c"
+      "c000de3cfc2ddf05"
      ]
     ],
-    "match_query": "\"what\" OR \"is\" OR \"the\" OR \"polici\"",
+    "match_query": "\"polici\"",
     "options": {},
     "query": "what is the policy",
     "ranked_rows": [
      18,
-     15,
-     5,
-     4,
-     10,
-     21,
-     9,
-     16,
-     7,
-     19,
-     11,
-     6
+     5
     ]
    },
    {
@@ -584,7 +534,7 @@
       "c00456606566bb90"
      ]
     ],
-    "match_query": "\"nothing\" OR \"match\" OR \"this\" OR \"queri\" OR \"xyzzi\"",
+    "match_query": "\"nothing\" OR \"match\" OR \"queri\" OR \"xyzzi\"",
     "options": {},
     "query": "nothing matches this query xyzzy",
     "ranked_rows": [

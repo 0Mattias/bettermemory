@@ -77,6 +77,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from . import _caches, checkout_token, githead, gitdir_pin, gitobjects, project_file
+from ._paths import inside
 from ._paths import norm as normalize_path
 from ._location_probe import (
     INDETERMINATE,
@@ -1540,6 +1541,10 @@ def _recorded(store: Store, model: Membership, identity: MachineIdentity) -> Non
         if key in _RECORDED:
             return
     model.record_machine(identity)
+    if store._version_readback:
+        # Rolled back with the read it is part of: the next one in this
+        # process finds no machine recorded.
+        return
     with _MACHINE_LOCK:
         _RECORDED.add(key)
 
@@ -1841,11 +1846,92 @@ def _caller(
             cap, machine=identity.id, session=session, history=_history_of(cap)
         )
         git_dir, bare = loc.git_dir, loc.kind == BARE
+    if cap is not None and (broken := _unreadable_checkout(model, cap)) is not None:
+        loc = to_location(
+            _indeterminate(cap.cwd, broken, cap.cwd_key),
+            machine=identity.id,
+            session=session,
+        )
     with _location_lock(loc):
         res = _resolved(model, loc, config, stand)
     if wrote and where is not None:
         forget(where)
     return Caller(loc, _with_file_errors(res, errors), model)
+
+
+def _unreadable_checkout(model: Membership, cap: Capture) -> str | None:
+    """Why `cap`, read as a folder outside any repository, or outside the
+    project its file names, is no such folder: the cwd or a folder above it
+    is where this machine's store last saw a checkout, and what named it
+    there is there still and gives nothing. A linked worktree's ``.git``
+    file names the place its main folder was moved from, HEAD is empty
+    after a power cut, or merge marks stand in a folder project's file. Git
+    walks past the first two, and a save there would count for every
+    project, or, where the checkout stands inside another repository, for
+    that one's. None where no checkout was seen, or its ``.git`` or project
+    file is gone or no longer one (`_is_damaged`): then the folder is what it
+    looks like."""
+    root = normalize_path(cap.root) if cap.root else None
+    # In a repository only the folders below its root: git walked past those.
+    if cap.state != OUTSIDE and (
+        cap.state != REPO or root is None or not inside(cap.cwd, root)
+    ):
+        return None
+    folder = cap.cwd
+    while normalize_path(folder) != root:
+        for name in (".git", _PROJECT_FILE):
+            entry, repository = os.path.join(folder, name), name == ".git"
+            if (
+                os.path.lexists(entry)
+                and _seen_as(model, folder, repository)
+                and _is_damaged(entry, repository)
+            ):
+                what = "repository" if repository else "project file"
+                return f"{what} unreadable: {entry}"
+        parent = os.path.dirname(folder)
+        if parent == folder:
+            break
+        folder = parent
+    return None
+
+
+def _is_damaged(entry: str, repository: bool) -> bool:
+    """Whether `entry`, the ``.git`` or the project file of a known checkout
+    that names nothing, is one that cannot be read, not one that says there is
+    no checkout here. A ``.git`` directory with no HEAD is a shell that a file
+    syncer left or that something else made, no repository. A project file
+    that reads well, is not empty and has no ``[project]`` table is one whose
+    table the user took out. Merge marks, a wrong id and an empty file are
+    damage."""
+    if repository:
+        head = os.path.join(entry, "HEAD")
+        return not os.path.isdir(entry) or os.path.lexists(head)
+    path = Path(entry)
+    found = project_file.parse(path)
+    if (
+        not isinstance(found, project_file.ProjectFileError)
+        or found.reason != "no_project_table"
+    ):
+        return True
+    try:
+        return path.stat().st_size == 0
+    except OSError:
+        return True
+
+
+def _seen_as(model: Membership, folder: str, repository: bool) -> bool:
+    """Whether `folder` is where this machine last saw a checkout, a
+    repository's, or else a folder project's. One seen elsewhere since was
+    moved there: what a file syncer leaves in the old place is no checkout."""
+    from .membership import UNRESOLVED
+
+    rows = model._store.membership_rows(
+        "checkout_views",
+        where={"machine": model.machine, "path": (path := normalize_path(folder))},
+    )
+    known = [model.checkout(str(row["checkout"])) for row in rows]
+    kinds = {k.kind for k in known if k.views_on(model.machine)[-1].path == path}
+    return bool(kinds - {FOLDER, UNRESOLVED}) if repository else FOLDER in kinds
 
 
 def _earlier_tree(model: Membership, cap: Capture) -> bool:

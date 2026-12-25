@@ -29,6 +29,7 @@ through it when it runs, so a patch here reaches it.
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import sys
@@ -46,6 +47,12 @@ if TYPE_CHECKING:
 
 from . import managed as _managed
 from ._fsutil import atomic_write_bytes
+from ._paths import (
+    KEPT_THERE,
+    PathRefusedError,
+    names_a_variable,
+    refuse_a_variable,
+)
 
 
 CONFIG_FILENAME = "config.toml"
@@ -539,6 +546,7 @@ class Config:
         """Apply the resolution rule and return an absolute directory path."""
         env_override = os.environ.get(ENV_DIR_OVERRIDE)
         if env_override:
+            refuse_a_variable(ENV_DIR_OVERRIDE, env_override)
             resolved = Path(env_override).expanduser().resolve()
             _warn_on_system_dir(ENV_DIR_OVERRIDE, resolved)
             return resolved
@@ -930,6 +938,29 @@ def _coerce_optional_str(
     if value is None or isinstance(value, str):
         return value
     raise ValueError(_malformed_config_msg(label, value, config_path, "a string path"))
+
+
+def _coerce_store_directory(
+    value: object, *, label: str, config_path: ConfigSource | None
+) -> str | None:
+    """`_coerce_optional_str` for ``[storage] directory``, which also
+    refuses a path that begins with a variable (`_paths.names_a_variable`):
+    ``~`` is expanded here and ``$HOME`` is not, so ``"$HOME/memories"``
+    made a store, and lost sight of every other, in each folder a session
+    ran in. Refused rather than expanded: expanding it would move everyone
+    who has it to one more store without a word."""
+    directory = _coerce_optional_str(value, label=label, config_path=config_path)
+    if directory is not None and names_a_variable(directory):
+        raise PathRefusedError(
+            _malformed_config_msg(
+                label,
+                value,
+                config_path,
+                "a whole path, or one that begins with ~ (nothing expands a "
+                f"variable here; {KEPT_THERE})",
+            )
+        )
+    return directory
 
 
 def _coerce_switch(
@@ -1359,6 +1390,14 @@ def read_config_file(path: Path) -> dict[str, Any]:
         raise ValueError(f"malformed config in {path}: {exc}") from exc
 
 
+def _dangling_link_msg(path: Path) -> str:
+    return (
+        f"config {path} is a symlink to a file that does not exist; bettermemory "
+        "will not start on the defaults in place of the settings it holds. "
+        "Restore its target, or remove the link."
+    )
+
+
 def load_config(path: Path | None = None, *, create: bool = True) -> Config:
     """Load config from `path`, creating it with defaults if missing, and
     pin every key the organisation-managed file sets, when the machine has
@@ -1376,8 +1415,17 @@ def load_config(path: Path | None = None, *, create: bool = True) -> Config:
     sets no key), and the managed file is still applied over them. The
     read-only commands use it (`bettermemory config`), so a machine with a
     managed file and no config.toml reports the pins in force rather than
-    the bare defaults."""
+    the bare defaults.
+
+    A symlink whose target is gone is not a missing file: the user keeps
+    the file elsewhere (a dotfiles folder on a volume not mounted yet, or
+    with another branch checked out). The first-run write would replace the
+    link itself, and the defaults would open another store than the user's,
+    so it fails the load, as a dangling managed file does
+    (`managed.read_managed`)."""
     config_path = path or default_config_path()
+    if config_path.is_symlink() and not config_path.exists():
+        raise PathRefusedError(_dangling_link_msg(config_path))
     if not create:
         # Missing means FileNotFoundError and nothing else. `Path.exists`
         # answers False on 3.14 for a file in a directory this account
@@ -1390,7 +1438,10 @@ def load_config(path: Path | None = None, *, create: bool = True) -> Config:
         except FileNotFoundError:
             data = {}
         return _overlay_managed(data, config_path)
-    config_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        config_path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        return _defaults_unwritten(config_path, exc)
     if not config_path.exists():
         # Atomic + durable write via `_fsutil.atomic_write_bytes`: a plain
         # `config_path.write_text(...)` here would leave a truncated TOML
@@ -1398,7 +1449,10 @@ def load_config(path: Path | None = None, *, create: bool = True) -> Config:
         # see a malformed config and crash at `tomllib.load`. The helper
         # writes to a tmp sibling, fsyncs, atomic-renames into place, and
         # fsyncs the parent directory.
-        atomic_write_bytes(config_path, DEFAULT_CONFIG.encode("utf-8"))
+        try:
+            atomic_write_bytes(config_path, DEFAULT_CONFIG.encode("utf-8"))
+        except OSError as exc:
+            return _defaults_unwritten(config_path, exc)
         # First-run notice on stderr so consumers see what happened.
         print(
             f"[bettermemory] created default config at {config_path}",
@@ -1406,6 +1460,17 @@ def load_config(path: Path | None = None, *, create: bool = True) -> Config:
         )
 
     return _overlay_managed(read_config_file(config_path), config_path)
+
+
+def _defaults_unwritten(config_path: Path, exc: OSError) -> Config:
+    """The config where the first-run file cannot be written because the
+    folder is not this account's to write, or is on a read-only disk (a
+    container's home): what ``create=False`` reads, since the file would
+    have set nothing. A file that is there and cannot be reached still
+    fails that read. Any other error is raised."""
+    if not isinstance(exc, PermissionError) and exc.errno != errno.EROFS:
+        raise exc
+    return load_config(config_path, create=False)
 
 
 def _overlay_managed(data: dict[str, Any], config_path: Path) -> Config:

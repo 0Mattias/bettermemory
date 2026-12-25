@@ -18,6 +18,7 @@ import errno
 import os
 import shutil
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +33,7 @@ from bettermemory.claims import (
     governed_claim_paths,
     claim_level_drift,
     claim_paths,
+    claims_gone_false,
     load_claims,
     parse_claim,
     parse_claims,
@@ -971,3 +973,62 @@ def test_every_could_not_read_reason_carries_the_marker(tmp_path: Path) -> None:
         assert claim_reason_is_indeterminate(reason), reason
     finally:
         unreadable.chmod(0o644)
+
+
+# ---------------------------------------------------------------------------
+# claims_gone_false: the claims of a record no verify has stamped, asked again
+# ---------------------------------------------------------------------------
+
+
+def test_only_a_name_the_tree_contradicts_has_gone_false(tmp_path: Path) -> None:
+    (tmp_path / "a.py").write_text("N = 2\ndef f(): ...\n")
+    (tmp_path / "broken.py").write_text("N = (\n")
+    stored = [
+        "a.py::N=1",
+        "a.py::f",
+        "a.py::g",
+        "gone.py::N=1",
+        "gone.py",
+        "broken.py::N=1",
+        "!a.py",
+    ]
+    assert claims_gone_false([("m", stored, tmp_path)]) == {
+        "m": [
+            "a.py::N=1: `N` in 'a.py' is currently `2`, not `1`",
+            "a.py::g: `g` is not a top-level def/class in 'a.py'",
+        ]
+    }
+
+
+def test_one_call_reads_a_bounded_amount_of_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "a.py").write_text("N = 2\n")
+    monkeypatch.setattr("bettermemory.claims._GONE_FALSE_BYTES", 10)
+    asked = [(name, ["a.py::N=1"], tmp_path) for name in ("one", "two")]
+    assert list(claims_gone_false(asked)) == ["one"]
+
+
+def test_a_file_is_parsed_again_only_when_it_changed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every search asks for the claims of its hits, and a parse holds the
+    whole daemon."""
+    module = tmp_path / "a.py"
+    module.write_text("N = 2\n")
+    long_ago = time.time_ns() - 3_600_000_000_000
+    os.utime(module, ns=(long_ago, long_ago))
+    monkeypatch.setattr("bettermemory.claims._SETTLED_NS", 0)
+    read: list[str] = []
+
+    def reading(claim: Claim, root: Path) -> str | None:
+        read.append(claim.render())
+        return check_claim(claim, root)
+
+    monkeypatch.setattr("bettermemory.claims.check_claim", reading)
+    asked = [("m", ["a.py::N=2"], tmp_path)]
+    for _ in range(3):
+        assert claims_gone_false(asked) == {}
+    assert read == ["a.py::N=2"]
+    module.write_text("N = 3\n")
+    assert list(claims_gone_false(asked)) == ["m"]

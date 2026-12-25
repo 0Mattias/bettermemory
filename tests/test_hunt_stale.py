@@ -18,12 +18,14 @@ import pytest
 from bettermemory.config import Config, StorageConfig, TelemetryConfig
 from bettermemory.events import Recorder
 from bettermemory.handlers import _guard
+from bettermemory.handlers.sight import leaves_out_own_edit
 from bettermemory.identity import ENV_HARNESS_SESSION
 from bettermemory.server import build_server
 from bettermemory.session import SessionState
 from bettermemory.store import Store
 
 from ._mcp import call_tool
+from ._review_rows import set_tau
 
 READ = "Customers can return items within 30 days."
 THEIRS = f"{READ} Porto items go back to Ghent."
@@ -247,3 +249,196 @@ async def test_a_removal_of_what_was_seen_goes_through(
     await _call(theirs, "memory_update", id=ids[2], content="Parcels leave at six.")
     for id, server in zip(ids, (ours, ours, third), strict=True):
         assert (await _call(server, "memory_remove", id=id))["removed"] == id
+
+
+# -- lists, stamps and answers made from an old read ------------------------
+
+
+async def test_a_list_made_from_an_old_read_does_not_undo_another(
+    store: Store, opened: Open
+) -> None:
+    ours, theirs = opened("ours"), opened("theirs")
+    ids = [
+        (await _call(theirs, "memory_write", content=text, scopes=["shop"]))["id"]
+        for text in (
+            "The label printer is at 10.0.0.5.",
+            "Shipping labels are A6 size.",
+            "The warehouse has a new Zebra device.",
+        )
+    ]
+    old, size, new = ids
+    replaces = {"type": "supersedes", "target_id": old}
+    extends = {"type": "extends", "target_id": size}
+    await _call(ours, "memory_show", id=new)
+    await _call(theirs, "memory_update", id=new, links=[replaces])
+    await _call(theirs, "memory_update", id=new, scopes=["shop", "warehouse"])
+
+    reply = await _call(ours, "memory_update", id=new, links=[extends])
+    assert reply["status"] == "stale"
+    assert reply["links"] == [replaces]
+    assert reply["scopes"] == ["shop", "warehouse"]
+    # The reply gave both lists, so either can now be sent.
+    both = [replaces, extends]
+    for change in ({"links": both}, {"scopes": ["shop", "hardware"]}):
+        assert (await _call(ours, "memory_update", id=new, **change))["status"] == (
+            "committed"
+        )
+    kept = store.load_one(new)
+    assert [link.target_id for link in kept.links] == [old, size]
+    assert kept.scopes == ["shop", "hardware"]
+    # Theirs is the old read now. A list with all there is takes nothing.
+    more = ["shop", "hardware", "warehouse"]
+    for scopes, status in ((["shop"], "stale"), (more, "committed")):
+        reply = await _call(theirs, "memory_update", id=new, scopes=scopes)
+        assert reply["status"] == status
+
+
+async def test_a_list_that_drops_only_what_was_seen_goes_through(opened: Open) -> None:
+    ours, theirs = opened("ours"), opened("theirs")
+    written = await _call(
+        theirs, "memory_write", content=READ, scopes=["shop", "returns"]
+    )
+    id = written["id"]
+    await _call(ours, "memory_show", id=id)
+    await _call(theirs, "memory_update", id=id, content=THEIRS)
+    reply = await _call(ours, "memory_update", id=id, scopes=["shop"])
+    assert reply["status"] == "committed"
+
+
+@pytest.mark.parametrize(
+    "judges", [{"verified": True}, {"standing": 0.1}, {"category": "ambient"}]
+)
+async def test_a_text_never_seen_is_not_judged(
+    store: Store, opened: Open, judges: dict[str, Any]
+) -> None:
+    ours, theirs = opened("ours"), opened("theirs")
+    id = (await _call(theirs, "memory_write", content=READ, scopes=["shop"]))["id"]
+    await _call(ours, "memory_show", id=id)
+    await _call(theirs, "memory_update", id=id, content=THEIRS)
+    before = store.load_one(id)
+
+    reply = await _call(ours, "memory_update", id=id, **judges)
+    assert (reply["status"], reply["body"]) == ("stale", f"{THEIRS}\n")
+    assert "send the same call again" in reply["hint"]
+    assert store.load_one(id) == before
+
+    again = await _call(ours, "memory_update", id=id, **judges)
+    assert "stale" not in str(again.get("status"))
+
+
+# -- two agents of one conversation -----------------------------------------
+
+SPOOL = "The print service keeps its spool in the folder spool."
+NOON = f"{SPOOL} It restarts at noon."
+OWNER = f"{SPOOL} Its owner is Ana."
+
+
+@pytest.mark.parametrize("telemetry", [True, False])
+async def test_an_edit_made_beside_one_of_the_same_conversation_is_told_once(
+    store: Store, opened: Open, telemetry: bool
+) -> None:
+    """Subagents share the session: both read, then each adds its sentence."""
+    session = opened("one", telemetry=telemetry)
+    id = (await _call(session, "memory_write", content=SPOOL, scopes=["shop"]))["id"]
+    for _agent in range(2):
+        await _call(session, "memory_show", id=id)
+    assert (await _call(session, "memory_update", id=id, content=NOON))["status"] == (
+        "committed"
+    )
+    reply = await _call(session, "memory_update", id=id, content=OWNER)
+    assert (reply["status"], reply["body"]) == ("stale", f"{NOON}\n")
+    assert "another agent in it" in reply["hint"]
+    assert store.load_one(id).body == f"{NOON}\n"
+    # One agent that means it sends the same again.
+    reply = await _call(session, "memory_update", id=id, content=OWNER)
+    assert reply["status"] == "committed"
+
+
+async def test_one_agent_edits_its_own_text_without_being_asked(opened: Open) -> None:
+    session = opened("one")
+    id = (await _call(session, "memory_write", content=SPOOL, scopes=["shop"]))["id"]
+    await _call(session, "memory_show", id=id)
+    for text in (
+        NOON,
+        f"{NOON} Its owner is Ana.",
+        f"{SPOOL} It restarts at midnight. Its owner is Ana.",
+        f"{SPOOL} It restarts at midnight.",
+        "The print service restarts at midnight; its spool is the folder spool.",
+        "Print jobs go straight to the device in the hall.",
+    ):
+        reply = await _call(session, "memory_update", id=id, content=text)
+        assert reply["status"] == "committed", text
+
+
+@pytest.mark.parametrize(
+    ("read", "stored", "content", "expected"),
+    [
+        (SPOOL, NOON, OWNER, True),
+        # A list, whatever its marks.
+        ("Steps:\n- build", "Steps:\n- build\n- test", "Steps:\n* build\n* tag", True),
+        # The new sentence names the subject again, as most do.
+        (SPOOL, f"{SPOOL} The print service restarts at noon.", OWNER, True),
+        # The change says one statement in other words and adds another, or
+        # goes on in the sentence that was there.
+        ("Port 1.", "Port 2. Disk c is full.", "Port 1 on host a.", True),
+        (
+            SPOOL,
+            "The print service keeps its spool in the folder spool until noon.",
+            "The print service keeps its spool in the folder spool on the NAS.",
+            True,
+        ),
+        # Its own statement rewritten, taken back, or kept beside another.
+        (SPOOL, NOON, f"{SPOOL} It restarts at one, no longer at noon.", False),
+        (SPOOL, NOON, SPOOL, False),
+        (SPOOL, NOON, f"{NOON} Its owner is Ana.", False),
+        # The change put one statement in another's place, and the text holds
+        # the old one beside something new, or neither.
+        ("Port 1. Host a.", "Port 2. Host a.", "Port 1. Host b.", True),
+        ("Port 1. Host a.", "Port 2. Host a.", "Port 3. Host a.", False),
+        ("Port 1. Host a.", "Port 2. Host a.", "Port 2, once 1. Host a.", False),
+        # It took one out.
+        ("Port 1. Host a.", "Port 1.", "Port 1. Host a. Disk c.", True),
+        ("Port 1. Host a.", "Port 1.", "Port 1. Disk c.", False),
+    ],
+)
+def test_what_reads_as_made_without_the_conversations_own_edit(
+    read: str, stored: str, content: str, expected: bool
+) -> None:
+    assert leaves_out_own_edit(read, stored, content) is expected
+
+
+async def test_a_rule_a_refusal_quotes_was_read(
+    store: Store, opened: Open, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The refusal says to send the call again with the user's words. Another
+    session had changed the rule since this one searched for it, and the call
+    sent as told was refused once more, for a text it had just been given."""
+    set_tau(monkeypatch)
+    words = "commit messages in English from now on please"
+    ours, theirs = opened("ours"), opened("theirs")
+    rule = "Always write commit messages in {} for the shop."
+    call: dict[str, Any] = {"scopes": ["git"]}
+    scores = {"unsafe": 0.0, "secret": 0.0, "standing": 0.95}
+    id = (
+        await _call(
+            theirs, "memory_write", content=rule.format("German"), review=scores, **call
+        )
+    )["id"]
+    await _call(ours, "memory_search", query="commit messages")
+    changed = await _call(
+        theirs,
+        "memory_update",
+        id=id,
+        content=rule.format("French"),
+        standing=0.95,
+        said="French",
+    )
+    assert changed["status"] == "committed"
+
+    call["content"] = rule.format("English")
+    refused = await _call(ours, "memory_write", review=scores, **call)
+    assert refused["status"] == "refused_standing"
+    assert refused["standing"][0]["text"] == rule.format("French")
+    told = {**scores, "said": words, "relation": {id: "update"}}
+    reply = await _call(ours, "memory_write", review=told, **call)
+    assert reply["status"] == "committed", reply

@@ -15,7 +15,9 @@ refuse it, or not the reason the refusal gave:
   (`Sight`);
 - a memory that says the same of another number, date or version. "Run 17"
   and "run 18" are two facts, and neither confirms the other
-  (`states_another_value`).
+  (`states_another_value`). One that holds its words in another order, or
+  a number more or less, may be either, so its writer is asked
+  (`rearranges`).
 
 `memory_write` hands the gates a `Matches`, and refuses no write for a
 review answer that only a replaced memory is restated; `memory_update` and
@@ -30,6 +32,7 @@ from collections.abc import Callable, Iterable, Sequence
 from collections.abc import Set as AbstractSet
 from typing import TYPE_CHECKING, Any
 
+from .. import search_lexicon as _lexicon
 from .. import supersession as _supersession
 from ..admission import Admission
 from ..in_force import in_force
@@ -47,10 +50,12 @@ if TYPE_CHECKING:
 
 __all__ = [
     "ANOTHER_VALUE_HINT",
+    "REARRANGED_HINT",
     "Matches",
     "Sight",
     "in_force_among",
     "replaces_memory",
+    "rearranges",
     "states_another_value",
     "still_replaced",
 ]
@@ -62,6 +67,17 @@ ANOTHER_VALUE_HINT = (
     "another value, so this was not counted as a repeat of it. If this write "
     "is the newer one, use memory_update on that id. If both hold, re-send "
     "this same call with force=True."
+)
+
+#: The refusal of a write that holds a stored memory's words in another
+#: order, or with a number more or less.
+REARRANGED_HINT = (
+    "Not written. The first memory under `matches` holds the same words in "
+    "another order, or one number more or less, so this was not counted as a "
+    "repeat of it. Compare the two. If they say the same, there is nothing "
+    "left to do. If this write is right and that memory is not, use "
+    "memory_update on that id. If both hold, re-send this same call with "
+    "force=True."
 )
 
 #: What a `previously_removed` refusal adds when an active memory had
@@ -240,6 +256,63 @@ def replaces_memory(body: str, memory: Memory) -> bool:
     saying so (a conflict with a cue): it is no repeat of it in either case."""
     report = _supersession.detect_supersession(body, [memory])
     return bool(report.supersedes) or any(m.cue for m in report.conflicts)
+
+
+#: The words that part two clauses, and the marks one ends in.
+_JOINERS = frozenset({"and", "but", "or", "while"})
+_CLAUSE_MARKS = ",;.!?"
+
+
+def rearranges(body: str, memory: Memory) -> bool:
+    """Whether `body`, which reads like `memory`, holds the same words in
+    another order, or differs from it only by a number beside one they share.
+
+    Overlap counts words and not places, so "staging uses 5432 and
+    production uses 5433" is the same to it with the two ports exchanged,
+    and "Node 18 and Node 20" is nearly the same without the 18. Whether
+    such a text repeats the memory or corrects it is for its writer to say.
+    The same clauses in another order are a repeat."""
+    texts = [
+        _one_spelling(text)
+        for text in (body, _supersession._strip_provenance(memory.body))
+    ]
+    new, old = (_content_words(text) for text in texts)
+    if new == old:
+        return False
+    if sorted(new) == sorted(old):
+        clauses = [_clauses(text) for text in texts]
+        return clauses[0] != clauses[1]
+    # Only beside a number both hold: "Node 20" of "Node 18 and Node 20" may
+    # be a correction, where a statement repeated without its one date is a
+    # repeat.
+    numbers = [
+        {w for w in words if _supersession._ASCII_DIGIT_RE.search(w)}
+        for words in (new, old)
+    ]
+    differ = set(new) ^ set(old)
+    return bool(
+        differ and numbers[0] & numbers[1] and differ <= numbers[0] | numbers[1]
+    )
+
+
+def _clauses(text: str) -> list[list[str]]:
+    """The content words of each clause of `text`, in no order of clauses."""
+    clauses: list[list[str]] = []
+    for line in text.splitlines():
+        clauses.append([])
+        for word in line.split():
+            if word.lower() in _JOINERS:
+                clauses.append([])
+                continue
+            clauses[-1].append(word)
+            if word[-1] in _CLAUSE_MARKS:
+                clauses.append([])
+    read = (_content_words(" ".join(words)) for words in clauses)
+    return sorted(words for words in read if words)
+
+
+def _content_words(text: str) -> list[str]:
+    return _lexicon._strip_stopwords(_lexicon.tokenize(text))
 
 
 class Matches:

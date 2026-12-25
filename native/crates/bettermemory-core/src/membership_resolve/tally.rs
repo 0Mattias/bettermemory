@@ -14,7 +14,9 @@ use crate::membership::ladder::{boundary_files, main_root};
 use crate::membership::{column, shared_heal::token_error, str_of, vocab::*, Query, Result2};
 use crate::membership_records::{
     identity::WALK_LIMIT,
-    records::{Checkout, HistoryReader, Specific, PRIMARY, UNRESOLVED},
+    records::{
+        Checkout, HistoryReader, Specific, CONNECTED_LATER, FIRST_SIGHT, OPEN, PRIMARY, UNRESOLVED,
+    },
 };
 use crate::membership_rows::{root_file, Tally};
 use crate::printable::quoted;
@@ -250,6 +252,7 @@ pub fn tally_with_reads<M: TallyModel>(
         reads,
     )?;
     without_placeholders(model, loc, &mut candidates)?;
+    without_late(model, &mut candidates)?;
     if let Some(pid) = bound.as_ref().filter(|pid| {
         candidates
             .get_borrowed(*pid)
@@ -321,6 +324,43 @@ fn without_placeholders<M: TallyModel>(
             .collect();
         let same = codes.contains(&cps(T)) || strength(model, loc, &pid, &codes)? >= 2;
         if !codes.contains(&cps(B)) && (strong || !same) {
+            candidates.remove(&pid);
+        }
+    }
+    Ok(())
+}
+
+/// A project still asked whether it is another one is no candidate beside
+/// others, but where its own checkout stood at this path (B) or is copied
+/// here (T).
+fn without_late<M: TallyModel>(
+    model: &mut M,
+    candidates: &mut Candidates,
+) -> Result2<(), M::Error> {
+    if candidates.keys().count() < 2 {
+        return Ok(());
+    }
+    let query = Query {
+        where_: Some(vec![
+            (cps("state"), PyValue::str(OPEN)),
+            (cps("kind"), PyValue::str(FIRST_SIGHT)),
+        ]),
+        ..Query::default()
+    };
+    let mut late = BTreeSet::new();
+    for row in model.rows("proposals", &query)? {
+        if *column(&row, "reason")? == PyValue::str(CONNECTED_LATER) {
+            let k = model.checkout(&row_id(&row, "checkout")?)?;
+            late.insert(model.canon(&k.project)?);
+        }
+    }
+    let projects: Vec<_> = candidates.keys().cloned().collect();
+    if projects.iter().all(|p| late.contains(p.as_ref())) {
+        return Ok(());
+    }
+    for pid in projects.into_iter().filter(|p| late.contains(p.as_ref())) {
+        let codes = candidates.get(&pid).expect("a candidate");
+        if !codes.contains(B) && !codes.contains(T) {
             candidates.remove(&pid);
         }
     }

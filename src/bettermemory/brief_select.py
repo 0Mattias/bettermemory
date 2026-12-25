@@ -87,7 +87,12 @@ def _live(
     """`memories` less the ones of another label than local, imported or
     synced, the ones written after an outside call and not yet confirmed, and the
     ones out of force under `view`; None when the store verifies no
-    label."""
+    label.
+
+    `view` is the rules' for every list. The brief shows no fact written
+    outside any project, but one that replaced a record of this project
+    still replaces it: `memory move ID --project global` moves the new
+    value out of the project, not back to the old one."""
     found = _delivered(store, memories)
     if not found:
         return found
@@ -158,11 +163,16 @@ def _projects_named(memory: Memory) -> frozenset[str]:
 
 
 def _values(
-    store: Store, admission: Admission, rules: Collection[str], now: datetime
+    store: Store,
+    admission: Admission,
+    view: RecordView,
+    rules: Collection[str],
+    now: datetime,
 ) -> list[Memory] | None:
     """The current values, newest first: of the records the brief is
     admitted to that hold a ``key:`` slot and are no rule, the newest of
-    each slot, the caller's own project before any other. None when the store verifies no label."""
+    each slot, the caller's own project before any other. What `view` admits decides which
+    are replaced (`_live`). None when the store verifies no label."""
     ids = store.ids_scoped(_lifetimes.KEY_SCOPE)
     admission.prime(ids)
     held = _live(
@@ -174,7 +184,7 @@ def _values(
             )
             if memory.category != Category.HUNCH
         ],
-        admission,
+        view,
     )
     if held is None:
         return None
@@ -250,7 +260,7 @@ def _select_brief(
     seeded = store.index_spelled_here() if known else False
     rules = _live(store, store.light_by_ids(known, seed_tokens=seeded), view)
     excluded = set(known)
-    values = _values(store, admission, excluded, now)
+    values = _values(store, admission, view, excluded, now)
     if rules is None or values is None:
         return nothing
     prefilter = admission.on(POOL_PREFILTER)
@@ -282,7 +292,7 @@ def _select_brief(
                 and _lifetimes.key_of(memory.scopes) is None
                 and admission.admits_id(memory.id)
             ],
-            admission,
+            view,
         )
         if found is None:
             return nothing

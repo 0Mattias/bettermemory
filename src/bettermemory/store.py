@@ -128,6 +128,7 @@ from typing import Any, Protocol, TypeVar
 
 
 from .store_keys import prepare_store_dir
+from .erasure import ForgottenIds
 from .identity import Actor
 from .config import STORE_FILENAME
 from .log import (
@@ -218,6 +219,7 @@ from .store_rows import (
 from .store_keys import (
     KEY_PRESENT as KEY_PRESENT,
     KeyState as KeyState,
+    StoreKeylessError as StoreKeylessError,
     _claim_key_ring,
     key_state as key_state,
     _signing_key,
@@ -516,6 +518,10 @@ class Store:
     # this machine holds it and whether it is foreign: read off the rekey
     # rows once per connection, on the first pointer that needs it.
     _segments: list[Segment] | None
+    # A seq up to which no rekey row lies outside `_segments`.
+    _segments_end: int
+    # What this store has forgotten, for the events this connection writes.
+    _forgotten_ids: ForgottenIds
     # The check of the origin anchor the segment map was read under
     # (`log.chain_trust`); None while `_segments` is.
     _origin: OriginCheck | None
@@ -579,6 +585,8 @@ class Store:
         self._unaccounted_memory_ids = set()
         self._pointer_cache = {}
         self._segments = None
+        self._segments_end = 0
+        self._forgotten_ids = ForgottenIds()
         self._origin = None
         self._strict_provenance = strict_provenance
 
@@ -1068,6 +1076,7 @@ class Store:
         read under, so the next pointer check reads both again: after a
         repair appended a ``rekey`` row, or an anchor was written."""
         self._segments = None
+        self._segments_end = 0
         self._origin = None
 
     def _record_origin(self, row: LogRow, key: bytes) -> None:
@@ -1523,8 +1532,15 @@ class Store:
         ts: str | None = None,
     ) -> LogRow:
         if self._key is None:
-            # In the words the open read the key's state in (`key_state`).
-            raise RuntimeError(self.key_state.refusal(self._path))
+            if not self._version_readback:
+                # In the words the open read the key's state in (`key_state`).
+                raise StoreKeylessError(self.key_state.refusal(self._path))
+            # A read that records as it goes, in a transaction that is
+            # rolled back at its end (`store_versions.writes_rolled_back`):
+            # no row it appends is ever kept, so it is signed with none.
+            return append_row(
+                conn, key=b"", kind=kind, payload=payload, session=session, ts=ts
+            )
         # Meta read again under the write lock: a rekey another connection
         # committed since this one opened names the key to sign with.
         key = _signing_key(conn, self._keyring, self._path, self._key)
@@ -1587,6 +1603,26 @@ class Store:
             self._mutate(conn, "returned_put", {"returned": mark}, session=session)
         for deletion, session in deletes:
             self._mutate(conn, "returned_delete", deletion, session=session)
+
+    def mark_returned(
+        self, record_id: str, *, via: str, session: str | None = None
+    ) -> bool:
+        """Mark the active record as come back into force through `via`
+        where `_flush_returns` did not: an active record supersedes it
+        still, but one its own project's sessions are not shown. Returns
+        whether a mark was put."""
+        with self._transaction() as tx:
+            if not self.has_memory(record_id) or _returned.returned_rows(
+                self, [record_id]
+            ):
+                return False
+            mark = {
+                "record_id": record_id,
+                "via": via,
+                "returned": isoformat_utc(datetime.now(timezone.utc)),
+            }
+            self._mutate(tx, "returned_put", {"returned": mark}, session=session)
+        return True
 
     def release_returned(self, record_id: str, *, session: str | None = None) -> bool:
         """Drop the record's ``returned`` mark (`store_returned`): a
@@ -1797,6 +1833,7 @@ class Store:
     session_events_of_kinds = _events.session_events_of_kinds
     events_known_to = _events.events_known_to
     events_after = _events.events_after
+    body_at = _events.body_at
     events_since = _events.events_since
     _window_floor = _events._window_floor
     iter_events_backward = _events.iter_events_backward
@@ -1820,6 +1857,7 @@ class Store:
     _keep_doc_freqs = staticmethod(_index._keep_doc_freqs)
     declared_scopes = _index.declared_scopes
     pending_conflict_pairs = _index.pending_conflict_pairs
+    open_conflict_pairs = _index.open_conflict_pairs
     contradicted_at = _index.contradicted_at
     renewed_at = _index.renewed_at
     negative_uses = _index.negative_uses

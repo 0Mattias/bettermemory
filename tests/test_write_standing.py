@@ -503,6 +503,23 @@ async def test_a_standing_write_replacing_a_ruling_is_offered_said_alone(
     assert "rewrite the body to comply" in plain["hint"]
 
 
+async def test_a_note_that_the_code_differs_is_stored_beside_the_rule(
+    h: Harness,
+) -> None:
+    """The refusal's hint names the way to save what the code says now while
+    the rule stands: it offered compliance alone, and a neutral note was
+    rewritten to say the change had not happened."""
+    rule = h.seed_rule("The spike limit is 45 cm.")
+    note = "The spike limit is 30 cm."
+    refused = await _decide(h, note, {})
+    assert refused["status"] == review.ACTION_STANDING, refused
+    assert '"extends"' in refused["hint"]
+    stored = await _decide(h, note, {rule: "extends"})
+    assert stored["status"] == "committed", stored
+    assert [row["id"] for row in stored["extends"]] == [rule]
+    assert "supersedes" not in stored
+
+
 async def test_an_ambient_write_that_replaces_a_record_rests_on_said(
     h: Harness,
 ) -> None:

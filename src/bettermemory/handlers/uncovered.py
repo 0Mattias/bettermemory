@@ -1,4 +1,4 @@
-"""The facts a removal leaves with nothing replacing them.
+"""The memories a removal leaves with nothing replacing them.
 
 A plain fact stays out of force when the memory that replaced it is
 removed (`standing.out_of_force`), which reads one mark and holds the fact
@@ -8,8 +8,13 @@ written outside any project, can be replaced by a memory only another
 project's sessions see: it was in force everywhere else all along, and
 removing that memory must not hide it there. A forgotten memory leaves
 nothing that says who saw it, so `before_removal` decides while both are
-still there (`_covers`), and `after_removal` drops the mark of a fact the
-removed memory did not cover and names every one in the reply.
+still there (`_covers`), `settle_marks` drops the mark of a memory the
+removed one did not cover, a rule's too, and `after_removal` names every
+one in the reply.
+
+The store marks what no active memory replaces any more, whatever project
+the others are in. One that only some sessions are shown replaces nothing
+for the rest, so `settle_marks` marks those the store passed over.
 
 A held fact is put back by its own restore, by an update that
 sends its text or by a ``supersedes`` link it is given (`says_it_holds`).
@@ -71,12 +76,12 @@ _BACK = "This memory is in force again: a session brief can deliver it."
 
 
 def _covers(admission: Admission, newer: Home | None, older: Home | None) -> bool:
-    """Whether every session that is shown a memory of the home `older` on
-    its own is shown one of `newer` too, by the rule every surface admits
-    records with (`membership_records.relation`): a project's memory is
-    shown in it and below it, one written outside any project in the
-    projects its scopes name, and to a search anywhere. False when either
-    home is not known."""
+    """Whether a memory of the home `newer` replaces one of `older` in
+    every session that is shown the older one on its own, by the rule the
+    delivery reads links with (`brief_select._live`): a project's memory
+    counts in it and below it, one written outside any project in the
+    projects its scopes name, or everywhere when they name none. False when
+    either home is not known."""
     if newer is None or older is None:
         return False
     places = older.named if older.project == GLOBAL else {older.project}
@@ -86,7 +91,7 @@ def _covers(admission: Admission, newer: Home | None, older: Home | None) -> boo
         at = admission.project_home(place)
         chain = {at.project, *at.chain}
         if newer.project == GLOBAL:
-            if newer.named.isdisjoint(chain):
+            if newer.named and newer.named.isdisjoint(chain):
                 return False
         elif newer.project not in chain or newer.tenant != at.tenant:
             return False
@@ -95,12 +100,15 @@ def _covers(admission: Admission, newer: Home | None, older: Home | None) -> boo
 
 @dataclass(frozen=True)
 class Removal:
-    """What a removal needs to know of the facts under the memory `id`,
-    read before it: `wider`, the ones it replaced only for some of the
-    sessions that are shown them."""
+    """What a removal needs to know of the memories under the memory `id`,
+    read before it: `covered`, the ones it replaced for every session that
+    is shown them, `wider`, the ones it replaced only for some, and `home`,
+    where it was shown itself."""
 
     id: str
+    covered: tuple[str, ...] = ()
     wider: tuple[str, ...] = ()
+    home: Home | None = None
 
 
 def before_removal(deps: ToolHandlers, record_id: str) -> Removal:
@@ -140,18 +148,55 @@ def before_removal(deps: ToolHandlers, record_id: str) -> Removal:
     replaced = covered(record_id)
     for head in heads:
         link_past(store, head, [i for i in covered(head) if i in replaced])
-    return Removal(record_id, tuple(i for i in targets if i not in replaced))
+    return Removal(
+        record_id,
+        covered=tuple(replaced),
+        wider=tuple(i for i in targets if i not in replaced),
+        home=admission.home(record_id),
+    )
+
+
+def settle_marks(deps: ToolHandlers, removal: Removal) -> list[str]:
+    """Leave the memories the removed one had replaced marked where they
+    are out of force now, and unmarked where they hold; return the ones it
+    was the last to replace for the sessions that were shown it.
+
+    One it covered is out: it gets the mark the store did not give it
+    because a memory only other sessions are shown replaces it too. One it
+    did not cover was in force elsewhere all along, so its mark goes, and a
+    rule's with it: nothing changed where it held. A rule whose home, or
+    whose replacement's, is not known keeps its mark until it is read."""
+    store = deps.store
+    old = [i for i in [*removal.covered, *removal.wider] if store.has_memory(i)]
+    if not old:
+        return []
+    _, caller = caller_anchoring(store, deps.config)
+    admission = Admission.of(SEARCH_AUTO_SCOPE, caller)
+    left = {i: replaced_by(store, i) for i in old}
+    admission.prime([*old, *(head for heads in left.values() for head in heads)])
+
+    def still(i: str) -> bool:
+        where = admission.home(i) if i in removal.covered else removal.home
+        return any(_covers(admission, admission.home(head), where) for head in left[i])
+
+    back = [i for i in old if not still(i)]
+    for i in back:
+        if i in removal.covered:
+            store.mark_returned(i, via=removal.id)
+        elif removal.home is not None and admission.home(i) is not None:
+            store.release_returned(i)
+        else:
+            _standing.bring_back(store, [i])
+    return back
 
 
 def after_removal(
-    deps: ToolHandlers, removal: Removal, reply: dict[str, Any]
+    deps: ToolHandlers, removal: Removal, back: Sequence[str], reply: dict[str, Any]
 ) -> dict[str, Any]:
-    """`reply` with the plain facts the removal uncovered under
-    ``uncovered``, the ones in force again marked ``in_force``, and the
-    calls that settle them."""
+    """`reply` with the memories of `back` (`settle_marks`) that are out of
+    force and no rule, or in force again, under ``uncovered``, the latter
+    marked ``in_force``, and the calls that settle them."""
     store = deps.store
-    back = _standing.brought_back(store, [removal.id])
-    _standing.bring_back(store, [i for i in back if i in removal.wider])
     held = _standing.held_ids(store, back)
     out_now = _standing.uncovered_ids(store, back)
     again_ids = {i for i in back if i in removal.wider and i not in held}

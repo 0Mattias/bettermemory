@@ -41,6 +41,10 @@ from .origin_history import HistoryUnread, given_up_since, unwalked
 # an ancestor of HEAD, the author-date count otherwise.
 BASIS_REACHABILITY = "reachability"
 BASIS_AUTHOR_DATE = "author-date"
+# A zero read from the files themselves (`verify_trees.settle`): what the
+# memory cites is the same in the tree of the stamp's commit and in HEAD's,
+# whatever commits lie between them.
+BASIS_CONTENT = "content"
 
 
 #: A commit leg whose history supplied no usable verification count, and why

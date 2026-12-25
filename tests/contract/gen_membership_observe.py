@@ -18,7 +18,8 @@ from the tables before the model runs), ``loc`` (a sighting as
 ``b``, ``token_status`` ``ts``, ``file_tracked`` ``ft`` and ``ref_tips``
 ``tips``), ``keys`` (the remote keys), ``history`` (the reader's
 answers: ``holds``, ``objects``, ``fp``, ``blobs``), ``tenant``,
-``first``, ``strict``, ``rejoin`` (the stub's lines), ``writer`` (the
+``first``, ``strict``, ``log`` (rows ``[kind, payload]`` the membership
+log holds), ``rejoin`` (the stub's lines), ``writer`` (the
 token writer's answer by checkout id; no writer where absent) and
 ``fail`` (``[method, n]``: the n-th store call of that method raises).
 It records ``o`` (``[checkout, lines, remint]``: the row of the
@@ -101,7 +102,7 @@ def _sighting(case: dict[str, Any], reader: Any) -> Any:
 
 
 def _run(case: dict[str, Any]) -> dict[str, Any]:
-    stub = _Store(case.get("tables", {}), [])
+    stub = _Store(case.get("tables", {}), case.get("log", []))
     stub.fail = case.get("fail")
     writes = case.get("writer")
 
@@ -366,6 +367,24 @@ def _remote_cases() -> list[dict[str, Any]]:
             fail=["next_id", 1],
             **other,
         ),
+        # The question ends when its remote is the project's: changed back, or
+        # new to the project since; not when first.
+        *(
+            _case(
+                n=f"diverged-{n}",
+                keys=keys,
+                k=old,
+                project_remotes=_rem("P", key="old") + _rem("P", key="new"),
+                proposals=[_q("Q1", "remote_diverged", ["P"])],
+                first=first,
+            )
+            for n, keys, first in [
+                ("back", ["old"], False),
+                ("settled", ["new", "x"], False),
+                ("still", ["other"], False),
+                ("first", ["new"], True),
+            ]
+        ),
         # An empty root: the line quotes the cwd, as `loc.root or loc.cwd`.
         _case(
             n="empty-root-diverged",
@@ -414,6 +433,26 @@ def _file_cases() -> list[dict[str, Any]]:
             project_files=[_file("Q")],
             projects=prov,
             k={"project": "T"},
+        ),
+        # An open question about the file goes with it, with its cause, and
+        # with the project it asked about; not at a first sight.
+        *(
+            _case(
+                n=f"withdrawn-{n}",
+                loc={"files": files},
+                project_files=bound,
+                projects=_projects(_p("Q9", merged_into="Q")),
+                proposals=[_q("Q4", "file_contradiction", ["Q9"])],
+                first=first,
+            )
+            for n, files, bound, first in [
+                ("gone", [], [_file("Q")], False),
+                ("unbound", _FILES, [], False),
+                ("ours", _FILES, [_file("P")], False),
+                ("third", _FILES, [_file("S")], False),
+                ("not", _FILES, [_file("Q")], False),
+                ("first", [], [_file("Q")], True),
+            ]
         ),
         _case(n="unknown-bound", loc={"files": _FILES}, project_files=[_file("Z")]),
         _case(
@@ -484,7 +523,29 @@ def _first_sight_cases() -> list[dict[str, Any]]:
         "keys": ["up"],
         "k": {"remotes_json": ["up"]},
     }
-    ask = _q("Q1", "first_sight", ["P", "Q"], signature_json=sig)
+    known = {"Q": ["H", "R"], "S": ["R"]}
+    ask = _q("Q1", "first_sight", ["S", "Q"], signature_json=sig, evidence_json=known)
+    learned: list[tuple[str, dict[str, Any], dict[str, Any], dict[str, Any]]] = [
+        ("remote", {"Q": ["H"], "S": ["R"]}, {}, {}),
+        (
+            "head",
+            {"Q": ["R"]},
+            {"candidates_json": ["Q"]},
+            {"project_witnesses": [_w("Q", _A, 1)], "history": {"holds": [_A]}},
+        ),
+        (
+            "file",
+            {"S": ["H"], "Q": ["R"]},
+            {"signature_json": [_A, ["up"], "F1", "tok1", False]},
+            {
+                "project_files": [_file("Q")],
+                "loc": born | {"t": "tok1", "files": _FILES},
+            },
+        ),
+        ("merged", {"Q2": ["H", "R"]}, {"candidates_json": ["Q2"]}, {}),
+        ("strict", {"Q": ["H"]}, {}, {}),
+        ("ours", known, {"candidates_json": ["P"]}, {}),
+    ]
     return [
         # The signature unchanged: nothing asked again; changed: by history.
         _case(n="same-sig", proposals=[ask], **held),
@@ -503,10 +564,10 @@ def _first_sight_cases() -> list[dict[str, Any]]:
         # signature.
         _case(
             n="collapsed",
-            proposals=[ask | {"candidates_json": ["P", "Q", "Q2"]}],
+            proposals=[ask | {"candidates_json": ["S", "Q", "Q2"]}],
             **held,
         ),
-        _case(proposals=[ask | {"candidates_json": ["Q2", "P", "Q"]}], **held),
+        _case(proposals=[ask | {"candidates_json": ["Q2", "S", "Q"]}], **held),
         # By the project file.
         _case(n="by-file", proposals=[ask | {"signature_json": None}], **by_file),
         # Strict: asked again, not answered, no rejoin.
@@ -557,8 +618,93 @@ def _first_sight_cases() -> list[dict[str, Any]]:
             **held,
         ),
         _case(proposals=[ask | {"signature_json": None}], fail=["put", 2], **held),
+        # The signature is the same and a project it names learned of the
+        # checkout: its remote, its HEAD, its file; a merged one's evidence;
+        # what was known already; strict. Merged with the one it names.
+        *(
+            _case(
+                n=f"learned-{n}",
+                strict=n == "strict",
+                proposals=[ask | {"evidence_json": had} | more],
+                **(held | tables),
+            )
+            for n, had, more, tables in learned
+        ),
         # First: the questions are left.
         _case(proposals=[ask | {"signature_json": None}], first=True, **held),
+    ]
+
+
+def _late_cases() -> list[dict[str, Any]]:
+    """P, minted as new, from this sighting on holds Q's commits and names its
+    remote; and each fact that keeps it from being asked."""
+    minted = ["project_minted", json.dumps({"project": "P", "reason": "new"})]
+    put = [
+        "checkout_put",
+        json.dumps({"checkout": {"id": "K1", "project": "P"}}),
+    ]
+    split = ["project_minted", json.dumps({"project": "P", "reason": "declared_split"})]
+    other = ["project_unmerged", json.dumps({"project": "S"})]
+    common = ["5", "50", "b"]
+    base: dict[str, Any] = {
+        "project_remotes": _rem("Q"),
+        "project_witnesses": [_w("Q", _B, 1)],
+        "loc": {"h": _A, "t": "tok1", "c": common},
+        "keys": ["up"],
+        "history": {"holds": [_B]},
+        "log": [minted, other, put],
+        "k": {"common_birth": "b"},
+    }
+    seen = {"common_birth": "b", "last_head": _A, "remotes_json": ["up"]}
+    nine = {"common_device": "5", "common_inode": "50", "common_birth": "b"}
+    apart = _q("Q1", "first_sight", ["Q"], checkout="K9", state="answered")
+    return [
+        _case(n="late", **base),
+        _case(n="late-strict", strict=True, **base),
+        _case(first=True, **base),
+        _case(n="late-same", **base | {"k": seen}),
+        _case(**base | {"tenant": "ten"}),
+        _case(**base | {"history": {}}),
+        _case(**base | {"keys": ["up", "own"]}),
+        _case(**base | {"project_remotes": _rem("P", "Q") + _rem("P", key="own")}),
+        _case(**base | {"log": [split, put]}),
+        _case(**base | {"log": [put]}),
+        _case(
+            **base
+            | {"log": [minted, ["project_unmerged", json.dumps({"project": "P"})], put]}
+        ),
+        _case(**base | {"checkouts": [_k("K2", "P")]}),
+        _case(**base | {"project_files": [_file("P", "F9")]}),
+        _case(**base | {"proposals": [_q("Q4", "legacy", ["S"])]}),
+        _case(
+            **base
+            | {
+                "checkouts": [_k("K9", "P", **nine)],
+                "checkout_views": [_v("K9", "/w/nine", 2)],
+                "proposals": [apart],
+            }
+        ),
+        _case(
+            **base
+            | {
+                "projects": [_p("P"), _p("Q", provisional="one_witness")],
+            }
+        ),
+        _case(
+            **base
+            | {
+                "project_remotes": _rem("Q", "S"),
+                "project_witnesses": [_w("Q", _B, 1), _w("S", _B, 2)],
+            }
+        ),
+        # Asked already: another sighting's evidence joins nothing.
+        _case(
+            **base
+            | {
+                "loc": {"h": _C, "t": "tok1", "c": common},
+                "proposals": [_q("Q1", "first_sight", ["Q"], reason="connected_later")],
+            }
+        ),
     ]
 
 
@@ -628,6 +774,7 @@ def _rows() -> list[Any]:
         *_remote_cases(),
         *_file_cases(),
         *_first_sight_cases(),
+        *_late_cases(),
         *_rejoin_cases(),
         *_manifest_cases(),
     ]

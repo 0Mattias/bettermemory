@@ -24,13 +24,14 @@ from collections import namedtuple
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 import bettermemory
-from bettermemory import _daemon_client, claude_paths, doctor, gitversion
+from bettermemory import _daemon_client, claude_paths, doctor, doctor_store, gitversion
 from bettermemory import config as _config
 from bettermemory.cli import _build_parser
 from bettermemory.cli import main as cli_main
@@ -159,7 +160,8 @@ def _state(env: Env, **overrides: Any) -> Path:
         "token": "t" * 32,
         "version": _daemon_client.package_version(),
         "store": str(store_path),
-        "started": "2026-10-27T00:00:00Z",
+        # After the settings file was written, which the check compares.
+        "started": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
     }
     state.update(overrides)
     return _daemon_client.write_state(_daemon_client.resolve_state_dir(), state)
@@ -940,6 +942,22 @@ def test_a_store_created_after_an_orphan_warns(env: Env) -> None:
     assert check.details["orphans"] == [str(orphan)]
 
 
+def test_a_wal_file_that_goes_on_growing_warns(env: Env) -> None:
+    """A database browser left open in a read keeps SQLite from emptying the
+    file: 67 MB beside a store of 1 MB after a hundred saves, "ok"."""
+    path = env.make_store()
+    wal = path.with_name(path.name + "-wal")
+    size = path.stat().st_size
+    env.monkeypatch.setattr(doctor_store, "WAL_WARN_BYTES", size)
+    wal.write_bytes(bytes(2 * size))
+    assert env.checks()["store"].status == "ok"
+    wal.write_bytes(bytes(2 * size + 1))
+    check = env.checks()["store"]
+    assert check.status == "warn"
+    assert f"{wal.name} is" in check.summary
+    assert "lsof" in (check.remedy or "")
+
+
 def _log_rows(path: Path) -> int:
     conn = sqlite3.connect(path)
     try:
@@ -1187,6 +1205,22 @@ def test_a_daemon_that_holds_the_lock_but_does_not_answer_warns(
     assert "daemon not answering (pid 4242 holds the lock)" in check.summary
 
 
+def test_a_daemon_out_of_sight_is_not_a_stale_file(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In a container that shares the state directory the pid is not there
+    and the lock is held; `up`, the stale file's remedy, starts nothing."""
+    monkeypatch.setattr(
+        _daemon_client, "health", lambda port, timeout=1.0, nonce=None: None
+    )
+    _state(env)
+    with _held_lock(env):
+        check = env.checks()["daemon"]
+    assert check.status == "warn"
+    assert "stale" not in check.summary
+    assert f"pid {_DEAD_PID} is not seen from here" in check.summary
+
+
 def test_the_daemon_proof_waits_as_long_as_status_does() -> None:
     """ENG-185 H9 (review fold H12). doctor's wait for the daemon's proof
     is the one `bettermemory status` gives the same probe; nothing tied the
@@ -1404,7 +1438,9 @@ def test_claude_code_is_read_where_claude_config_dir_points(
     )
     env.write_json(config_dir / ".claude.json", registered)
     check = env.checks()["claude_code"]
-    assert check.status == "ok", check
+    # Both are on, so every memory tool is there twice.
+    assert check.status == "warn", check
+    assert str(config_dir / ".claude.json") in check.summary
     assert check.details["plugin_source"] == str(config_dir / "settings.json")
     assert check.details["mcp_registrations"] == [str(config_dir / ".claude.json")]
 

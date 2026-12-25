@@ -20,7 +20,9 @@ import pytest
 from bettermemory.admission import EVERY_RECORD
 from bettermemory.handlers.write_matches import (
     ANOTHER_VALUE_HINT,
+    REARRANGED_HINT,
     Sight,
+    rearranges,
     states_another_value,
 )
 from bettermemory.in_force import in_force
@@ -305,6 +307,54 @@ async def test_another_number_is_no_confirmation_and_force_keeps_both(
     res = await h.write(RUN_18)
     assert res["matches"][0]["id"] == kept["id"] and res["corroborations"] == 1
     assert _count(h, first) == 0
+
+
+PORTS = "Staging uses port 5432 and production uses port 5433."
+TEAMS = (
+    "The mobile team owns the login screen and the web team owns the settings screen."
+)
+NODES = "CI tests Node 18 and Node 20 on every push."
+
+
+@pytest.mark.parametrize(
+    ("stored", "new"),
+    [
+        (PORTS, "Staging uses port 5433 and production uses port 5432."),
+        (
+            TEAMS,
+            "The web team owns the login screen and the mobile team owns the "
+            "settings screen.",
+        ),
+        (NODES, "CI tests Node 20 on every push."),
+    ],
+)
+async def test_the_same_words_in_another_order_confirm_nothing(
+    h: Harness, stored: str, new: str
+) -> None:
+    """The user's correction of two exchanged ports was counted as the wrong
+    statement said once more."""
+    held = _seed(h, stored)
+    res = await h.write(new, source="user-correction")
+    assert res["status"] == "duplicate" and res["hint"] == REARRANGED_HINT
+    assert "corroboration_recorded" not in res and _count(h, held) == 0
+
+
+@pytest.mark.parametrize(
+    ("stored", "new", "rearranged"),
+    [
+        # The same clauses the other way round say the same.
+        (PORTS, "Production uses port 5433 and staging uses port 5432.", False),
+        (PORTS, PORTS.lower(), False),
+        # Another word: not the same words.
+        (NODES, "CI tests Node 18 and Node 20 on each push to main.", False),
+        ("The timeout is 30s.", "The timeout is 30 seconds.", False),
+        # The one number a statement has is detail when it is left out.
+        ("The host moved on 2026-12-01.", "The host moved.", False),
+        ("Postgres replaced MySQL here.", "MySQL replaced Postgres here.", True),
+    ],
+)
+def test_what_reads_as_rearranged(stored: str, new: str, rearranged: bool) -> None:
+    assert rearranges(new, _memory(stored)) is rearranged
 
 
 async def test_a_value_spelled_another_way_is_a_repeat(h: Harness) -> None:

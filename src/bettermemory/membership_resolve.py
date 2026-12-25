@@ -32,9 +32,10 @@ import os
 from collections import defaultdict
 from collections.abc import Callable, Collection, Mapping, MutableMapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from typing import TYPE_CHECKING
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
-from . import checkout_token, location
+from . import checkout_token, location, project_file
 from .history import quoted
 from .location import view_path
 from .location_git import PROBE_BUDGET, UNANSWERED, bounded_read, bounded_reads
@@ -59,8 +60,10 @@ from .membership_queries import _restatement
 from .membership_records import (
     ANSWERED,
     ASK,
+    CONNECTED_LATER,
     CONTENT_MATCH,
     CONTENT_MAX,
+    COPIED_PART,
     DEFERRED,
     DIFFERENT,
     FILE_CONTRADICTION,
@@ -73,6 +76,7 @@ from .membership_records import (
     INDETERMINATE,
     LIVE,
     NEW,
+    OPEN,
     OUTSIDE,
     PRIMARY,
     REMOTE_DIVERGED,
@@ -84,6 +88,7 @@ from .membership_records import (
     UNREADABLE,
     UNRESOLVED,
     WALK_LIMIT,
+    WITHDRAWN,
     WORDS,
     B,
     C,
@@ -98,6 +103,7 @@ from .membership_records import (
     ObjectKey,
     PLACEHOLDER,
     ProjectFileRef,
+    Project,
     Proposal,
     R,
     Resolution,
@@ -257,6 +263,7 @@ def _tally(
                 )
             )
     _without_placeholders(self, loc, cands)
+    _without_late(self, cands)
     # The project file's claim against the history.
     if bound_file is not None and bound_file in cands:
         if not (_HISTORY & cands[bound_file]):
@@ -299,6 +306,30 @@ def _without_placeholders(
     for pid in asked:
         same = T in cands[pid] or self._strength(loc, pid, cands[pid]) >= 2
         if B not in cands[pid] and (strong or not same):
+            del cands[pid]
+
+
+def _without_late(self: Membership, cands: MutableMapping[str, set[str]]) -> None:
+    """A project still asked whether it is another one (`_asked_late`) is no
+    candidate beside others either, or each clone of the repository would be
+    asked which of the two it is. Kept is one whose own checkout stood at this
+    path (B) or is copied here (T): what was written there is here. Unlike a
+    placeholder's, two witnesses of its own keep it in no place: every address
+    it names is the other project's too, so a clone it alone knows the commit
+    of is asked about that one, and the answer given at either settles it."""
+    if len(cands) < 2:
+        return
+    late = {
+        self._canon(self.checkout(str(row["checkout"])).project)
+        for row in self._store.membership_rows(
+            "proposals", where={"state": OPEN, "kind": FIRST_SIGHT}
+        )
+        if row["reason"] == CONNECTED_LATER
+    }
+    if late.issuperset(cands):
+        return
+    for pid in late.intersection(cands):
+        if not {B, T} & cands[pid]:
             del cands[pid]
 
 
@@ -1188,6 +1219,16 @@ def _caller(
         tenant = self.project(caller).tenant
     out = [*lines, *sub_lines]
     for pr in self._open_proposals(k.id):
+        if _copy_is_gone(self, pr):
+            self._close(pr, WITHDRAWN, "evidence:project_file")
+            continue
+        if pr.reason == COPIED_PART:
+            of, copy, original = (
+                str(pr.evidence.get(x)) for x in ("copied_file", "dir", "original")
+            )
+            if _said_one_part(self, of, copy, original):
+                self._close(pr, "join:" + pr.candidates[0], "rule:subproject_joined")
+                continue
         shown = self.restated(pr).line
         if shown not in out:
             out.append(shown)
@@ -1769,8 +1810,9 @@ def _observe(
     root file (design 3.2); a remote replaced on a known checkout while
     the project's other repositories name others asks (L5); a
     root file naming another project asks (L3); an open first-sight
-    proposal re-tallies when the evidence signature changed, or a merge
-    made two of its candidates one, and is answered by evidence when two
+    proposal re-tallies when the evidence signature changed, a merge
+    made two of its candidates one, or one of them learned of this checkout
+    (`_learned`), and is answered by evidence when two
     witnesses now agree (L4); a known alias clone's project joins the one
     its remotes, as git fetches them, name (`rejoin`, ENG-207)."""
     lines: list[str] = []
@@ -1821,7 +1863,14 @@ def _observe(
                 ),
                 signature=_signature(loc),
             )
-    diverged = any(x.kind == REMOTE_DIVERGED for x in self._open_proposals(k.id))
+    asked = self._open_proposals(k.id)
+    diverged = [x for x in asked if x.kind == REMOTE_DIVERGED]
+    if diverged and not first and remotes and remotes & self._remotes_of(pid):
+        # Its address is the project's again: it was changed back, or another
+        # clone's answer or a merge brought the new one.
+        for x in diverged:
+            self._close(x, "join", "evidence:R")
+        diverged = []
     if remotes and not diverged:
         self._add_remotes(pid, remotes)
         if tuple(sorted(remotes)) != updated.remotes:
@@ -1829,6 +1878,8 @@ def _observe(
     if (loc.head, loc.branch) != (updated.last_head, updated.branch):
         updated = dataclasses.replace(updated, last_head=loc.head, branch=loc.branch)
     rf = loc.root_file
+    if not first:
+        _withdraw_file_question(self, asked, pid, rf)
     if rf is not None:
         bound = self._file_binding(rf.id)
         if bound is None:
@@ -1885,9 +1936,25 @@ def _observe(
             # evidence, once, its candidates the projects they stand for.
             named = tuple(dict.fromkeys(self._canon(c) for c in pr.candidates))
             collapsed = len(named) < len(pr.candidates)
-            if pr.kind != FIRST_SIGHT or (pr.signature == sig and not collapsed):
+            if pr.kind != FIRST_SIGHT:
                 continue
-            self._put_proposal(dataclasses.replace(pr, signature=sig, candidates=named))
+            if pid in named:
+                # Merged with a project it was asked about since.
+                self._close(pr, "join:" + pid, "rule:merged")
+                continue
+            if not p.provisional:
+                continue  # `_asked_late`: its own project, which only an answer moves
+            # The projects it names learned something of this checkout since:
+            # the new address of a moved repository, which another clone's
+            # answer declared, or the commit it stands on.
+            evidence = _learned(self, pr, named, loc)
+            if pr.signature == sig and not collapsed and evidence == pr.evidence:
+                continue
+            self._put_proposal(
+                dataclasses.replace(
+                    pr, signature=sig, candidates=named, evidence=evidence
+                )
+            )
             t = self._tally(loc, tenant, exclude={pid})
             strong = [q for q, c in t.cands.items() if self._strength(loc, q, c) >= 2]
             if len(strong) == 1 and not t.contradictions and not strict:
@@ -1907,6 +1974,8 @@ def _observe(
                         codes,
                     )
                 )
+    if not first:
+        _asked_late(self, k, loc, tenant, p)
     if not first and not strict:
         lines.extend(rejoin(self, k, loc, tenant))  # an alias clone (ENG-207)
     if (not loc.born and not updated.token) or loc.kind == FOLDER:
@@ -1918,6 +1987,100 @@ def _observe(
         self._give_token(updated)
         updated = self.checkout(k.id)
     return updated, lines
+
+
+def _asked_late(
+    self: Membership, k: Checkout, loc: Location, tenant: str | None, p: Project
+) -> None:
+    """The first-sight question of a repository opened before it was connected
+    (``git init``, a session, then the remote and a pull): new when first
+    seen, for good, though from this sighting on it holds the commits and
+    names the remote of another project, which at first sight joins it. It
+    has records of its own by now, so it is asked and never joined unasked.
+
+    Asked once, and only of a project that is this repository's alone, was
+    minted as new, was never split off or taken out of another by hand, has
+    no project file, and names no address the other lacks: one with a remote
+    of its own that fetched a library's too is not that library. Read only at
+    a sighting whose HEAD or remotes changed, and past the one read of its
+    remotes only where another project has one of them."""
+    remotes = set(loc.remote_keys)
+    if not (loc.born and remotes) or loc.history is None:
+        return
+    if loc.head == k.last_head and remotes == set(k.remotes):
+        return
+    if p.provisional or p.tenant != tenant or p.parent or p.folder or p.boundary:
+        return
+    others = {
+        self._canon(str(row["project"]))
+        for row in self._store.membership_rows(
+            "project_remotes", column_in=("remote_key", sorted(remotes))
+        )
+    } - {p.id}
+    if not others:
+        return
+    named = self._remotes_of(p.id) | remotes
+    if not any(named <= self._remotes_of(q) for q in sorted(others)):
+        return
+    store = self._of_store(loc)
+    if self._open_proposals(k.id) or not self._repositorys(p.id, store):
+        return
+    if _settled_by_hand(self, p.id, [c.id for c in store]):
+        return
+    t = self._tally(loc, tenant, exclude={p.id})
+    found = [
+        q
+        for q, c in t.cands.items()
+        if R in c
+        and _HISTORY & c
+        and not self.project(q).provisional
+        and named <= self._remotes_of(q)
+    ]
+    if len(found) != 1 or t.contradictions:
+        return
+    q, codes = found[0], sorted(t.cands[found[0]])
+    name = self.project(q).name
+    self._open_proposal(
+        checkout=k.id,
+        kind=FIRST_SIGHT,
+        candidates=[q],
+        evidence={q: codes},
+        reason=CONNECTED_LATER,
+        line=lambda x: line_first_sight(
+            loc.root or loc.cwd,
+            [(name, q)],
+            ", ".join(WORDS[c] for c in codes if c in WORDS)
+            + ", both only since it was first seen",
+            question=x,
+        ),
+        signature=_signature(loc),
+    )
+
+
+def _settled_by_hand(
+    self: Membership, project_id: str, checkouts: Collection[str]
+) -> bool:
+    """Whether anything but this repository's first sight says what the
+    project is: another reason it was minted for (`project new`, an import,
+    the migration), a merge undone, a project file, or a first-sight question
+    asked at one of its `checkouts` before, whatever became of it."""
+    if self._store.membership_rows("project_files", where={"project": project_id}):
+        return True
+    if self._store.membership_rows(
+        "proposals",
+        where={"kind": FIRST_SIGHT},
+        column_in=("checkout", sorted(checkouts)),
+    ):
+        return True
+    minted = False
+    for row in self._store.membership_log(["project_minted", "project_unmerged"]):
+        payload = json.loads(row.payload)
+        if not isinstance(payload, dict) or payload.get("project") != project_id:
+            continue
+        if row.kind == "project_unmerged" or payload.get("reason") != "new":
+            return True
+        minted = True
+    return not minted
 
 
 def _held_by_placeholder(self: Membership, bound: str, pid: str) -> bool:
@@ -1932,6 +2095,55 @@ def _held_by_placeholder(self: Membership, bound: str, pid: str) -> bool:
         and pid in {self._canon(c) for c in pr.candidates}
         for pr in self._open_proposals()
     )
+
+
+def _learned(
+    self: Membership, pr: Proposal, named: Sequence[str], loc: Location
+) -> Mapping[str, Any]:
+    """The evidence of an open first-sight question with what the projects it
+    names (`named`, merges followed) hold of the checkout at `loc` by now: its
+    HEAD (H), a remote of its (R), its project file (F). The question's own
+    evidence, the same object, where that adds nothing. Codes are only added,
+    so a question is weighed once for each. A read of each project's remotes
+    at a sighting of an asked checkout, and of its witnesses where the question
+    holds no history of it."""
+    had: dict[str, set[str]] = {q: set() for q in named}
+    for c, codes in pr.evidence.items():
+        had.setdefault(self._canon(c), set()).update(codes)
+    remotes, rf = set(loc.remote_keys), loc.root_file
+    bound = self._file_binding(rf.id) if rf is not None else None
+    learned = False
+    for q in named:
+        codes = had[q]
+        now = {R} if R not in codes and remotes & self._remotes_of(q) else set()
+        if loc.head and not _HISTORY & codes and self._has_witness(q, loc.head):
+            now.add(H)
+        if bound == q and F not in codes:
+            now.add(F)
+        learned = learned or bool(now)
+        codes |= now
+    if not learned:
+        return pr.evidence
+    return {q: sorted(codes) for q, codes in had.items()}
+
+
+def _withdraw_file_question(
+    self: Membership, asked: Sequence[Proposal], pid: str, rf: ProjectFileRef | None
+) -> None:
+    """Close the question, among those open at a checkout of `pid`, about its
+    project file (L3) once the file is gone, names the checkout's own project,
+    or names another than the one asked about, which the sighting then asks
+    about. It outlived a file that a
+    template's branch or a copied folder had left there for a moment, and with
+    no file to rebind the one answer that still worked was the wrong one, a
+    move into the other project."""
+    for pr in asked:
+        if pr.kind != FILE_CONTRADICTION:
+            continue
+        bound = self._file_binding(rf.id) if rf is not None else None
+        named = {self._canon(c) for c in pr.candidates}
+        if bound is None or bound == pid or bound not in named:
+            self._close(pr, WITHDRAWN, "evidence:project_file")
 
 
 # -- nested project files -------------------------------------------------------------------
@@ -1984,7 +2196,8 @@ def _subproject(
     """A project file inside the repository, between the cwd and the
     root, names a sub-project of the repository's project (D13):
     bound at first sight with the repository's project (or the next
-    file up) as its parent. A file bound outside that chain asks (L7)."""
+    file up) as its parent. A file bound outside that chain asks (L7),
+    and so does a copy of a part's file (`_copied_from`)."""
     nested = list(reversed(loc.nested_files))  # outermost first
     if not nested or loc.kind == FOLDER:
         return None, []
@@ -2018,10 +2231,13 @@ def _subproject(
             )
             parent = sp.id
             continue
+        original = None
         if base in self.chain_of(bound):
-            lines.extend(self._file_flag(f, bound))
-            parent = bound
-            continue
+            original = _copied_from(self, f, loc)
+            if original is None or _said_one_part(self, f.id, f.dir, original):
+                lines.extend(self._file_flag(f, bound))
+                parent = bound
+                continue
         if not any(
             x.kind == SUBPROJECT_CONTRADICTION for x in self._open_proposals(k.id)
         ):
@@ -2029,19 +2245,128 @@ def _subproject(
                 checkout=k.id,
                 kind=SUBPROJECT_CONTRADICTION,
                 candidates=[bound],
+                # A copy's file is not under "file", which names one bound
+                # outside the chain (`_settle_part_questions`).
                 evidence={
-                    "file": f.id,
+                    "file" if original is None else "copied_file": f.id,
                     "dir": f.dir,
                     "path": f.path,
                     "parent": parent,
                     "name": f.name,
+                    **({} if original is None else {"original": original}),
                 },
-                reason=SUBPROJECT_CONTRADICTION,
+                reason=SUBPROJECT_CONTRADICTION if original is None else COPIED_PART,
                 line=self._subproject_line(f, bound, base, parent),
                 signature=None,
             )
         break
     return (parent if parent != pid else None), lines
+
+
+def _copied_from(self: Membership, f: ProjectFileRef, loc: Location) -> str | None:
+    """The folder of this checkout that a part was bound in, where the
+    project file `f` in another folder is a copy of that one's: a package made
+    by ``cp -r packages/api packages/billing`` carries api's id, and each read
+    the other's memories as its own. The place is the one the binding's log
+    row names, below the root of the checkout it was bound in, read below this
+    root. None where `f` is at that place, and where no file of this id is
+    there now: a renamed package stays the part it was. Read only where this
+    process sees the caller's files."""
+    if not (loc.machine == self.machine and self.reads_here) or not loc.root:
+        return None
+    rows = self._store.membership_rows("project_files", where={"file_id": f.id})
+    said = str(rows[0]["evidence"]) if rows else ""
+    if said.startswith(f"nested file {f.path} in ") or said.endswith(f" in {f.dir}"):
+        return None
+    place: tuple[str, str] | None = None
+    for row in self._store.membership_log(["project_file_bound"]):
+        if f.id not in row.payload:
+            continue
+        payload = json.loads(row.payload)
+        if isinstance(payload, dict) and payload.get("file_id") == f.id:
+            at, folder = payload.get("checkout"), payload.get("dir")
+            if isinstance(at, str) and isinstance(folder, str):
+                place = (at, folder)
+    if place is None:
+        return None
+    try:
+        views = self.checkout(place[0]).views
+    except KeyError:
+        return None
+    root = next((v.path for v in views if _inside(place[1], v.path)), None)
+    if root is None:
+        return None
+    original = _norm(loc.root) + _norm(place[1])[len(_norm(root)) :]
+    if _same_path(original, f.dir) or _file_id_in(original) != f.id:
+        return None
+    return original
+
+
+def _said_one_part(self: Membership, file_id: str, copy: str, original: str) -> bool:
+    """Whether the user said in some checkout that the part in `original` and
+    the copy of its project file in `copy` are one: what a join answered there.
+    It holds in every clone and worktree, or each new one would ask again and
+    hide the part's memories meanwhile. The two folders are compared from where
+    their paths part, which is the same in each."""
+
+    def names(path: str) -> list[str]:
+        spelled = _norm(path)
+        if not spelled.startswith("/"):
+            spelled = spelled.replace("\\", "/")
+        return spelled.split("/")
+
+    def apart(a: str, b: str) -> tuple[list[str], list[str]]:
+        one, two = names(a), names(b)
+        same = len(os.path.commonprefix([one, two]))
+        return one[same:], two[same:]
+
+    here, bound = apart(copy, original), self._file_binding(file_id)
+    for row in self._store.membership_rows(
+        "proposals", where={"kind": SUBPROJECT_CONTRADICTION, "state": ANSWERED}
+    ):
+        pr = _proposal_from(row)
+        if (
+            pr.reason == COPIED_PART
+            and pr.evidence.get("copied_file") == file_id
+            and pr.answer is not None
+            and pr.answer.startswith("join:")
+            and self._canon(pr.answer[len("join:") :]) == bound
+            and apart(str(pr.evidence.get("dir")), str(pr.evidence.get("original")))
+            == here
+        ):
+            return True
+    return False
+
+
+def _file_id_in(folder: str) -> str | None:
+    """The id of the project file in `folder`, read within `PROBE_BUDGET`
+    (`bounded_read`); None for no file, one that names no project, one a
+    provider holds elsewhere, or no answer in time."""
+    path = Path(folder) / project_file.PROJECT_FILE_NAME
+
+    def read() -> str | None:
+        if location._evicted(os.stat(path)):
+            return None
+        found = project_file.parse(path)
+        return found.id if isinstance(found, project_file.ProjectFile) else None
+
+    try:
+        got = bounded_read(str(path), "project_file", read, PROBE_BUDGET)
+    except (OSError, ValueError):
+        return None
+    return None if got is UNANSWERED else got
+
+
+def _copy_is_gone(self: Membership, pr: Proposal) -> bool:
+    """Whether the question `pr` is about a copied part's file that no longer
+    is one: removed, given an id of its own, or the only one left."""
+    if pr.reason != COPIED_PART or not self.reads_here:
+        return False
+    wanted = pr.evidence.get("copied_file")
+    return any(
+        _file_id_in(str(pr.evidence.get(where))) != wanted
+        for where in ("dir", "original")
+    )
 
 
 # -- plain folders ---------------------------------------------------------------------------

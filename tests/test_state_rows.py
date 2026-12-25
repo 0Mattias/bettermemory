@@ -669,6 +669,58 @@ def test_a_brief_whose_row_cannot_land_is_neither_shown_nor_held(
 
 
 # ---------------------------------------------------------------------------
+# A full disk: a reading goes on without its row
+# ---------------------------------------------------------------------------
+
+
+@contextlib.contextmanager
+def _full(store: Store) -> Iterator[None]:
+    """`store` can take no write: its file may not grow by a page, and what
+    was free in it is used up."""
+    conn = store._conn
+    pages = conn.execute("PRAGMA page_count").fetchone()[0]
+    conn.execute(f"PRAGMA max_page_count = {pages}")
+    try:
+        with pytest.raises(sqlite3.OperationalError, match="full"):
+            for size in (3000, 300, 1):
+                with contextlib.suppress(sqlite3.OperationalError):
+                    while True:
+                        store.record_event("filler", best_effort=False, text="x" * size)
+            store.record_event("filler", best_effort=False, text="")
+        yield
+    finally:
+        conn.execute("PRAGMA max_page_count = 1073741823")
+
+
+async def test_a_full_disk_keeps_no_memory_from_the_agent(world: PromptWorld) -> None:
+    """The night report's year met it: with the disk full every search and
+    show answered ``store_full``, because the row of the reading could not
+    be written, though the store read fine. A write still says so."""
+    memory = world.write(origin=None, scopes=["tools"])
+    server = build_server(config=world.config, store=world.store, state=SessionState())
+    await call_tool(server, "memory_search", {"query": "unrelated"})
+    with _full(world.store):
+        found = await call_tool(server, "memory_search", {"query": QUERY})
+        assert memory.id in str(found)
+        shown = await call_tool(server, "memory_show", {"id": memory.id})
+        assert shown["body"] == memory.body
+        with pytest.raises(ToolError, match=r"store_full \(retryable\)"):
+            await call_tool(server, "memory_remove", {"id": memory.id})
+    assert len(_rows(world.store, "search")) == 1
+    assert _rows(world.store, "show") == []
+
+
+def test_a_full_disk_keeps_no_brief_and_no_recall_back(world: PromptWorld) -> None:
+    memory = world.write()
+    world.recall(prompt="Good morning", session_id="earlier")
+    state = RecallState()
+    with _full(world.store):
+        assert world.recall(state=state).ids == (memory.id,)
+        assert memory.id in _brief(world, world.config, state=RecallState()).ids
+    assert _rows(world.store, "prompt_recall") == []
+
+
+# ---------------------------------------------------------------------------
 # A dry run records nothing
 # ---------------------------------------------------------------------------
 

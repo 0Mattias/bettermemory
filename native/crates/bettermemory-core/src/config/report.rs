@@ -570,6 +570,44 @@ fn system_dir_findings(
     )])
 }
 
+/// `config_cmd._relative_dir_findings`.
+fn relative_dir_findings(
+    world: &World,
+    role: &'static str,
+    directory: &str,
+) -> Result<Vec<Finding>, Raised> {
+    let path = match expanded(world, directory) {
+        Ok(path) => path,
+        Err(raised) if raised.class == "RuntimeError" => return Ok(Vec::new()),
+        Err(raised) => return Err(raised),
+    };
+    let whole = match world.locations.flavour {
+        // What `~` expanded to is a home folder, whole on every host.
+        _ if directory.starts_with('~') => true,
+        Flavour::Posix => path.starts_with('/'),
+        Flavour::Windows => {
+            let (drive, root, _) = windows_splitroot(&path);
+            drive.starts_with("\\\\") || (!drive.is_empty() && !root.is_empty())
+        }
+    };
+    if directory.is_empty() || whole {
+        return Ok(Vec::new());
+    }
+    Ok(vec![Finding::new(
+        WARNING,
+        "relative_directory",
+        Some(role),
+        Some("storage"),
+        Some("directory"),
+        format!(
+            "[storage] directory = {} is not a whole path: it counts from the folder a session \
+             runs in, so every folder gets a store of its own.",
+            dumps_unicode(directory)
+        ),
+        Some("write the whole path, or one that begins with ~".into()),
+    )])
+}
+
 fn port_findings(
     role: &'static str,
     value: &Value,
@@ -716,6 +754,7 @@ fn value_findings(
             findings.extend(scope_findings(role, key, entries)?)
         }
         (("storage", "directory"), Setting::Str(directory)) => {
+            findings.extend(relative_dir_findings(world, role, directory)?);
             findings.extend(system_dir_findings(world, role, directory)?)
         }
         _ => {}
@@ -1002,6 +1041,7 @@ pub(crate) fn resolved_directory(
         world.env_set(ENV_DIR_OVERRIDE).map(str::to_owned),
         str::to_owned,
         |source, named| {
+            refuse_a_variable(source, &named)?;
             let resolved = fs.resolve(&expanded(world, &named)?)?;
             if let Some(warning) = system_dir_warning(world, source, &resolved) {
                 notices.push(warning);
@@ -1050,6 +1090,20 @@ fn store_entry(
     error: Option<&str>,
 ) -> Result<PyValue, Raised> {
     let fs = world.fs;
+    if let Some(Err(raised)) = world
+        .env_set(ENV_DIR_OVERRIDE)
+        .map(|named| refuse_a_variable(ENV_DIR_OVERRIDE, named))
+    {
+        return Ok(dict(vec![
+            ("path", PyValue::None),
+            ("rule", PyValue::None),
+            ("exists", PyValue::Bool(false)),
+            (
+                "notes",
+                PyValue::List(vec![s(&format!("not resolved: {}", raised.message))]),
+            ),
+        ]));
+    }
     let Some(config) = config else {
         let Some(named) = world.env_set(ENV_DIR_OVERRIDE) else {
             return Ok(dict(vec![

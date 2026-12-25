@@ -949,7 +949,9 @@ class _Run:
                 d, n = moved.get(rec.id) or (self.decided[r], self.per_root[r])
                 self._home(rec, d.project, d.checkout, d.rule)
                 n[rec.table] += 1
-        for rec in rootless:
+        # First the ones whose folder and remote name one repository: a
+        # project minted for its remote alone would be a stranger to it.
+        for rec in sorted(rootless, key=lambda rec: not self._at_its_remote(rec)):
             self._rootless(rec, prior)
         self._legacy_questions(by_root)
         totals = self._totals(before, counts, seq)
@@ -1551,30 +1553,51 @@ class _Run:
                     )
                 )
                 return
-            res = self._resolved_at(cwd)
-            if res is not None and res.project is not None:
-                rule = "cwd:" + res.rule
-                k = self.model.checkout(res.checkout) if res.checkout else None
-                where = self._view_path(k) if k is not None else cwd
-                self._home(rec, res.project, res.checkout, rule)
-                self.rootless.append(
-                    RootlessHome(
-                        rec.id,
-                        rec.kind,
-                        cwd,
-                        where,
-                        res.project,
-                        res.checkout,
-                        RULE_PREFIX + rule,
-                    )
-                )
+            if self._home_at(rec, cwd):
                 return
         self._home(rec, mb.GLOBAL, None, "global:outside_repository")
 
+    def _home_at(self, rec: _Record, cwd: str) -> bool:
+        """Home a record where the ladder places its cwd (``cwd:<rule>``);
+        False where it places it nowhere."""
+        res = self._resolved_at(cwd)
+        if res is None or res.project is None:
+            return False
+        rule = "cwd:" + res.rule
+        k = self.model.checkout(res.checkout) if res.checkout else None
+        where = self._view_path(k) if k is not None else cwd
+        self._home(rec, res.project, res.checkout, rule)
+        self.rootless.append(
+            RootlessHome(
+                rec.id,
+                rec.kind,
+                cwd,
+                where,
+                res.project,
+                res.checkout,
+                RULE_PREFIX + rule,
+            )
+        )
+        return True
+
+    def _at_its_remote(self, rec: _Record) -> bool:
+        """Whether a record's cwd lies in a repository that has the remote it
+        names: the two together say which repository wrote it. 8.x kept no
+        root before 1.5.0, and one of those records may be all a repository
+        has."""
+        cwd, repo = _text(rec.origin, "cwd"), _text(rec.origin, "repo")
+        if cwd is None or repo is None:
+            return False
+        at = self._probe(cwd, at_root=False)
+        if at.state != LIVE or at.capture is None:
+            return False
+        return location.remote_key(repo, cwd) in at.capture.remote_keys
+
     def _by_remote(self, rec: _Record, key: str) -> None:
         """A record with no recorded root and a remote: homed in the one
-        project carrying the remote key, a live one first
-        (``remote_no_root``), else one with no live checkout, decided in
+        live project carrying the remote key (``remote_no_root``), else where
+        the ladder places its cwd, if the repository there has that remote
+        (`_at_its_remote`), else in one with no live checkout, decided in
         this run or an earlier one (``remote_no_live_checkout``). With
         several carriers nothing is minted: the record goes to the one
         minted first (``remote_ambiguous``), and the report names them all.
@@ -1590,6 +1613,9 @@ class _Run:
         live_carriers = [p for p in carriers if p in live]
         if len(live_carriers) == 1:
             self._home(rec, live_carriers[0], None, "remote_no_root")
+            return
+        cwd = _text(rec.origin, "cwd")
+        if cwd is not None and self._at_its_remote(rec) and self._home_at(rec, cwd):
             return
         if len(carriers) == 1:
             self._home(rec, carriers[0], None, "remote_no_live_checkout")

@@ -304,6 +304,11 @@ def _cli_tombstones_prune(
     )
     if days is None or days <= 0:
         # Hard refusal — pruning everything by accident would be a foot-gun.
+        if older_than_days is not None:
+            parser.error(
+                f"--older-than {older_than_days}: 1 day is the least, so that no "
+                "call forgets every removed memory at once."
+            )
         parser.error(
             "--older-than is required (no default configured). Pass an "
             "explicit cutoff in days, or set "

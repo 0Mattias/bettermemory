@@ -46,6 +46,7 @@ in its scope until the user changes it, and this write reads as breaking or repl
 rule the user changed in this conversation, re-send this same call with review.said, the user's \
 words as they typed them, and review.relation={\"<that rule's id>\": \"update\"}, and it takes \
 that rule's place. For a rule about something else, answer \"unrelated\" there, and it stays. \
+If the code differs from a rule that still stands, say both, answer \"extends\", and tell the user. \
 Otherwise rewrite the body to comply with it.";
 
 /// `write_settle.STANDING_WRITE_HINT`: the refusal of a rule that would

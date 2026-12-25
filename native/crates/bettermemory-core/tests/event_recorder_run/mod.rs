@@ -6,10 +6,11 @@
 use crate::common;
 use bettermemory_core::credentials::spans::secret_spans;
 use bettermemory_core::event_hook::HookScope;
-use bettermemory_core::event_recorder::{EventActor, EventSink, Recorder};
+use bettermemory_core::event_recorder::{Dispatch, EventActor, EventSink, Recorder};
 use bettermemory_core::identity::{Actor, Caller, Published, Workspace};
 use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::recall_prompt::PyException;
+use bettermemory_core::store::exception::StoreException;
 use bettermemory_core::unicode::{cps, to_string};
 use serde_json::{json, Value};
 use std::cell::RefCell;
@@ -20,6 +21,8 @@ pub type Call = (PyStr, Vec<(PyStr, Value)>);
 
 pub struct FakeSink {
     pub fail: Option<PyException>,
+    /// The failure's `sqlite_errorcode`.
+    pub code: Option<i64>,
     pub published: Option<Actor>,
     pub calls: Rc<RefCell<Vec<Call>>>,
     pub warnings: Rc<RefCell<Vec<PyStr>>>,
@@ -82,6 +85,23 @@ impl EventSink for FakeSink {
         kw.extend(fields.iter().map(|(k, v)| (k.clone(), py(v))));
         self.calls.borrow_mut().push((kind.to_vec(), kw));
         self.fail.clone().map_or(Ok(()), Err)
+    }
+
+    fn record_event_typed(&mut self, event: Dispatch<'_>) -> Result<(), StoreException> {
+        self.record_event(
+            event.kind,
+            event.session,
+            event.actor,
+            event.best_effort,
+            event.attempts,
+            event.deadline,
+            event.fields,
+        )
+        .map_err(|e| {
+            let mut raised = StoreException::from(e);
+            raised.sqlite_code = self.code;
+            raised
+        })
     }
 
     fn call_name(&self) -> String {
@@ -182,6 +202,7 @@ pub fn recorder(row: &Value) -> (Recorder<FakeSink>, Rc<RefCell<Vec<Call>>>) {
     let rec: Recorder<FakeSink> = Recorder {
         store: FakeSink {
             fail,
+            code: row["fail"].get(2).and_then(Value::as_i64),
             published: published_actor,
             calls: calls.clone(),
             warnings: warnings.clone(),

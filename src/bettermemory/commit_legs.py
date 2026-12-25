@@ -264,7 +264,8 @@ class CommitLegs:
             return True, None
         # The claim-anchored gate every pass applies (`_DriftPass.lookup`),
         # read first so a record it exempts reads no history anywhere.
-        anchors = commit_drift_anchor_paths(record.body, commit_paths(record))
+        attested = commit_paths(record)
+        anchors = commit_drift_anchor_paths(record.body, attested)
         if not anchors and not (record.claims and load_claims(record.claims)):
             return True, None
         origin = record.origin
@@ -279,11 +280,12 @@ class CommitLegs:
             self.anchoring.for_record(
                 record.id,
                 origin_root=origin.worktree_root if origin is not None else None,
+                origin_cwd=origin.cwd if origin is not None else None,
             )
             if self.anchoring is not None
             else None
         )
-        projected = project_commit_anchors(anchors, anchor)
+        projected = project_commit_anchors(anchors, anchor, attested=attested)
         if projected.unmapped:
             return True, CommitLegUnchecked(UNMAPPED_ANCHOR)
         if (

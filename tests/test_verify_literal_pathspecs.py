@@ -154,8 +154,8 @@ _CASES = [
     pytest.param(
         (), (f"{_BRACKET}::LIMITS={{'soft': 1, 'hard': 2}}",), 1, id="bracket-claim"
     ),
-    # A path claim on it is governed: the weak tier reads no deletion.
-    pytest.param((), (_BRACKET,), 0, id="bracket-path-claim"),
+    # A path claim on it counts what touched the file, as a cited path does.
+    pytest.param((), (_BRACKET,), 1, id="bracket-path-claim"),
     # A magic-named file untouched since the verify counts nothing.
     pytest.param(
         (_MAGIC,),
@@ -250,7 +250,7 @@ def test_a_claim_the_path_gate_refuses_never_reaches_git(
     resolves the components of an absolute pathspec outside the worktree,
     which opens the host, and a ``..`` claim made git exit 128. Read
     beside a path claim on the bracketed file, the count is that claim's
-    alone (the governed path claim reads no deletion: 0)."""
+    alone: the one commit that touched the file."""
     repo, head = _repo(tmp_path)
     claims = load_claims([*_REFUSED_CLAIMS, _BRACKET])
     assert len(claims) == len(_REFUSED_CLAIMS) + 1, "premise: the read keeps them"
@@ -277,8 +277,8 @@ def test_a_claim_the_path_gate_refuses_never_reaches_git(
         walk=walk,
     )
     assert not [argv for argv in git_argv if any(_HOST in a for a in argv)]
-    assert resolved is not None and resolved.count == 0
-    assert count == 0
+    assert resolved is not None and resolved.count == 1
+    assert count == 1
 
 
 def test_a_quiescent_check_hands_git_no_refused_claim(

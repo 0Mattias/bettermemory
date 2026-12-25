@@ -76,6 +76,7 @@ __all__ = [
     "linking_sources",
     "missing_links",
     "replaced_by",
+    "release_rewritten",
     "returned_rows",
     "settle",
 ]
@@ -83,6 +84,9 @@ __all__ = [
 #: The payload field of a put that only puts a record's link rows back
 #: after a restore (`relink`). The fold reads only the record.
 RELINK_MARK = "relink"
+
+#: meta's key once `release_rewritten` has read a store.
+REWRITTEN_KEY = "returned_rewritten"
 
 #: The links one record holds at most (`models.Memory._check_links`).
 LINK_CAP = 64
@@ -445,3 +449,72 @@ def ensure_backfilled(store: Store) -> list[str]:
             len(marked),
         )
     return marked
+
+
+def release_rewritten(store: Store) -> list[str]:
+    """Once in a store: drop the marks of the records whose text was changed
+    after they came back into force. An update that sends a marked record's
+    text settles it (`handlers.uncovered.says_it_holds`). A release candidate
+    before that rule kept the mark, which held nothing out there, so the
+    first open here would take a value written and shown since out of every
+    session, unasked. Returns the ids released. A store with no mark is left
+    as it is, so a command that only reads writes nothing. A failure is logged and
+    leaves the key, so the next open tries again."""
+    if not store.has_key:
+        return []
+    row = store._conn.execute(
+        "SELECT 1 FROM meta WHERE key = ?", (REWRITTEN_KEY,)
+    ).fetchone()
+    if row is not None or not returned_rows(store):
+        return []
+    released: list[str] = []
+    try:
+        with store._transaction() as tx:
+            released = [i for i in _rewritten(store) if store.release_returned(i)]
+            tx.execute(
+                "INSERT OR IGNORE INTO meta(key, value) VALUES (?, '1')",
+                (REWRITTEN_KEY,),
+            )
+    except (sqlite3.Error, OSError, ValueError) as exc:
+        log.warning(
+            "returned: reading the rewritten records failed and will run at the "
+            "next open: %s",
+            exc,
+        )
+        return []
+    if released:
+        log.info(
+            "returned: %d records whose text was changed after they came back "
+            "into force are in force again",
+            len(released),
+        )
+    return released
+
+
+def _rewritten(store: Store) -> list[str]:
+    """The marked records whose text differs from the one they had when they
+    were marked, by id."""
+    marks = returned_rows(store)
+    marked = {
+        memory.id: memory.body
+        for memory in store.get_many(list(marks))
+        if isoformat_utc(memory.updated) > marks[memory.id]["returned"]
+    }
+    if not marked:
+        return []
+    bodies: dict[str, str] = {}
+    then: dict[str, str] = {}
+    for kind, payload in store._conn.execute(
+        "SELECT kind, payload FROM log WHERE kind IN ('memory_put', 'returned_put') "
+        "ORDER BY seq"
+    ):
+        try:
+            fields = json.loads(payload)
+            if kind == "memory_put":
+                bodies[fields["memory"]["id"]] = fields["memory"]["body"]
+            else:
+                record_id = fields["returned"]["record_id"]
+                then[record_id] = bodies[record_id]
+        except (TypeError, ValueError, KeyError):
+            continue
+    return sorted(i for i, body in marked.items() if i in then and then[i] != body)

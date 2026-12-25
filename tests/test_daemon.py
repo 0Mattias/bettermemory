@@ -332,6 +332,8 @@ async def test_prompt_endpoint_delivers_a_pointer(
         "prompt": "backup strategy",
         "prompt_id": "turn-1",
     }
+    # The session had its opening, before this memory was written.
+    daemon_store.record_event("segment_opened", session="sess_hook", segment=0)
     async with running_app(daemon_config, daemon_store) as client:
         first = await client.post("/api/v1/hook/prompt", json=payload, headers=_auth())
         again = await client.post("/api/v1/hook/prompt", json=payload, headers=_auth())

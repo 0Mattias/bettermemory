@@ -22,7 +22,8 @@ surrogate.
   field or None;
 - ``"pending"``: ``ev`` the events' dumps text, ``now`` the clock, ``r``
   the retrieval session, ``u`` the used sessions, ``l`` the lookback;
-  ``o`` the ids sorted, or ``{"e": class}``;
+  ``o`` ``[id, whether an auto row settled it]`` sorted, or
+  ``{"e": class}``;
 - ``"emit"``: ``ev``, ``now``, ``sid``, ``reply``, ``wt``, ``model``,
   ``server`` (absent for None), ``latest`` (what the join answers),
   ``bodies`` (id to body), ``gone`` (ids the store refuses with
@@ -325,6 +326,28 @@ def _windows() -> list[tuple[list[dict[str, Any]], datetime, str, list[str], int
             },
         ]
     )
+    # A row the server wrote by itself leaves the id open, marked; only a
+    # literal true is one. A use settles what was retrieved before it, or
+    # anything within ten minutes of the clock.
+    add(
+        [
+            _ev("search", 20, returned=["a", "b", "c", "d"]),
+            _ev("use", 10, ids=["a", "b"], auto=True),
+            _ev("use", 5, ids=["b"], auto=False),
+            _ev("use", 5, ids=["c"], auto=1),
+        ]
+    )
+    hour = [
+        _ev("search", 3000, returned=["a", "b", "c", "d", "e"]),
+        _ev("use", 2900, ids=["a", "b"], auto=False),
+        _ev("use", 2900, ids=["c", "d"], auto=True),
+        _ev("use", 3000, ids=["e"]),
+        _ev("show", 700, id="b"),
+        _ev("show", 700, id="d"),
+    ]
+    add(hour, lookback=3600)
+    add([*hour, _ev("show", 30, id="a"), _ev("use", 600, ids=["a"])], lookback=3600)
+    add([*hour, _ev("show", 30, id="a"), _ev("use", 601, ids=["a"])], lookback=3600)
     add([_ev("search", 10, returned=["a"])], lookback=0)
     add(
         [_ev("search", 10, returned=["a"]), _ev("search", 0, returned=["b"])],
@@ -358,12 +381,13 @@ def _pending_case(
         try:
             got: Any = _dumps(
                 sorted(
-                    hook._pending_retrievals(
+                    [mid, auto]
+                    for mid, auto in hook._pending_retrievals(
                         events,
                         retrieval_session_id=r,
                         used_session_ids=set(u),
                         lookback_seconds=lb,
-                    )
+                    ).items()
                 )
             )
         except Exception as exc:  # noqa: BLE001
@@ -459,6 +483,11 @@ def _emits() -> list[dict[str, Any]]:
     add(ev=[*base, _ev("use", 5, session="T", ids=["m1", "m2"])])
     add(ev=[*base, _ev("use", 5, session=["S"], ids=["m1"])])
     add(ev=[*base, 5])
+    settled = _ev("use", 5, session="T", ids=["m1", "m2", "m4"], auto=True)
+    add(ev=[*base, settled])
+    add(ev=[*base, settled], reply="nothing in common here at all")
+    add(ev=[_ev("search", 3600, returned=["m1", "m2"])])
+    add(ev=[_ev("search", 3600.000001, returned=["m1", "m2"])])
     add(bodies={"m1": "", "m2": _LONG2, "m3": "", "m4": ""})
     add(
         ev=[_ev("search", 10, returned=["\ud800x", "a\U0001f600"])],

@@ -57,8 +57,8 @@ fn used_in_segment_grows_linearly() {
     timing::grows_within(
         "used_in_segment",
         timing::TENFOLD,
-        &mut || timing::once(|| rs::used_in_segment(&small, &since, &[], &sessions)),
-        &mut || timing::once(|| rs::used_in_segment(&large, &since, &[], &sessions)),
+        &mut || timing::once(|| rs::used_in_segment(&small, &since, &[], &sessions, true)),
+        &mut || timing::once(|| rs::used_in_segment(&large, &since, &[], &sessions, true)),
     );
 }
 

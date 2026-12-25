@@ -50,6 +50,7 @@ import os
 import secrets
 import sys
 from collections.abc import Callable, Iterable
+from types import TracebackType
 from typing import Any, cast
 
 import anyio
@@ -77,6 +78,70 @@ def _own_folder() -> str | None:
 #: worktree it worked in, or clones its project again at the same path.
 #: `os.getcwd` fails from then on, and the path is still where the client is.
 _STARTED_IN: str | None = _own_folder()
+
+
+class MendedLines:
+    """The SDK's stdin messages, with a line that holds half an emoji read
+    as the rest of the package reads bytes that are no text: the half as
+    U+FFFD, the call as it is.
+
+    A client that cuts a string in the middle of an emoji sends the first
+    half alone, spelled ``\\ud83d`` (what JavaScript's ``JSON.stringify``
+    writes for it). The SDK's parser refuses the whole line, hands the
+    server the error in place of a message, and the server drops it: the
+    call was never answered and the agent waited until its own time limit."""
+
+    def __init__(self, lines: Any) -> None:
+        self._lines = lines
+
+    @property
+    def last_context(self) -> Any:
+        return self._lines.last_context
+
+    async def __aenter__(self) -> MendedLines:
+        await self._lines.__aenter__()
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
+        await self._lines.__aexit__(exc_type, exc_val, exc_tb)
+
+    def __aiter__(self) -> MendedLines:
+        return self
+
+    async def __anext__(self) -> Any:
+        return _mended(await self._lines.__anext__())
+
+    async def receive(self) -> Any:
+        return _mended(await self._lines.receive())
+
+    async def aclose(self) -> None:
+        await self._lines.aclose()
+
+
+def _mended(item: Any) -> Any:
+    """`item`, or the message in the line `item` is the parser's error for,
+    when half an emoji is all that is wrong with it."""
+    from mcp import types
+    from mcp.shared.message import SessionMessage
+    from pydantic import ValidationError
+
+    if not isinstance(item, ValidationError):
+        return item
+    line = item.errors()[0]["input"]
+    try:
+        text = json.dumps(json.loads(line), ensure_ascii=False)
+        whole = "".join("\ufffd" if "\ud800" <= c <= "\udfff" else c for c in text)
+        if whole == text:
+            return item
+        message = types.jsonrpc_message_adapter.validate_json(whole, by_name=False)
+    except (TypeError, ValueError, RecursionError):
+        return item
+    return SessionMessage(message)
 
 
 def _client_info_of(ctx: Any) -> tuple[str | None, str | None]:
@@ -544,7 +609,9 @@ async def _serve_through_daemon(
                 )
                 async with stdio_server() as (stdin, stdout):
                     await server.run(
-                        stdin, stdout, server.create_initialization_options()
+                        MendedLines(stdin),
+                        stdout,
+                        server.create_initialization_options(),
                     )
 
 
@@ -673,4 +740,4 @@ def run_shim() -> None:
     anyio.run(_serve_through_daemon, state, version, find)
 
 
-__all__ = ["run_shim"]
+__all__ = ["MendedLines", "run_shim"]

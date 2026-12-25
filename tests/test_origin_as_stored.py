@@ -698,26 +698,28 @@ def _twins(repo: Path) -> str:
 @pytest.mark.parametrize(
     ("claim", "walked", "dated"),
     [
-        (_SPELLED["NFC"] + "::foo", 1, 2),
-        (_SPELLED["NFD"] + "::foo", 1, 2),
-        (_SPELLED["NFD"], 0, 1),
-        (_SPELLED["NFC"], 1, 1),
+        (_SPELLED["NFC"] + "::foo", (1, True), 2),
+        (_SPELLED["NFD"] + "::foo", (1, True), 2),
+        (_SPELLED["NFD"], (1, False), 2),
+        (_SPELLED["NFC"], (1, True), 2),
     ],
 )
 def test_twins_one_edited_and_the_other_deleted_read_exactly(
-    tmp_path: Path, claim: str, walked: int, dated: int
+    tmp_path: Path, claim: str, walked: tuple[int, bool], dated: int
 ) -> None:
     """The review's twins (round C): foo's def line changes in the
     decomposed twin, and the composed one is deleted. On the walk, foo on
-    either twin is its one commit, 1; the decomposed path, never deleted,
-    0; the composed path, deleted, 1. Dates read every spelling (round D):
-    foo on either reads both commits, 2, and the decomposed path 1 with
-    the claim named, for the other file's deletion; never under the
-    walk's."""
+    either twin is its one commit, 1; the decomposed path its edit, 1, and
+    no claim named, since it is still there; the composed path, deleted, 1.
+    Dates read every spelling (round D): each reads both commits, 2, with
+    the claim named, the decomposed path's for the other file's deletion;
+    never under the walk's."""
     repo = _repository(tmp_path)
     anchor = _twins(repo)
+    count, named = walked
     assert _both(repo, [claim], anchor) == [
-        (count, (claim,) if count else ()) for count in (walked, dated)
+        (count, (claim,) if named else ()),
+        (dated, (claim,)),
     ]
 
 

@@ -143,7 +143,7 @@ pub fn boundary_files(loc: &Location) -> impl Iterator<Item = &ProjectFileRef> {
 }
 
 /// `json.loads(row.payload)` of a membership log row.
-fn payload_of<E>(payload: &str) -> Result2<PyValue, E> {
+pub(crate) fn payload_of<E>(payload: &str) -> Result2<PyValue, E> {
     json::loads_detailed(&cps(payload)).map_err(|e| {
         Error::Raised(Raised {
             class: e.name(),
@@ -794,7 +794,11 @@ impl<S: MembershipLog> Membership<S> {
     /// `_repositorys(project_id, store)`: whether the project is one
     /// repository's alone: no checkout in it but those of its object store,
     /// `store`, one of which is the first checkout logged in it.
-    fn repositorys(&mut self, project_id: &[u32], store: &[Checkout]) -> Result2<bool, S::Error> {
+    pub(crate) fn repositorys(
+        &mut self,
+        project_id: &[u32],
+        store: &[Checkout],
+    ) -> Result2<bool, S::Error> {
         let of_store = |id: &PyStr| store.iter().any(|c| c.id == *id);
         if !self
             .checkouts_of(project_id)?

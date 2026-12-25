@@ -17,13 +17,16 @@ from __future__ import annotations
 import json
 import shutil
 import sys
+import threading
 from collections.abc import Iterator
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from bettermemory import machine as machine_module
+from bettermemory._fsutil import atomic_write_bytes
 from bettermemory.machine import (
     MACHINE_FACTS_FILE,
     MACHINE_ID_FILE,
@@ -357,3 +360,32 @@ def test_i37a_a_block_clone_keeps_one_machine_id_and_an_import_forks(
     finally:
         a.close()
         b.close()
+
+
+def test_two_first_opens_at_once_agree_on_one_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The hook, the daemon and the MCP server of a fresh install open the
+    state directory together: the second starts while the first writes its
+    id. One id comes of it, and the next open finds it whole."""
+    real = atomic_write_bytes
+    second: list[machine_module.MachineIdentity] = []
+    threads: list[threading.Thread] = []
+
+    def write(path: Path, *args: Any, **kwargs: Any) -> None:
+        if not threads:
+            threads.append(
+                threading.Thread(
+                    target=lambda: second.append(machine_module.open_machine(tmp_path))
+                )
+            )
+            threads[0].start()
+            threads[0].join(1.0)
+        real(path, *args, **kwargs)
+
+    monkeypatch.setattr(machine_module, "atomic_write_bytes", write)
+    first = machine_module.open_machine(tmp_path)
+    threads[0].join(30)
+    assert [m.id for m in second] == [first.id]
+    after = machine_module.open_machine(tmp_path)
+    assert (after.id, after.minted, after.cloned) == (first.id, False, False)

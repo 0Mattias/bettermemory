@@ -20,6 +20,8 @@ from bettermemory.log import CAPTURE_UNDO, LogRow
 from bettermemory.mirror import MIRROR_MARKER, write_mirror
 from bettermemory.mirror_format import TOMBSTONE_DIR
 from bettermemory.models import LinkType, MemoryLink
+from bettermemory.standing import SOURCE_REVIEW, SOURCE_UPDATE
+from bettermemory.store import StandingAnswer
 
 from .test_capture_batch import World, _fixed_origin  # noqa: F401
 from .test_capture_batch import world as world  # noqa: F401
@@ -332,3 +334,25 @@ async def test_review_and_sample_read_a_malformed_undo_row_as_nothing(
     assert (row["members"], row["undone"]) == (2, 1)
     live = capture_review.live_members(world.store)
     assert [member.memory_id for member, _ in live] == [ids[0]]
+
+
+async def test_undo_leaves_what_the_user_said_again_or_made_a_rule(
+    world: World,
+) -> None:
+    """Neither moves ``updated``, and an undo called both unchanged."""
+    batch, ids = await _captured(world)
+    world.store.record_corroboration(ids[0])
+    rule = StandingAnswer(0.95, SOURCE_UPDATE, "test/test")
+    world.store.put_standing(ids[1], rule)
+    plan = capture_review.plan_undo(world.store, batch.batch)
+    assert plan.refusal_reason is not None and plan.to_undo == []
+    assert plan.changed == {ids[0]: ["said again"], ids[1]: ["made a rule"]}
+
+
+async def test_the_answer_a_capture_gave_itself_is_no_change(world: World) -> None:
+    batch, ids = await _captured(world)
+    own = StandingAnswer(0.95, SOURCE_REVIEW, "test/test")
+    world.store.put_standing(ids[0], own)
+    lower = StandingAnswer(0.0, SOURCE_UPDATE, "test/test")
+    world.store.put_standing(ids[1], lower)
+    assert capture_review.plan_undo(world.store, batch.batch).to_undo == ids

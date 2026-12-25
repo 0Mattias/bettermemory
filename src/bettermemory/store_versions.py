@@ -295,9 +295,11 @@ def writes_rolled_back(store: Store) -> Iterator[bool]:
     """Run a read on `store` that records as it goes, whether or not its
     connection may write. On a connection that refuses writes (``PRAGMA
     query_only``, a store open for reading only by its versions,
-    `check_versions`) the block runs in one write transaction that is
+    `check_versions`), or that holds no key to sign a row with (`has_key`:
+    a store copied beside its original, whose key ring is not its own), the
+    block runs in one write transaction that is
     rolled back at its end, the block's failure included, with
-    ``query_only`` lifted for its length and set again after: the caller's
+    ``query_only`` lifted for its length and put back after: the caller's
     membership resolution, which writes its events and, at first sight of
     a checkout, its rows, reads what it would read on a store it may
     write, and the store keeps none of it. Yields whether it does so,
@@ -314,9 +316,10 @@ def writes_rolled_back(store: Store) -> Iterator[bool]:
     if store._version_readback:
         yield True
         return
-    if not conn.execute("PRAGMA query_only").fetchone()[0] and require_current_writer(
-        conn, store.path, refuse=False
-    ):
+    refused = conn.execute("PRAGMA query_only").fetchone()[
+        0
+    ] or not require_current_writer(conn, store.path, refuse=False)
+    if not refused and store.has_key:
         yield False
         return
     conn.execute("PRAGMA query_only = OFF")
@@ -328,4 +331,5 @@ def writes_rolled_back(store: Store) -> Iterator[bool]:
             raise _RolledBack
     finally:
         store._version_readback = previous
-        conn.execute("PRAGMA query_only = ON")
+        if refused:
+            conn.execute("PRAGMA query_only = ON")

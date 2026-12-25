@@ -15,11 +15,12 @@ from pathlib import Path
 
 import pytest
 
+from bettermemory.cli import main
 from bettermemory.cli.export import add_subparser as export_add_subparser
 from bettermemory.cli.export import run as export_run
 from bettermemory.config import BehaviorConfig, Config, StorageConfig
 from bettermemory.server import _cli_export
-from bettermemory.store import Store
+from bettermemory.store import STORE_FILENAME, Store
 
 
 # ---------------------------------------------------------------------------
@@ -508,3 +509,28 @@ def test_json_export_reads_a_store_without_its_key_and_never_rekeys(
     assert len(parsed["active_memories"]) == 2
     assert not elsewhere.exists()
     assert len(store.log_rows()) == rows_before
+
+
+@pytest.mark.parametrize("command", [["export"], ["membership", "export"]])
+@pytest.mark.parametrize("named", ["memory.sqlite", "memory.sqlite-wal", "key"])
+def test_an_export_never_replaces_the_stores_own_files(
+    populated_store: tuple[Path, Store],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: list[str],
+    named: str,
+) -> None:
+    """`-o` replaces its path, and `-o memory.sqlite` was every memory gone.
+    `log export --out` refuses the same files."""
+    directory, store = populated_store
+    out = store.keys_dir / "a.key" if named == "key" else directory / named
+    count = store.count_memories()
+    argv = ["bettermemory", *command, "-o", str(out)]
+    monkeypatch.setattr("sys.argv", argv)
+    with pytest.raises(SystemExit) as excinfo:
+        main()
+    assert excinfo.value.code == 2
+    assert "--output: " in capsys.readouterr().err
+    assert not out.is_file() or not out.read_bytes().startswith(b"{")
+    with Store.open(directory / STORE_FILENAME) as again:
+        assert again.count_memories() == count

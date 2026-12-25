@@ -234,7 +234,7 @@ def _drive(case: dict[str, Any], run: Any) -> Any:
 
 
 def _store() -> Any:
-    return types.SimpleNamespace(path="/s")
+    return types.SimpleNamespace(path="/s", _version_readback=False)
 
 
 def _config(case: dict[str, Any]) -> Any:

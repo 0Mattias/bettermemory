@@ -50,6 +50,12 @@ fn answer(case: &Value) -> Value {
                 .map(|s| spelled(s))
                 .collect(),
         ),
+        "short" => Value::Array(
+            at::short_candidates(&text(&case["a"]))
+                .iter()
+                .map(|s| spelled(s))
+                .collect(),
+        ),
         "norm" => spelled(&at::normalize(&text(&case["a"]))),
         "tok" => Value::Array(
             at::content_token_set(&text(&case["a"]))
@@ -60,6 +66,14 @@ fn answer(case: &Value) -> Value {
         "match" => {
             let reply = text(&case["a"][1]);
             json!(at::sentence_matches(
+                &text(&case["a"][0]),
+                &at::normalize(&reply),
+                &at::content_token_set(&reply),
+            ))
+        }
+        "whole" => {
+            let reply = text(&case["a"][1]);
+            json!(at::short_matches(
                 &text(&case["a"][0]),
                 &at::normalize(&reply),
                 &at::content_token_set(&reply),
@@ -116,6 +130,7 @@ fn golden_attribution() {
         json!(at::MIN_CONTAINMENT_TOKENS)
     );
     assert_eq!(limits["STOPWORD_RATIO_MAX"], json!(at::STOPWORD_RATIO_MAX));
+    assert_eq!(limits["MIN_SHORT_WIDTH"], json!(at::MIN_SHORT_WIDTH));
     run("golden_attribution", "attribution.jsonl");
 }
 

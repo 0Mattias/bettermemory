@@ -45,6 +45,7 @@ from __future__ import annotations
 import os
 import stat
 from collections import Counter, defaultdict
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -128,6 +129,7 @@ from .health_stats import (
 )
 from .health_recommend import _compute_recommendations
 from .health_render import render_json, render_text
+from .lifetimes import key_of
 
 if TYPE_CHECKING:
     from .admission import DriftScope
@@ -154,6 +156,8 @@ class _HealthCensus:
     origin_repo_by_id: dict[str, str | None]
     anchor_paths_by_id: dict[str, tuple[str, ...]]
     origin_worktree_by_id: dict[str, str | None]
+    origin_cwd_by_id: dict[str, str | None]
+    attested_by_id: dict[str, tuple[str, ...]]
     claims_by_id: dict[str, tuple[str, ...]]
     verified_head_by_id: dict[str, str | None]
     actor_memories: Counter[str | None]
@@ -186,6 +190,8 @@ def _census_memories(memories: Iterable[Memory], cutoff: datetime) -> _HealthCen
     origin_repo_by_id: dict[str, str | None] = {}
     anchor_paths_by_id: dict[str, tuple[str, ...]] = {}
     origin_worktree_by_id: dict[str, str | None] = {}
+    origin_cwd_by_id: dict[str, str | None] = {}
+    attested_by_id: dict[str, tuple[str, ...]] = {}
     claims_by_id: dict[str, tuple[str, ...]] = {}
     verified_head_by_id: dict[str, str | None] = {}
     actor_memories: Counter[str | None] = Counter()
@@ -223,7 +229,11 @@ def _census_memories(memories: Iterable[Memory], cutoff: datetime) -> _HealthCen
                 actor_principals[actor_client][actor.principal] += 1
         origin_repo_by_id[m.id] = m.origin.repo if m.origin else None
         origin_worktree_by_id[m.id] = m.origin.worktree_root if m.origin else None
-        anchor_paths_by_id[m.id] = commit_drift_anchor_paths(m.body, commit_paths(m))
+        origin_cwd_by_id[m.id] = m.origin.cwd if m.origin else None
+        attested_by_id[m.id] = commit_paths(m)
+        anchor_paths_by_id[m.id] = commit_drift_anchor_paths(
+            m.body, attested_by_id[m.id]
+        )
         # Share show/search's stored-claim gate: malformed legacy claims
         # create neither a drift candidate nor a checkable verification
         # debt entry (ENG-255). Parse once for all health buckets.
@@ -234,6 +244,8 @@ def _census_memories(memories: Iterable[Memory], cutoff: datetime) -> _HealthCen
         origin_repo_by_id=origin_repo_by_id,
         anchor_paths_by_id=anchor_paths_by_id,
         origin_worktree_by_id=origin_worktree_by_id,
+        origin_cwd_by_id=origin_cwd_by_id,
+        attested_by_id=attested_by_id,
         claims_by_id=claims_by_id,
         verified_head_by_id=verified_head_by_id,
         actor_memories=actor_memories,
@@ -263,6 +275,7 @@ def _dead_weight_bucket(
     hook_telemetry_events: int | None,
     now: datetime,
     cutoff: datetime,
+    rules: Collection[str],
 ) -> tuple[list[MemoryStats], TelemetryCoverage | None, bool]:
     """Gate on the hook's telemetry and list the dead weight; returns it, the coverage and the gate."""
     # Dead weight: the memory IS being retrieved within the window but
@@ -279,7 +292,8 @@ def _dead_weight_bucket(
     # (`_usage_buckets`). Ambient-category memories are excluded from
     # both buckets: their value is implicit (they shape responses without
     # being cited), so the use signal is structurally absent and a count
-    # of zero there is not an indictment.
+    # of zero there is not an indictment. So are the user's standing rules
+    # (`rules`): a reply follows a rule and doesn't recite it.
     #
     # ...and none of that reasoning holds on a store where nothing was
     # ever in a position to record an apply. The honesty gate empties
@@ -310,6 +324,8 @@ def _dead_weight_bucket(
     # the input SIGNAL is missing for every row at once.
     if telemetry_covered:
         for s in by_id.values():
+            if s.id in rules:
+                continue
             first_seen = rollups.earliest_retrieval_by_id.get(s.id)
             if _is_dead_weight(
                 category=s.category,
@@ -336,6 +352,7 @@ def _usage_buckets(
     heavily_used_min_applied: int,
     heavily_used_top_k: int,
     resolution_events_by_id: dict[str, list[dict[str, Any]]],
+    rules: Collection[str],
 ) -> tuple[list[MemoryStats], list[MemoryStats], list[MemoryStats]]:
     """Sort out the cold, the heavily used and the contradicted memories; returns the three lists."""
     # Cold memories: never retrieved at all in the window. Either nobody is
@@ -343,14 +360,18 @@ def _usage_buckets(
     # surfacing it. Distinct from dead weight — a cold memory hasn't had
     # the chance to be "applied" or "ignored", so a curation pass should
     # ask "is the trigger for this memory still real?", not "is the body
-    # misleading?". Sorted oldest-first like dead_weight; same ambient
-    # exclusion.
+    # misleading?". The hooks deliver memories no search returned, so one a
+    # reply used is not cold, nor is a rule, which every session opens with.
+    # Opening one is no use: a curation pass opens the cold ones to read them. Sorted oldest-first like dead_weight; same
+    # ambient exclusion.
     cold_memories = [
         s
         for s in by_id.values()
         if s.category != Category.AMBIENT
         and s.created < cutoff
         and s.retrieval_count == 0
+        and s.applied_count == 0
+        and s.id not in rules
     ]
     cold_memories.sort(key=lambda s: s.created)
 
@@ -432,8 +453,11 @@ def _scope_buckets(
     # way (`dead_weight_suppressed`, `cold_endorsement_suppressed`).
     # One pass over the scopes (`_rare_scopes`), not one per singleton:
     # the pairwise form took 42 s on a store of 2,000 scopes.
+    # A ``key:`` scope is on one memory by nature, a slot, and its name is
+    # close to its neighbour's as often as not (api-port, app-port).
+    slots = {scope for scope in scope_distribution if key_of([scope]) is not None}
     rare_scopes = _rare_scopes(
-        scope_distribution, exempt=set(typo_scope_exceptions or ())
+        scope_distribution, exempt=slots.union(typo_scope_exceptions or ())
     )
     return scope_health, rare_scopes
 
@@ -501,6 +525,8 @@ def _drift_rollups(
     *,
     origin_repo_by_id: dict[str, str | None],
     origin_worktree_by_id: dict[str, str | None],
+    origin_cwd_by_id: dict[str, str | None],
+    attested_by_id: dict[str, tuple[str, ...]],
     anchor_paths_by_id: dict[str, tuple[str, ...]],
     claims_by_id: dict[str, tuple[str, ...]],
     verified_head_by_id: dict[str, str | None],
@@ -530,9 +556,13 @@ def _drift_rollups(
             ):
                 continue
             anchor = anchoring.for_record(
-                mid, origin_root=origin_worktree_by_id.get(mid)
+                mid,
+                origin_root=origin_worktree_by_id.get(mid),
+                origin_cwd=origin_cwd_by_id.get(mid),
             )
-            projected = project_commit_anchors(paths, anchor)
+            projected = project_commit_anchors(
+                paths, anchor, attested=attested_by_id.get(mid, ())
+            )
             projected_paths[mid] = projected.paths
             if projected.unmapped:
                 unmapped.add(mid)
@@ -754,6 +784,7 @@ def _health_report(
     admission: DriftScope | None,
     estate_progress: EstateProgress | None,
     estate_root_limit: int | None,
+    rules: Collection[str],
 ) -> HealthReport:
     """Build every bucket of the report from the census and the event rollups; returns the report."""
     by_id = census.by_id
@@ -785,7 +816,12 @@ def _health_report(
     )
 
     dead_weight, telemetry_coverage, telemetry_covered = _dead_weight_bucket(
-        by_id, rollups, hook_telemetry_events, now, cutoff
+        by_id,
+        rollups,
+        hook_telemetry_events,
+        now,
+        cutoff,
+        rules,
     )
 
     cold_memories, heavily_used, contradicted = _usage_buckets(
@@ -794,6 +830,7 @@ def _health_report(
         heavily_used_min_applied,
         heavily_used_top_k,
         rollups.resolution_events_by_id,
+        rules,
     )
 
     scope_health, rare_scopes = _scope_buckets(
@@ -817,6 +854,8 @@ def _health_report(
         by_id,
         origin_repo_by_id=census.origin_repo_by_id,
         origin_worktree_by_id=census.origin_worktree_by_id,
+        origin_cwd_by_id=census.origin_cwd_by_id,
+        attested_by_id=census.attested_by_id,
         anchor_paths_by_id=census.anchor_paths_by_id,
         claims_by_id=census.claims_by_id,
         verified_head_by_id=census.verified_head_by_id,
@@ -893,6 +932,7 @@ def compute_health(
     admission: DriftScope | None = None,
     estate_progress: EstateProgress | None = None,
     estate_root_limit: int | None = _CROSS_REPO_MAX_ROOTS,
+    rules: Collection[str] = (),
 ) -> HealthReport:
     """Build a `HealthReport` from active memories + the event stream.
 
@@ -921,6 +961,9 @@ def compute_health(
     events older than a busy shard's freshly-cut archive, so the
     concatenated form this docstring used to describe would have fed
     `last_*` timestamps out of order.
+
+    `rules` names the standing memories (`standing.guarded_ids`), which are
+    neither dead weight nor cold.
 
     `window_days` controls the dead-weight cutoff: a memory is dead-weight
     when its latest maintenance touch (created / updated / last-verified)
@@ -1015,6 +1058,7 @@ def compute_health(
         admission=admission,
         estate_progress=estate_progress,
         estate_root_limit=estate_root_limit,
+        rules=rules,
     )
     # Recommendations are distilled from the buckets, so the honesty
     # gate in `_dead_weight_bucket` reaches them for free: an emptied
@@ -1828,6 +1872,9 @@ def report_for_store(
             typo_scope_exceptions = load_config().scopes.typo_exceptions
         except Exception:  # noqa: BLE001 - a bad config must not block health
             typo_scope_exceptions = []
+    # Imported here, as elsewhere: `standing` reads the store.
+    from .standing import guarded_ids
+
     tombstoned_ids = {t.id for t in store.load_tombstones()}
     memories = store.load_all()
     report = compute_health(
@@ -1848,6 +1895,7 @@ def report_for_store(
         admission=admission,
         estate_progress=progress_for_store(store),
         estate_root_limit=estate_root_limit,
+        rules=guarded_ids(store, [memory.id for memory in memories]),
     )
     report.provenance = provenance_debt(store, memories)
     report.recommendations = _compute_recommendations(report)

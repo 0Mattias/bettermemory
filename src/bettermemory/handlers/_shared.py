@@ -42,6 +42,7 @@ from ..claims import (
     parse_claim,
     parse_claims,
 )
+from ..commit_anchors import relative_under
 from ..control_tokens import refuse_control_tokens
 from ..events import Recorder
 from ..models import Category, Confidence, Source, validate_scope
@@ -310,6 +311,24 @@ _CLAIM_REMEDY = (
 )
 
 
+def from_the_top(root: str | None, paths: list[str]) -> str:
+    """A sentence for a refusal of relative `paths` that name nothing at the
+    checkout's `root` and do name files below the folder the caller stands in:
+    where paths count from, and the spelling that is right. Else ""."""
+    here = request_cwd()
+    folder = relative_under(os.path.realpath(here), root) if here and root else None
+    if not folder or folder == "." or root is None:
+        return ""
+    meant = [
+        f"`{folder}/{path}`"
+        for path in paths
+        if not os.path.isabs(path)
+        and not os.path.lexists(os.path.join(root, path))
+        and os.path.lexists(os.path.join(root, folder, path))
+    ]
+    return f"Paths count from {root}: say {', '.join(meant)}. " if meant else ""
+
+
 def _validate_declared_claims(
     claims: list[str],
     *,
@@ -412,9 +431,13 @@ def _validate_declared_claims(
     unchecked = [pair for pair in failures if claim_reason_is_indeterminate(pair[1])]
     if contradicted:
         detail = "; ".join(f"{rendered}: {reason}" for rendered, reason in contradicted)
+        hint = from_the_top(
+            worktree_root,
+            [claim.rel_path for claim in parsed if claim.kind != "absent"],
+        )
         raise ValueError(
             f"{len(contradicted)} claim(s) do not hold against the worktree — "
-            f"{detail}. Claims are declared true-right-now; fix the claim "
+            f"{detail}. {hint}Claims are declared true-right-now; fix the claim "
             "(or the tree) before declaring it."
         )
     if unchecked:

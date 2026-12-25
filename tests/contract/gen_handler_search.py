@@ -91,7 +91,10 @@ def rid(n: int) -> str:
 
 class _Links:
     """``admission.on(LINKS)``: every id admitted but the hidden ones,
-    drift counted for none; each call logged."""
+    drift counted for none; each call logged. No caller, so no link is read
+    as one of a sub-project (`search._leave_out_exceptions`)."""
+
+    caller = None
 
     def __init__(self, hidden: list[str]) -> None:
         self.hidden = set(hidden)
