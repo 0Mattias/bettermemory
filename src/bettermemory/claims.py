@@ -102,13 +102,14 @@ import threading
 import time
 import unicodedata
 from collections import OrderedDict
-from collections.abc import Iterable
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 from . import _caches
 from ._location_probe import path_missing
+from .credentials import secret_spans
 
 __all__ = [
     "MAX_CLAIMS",
@@ -657,7 +658,7 @@ def _names_unread(rel_path: str) -> str | None:
     )
 
 
-def check_claim(claim: Claim, root: Path) -> str | None:
+def check_claim(claim: Claim, root: Path, *, annotated: bool = False) -> str | None:
     """The declare-time oracle: None when the claim holds, else why not.
 
     Promoted from `bench/rot`'s `label_claim` — existence, a top-level
@@ -673,6 +674,10 @@ def check_claim(claim: Claim, root: Path) -> str | None:
     git-history requirement at the gate: a never-existed path is a
     weaker but not a false absence claim, and history enters on the
     read side, where it already lives.
+
+    `annotated` reads an annotated assignment (``PORT: int = 25``) by its
+    value too, for a claim that is stored already: none can be declared on
+    one, but an annotation added since makes no claim false.
     """
     target = _resolve_claim_path(root, claim.rel_path)
     if target is None:
@@ -736,12 +741,13 @@ def check_claim(claim: Claim, root: Path) -> str | None:
             f"{claim.rel_path!r} {_NOT_PARSED}, so no name in it "
             f"can be checked — claim the path alone (`{claim.rel_path}`)"
         )
-    return _check_bindings(claim, parsed)
+    return _check_bindings(claim, parsed, annotated=annotated)
 
 
 def claim_false_in(claim: Claim, source: bytes) -> bool:
     """Whether `source`, a file's text as git stores it, contradicts `claim`,
-    one on a name (`check_claim`, for a text that is in no working tree). A
+    one on a name (`check_claim`, for a text that is in no working tree, an
+    annotated assignment read by its value). A
     text that does not parse or is over the size read contradicts nothing."""
     if len(source) > _MAX_MODULE_BYTES:
         return False
@@ -749,10 +755,12 @@ def claim_false_in(claim: Claim, source: bytes) -> bool:
         parsed = ast.parse(source.decode("utf-8", errors="replace"))
     except (SyntaxError, ValueError, RecursionError):
         return False
-    return _check_bindings(claim, parsed) is not None
+    return _check_bindings(claim, parsed, annotated=True) is not None
 
 
-def _check_bindings(claim: Claim, parsed: ast.Module) -> str | None:
+def _check_bindings(
+    claim: Claim, parsed: ast.Module, *, annotated: bool = False
+) -> str | None:
     """The part of `check_claim` that reads the parsed file: None where the
     claimed name is bound as the claim says, else why not."""
     if claim.kind == "symbol":
@@ -781,11 +789,16 @@ def _check_bindings(claim: Claim, parsed: ast.Module) -> str | None:
     # same rule the bench oracle pinned — a name rebound at module level
     # must keep resolving to its first binding.
     for node in parsed.body:
+        targ: ast.expr | None = None
+        value: ast.expr | None = None
         if isinstance(node, ast.Assign) and len(node.targets) == 1:
-            targ = node.targets[0]
+            targ, value = node.targets[0], node.value
+        elif annotated and isinstance(node, ast.AnnAssign):
+            targ, value = node.target, node.value
+        if value is not None:
             if isinstance(targ, ast.Name) and targ.id == claim.name:
                 try:
-                    current = _canonical_repr(ast.literal_eval(node.value))
+                    current = _canonical_repr(ast.literal_eval(value))
                 except Exception:
                     return (
                         f"`{claim.name}` in {claim.rel_path!r} is not a "
@@ -836,7 +849,7 @@ def _checked(claim: Claim, root: Path, target: Path, st: os.stat_result) -> str 
             _CHECKED.move_to_end(key)
             return _CHECKED[key]
     settled = time.time_ns() - max(st.st_mtime_ns, st.st_ctime_ns) > _SETTLED_NS
-    reason = check_claim(claim, root)
+    reason = check_claim(claim, root, annotated=True)
     if settled and not (reason and INDETERMINATE_REASON_MARKER in reason):
         with _CHECKED_LOCK:
             _CHECKED[key] = reason
@@ -845,30 +858,68 @@ def _checked(claim: Claim, root: Path, target: Path, st: os.stat_result) -> str 
     return reason
 
 
+#: What a read says of a claim whose file is not there.
+FILE_GONE = "the file is gone"
+
+#: The most characters of a value a read quotes: it is the file's, and a table
+#: in it can be any size.
+_VALUE_SHOWN = 80
+
+
+def _says(claim: Claim, reason: str) -> str:
+    """What the tree says of `claim`, out of `check_claim`'s `reason`: without
+    the advice to whoever declares it, with the start of a long value alone,
+    and with no credential the file holds under that name now."""
+    head, quotes, rest = reason.partition(" is currently `")
+    if claim.kind != "literal" or not quotes:
+        return reason.partition(" — ")[0].partition(" (annotated")[0]
+    value = rest.rpartition(f"`, not `{claim.value}`")[0]
+    if secret_spans(f"{claim.name} = {value}"):
+        return f"{head} has another value, which reads as a credential"
+    return f"{head} is currently `{_clipped(value)}`, not `{_clipped(claim.value)}`"
+
+
+def _clipped(value: str) -> str:
+    return value if len(value) <= _VALUE_SHOWN else value[:_VALUE_SHOWN] + "…"
+
+
 def claims_gone_false(
     records: Iterable[tuple[str, list[str], str | Path]],
+    *,
+    left_out: Callable[[str], bool] = lambda _path: False,
 ) -> dict[str, list[str]]:
-    """The name claims the tree contradicts, by record: `records` gives each
+    """The claims the tree contradicts, by record: `records` gives each
     record's id, its stored claims and the root they are read at, and the
     answer gives, for each id with any, ``<claim>: <what the tree says>``.
 
     The read side of a record no verify has stamped. Its claims were checked
     when they were declared and no stamp says when, so the commit leg has
-    nothing to count from; the claim is asked again instead. Only a file
-    that is there and was read for its names convicts: a missing file is the
-    path drift's finding, and one that could not be read, does not parse, is
-    over the size `check_claim` reads or past this call's
-    `_GONE_FALSE_BYTES` says nothing."""
+    nothing to count from; the claim is asked again instead. A file that is
+    not there convicts, unless `left_out` says that the checkout leaves it
+    out; the path drift names one only where the text cites it. A file that
+    is there convicts a name when it was read for its names: one that could
+    not be read, does not parse, is over the size `check_claim` reads or past
+    this call's `_GONE_FALSE_BYTES` says nothing."""
     left = _GONE_FALSE_BYTES
     found: dict[str, list[str]] = {}
     for record_id, stored, base in records:
         root = Path(base)
         for claim in load_claims(stored):
-            if claim.kind not in ("symbol", "literal"):
+            if claim.kind == "absent":
                 continue
             target = _resolve_claim_path(root, claim.rel_path)
+            if target is None:
+                continue
+            if _occupancy(target) is False:
+                if not left_out(os.path.join(root, claim.rel_path)):
+                    found.setdefault(record_id, []).append(
+                        f"{claim.render()}: {FILE_GONE}"
+                    )
+                continue
+            if claim.kind == "path":
+                continue
             try:
-                if target is None or not _is_regular_file(target):
+                if not _is_regular_file(target):
                     continue
                 st = target.stat()
             except (OSError, ValueError):
@@ -887,9 +938,8 @@ def claims_gone_false(
                 )
             ):
                 continue
-            # What follows the dash is advice to whoever declares the claim.
-            says = reason.partition(" — ")[0]
-            found.setdefault(record_id, []).append(f"{claim.render()}: {says}")
+            stated = replace(claim, value=_clipped(claim.value)).render()
+            found.setdefault(record_id, []).append(f"{stated}: {_says(claim, reason)}")
     return found
 
 

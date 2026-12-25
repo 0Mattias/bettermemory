@@ -980,7 +980,7 @@ def test_every_could_not_read_reason_carries_the_marker(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_only_a_name_the_tree_contradicts_has_gone_false(tmp_path: Path) -> None:
+def test_only_what_the_tree_contradicts_has_gone_false(tmp_path: Path) -> None:
     (tmp_path / "a.py").write_text("N = 2\ndef f(): ...\n")
     (tmp_path / "broken.py").write_text("N = (\n")
     stored = [
@@ -996,8 +996,13 @@ def test_only_a_name_the_tree_contradicts_has_gone_false(tmp_path: Path) -> None
         "m": [
             "a.py::N=1: `N` in 'a.py' is currently `2`, not `1`",
             "a.py::g: `g` is not a top-level def/class in 'a.py'",
+            "gone.py::N=1: the file is gone",
+            "gone.py: the file is gone",
         ]
     }
+    # A sparse checkout leaves files out that are not gone.
+    left_out = claims_gone_false([("m", stored, tmp_path)], left_out=lambda _: True)
+    assert not any("gone" in said for said in left_out["m"])
 
 
 def test_one_call_reads_a_bounded_amount_of_source(
@@ -1021,9 +1026,9 @@ def test_a_file_is_parsed_again_only_when_it_changed(
     monkeypatch.setattr("bettermemory.claims._SETTLED_NS", 0)
     read: list[str] = []
 
-    def reading(claim: Claim, root: Path) -> str | None:
+    def reading(claim: Claim, root: Path, **how: bool) -> str | None:
         read.append(claim.render())
-        return check_claim(claim, root)
+        return check_claim(claim, root, **how)
 
     monkeypatch.setattr("bettermemory.claims.check_claim", reading)
     asked = [("m", ["a.py::N=2"], tmp_path)]

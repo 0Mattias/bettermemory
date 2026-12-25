@@ -1587,7 +1587,9 @@ Fixed:
 - Every replaced memory a search lists names its replacement, also past the
   tenth and when `exclude_scopes` keeps the replacement out of the list.
 - A memory whose claim on a name or value has gone false asks for a check on a
-  search and a show, though nobody ever verified it.
+  search and a show, though nobody ever verified it. So does one whose claimed
+  file was deleted, also where its text doesn't name the file; a type added to
+  the claimed line (`TIMEOUT: int = 30`) makes no claim false.
 - "Since October", "between November and January" and "last December" are read
   as said.
 - A memory that claims a whole file now asks for a check after any commit to
