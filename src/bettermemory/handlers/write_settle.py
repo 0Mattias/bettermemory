@@ -125,8 +125,9 @@ STANDING_CONFLICT_HINT = (
     "with review.said, the user's words as they typed them, and "
     'review.relation={"<that rule\'s id>": "update"}, and it takes that '
     "rule's place. For a rule about something else, answer "
-    '"unrelated" there, and it stays. Otherwise rewrite the body to comply '
-    "with it."
+    '"unrelated" there, and it stays. If the code differs from a rule that '
+    'still stands, say both, answer "extends", and tell the user. Otherwise '
+    "rewrite the body to comply with it."
 )
 
 #: What a refusal adds for a rule the write replaces because the call says
