@@ -248,52 +248,57 @@ async def memory_update(
     # decided again, unless that call changed this memory, which the caller
     # has to read again.
     read_as: datetime | None = None
-    for _ in range(DECISIONS):
-        read_at = _settle.log_end(deps.store)
+
+    def decide() -> dict[str, Any]:
+        nonlocal read_as
+        read_at = _settle.reading(deps.store)
         # A removed or unknown id raises the store's own error, which the
         # tool boundary refuses with its words (`_refusals_as_tool_errors`).
         existing = deps.store.load_one(id)
         if read_as is not None and existing.updated != read_as:
-            return _stale_reply(deps, existing, existing.updated, read_at)
+            return _stale_reply(deps, existing, existing.updated, read_at.seq)
         if (
             content is not None
             and content.strip() + "\n" != existing.body
             and _changed_elsewhere(deps, existing)
         ):
-            return _stale_reply(deps, existing, existing.updated, read_at)
+            return _stale_reply(deps, existing, existing.updated, read_at.seq)
         read_as = existing.updated
-        try:
-            return _decide_update(
-                deps,
-                id,
-                existing,
-                read_at,
-                content=content,
-                scopes=scopes,
-                confidence=confidence,
-                category=category,
-                links=links,
-                acknowledge_credential=acknowledge_credential,
-                acknowledge_transient=acknowledge_transient,
-                acknowledge_user_claim=acknowledge_user_claim,
-                acknowledge_truncation=acknowledge_truncation,
-                standing=standing,
-                standing_answer=standing_answer,
-                metadata_only=metadata_only,
-                said=said,
-                review=review,
-                disabled=disabled,
-            )
-        except _settle.Overtaken:
-            continue
-    raise ValueError("the store changed under every try of this update; send it again")
+        return _decide_update(
+            deps,
+            id,
+            existing,
+            read_at,
+            content=content,
+            scopes=scopes,
+            confidence=confidence,
+            category=category,
+            links=links,
+            acknowledge_credential=acknowledge_credential,
+            acknowledge_transient=acknowledge_transient,
+            acknowledge_user_claim=acknowledge_user_claim,
+            acknowledge_truncation=acknowledge_truncation,
+            standing=standing,
+            standing_answer=standing_answer,
+            metadata_only=metadata_only,
+            said=said,
+            review=review,
+            disabled=disabled,
+        )
+
+    reply = _settle.decided(deps, DECISIONS, decide)
+    if reply is None:
+        raise ValueError(
+            "the store changed under every try of this update; send it again"
+        )
+    return reply
 
 
 def _decide_update(
     deps: ToolHandlers,
     id: str,
     existing: Memory,
-    read_at: int,
+    read_at: _settle.Reading,
     *,
     content: str | None,
     scopes: list[str] | None,
@@ -311,8 +316,8 @@ def _decide_update(
     review: dict[str, Any] | None,
     disabled: frozenset[str],
 ) -> dict[str, Any]:
-    """One decision over the memories as they stand after the log row
-    `read_at`, and its commit. Raises `write_settle.Overtaken`, nothing
+    """One decision over the memories as they stand at `read_at`, and its
+    commit. Raises `write_settle.Overtaken`, nothing
     written, when another call changed a memory in between."""
     if metadata_only and standing_answer is not None:
         return _answer_standing_only(
@@ -753,7 +758,7 @@ def _answer_standing_only(
     existing: Memory,
     standing_answer: StandingAnswer,
     *,
-    read_at: int,
+    read_at: _settle.Reading,
     said: str | None,
     review: dict[str, Any] | None,
     disabled: frozenset[str],

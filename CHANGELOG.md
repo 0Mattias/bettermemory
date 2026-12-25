@@ -560,8 +560,10 @@ at the default it had.
   its lock, so callers that arrived together each found nothing. Six
   agents sending one memory stored it six times, and a `key:` slot got six
   holders, on threads of one daemon and across processes on one store. A
-  write now makes sure under the lock that no memory changed since it was
-  decided, and is decided again when one did. Two edits of one memory were
+  write now makes sure under the lock that nothing which bears on it changed
+  since it was decided, and is decided again when something did. Writes of
+  one process take turns and the last try holds the lock, so 64 agents that
+  save 64 facts at once all have them saved. Two edits of one memory were
   safe before: the second is told it is stale. (`handlers/write_settle.py`;
   `tests/test_write_concurrency.py`)
 - **A repeat that says something else is no longer counted as one.** A body

@@ -27,8 +27,12 @@ write.
 
 from __future__ import annotations
 
+import contextlib
+import json
 import re
-from collections.abc import Collection, Iterable, Mapping, Sequence
+import sqlite3
+import threading
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
@@ -41,12 +45,17 @@ from .. import supersession as _supersession
 from .._paths import norm
 from ..admission import EVERY_RECORD
 from ..in_force import in_force
+from ..log import is_erased
 from ..membership_records import GLOBAL, PROJECT_SCOPE
 from ..models import Category, Memory, SimilarHit, generate_ulid, snippet_for
 from ..opposition import opposing_clause
+from ..scope_match import detect_scope_mismatch, project_scopes_and_roots
 from ..search import raw_content_tokens
+from ..search_dedup import find_similar_in
+from ..store import STORE_BUSY, retryable_code
 from ..supersession import SupersessionReport
 from ..time_utils import isoformat_utc
+from ._shared import caller_held
 from .write_matches import (
     Sight,
     in_force_among,
@@ -55,6 +64,7 @@ from .write_matches import (
 )
 
 if TYPE_CHECKING:
+    from .._handlers import ToolHandlers
     from .._response import ResponseBuilder
     from ..admission import RecordView
     from ..location import Caller
@@ -73,16 +83,19 @@ __all__ = [
     "STANDING_WRITE_HINT",
     "Alike",
     "Overtaken",
+    "Reading",
     "Settlement",
     "check_not_overtaken",
     "check_slot_free",
     "cue_report",
+    "decided",
     "elsewhere_hint",
     "foreign_ids",
     "in_sight",
     "log_end",
     "questions_page",
     "read_alike",
+    "reading",
     "refusal_hint",
     "retired_texts",
     "replaced_value",
@@ -175,9 +188,47 @@ SCORES = ("unsafe", "secret", "standing")
 
 #: The log rows that change what a write is decided on.
 _RECORDS_CHANGED = (
-    "SELECT 1 FROM log WHERE seq > ? AND kind IN "
-    "('memory_put', 'memory_delete', 'standing_put', 'standing_delete') LIMIT 1"
+    "SELECT kind, payload FROM log WHERE seq > ? AND kind IN "
+    "('memory_put', 'memory_delete', 'standing_put', 'standing_delete')"
 )
+
+#: How long a write waits, in seconds, for one other write of its process to
+#: finish its turn (`_Turns`).
+TURN_WAIT_SECONDS = 2.0
+
+#: How many waits for the write lock one try of a write sits through
+#: (`_past_the_queue`), each as long as its connection's busy timeout.
+BUSY_TRIES = 6
+
+
+class _Turns:
+    """The turns the writes of one process take, so that they do not decide
+    side by side and overtake each other. They save work and guard nothing:
+    a write that waits `TURN_WAIT_SECONDS` while no turn ends (git hangs in
+    another project's) goes ahead without one."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._taken = 0
+
+    @contextlib.contextmanager
+    def one(self) -> Iterator[None]:
+        """Wait for a turn and hold it for the block."""
+        seen = self._taken
+        while not (mine := self._lock.acquire(timeout=TURN_WAIT_SECONDS)):
+            if self._taken == seen:
+                break
+            seen = self._taken
+        try:
+            if mine:
+                self._taken += 1
+            yield
+        finally:
+            if mine:
+                self._lock.release()
+
+
+_TURNS = _Turns()
 
 
 class Overtaken(Exception):
@@ -185,18 +236,181 @@ class Overtaken(Exception):
     and its commit, which was not made. Never leaves `memory_write`."""
 
 
+@dataclass(frozen=True)
+class Reading:
+    """Where a decision began: the log's last row and how many memories were
+    active, read together. With the write's `body` and `scopes`, a memory
+    stored since that has no bearing on them leaves the decision standing;
+    with no body, any change overtakes it."""
+
+    seq: int
+    active: int
+    body: str | None = None
+    scopes: tuple[str, ...] = ()
+
+
 def log_end(store: Store) -> int:
-    """The log's last row, read before anything a write is decided on."""
+    """The log's last row, for a read whose sight is recorded after it
+    (`sight.note_overtaken`)."""
     row = store.conn.execute("SELECT coalesce(max(seq), 0) FROM log").fetchone()
     return int(row[0])
 
 
-def check_not_overtaken(store: Store, read_at: int) -> None:
+def reading(
+    store: Store, body: str | None = None, scopes: Sequence[str] = ()
+) -> Reading:
+    """The `Reading` of a decision that begins now, taken before anything
+    the decision reads."""
+    seq, active = store.conn.execute(
+        "SELECT (SELECT coalesce(max(seq), 0) FROM log), "
+        "(SELECT count(*) FROM memories)"
+    ).fetchone()
+    return Reading(int(seq), int(active), body, tuple(scopes or ()))
+
+
+def check_not_overtaken(store: Store, read_at: Reading) -> None:
     """Raise `Overtaken` when a memory or a standing answer changed after
-    the log row `read_at`. Called inside the commit's transaction, which
-    holds the write lock, so nothing can change after it."""
-    if store.conn.execute(_RECORDS_CHANGED, (read_at,)).fetchone() is not None:
+    `read_at` in a way that can change the decision. Called inside the
+    commit's transaction, which holds the write lock, so nothing can change
+    after it."""
+    rows = store.conn.execute(_RECORDS_CHANGED, (read_at.seq,)).fetchall()
+    if not rows:
+        return
+    if read_at.body is None:
         raise Overtaken
+    stored = _stored_since(store, read_at, rows)
+    if stored is None or _bears_on(store, read_at.body, read_at.scopes, stored):
+        raise Overtaken
+
+
+def _stored_since(
+    store: Store, read_at: Reading, rows: Iterable[Sequence[Any]]
+) -> dict[str, Mapping[str, Any]] | None:
+    """The memories `rows` stored, by id, when that is all that changed: each
+    is new since `read_at` and was stored once, and only new ones were given
+    a standing answer. None for any other change, and for a row whose memory
+    was forgotten."""
+    stored: dict[str, Mapping[str, Any]] = {}
+    answered: set[str] = set()
+    for kind, payload in rows:
+        if kind not in ("memory_put", "standing_put") or is_erased(payload):
+            return None
+        row = json.loads(payload)
+        if kind == "memory_put":
+            memory = row["memory"]
+            if memory["id"] in stored:
+                return None
+            stored[memory["id"]] = memory
+        else:
+            answered.add(row["standing"]["record_id"])
+    # None was removed, so the count grew by the ids that are new.
+    now = store.conn.execute("SELECT count(*) FROM memories").fetchone()[0]
+    new = now - read_at.active == len(stored)
+    return stored if new and answered <= stored.keys() else None
+
+
+def _bears_on(
+    store: Store,
+    body: str,
+    scopes: Sequence[str],
+    stored: Mapping[str, Mapping[str, Any]],
+) -> bool:
+    """Whether one of the new memories `stored` can change what a write of
+    `body` and `scopes` comes to: it links to a memory, holds the write's
+    slot, names a project the body cites, or is one of those the duplicate
+    gate, the cue code or the rules compare the body with. Asks the readers
+    the decision asks, and says yes where they cannot tell."""
+    key = _lifetimes.key_of(scopes)
+    projects = False
+    for memory in stored.values():
+        if memory.get("links"):
+            return True
+        if key is not None and _lifetimes.key_of(memory["scopes"]) == key:
+            return True
+        if opposing_clause(body, memory["body"]) is not None:
+            return True
+        projects = projects or any(s.startswith("projects:") for s in memory["scopes"])
+    if store.digest_mark() is None:
+        return True
+    if projects:
+        names, roots = project_scopes_and_roots(store)
+        if detect_scope_mismatch(
+            body=body,
+            declared_scopes=list(scopes),
+            project_scopes=names,
+            project_roots=roots,
+        ).has_mismatch:
+            return True
+    near = _supersession.reachable_ids(store, body)
+    if near is None:
+        return True
+    # What the cue code makes of a memory rests on that memory alone.
+    found = _supersession.detect_supersession(
+        body, store.get_many([i for i in near if i in stored])
+    )
+    if found.supersedes or found.conflicts:
+        return True
+    return any(hit.id in stored for hit in find_similar_in(store, body))
+
+
+def decided(
+    deps: ToolHandlers, tries: int, decide: Callable[[], dict[str, Any]]
+) -> dict[str, Any] | None:
+    """The reply of `decide`, which decides a write and commits it, tried
+    again when another call overtook it; None when each of `tries` was.
+
+    The writes of one process take turns, so they do not overtake each
+    other. The last try holds the store's write lock from before it reads
+    until it has committed, so no other process can overtake it either."""
+    with _TURNS.one():
+        for _ in range(tries - 1):
+            try:
+                return _past_the_queue(deps.store, decide)
+            except Overtaken:
+                continue
+        try:
+            return _past_the_queue(deps.store, lambda: _decided_alone(deps, decide))
+        except Overtaken:
+            return None
+
+
+def _past_the_queue(
+    store: Store, decide: Callable[[], dict[str, Any]]
+) -> dict[str, Any]:
+    """`decide`, again when the wait for the store's write lock ran out while
+    others were writing: SQLite keeps no queue, so among many writers one can
+    lose every draw. Not when nothing was written meanwhile, since a lock
+    that one holder keeps is the store's to report, nor once a memory of this
+    call's own is stored."""
+    for _ in range(BUSY_TRIES - 1):
+        kept, seen = store.commits, reading(store).seq
+        try:
+            return decide()
+        except sqlite3.OperationalError as exc:
+            busy = retryable_code(exc) == STORE_BUSY
+            if not busy or store.commits != kept or reading(store).seq == seen:
+                raise
+    return decide()
+
+
+def _decided_alone(
+    deps: ToolHandlers, decide: Callable[[], dict[str, Any]]
+) -> dict[str, Any]:
+    """`decide` inside one write transaction, the caller resolved before it
+    is opened. A refusal it raises keeps the rows it recorded, as it does
+    outside one; an error of the store itself keeps nothing."""
+    refused: Exception | None = None
+    reply: dict[str, Any] = {}
+    with caller_held(deps.store, deps.config), deps.store.batch():
+        try:
+            reply = decide()
+        except (Overtaken, sqlite3.Error):
+            raise
+        except Exception as exc:  # noqa: BLE001 - raised again below
+            refused = exc
+    if refused is not None:
+        raise refused
+    return reply
 
 
 # ---------------------------------------------------------------------------
