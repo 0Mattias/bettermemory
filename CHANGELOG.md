@@ -221,6 +221,8 @@ at the default it had.
 
 #### Changed
 
+- A save made where the session's folder can't be read says that it is kept
+  apart and how to bring it home.
 - **Saving a memory takes one call (ENG-408).** A write answered with a
   page: up to eleven stored statements to label, then, for a rule, every
   other rule in force on a page of its own, then the ones named in full.

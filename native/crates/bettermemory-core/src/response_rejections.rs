@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::control_tokens::named_tokens;
 use crate::datetime::{parse_event_ts, DateError, DateTime};
-use crate::events::{wrote_text, event_id_items, truthy};
+use crate::events::{event_id_items, truthy, wrote_text};
 use crate::health_model::timestamp;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::response_objections::{ObjectionStore, ReadError};

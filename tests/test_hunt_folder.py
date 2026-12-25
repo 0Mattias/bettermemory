@@ -23,6 +23,8 @@ from bettermemory.membership import (
     Declaration,
 )
 
+from ._mcp import fake_ctx
+from .test_identity import _call, _server
 from .test_membership_resolution import (
     Lab,
     clone,
@@ -384,3 +386,60 @@ def test_a_merge_undone_under_another_merge_gives_back_as_well(
     _declare(lab, c, "unjoin", target="P001")
     assert _brief(lab, a) == ["a", "first", "second"]
     assert _brief(lab, b) == _brief(lab, c) == ["b", "c"]
+
+
+async def test_a_save_kept_apart_says_so_and_names_the_way_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    a = make_repo(tmp_path / "a")
+    gone = tmp_path / "gone"
+    server, store = _server(tmp_path / "store")
+    text = "The loader reads its settings once at startup."
+
+    async def save(folder: Path, content: str) -> dict[str, Any]:
+        ctx = fake_ctx(headers={identity.HEADER_WORKSPACE: str(folder)})
+        written: dict[str, Any] = await _call(
+            server, "memory_write", content=content, scopes=["tools"], ctx=ctx
+        )
+        return written
+
+    try:
+        there = await save(a, text)
+        assert there["status"] == "committed" and "hint" not in there
+        apart = await save(gone, "Backups are written to the red disk.")
+        assert apart["status"] == "committed"
+        assert f"bettermemory memory move {apart['id']} --project" in apart["hint"]
+    finally:
+        store.close()
+
+
+def test_a_prompt_from_the_deleted_folder_does_not_unseat_the_session(
+    tmp_path: Path, lab: Lab
+) -> None:
+    main = make_repo(tmp_path / "main")
+    tree = tmp_path / "tree"
+    git(main, "worktree", "add", "-q", str(tree), "-b", "side")
+
+    def prompt(folder: Path) -> Any:
+        return location.resolve_hook(
+            lab.store, lab.config, str(folder), None, session="s"
+        )
+
+    def saved(folder: Path) -> str:
+        caller = location.resolve_caller(
+            lab.store, lab.config, str(folder), session="s"
+        )
+        with lab.store.batch():
+            return caller.home().project
+
+    stood = prompt(tree)
+    assert stood.project == prompt(main).project != GLOBAL
+    prompt(tree)
+    git(main, "worktree", "remove", "--force", str(tree))
+    assert prompt(tree).outcome == INDETERMINATE
+    assert saved(tree) == stood.project
+    # Gone on to a folder outside any project, the session stands nowhere.
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    assert prompt(plain).project == GLOBAL
+    assert saved(tree) != stood.project

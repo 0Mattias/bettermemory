@@ -16,10 +16,10 @@ use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 
 use crate::config::Flavour;
-use crate::doctor_model::{Check, Context, Finding, Status, from_findings, not_checked, set_item};
+use crate::doctor_model::{from_findings, not_checked, set_item, Check, Context, Finding, Status};
 use crate::fsutil::fsdecode;
 use crate::index_check::{
-    CheckError, Found, IndexReport, Unopened, doctor_check, sqlite_text, store_path,
+    doctor_check, sqlite_text, store_path, CheckError, Found, IndexReport, Unopened,
 };
 use crate::log::Head;
 use crate::pyvalue::{PyError, PyStr, PyValue};
@@ -27,7 +27,7 @@ use crate::store::admission::SCHEMA_UNREADABLE;
 use crate::store::exception::StoreException;
 use crate::store::reads::failure_of;
 use crate::store::restore_lock::{self, State};
-use crate::store::{RESOLVE_STEP, SCHEMA_VERSION, Stepped, StoreError, sqlite_text_error};
+use crate::store::{sqlite_text_error, Stepped, StoreError, RESOLVE_STEP, SCHEMA_VERSION};
 use crate::unicode::cps;
 
 /// The flavour of the host's `Path`.

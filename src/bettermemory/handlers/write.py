@@ -868,6 +868,18 @@ _READS_AS_RULE_HINT = (
 )
 
 
+#: What a save says where nothing could be read for its folder (decision
+#: B6): stored, but in a project of its own that no surface delivers. The
+#: folder coming back settles it; one that is gone for good never does.
+_KEPT_APART_HINT = (
+    "Nothing could be read at this session's folder, so this memory is kept "
+    "apart and no session finds it yet. It joins its project once a session "
+    "can read that folder again. If the folder is gone for good, run "
+    "`bettermemory memory move {id} --project PROJECT` with the project it "
+    "belongs to (`bettermemory project list`)."
+)
+
+
 def _actor_fields() -> dict[str, str]:
     """The client and model a review row is counted under, `none` for an
     undeclared one."""
@@ -1986,6 +1998,10 @@ def _commit_write(
                 None,
                 [response.get("hint"), _READS_AS_RULE_HINT.format(id=memory.id)],
             )
+        )
+    if caller.unread:
+        response["hint"] = " ".join(
+            filter(None, [response.get("hint"), _KEPT_APART_HINT.format(id=memory.id)])
         )
     return response
 

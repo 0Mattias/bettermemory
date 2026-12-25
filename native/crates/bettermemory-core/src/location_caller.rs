@@ -20,9 +20,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use crate::capture::location::Location;
 use crate::capture::Key;
 use crate::machine::MachineIdentity;
+use crate::membership::vocab::INDETERMINATE;
 use crate::printable::printable;
 use crate::pyvalue::PyStr;
 use crate::store::caller::Resolution;
+use crate::unicode::cps;
 
 /// `location_git.CACHE_CAP` (`location_git.py` 148). The fold of the
 /// lane that builds `location_cache` replaces it with
@@ -250,7 +252,8 @@ impl Stands {
     /// `_keep_stand(store, session, loc, res)`: nothing without a session;
     /// else the session's stand in this store dropped, and kept anew at
     /// the end where `res` has a checkout, the oldest dropped first while
-    /// the table holds [`STANDS_CAP`] or more.
+    /// the table holds [`STANDS_CAP`] or more. A location that could not
+    /// be read changes nothing.
     pub fn keep_stand(
         &self,
         store_path: &[u32],
@@ -259,6 +262,9 @@ impl Stands {
         res: &Resolution,
     ) {
         let Some(session) = session else { return };
+        if res.outcome == cps(INDETERMINATE) {
+            return;
+        }
         let key = (store_path.to_vec(), session.to_vec());
         let mut table = locked(&self.table);
         table.drop_key(&key);
