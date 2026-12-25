@@ -13,6 +13,7 @@ import io
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -151,3 +152,10 @@ def test_an_older_file_is_read_without_the_login(tmp_path: Path) -> None:
 )
 def test_only_the_login_of_an_address_goes(given: str, kept: str) -> None:
     assert without_login(given) == kept
+
+
+def test_a_long_text_costs_its_length() -> None:
+    text = "a." * 100_000 + " https://" + LOGIN + "@host/a/b"
+    started = time.perf_counter()
+    assert without_login(text).endswith(" https://host/a/b")
+    assert time.perf_counter() - started < 5.0

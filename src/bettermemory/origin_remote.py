@@ -79,10 +79,11 @@ _VENDOR_ROUTE_PREFIXES: dict[str, str] = {"scm": "bitbucket", "a": "gerrit"}
 
 
 # What stands before the host: a user and a password, or a token in either
-# place. It never holds a slash, and the last at sign ends it.
+# place. It never holds a slash, and the last at sign ends it. A scheme's
+# length is bounded, so a long dotted text is not read again at every dot.
 _WEB_LOGIN_RE = re.compile(r"(\bhttps?://)[^/?#\s\"\\]*@", re.IGNORECASE)
 _PASSWORD_RE = re.compile(
-    r"(\b[a-z][a-z0-9+.-]*://[^/?#\s\"\\:@]*):[^/?#\s\"\\]*@", re.IGNORECASE
+    r"(\b[a-z][a-z0-9+.-]{0,30}://[^/?#\s\"\\:@]*):[^/?#\s\"\\]*@", re.IGNORECASE
 )
 
 
