@@ -400,7 +400,9 @@ def _put_back(
     """Put a slot back to `candidate.back_to`, with the standing answer that
     value had; return the memories only the value taken away replaced. What
     was verified of the old value may have changed since, so its stamps are
-    not brought back. Raises when the memory changed after it was planned."""
+    not brought back, and the slot keeps the key it has now: the one it had may
+    be another memory's since a rename. Raises when the memory changed after it
+    was planned."""
     old = candidate.back_to
     assert old is not None and candidate.updated is not None
     current = store.load_one(candidate.memory_id)
@@ -409,6 +411,10 @@ def _put_back(
         old.model_copy(
             update={
                 "updated": candidate.updated,
+                "scopes": [
+                    *(s for s in current.scopes if key_of([s]) is not None),
+                    *(s for s in old.scopes if key_of([s]) is None),
+                ],
                 "last_verified_at": None,
                 "verified_head": None,
                 "verified_paths": [],

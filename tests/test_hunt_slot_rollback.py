@@ -119,3 +119,18 @@ async def test_a_rollback_brings_back_what_the_bad_value_replaced(h: Harness) ->
     assert standing.guarded_ids(h.store, [rule["id"]]) == [rule["id"]]
     entry = in_force(h.store, [port["id"]], EVERY_RECORD)[port["id"]]
     assert not entry.history and not entry.held
+
+
+async def test_a_rollback_keeps_the_key_a_slot_was_renamed_to(h: Harness) -> None:
+    """The key it had then is another memory's slot by now."""
+    h.as_host("claude-code")
+    first = await h.write(OLD_HOST, scopes=HOST)
+    h.as_host("rogue")
+    await h.write(BAD_HOST, scopes=HOST)
+    h.store.rename_scope(HOST[0], "key:prod-db-old")
+    h.as_host("claude-code")
+    later = await h.write("The production queue runs on rabbit-four.", scopes=HOST)
+    _roll_back(h)
+    memory = h.store.load_one(first["id"])
+    assert (memory.body.strip(), memory.scopes) == (OLD_HOST, ["key:prod-db-old"])
+    assert h.store.load_one(later["id"]).scopes == HOST
