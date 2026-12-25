@@ -72,10 +72,10 @@ If the report named a problem, look its word up under
 ## What's different
 
 - **What you saved in a project now shows only there,** even a general preference
-  or a memory with the scope `global`. <!-- reread: crowd fixes --> To share one
+  or a memory with the scope `global`. To share one
   with all your projects, find its id with `bettermemory export`, then run
   `bettermemory memory move ID --project global`. The agent finds shared ones
-  when it searches. They aren't shown when a session opens.
+  when it searches, and a rule among them is shown when any session opens.
 - **Removing is final.** "Forget that" now erases the text for good. If you
   may want it back, say so ("remove it, but keep it restorable").
   The old files still hold it: see [the last step](#4-put-the-old-files-away).
@@ -84,18 +84,17 @@ If the report named a problem, look its word up under
   where it can't run commands, you run those yourself. If you wrote tool names
   into a `CLAUDE.md`, a script or a permission list, look them up in
   [the table](#tools-that-moved).
-  <!-- reread: five tools -->
-- **Saving takes two calls.** The first answer to `memory_write` asks a few
-  questions, and nothing is saved until the agent sends it again with answers.
-  This matters if a script of yours calls it. <!-- reread: one-call save -->
-- **The first session may tidy up.** Your agent can be asked which old
-  memories are standing rules. It answers by itself. <!-- reread: one-call save -->
+- **Saving takes three scores.** `memory_write` wants
+  `review={"unsafe": 0, "secret": 0, "standing": 0}`, each from 0 to 1, and saves
+  in one call. This matters if a script of yours calls it.
+- **The first session tidies up.** With the plugin, your agent is asked once which
+  old memories are standing rules, eleven at a time. It answers by itself.
 - **Version 8 took a memory for your own words** unless the agent said otherwise.
   Imported ones keep that label. In version 9 it's the other way round.
 - **Some settings are gone,** the one that asked you before each save
   (`require_write_confirmation`) among them. The import comments out the ones you
   never changed in `config.toml`, and `bettermemory config check` names the rest.
-- **Sharing through git is gone.** <!-- reread: sync --> `bettermemory sync` now goes
+- **Sharing through git is gone.** `bettermemory sync` now goes
   from computer to computer over `ssh`. Import on one computer, then
   [pair the others](sync.md). If one of them runs Windows or has an Intel Mac chip,
   stay on version 8 for now.
@@ -107,8 +106,6 @@ If the report named a problem, look its word up under
   under `[membership]` in `config.toml`.
 
 ### Tools that moved
-
-<!-- reread: five tools -->
 
 | Version 8 | Version 9 |
 |---|---|
