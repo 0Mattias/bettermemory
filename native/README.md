@@ -14980,8 +14980,9 @@ without it lets its agent change the rule unasked.
   - A word that comes for a memory which is removed or replaced here is written
     and its mark dropped, both in one transaction. At the end of a message each
     mark that such a word speaks of and that is lacking is put
-    (`out_of_force::put_lacking`): the project of a memory comes after its word,
-    and the removal of what replaced it can too. Where the removal of what
+    (`out_of_force::put_right`): the project of a memory comes after its word,
+    and the removal of what replaced it can too. Before that later one was
+    changed last, a word puts it out no more: it says itself what it replaced. Where the removal of what
     replaced it comes after it, the mark is that word again
     (`out_of_force::since`).
   - A memory that was removed here and comes back, by a restore elsewhere or by

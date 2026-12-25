@@ -114,11 +114,11 @@ impl Paired {
 
     /// The memories that `standing.out_of_force` leaves out, by their text.
     fn out(&self) -> Vec<String> {
-        self.texts(
-            "SELECT m.body FROM returned r JOIN memories m ON m.id = r.record_id \
+        self.texts(&format!(
+            "{REPLACED} SELECT m.body FROM returned r JOIN memories m ON m.id = r.record_id \
              WHERE r.via != r.record_id AND r.via NOT IN (SELECT id FROM memories) \
-             ORDER BY m.body",
-        )
+             AND r.record_id NOT IN replaced ORDER BY m.body"
+        ))
     }
 
     /// Those that hold: no other replaces them in their own project, and they
@@ -813,6 +813,25 @@ fn the_later_of_two_that_replaced_each_other_goes_out_everywhere() {
     assert_eq!(d[0].marks(), [format!("{} via {}", m(1), m(3))]);
     meets(&mut d, 0, 1);
     assert_eq!(d[0].marks(), d[1].marks());
+}
+
+/// A fact was out of force, then replaced again, and is changed after that to
+/// replace the one that did: it holds, whatever was said of it before.
+#[test]
+fn a_fact_that_takes_its_place_back_holds_everywhere() {
+    let mut d = owner("out-back", 3);
+    d[0].says(1, OLD, &[], &hour(1));
+    d[0].says(2, NEW, &[1], &hour(2));
+    d[0].removes(2, &hour(3));
+    d[0].says(3, "Mara owns billing for the quagga shop.", &[1], &hour(4));
+    meets(&mut d, 0, 1);
+    d[0].says(1, OLD, &[3], &hour(5));
+    assert_eq!((d[0].in_force(), d[0].marks()), (vec![OLD.into()], vec![]));
+    meets(&mut d, 0, 1);
+    meets(&mut d, 1, 2);
+    for one in &d {
+        assert_eq!((one.in_force(), one.marks()), (vec![OLD.into()], vec![]));
+    }
 }
 
 /// SplitMix64.

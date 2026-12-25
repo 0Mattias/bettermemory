@@ -261,25 +261,53 @@ pub(super) fn settle(
 
 /// Is the active memory `id` without the mark that `word` says it has?
 fn lacks_mark(conn: &Connection, id: &str, word: &Word) -> rusqlite::Result<bool> {
-    Ok(word.via.is_some() && marked(conn, id)?.is_none() && !replaced_for_all(conn, id)?)
+    Ok(marked(conn, id)?.is_none() && counts(conn, id, word)?)
 }
 
-/// Put each mark that the log speaks of and no row has, once a whole message is
-/// taken. A word is taken with its memory, and a mark dropped where another one
-/// replaces that: the project of either, or the removal of the other, can come
-/// after it. What the commit will say itself is left to it.
-pub(super) fn put_lacking(
-    tx: &mut Transaction<'_>,
-    session: Option<&str>,
-) -> Result<(), WriteError> {
+/// Does `word` put the active memory `id` out of force? Not where another one
+/// replaces it, whose link says so, nor where it was changed later and says
+/// itself that it replaced the one that had replaced it.
+fn counts(conn: &Connection, id: &str, word: &Word) -> rusqlite::Result<bool> {
+    if word.via.is_none() || replaced_for_all(conn, id)? {
+        return Ok(false);
+    }
+    let answers = conn
+        .prepare_cached(
+            "SELECT 1 FROM memory_links l JOIN memories m ON m.id = l.source_id \
+             JOIN memory_links back ON back.source_id = l.target_id \
+             AND back.target_id = l.source_id AND back.type = l.type \
+             WHERE l.type = ? AND l.target_id = ? AND l.source_id != l.target_id",
+        )?
+        .exists([SUPERSEDES, id])?;
+    if !answers {
+        return Ok(true);
+    }
+    let updated: String = conn
+        .prepare_cached("SELECT CAST(updated AS TEXT) FROM memories WHERE id = ?")?
+        .query_row([id], |row| row.get(0))?;
+    let updated = DateTime::from_isoformat(&cps(&updated)).ok();
+    Ok(updated.and_then(|at| at.instant_us()) <= Some(word.at))
+}
+
+/// Put each mark that the log speaks of and no row has, and take off each that
+/// counts no more, once a whole message is taken. A word is taken with its
+/// memory, and its mark dropped where another one replaces that: the project of
+/// either, or the removal of the other, can come after it. What the commit will
+/// say itself is left to it.
+pub(super) fn put_right(tx: &mut Transaction<'_>, session: Option<&str>) -> Result<(), WriteError> {
     for (id, word) in words(tx.connection())? {
         let is_told = match tx.named(&id) {
             Some((via, _)) => via == id || !replaces(tx.connection(), via, &id)?,
             None => false,
         };
-        if !is_told && is_active(tx.connection(), &id)? && lacks_mark(tx.connection(), &id, &word)?
-        {
-            word.write(tx, &id, session)?;
+        if is_told || word.via.is_none() || !is_active(tx.connection(), &id)? {
+            continue;
+        }
+        let is_marked = marked(tx.connection(), &id)?.is_some();
+        match (is_marked, counts(tx.connection(), &id, &word)?) {
+            (false, true) => word.write(tx, &id, session)?,
+            (true, false) => drop_mark(tx, &id, REPLACED_AGAIN, session)?,
+            _ => {}
         }
     }
     Ok(())
@@ -316,7 +344,7 @@ fn left_by_removed(conn: &Connection, id: &str) -> rusqlite::Result<Option<Word>
 }
 
 /// Write `word` as the last one on the memory `id`, with a mark only where it
-/// is active and nothing replaces it.
+/// is active and the word [`counts`].
 fn say(
     tx: &mut Transaction<'_>,
     id: &str,
@@ -326,7 +354,7 @@ fn say(
     word.write(tx, id, session)?;
     if !is_active(tx.connection(), id)? {
         drop_mark(tx, id, REMOVED, session)
-    } else if word.via.is_some() && replaced_for_all(tx.connection(), id)? {
+    } else if word.via.is_some() && !counts(tx.connection(), id, word)? {
         drop_mark(tx, id, REPLACED_AGAIN, session)
     } else {
         Ok(())

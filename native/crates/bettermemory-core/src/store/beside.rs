@@ -378,6 +378,7 @@ pub(super) fn put_back(
     session: Option<&str>,
 ) -> Result<(), RecordWriteError> {
     out_of_force::put_back(tx, session)?;
+    out_of_force::put_right(tx, session)?;
     verdicts::put_back(tx, session)?;
     let held = {
         let sql = "SELECT record_id, probability, body_sha256, source, answered_by, answered \
