@@ -336,15 +336,23 @@ fn opt_str(value: Option<&str>) -> PyValue {
     value.map_or(PyValue::None, PyValue::str)
 }
 
-/// The held record's hint, verbatim.
+/// The held record's hint, verbatim, with `standing.held_calls` of its id.
 pub fn held_hint(id: &[u32]) -> PyValue {
     let mut hint = cps(concat!(
-        "This standing memory came back into force and is held out of ",
-        "force, and not delivered, until it is read against the rules in ",
-        "force: memory_update(id=\""
+        "This standing memory came back when what replaced it was removed or ",
+        "unlinked, or by a restore. That does not make it a rule again: it is ",
+        "out of force and not delivered. Do not state it as current. If the ",
+        "user wants it gone: memory_remove(id=\""
     ));
     hint.extend_from_slice(id);
-    hint.extend(cps("\", standing=<0 to 1>) does that."));
+    hint.extend(cps(concat!(
+        "\", said=<the user's words>). If the user says it holds: ",
+        "memory_update(id=\""
+    )));
+    hint.extend_from_slice(id);
+    hint.extend(cps(
+        "\", standing=<0 to 1>), which reads it against the rules in force.",
+    ));
     PyValue::Str(hint)
 }
 

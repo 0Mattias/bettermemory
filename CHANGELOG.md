@@ -870,7 +870,9 @@ at the default it had.
   and `rollback` still bring the older fact back in force. Nothing new is
   stored: the store already marked every memory that comes back. A standing
   memory was held in this place but, when the newer one was forgotten and
-  not kept restorable, not named in the reply; it is now.
+  not kept restorable, not named in the reply; it is now. The reply, the
+  session brief's lead and `memory_show` offered only the call that puts such
+  a rule back; they name the removal too, and say that the rule does not hold.
   If you used an earlier 9.0 candidate: a fact it put back in force after a
   removal cannot be told from one that should be held, so it is held from
   this version on. A search marks it `held`; restore the ones that hold. One it put back because a link

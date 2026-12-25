@@ -225,8 +225,7 @@ pub fn held_line(ids: &[PyStr]) -> PyStr {
         "memories are"
     };
     let mut out = unicode::cps(&format!(
-        "bettermemory: {} standing {noun} held out of force until read: \
-memory_update(id, standing=<0 to 1>) on ",
+        "bettermemory: {} standing {noun} held out of force, no rule now: ",
         ids.len()
     ));
     for (i, id) in shown.iter().enumerate() {
@@ -238,7 +237,10 @@ memory_update(id, standing=<0 to 1>) on ",
     if more > 0 {
         out.extend(unicode::cps(&format!(" ({more} more)")));
     }
-    out.push(u32::from('.'));
+    out.extend(unicode::cps(
+        ". If the user wants it gone: memory_remove(id, said=<their words>). \
+If the user says it holds: memory_update(id, standing=<0 to 1>).",
+    ));
     out
 }
 

@@ -179,9 +179,12 @@ fn the_held_hint_is_verbatim() {
     let (o, _, _) = shown(json!({"tau": true, "standing": [row], "returned": [ID]}));
     assert_eq!(field(&o, "held"), Some(&json!(true)));
     let hint = format!(
-        "This standing memory came back into force and is held out of force, and \
-         not delivered, until it is read against the rules in force: \
-         memory_update(id=\"{ID}\", standing=<0 to 1>) does that."
+        "This standing memory came back when what replaced it was removed or \
+         unlinked, or by a restore. That does not make it a rule again: it is out \
+         of force and not delivered. Do not state it as current. If the user wants \
+         it gone: memory_remove(id=\"{ID}\", said=<the user's words>). If the user \
+         says it holds: memory_update(id=\"{ID}\", standing=<0 to 1>), which reads \
+         it against the rules in force."
     );
     assert_eq!(field(&o, "held_hint"), Some(&json!(hint)));
 }

@@ -159,7 +159,7 @@ fn line_builders_count_and_cap() {
     assert!(backlog_line(2).contains("shows 11 at a time"));
     let ids: Vec<Vec<u32>> = (0..12).map(|i| cps(&format!("id{i}"))).collect();
     let line = unicode::to_string(&held_line(&ids)).unwrap();
-    assert!(line.ends_with("id10 (1 more)."), "{line}");
+    assert!(line.contains("id10 (1 more). If the user"), "{line}");
     assert!(!line.contains("id11"));
     let one = unicode::to_string(&held_line(&ids[..1])).unwrap();
     assert!(one.contains("1 standing memory is held"));
