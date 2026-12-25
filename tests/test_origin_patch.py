@@ -77,6 +77,9 @@ _FOO = "src/mod.py::foo"
 _BAZ = "src/other.py::baz"
 _GONE = "src/gone.py"
 _F = "src/f.py"
+#: The path claim on f.py beside one on a name it does not bind, which keeps
+#: the file out of the count of every commit that touches it.
+_F_NARROWED = [_F, "src/f.py::foo"]
 _X, _Y, _Z = "src/x.py", "src/y.py", "src/z.py::foo"
 
 #: A file's text or bytes, an executable file's text (``("exec", text)``),
@@ -448,7 +451,7 @@ def test_a_typechange_in_a_counted_commit_fires_the_path_claim(
 @pytest.mark.parametrize("basis", _BASES)
 @pytest.mark.parametrize(
     ("kind", "local", "split", "full"),
-    [("binary", (0, 1, 2, 3), 5, 3), ("empty", (0, 1, 2, 3, 4), 6, 3)],
+    [("binary", (0, 1, 2, 3), 5, 4), ("empty", (0, 1, 2, 3, 4), 6, 4)],
 )
 @_CLONES
 def test_a_claim_only_the_trees_fire_keeps_the_whole_window(
@@ -465,10 +468,12 @@ def test_a_claim_only_the_trees_fire_keeps_the_whole_window(
     claim in a full clone, printed as text where the file is binary and as
     its header alone where it is empty, and y implicates the 3 commits
     carrying its lines or its deletion, which x's fire, implicating
-    nothing, does not widen. The split's trees show either deletion, so y
-    fires there and implicates its local edit, and the whole window is
-    counted: in a split, any fired claim that implicates nothing takes it,
-    5 and 6 where the full clone counts 3."""
+    nothing, does not widen; x's deletion counts beside them as a commit
+    that touches a file claimed by its path alone (`verify._claim_legs`).
+    The split's trees show either deletion, so y fires there and implicates
+    its local edit, and the whole window is counted: in a split, any fired
+    claim that implicates nothing takes it, 5 and 6 where the full clone
+    counts 4."""
     partial = Partial(tmp_path, _BARE[kind])
     partial.clone(blobless=blobless)
     if blobless:
@@ -844,7 +849,7 @@ def test_a_replace_ref_changes_no_full_clone_count(
     partial = Partial(tmp_path, _EDITS)
     third, replacement = _replacement(partial)
     repo = partial.clone(blobless=False)
-    before = partial.resolve([_F], basis)
+    before = partial.resolve(_F_NARROWED, basis)
     assert (before.count, before.claims_drifted) == (0, ())
     _plain(repo, "replace", third, replacement)
     if config:
@@ -852,7 +857,7 @@ def test_a_replace_ref_changes_no_full_clone_count(
     shown = _plain(repo, "diff-tree", "-r", "--name-status", third)
     assert f"D\t{_F}" in shown.splitlines(), "premise: git's own diff replaces it"
     _caches.clear_all()
-    after = partial.resolve([_F], basis)
+    after = partial.resolve(_F_NARROWED, basis)
     assert (after.count, after.claims_drifted) == (0, ())
 
 
@@ -945,13 +950,13 @@ def test_a_replace_ref_after_the_split_is_kept_moves_no_count(
     repo = partial.clone(reftable=reftable)
     partial.fetch(0, 1, 2)
     assert not partial.held(partial.blobs[3][_F]), "premise"
-    first = partial.resolve([_F], basis)
+    first = partial.resolve(_F_NARROWED, basis)
     assert (first.count, first.claims_drifted) == (3, ())
     assert origin_patch._MEMO, "premise: the split's listing is kept"
     _plain(repo, "replace", third, replacement)
-    kept = partial.resolve([_F], basis)
+    kept = partial.resolve(_F_NARROWED, basis)
     _caches.clear_all()
-    fresh = partial.resolve([_F], basis)
+    fresh = partial.resolve(_F_NARROWED, basis)
     assert [(r.count, r.claims_drifted) for r in (kept, fresh)] == [(3, ())] * 2
 
 
