@@ -1,4 +1,8 @@
-"""The native program a platform wheel brings, and what this build has it do.
+"""The native program a platform wheel brings (`hatch_build.py`), and what this
+build has it do.
+
+It answers two commands whole, `bettermemory sync` and `bettermemory device`
+(`run`). An install without it says so and ends with 2.
 
 A store that syncs with the owner's other devices keeps a key this build does
 not use. A forget there is signed with it, or the other devices would not take
@@ -13,10 +17,13 @@ it. Everything but a forget and a prune works there as before.
 from __future__ import annotations
 
 import json
+import os
+import platform
 import subprocess
+import sys
 from collections.abc import Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
 from .store_schema import NotFoundError, PairedStoreError
 
@@ -40,6 +47,21 @@ class GaveUpError(OSError):
 def path() -> Path | None:
     """The program, or None where this install has none."""
     return PROGRAM if PROGRAM.is_file() else None
+
+
+def run(argv: list[str]) -> NoReturn:
+    """`bettermemory sync ...` or `device ...`, its words handed to the native
+    program as they stand."""
+    program = path()
+    if program is None:
+        print(
+            "bettermemory: this install has no sync, which this release brings for "
+            "Macs with Apple silicon and for Linux on x86-64 with glibc "
+            f"(this is {platform.system()} {platform.machine()}). Everything else works.",
+            file=sys.stderr,
+        )
+        sys.exit(2)
+    os.execv(program, [str(program), *argv])
 
 
 def forget(
@@ -115,4 +137,4 @@ def _refusal(refused: str, why: str, words: Sequence[str]) -> Exception:
     return ValueError(why)
 
 
-__all__ = ["PROGRAM", "GaveUpError", "forget", "path", "prune"]
+__all__ = ["PROGRAM", "GaveUpError", "forget", "path", "prune", "run"]
