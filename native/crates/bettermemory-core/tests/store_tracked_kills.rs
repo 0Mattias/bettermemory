@@ -148,10 +148,11 @@ fn each_change_is_one_version_on_the_last() {
             .expect("restored");
     });
     assert_eq!(p.versions(1).len(), 7);
-    // Three texts, and four versions that only say what became of one.
+    // Three texts, and four versions that only say what became of one. The
+    // half of the salt that is the state's is another each time.
     assert_eq!(
         p.texts(
-            "SELECT DISTINCT salt FROM versions WHERE memory_id = '01M00000000000000000000001'"
+            "SELECT DISTINCT substr(salt, 1, 64) FROM versions WHERE memory_id = '01M00000000000000000000001'"
         )
         .len(),
         3

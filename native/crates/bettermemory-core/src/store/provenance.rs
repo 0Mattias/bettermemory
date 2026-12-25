@@ -427,6 +427,12 @@ impl<'a> Provenance<'a> {
         })
     }
 
+    /// Is the key gone that `row` was signed with, so that nobody can tell
+    /// who wrote it?
+    pub(super) fn is_past_telling(&self, row: &LogRow) -> Result<bool, ProvenanceError> {
+        Ok(matches!(self.segment_for(row.seq)?, Some((None, ..))))
+    }
+
     /// Does `str(json.loads(payload)[kind's first word]["id"])` equal
     /// `record_id`? False for ValueError, KeyError and TypeError.
     fn names(

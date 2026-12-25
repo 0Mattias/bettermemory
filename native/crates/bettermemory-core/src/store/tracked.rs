@@ -29,7 +29,7 @@ use super::keys::load_key_ring;
 use super::open::WritableStore;
 use super::paired::{self, id_list, raised};
 use super::provenance::{ConnSource, Provenance, Source};
-use super::received::{self, Ours};
+use super::received;
 use super::record_reads::{load_all, ReadError};
 use super::tombstone_reads::{iter_tombstones, tombstone_links};
 use super::tx::{Committed, Transaction};
@@ -748,7 +748,7 @@ fn logged(
 }
 
 /// The record that `payload` of a put holds.
-fn record_in(payload: &PyValue, is_removed: bool) -> Option<Record> {
+pub(super) fn record_in(payload: &PyValue, is_removed: bool) -> Option<Record> {
     if is_removed {
         let links = match payload.get("links") {
             Some(PyValue::List(links)) => links.as_slice(),
@@ -769,55 +769,6 @@ fn record_in(payload: &PyValue, is_removed: bool) -> Option<Record> {
             .and_then(|memory| Memory::from_payload(memory).ok())
             .map(Record::Active)
     }
-}
-
-/// What `ours` of the memory `id` and `theirs` both came from, where one
-/// version is the last that both have and the log still says it. The two say
-/// `contents` now, and one that did nothing since but take out links to
-/// forgotten memories says what they came from itself. `labels` are those
-/// that may have stood of it as outside input.
-pub(super) fn came_from(
-    conn: &Connection,
-    id: &str,
-    (ours, theirs, contents): (&Ours, &Rows, [&PyValue; 2]),
-    labels: &[Option<&Outside>],
-) -> rusqlite::Result<Option<PyValue>> {
-    let (rows, salts, theirs_rows) = (&ours.rows, &ours.salts, theirs);
-    let (ours, theirs) = (rows.history(), theirs_rows.history());
-    for (rows, other, content) in [
-        (rows, theirs, contents[0]),
-        (theirs_rows, ours, contents[1]),
-    ] {
-        if rows.is_only_unlinked_since(other) {
-            return Ok(Some(content.clone()));
-        }
-    }
-    let shared = || ours.versions().filter(|version| theirs.holds(&version.id));
-    let before: BTreeSet<&String> = shared().flat_map(|version| &version.parents).collect();
-    let mut last = shared().filter(|version| !before.contains(&version.id));
-    let (Some(last), None) = (last.next(), last.next()) else {
-        return Ok(None);
-    };
-    let said = ours.said_by(&last.id);
-    let Some(salt) = salts.get(said) else {
-        return Ok(None);
-    };
-    let mut read = conn.prepare_cached(
-        "SELECT payload, kind FROM log WHERE kind IN ('memory_put', 'tombstone_put') \
-         AND instr(payload, ?1) > 0 ORDER BY seq DESC",
-    )?;
-    let mut puts = read.query([id])?;
-    while let Some(put) = puts.next()? {
-        let is_removed = put.get_ref(1)?.as_str_or_null().ok().flatten() == Some("tombstone_put");
-        let payload = text_or_none(put)?.and_then(|text| json::loads(&unicode::cps(&text)).ok());
-        let record = payload.and_then(|payload| record_in(&payload, is_removed));
-        let Some(record) = record else { continue };
-        let mut contents = labels.iter().map(|label| content::of(&record, *label));
-        if let Some(was) = contents.find(|was| rows.says(said, *salt, was)) {
-            return Ok(Some(was));
-        }
-    }
-    Ok(None)
 }
 
 /// Does the row of the log that the memory `id` points to say `record`?
@@ -855,7 +806,7 @@ pub(super) fn payload_of(
 
 /// The first column of `row`. What is no text there was changed around the
 /// store, and says nothing: a forget does not fail on it.
-fn text_or_none(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<String>> {
+pub(super) fn text_or_none(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<String>> {
     let text = row.get_ref(0)?.as_str_or_null().ok().flatten();
     Ok(text.map(str::to_owned))
 }

@@ -222,14 +222,20 @@ pub(super) fn sign_by_name(
     Ok(out)
 }
 
-/// Every row of `kind` on the log, but those that this store did not write.
-/// Whoever can write its file can put rows in it. Signed here, one would be
-/// taken everywhere. Of those from before the store got a new key nobody can
-/// tell.
-pub(super) fn written(
+/// The rows of `kind` that this store wrote on its log, by a MAC that
+/// verifies ([`Provenance::wrote`]).
+fn written(tx: &mut Transaction<'_>, kind: &str) -> Result<Vec<LogRow>, RecordWriteError> {
+    let rows = told(tx, kind)?.into_iter();
+    let ours = rows.filter_map(|(row, is_ours)| (is_ours == Some(true)).then_some(row));
+    Ok(ours.collect())
+}
+
+/// The rows of `kind` on the log, each with whether this store wrote it. None
+/// where the key is gone that it was signed with and nobody can tell.
+pub(super) fn told(
     tx: &mut Transaction<'_>,
     kind: &str,
-) -> Result<Vec<LogRow>, RecordWriteError> {
+) -> Result<Vec<(LogRow, Option<bool>)>, RecordWriteError> {
     let keys_dir = tx.store_mut().keys_dir().to_owned();
     let store_id = tx.store_mut().store_id().to_owned();
     let ring = load_key_ring(&keys_dir, &store_id)
@@ -243,9 +249,11 @@ pub(super) fn written(
     let mut out = Vec::new();
     while let Some(row) = rows.next()? {
         let row = log_row(row)?;
-        if reader.wrote(&row).map_err(provenance_failed)? {
-            out.push(row);
-        }
+        let is_ours = match reader.wrote(&row).map_err(provenance_failed)? {
+            false if reader.is_past_telling(&row).map_err(provenance_failed)? => None,
+            is_ours => Some(is_ours),
+        };
+        out.push((row, is_ours));
     }
     Ok(out)
 }

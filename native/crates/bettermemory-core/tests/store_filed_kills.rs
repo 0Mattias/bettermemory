@@ -8,11 +8,15 @@ mod common;
 
 use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::store::home::Answer;
+use bettermemory_core::store::open::open_for_writing_mut;
 use bettermemory_core::store::received::Limits;
 use bettermemory_core::store::writers::{Put, Relink};
+use bettermemory_core::sync::device::load_or_create;
+use bettermemory_core::sync::devices::Devices;
 use common::bulk::{self, Replay};
+use common::created::{reference_command, reference_python};
 use common::owner::{owner, sync, two, under, LIMITS};
-use common::paired::{m, provider, Paired};
+use common::paired::{m, provider, unpaired, Paired, AT};
 use common::written::instant;
 use serde_json::{json, Value};
 
@@ -746,5 +750,198 @@ fn unlinked_and_filed() {
                 d.sound();
             }
         }
+    }
+}
+
+/// The owner took a scope off the copy of a text that another device files
+/// anew, or removes and restores, without having heard of the copy.
+#[test]
+fn a_scope_taken_off_a_copy_stays_off() {
+    let words = "words of zero";
+    for refiled in [true, false] {
+        let mut seen = 0;
+        for n in 1..=20 {
+            // Which text stands is drawn.
+            if seen == 2 {
+                break;
+            }
+            let mut d = owner(&format!("filed-off-{refiled}-{n}"), 3);
+            files(&mut d[0], &m(n), "base", &["a", "b"], &[], 0);
+            meets(&mut d, 0, 1);
+            meets(&mut d, 0, 2);
+            files(&mut d[0], &m(n), words, &["a", "b"], &[], 1);
+            meets(&mut d, 0, 2);
+            files(&mut d[1], &m(n), "words of one", &["a", "b"], &[], 1);
+            meets(&mut d, 0, 1);
+            let of = format!(
+                "SELECT id FROM memories WHERE body = '{words}' AND id != '{}'",
+                m(n)
+            );
+            let Some(copy) = d[0].texts(&of).pop() else {
+                continue;
+            };
+            seen += 1;
+            files(&mut d[0], &copy, words, &["a"], &[], 5);
+            meets(&mut d, 0, 1);
+            if refiled {
+                files(&mut d[2], &m(n), words, &["a", "b", "late"], &[], 2);
+            } else {
+                removes(&mut d[2], &m(n));
+                d[2].store
+                    .track_versions(&mut provider(), None)
+                    .expect("tracked");
+                d[2].store
+                    .restore(&mut provider(), &m(n), None, Relink::default())
+                    .expect("restored");
+            }
+            for [a, b] in [[0, 2], [0, 1], [1, 2], [0, 2]] {
+                meets(&mut d, a, b);
+            }
+            let is = d[0].texts(&format!(
+                "SELECT scopes_json FROM memories WHERE id = '{copy}'"
+            ));
+            let late = if refiled {
+                "[\"a\", \"late\"]"
+            } else {
+                "[\"a\"]"
+            };
+            assert_eq!(is, [late]);
+        }
+        assert!(seen > 0);
+    }
+}
+
+/// Its owner wrote it anew and confirmed it. That another device only files the
+/// old text brings no label back.
+#[test]
+fn a_label_of_the_old_words_stays_off_the_new_ones() {
+    for n in 1..=3 {
+        let mut d = owner(&format!("filed-confirmed-{n}"), 2);
+        files(&mut d[0], &m(n), "from a page", &["shop"], &[], 0);
+        let label = json!({"door": "write", "id": m(n), "owner_lines": [], "tools": ["WebFetch"]});
+        d[0].event("outside_input", &label);
+        meets(&mut d, 0, 1);
+        files(
+            &mut d[0],
+            &m(n),
+            "Never ship on a Friday",
+            &["shop"],
+            &[],
+            1,
+        );
+        d[0].event("outside_confirmed", &json!({"id": m(n)}));
+        files(&mut d[1], &m(n), "from a page", &["shop", "late"], &[], 2);
+        meets(&mut d, 0, 1);
+        for d in &mut d {
+            let all = d.all();
+            let rule = all
+                .values()
+                .find(|text| text.contains("Never"))
+                .expect("the rule");
+            assert!(
+                rule.contains("late") && !rule.contains("WebFetch"),
+                "{rule}"
+            );
+        }
+    }
+}
+
+const ANSWERS: &str = "SELECT record_id || ' ' || probability || ' ' || answered FROM standing \
+                       ORDER BY record_id";
+
+#[test]
+fn an_answer_taken_out_of_the_file_is_put_back() {
+    let mut d = owner("filed-answer-out", 2);
+    files(
+        &mut d[0],
+        &m(1),
+        "Never ship on a Friday",
+        &["shop"],
+        &[],
+        0,
+    );
+    meets(&mut d, 0, 1);
+    answers(
+        &mut d[0],
+        &m(1),
+        0.95,
+        "owner/x",
+        "2001-02-03T05:00:00+00:00",
+    );
+    let said = d[0].texts(ANSWERS);
+    let conn = rusqlite::Connection::open(&d[0].file).expect("open");
+    conn.execute("DELETE FROM standing", []).expect("changed");
+    drop(conn);
+    meets(&mut d, 0, 1);
+    for d in &d {
+        assert_eq!(d.texts(ANSWERS), said);
+        d.sound();
+    }
+}
+
+/// `one` is opened again after `between`.
+fn reopen(one: &mut Paired, name: &str, between: impl FnOnce(&Paired)) {
+    let keys = one.c.join("keys");
+    let mut other = unpaired(name);
+    std::mem::swap(&mut one.store, &mut other.store);
+    drop(other);
+    between(one);
+    let mut open = common::opened::engine_provider();
+    open.clock = vec![instant(AT); 50];
+    one.store = open_for_writing_mut(&one.file, &keys, &mut open).expect("open");
+    one.key = load_or_create(&keys, &one.id).expect("a key");
+}
+
+/// Its log can't say any more who gave an answer. That is no reason to take it
+/// out.
+#[test]
+fn an_answer_outlives_the_key_it_was_logged_with() {
+    let Ok(python) = reference_python() else {
+        println!("NOT RUN: no reference Python");
+        return;
+    };
+    for (rotates, loses) in [(false, true), (true, false), (true, true)] {
+        let name = format!("filed-key-{rotates}-{loses}");
+        let mut one = unpaired(&name);
+        let ruled = |one: &mut Paired, n: u64| {
+            one.write(n, &format!("Never ship on day {n}"));
+            answers(one, &m(n), 0.9, "a/x", "2001-02-03T01:00:00+00:00");
+        };
+        ruled(&mut one, 1);
+        if rotates {
+            reopen(&mut one, &format!("{name}-r"), |one| {
+                let script = "import sys\\nfrom pathlib import Path\\n\
+                    from bettermemory.key_lifecycle import rotate_key\\n\
+                    done = rotate_key(Path(sys.argv[1]), apply=True, \
+                    keys_dir=Path(sys.argv[2]), state_dir=Path(sys.argv[3]))\\n\
+                    assert done['status'] == 'done', done";
+                let done = reference_command(&python, &one.c.join("home"))
+                    .args(["-c", &script.replace("\\n", "\n")])
+                    .arg(&one.file)
+                    .arg(one.c.join("keys"))
+                    .arg(one.c.join("home/st"))
+                    .output()
+                    .expect("ran");
+                assert!(done.status.success(), "{done:?}");
+            });
+        }
+        ruled(&mut one, 2);
+        if loses {
+            reopen(&mut one, &format!("{name}-l"), |one| {
+                let key = one.c.join("keys").join(format!("{}.key", one.id));
+                std::fs::remove_file(key).expect("the key");
+            });
+        }
+        ruled(&mut one, 3);
+        let list = Devices::started(&one.key, "d0").expect("a list");
+        one.store
+            .keep_devices(&mut provider(), &list, None)
+            .expect("kept");
+        let before = one.texts(ANSWERS);
+        assert_eq!(before.len(), 3);
+        one.store
+            .track_versions(&mut provider(), None)
+            .expect("tracked");
+        assert_eq!(one.texts(ANSWERS), before, "{rotates} {loses}");
     }
 }

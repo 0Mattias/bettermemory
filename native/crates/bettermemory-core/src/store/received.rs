@@ -33,9 +33,10 @@ use super::given::{held, Held};
 use super::open::WritableStore;
 use super::paired::{self, forgotten_of};
 use super::projects::{Arriving, Sent};
+use super::refiled::{filed_as_both, split_at};
 use super::tracked::{
-    self, erase, forgotten_at, is_newer, list_restored, moved_on, next, outside_labels,
-    unlinked_version, Said,
+    erase, forgotten_at, is_newer, list_restored, moved_on, next, outside_labels, unlinked_version,
+    Said,
 };
 use super::tx::{Committed, Transaction};
 use super::write::WriteError;
@@ -49,7 +50,6 @@ use crate::records::{Memory, Tombstone};
 use crate::sync::content::{self, Outside, Record};
 use crate::sync::device::{DeviceKey, PublicKey};
 use crate::sync::devices::Devices;
-use crate::sync::filing::{self, Of};
 use crate::sync::history::{Fault, History};
 use crate::sync::merge::{asked, is_taken, merge, Restate, Side, Split, Whose};
 use crate::sync::rows::{apart, Forget, Row, Rows, Salt};
@@ -268,12 +268,15 @@ fn paired_with(tx: &Transaction<'_>, from: Option<PublicKey>) -> Result<Devices,
 }
 
 /// A memory another device sent, read and checked against what was signed.
-struct Theirs {
-    record: Record,
-    outside: Option<Outside>,
-    rows: Rows,
-    salt: Salt,
-    content: PyValue,
+pub(super) struct Theirs {
+    pub(super) record: Record,
+    pub(super) outside: Option<Outside>,
+    pub(super) rows: Rows,
+    pub(super) salt: Salt,
+    pub(super) content: PyValue,
+    /// What it and the memory held came from, where their versions do not say
+    /// ([`split_at`]).
+    pub(super) was: Option<PyValue>,
 }
 
 /// What it costs to read a memory, as that many versions.
@@ -547,16 +550,17 @@ fn read(
         rows,
         salt,
         content: content.clone(),
+        was: None,
     }))
 }
 
 /// This store's side: the memory as it stands, its versions with one for
 /// any edit that had none, and the salts of the texts it has.
 pub(super) struct Ours {
-    held: Held,
+    pub(super) held: Held,
     pub(super) rows: Rows,
     pub(super) salts: BTreeMap<String, Salt>,
-    content: PyValue,
+    pub(super) content: PyValue,
 }
 
 fn ours(
@@ -1276,9 +1280,11 @@ fn join(
             Whose::Ours => (ours.held.outside, theirs.outside),
             Whose::Theirs => (theirs.outside, ours.held.outside),
         };
+        let (filed, was_outside) = filed.map_or((None, false), |(filed, was)| (Some(filed), was));
         let mut says = merged.restate;
-        // A link's note can be from outside as well as a text.
-        says.outside |= filed.is_some() && loser.is_some() && stands.is_none();
+        // A link's note can be from outside as well as a text. Where the
+        // label is from before, it is about the text that went.
+        says.outside |= filed.is_some() && loser.is_some() && stands.is_none() && !was_outside;
         let said = (says, loser, filed);
         new.extend(restate(tx, key, id, said, session)?);
     }
@@ -1346,42 +1352,6 @@ fn removed_now(tx: &mut Transaction<'_>, memory: Memory) -> Result<Record, Stop>
         removed_session: None,
     };
     Ok(Record::Removed(dead, memory.links))
-}
-
-/// The memory `id`, whose `text` is to stand, as it is once it is filed as
-/// both devices did it ([`filing::both`]). None where that is how it stands,
-/// or where no device would take it so.
-fn filed_as_both(
-    conn: &Connection,
-    id: &str,
-    ours: &Ours,
-    theirs: &Theirs,
-    text: Whose,
-    limits: Limits,
-) -> Result<Option<Record>, Stop> {
-    // As this build writes both, whatever order the keys came in.
-    let came = content::of(&theirs.record, theirs.outside.as_ref());
-    let (stands, other) = match text {
-        Whose::Ours => (&ours.content, &came),
-        Whose::Theirs => (&came, &ours.content),
-    };
-    let labels = [None, ours.held.outside.as_ref(), theirs.outside.as_ref()];
-    let sides = [&ours.content, &came];
-    let was = tracked::came_from(conn, id, (ours, &theirs.rows, sides), &labels)?;
-    // What the two did together can be no memory: it has no scope left, or
-    // too much. Then the side that was filed later is right.
-    for of in [Of::Both, Of::BothScopes, Of::Later] {
-        let filed = filing::both(was.as_ref(), stands, other, of);
-        if filed == *stands {
-            return Ok(None);
-        }
-        if let Ok((record, _)) = content::read(id, &filed) {
-            if check_arrival(&record, None, limits, Own::Text).is_ok() {
-                return Ok(Some(record));
-            }
-        }
-    }
-    Ok(None)
 }
 
 /// Say of the memory `id` what neither device does ([`Restate`]), and file it
@@ -1491,14 +1461,19 @@ fn copies_now(
             return Err(refused(TOO_MUCH));
         }
         read_versions(tx.connection(), brake, id, 0)?;
-        let mut is_refiled = false;
+        let (mut is_refiled, mut was) = (false, None);
         if let Some(Ok(held)) = held(tx.connection(), id)? {
             let own = content::of(&held.record, held.outside.as_ref());
             is_refiled = is_filed_since && filed(&own) != filed(content);
             let now = (&copy, split.last(), outside, is_refiled);
             let kept = held.kept.as_ref().map(|kept| kept.rows.history());
-            if kept.is_some_and(|kept| !is_later(id, now, (kept, &held.outside))) {
-                continue;
+            if let Some(kept) = kept {
+                if !is_later(id, now, (kept, &held.outside)) {
+                    continue;
+                }
+                let labels = [None, outside.as_ref(), held.outside.as_ref()];
+                let of = (rows.history().memory_id(), ours);
+                was = split_at(tx.connection(), kept, of, &labels)?;
             }
         }
         let Ok(rows) = rows.split_off(&copy, key) else {
@@ -1510,6 +1485,7 @@ fn copies_now(
             rows,
             salt,
             content: content.clone(),
+            was,
         };
         let last = split.last();
         out.push(Now {

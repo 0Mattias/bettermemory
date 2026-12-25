@@ -21,14 +21,16 @@
 //! mark that is gone leaves nothing to tell it from one that never was.
 
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OptionalExtension, Row};
 use sha2::{Digest, Sha256};
 
+use super::forget::is_held;
 use super::given::heads;
-use super::paired::{dict, written};
+use super::home::put_standing_row;
+use super::paired::{dict, told};
 use super::tx::Transaction;
 use super::write::WriteError;
 use super::writers::RecordWriteError;
@@ -297,13 +299,13 @@ pub(super) fn settle(
             ("answered_by", PyValue::str(&last.answered_by)),
             ("answered", PyValue::str(&last.answered)),
         ]);
-        super::home::put_standing_row(tx, &row, session)?;
+        put_standing_row(tx, &row, session)?;
     }
     Ok(())
 }
 
-/// Put each answer that was changed around the store back to what the log
-/// says of it last, or take it out where the log has none. Nothing signs an
+/// Put each answer that was changed around the store, or taken out of it, back
+/// to what the log says of it last, and take it out where the log has none. Nothing signs an
 /// answer, so whatever stands here is what every other device takes: a file
 /// that was written to must not say on all of them that a rule is none.
 pub(super) fn put_back(
@@ -324,27 +326,27 @@ pub(super) fn put_back(
         }
         held
     };
-    if held.is_empty() {
-        return Ok(());
-    }
-    // The last that this store wrote of each.
-    let mut last: BTreeMap<String, (i64, Option<PyValue>)> = BTreeMap::new();
+    let mut last: BTreeMap<String, (i64, Last)> = BTreeMap::new();
     for kind in ["standing_put", "standing_delete"] {
-        let is_put = kind == "standing_put";
-        for row in written(tx, kind)? {
+        for (row, is_ours) in told(tx, kind)? {
             let Ok(payload) = json::loads(&cps(&row.payload)) else {
                 continue;
             };
-            let said = if is_put {
-                payload.get(STANDING)
-            } else {
-                Some(&payload)
+            let said = match kind {
+                "standing_put" => payload.get(STANDING),
+                _ => Some(&payload),
             };
             let Some(id) = said.and_then(|said| string(said.get("record_id"))) else {
                 continue;
             };
+            let is = match (is_ours, said) {
+                (Some(false), _) => continue,
+                (None, _) => Last::Untold,
+                (_, Some(said)) if kind == "standing_put" => Last::Said(said.clone()),
+                _ => Last::Gone,
+            };
             if last.get(&id).is_none_or(|(seq, _)| *seq < row.seq) {
-                last.insert(id, (row.seq, said.filter(|_| is_put).cloned()));
+                last.insert(id, (row.seq, is));
             }
         }
     }
@@ -358,20 +360,35 @@ pub(super) fn put_back(
         };
         json::canonical_payload(&PyValue::List(COLUMNS.iter().map(of).collect())).ok()
     };
-    for (id, row) in held {
-        let said = last.remove(&id).and_then(|(_, said)| said);
-        match said {
-            Some(said) if spelled(&said) == spelled(&row) => {}
-            Some(said) => {
-                super::home::put_standing_row(tx, &said, session)?;
+    let ids: BTreeSet<String> = held.keys().chain(last.keys()).cloned().collect();
+    for id in ids {
+        let row = held.get(&id);
+        match last.remove(&id).map_or(Last::Gone, |(_, is)| is) {
+            Last::Untold => {}
+            Last::Said(said) if row.and_then(spelled) == spelled(&said) => {}
+            // One without its memory waits for nothing.
+            Last::Said(_) if row.is_none() && !is_held(tx.connection(), &id)? => {}
+            Last::Said(said) => {
+                put_standing_row(tx, &said, session)?;
             }
-            None => {
+            Last::Gone if row.is_none() => {}
+            Last::Gone => {
                 let gone = dict(vec![("record_id", PyValue::str(&id))]);
                 tx.mutate_home_or_standing("standing_delete", &gone, session)?;
             }
         }
     }
     Ok(())
+}
+
+/// What the log says last of the answer about a memory.
+enum Last {
+    Said(PyValue),
+    /// It was taken back.
+    Gone,
+    /// The key of that row is gone, so nobody can tell whether this store
+    /// wrote it. What stands is left as it is.
+    Untold,
 }
 
 /// The columns of the table `standing`.
