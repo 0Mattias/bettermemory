@@ -527,10 +527,6 @@ at the default it had.
   hear `committed` while one change is gone: the later one gets `stale` and
   the text as it stands. A removal decided on an old read is answered the
   same way, so it takes nothing with it that another session added.
-- Words of a forgotten memory no longer stay in unused parts of the store's
-  file. Each forget rewrites the file, and what a full disk or a stop kept
-  it from doing is done at the next forget or start. A reply says when it is
-  still owed.
 - A session whose folder is deleted, or deleted and cloned again, keeps
   saving into its project instead of into no project, where every project
   found it; so does one in a folder with a path over 256 characters.
@@ -877,13 +873,12 @@ at the default it had.
 - **No word of a forgotten memory stays in an unused part of the file.**
   When SQLite moves rows between pages it leaves their old bytes behind,
   also with `secure_delete`, so in about one of 100 forgets under heavy
-  sync a word could still be found in `memory.sqlite`. The native build now
-  rewrites the file after each forget, once for an exchange with another
+  sync a word could still be found in `memory.sqlite`. The store's file
+  is now rewritten after each forget, once for an exchange with another
   device. With 1,000 memories a forget takes 0.05 s, with 10,000 0.3 s and
   with 50,000 1.6 s. Where another process keeps the store busy or the
-  process is stopped first, the next forget, exchange or open does it. The
-  Python build still rewrites it at the first forget only, and the native
-  one clears what that left when it opens the store. (natively
+  process is stopped first, the next forget, exchange or open does it, and
+  the reply to the forget says so. (`store_forget.py`; natively
   `store::forget`, `store::received`, `store::open`)
 - **The search index keeps no word of a forgotten memory.** In a small
   store the words of a forgotten memory stayed in the index, marked as
