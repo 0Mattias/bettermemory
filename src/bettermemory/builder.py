@@ -98,6 +98,19 @@ class _Served(MCPServer[Any]):
     `max_results`, and read it back. The error keeps its type and cause, so the SDK still logs field
     names alone for a rejected argument; only its text changes."""
 
+    async def run_stdio_async(self) -> None:
+        """The SDK's, over lines with half an emoji mended
+        (`shim.MendedLines`), which `serve` meets as the shim does."""
+        from mcp.server.stdio import stdio_server
+
+        from .shim import MendedLines
+
+        server = self._lowlevel_server
+        async with stdio_server() as (stdin, stdout):
+            await server.run(
+                MendedLines(stdin), stdout, server.create_initialization_options()
+            )
+
     async def call_tool(
         self, name: str, arguments: dict[str, Any], *args: Any, **kwargs: Any
     ) -> Any:
