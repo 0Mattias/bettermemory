@@ -239,6 +239,42 @@ _PRIOR: tuple[tuple[str, list[Any], str | None, str | None], ...] = (
 )
 
 
+#: The rows with ``now``: one dated after it is no boundary.
+_PRIOR_NOW: tuple[tuple[str, list[Any], str, str], ...] = (
+    (
+        "dated after now",
+        [
+            {"ts": "2026-01-02T00:00:00Z", "session": "b"},
+            {"ts": "2026-02-09T00:00:00Z", "session": "c"},
+            {"ts": "2026-01-03T00:00:00Z", "session": "a"},
+        ],
+        "a",
+        "2026-01-04T00:00:00+00:00",
+    ),
+    (
+        "all dated after now",
+        [
+            {"ts": "2026-01-04T00:00:00.000001Z", "session": "b"},
+            {"ts": "2026-01-03T00:00:00Z", "session": "a"},
+        ],
+        "a",
+        "2026-01-04T00:00:00+00:00",
+    ),
+    (
+        "dated now",
+        [{"ts": "2026-01-04T02:00:00+02:00", "session": "b"}],
+        "a",
+        "2026-01-04T00:00:00+00:00",
+    ),
+    (
+        "own rows dated after now",
+        [{"ts": "2026-02-09T00:00:00Z", "session": "a"}],
+        "a",
+        "2026-01-04T00:00:00+00:00",
+    ),
+)
+
+
 def _prior_rows() -> Iterator[dict[str, Any]]:
     for label, events, current, harness in _PRIOR:
         found = find_prior_session_boundary(
@@ -250,6 +286,19 @@ def _prior_rows() -> Iterator[dict[str, Any]]:
             "events": events,
             "current": current,
             "harness": harness,
+            "boundary": None if found is None else found.isoformat(),
+        }
+    for label, events, asking, now in _PRIOR_NOW:
+        found = find_prior_session_boundary(
+            iter(events), asking, now=datetime.fromisoformat(now)
+        )
+        yield {
+            "kind": "prior",
+            "label": label,
+            "events": events,
+            "current": asking,
+            "harness": None,
+            "now": now,
             "boundary": None if found is None else found.isoformat(),
         }
 

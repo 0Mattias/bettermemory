@@ -393,7 +393,9 @@ def test_a_rule_that_waits_after_an_outside_call_is_not_shown(session: Session) 
         session.store.record_event(
             outside_input.LABEL_KIND, id=memory.id, tools=["WebFetch"], owner_lines=[]
         )
-    assert session.shown() == {bt.VALUES_LABEL: ["release: The confirmed status."]}
+    assert session.shown() == {
+        bt.VALUES_LABEL: [f"release: The confirmed status. {bt.WAITS_MARK}"]
+    }
 
 
 def test_a_rule_from_another_device_is_shown(session: Session) -> None:
@@ -538,6 +540,25 @@ def test_the_newest_holder_of_a_key_is_its_value(session: Session) -> None:
     assert row["values"] == row["work"] == list(result.ids)
 
 
+def test_a_value_a_newer_one_waits_beside_says_so(session: Session) -> None:
+    """A save after a web page is stored beside the slot's holder until the
+    user confirms it: the older value shown does not pass for current."""
+    old = session.put("Two of five.", scopes=("key:release",), days=2)
+    session.put("The runner is down.", scopes=("key:ci",), days=2)
+    assert session.shown()[bt.VALUES_LABEL][-1] == "release: Two of five."
+    new = session.put("Five of five.", scopes=("key:release",), days=1)
+    session.store.record_event(
+        "outside_input", id=new.id, door="write", tools=["WebFetch"], owner_lines=[]
+    )
+    assert session.shown()[bt.VALUES_LABEL] == [
+        "ci: The runner is down.",
+        f"release: Two of five. {bt.WAITS_MARK}",
+    ]
+    assert old.id in session.start().ids
+    session.store.record_event("outside_confirmed", id=new.id)
+    assert "release: Five of five." in session.shown()[bt.VALUES_LABEL]
+
+
 def test_a_rule_in_a_slot_is_a_rule(session: Session) -> None:
     session.put("Ruling: the freeze is on.", scopes=("key:freeze",))
     assert session.shown() == {bt.RULES_LABEL: ["Ruling: the freeze is on."]}
@@ -563,6 +584,18 @@ def test_a_hunch_does_not_end_the_search_for_the_projects_own(
     assert session.shown()[bt.RECENT_LABEL] == ["The window is Tuesday."]
     session.put("Maybe red.", at="plain", category=Category.HUNCH)
     assert session.shown().get(bt.RECENT_LABEL) == ["The window is Tuesday."]
+
+
+def test_a_slot_is_one_whatever_its_own_project_is_called(session: Session) -> None:
+    """A save reads the same slot under each name its project has, or had
+    before two were joined, and so does the brief."""
+    session.put("Two of five.", scopes=("projects:root", "key:release"), days=2)
+    session.put("Five of five.", scopes=("key:release",), days=1)
+    session.put("Shop: one of two.", scopes=("projects:shop", "key:release"), days=3)
+    assert session.shown()[bt.VALUES_LABEL] == [
+        "release: Five of five.",
+        "release: Shop: one of two.",
+    ]
 
 
 def test_lapsed_memories_give_their_places_to_live_ones(session: Session) -> None:
@@ -595,6 +628,26 @@ def test_a_memory_that_cannot_be_opened_whole_gives_its_place(session: Session) 
     assert session.shown()[bt.RECENT_LABEL] == [
         f"Fact {i} is short. It has a second sentence." for i in range(8, 0, -1)
     ]
+
+
+def test_memories_saved_ahead_of_time_do_not_hide_the_later_ones(
+    session: Session,
+) -> None:
+    """A session ran with the clock 40 days ahead. What was saved once it was
+    set right comes first, and what that session saved takes the places left."""
+    session.put("An old note.", days=3)
+    for index in range(8):
+        session.put(f"Ahead {index}.", days=-40)
+    for index in range(3):
+        session.put(f"Saved since {index}.")
+    shown = session.shown()[bt.RECENT_LABEL]
+    assert shown[:4] == [
+        "Saved since 2.",
+        "Saved since 1.",
+        "Saved since 0.",
+        "An old note.",
+    ]
+    assert shown[4:] == [f"Ahead {index}." for index in (7, 6, 5, 4)]
 
 
 def test_an_open_contradiction_holds_a_value_and_not_a_rule(session: Session) -> None:

@@ -425,11 +425,11 @@ fn the_rules_left_out_are_counted_and_the_values_keep_their_room() {
         .collect();
     let value = item("v", &"Step one of the release is done. ".repeat(60));
     let (text, left_out) = printed([&rules, &rules, &[value], &[item("n", "A note.")]]);
-    assert!(text.contains(&format!("\n{left_out} more rules did not fit;")));
+    assert!(text.contains(&format!("\n{left_out} more rules did not fit. ")));
     assert!(text.contains("\nCurrent values:\n- Step one"));
     assert!(left_out > 60 && left_out < 80);
     let endless = [item("x", &"x".repeat(9_000))];
     let (text, left_out) = printed([&endless, &[], &[], &[]]);
     assert_eq!(left_out, 1);
-    assert!(text.ends_with("\n1 rule did not fit; memory_search finds it."));
+    assert!(text.contains("\n1 rule did not fit. Before you change something, "));
 }

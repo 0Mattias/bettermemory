@@ -74,7 +74,8 @@ memory verify --claim`.
     where another record holds it with other reasons;
   - the current values: the project's records in a `key:` slot, the newest
     of each slot and the caller's own project's before any other's, by
-    their whole bodies under the slot's name;
+    their whole bodies under the slot's name, marked where a newer value
+    waits for the user after an outside call;
   - up to eight recent memories: the project's other records the
     conversation so far bears on, drawn from the hooks' pool over a probe
     of the newest 12,000 characters of owner words in the session's
@@ -96,8 +97,9 @@ memory verify --claim`.
   or 600 characters each, cut after a whole sentence, its first at the
   least. What is cut is marked. When they do not fit even so, room is kept
   for the rules from outside the project and for the values, a rule whose
-  first sentence is over 600 characters comes after the others, and a line
-  counts the rules left out. The recent memories take what is left. No sentence is cut. A session whose SessionStart hook got no
+  first sentence is over 600 characters comes after the others, a line
+  counts the rules left out, and one names the values left out. The recent
+  memories take what is left. No sentence is cut. A session whose SessionStart hook got no
   answer in its time (a slow or busy daemon) has no `session_brief` or
   `segment_opened` row, so its first prompt is answered with that brief
   (`recall_opening.py`). A hook's time runs from its arrival at the daemon,

@@ -19,7 +19,7 @@ import re
 from collections import Counter, defaultdict
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
@@ -1751,6 +1751,8 @@ def find_prior_session_boundary(
     current_session_id: str | None,
     *,
     current_harness_session_id: str | None = None,
+    latest_first: bool = False,
+    now: datetime | None = None,
 ) -> datetime | None:
     """Latest event timestamp belonging to a session other than the current one.
 
@@ -1761,7 +1763,12 @@ def find_prior_session_boundary(
     after a memory directory was wiped; the search then returns no
     rows.
 
-    Walks events forward and tracks the max ts among entries whose
+    An event dated after `now` was written while the clock was ahead, and
+    no boundary is read from it: it would hide every memory of the current
+    session until that date. When no other session's event is left, the
+    boundary is the epoch, so the answer is everything rather than nothing.
+
+    Walks the events and tracks the max ts among entries whose
     `session` (or legacy `session_id`) field differs from
     `current_session_id`. When the caller declares its harness session,
     rows under that id belong to this conversation too: hooks record
@@ -1769,10 +1776,16 @@ def find_prior_session_boundary(
     Other conversations' hooks still establish a boundary. Both legacy
     and canonical event-shape field names are accepted to stay
     compatible with archives written before the field-name unification.
+
+    `latest_first` says the events come by their stamps, the latest first
+    (`Store.iter_events_by_stamp_backward`): the walk then ends at the
+    first one stamped a second or more before the latest it found, instead
+    of at the log's start.
     """
     if not current_session_id:
         return None
     latest: datetime | None = None
+    ahead = False
     for ev in events:
         if not isinstance(ev, dict):
             continue
@@ -1788,8 +1801,15 @@ def find_prior_session_boundary(
         ts = _ensure_utc(ts)
         if ts is None:
             continue
+        if now is not None and ts > now:
+            ahead = True
+            continue
         if latest is None or ts > latest:
             latest = ts
+        elif latest_first and latest - ts >= timedelta(seconds=1):
+            break
+    if latest is None and ahead:
+        return datetime(1970, 1, 1, tzinfo=timezone.utc)
     return latest
 
 

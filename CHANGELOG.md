@@ -1559,7 +1559,8 @@ Fixed:
 - A server left open through `bettermemory key rotate` trusts what is written
   after it.
 - A clock that ran ahead for one session no longer empties
-  `since_prior_session` searches.
+  `since_prior_session` searches, nor the session brief's recent memories of
+  what was saved once it was right.
 - A memory moved to global with `memory move` no longer brings back the older
   one it had replaced.
 - When the hook at a session's start gets no answer, because the background
@@ -1613,9 +1614,21 @@ Fixed:
 - An answer about a memory that another session changed or replaced
   (`restates`, a `supersedes` link of an update) is refused until the new text
   is read.
-- A dozen sessions opening at once on a store of 15,000 memories all get their
-  brief. On a busy machine two dozen can still lose a few, and the first
-  prompt then brings the rules.
+- Two dozen sessions opening at once in one project of a store of 15,000
+  memories all get their brief, within seconds, and hold up no other
+  session's prompt. In two dozen different projects a busy machine can still
+  lose a few, and the first prompt then brings the rules.
+- `memory_search` with `since_prior_session` no longer reads the whole log: on a
+  store of 15,000 memories it took 6 to 8 seconds.
+- The session brief names the current values it has no room for, and says how to
+  find the rules it has none for.
+- A current value in the session brief says when a newer one waits for your
+  confirmation.
+- The session brief shows one current value of a key after two projects are
+  merged.
+- The pause before a planning or notes file is written shows every rule that
+  speaks to it before the call goes through. It showed six and left the rest
+  out.
 - On a full disk, searches, shows and the brief also answer in a folder the
   store has not recorded.
 - What a session saves after it deleted its scratch folder is still shown

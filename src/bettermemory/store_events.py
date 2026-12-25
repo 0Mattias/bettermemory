@@ -612,6 +612,20 @@ def iter_events_backward(self: Store) -> Iterator[dict[str, Any]]:
             yield event
 
 
+def iter_events_by_stamp_backward(self: Store) -> Iterator[dict[str, Any]]:
+    """The telemetry rows by their stamps, the latest first, read through
+    `log_by_ts`: a reader that stops early parses only the rows it took,
+    whatever the log's length. The stamps are compared as text, so rows of
+    one second may come in either order when their spellings differ."""
+    for raw in self._conn.execute(
+        "SELECT seq, ts, session, kind, payload, prev_mac, mac FROM log "
+        "ORDER BY ts DESC"
+    ):
+        event = self._event_from_raw(raw)
+        if event is not None:
+            yield event
+
+
 # -- the log ------------------------------------------------------------
 
 

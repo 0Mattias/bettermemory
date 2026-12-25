@@ -1846,6 +1846,7 @@ class Store:
     events_since = _events.events_since
     _window_floor = _events._window_floor
     iter_events_backward = _events.iter_events_backward
+    iter_events_by_stamp_backward = _events.iter_events_by_stamp_backward
     log_rows = _events.log_rows
     refold = _events.refold
     log_verify = _events.log_verify

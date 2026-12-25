@@ -23,7 +23,7 @@ in neither of the last two.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING
@@ -82,6 +82,8 @@ class BriefSelection:
     values: frozenset[str] = frozenset()
     #: The records a part of which a newer one says has changed.
     changed: frozenset[str] = frozenset()
+    #: The values a newer one waits beside (`_newer_waits`).
+    waits: frozenset[str] = frozenset()
 
 
 def _live(
@@ -158,11 +160,18 @@ def _merged(
     return [m for m in rules if m.id in chosen], said, frozenset(varied)
 
 
-def _projects_named(memory: Memory) -> frozenset[str]:
-    """The ``projects:<name>`` scopes of `memory`, case-folded."""
-    return frozenset(
-        scope.casefold() for scope in memory.scopes if scope.startswith(PROJECT_SCOPE)
-    )
+def _slot(memory: Memory, admission: Admission) -> tuple[str | None, frozenset[str]]:
+    """The slot of the caller's project that `memory`, one of its own, takes,
+    as a save reads it (`handlers.slots.place`): its key and the other
+    projects its scopes name. Any name its own project has or had is none."""
+    # Imported here, as in `_select_brief`.
+    from .handlers.slots import place
+
+    key, caller = _lifetimes.key_of(memory.scopes), admission.caller
+    if admission.model is None or caller is None:
+        return key, frozenset()
+    found = place(admission.model, memory.scopes, str(caller.project), memory.origin)
+    return key, found.names
 
 
 def _values(
@@ -194,7 +203,7 @@ def _values(
     # A key is a slot of its project, so the caller's own is its value here,
     # whatever a project around it or a record outside any holds under it.
     # Two of the caller's own that name other projects in their scopes are
-    # two slots (`handlers.slots.place`).
+    # two slots (`_slot`).
     own = {
         memory.id
         for memory in held
@@ -211,7 +220,7 @@ def _values(
         names: frozenset[str] = frozenset()
         if memory.id in own:
             here.add(key)
-            names = _projects_named(memory)
+            _, names = _slot(memory, admission)
         elif key in here:
             continue
         newest.setdefault((key, names), memory)
@@ -221,6 +230,35 @@ def _values(
 
 def _names_a_project(memory: Memory) -> bool:
     return any(scope.startswith(PROJECT_SCOPE) for scope in memory.scopes)
+
+
+def _newer_waits(
+    store: Store, admission: Admission, values: Sequence[Memory]
+) -> set[str]:
+    """The ids of `values` whose slot holds a newer value beside them, one
+    that waits for the user (`outside_input`) and replaces nothing until they
+    confirm it: the one shown is the last clean value, not the current one."""
+    if not values or admission.caller is None:
+        return set()
+    waiting = list(store.outside_withheld(store.ids_scoped(_lifetimes.KEY_SCOPE)))
+    here = admission.caller.project
+
+    def own(memory: Memory) -> bool:
+        home = admission.home(memory.id)
+        return home is not None and home.project == here
+
+    shown = {_slot(memory, admission): memory for memory in values if own(memory)}
+    out: set[str] = set()
+    for memory in store.light_by_ids([i for i in waiting if admission.admits_id(i)]):
+        value = shown.get(_slot(memory, admission))
+        if (
+            value is not None
+            and own(memory)
+            and memory.category != Category.HUNCH
+            and memory.updated > value.updated
+        ):
+            out.add(value.id)
+    return out
 
 
 def _enough(memories: Iterable[Memory]) -> bool:
@@ -258,14 +296,15 @@ def _select_brief(
     without its key verifies no label, so it shows nothing."""
     # Imported here: the handlers import `recall`'s word table
     # (`handlers.questions`), so a module-level import would be a cycle.
-    from .handlers.search import POOL_SIZE, resolve_search_pool
+    from .handlers.search import POOL_SIZE, newest_within, resolve_search_pool
 
     nothing = BriefSelection([], [], _ranked_by(probe))
     view = _rules.RuleView(admission, store)
     # As `_live` reads them: what waits for the user takes no rule away.
     answered, worded = _rules.rule_ids(store, _outside.Unconfirmed(store, view))
     known = [*answered, *worded]
-    seeded = store.index_spelled_here() if known else False
+    # A ranking reads their tokens, and without a probe there is none.
+    seeded = bool(known and probe.strip()) and store.index_spelled_here()
     rules = _live(store, store.light_by_ids(known, seed_tokens=seeded), view)
     excluded = set(known)
     here = admission.in_project
@@ -282,18 +321,17 @@ def _select_brief(
     pool = resolve_search_pool(store, probe, excluded_scopes=set(), admission=prefilter)
     # The newest are read a pool's worth at a time, until enough of them
     # can be shown or there are no more: a store's worth is never read to
-    # show eight.
+    # show eight. Of a read past the first pool only the rows the brief is
+    # admitted to are built (`newest_within`).
     size = POOL_SIZE
     recent: list[Memory] = []
     while here:
-        newest_pool = (
-            resolve_search_pool(
-                store, "", excluded_scopes=set(), admission=prefilter, size=size
+        if probe.strip() or size != POOL_SIZE:
+            newest, more = newest_within(
+                store, admission=prefilter, within=admission, size=size
             )
-            if probe.strip() or size != POOL_SIZE
-            else pool
-        )
-        newest = newest_pool.memories
+        else:
+            newest, more = pool.memories, pool.more
         ranked = {memory.id for memory in pool.memories} if probe.strip() else set()
         rows = [
             *(pool.memories if probe.strip() else []),
@@ -316,7 +354,7 @@ def _select_brief(
         recent = _coming_up(store, found, now)
         fresh = {memory.id for memory in newest}
         # A pool leaves its hunches out, so its length does not tell its end.
-        if not newest_pool.more or _enough(m for m in recent if m.id in fresh):
+        if not more or _enough(m for m in recent if m.id in fresh and m.updated <= now):
             break
         size *= 4
     if not rules and not values and not recent:
@@ -384,9 +422,19 @@ def _select_brief(
 
     own = rank([m for m in rules if m.id not in outside], len(rules), view.admission)
     rest = rank([m for m in rules if m.id in outside], len(rules), view.admission)
-    top = rank(recent, BRIEF_WORK, admission)
+    # A date to come was saved while the clock was wrong. By it the memory
+    # would stand before each one saved since, so it takes a place they leave.
+    on_time = [m for m in recent if m.updated <= now]
+    ahead = [m for m in recent if m.updated > now]
+
+    def newest_work(shows: Callable[[Memory], object]) -> list[Memory]:
+        picked = rank([m for m in on_time if shows(m)], BRIEF_WORK, admission)
+        left = BRIEF_WORK - len(picked)
+        return [*picked, *rank([m for m in ahead if shows(m)], left, admission)]
+
+    top = newest_work(lambda _memory: True)
     if not all(opening(memory.body) for memory in top):
-        top = rank([m for m in recent if opening(m.body)], BRIEF_WORK, admission)
+        top = newest_work(lambda memory: opening(memory.body))
     return BriefSelection(
         [*repeated_first(own), *repeated_first(rest)],
         [*values, *top],
@@ -401,6 +449,7 @@ def _select_brief(
                 in_force(store, [m.id for m in (*rules, *values, *top)], view).values(),
             )
         ),
+        waits=frozenset(_newer_waits(store, admission, values)),
     )
 
 
@@ -426,6 +475,7 @@ def brief_layout(
             said=selection.said.get(memory.id, 1),
             disputed=memory.id in disputed,
             changed=memory.id in selection.changed,
+            waits=memory.id in selection.waits,
             source=source,
         )
 

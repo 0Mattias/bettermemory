@@ -14,7 +14,7 @@ mod common;
 
 use bettermemory_core::datetime::DateTime;
 use bettermemory_core::handlers::search_request::event::{record_search, SearchEvent};
-use bettermemory_core::handlers::search_request::prior::find_prior_session_boundary;
+use bettermemory_core::handlers::search_request::prior::find_prior_session_boundary_at;
 use bettermemory_core::handlers::search_request::TopExpansion;
 use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::unicode;
@@ -46,8 +46,10 @@ fn prior(row: &Value) {
         .collect();
     let current = row["current"].as_str().map(cps);
     let harness = row["harness"].as_str().map(cps);
-    let found = find_prior_session_boundary(over(&events), current.as_deref(), harness.as_deref())
-        .expect("no read error");
+    let at = row.get("now").map(|_| now(row));
+    let found =
+        find_prior_session_boundary_at(over(&events), current.as_deref(), harness.as_deref(), at)
+            .expect("no read error");
     assert_eq!(
         found.map(|d| d.isoformat()),
         row["boundary"].as_str().map(str::to_owned),

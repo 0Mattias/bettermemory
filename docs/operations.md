@@ -762,13 +762,16 @@ Beyond 10x, five things grow:
   127 s, lock waits reached 5.5 s, and one CLI command of five failed
   on the lock after 14 s. A read that finds the digest behind the log
   applies the missing rows under the write lock (`digest_mark`), so
-  searches and hooks wait for it beside the writers. Session starts take
-  turns (`RecallState.one_start`): side by side, twelve at once took 12 s
-  on 4,400 memories and 24 took 22 s, past the hook's time; one after the
-  other they take 1.1 s and 2.1 s. At 16,000 memories and 408,000 log rows
-  one takes 0.46 s of CPU, so about 12 at once are the most a busy computer
-  answers in a hook's time; a session whose start got no answer has its
-  brief with its first prompt.
+  searches and hooks wait for it beside the writers. Session starts have
+  workers of their own, so no other session's prompt or stop hook queues
+  behind them, and take turns (`RecallState.one_start`): side by side, twelve
+  at once took 12 s on 4,400 memories, and take 1.1 s one after the other.
+  Of those that open together in one project the first few read its rules and
+  memories and the rest share that read (`RecallState.read_together`). At
+  15,000 memories, 3,500 of them rules, and 408,000 log rows, one start takes
+  0.5 s of CPU and 24 at once in one project are all answered within 4 s; 24
+  in as many projects took 11 to 14 s, near the end of the hook's time. A
+  session whose start got no answer has its brief with its first prompt.
 
 Membership resolution barely grows with the store: a first sight takes
 5 to 7 ms at p50 from 1x to 100x. ENG-159's arm at 400 projects (300

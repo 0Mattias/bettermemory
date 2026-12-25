@@ -338,13 +338,13 @@ class Admission:
     def names_another(self, record_id: str, scopes: Sequence[str]) -> bool:
         """Whether a ``projects:<name>`` scope of the record names a project
         that is not the one it belongs to."""
-        home, model = self.home(record_id), self.model
+        home = self.home(record_id)
         return (
             home is not None
-            and model is not None
+            and self.model is not None
             and any(
                 scope.startswith(PROJECT_SCOPE)
-                and home.project not in model.named([scope])
+                and home.project not in self._names((scope,))
                 for scope in scopes
             )
         )
