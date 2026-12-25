@@ -661,13 +661,30 @@ pub fn fts_phrase(term: &str) -> String {
     format!("\"{}\"", term.replace('"', "\"\""))
 }
 
-/// `fts_match_query`: the stopwords are left out unless the query holds
-/// nothing else, as the rankers leave them out.
+/// `query_words.QUERY_FILLER`: the everyday words a question is put in,
+/// left out of a query alone.
+pub const QUERY_FILLER: [&str; 9] = [
+    "did", "mad", "one", "our", "shall", "should", "use", "used", "using",
+];
+
+/// `query_words.without_filler`: `tokens` less [`QUERY_FILLER`], or all of
+/// them when nothing else is there.
+pub fn without_filler(tokens: Vec<String>) -> Vec<String> {
+    let filler = |t: &String| QUERY_FILLER.contains(&t.as_str());
+    if tokens.iter().all(filler) {
+        return tokens;
+    }
+    tokens.into_iter().filter(|t| !filler(t)).collect()
+}
+
+/// `fts_match_query`: the stopwords and the everyday words of
+/// [`QUERY_FILLER`] are left out unless the query holds nothing else, as
+/// the rankers leave them out.
 pub fn fts_match_query(query: &[u32]) -> String {
     let mut seen = HashSet::new();
     let mut groups = Vec::new();
     let raw = tokenize(query);
-    let content = strip_stopwords(&raw);
+    let content = without_filler(strip_stopwords(&raw));
     for tok in if content.is_empty() { raw } else { content } {
         if !seen.insert(tok.clone()) {
             continue;

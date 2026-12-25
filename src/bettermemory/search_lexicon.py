@@ -28,6 +28,8 @@ import re
 import unicodedata
 from functools import lru_cache
 
+from .query_words import without_filler
+
 
 # Strip punctuation, keep word characters (incl. unicode letters) and dashes
 # inside tokens. NFKC-fold, lowercase, and diacritic-fold (see
@@ -916,8 +918,8 @@ def fts_match_query(query: str) -> str:
     'cpp'.)
 
     Stopwords are left out as the rankers leave them out
-    (`search_steps._query_tokens`): kept only when the query holds
-    nothing else. A pool takes the index's best few hundred rows and no
+    (`search_steps._query_tokens`), with the everyday words of
+    `query_words`: kept only when the query holds nothing else. A pool takes the index's best few hundred rows and no
     more, so a row matched on "is" and "it" alone takes the place of one
     that holds the query's subject and then scores nothing: with enough
     short notes in the store, "what is the zanzibar" found no memory where
@@ -926,7 +928,7 @@ def fts_match_query(query: str) -> str:
     "nothing to match"."""
     groups: list[str] = []
     tokens = tokenize(query)
-    for tok in dict.fromkeys(_strip_stopwords(tokens) or tokens):
+    for tok in dict.fromkeys(without_filler(_strip_stopwords(tokens)) or tokens):
         variants = [_fts_phrase(tok)]
         parts = _kebab_parts(tok)
         if parts:

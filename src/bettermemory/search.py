@@ -1869,7 +1869,9 @@ def search(
     _check_mode(mode)
 
     now = now or datetime.now(timezone.utc)
-    query_tokens, stopword_fallback = _query_tokens(query, allow_empty_query)
+    query_tokens, stopword_fallback = _query_tokens(
+        query, allow_empty_query, keep_filler=rescue_expansion
+    )
     if not query_tokens and not allow_empty_query:
         return []
     candidates = _filter_candidates(

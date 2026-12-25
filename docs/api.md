@@ -19,7 +19,7 @@ An argument a call has no use for is never dropped in silence. `memory_write`, `
 
 Rank stored memories against a free-text query.
 
-- `query: str`. Required.
+- `query: str`. Required. A question in a sentence is searched by its content words: function words and the everyday words of a question (did, made, one, our, shall, should, use) are left out while another word remains.
 - `scopes: list[str] | None = None`. When set, only memories carrying at least one of these scopes are eligible.
 - `exclude_scopes: list[str] | None = None` (9.0.0). Memories carrying any of these scopes are dropped before ranking. A scope in both lists is excluded. It holds for this one search: no tool keeps a scope out of the prompt recall or the Stop's audit for a session.
 - `max_results: int | None = None`. Defaults to 5. Capped at 50. When more matched than are returned, the last hit says how many (`more_matches_not_listed`).

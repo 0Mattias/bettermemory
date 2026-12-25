@@ -575,7 +575,7 @@ def test_the_prefilter_really_engages_on_every_committed_question(
     # therefore keeps meaning "the harness reproduces what it published"
     # rather than "the engine never changes".
     committed = json.loads(
-        (_RESULTS / "shipped-pool-padded600-2026-12-25.json").read_text()
+        (_RESULTS / "shipped-pool-padded600-2026-12-25-query-words.json").read_text()
     )
     published = {
         (r["arm"], r["probe"]): r for r in committed["results"] if r["prefilter"]
