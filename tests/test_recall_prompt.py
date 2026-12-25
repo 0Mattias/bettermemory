@@ -360,6 +360,19 @@ def test_an_imported_record_announces_itself(world: PromptWorld) -> None:
     assert "[provenance: imported]" in line
 
 
+def test_a_memory_another_window_just_saved_comes_up(world: PromptWorld) -> None:
+    """A minute is what the Stop's audit leaves a turn, not how long another
+    session's save has to wait. The session that wrote it is not told."""
+    memory = world.write()
+    now = datetime.now(timezone.utc)
+    world.store.put_memory(memory.model_copy(update={"created": now, "updated": now}))
+    world.store.record_event(
+        "write", session="server", id=memory.id, harness_session="writer"
+    )
+    assert world.recall(session_id="writer").ids == ()
+    assert world.recall(session_id="reader").ids == (memory.id,)
+
+
 def test_the_retrieval_shield_no_longer_holds_a_delivery(world: PromptWorld) -> None:
     """The old lane went quiet for ten minutes after ANY retrieval in the
     session or worktree. The cooldown holds only what this segment has
