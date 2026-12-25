@@ -57,10 +57,13 @@ with the key replaces; or pass acknowledge_transient=True if the marker is genui
 durable in context.";
 
 /// The scope mismatch refusal's hint, verbatim.
-pub const SCOPE_MISMATCH_HINT: &str = "The body cites paths or project names that suggest \
-this memory belongs to a different scope. Either add one of `suggested_scopes` to the \
-declared scope list, or pass acknowledge_scope_mismatch=True if the cross-reference is \
-intentional (e.g. an infrastructure note that mentions multiple projects by design).";
+pub const SCOPE_MISMATCH_HINT: &str =
+    "Not written. The body has the name or a path of a \
+project that its scopes don't name. \
+If it only mentions that project, or the word means something else here, send it again \
+with acknowledge_scope_mismatch=True. Add one of `suggested_scopes` only when the \
+memory is about that project, be it the one you work in: written in no project's \
+folder, it is then shown in that project's sessions.";
 
 /// `UserClaimHit`: one sentence of a body that reads as a claim about the
 /// user. The detector that makes it is a later unit's; the context holds

@@ -592,13 +592,15 @@ class ScopeMismatchGate(WriteGate):
                 "hint": EVERYWHERE_NAMES_HINT
                 if gc.everywhere
                 else (
-                    "The body cites paths or project names that suggest "
-                    "this memory belongs to a different scope. Either "
-                    "add one of `suggested_scopes` to the declared "
-                    "scope list, or pass acknowledge_scope_mismatch=True "
-                    "if the cross-reference is intentional (e.g. an "
-                    "infrastructure note that mentions multiple "
-                    "projects by design)."
+                    "Not written. The body has the name or a path of a "
+                    "project that its scopes don't name. If it only "
+                    "mentions that project, or the word means something "
+                    "else here, send it again with "
+                    "acknowledge_scope_mismatch=True. Add one of "
+                    "`suggested_scopes` only when the memory is about "
+                    "that project, be it the one you work in: written in "
+                    "no project's folder, it is then shown in that "
+                    "project's sessions."
                 ),
             },
             event_kwargs={

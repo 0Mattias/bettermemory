@@ -53,27 +53,40 @@ _MAX_MATCHES = 5
 
 # Project names that double as everyday English/dev nouns. Once a
 # `projects:docs` scope exists, every body that says "inline docs" would
-# bounce — far noisier than the 1-2 char names the length guard below
+# bounce, and a repository folder called `api` turned away every note about
+# calling an API — far noisier than the 1-2 char names the length guard below
 # already rejects. Same static-guard stance: skip the bare-token pass
 # for these names and rely on the project-root pass, which stays
 # precise for such repos (their filesystem root is still distinctive).
 _NOISY_NAME_STOPLIST = frozenset(
     {
+        "api",
+        "app",
+        "apps",
+        "backend",
         "blog",
         "build",
+        "client",
         "config",
         "configs",
         "data",
         "doc",
         "docs",
+        "frontend",
+        "mobile",
         "note",
         "notes",
+        "platform",
         "script",
         "scripts",
+        "server",
+        "service",
         "site",
         "src",
         "test",
         "tests",
+        "web",
+        "website",
     }
 )
 

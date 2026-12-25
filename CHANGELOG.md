@@ -1620,6 +1620,9 @@ Fixed:
   store has not recorded.
 - What a session saves after it deleted its scratch folder is still shown
   everywhere.
+- A save that says "API" or "app" is no longer refused because another
+  repository is called that, and the refusal over a real project name no
+  longer proposes that scope first.
 
 Changed:
 

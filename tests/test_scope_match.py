@@ -219,6 +219,22 @@ def test_common_word_project_names_skipped_in_prose() -> None:
     assert out.has_mismatch is False
 
 
+def test_a_repository_called_api_or_app_turns_no_other_note_away() -> None:
+    """A client's folder called `api` refused every other project's
+    note that named an API, and offered it that client's scope."""
+    for body in (
+        "The globex web app calls the API at http://localhost:4100.",
+        "The weather script calls the weather API every hour.",
+    ):
+        out = detect_scope_mismatch(
+            body=body,
+            declared_scopes=["lab"],
+            project_scopes={"projects:api", "projects:app", "projects:web"},
+            project_roots={"projects:api": "/home/dev/clients/acme/api"},
+        )
+        assert not out.has_mismatch, out
+
+
 def test_common_word_repo_still_fires_via_project_root() -> None:
     """Coverage for stoplisted repo names survives via the root pass —
     a path under the docs repo's tree is still distinctive."""

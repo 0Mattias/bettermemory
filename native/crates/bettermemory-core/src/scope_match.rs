@@ -50,9 +50,10 @@ const ALTSEP: Option<&[u32]> = None;
 pub const MAX_MATCHES: usize = 5;
 
 /// `_NOISY_NAME_STOPLIST`, in code point order.
-pub const NOISY_NAME_STOPLIST: [&str; 15] = [
-    "blog", "build", "config", "configs", "data", "doc", "docs", "note", "notes", "script",
-    "scripts", "site", "src", "test", "tests",
+pub const NOISY_NAME_STOPLIST: [&str; 27] = [
+    "api", "app", "apps", "backend", "blog", "build", "client", "config", "configs", "data", "doc",
+    "docs", "frontend", "mobile", "note", "notes", "platform", "script", "scripts", "server",
+    "service", "site", "src", "test", "tests", "web", "website",
 ];
 
 /// `_trim_evidence`'s default `padding`.

@@ -180,6 +180,10 @@ async def test_an_acknowledged_scope_mismatch_leaves_its_audit_row(
     await world.call("memory_write", content=_ALPHA, scopes=["projects:alpha"])
     refused = await world.call("memory_write", content=_CROSS, scopes=["projects:beta"])
     assert refused["status"] == "scope_mismatch", refused
+    # An agent takes the first remedy named, and a scope of another
+    # project shows the memory there.
+    hint = refused["hint"]
+    assert hint.index("acknowledge_scope_mismatch=True") < hint.index("Add one of")
     committed = await world.call(
         "memory_write",
         content=_CROSS,
