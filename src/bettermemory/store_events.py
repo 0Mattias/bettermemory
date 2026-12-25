@@ -441,6 +441,7 @@ def events_known_to(
     since: datetime,
     session: str,
     harness_session: str | None = None,
+    numbered: bool = False,
 ) -> Iterator[dict[str, Any]]:
     """The telemetry rows of `kinds` that hold `naming` and tell what one
     session knew of it and who wrote it, in log order: its own rows, those
@@ -452,7 +453,8 @@ def events_known_to(
     searches, which are most of a log: over a second where 122,000 rows
     named one memory. Here a session's rows come through `log_by_session`
     and the writes through `log_by_kind`. A store without one of the
-    indexes refuses the hint and is read by `events_of_kinds`."""
+    indexes refuses the hint and is read by `events_of_kinds`. `numbered`
+    adds each row's ``seq``, which that second read does not have."""
     names = sorted(set(kinds))
     cut = _iso(since.astimezone(timezone.utc)).replace("+00:00", "Z")[:19]
     floor = self._window_floor(cut)
@@ -488,7 +490,30 @@ def events_known_to(
     for raw in rows:
         event = self._event_from_raw(raw)
         if event is not None:
+            if numbered:
+                event["seq"] = int(raw["seq"])
             yield event
+
+
+def body_at(self: Store, memory_id: str, seq: int, *, since: datetime) -> str | None:
+    """The memory's text as it stood at the log row `seq`, off the last
+    ``memory_put`` of it up to there, or None where the log has none from
+    `since` on or a forget erased it."""
+    cut = _iso(since.astimezone(timezone.utc)).replace("+00:00", "Z")[:19]
+    floor = self._window_floor(cut)
+    if floor is None:
+        return None
+    for raw in self._conn.execute(
+        "SELECT payload FROM log WHERE kind = 'memory_put' AND seq BETWEEN ? AND ? "
+        "AND instr(payload, ?) > 0 ORDER BY seq DESC",
+        (floor, seq, memory_id),
+    ):
+        memory = json.loads(raw["payload"]).get("memory")
+        # A memory that links to this one names it too.
+        if isinstance(memory, dict) and memory.get("id") == memory_id:
+            body = memory.get("body")
+            return body if isinstance(body, str) else None
+    return None
 
 
 def events_after(

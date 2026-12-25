@@ -935,7 +935,11 @@ async def memory_verify(
 
 
 async def memory_confirm(
-    deps: ToolHandlers, id: str, ctx: Context | None = None, note: str | None = None
+    deps: ToolHandlers,
+    id: str,
+    ctx: Context | None = None,
+    note: str | None = None,
+    _found: Memory | None = None,
 ) -> dict[str, Any]:
     """`memory_update(id, verified=True)`: the memory holds as it stands.
 
@@ -948,8 +952,10 @@ async def memory_confirm(
     (`_refuse_stale_stored_claims`): the store can check that one, and the
     caller's word does not outrank it. A path that could not be read where
     the record is read stays on the list it was on.
-    """
-    snapshot = _load_verify_snapshot(deps, id)
+
+    `_found` is the record as the caller read it, which the stamp is then
+    compared with."""
+    snapshot = _found if _found is not None else _load_verify_snapshot(deps, id)
     _origin_root, _anchoring, _caller, anchor, live_root = _verify_read_site(
         deps, id, snapshot
     )

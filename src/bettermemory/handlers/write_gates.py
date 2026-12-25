@@ -39,7 +39,8 @@ from ..scope_match import (
 from ..search_dedup import find_similar_in, find_similar_tombstones_in
 from .. import capture as _capture
 from .. import lifetimes as _lifetimes
-from .write_matches import ANOTHER_VALUE_HINT
+from .. import standing as _standing
+from .write_matches import ANOTHER_VALUE_HINT, REARRANGED_HINT, rearranges
 from .write_settle import Alike
 
 if TYPE_CHECKING:
@@ -115,6 +116,12 @@ class GateContext:
     # Whether the duplicate gate's first match states another value: two
     # statements, and no recurrence of one.
     top_disputed: bool = False
+    # Whether it holds the body's words in another order, or a number more
+    # or less (`write_matches.rearranges`): a repeat or a correction.
+    top_rearranged: bool = False
+    # The write's own standing score, None where the call gives none that can
+    # be read yet: the review refuses a malformed one after the gates.
+    standing: float | None = None
     # Outputs the gates accumulate as they pass — read by later gates
     # or the final commit step.
     credential_hits: list[Any] = None  # type: ignore[assignment]
@@ -600,6 +607,46 @@ KEY_HINT = (
 )
 
 
+#: The reply to a statement stored as a hunch, which no session is shown
+#: unasked: a duplicate in words, and not in what it says of them.
+HUNCH_HINT = (
+    "Not written. The first memory under `matches` says this as a hunch, "
+    "which only a search shows. If it is established now, confirm it: "
+    'memory_update(id="{id}", content=<this body>, category="{category}"{standing}).'
+)
+#: The reply to a rule stored as a plain memory, which binds no later write.
+NO_RULE_HINT = (
+    "Not written. The first memory under `matches` says this already, and is "
+    "not kept as a rule. If later sessions must follow it, call "
+    'memory_update(id="{id}", {change}).'
+)
+
+
+def _kind_hint(deps: GateDeps, gc: GateContext, top: str, alike: Alike) -> str | None:
+    """What a duplicate's reply says where the match is not the kind of
+    memory the write states: the call that makes it one. None where they are
+    alike, or the write itself is a hunch."""
+    category: Category = gc.payload["category"]
+    if category == Category.HUNCH:
+        return None
+    rule = _standing.is_standing(category.value, gc.standing)
+    if top in alike.hunches:
+        scored = rule and category != Category.AMBIENT
+        return HUNCH_HINT.format(
+            id=top,
+            category=category.value,
+            standing=f", standing={gc.standing:g}" if scored else "",
+        )
+    if rule and not _standing.guarded_ids(deps.store, [top]):
+        change = (
+            'category="ambient"'
+            if category == Category.AMBIENT
+            else f"standing={gc.standing:g}"
+        )
+        return NO_RULE_HINT.format(id=top, change=change)
+    return None
+
+
 class DedupActiveGate(WriteGate):
     """Content dedup against the active set. High overlap → reject as
     duplicate (the right move is memory_update on the matched id);
@@ -648,6 +695,11 @@ class DedupActiveGate(WriteGate):
             ]
         if high:
             gc.top_disputed = high[0].id in alike.disputed
+            if reads and not gc.top_disputed and not keyed:
+                gc.top_rearranged = any(
+                    rearranges(gc.payload["content"], memory)
+                    for memory in deps.store.get_many([high[0].id])
+                )
             response: dict[str, Any] = {"status": "duplicate"}
             deps.responses.add_similar(response, "matches", high)
             return Reject(
@@ -656,6 +708,10 @@ class DedupActiveGate(WriteGate):
                     "hint": (
                         ANOTHER_VALUE_HINT
                         if gc.top_disputed
+                        else REARRANGED_HINT
+                        if gc.top_rearranged
+                        else kind
+                        if (kind := _kind_hint(deps, gc, high[0].id, alike)) is not None
                         else KEY_HINT
                         if keyed
                         else "An existing memory has high content overlap with "
