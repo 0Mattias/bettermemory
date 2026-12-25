@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
-from bettermemory import _handlers
+from bettermemory import _handlers, standing
 from bettermemory.brief_select import _values
 from bettermemory.admission import EVERY_RECORD, Admission
 from bettermemory.in_force import in_force
@@ -163,3 +163,66 @@ async def test_a_change_under_a_key_still_needs_the_words_for_a_rule(
     )
     assert refused["status"] == "refused_standing"
     assert [line["id"] for line in refused["standing"]] == [rule]
+
+
+# ---- which rule the user's words change ------------------------------------
+
+BILLING = "Never deploy the billing service on Fridays."
+SEARCH = "Never deploy the search service on Fridays."
+NOW = "You may deploy the search service on Fridays now."
+
+
+async def test_the_users_words_retire_no_rule_the_call_does_not_name(
+    h: Harness,
+) -> None:
+    rule = h.seed_rule(BILLING)
+    new = "Always deploy the search service on Fridays."
+    said = {"standing": 0.9, "said": "always deploy search on Fridays"}
+    refused = await h.write(new, review=said)
+    assert refused["status"] == "refused_standing"
+    assert [(row["id"], row["text"]) for row in refused["standing"]] == [
+        (rule, BILLING)
+    ]
+    assert '"update"' in refused["hint"] and '"unrelated"' in refused["hint"]
+    done = await h.write(new, review={**said, "relation": {rule: "unrelated"}})
+    assert done["status"] == "committed" and "supersedes" not in done
+    assert set(standing.guarded_ids(h.store, [rule, done["id"]])) == {rule, done["id"]}
+
+
+async def test_the_words_replace_the_rule_the_call_names_and_no_other(
+    h: Harness,
+) -> None:
+    billing, search = h.seed_rule(BILLING), h.seed_rule(SEARCH)
+    said = {"standing": 0.9, "said": "you may deploy search on Fridays"}
+    both = await h.write(NOW, review=said)
+    assert {row["id"] for row in both["standing"]} == {billing, search}
+    one = await h.write(NOW, review={**said, "relation": {search: "update"}})
+    assert one["status"] == "refused_standing"
+    assert [row["id"] for row in one["standing"]] == [billing]
+    done = await h.write(
+        NOW, review={**said, "relation": {search: "update", billing: "unrelated"}}
+    )
+    assert done["supersedes"] == [
+        {"id": search, "evidence": "review", "summary": SEARCH}
+    ]
+    assert standing.guarded_ids(h.store, [billing, search]) == [billing]
+
+
+async def test_an_update_names_the_rule_the_words_change_too(h: Harness) -> None:
+    rule = h.seed_rule(BILLING)
+    own = h.seed_rule("Deploys of the search service wait for a review.")
+    edit = {
+        "id": own,
+        "content": "Always deploy the search service on Fridays.",
+        "standing": 0.9,
+        "said": "always deploy search on Fridays",
+    }
+    refused = await call_tool(h.server, "memory_update", edit)
+    assert refused["status"] == "refused_standing"
+    assert [row["id"] for row in refused["standing"]] == [rule]
+    done = await call_tool(
+        h.server, "memory_update", {**edit, "review": {"relation": {rule: "update"}}}
+    )
+    assert done["supersedes"] == [
+        {"id": rule, "evidence": "review", "summary": BILLING}
+    ]

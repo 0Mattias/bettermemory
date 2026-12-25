@@ -132,7 +132,7 @@ async def test_a_rules_refusal_takes_one_retry_with_the_users_words(
     refused = await h.write(CHANGED)
     assert refused["status"] == review.ACTION_STANDING
     assert _counted(h) == [(review.ACTION_STANDING, 1)]
-    done = await h.write(CHANGED, review={"said": QUOTE})
+    done = await h.write(CHANGED, review={"said": QUOTE, "relation": {rule: "update"}})
     assert done["status"] == "committed", done
     assert [row["id"] for row in done["supersedes"]] == [rule]
     first, second = h.events(review.REVIEW_ISSUED)

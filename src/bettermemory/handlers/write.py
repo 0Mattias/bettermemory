@@ -1159,6 +1159,7 @@ def _settled_write(
     # The commit reads the standing answer from the payload.
     if standing is not None:
         payload["standing"] = standing
+    retired = _settle.retired_texts(deps.store, rests if words else (), view)
     response = _commit_write(
         deps,
         payload=payload,
@@ -1175,6 +1176,9 @@ def _settled_write(
         _guard.record(deps, "memory_write", rests, words, by=response.get("id"))
         if not words.checked:
             response["said_checked"] = False
+    for row in response.get("supersedes", ()):
+        if row["id"] in retired:
+            row.setdefault("summary", retired[row["id"]])
     return response
 
 

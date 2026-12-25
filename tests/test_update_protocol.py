@@ -298,13 +298,22 @@ async def test_a_rule_the_call_does_not_disagree_with_refuses_nothing(
     assert h.events("standing_guard") == []
 
 
+def _changes(rule: str) -> dict[str, Any]:
+    """The `review` that says the user's words change `rule`."""
+    return {"relation": {rule: "update"}}
+
+
 async def test_the_users_words_put_the_update_in_the_rules_place(h: Harness) -> None:
     ruling, plan = h.seed_rule(RULING), h.seed(PLAN)
-    done = await _update(h, id=plan, category="ambient", said=QUOTE)
+    done = await _update(
+        h, id=plan, category="ambient", said=QUOTE, review=_changes(ruling)
+    )
     assert done["status"] == "committed", done
     # No hook saw the checkout: the words are taken as given, and said so.
     assert done["said_checked"] is False
-    assert done["supersedes"] == [{"id": ruling, "evidence": "review"}]
+    assert done["supersedes"] == [
+        {"id": ruling, "evidence": "review", "summary": RULING}
+    ]
     (link,) = h.store.load_one(plan).links
     assert (link.type, link.target_id) == (LinkType.SUPERSEDES, ruling)
     assert link.note == review.REVIEW_LINK_NOTE
@@ -323,13 +332,14 @@ async def test_the_guard_rows_are_written_once_the_edit_commits(h: Harness) -> N
     edited = h.seed_rule("Release notes open with the change.")
     args: dict[str, Any] = {"id": edited, "content": PLAN}
     _refused(await _update(h, **args, standing=0.9), edited, ruling)
-    asked = await _update(h, **args, said=QUOTE)
+    named = _changes(ruling)
+    asked = await _update(h, **args, said=QUOTE, review=named)
     assert set(asked["questions"]) == {"standing"}, asked
     with pytest.raises(ToolError, match="keys an update does not read"):
         await _update(h, **args, standing=0.9, said=QUOTE, review={"unsafe": 0})
     assert h.events("standing_guard") == []
     assert h.store.load_one(edited).body.strip() != PLAN
-    done = await _update(h, **args, standing=0.9, said=QUOTE)
+    done = await _update(h, **args, standing=0.9, said=QUOTE, review=named)
     assert done["status"] == "committed", done
     rows = h.events("standing_guard")
     assert len(rows) == 2
@@ -343,7 +353,7 @@ async def test_links_past_the_cap_write_nothing(h: Harness) -> None:
     held = [{"type": "depends_on", "target_id": generate_ulid()} for _ in range(64)]
     assert (await _update(h, id=plan, links=held))["status"] == "committed"
     with pytest.raises(ToolError, match="capped at 64"):
-        await _update(h, id=plan, standing=0.9, said=QUOTE)
+        await _update(h, id=plan, standing=0.9, said=QUOTE, review=_changes(ruling))
     assert len(h.store.load_one(plan).links) == 64
     assert _answer_of(h, plan) is None
     assert standing.guarded_ids(h.store, [ruling]) == [ruling]
@@ -387,7 +397,7 @@ async def test_a_rule_holds_with_telemetry_off(
     h = Harness(tmp_path / "quiet", monkeypatch, telemetry=False)
     ruling, plan = h.seed_rule(RULING), h.seed(PLAN)
     _refused(await _update(h, id=plan, standing=0.9), ruling)
-    done = await _update(h, id=plan, standing=0.9, said=QUOTE)
+    done = await _update(h, id=plan, standing=0.9, said=QUOTE, review=_changes(ruling))
     assert [row["id"] for row in done["supersedes"]] == [ruling]
     (guard,) = h.events("standing_guard")
     assert (guard["door"], guard["standing"]) == ("memory_update", [ruling])

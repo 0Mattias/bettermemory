@@ -52,6 +52,11 @@ def _links(h: Harness, memory_id: str) -> list[tuple[LinkType, str]]:
     return [(x.type, x.target_id) for x in h.store.load_one(memory_id).links]
 
 
+def _changes(rule: str) -> dict[str, Any]:
+    """A `review` that says the user changed `rule`, with their words."""
+    return {"standing": 0.9, "said": SAID, "relation": {rule: "update"}}
+
+
 # ---- a slot ----------------------------------------------------------------
 
 
@@ -346,7 +351,7 @@ async def test_the_opposite_of_a_rule_is_refused_and_quotes_it(h: Harness) -> No
 
 async def test_the_users_words_put_the_write_in_the_rules_place(h: Harness) -> None:
     rule = h.seed_rule(SIGN)
-    done = await h.write(NEVER_SIGN, review={"standing": 0.9, "said": SAID})
+    done = await h.write(NEVER_SIGN, review=_changes(rule))
     assert done["status"] == "committed"
     assert _links(h, done["id"]) == [(LinkType.SUPERSEDES, rule)]
     assert standing.guarded_ids(h.store, [rule, done["id"]]) == [done["id"]]
@@ -357,7 +362,7 @@ async def test_the_users_words_put_the_write_in_the_rules_place(h: Harness) -> N
 async def test_a_long_write_takes_a_rules_place_as_well(h: Harness) -> None:
     rule = h.seed_rule(SIGN)
     body = " ".join([NEVER_SIGN, *(f"Reason {n} was given." for n in range(1, 9))])
-    done = await h.write(body, review={"standing": 0.9, "said": SAID})
+    done = await h.write(body, review=_changes(rule))
     assert done["status"] == "committed" and "update_suggested" not in done
     assert _links(h, done["id"]) == [(LinkType.SUPERSEDES, rule)]
 
@@ -492,7 +497,7 @@ async def test_plain_statements_count_as_more_too(
 
 async def test_a_rule_with_its_reason_is_one_statement(h: Harness) -> None:
     rule = h.seed_rule(f"{SIGN} Because the auditors ask for it.")
-    done = await h.write(NEVER_SIGN, review={"standing": 0.9, "said": SAID})
+    done = await h.write(NEVER_SIGN, review=_changes(rule))
     assert done["status"] == "committed"
     assert _links(h, done["id"]) == [(LinkType.SUPERSEDES, rule)]
 

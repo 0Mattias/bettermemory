@@ -83,7 +83,7 @@ Send `review={"unsafe": …, "secret": …, "standing": …}` with every write, 
 
 A value that changes (where a project stands, which branch is live) takes a `key:<name>` scope: the next write with that key replaces it, so there is never a stale one beside it. Work in progress goes there too: a keyed memory may say "currently" and "next step", which any other may not, and it stops coming up 14 days after its last use. In a loop, write where it stands at each iteration's end and search for it at the next one's start. Sub-agents working side by side each take a key of their own.
 
-A write that breaks a rule of the user's comes back `refused_standing`, quoting the rule. Follow the rule and rewrite the text. If the user changed it in this conversation, re-send with their words in `review.said`, and the write takes the rule's place. If the rule is about something else, re-send with `review.relation={"<the rule's id>": "unrelated"}`.
+A write that breaks a rule of the user's comes back `refused_standing`, quoting the rule. Follow the rule and rewrite the text. If the user changed it in this conversation, re-send with their words in `review.said` and `review.relation={"<that rule's id>": "update"}`, and the write takes that rule's place. If the rule is about something else, re-send with `review.relation={"<the rule's id>": "unrelated"}`.
 
 The gates do the policing, so writing freely is safe:
 

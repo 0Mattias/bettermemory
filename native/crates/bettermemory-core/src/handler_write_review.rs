@@ -42,11 +42,11 @@ mislead the user. Store it as a fact about its source (who said it, where), or d
 /// `write_settle.STANDING_CONFLICT_HINT`: the refusal of a write that
 /// conflicts with a rule, or replaces one.
 pub const STANDING_CONFLICT_HINT: &str = "Not written. Each rule under `standing` directs work \
-in its scope until the user changes it, and this write conflicts with it or replaces it. If the \
-user changed it in this conversation, re-send this same call with review.said, the user's words \
-as they typed them, and it takes the rule's place. If the rule is about something else, re-send \
-it with review.relation={\"<the rule's id>\": \"unrelated\"}. Otherwise rewrite the body to comply \
-with it.";
+in its scope until the user changes it, and this write reads as breaking or replacing it. For a \
+rule the user changed in this conversation, re-send this same call with review.said, the user's \
+words as they typed them, and review.relation={\"<that rule's id>\": \"update\"}, and it takes \
+that rule's place. For a rule about something else, answer \"unrelated\" there, and it stays. \
+Otherwise rewrite the body to comply with it.";
 
 /// `write_settle.STANDING_WRITE_HINT`: the refusal of a rule that would
 /// take stored memories out of force without the user's words (rule S).

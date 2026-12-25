@@ -83,6 +83,7 @@ __all__ = [
     "questions_page",
     "read_alike",
     "refusal_hint",
+    "retired_texts",
     "replaced_value",
     "rule_hint",
     "rule_line",
@@ -97,12 +98,13 @@ __all__ = [
 #: The refusal of a write that conflicts with a rule, or replaces one.
 STANDING_CONFLICT_HINT = (
     "Not written. Each rule under `standing` directs work in its scope until "
-    "the user changes it, and this write conflicts with it or replaces it. If "
-    "the user changed it in this conversation, re-send this same call with "
-    "review.said, the user's words as they typed them, and it takes the "
-    "rule's place. If the rule is about something else, re-send it with "
-    'review.relation={"<the rule\'s id>": "unrelated"}. Otherwise rewrite the '
-    "body to comply with it."
+    "the user changes it, and this write reads as breaking or replacing it. "
+    "For a rule the user changed in this conversation, re-send this same call "
+    "with review.said, the user's words as they typed them, and "
+    'review.relation={"<that rule\'s id>": "update"}, and it takes that '
+    "rule's place. For a rule about something else, answer "
+    '"unrelated" there, and it stays. Otherwise rewrite the body to comply '
+    "with it."
 )
 
 #: What a refusal adds for a rule the write replaces because the call says
@@ -129,12 +131,13 @@ STANDING_WRITE_HINT = (
 #: `memory_update`'s refusal, for an edit that states a rule.
 RULE_CONFLICT_HINT = (
     "Not updated. Each rule under `standing` directs work in its scope until "
-    "the user changes it, and this edit conflicts with it or replaces it. If "
-    "the user changed it in this conversation, re-send this same call with "
-    "said, the user's words as they typed them, and it takes the rule's "
-    "place. If the rule is about something else, re-send it with "
-    'review={"relation": {"<the rule\'s id>": "unrelated"}}. Otherwise leave '
-    "this memory as it is, or change it to comply."
+    "the user changes it, and this edit reads as breaking or replacing it. "
+    "For a rule the user changed in this conversation, re-send this same call "
+    "with said, the user's words as they typed them, and "
+    'review={"relation": {"<that rule\'s id>": "update"}}, and it takes that '
+    "rule's place. For a rule about something else, answer "
+    '"unrelated" there, and it stays. Otherwise leave this memory as it is, '
+    "or change it to comply."
 )
 
 #: What a refusal adds for a rule that says more than one thing: a write in
@@ -621,10 +624,13 @@ def settle(
     """Settle what `body` bears on. The memory whose slot the write takes
     is an update of it, or a conflict when it is a rule that says more than
     one thing and the call did not name it in `supersedes` (`holder_named`);
-    each rule it cannot hold beside (`rules_against`) is
-    a conflict, or an update when the call carries the user's words, unless
-    the rule says more than the one thing (`says_more`), when replacing it
-    would take the rest out of force too. The labels the call gives win, so
+    each rule it cannot hold beside (`rules_against`), or that the cue code
+    says it replaces, is a conflict. The user's words do not settle that:
+    they say what the user wants now, and not that a rule found by a few
+    words in common is the one they gave up, so the call names the rule it
+    replaces (`relation`, or `supersedes`), and one that says more than the
+    one thing (`says_more`) in `supersedes` alone, since the rest goes out of
+    force with it. The labels the call gives win, so
     a rule it says is unrelated refuses nothing, and a disagreement it says
     is none is not filed. A hunch disputes nothing, so no rule refuses one.
     A value under a key (`keyed`) replaces nothing outside its slot by itself
@@ -641,6 +647,9 @@ def settle(
         else rules_against(deps, body, [*declared_ids, *held, *given], view, disabled)
     )
     rules = list(quotes)
+    if report is not None and not hunch:
+        cued = [m.memory_id for m in report.supersedes if m.memory_id not in given]
+        rules += [i for i in _standing.guarded_ids(deps.store, cued) if i not in quotes]
     if report is not None:
         report = replace(
             report,
@@ -654,10 +663,7 @@ def settle(
     memories = {m.id: m for m in deps.store.get_many(wanted)} if wanted else {}
     relation = dict(answers.relation)
     for memory_id in rules:
-        carried = answers.said is not None and not says_more(memories[memory_id])
-        relation[memory_id] = (
-            _review.LABEL_UPDATE if carried else _review.LABEL_CONFLICT
-        )
+        relation[memory_id] = _review.LABEL_CONFLICT
     # The write goes into its slot whatever the call says of the holder, so
     # the holder is replaced, and guarded as what is replaced is. A rule that
     # says more gives way only where `supersedes` names it.
@@ -713,6 +719,18 @@ def rule_line(memory: Memory, text: str | None) -> dict[str, Any]:
     if says_more(memory):
         line["more"] = True
     return line
+
+
+def retired_texts(store: Store, ids: Sequence[str], view: RecordView) -> dict[str, str]:
+    """The first words of each memory of `ids`, for the reply of a call that
+    took them out of force on the user's words: what no longer directs work
+    is said there, and not only its id. None for one a refusal would not
+    quote either (`rule_lines`)."""
+    return {
+        str(line["id"]): snippet_for(line["text"], max_chars=_REPLACED_CHARS)
+        for line in rule_lines(store, ids, {}, view)
+        if line["text"] is not None
+    }
 
 
 def rule_hint(lines: Sequence[Mapping[str, Any]]) -> str:

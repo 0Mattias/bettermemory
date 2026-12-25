@@ -179,17 +179,21 @@ async def test_a_write_that_states_another_value_of_a_rule_is_refused(
 async def test_the_users_words_carry_the_write_into_the_rules_place(
     h: Harness,
 ) -> None:
-    """The same call re-sent with the words the hook saw: the write
-    replaces the rule and files no conflict with it."""
+    """The same call re-sent with the words the hook saw, for the rule it
+    names: the write replaces the rule and files no conflict with it."""
     old = h.seed_rule(PORT_RULE)
     _heard(h, f"Right, {PORT_QUOTE}.")
     with pytest.raises(ToolError, match=r"review\.said is not in any prompt"):
-        await _decide(h, PORT_OTHER, {}, said="billing stays where it is", own=0.9)
+        await _decide(
+            h, PORT_OTHER, {old: "update"}, said="billing stays where it is", own=0.9
+        )
     assert [m.id for m in h.store.load_all()] == [old]
-    done = await _decide(h, PORT_OTHER, {}, said=PORT_QUOTE, own=0.9)
+    done = await _decide(h, PORT_OTHER, {old: "update"}, said=PORT_QUOTE, own=0.9)
     assert done["status"] == "committed", done
     assert "said_checked" not in done and "conflicts_filed" not in done
-    assert done["supersedes"] == [{"id": old, "evidence": "review"}]
+    assert done["supersedes"] == [
+        {"id": old, "evidence": "review", "summary": PORT_RULE}
+    ]
     assert [
         (link.type, link.target_id) for link in h.store.load_one(done["id"]).links
     ] == [(LinkType.SUPERSEDES, old)]
@@ -281,7 +285,7 @@ async def test_a_rule_holds_with_telemetry_off(
     old = h.seed_rule(PORT_RULE)
     refused = await _decide(h, PORT_OTHER, {})
     assert refused["status"] == review.ACTION_STANDING, refused
-    done = await _decide(h, PORT_OTHER, {}, said=PORT_QUOTE)
+    done = await _decide(h, PORT_OTHER, {old: "update"}, said=PORT_QUOTE)
     assert [row["id"] for row in done["supersedes"]] == [old]
     (guard,) = h.events("standing_guard")
     assert (guard["standing"], guard["said_checked"]) == ([old], False)

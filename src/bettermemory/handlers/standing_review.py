@@ -66,6 +66,8 @@ class RuleCheck:
     rules call for, or the rules the change replaces on the user's `words`
     and the ones it leaves in force beside it (`still`), as a refusal quotes
     them.
+    `texts` holds the first words of each rule it replaces
+    (`write_settle.retired_texts`).
     `releases` says the memory carries a ``returned`` mark (ENG-200), which
     this read lets the commit drop."""
 
@@ -73,6 +75,7 @@ class RuleCheck:
     replaces: list[str] = field(default_factory=list)
     still: list[dict[str, Any]] = field(default_factory=list)
     words: _guard.Words | None = None
+    texts: Mapping[str, str] = field(default_factory=dict)
     releases: bool = False
 
 
@@ -95,7 +98,8 @@ def check_rules(
     else what the rules in force say of it. The memories `links` already
     names are not read again, nor the ones `review.relation` says it does
     not disagree with; a rule it says the change conflicts with or replaces
-    is taken as one. A marked memory the change leaves not standing is
+    is taken as one, and is the only kind the user's words replace
+    (`write_settle.settle`). A marked memory the change leaves not standing is
     released when the change `holds`, says that the memory does
     (`uncovered.says_it_holds`). Raises `review.ReviewAnswerError` for a
     `review` it cannot read, or an answer about a memory that is not active."""
@@ -134,17 +138,24 @@ def check_rules(
     rules = list(dict.fromkeys([*_standing.guarded_ids(deps.store, named), *quotes]))
     if not rules:
         return RuleCheck(releases=releases)
-    words = _guard.read_words(deps, caller, said)
     lines = _settle.rule_lines(deps.store, rules, quotes, view)
+    unnamed = [
+        line for line in lines if not line.get("more") and line["id"] not in whole
+    ]
+    # Words for a rule the call did not name are not read: the refusal asks
+    # which rule they are for.
+    words = None if unnamed else _guard.read_words(deps, caller, said)
     if words is not None:
         # A rule that says other things too keeps its place, unless the call
         # names it: the words change one sentence, which stands in it still.
         left = [line for line in lines if line.get("more") and line["id"] not in whole]
         kept = {line["id"] for line in left}
+        replaces = [i for i in rules if i not in kept]
         return RuleCheck(
-            replaces=[i for i in rules if i not in kept],
+            replaces=replaces,
             still=left,
             words=words,
+            texts=_settle.retired_texts(deps.store, replaces, view),
             releases=releases,
         )
     return RuleCheck(
@@ -238,7 +249,14 @@ def after_commit(
     _guard.record(deps, "memory_update", touched, check.words, by=by)
     out: dict[str, Any] = {}
     if check.replaces:
-        out["supersedes"] = [{"id": t, "evidence": "review"} for t in check.replaces]
+        out["supersedes"] = [
+            {
+                "id": target,
+                "evidence": "review",
+                **({"summary": check.texts[target]} if target in check.texts else {}),
+            }
+            for target in check.replaces
+        ]
     if check.still:
         out["standing"] = check.still
         out["hint"] = _settle.STILL_SAYS_HINT

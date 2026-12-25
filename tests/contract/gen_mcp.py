@@ -381,7 +381,7 @@ async def _script(run: _Run, other: Any, w: World, store: Store) -> None:
         "memory_write",
         {"content": _SUBJECT.format(72), "scopes": _Z, "review": _RULE},
     )
-    await call(
+    refused = await call(
         "write.standing_conflicting",
         "memory_write",
         {"content": _SUBJECT.format(50), "scopes": _Z, "review": _RULE},
@@ -392,7 +392,11 @@ async def _script(run: _Run, other: Any, w: World, store: Store) -> None:
         {
             "content": _SUBJECT.format(50),
             "scopes": _Z,
-            "review": {**_RULE, "said": "Keep commit subjects under 50."},
+            "review": {
+                **_RULE,
+                "said": "Keep commit subjects under 50.",
+                "relation": {refused["standing"][0]["id"]: "update"},
+            },
         },
     )
     await call(
