@@ -174,7 +174,7 @@ fn history(seed: u64) -> Result<(), String> {
             }
             5 => {
                 let before = d[at].texts(MEM);
-                let done = d[at]
+                d[at]
                     .store
                     .prune_everywhere(&mut provider(), -1_000_000, false, None)
                     .expect("pruned");
