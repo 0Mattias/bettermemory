@@ -73,9 +73,10 @@ _RULE_S_HINT = (
 )
 
 _UNSEEN = (
-    "{name} is not in any prompt the hook saw in this checkout (the last "
-    "twenty, word for word, whitespace and case folded, eight characters or "
-    "more): quote the user's words as they typed them."
+    "{name} is not in any prompt the hook saw in this checkout (each session's "
+    "last twenty since the daemon started, word for word, whitespace and case "
+    "folded, eight characters or more): quote the user's words as they typed "
+    "them, or, when they are from before that, ask the user to say it again."
 )
 
 

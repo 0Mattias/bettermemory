@@ -281,15 +281,18 @@ SNIPPET_CHARS = 100
 # dozen characters of matched text tells the model nothing.
 _MIN_SNIPPET_CHARS = 12
 
-#: The words the prompt hook keeps per checkout, for a join to rest on.
+#: The words the prompt hook keeps per checkout and session, for a join and
+#: a change to a rule to rest on, and how many of these it keeps in all.
 WORDS_PER_CHECKOUT = 20
 WORDS_CHECKOUTS = 500
 
 
 class WordsSeen:
-    """The user's own words, as the prompt hook saw them, per store and
-    checkout: the last `WORDS_PER_CHECKOUT` prompts of each, in this
-    process only, never written anywhere. A join of two projects rests on
+    """The user's own words, as the prompt hook saw them, per store,
+    checkout and session: the last `WORDS_PER_CHECKOUT` prompts of each, in
+    this process only, never written anywhere. Per session, so that a busy
+    window does not push another one's words out before its agent quotes
+    them. A join of two projects rests on
     them (design 8.8, `handlers.questions`): the agent quotes the user,
     and the quote must be in a prompt the hook saw in that checkout or
     another checkout of its repository (`Membership.same_repository`,
@@ -300,10 +303,12 @@ class WordsSeen:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._words: OrderedDict[tuple[str, str], deque[str]] = OrderedDict()
+        self._words: OrderedDict[tuple[str, str, str], deque[str]] = OrderedDict()
 
-    def remember(self, store_path: object, checkout: str, words: str) -> None:
-        key = (str(store_path), checkout)
+    def remember(
+        self, store_path: object, checkout: str, words: str, session: str = ""
+    ) -> None:
+        key = (str(store_path), checkout, session)
         with self._lock:
             held = self._words.get(key)
             if held is None:
@@ -317,7 +322,7 @@ class WordsSeen:
 
     def seen(self, store_path: object, checkout: str) -> bool:
         with self._lock:
-            return (str(store_path), checkout) in self._words
+            return any(key[:2] == (str(store_path), checkout) for key in self._words)
 
     def holds(self, store_path: object, checkout: str, quote: str) -> bool:
         """Whether `quote` is in a prompt the hook saw in `checkout`:
@@ -333,7 +338,12 @@ class WordsSeen:
         if len(wanted) < MIN_QUOTE_CHARS:
             return False
         with self._lock:
-            held = list(self._words.get((str(store_path), checkout), ()))
+            held = [
+                text
+                for key, texts in self._words.items()
+                if key[:2] == (str(store_path), checkout)
+                for text in texts
+            ]
         return any(
             _bounded(wanted, _fold(text))
             or (
@@ -1713,7 +1723,9 @@ def _prompt_turn(
         # what a join of two projects must quote (design 8.8).
         whole = owner_text(prompt, cut=False)
         if whole:
-            WORDS.remember(store.path, caller_resolution.checkout, whole)
+            WORDS.remember(
+                store.path, caller_resolution.checkout, whole, str(session_id)
+            )
     # The admission the switch names (decision B21): the prompt recall's
     # own under "project", the unscoped search's under "everywhere".
     surface = PROMPT_RECALL if mode == "project" else SEARCH_UNSCOPED

@@ -2293,7 +2293,7 @@ question's line names the command that answers it, which the agent runs:
 `bettermemory project answer` with `separate` on the agent's own
 judgement (it moves nothing), or with `join` on the user's words, quoted
 in `--said`. The quote is logged with the join and not checked, since the
-prompts the hook saw (`recall.WORDS`, the last twenty per checkout) are
+prompts the hook saw (`recall.WORDS`, each session's last twenty per checkout) are
 in the daemon's memory alone; the daemon checks the words for a change to
 a rule, which comes through a tool. `bettermemory project unjoin` undoes
 a merge. Every declaration (`project answer`, `project join`, `project
