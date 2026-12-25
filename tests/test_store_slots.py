@@ -130,6 +130,14 @@ def test_what_outside_input_wrote_replaces_nothing(h: Harness) -> None:
         outside_input.LABEL_KIND, id=attacker, tools=["WebFetch"], owner_lines=[]
     )
     assert confirmed in _current(h)
+    # Nor does a link of it make an older value current again.
+    older = _came(h, f"{LID} An older one.", 1)
+    record = h.store.load_one(attacker)
+    link = MemoryLink(type=LinkType.SUPERSEDES, target_id=confirmed)
+    h.store.put_memory(record.model_copy(update={"scopes": ["tea"], "links": [link]}))
+    assert h.store.links_for_many([older])[older][1] == [
+        ("supersedes", confirmed, LATER_VALUE)
+    ]
 
 
 def test_projects_that_were_joined_share_their_slots(
@@ -163,8 +171,13 @@ def test_the_later_value_stays_so_when_a_scope_is_renamed(h: Harness) -> None:
     ids = [_came(h, f"{LID} {day}", day, scopes=[*KEY, "tea"]) for day in (4, 9, 2)]
     h.store.rename_scope("tea", "coffee")
     assert _current(h) == {ids[1]}
+    # Also where the later one has not got the scope that is renamed.
+    last = _came(h, f"{LID} last", 12)
+    h.store.rename_scope("coffee", "cocoa")
+    assert _current(h) == {last}
+    assert "cocoa" in h.store.load_one(ids[0]).scopes
     h.store.rename_scope(KEY[0], "key:kettle")
-    assert _current(h) == {ids[1]}
+    assert _current(h) == {last}
 
 
 def test_many_keys_are_read_once(h: Harness) -> None:

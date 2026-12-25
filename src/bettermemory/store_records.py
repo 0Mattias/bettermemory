@@ -1285,7 +1285,12 @@ def rename_scope(
         renamed = _scopes_after_rename(memory.scopes, old, new)
         if renamed is None:
             return
-        refreshed = memory.model_copy(update={"scopes": renamed, "updated": utcnow()})
+        # Of two values of one key the one changed last is current
+        # (`store_slots`), and another scope's name changes no value.
+        is_keyed = any(scope.startswith("key:") for scope in memory.scopes)
+        keeps = is_keyed and not old.startswith("key:")
+        updated = memory.updated if keeps else utcnow()
+        refreshed = memory.model_copy(update={"scopes": renamed, "updated": updated})
         try:
             self.put_memory(refreshed, session=session)
         except (ValueError, ValidationError) as exc:
@@ -1326,8 +1331,7 @@ def rename_scope(
         for memory in self.iter_memories()
         if _scopes_after_rename(memory.scopes, old, new) is not None
     ]
-    # Of two values of one key the one changed last is current
-    # (`store_slots`), and so it is once all of them were changed.
+    # Where a key itself is renamed, the value changed last goes last.
     first = datetime.min.replace(tzinfo=timezone.utc)
     renaming.sort(
         key=lambda memory: (

@@ -45,12 +45,17 @@ _KEY = "key:"
 _CARRIERS = (
     "SELECT m.id AS id, m.updated AS updated, m.category AS category, "
     "m.source AS source, m.scopes_json AS scopes_json, h.project AS project, "
-    "s.probability AS probability, s.body_sha256 AS answered_sha FROM memories m "
+    "s.probability AS probability, s.body_sha256 AS answered_sha, "
+    "(SELECT group_concat(l.source_id, ' ') FROM memory_links l "
+    "WHERE l.target_id = m.id AND l.type = 'supersedes') AS replaced_by "
+    "FROM memories m "
     "JOIN homes h ON h.record_id = m.id AND h.kind = 'memory' "
     "LEFT JOIN standing s ON s.record_id = m.id "
-    "WHERE instr(m.scopes_json, ?) > 0 AND NOT EXISTS (SELECT 1 "
-    "FROM memory_links l WHERE l.target_id = m.id AND l.type = 'supersedes')"
+    "WHERE "
 )
+
+#: So many keys are looked for by name, and more by reading every keyed memory.
+_FEW_KEYS = 16
 
 #: What a slot is: its key, and the project it is in.
 _Slot = tuple[str, str]
@@ -88,10 +93,11 @@ def _shared(self: Store, asked: set[str]) -> dict[_Slot, list[Any]]:
     """The slots that several memories hold, one of `asked` among them, and
     the rows of those. The memories with a key are read once, whatever is
     asked: a session start asks for all there are."""
-    key = _asked_key(self, asked)
-    if key is None:
+    keys = _asked_keys(self, asked)
+    if not keys:
         return {}
-    rows = self._conn.execute(_CARRIERS, (key,)).fetchall()
+    where = " OR ".join(["instr(m.scopes_json, ?) > 0"] * len(keys))
+    rows = self._conn.execute(_CARRIERS + where, keys).fetchall()
     if len(rows) < 2 or asked.isdisjoint(str(row["id"]) for row in rows):
         return {}
     into = dict(self._conn.execute("SELECT id, merged_into FROM projects").fetchall())
@@ -111,10 +117,15 @@ def _shared(self: Store, asked: set[str]) -> dict[_Slot, list[Any]]:
     apart = _rules(self, held)
     # One that came from outside input and nobody confirmed is withheld, so it
     # hides no other. Without the store's key that cannot be told.
-    outside = self.outside_withheld(list(held))
+    # Nor does it replace one by a link.
+    replacing = {i: str(row["replaced_by"] or "").split() for i, row in held.items()}
+    outside = self.outside_withheld(
+        list(dict.fromkeys([*held, *(i for by in replacing.values() for i in by)]))
+    )
     if outside is None:
         return {}
     apart |= set(outside)
+    apart |= {i for i, by in replacing.items() if not set(by) <= set(outside)}
     return _several(
         {
             slot: [row for row in each if str(row["id"]) not in apart]
@@ -124,22 +135,22 @@ def _shared(self: Store, asked: set[str]) -> dict[_Slot, list[Any]]:
     )
 
 
-def _asked_key(self: Store, asked: set[str]) -> str | None:
-    """What the memories to look at spell in their scopes: the one key that
-    `asked` have, or how each key begins. None where no slot can be shared:
-    they have no key, as nearly all a search finds."""
+def _asked_keys(self: Store, asked: set[str]) -> list[str]:
+    """What the memories to look at spell in their scopes: the few keys that
+    `asked` have, or how each key begins. Nothing where no slot can be
+    shared: they have no key, as nearly all a search finds."""
     every = f'"{_KEY}'
     if len(asked) > _PROVENANCE_BATCH:
-        return every
+        return [every]
     found = self._conn.execute(
         "SELECT scopes_json FROM memories WHERE instr(scopes_json, ?) > 0 "
         f"AND id IN ({','.join('?' * len(asked))})",
         (every, *asked),
     )
     keys = {key for row in found for key in _keys(row["scopes_json"])}
-    if len(keys) > 1:
-        return every
-    return json.dumps(keys.pop(), ensure_ascii=False) if keys else None
+    if len(keys) > _FEW_KEYS:
+        return [every]
+    return [json.dumps(key, ensure_ascii=False) for key in sorted(keys)]
 
 
 def _several(
