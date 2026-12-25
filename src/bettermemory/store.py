@@ -808,9 +808,13 @@ class Store:
         server pointed at such a directory would otherwise serve an empty
         store and say nothing, and `bettermemory migrate v8` is the
         answer. A store file there that a stopped import left, half made or
-        empty, is refused the same way (`store_unfinished`). `create` itself
+        empty, is refused the same way (`store_unfinished`). A half-made file
+        anywhere else is what a first start left that ran out of room or was
+        stopped: it holds nothing, so a new store takes its place. `create` itself
         is unchanged. ``strict_provenance`` is
         `open`'s."""
+        from .store_unfinished import half_made
+
         path = store_path(path)
         # Two owners of a fresh directory (a daemon still starting and the
         # shim's in-process fallback, two hooks) race here. The store is
@@ -823,12 +827,20 @@ class Store:
         # one may stay that an opener still waited on
         # (`RestoreLock.release`).
         deadline = time.monotonic() + CREATE_WAIT_SECONDS
+        replaced = False
         while True:
             try:
                 if path.is_file():
-                    return cls._open_imported(
-                        path, keys_dir=keys_dir, strict_provenance=strict_provenance
-                    )
+                    try:
+                        return cls._open_imported(
+                            path, keys_dir=keys_dir, strict_provenance=strict_provenance
+                        )
+                    except (ValueError, sqlite3.DatabaseError):
+                        # Once: a file that is still there after that is not
+                        # this process's to replace.
+                        if replaced or not half_made(path):
+                            raise
+                        replaced = True
                 refuse_unmigrated_v8(path)
                 return cls._create_alone(
                     path, keys_dir=keys_dir, strict_provenance=strict_provenance
@@ -889,7 +901,10 @@ class Store:
         `restore_lock.RestoreLockedError` when the lock is held elsewhere or
         a restore that did not finish left its marker. A directory where the
         lock cannot be opened gets no lock, and `create` meets the reason
-        itself."""
+        itself. A half-made store there is cleared away first, which holds no
+        row of anybody's."""
+        from . import store_unfinished
+
         if not path.exists():
             prepare_store_dir(path, keys_dir)
         held = None
@@ -906,7 +921,10 @@ class Store:
                 )
         try:
             if path.is_file():
-                raise _CreatedElsewhere
+                # Under the lock no other owner is making it: what is there
+                # is whole by now, or was left half made.
+                if held is None or not store_unfinished.clear_half_made(path):
+                    raise _CreatedElsewhere
             return cls.create(
                 path, keys_dir=keys_dir, strict_provenance=strict_provenance
             )
