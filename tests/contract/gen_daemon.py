@@ -34,7 +34,7 @@ from unittest.mock import patch
 from starlette.testclient import TestClient
 
 import bettermemory
-from bettermemory import _daemon_client, identity, location
+from bettermemory import _daemon_client, identity, location, recall_opening
 from bettermemory.config import (
     BehaviorConfig,
     CaptureConfig,
@@ -714,7 +714,12 @@ def _restate_chars(reply: Any, scrub: Scrubber) -> None:
 def hooks() -> dict[str, bytes]:
     with world() as w:
         cfg = _config(w, stop_checkpoint=True, checkpoint_tokens=500)
-        with _app(w, cfg) as (client, _calls, store):
+        # The native daemon does not make up for a missed opening yet, so no
+        # row here asks for one (tests/test_recall_opening.py does).
+        with (
+            _app(w, cfg) as (client, _calls, store),
+            patch.object(recall_opening, "missed_opening", lambda **_kw: None),
+        ):
             cases = _hook_cases(client, store, cfg, w)
         scrub = Scrubber(
             w.root, now=w.now, keep={NONCE, _daemon_client.health_proof(TOKEN, NONCE)}

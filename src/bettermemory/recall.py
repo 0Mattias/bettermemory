@@ -108,8 +108,10 @@ from .control_tokens import defang_control_tokens
 from .events import (
     HARNESS_SESSION_FIELD,
     Recorder,
+    TooLate,
     wrote_text,
     hook_body,
+    in_time,
     redact_query,
 )
 from .lifetimes import lapsed_ids
@@ -666,6 +668,7 @@ def session_brief(
     empty = HookResult.empty("session_brief")
     if not session_id:
         return empty
+    in_time("session-start")
     cfg = config or load_config(None)
     if store is None:
         store = _open_store(cfg)
@@ -723,6 +726,8 @@ def session_brief(
         _record_segment_opened(
             store, cfg, key, origin, cwd, opened_by, view.segment, compaction
         )
+    if agent is None:
+        state.note_opened(key, now=now)
     return _lead_brief(result, lines, store, caller_resolution)
 
 
@@ -1086,6 +1091,11 @@ def _print_brief(
         shown=() if again else shown,
     )
     fits = set(layout.ids())
+    try:
+        in_time("session-start")
+    except TooLate:
+        state.forget(key)
+        raise
     # The cooldown decides atomically: a concurrent prompt of the same
     # session may have shown some of these ids since `_open_brief_segment`
     # read the segment's view, and what the claim keeps is noted as shown
@@ -1923,6 +1933,7 @@ def _deliver_recall(
         return hold(
             "nothing_rendered", [{"id": p.id, "reason": "cap"} for p in pointers]
         )
+    in_time("prompt")
     # The cooldown decides atomically: a concurrent prompt of the same
     # session may have shown some of these ids since `prompt_recall` read
     # the segment's view.

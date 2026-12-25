@@ -230,6 +230,10 @@ class _SessionRecall:
     review_roots: set[str] = field(default_factory=set)
     marker: str | None = None
     signal: _Signal | None = None
+    #: Whether a SessionStart of the session was answered: the log holds the
+    #: row of one, or this process answered one that left none
+    #: (`RecallState.note_opened`).
+    opened: bool = False
     #: The segment the session last left (`_closing_view`), set and taken
     #: within one hook call: `open_segment` or `resolve_compaction` sets it
     #: under the lock and `settle_unused`, in the same call, takes it
@@ -393,6 +397,8 @@ def _replay(entry: _SessionRecall, event: Mapping[str, Any], stamp: datetime) ->
         else:
             _restart(entry, segment=number, at=opened_at or stamp, marker=marker)
     kind = event.get("kind")
+    if kind in ("session_brief", "segment_opened"):
+        entry.opened = True
     shown_event_id = event.get("event_id")
     shown_event = shown_event_id if isinstance(shown_event_id, str) else None
     if event.get("marker_absent") is True:
@@ -580,6 +586,19 @@ class RecallState:
         self._entry(store, key, now)
         with self._lock:
             return _view(self._held(key, now))
+
+    def was_opened(self, store: Store, key: tuple[str, str], *, now: datetime) -> bool:
+        """Whether a SessionStart of the session was answered."""
+        self._entry(store, key, now)
+        with self._lock:
+            return self._held(key, now).opened
+
+    def note_opened(self, key: tuple[str, str], *, now: datetime) -> None:
+        """A SessionStart of the session was answered, whatever it showed. A
+        startup that shows nothing leaves no row, so a restarted daemon asks
+        once more what there is to show."""
+        with self._lock:
+            self._held(key, now).opened = True
 
     def open_segment(
         self,

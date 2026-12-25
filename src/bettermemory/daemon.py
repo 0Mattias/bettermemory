@@ -108,6 +108,7 @@ from ._fsutil import (
 from . import store_index as _store_index
 from .builder import build_server
 from .config import Config
+from .events import within_hook_budget
 from .store import (
     CREATED_AFTER_ORPHANS,
     HOOK_BUSY_TIMEOUT_SECONDS,
@@ -772,7 +773,11 @@ def _add_session_start_route(
             )
 
         try:
-            result = await workers.run(body)
+            # The hook's time runs while its body waits for a worker, too:
+            # many sessions opening at once queue here, and a brief that
+            # starts late must not be noted as shown once its client is gone.
+            with within_hook_budget("session-start"):
+                result = await workers.run(body)
         except Exception as exc:  # noqa: BLE001 - reported, never raised at the hook
             log.warning(
                 "hook session-start failed: %s: %s", exc.__class__.__name__, exc
@@ -784,8 +789,10 @@ def _add_session_start_route(
 def _add_prompt_route(
     mcp: MCPServer[Any], config: Config, workers: _Workers, recall_state: RecallState
 ) -> None:
-    """Register the prompt hook's endpoint, the prompt recall."""
+    """Register the prompt hook's endpoint: the opening its session missed,
+    if it did, and the prompt recall (`recall_opening.prompt_hook`)."""
     from . import recall as _recall
+    from . import recall_opening as _opening
 
     @_route(mcp, "/api/v1/hook/prompt", ["POST"])
     async def hook_prompt(request: Request) -> Response:
@@ -796,7 +803,7 @@ def _add_prompt_route(
             return JSONResponse(_recall.HookResult.empty("prompt_recall").to_response())
 
         def body(worker_store: Store) -> _recall.HookResult:
-            return _recall.prompt_recall(
+            return _opening.prompt_hook(
                 prompt=prompt,
                 session_id=str(session_id),
                 harness=_text(payload, "harness"),
@@ -810,7 +817,8 @@ def _add_prompt_route(
             )
 
         try:
-            result = await workers.run(body)
+            with within_hook_budget("prompt"):
+                result = await workers.run(body)
         except Exception as exc:  # noqa: BLE001
             log.warning("hook prompt failed: %s: %s", exc.__class__.__name__, exc)
             return _failed("prompt_recall", exc)

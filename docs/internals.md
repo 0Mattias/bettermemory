@@ -91,7 +91,12 @@ memory verify --claim`.
   least. What is cut is marked. When they do not fit even so, room is kept
   for the rules from outside the project and for the values, a rule whose
   first sentence is over 600 characters comes after the others, and a line
-  counts the rules left out. The recent memories take what is left. No sentence is cut. On UserPromptSubmit the prompt
+  counts the rules left out. The recent memories take what is left. No sentence is cut. A session whose SessionStart hook got no
+  answer in its time (a slow or busy daemon) has no `session_brief` or
+  `segment_opened` row, so its first prompt is answered with that brief
+  (`recall_opening.py`). A hook's time runs from its arrival at the daemon,
+  and a brief or recall that is ready only after it is neither printed nor
+  counted as shown (`events.in_time`). On UserPromptSubmit the prompt
   recall probes the owner's words as the one definition of an owner
   prompt reads them (`owner_prompt.py`: the app's envelope blocks
   removed, reminders, pastes and artifact views, then 2,000 characters)
@@ -2632,6 +2637,7 @@ what the brief shows (`brief_select.py`) and how it prints
 (`brief_text.py`), the pieces of its selection, the compact signal's
 reads and the orphan notice (`recall_brief.py`), the prompt recall's
 steps that read the log, probe and record its rows (`recall_prompt.py`),
+the opening a session missed (`recall_opening.py`),
 the probe both hooks run with the Stop's settlement
 (`recall_settle.py`) and what a hook endpoint answers
 (`recall_result.py`);
