@@ -254,7 +254,11 @@ async def memory_update(
         existing = deps.store.load_one(id)
         if read_as is not None and existing.updated != read_as:
             return _stale_reply(deps, existing, existing.updated, read_at)
-        if _changed_elsewhere(deps, existing, content):
+        if (
+            content is not None
+            and content.strip() + "\n" != existing.body
+            and _changed_elsewhere(deps, existing)
+        ):
             return _stale_reply(deps, existing, existing.updated, read_at)
         read_as = existing.updated
         try:
@@ -443,17 +447,13 @@ def _decide_update(
     )
 
 
-def _changed_elsewhere(
-    deps: ToolHandlers, existing: Memory, content: str | None
-) -> bool:
-    """Whether `content` replaces a text another session wrote after this one
-    last saw the memory (`recall.changed_since_seen`). The store's own check
-    cannot tell: it compares with the record as this call read it, and the
-    edit was made from an earlier read. The log is asked for the memory's
+def _changed_elsewhere(deps: ToolHandlers, existing: Memory) -> bool:
+    """Whether another session wrote the memory's text after this one last
+    saw it (`recall.changed_since_seen`). The store's own check cannot tell:
+    it compares with the record as this call read it, and the edit or the
+    removal was decided on an earlier read. The log is asked for the memory's
     writes first, and for what this session saw only when one of them was
     another session's."""
-    if content is None or content.strip() + "\n" == existing.body:
-        return False
     if existing.updated == existing.created:
         return False
     session = deps.recorder.session_for_request()

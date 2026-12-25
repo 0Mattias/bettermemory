@@ -5,15 +5,21 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from .. import standing as _standing
+from .._response import isoformat
 from ..control_tokens import refuse_control_tokens
 from ..credentials import find_credential_markers, secret_spans
+from ..store_forget import clear_residue
 from . import _guard
 from . import standing_review as _standing_review
 from . import uncovered as _uncovered
 from ._shared import Context, _advance_turn
+from .sight import note_overtaken
+from .update import _changed_elsewhere
+from .write_settle import log_end
 
 if TYPE_CHECKING:
     from .._handlers import ToolHandlers
+    from ..models import Memory
 
 
 DESC_MEMORY_REMOVE = (
@@ -70,6 +76,9 @@ async def memory_remove(
                 "regardless."
             ),
         }
+    changed = _changed_reply(deps, id)
+    if changed is not None:
+        return changed
     # A standing memory is removed only on the user's words (unit RS-F7
     # part 5): the guard reads which of the ids are standing.
     refusal = _guard.guard(deps, "memory_remove", [id], said)
@@ -81,7 +90,13 @@ async def memory_remove(
     # hold (NotFoundError) goes to the tool boundary as the store raised
     # it, which refuses with its words (`_refusals_as_tool_errors`).
     try:
-        deps.store.tombstone(id, reason, session=state.session_id)
+        with deps.store.batch():
+            # Asked again under the write lock, where no change can come in
+            # between the answer and the removal.
+            changed = _changed_reply(deps, id)
+            if changed is not None:
+                return changed
+            deps.store.tombstone(id, reason, session=state.session_id)
     except OSError as exc:
         # A disk-level failure under the store's write (ENOSPC, EIO,
         # EACCES). Surface as ValueError so the MCP tool boundary returns
@@ -143,20 +158,55 @@ def _forget(
     """Forget the memory `id`, active or already removed (`Store.forget`).
     One the store holds nothing of goes to the tool boundary as the store
     raised it."""
+    changed = _changed_reply(deps, id)
+    if changed is not None:
+        return changed
     refusal = _guard.guard(deps, "memory_remove", [id], said)
     if refusal is not None:
         deps.recorder.record("remove", id=id, status="refused_standing")
         return refusal
     removal = _uncovered.before_removal(deps, id)
     try:
-        done = deps.store.forget([id], session=session)
+        with deps.store.batch():
+            # As in `memory_remove`: under the lock nothing can change it.
+            changed = _changed_reply(deps, id)
+            if changed is not None:
+                return changed
+            done = deps.store.forget([id], session=session)
+        # A forget inside another transaction leaves this to its caller.
+        cleared = done.cleared or clear_residue(deps.store)
     except OSError as exc:
         raise ValueError(f"failed to forget memory {id}: {exc}") from exc
     deps.recorder.record("remove", id=id, forgotten=True)
     reply: dict[str, Any] = {"removed": id, "forgotten": True, "note": FOR_GOOD}
-    if not done.cleared:
+    if not cleared:
         reply["pending"] = PENDING_CLEAR
     return _with_brought_back(deps, removal, reply)
+
+
+def _changed_reply(deps: ToolHandlers, id: str) -> dict[str, Any] | None:
+    """The ``stale`` reply for a memory whose text another session changed
+    after this one last saw it, with the text as it stands, or None. What was
+    to go is what this session read, and a forget takes the rest with it for
+    good. The reply is a sight of the text (its ``show`` row), so the same
+    call sent again goes through. A memory already removed has no text a
+    change could be lost from."""
+    if not deps.store.has_memory(id):
+        return None
+    read_at = log_end(deps.store)
+    existing: Memory = deps.store.load_one(id)
+    if not _changed_elsewhere(deps, existing):
+        return None
+    deps.recorder.record("remove", id=id, status="stale")
+    deps.recorder.record("show", id=id)
+    note_overtaken(deps, [id], read_at)
+    return {
+        "status": "stale",
+        "memory_id": id,
+        "current_updated": isoformat(existing.updated),
+        "body": existing.body,
+        "hint": _STALE_HINT,
+    }
 
 
 def _with_brought_back(
@@ -171,6 +221,13 @@ def _with_brought_back(
     out = _standing_review.with_held(reply, _standing_review.held_reply(deps, back))
     return _uncovered.after_removal(deps, removal, out)
 
+
+#: The reply to a removal that would take another session's change with it.
+_STALE_HINT = (
+    "Not removed: another session changed this memory after you last saw it. "
+    "`body` is its text now. If all of it is to go, send the same call again; "
+    "to keep a part, send memory_update the text without the rest."
+)
 
 #: What every reply to a forget says: the call that sets a memory aside
 #: instead is one argument away, and the reply is where a model that did not

@@ -253,6 +253,8 @@ Forgets the memory: what it said is taken out of the store, and nothing restores
 
 - `acknowledge_credential: bool = False`. With `restorable=True`, keep a reason that holds a credential-shaped value.
 
+A removal decided on an old read is not made. When another session changed the text after this one last saw the memory, as `memory_update` reads it for an edit, the call removes nothing and returns `{"status": "stale", "memory_id", "current_updated", "body", "hint"}` with the text as it stands. The reply is a sight of it, so the same call sent again goes through; to keep a part of the text, send the rest with `memory_update`.
+
 Returns `{removed: id, forgotten: true, note}`, whose `note` says the removal is permanent and how to ask for one that is not, or `{removed: id}` for a restorable removal, plus `held` and `hint` when a standing memory the removed one superseded is now [held out of force](#a-standing-memory-back-in-force), and `uncovered` and `hint` for each fact it superseded, held or, with `in_force: true`, in force ([a fact whose replacement was removed](#a-fact-whose-replacement-was-removed)). `pending` is there when the memory is forgotten and another connection kept the store from clearing the freed space on disk; the next forget clears it. Not found, and already tombstoned for a restorable removal, surface as `ValueError` at the MCP boundary.
 
 #### What a forget erases

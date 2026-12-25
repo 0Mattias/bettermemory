@@ -17,6 +17,7 @@ import pytest
 
 from bettermemory.config import Config, StorageConfig, TelemetryConfig
 from bettermemory.events import Recorder
+from bettermemory.handlers import _guard
 from bettermemory.identity import ENV_HARNESS_SESSION
 from bettermemory.server import build_server
 from bettermemory.session import SessionState
@@ -179,3 +180,70 @@ async def test_an_edit_at_the_moment_a_slot_is_rewritten_is_told(
     assert (written["status"], written["id"]) == ("committed", id)
     assert replies[0]["status"] != "committed"
     assert store.load_one(id).body == f"{THEIRS}\n"
+
+
+# -- a removal made from an old read ----------------------------------------
+
+
+@pytest.mark.parametrize("restorable", [False, True])
+async def test_a_removal_from_an_old_read_gives_the_text_back_first(
+    store: Store, opened: Open, restorable: bool
+) -> None:
+    ours, theirs = opened("ours"), opened("theirs")
+    how = {"restorable": True, "reason": "done"} if restorable else {}
+    id = (await _call(theirs, "memory_write", content=READ, scopes=["shop"]))["id"]
+    await _call(ours, "memory_show", id=id)
+    await _call(theirs, "memory_update", id=id, content=THEIRS)
+
+    reply = await _call(ours, "memory_remove", id=id, **how)
+    assert (reply["status"], reply["body"]) == ("stale", f"{THEIRS}\n")
+    assert "send the same call again" in reply["hint"]
+    assert store.load_one(id).body == f"{THEIRS}\n"
+
+    assert (await _call(ours, "memory_remove", id=id, **how))["removed"] == id
+    assert not store.has_memory(id)
+
+
+async def test_a_removal_is_asked_about_once_more_as_it_is_made(
+    store: Store, opened: Open, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Their change lands after the first question and before the forget."""
+    ours, theirs = opened("ours"), opened("theirs")
+    id = (await _call(theirs, "memory_write", content=READ, scopes=["shop"]))["id"]
+    await _call(ours, "memory_show", id=id)
+    guard, changed = _guard.guard, []
+
+    def guarded(*args: Any, **kwargs: Any) -> Any:
+        def change() -> None:
+            with Store.open(store.path, keys_dir=store.keys_dir) as other:
+                server = _server(other, "theirs")
+                edit = _call(server, "memory_update", id=id, content=THEIRS)
+                changed.append(asyncio.run(edit))
+
+        thread = threading.Thread(target=change)
+        thread.start()
+        thread.join()
+        return guard(*args, **kwargs)
+
+    monkeypatch.setattr(_guard, "guard", guarded)
+    reply = await _call(ours, "memory_remove", id=id)
+    assert changed[0]["status"] == "committed"
+    assert reply["status"] == "stale"
+    assert store.load_one(id).body == f"{THEIRS}\n"
+
+
+async def test_a_removal_of_what_was_seen_goes_through(
+    store: Store, opened: Open
+) -> None:
+    ours, theirs, third = opened("ours"), opened("theirs"), opened("third")
+    ids = [
+        (await _call(theirs, "memory_write", content=text, scopes=["shop"]))["id"]
+        for text in (READ, "The till opens at nine.", "Parcels leave from gate four.")
+    ]
+    await _call(ours, "memory_show", id=ids[0])
+    await _call(theirs, "memory_update", id=ids[0], scopes=["shop", "returns"])
+    # Another part of it changed; nothing did; and one never met.
+    await _call(ours, "memory_show", id=ids[1])
+    await _call(theirs, "memory_update", id=ids[2], content="Parcels leave at six.")
+    for id, server in zip(ids, (ours, ours, third), strict=True):
+        assert (await _call(server, "memory_remove", id=id))["removed"] == id
