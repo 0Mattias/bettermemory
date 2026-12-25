@@ -80,6 +80,13 @@ def content_words(text: str) -> list[str]:
     return _strip_stopwords(_expand_kebab(tokenize(text)))
 
 
+def _begins(piece: str, stem: str) -> bool:
+    """Whether a word of the stem `stem` can begin with `piece`."""
+    return stem.startswith(piece) or (
+        len(stem) > 3 and piece.startswith(stem) and len(piece) - len(stem) < 4
+    )
+
+
 def _strings(value: Any) -> Iterator[str]:
     """Every text in `value`, in no order. A damaged record can be nested
     deeper than calls can go."""
@@ -157,8 +164,9 @@ class Told:
         words = [{word} for word in set(content_words(rest))]
         whole = len(words)
         if len(piece) >= 3:
-            # One word, which any word that begins so can be.
-            words.append({w for w in self._about if w.startswith(piece)})
+            # One word, which any word that begins so can be. They are kept as
+            # stems, and the text can be cut behind one: "invoic|es".
+            words.append({w for w in self._about if _begins(piece, w)})
         shared: dict[str, int] = {}
         own: set[str] = set()
         for spellings in words:

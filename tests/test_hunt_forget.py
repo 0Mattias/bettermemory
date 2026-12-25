@@ -169,6 +169,20 @@ async def test_a_word_is_known_in_another_spelling(h: Harness) -> None:
     assert _preview_rows(h) == ["nothing of it", *[None] * len(prompts)]
 
 
+async def test_a_start_cut_in_a_words_ending_goes(h: Harness) -> None:
+    """The index keeps a word's stem, and 32 characters can end behind it."""
+    prompts = [
+        "please note for us that invoices are late",
+        "please note for a while: deploying is late",
+    ]
+    assert [p[:32].split()[-1] for p in prompts] == ["invoices", "deployi"]
+    for prompt in prompts:
+        h.recorder.record("search", returned=[], query=prompt)
+    memory = h.seed("Invoices and deploying wait for Dana.")
+    await _remove(h, memory)
+    assert _preview_rows(h) == [None, None]
+
+
 async def test_a_prompt_about_something_else_keeps_its_start(h: Harness) -> None:
     """One word the rest of the store uses too says nothing of the
     forgotten memory."""
