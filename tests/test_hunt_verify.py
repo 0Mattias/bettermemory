@@ -25,6 +25,7 @@ from bettermemory.store import Store
 from bettermemory.verify_candidates import _RELATIVE_CITATION_RE
 
 from ._mcp import call_tool
+from .test_claims import _unreadable_dir_is_enforceable
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git not on PATH")
 
@@ -475,3 +476,31 @@ def test_a_refused_claim_says_where_paths_count_from(shop: Shop) -> None:
     shop.stand(shop.root / "packages/api")
     with pytest.raises(Exception, match="say `packages/api/config.toml`"):
         shop.write("The api has a config.", "config.toml")
+
+
+# ---------------------------------------------------------------------------
+# A path this account may not look at (verify-7)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.skipif(
+    not _unreadable_dir_is_enforceable(), reason="this account reads every folder"
+)
+def test_a_path_behind_a_closed_folder_is_not_called_missing(
+    shop: Shop, tmp_path: Path
+) -> None:
+    closed = tmp_path / "closed"
+    closed.mkdir()
+    (closed / "backup.sh").write_text("true\n")
+    shop.commit({"README.md": "shop\n"})
+    closed.chmod(0)
+    try:
+        id = shop.write(f"The nightly job is {closed}/backup.sh.")
+        shown = shop.call("memory_show", id=id)
+        assert shown["staleness_verdict"] == FRESH
+        assert shown["paths"] == {f"{closed}/backup.sh": "unconfirmed: not_readable"}
+        assert shop.check(id)["verified_absent_paths"] == []
+    finally:
+        closed.chmod(0o700)
+    (closed / "backup.sh").unlink()
+    assert shop.verdict(id) == RECOMMENDED

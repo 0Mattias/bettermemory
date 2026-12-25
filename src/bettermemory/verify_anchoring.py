@@ -312,6 +312,11 @@ UNANCHORED = "unanchored"
 #: skip-worktree bit, or whose index cannot be read (E18 c).
 SPARSE_CHECKOUT = "sparse_checkout"
 
+#: The reason a path only the body cites reads unconfirmed where this process
+#: may not look (`/root`, a key folder, one macOS guards): the refusal says
+#: nothing of whether the file is there.
+NOT_READABLE = "not_readable"
+
 #: The rule of a cited commit no live store here holds (design 3.6).
 UNCONFIRMED_COMMIT = "unconfirmed"
 
@@ -1369,6 +1374,8 @@ def _detect_anchored(
             if norm in absent_set:
                 out.checked.append(target)
                 out.expected_absent.append(target)
+            elif norm not in verified_set and _refused(target):
+                out.unconfirm(target, NOT_READABLE)
             else:
                 out.miss(
                     target,
@@ -1663,6 +1670,18 @@ def _check_anchored_attestations(
         else:
             missing.append(resolved)
             claim_anchored.append(resolved)
+
+
+def _refused(path: str) -> bool:
+    """Whether the system refused this process a look at `path`, so that its
+    absence is not known. Asked only of a path `_path_exists` did not find."""
+    try:
+        os.stat(os.path.expanduser(path))
+    except PermissionError:
+        return True
+    except (OSError, ValueError):
+        return False
+    return False
 
 
 def _join_under(root: str | Path, rel: str) -> str | None:
