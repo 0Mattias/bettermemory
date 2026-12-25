@@ -124,6 +124,9 @@ def _unverified_detail(
     )
     if verification["status"] == _backup.MISMATCHED:
         return said
+    for problem in verification["problems"]:
+        if problem["problem"] == _backup.NOT_CHECKED:
+            return f"nothing changed: {problem['detail']}, then restore again"
     if given and not any(k["fingerprint"] in given for k in verification["keys"]):
         return f"{said}. No key in the file named with --key-file signed this bundle"
     give = (

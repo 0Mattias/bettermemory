@@ -252,8 +252,11 @@ MISMATCH_PROBLEMS = frozenset(
 # only the bundle carries, which anyone able to write the bundle could have
 # made. Verdict `unverifiable`.
 SELF_SIGNED = "self_signed"
+#: ``not_checked``: the check itself could not run here (no room for its
+#: copy, a deadline a busy machine missed), which says nothing of the bundle.
+NOT_CHECKED = "not_checked"
 UNVERIFIABLE_PROBLEMS = frozenset(
-    {"key_absent", "manifest_unsigned", "manifest_self_signed"}
+    {"key_absent", "manifest_unsigned", "manifest_self_signed", NOT_CHECKED}
 )
 # A segment under a key only the bundle carries that follows a segment
 # under a key the keys directory holds: the shape the live store reads as
@@ -983,7 +986,9 @@ def verify_bundle(
     ``unverifiable`` (a segment's key is in neither `keys_dir`, default
     `store_schema.resolve_keys_dir`, nor the bundle, the manifest is unsigned,
     or it is signed with a key only the bundle carries: ``manifest_mac`` then
-    reads ``self_signed``). `key_files` are key files the user named beside
+    reads ``self_signed``). Also ``unverifiable``, with the problem
+    ``not_checked``, when the check cannot run here (no room for its copy in
+    the temporary directory). `key_files` are key files the user named beside
     `keys_dir` (`backup_verify.given_keys`, which raises `BackupError` for
     one it does not take). Reads the bundle and writes
     nothing to it: the
@@ -993,6 +998,8 @@ def verify_bundle(
         _check_bundle_files,
         _check_keys_and_signature,
         _check_snapshot_claims,
+        _here_only,
+        _not_checked,
         _scratch_keys,
         given_keys,
         unchecked_rows,
@@ -1058,60 +1065,71 @@ def verify_bundle(
                 "manifest's head",
             }
         )
-    with tempfile.TemporaryDirectory(
-        prefix=scratch_dirs.prefix("backup"), ignore_cleanup_errors=True
-    ) as scratch:
-        copy = Path(scratch) / "store" / STORE_FILENAME
-        ensure_owner_only_dir(copy.parent)
-        shutil.copyfile(snapshot, copy)
-        try:
-            facts = _snapshot_facts(copy)
-        except (sqlite3.Error, BackupError) as exc:
-            problems.append({"problem": "snapshot_unreadable", "detail": str(exc)})
-            report["status"] = _verdict(problems, None)
-            return report
-        report["min_writer_revision"] = facts.min_writer
-        report["engine_version"] = facts.engine
-        _check_snapshot_claims(manifest, facts, head, problems)
-        scratch_ring = KeyRing(Path(scratch) / "keys", store_id)
-        scratch_ring.ensure_dir()
-        keys = _scratch_keys(
-            manifest,
-            facts,
-            live_ring=live_ring,
-            given=given_keys(key_files, bundle),
-            bundle_ring=bundle_ring,
-            scratch_ring=scratch_ring,
-            report=report,
-            problems=problems,
-        )
-        _check_keys_and_signature(manifest, facts, keys, report, problems)
-        _write_private(scratch_ring.head_path(), _head_bytes(head))
-        # The anchor the signed manifest records, so `log_verify` checks the
-        # snapshot against where the host's history of the store begins.
-        if origin is not None:
-            scratch_ring.write_origin(
-                seq=origin.seq, mac=origin.mac, key_fingerprint=origin.key_fingerprint
+    try:
+        with tempfile.TemporaryDirectory(
+            prefix=scratch_dirs.prefix("backup"), ignore_cleanup_errors=True
+        ) as scratch:
+            copy = Path(scratch) / "store" / STORE_FILENAME
+            ensure_owner_only_dir(copy.parent)
+            shutil.copyfile(snapshot, copy)
+            try:
+                facts = _snapshot_facts(copy)
+            except (sqlite3.Error, BackupError) as exc:
+                if _here_only(exc):
+                    return _not_checked(report, exc)
+                problems.append({"problem": "snapshot_unreadable", "detail": str(exc)})
+                report["status"] = _verdict(problems, None)
+                return report
+            report["min_writer_revision"] = facts.min_writer
+            report["engine_version"] = facts.engine
+            _check_snapshot_claims(manifest, facts, head, problems)
+            scratch_ring = KeyRing(Path(scratch) / "keys", store_id)
+            scratch_ring.ensure_dir()
+            keys = _scratch_keys(
+                manifest,
+                facts,
+                live_ring=live_ring,
+                given=given_keys(key_files, bundle),
+                bundle_ring=bundle_ring,
+                scratch_ring=scratch_ring,
+                report=report,
+                problems=problems,
             )
-        try:
-            with drift_named(f"the store in bundle {bundle}"):
-                opened = _store.Store.open(
-                    copy, keys_dir=scratch_ring.keys_dir, allow_rekey=False
+            _check_keys_and_signature(manifest, facts, keys, report, problems)
+            _write_private(scratch_ring.head_path(), _head_bytes(head))
+            # The anchor the signed manifest records, so `log_verify` checks the
+            # snapshot against where the host's history of the store begins.
+            if origin is not None:
+                scratch_ring.write_origin(
+                    seq=origin.seq,
+                    mac=origin.mac,
+                    key_fingerprint=origin.key_fingerprint,
                 )
             try:
-                log_report = opened.log_verify()
-                problems.extend(index_problems(opened))
-            finally:
-                opened.close()
-        except (sqlite3.Error, ValueError, TypeError, OSError) as exc:
-            # A newer schema, or a page or a row the replay cannot read (a
-            # seq that is not a number): the bundle is not one this build
-            # can verify, whatever its hashes say. A MAC that is not a
-            # digest reads as one that does not verify (`log.same_mac`),
-            # and the log check below reports it.
-            problems.append({"problem": "snapshot_unreadable", "detail": str(exc)})
-            report["status"] = _verdict(problems, None)
-            return report
+                with drift_named(f"the store in bundle {bundle}"):
+                    opened = _store.Store.open(
+                        copy, keys_dir=scratch_ring.keys_dir, allow_rekey=False
+                    )
+                try:
+                    log_report = opened.log_verify()
+                    problems.extend(index_problems(opened))
+                finally:
+                    opened.close()
+            except (sqlite3.Error, ValueError, TypeError, OSError) as exc:
+                if _here_only(exc):
+                    return _not_checked(report, exc)
+                # A newer schema, or a page or a row the replay cannot read (a
+                # seq that is not a number): the bundle is not one this build
+                # can verify, whatever its hashes say. A MAC that is not a
+                # digest reads as one that does not verify (`log.same_mac`),
+                # and the log check below reports it.
+                problems.append({"problem": "snapshot_unreadable", "detail": str(exc)})
+                report["status"] = _verdict(problems, None)
+                return report
+    except OSError as exc:
+        # Only what the check writes itself raises here: its temporary
+        # directory, the copy of the snapshot, the keys beside it.
+        return _not_checked(report, exc)
     # The report names the bundle's file, not the scratch copy it was run on.
     log_report["path"] = str(snapshot)
     report["log"] = log_report

@@ -7,6 +7,7 @@ beside a store that is still in use.
 from __future__ import annotations
 
 import errno
+import json
 import os
 import shutil
 import sqlite3
@@ -666,3 +667,46 @@ def test_a_move_waits_for_the_sessions_on_the_store_it_takes_the_keys_from(
     assert not target.exists()
     report = restore_bundle(made, target, apply=True, state_dir=state)
     assert report["status"] == "restored", report["detail"]
+
+
+# ---------------------------------------------------------------------------
+# A check that cannot run here
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("where", ["directory", "copy", "store", "deadline"])
+def test_no_room_for_the_check_is_no_verdict_on_the_bundle(
+    store_file: Path,
+    where: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from bettermemory.store_admission import StoreRefusedError
+
+    made = create_backup(store_file)["bundle"]
+    before = store_file.read_bytes()
+
+    def full(*_: object, **__: object) -> None:
+        if where == "store":
+            error = sqlite3.OperationalError("database or disk is full")
+            error.sqlite_errorcode = sqlite3.SQLITE_FULL
+            raise error
+        if where == "deadline":
+            raise StoreRefusedError(store_file, "took too long", timed_out=True)
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+    with monkeypatch.context() as patched:
+        target = {
+            "directory": "bettermemory.backup.tempfile.mkdtemp",
+            "copy": "bettermemory.backup.shutil.copyfile",
+        }.get(where, "bettermemory.store.Store.open")
+        patched.setattr(target, full)
+        assert _run_cli(["backup", "verify", made, "--json"], patched) == 2
+        report = json.loads(capsys.readouterr().out)
+        assert [p["problem"] for p in report["problems"]] == ["not_checked"]
+        assert _run_cli(["backup", "restore", made, "--yes"], patched) == 1
+        said = capsys.readouterr().out
+        assert "cannot be checked here" in said and "nothing changed" in said
+        assert ("TMPDIR" in said) == (where != "deadline")
+    assert store_file.read_bytes() == before
+    assert _run_cli(["backup", "restore", made, "--yes"], monkeypatch) == 0

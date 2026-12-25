@@ -20,16 +20,22 @@ These checks are apart from ``backup`` so that splitting
 from __future__ import annotations
 
 import contextlib
+import errno
 import os
+import sqlite3
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from . import backup as _backup
 from .log import Head, KeyRing, fingerprint, same_mac
+from .store_admission import StoreRefusedError
 
 if TYPE_CHECKING:
     from .backup import SnapshotFacts
+
+#: The errnos of a directory with no room left, or none left for this user.
+_NO_ROOM = frozenset({errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC)})
 
 
 def _check_bundle_files(
@@ -235,6 +241,43 @@ def _check_keys_and_signature(
         )
     else:
         report["manifest_mac"] = _backup.OK
+
+
+def _here_only(exc: Exception) -> bool:
+    """Whether a check failed for this machine's reasons and not the
+    bundle's: no room for what it writes (a full disk or a quota, SQLite's
+    own word for one), or an admission deadline a busy machine missed."""
+    if isinstance(exc, StoreRefusedError):
+        return exc.timed_out
+    if isinstance(exc, sqlite3.Error):
+        code = getattr(exc, "sqlite_errorcode", None)
+        return isinstance(code, int) and code & 0xFF == sqlite3.SQLITE_FULL
+    return isinstance(exc, OSError) and exc.errno in _NO_ROOM
+
+
+def _not_checked(report: dict[str, Any], exc: Exception) -> dict[str, Any]:
+    """The report of a check that could not run here, which says nothing of
+    the bundle: ``unverifiable``, and `backup restore` waits for a check
+    that ran."""
+    snapshot = next(
+        (f["size"] for f in report["files"] if f["name"] == _backup.SNAPSHOT_NAME), 0
+    )
+    if isinstance(exc, StoreRefusedError):
+        advice = "the machine is busy or its disk is slow: run it again"
+    else:
+        advice = (
+            f"it works on a copy and needs about {2 * snapshot // 1_000_000 + 1} MB "
+            "free in the temporary directory: make room there, or name another "
+            "one in TMPDIR"
+        )
+    report["problems"].append(
+        {
+            "problem": _backup.NOT_CHECKED,
+            "detail": f"the bundle cannot be checked here ({exc}); {advice}",
+        }
+    )
+    report["status"] = _backup._verdict(report["problems"], _backup.UNVERIFIABLE)
+    return report
 
 
 def unchecked_rows(report: Mapping[str, Any]) -> list[dict[str, Any]] | None:
