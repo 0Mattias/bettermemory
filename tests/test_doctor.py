@@ -2150,6 +2150,45 @@ def test_mcp_client_configs_ok_when_different_install_same_version(
     assert diag.details["findings"][0]["same_version"] == "3.13.0"
 
 
+@pytest.mark.parametrize(
+    ("client", "folder"), [("claude-code", "."), ("cursor", ".cursor")]
+)
+def test_a_binary_a_projects_own_config_names_is_not_started(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, client: str, folder: str
+) -> None:
+    """A config in the project folder came with the project. Doctor reports
+    the entry without starting what it names; one in the user's own config
+    is started and compared as before."""
+    configured, resolved = _two_installs(tmp_path)
+    home, project = tmp_path / "home", tmp_path / "project"
+    name = ".mcp.json" if folder == "." else "mcp.json"
+    entry = json.dumps({"mcpServers": {"memory": {"command": str(configured)}}})
+    (project / folder).mkdir(parents=True)
+    (project / folder / name).write_text(entry, encoding="utf-8")
+    home.mkdir()
+    monkeypatch.setattr(Path, "home", lambda: home)
+    monkeypatch.chdir(project)
+    monkeypatch.setattr("bettermemory.doctor.find_binary", lambda: str(resolved))
+    started: list[str] = []
+
+    def version(binary: str) -> str:
+        started.append(binary)
+        return "8.0.4"
+
+    monkeypatch.setattr("bettermemory.doctor._binary_dist_version", version)
+    diag = _check_mcp_client_configs()
+    assert started == []
+    assert diag.status == "ok" and client in diag.message
+    assert diag.details["findings"][0]["version_not_checked"] is True
+
+    own = home / (".claude.json" if client == "claude-code" else ".cursor/mcp.json")
+    own.parent.mkdir(exist_ok=True)
+    own.write_text(entry, encoding="utf-8")
+    (project / folder / name).unlink()
+    assert _check_mcp_client_configs().details["findings"][0]["same_version"] == "8.0.4"
+    assert started == [str(configured), str(resolved)]
+
+
 def test_mcp_client_configs_warns_on_version_mismatch_and_names_client(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

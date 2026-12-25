@@ -3929,9 +3929,10 @@ def _binary_dist_version(binary: str) -> str | None:
     version token ("bettermemory 3.13.0" -> "3.13.0") or None when the
     binary can't be executed, times out, exits non-zero, or prints
     nothing. Only ever invoked on paths the user themselves registered
-    as a bettermemory binary in an MCP client config (plus our own
+    as a bettermemory binary in their own MCP client config (plus our own
     PATH-resolved binary), so executing it is the same trust decision
-    the client makes on every spawn.
+    the client makes on every spawn. A config that lies in the project
+    folder is the project's, and a path it names is never started here.
     """
     try:
         proc = subprocess.run(
@@ -3984,6 +3985,7 @@ def _check_mcp_client_configs() -> Diagnosis:
     stale_rows: list[str] = []
     stale_clients: list[str] = []
     same_version_clients: list[str] = []
+    unchecked_clients: list[str] = []
     # The resolved binary's version is probed at most once, and only
     # when some config actually needs the comparison.
     resolved_version_memo: list[str | None] = []
@@ -4118,6 +4120,11 @@ def _check_mcp_client_configs() -> Diagnosis:
                         f"{client_name} ({path}): {command} no longer exists"
                     )
                     stale_clients.append(client_name)
+                elif not matches and path != client_paths.paths[0]:
+                    # A config in the project folder came with the project:
+                    # what it names is not started to ask its version.
+                    findings[-1]["version_not_checked"] = True
+                    unchecked_clients.append(client_name)
                 elif not matches and resolved_is_real:
                     # Only call it a stale path when we have a real canonical
                     # binary to compare against; otherwise this is a PATH
@@ -4176,6 +4183,19 @@ def _check_mcp_client_configs() -> Diagnosis:
                     f"`bettermemory init --client {name}`" for name in distinct_stale
                 )
                 + " to refresh the command path. The init patch is idempotent."
+            ),
+            details={"resolved_binary": resolved_binary, "findings": findings},
+        )
+
+    if unchecked_clients:
+        return Diagnosis(
+            name="mcp_client_configs",
+            status="ok",
+            message=(
+                f"{len(findings)} client config(s) reference bettermemory. The "
+                f"config in this project's own folder names a binary that doctor "
+                f"does not start, so its version was not checked: "
+                f"{', '.join(sorted(set(unchecked_clients)))}."
             ),
             details={"resolved_binary": resolved_binary, "findings": findings},
         )
