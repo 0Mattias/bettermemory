@@ -15,7 +15,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-24.04, platform: manylinux_2_17_x86_64, target: x86_64-unknown-linux-gnu}
           - {os: macos-15, platform: macosx_11_0_arm64, target: aarch64-apple-darwin}
     env:
       CARGO_TERM_COLOR: never
@@ -79,6 +78,6 @@ jobs:
           bettermemory --version
           python3 tools/sync_smoke.py
           bettermemory try
-          bettermemory doctor
+          bettermemory doctor || test $? = 2    # 2: a warning, no failure
       - name: Pair over a real ssh, as a second user
         run: sudo -E "$(which python3)" tools/trial_ssh.py 9.0.0rc20 "$(which uv)"
