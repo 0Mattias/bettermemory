@@ -529,6 +529,22 @@ def test_a_hunch_is_shown_nowhere(session: Session) -> None:
     assert session.start().stdout == ""
 
 
+def test_a_hunch_does_not_end_the_search_for_the_projects_own(
+    session: Session,
+) -> None:
+    """The newest records are read a pool's worth at a time until enough of
+    them can be shown. A hunch among them, which no pool returns, is not the
+    end of the store."""
+    from bettermemory.handlers.search import POOL_SIZE
+
+    session.put("The window is Tuesday.", days=9)
+    for i in range(POOL_SIZE):
+        session.put(f"A note kept outside any project, number {i}.", at="plain", days=1)
+    assert session.shown()[bt.RECENT_LABEL] == ["The window is Tuesday."]
+    session.put("Maybe red.", at="plain", category=Category.HUNCH)
+    assert session.shown().get(bt.RECENT_LABEL) == ["The window is Tuesday."]
+
+
 def test_lapsed_memories_give_their_places_to_live_ones(session: Session) -> None:
     guess = Source.INFERRED
     session.put("Stale status.", scopes=("key:release",), days=15, source=guess)

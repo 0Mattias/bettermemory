@@ -270,13 +270,14 @@ def _select_brief(
     # show eight.
     size = POOL_SIZE
     while True:
-        newest = (
+        newest_pool = (
             resolve_search_pool(
                 store, "", excluded_scopes=set(), admission=prefilter, size=size
-            ).memories
+            )
             if probe.strip() or size != POOL_SIZE
-            else pool.memories
+            else pool
         )
+        newest = newest_pool.memories
         ranked = {memory.id for memory in pool.memories} if probe.strip() else set()
         rows = [
             *(pool.memories if probe.strip() else []),
@@ -298,7 +299,8 @@ def _select_brief(
             return nothing
         recent = _coming_up(store, found, now)
         fresh = {memory.id for memory in newest}
-        if len(newest) < size or _enough(m for m in recent if m.id in fresh):
+        # A pool leaves its hunches out, so its length does not tell its end.
+        if not newest_pool.more or _enough(m for m in recent if m.id in fresh):
             break
         size *= 4
     if not rules and not values and not recent:
