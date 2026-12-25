@@ -1059,6 +1059,7 @@ def _settled_write(
         holder_named=deciding.holder_named,
         disabled=frozenset(state.disabled_scopes),
         hunch=payload["category"] == Category.HUNCH,
+        keyed=_lifetimes.key_of(payload["scopes"]) is not None,
     )
     answers, related = settled.answers, settled.related
     # A write its own answer makes standing takes nothing out of force
@@ -1399,6 +1400,8 @@ def _persist(
                 deps, payload["content"], excluded, _settle.in_sight(deps.store, caller)
             )
         )
+        if _lifetimes.key_of(payload["scopes"]) is not None:
+            report = _settle.slot_report(deps.store, report)
     if report is not None:
         detected, disagreements = report.supersedes, report.conflicts
     dropped = set(decision.cue_dropped) if decision is not None else set()

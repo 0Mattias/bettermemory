@@ -91,6 +91,7 @@ __all__ = [
     "says_more",
     "settle",
     "slot_holder",
+    "slot_report",
 ]
 
 #: The refusal of a write that conflicts with a rule, or replaces one.
@@ -359,6 +360,33 @@ def cue_report(
     return _seen_report(deps, body, exclude_ids, view)
 
 
+def slot_report(
+    store: Store, report: SupersessionReport | None
+) -> SupersessionReport | None:
+    """`report` for a value under a ``key:``, which replaces what its slot
+    holds and nothing outside it by itself. "Moved the API to port 9090 for
+    the load test" is where the work stands until the next write takes its
+    place, and the memory of the lasting port would stay replaced by whatever
+    the slot holds then. So what the cue code says it replaces is a
+    disagreement to file, unless the call names it. A rule stays named as
+    replaced, which the user's words decide on (`_guard`)."""
+    if report is None or not report.supersedes:
+        return report
+    rules = _standing.guarded_ids(store, [m.memory_id for m in report.supersedes])
+    return replace(
+        report,
+        supersedes=[m for m in report.supersedes if m.memory_id in rules],
+        conflicts=[
+            *report.conflicts,
+            *(
+                replace(m, outcome="conflict", cue=None)
+                for m in report.supersedes
+                if m.memory_id not in rules
+            ),
+        ],
+    )
+
+
 def _seen_report(
     deps: GateDeps, body: str, exclude_ids: Iterable[str], view: RecordView
 ) -> SupersessionReport:
@@ -588,6 +616,7 @@ def settle(
     holder_named: bool = False,
     disabled: AbstractSet[str] = frozenset(),
     hunch: bool = False,
+    keyed: bool = False,
 ) -> Settlement:
     """Settle what `body` bears on. The memory whose slot the write takes
     is an update of it, or a conflict when it is a rule that says more than
@@ -597,10 +626,14 @@ def settle(
     the rule says more than the one thing (`says_more`), when replacing it
     would take the rest out of force too. The labels the call gives win, so
     a rule it says is unrelated refuses nothing, and a disagreement it says
-    is none is not filed. A hunch disputes nothing, so no rule refuses one. Raises `review.ReviewAnswerError` for an answer about a memory
-    that is not active."""
+    is none is not filed. A hunch disputes nothing, so no rule refuses one.
+    A value under a key (`keyed`) replaces nothing outside its slot by itself
+    (`slot_report`). Raises `review.ReviewAnswerError` for an answer about a
+    memory that is not active."""
     held = [holder.id] if holder is not None else []
     report = cue_report(deps, body, [*declared_ids, *held], view)
+    if keyed:
+        report = slot_report(deps.store, report)
     given = list(answers.relation)
     quotes = (
         {}

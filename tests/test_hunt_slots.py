@@ -12,7 +12,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from bettermemory import _handlers
 from bettermemory.brief_select import _values
-from bettermemory.admission import Admission
+from bettermemory.admission import EVERY_RECORD, Admission
+from bettermemory.in_force import in_force
 from bettermemory.location import resolve_caller
 from bettermemory.membership import SESSION_BRIEF
 from bettermemory.origin import Origin
@@ -124,3 +125,41 @@ async def test_a_value_that_waits_for_the_user_is_not_quoted(
     monkeypatch.setattr(type(h.store), "outside_withheld", lambda _s, ids: set(ids))
     second = await h.write(BLOG, scopes=["key:status"])
     assert second["replaced"]["text"] is None
+
+
+# ---- what a value under a key takes out of force ---------------------------
+
+
+async def test_a_passing_note_under_a_key_retires_no_lasting_fact(h: Harness) -> None:
+    port = await h.write("The staging API listens on port 8080.")
+    note = await h.write(
+        "Load test: moved the staging API to port 9090 while measuring.",
+        scopes=["key:wip"],
+    )
+    assert note["status"] == "committed" and "supersedes" not in note
+    assert [row["id"] for row in note["conflicts_filed"]] == [port["id"]]
+    await h.write("Load test finished, writing the report.", scopes=["key:wip"])
+    entry = in_force(h.store, [port["id"]], EVERY_RECORD)[port["id"]]
+    assert not entry.history
+
+
+async def test_a_value_under_a_key_replaces_what_the_call_names(h: Harness) -> None:
+    port = await h.write("The staging API listens on port 8080.")
+    moved = await h.write(
+        "The staging API moved to port 9090.",
+        scopes=["key:staging-port"],
+        supersedes=[port["id"]],
+    )
+    assert [row["id"] for row in moved["supersedes"]] == [port["id"]]
+    assert in_force(h.store, [port["id"]], EVERY_RECORD)[port["id"]].history
+
+
+async def test_a_change_under_a_key_still_needs_the_words_for_a_rule(
+    h: Harness,
+) -> None:
+    rule = h.seed_rule("Deploys run on the Render host.")
+    refused = await h.write(
+        "Deploys moved to the Hetzner host.", scopes=["key:deploy-target"]
+    )
+    assert refused["status"] == "refused_standing"
+    assert [line["id"] for line in refused["standing"]] == [rule]
