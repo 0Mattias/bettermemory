@@ -517,6 +517,8 @@ class Store:
     # this machine holds it and whether it is foreign: read off the rekey
     # rows once per connection, on the first pointer that needs it.
     _segments: list[Segment] | None
+    # A seq up to which no rekey row lies outside `_segments`.
+    _segments_end: int
     # The check of the origin anchor the segment map was read under
     # (`log.chain_trust`); None while `_segments` is.
     _origin: OriginCheck | None
@@ -580,6 +582,7 @@ class Store:
         self._unaccounted_memory_ids = set()
         self._pointer_cache = {}
         self._segments = None
+        self._segments_end = 0
         self._origin = None
         self._strict_provenance = strict_provenance
 
@@ -1069,6 +1072,7 @@ class Store:
         read under, so the next pointer check reads both again: after a
         repair appended a ``rekey`` row, or an anchor was written."""
         self._segments = None
+        self._segments_end = 0
         self._origin = None
 
     def _record_origin(self, row: LogRow, key: bytes) -> None:
