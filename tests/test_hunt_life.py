@@ -19,6 +19,7 @@ from bettermemory.membership import SESSION_BRIEF
 from bettermemory.origin import Origin
 from bettermemory.project_file import PROJECT_FILE_NAME
 from bettermemory.store import StandingAnswer
+from bettermemory.store_returned import release_rewritten
 
 from ._mcp import call_tool
 from ._review_rows import Harness, fix_origin_and_identity, set_tau
@@ -295,3 +296,28 @@ async def test_a_changed_rule_starts_with_no_repeats(h: Harness) -> None:
     edit = {"id": fact, "content": "Lunch is at noon sharp.", "standing": 0.0}
     await call_tool(h.server, "memory_update", edit)
     assert h.store.load_one(fact).corroborations == 1
+
+
+# ---- a store that a release candidate wrote --------------------------------
+
+
+async def test_a_fact_rewritten_after_it_came_back_stays_in_force(h: Harness) -> None:
+    """The candidate put a fact back in force when its replacement was
+    removed, showed it, and left the mark there when its text was changed."""
+    texts = ("Staging runs on marlin.", "Backups run at noon.", "Tea is upstairs.")
+    rewritten, untouched, tagged = (h.seed(text) for text in texts)
+    for old in (rewritten, untouched, tagged):
+        links = [{"type": "supersedes", "target_id": old}]
+        new = h.store.write(content=f"Not {old}.", scopes=["tools"], links=links).id
+        h.store.tombstone(new, reason="called off")
+    memory = h.store.load_one(rewritten)
+    h.store.update(memory.model_copy(update={"body": "Staging runs on marlin 16.\n"}))
+    memory = h.store.load_one(tagged)
+    h.store.update(memory.model_copy(update={"scopes": ["tools", "ops"]}))
+    assert standing.out_of_force(h.store) == {rewritten, untouched, tagged}
+    assert release_rewritten(h.store) == [rewritten]
+    assert standing.out_of_force(h.store) == {untouched, tagged}
+    # Read once: what this build marks later is settled by its own rules.
+    memory = h.store.load_one(untouched)
+    h.store.update(memory.model_copy(update={"body": "Backups run at one.\n"}))
+    assert release_rewritten(h.store) == []
