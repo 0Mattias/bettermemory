@@ -8,7 +8,8 @@ session brief, prompt recall and the rule check read the record as any
 other. Confirming is a terminal act: it refuses unless stdin and stdout
 are both a terminal, prints the body, and confirms only when the id is
 typed back, so the session that wrote the memory cannot confirm it in
-passing. An agent with a pseudo-terminal can still drive it; that is
+passing. The value of a ``key:`` slot stood beside the one from before,
+which it then replaces. An agent with a pseudo-terminal can still drive it; that is
 defense in depth, not a boundary (SECURITY.md).
 """
 
@@ -102,8 +103,12 @@ def confirm(memory_id: str, *, stdin: TextIO, stdout: TextIO) -> int:
     """Confirm one waiting memory; the exit code. 2 without a terminal on
     both ends, for an id that is not active, or when the typed id does not
     match; 0 when confirmed or when nothing waits on the id."""
+    from ..handlers.slots import beside
+    from ..models import LinkType, MemoryLink
     from ..outside_input import confirm as _confirm
     from ..outside_input import withheld
+    from ..store_returned import LINK_CAP
+    from .project_cmd import read_model
 
     if not (stdin.isatty() and stdout.isatty()):
         print(
@@ -126,12 +131,28 @@ def confirm(memory_id: str, *, stdin: TextIO, stdout: TextIO) -> int:
     print("", file=stdout)
     print(memory.body, file=stdout)
     print("", file=stdout)
+    before = beside(ctx.store, read_model(ctx), memory)
+    for held in before:
+        print(f"It takes the place of {held.id}: {_first_line(held.body)}", file=stdout)
+        print("", file=stdout)
     print("Type the id to confirm, anything else to cancel: ", end="", file=stdout)
     stdout.flush()
     if stdin.readline().strip() != memory_id:
         print("Not confirmed.", file=stdout)
         return 2
-    _confirm(cli_recorder(ctx, attribution="cli_outside_confirm"), memory_id)
+    links = [
+        MemoryLink(
+            type=LinkType.SUPERSEDES, target_id=held.id, note="confirmed by the user"
+        )
+        for held in before
+    ]
+    with ctx.store.batch():
+        _confirm(cli_recorder(ctx, attribution="cli_outside_confirm"), memory_id)
+        if links:
+            ctx.store.update(
+                memory.model_copy(update={"links": [*memory.links, *links][:LINK_CAP]}),
+                preserve_verification=True,
+            )
     print(f"Confirmed {memory_id}.", file=stdout)
     return 0
 

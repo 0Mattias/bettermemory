@@ -6,7 +6,8 @@ and no folder's (`places`), and `memory_write` replaces it
 (`write_settle.slot_holder`). Four other changes can put a second one beside
 it: a removed memory restored, a ``supersedes`` link dropped, a scope renamed
 and a memory moved to another project. Each asks here first and is refused in
-words that name the holder, before anything changes. Two projects joined into
+words that name the holder, before anything changes. A value the user confirms
+(`outside_input`) takes the place of the one it stood beside (`beside`). Two projects joined into
 one keep both memories: the newest is the value there, as
 `write_settle.slot_holder` and the session's start read it.
 """
@@ -33,6 +34,7 @@ if TYPE_CHECKING:
     from ..store import Store
 
 __all__ = [
+    "beside",
     "check_move",
     "check_rename",
     "check_restore",
@@ -207,6 +209,23 @@ def _replaced(
         view.prime(sources)
         sources = [source for source in sources if view.admits_id(source)]
     return bool(sources)
+
+
+def beside(store: Store, model: Membership, memory: Memory) -> list[Memory]:
+    """The other memories in force that hold a slot of `memory`, newest
+    first; none where it holds none itself."""
+    if memory.category == Category.HUNCH:
+        return []
+    homes = model.homes([memory.id])
+    if forced_at_home(store, model, [memory], homes)[memory.id].history:
+        return []
+    slots = _stored(store, model, memory)
+    out: list[Memory] = []
+    while taken := _taken(
+        store, model, memory, slots, [memory.id, *(m.id for m in out)]
+    ):
+        out.append(store.load_one(taken[1]))
+    return out
 
 
 def check_restore(

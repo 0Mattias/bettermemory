@@ -4,6 +4,7 @@ another project."""
 
 from __future__ import annotations
 
+import io
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -15,6 +16,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from bettermemory import _handlers, cli, identity
 from bettermemory.brief_select import _live
 from bettermemory.admission import EVERY_RECORD
+from bettermemory.cli import outside_cmd
 from bettermemory.in_force import in_force
 from bettermemory.location import resolve_caller
 from bettermemory.origin import Origin
@@ -24,6 +26,12 @@ from bettermemory.project_file import PROJECT_FILE_NAME
 from ._mcp import call_tool
 from ._review_rows import Harness, fix_origin_and_identity, set_tau
 from .test_membership_security import checkout, project_file
+
+
+class _Tty(io.StringIO):
+    def isatty(self) -> bool:
+        return True
+
 
 KEY = ["key:staging-port"]
 OLD = "The staging API listens on port 8443 behind the gateway."
@@ -352,3 +360,22 @@ async def test_a_write_leaves_a_slot_one_holder(h: Harness) -> None:
     reply = await h.write(MOVED, scopes=KEY)
     assert reply["id"] in held
     assert _holders(h) == [reply["id"]]
+
+
+async def test_a_confirmed_value_replaces_the_one_from_before(
+    h: Harness, web: Callable[[bool], None]
+) -> None:
+    """The old value is history then, and forgetting the new one does not put
+    it back in force."""
+    held = (await h.write(OLD, scopes=KEY))["id"]
+    web(True)
+    waited = (await h.write(MOVED, scopes=KEY))["id"]
+    web(False)
+    out = _Tty()
+    assert outside_cmd.confirm(waited, stdin=_Tty(waited + "\n"), stdout=out) == 0
+    assert f"takes the place of {held}" in out.getvalue()
+    assert _holders(h) == [waited]
+    assert _shown(h) == [MOVED]
+    forgot = await call_tool(h.server, "memory_remove", {"id": waited})
+    assert [row["id"] for row in forgot["uncovered"]] == [held]
+    assert _holders(h) == []
