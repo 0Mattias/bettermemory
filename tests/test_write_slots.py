@@ -306,7 +306,7 @@ async def test_a_fact_that_waits_takes_nothing_out_of_the_sessions_start(
     h.recorder.record("outside_confirmed", id=new["id"])
     assert shown() == [new["id"]]
     # An edit of it takes nothing back.
-    await _update(h, new["id"], content="Release train: step ten.")
+    await _update(h, new["id"], content="Release train: step ten.", standing=0)
     assert shown() == []
 
 

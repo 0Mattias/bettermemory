@@ -712,10 +712,7 @@ def clear_report(
         doubtful = [m for m in report.conflicts if m.cue is not None]
         report = replace(
             report,
-            supersedes=[
-                *report.supersedes,
-                *(replace(m, outcome="supersedes") for m in doubtful),
-            ],
+            supersedes=[*report.supersedes, *doubtful],
             conflicts=[m for m in report.conflicts if m.cue is None],
         )
         given_up = {m.memory_id: m.old_value for m in report.supersedes}
@@ -725,6 +722,7 @@ def clear_report(
             if says_more(memory, body)
             or _leaves_out(memory, body, given_up.get(memory.id))
         }
+        says = frozenset(more)
         more.update(m.memory_id for m in doubtful if m.memory_id not in rules)
         unclear = [
             m.memory_id
@@ -737,10 +735,16 @@ def clear_report(
         if unclear:
             excluded.update(dict.fromkeys(unclear))
             continue
+        # The rules in doubt are named as replaced, which the user decides on.
+        whole = [m for m in report.supersedes if m.memory_id not in more]
         return replace(
             report,
-            supersedes=[m for m in report.supersedes if m.memory_id not in more],
-            partly=[m for m in report.supersedes if m.memory_id in more],
+            supersedes=[replace(m, outcome="supersedes") for m in whole],
+            partly=[
+                replace(m, outcome="supersedes") if m.memory_id in says else m
+                for m in report.supersedes
+                if m.memory_id in more
+            ],
         )
 
 
@@ -766,6 +770,7 @@ def slot_report(
     if report is None or not (report.supersedes or report.partly):
         return report
     rules = _standing.guarded_anywhere(store, [m.memory_id for m in report.supersedes])
+    beside = {m.memory_id for m in report.partly if m.outcome == "supersedes"}
     return replace(
         report,
         supersedes=[m for m in report.supersedes if m.memory_id in rules],
@@ -774,8 +779,8 @@ def slot_report(
             *report.conflicts,
             *(
                 replace(m, outcome="conflict", cue=None)
-                for m in report.supersedes
-                if m.memory_id not in rules
+                for m in (*report.supersedes, *report.partly)
+                if m.memory_id not in rules and m.memory_id not in beside
             ),
         ],
     )
