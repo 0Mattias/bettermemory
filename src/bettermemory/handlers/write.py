@@ -1812,6 +1812,11 @@ def _commit_write(
                 holder=holder,
                 read_at=read_at,
             )
+            if holder is not None and memory.id == holder.id:
+                # The slot has a value again: a mark that held the old one
+                # out of force says nothing of this one, which was read
+                # against the rules.
+                deps.store.release_returned(holder.id)
             if (
                 category_enum == Category.AMBIENT
                 and len(memory.body.split()) > _AMBIENT_LONG_BODY_WORDS
