@@ -148,9 +148,9 @@ _MOVE_HINT = (
 _WORDS_HINT = (
     "Not written: everywhere=True makes a rule for all the user's projects, "
     "and the user gave it in this one. If they meant all their work, re-send "
-    "this same call with review.said=<the user's words as they typed them>. "
-    "Otherwise leave `everywhere` out, and the rule holds in this project, or "
-    "ask them."
+    "this same call with review.said=<the user's words as they typed them; "
+    "after a short yes, the prompt that gave the rule>. Otherwise leave "
+    "`everywhere` out, and the rule holds in this project, or ask them."
 )
 _ALL_WORK_HINT = (
     "If the user meant all their work, not this project alone, widen it: {call}."
