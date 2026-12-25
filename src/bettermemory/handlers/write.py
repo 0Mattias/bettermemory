@@ -645,6 +645,27 @@ async def memory_write(
     return reply
 
 
+#: The answers that say of a memory that the write is no repeat of it.
+_NO_REPEAT = (_review.LABEL_UPDATE, _review.LABEL_CONFLICT, _review.LABEL_EXTENDS)
+
+
+def _told_apart(review: Any, body: str, near: Mapping[str, str]) -> list[str]:
+    """The memories of `near` (id to body) that the call's own answers say
+    the write changes, contradicts or adds to: the gate reads words, and "the
+    openapi script" is one word from "the buf script". One that says the very
+    same is a repeat whatever the answer. The review checks the answers after
+    the gates, so a malformed one names nothing here; without it none is
+    read."""
+    given = review.get("relation") if isinstance(review, dict) else None
+    if not isinstance(given, dict) or _review.current_tau() is None:
+        return []
+    return [
+        record_id
+        for record_id, text in near.items()
+        if given.get(record_id) in _NO_REPEAT and text.split() != body.split()
+    ]
+
+
 def _decide_write(
     deps: ToolHandlers,
     state: SessionState,
@@ -738,7 +759,10 @@ def _decide_write(
             payload["content"],
             hits,
             _payload_caller(deps, payload),
-            replaces=[link["target_id"] for link in payload.get("links") or ()],
+            replaces=[
+                *(link["target_id"] for link in payload.get("links") or ()),
+                *_told_apart(review, payload["content"], compared),
+            ],
             may_replace=payload["category"] != Category.HUNCH,
         )
         # A hunch is refused by no rule, so the gate keeps the rule's hit.

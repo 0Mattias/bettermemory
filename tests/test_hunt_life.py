@@ -19,7 +19,7 @@ from bettermemory.project_file import PROJECT_FILE_NAME
 from bettermemory.store import StandingAnswer
 
 from ._mcp import call_tool
-from ._review_rows import Harness, set_tau
+from ._review_rows import Harness, fix_origin_and_identity, set_tau
 from .test_membership_security import checkout, project_file
 
 SPACES = "Always indent with four spaces."
@@ -147,3 +147,56 @@ async def test_one_of_two_replacements_in_a_project_uncovers_nothing(
     places.keep("root", "The office printer is at 10.0.0.8.", old)
     res = await places.forget("root", first)
     assert "uncovered" not in res and not places.holds("root", old)
+
+
+# ---- a rule whose change is one word ---------------------------------------
+
+OPENAPI = "Never edit the client files by hand; the openapi script writes them."
+BUF = "Never edit the client files by hand; the buf script writes them."
+
+
+@pytest.fixture
+def h(
+    tmp_path: Path,
+    tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Harness:
+    fix_origin_and_identity(monkeypatch, tmp_path_factory.mktemp("cwd"))
+    set_tau(monkeypatch)
+    return Harness(tmp_path / "store", monkeypatch)
+
+
+async def test_a_rule_the_call_says_it_changes_is_no_duplicate(h: Harness) -> None:
+    old = h.seed_rule(OPENAPI)
+    said = "it is the buf script now, not openapi"
+    review = {"standing": 0.95, "said": said, "relation": {old: "update"}}
+    res = await h.write(BUF, review=review)
+    assert res["status"] == "committed", res
+    assert [row["id"] for row in res["supersedes"]] == [old]
+    assert h.store.load_one(old).corroborations == 0
+
+
+async def test_a_changed_rule_still_needs_the_users_words(h: Harness) -> None:
+    old = h.seed_rule(OPENAPI)
+    res = await h.write(BUF, review={"standing": 0.95, "relation": {old: "update"}})
+    assert res["status"] == "refused_standing"
+    assert [row["id"] for row in res["standing"]] == [old]
+
+
+@pytest.mark.parametrize("label", ["update", "conflict", "extends"])
+async def test_the_very_same_text_is_a_repeat_whatever_the_answer(
+    h: Harness, label: str
+) -> None:
+    old = h.seed(OPENAPI)
+    res = await h.write(f" {OPENAPI}\n", review={"relation": {old: label}})
+    assert res["status"] == "duplicate"
+
+
+async def test_a_memory_the_call_does_not_answer_for_still_refuses(
+    h: Harness,
+) -> None:
+    old = h.seed(OPENAPI)
+    answers = [{}, {old: "unrelated"}, {old: "restates"}]
+    for relation in answers:
+        res = await h.write(BUF, review={"relation": relation})
+        assert res["status"] == "duplicate", relation
