@@ -59,6 +59,7 @@ from ..models import (
 )
 from ..recall import CHANGE_KINDS, changed_since_seen, written_by_another
 from ..store import ConcurrentUpdateError, StandingAnswer, error_code_name
+from ..store_slots import later_values
 from ._shared import (
     Context,
     _advance_turn,
@@ -420,6 +421,7 @@ def _decide_update(
     )
     merged = existing.model_copy(update=update_fields)
     was_out = _uncovered.is_out(deps, id)
+    later = later_values(deps.store, [id]).get(id)
     label = _outside_label(deps)
     # The edit and every row about it are one transaction: its event, its
     # outside-input label, the user's words it rests on, the pairs it
@@ -451,6 +453,8 @@ def _decide_update(
     response = deps.responses.committed(updated)
     response.update(extras)
     response.update(unchecked)
+    if later and content is not None:
+        response.update(_took_the_slot(deps, updated, later[0][0]))
     replaced = _dropped_supersedes(updated, existing)
     if replaced:
         _, caller = caller_anchoring(deps.store, deps.config)
@@ -483,6 +487,16 @@ def _check_released(
         _, caller = caller_anchoring(deps.store, deps.config)
         edited = existing.model_copy(update={"scopes": scopes})
         _slots.check_restore(deps.store, caller.model, edited)
+
+
+def _took_the_slot(deps: ToolHandlers, updated: Memory, before: str) -> dict[str, Any]:
+    """Two devices filled one slot, and the edit of the older value, now the
+    one changed last, is current in place of `before`: what that said."""
+    if later_values(deps.store, [updated.id]) or not deps.store.has_memory(before):
+        return {}
+    holder = deps.store.load_one(before)
+    said = _settle.replaced_value(deps.store, holder, updated.body)
+    return {} if said is None else {"replaced": {"id": before, **said}}
 
 
 def _changed_elsewhere(deps: ToolHandlers, existing: Memory) -> bool:

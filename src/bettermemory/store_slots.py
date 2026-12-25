@@ -16,6 +16,10 @@ edits, and keeps both. Read off the records, all devices that hold the same
 say the same, and a value that a device wrote while it was away is current
 when it is the later one.
 
+Two devices can also each link their own value over the other's. Then of the
+two links the one from the later memory counts (`OVERTAKEN`), or neither would
+be current.
+
 A rule is never replaced so, also one that only reads as a rule and has no
 answer here: it goes out of force on the user's words only.
 And what outside input wrote replaces nothing until it is confirmed.
@@ -36,10 +40,22 @@ from .store_schema import _PROVENANCE_BATCH
 if TYPE_CHECKING:
     from .store import Store
 
-__all__ = ["LATER_VALUE", "earlier_values", "later_values"]
+__all__ = ["LATER_VALUE", "OVERTAKEN", "earlier_values", "later_values"]
 
 #: The note of the link that a later value stands for.
 LATER_VALUE = "a later value of the same key"
+
+#: Is the link `l` of `memory_links` a ``supersedes`` from the earlier of two
+#: memories that each say they replaced the other? A write here makes no such
+#: pair, and a sync can bring one.
+OVERTAKEN = (
+    "(l.type = 'supersedes' AND EXISTS (SELECT 1 FROM memory_links back "
+    "JOIN memories one ON one.id = back.target_id "
+    "JOIN memories other ON other.id = back.source_id "
+    "WHERE back.source_id = l.target_id AND back.type = 'supersedes' "
+    "AND back.target_id = l.source_id "
+    "AND (one.updated, one.id) < (other.updated, other.id)))"
+)
 
 _KEY = "key:"
 _PROJECT = "projects:"
@@ -49,7 +65,8 @@ _CARRIERS = (
     "m.source AS source, m.scopes_json AS scopes_json, h.project AS project, "
     "s.probability AS probability, s.body_sha256 AS answered_sha, "
     "(SELECT group_concat(l.source_id, ' ') FROM memory_links l "
-    "WHERE l.target_id = m.id AND l.type = 'supersedes') AS replaced_by "
+    f"WHERE l.target_id = m.id AND l.type = 'supersedes' AND NOT {OVERTAKEN}) "
+    "AS replaced_by "
     "FROM memories m "
     "JOIN homes h ON h.record_id = m.id AND h.kind = 'memory' "
     "LEFT JOIN standing s ON s.record_id = m.id "

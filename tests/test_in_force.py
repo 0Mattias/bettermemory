@@ -22,7 +22,7 @@ from bettermemory import audit
 from bettermemory.admission import Admission
 from bettermemory.in_force import InForce, in_force
 from bettermemory.membership import PROMPT_RECALL
-from bettermemory.models import LinkType, Memory, MemoryLink
+from bettermemory.models import Memory
 from bettermemory.recall import RECALL_MAX_POINTERS
 
 from .test_recall_brief import _World as _BriefWorld
@@ -77,14 +77,17 @@ def test_of_two_superseders_the_newest_is_followed(world: PromptWorld) -> None:
 
 
 def test_a_cycle_ends_the_walk(world: PromptWorld) -> None:
-    """Two records superseding each other: each walk stops where it would
-    come back, so each yields once and the walk ends."""
+    """Three records superseding each other in a ring: each walk stops where
+    it would come back. Of two that replaced each other the later stands."""
     a = world.write("the cache lives in redis")
     b = world.write("the cache moved to memcached", links=_sup(a))
-    link = MemoryLink(type=LinkType.SUPERSEDES, target_id=b.id)
-    world.store.put_memory(a.model_copy(update={"links": [link]}))
+    world.store.put_memory(a.model_copy(update={"links": _sup(b)}))
     forced = _forced(world, a, b)
-    assert (forced[a.id].id, forced[b.id].id) == (b.id, a.id)
+    assert (forced[a.id].id, forced[b.id].id) == (b.id, b.id)
+    c = world.write("the cache moved to disk", links=_sup(b))
+    world.store.put_memory(a.model_copy(update={"links": _sup(c)}))
+    forced = _forced(world, a, b, c)
+    assert [forced[one.id].id for one in (a, b, c)] == [c.id, a.id, b.id]
 
 
 def test_a_link_from_a_record_not_admitted_changes_nothing(

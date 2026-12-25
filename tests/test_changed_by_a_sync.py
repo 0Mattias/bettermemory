@@ -116,7 +116,9 @@ async def test_what_a_forget_or_damage_took_hides_no_text(
             "UPDATE log SET kind = 'version_put', session = 'sync:hub' "
             "WHERE kind = 'noise'"
         )
-        h.store.put_memory(h.store.load_one(known), session="other")
+        # Put again unchanged, as a check or a scope does, once or more.
+        for _ in range(2):
+            h.store.put_memory(h.store.load_one(known), session="other")
     else:
         _arrives(h.store, known, RED)
         h.store.conn.execute(f"DROP INDEX {index}")

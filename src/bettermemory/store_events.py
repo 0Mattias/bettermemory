@@ -531,8 +531,8 @@ def texts_arrived(
     where the change was made has it. A text can come with its removal, and
     a restore here only brings it back.
 
-    Where a forget erased what the memory said before its one row, nothing
-    says whether a text came, and the last row of a sync that names the
+    Where a forget erased what the memory said before its first row left,
+    nothing says whether a text came, and the last row of a sync that names the
     memory counts: at most one ``stale`` reply too many."""
     if not has_synced(self._conn):
         return []
@@ -547,7 +547,7 @@ def texts_arrived(
         by = str(raw["session"] or "").startswith(SYNC_SESSION)
         if by and raw["is_other"] and raw["seq"] > after:
             out.append((int(raw["seq"]), _as_update(raw, memory_id)))
-    if not out and len(puts) == 1 and came["seq"] < puts[0]["seq"]:
+    if not out and puts and came["seq"] < puts[0]["seq"]:
         out.append((int(came["seq"]), _as_update(came, memory_id)))
     return out
 

@@ -11,12 +11,13 @@ import pytest
 
 from bettermemory import outside_input
 from bettermemory.admission import EVERY_RECORD
-from bettermemory.handlers.slots import Place, place
+from bettermemory.handlers.slots import Place, check_move, place
 from bettermemory.in_force import in_force
 from bettermemory.location import resolve_caller
 from bettermemory.models import Category, LinkType, MemoryLink, Source
 from bettermemory.standing import out_of_force
 from bettermemory.store import ConcurrentUpdateError, StandingAnswer
+from bettermemory.store_returned import replaced_by
 from bettermemory.store_slots import LATER_VALUE, later_values
 
 from ._mcp import call_tool
@@ -299,3 +300,52 @@ def test_a_slot_is_the_one_a_write_takes(h: Harness) -> None:
         same = [other for other in ids[n + 1 :] if at(other) == at(one)]
         assert [by for by, _ in later.get(one, [])] == same[-1:], every[n]
     assert len({at(one) for one in ids}) < len(ids)
+
+
+def _links(h: Harness, source: str, target: str, day: int) -> None:
+    link = MemoryLink(type=LinkType.SUPERSEDES, target_id=target)
+    more = {"links": [link], "updated": DAY + timedelta(days=day)}
+    h.store.put_memory(h.store.load_one(source).model_copy(update=more))
+
+
+@pytest.mark.parametrize("scopes", [KEY, ["kettle"]])
+def test_of_two_that_replaced_each_other_the_later_stands(
+    h: Harness, scopes: list[str]
+) -> None:
+    """Each device wrote its own value over the other's, and then they synced."""
+    one, other = _came(h, LID, 3, scopes=scopes), _came(h, SPOUT, 4, scopes=scopes)
+    _links(h, one, other, 5)
+    _links(h, other, one, 6)
+    assert _current(h) == {other}
+    assert replaced_by(h.store, one) == [other] and replaced_by(h.store, other) == []
+    links = h.store.links_for_many([one, other])
+    assert [edge[1] for edge in links[one][1]] == [other] and links[other][1] == []
+    _links(h, one, other, 7)
+    assert _current(h) == {one}
+    # With the later one gone, the other says what holds.
+    h.store.tombstone(one, "stale")
+    assert _current(h) == {other}
+
+
+async def test_an_edit_of_the_older_value_says_what_it_took(h: Harness) -> None:
+    later, earlier = _came(h, SPOUT, 4), _came(h, LID, 3)
+    edit = {"id": earlier, "content": LID + " Still.", "standing": 0.0}
+    said = await call_tool(h.server, "memory_update", edit)
+    assert said["replaced"]["id"] == later and said["replaced"]["text"] == SPOUT
+    assert _current(h) == {earlier}
+    # One that is dated ahead stays the current one, and the reply says so.
+    ahead = _came(h, SPOUT, 4000)
+    said = await call_tool(h.server, "memory_update", {**edit, "content": LID})
+    assert said["superseded_by"] == [ahead] and "replaced" not in said
+
+
+def test_an_older_value_is_not_moved_over_another_ones(
+    h: Harness, tmp_path: Path
+) -> None:
+    here = _came(h, SPOUT, 4), _came(h, LID, 3)
+    folder = checkout(tmp_path / "there")
+    caller = resolve_caller(h.store, h.config, folder)
+    there = _came(h, "The kettle rewrite is done there.", 1, home=caller.home())
+    for memory_id in here:
+        with pytest.raises(ValueError, match=there):
+            check_move(h.store, caller.model, memory_id, caller.home().project)

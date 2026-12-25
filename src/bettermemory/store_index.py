@@ -54,7 +54,7 @@ from .log import INDEX_REBUILT, STORE_CREATED
 from .search import fts_index_text, fts_match_query, tokenizer_fingerprint
 from .store_schema import _PROVENANCE_BATCH
 from .store_rows import _dt, _iso, _load_json
-from .store_slots import LATER_VALUE, later_values
+from .store_slots import LATER_VALUE, OVERTAKEN, later_values
 
 if TYPE_CHECKING:
     from .doctor import Check
@@ -315,7 +315,8 @@ def links_for_many(
     """Outbound and inbound link rows per id, the v8 shape: outbound
     ``(type, target_id, note)``, inbound ``(type, source_id, note)``. A
     later value of a memory's slot is inbound as if it were linked
-    (`store_slots.later_values`)."""
+    (`store_slots.later_values`), and of two memories that replaced each
+    other only the later one's link is (`store_slots.OVERTAKEN`)."""
     ids = list(dict.fromkeys(memory_ids))
     out: dict[
         str,
@@ -331,8 +332,9 @@ def links_for_many(
     ):
         out[row["source_id"]][0].append((row["type"], row["target_id"], row["note"]))
     for row in self._conn.execute(
-        "SELECT target_id, type, source_id, note FROM memory_links "
-        f"WHERE target_id IN ({placeholders}) ORDER BY target_id, type, source_id",
+        "SELECT target_id, type, source_id, note FROM memory_links l "
+        f"WHERE target_id IN ({placeholders}) AND NOT {OVERTAKEN} "
+        "ORDER BY target_id, type, source_id",
         ids,
     ):
         out[row["target_id"]][1].append((row["type"], row["source_id"], row["note"]))
@@ -366,6 +368,7 @@ def inbound_links(
             "l.source_id AS source_id, m.updated AS updated "
             "FROM memory_links l JOIN memories m ON m.id = l.source_id "
             f"WHERE l.type IN ({marks}) AND l.target_id IN ({placeholders}) "
+            f"AND NOT {OVERTAKEN} "
             "ORDER BY l.target_id, m.updated, l.source_id",
             (*kinds, *batch),
         ):

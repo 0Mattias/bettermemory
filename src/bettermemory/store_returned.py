@@ -58,6 +58,7 @@ from typing import TYPE_CHECKING, Any
 from .models import LinkType, MemoryLink
 from .store_rows import _unknown_record_fields
 from .store_schema import RETURNED_BACKFILL_KEY, UNACCOUNTED
+from .store_slots import OVERTAKEN
 from .time_utils import isoformat_utc
 
 if TYPE_CHECKING:
@@ -249,8 +250,15 @@ def linking_sources(
 
 def replaced_by(store: Store, record_id: str) -> list[str]:
     """The active records whose stored links supersede `record_id`, active
-    or removed: the index holds no row into a removed one."""
-    return linking_sources(store._conn, record_id, _SUPERSEDES)
+    or removed: the index holds no row into a removed one. Without one that
+    `record_id` replaced in turn, later (`store_slots.OVERTAKEN`)."""
+    overtaken = store._conn.execute(
+        f"SELECT l.source_id FROM memory_links l WHERE l.target_id = ? AND {OVERTAKEN}",
+        (record_id,),
+    )
+    left = {str(row[0]) for row in overtaken}
+    found = linking_sources(store._conn, record_id, _SUPERSEDES)
+    return [source for source in found if source not in left]
 
 
 def link_past(store: Store, source_id: str, targets: Iterable[str]) -> bool:

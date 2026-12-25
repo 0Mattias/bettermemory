@@ -211,7 +211,9 @@ def check_move(store: Store, model: Membership, record_id: str, project: str) ->
     for memory in store.get_many([record_id]):
         if memory.category == Category.HUNCH:
             continue
-        if in_force(store, [memory.id], EVERY_RECORD)[memory.id].history:
+        # An older value of a slot two devices filled is history only here.
+        forced = in_force(store, [memory.id], EVERY_RECORD)[memory.id]
+        if forced.history and replaced_by(store, memory.id):
             continue
         taken = _taken(store, model, memory, project, [memory.id])
         if taken is not None:

@@ -35,6 +35,7 @@ from ..in_force import in_force
 from ..membership import SEARCH_AUTO_SCOPE, SEARCH_UNSCOPED, SUB_PROJECT
 from ..models import Memory, SimilarHit
 from ..store_returned import replaced_by
+from ..store_slots import later_values
 from ._shared import caller_anchoring
 
 if TYPE_CHECKING:
@@ -289,7 +290,8 @@ def still_replaced(deps: ToolHandlers, response: dict[str, Any]) -> dict[str, An
     holds again. Unchanged for a memory nothing the caller sees replaced;
     the caller is read only for one that something did."""
     memory_id = response["id"]
-    if not replaced_by(deps.store, memory_id):
+    later = later_values(deps.store, [memory_id])
+    if not later and not replaced_by(deps.store, memory_id):
         return response
     _, caller = caller_anchoring(deps.store, deps.config)
     head = _head(deps.store, memory_id, Sight.of(caller))
