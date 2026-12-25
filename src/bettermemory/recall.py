@@ -1439,7 +1439,12 @@ def changed_since_seen(
     changed. Such a hit, a pointer a hook showed and any other update of
     its own say that it knew the memory, not that it read the text as it
     then stood, so a change before one still counts. False for a session
-    that never met the memory."""
+    that never met the memory.
+
+    A change's row is written in its own transaction and stands where the
+    change does. A sight's is written after the text was read, and one that
+    another session's change got ahead of is followed by a row that says so,
+    ``overtaken``: what it showed may be the text from before."""
     known = changed = False
     for event in events:
         kind = event.get("kind")
@@ -1458,6 +1463,9 @@ def changed_since_seen(
         wrote = _wrote_text(event)
         if not _is_own(event, session, harness_session):
             changed = changed or (known and wrote)
+            continue
+        if event.get("overtaken"):
+            known = changed = True
             continue
         if kind in ("write", "update"):
             whole = wrote or event.get("status") == "stale"

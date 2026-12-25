@@ -1,0 +1,181 @@
+"""One session does not undo another's change of a memory, however close.
+
+`test_update_after_another_session.py` holds the rule with one call after
+another. Here a call of the other session lands inside ours: between the
+read of a text and the row that says it was read, and between a commit and
+the row that says it was made.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import threading
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+
+from bettermemory.config import Config, StorageConfig, TelemetryConfig
+from bettermemory.events import Recorder
+from bettermemory.identity import ENV_HARNESS_SESSION
+from bettermemory.server import build_server
+from bettermemory.session import SessionState
+from bettermemory.store import Store
+
+from ._mcp import call_tool
+
+READ = "Customers can return items within 30 days."
+THEIRS = f"{READ} Porto items go back to Ghent."
+MINE = "Customers can return items within 45 days."
+BOTH = f"{MINE} Porto items go back to Ghent."
+
+Open = Callable[..., Any]
+
+
+def _server(store: Store, session: str, *, telemetry: bool = True) -> Any:
+    return build_server(
+        config=Config(
+            storage=StorageConfig(directory=str(store.path.parent)),
+            telemetry=TelemetryConfig(enabled=telemetry),
+        ),
+        store=store,
+        state=SessionState(session_id=session),
+        recorder=Recorder(store=store, session_id=session, enabled=telemetry),
+    )
+
+
+@pytest.fixture
+def opened(store: Store, monkeypatch: pytest.MonkeyPatch) -> Open:
+    """Opens a session's own server on the one store."""
+    monkeypatch.delenv(ENV_HARNESS_SESSION, raising=False)
+    return lambda session, **more: _server(store, session, **more)
+
+
+async def _call(server: Any, tool: str, **arguments: Any) -> Any:
+    return await call_tool(server, tool, arguments)
+
+
+def _between(
+    store: Store,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+    session: str,
+    tool: str,
+    **arguments: Any,
+) -> list[dict[str, Any]]:
+    """Have `session` call `tool`, once, as another process does, when the
+    next row of `kind` is about to be recorded. Its reply is the one item of
+    the list, or, where the store was held, that it was refused."""
+    real = Recorder.record
+    started: list[str] = []
+    replies: list[dict[str, Any]] = []
+
+    def run() -> None:
+        with Store.open(store.path, keys_dir=store.keys_dir) as other:
+            other.set_busy_timeout(0.05)
+            try:
+                reply = asyncio.run(_call(_server(other, session), tool, **arguments))
+            except Exception as exc:  # the refusal is the answer
+                reply = {"status": f"refused: {exc}"}
+            replies.append(reply)
+
+    def record(self: Recorder, row: str, **fields: Any) -> None:
+        if row == kind and not started:
+            started.append(row)
+            thread = threading.Thread(target=run)
+            thread.start()
+            thread.join()
+        real(self, row, **fields)
+
+    monkeypatch.setattr(Recorder, "record", record)
+    return replies
+
+
+@pytest.mark.parametrize("telemetry", [True, False])
+@pytest.mark.parametrize("known", [True, False])
+@pytest.mark.parametrize("sight", ["show", "search"])
+async def test_a_change_that_lands_while_the_text_is_shown_was_not_seen(
+    store: Store,
+    opened: Open,
+    monkeypatch: pytest.MonkeyPatch,
+    sight: str,
+    known: bool,
+    telemetry: bool,
+) -> None:
+    ours = opened("ours", telemetry=telemetry)
+    theirs = opened("theirs", telemetry=telemetry)
+    id = (await _call(theirs, "memory_write", content=READ, scopes=["shop"]))["id"]
+    if known:
+        await _call(ours, "memory_show", id=id)
+    replies = _between(
+        store, monkeypatch, sight, "theirs", "memory_update", id=id, content=THEIRS
+    )
+    shown = await (
+        _call(ours, "memory_show", id=id)
+        if sight == "show"
+        else _call(ours, "memory_search", query="return items days")
+    )
+    assert id in str(shown)
+    assert "Porto" not in str(shown)
+    assert replies[0]["status"] == "committed"
+
+    reply = await _call(ours, "memory_update", id=id, content=MINE)
+    assert reply["status"] == "stale"
+    assert reply["body"] == f"{THEIRS}\n"
+    # The reply is a sight, so the edit goes through when it is sent again.
+    again = await _call(ours, "memory_update", id=id, content=BOTH)
+    assert again["status"] == "committed"
+
+
+async def test_a_change_that_lands_while_a_stale_reply_is_given_was_not_seen(
+    store: Store, opened: Open, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ours, theirs = opened("ours"), opened("theirs")
+    id = (await _call(theirs, "memory_write", content=READ, scopes=["shop"]))["id"]
+    await _call(ours, "memory_show", id=id)
+    await _call(theirs, "memory_update", id=id, content=THEIRS)
+    later = f"{THEIRS} Lisbon items stay."
+    replies = _between(
+        store, monkeypatch, "update", "theirs", "memory_update", id=id, content=later
+    )
+    assert (await _call(ours, "memory_update", id=id, content=MINE))["body"] == (
+        f"{THEIRS}\n"
+    )
+    assert replies[0]["status"] == "committed"
+    assert (await _call(ours, "memory_update", id=id, content=BOTH))["status"] == (
+        "stale"
+    )
+
+
+@pytest.mark.parametrize("telemetry", [True, False])
+async def test_of_two_edits_at_one_moment_one_is_told(
+    store: Store, opened: Open, monkeypatch: pytest.MonkeyPatch, telemetry: bool
+) -> None:
+    """Their edit is made; ours comes before the row that says so."""
+    ours = opened("ours", telemetry=telemetry)
+    theirs = opened("theirs", telemetry=telemetry)
+    id = (await _call(theirs, "memory_write", content=READ, scopes=["shop"]))["id"]
+    await _call(ours, "memory_show", id=id)
+    replies = _between(
+        store, monkeypatch, "update", "ours", "memory_update", id=id, content=MINE
+    )
+    reply = await _call(theirs, "memory_update", id=id, content=THEIRS)
+    assert reply["status"] == "committed"
+    assert replies[0]["status"] != "committed"
+    assert store.load_one(id).body == f"{THEIRS}\n"
+
+
+async def test_an_edit_at_the_moment_a_slot_is_rewritten_is_told(
+    store: Store, opened: Open, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ours, theirs = opened("ours"), opened("theirs")
+    slot = {"scopes": ["shop", "key:returns"]}
+    id = (await _call(theirs, "memory_write", content=READ, **slot))["id"]
+    await _call(ours, "memory_show", id=id)
+    replies = _between(
+        store, monkeypatch, "write", "ours", "memory_update", id=id, content=MINE
+    )
+    written = await _call(theirs, "memory_write", content=THEIRS, **slot)
+    assert (written["status"], written["id"]) == ("committed", id)
+    assert replies[0]["status"] != "committed"
+    assert store.load_one(id).body == f"{THEIRS}\n"

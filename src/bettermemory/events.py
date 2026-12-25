@@ -271,7 +271,9 @@ def _kept(*names: str, **inside: tuple[str, ...]) -> KeptFields:
 #:   (`audit._RETRIEVAL_EVENT_KINDS`) and health's retrieval counts; a
 #:   show also closes a segment's opened pointer
 #:   (`recall_settle.settle_unused`) and renews the memory's lifetime
-#:   (`lifetimes.lapsed_ids`).
+#:   (`lifetimes.lapsed_ids`). ``overtaken`` marks the row that says another
+#:   session changed the text while it was being shown
+#:   (`handlers.sight.note_overtaken`, read by `recall.changed_since_seen`).
 #: - ``write`` and ``update``: ``id`` and ``status`` (the seen gate reads
 #:   a committed one's id, and in an update's ``fields``, the names of what
 #:   it set, whether the text changed), a write's ``review_id`` and an
@@ -345,7 +347,7 @@ STATE_FIELDS: Mapping[str, KeptFields] = MappingProxyType(
         "review_unanswered": _kept("harness", "root_ids"),
         "scope_disable": _kept("scope"),
         "scope_enable": _kept("scope"),
-        "search": _kept("returned"),
+        "search": _kept("overtaken", "returned"),
         "search_miss": _kept("event_id", top_hits=("id",)),
         "segment_opened": _kept(
             "agent_id",
@@ -369,7 +371,7 @@ STATE_FIELDS: Mapping[str, KeptFields] = MappingProxyType(
             "segment",
             "source",
         ),
-        "show": _kept("id"),
+        "show": _kept("id", "overtaken"),
         "silent_miss_cutoff": _kept("cutoff_ts"),
         "standing_guard": _kept("door", "said_checked", "standing"),
         "turn_audited": _kept(

@@ -2513,8 +2513,9 @@ refuses the record every capture there runs git: four processes, 37 ms
 against 0.6 ms for a kept capture on the author's machine.
 
 **Read path.** `handlers/search.py` and `handlers/show.py` read the
-pool the store's FTS5 index draws (`handlers.search.resolve_search_pool`)
-into `search.py`, the ranker, with `expansion.py` kept for the retrieval
+pool the store's FTS5 index draws (`handlers.search.resolve_search_pool`),
+each noting in the log when another session changed what it showed while
+it ran (`handlers/sight.py`), into `search.py`, the ranker, with `expansion.py` kept for the retrieval
 bench's expansion arm. `search.py` re-exports its family: the tokenizer
 and the text the index stores (`search_lexicon.py`), the keyword and
 BM25 scorers it fuses (`search_bm25.py`), the conversational lane's

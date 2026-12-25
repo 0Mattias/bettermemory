@@ -121,7 +121,7 @@ pub const STATE_FIELDS: &[(&str, &[Kept])] = &[
     ("review_unanswered", &[whole("harness"), whole("root_ids")]),
     ("scope_disable", &[whole("scope")]),
     ("scope_enable", &[whole("scope")]),
-    ("search", &[whole("returned")]),
+    ("search", &[whole("overtaken"), whole("returned")]),
     (
         "search_miss",
         &[whole("event_id"), ("top_hits", Some(&["id"]))],
@@ -154,7 +154,7 @@ pub const STATE_FIELDS: &[(&str, &[Kept])] = &[
             whole("source"),
         ],
     ),
-    ("show", &[whole("id")]),
+    ("show", &[whole("id"), whole("overtaken")]),
     ("silent_miss_cutoff", &[whole("cutoff_ts")]),
     (
         "standing_guard",

@@ -1763,6 +1763,7 @@ class Store:
     outside_withheld = _outside.withheld
     session_events_of_kinds = _events.session_events_of_kinds
     events_known_to = _events.events_known_to
+    events_after = _events.events_after
     events_since = _events.events_since
     _window_floor = _events._window_floor
     iter_events_backward = _events.iter_events_backward

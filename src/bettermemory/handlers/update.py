@@ -70,6 +70,7 @@ from . import _guard
 from . import standing_review as _standing_review
 from . import write_settle as _settle
 from . import uncovered as _uncovered
+from .sight import note_overtaken
 from .verify import memory_confirm
 from .write import DECISIONS, HUNCH_REPLACES_NOTHING, _find_user_claims
 from .write_gates import slot_lifts
@@ -252,9 +253,9 @@ async def memory_update(
         # tool boundary refuses with its words (`_refusals_as_tool_errors`).
         existing = deps.store.load_one(id)
         if read_as is not None and existing.updated != read_as:
-            return _stale_reply(deps, existing, existing.updated)
+            return _stale_reply(deps, existing, existing.updated, read_at)
         if _changed_elsewhere(deps, existing, content):
-            return _stale_reply(deps, existing, existing.updated)
+            return _stale_reply(deps, existing, existing.updated, read_at)
         read_as = existing.updated
         try:
             return _decide_update(
@@ -400,29 +401,32 @@ def _decide_update(
     )
     merged = existing.model_copy(update=update_fields)
     was_out = _uncovered.is_out(deps, id)
-    # A held memory the check read is released with the commit (ENG-200).
+    # A held memory the check read is released with the commit (ENG-200), and
+    # the change's row is written with it: another session's edit asks the
+    # log for it (`_changed_elsewhere`), and between a commit and a later row
+    # it would find nothing and undo the change.
     with deps.store.batch():
         _settle.check_not_overtaken(deps.store, read_at)
         commit = _commit_update(deps, id, merged, content, standing_answer)
         if commit[0] is not None:
             _standing_review.release(deps, id, check)
+            _record_update(
+                deps,
+                commit[0],
+                body_edit,
+                content=content,
+                scopes=scopes,
+                confidence=confidence,
+                category=category,
+                links=links,
+                standing=standing,
+                standing_answer=standing_answer,
+                rule_linked=settled_links != list(new_links),
+            )
     if commit[1] is not None:
         return commit[1]
     updated = commit[0]
     extras = _standing_review.after_commit(deps, check, by=id)
-    _record_update(
-        deps,
-        updated,
-        body_edit,
-        content=content,
-        scopes=scopes,
-        confidence=confidence,
-        category=category,
-        links=links,
-        standing=standing,
-        standing_answer=standing_answer,
-        rule_linked=settled_links != list(new_links),
-    )
     _label_outside(deps, updated)
     _settle_disputes(deps, existing, updated)
     response = deps.responses.committed(updated)
@@ -1407,15 +1411,17 @@ def _update_fields(
 
 
 def _stale_reply(
-    deps: ToolHandlers, existing: Memory, updated: datetime
+    deps: ToolHandlers, existing: Memory, updated: datetime, read_at: int
 ) -> dict[str, Any]:
     """Record a stale update and return its reply. It gives the memory's text
     as it stands, so its row counts as a sight of it and the edit sent again
-    goes through."""
+    goes through, unless another session changed the text once more since
+    `existing` was read, after the log row `read_at`."""
     current = isoformat(updated)
     deps.recorder.record(
         "update", status="stale", id=existing.id, current_updated=current
     )
+    note_overtaken(deps, [existing.id], read_at)
     return {
         "status": "stale",
         "memory_id": existing.id,
@@ -1458,7 +1464,10 @@ def _commit_update(
         # (`scope_mismatch`, `transient_warning`, …) so a programmatic
         # caller can branch on the status and retry without parsing
         # a stringified exception.
-        return None, _stale_reply(deps, deps.store.load_one(id), exc.current_updated)
+        read_at = _settle.log_end(deps.store)
+        return None, _stale_reply(
+            deps, deps.store.load_one(id), exc.current_updated, read_at
+        )
     except OSError as exc:
         # A disk-level failure under the store's write (ENOSPC, EIO,
         # EACCES). Surface as a structured ValueError so the MCP tool

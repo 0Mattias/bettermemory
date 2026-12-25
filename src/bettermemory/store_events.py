@@ -488,6 +488,25 @@ def events_known_to(
             yield event
 
 
+def events_after(
+    self: Store, seq: int, kinds: Collection[str]
+) -> Iterator[dict[str, Any]]:
+    """The telemetry rows of `kinds` past the log row `seq`, in log order:
+    what was recorded while a call ran. By the row number and not a stamp,
+    which two processes take in one order and commit in another."""
+    names = sorted(set(kinds))
+    if not names:
+        return
+    for raw in self._conn.execute(
+        "SELECT seq, ts, session, kind, payload, prev_mac, mac FROM log "
+        f"WHERE seq > ? AND kind IN ({','.join('?' * len(names))}) ORDER BY seq",
+        (seq, *names),
+    ):
+        event = self._event_from_raw(raw)
+        if event is not None:
+            yield event
+
+
 # -- the event reads --------------------------------------------------------
 
 

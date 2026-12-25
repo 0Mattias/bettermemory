@@ -74,6 +74,8 @@ from ..verdict import memory_verdict
 from ..commit_legs import UNCHECKED_RECOMMENDATIONS
 from ..verify_basis import UNREAD_RECOMMENDATIONS
 from ._shared import Context, _advance_turn, _attach_use_tokens, caller_anchoring
+from .sight import note_overtaken
+from .write_settle import log_end
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -423,6 +425,7 @@ async def memory_search(
 
     state = deps.sessions.for_request(ctx)
     _advance_turn(state, deps.recorder)
+    read_at = log_end(deps.store)
     max_results, resolved_mode = _request_width_and_mode(deps, max_results, mode)
     if scopes:
         scopes = [validate_scope(s) for s in scopes]
@@ -544,6 +547,7 @@ async def memory_search(
         since_prior_session=since_prior_session,
         prior_boundary=prior_boundary,
     )
+    note_overtaken(deps, [str(row["id"]) for row in out], read_at, search=True)
     # The rows above are the search's working state, which the event
     # reads; the caller gets each hit's wire shape (`render_hit`).
     rendered = [deps.responses.render_hit(row) for row in out]

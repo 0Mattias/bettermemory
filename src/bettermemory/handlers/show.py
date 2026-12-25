@@ -16,6 +16,8 @@ from .._response import isoformat, isoformat_optional, verdict_and_reason
 from ..models import utcnow
 from ..verdict import memory_verdict
 from ._shared import Context, _advance_turn, caller_anchoring
+from .sight import note_overtaken
+from .write_settle import log_end
 
 if TYPE_CHECKING:
     from .._handlers import ToolHandlers
@@ -37,6 +39,7 @@ async def memory_show(
     """Body of the ``memory_show`` MCP tool."""
     state = deps.sessions.for_request(ctx)
     _advance_turn(state, deps.recorder)
+    read_at = log_end(deps.store)
     # A removed or unknown id raises the store's own error, which the tool
     # boundary refuses with its words (`_refusals_as_tool_errors`).
     memory = deps.store.load_one(id)
@@ -74,6 +77,7 @@ async def memory_show(
             commit_drift.commits_since_verify if commit_drift is not None else None
         ),
     )
+    note_overtaken(deps, [memory.id], read_at)
     return deps.responses.render_show(shown_state, memory, drift)
 
 

@@ -1775,8 +1775,10 @@ def _commit_write(
     caller = _payload_caller(deps, payload)
     foreign = _settle.foreign_ids([h.id for h in commit.related], caller)
     commit = replace(commit, related=[h for h in commit.related if h.id not in foreign])
-    try:
-        memory, supersession = _persist(
+    warnings: list[str] = []
+
+    def persist() -> tuple[Memory, SupersessionOutcome]:
+        return _persist(
             deps,
             payload,
             report=report,
@@ -1784,6 +1786,52 @@ def _commit_write(
             holder=holder,
             read_at=read_at,
         )
+
+    def record(memory: Memory, supersession: SupersessionOutcome) -> None:
+        if (
+            category_enum == Category.AMBIENT
+            and len(memory.body.split()) > _AMBIENT_LONG_BODY_WORDS
+        ):
+            warnings.append("ambient_body_long")
+        deps.recorder.record(
+            "write",
+            status="committed",
+            id=memory.id,
+            category=category_enum.value,
+            scopes=memory.scopes,
+            confidence=memory.confidence.value,
+            source=memory.source.value,
+            forced=commit.forced,
+            related=[h.id for h in commit.related],
+            removed_related=[h.id for h in commit.removed_related],
+            markers_acknowledged=commit.acknowledged,
+            credentials_acknowledged=commit.credentials_acknowledged,
+            user_claims_acknowledged=commit.user_claims_acknowledged,
+            scope_mismatches_acknowledged=commit.scope_mismatches_acknowledged,
+            warnings=warnings,
+            # Conditional so the default write event keeps its exact shape —
+            # a populated field in the log means claims were actually
+            # declared, which is the only telemetry the backfill pass and a
+            # future coverage measurement can be built from.
+            **({"claims": list(memory.claims)} if memory.claims else {}),
+            **({"capture_batch": captured.batch.batch} if captured is not None else {}),
+            **supersession.event_fields(),
+            **(review_fields or {}),
+        )
+
+    rewrites = holder is not None and captured is None
+    try:
+        if not rewrites:
+            memory, supersession = persist()
+        else:
+            # The slot's memory is rewritten in place, and other sessions
+            # may hold its old text. An update they made from it asks the
+            # log for this write's row (`update._changed_elsewhere`), so the
+            # row is written with the change: between a commit and a later
+            # row the update would find nothing and undo it.
+            with deps.store.batch():
+                memory, supersession = persist()
+                record(memory, supersession)
     except OSError as exc:
         # Disk-level failure (ENOSPC/EIO/EACCES) in the durable write.
         # Translate to ValueError so the MCP boundary returns a clean
@@ -1791,37 +1839,8 @@ def _commit_write(
         # path to the client — matching the sibling lifecycle handlers
         # (remove/restore/verify/rename_scope).
         raise ValueError(f"failed to write memory: {exc}") from exc
-    warnings: list[str] = []
-    if (
-        category_enum == Category.AMBIENT
-        and len(memory.body.split()) > _AMBIENT_LONG_BODY_WORDS
-    ):
-        warnings.append("ambient_body_long")
-    deps.recorder.record(
-        "write",
-        status="committed",
-        id=memory.id,
-        category=category_enum.value,
-        scopes=memory.scopes,
-        confidence=memory.confidence.value,
-        source=memory.source.value,
-        forced=commit.forced,
-        related=[h.id for h in commit.related],
-        removed_related=[h.id for h in commit.removed_related],
-        markers_acknowledged=commit.acknowledged,
-        credentials_acknowledged=commit.credentials_acknowledged,
-        user_claims_acknowledged=commit.user_claims_acknowledged,
-        scope_mismatches_acknowledged=commit.scope_mismatches_acknowledged,
-        warnings=warnings,
-        # Conditional so the default write event keeps its exact shape —
-        # a populated field in the log means claims were actually
-        # declared, which is the only telemetry the backfill pass and a
-        # future coverage measurement can be built from.
-        **({"claims": list(memory.claims)} if memory.claims else {}),
-        **({"capture_batch": captured.batch.batch} if captured is not None else {}),
-        **supersession.event_fields(),
-        **(review_fields or {}),
-    )
+    if not rewrites:
+        record(memory, supersession)
     # The outside-input label (`outside_input`): this session called an
     # outside tool, so the record waits for the owner before it is
     # delivered unasked.

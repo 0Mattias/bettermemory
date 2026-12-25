@@ -223,6 +223,10 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
         mock.patch("bettermemory.session.secrets.token_hex", fx.token_hex),
         mock.patch.object(cl, "_DriftPass", _pass_class(world, admission)),
         mock.patch.object(hshow, "caller_anchoring", anchored),
+        # What another session changed meanwhile (`handlers.sight`) is read
+        # off the log, which the scripted store has none of.
+        mock.patch.object(hshow, "log_end", lambda store: 0),
+        mock.patch.object(hshow, "note_overtaken", lambda *args: None),
         mock.patch.object(Admission, "of", of),
         mock.patch.object(_handlers, "capture_origin", capture),
         mock.patch.object(hshow, "utcnow", lambda: next(clock)),

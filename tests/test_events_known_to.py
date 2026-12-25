@@ -48,6 +48,11 @@ def _random_row(store: Store, rng: random.Random) -> None:
         fields |= {"id": memory, "status": rng.choice(["committed", "duplicate"])}
     else:
         fields["id"] = memory
+    if kind in ("search", "show") and rng.random() < 0.1:
+        # Another conversation's change came in while it was shown.
+        change = {"id": memory, "fields": ["content"], "harness_session": "h4"}
+        _record(store, "update", "fourth", **change)
+        fields["overtaken"] = True
     _record(store, kind, server, **fields)
 
 

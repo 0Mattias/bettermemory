@@ -1124,8 +1124,8 @@ claim excerpt, note, reason or quoted word, and no transcript path.
 
 | Kind | Kept with telemetry off | Read by |
 | --- | --- | --- |
-| `show` | `id` | the recall's seen gate, the Stop's settlement, a segment's close, the lifetimes (`lifetimes.py`), `health` |
-| `search` | `returned` | the seen gate, the Stop's settlement, the miss probe's shield, `health` |
+| `show` | `id`, `overtaken` | the recall's seen gate, the Stop's settlement, a segment's close, the lifetimes (`lifetimes.py`), an update's check for another session's change, `health` |
+| `search` | `returned`, `overtaken` | the seen gate, the Stop's settlement, the miss probe's shield, an update's check for another session's change, `health` |
 | `write` | `id`, `status`, `review_id`, `forced`, `markers`, `credential_kinds`, `control_token_kinds`, `mismatch_kinds`, `policy_flags`, `policy_keys`, `policy_managed`, every `*_acknowledged` | the seen gate, review chains, the override rate, the secret scan, the audit trail |
 | `update` | `id`, `status`, `fields` (the names of what it set), `review_id`, `forced`, `markers`, `credential_kinds`, `control_token_kinds`, `policy_flags`, `policy_keys`, `policy_managed`, every `*_acknowledged` | the seen gate, review chains, `health`, the secret scan, the audit trail |
 | `verify` | `id`, `status`, `verified_head`, `verified_commits` | the membership migration, `health` |
