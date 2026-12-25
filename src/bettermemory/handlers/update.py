@@ -426,7 +426,17 @@ def _decide_update(
     # settles, and the release of a held memory the check read (ENG-200).
     with deps.store.batch():
         _settle.check_not_overtaken(deps.store, read_at)
-        commit = _commit_update(deps, id, merged, content, standing_answer)
+        commit = _commit_update(
+            deps,
+            id,
+            merged,
+            content,
+            standing_answer,
+            # Nobody has said the changed rule again: its count was the old
+            # one's.
+            said_anew=new_body.strip() != existing.body.strip()
+            and bool(_standing.guarded_ids(deps.store, [id])),
+        )
         if commit[1] is not None:
             return commit[1]
         updated = commit[0]
@@ -790,6 +800,9 @@ def _answer_standing_only(
         said=said,
         review=review,
         disabled=disabled,
+        # The notice of a held rule asks for this answer to settle it. A low
+        # one says that it is no rule, and not that it no longer holds.
+        holds=bool(_standing.held_ids(deps.store, [id])),
     )
     if check is not None and check.refusal is not None:
         refusals.append(_rule_refusal(check.refusal))
@@ -1483,6 +1496,8 @@ def _commit_update(
     merged: Memory,
     content: str | None,
     standing_answer: StandingAnswer | None,
+    *,
+    said_anew: bool = False,
 ) -> tuple[Memory, None] | tuple[None, dict[str, Any]]:
     """Take the merged record; return `(committed, None)`, or `(None, stale response)`."""
     try:
@@ -1498,6 +1513,7 @@ def _commit_update(
             merged,
             preserve_verification=content is None,
             standing=standing_answer,
+            said_anew=said_anew,
         )
     except ConcurrentUpdateError as exc:
         # W2: another agent landed an update between this handler's

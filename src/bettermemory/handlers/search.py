@@ -877,6 +877,8 @@ def _attach_hit_relations(
             admission=links,
             excluded_scopes=excluded,
         )
+        for row in out:
+            _leave_out_exceptions(row, links)
         # Every contradiction of each hit, uncapped, active and admitted:
         # what the verdict, the reason and the hit's `contradicts` list read
         # (`verdict_and_reason`, `render_hit`), the same read memory_show
@@ -903,6 +905,32 @@ def _attach_hit_relations(
         for row in out:
             if row["id"] in held:
                 row["held"] = True
+
+
+def _leave_out_exceptions(row: dict[str, Any], links: Admission | None) -> None:
+    """Drop from a hit's replacements those that hold in a part of the
+    caller's project alone. A search in a repository lists the memories of
+    its sub-projects too, but a rule of one part replaces the repository's
+    only there (`uncovered`): at the root "write tests with pytest" is in
+    force, whatever ``legacy/`` says."""
+    keys = [key for key in ("superseded_by", "partly_superseded_by") if key in row]
+    if not keys or links is None or links.caller is None:
+        return
+    found = links.home(row["id"])
+    if found is None:
+        return
+    here = links.caller.project
+    for key in keys:
+        entries = row.pop(key)
+        kept = [
+            entry
+            for entry in entries
+            if (home := links.home(entry["id"])) is None
+            or home.project in (here, *found.chain)
+            or here not in home.chain
+        ]
+        if kept:
+            row[key] = kept
 
 
 def _expand_unread(

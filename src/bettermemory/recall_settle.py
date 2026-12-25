@@ -214,15 +214,17 @@ def _used_in_segment(
     since: datetime,
     harness_session: str,
     sessions: Collection[str],
+    auto: bool,
 ) -> set[str]:
     """The ids any `use` event of this conversation names at or after
-    `since` (the segment's start): an explicit `memory_record_use`, the
-    in-process fallback, or a Stop's attribution of a real retrieval.
+    `since` (the segment's start): an explicit `memory_record_use`, a
+    Stop's attribution of a real retrieval or, with `auto`, a retrieval the
+    server settled by itself, which no reply is known to have used.
     Joined by harness stamp first, else by session (the joined in-process
     sessions and the hook's own id)."""
     used: set[str] = set()
     for event in events:
-        if event.get("kind") != "use":
+        if event.get("kind") != "use" or (event.get("auto") is True and not auto):
             continue
         stamp = parse_event_ts(event.get("ts"))
         if stamp is None or stamp < since:
@@ -261,10 +263,11 @@ def settle_shown(
     applies to it.
 
     Left out: ids in `exclude` (the real retrievals this Stop settled
-    through `hook._emit_hook_attributions`), and ids any `use` of this
+    through `hook._emit_hook_attributions`), and ids a `use` of this
     conversation already named in the segment, joined by harness stamp
     first and by `sessions` otherwise (`_used_in_segment`), so one reply
-    never credits a memory twice. The `use` rows are product state,
+    never credits a memory twice; an ``auto`` one, which says that no reply
+    quoted the memory yet, leaves it to the reply that does. The `use` rows are product state,
     recorded with telemetry off as well (`events.STATE_KINDS`)."""
     from .attribution import attribute_uses
     from .store import MemoryNotFoundError, TombstonedError
@@ -281,6 +284,7 @@ def settle_shown(
         since=view.started_at,
         harness_session=key[1],
         sessions=set(sessions) | {key[1]},
+        auto=False,
     )
     bodies: dict[str, str] = {}
     for memory_id in sorted(pending):
@@ -367,7 +371,11 @@ def settle_unused(
             if isinstance(memory_id, str):
                 opened.add(memory_id)
     attested = _used_in_segment(
-        events, since=closed.started_at, harness_session=key[1], sessions=sessions
+        events,
+        since=closed.started_at,
+        harness_session=key[1],
+        sessions=sessions,
+        auto=True,
     )
     recorder = Recorder(
         store=store,

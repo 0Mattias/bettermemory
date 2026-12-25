@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import unicodedata
 
+import pytest
+
 from bettermemory.attribution import (
     AttributionMatch,
     _normalize,
@@ -265,3 +267,46 @@ def test_containment_topical_coincidence_does_not_match() -> None:
     body = "The connection pool caps at thirty idle sockets before recycling."
     reply = "Database connections are managed by a pool of background workers."
     assert attribute_uses({"mem1": body}, reply) == []
+
+
+# ---- a body with no sentence long enough to be a candidate ----------------
+
+
+@pytest.mark.parametrize(
+    ("body", "reply"),
+    [
+        ("The deploy branch is release-2.", "So: the deploy branch is release-2, ok?"),
+        ("Tests need Node 22.", "I ran them, since tests need Node 22."),
+        ("We use pnpm, not npm.", "Note that we use pnpm, not npm!"),
+        ("Staging database: pg-3.internal", "staging database: pg-3.internal."),
+        (
+            "The deploy branch is release-2.",
+            "I pushed to release-2, the deploy branch.",
+        ),
+        ("本番の予備は夜に作る。", "はい、本番の予備は夜に作るので問題ありません。"),
+        ("予備は夜に作る。朝には必ず消すこと。", "それなら朝には必ず消すことです。"),
+    ],
+)
+def test_a_short_body_is_looked_for_whole(body: str, reply: str) -> None:
+    (match,) = attribute_uses({"m": body}, reply)
+    assert match.claim_excerpt in body
+
+
+@pytest.mark.parametrize(
+    ("body", "reply"),
+    [
+        ("Tests need Node 2", "Tests need Node 22."),
+        ("Use Node 22", "I reuse node 22 there."),
+        ("Port 80", "It listens on port 80."),
+        ("Yes, we do.", "yes, we do"),
+        ("Staging box: port 9400. Database orchid.", "The database is on port 9400."),
+        ("本番の予備は夜に作る。", "予備は朝に作る。"),
+        # A longer sentence stands for the body where it has one.
+        (
+            "Use pnpm here. The lockfile is checked in and reviewed like any code.",
+            "Use pnpm here.",
+        ),
+    ],
+)
+def test_a_short_body_that_does_not_stand_in_the_reply(body: str, reply: str) -> None:
+    assert attribute_uses({"m": body}, reply) == []

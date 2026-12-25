@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .. import standing as _standing
 from .._response import isoformat
 from ..control_tokens import refuse_control_tokens
 from ..credentials import find_credential_markers, secret_spans
@@ -247,11 +246,11 @@ def _with_brought_back(
     """`reply` with the memories the removed one had replaced: ``held``, the
     standing ones, until each is read against the rules in force (ENG-200),
     and ``uncovered``, the plain facts, held until the user says one holds
-    again or in force where the removed one did not cover them
+    again, and whatever is in force where the removed one did not cover it
     (`uncovered.after_removal`)."""
-    back = _standing.brought_back(deps.store, [removal.id])
+    back = _uncovered.settle_marks(deps, removal)
     out = _standing_review.with_held(reply, _standing_review.held_reply(deps, back))
-    return _uncovered.after_removal(deps, removal, out)
+    return _uncovered.after_removal(deps, removal, back, out)
 
 
 #: The reply to a removal that would take another session's change with it.

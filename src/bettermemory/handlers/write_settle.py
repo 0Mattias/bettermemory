@@ -456,7 +456,9 @@ def slot_holder(
     takes: the one of the caller's project that carries the write's ``key:``
     scope and names the same projects (`slots.place`). Of several, one that
     waits for the user (`outside_input`) where this session read outside
-    content too, else one that does not wait, then the last updated. None
+    content too, else one that does not wait, then one written in this
+    checkout, then the last updated: two projects merged for a while hold one
+    each, and a write into the other's could not be undone with the merge. None
     with no key, where the
     caller's project could not be read, and for a hunch, which replaces
     nothing. A hunch that carries the key holds nothing either, nor does a
@@ -469,9 +471,13 @@ def slot_holder(
         return next(iter(held), None)
     waiting = store.outside_withheld([memory.id for memory in held])
     outside = _read_outside(store)
+    homes = caller.model.homes([memory.id for memory in held])
+    here = {
+        i for i, home in homes.items() if home.checkout == caller.resolution.checkout
+    }
     return max(
         held,
-        key=lambda m: ((m.id in waiting) == outside, m.updated, m.id),
+        key=lambda m: ((m.id in waiting) == outside, m.id in here, m.updated, m.id),
         default=None,
     )
 

@@ -80,8 +80,8 @@ full-corpus. `Store.load_all` skips any file it cannot parse
 own evidence of a bad read and not of a death, and GC is permanent: a
 dropped row takes its status, `verdict_ts`, `note` and body hashes with
 it, and re-detection can only ever re-file the pair as `pending`. So
-`upsert_scan` compares the snapshot against the number of active `.md`
-files under the root and, when it holds fewer, merges and refreshes as
+`upsert_scan` compares the snapshot against the number of active
+memories in the store and, when it holds fewer, merges and refreshes as
 usual but collects NOTHING and reports `gc_deferred`. See
 `_snapshot_is_complete` for what else can trip that comparison.
 
@@ -100,7 +100,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from .models import Memory, snippet_for, utcnow
+from .models import Category, Memory, snippet_for, utcnow
 from .search import _pairwise_content_jaccard, _raw_content_token_set
 from .supersession import _numeric_token_set, _strip_provenance
 from .time_utils import parse_event_ts
@@ -922,8 +922,12 @@ def scan_conflicts(
     session: str | None = None,
 ) -> dict[str, int]:
     """Detect the contradiction pairs in `memories` and fold them into
-    the store's queue; returns the upsert counters."""
-    fresh = find_conflict_candidates(memories, threshold=threshold)
+    the store's queue; returns the upsert counters. A hunch is not a claim,
+    so it is paired with nothing: a pending pair withholds its records from
+    the hooks. It counts in the snapshot, which has to hold every active
+    memory for the queue to collect its dead rows."""
+    claims = [m for m in memories if m.category != Category.HUNCH]
+    fresh = find_conflict_candidates(claims, threshold=threshold)
     queue = ConflictQueue(store)
     return queue.upsert_scan(fresh, {m.id: m for m in memories}, session=session)
 
