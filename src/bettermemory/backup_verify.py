@@ -19,6 +19,7 @@ These checks are apart from ``backup`` so that splitting
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -184,3 +185,37 @@ def _check_keys_and_signature(
         )
     else:
         report["manifest_mac"] = _backup.OK
+
+
+def unchecked_rows(report: Mapping[str, Any]) -> list[dict[str, Any]] | None:
+    """What a restore of a verified bundle takes unchecked, or None when the
+    bundle must not be restored: ``[]`` for one that verifies, else the runs
+    of rows whose key is held nowhere, each ``{first_seq, last_seq,
+    key_fingerprint}``, when they are all that is missing.
+
+    A store opened once without its key (its directory copied to another
+    machine, a home restored without the keys) goes on under a new key, and
+    the rows before it can be checked by nobody again: `log verify` reads
+    the live store ``unverifiable``, and so it reads every bundle made
+    since. Refused for that, no bundle of such a store could ever be put
+    back, though the manifest's signature covers the snapshot's hash: under
+    a key the keys directory holds it shows the file is the one this store's
+    key holder saved, those rows as they stood then. What it cannot show is
+    who wrote them, which the live store cannot show either.
+
+    So the signature must hold, under a held key or under the bundle's own
+    (which waits on ``trust_bundle_key``, `backup.restore_bundle`), and the
+    log must read no worse than ``unverifiable``: an unheld key that follows
+    a held one, or one past the origin anchor, is a ``foreign_segment`` and
+    reads ``tampered``."""
+    log = report["log"]
+    if log is None or report["manifest_mac"] not in (_backup.OK, _backup.SELF_SIGNED):
+        return None
+    status = _backup._verdict(report["problems"], str(log["status"]))
+    if status not in (_backup.OK, _backup.UNVERIFIABLE):
+        return None
+    return [
+        {name: segment[name] for name in ("first_seq", "last_seq", "key_fingerprint")}
+        for segment in log["segments"]
+        if segment["status"] == _backup.UNVERIFIABLE
+    ]

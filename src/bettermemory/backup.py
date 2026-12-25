@@ -565,7 +565,10 @@ def create_backup(
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Write a bundle of the store at `store_file` under `out_dir` (default
-    `default_backups_dir`) and return ``{"bundle", "manifest", "warnings"}``.
+    `default_backups_dir`) and return ``{"bundle", "manifest", "warnings",
+    "unchecked"}``. ``unchecked`` names the log's rows signed with a key
+    held nowhere here, which no check can read (`backup_create._ring_standing`,
+    which also warns when a restore would refuse the bundle for its keys).
 
     `out_dir` is created owner-only when it is missing and left as it is
     when it exists: a directory the caller names may be shared on purpose.
@@ -596,7 +599,7 @@ def create_backup(
     restored). Only a key that is not there gives an unsigned bundle,
     with a warning."""
     from . import store as _store
-    from .backup_create import _bundle_manifest, _write_bundle_keys
+    from .backup_create import _bundle_manifest, _ring_standing, _write_bundle_keys
 
     store_file = Path(store_file)
     if not store_file.is_file():
@@ -667,10 +670,18 @@ def create_backup(
             keys_root=keys_root,
             warnings=warnings,
         )
+        unchecked = _ring_standing(
+            snapshot, facts, live=live, current_key=current_key, warnings=warnings
+        )
         text = json.dumps(manifest, indent=2, sort_keys=True) + "\n"
         _write_private(bundle / MANIFEST_NAME, text.encode("utf-8"))
         fsync_dir(bundle)
-        return {"bundle": str(bundle), "manifest": manifest, "warnings": warnings}
+        return {
+            "bundle": str(bundle),
+            "manifest": manifest,
+            "warnings": warnings,
+            "unchecked": unchecked,
+        }
     except BaseException as exc:
         from .store_admission import StoreRefusedError
 
@@ -978,6 +989,7 @@ def verify_bundle(bundle: Path, *, keys_dir: Path | None = None) -> dict[str, An
         _check_keys_and_signature,
         _check_snapshot_claims,
         _scratch_keys,
+        unchecked_rows,
     )
     from .store_index import drift_named, index_problems
 
@@ -999,6 +1011,7 @@ def verify_bundle(bundle: Path, *, keys_dir: Path | None = None) -> dict[str, An
         "log": None,
         "min_writer_revision": None,
         "engine_version": None,
+        "unchecked": None,
         "problems": problems,
     }
     try:
@@ -1096,6 +1109,7 @@ def verify_bundle(bundle: Path, *, keys_dir: Path | None = None) -> dict[str, An
     log_report["path"] = str(snapshot)
     report["log"] = log_report
     report["status"] = _verdict(problems, str(log_report["status"]))
+    report["unchecked"] = unchecked_rows(report)
     return report
 
 
@@ -1463,12 +1477,15 @@ def _self_signed_fingerprint(verification: Mapping[str, Any]) -> str | None:
 def _only_self_signed(verification: Mapping[str, Any]) -> bool:
     """True when the bundle verifies in every respect but one: its
     manifest is signed with a key only the bundle carries. Every file
-    matches the manifest and the log reads ``ok``; what is missing is any
-    sign that the store's key holder, not whoever could write the bundle,
-    made it."""
+    matches the manifest and the log reads ``ok``, or ``unverifiable``
+    for rows whose key is held nowhere (`backup_verify.unchecked_rows`);
+    what is missing is any sign that the store's key holder, not whoever
+    could write the bundle, made it."""
     names = {str(problem.get("problem")) for problem in verification["problems"]}
-    log = verification["log"]
-    return names == {"manifest_self_signed"} and log is not None and log["status"] == OK
+    return (
+        names - {"key_absent"} == {"manifest_self_signed"}
+        and verification["unchecked"] is not None
+    )
 
 
 def _self_signed_refusal(verification: Mapping[str, Any], keys_root: Path) -> str:
@@ -1574,6 +1591,7 @@ def _restore_report(bundle: Path, store_file: Path) -> dict[str, Any]:
         "store": str(store_file),
         "verify": None,
         "plan": None,
+        "unchecked": [],
         "moved_aside": [],
         "keys_installed": [],
         "head": None,
@@ -1716,7 +1734,15 @@ def restore_bundle(
     `trust_bundle_key`: restoring it makes that key the store's current
     key, retiring the one the keys directory holds, and installs its
     origin anchor, so the bundle's writer would hold the store's key from
-    then on. The record names the key so trusted."""
+    then on. The record names the key so trusted.
+
+    A bundle some of whose rows were signed with a key held nowhere (the
+    store was once opened without its key, which started a new segment
+    under a new one) is restored when nothing else is wrong with it: its
+    signature shows it is the store as it was saved, and the live store
+    reads the same way. The report's ``unchecked`` names those rows
+    (`backup_verify.unchecked_rows`); ``log`` then reads
+    ``unverifiable``, as the bundle's own did."""
     from . import _daemon_client as client
     from . import store as _store
     from .backup_restore import _plan_restore
@@ -1751,7 +1777,8 @@ def restore_bundle(
         verification = verify_bundle(bundle, keys_dir=keys_root)
         report["verify"] = verification
         self_signed = _only_self_signed(verification)
-        if verification["status"] != OK and not (self_signed and trust_bundle_key):
+        unchecked = verification["unchecked"]
+        if unchecked is None or (self_signed and not trust_bundle_key):
             report["detail"] = (
                 _self_signed_refusal(verification, keys_root)
                 if self_signed
@@ -1761,6 +1788,7 @@ def restore_bundle(
                 )
             )
             return report
+        report["unchecked"] = unchecked
         later = _later_writer_refusal(verification)
         if later is not None:
             report["detail"] = later
@@ -1809,7 +1837,11 @@ def restore_bundle(
         except (OSError, sqlite3.Error, BackupError, ValueError, RuntimeError) as exc:
             report["detail"] = f"{exc.__class__.__name__}: {exc}"
             return report
-        if report["log"]["status"] == OK:
+        # Rows whose key is held nowhere read `unverifiable` in the store
+        # as they did in the bundle, which the plan said.
+        if report["log"]["status"] == OK or (
+            verification["log"]["status"] == report["log"]["status"] == UNVERIFIABLE
+        ):
             report["status"] = RESTORED
         else:
             report["detail"] = (

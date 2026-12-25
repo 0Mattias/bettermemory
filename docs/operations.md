@@ -398,7 +398,8 @@ and 3.41 s for 250,000 (963 MB), quick_check 1.17 s and the index copy
 and check 1.91 s of the last; the copy is held in memory, and doctor's
 peak resident size went from 47 MB to 362 MB on the largest store (56 MB
 and 117 MB at the smaller two). A damaged page fails the check (exit 1) and names the
-repair: restore the newest bundle that `backup verify` reads ok, which
+repair: restore the newest bundle that `backup verify` reads ok (or
+`unverifiable` with a line that says a restore takes it, below), which
 keeps the damaged file aside. An index that does not match its rows (a
 memory it lost, which no search finds, or an entry for text no row
 carries) warns and names `bettermemory index rebuild`, as does an index
@@ -784,7 +785,10 @@ pass `--out` to put bundles somewhere else, outside every bundle (a
 does not verify the
 bundle, and it takes the bundle's head from the snapshot's own last row,
 so a store whose tail was already deleted backs up as a bundle that
-verifies: run `log verify` first, and `backup verify` after.
+verifies: run `log verify` first, and `backup verify` after. It does read
+the keys: a bundle that no restore would take for its keys (unsigned, or
+rows under a key not held here after rows under the store's own) is
+written with a warning that says so.
 
 `backup verify` checks every file's size and SHA-256, the manifest's
 signature and its claims, then runs the whole log check on a copy in a
@@ -806,7 +810,20 @@ under a key the keys directory holds). A bundle whose log goes on from a
 segment under a key the keys directory holds into one under a key only
 the bundle carries, which is this host's snapshot rekeyed by whoever
 wrote the bundle, reads `tampered` (`foreign_segment`), as the live store
-reads that shape, and nothing restores it. Every command that would open
+reads that shape, and nothing restores it.
+
+**A store that once lost its key** (its directory copied to another
+machine, a home restored without the keys directory) was given a new key
+by its next writing open, and the rows before that are signed with a key
+held nowhere. `log verify` reads such a store `unverifiable` from then
+on, and so does `backup verify` each of its bundles. When that is all
+that is missing and the bundle's signature holds, `backup restore` takes
+the bundle, and `backup create`, `verify` and `restore` each name those
+rows and what is no longer known of them: the signature shows that they
+are as the store held them when it was backed up, and nothing shows who
+wrote them. The restored store reads `unverifiable` as before.
+
+Every command that would open
 a bundle's `memory.sqlite` as a store refuses it, since a writing open
 switches its journal mode, which changes the file's bytes, and the
 bundle would then fail its hash (`security audit` reads it without
@@ -854,7 +871,8 @@ To restore:
    in-process fallback, a hook, a CLI command); once it runs, every
    writing open is refused until it ends (the restore lock, below).
 2. `bettermemory backup restore BUNDLE` verifies the bundle (it refuses
-   one that does not verify, one signed only by a key it carries
+   one that does not verify, save for old rows whose key is held nowhere,
+   which it names, one signed only by a key it carries
    unless `--trust-bundle-key` is given, and one whose store needs a
    later bettermemory to write it: upgrade, then restore) and prints
    the plan: the files
@@ -876,7 +894,8 @@ To restore:
    ring to the restored file, appends the rewind and the binding before
    and after to `<store_id>.backup_restore.json`, appends the same entry
    to the restored log as a signed `store_restored` row, and runs `log
-   verify` on the result. Exit 0 only when that verifies.
+   verify` on the result. Exit 0 only when that verifies, or reads
+   `unverifiable` for the rows the plan named.
 
 A restore that is killed, or fails after it swapped the store file in,
 leaves its record, `memory.sqlite.restore-lock`: every writing open then
@@ -959,9 +978,11 @@ Which command follows which event:
 | The store comes from a backup taken on another machine | `backup restore BUNDLE --yes` (with `--trust-bundle-key` when only the bundle carries its key), never a copy of the file and `log accept-history`. |
 | A store file was put back or copied by hand, with no bundle | `log accept-history --yes`, once `log verify` has shown why its anchor or head no longer fits. |
 
-A schedule that holds up: `log verify && backup create --out <another
-disk>` daily from cron or the service manager, `backup verify` on the
-new bundle, and old bundles pruned by date. A bundle verifies against
+A schedule that holds up: `backup create --out <another disk>` daily
+from cron or the service manager, `backup verify` on the new bundle, and
+old bundles pruned by date once a newer one reads ok. Don't make the
+backup wait on `log verify`: it exits 1 for a store that reads
+`unverifiable`, which would then never be backed up. A bundle verifies against
 the key, so a key rotated since (a `rekey`) keeps verifying as long as
 the retired key file is kept.
 

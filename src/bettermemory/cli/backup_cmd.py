@@ -120,7 +120,9 @@ def add_subparser(
         "rewinds the head checkpoint to the bundle's and records the rewind "
         "in <store_id>.backup_restore.json beside it, then runs log verify "
         "on the restored store. Without --yes prints the plan and changes "
-        "nothing. Exit 0 when restored and the log verifies, 1 when refused "
+        "nothing. Old rows whose key is held nowhere (the store once lost its "
+        "key) don't stop a restore: it names them, and log verify then reads "
+        "unverifiable. Exit 0 when restored, 1 when refused "
         "or failed, 2 on a usage error, 3 when --yes was not given."
     )
     restore = backup_sub.add_parser("restore", help=text, description=text)
@@ -214,6 +216,20 @@ def _text(lines: list[str]) -> str:
     return "\n".join(printable(line) for line in lines) + "\n"
 
 
+def _unchecked_lines(unchecked: list[dict[str, Any]]) -> list[str]:
+    """What cannot be checked of rows whose key is held nowhere, in the
+    words `create`, `verify` and `restore` share."""
+    return [
+        f"  seq {run['first_seq']} to {run['last_seq']}: signed with the key "
+        f"{str(run['key_fingerprint'])[:16]}, which is not held here, so nothing "
+        "can show who wrote these rows. The bundle's signature shows only that "
+        "they are as the store held them when it was backed up. A restore takes "
+        "them, and `log verify` then reads the store unverifiable, as it did "
+        "before"
+        for run in unchecked
+    ]
+
+
 # ---------------------------------------------------------------------------
 # create
 # ---------------------------------------------------------------------------
@@ -268,7 +284,12 @@ def render_create(result: dict[str, Any]) -> str:
             "needs it from the keys directory; back that up apart from the bundles"
         )
     if "mac" not in manifest:
-        lines.append("  manifest NOT signed: the store's key is not held here")
+        lines.append(
+            "  manifest NOT signed: the store's key is not held here, and `backup "
+            "restore` refuses the bundle"
+        )
+    else:
+        lines.extend(_unchecked_lines(result["unchecked"]))
     lines.append(f"  check it with: bettermemory backup verify {result['bundle']}")
     return _text(lines)
 
@@ -336,6 +357,7 @@ def render_verify(report: dict[str, Any], *, title: str = "backup verify") -> st
             f"{len(log['segments'])} segment(s), head {log['head']['status']}, "
             f"fold {log['fold']['status']}"
         )
+        lines.extend(_unchecked_lines(report["unchecked"] or []))
     problems = list(report["problems"])
     if log is not None:
         problems += list(log["problems"])
@@ -524,7 +546,14 @@ def render_restore(report: dict[str, Any]) -> str:
         )
     log = report["log"]
     if log is not None:
-        lines.append(f"  log verify of the restored store: {log['status']}")
+        lines.append(
+            f"  log verify of the restored store: {log['status']}"
+            + (
+                ", as the bundle read, for the rows no key here can check"
+                if status == "restored" and log["status"] != "ok"
+                else ""
+            )
+        )
     return _text(lines)
 
 
