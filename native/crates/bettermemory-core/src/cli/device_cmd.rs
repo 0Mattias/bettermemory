@@ -711,7 +711,7 @@ mod tests {
         );
         assert_eq!(where_it_is("".as_ref()), "");
         // The command stays where it is when the package behind it moves.
-        let at = std::env::temp_dir().join(format!("bm-command-{}", std::process::id()));
+        let at = std::env::temp_dir().join(format!("bm command-{}", std::process::id()));
         let packed = at.join("lib/python3.12/site-packages/bettermemory/_bin/bettermemory-native");
         std::fs::create_dir_all(at.join("bin")).expect("a folder");
         assert!(where_it_is(&packed).contains("bettermemory-native"));
