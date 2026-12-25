@@ -41,6 +41,7 @@ from ..membership import (
 )
 from ..membership_records import WITHDRAWN
 from ..recall import WORDS
+from . import slots as _slots
 from ._shared import Context, _advance_turn, request_cwd
 
 if TYPE_CHECKING:
@@ -143,6 +144,12 @@ def _tether(
     )
 
 
+def _with_values(line: str, values: str) -> str:
+    """`line` with what the declaration did to the ``key:`` slots
+    (`slots.declare`)."""
+    return f"{line}. {values}" if values else line
+
+
 def _reversal(done_rows: tuple[int, ...], deps: ToolHandlers) -> str | None:
     """How to undo what a join wrote: the project it merged, when it merged
     one (a moved checkout is undone by `bettermemory project new`)."""
@@ -204,8 +211,10 @@ async def answer_question(
                 "another project; a project of its own writes a fresh file: "
                 f"bettermemory project init --new ({where})"
             )
-        done = model.declare(
-            Declaration("new", principal, checkout=pr.checkout, proposal=pr.id)
+        done, values = _slots.declare(
+            deps.store,
+            model,
+            Declaration("new", principal, checkout=pr.checkout, proposal=pr.id),
         )
         location.forget()
         which = f"checkout {pr.checkout} is project {_named(model, done.project)}"
@@ -216,7 +225,9 @@ async def answer_question(
             "question": pr.id,
             "answer": "separate",
             "project": done.project,
-            "line": f"question {pr.id} answered: separate; {which}; nothing moved",
+            "line": _with_values(
+                f"question {pr.id} answered: separate; {which}; nothing moved", values
+            ),
             "tethered": None,
         }
     named = {model.canonical(c) or c for c in pr.candidates}
@@ -248,7 +259,9 @@ async def answer_question(
             said,
             f"question {pr.id}'s join",
         )
-    done = model.declare(
+    done, values = _slots.declare(
+        deps.store,
+        model,
         Declaration(
             "join",
             principal,
@@ -256,16 +269,17 @@ async def answer_question(
             proposal=pr.id,
             target=chosen,
             said=quote,
-        )
+        ),
     )
     location.forget()
     return {
         "question": pr.id,
         "answer": f"join:{chosen}",
         "project": done.project,
-        "line": (
+        "line": _with_values(
             f"question {pr.id} answered: join {_named(model, chosen)}; checkout "
-            f"{pr.checkout} is project {_named(model, done.project)}"
+            f"{pr.checkout} is project {_named(model, done.project)}",
+            values,
         ),
         "said": quote,
         "tethered": tethered,
@@ -309,22 +323,25 @@ async def join_project(
         quote, tethered = None, None
     else:
         quote, tethered = _tether(deps, model, [mine], said, f"joining {merged_name}")
-    model.declare(
+    _, values = _slots.declare(
+        deps.store,
+        model,
         Declaration(
             "absorb",
             principal or _principal(),
             checkout=mine,
             target=src,
             said=quote,
-        )
+        ),
     )
     location.forget()
     return {
         "project": into,
         "merged": src,
-        "line": (
+        "line": _with_values(
             f"{merged_name} is merged into {_named(model, into)}; its "
-            "records are delivered here from now on"
+            "records are delivered here from now on",
+            values,
         ),
         "said": quote,
         "tethered": tethered,
@@ -350,14 +367,19 @@ async def unjoin_project(
     was = p.merged_into
     if was is None:
         raise ValueError(f"{_named(model, p.id)} is not merged into another project")
-    model.declare(Declaration("unjoin", principal or _principal(), target=p.id))
+    _, values = _slots.declare(
+        deps.store,
+        model,
+        Declaration("unjoin", principal or _principal(), target=p.id),
+    )
     location.forget()
     return {
         "project": p.id,
         "was_into": was,
-        "line": (
+        "line": _with_values(
             f"{membership_lines._named(p.name, p.id)} is a project of its own "
-            f"again, no longer merged into {_named(model, was)}"
+            f"again, no longer merged into {_named(model, was)}",
+            values,
         ),
     }
 

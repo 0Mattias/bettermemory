@@ -71,7 +71,7 @@ def _cli_rename_scope(
     """
     import json as _json
 
-    from ..handlers.slots import check_rename
+    from ..handlers.slots import rename_scope
     from .project_cmd import read_model
 
     ctx = cli_context()
@@ -88,16 +88,24 @@ def _cli_rename_scope(
                 f"new scope {clean_new!r} is not in the allowed list: "
                 f"{sorted(config.scopes.allowed)}"
             )
-        check_rename(store, read_model(ctx), clean_old, clean_new)
     except ValueError as exc:
         if parser is not None:
             parser.error(str(exc))
         raise
 
     try:
-        result = store.rename_scope(
-            clean_old, clean_new, include_tombstones=include_tombstones
+        result = rename_scope(
+            store,
+            read_model(ctx),
+            clean_old,
+            clean_new,
+            include_tombstones=include_tombstones,
         )
+    except ValueError as exc:
+        # A ``key:`` slot it would give a second holder (`slots.check_rename`).
+        if parser is not None:
+            parser.error(str(exc))
+        raise
     except OSError as exc:
         # Store.rename_scope swallows per-file races/malformed files; a genuine
         # disk-level failure still propagates. Surface it as a clean CLI error,

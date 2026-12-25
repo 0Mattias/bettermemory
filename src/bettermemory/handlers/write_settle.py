@@ -571,10 +571,10 @@ def slot_holder(
         return next(iter(held), None)
     waiting = store.outside_withheld([memory.id for memory in held])
     outside = read_outside(store)
-    own = _own_side(caller, [memory.id for memory in held])
+    here = _own_side(caller, [memory.id for memory in held])
     return max(
         held,
-        key=lambda m: ((m.id in waiting) == outside, m.id in own, m.updated, m.id),
+        key=lambda m: ((m.id in waiting) == outside, m.id in here, m.updated, m.id),
         default=None,
     )
 
@@ -742,7 +742,7 @@ class SlotTurn:
 MAX_BESIDE = 16
 
 #: The note of the link that does it.
-BESIDE_NOTE = "set at write time: another value of the same key"
+BESIDE_NOTE = _slots.BESIDE_NOTE
 
 
 def slot_turn(

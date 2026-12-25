@@ -1473,6 +1473,14 @@ Fixed:
   only the other one holds no longer overwrites the other project's value, from
   a worktree too, and `project unjoin` gives each its own back. Merged again,
   the two open with the value written last.
+- A `key:` slot keeps one value where projects are joined or taken apart, a
+  memory is moved, a client is rolled back or a `projects:` scope is renamed:
+  the newest one stands, and the reply names what it replaced, or the change is
+  refused and names both.
+- What a session saved after reading the web no longer keeps a removed or moved
+  value from coming back to its slot.
+- `bettermemory memory move` of a memory that a merge brought along keeps it in
+  the project when the merge is undone.
 - `bettermemory health` no longer calls `key:` scopes typos of each other, no
   longer advises removing standing rules, and lists no memory as never
   retrieved that replies have used.

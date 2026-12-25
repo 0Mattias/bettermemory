@@ -8,9 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from bettermemory import standing
+from bettermemory import identity, standing
 from bettermemory.admission import EVERY_RECORD
 from bettermemory.in_force import in_force
+from bettermemory.models import Category
+from bettermemory.outside_input import OUTSIDE
 from bettermemory.rollback import (
     RollbackReport,
     apply_rollback,
@@ -134,3 +136,67 @@ async def test_a_rollback_keeps_the_key_a_slot_was_renamed_to(h: Harness) -> Non
     memory = h.store.load_one(first["id"])
     assert (memory.body.strip(), memory.scopes) == (OLD_HOST, ["key:prod-db-old"])
     assert h.store.load_one(later["id"]).scopes == HOST
+
+
+async def test_a_rollback_leaves_a_slot_its_newer_value(h: Harness) -> None:
+    """What the bad memory replaced has its place back, unless another client
+    has written the slot since: that one is the value."""
+    h.as_host("claude-code")
+    old = await h.write(OLD_HOST, scopes=HOST)
+    h.as_host("rogue")
+    bad = await h.write(BAD_HOST, supersedes=[old["id"]])
+    h.as_host("claude-code")
+    new = await h.write("The production database host is db-three.", scopes=HOST)
+    assert new["id"] != old["id"]
+    report = _roll_back(h)
+    assert [action.memory_id for action in report.actions_taken] == [bad["id"]]
+    forced = in_force(h.store, [old["id"], new["id"]], EVERY_RECORD)
+    assert forced[old["id"]].held and not forced[new["id"]].held
+
+
+async def test_a_rollback_brings_back_the_newest_value_of_a_slot(h: Harness) -> None:
+    ids = [
+        h.store.write(content=body, scopes=HOST, home=h.home).id
+        for body in (OLD_HOST, "The production database host is db-three.")
+    ]
+    h.as_host("rogue")
+    await h.write(BAD_HOST, supersedes=ids)
+    _roll_back(h)
+    forced = in_force(h.store, ids, EVERY_RECORD)
+    assert [forced[i].held for i in ids] == [True, False]
+
+
+async def test_a_rollback_brings_back_a_hunch_beside_a_slots_value(h: Harness) -> None:
+    """A hunch holds no slot, so a value there keeps nothing from it."""
+    hunch, value = (
+        h.store.write(content=body, scopes=HOST, home=h.home, category=category).id
+        for body, category in (
+            ("The production database host may be db-three.", Category.HUNCH),
+            (OLD_HOST, Category.FACT),
+        )
+    )
+    h.as_host("rogue")
+    await h.write(BAD_HOST, supersedes=[hunch, value])
+    _roll_back(h)
+    forced = in_force(h.store, [value, hunch], EVERY_RECORD)
+    assert not forced[value].held and not forced[hunch].held
+
+
+async def test_a_rollback_is_not_held_by_a_value_that_waits(
+    h: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A value of a session that read a web page is delivered to nobody until
+    the user confirms it, so it does not keep the one before it out."""
+    h.as_host("claude-code")
+    old = await h.write(OLD_HOST, scopes=HOST)
+    h.as_host("rogue")
+    await h.write(BAD_HOST, supersedes=[old["id"]])
+    h.as_host("claude-code")
+    OUTSIDE.clear()
+    OUTSIDE.note(h.store.path, "after-the-web", "WebFetch")
+    monkeypatch.setattr(identity, "current_harness_session", lambda: "after-the-web")
+    waits = await h.write("The production database host is db-three.", scopes=HOST)
+    assert h.store.outside_withheld([waits["id"]])
+    _roll_back(h)
+    entry = in_force(h.store, [old["id"]], EVERY_RECORD)[old["id"]]
+    assert not entry.history and not entry.held
