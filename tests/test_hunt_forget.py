@@ -22,12 +22,14 @@ from typing import Any
 
 import pytest
 
-from bettermemory import store_forget
+from bettermemory import standing, store_forget
 from bettermemory.events import Recorder
 from bettermemory.hook import run_audit
+from bettermemory.identity import Actor
 from bettermemory.log import ERASED
 from bettermemory.models import LinkType, MemoryLink
 from bettermemory.recall import WORDS
+from bettermemory.rollback import apply_rollback, plan_rollback
 from bettermemory.store import Store, resolve_keys_dir
 
 from ._mcp import call_tool
@@ -570,3 +572,59 @@ async def test_a_session_that_still_quotes_it_brings_no_word_back(h: Harness) ->
         {**used, "memory_ids": [other], "claim_excerpts": ["opens at nine"]},
     )
     assert h.events("use")[-1]["claim_excerpts"] == ["opens at nine"]
+
+
+# -- a rollback that was stopped ----------------------------------------------
+
+
+def test_a_second_rollback_puts_back_what_a_stopped_one_uncovered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its removals are committed one by one, and the facts they uncover come
+    back at the end, which a stopped run never reaches."""
+    store = Store(tmp_path / "s")
+    owner, rogue = Actor(client="claude-code"), Actor(client="rogue")
+    facts = []
+    for n in range(6):
+        fact = store.write(
+            content=f"Service {n} listens on {4000 + n}.", scopes=["x"], actor=owner
+        )
+        facts.append(fact.id)
+        store.write(
+            content=f"Service {n} listens on {9000 + n}.",
+            scopes=["x"],
+            actor=rogue,
+            links=[MemoryLink(type=LinkType.SUPERSEDES, target_id=fact.id)],
+        )
+    # Held for good: no rollback uncovered it.
+    other = store.write(content="The vault opens at ten.", scopes=["x"], actor=owner)
+    fact = store.write(content="The vault opens at nine.", scopes=["x"], actor=owner)
+    later = store.write(
+        content="The vault opens at eight.",
+        scopes=["x"],
+        actor=owner,
+        links=[MemoryLink(type=LinkType.SUPERSEDES, target_id=fact.id)],
+    )
+    store.tombstone(later.id, reason="rollback --by-actor: written by client=rogue2 (")
+    assert standing.out_of_force(store) == {fact.id}
+
+    def roll() -> None:
+        apply_rollback(store, plan_rollback(store.load_all(), client="rogue"))
+
+    remove, left = Store.tombstone, [4]
+
+    def stopped(self: Store, *args: Any, **kwargs: Any) -> Any:
+        if not left[0]:
+            raise KeyboardInterrupt
+        left[0] -= 1
+        return remove(self, *args, **kwargs)
+
+    monkeypatch.setattr(Store, "tombstone", stopped)
+    with pytest.raises(KeyboardInterrupt):
+        roll()
+    monkeypatch.setattr(Store, "tombstone", remove)
+    assert len(standing.out_of_force(store)) == 1 + 4
+    roll()
+    assert standing.out_of_force(store) == {fact.id}
+    assert store.has_memory(other.id)
+    store.close()
