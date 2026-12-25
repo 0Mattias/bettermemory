@@ -22,6 +22,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from bettermemory import anchor, backup, log, store_schema
 from bettermemory.audit_export import export_lines
 from bettermemory.capture import body_hash
+from bettermemory.cli import main as cli_main
 from bettermemory.cli import tombstones
 from bettermemory.config import BehaviorConfig, Config, StorageConfig
 from bettermemory.erasure import erased_payload
@@ -837,3 +838,16 @@ async def test_a_forget_does_not_move_the_prior_sessions_end(
             said = await session.call_tool("memory_remove", {"id": gone.id})
             assert not said.is_error
             assert await new_here(session) == {kept.id}
+
+
+def test_a_prune_of_everything_says_why_it_is_refused(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`--older-than 0` was answered "--older-than is required"."""
+    monkeypatch.setattr(
+        "sys.argv", ["bettermemory", "tombstones", "prune", "--older-than", "0"]
+    )
+    with pytest.raises(SystemExit) as ended:
+        cli_main()
+    assert ended.value.code == 2
+    assert "--older-than 0: 1 day is the least" in capsys.readouterr().err
