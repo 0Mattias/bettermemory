@@ -339,15 +339,20 @@ def find_rules(
 
 
 def _ledger_path(root: Path, session_id: str) -> Path:
+    # A directory per account: in one shared by all, only the account that
+    # made it could note what was shown, and every other one's calls would
+    # be paused again each time they are repeated.
+    getuid = getattr(os, "getuid", None)
+    own = "bettermemory-rule-check" + (f"-{getuid()}" if getuid else "")
     key = hashlib.sha256(f"{root}\0{session_id}".encode()).hexdigest()[:32]
-    return Path(tempfile.gettempdir()) / "bettermemory-rule-check" / f"{key}.json"
+    return Path(tempfile.gettempdir()) / own / f"{key}.json"
 
 
 def _ledger_dir_trusted(directory: Path) -> bool:
     """True when the ledger directory is a real directory this user owns
     and nobody else can write to. The ledger lives in the shared temp dir,
     so on a multi-user host another account could create
-    `bettermemory-rule-check` first and pre-mark targets as already shown,
+    this one's directory first and pre-mark targets as already shown,
     switching the rule check off. On Windows (no uid or POSIX mode bits)
     the per-user temp dir is the boundary."""
     getuid = getattr(os, "getuid", None)
