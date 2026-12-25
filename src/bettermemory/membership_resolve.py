@@ -85,6 +85,7 @@ from .membership_records import (
     UNREADABLE,
     UNRESOLVED,
     WALK_LIMIT,
+    WITHDRAWN,
     WORDS,
     B,
     C,
@@ -1823,7 +1824,8 @@ def _observe(
                 ),
                 signature=_signature(loc),
             )
-    diverged = any(x.kind == REMOTE_DIVERGED for x in self._open_proposals(k.id))
+    asked = self._open_proposals(k.id)
+    diverged = any(x.kind == REMOTE_DIVERGED for x in asked)
     if remotes and not diverged:
         self._add_remotes(pid, remotes)
         if tuple(sorted(remotes)) != updated.remotes:
@@ -1831,6 +1833,8 @@ def _observe(
     if (loc.head, loc.branch) != (updated.last_head, updated.branch):
         updated = dataclasses.replace(updated, last_head=loc.head, branch=loc.branch)
     rf = loc.root_file
+    if not first:
+        _withdraw_file_question(self, asked, pid, rf)
     if rf is not None:
         bound = self._file_binding(rf.id)
         if bound is None:
@@ -2032,6 +2036,25 @@ def _held_by_placeholder(self: Membership, bound: str, pid: str) -> bool:
         and pid in {self._canon(c) for c in pr.candidates}
         for pr in self._open_proposals()
     )
+
+
+def _withdraw_file_question(
+    self: Membership, asked: Sequence[Proposal], pid: str, rf: ProjectFileRef | None
+) -> None:
+    """Close the question, among those open at a checkout of `pid`, about its
+    project file (L3) once the file is gone, names the checkout's own project,
+    or names another than the one asked about, which the sighting then asks
+    about. It outlived a file that a
+    template's branch or a copied folder had left there for a moment, and with
+    no file to rebind the one answer that still worked was the wrong one, a
+    move into the other project."""
+    for pr in asked:
+        if pr.kind != FILE_CONTRADICTION:
+            continue
+        bound = self._file_binding(rf.id) if rf is not None else None
+        named = {self._canon(c) for c in pr.candidates}
+        if bound is None or bound == pid or bound not in named:
+            self._close(pr, WITHDRAWN, "evidence:project_file")
 
 
 # -- nested project files -------------------------------------------------------------------

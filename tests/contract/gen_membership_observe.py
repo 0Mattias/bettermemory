@@ -416,6 +416,26 @@ def _file_cases() -> list[dict[str, Any]]:
             projects=prov,
             k={"project": "T"},
         ),
+        # An open question about the file goes with it, with its cause, and
+        # with the project it asked about; not at a first sight.
+        *(
+            _case(
+                n=f"withdrawn-{n}",
+                loc={"files": files},
+                project_files=bound,
+                projects=_projects(_p("Q9", merged_into="Q")),
+                proposals=[_q("Q4", "file_contradiction", ["Q9"])],
+                first=first,
+            )
+            for n, files, bound, first in [
+                ("gone", [], [_file("Q")], False),
+                ("unbound", _FILES, [], False),
+                ("ours", _FILES, [_file("P")], False),
+                ("third", _FILES, [_file("S")], False),
+                ("not", _FILES, [_file("Q")], False),
+                ("first", [], [_file("Q")], True),
+            ]
+        ),
         _case(n="unknown-bound", loc={"files": _FILES}, project_files=[_file("Z")]),
         _case(
             loc={"files": _FILES},

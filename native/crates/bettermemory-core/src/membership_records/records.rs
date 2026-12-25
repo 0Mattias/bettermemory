@@ -30,6 +30,9 @@ pub const UNRESOLVED: &str = "unresolved";
 pub const SUPERSEDED: &str = "superseded";
 /// The proposal kinds and states (design 2.1, 3.4).
 pub const FIRST_SIGHT: &str = "first_sight";
+/// The answer of a question the ladder closed itself, since what it asked
+/// about is gone.
+pub const WITHDRAWN: &str = "withdrawn";
 /// The reason of a first-sight question about a settled project of its own
 /// that was first seen before it was connected.
 pub const CONNECTED_LATER: &str = "connected_later";

@@ -9,12 +9,15 @@ same.
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 import pytest
 
 from bettermemory import location, membership
+from bettermemory.handlers import questions
 from bettermemory.membership import ASK, SILENT, Resolution
+from bettermemory.project_file import PROJECT_FILE_NAME
 
 from .test_membership_resolution import (
     Lab,
@@ -245,7 +248,7 @@ def test_a_file_an_asked_clone_showed_first_is_the_projects(
     tmp_path: Path, lab: Lab
 ) -> None:
     shop = _shop(tmp_path, lab)
-    (shop / "bettermemory.toml").write_text(
+    (shop / PROJECT_FILE_NAME).write_text(
         '[project]\nid = "bmp_01J00000000000000000000000"\nname = "shop"\n'
     )
     git(shop, "add", "-A")
@@ -258,3 +261,57 @@ def test_a_file_an_asked_clone_showed_first_is_the_projects(
     assert not [
         pr for pr in lab.model().pending() if pr.kind == membership.FILE_CONTRADICTION
     ]
+
+
+def _other_projects_file(tmp_path: Path, lab: Lab) -> tuple[Path, Path]:
+    """A checkout that got another project's file, copied with some config."""
+    kiln = make_repo(tmp_path / "kiln")
+    lab.init_file(kiln, "kiln")
+    lab.write("kiln", kiln)
+    shop = make_repo(tmp_path / "shop")
+    lab.write("shop", shop)
+    shutil.copy(kiln / PROJECT_FILE_NAME, shop)
+    location.forget()
+    return kiln, shop
+
+
+def test_the_question_about_a_file_goes_with_the_file(tmp_path: Path, lab: Lab) -> None:
+    kiln, shop = _other_projects_file(tmp_path, lab)
+    assert "its project file names" in lab.view(shop)[0].lines[-1]
+    [question] = _open(lab)
+
+    (shop / PROJECT_FILE_NAME).unlink()
+    location.forget()
+    res, brief = lab.view(shop)
+    assert (res.outcome, res.lines, brief) == (SILENT, (), ["shop"])
+    assert lab.model().proposal(question).answer == "withdrawn"
+
+    # The same file again, as on a branch that has it, asks again.
+    shutil.copy(kiln / PROJECT_FILE_NAME, shop)
+    location.forget()
+    assert "its project file names" in lab.view(shop)[0].lines[-1]
+
+
+def test_a_file_that_names_a_third_project_is_asked_about_as_such(
+    tmp_path: Path, lab: Lab
+) -> None:
+    _, shop = _other_projects_file(tmp_path, lab)
+    lab.view(shop)
+    oven = make_repo(tmp_path / "oven")
+    lab.init_file(oven, "oven")
+    shutil.copy(oven / PROJECT_FILE_NAME, shop)
+    location.forget()
+    res, _ = lab.view(shop)
+    assert '"oven"' in _asked(res)
+    assert len(_open(lab)) == 1
+
+
+def test_an_answer_to_a_withdrawn_question_says_why(tmp_path: Path, lab: Lab) -> None:
+    _, shop = _other_projects_file(tmp_path, lab)
+    lab.view(shop)
+    [question] = _open(lab)
+    (shop / PROJECT_FILE_NAME).unlink()
+    location.forget()
+    lab.view(shop)
+    with pytest.raises(ValueError, match="no longer there"):
+        questions._question(lab.model(), question, None)

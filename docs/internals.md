@@ -1064,6 +1064,10 @@ that holds another project's commits and names its remote it is asked about
 once (`_asked_late`, reason `connected_later`), and an answer alone joins
 it, since it has records of its own by then.
 
+The question about a root project file (L3) is withdrawn, its answer
+`withdrawn`, by the sighting that finds no file there, one of the checkout's
+own project, or one of a third project, which is then asked about.
+
 **An alias clone and its full-URL clone** (ENG-207). Before 9.0.0rc14 a
 remote spelled with an `insteadOf` alias (`gh:acme/lib`) keyed as
 written, so a clone of the alias and a clone of the URL it stands for

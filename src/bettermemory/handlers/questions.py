@@ -38,6 +38,7 @@ from ..membership import (
     Membership,
     Proposal,
 )
+from ..membership_records import WITHDRAWN
 from ..recall import WORDS
 from ._shared import Context, _advance_turn, request_cwd
 
@@ -85,6 +86,10 @@ def _question(model: Membership, qid: str | None, checkout: str | None) -> Propo
             pr = model.proposal(qid)
         except KeyError:
             raise ValueError(f"no question {qid}") from None
+        if pr.answer == WITHDRAWN:
+            raise ValueError(
+                f"question {qid} is closed: what it asked about is no longer there"
+            )
         if pr.state != OPEN:
             raise ValueError(f"question {qid} is already answered ({pr.answer})")
         return pr

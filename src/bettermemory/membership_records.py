@@ -172,6 +172,9 @@ FIRST_SIGHT = "first_sight"
 #: The reason of a first-sight question about a settled project of its own
 #: that was first seen before it was connected (`membership_resolve._asked_late`).
 CONNECTED_LATER = "connected_later"
+#: The answer of a question the ladder closed itself, since what it asked
+#: about is gone: nobody decided anything.
+WITHDRAWN = "withdrawn"
 FILE_CONTRADICTION = "file_contradiction"
 REMOTE_DIVERGED = "remote_diverged"
 SUBPROJECT_CONTRADICTION = "subproject_contradiction"

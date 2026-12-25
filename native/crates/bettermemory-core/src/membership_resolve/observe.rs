@@ -12,7 +12,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::capture::location::Location;
+use crate::capture::location::{Location, ProjectFileRef};
 use crate::capture::Kind;
 use crate::location_witness::py_eq;
 use crate::membership::proposals::{Line, Opening};
@@ -22,7 +22,7 @@ use crate::membership::vocab::F;
 use crate::membership::{Error, Membership, Result2};
 use crate::membership_lines::{line_file_contradiction, line_joined, line_remote_diverged};
 use crate::membership_records::records::{
-    Checkout, Proposal, FILE_CONTRADICTION, FIRST_SIGHT, REMOTE_DIVERGED, SUPERSEDED,
+    Checkout, Proposal, FILE_CONTRADICTION, FIRST_SIGHT, REMOTE_DIVERGED, SUPERSEDED, WITHDRAWN,
 };
 use crate::membership_resolve::tally::{strength, tally_in_order};
 use crate::membership_rows::{root_file, signature};
@@ -165,10 +165,8 @@ impl<S: MembershipLog> Membership<S> {
                 self.open_proposal_with(&o, Some(signature_items(loc)))?;
             }
         }
-        let diverged = self
-            .open_proposals(Some(&k.id))?
-            .iter()
-            .any(|x| x.kind == cps(REMOTE_DIVERGED));
+        let asked = self.open_proposals(Some(&k.id))?;
+        let diverged = asked.iter().any(|x| x.kind == cps(REMOTE_DIVERGED));
         if !remotes.is_empty() && !diverged {
             let sorted: Vec<PyStr> = remotes.iter().cloned().collect();
             self.add_remotes(&pid, &sorted)?;
@@ -181,6 +179,9 @@ impl<S: MembershipLog> Membership<S> {
             updated.branch = loc.branch.clone();
         }
         let provisional = truthy(p.provisional.as_ref());
+        if !first {
+            self.withdraw_file_question(&asked, &pid, rf)?;
+        }
         if let Some(f) = rf {
             match self.file_binding_read(&f.id)? {
                 None => {
@@ -272,6 +273,34 @@ impl<S: MembershipLog> Membership<S> {
             updated = self.checkout(&k.id)?;
         }
         Ok((updated, lines))
+    }
+
+    /// `_withdraw_file_question(asked, pid, rf)`: the question about a
+    /// checkout's project file (L3), closed once the file is gone, names the
+    /// checkout's own project or names another than the one asked about.
+    fn withdraw_file_question(
+        &mut self,
+        asked: &[Proposal],
+        pid: &[u32],
+        rf: Option<&ProjectFileRef>,
+    ) -> Result2<(), S::Error> {
+        for pr in asked {
+            if pr.kind != cps(FILE_CONTRADICTION) {
+                continue;
+            }
+            let bound = match rf {
+                Some(f) => self.file_binding_read(&f.id)?,
+                None => None,
+            };
+            let mut named = BTreeSet::new();
+            for c in &pr.candidates {
+                named.insert(self.canon(c)?);
+            }
+            if bound.is_none_or(|b| b == pid || !named.contains(&b)) {
+                self.close(pr, &cps(WITHDRAWN), &cps("evidence:project_file"), None)?;
+            }
+        }
+        Ok(())
     }
 
     /// `_held_by_placeholder(bound, pid)`: whether `bound` is a placeholder
