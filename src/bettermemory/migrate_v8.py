@@ -843,7 +843,14 @@ class _Present:
         return cls(
             records=records | forgotten,
             migrated=imported_directories(conn),
-            episodes={str(r["id"]) for r in conn.execute("SELECT id FROM episodes")},
+            # The deleted ones too: `episodes prune` is for good.
+            episodes={
+                str(r[0])
+                for r in conn.execute(
+                    "SELECT id FROM episodes UNION SELECT json_extract(payload, "
+                    "'$.id') FROM log WHERE kind = 'episode_delete'"
+                )
+            },
             conflicts={c["id"] for c in store.list_conflicts()},
             imports={i["source"] for i in store.list_imports()},
             events=store.imported_event_keys(IMPORTED_FROM_V8),

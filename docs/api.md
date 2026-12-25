@@ -491,7 +491,7 @@ No tool writes or reads one. The tier holds what 8.x and earlier release candida
 
 ### `bettermemory episodes list [SESSION_ID] [--json]` and `bettermemory episodes prune [--ttl-days N] [--dry-run] [--json]`
 
-`list` prints every session's episodes, or one session's. `prune` deletes the sessions whose newest episode is older than the TTL, 30 days by default, and `--dry-run` names them instead. Nothing else prunes: the pruning that ran on each write ended with the writes, so an imported journal stays until the command is run.
+`list` prints every session's episodes, or one session's. `prune` deletes the sessions whose newest episode is older than the TTL, 30 days by default, and `--dry-run` names them instead. Nothing else prunes: the pruning that ran on each write ended with the writes, so an imported journal stays until the command is run. What it deleted stays deleted when `migrate v8` runs again over files that still hold it.
 
 ## The store
 

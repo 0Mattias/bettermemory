@@ -417,6 +417,22 @@ def test_a_record_removed_or_restored_in_the_new_store_is_left_alone(
         assert store.log_verify()["status"] == "ok"
 
 
+def test_a_pruned_episode_is_not_brought_back_by_a_later_run(
+    v8: V8Fixture, store_path: Path, keys_dir: Path
+) -> None:
+    """`bettermemory episodes prune` is a deletion for good, and the 8.x
+    files still hold what it deleted."""
+    first = migrate(v8.root, store_path, keys_dir=keys_dir)
+    with Store.open(store_path, keys_dir=keys_dir) as store:
+        assert store.prune_episode_sessions(ttl_days=1)
+        assert store.count_episodes() == 0
+    report = migrate(v8.root, store_path, keys_dir=keys_dir)
+    assert report.episodes["imported"] == 0
+    assert report.episodes["present"] == first.episodes["found"]
+    with Store.open(store_path, keys_dir=keys_dir) as store:
+        assert store.count_episodes() == 0
+
+
 def test_new_v8_events_are_imported_by_a_later_run(
     v8: V8Fixture, store_path: Path, keys_dir: Path
 ) -> None:
