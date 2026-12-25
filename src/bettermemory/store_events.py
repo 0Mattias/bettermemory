@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import ValidationError
 
 from .erasure import without_gone
+from .erasure_told import without_gone_names
 from .events import _redact_event_fields, named_event_fields
 from .identity import Actor
 from .log import (
@@ -168,6 +169,8 @@ def record_event(
         try:
             with _waiting_until(self, deadline), self._transaction() as tx:
                 said = without_gone(kind, payload, functools.partial(is_gone, tx))
+                if kind == "rename_scope":
+                    said = without_gone_names(tx, said)
                 return self._append(tx, kind, said, session=session)
         except (sqlite3.Error, OSError, RuntimeError) as exc:
             if attempt < tries and _busy(exc) and _time_left(deadline):

@@ -23,6 +23,7 @@ use super::forget::is_gone;
 use super::open::WritableStore;
 use super::reads::{failure_of, set_busy_timeout, ReadError};
 use super::rows::{event_import_payload, not_telemetry};
+use super::told::{without_gone_names, RENAME};
 use super::tx::Transaction;
 use super::write::WriteError;
 use crate::erasure::without_gone;
@@ -341,7 +342,11 @@ impl BoundCall<'_> {
     ) -> Result<LogRow, WriteError> {
         let kind = unicode::to_string(self.kind).unwrap_or_default();
         let gone = |id: &str| is_gone(tx.connection(), id);
-        let less = without_gone(&kind, &payload.value, gone)?;
+        let mut less = without_gone(&kind, &payload.value, gone)?;
+        if kind == RENAME {
+            let so_far = less.as_ref().unwrap_or(&payload.value);
+            less = without_gone_names(tx.connection(), so_far)?.or(less);
+        }
         let said = less.as_ref().unwrap_or(&payload.value);
         match self.session {
             Session::Text(value) => tx.append_at(self.kind, said, value, None),

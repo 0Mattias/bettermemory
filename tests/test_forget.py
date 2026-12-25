@@ -14,19 +14,25 @@ import sqlite3
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
-from bettermemory import anchor, backup, store_schema
+from bettermemory import anchor, backup, store_events, store_schema, store_tables
 from bettermemory.audit_export import export_lines
 from bettermemory.capture import body_hash
 from bettermemory.cli import tombstones
-from bettermemory.conflicts import ConflictCandidate, ConflictQueue
+from bettermemory.conflicts import (
+    ConflictCandidate,
+    ConflictQueue,
+    find_conflict_candidates,
+    scan_conflicts,
+)
 from bettermemory.config import BehaviorConfig, Config, StorageConfig
 from bettermemory.erasure import erased_payload
 from bettermemory.events import Recorder
+from bettermemory.handlers import write
 from bettermemory.handlers.remove import FOR_GOOD
 from bettermemory.health import report_for_store
 from bettermemory.history import record_history
@@ -864,3 +870,228 @@ def test_an_event_after_the_forget_says_nothing_of_it(
     # One about the memories the store holds keeps what it says.
     row = store.record_event("use", ids=[kept.id], **use)
     assert row is not None and WORD in row.payload
+
+
+def _disagreeing(store: Store) -> tuple[Memory, Memory]:
+    """Two memories a scan pairs, each holding `WORD`."""
+    old, new = (
+        store.write(
+            content=f"the {WORD} service listens on port {port} of the build host",
+            scopes=["global"],
+        )
+        for port in (8443, 9443)
+    )
+    return old, new
+
+
+def _quoting(store: Store, memory_id: str) -> list[str]:
+    """The kinds of the log rows that name `memory_id` beside `WORD`."""
+    return [
+        kind
+        for kind, payload in _payloads(store).values()
+        if memory_id in payload and WORD in payload
+    ]
+
+
+@pytest.mark.parametrize("forgotten", [(0,), (1,), (0, 1)])
+@pytest.mark.parametrize("queued", [False, True])
+def test_a_real_scan_begun_before_the_forget_puts_no_text_back(
+    store: Store, memory_dir: Path, forgotten: tuple[int, ...], queued: bool
+) -> None:
+    pair = _disagreeing(store)
+    if queued:
+        assert scan_conflicts(store, store.load_all())["added"] == 1
+    read = store.load_all()
+    fresh = find_conflict_candidates(read)
+    assert len(fresh) == 1
+    gone = [pair[i].id for i in forgotten]
+    store.forget(gone)
+    ConflictQueue(store).upsert_scan(fresh, {m.id: m for m in read})
+    assert store.list_conflicts() == []
+    assert [_quoting(store, memory_id) for memory_id in gone] == [[]] * len(gone)
+    if len(gone) == 2:
+        _settled(store)
+        assert _bytes_with(memory_dir) == {}
+    assert store.log_verify()["status"] == "ok"
+
+
+def test_a_scan_files_the_pairs_whose_sides_are_held(store: Store) -> None:
+    first, second = _disagreeing(store)
+    third = store.write(
+        content=f"the {WORD} service listens on port 7443 of the build host",
+        scopes=["global"],
+    )
+    read = store.load_all()
+    store.forget([first.id])
+    scan_conflicts(store, read)
+    (row,) = store.list_conflicts()
+    assert {row["a_id"], row["b_id"]} == {second.id, third.id}
+
+
+@pytest.mark.parametrize("side", ["a_id", "b_id"])
+def test_a_forget_inside_the_batch_that_files_the_pair(store: Store, side: str) -> None:
+    _disagreeing(store)
+    (pair,) = find_conflict_candidates(store.load_all())
+    with store.batch():
+        ConflictQueue(store).file_pair(pair)
+        assert len(store.list_conflicts()) == 1
+        store.forget([getattr(pair, side)])
+        ConflictQueue(store).file_pair(pair)
+    assert store.list_conflicts() == []
+    assert _quoting(store, getattr(pair, side)) == []
+
+
+def test_a_forget_takes_a_pair_that_quotes_an_earlier_wording(
+    store: Store, memory_dir: Path
+) -> None:
+    """A memory edited, or removed and restored, while a scan runs is still
+    held, so the pair is filed as the scan read it. It names the memory, and
+    a forget finds it by that, whatever it quotes."""
+    old, new = _disagreeing(store)
+    (pair,) = find_conflict_candidates(store.load_all())
+    store.update(old.model_copy(update={"body": "the service moved\n"}))
+    store.tombstone(new.id, "by mistake")
+    store.restore(new.id)
+    ConflictQueue(store).file_pair(pair)
+    assert "conflict_put" in _quoting(store, old.id)
+    store.forget([old.id, new.id])
+    assert store.list_conflicts() == []
+    assert _bytes_with(memory_dir) == {}
+
+
+@pytest.mark.parametrize("side", ["a_id", "b_id"])
+def test_a_verdict_given_after_the_forget_writes_no_row(
+    store: Store, side: str
+) -> None:
+    pair = _disagreeing(store)
+    scan_conflicts(store, store.load_all())
+    (row,) = ConflictQueue(store).pending()
+    store.forget([getattr(row, side)])
+    seq = max(_payloads(store))
+    judged = ConflictQueue(store).resolve(
+        row.id,
+        status="dismissed",
+        note=f"about the {WORD}",
+        member_bodies={m.id: m.body for m in pair},
+    )
+    assert judged is None
+    assert max(_payloads(store)) == seq
+
+
+def test_a_reviews_pair_with_a_memory_forgotten_meanwhile_is_not_filed(
+    store: Store,
+) -> None:
+    old, new = _disagreeing(store)
+    read = store.load_all()
+    store.forget([old.id])
+    deps = cast(Any, SimpleNamespace(store=store))
+    filing = ((old.id, "review"),)
+    for in_batch in (False, True):
+        write._file_review_pairs(
+            deps, new, filing, read, cue_filed=set(), in_batch=in_batch
+        )
+    assert store.list_conflicts() == []
+    assert _quoting(store, old.id) == []
+
+
+def test_a_check_and_an_import_of_a_memory_forgotten_since_write_nothing(
+    store: Store, memory_dir: Path
+) -> None:
+    """A check's paths, and the path and the hash of the file a memory was
+    read from, say what it held."""
+    kept, gone = (store.write(content=text, scopes=["x"]) for text in ("one", "two"))
+    store.forget([gone.id])
+    seq = max(_payloads(store))
+    for memory, path in ((gone, f"/srv/{WORD}"), (kept, "/srv/held")):
+        store.put_verification(
+            memory.id, verified_at=memory.updated, verified_paths=[path]
+        )
+        store.put_import(path, content_hash="aa", imported_at="t", memory_id=memory.id)
+    store.put_import("/srv/none", content_hash="aa", imported_at="t")
+    assert [kind for i, (kind, _) in _payloads(store).items() if i > seq] == [
+        "verification_put",
+        "import_put",
+        "import_put",
+    ]
+    assert store.verifications_for([gone.id]) == {}
+    assert [row["source"] for row in store.list_imports()] == ["/srv/held", "/srv/none"]
+    _settled(store)
+    assert _bytes_with(memory_dir) == {}
+
+
+@pytest.mark.parametrize("stays", [False, True])
+def test_a_rename_told_after_the_forget_names_no_scope_of_it(
+    store: Store, memory_dir: Path, stays: bool
+) -> None:
+    """A forget takes both names from the event of a rename where only the
+    forgotten memory had them, so an event written after it has none."""
+    gone = store.write(content="one", scopes=[f"{WORD}-old"])
+    if stays:
+        store.write(content="two", scopes=[f"{WORD}-new"])
+    names: dict[str, Any] = {"old": f"{WORD}-old", "new": f"{WORD}-new"}
+    done = store.rename_scope(names["old"], names["new"])
+    store.forget([gone.id])
+    row = store.record_event("rename_scope", **names, active_count=len(done["active"]))
+    assert row is not None
+    assert json.loads(row.payload) == {"active_count": 1, **(names if stays else {})}
+    # One that renamed nothing says what was asked.
+    row = store.record_event("rename_scope", old="a", new="b", active_count=0)
+    assert row is not None and json.loads(row.payload)["old"] == "a"
+    if not stays:
+        _settled(store)
+        assert _bytes_with(memory_dir) == {}
+
+
+def _leaked(store: Store, monkeypatch: pytest.MonkeyPatch) -> tuple[Memory, Memory]:
+    """A forgotten memory, one that is held, and rows that quote the first,
+    from a build whose writers did not ask."""
+    kept = store.write(content="The retry limit is 3", scopes=["work"])
+    gone = store.write(content=f"The {WORD} limit is 5", scopes=["work"])
+    store.forget([gone.id])
+    with monkeypatch.context() as patch:
+        for module in (store_tables, store_events):
+            patch.setattr(module, "is_gone", lambda *_: False)
+        pair = {"id": "cf-1", "a_id": kept.id, "b_id": gone.id, "status": "pending"}
+        said = {"summary_a": kept.body, "summary_b": gone.body, "similarity": 1.0}
+        how = {"method": "jaccard", "detector": "numeric", "created": "t"}
+        store.put_conflict({**pair, **said, **how})
+        store.put_verification(
+            gone.id, verified_at=gone.updated, verified_paths=[f"/srv/{WORD}"]
+        )
+        store.record_event("use", ids=[kept.id, gone.id], claim_excerpts=[WORD])
+        store.record_event("verify", id=gone.id, verified_paths=[WORD])
+    _settled(store)
+    return kept, gone
+
+
+@pytest.mark.parametrize("missing_ok", [False, True])
+def test_a_memory_a_row_still_quotes_is_forgotten_again(
+    store: Store, memory_dir: Path, monkeypatch: pytest.MonkeyPatch, missing_ok: bool
+) -> None:
+    kept, gone = _leaked(store, monkeypatch)
+    assert _bytes_with(memory_dir)
+    done = store.forget([gone.id], missing_ok=missing_ok)
+    assert done.ids == (gone.id,) and done.cleared
+    assert _bytes_with(memory_dir) == {}
+    assert store.list_conflicts() == [] and store.verifications_for([gone.id]) == {}
+    assert store.show(kept.id).body == kept.body
+    assert store.log_verify()["status"] == "ok"
+    # What an event may say of it is no reason to.
+    store.record_event("remove", id=gone.id, forgotten=True)
+    store.record_event("use", ids=[kept.id, gone.id], claim_excerpts=[WORD])
+    seq = max(_payloads(store))
+    assert store.forget([gone.id], missing_ok=True).ids == ()
+    with pytest.raises(NotFoundError):
+        store.forget([gone.id])
+    assert max(_payloads(store)) == seq
+
+
+async def test_memory_remove_takes_what_still_quotes_a_forgotten_memory(
+    server: Any, store: Store, memory_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, gone = _leaked(store, monkeypatch)
+    said = await call_tool(server, "memory_remove", {"id": gone.id})
+    assert said["removed"] == gone.id and said["forgotten"] is True
+    assert _bytes_with(memory_dir) == {}
+    with pytest.raises(ToolError):
+        await call_tool(server, "memory_remove", {"id": gone.id})

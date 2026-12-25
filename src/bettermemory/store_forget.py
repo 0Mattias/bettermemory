@@ -37,6 +37,11 @@ a record the store does not hold asks for its own there
 elsewhere is not taken back. A forget made elsewhere can reach this store
 before the memory it is about, or without it: with ``missing_ok`` the id is
 recorded all the same, and the memory is refused when it arrives.
+
+What was read before a forget and is written after it says nothing of the
+memory, because its writer asks (`log.is_gone`). A build that did not ask
+could write such a row, and no other forget looks for it. So an id already
+forgotten can be forgotten again where a row still quotes it (`_is_quoted`).
 """
 
 from __future__ import annotations
@@ -50,7 +55,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from . import native_program
-from .erasure import erased_payload, without_links
+from .erasure import erased_payload, without_gone, without_links
 from .erasure_told import Told
 from .log import (
     ERASED,
@@ -59,11 +64,12 @@ from .log import (
     erased_rows,
     forgotten_ids,
     is_forgotten,
+    is_gone,
     payload_sha256,
 )
 from .models import is_valid_ulid
 from .store_rows import _unknown_record_fields, body_sha256
-from .store_schema import NotFoundError, PairedStoreError
+from .store_schema import MUTATION_KINDS, NotFoundError, PairedStoreError
 from .store_versions import raise_minimums
 
 if TYPE_CHECKING:
@@ -123,7 +129,8 @@ def forget(
     """Forget each of `memory_ids`, active or removed (the module
     docstring): all of them, or none when one cannot be. NotFoundError for
     an id the store holds nothing of; an id whose tombstone an earlier
-    build pruned is still on the log, and is forgotten there.
+    build pruned is still on the log, and is forgotten there, as is one
+    forgotten before that a row still quotes (`_is_quoted`).
 
     With `missing_ok` an id the store never held is recorded as forgotten
     too, and one already forgotten is passed over, so the same forget made
@@ -159,7 +166,11 @@ def forget(
                 "nothing was forgotten. Forget it again."
             )
         if missing_ok:
-            ids = tuple(i for i in ids if _is_held(tx, i) or not is_forgotten(tx, i))
+            ids = tuple(
+                i
+                for i in ids
+                if _is_held(tx, i) or not is_forgotten(tx, i) or _is_quoted(tx, i)
+            )
         for start in range(0, len(ids), FORGET_BATCH):
             count, relinked = _forget(
                 self,
@@ -325,7 +336,7 @@ def _forget(
 
     for memory_id in ids:
         if not (missing_ok or _is_held(tx, memory_id)):
-            if memory_id not in leftover_ids(tx):
+            if memory_id not in leftover_ids(tx) and not _is_quoted(tx, memory_id):
                 raise NotFoundError(memory_id)
         _delete_rows(self, tx, memory_id, frozenset(ids), session=session)
     unlinked = _unlink(self, tx, frozenset(ids), session=session)
@@ -352,6 +363,27 @@ def _forget(
         self._append(tx, ERASED, {"ids": list(ids), "rows": entries}, session=session)
     drop_records(tx, ids)
     return len(entries), unlinked
+
+
+def _is_quoted(tx: sqlite3.Connection, memory_id: str) -> bool:
+    """Was `memory_id` forgotten, and does a row of the log written since
+    say more of it than its writer may (`erasure.without_gone`)? A row that
+    a forget took the text from names it no more or says nothing."""
+    if not is_gone(tx, memory_id):
+        return False
+    for row in _naming_rows(tx, (memory_id,)):
+        if erased_payload(row.kind, row.payload, {memory_id}) is None:
+            continue
+        if row.kind in MUTATION_KINDS:
+            return True
+        try:
+            fields = json.loads(row.payload)
+            left = without_gone(row.kind, fields, lambda named: named == memory_id)
+        except (ValueError, TypeError, RecursionError):
+            return True
+        if left != fields:
+            return True
+    return False
 
 
 def _is_live(tx: sqlite3.Connection, row: LogRow) -> bool:

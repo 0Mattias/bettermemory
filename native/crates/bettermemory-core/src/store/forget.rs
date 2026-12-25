@@ -23,6 +23,11 @@
 //! asks the `erased` rows for its id ([`refuse_forgotten`]). A forget made
 //! elsewhere can reach this store before its memory, or without it, so
 //! [`WritableStore::forget_missing_ok`] records an id never held too.
+//!
+//! What was read before a forget and is written after it says nothing of the
+//! memory, because its writer asks ([`is_gone`]). A build that did not ask
+//! could write such a row, so an id already forgotten can be forgotten again
+//! where a row still quotes it ([`is_quoted`]).
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::time::{Duration, Instant};
@@ -36,6 +41,7 @@ use super::digest::{self, DigestError};
 use super::open::WritableStore;
 use super::paired::{self, Sources};
 use super::provenance::{ConnSource, Provenance};
+use super::rows::is_mutation;
 use super::told::Told;
 use super::tracked::{broken_rows, list_restored, outside_labels, version_now, Again, Said};
 use super::tx::Transaction;
@@ -43,7 +49,7 @@ use super::versions::raise_minimums;
 use super::write::WriteError;
 use super::writers::{provenance_failed, py_failed, RecordWriteError, Relink, WriterNotPorted};
 use super::{log_row, sql_value, SqlValue, LOG_SELECT};
-use crate::erasure::{erased_payload, with_field, without_links};
+use crate::erasure::{erased_payload, with_field, without_gone, without_links};
 use crate::json;
 use crate::log::erased::{forgotten_ids, payload_sha256, ERASED, PRUNED};
 use crate::log::LogRow;
@@ -183,10 +189,13 @@ fn forget_in(
     };
     let mut asked = Vec::new();
     for id in ids {
-        if named.contains(id) && !is_held(tx.connection(), id)? {
+        let quoted = matches!(missing, Missing::Refused | Missing::Recorded)
+            && is_quoted(tx.connection(), id)?;
+        if named.contains(id) && !quoted && !is_held(tx.connection(), id)? {
             continue;
         }
         if missing != Missing::Recorded
+            || quoted
             || is_held(tx.connection(), id)?
             || !is_forgotten(tx.connection(), id)?
         {
@@ -355,6 +364,7 @@ fn forget_batch(
         if matches!(missing, Missing::Refused | Missing::Pruned)
             && !is_held(tx.connection(), id)?
             && !leftover_ids(tx.connection())?.iter().any(|left| left == id)
+            && !is_quoted(tx.connection(), id)?
         {
             return Err(RecordWriteError::Raised {
                 class: "NotFoundError",
@@ -661,6 +671,33 @@ pub fn forgotten_at(conn: &Connection, id: &str) -> rusqlite::Result<Option<Stri
 /// before it writes any of its words.
 pub fn is_gone(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
     Ok(!is_held(conn, id)? && is_forgotten(conn, id)?)
+}
+
+/// `_is_quoted`: was `id` forgotten, and does a row of the log written since
+/// say more of it than its writer may ([`without_gone`])? A row that a forget
+/// took the text from names it no more or says nothing.
+fn is_quoted(conn: &Connection, id: &str) -> Result<bool, RecordWriteError> {
+    if !is_gone(conn, id)? {
+        return Ok(false);
+    }
+    let ids = BTreeSet::from([unicode::cps(id)]);
+    for row in naming_rows(conn, &[id.to_owned()])? {
+        let less = erased_payload(&row.kind, &row.payload, &ids, &BTreeSet::new());
+        if less.map_err(py_failed)?.is_none() {
+            continue;
+        }
+        let fields = json::loads(&unicode::cps(&row.payload));
+        let (false, Ok(fields @ PyValue::Dict(_))) = (is_mutation(&row.kind), fields) else {
+            return Ok(true);
+        };
+        let left = without_gone(&row.kind, &fields, |named| {
+            Ok::<_, RecordWriteError>(named == id)
+        });
+        if left?.is_some_and(|left| left != fields) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// The words of `_active_or_raise` for an id no table holds: removed for
@@ -1237,7 +1274,8 @@ impl WritableStore {
     /// `Store.forget(memory_ids, session=)`: each of `ids`, active or
     /// removed, all of them or none when one cannot be. NotFoundError for
     /// an id the store holds nothing of; an id whose tombstone an earlier
-    /// build pruned is still on the log, and is forgotten there. None for
+    /// build pruned is still on the log, and is forgotten there, as is one
+    /// forgotten before that a row still quotes. None for
     /// the commit when `ids` is empty: no transaction is begun.
     pub fn forget(
         &mut self,

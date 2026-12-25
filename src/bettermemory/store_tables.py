@@ -51,7 +51,8 @@ def put_verification(
 ) -> None:
     """This host's stamp on a record (``machine_id`` None until the
     per-machine identity of phase 3 fills it). One row per memory and
-    machine; a later stamp replaces the earlier."""
+    machine; a later stamp replaces the earlier. Of a memory that was
+    forgotten nothing is written: its paths say what the memory did."""
     payload: dict[str, Any] = {
         "memory_id": memory_id,
         "machine_id": machine_id,
@@ -70,6 +71,8 @@ def put_verification(
         if targets is not None:
             payload[field] = dict(targets)
     with self._transaction() as tx:
+        if is_gone(tx, memory_id):
+            return
         self._mutate(tx, "verification_put", payload, session=session)
 
 
@@ -183,6 +186,9 @@ def put_import(
         "memory_id": memory_id,
     }
     with self._transaction() as tx:
+        # The path and the hash of what a forgotten memory was read from.
+        if memory_id is not None and is_gone(tx, memory_id):
+            return
         self._mutate(tx, "import_put", payload, session=session)
 
 

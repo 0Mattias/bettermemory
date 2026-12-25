@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use rusqlite::{params_from_iter, Connection, OptionalExtension};
 
+use super::home::truthy;
 use super::writers::{py_failed, RecordWriteError};
 use super::{log_row, LOG_SELECT};
 use crate::json;
@@ -20,7 +21,7 @@ use crate::lexicon::{expand_kebab, fts_phrase, strip_stopwords, tokenize};
 use crate::log::LogRow;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::store::rows::not_telemetry;
-use crate::unicode::{cps, is_word, lower};
+use crate::unicode::{cps, is_word, lower, to_string};
 
 /// `_CUT_AT`: as long as a preview gets. One of this length can end inside
 /// a word.
@@ -30,7 +31,7 @@ const CUT_AT: usize = 32;
 const MARKS: [&str; 3] = ["query\":", "\"claim_phrases\":", "\"scopes\":"];
 
 const GUARD: &str = "standing_guard";
-const RENAME: &str = "rename_scope";
+pub(super) const RENAME: &str = "rename_scope";
 
 /// `_REPLACING_DOORS`.
 const REPLACING_DOORS: [&str; 3] = ["memory_write", "memory_update", "restore"];
@@ -331,4 +332,35 @@ impl<'c> Told<'c> {
             _ => Ok(false),
         }
     }
+}
+
+/// `without_gone_names`: the event of a rename less both names, or None where
+/// it keeps them. They go where it renamed a scope and no memory or tombstone
+/// carries the new one any more: what it renamed was forgotten before the
+/// event was written.
+pub(super) fn without_gone_names(
+    conn: &Connection,
+    payload: &PyValue,
+) -> rusqlite::Result<Option<PyValue>> {
+    let did = ["active_count", "tombstoned_count"].map(|name| payload.get(name));
+    let (PyValue::Dict(items), true) = (payload, did.into_iter().flatten().any(truthy)) else {
+        return Ok(None);
+    };
+    let new = match payload.get("new") {
+        Some(PyValue::Str(new)) => to_string(new),
+        _ => None,
+    };
+    let is_held = conn
+        .prepare_cached(
+            "SELECT 1 FROM memories, json_each(scopes_json) WHERE value = ?1 UNION ALL \
+             SELECT 1 FROM tombstones, json_each(scopes_json) WHERE value = ?1",
+        )?
+        .exists([new])?;
+    if is_held {
+        return Ok(None);
+    }
+    let names = ["old", "new"].map(PyValue::str);
+    let mut items = items.clone();
+    items.retain(|(name, _)| !names.contains(name));
+    Ok(Some(PyValue::Dict(items)))
 }
