@@ -27,8 +27,7 @@ from typing import Any
 import pytest
 
 from bettermemory import standing, store_returned
-from bettermemory.admission import EVERY_RECORD, Admission
-from bettermemory.handlers import uncovered
+from bettermemory.admission import EVERY_RECORD, Admission, covers
 from bettermemory.handlers.restore import restore_with_trust_check
 from bettermemory.identity import Actor
 from bettermemory.in_force import in_force
@@ -435,7 +434,7 @@ async def test_a_fact_shown_where_the_removed_one_was_not_stays_in_force(
 
 
 @pytest.mark.parametrize(
-    ("newer", "older", "covers"),
+    ("newer", "older", "covered"),
     [
         ("part", "part", True),
         ("root", "part", True),
@@ -448,14 +447,14 @@ async def test_a_fact_shown_where_the_removed_one_was_not_stays_in_force(
     ],
 )
 def test_who_is_shown_a_replacement(
-    tmp_path: Path, newer: str, older: str, covers: bool
+    tmp_path: Path, newer: str, older: str, covered: bool
 ) -> None:
     lab = Lab(tmp_path)
     view = Admission.of("search_auto_scope", lab.callers["root"])
     homes = [view.home(lab.records[name]) for name in (newer, older)]
-    assert uncovered._covers(view, *homes) is covers
-    assert not uncovered._covers(view, None, homes[1])
-    assert not uncovered._covers(view, homes[0], None)
+    assert covers(view, *homes) is covered
+    assert not covers(view, None, homes[1])
+    assert not covers(view, homes[0], None)
 
 
 def test_a_memory_that_names_a_project_is_covered_by_that_project_s(
@@ -470,11 +469,11 @@ def test_a_memory_that_names_a_project_is_covered_by_that_project_s(
     )
     assert root is not None and other is not None and plain is not None
     named = dataclasses.replace(plain, named=frozenset({root.project}))
-    assert uncovered._covers(view, root, named)
-    assert uncovered._covers(view, named, root)
-    assert not uncovered._covers(view, other, named)
-    assert not uncovered._covers(view, plain, named)
-    assert uncovered._covers(view, named, plain)
+    assert covers(view, root, named)
+    assert covers(view, named, root)
+    assert not covers(view, other, named)
+    assert not covers(view, plain, named)
+    assert covers(view, named, plain)
 
 
 async def test_a_fact_an_earlier_candidate_put_back_stays_in_force(

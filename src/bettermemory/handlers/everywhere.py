@@ -45,7 +45,7 @@ from ..models import Category, LinkType, Memory
 from ..scope_match import is_common_name
 from ..search_dedup import find_similar_in
 from ..store import RecordHome
-from ..store_returned import link_past, replaced_by
+from ..store_returned import link_past
 from . import _guard
 from ._shared import caller_anchoring
 
@@ -95,6 +95,7 @@ HOME = RecordHome(GLOBAL, None, "everywhere")
 
 EVERY_PROJECT = "every project"
 _EVERY_OTHER = "every other project"
+_HELD_ELSEWHERE = "no project: it was held out of force before, and still is"
 _NO_EXCEPTION = "every project that made no exception to it"
 #: Where a memory written in a folder nothing could be read of holds
 #: (decision B6).
@@ -424,9 +425,10 @@ def _bared(store: Store, memory: Memory) -> list[str]:
 
 @dataclass(frozen=True)
 class Excepted:
-    """What the memory `id` replaced: the `rules` of every project that it
-    replaced in its own (`project`) alone, or, where it holds in every
-    project itself, those `bared` by its going. Read before the change: a
+    """What the memory `id` replaced: the `rules` that it replaced in its own
+    project (`project`) alone (`standing.replaced_here_alone`), or, where it
+    holds in every project itself, those of every project `bared` by its
+    going. Read before the change: a
     forgotten memory leaves nothing that says whose it was."""
 
     id: str
@@ -442,22 +444,17 @@ def excepted(store: Store, memory: Memory, targets: Sequence[str]) -> Excepted:
         return Excepted(memory.id)
     return Excepted(
         memory.id,
-        _home_of(store, memory.id),
+        _standing.home_of(store, memory.id),
         rules=tuple(_standing.replaced_here_alone(store, memory.id, targets)),
         bared=tuple(i for i in _bared(store, memory) if i in targets),
     )
-
-
-def _home_of(store: Store, memory_id: str) -> str | None:
-    rows = store.membership_rows("homes", where={"record_id": memory_id})
-    return str(rows[0]["project"]) if rows else None
 
 
 def _same_slot(store: Store, memory: Memory) -> list[str]:
     """The rules of every project under the key of `memory`, a rule of one,
     which its project opens with in their place (`brief_select`)."""
     key = key_of(memory.scopes)
-    if key is None or _home_of(store, memory.id) in (None, GLOBAL):
+    if key is None or _standing.home_of(store, memory.id) in (None, GLOBAL):
         return []
     ids = store.ids_scoped(KEY_SCOPE + key)
     if memory.id not in _standing.guarded_anywhere(store, [memory.id]):
@@ -477,14 +474,10 @@ def before_removal(store: Store, memory_id: str) -> Excepted:
     if slot:
         found = dataclasses.replace(
             found,
-            project=_home_of(store, memory_id),
+            project=_standing.home_of(store, memory_id),
             rules=tuple(dict.fromkeys([*found.rules, *slot])),
         )
-    if found.rules:
-        for newer in replaced_by(store, memory_id):
-            if _home_of(store, newer) == found.project:
-                above = replacing(store, newer)
-                link_past(store, newer, [i for i in found.rules if i not in above])
+    _standing.stand_past(store, memory_id, found.rules)
     return found
 
 
@@ -493,8 +486,10 @@ def put_back(
 ) -> dict[str, Any]:
     """After the change: put the rules it had made an exception to in force
     again and say so in `response` (`holds_again`). A rule it had replaced in
-    every project is held, but for one that another project still keeps an
-    exception to, which the store takes for replaced."""
+    every project is held while the write review is in force, and so is one
+    held before the exception to it was made. Of a rule that another project
+    kept for itself all along, and that no session of this one is shown,
+    nothing is said."""
     held = _standing.held_ids(deps.store, found.bared)
     bared = [i for i in found.bared if i not in held]
     response = holds_again(deps, response, dict.fromkeys(bared, _NO_EXCEPTION))
@@ -504,13 +499,29 @@ def put_back(
         for rule in _in_force_everywhere(deps.store, found.rules)
         if found.project not in _exceptions(deps.store, rule).values()
     ]
-    if not back or found.project is None:
+    if not found.rules or found.project is None:
         return response
     _, caller = caller_anchoring(deps.store, deps.config)
+    back += _of_a_parent(deps.store, caller, found)
+    if not back:
+        return response
     where = _project(caller, found.project)
     if found.project == GLOBAL:
         where = "the projects its exception named"
     return holds_again(deps, response, dict.fromkeys(back, where))
+
+
+def _of_a_parent(store: Store, caller: Caller, found: Excepted) -> list[str]:
+    """Of the rules `found` had made an exception to, the ones in force again
+    that a project above its own keeps, which its sessions are shown too."""
+    from ..admission import Admission
+    from ..membership import SEARCH_AUTO_SCOPE
+
+    above = set(caller.model.chain_of(found.project)) - {found.project}
+    homes = caller.model.homes(found.rules) if above else {}
+    ids = [i for i, home in homes.items() if home.project in above]
+    view = Admission.of(SEARCH_AUTO_SCOPE, caller)
+    return _standing.standing_ids(store, view, ids) if ids else []
 
 
 def holds_again(
@@ -669,17 +680,19 @@ def _name_exceptions(
     deps: ToolHandlers, caller: Caller, response: dict[str, Any]
 ) -> None:
     """Mark the rules of every project among the ones a project's rule
-    replaced: `in_force` takes one out of force in that project only."""
+    replaced: `in_force` takes one out of force in that project only, and one
+    that was held stays held in the others."""
     rows: list[dict[str, Any]] = response.get("supersedes") or []
     ids = [str(row["id"]) for row in rows]
     if not ids:
         return
     homes = caller.model.homes(ids)
     rules = set(_standing.guarded_anywhere(deps.store, ids))
+    held = _standing.held_ids(deps.store, ids)
     for row in rows:
         home = homes.get(row["id"])
         if home is not None and home.project == GLOBAL and row["id"] in rules:
-            row["holds_in"] = _EVERY_OTHER
+            row["holds_in"] = _HELD_ELSEWHERE if row["id"] in held else _EVERY_OTHER
 
 
 # ---------------------------------------------------------------------------

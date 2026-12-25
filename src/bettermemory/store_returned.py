@@ -1,7 +1,8 @@
 """The records a write brings back into force (ENG-200).
 
 A record is in force under every record when no active record holds a
-``supersedes`` link to it (`in_force`). It comes back into force in one
+``supersedes`` link to it (`in_force`), and out of force where one of
+another project does only in that project (`_replaced_for_all`). It comes back into force in one
 store transaction: the last record superseding it is removed or put
 without the link, or it is itself restored with none superseding it. Each
 of those writes names it (`candidates`), and the commit of the
@@ -132,6 +133,32 @@ def _superseded(conn: sqlite3.Connection, record_id: str) -> bool:
     return row is not None
 
 
+#: The active records that supersede one wherever it is shown, by the homes
+#: the two have (`_replaced_for_all`): the same project's, and one written
+#: outside any project whose scopes name none (`membership_records.GLOBAL`
+#: and ``PROJECT_SCOPE``, which import the store).
+_FOR_ALL_SQL = (
+    "SELECT 1 FROM memory_links l JOIN memories m ON m.id = l.source_id "
+    "LEFT JOIN homes s ON s.record_id = l.source_id "
+    "LEFT JOIN homes t ON t.record_id = l.target_id "
+    "WHERE l.type = ? AND l.target_id = ? AND l.source_id != ? "
+    "AND (s.project IS NULL OR t.project IS NULL "
+    "OR CASE s.project WHEN 'global' "
+    "THEN m.scopes_json NOT LIKE '%\"projects:%' "
+    "ELSE s.project = t.project END) LIMIT 1"
+)
+
+
+def _replaced_for_all(conn: sqlite3.Connection, record_id: str) -> bool:
+    """Whether another active record supersedes `record_id` for every session
+    that is shown it. One of a single project takes a rule of every project
+    out of force there alone, so it neither lets go of the mark that holds
+    the rule in the others nor keeps one from being put. Of a record with no
+    home nothing is known, and it counts as before."""
+    params = (_SUPERSEDES, record_id, record_id)
+    return conn.execute(_FOR_ALL_SQL, params).fetchone() is not None
+
+
 def _marked(conn: sqlite3.Connection, record_id: str) -> bool:
     row = conn.execute(
         "SELECT 1 FROM returned WHERE record_id = ?", (record_id,)
@@ -195,12 +222,15 @@ def settle(
     """The ``returned`` rows a transaction's record writes leave due, read
     as the transaction leaves the store: for each named record with the
     record whose change named it and the session, a mark to put when it
-    is active, no active record supersedes it and it has none, and its
-    mark to delete when it is no longer active or an active record
-    supersedes it again (a later return marks it again), the deletion
+    is active, no active record supersedes it for every session that is
+    shown it (`_replaced_for_all`) and it has none, and its
+    mark to delete when it is no longer active or one does so
+    again (a later return marks it again), the deletion
     saying which (``dropped``: ``removed`` or ``superseded``; a release by
-    a read against the rules says none, `Store.release_returned`). So a mark is only
-    ever on an active record in force. A store whose file lacks the table
+    a read against the rules says none, `Store.release_returned`). A record
+    that was in force and is now superseded in one project is not marked:
+    it came back nowhere. So a mark is only ever on an active record in force
+    somewhere. A store whose file lacks the table
     (one step 2 could not write) gets none."""
     if not pending or not _has_table(conn):
         return [], []
@@ -210,11 +240,11 @@ def settle(
     for record_id, (via, session) in sorted(pending.items()):
         marked = _marked(conn, record_id)
         active = _is_active(conn, record_id)
-        if not active or _superseded(conn, record_id):
+        if not active or _replaced_for_all(conn, record_id):
             if marked:
                 dropped = "superseded" if active else "removed"
                 deletes.append(({"record_id": record_id, "dropped": dropped}, session))
-        elif not marked:
+        elif not marked and (via == record_id or record_id not in _targets(conn, via)):
             puts.append(
                 ({"record_id": record_id, "via": via, "returned": stamp}, session)
             )

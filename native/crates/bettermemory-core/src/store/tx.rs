@@ -279,15 +279,30 @@ fn settle(
             .prepare("SELECT 1 FROM returned WHERE record_id = ?")?
             .exists([id])?;
         let active = is_active(conn, id)?;
-        let superseded = || -> rusqlite::Result<bool> {
+        // `store_returned._replaced_for_all`.
+        let replaced_for_all = || -> rusqlite::Result<bool> {
             conn.prepare(
                 "SELECT 1 FROM memory_links l JOIN memories m ON m.id = l.source_id \
-                 WHERE l.type = ? AND l.target_id = ? AND l.source_id != ? LIMIT 1",
+                 LEFT JOIN homes s ON s.record_id = l.source_id \
+                 LEFT JOIN homes t ON t.record_id = l.target_id \
+                 WHERE l.type = ? AND l.target_id = ? AND l.source_id != ? \
+                 AND (s.project IS NULL OR t.project IS NULL \
+                 OR CASE s.project WHEN 'global' \
+                 THEN m.scopes_json NOT LIKE '%\"projects:%' \
+                 ELSE s.project = t.project END) LIMIT 1",
             )?
             .exists([SUPERSEDES, id.as_str(), id.as_str()])
         };
-        // `not active or _superseded(...)`: the second query only when active.
-        if !active || superseded()? {
+        // `record_id in _targets(conn, via)`, asked of another record.
+        let via_replaces_it = || -> rusqlite::Result<bool> {
+            conn.prepare(
+                "SELECT 1 FROM memory_links \
+                 WHERE source_id = ? AND type = ? AND target_id = ?",
+            )?
+            .exists([via.as_str(), SUPERSEDES, id.as_str()])
+        };
+        // `not active or ...`: the second query only when active.
+        if !active || replaced_for_all()? {
             if marked {
                 let dropped = if active { "superseded" } else { "removed" };
                 deletes.push((
@@ -298,7 +313,7 @@ fn settle(
                     session.clone(),
                 ));
             }
-        } else if !marked {
+        } else if !marked && (via == id || !via_replaces_it()?) {
             let mark = dict(&[
                 ("record_id", PyValue::str(id)),
                 ("via", PyValue::str(via)),

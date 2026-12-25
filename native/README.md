@@ -31973,9 +31973,11 @@ and nested entries, `Store._mutate`, `_flush_returns` and
    (`store_returned.py` 178-212). When anything is named and the
    `returned` table exists it reads the wall clock once (the stamp, 198),
    then for each named record in id order: inactive, or superseded by
-   another active record (`_superseded`, 115), and marked: a deletion
-   `{"record_id", "dropped": "removed"}` (inactive) or `"superseded"`;
-   active, not superseded, not marked: a put `{"returned": {"record_id",
+   another active record for every session that is shown it
+   (`_replaced_for_all`, read from the two records' `homes` rows), and
+   marked: a deletion `{"record_id", "dropped": "removed"}` (inactive) or
+   `"superseded"`; active, not so superseded, not marked, and not
+   superseded by the record that named it: a put `{"returned": {"record_id",
    "via", "returned": stamp}}`; otherwise nothing (already marked, or out
    of force with no mark). No table: nothing, and no clock read. The puts
    are appended (each a `_mutate`, so each reads the log clock), then the

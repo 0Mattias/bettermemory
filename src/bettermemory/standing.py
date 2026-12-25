@@ -75,12 +75,12 @@ from datetime import timezone
 from typing import TYPE_CHECKING, Any
 
 from . import _caches, identity
-from .in_force import EveryProject, HeldEverywhere, InForce, in_force
+from .in_force import EveryProject, HeldEverywhere, InForce, in_force, replacing
 from .membership_records import GLOBAL
 from .models import Category, LinkType, snippet_window
 from .review import RELATED_CAP, RELATED_TEXT_CHARS, STANDING_STATEMENT, current_tau
 from .store import NotFoundError, StandingAnswer, body_sha256
-from .store_returned import replaced_by
+from .store_returned import link_past, replaced_by
 
 if TYPE_CHECKING:
     from .admission import RecordView
@@ -116,6 +116,7 @@ __all__ = [
     "held_line",
     "held_lines",
     "hold_again",
+    "home_of",
     "is_standing",
     "makes_standing",
     "out_of_force",
@@ -127,6 +128,7 @@ __all__ = [
     "replaced_for_all",
     "replaced_here_alone",
     "settling_calls",
+    "stand_past",
     "standing_ids",
     "uncovered_ids",
 ]
@@ -625,38 +627,68 @@ def logged_answer(
     return None
 
 
+def home_of(store: Store, record_id: str) -> str | None:
+    """The project the ``homes`` row of `record_id` names, active or not."""
+    rows = store.membership_rows("homes", where={"record_id": record_id})
+    return str(rows[0]["project"]) if rows else None
+
+
 def replaced_here_alone(
     store: Store, record_id: str, targets: Sequence[str]
 ) -> list[str]:
     """Of `targets`, which `record_id` supersedes, the active ones that hold
-    in every project where it does not: each was out of force in its
-    project alone. `record_id` may be a tombstone, but not forgotten, which
-    takes its home away."""
+    somewhere it does not: the ones of every project, and another project's
+    (a rule of every one taken into a project keeps the exceptions made to
+    it). Each was out of force in the project of `record_id` alone. That one
+    may be a tombstone, but not forgotten, which takes its home away."""
+    from .admission import Admission, covers
+    from .membership import SEARCH_AUTO_SCOPE, Membership
+
+    home = home_of(store, record_id)
+    if home is None:
+        return []
     view = EveryProject(store)
     view.prime(targets)
-    wide = [i for i in dict.fromkeys(targets) if view.admits_id(i)]
-    rows = store.membership_rows("homes", where={"record_id": record_id})
-    if not wide or not rows:
-        return []
-    if rows[0]["project"] == GLOBAL:
+    named: Sequence[str] = ()
+    if home == GLOBAL:
         known = store.standing_rows([record_id])
-        scopes = known[0]["scopes"] if known else store.get_tombstone(record_id).scopes
-        if view.admits_row(scopes, GLOBAL):
+        named = known[0]["scopes"] if known else store.get_tombstone(record_id).scopes
+        if view.admits_row(named, GLOBAL):
             return []
-    return wide
+    # Its homes are read, with merges followed; no machine is asked for.
+    model = Membership(store, "")
+    admission = Admission(SEARCH_AUTO_SCOPE, None, model)
+    here = admission.row_home(named, home)
+    homes = model.homes(targets)
+    return [
+        i
+        for i in dict.fromkeys(targets)
+        if view.admits_id(i) or (i in homes and not covers(admission, here, homes[i]))
+    ]
+
+
+def stand_past(store: Store, record_id: str, rules: Sequence[str]) -> None:
+    """Have each memory that replaced `record_id` in its own project stand in
+    place of `rules` too, which `record_id` replaced there and is about to
+    let go or has (`store_returned.link_past`)."""
+    home = home_of(store, record_id)
+    for newer in replaced_by(store, record_id) if rules and home else ():
+        if home_of(store, newer) == home:
+            above = replacing(store, newer)
+            link_past(store, newer, [i for i in rules if i not in above])
 
 
 def hold_again(store: Store, record_id: str, targets: Sequence[str]) -> list[str]:
     """Put the rules of `targets` (`replaced_here_alone`) that the change to
     `record_id` brought back in force again: each never stopped being the
-    rule everywhere else, so no mark of `record_id`'s holds it. Returns
-    them. Not where another record replaced `record_id` in turn: what came
-    before that one is not what counts there."""
-    if not targets or replaced_by(store, record_id):
-        return []
+    rule elsewhere, so no mark of `record_id`'s holds it. A memory of its
+    project that replaced `record_id` in turn stands in their place there
+    (`stand_past`). Returns them."""
     marks = store.returned_rows(targets)
     back = [i for i in targets if i in marks and marks[i]["via"] == record_id]
-    back = [i for i in back if i in held_ids(store, back)]
+    held = held_ids(store, back)
+    back = [i for i in back if i in held]
+    stand_past(store, record_id, back)
     for target in back:
         store.release_returned(target)
     return back
@@ -664,7 +696,7 @@ def hold_again(store: Store, record_id: str, targets: Sequence[str]) -> list[str
 
 def removed_exceptions(store: Store, removed: Sequence[str]) -> list[str]:
     """`hold_again` for the records `removed`, set aside as tombstones, which
-    keep their links and homes: the rules of every project in force again."""
+    keep their links and homes: the rules in force elsewhere all along."""
     back: list[str] = []
     for record_id in removed:
         try:

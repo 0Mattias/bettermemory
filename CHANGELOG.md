@@ -130,7 +130,10 @@ at the default it had.
   that hold everywhere, also where your project made an exception to one,
   and takes their place on your words. An exception stays when the rule
   is changed or replaced, and when you drop it the rule holds in that
-  project again and the reply says so. A `key:` scope with `everywhere`
+  project again and the reply says so. A rule you forgot stays out of
+  force everywhere when one project writes its own in its place, or when
+  it is restored beside such an exception, and one you keep in one project
+  is not lost when another drops its old exception to it. A `key:` scope with `everywhere`
   takes a slot of its own and leaves the project's. `memory_show` and
   the commands say "every project" of such a memory. The served
   descriptions paid for the new words within their ceiling: what a

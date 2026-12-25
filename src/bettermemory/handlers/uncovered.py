@@ -8,7 +8,7 @@ written outside any project, can be replaced by a memory only another
 project's sessions see: it was in force everywhere else all along, and
 removing that memory must not hide it there. A forgotten memory leaves
 nothing that says who saw it, so `before_removal` decides while both are
-still there (`_covers`), and `after_removal` drops the mark of a fact the
+still there (`covers`), and `after_removal` drops the mark of a fact the
 removed memory did not cover and names every one in the reply.
 
 A held fact is put back by its own restore, by an update that
@@ -26,15 +26,14 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from .. import standing as _standing
-from ..admission import Admission
-from ..membership import GLOBAL, SEARCH_AUTO_SCOPE
+from ..admission import Admission, covers
+from ..membership import SEARCH_AUTO_SCOPE
 from ..models import LinkType, Memory, MemoryLink
 from ..store_returned import link_past, replaced_by
 from ._shared import caller_anchoring
 
 if TYPE_CHECKING:
     from .._handlers import ToolHandlers
-    from ..membership import Home
 
 __all__ = [
     "Removal",
@@ -68,29 +67,6 @@ _ELSEWHERE = (
 _STILL_OUT = "The change is saved, but the memory that replaced this one was removed. "
 
 _BACK = "This memory is in force again: a session brief can deliver it."
-
-
-def _covers(admission: Admission, newer: Home | None, older: Home | None) -> bool:
-    """Whether every session that is shown a memory of the home `older` on
-    its own is shown one of `newer` too, by the rule every surface admits
-    records with (`membership_records.relation`): a project's memory is
-    shown in it and below it, one written outside any project in the
-    projects its scopes name, and to a search anywhere. False when either
-    home is not known."""
-    if newer is None or older is None:
-        return False
-    places = older.named if older.project == GLOBAL else {older.project}
-    if not places:
-        return newer.project == GLOBAL
-    for place in places:
-        at = admission.project_home(place)
-        chain = {at.project, *at.chain}
-        if newer.project == GLOBAL:
-            if newer.named.isdisjoint(chain):
-                return False
-        elif newer.project not in chain or newer.tenant != at.tenant:
-            return False
-    return True
 
 
 @dataclass(frozen=True)
@@ -135,7 +111,7 @@ def before_removal(deps: ToolHandlers, record_id: str) -> Removal:
 
     def covered(by: str) -> list[str]:
         newer = admission.home(by)
-        return [i for i in targets if _covers(admission, newer, admission.home(i))]
+        return [i for i in targets if covers(admission, newer, admission.home(i))]
 
     replaced = covered(record_id)
     for head in heads:

@@ -239,7 +239,8 @@ def _with_brought_back(
     one holds again or in force where the removed one did not cover them
     (`uncovered.after_removal`)."""
     out = _everywhere.put_back(deps, excepted, reply)
-    back = _standing.brought_back(deps.store, [removal.id])
+    # A rule held before the removed memory replaced it has an older mark.
+    back = [*_standing.brought_back(deps.store, [removal.id]), *excepted.rules]
     out = _standing_review.with_held(out, _standing_review.held_reply(deps, back))
     return _uncovered.after_removal(deps, removal, out)
 

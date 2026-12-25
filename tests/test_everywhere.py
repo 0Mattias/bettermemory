@@ -24,13 +24,16 @@ from bettermemory.models import Memory
 from bettermemory.origin import Origin
 from bettermemory.identity import Actor
 from bettermemory.outside_input import OUTSIDE
+from bettermemory.project_file import PROJECT_FILE_NAME
 from bettermemory.recall import RecallState, prompt_recall, session_brief
+from bettermemory.recall_admission import held_line
 from bettermemory.rollback import apply_rollback, plan_rollback
 from bettermemory.store import StandingAnswer
 
 from ._mcp import call_tool
 from ._review_rows import FACTS, Harness, fix_origin_and_identity, set_tau
-from .test_membership_security import checkout
+from .test_cli_smoke import _run_main
+from .test_membership_security import checkout, project_file
 
 ASK = "Never commit without asking the user first."
 IN_ANY = "Never commit without asking, in any repo."
@@ -1105,17 +1108,172 @@ async def test_a_rule_replaced_everywhere_is_still_held_when_that_goes(
     assert h.shown("shop") == {}
 
 
-async def test_a_rule_with_an_exception_left_comes_back_and_is_named(h: Desk) -> None:
-    """The shop's exception still replaces it there, so it cannot be held:
-    the reply says that it holds again, and the exception is held."""
+async def test_a_rule_with_an_exception_left_is_held_as_well(h: Desk) -> None:
+    """The shop's exception replaces it there alone, so the user's word that
+    the newest is to go does not make it the rule of the others again."""
     wide, own = await excepted(h)
-    newer = await h.rule(CANADIAN, everywhere=True, review=WORDS)
     h.stand("demo")
-    done = await call_tool(h.server, "memory_remove", {"id": newer["id"], "said": SAID})
-    (row,) = done["holds_again"]
-    assert row["id"] == wide and "made no exception" in row["holds_in"]
-    assert [row["id"] for row in done["held"]] == [own]
-    assert h.shown("demo") == {EVERYWHERE_LABEL: [BRITISH]} and h.shown("shop") == {}
+    newer = await h.rule(CANADIAN, everywhere=True, review=WORDS)
+    done = await forget(h, newer["id"])
+    assert "holds_again" not in done
+    assert [row["id"] for row in done["held"]] == [wide]
+    assert h.shown("demo") == h.shown("plain") == {}
+    assert h.shown("shop") == {RULES_LABEL: [AMERICAN]}
+
+
+async def forget(h: Desk, memory_id: str) -> dict[str, Any]:
+    args = {"id": memory_id, "said": SAID}
+    done: dict[str, Any] = await call_tool(h.server, "memory_remove", args)
+    assert done["removed"] == memory_id, done
+    return done
+
+
+async def forgotten(h: Desk) -> str:
+    """British everywhere, replaced by Canadian, which the user forgot."""
+    wide = await h.rule(BRITISH, everywhere=True)
+    newer = await h.rule(CANADIAN, everywhere=True, review=WORDS)
+    assert [row["id"] for row in (await forget(h, newer["id"]))["held"]] == [wide["id"]]
+    return str(wide["id"])
+
+
+async def test_a_held_rule_stays_held_when_one_project_replaces_it(h: Desk) -> None:
+    wide = await forgotten(h)
+    h.stand("shop")
+    own = await h.rule(AMERICAN, review=WORDS)
+    (row,) = own["supersedes"]
+    assert row["id"] == wide and "still is" in row["holds_in"]
+    assert "stays in force" not in own.get("hint", "")
+    assert h.shown("demo") == h.shown("plain") == {}
+    assert h.shown("shop") == {RULES_LABEL: [AMERICAN]}
+    assert held_there(h, "shop") == "" and wide in held_there(h, "demo")
+    # The shop's own goes, and it is held there too, as the reply says.
+    gone = await forget(h, own["id"])
+    assert [row["id"] for row in gone["held"]] == [wide] and "holds_again" not in gone
+    assert h.shown("demo") == h.shown("shop") == {}
+    # The user says that it holds.
+    done = await h.update(wide, standing=0.9, said=SAID)
+    assert done["status"] == "committed"
+    opens(h, others=BRITISH)
+
+
+async def test_the_users_word_puts_it_back_beside_the_exception(h: Desk) -> None:
+    wide = await forgotten(h)
+    h.stand("shop")
+    await h.rule(AMERICAN, review=WORDS)
+    h.stand("demo")
+    assert (await h.update(wide, standing=0.9, said=SAID))["status"] == "committed"
+    opens(h, shop=AMERICAN, others=BRITISH)
+
+
+async def test_a_new_rule_everywhere_lets_go_of_the_mark(h: Desk) -> None:
+    wide = await forgotten(h)
+    h.stand("shop")
+    await h.rule(AMERICAN, review=WORDS)
+    await h.rule(CANADIAN, everywhere=True, supersedes=[wide], review=WORDS)
+    assert h.store.returned_rows() == {}
+    opens(h, others=CANADIAN)
+
+
+def held_there(h: Desk, place: str) -> str:
+    return held_line(h.store, h.caller(place).resolution)
+
+
+@pytest.mark.parametrize("how", ["forget", "set aside", "unlink", "undo"])
+async def test_a_rule_taken_into_a_project_outlives_an_old_exception(
+    h: Desk, how: str
+) -> None:
+    """No session of the demo was ever shown the shop's exception, so its
+    going takes nothing from the demo, and the shop hears nothing of it."""
+    wide, own = await excepted(h)
+    h.stand("demo")
+    await h.update(wide, everywhere=False, said="only in the demo")
+    h.stand("shop")
+    if how == "undo":
+        h.store.tombstone(own, reason="undone")
+        assert standing.removed_exceptions(h.store, [own]) == [wide]
+        assert standing.held_by_removal(h.store, [own]) == []
+    else:
+        if how == "unlink":
+            done = await h.update(own, links=[], said=SAID)
+        elif how == "forget":
+            done = await forget(h, own)
+        else:
+            args = {"restorable": True, "reason": "dropped", "said": SAID}
+            done = await call_tool(h.server, "memory_remove", {"id": own, **args})
+        assert not done.keys() & {"held", "holds_again", "uncovered"}
+    assert h.shown("demo") == {RULES_LABEL: [BRITISH]} and h.shown("plain") == {}
+    kept = {RULES_LABEL: [AMERICAN]} if how == "unlink" else {}
+    assert h.shown("shop") == kept
+    if how == "set aside":
+        h.store.restore(own)
+        assert h.shown("demo") == {RULES_LABEL: [BRITISH]}
+
+
+async def test_a_rule_of_the_project_above_holds_again_in_its_part(
+    h: Desk, tmp_path: Path
+) -> None:
+    """The root's other sessions never saw what its part kept for itself."""
+    files = {f"part/{PROJECT_FILE_NAME}": project_file("part")}
+    root = checkout(tmp_path / "root", files=files)
+    h.places |= {"root": root, "part": root / "part"}
+    h.stand("root")
+    above = await h.rule(BRITISH)
+    h.stand("part")
+    own = await h.rule(AMERICAN, review=WORDS)
+    assert h.shown("part")[RULES_LABEL] == [AMERICAN]
+    gone = await forget(h, own["id"])
+    (row,) = gone["holds_again"]
+    assert (row["id"], row["holds_in"]) == (above["id"], 'this project ("part")')
+    assert row["text"] == BRITISH and "held" not in gone
+    assert h.shown("root") == h.shown("part") == {RULES_LABEL: [BRITISH]}
+
+
+async def test_nor_does_the_middle_of_that_projects_chain(h: Desk) -> None:
+    wide, own = await excepted(h)
+    newest = await h.rule(CANADIAN, review=WORDS)
+    h.stand("demo")
+    await h.update(wide, everywhere=False, said="only in the demo")
+    h.store.tombstone(own, reason="undone")
+    standing.removed_exceptions(h.store, [own])
+    assert h.shown("demo") == {RULES_LABEL: [BRITISH]}
+    assert h.shown("shop") == {RULES_LABEL: [CANADIAN]}
+    await h.update(wide, everywhere=True, said=SAID)
+    opens(h, shop=CANADIAN, others=BRITISH)
+    assert wide in links(h, newest["id"])
+
+
+async def test_a_rule_narrowed_and_widened_again_keeps_its_exception(h: Desk) -> None:
+    wide, own = await excepted(h)
+    h.stand("demo")
+    await h.update(wide, everywhere=False, said="only in the demo")
+    await h.update(wide, everywhere=True, said=SAID)
+    opens(h, shop=AMERICAN, others=BRITISH)
+    h.stand("shop")
+    gone = await forget(h, own)
+    assert [row["id"] for row in gone["holds_again"]] == [wide]
+    opens(h, others=BRITISH)
+
+
+@pytest.mark.parametrize("door", ["tool", "command"])
+async def test_a_restored_rule_with_an_exception_left_is_held(
+    h: Desk, door: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    wide, own = await excepted(h)
+    h.stand("demo")
+    args = {"restorable": True, "reason": "dropped", "said": SAID}
+    await call_tool(h.server, "memory_remove", {"id": wide, **args})
+    await h.rule(CANADIAN, everywhere=True)
+    if door == "tool":
+        args = {"action": "restore", "id": wide}
+        done = await call_tool(h.server, "memory_admin", args)
+        assert [row["id"] for row in done["held"]] == [wide]
+    else:
+        command = ["tombstones", "restore", wide]
+        _run_main(command, monkeypatch=h.monkeypatch, storage=h.root)
+        out = capsys.readouterr().out
+        assert "held out of force" in out and wide in out
+    assert h.shown("demo") == h.shown("plain") == {EVERYWHERE_LABEL: [CANADIAN]}
+    assert BRITISH not in str(h.shown("shop"))
 
 
 # ---- a widening, and a narrowing ----------------------------------------------------

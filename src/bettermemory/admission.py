@@ -54,6 +54,7 @@ __all__ = [
     "EveryRecord",
     "RecordView",
     "admitted_nothing",
+    "covers",
     "recorded_caller",
 ]
 
@@ -326,6 +327,14 @@ class Admission:
             self._named[key] = named
         return named
 
+    def row_home(self, scopes: Sequence[str], recorded: str) -> Home:
+        """The home of a record with `scopes` whose ``homes`` row names
+        `recorded`, active or not, as `Membership.homes` reads an active one."""
+        home = self.project_home(recorded)
+        if recorded != GLOBAL:
+            return home
+        return dataclasses.replace(home, named=self._names(scopes))
+
     def names_another(self, record_id: str, scopes: Sequence[str]) -> bool:
         """Whether a ``projects:<name>`` scope of the record names a project
         that is not the one it belongs to."""
@@ -411,3 +420,26 @@ class Admission:
     def admits_global(self) -> bool:
         """Whether records written outside any project are admitted."""
         return self.admits_project(GLOBAL)
+
+
+def covers(admission: Admission, newer: Home | None, older: Home | None) -> bool:
+    """Whether every session that is shown a memory of the home `older` on
+    its own is shown one of `newer` too, by the rule every surface admits
+    records with (`membership_records.relation`): a project's memory is
+    shown in it and below it, one written outside any project in the
+    projects its scopes name, and to a search anywhere. False when either
+    home is not known."""
+    if newer is None or older is None:
+        return False
+    places = older.named if older.project == GLOBAL else {older.project}
+    if not places:
+        return newer.project == GLOBAL
+    for place in places:
+        at = admission.project_home(place)
+        chain = {at.project, *at.chain}
+        if newer.project == GLOBAL:
+            if newer.named.isdisjoint(chain):
+                return False
+        elif newer.project not in chain or newer.tenant != at.tenant:
+            return False
+    return True

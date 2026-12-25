@@ -307,9 +307,10 @@ def held_line(store: Store, caller: Resolution | None) -> str:
     if not held:
         return ""
     admission = admission_for(SEARCH_AUTO_SCOPE, store, caller)
-    admission.prime(sorted(held))
-    rows = store.standing_rows(sorted(held))
-    return _standing.held_line([r["id"] for r in rows if admission.admits_id(r["id"])])
+    # One that the caller's project keeps another rule for is settled there.
+    return _standing.held_line(
+        _standing.standing_ids(store, admission, sorted(held), held=True)
+    )
 
 
 def _open_store(cfg: Config) -> Store | None:
