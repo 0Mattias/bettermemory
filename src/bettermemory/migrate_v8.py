@@ -125,7 +125,7 @@ from .store import (
     event_import_payload,
     store_path as store_file_path,
 )
-from .store_forget import leftover_ids
+from .store_forget import erased_places, leftover_ids
 from .store_unfinished import half_made, imported_directories
 from .time_utils import isoformat_utc
 from .v8 import (
@@ -882,6 +882,10 @@ class _Present:
     forgotten: frozenset[str] = frozenset()
     #: The ones among them whose words the log no longer holds.
     erased: frozenset[str] = frozenset()
+    #: Where the rows stand that a forget took words out of, by ts, session
+    #: and kind (`store_forget.erased_places`). Some name no memory: the start
+    #: of the prompt that stated one.
+    replaced: frozenset[tuple[str, str | None, str]] = frozenset()
 
     @classmethod
     def read(cls, store: Store | None) -> _Present:
@@ -903,6 +907,7 @@ class _Present:
             events=store.imported_event_keys(IMPORTED_FROM_V8),
             forgotten=forgotten,
             erased=erased,
+            replaced=frozenset(erased_places(conn)),
         )
 
     def names_erased(self, payload: str) -> bool:
@@ -929,6 +934,7 @@ def _scan_new_events(
     new_events: list[dict[str, Any]] = []
     untimed: list[tuple[tuple[str | None, str, str], dict[str, Any]]] = []
     timed: set[tuple[str, str | None, str, str]] = set()
+    cleared: set[tuple[str, str | None, str]] = set()
     found = present_events = malformed = 0
     for event in iter_all_events(inv.root, unread):
         found += 1
@@ -948,16 +954,22 @@ def _scan_new_events(
         if key in present.events:
             timed.add(key)
             present_events += 1
+        elif key[:3] in present.replaced:
+            cleared.add(key[:3])
+            present_events += 1
         elif present.names_erased(said[2]):
             present_events += 1
         else:
             new_events.append(event)
     if untimed:
         held = {key[1:] for key in present.events - timed}
+        # What a forget cleared cannot be told from another line of its
+        # session and kind: neither comes in, so no forgotten word does.
+        gone = {place[1:] for place in present.replaced - cleared}
         new = [
             e
             for said, e in untimed
-            if not (said in held or present.names_erased(said[2]))
+            if not (said in held or said[:2] in gone or present.names_erased(said[2]))
         ]
         present_events += len(untimed) - len(new)
         new_events = [*new, *new_events]

@@ -50,7 +50,14 @@ from typing import TYPE_CHECKING, Any
 
 from .erasure import erased_payload, without_links
 from .erasure_told import Told
-from .log import ERASED, LogRow, forgotten_ids, is_forgotten, payload_sha256
+from .log import (
+    ERASED,
+    LogRow,
+    erased_rows,
+    forgotten_ids,
+    is_forgotten,
+    payload_sha256,
+)
 from .models import is_valid_ulid
 from .store_rows import _unknown_record_fields, body_sha256
 from .store_schema import NotFoundError, PairedStoreError
@@ -479,6 +486,26 @@ def leftover_ids(conn: sqlite3.Connection) -> list[str]:
     return [i for i in named if i not in held]
 
 
+def erased_places(conn: sqlite3.Connection) -> set[tuple[str, str | None, str]]:
+    """``(ts, session, kind)`` of every row a forget replaced. What an import
+    run again compares with, since the payload no longer says what the
+    event it was read from says."""
+    out: set[tuple[str, str | None, str]] = set()
+    for row in erased_rows(conn):
+        try:
+            seqs = [int(entry[0]) for entry in json.loads(row.payload)["rows"]]
+        except (ValueError, KeyError, TypeError, IndexError, RecursionError):
+            continue
+        for seq in seqs:
+            found = conn.execute(
+                "SELECT ts, session, kind FROM log WHERE seq = ?", (seq,)
+            ).fetchone()
+            if found is not None:
+                ts, where, kind = found
+                out.add((str(ts), None if where is None else str(where), str(kind)))
+    return out
+
+
 def forget_pruned(self: Store, *, session: str | None = None) -> list[str]:
     """Forget what `leftover_ids` finds, a batch to a transaction, and
     return the ids."""
@@ -647,6 +674,7 @@ __all__ = [
     "Forgotten",
     "clear_left_residue",
     "clear_residue",
+    "erased_places",
     "forget",
     "forget_pruned",
     "has_residue",

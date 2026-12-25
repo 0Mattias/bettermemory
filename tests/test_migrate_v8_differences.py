@@ -702,6 +702,36 @@ def test_a_forgotten_memory_is_never_brought_back_or_named(v8: Path) -> None:
     assert PLAIN["id"] not in _ids(v8)["memories"]
 
 
+def test_the_start_of_a_prompt_a_forget_cleared_stays_out(v8: Path) -> None:
+    """The prompt that stated the memory: its event names no memory, and its
+    row here lost the text with the memory."""
+    store_file = v8 / STORE_FILENAME
+    migrate(v8, store_file)
+    prompt = " ".join(_body(v8, PLAIN["id"]).split()[:3])
+    store_file.unlink()
+    rows = [
+        {"ts": "2026-12-01T00:00:00Z", "kind": "turn_audited", "probe_query": prompt},
+        {"ts": "2026-12-02T00:00:00Z", "kind": "turn_audited", "probe_query": "hello"},
+    ]
+    with (v8 / ".events.jsonl").open("a", encoding="utf-8") as handle:
+        handle.writelines(json.dumps(row) + "\n" for row in rows)
+    before = migrate(v8, store_file)
+
+    def previews() -> list[str | None]:
+        with Store.open(store_file) as store:
+            rows = [e for e in store.iter_events() if e["kind"] == "turn_audited"]
+            return [row["probe_query"].get("preview") for row in rows][-2:]
+
+    assert previews() == [prompt[:32], "hello"]
+    with Store.open(store_file) as store:
+        store.forget([PLAIN["id"]])
+    assert previews() == [None, "hello"]
+    report = _dry_and_real(v8)
+    assert report.events["imported"] == 0
+    assert report.events["present"] == before.events["imported"]
+    assert previews() == [None, "hello"]
+
+
 def test_a_memory_an_earlier_candidate_pruned_is_not_brought_back(v8: Path) -> None:
     """Before pruning erased anything it left the record on the log and in no
     table, so nothing but the log says the store ever held it."""
