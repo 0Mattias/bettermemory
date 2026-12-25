@@ -379,8 +379,15 @@ def write_mirror(store: Store, target: Path | str) -> MirrorReport:
             report.cut.append(record)
         return 1
 
+    names: set[str] = set()
     for row in store.iter_memory_rows():
         name = row.filename or memory_filename(row.memory)
+        if name.casefold() in names:
+            # Two 8.x directories can hold one name for two memories, from
+            # before the name held the id. Case tells no files apart on macOS
+            # and Windows.
+            name = memory_filename(row.memory)
+        names.add(name.casefold())
         render = partial(render_memory, row.memory)
         report.active += plan(target / name, row.memory.id, render)
     for dead in store.iter_tombstone_rows():

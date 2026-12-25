@@ -497,3 +497,18 @@ def test_a_text_too_long_for_the_format_stops_no_mirror(
     assert f"cut to 800 characters, too long for the format whole: {linked.id}" in text
     assert f"1 not in the mirror, too large for the format: {big.id}." in text
     assert write_mirror(store, target).unchanged == 2
+
+
+@pytest.mark.parametrize("other", ["2024-11-02-use-pnpm.md", "2024-11-02-Use-PNPM.md"])
+def test_two_memories_with_one_old_file_name_are_both_mirrored(
+    store: Store, tmp_path: Path, other: str
+) -> None:
+    """Two 8.x directories imported into one store, each with a file from
+    before its name held the id."""
+    shop, blog = _memory("Use pnpm in the shop."), _memory("Use pnpm 9 in the blog.")
+    store.put_memory(shop, filename="2024-11-02-use-pnpm.md")
+    store.put_memory(blog, filename=other)
+    target = tmp_path / "mirror"
+    assert write_mirror(store, target).active == 2
+    assert _md_files(target) == {"2024-11-02-use-pnpm.md", memory_filename(blog)}
+    assert write_mirror(store, target).unchanged == 2
