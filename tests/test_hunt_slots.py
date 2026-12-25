@@ -384,3 +384,31 @@ async def test_a_slots_new_value_is_not_disputed_for_its_old_one(h: Harness) -> 
     settled = await h.write(_db(5433), scopes=["key:staging-db"])
     assert settled["status"] == "committed" and "conflicts_filed" not in settled
     assert h.store.pending_conflict_pairs() == []
+
+
+# ---- a repeat of another kind ----------------------------------------------
+
+
+async def test_a_confirmed_hunch_is_told_how_to_become_a_fact(h: Harness) -> None:
+    guess = await h.write(
+        "The flaky login test may be caused by the clock mock.", category="hunch"
+    )
+    res = await h.write("The flaky login test is caused by the clock mock.")
+    assert res["status"] == "duplicate"
+    call = f'memory_update(id="{guess["id"]}", content=<this body>, category="fact")'
+    assert "hunch" in res["hint"] and call in res["hint"]
+    await call_tool(h.server, "memory_update", {"id": guess["id"], "category": "fact"})
+    again = await h.write("The flaky login test is caused by the clock mock.")
+    assert again["status"] == "duplicate" and "hunch" not in again["hint"]
+
+
+async def test_a_rule_stored_as_a_fact_is_told_how_to_become_one(h: Harness) -> None:
+    text = "Deploys go out from the tools folder."
+    fact = await h.write(text)
+    res = await h.write(text, review={"standing": 1.0})
+    call = f'memory_update(id="{fact["id"]}", standing=1)'
+    assert res["status"] == "duplicate" and call in res["hint"]
+    await call_tool(h.server, "memory_update", {"id": fact["id"], "standing": 1})
+    assert standing.guarded_ids(h.store, [fact["id"]]) == [fact["id"]]
+    again = await h.write(text, review={"standing": 1.0})
+    assert again["status"] == "duplicate" and call not in again["hint"]

@@ -756,6 +756,7 @@ def _decide_write(
         capture=captured.batch if captured is not None else None,
         holder_id=holder.id if holder is not None else None,
         alike=alike,
+        standing=_standing_score(review),
         matches=Matches(deps.store, lambda: _payload_caller(deps, payload)),
     )
     decision = apply_write_gates(deps, gc)
@@ -804,6 +805,14 @@ def _decide_write(
     if captured is not None:
         _capture_refusal_hint(response)
     return response
+
+
+def _standing_score(review: Any) -> float | None:
+    """The standing score `review` carries, before it is checked."""
+    score = review.get("standing") if isinstance(review, dict) else None
+    if isinstance(score, bool) or not isinstance(score, (int, float)):
+        return None
+    return float(score) if 0.0 <= score <= 1.0 else None
 
 
 def _capture_refusal_hint(response: dict[str, Any]) -> None:

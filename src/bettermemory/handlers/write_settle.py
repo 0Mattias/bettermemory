@@ -933,12 +933,14 @@ class Alike:
     (`foreign_ids`), the write itself or another memory replaced them, the
     cue code replaces them with it, or they are held out of force; `disputed`, the ones that state another value
     or deny it; and `rules`, the rules in force among those; `takes_key`, the
-    ones that a ``key:`` scope would make the slot's holder."""
+    ones that a ``key:`` scope would make the slot's holder; `hunches`, the
+    ones that are a guess and not yet a claim."""
 
     apart: AbstractSet[str] = frozenset()
     disputed: AbstractSet[str] = frozenset()
     rules: AbstractSet[str] = frozenset()
     takes_key: AbstractSet[str] = frozenset()
+    hunches: AbstractSet[str] = frozenset()
 
 
 def read_alike(
@@ -998,6 +1000,7 @@ def read_alike(
         disputed=frozenset(disputed),
         rules=frozenset(rules),
         takes_key=frozenset(takes_key),
+        hunches=frozenset(m.id for m in memories if m.category == Category.HUNCH),
     )
 
 
