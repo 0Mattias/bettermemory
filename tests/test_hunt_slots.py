@@ -364,3 +364,23 @@ async def test_a_slot_with_more_values_than_links_can_name_takes_the_next(
     for n in range(4):
         again = await h.write(f"{PHASE_TWO} Day {n}.", scopes=["key:rollout"])
         assert again["status"] == "committed"
+
+
+# ---- disagreements of a slot ------------------------------------------------
+
+
+def _db(port: int) -> str:
+    return f"The staging database listens on port {port}."
+
+
+async def test_a_slots_new_value_is_not_disputed_for_its_old_one(h: Harness) -> None:
+    await h.write(_db(5433))
+    filed = await h.write(_db(5434), scopes=["key:staging-db"])
+    assert len(filed["conflicts_filed"]) == 1
+    again = await h.write(_db(5435), scopes=["key:staging-db"])
+    assert len(again["conflicts_filed"]) == 1
+    (pair,) = ConflictQueue(h.store).pending()
+    assert "5435" in pair.summary_a + pair.summary_b
+    settled = await h.write(_db(5433), scopes=["key:staging-db"])
+    assert settled["status"] == "committed" and "conflicts_filed" not in settled
+    assert h.store.pending_conflict_pairs() == []

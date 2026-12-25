@@ -1633,6 +1633,8 @@ def _persist(
                 standing=standing_answer,
                 said_anew=changed,
             )
+            if changed:
+                ConflictQueue(deps.store).drop_pending(holder.id)
             # The slot's value is this write's, read against the rules in
             # `_settled_write`: whatever held the old one out of force
             # (`standing.out_of_force`) says nothing of it.

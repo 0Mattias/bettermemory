@@ -765,6 +765,14 @@ class ConflictQueue:
             self.store.put_conflict(cand.to_dict(), session=session)
             return cand.status
 
+    def drop_pending(self, record_id: str, *, session: str | None = None) -> None:
+        """Take every pair of `record_id` that waits for a verdict off the
+        queue, for a write that gives the record other words: what they
+        disagreed on is gone, and one that still disagrees is filed anew."""
+        for a_id, b_id, pair_id in self.store.pending_conflict_pairs():
+            if record_id in (a_id, b_id):
+                self.store.delete_conflict(pair_id, session=session)
+
     def upsert_scan(
         self,
         fresh: list[ConflictCandidate],
