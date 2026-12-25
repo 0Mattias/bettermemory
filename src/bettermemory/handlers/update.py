@@ -518,12 +518,14 @@ def _decide_update(
             rule_linked=settled_links != list(new_links),
         )
         label(updated)
+        # Named in the reply first: what it leaves filed is closed after it.
+        agreed = _settled_disputes.settled_by(deps, existing, updated)
         _settle_disputes(deps, existing, updated)
         unchecked = _words_written(deps, held, check, by=id)
     response = deps.responses.committed(updated)
     response.update(extras)
     response.update(unchecked)
-    response = _settled_disputes.with_settled(deps, existing, updated, response)
+    response = _settled_disputes.named_in(response, agreed)
     replaced = _dropped_supersedes(updated, existing)
     if replaced:
         _, caller = caller_anchoring(deps.store, deps.config)

@@ -37,7 +37,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("bettermemory.write")
 
-__all__ = ["with_settled"]
+__all__ = ["named_in", "settled_by"]
 
 _NOTE = "an edit of one of the two ended the disagreement"
 _HINT = (
@@ -58,14 +58,12 @@ def _disputing(deps: ToolHandlers, record_id: str) -> list[str]:
     return list(dict.fromkeys([*filed, *linked]))
 
 
-def with_settled(
-    deps: ToolHandlers, existing: Memory, updated: Memory, response: dict[str, Any]
-) -> dict[str, Any]:
-    """`response` of a committed update, with the memories its new text no
-    longer disagrees with under ``agrees_with``. Best-effort: the edit is
-    committed already."""
+def settled_by(deps: ToolHandlers, existing: Memory, updated: Memory) -> list[str]:
+    """Settles what the committed edit from `existing` to `updated` ends, and
+    returns the memories its new text no longer disagrees with, the ones this
+    session may be shown. Best-effort: the edit is committed already."""
     if updated.body == existing.body:
-        return response
+        return []
     settled: list[str] = []
     try:
         for other in deps.store.get_many(_disputing(deps, updated.id)):
@@ -89,10 +87,13 @@ def with_settled(
             exc,
         )
     if not settled:
-        return response
-    # Only the ones this session may be shown are named.
+        return []
     _, caller = caller_anchoring(deps.store, deps.config)
-    settled = Admission.of(SEARCH_AUTO_SCOPE, caller).admitted_ids(settled)
+    return list(Admission.of(SEARCH_AUTO_SCOPE, caller).admitted_ids(settled))
+
+
+def named_in(response: dict[str, Any], settled: list[str]) -> dict[str, Any]:
+    """`response` with the memories of `settled_by` under ``agrees_with``."""
     if not settled:
         return response
     given = response.get("hint")
