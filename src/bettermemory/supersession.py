@@ -1117,6 +1117,7 @@ def _rule(body: str, ordered: Iterable[tuple[float, _Old]]) -> SupersessionRepor
         stored = record.body()
         if stored is None:
             continue
+        text: str = stored  # What `_match` reads, told to be no None.
         old = _claim(stored, record.raw, anchored=False)
         pair = _stated(new, old) or _dated(new, old, changes=bool(cues))
         if pair is None:
@@ -1143,7 +1144,7 @@ def _rule(body: str, ordered: Iterable[tuple[float, _Old]]) -> SupersessionRepor
                 new_value=pair.new,
                 old_value=pair.old,
                 similarity=round(similarity, 4),
-                summary=snippet_for(stored, max_chars=100),
+                summary=snippet_for(text, max_chars=100),
             )
 
         if cues or stated:
