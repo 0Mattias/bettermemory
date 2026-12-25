@@ -306,7 +306,8 @@ What the report can say beyond its counts:
   this one, it is the same repository". The report names the project,
   and so does `bettermemory project list`, as the one last seen at the
   old folder. `bettermemory doctor` goes on naming what is left. Merge as many as were that one repository. If it is gone
-  for good, there is nothing to do. A linked worktree whose repository
+  for good, `bettermemory memory move ID --project global` keeps a
+  memory you still need. A linked worktree whose repository
   was renamed is named as well: `git worktree repair` in the repository
   mends the worktree, and its memories want the merge all the same.
 - **`recheck`**: memories 8.x verified against files in a repository with

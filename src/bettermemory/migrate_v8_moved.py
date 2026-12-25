@@ -331,8 +331,9 @@ def way_back(items: Sequence[Unfollowed]) -> str:
     return (
         "if the repository, or the one this was a worktree of, is still "
         f"somewhere, merge {which} into its own, with `bettermemory project "
-        "merge` and that project's id, run there; if it is gone for good, there "
-        "is nothing to do"
+        "merge` and that project's id, run there; if it is gone for good, "
+        "`bettermemory memory move ID --project global` keeps a memory you still "
+        "need"
     )
 
 

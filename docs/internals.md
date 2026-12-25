@@ -2142,7 +2142,13 @@ only: a capture with the token write off.
   two projects the migration minted. Otherwise a cwd inside a recorded
   root, or a view of this machine's checkouts, is that root's checkout
   (`cwd_in_root`, D4), unless the ladder places it in a part or a
-  sub-project of the root's project (next bullet). A cwd in a live
+  sub-project of the root's project (next bullet). Only a root that still
+  says whose the folders below it are counts (`_Run._root_holds`): one
+  live now or that cannot be read, or one whose folder is gone while its
+  project has a live checkout elsewhere. A folder that stands and is no
+  repository any more doesn't: a `git init` undone in the home folder
+  would take every memory written outside a repository to a project no
+  session opens. A cwd in a live
   repository or folder project takes its resolution (`cwd:<rule>`); else
   `global:outside_repository`.
 - D4 gives way to the ladder where a session at the cwd resolves to a
