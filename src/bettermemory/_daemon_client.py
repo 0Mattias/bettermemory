@@ -1789,6 +1789,22 @@ _NOT_IMPORTED = (
 )
 
 
+def _write_block(text: str) -> None:
+    """Write `text` to stdout as UTF-8, whatever encoding Python gave the
+    stream: to a pipe on Windows that is the computer's code page, which has
+    no arrow, no emoji and, by country, no accents, and one such character in
+    one memory kept the whole block from being printed. The harness reads
+    UTF-8. Half of a surrogate pair is written as its escape."""
+    out = text if text.endswith("\n") else text + "\n"
+    raw = getattr(sys.stdout, "buffer", None)
+    if raw is None:
+        sys.stdout.write(out)
+    else:
+        sys.stdout.flush()
+        raw.write(out.encode("utf-8", "backslashreplace"))
+    sys.stdout.flush()
+
+
 def _blackhole_stdout() -> None:
     try:
         sys.stdout = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115
@@ -1897,8 +1913,7 @@ def hook_main(argv: list[str]) -> int:
         out = None if quiet else reply.get("stdout")
     if isinstance(out, str) and out:
         try:
-            sys.stdout.write(out if out.endswith("\n") else out + "\n")
-            sys.stdout.flush()
+            _write_block(out)
         except Exception as exc:  # noqa: BLE001
             print(
                 f"bettermemory hook {event}: could not write the context block: "
