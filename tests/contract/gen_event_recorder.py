@@ -19,7 +19,8 @@ Each row runs one recorder in a fresh context:
   stubbed to it (null: outside any hook body);
 - ``cap``: what `_handlers.capture_origin().worktree_root` answers, or
   ``{"raise": text}`` for a `RuntimeError`;
-- ``fail``: null, or the class and text the fake store raises; optional
+- ``fail``: null, or the class and text the fake store raises, for an
+  `sqlite3.OperationalError` with its `sqlite_errorcode`; optional
   ``warning_error`` makes the logging handler raise after receiving the warning;
 - ``kind`` (code points when it holds a surrogate) and ``f``, the fields
   (`neutral` pairs);
@@ -44,6 +45,7 @@ from __future__ import annotations
 import contextvars
 import logging
 import os
+import sqlite3
 import time
 from types import SimpleNamespace
 from typing import Any
@@ -62,7 +64,7 @@ def _message(value: str) -> Any:
 
 
 class _Sink:
-    def __init__(self, fail: list[str] | None, published: Any) -> None:
+    def __init__(self, fail: list[Any] | None, published: Any) -> None:
         self.fail = fail
         self.published = published
         self.calls: list[Any] = []
@@ -76,8 +78,15 @@ class _Sink:
                 spelt.append([name, neutral(value)])
         self.calls.append([text_field("kind", kind), spelt])
         if self.fail is not None:
-            cls = {"OSError": OSError, "ValueError": ValueError}[self.fail[0]]
-            raise cls(self.fail[1])
+            classes: dict[str, type[Exception]] = {
+                "OSError": OSError,
+                "ValueError": ValueError,
+                "OperationalError": sqlite3.OperationalError,
+            }
+            raised: Any = classes[self.fail[0]](self.fail[1])
+            if len(self.fail) > 2:
+                raised.sqlite_errorcode = self.fail[2]
+            raise raised
 
 
 class _Logged(logging.Handler):
@@ -298,6 +307,21 @@ def _cases() -> list[dict[str, Any]]:
         fail = ["OSError", "path" + chr(0xDCFF)]
         out.append(_case(kind=kind, fail=fail))
         out.append(_case(kind=kind, fail=fail, warning_error="handler" + chr(0xDCFE)))
+    # A reading goes on when the disk takes no row, whatever else fails.
+    full = ["OperationalError", "database or disk is full", sqlite3.SQLITE_FULL]
+    for kind in (*sorted(events.SIGHT_KINDS), "write", "recall_held"):
+        out.append(_case(kind=kind, fail=full, fields={"id": "m"}))
+    for rc in (RC_PLAIN, RC_OFF):
+        for by in ("auto", "explicit"):
+            used = {"ids": ["m"], "attribution": by}
+            out.append(_case(rc=rc, kind="use", fail=full, fields=used))
+    for refused in (
+        ["OperationalError", "disk I/O error", sqlite3.SQLITE_IOERR_WRITE],
+        ["OperationalError", "database is locked", sqlite3.SQLITE_BUSY],
+        ["OperationalError", "database or disk is full"],
+        ["OSError", "disk full", sqlite3.SQLITE_FULL],
+    ):
+        out.append(_case(kind="search", fail=refused, fields={"id": "m"}))
     out.append(_case(pub=PUBS["declared"], cap={"raise": "origin" + chr(0xDCFF)}))
     return out
 
@@ -318,8 +342,8 @@ def _dup_cases() -> list[dict[str, Any]]:
 def _row(case: dict[str, Any]) -> dict[str, Any]:
     row = {k: v for k, v in case.items() if k not in ("kind", "fields")}
     if case["fail"] is not None:
-        cls, message = case["fail"]
-        row["fail"] = [cls, _message(message)]
+        cls, message, *code = case["fail"]
+        row["fail"] = [cls, _message(message), *code]
     if "warning_error" in case:
         row["warning_error"] = _message(case["warning_error"])
     if isinstance(case["cap"], dict):
