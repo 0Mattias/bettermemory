@@ -1,7 +1,8 @@
 """The current value of a slot, where two memories hold it.
 
 A ``key:<name>`` scope makes a memory the current value of that name in its
-project, and a write with the key takes its place (`handlers.write_settle`).
+project and among those whose ``projects:<name>`` scopes name the same other
+projects, and a write with the key takes its place (`handlers.write_settle`).
 So on one device a slot has one holder. Two devices that sync can each fill
 it, or both change it, before they hear of each other, and then the store
 holds two values. The one changed last is current, as it would be had both
@@ -41,6 +42,7 @@ __all__ = ["LATER_VALUE", "earlier_values", "later_values"]
 LATER_VALUE = "a later value of the same key"
 
 _KEY = "key:"
+_PROJECT = "projects:"
 
 _CARRIERS = (
     "SELECT m.id AS id, m.updated AS updated, m.category AS category, "
@@ -57,13 +59,35 @@ _CARRIERS = (
 #: So many keys are looked for by name, and more by reading every keyed memory.
 _FEW_KEYS = 16
 
-#: What a slot is: its key, and the project it is in.
-_Slot = tuple[str, str]
+#: What a slot is: its key, the project it is in, and the other projects the
+#: scopes name (`handlers.write_settle._slot_names`).
+_Slot = tuple[str, str, tuple[str, ...]]
 
 
 def _keys(scopes_json: str) -> list[str]:
     scopes = (str(scope) for scope in _load_json(scopes_json, []))
     return [s for s in scopes if s.startswith(_KEY) and len(s) > len(_KEY)]
+
+
+def _named(scopes_json: str) -> set[str]:
+    """The ``projects:`` scopes, spelled as they are compared."""
+    scopes = (str(scope) for scope in _load_json(scopes_json, []))
+    return {scope.casefold() for scope in scopes if scope.startswith(_PROJECT)}
+
+
+def _projects(self: Store) -> dict[str, tuple[str, str]]:
+    """Each project's id: the one it was merged into, itself where it was
+    not, and its name."""
+    rows = self._conn.execute("SELECT id, merged_into, name FROM projects").fetchall()
+    into = {str(row["id"]): row["merged_into"] for row in rows}
+    out: dict[str, tuple[str, str]] = {}
+    for row in rows:
+        project, seen = str(row["id"]), set[str]()
+        while into.get(project) is not None and project not in seen:
+            seen.add(project)
+            project = str(into[project])
+        out[str(row["id"])] = (project, str(row["name"]))
+    return out
 
 
 def later_values(
@@ -111,16 +135,18 @@ def _shared(self: Store, asked: set[str]) -> dict[_Slot, list[Any]]:
     rows = self._conn.execute(_CARRIERS + where, keys).fetchall()
     if len(rows) < 2 or asked.isdisjoint(str(row["id"]) for row in rows):
         return {}
-    into = dict(self._conn.execute("SELECT id, merged_into FROM projects").fetchall())
+    projects = _projects(self)
+    called: dict[str, set[str]] = {}
+    for project, name in projects.values():
+        called.setdefault(project, set()).add(_PROJECT + name.casefold())
     slots: dict[_Slot, list[Any]] = {}
     for row in rows:
-        project, seen = str(row["project"]), set[str]()
-        while into.get(project) is not None and project not in seen:
-            seen.add(project)
-            project = str(into[project])
-        if project in into:
-            for key in _keys(row["scopes_json"]):
-                slots.setdefault((key, project), []).append(row)
+        if str(row["project"]) not in projects:
+            continue
+        project = projects[str(row["project"])][0]
+        others = _named(row["scopes_json"]) - called.get(project, set())
+        for key in _keys(row["scopes_json"]):
+            slots.setdefault((key, project, tuple(sorted(others))), []).append(row)
     slots = _several(slots, asked)
     held = {str(row["id"]): row for each in slots.values() for row in each}
     if not held:

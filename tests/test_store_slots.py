@@ -141,6 +141,20 @@ def test_what_outside_input_wrote_replaces_nothing(h: Harness) -> None:
     ]
 
 
+def test_a_value_of_another_project_named_by_its_scope_stands(h: Harness) -> None:
+    """One folder with the work on several projects: a slot for each."""
+    called = "SELECT name FROM projects WHERE id = ?"
+    name = str(h.store.conn.execute(called, (h.home.project,)).fetchone()[0])
+    shop = _came(h, LID, 3, scopes=[*KEY, "projects:shop"])
+    blog = _came(h, SPOUT, 4, scopes=[*KEY, "projects:blog"])
+    own = _came(h, "The kettle rewrite waits.", 5)
+    assert _current(h) == {shop, blog, own}
+    # The same other one again, and its own by its name.
+    later = _came(h, SPOUT, 6, scopes=[*KEY, "projects:shop"])
+    again = _came(h, LID, 6, scopes=[*KEY, f"projects:{name.lower()}"])
+    assert _current(h) == {later, blog, again}
+
+
 def test_projects_that_were_joined_share_their_slots(
     h: Harness, tmp_path: Path
 ) -> None:
