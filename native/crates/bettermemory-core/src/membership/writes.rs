@@ -313,25 +313,12 @@ impl<S: MembershipStore> Membership<S> {
         if p.boundary {
             return Ok(());
         }
-        let outer = p.tenant.clone();
+        let previous_tenant = p.tenant.clone();
         self.put_project(Project {
             boundary: true,
             tenant: Some(pid.clone()),
             ..p
         })?;
-        self.take_inside(&pid, around, outer.as_deref())
-    }
-
-    /// `_take_inside(project_id, around=, outer=)`: what sits in the boundary
-    /// `pid` goes inside it, its sub-projects and, of the projects in the
-    /// tenant `outer`, those seen here `around` its folder last.
-    pub fn take_inside(
-        &mut self,
-        pid: &[u32],
-        around: Option<&[u32]>,
-        outer: Option<&[u32]>,
-    ) -> Result2<(), S::Error> {
-        let pid = pid.to_vec();
         let mut enclosed: BTreeSet<PyStr> = BTreeSet::new();
         if let Some(around) = around {
             let machine = self.machine.clone();
@@ -359,7 +346,7 @@ impl<S: MembershipStore> Membership<S> {
             let inner = match chain.iter().position(|x| *x == pid) {
                 Some(i) => &chain[..i],
                 None => match chain.iter().position(|x| enclosed.contains(x)) {
-                    Some(at) if q.tenant.as_deref() == outer => &chain[..=at],
+                    Some(at) if q.tenant == previous_tenant => &chain[..=at],
                     _ => continue,
                 },
             };

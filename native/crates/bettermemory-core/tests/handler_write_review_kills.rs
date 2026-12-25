@@ -3,7 +3,10 @@
 //! `deferred` written false, said read on a conflict, rule S narrowed to
 //! the standing ids, the caller resolved, a questions page returned with
 //! every score present, before another fault or with a related set, a
-//! roster, a row or a question beyond the three scores.
+//! roster, a row or a question beyond the three scores, and each ENG-408
+//! reply equal to the reference's.
+
+mod common;
 
 use bettermemory_core::handler_write_review::*;
 use bettermemory_core::identity::Actor;
@@ -14,6 +17,7 @@ use bettermemory_core::review::{
 };
 use bettermemory_core::standing_guard::GuardDeps;
 use bettermemory_core::unicode::{cps, to_string};
+use serde_json::{json, Value};
 
 #[derive(Default)]
 struct D {
@@ -21,6 +25,7 @@ struct D {
     seen: bool,
     holds: bool,
     minted: usize,
+    mint_as: Option<PyStr>,
     guarded_asked: usize,
     words_read: usize,
     rows: Vec<(String, Vec<(&'static str, PyValue)>)>,
@@ -61,7 +66,9 @@ impl GuardDeps for D {
 impl ReviewDeps for D {
     fn mint_id(&mut self) -> PyStr {
         self.minted += 1;
-        cps(&format!("01MINT{}", self.minted))
+        self.mint_as
+            .clone()
+            .unwrap_or_else(|| cps(&format!("01MINT{}", self.minted)))
     }
 }
 
@@ -309,43 +316,6 @@ fn rule_s_rests_every_replaced_record_on_the_words() {
     assert!(got.1.is_empty() && got.2.is_none());
 }
 
-/// `missing`, which the reference's `_standing_guard` no longer takes: a
-/// missing id joins the replaced ones against what they held before it, so
-/// one already replaced is not added again and one listed twice is.
-#[test]
-fn a_missing_id_joins_the_replaced_ones_once_each_against_what_they_held() {
-    let a = answers(&[("01A", "update")], Some("the words"));
-    let mut d = D {
-        guarded: ids(&["01C"]),
-        seen: true,
-        holds: true,
-        ..D::default()
-    };
-    let missing = ids(&["01C", "01C", "01A"]);
-    let set = related(&["01A", "01C"]);
-    let got = standing_guard(&mut d, Some(&cps("/w")), &a, &set, &[], &missing, false)
-        .expect("held words");
-    assert_eq!(got.1, ids(&["01C", "01C"]));
-    assert!(got.2.expect("words").checked);
-    for (guarded, write_standing) in [(ids(&["01A"]), false), (Vec::new(), true)] {
-        let mut d = D {
-            guarded,
-            ..D::default()
-        };
-        let got = standing_guard(
-            &mut d,
-            None,
-            &a,
-            &related(&["01A"]),
-            &[],
-            &ids(&["01A"]),
-            write_standing,
-        )
-        .expect("no error");
-        assert_eq!(got.1, ids(&["01A"]));
-    }
-}
-
 #[test]
 fn the_guarded_ids_are_asked_of_an_empty_list() {
     let mut d = D::default();
@@ -578,4 +548,86 @@ fn another_fault_comes_before_the_questions_page() {
         teach(vec![("unsafe", score), ("standing", PyValue::str("high"))])
             .starts_with("review.standing must be a number")
     );
+}
+
+fn py(v: &Value) -> PyValue {
+    match v {
+        Value::Null => PyValue::None,
+        Value::Bool(b) => PyValue::Bool(*b),
+        Value::Number(n) if n.is_i64() => PyValue::Int(n.to_string()),
+        Value::Number(n) => PyValue::Float(n.as_f64().expect("a float")),
+        Value::String(x) => PyValue::Str(cps(x)),
+        Value::Array(items) => PyValue::List(items.iter().map(py).collect()),
+        Value::Object(o) => PyValue::Dict(
+            o["dict"]
+                .as_array()
+                .expect("pairs")
+                .iter()
+                .map(|p| (py(&p[0]), py(&p[1])))
+                .collect(),
+        ),
+    }
+}
+
+fn jv(v: &PyValue) -> Value {
+    match v {
+        PyValue::None => Value::Null,
+        PyValue::Bool(b) => json!(b),
+        PyValue::Int(n) => json!(n.parse::<i64>().expect("an int")),
+        PyValue::Float(f) => json!(f),
+        PyValue::Str(x) => json!(to_string(x).expect("text")),
+        PyValue::List(x) | PyValue::Tuple(x) => Value::Array(x.iter().map(jv).collect()),
+        PyValue::Dict(x) => {
+            json!({"dict": x.iter().map(|(k, v)| json!([jv(k), jv(v)])).collect::<Vec<_>>()})
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+/// The port's own answer to a row of the native file.
+fn port_answer(row: &Value, header: &Value) -> Value {
+    match row["k"].as_str().expect("a kind") {
+        "standing" => {
+            let lines: Vec<PyValue> = row["lines"]
+                .as_array()
+                .expect("lines")
+                .iter()
+                .map(py)
+                .collect();
+            jv(&standing_reply(
+                &lines,
+                row["standing_write"].as_bool().expect("a bool"),
+            ))
+        }
+        "page" => {
+            let mut d = D {
+                mint_as: Some(cps(header["ids"][0].as_str().expect("an id"))),
+                ..D::default()
+            };
+            let raw = py(&row["raw"]);
+            let raw = (!row["raw"].is_null()).then_some(&raw);
+            match questions_page(&mut d, raw) {
+                Ok(page) => page.map_or(Value::Null, |p| jv(&p)),
+                Err(AnswerFault::Teach(text)) => json!({"teach": to_string(&text).expect("text")}),
+                Err(other) => panic!("not a teaching error: {other:?}"),
+            }
+        }
+        other => panic!("kind {other}"),
+    }
+}
+
+#[test]
+fn every_eng_408_reply_differs_from_the_reference_s() {
+    let lines = common::jsonl("handler_write_review_native.jsonl");
+    let header = &lines[0];
+    let mut compared = 0;
+    for row in &lines[1..] {
+        if let Some(reference) = row.get("reference") {
+            let got = port_answer(row, header);
+            assert_ne!(&got, reference, "{row}");
+            assert!(!got.is_null());
+            compared += 1;
+        }
+    }
+    assert!(compared > 0);
 }

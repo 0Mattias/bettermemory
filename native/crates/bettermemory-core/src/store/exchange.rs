@@ -40,6 +40,7 @@ use sha2::{Digest, Sha256};
 use super::brake::{HeldBack, Loss, Shown};
 use super::create::Provider;
 use super::given;
+use super::met;
 use super::open::WritableStore;
 use super::paired::{self, dict};
 use super::projects::{self, Here, Sent};
@@ -52,6 +53,9 @@ use crate::pyvalue::PyValue;
 use crate::records::is_valid_ulid;
 use crate::sync::device::{DeviceKey, PublicKey};
 use crate::sync::devices::Devices;
+use crate::sync::rows::Forget;
+use crate::sync::ssh::unseen;
+use crate::sync::timed::TimeUp;
 use crate::sync::wire::{self, WireError, PROTOCOL};
 use crate::unicode;
 
@@ -85,6 +89,10 @@ const MOST_REASON: usize = 300;
 /// What a device signs to show it holds its key.
 const WHAT: &str = "exchange";
 
+pub(super) const A_COPY: &str =
+    "the other device has this one's key: one is a copy of the other. Run \
+     `bettermemory device reset` on the copy and pair it again";
+
 /// Whoever has the store, and gives it for a moment.
 pub trait Lend {
     fn lend<T>(&mut self, work: impl FnOnce(&mut WritableStore, &mut dyn Provider) -> T) -> T;
@@ -106,7 +114,8 @@ impl Lend for (&mut WritableStore, &mut dyn Provider) {
 pub struct Report {
     /// The other device's name on the list.
     pub with: String,
-    /// The memories this device sent, each once however often it went.
+    /// The memories the other device got from this one, each once however
+    /// often it went.
     pub sent: BTreeSet<String>,
     /// What came of each memory that arrived, the last time it did. One the
     /// store had already is left out.
@@ -213,21 +222,15 @@ impl From<rusqlite::Error> for Stopped {
     }
 }
 
-type Answer<T> = Result<T, Stopped>;
+pub(super) type Answer<T> = Result<T, Stopped>;
 
-fn refused(why: impl ToString) -> Stopped {
+pub(super) fn refused(why: impl ToString) -> Stopped {
     Stopped::Refused(why.to_string())
 }
 
 /// What the other device sent is no message of this protocol.
-fn astray() -> Stopped {
+pub(super) fn astray() -> Stopped {
     refused("the other device sent something this version does not know")
-}
-
-/// Does `c` show nothing, or change how what is beside it is shown?
-fn unseen(c: char) -> bool {
-    c.is_control()
-        || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
 }
 
 /// The other device's words, fit to be shown: one line, and not long.
@@ -238,7 +241,7 @@ fn shown(text: &str) -> String {
         .collect()
 }
 
-fn text(value: Option<&PyValue>) -> Option<String> {
+pub(super) fn text(value: Option<&PyValue>) -> Option<String> {
     match value {
         Some(PyValue::Str(s)) => unicode::to_string(s),
         _ => None,
@@ -275,6 +278,15 @@ fn shown_as(of: &Shown, most: usize) -> PyValue {
         PyValue::List(row.into())
     };
     PyValue::List(of.iter().take(most).map(one).collect())
+}
+
+/// Those of `ids` that a prune forgot, by their rows in `forgets`.
+fn pruned_of<'a>(
+    ids: impl Iterator<Item = &'a String>,
+    forgets: &BTreeMap<String, PyValue>,
+) -> PyValue {
+    let is_pruned = |id: &&String| forgets.get(*id).is_some_and(Forget::says_pruned);
+    strings(ids.filter(is_pruned))
 }
 
 fn too_long() -> Stopped {
@@ -354,19 +366,35 @@ fn digest_of_heads(heads: &BTreeMap<String, String>) -> PyValue {
 
 /// The stream, and whose turn it is not checked: each side reads after it
 /// has written.
-struct Line<'a, S> {
-    stream: &'a mut S,
+pub(super) struct Line<'a, S> {
+    pub stream: &'a mut S,
     /// The most bytes of a message it reads now.
-    most: usize,
+    pub most: usize,
 }
 
 impl<S: Read + Write> Line<'_, S> {
-    fn say(&mut self, kind: &str, mut with: Vec<(&str, PyValue)>) -> Answer<()> {
-        with.push(("kind", PyValue::str(kind)));
-        Ok(wire::send(self.stream, &dict(with))?)
+    /// Say what this is, and hear that the other end is the same. What it
+    /// said instead is told even when it hung up after it.
+    pub fn open(&mut self) -> Answer<()> {
+        let said = wire::open(self.stream);
+        wire::opened(self.stream)?;
+        Ok(said?)
     }
 
-    fn hear(&mut self) -> Answer<(String, PyValue)> {
+    pub fn say(&mut self, kind: &str, mut with: Vec<(&str, PyValue)>) -> Answer<()> {
+        with.push(("kind", PyValue::str(kind)));
+        match wire::send(self.stream, &dict(with)) {
+            // The other device can have stopped and hung up meanwhile. Then
+            // its reason is here.
+            Err(WireError::Lost(e)) if TimeUp::of(&e).is_none() => match self.hear() {
+                Err(why @ Stopped::There(_)) => Err(why),
+                _ => Err(WireError::Lost(e).into()),
+            },
+            sent => Ok(sent?),
+        }
+    }
+
+    pub fn hear(&mut self) -> Answer<(String, PyValue)> {
         let message = wire::receive(self.stream, self.most)?;
         let kind = text(message.get("kind")).ok_or_else(astray)?;
         if kind == "stop" {
@@ -376,7 +404,7 @@ impl<S: Read + Write> Line<'_, S> {
         Ok((kind, message))
     }
 
-    fn hear_a(&mut self, kind: &str) -> Answer<PyValue> {
+    pub fn hear_a(&mut self, kind: &str) -> Answer<PyValue> {
         let (heard, message) = self.hear()?;
         if heard == kind {
             Ok(message)
@@ -392,7 +420,7 @@ impl<S: Read + Write> Line<'_, S> {
 
     /// Tell the other side that this one stops. Whether it hears it is not
     /// waited for.
-    fn stop(&mut self, why: &Stopped) {
+    pub fn stop(&mut self, why: &Stopped) {
         let why = match why {
             Stopped::Refused(why) => why.as_str(),
             // What fails here says nothing of this store to the other.
@@ -405,7 +433,8 @@ impl<S: Read + Write> Line<'_, S> {
             ) => "a message was not read",
             Stopped::There(_) | Stopped::Wire(_) => return,
         };
-        let _ = self.say("stop", vec![("why", PyValue::str(why))]);
+        let stop = vec![("kind", PyValue::str("stop")), ("why", PyValue::str(why))];
+        let _ = wire::send(self.stream, &dict(stop));
     }
 }
 
@@ -469,10 +498,7 @@ fn introduced(message: &PyValue, own: PublicKey) -> Answer<(PublicKey, String)> 
         .filter(|n| n.len() == 64)
         .ok_or_else(astray)?;
     if key == own {
-        return Err(refused(
-            "the other device has this one's key: one is a copy of the other. Run \
-             `bettermemory device reset` on the copy and pair it again",
-        ));
+        return Err(refused(A_COPY));
     }
     Ok((key, nonce))
 }
@@ -485,6 +511,11 @@ struct Side<'a, L, S> {
     batch: usize,
     key: DeviceKey,
     devices: Devices,
+    /// The last row of the store's log that the heads say all of, where they
+    /// were last read ([`met::said_to`]).
+    seen: i64,
+    /// The last row before the changes made here got their versions.
+    tracked: i64,
     /// What this exchange is called on the store's log.
     session: String,
     /// The other device's key, once it stands on the list.
@@ -497,6 +528,9 @@ struct Side<'a, L, S> {
     untracked: Option<RecordWriteError>,
     /// The memories here that would go with a forget that is held back.
     waiting: BTreeSet<String>,
+    /// The memories of the last message, until the other device has said
+    /// something after it.
+    under_way: BTreeSet<String>,
     report: Report,
 }
 
@@ -507,8 +541,12 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
     fn new(store: &'a mut L, stream: &'a mut S, limits: Limits, batch: usize) -> Answer<Self> {
         let own = store.lend(|store, provider| -> Answer<_> {
             let mut tx = store.begin(provider).map_err(RecordWriteError::from)?;
-            let devices = paired::devices(tx.connection())?
-                .ok_or_else(|| refused("this device is not paired with another"))?;
+            let devices = paired::devices(tx.connection())?.ok_or_else(|| {
+                refused(
+                    "this device is not paired with another; to add it, run `bettermemory \
+                         device join` on it first",
+                )
+            })?;
             Ok((devices, paired::device_key(&mut tx)?))
         });
         let (devices, key) = own?;
@@ -522,12 +560,15 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
             batch,
             key,
             devices,
+            seen: 0,
+            tracked: 0,
             session: String::new(),
             other: None,
             asked: 0,
             allowed: Shown::default(),
             untracked: None,
             waiting: BTreeSet::new(),
+            under_way: BTreeSet::new(),
             report: Report::default(),
         })
     }
@@ -569,6 +610,7 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
 
     fn hear(&mut self) -> Answer<(String, PyValue)> {
         let heard = self.line.hear()?;
+        self.report.sent.append(&mut self.under_way);
         self.still()?;
         Ok(heard)
     }
@@ -632,16 +674,8 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
         Ok(())
     }
 
-    /// Say what this is, and hear that the other end is the same. What it
-    /// said instead is told even when it hung up after it.
-    fn open(&mut self) -> Answer<()> {
-        let said = wire::open(self.line.stream);
-        wire::opened(self.line.stream)?;
-        Ok(said?)
-    }
-
     fn greet_as_caller(&mut self) -> Answer<()> {
-        self.open()?;
+        self.line.open()?;
         let own = self.key.public();
         let caller_nonce = nonce()?;
         let hello = vec![
@@ -666,9 +700,18 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
     }
 
     fn greet_as_answerer(&mut self) -> Answer<()> {
-        self.open()?;
+        self.line.open()?;
         let own = self.key.public();
-        let hello = self.line.hear_a("hello")?;
+        let (kind, hello) = self.line.hear()?;
+        match kind.as_str() {
+            "hello" => {}
+            "pair" => {
+                return Err(refused(
+                    "it does not wait to be added; run `bettermemory device join` on it first",
+                ))
+            }
+            _ => return Err(astray()),
+        }
         let (caller, caller_nonce) = introduced(&hello, own)?;
         let greeting = Greeting {
             caller,
@@ -771,9 +814,18 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
     }
 
     /// Of the memories the other device forgot, those this one holds back.
-    fn hold_back(&mut self, forgotten: &[String]) -> Answer<BTreeSet<String>> {
-        let held =
-            self.take(|store, provider, terms| store.hold_back(provider, forgotten, terms))?;
+    /// It says that a prune made some of them, `pruned`.
+    fn hold_back(
+        &mut self,
+        forgotten: &[String],
+        pruned: Option<&PyValue>,
+    ) -> Answer<BTreeSet<String>> {
+        let pruned = match pruned {
+            Some(pruned) => ids(list(Some(pruned))?)?.into_iter().collect(),
+            None => BTreeSet::new(),
+        };
+        let held = self
+            .take(|store, provider, terms| store.hold_back(provider, forgotten, &pruned, terms))?;
         let forgets = held.forgets.clone();
         self.held_back(held);
         Ok(forgets)
@@ -784,6 +836,9 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
     /// from a forgotten text is this owner's doing, and gone already. Where
     /// it fails the forgets go on.
     fn track(&mut self) {
+        let last =
+            |store: &mut WritableStore, _: &mut dyn Provider| met::last_row(store.connection());
+        self.tracked = self.store.lend(last).unwrap_or(0);
         let session = &self.session;
         let tracked = self
             .store
@@ -806,9 +861,12 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
         if let Some(e) = self.untracked.take() {
             return Err(e.into());
         }
-        let heads = self
-            .store
-            .lend(|store, _| given::heads(store.connection()))?;
+        let (tracked, session) = (self.tracked, &self.session);
+        let (seen, heads) = self.store.lend(|store, _| -> rusqlite::Result<_> {
+            let conn = store.connection();
+            Ok((met::said_to(conn, tracked, session)?, given::heads(conn)?))
+        })?;
+        self.seen = seen;
         Ok(self.but_waiting(heads))
     }
 
@@ -846,9 +904,7 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
         if said.is_empty() {
             said.push(("memories", PyValue::List(Vec::new())));
         }
-        self.report
-            .sent
-            .extend(memories.into_iter().map(|(_, id, _)| id));
+        self.under_way = memories.into_iter().map(|(_, id, _)| id).collect();
         Ok((said, looked))
     }
 
@@ -989,7 +1045,7 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
                 .collect();
             // All of them at once, so that it can tell a few from many.
             if lacking.iter().any(|id| !done.forgets_told.contains(*id)) {
-                let held = self.tell_forgets(&lacking)?;
+                let held = self.tell_forgets(&lacking, &mine)?;
                 lacking.retain(|id| !held.contains(*id));
                 done.forgets_told.extend(lacking.iter().copied().cloned());
                 done.forgets_sent.extend(held);
@@ -1001,7 +1057,7 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
                 .collect();
             // Here as well: all of them, before it asks for the first.
             if want.iter().any(|id| !done.forgets_looked.contains(id)) {
-                let held = self.hold_back(&want)?;
+                let held = self.hold_back(&want, answer.get("pruned"))?;
                 want.retain(|id| !held.contains(id));
                 done.forgets_looked.extend(want.iter().cloned());
                 done.forgets_asked.extend(held);
@@ -1026,11 +1082,16 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
     }
 
     /// Name to the other device the forgets it lacks. Those it holds back.
-    fn tell_forgets(&mut self, lacking: &[&String]) -> Answer<BTreeSet<String>> {
+    fn tell_forgets(
+        &mut self,
+        lacking: &[&String],
+        mine: &BTreeMap<String, PyValue>,
+    ) -> Answer<BTreeSet<String>> {
         let mut held = BTreeSet::new();
         for some in lacking.chunks(MOST_NAMED) {
             let ids_of = strings(some.iter().copied());
-            let answer = self.ask("forgotten", vec![("ids", ids_of)])?;
+            let pruned = pruned_of(some.iter().copied(), mine);
+            let answer = self.ask("forgotten", vec![("ids", ids_of), ("pruned", pruned)])?;
             held.extend(ids(list(answer.get("held_back"))?)?);
         }
         let lacking: BTreeSet<&String> = lacking.iter().copied().collect();
@@ -1175,12 +1236,13 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
                     let mine = self.forgets()?;
                     let same =
                         asked.get("digest") == Some(&digest(mine.keys().map(String::as_str)));
-                    let ids = if same {
-                        PyValue::None
-                    } else {
-                        strings(mine.keys())
-                    };
-                    vec![("ids", ids)]
+                    match same {
+                        true => vec![("ids", PyValue::None)],
+                        false => vec![
+                            ("ids", strings(mine.keys())),
+                            ("pruned", pruned_of(mine.keys(), &mine)),
+                        ],
+                    }
                 }
                 "allowed" => {
                     let yes = shown_of(asked.get("shown"))?;
@@ -1192,7 +1254,7 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
                 }
                 "forgotten" => {
                     let forgotten = ids(few(list(asked.get("ids"))?, MOST_NAMED)?)?;
-                    let held = self.hold_back(&forgotten)?;
+                    let held = self.hold_back(&forgotten, asked.get("pruned"))?;
                     vec![("held_back", strings(&held))]
                 }
                 "forget" => {
@@ -1252,6 +1314,28 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
             };
             self.say(&kind, answer)?;
         }
+    }
+}
+
+impl<L: Lend, S: Read + Write> Side<'_, L, S> {
+    /// Keep when this exchange was. It is done without that too.
+    fn note(&mut self) {
+        let Some(other) = self.other else {
+            return;
+        };
+        let (own, report, seen) = (self.key.public(), &self.report, self.seen);
+        self.store.lend(|store, provider| {
+            if let Ok(now) = provider.wall_now() {
+                let _ = met::ended(
+                    store.connection(),
+                    own,
+                    other,
+                    report,
+                    seen,
+                    now.isoformat_utc(),
+                );
+            }
+        });
     }
 }
 
@@ -1333,7 +1417,10 @@ pub fn run(
             .map_err(Stopped::from),
     );
     match done {
-        Ok(()) => Ok(side.report),
+        Ok(()) => {
+            side.note();
+            Ok(side.report)
+        }
         Err(why) => ended(why, side.report),
     }
 }

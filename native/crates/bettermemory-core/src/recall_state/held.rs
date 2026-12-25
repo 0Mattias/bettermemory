@@ -16,9 +16,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use super::{
-    by_value, closing_view, hold_signal, rebuild_session, reopen, restart, show_anew, view,
-    withdraw, RebuildError, SegmentView, SessionEvents, SessionRecall, STATE_IDLE_SECONDS,
-    STATE_MAX_SESSIONS, SURFACE_BRIEF, SURFACE_RECALL,
+    closing_view, hold_signal, rebuild_session, reopen, restart, view, withdraw, RebuildError,
+    SegmentView, SessionEvents, SessionRecall, STATE_IDLE_SECONDS, STATE_MAX_SESSIONS,
+    SURFACE_BRIEF, SURFACE_RECALL,
 };
 use crate::datetime::DateTime;
 use crate::pyvalue::{integer, PyError, PyStr, PyValue};
@@ -396,27 +396,6 @@ impl RecallState {
         }
     }
 
-    /// `show_again(key, view, ids)`: the next claim may take those of `ids`
-    /// `view` has shown and no other prompt has shown since.
-    pub fn show_again(&self, key: &Key, view: &SegmentView, ids: &[PyStr]) {
-        let mut table = self.lock();
-        let Some(entry) = table.get_mut(key) else {
-            return;
-        };
-        if entry.segment != view.segment {
-            return;
-        }
-        let again: Vec<PyStr> = ids
-            .iter()
-            .filter(|id| {
-                let held = entry.shown_by.get(*id).map(by_value);
-                view.shown.contains(*id) && held.as_ref() == view.shown_by.get(*id)
-            })
-            .cloned()
-            .collect();
-        show_anew(entry, &again);
-    }
-
     /// `claim_delivery`, or with `in_i64` the segment answered as an
     /// `i64`, nothing claimed when it is past one (`Err` with it).
     fn claim(
@@ -467,8 +446,7 @@ impl RecallState {
     /// `claim_brief(key, standing, work, now=, event_id=)`: each list's ids
     /// not yet shown, both filtered before either is noted (an id in both,
     /// or repeated in one, is kept each time), noted as the brief's, and
-    /// the segment. A brief counts no delivery; one a compact shows is
-    /// named on the signal held at the same `now`.
+    /// the segment. A brief counts no delivery.
     pub fn claim_brief(
         &self,
         key: &Key,
@@ -489,9 +467,6 @@ impl RecallState {
         let brief = cps(SURFACE_BRIEF);
         for id in kept_standing.iter().chain(&kept_work) {
             show(entry, id, &brief, event_id);
-        }
-        if let Some(signal) = entry.signal.as_mut().filter(|s| same_moment(&s.at, &now)) {
-            signal.event_id = event_id.map(<[u32]>::to_vec);
         }
         (kept_standing, kept_work, entry.segment.clone())
     }

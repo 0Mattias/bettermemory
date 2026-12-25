@@ -37,14 +37,15 @@ pub const HARD_WRAP_RE: (&str, u32) = (r"(?<![.!?:\n])\n(?=\S)(?![-*+•>])(?!\d
 /// `_LIST_PREFIX_RE`: leading markdown list or quote markers, stacked.
 pub const LIST_PREFIX_RE: (&str, u32) = (r"^(?:[-*+•]\s+|\d{1,3}[.)]\s+|>\s+)+", 0);
 
-/// `_PREFERENCE_RE`: the shapes of one person speaking of themself,
-/// IGNORECASE.
+/// `_PREFERENCE_RE`: the first-person preference shapes, IGNORECASE.
 pub const PREFERENCE_RE: (&str, u32) = (
     concat!(
         r"\b(i (?:prefer|like|love|hate|avoid|always|never|usually|use)\b",
         r"|i (?:want|need)\b(?!\s+you\b)",
         r"|i(?:'?m| am) using|i(?:'?ve| have) been using",
-        r"|^my\s+(?:\w+\s+){0,4}?(?:is|are|was|were|prefers?|uses?|runs?|lives)\b)",
+        r"|we (?:use|prefer|avoid|always|never)\b",
+        r"|we(?:'?re| are) using|we(?:'?ve| have) been using",
+        r"|^(?:my|our)\s+(?:\w+\s+){0,4}?(?:is|are|was|were|prefers?|uses?|runs?|lives)\b)",
     ),
     IGNORECASE,
 );

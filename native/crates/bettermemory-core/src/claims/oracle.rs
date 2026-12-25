@@ -114,41 +114,6 @@ impl Msg {
     }
 }
 
-/// `_not_one_file(rel_path)`: a `*` or `?`, or a `:` and ASCII
-/// digits at the end.
-fn not_one_file(rel_path: &[u32]) -> bool {
-    let (star, question, colon) = (u32::from('*'), u32::from('?'), u32::from(':'));
-    if rel_path.iter().any(|&c| c == star || c == question) {
-        return true;
-    }
-    let digits = rel_path
-        .iter()
-        .rev()
-        .take_while(|&&c| (u32::from('0')..=u32::from('9')).contains(&c))
-        .count();
-    digits > 0 && rel_path[..rel_path.len() - digits].last() == Some(&colon)
-}
-
-/// `_names_unread(rel_path)`: the reason for a file whose extension is not
-/// Python's, None for one that is or that has none.
-fn names_unread(rel_path: &[u32]) -> Option<PyStr> {
-    let name = rel_path.rsplit(|&c| c == SLASH).next().unwrap_or(rel_path);
-    if [".py", ".pyi", ".pyw"]
-        .iter()
-        .any(|suffix| rel_path.ends_with(&cps(suffix)))
-        || !name.contains(&u32::from('.'))
-    {
-        return None;
-    }
-    Msg::new()
-        .s("names after `::` are checked only in Python files, and ")
-        .r(rel_path)
-        .s(" is not one \u{2014} claim the path alone (`")
-        .t(rel_path)
-        .s("`)")
-        .done()
-}
-
 /// `check_claim(claim, root)`: None where the claim holds, else the
 /// reason.
 pub fn check_claim<F: Fs + ?Sized, B: ModuleBindings + ?Sized>(
@@ -188,25 +153,12 @@ pub fn check_claim<F: Fs + ?Sized, B: ModuleBindings + ?Sized>(
             .s(&format!(" {INDETERMINATE_REASON_MARKER} in the worktree \u{2014} the claim may well hold, but nothing here can say so"))
             .done());
     }
-    if is_kind(&target, Kind::Directory, machine) {
+    if !is_kind(&target, Kind::Regular, machine) {
         return Ok(Msg::new()
             .s("path ")
             .r(path)
-            .s(" is a folder \u{2014} a claim names one file; claim a file in it, or leave the claim out")
+            .s(" does not exist in the worktree")
             .done());
-    }
-    if !is_kind(&target, Kind::Regular, machine) {
-        let reason = Msg::new()
-            .s("path ")
-            .r(path)
-            .s(" does not exist in the worktree");
-        return Ok(if not_one_file(path) {
-            reason
-                .s(" \u{2014} a claim names one file, not a pattern or a line in a file")
-                .done()
-        } else {
-            reason.done()
-        });
     }
     if claim.kind == ClaimKind::Path {
         return Ok(None);
@@ -233,42 +185,20 @@ pub fn check_claim<F: Fs + ?Sized, B: ModuleBindings + ?Sized>(
         return Ok(unread());
     };
     let Some(parsed) = modules.bindings(&source) else {
-        return Ok(names_unread(path).or_else(|| {
-            Msg::new()
-                .r(path)
-                .s(" does not parse as Python, so no name in it can be checked \u{2014} claim the path alone (`")
-                .t(path)
-                .s("`)")
-                .done()
-        }));
+        return Ok(Msg::new().r(path).s(" does not parse as Python").done());
     };
     let name = &claim.name;
     if claim.kind == ClaimKind::Symbol {
         if parsed.defs.contains(name) {
             return Ok(None);
         }
-        if parsed.assigns.iter().any(|(bound, _)| bound == name) {
-            return Ok(Msg::new()
-                .s("`")
-                .t(name)
-                .s("` in ")
-                .r(path)
-                .s(" is a constant, not a def/class \u{2014} claim it with its value (`")
-                .t(path)
-                .s("::")
-                .t(name)
-                .s("=<value>`), or the path alone")
-                .done());
-        }
-        return Ok(names_unread(path).or_else(|| {
-            Msg::new()
-                .s("`")
-                .t(name)
-                .s("` is not a top-level def/class in ")
-                .r(path)
-                .s(" \u{2014} methods and nested defs are not top-level bindings; claim the enclosing class or the path")
-                .done()
-        }));
+        return Ok(Msg::new()
+            .s("`")
+            .t(name)
+            .s("` is not a top-level def/class in ")
+            .r(path)
+            .s(" \u{2014} methods and nested defs are not top-level bindings; claim the enclosing class or the path")
+            .done());
     }
     // The first binding of the name decides.
     if let Some((_, current)) = parsed.assigns.iter().find(|(bound, _)| bound == name) {
@@ -278,7 +208,11 @@ pub fn check_claim<F: Fs + ?Sized, B: ModuleBindings + ?Sized>(
                 .t(name)
                 .s("` in ")
                 .r(path)
-                .s(" is not a literal assignment \u{2014} claim the path alone instead")
+                .s(" is not a literal assignment \u{2014} claim the symbol form (`")
+                .t(path)
+                .s("::")
+                .t(name)
+                .s("`) instead")
                 .done());
         };
         if *current == claim.value {
@@ -296,15 +230,13 @@ pub fn check_claim<F: Fs + ?Sized, B: ModuleBindings + ?Sized>(
             .s("` \u{2014} update the claim (and the body, if it states the old value)")
             .done());
     }
-    Ok(names_unread(path).or_else(|| {
-        Msg::new()
-            .s("`")
-            .t(name)
-            .s("` is not assigned at module level in ")
-            .r(path)
-            .s(" (annotated assignments like `")
-            .t(name)
-            .s(": T = ...` are not readable as literal claims; claim the path alone instead)")
-            .done()
-    }))
+    Ok(Msg::new()
+        .s("`")
+        .t(name)
+        .s("` is not assigned at module level in ")
+        .r(path)
+        .s(" (annotated assignments like `")
+        .t(name)
+        .s(": T = ...` are not readable as literal claims; claim the symbol or path form instead)")
+        .done())
 }

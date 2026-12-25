@@ -220,8 +220,8 @@ pub fn refuse_stale_stored_claims<F: Fs + ?Sized, C>(
         s(
             &mut msg,
             ". A verify stamps the whole record fresh, and its claims are part of the record. \
-memory_update the body (a new body drops its old claims), or re-declare corrected claims with \
-`bettermemory memory verify --claim`.",
+memory_update the body first (body edits clear claims), or re-declare corrected claims by \
+passing claims=[...] on this call.",
         );
         return Err(Refused::ValueError(msg));
     }
@@ -237,8 +237,8 @@ memory_update the body (a new body drops its old claims), or re-declare correcte
         s(
             &mut msg,
             ". A verify stamps the whole record fresh, and an unchecked claim is not a checked \
-one. Verify from a machine that can read the tree, or re-declare corrected claims with \
-`bettermemory memory verify --claim`.",
+one. Verify from a machine that can read the tree, or re-declare corrected claims by passing \
+claims=[...] on this call.",
         );
         return Err(Refused::ValueError(msg));
     }
@@ -288,9 +288,9 @@ pub fn refuse_unverifiable_stored_attestations<F: Fs + ?Sized>(
     }
     s(
         &mut msg,
-        ". The stamp would say they still do. Name the paths that hold with --path (the list \
-replaces the stored one) and those missing on purpose with --absent, or let memory_update(id, \
-verified=True) record each as it is found.",
+        ". verified_paths=None preserves the stored attestation list, and stamping \
+last_verified_at asserts it still holds. Pass a corrected verified_paths list (the lists \
+REPLACE, not append), or move intentionally-absent entries to verified_absent_paths.",
     );
     Err(Refused::ValueError(msg))
 }
@@ -401,9 +401,9 @@ pub fn refuse_evidence_free_stamp<F: Fs + ?Sized>(
     msg.extend(shown);
     s(
         &mut msg,
-        ". A stamp that names nothing it checked asserts nothing the read side can use. Name \
-the ones you looked at with --path, any that should be absent with --absent, or what the body \
-asserts about them with --claim.",
+        ". A stamp that names nothing it checked asserts nothing the read side can use. Pass \
+verified_paths with the ones you looked at, verified_absent_paths for any that should be \
+absent, or claims for what the body asserts about them.",
     );
     Err(Refused::ValueError(msg))
 }

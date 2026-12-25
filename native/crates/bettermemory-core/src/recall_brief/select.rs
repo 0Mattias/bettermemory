@@ -1,5 +1,6 @@
-//! `_suppressed_reason`, `_ranked_by`, `_delivered` and `_ranked`: the
-//! pieces `brief_select._select_brief` builds the brief's lists from.
+//! `_BriefSelection` (67-77), `_suppressed_reason` (80-89), `_ranked_by`
+//! (92-93), `_delivered` (96-110) and `_ranked` (113-167): the pieces
+//! `recall._select_brief` builds the brief's two lists from.
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -21,6 +22,20 @@ use crate::store::caller::{Home, Relation};
 use crate::store::provenance::{Provenance, ProvenanceError, TrustRow};
 use crate::unicode::{self, py_strip};
 use crate::verify_anchoring::anchor::AnchorPaths;
+
+/// `_BriefSelection`: the brief's two lists in rank order, or why there
+/// is none.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BriefSelection {
+    pub standing: Vec<Memory>,
+    pub work: Vec<Memory>,
+    /// "probe" when the owner's words ranked the lists, "recency" when
+    /// there were none.
+    pub ranked_by: &'static str,
+    /// Each withheld record's `{"id": .., "reason": ..}`, in order.
+    pub suppressed: Vec<(PyStr, &'static str)>,
+    pub candidates: usize,
+}
 
 /// `_ranked_by(probe)`: `str.strip` reads whitespace as `str.isspace`.
 pub fn ranked_by(probe: &[u32]) -> &'static str {
@@ -179,7 +194,6 @@ pub fn ranked(
             memo: &memo,
             hydrate: None,
             path_drift: false,
-            unlisted: 0,
         };
         outer::search(memories, query, now, &opts, &mut sel, &mut fx, None)
     };

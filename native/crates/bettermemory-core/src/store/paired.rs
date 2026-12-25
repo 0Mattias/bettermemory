@@ -50,7 +50,7 @@ use super::{log_row, SqlValue, LOG_SELECT};
 use crate::datetime::DateTime;
 use crate::erasure::{is_kept, with_field, without_text};
 use crate::json;
-use crate::log::erased::{payload_sha256, ERASED, ERASED_PAYLOAD};
+use crate::log::erased::{payload_sha256, ERASED, ERASED_PAYLOAD, PRUNED};
 use crate::log::LogRow;
 use crate::models_text::snippet_for;
 use crate::pyvalue::{PyStr, PyValue};
@@ -129,7 +129,11 @@ pub fn devices(conn: &Connection) -> Result<Option<Devices>, RecordWriteError> {
 
 /// This store's device key, which a paired store cannot do without.
 pub(super) fn device_key(tx: &mut Transaction<'_>) -> Result<DeviceKey, RecordWriteError> {
-    let store = tx.store_mut();
+    device_key_of(tx.store_mut())
+}
+
+/// The same outside of a transaction.
+pub(super) fn device_key_of(store: &WritableStore) -> Result<DeviceKey, RecordWriteError> {
     let found = device::load(store.keys_dir(), store.store_id());
     match found {
         Ok(Some(key)) => Ok(key),
@@ -168,12 +172,13 @@ fn time(at: &str) -> Result<DateTime, RecordWriteError> {
 }
 
 /// Sign the forget of each of `ids`, made at `at`, the stamp of the
-/// `erased` row that names it. Nothing in a store that is not paired, and
-/// nothing for an id a forget is signed for already.
+/// `erased` row that names it, by a prune where `is_pruned`. Nothing in a store
+/// that is not paired, and nothing for an id a forget is signed for already.
 pub(super) fn sign_forgets(
     tx: &mut Transaction<'_>,
     ids: &[String],
     at: &str,
+    is_pruned: bool,
     session: Option<&str>,
 ) -> Result<(), RecordWriteError> {
     if devices(tx.connection())?.is_none() {
@@ -185,11 +190,36 @@ pub(super) fn sign_forgets(
         if !forgotten_of(tx.connection(), [id.as_str()])?.is_empty() {
             continue;
         }
-        let forget = Forget::signed(&key, id, &at)
+        let forget = Forget::signed_as(&key, id, &at, is_pruned)
             .map_err(|e| raised("ValueError", &format!("a forget to sign: {e}")))?;
         put(tx, "forget", &forget.row(), session)?;
     }
     Ok(())
+}
+
+/// Those of `ids` that a prune forgot here, signed again as the forgets of an
+/// owner who names them: a device where one stands need not ask any more.
+pub(super) fn sign_by_name(
+    tx: &mut Transaction<'_>,
+    ids: &[String],
+    session: Option<&str>,
+) -> Result<Vec<String>, RecordWriteError> {
+    if devices(tx.connection())?.is_none()
+        || forgotten_of(tx.connection(), ids.iter().map(String::as_str))?.is_empty()
+    {
+        return Ok(Vec::new());
+    }
+    let mut pruned = forgets_kept(tx.connection())?;
+    pruned.retain(|forget| forget.is_pruned() && ids.iter().any(|id| id == forget.memory_id()));
+    let key = device_key(tx)?;
+    let mut out = Vec::new();
+    for forget in pruned {
+        let forget = Forget::signed(&key, forget.memory_id(), &time(forget.at())?)
+            .map_err(|e| raised("ValueError", &format!("a forget to sign: {e}")))?;
+        put(tx, "forget", &forget.row(), session)?;
+        out.push(forget.memory_id().to_owned());
+    }
+    Ok(out)
 }
 
 /// Every row of `kind` on the log, but those that this store did not write.
@@ -261,7 +291,8 @@ fn sign_forgets_again(
         if !is_among(&on_the_log, &forget.sent()) {
             continue;
         }
-        let forget = Forget::signed(&key, forget.memory_id(), &time(forget.at())?)
+        let (at, is_pruned) = (time(forget.at())?, forget.is_pruned());
+        let forget = Forget::signed_as(&key, forget.memory_id(), &at, is_pruned)
             .map_err(|e| raised("ValueError", &format!("a forget to sign: {e}")))?;
         put(tx, "forget", &forget.row(), session)?;
     }
@@ -1072,6 +1103,59 @@ fn forget_filename(
     Ok(waiting)
 }
 
+/// [`WritableStore::keep_devices`] inside `tx`.
+pub(super) fn keep(
+    tx: &mut Transaction<'_>,
+    devices: &Devices,
+    session: Option<&str>,
+) -> Result<(), RecordWriteError> {
+    // A list that was read before another process kept a later one does
+    // not take its place: what one of them removed stays removed. One
+    // that cannot be read does not stand.
+    let devices = match self::devices(tx.connection()) {
+        Ok(Some(mut kept)) if kept.admin() == devices.admin() => {
+            if let Some(sent) = devices.sent() {
+                kept.receive(&sent)
+                    .map_err(|e| raised("ValueError", &format!("a device list: {e}")))?;
+            }
+            kept
+        }
+        _ => devices.clone(),
+    };
+    let admin = devices.admin().to_hex();
+    let before = drop_lists(tx, Some(&admin), session)?;
+    put(tx, "device_list", &devices.row(), session)?;
+    if before == 0 {
+        raise_minimums(tx.connection(), SYNC_REVISION)?;
+        for (ids, at, is_pruned) in forgotten_before(tx)? {
+            sign_forgets(tx, &ids, &at, is_pruned, session)?;
+        }
+    }
+    // A device can also be off a list that never said it was removed:
+    // its admin was put back to a backup from before it was added.
+    sign_forgets_again(tx, &devices, session)?;
+    sign_versions(tx, &devices, session)
+}
+
+/// Delete the device lists of the store, but that of `admin`. How many it
+/// had.
+pub(super) fn drop_lists(
+    tx: &mut Transaction<'_>,
+    admin: Option<&str>,
+    session: Option<&str>,
+) -> Result<usize, RecordWriteError> {
+    let before: Vec<String> = tx
+        .connection()
+        .prepare("SELECT admin FROM device_list")?
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for old in before.iter().filter(|old| Some(old.as_str()) != admin) {
+        let key = [(PyValue::str("admin"), PyValue::str(old))];
+        tx.delete_membership(&unicode::cps("device_list"), &key, session)?;
+    }
+    Ok(before.len())
+}
+
 impl WritableStore {
     /// Keep `devices` as the list this store syncs by. The first list pairs
     /// the store (the module docs). A list started by another device takes
@@ -1086,56 +1170,24 @@ impl WritableStore {
         session: Option<&str>,
     ) -> Result<Committed, RecordWriteError> {
         let mut tx = self.begin(provider)?;
-        // A list that was read before another process kept a later one does
-        // not take its place: what one of them removed stays removed. One
-        // that cannot be read does not stand.
-        let devices = match self::devices(tx.connection()) {
-            Ok(Some(mut kept)) if kept.admin() == devices.admin() => {
-                if let Some(sent) = devices.sent() {
-                    kept.receive(&sent)
-                        .map_err(|e| raised("ValueError", &format!("a device list: {e}")))?;
-                }
-                kept
-            }
-            _ => devices.clone(),
-        };
-        let before: Vec<String> = tx
-            .connection()
-            .prepare("SELECT admin FROM device_list")?
-            .query_map([], |r| r.get(0))?
-            .collect::<rusqlite::Result<_>>()?;
-        let admin = devices.admin().to_hex();
-        for old in before.iter().filter(|old| **old != admin) {
-            let key = [(PyValue::str("admin"), PyValue::str(old))];
-            tx.delete_membership(&unicode::cps("device_list"), &key, session)?;
-        }
-        put(&mut tx, "device_list", &devices.row(), session)?;
-        if before.is_empty() {
-            raise_minimums(tx.connection(), SYNC_REVISION)?;
-            for (ids, at) in forgotten_before(&mut tx)? {
-                sign_forgets(&mut tx, &ids, &at, session)?;
-            }
-        }
-        // A device can also be off a list that never said it was removed:
-        // its admin was put back to a backup from before it was added.
-        sign_forgets_again(&mut tx, &devices, session)?;
-        sign_versions(&mut tx, &devices, session)?;
+        keep(&mut tx, devices, session)?;
         Ok(tx.commit()?)
     }
 }
 
-/// What each `erased` row of the log forgot, and when.
+/// What each `erased` row of the log forgot, when, and whether a prune did.
 fn forgotten_before(
     tx: &mut Transaction<'_>,
-) -> Result<Vec<(Vec<String>, String)>, RecordWriteError> {
+) -> Result<Vec<(Vec<String>, String, bool)>, RecordWriteError> {
     let rows = written(tx, ERASED)?;
     let forgotten = rows.into_iter().map(|row| {
-        let ids = json::loads(&unicode::cps(&row.payload))
-            .ok()
-            .and_then(|p| json::canonical_payload(p.get("ids")?).ok())
+        let said = json::loads(&unicode::cps(&row.payload)).unwrap_or(PyValue::None);
+        let ids = said
+            .get("ids")
+            .and_then(|ids| json::canonical_payload(ids).ok())
             .map(|ids| id_list(&ids))
             .unwrap_or_default();
-        (ids, row.ts)
+        (ids, row.ts, said.get(PRUNED).is_some())
     });
     Ok(forgotten.collect())
 }

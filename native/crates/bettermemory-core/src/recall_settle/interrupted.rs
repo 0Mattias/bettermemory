@@ -2,7 +2,7 @@
 //! probe both hooks run, and `settle_interrupted` (368-463), the
 //! `turn_audited` rows of the turns the owner interrupted.
 //!
-//! `audit.probe_for_miss`, `_live_pool` and
+//! `audit.probe_for_miss`, `handlers.search.resolve_search_pool` and
 //! `transcript.interrupted_turns` are closures; `Path.expanduser` is a
 //! closure answering `str(Path(p).expanduser())` as the host spells it,
 //! and `is_file` asks the file system (`fsdata::Fs::stat`). The four
@@ -71,9 +71,7 @@ pub struct ProbeCall<'a, M, C, A> {
     pub searched: bool,
 }
 
-/// `_live_pool(store, query, excluded_scopes=, admission=, now=)`: the
-/// production pool without the memories whose lifetime has run out. The
-/// closure holds `now`, the probe's own.
+/// `resolve_search_pool(store, query, excluded_scopes=, admission=)`.
 pub type PoolFn<'f, S, A, M, C, E> =
     dyn FnMut(&mut S, &[u32], &BTreeSet<PyStr>, &A) -> Result<SearchPool<M, C>, E> + 'f;
 
@@ -119,7 +117,7 @@ pub struct Message<'a, A> {
     pub floor: bool,
 }
 
-/// `_probe_message`: the live pool, then `probe_for_miss` over it
+/// `_probe_message`: the production pool, then `probe_for_miss` over it
 /// with the settings' ranker knobs; `store.has_memories()` is asked only
 /// when the pool is empty (`bool(pool) or store.has_memories()`).
 pub fn probe_message<S: SettleStore, A, M, C, E>(

@@ -298,7 +298,6 @@ fn run(case: &Value, all: &[Memory], pool: usize, now: &DateTime, names: &[Strin
             memo: &memo,
             hydrate: (!case["hy"].is_null()).then_some(&mut hydrate as outer::Hydrate<'_>),
             path_drift: kw["path_drift"].as_bool().unwrap_or(false),
-            unlisted: 0,
         };
         match outer::search(
             memories,

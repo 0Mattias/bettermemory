@@ -320,19 +320,13 @@ pub fn hold_signal(entry: &mut SessionRecall, at: DateTime, event_id: Option<PyS
     });
 }
 
-/// `_show_anew(entry, ids)`: `ids` leave the segment's shown and settled
-/// sets.
-pub fn show_anew(entry: &mut SessionRecall, ids: &[PyStr]) {
+/// `_withdraw(entry, ids)`: the signal ends and `ids` leave the segment.
+pub fn withdraw(entry: &mut SessionRecall, ids: &[PyStr]) {
     let gone: BTreeSet<&PyStr> = ids.iter().collect();
+    entry.signal = None;
     entry.shown.retain(|k| !gone.contains(k));
     entry.shown_by = kept_by(entry, |k| !gone.contains(k));
     entry.settled.retain(|k| !gone.contains(k));
-}
-
-/// `_withdraw(entry, ids)`: the signal ends and `ids` leave the segment.
-pub fn withdraw(entry: &mut SessionRecall, ids: &[PyStr]) {
-    entry.signal = None;
-    show_anew(entry, ids);
 }
 
 /// `str(kind)`: `py_str`, after the two raises CPython's `str` and
@@ -424,7 +418,7 @@ pub fn replay(entry: &mut SessionRecall, event: &PyValue, stamp: DateTime) -> Re
         }
         return Ok(());
     }
-    let delivered: Vec<PyStr> = match event.get("shown_ids") {
+    let delivered = match event.get("shown_ids") {
         Some(ids) => str_ids(ids),
         None => match field(event, "top_hits") {
             PyValue::List(hits) => match hits.first() {
@@ -434,11 +428,6 @@ pub fn replay(entry: &mut SessionRecall, event: &PyValue, stamp: DateTime) -> Re
             _ => Vec::new(),
         },
     };
-    // A recall shows an id twice in a segment only when its text changed in
-    // between (`RecallState.show_again`).
-    if delivered.iter().any(|id| entry.shown.contains(id)) {
-        show_anew(entry, &delivered);
-    }
     for id in delivered {
         show(entry, id, (surface.clone(), shown_event.clone()));
     }

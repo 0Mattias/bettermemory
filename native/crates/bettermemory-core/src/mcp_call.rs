@@ -19,7 +19,8 @@ use crate::builder::surface::{
 use crate::control_tokens::defang_control_tokens;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::tool_handlers::forwarders::{
-    RemoveArgs, SearchArgs, ShowArgs, ToolBodies, UpdateArgs, WriteArgs,
+    AdminArgs, EpisodeArgs, RecordUseArgs, RemoveArgs, SearchArgs, ShowArgs, ToolBodies,
+    UpdateArgs, VerifyArgs, WriteArgs,
 };
 use crate::tool_handlers::{BundleStore, Failure, RebindStore, Retryable, ToolHandlers};
 use crate::unicode::{cps, to_string};
@@ -152,6 +153,10 @@ pub enum Call {
     Write(WriteArgs),
     Update(UpdateArgs),
     Remove(RemoveArgs),
+    Verify(VerifyArgs),
+    RecordUse(RecordUseArgs),
+    Episode(EpisodeArgs),
+    Admin(AdminArgs),
 }
 
 /// The tools' argument models (unit mcp_args): `validate_arguments` of
@@ -165,7 +170,7 @@ pub trait Tools {
     fn call(&self, call: Call) -> Result<PyValue, Failure>;
 }
 
-/// The five forwarders of a [`ToolHandlers`] over its bodies, for one
+/// The nine forwarders of a [`ToolHandlers`] over its bodies, for one
 /// request's context.
 pub struct Forwarders<'a, S, R, B> {
     pub handlers: &'a ToolHandlers<S, R, B>,
@@ -188,6 +193,10 @@ where
             Call::Write(a) => h.memory_write(b, a, ctx, r),
             Call::Update(a) => h.memory_update(b, a, ctx, r),
             Call::Remove(a) => h.memory_remove(b, a, ctx, r),
+            Call::Verify(a) => h.memory_verify(b, a, ctx, r),
+            Call::RecordUse(a) => h.memory_record_use(b, a, ctx, r),
+            Call::Episode(a) => h.episode(b, a, ctx, r),
+            Call::Admin(a) => h.memory_admin(b, a, ctx, r),
         }
     }
 }

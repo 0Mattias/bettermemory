@@ -4,7 +4,7 @@
 
 #![allow(dead_code)]
 
-use bettermemory_core::membership::portable::{Around, Source};
+use bettermemory_core::membership::portable::Source;
 use bettermemory_core::membership::Error;
 use bettermemory_core::membership_records::identity::{ImportedProject, PortableIdentity};
 use bettermemory_core::pyvalue::{PyStr, PyValue};
@@ -78,18 +78,8 @@ fn answer(m: &mut Model, case: &PyValue) -> Result<PyValue, Error<PyStr>> {
             m.export_document(&cps("S1"), ids.as_deref())?
         }
         "import" => {
-            let one = identity(field(case, "i"));
             let parent = opt(field(case, "parent"));
-            let wall = case.get("wall").and_then(opt);
-            let tags = case.get("tags").map(texts).unwrap_or_default();
-            let around = Around {
-                tags: &tags,
-                parent: parent.as_deref(),
-                wall: wall.as_deref(),
-                is_split: case.get("split") == Some(&PyValue::Bool(true)),
-                ..Around::default()
-            };
-            said(&m.import_identity_around(&one, from, around)?)
+            said(&m.import_identity(&identity(field(case, "i")), from, parent.as_deref())?)
         }
         "home" => {
             let to = opt(field(case, "to")).map(|project| ImportedProject {

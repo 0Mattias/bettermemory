@@ -114,6 +114,10 @@ impl Arguments for ArgsDouble {
             "memory_write" => build!(p, Write, WriteArgs, "content", "scopes"),
             "memory_update" => build!(p, Update, UpdateArgs, "id"),
             "memory_remove" => build!(p, Remove, RemoveArgs, "id"),
+            "memory_verify" => build!(p, Verify, VerifyArgs, "id"),
+            "memory_record_use" => build!(p, RecordUse, RecordUseArgs, "memory_ids", "outcome"),
+            "episode" => build!(p, Episode, EpisodeArgs, "action"),
+            "memory_admin" => build!(p, Admin, AdminArgs, "action"),
             other => panic!("no tool {other}"),
         })
     }
@@ -134,7 +138,8 @@ macro_rules! stub_bodies {
 }
 
 stub_bodies!(memory_search: SearchArgs, memory_show: ShowArgs, memory_write: WriteArgs,
-    memory_update: UpdateArgs, memory_remove: RemoveArgs);
+    memory_update: UpdateArgs, memory_remove: RemoveArgs, memory_verify: VerifyArgs,
+    memory_record_use: RecordUseArgs, episode: EpisodeArgs, memory_admin: AdminArgs);
 
 /// `gen_mcp_call._deep(depth)`.
 pub fn deep(depth: usize) -> PyValue {

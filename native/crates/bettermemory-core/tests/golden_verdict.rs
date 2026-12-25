@@ -69,7 +69,6 @@ fn memory(m: &Value) -> VerdictMemory {
             verified_path_targets: targets(&m["vt"]),
             verified_absent_path_targets: targets(&m["vat"]),
         },
-        claims: strs(&m["cl"]),
         id,
         ..VerdictMemory::default()
     }

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 from .. import standing as _standing
 from ..control_tokens import refuse_control_tokens
 from ..credentials import find_credential_markers, secret_spans
+from ..store_forget import forget_everywhere, is_paired
 from . import _guard
 from . import standing_review as _standing_review
 from . import uncovered as _uncovered
@@ -38,7 +39,7 @@ async def memory_remove(
     if not restorable:
         # A forgotten memory keeps no reason: one that says why a fact is
         # wrong usually says the fact.
-        return _forget(deps, id, said, session=state.session_id)
+        return await _forget(deps, id, said, session=state.session_id)
     if not reason or not reason.strip():
         raise ValueError("restorable=True needs a non-empty reason")
     # The tombstone keeps the reason, and a later write that overlaps the
@@ -137,7 +138,7 @@ async def memory_remove(
     return _with_brought_back(deps, removal, {"removed": id})
 
 
-def _forget(
+async def _forget(
     deps: ToolHandlers, id: str, said: str | None, *, session: str | None
 ) -> dict[str, Any]:
     """Forget the memory `id`, active or already removed (`Store.forget`).
@@ -149,7 +150,10 @@ def _forget(
         return refusal
     removal = _uncovered.before_removal(deps, id)
     try:
-        done = deps.store.forget([id], session=session)
+        if is_paired(deps.store.conn):
+            done = await forget_everywhere(deps.store, id, session=session)
+        else:
+            done = deps.store.forget([id], session=session)
     except OSError as exc:
         raise ValueError(f"failed to forget memory {id}: {exc}") from exc
     deps.recorder.record("remove", id=id, forgotten=True)

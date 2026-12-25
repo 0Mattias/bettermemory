@@ -30,16 +30,13 @@ use crate::pyvalue::{PyStr, PyValue};
 use crate::records::{Memory, Origin};
 use crate::response_counts::{apply_commit_drift_unchecked, apply_commit_drift_unread};
 use crate::response_reason::{verdict_and_reason, Raised};
-use crate::response_rejections::settled_at;
 use crate::response_render::{render_show, ClaimRejected, Fault, PathDriftLists};
 use crate::response_trust::{
     apply_trust, apply_trust_unavailable, get, set, Row, TRUST_UNAVAILABLE_RECOMMENDATION,
 };
 use crate::response_write::{actor_to_dict, origin_to_dict, UnicodeEncodeError};
 use crate::session::{Effects, SessionState};
-use crate::standing::{
-    answers, asking, held_ids, out_of_force, question, ReadError, StandingStore,
-};
+use crate::standing::{answers, asking, held_ids, question, ReadError, StandingStore};
 use crate::store::exception::StoreException;
 use crate::store::provenance::TrustRow;
 use crate::unicode::cps;
@@ -89,13 +86,11 @@ pub trait ShowObjections<D> {
         admission: &mut D,
         excluded: &BTreeSet<PyStr>,
     ) -> Result<Vec<PyValue>, Self::Error>;
-    /// `recent_rejections(store, [memory], now=)`: the entries of `id`,
-    /// made or last verified at `settled` (`settled_at`), or None where
-    /// the dict is empty.
+    /// `recent_rejections(store, [id], now=)`: the entries of `id`, or
+    /// None where the dict is empty.
     fn recent_rejections(
         &mut self,
         id: &str,
-        settled: &DateTime,
         now: &DateTime,
     ) -> Result<Option<PyValue>, Self::Error>;
 }
@@ -340,29 +335,11 @@ fn opt_str(value: Option<&str>) -> PyValue {
 pub fn held_hint(id: &[u32]) -> PyValue {
     let mut hint = cps(concat!(
         "This standing memory came back into force and is held out of ",
-        "force, and not delivered, until it is read against the rules in ",
-        "force: memory_update(id=\""
+        "force, not delivered and on no roster, until it is read against ",
+        "the standing roster: memory_update(id=\""
     ));
     hint.extend_from_slice(id);
-    hint.extend(cps("\", standing=<0 to 1>) does that."));
-    PyValue::Str(hint)
-}
-
-/// The `held_hint` of a fact whose replacement was removed:
-/// `standing.UNCOVERED_HINT` and `standing.settling_calls` of its id.
-pub fn uncovered_hint(id: &[u32]) -> PyValue {
-    let mut hint = cps(concat!(
-        "The memory that replaced this one was removed. ",
-        "That does not make it true again: it is out of force, so no brief ",
-        "delivers it and a search marks it `held`. Do not state it as current. ",
-        "If the user wants it forgotten too: memory_remove(id=\""
-    ));
-    hint.extend_from_slice(id);
-    hint.extend(cps(
-        "\"). If the user says it holds again: memory_update(id=\"",
-    ));
-    hint.extend_from_slice(id);
-    hint.extend(cps("\", content=<its text>, standing=<0 to 1>)."));
+    hint.extend(cps("\", standing=<0 to 1>) shows it the roster."));
     PyValue::Str(hint)
 }
 
@@ -531,16 +508,10 @@ where
             set(&mut row, "standing_question", question(&f.id));
         }
     }
-    let out = out_of_force(store, Some(&ids), tau_set).map_err(ShowError::Standing)?;
-    if !out.is_empty() {
+    let held = held_ids(store, Some(&ids), tau_set).map_err(ShowError::Standing)?;
+    if !held.is_empty() {
         set(&mut row, "held", PyValue::Bool(true));
-        let held = held_ids(store, Some(&ids), tau_set).map_err(ShowError::Standing)?;
-        let hint = if held.is_empty() {
-            uncovered_hint(&f.id)
-        } else {
-            held_hint(&f.id)
-        };
-        set(&mut row, "held_hint", hint);
+        set(&mut row, "held_hint", held_hint(&f.id));
     }
     // `_apply_objection`.
     let excluded = state.lock().disabled_scopes.clone();
@@ -550,11 +521,7 @@ where
     set(&mut row, "_contradicted_by", PyValue::List(contradicted));
     let later = (now)();
     let rejections = objections
-        .recent_rejections(
-            &record_id,
-            &settled_at(&f.created, f.last_verified_at.as_ref()),
-            &later,
-        )
+        .recent_rejections(&record_id, &later)
         .map_err(ShowError::Objections)?;
     if let Some(entries) = rejections {
         set(&mut row, "recent_negative_outcomes", entries);

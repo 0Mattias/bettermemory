@@ -59,9 +59,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `use_tokens` | the per-turn use-token bookkeeping of `handlers/_shared.py`: `_drain_expired_use_tokens`, `_emit_expired_use_tokens`, `_advance_turn`, `_event_ts_epoch`, `_scan_settled_use_events`, `_already_recorded_pending_ids` and its alias `_hook_attributed_pending_ids`, `_attach_use_tokens`; the recorder and its log are a trait (`UseLog`) | `use_tokens.jsonl`, `use_tokens_python.jsonl` |
 | `pyre` | the regular expression engine, whose reference is CPython 3.13.13's `re`. Unit 1: `_sre.unicode_tolower`, `sre_upper_unicode` and `_sre.unicode_iscased` (`fold::sre_lower`, `sre_upper`, `sre_iscased`), `re._casefix._EXTRA_CASES` (`extra_cases`), the literal under IGNORECASE as `_compiler._compile` emits it, LOCALE and the ASCII fold refused (`Lit`). Unit pyre-2, `re` as it reads a pattern: `re._parser`'s tree (`SubPattern` and its items) and `str(tree)`, the comparison of two items as Python compares them, `State` (`groups`, `opengroup`, `closegroup`, `checkgroup`, `checklookbehindgroup`), the names of `re`'s errors and of what the engine refuses, the `Tokenizer` (`match`, `get`, `getwhile`, `getuntil`, `tell`, `seek`, `error`), `_escape`, `_class_escape`, `_uniq`, the sets and flat sequences `_parse` reads (`parse_flat`), `re.escape`. Unit pyre-3a: the repeats of `_parse` with their errors (`parse::repeat`) and `SubPattern.getwidth` (`SubPattern::getwidth`). Unit pyre-3b: `re._parser.parse` (`parse::parse`) with `_parse_sub` and its rewrites, the groups, lookarounds and inline flags of `_parse`, the unpacking of plain groups, `Tokenizer.checkgroupname`, `_parse_flags` and `fix_flags`; `parse_flat` reads through it. Unit pyre-3c: the matcher's subset over the finished tree (`parse::refusal`, wired at the end of `parse`), with its nesting bound `MATCH_DEPTH`. Unit pyre-4a: `re._compiler._optimize_charset` with `_mk_bitmap` and `_bytes_to_codes` (`charset::optimize_charset`), the opcode the `IN` branch of `_compile` chooses, with the engine's refusals (`compile_class`), and `_sre`'s test of one code point against a class (`Charset::contains`). Unit pyre-4b: a parsed tree lowered to the engine's arena of nodes threaded by `next` (`lower::lower`), `_compiler._simple` (`simple`) and `_combine_flags` (`combine_flags`), the classing of each repeat as REPEAT_ONE, MIN_REPEAT_ONE or REPEAT with MAX_UNTIL or MIN_UNTIL, the lookbehind errors of `_compile`, the arena cap. Unit pyre-5a: a lowered program run as `_sre` answers `Pattern.match`, `fullmatch` and `search` with `pos` and `endpos` (`exec::exec`), with the step count, a budget and fallible growth. Unit pyre-5b: `_sre`'s ASSERT and ASSERT_NOT (`Op::Look`, `Op::LookEnd`) run in `exec` as sub-attempts on the same stack; `supports` refuses nothing. Unit pyre-6a: `re.compile` of a `str` or bytes pattern (`regex::Regex::new`, `new_bytes`), `Pattern.pattern`, `flags`, `groups`, `groupindex`, `Pattern.match`, `fullmatch`, `search`, `finditer` and `findall` with `pos` and `endpos` and `_sre`'s `must_advance` (`advance`), `re.Match` (`Match`). Unit pyre-6b: `Pattern.sub`, `subn` and `split` with a count, a literal or a function replacement, a literal holding a backslash refused as a template (`replace::ReplaceError::Template`). Unit pyre-7 (tests only): every pattern of the reference the engine runs, built from its own text and flags, against `re` over texts that tell its mutants apart, the four data-built families, the tripwire on the reference's sites. Unit pyre-9: the call-owned memo (`memo::Memo`, `Setting`, `Way`, `Stats`, `last_call`, `premises`; `exec::exec_with`), failure bits per node and position, runs and failed ends per repeat, the steps of a whole call. Unit pyre-caprep: the refusal `CaptureInRepeat` lifted (`parse::refusal`), a capture under a repeat of more than one run as sre's REPEAT with MAX_UNTIL and MIN_UNTIL keeps its marks | `pyre.jsonl`, `pyre_unicode.jsonl`, `pyre_python.jsonl`, `pyre_lower.jsonl`, `pyre_exec.jsonl`, `pyre_api.jsonl`, `pyre_inventory.jsonl`, `pyre_memo.jsonl`, `pyre_bytes.jsonl` (unit h11head: the categories of a bytes pattern), `pyre_caprep.jsonl` (unit pyre-caprep: a capture under a repeat of more than one, built with `re`'s group values) |
 | `models_text` | unit 2 of `models.py`, the text helpers: `make_slug` (`_LEADING_DATE_RE`, `_SLUG_RE`), `build_filename`, `_word_ending_at`, `looks_truncated` (`_BODY_TERMINALS`), `first_summary_line` (`_SENTENCE_END_RE`, `_ABBREVIATIONS`), `snippet_for`, `snippet_window`, `_truncate_at_word` (the last two moved here from `search_dedup`) | `models_text.jsonl`, `models_text_unicode.jsonl`, `models_text_platform.jsonl` |
-| `store::pool` | the `hunch` category of `models.Category` where the ported units read it (a search returns a hunch at any age): `resolve_search_pool`'s `hunches` (`PoolReader::resolve_search_pool` reads the pool without its hunches, the reference's default; `resolve_search_pool_with_hunches` is `memory_search`'s, which `handlers::search_request::front` calls); `standing.is_standing`'s first branch; `render_hit`'s `category`; the scan of `memory_conflicts` over the records that are not hunches. Not ported, as their units are not: `handlers.write._persist`, `_file_conflicts` and `_file_review_pairs`, `memory_update`'s link refusal, `capture_relations` | `hunch.jsonl`, `standing.jsonl`, `response_hits.jsonl`, `handler_checks.jsonl`, `handler_write.jsonl`, `tests/hunch_kills.rs` |
-| `rules` | `rules.py`'s reading of one record: `_PARAGRAPH`, `_LABEL`, `_DIRECTS`, `first_paragraph`, `said_by_user`, `reads_as_rule`. Not ported: `unanswered_rules`, `rule_ids`, which read the store | `rules.jsonl` |
-| `lifetimes` | `lifetimes.py`'s decision over one record: the day counts, `KEY_SCOPE`, `key_of`, `lifetime_days`, `has_lapsed` given the standing answer and the last use. Not ported: `lapsed_ids`, which reads both from the store, and `Store.renewed_at`, its read of the log | `lifetimes.jsonl` |
+| `search::outer::hunch_faded`, `store::pool` | the `hunch` category of `models.Category` where the ported units read it: `models.HUNCH_FADE_DAYS` and `hunch_faded`, applied by `search.search` after `_filter_candidates` (`outer::search`, and `SearchPool::rank` over the pool's records); `resolve_search_pool`'s `hunches` (`PoolReader::resolve_search_pool` reads the pool without its hunches, the reference's default; `resolve_search_pool_with_hunches` is `memory_search`'s, which `handlers::search_request::front` calls); `standing.is_standing`'s first branch; `render_hit`'s `category`; the scan of `memory_conflicts` over the records that are not hunches. Not ported, as their units are not: `handlers.write._persist`, `_file_conflicts` and `_file_review_pairs`, `memory_update`'s link refusal, `capture_relations` | `hunch.jsonl`, `standing.jsonl`, `response_hits.jsonl`, `handler_checks.jsonl`, `handler_write.jsonl`, `tests/hunch_kills.rs` |
 | `records::summaries` | unit 3 of `models.py`, the result models: `MemoryHit` (`MemoryHit::new` with the model's defaults), `MemorySummary` and `TombstonedSummary` (`of` a record, as `store_records.list_summaries` and `list_tombstones` build them), and the two listings' scope filters (`summaries`, `tombstone_summaries`) | `models_hits.jsonl` |
 | `standing` | unit 1 of `standing.py`, the store-free half: `TAU_STANDING`, `SOURCE_*`, `SOURCES`, `BATCH`, `_CALL`, `_ANSWER_FORMAT` (and `review`'s `RELATED_CAP`, `RELATED_TEXT_CHARS`, `STANDING_STATEMENT`, re-exported), `asking`, `is_standing`, `check_probability`, `answered_by`, `answer_of`, `record_text`, `backlog_line`, `held_lines`, `held_line`, `question`, `batch_hint`; unit 2, the store reads: the body sha memo (`SHA_BOUND`, `clear_shas`), `current`, `answers`, `Backlog`, `backlog`, `guarded_ids`, `makes_standing`, `held_ids`, `standing_ids`, `refusal_rows`, `held_by_removal` over `StandingStore` and `Admission` | `standing.jsonl`, `standing_reads.jsonl` |
 | `review` | unit 1 of `review.py`, the sealed tables: `RELATED_TOP`, `RELATED_CAP`, `RELATED_TEXT_CHARS`, `RELATED_CONSTANTS`, `ROSTER_TEXT_CHARS`, `TAU_UNSAFE`, `TAU_SECRET`, `Tau`, `current_tau`, `tau_override`, `tau_unset` (and `tau_patched`), the labels, `LABEL_CHOICES`, the four statements, `QUESTIONS`, `questions_payload`, `questions_sha256`, `constants_sha256`, `seal_shas`, `ACTION_*`, `DETECTOR_*`, `REVIEW_ISSUED`, `UNDECLARED`, `REVIEW_LINK_NOTE`, `RelatedEntry`, `RelatedSet` (with `CueReport`), `related_text`, `related_entry`, `RosterLine`, `_write_sentences`; unit 2, the answers: `ReviewAnswerError` (`AnswerFault`), `ANSWER_FORMAT`, `NAMED_FORMAT`, `UPDATE_ANSWER_FORMAT`, `ReviewAnswers` with `to_event` and `is_zero_attestation`, `_score`, `_chain_keys`, `parse_answers`, `parse_update_answers`, `check_answered_ids`, `check_named`; the pure decision, `ReviewDecision::to_event`, `replaced_ids`, `apply_review` | `review_tables.jsonl`, `review_tables_unicode.jsonl`, `review_answers.jsonl`, `review_decision.jsonl` |
@@ -85,14 +83,14 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `response_rows` | `_response.py` unit resphit: `SIMILAR_HITS_SHOWN`, `ResponseBuilder.__init__`, `hit_to_dict`, `summary_to_dict`, `tombstone_summary_to_dict` | `response_hits.jsonl` |
 | `response_write` | `_response.py` unit respwrite: `ResponseBuilder.committed`, `review`, `roster`, `similar_to_dict`, `add_similar`, `transient_to_dict`, `credential_to_dict`, `origin_to_dict`, `actor_to_dict` (free functions) | `response_write.jsonl`, `response_write_posix.jsonl` |
 | `handler_write` | `handlers/write.py` unit h_write-1: `_corroborate_duplicate`, `_CaptureWrite`, `_CAPTURE_REFUSAL_HINTS`, `_END_CAPTURE`, `_CAPTURE_TOKEN_HINTS`, `_admit_capture`, `_check_write_policy`, `_write_payload`, `_commit_args`, `_capture_refusal_hint`, `_CommitArgs`, `_ACKNOWLEDGEABLE` (`capture.token_of` re-exported from `capture_batch`) | `handler_write.jsonl` |
-| `handler_write_review` | `handlers/write.py` unit h_write-2: `_actor_fields`, `_record_review_issued`, `_decided_review_id`, `_standing_guard` (the checkout an argument), `_review_fields`, `_review_refusal`'s secret, unsafe and refused_standing branches, `_REVIEW_SECRET_HINT`, `_REVIEW_UNSAFE_HINT`; from `handlers/write_settle.py`: `STANDING_CONFLICT_HINT`, `STANDING_WRITE_HINT`, `QUESTIONS_HINT`, `SCORES`, `questions_page` | `handler_write_review.jsonl`, `handler_write_review_native.jsonl` |
+| `handler_write_review` | `handlers/write.py` unit h_write-2, built to the ENG-408 design: `_actor_fields`, `_record_review_issued`, the pre-answered `_decided_review_id`, `_standing_guard` (the checkout an argument), `_review_fields` without the capture-deferred branch, `_review_refusal`'s secret, unsafe and refused_standing rows, `_REVIEW_SECRET_HINT`, `_REVIEW_UNSAFE_HINT`; new: the refused_standing reply and the questions-only page | `handler_write_review.jsonl`, `handler_write_review_native.jsonl` |
 | `capture_batch` | `capture.py` unit capture-1a: `CAPTURE_RULES`, `INSTRUCTION_MAX_CHARS`, `MAX_PROMPT_TIMES`, `_SETUP_NOTE`, `_scopes_line`, `in_session_instruction`, `SOURCE_PREFIX`, `TOKEN_BYTES`, `_TOKEN_RE`, `mint_token`, `token_of`, `body_hash`, `BATCH_TTL`, `MODE_*`, `OUTCOME_*`, `JOINED_BY_*`, the rule names, `CaptureError`, `BatchAlreadyOpenError`, `BatchClosedError`, `Batch`, `Close`, `Member`, `_payload`, `_stamp`, `_int`, `_str`, `_id_lists`, `_batch_of`, `_close_of`, `_member_of` | `capture_batch.jsonl`, `capture_batch_unicode.jsonl` |
 | `capture_batch::store` | `capture.py` units capture-1b and capture-2: `batches`, `closes`, `members`, `open_batches`, `open_batch_for_session`, `batch_for_token`, `open_batch`, `close_batch`, `record_member`, `deferred_review`, `relations_rows`, `relations_answered`, `relations_pending`, `record_relations`, `record_undo`, `undone_hashes`, `undone_ids`, `watermark`, `last_close`, `daily_count`, `joined_by` (the store through `CaptureRows` and `CaptureStore`, the clock, ULID and token bytes through `CaptureEffects`) | `capture_batch_store.jsonl`, `capture_batch_store_posix.jsonl` (POSIX only), `capture_batch_store_posix_python.jsonl` (POSIX only, Python gated) |
 | `handlers::search_request` | `handlers/search.py` request width and mode, `Hydrator` and `_TopExpansion`; unit searchfront: `front` (lines 405-466 but 427-428), `_prior_session_boundary`, `_candidate_pool`, `_rank_pool`, `_record_search` (`event`), `health_stats.find_prior_session_boundary` (`prior`), with `SearchPool::memories`, `SearchPool::priced` and `PoolReader::since_pool` in `store::pool` and `visit_events` in `store::event_reads`; `handlers::search_request::expand`, the top-hit expansion: `_expand_top_hit`, `_apply_expanded_drift`, `_expand_unread`, with `TopStore`, `TopVerdict` and `LegVerdict` (`memory_verdict` over `CommitLegs` and `Bound`); unit searchhits (`handlers::search_request::hits`): `memory_search` whole (lines 383-404 and 467-531, under `git_read_budget`'s call scope), `_attach_hit_signals`, `_attach_hit_relations`, with `ObjectionAdmission` for `AdmissionHandle` | `handler_search_request.jsonl`, `handler_search_front.jsonl`, `handler_search_front_platform.jsonl`, `handler_search_expand.jsonl`, `handler_search_expand_posix.jsonl`, `handler_search.jsonl` |
 | `handlers::verify` | unit h_verify-1 of `handlers/verify.py`: the caps, `_check_verify_args`, `_refuse_stale_stored_claims`, `_refuse_unverifiable_stored_attestations`, `_relative_to_root`, `_refuse_evidence_free_stamp`, `_record_root`, `_within`, `_is_callers_tree`; unit h_verify-2a (`handlers::verify::stamp`): `_stamp`, the stamp, the record's home and the caller's HEAD witness in one batch of the store, and `_stamp_or_stale`'s `try` around it; unit h_verify-2b (`handlers::verify::checks`): `_verify_read_site`, `_refuse_unseen_attestations`, `_verify_claims`, `_verified_head`; unit h_verify-2c (`handlers::verify::respond`): `_stamp_or_stale`'s `home_it`, stale answer and OSError words, `_verify_response`; unit h_verify-2d (`handlers::verify::handler`): `memory_verify`'s body over its steps; unit h_verify-2e (`handlers::verify::bound`): the handler's end over a real store, `_stamp_or_stale` whole and `_verify_response` with its event recorded; unit h_verify-2f (`bound::verify_claims`): `_verify_claims` over the tree; unit h_verify-2g (`bound::symbol_drift`): the handler's `check_symbol_citations` over the tree; unit h_verify-2h (`bound::refuse_evidence_free`): `_refuse_evidence_free_stamp` over the host; unit h_verify-2i (`bound::refuse_unseen`): `_refuse_unseen_attestations` over the host; unit h_verify-2j (`handlers::verify::steps`): every step bound, `memory_verify` whole over a store and a tree; unit h_verify-2k (`handlers::verify::tool`): the tool's arguments as JSON gave them | `handlers_verify_whole.jsonl` (POSIX only), `handlers_verify_handler.jsonl`, `handlers_verify_evidence.jsonl` and `handlers_verify_unseen.jsonl` (POSIX only), `handlers_verify_args.jsonl`, `handlers_verify_args_unicode.jsonl`, `handlers_verify_gates.jsonl`, `handlers_verify_gates_python.jsonl`, `handlers_verify_checks.jsonl` (POSIX only), `handlers_verify_claims.jsonl` (POSIX only), `handlers_verify_respond.jsonl`, `store_batch.jsonl`'s `stamp` and `stamp_or_stale` cases (POSIX only) |
 | `handlers::show`, `drift_host` | `handlers/show.py` whole (unit h_show-1): `DESC_MEMORY_SHOW`, `memory_show`, `_apply_objection`, `_show_verdict`, `_show_response`, `_apply_show_trust_and_standing`, `_links_payload`; and (POSIX) the legs' `DriftPasses` over the host, its walk bound to `commits_since_anchor` (`HostWalk`, `HostResolver`, `drift_passes`, `settle`); and (POSIX, unit countgit) the count leg's git over the host, `HostCountGit` (the eight reads `verify.py` binds by import under each hit's scope, the kept error put back by `settle`), with `origin_history::timestamps_memo` | `handler_show.jsonl`, `handler_show_posix.jsonl`, `drift_git_posix.jsonl` |
 | `verify_anchoring` | units 1a and 1b of `verify_anchoring.py`: `_config_switch`, the index constants, `_index_varint`, `_parse_skip_index`, `_SkipIndex` (`skips`, `_holds`, `_any_below`); `_sparse_enabled`, `_parts_below`, `_SKIP_MEMO_CAP`, `_SKIP_MEMO` (`SkipMemo`), `_clear_skip_memo`, `_skip_index`, `_absent_by_sparsity`; unit 2a: `PathDriftReport`, the anchoring vocabulary, `ClaimAnchor`, `Anchoring`; unit attest: `_is_absolute_attestation`, `_join_under`, `_resolves_under`, `_worktree_root_is_live`, `unverifiable_attestations`, `_unverifiable_at`, `_normalize_attestations`; unit passes: `_relative_attestation_keys`, `_read_attestations`, `_AttestationRead`, `_attestation_read`, `_read_citations`, `_check_anchored_attestations`, `_is_checkable_citation`, `_check_anchored_citations`; unit detect: `holds_commit`, `detect_path_drift`, `_detect_unanchored`, `_AnchoredRead` (`report`), `_detect_anchored` | `verify_anchoring_sparse.jsonl`, `verify_anchoring_skip.jsonl`, `verify_anchoring_anchor.jsonl`, `verify_anchoring_attest.jsonl`, `verify_anchoring_attest_unicode.jsonl`, `verify_anchoring_attest_posix.jsonl`, `verify_anchoring_passes.jsonl`, `verify_anchoring_passes_unicode.jsonl`, `verify_anchoring_detect.jsonl` |
-| `anchor_host` | `verify_anchoring.py`'s module functions bound to the host (unit anchorhost): `_claim_key`, `_path_exists`, `_absent_by_sparsity` (with the binder's `_SKIP_MEMO`), `_resolves_under`, `os.path.isdir`, `_is_multi_segment_routelike`, `_worktree_root_is_live` and `_CITED_FILE_RE` as `HostReads`; `detect_path_drift` over them as the search's `Drift` and the verdict's path-drift closure (`HostDrift`) | `anchor_host_posix.jsonl` |
+| `anchor_host` | `verify_anchoring.py`'s module functions bound to the host (unit anchorhost): `_claim_key`, `_path_exists`, `_absent_by_sparsity` (with the binder's `_SKIP_MEMO`), `_resolves_under`, `os.path.isdir`, `_is_multi_segment_routelike`, `_worktree_root_is_live` and `_RELATIVE_CITATION_RE` as `HostReads`; `detect_path_drift` over them as the search's `Drift` and the verdict's path-drift closure (`HostDrift`) | `anchor_host_posix.jsonl` |
 | `commit_anchors` | `commit_anchors.py` whole (unit commit_anchors-1): `UNMAPPED_ANCHOR`, `UNMAPPED_REASON`, `relative_under`, `expected_home`, `CommitAnchors`, `project_commit_anchors`, and `HostPaths` (`verify_anchoring`'s `AnchorPaths` over them) | `commit_anchors.jsonl`, `commit_anchors_posix.jsonl` |
 | `commit_legs` | `commit_legs.py` whole (unit commit_legs-1): `UNCONFIRMED`, `NO_HISTORY`, `NO_HOME`, the four recommendations (`RECOMMENDATIONS`, `unchecked_recommendations`), `CommitLegUnchecked`, `unchecked_recommendation`, `unchecked_verdict`, `names_a_repository`, `counted_at_caller`, `_AtHome`, and `CommitLegs` (`active`, `prime`, `lookup`, `read_root`, `store`) over the `Passes` and `LegAnchoring` traits, with `DriftPasses` (`Passes` over `DriftPass`) and `Bound` (the verdict's `CommitLegs`) | `commit_legs.jsonl`, `commit_legs_posix.jsonl` |
 | `response_links`, `response_memo`, `verdict_signals` | `_response_links.py` whole (`candidate_link_rows`), `_response.py`'s drift memo (`_clear_drift_memo`, `_recall_drift`, `_remember_drift`, as the generic `DriftMemo`) and `verify.py`'s verdict ladder (`_commit_leg_escalates`, `verdict_from_signals`, `compute_staleness_verdict`, the verdict strings) | `response_leaf.jsonl` |
@@ -119,7 +117,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `history_record` | `history.py`'s fourth unit: `RecordHistory` with `known`, `findings`, `exit_code` and `to_dict`, `record_history`, `_read_history` with its `adjacent`, `_state`, `_table_kind`, `replaced_detail`, and `FORMAT`, `FORMAT_VERSION`, `EVENT`, `STORE`, `ACTOR_FROM_EVENT`, over a store source, its key ring and a provenance reader | `history_record.jsonl` |
 | `history_render` | `history.py`'s fifth unit: `render_text` with `_actor_text`, `_value_text` and `_VERIFIED_TEXT`, and `render_json`, pure functions over a `RecordHistory` | `history_render.jsonl`, `history_render_unicode.jsonl` |
 | `toml` | `tomllib.loads` (CPython 3.13): the same documents accepted, the same values (ints of any size, floats to the bit, the four date and time types, insertion-ordered tables), the same refusals with the same message, line and column | `toml.jsonl` |
-| `tool_handlers` | `_handlers.py`, unit handlers-2a: `RefusedError`, `_in_the_way`, `RetryableRefusal`, `KeptWriteRefusal`, `store_refusal`, `_ABSENT`, `_kept_or_retryable`, `_refusals_as_tool_errors`, `_read_only`, and `ToolHandlers`' `__init__`, `for_request`, `with_store` and `_run`; unit handlers-2b: the five served methods `memory_search` through `memory_remove` over `ToolBodies`, their argument structs, and the five `DESC_*` (`tool_handlers::forwarders`, `tool_handlers::descriptions`) | `tool_handlers.jsonl`, `tool_forwarders.jsonl` (and `tool_surface.json`, read) |
+| `tool_handlers` | `_handlers.py`, unit handlers-2a: `RefusedError`, `_in_the_way`, `RetryableRefusal`, `KeptWriteRefusal`, `store_refusal`, `_ABSENT`, `_kept_or_retryable`, `_refusals_as_tool_errors`, `_read_only`, and `ToolHandlers`' `__init__`, `for_request`, `with_store` and `_run`; unit handlers-2b: the nine served methods `memory_search` through `memory_admin` over `ToolBodies`, their argument structs, and the nine `DESC_*` (`tool_handlers::forwarders`, `tool_handlers::descriptions`) | `tool_handlers.jsonl`, `tool_forwarders.jsonl` (and `tool_surface.json`, read) |
 | `bettermemory-serve` (`http`) | `daemon.py`'s app on the wire (unit httpserve): `LocalHostMiddleware`, `BearerAuthMiddleware` and `BodyLimitMiddleware` as `_wire_app` orders them, the body's replay, `/health` and `admin_shutdown` over `daemon_guards`, uvicorn's h11 refusals (`h11_framing`, `h11_refusal`) over the head as h11 received it (`RawHead`), `app`, `serve`, `target_of`, `ROUTES` | `daemon_framing.jsonl`, `daemon_guards.jsonl` and `daemon_http.jsonl` (read) |
 | `bettermemory-serve` (`h11`) | the request head as h11 0.16.0 reads it under uvicorn 0.54.0 (unit h11head): `ReceiveBuffer` (`maybe_extract_lines`, `is_next_line_obviously_invalid_request_line`), `_obsolete_line_fold`, `_decode_header_lines`, `maybe_read_from_IDLE_client`, `Request`'s validation (through `http::h11_headers`), `get_comma_header`, `has_expect_100_continue`, `_keep_alive`, `_body_framing` for a request, `Connection.receive_data` and `next_event` from IDLE with the 16 KiB limit, uvicorn's `_get_upgrade`; `Reader`, `Head`, `Head::request`. Unit h11body: `ContentLengthReader` with `read_eof` (`Body`), `expect_nothing`, `ReceiveBuffer.maybe_extract_at_most`, `_state.py`'s `ConnectionState` of both roles (`process_error`, `process_keep_alive_disabled`, `process_client_switch_proposal`, `process_event`, the event and state triggered transitions, `start_next_cycle`), `Connection`'s `_extract_next_receive_event` past the head (`PAUSED`), `_process_event` and `_server_switch_event` for the server's events (`Reader::process_server_event`), `states`, `they_are_waiting_for_100_continue`, `their_http_version`, `start_next_cycle`; a chunked body declined; stated difference D1 (a request read while the server is not IDLE refused as `Unhandled` where h11 raises `AttributeError`, unreachable under uvicorn) | `h11_head.jsonl`, `h11_body.jsonl` |
 | `bettermemory-serve` (`h11_write`) | the send side of h11 0.16.0 under uvicorn 0.54.0 (unit h11write): `Response` and `InformationalResponse` (status ranges, then `write_any_response`), `Data`, `EndOfMessage`, `normalize_and_validate` with `_parsed=False` (`_field_name_re`, `_field_value_re`, `_content_length_re` through the engine; Content-Length merged, Transfer-Encoding held to `chunked`), `set_comma_header` with `bytes.title`, `write_headers`, `ContentLengthWriter`, `ChunkedWriter`, `Http10Writer` (`BodyWriter`, `WRITERS[SEND_BODY]`), `LocalProtocolError` texts with `bytes` repr, uvicorn's `STATUS_PHRASES` (`status_phrase`, CPython 3.13.13's table) | `h11_write.jsonl`, `h11_write_python.jsonl` |
@@ -132,13 +130,13 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `event_recorder` | `events.py`'s fourth unit: `Recorder` (`session_for_request`, `worktree_for_request`, `records`, `record`) over the store's writer as the trait `EventSink`; the hook scope and the published caller are arguments, the workspace declaration, `_handlers.capture_origin().worktree_root` and `credentials.secret_spans` closures | `event_recorder.jsonl`, `event_recorder_python.jsonl` |
 | `audit` | `audit.py`'s first unit: the constants, `MissHit`, `MissReport`, `no_owner_prompt_report`, `turn_audited_fields`, `search_miss_fields`, `recall_held_fields`, `prompt_recall_fields`; audit-2/3: `is_duplicate_audit`, `probe_for_miss` with its helpers, `_count_recent_retrievals`, `_retrieved_ids` (the ranker and admission as traits), with `search_lane._relevance_label_v2` | `audit_fields.jsonl`, `audit_probe.jsonl` |
 | `recall_settle` | `recall_settle.py`'s first unit: `_used_in_segment`, `settle_shown`, `settle_unused`, `previous_audit_at`, `review_unanswered`, with `sessions.event_joined`; the store's reads, the recorder, the recall state, `joined_sessions` and `review.find_chain` are traits and closures; `events._event_id_items` and `_event_id_list` (`events::event_id_items`, `event_id_list`, `str_ids`); unit 2 (`recall_settle::interrupted`): `_probe_message` and `settle_interrupted`, the probe, the pool and the transcript read as closures | `recall_settle.jsonl`, `recall_settle_interrupted.jsonl` |
-| `sessions` | `sessions.py`'s first unit, the whole module but `event_joined` (built in `recall_settle`, re-exported): `_OUT_OF_PROCESS_TRIGGERS`, `_disabled_scopes_from_events`, `_latest_in_process_session`, `_session_of`, `harness_joined_sessions`, `hook_spans` (`HookSpans`), `renames`, `runs_beside`, `live_harness_sessions`, `bridged_session`, `joined_sessions`, pure functions over the events | `sessions.jsonl` |
+| `sessions` | `sessions.py`'s first unit, the whole module but `event_joined` (built in `recall_settle`, re-exported): `_OUT_OF_PROCESS_TRIGGERS`, `_disabled_scopes_from_events`, `_latest_in_process_session`, `_session_of`, `harness_joined_sessions`, `hook_spans` (`HookSpans`), `runs_beside`, `live_harness_sessions`, `bridged_session`, `joined_sessions`, pure functions over the events | `sessions.jsonl` |
 | `recall_counters` | `recall_counters.py`, the whole module: `is_surface_row`, `is_surface_show`, `surface_of`, `shown_ids`, `session_of`, `compute_surface_report` and the constants, with `_ids`, `_in_window`, `_attested` (public as `ids_of`, `in_window`, `attested`), `_anchors_conversation`, `_conversation_rows`, `_reshown`, `_next_show`, `_latest_grades` and `_SurfaceTally`; the pick is the caller's closure | `recall_counters.jsonl` |
 | `recall_prompt` | `recall_prompt.py` whole: `_PromptTurn` (`PromptTurn`, `PromptTurnView`), `_prompt_window`, `_settle_before_probe`, `_prompt_probe`, `_record_hold`, `_record_delivery`; the session joins and `recall_admission`'s gate are traits, `Admission.on`, `settle_interrupted` and `_probe_message` closures | `recall_prompt.jsonl` |
 | `control_tokens` | `control_tokens.py`, the whole module: `find_control_tokens`, `control_token_offsets`, `defang_control_tokens`, `folded_quote`, `named_tokens`, `refuse_control_tokens` and its message, the token table, `BARE_NAME_REMEDY`, `_FIELD_WHY` | `control_tokens.jsonl`, `control_tokens_unicode.jsonl` |
 | `recall` | `recall.py`'s first unit: the constants, `WordsSeen` (`remember`, `seen`, `holds`, `clear`), `_fold`, `_bounded`, `RecallPointer`, `_annotation`, `_core`, `_one_excerpt`, `_recall_line`, `render_recall_block`; `recall_admission.summarize` and `disputed_marks`; `recall::choose`: `_seen_in_log`, `_seen_in_segment`, `_choose_hits`, `_deliver_recall`, `_unless_standing`, `_contradiction_open`, `HookResult`; `recall::compact`: `confirm_compaction`, `_attribute_compaction` (with `SUBAGENT_WAIT_SECONDS` re-exported from `recall_brief`) | `recall_render.jsonl`, `recall_render_unicode.jsonl`, `recall_choose.jsonl`, `recall_compact.jsonl` |
-| `recall_brief` | `recall_brief.py`'s first unit: `_suppressed_reason`, `_ranked_by`, `_delivered`, `_ranked`; `brief_text.py` whole (`recall_brief::render`: `Item`, `Layout`, `lay_out`, `opening` and its constants); the second unit (`recall_brief::transcript_reads`, `TranscriptReads`): `COMPACT_MARKER_WINDOW_SECONDS`, `_marker_near`, `_CONVERSATION_TYPES`, `_EVER`, `HOOK_TIMEOUT_SECONDS`, `_session_went_on`, `_AGENT_ID`, `_subagents_folder`, `_subagent_transcript`, `SUBAGENT_WAIT_SECONDS`, `SUBAGENT_TRANSCRIPTS_READ`, `_HEAD_BYTES`, `_first_stamp`, `_agent_type`, `_subagent_marker_near`; its third (`recall_brief::orphan`): `_NOTICE_PATH_CHARS`, `_home_as_tilde`, `_notice_path`, `_down_command`, `orphan_notice` | `recall_brief_select.jsonl`, `recall_brief_select_ranked.jsonl`, `recall_brief_reads_posix.jsonl`, `recall_brief_reads_posix_python.jsonl`, `recall_brief_orphan_posix.jsonl` |
-| `recall_state` | `recall_state.py` whole; unit 1: `STATE_MAX_SESSIONS`, `_STATE_KINDS`, the surfaces, `is_settlement`, the subagent fields, `Subagent` (`from_payload`, `fields`), `agent_of`, `taken_back`, `_Signal`, `_SessionRecall`, `SegmentView` (taken over from `recall_settle`), `_view`, `_closing_view`, `_restart`, `_reopen`, `_hold_signal`, `_show_anew`, `_withdraw`, `_replay`, `rebuild_session` over the store's session read as a trait; unit 2 (`recall_state::held`): `RecallState` (`_sweep`, `_entry`, `_held`, `segment`, `open_segment`, `pending_compaction`, `resolve_compaction`, `attribute_compaction`, `take_closed`, `note_shown`, `show_again`, `claim_delivery`, `claim_brief`, `forget`, `note_settled`, `note_review_roots`) and `SettleState` and `ClaimState` on the state bound to a store (`Bound`, `take_error`) | `recall_state.jsonl`, `recall_state_held.jsonl` |
+| `recall_brief` | `recall_brief.py`'s first unit: `_BriefSelection`, `_suppressed_reason`, `_ranked_by`, `_delivered`, `_ranked`, `BRIEF_HEADER`, `BRIEF_STANDING_LABEL`, `BRIEF_WORK_LABEL`, `BRIEF_SUMMARY_CHARS`, `_brief_line`, `render_brief`; its second (`recall_brief::transcript_reads`, `TranscriptReads`): `COMPACT_MARKER_WINDOW_SECONDS`, `_marker_near`, `_CONVERSATION_TYPES`, `_EVER`, `HOOK_TIMEOUT_SECONDS`, `_session_went_on`, `_AGENT_ID`, `_subagents_folder`, `_subagent_transcript`, `SUBAGENT_WAIT_SECONDS`, `SUBAGENT_TRANSCRIPTS_READ`, `_HEAD_BYTES`, `_first_stamp`, `_agent_type`, `_subagent_marker_near`; its third (`recall_brief::orphan`): `_NOTICE_PATH_CHARS`, `_home_as_tilde`, `_notice_path`, `_down_command`, `orphan_notice` | `recall_brief_select.jsonl`, `recall_brief_select_ranked.jsonl`, `recall_brief_reads_posix.jsonl`, `recall_brief_reads_posix_python.jsonl`, `recall_brief_orphan_posix.jsonl` |
+| `recall_state` | `recall_state.py` whole; unit 1: `STATE_MAX_SESSIONS`, `_STATE_KINDS`, the surfaces, `is_settlement`, the subagent fields, `Subagent` (`from_payload`, `fields`), `agent_of`, `taken_back`, `_Signal`, `_SessionRecall`, `SegmentView` (taken over from `recall_settle`), `_view`, `_closing_view`, `_restart`, `_reopen`, `_hold_signal`, `_withdraw`, `_replay`, `rebuild_session` over the store's session read as a trait; unit 2 (`recall_state::held`): `RecallState` (`_sweep`, `_entry`, `_held`, `segment`, `open_segment`, `pending_compaction`, `resolve_compaction`, `attribute_compaction`, `take_closed`, `note_shown`, `claim_delivery`, `claim_brief`, `forget`, `note_settled`, `note_review_roots`) and `SettleState` and `ClaimState` on the state bound to a store (`Bound`, `take_error`) | `recall_state.jsonl`, `recall_state_held.jsonl` |
 | `gitconfig` | the text of one git config file as `gitconfig.py` reads it: `git_entries` and `_value` (the lexer and parser), `_spelled`, the NUL cut of `_parse_config`, `spaced` and the `KEEPS_SPACES_SINCE` rule, `git_int`, `git_bool` | `gitconfig.jsonl` |
 | `git_read_budget`, `git_calls` | `git_read_budget.py` whole (`ReadBudget`, the scopes as a `Scope` value, `_progress` as `Progresses`, `call_scope`, `call`, `health_call`, `async_call`, `reading`, `expired`, `wait_for`, `unread`, `hit`, `allowance`, `exhausted`, `for_resume`); `_git.py`'s tallies, `run_git`'s counts around one call, `printed_path`, `subcommand`, the `log_nonzero_exit` message | `git_read_budget.jsonl` |
 | `git_run` | `_git.py`'s `run_git` whole over a `GitProcess` (the command, `_environment`, stdin, the timeout given, both streams as text or bytes, the counts through `git_calls::run_git`, the logged lines as values) and `log_nonzero_exit` | `git_run.jsonl` |
@@ -218,7 +216,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `credentials::prefixed` | unit 1 of `credentials.py`: `_PREFIXED_DETECTORS` (the twelve vendor-prefixed shapes, each by a hand-written matcher), `_is_masked_token`, `_is_spent_run`, `_MIN_BODY_DIVERSITY` | `credentials_prefixed.jsonl`, `credentials_prefixed_unicode.jsonl` |
 | `credentials::gate` | unit 2 of `credentials.py`: `_is_placeholder`, `_looks_like_secret`, `_NUMBER_SUFFIX_RE`, `_DATETIME_SHAPE_RE`, `_PLACEHOLDER_VALUES`, `_PLACEHOLDER_WORDS` and the six patterns the two functions spell inline, each by a hand-written matcher | `credentials_gate.jsonl`, `credentials_gate_unicode.jsonl` |
 | `credentials::spans` | units 3 and 4 of `credentials.py`: `_GENERIC_KEYWORD_RE` and `_URI_USERINFO_RE` (built by the engine from their own text and flags), `CredentialMatch`, `_CONTEXT_CHARS`, `_merged_secret_spans`, `secret_spans`, `_redact_all`, `_safe_snippet`, `find_credential_markers` | `credentials_spans.jsonl`, `credentials_spans_unicode.jsonl` |
-| `builder` | `builder.py`'s two pure schema scrubs: `_strip_titles`, `_fold_nullable`; the served surface (`builder::surface`): `INSTRUCTIONS`, the server name, the five tools `_register_tools` registers with the schemas `_strip_schema_titles` leaves, the `initialize` result with mcp 2.3.0's `_negotiate_initialize`, the empty prompt and resource lists | `builder_schema.jsonl`, `mcp_surface_served.jsonl`, `tool_surface.json` |
+| `builder` | `builder.py`'s two pure schema scrubs: `_strip_titles`, `_fold_nullable`; the served surface (`builder::surface`): `INSTRUCTIONS`, the server name, the nine tools `_register_tools` registers with the schemas `_strip_schema_titles` leaves, the `initialize` result with mcp 2.3.0's `_negotiate_initialize`, the empty prompt and resource lists | `builder_schema.jsonl`, `mcp_surface_served.jsonl`, `tool_surface.json` |
 | `jiter` | pydantic-core 2.50.1's `from_json` with its defaults (jiter 0.16.0's `PythonParse`, `Parser`, `NumberAny`, `StringDecoder`, `LinePosition`), as the MCP SDK's streamable HTTP transport reads a request body: the same values (ints of any size, floats to the bit, `NaN` and the infinities, a repeated key in its first place with its last value), the same `ValueError` messages with their byte line and column, the 200 levels below the top value, the 4,300-byte integer part | `jiter.jsonl` |
 | `mcp_call` | the MCP request kernel for the handshake era (`runner.py` `_on_request`, `_on_notify`, `_serialize`, `_negotiate_initialize`; the dispatcher's error data) and the tool call (`_handle_call_tool`, `ToolManager.call_tool`, `Tool.run`, `convert_result`, `_convert_to_content` with pydantic-core's `to_json`, `_Served.call_tool`); the params models, the argument models, the middleware and the tools are arguments | `mcp_call.jsonl`, `mcp_call_platform.jsonl`, the `owner: mcp_call` rows of `mcp_surface_served.jsonl` |
 | `mcp_params` | the params models of the handshake surface (`methods.validate_client_request`, `validate_client_notification`, the `_v2025_11_25` wire models; the handlers' `mcp_types._types` params models and `_negotiate_initialize`) under pydantic-core's lax validation, `FileUrl` over the `url` crate's host rules; `SdkParams` is the kernel's `Params` | `mcp_params.jsonl` (gated on pydantic-core) |
@@ -297,8 +295,7 @@ hand, so it waits for pyre-6. Unit 3 is the
 candidate scan and the body parse memo, with the home directory an
 argument; unit 4 the reads of the home and the disk, through the
 file-system trait in `fsdata`. `_RELATIVE_CITATION_RE` and
-`_CITED_FILE_RE`, `_CHECKABLE_CITATION_EXTENSIONS` and
-`_EXTENSIONLESS_FILES` are read by `verify_anchoring.py`, not
+`_CHECKABLE_CITATION_EXTENSIONS` are read by `verify_anchoring.py`, not
 here.
 
 ### Unit 1, built (`verify_candidates::validate`)
@@ -1486,13 +1483,7 @@ Text is code points.
   `<key>_more`), and the event names every such hit's id. Without one,
   the hits of relevance `medium` (`medium-removed`) replace `related`
   (`removed_related`); a refusal leaves those lists as they were. A
-  relevance of the other pass counts as neither. The reference also asks
-  `GateContext.alike` (`handlers/write_settle.py`) which active hits hold
-  for the caller, are in force and state another value, and
-  `GateContext.matches` (`handlers/write_matches.py`) which removed ones
-  the caller sees; that needs the membership model and the link reads, and
-  comes with the live write path. The
-  fixtures run with both None, where the reference decides as here.
+  relevance of the other pass counts as neither.
 - `CaptureRulesGate`: only on a capture write (a context with a batch),
   `durability::find_capture_rule_hits` of the body; any hit refuses with
   each hit's `to_dict` and the event's `capture_batch` and the rules'
@@ -1641,7 +1632,7 @@ No regular expression is in it.
 | `_REFERENCE_ROOT`, `absolute_spelling`, `literal_path`, `reference_path` | 101-146 | nothing (`str.isalpha` and `str.strip` from the crate's Unicode tables) | built |
 | `placeholder_spelling` | 147-172 | as `interpret_path` | built |
 | `target_path` | 173-200 | `os.path.expanduser`, the host's `os.path.normpath`; `ntpath.normcase` on a Windows host | built |
-| `record_paths`, `_as_literal`, `absent_paths`, `commit_paths` | `record_paths` to `commit_paths` | nothing (`claims.load_claims`) | built |
+| `record_paths`, `commit_paths` | 201-233 | nothing | built |
 | `compile_targets` | 234-278 | as `interpret_path` | built |
 | `unverifiable_inputs` | 279-290 | the probe, a closure | built |
 
@@ -2172,13 +2163,13 @@ rows. The module is far over one unit, so it is cut:
 | `_CommitArgs` | 652-663 | nothing | built (h_write-1) |
 | `_REVIEW_SECRET_HINT`, `_REVIEW_UNSAFE_HINT` | 665-676 | nothing | built (h_write-2) |
 | `_RELATIONS_PENDING_HINT` | 678-682 | nothing | goes (ENG-408: a capture write leaves no relation pending) |
-| `_REVIEW_STANDING_HINT`, `_REVIEW_STANDING_WRITE_HINT` | 684-698 | nothing | built (h_write-2) as `write_settle` has them now: hints with no review_id sentence |
+| `_REVIEW_STANDING_HINT`, `_REVIEW_STANDING_WRITE_HINT` | 684-698 | nothing | rebuilt to ENG-408 (h_write-2): new hints with no review_id sentence |
 | `_REVIEW_RESTATES_HINT` | 700-704 | nothing | deferred: a restatement is the store's settlement (ENG-408 item 3), the memory_write rebuild's |
 | `_review_hint` | 707-744 | nothing | goes (ENG-408: no review page) |
 | `_actor_fields` | 747-756 | the actor (an argument) | built (h_write-2) |
 | `_roster_hint` | 759-774 | nothing | goes (ENG-408: no roster) |
 | `_record_review_issued` | 777-822 | the recorder | built (h_write-2), every optional field kept |
-| `_issue_review` | 825-866 | the store, the recorder | gone; `write_settle.questions_page` asks the three questions (h_write-2) |
+| `_issue_review` | 825-866 | the store, the recorder | goes as a related page; its questions-only form is rebuilt (h_write-2, `questions_page`) |
 | `_roster_lines`, `_issue_roster` | 869-941 | the store, the recorder | goes (ENG-408: no roster) |
 | `_review_chain`, `_with_named`, `_roster_due` | 944-1037 | the store | goes (ENG-408: no chain, no named roster) |
 | `_decided_review_id` | 1040-1067 | an id, the recorder | built (h_write-2), the pre-answered path only |
@@ -2187,7 +2178,7 @@ rows. The module is far over one unit, so it is cut:
 | `_review_refusal` | 1173-1270 | the recorder | built (h_write-2): secret, unsafe and refused_standing (1173-1237); the restates branch (1239-1270) deferred to the memory_write rebuild |
 | `_Coverage` | 1273-1283 | nothing | goes (ENG-408: no coverage) |
 | `_chain_related`, `_ReviewInput`, `_review_input`, `_first_page`, `_coverage` | 1286-1530 | the store, the engine | h_write-3a |
-| `_ACKNOWLEDGEABLE` | 1531-1533 | nothing | built (h_write-1); the reference has it no more |
+| `_ACKNOWLEDGEABLE` | 1531-1533 | nothing | built (h_write-1) |
 | `_REFUSAL_REVIEW_HINT` | 1535-1542 | nothing | goes with the refusal-carried review (ENG-408) |
 | `_refusal_review`, `_reviewed_write`, `_standing_rows`, `SupersessionOutcome`, `_match_row` | 1545-1839 | the store, the engine | h_write-3b |
 | `_validate_declared_supersedes`, `_persist`, `_file_conflicts`, `_file_review_pairs`, `_payload_caller`, `_caller_at`, `_commit_write` | 1842-2241 | the store, the location | h_write-4 |
@@ -2262,7 +2253,7 @@ Decisions:
   (3.14 prefixes "cannot use 'tuple' as a dict key").
 - `token_of` strips Python's whitespace (`unicode::py_strip`), which holds
   U+001C to U+001F that Rust's `trim` leaves.
-- `_ACKNOWLEDGEABLE` is a sorted array the reference has no more; no row pins it.
+- `_ACKNOWLEDGEABLE` is a sorted array; nothing reads its order.
 - No regular expression is involved.
 
 ### Stated differences
@@ -2295,22 +2286,19 @@ there; h_write-3a, h_write-3b and h_write-4 as the map says.
 
 ### Unit h_write-2: the review's rows and refusals (`handler_write_review.rs`)
 
-`handler_write_review.rs` builds the rows and refusals of a decided
-`memory_write`: the review_issued row, the write row's review fields, the
-guard read, the secret, unsafe and refused_standing refusals, and the
-three questions a call without its scores is asked
-(`handlers/write.py`, `handlers/write_settle.py`). It was built to the
-ENG-408 design before the reference was; the reference now answers the
-same, so every row is compared with the reference function called
-directly and nothing here differs from it. Outputs and their tiers:
+`handler_write_review.rs` builds `handlers/write.py` 665-1283 at d1a347dfa
+to the ENG-408 design (item 6): the review hints, pages, chain and roster
+go; the pre-answered review_issued row, the write row's review fields,
+the guard read and the secret, unsafe and refused_standing refusals are
+rebuilt with the reference's row formats. Each carried function is
+compared with the reference function called directly. Outputs and their
+tiers:
 
 - T1: the review_issued row (`record_review_issued`, kind
   `review_issued`: `review_id`, `related`, `client`, `model`,
   `pre_answered`, `parent_review_id`, then `roster`, `subject`, `door`
   with `record`, `deferred` (only when true), `response_chars` and
-  `sent_review_id`, each only when given, in that order; the reference
-  writes `pre_answered` true, no parent and, past those, only `subject`
-  and `sent_review_id`), read by
+  `sent_review_id`, each only when given, in that order), read by
   `review_counters` and the Stop settlement; the write rows of the secret
   (`credential_warning`, `credential_kinds: ["review"]`), unsafe
   (`instruction_warning`) and refused_standing (`standing`, and
@@ -2320,8 +2308,8 @@ directly and nothing here differs from it. Outputs and their tiers:
   `review_action`, `review_restated` on a commit that restates); the
   standing answer stored beside a committed record
   (`standing::answer_of(standing, "review", actor)`).
-- T2: the secret, unsafe and refused_standing replies and the questions
-  page.
+- T2: the secret and unsafe replies, the reference's texts unchanged; the
+  refused_standing reply and the questions-only page, new (D1 to D3).
 - T3: the guard read's lists (the standing ids, the ids resting on the
   user's words, the words), decisions that feed the T2 refusals and the
   T1 `standing_guard` row.
@@ -2337,29 +2325,37 @@ Decisions:
   too).
 - `actor_fields` writes `none` for a client or model that is missing or
   empty, as the reference's `or` does.
-- `decided_review_id`: a fresh id is minted and recorded with the related
-  ids, `pre_answered` true, `parent_review_id` None, `subject` when given,
-  and the review_id the call carried, if any, as `sent_review_id`.
+- `decided_review_id`: ENG-408 opens no chain, so every decision is the
+  pre-answered pair. A fresh id is minted and recorded with the related
+  ids, `pre_answered` true, `parent_review_id` None, no `response_chars`,
+  `deferred` false, `subject` when given, and the review_id the call
+  carried, if any, as `sent_review_id` (the reference's stray id: a native
+  write reads no chain, so every carried id is stray).
 - `standing_guard` asks `guarded_ids` of the candidates (the related ids,
   the declared ids and the cue targets, each once, in that order) even
   when the list is empty, as the reference does. A standing record
   answered conflict leaves the words unread. The potential ids are
-  `review::replaced_ids` and then the ids of its `missing` argument, which
-  the reference has no more, not already among them, each tested against
-  the list as it stood before, so one given twice is added twice. A label
+  `review::replaced_ids` and then the missing ids not already among them,
+  each tested against the list as it stood before, so a missing id given
+  twice is added twice, as the reference's comprehension adds it. A label
   given twice for one id reads its last, as `review::replaced_ids` reads
   the relation map. The words are `standing_guard::read_words` with
   `review.said`; its ValueError text is passed up. The relation map is
-  the `ReviewAnswers.relation` the caller passes, which
-  `write_settle.settle` fills.
-- `review_fields` leaves out the two fields `_settled_write` appends after
-  these, `key` and `review_settled`.
+  the `ReviewAnswers.relation` the caller passes: who fills it (the
+  store's settlement under ENG-408 item 4) is the orchestration's.
+- `review_fields` builds no capture-deferred branch (`relations_pending`,
+  `capture.deferred_review`): under ENG-408 relations are settled at
+  commit and a capture write leaves nothing pending (unit
+  h_capture_relations-1), so capture-1b is not called. The two fields
+  ENG-408 item 1 adds to the write row, `key` and `review_settled`,
+  record the store's settlement and are appended after these fields by
+  the memory_write rebuild.
 - `review_refusal` answers `Refusal::Reply` for the three refusals,
-  `Refusal::Restates` for `ACTION_RESTATES` (its reply and its recurrence
-  are the memory_write rebuild's; nothing is recorded here) and
-  `Refusal::Commit` otherwise. The refused_standing reply takes its
-  `lines` (`{id, text, said, last_said}`, `write_settle.rule_lines`) as an
-  argument.
+  `Refusal::Restates` for `ACTION_RESTATES` (the store's settlement under
+  ENG-408 item 3, built with the memory_write rebuild; nothing is recorded
+  here) and `Refusal::Commit` otherwise. The refused_standing reply takes
+  its `lines` (`{text, said, last_said}`) as an argument; unit h_write-3
+  builds them from the settlement.
 - `questions_page` reads the call's raw `review` argument: a page when it
   is absent or None, or a dict that lacks the `unsafe`, `secret` or
   `standing` key (a key holding null is given, and the answer reader
@@ -2373,34 +2369,99 @@ Decisions:
   `response_write::review` with an empty related set, no roster and the
   three score questions (`page_questions`: the `unsafe`, `secret` and
   `standing` entries of `review::questions_payload`, without the per-id
-  relation question) under a fresh id; no review_issued row is recorded;
-  an id sent back is kept as `sent_review_id` by `decided_review_id`.
+  relation question) under a fresh id; no review_issued row is recorded,
+  so no chain is left open (the rollback rule); an id sent back is kept
+  as `sent_review_id` by `decided_review_id`.
 - No regular expression is involved.
+
+### Stated differences
+
+Class ENG-408 (the design record, item 4). The rows are in
+`handler_write_review_native.jsonl`, each with the reference's answer to
+the same input under `reference`.
+
+**D1** (ENG-408). Input: a write refused because a standing record it
+conflicts with or replaces has no checked words. Reference: status
+refused_standing, `standing` the reference's standing rows (ids
+included), and the hint `_REVIEW_STANDING_HINT` ("Not written. Each
+memory under standing directs work in its scope until it is replaced, and
+your answers conflict with it or replace it. Rewrite the body to comply
+with it; or, if the user changed it in this conversation, answer update
+for it and add review.said, the user's words as they typed them.")
+followed by the sentence keeping the review_id ("Keep "review_id": "<id>"
+and every answer in review."). This build: status refused_standing,
+`standing` the lines `{text, said, last_said}` with no ids, and the hint
+`STANDING_CONFLICT_HINT`, one paragraph with no review_id (re-send this
+same call with review.said if the user changed the rule, otherwise
+rewrite to comply). Reason: ENG-408 item 4. The hint's said route takes
+effect with unit h_write-3, whose settlement applies a conflict with
+checked words as a change of the rule; `standing_guard` reads no words on
+a conflict, as the reference's does. Rows:
+handler_write_review_native.jsonl, difference D1 (3 rows). Test:
+golden_handler_write_review::handler_write_review_native_every_case.
+
+**D2** (ENG-408). Input: a standing write (rule S) that would take stored
+memories out of force without the user's words. Reference: the same
+reply with `standing_write: true` and the hint
+`_REVIEW_STANDING_WRITE_HINT` ("Not written. This write states a rule,
+and it would take each memory under standing out of force. A rule
+replaces stored memories only on the user's words: if the user gave it in
+this conversation, re-send this same call with review.said, the user's
+words as they typed them; otherwise leave it unwritten.") followed by the
+review_id sentence. This build: the lines, `standing_write: true` and
+`STANDING_WRITE_HINT`, with no review_id. Reason: ENG-408 item 4. Rows:
+handler_write_review_native.jsonl, difference D2 (1 row). Test:
+golden_handler_write_review::handler_write_review_native_every_case.
+
+**D3** (ENG-408). Input: a call whose review lacks unsafe, secret or
+standing and has no other fault. Reference: no review raises no error and
+returns the review page with the related set, the relation question and
+`_review_hint`, recording a review_issued row that opens a chain; a
+review that lacks a score raises the teaching error "review.<key> is
+missing: answer it with a number from 0 to 1. Format: ...", or, where a
+present score after the missing one is out of type or range, still the
+missing one. This build: the questions-only page, status review, written
+false, `review` holding the review_id, an empty `related` and the three
+score questions (unsafe, secret, standing), and the hint
+`QUESTIONS_HINT`; no roster and no row. A review with another fault gets
+the answer reader's teaching error for that fault, checked before the
+page with each missing score given as 0; where the reference names that
+same fault first (an unknown key, said, review_id, relation) the row is
+the reference's answer, and where it names a missing score before a
+present score out of type, this build names the present score. Reason:
+ENG-408 item 4, the scores asked alone so a write commits in one call
+once they are given, and a malformed review taught before it is paged.
+Rows: handler_write_review_native.jsonl, difference D3 (7 rows). Test:
+golden_handler_write_review::handler_write_review_native_every_case;
+handler_write_review_kills::every_eng_408_reply_differs_from_the_reference_s;
+handler_write_review_kills::another_fault_comes_before_the_questions_page.
 
 Fixtures: `tests/contract/gen_handler_write_review.py` writes two files,
 not gated, ASCII only. `handler_write_review.jsonl` calls the reference's
 `_actor_fields` (an actor present, absent, empty and half given),
-`_record_review_issued` (with and without a sent id and a subject, one
-empty), `_decided_review_id` (the same), `_standing_guard` (no candidates, a conflict on a standing and
+`_record_review_issued` (every optional field, a door with no record, an
+empty roster and subject, `deferred` false, `response_chars` 0),
+`_decided_review_id` (no chain, with and without a stray id and a
+subject), `_standing_guard` (no candidates, a conflict on a standing and
 on another record, checked, unheld, unseen and unchecked words, no
 checkout, no said, an empty said refused, folded whitespace, rule S,
-declared ids and cue targets disputed or not),
+missing ids given twice or already replaced, declared ids and cue
+targets disputed or not),
 `_review_fields` (a commit with and without a standing answer or
 restated ids, said and named carried, refusals) and `_review_refusal`
 (secret, unsafe, refused_standing with and without `standing_write`, a
 commit), with `generate_ulid`, `identity.current_actor`,
 `standing.guarded_ids` and `recall.WORDS` scripted; each row holds the
 answer, the rows recorded and the scripted calls in order.
-`handler_write_review_native.jsonl` holds the refused_standing reply over
-no, one and two lines, for a conflict and for a standing write, and
-`questions_page` over 17 reviews: a score missing, all there, another
-fault beside a missing score, and no object. Tests:
-`golden_handler_write_review`,
+`handler_write_review_native.jsonl` holds the ENG-408 replies, computed
+by the generator's functions named for each difference, beside the
+reference's. Tests: `golden_handler_write_review`,
 `handler_write_review_kills` (the optional fields' order, `deferred` only
-when true, the `missing` ids given twice or already replaced, words not read on a conflict, rests all on a standing write,
+when true, words not read on a conflict, rests all on a standing write,
 `caller()` never called, a label given twice, the questions page only
 when a score is missing and no other fault comes first, never with a
-related set, a roster, a row or a question beyond the three scores)
+related set, a roster, a row or a question beyond the three scores, and
+the port's own answer to each D row against the reference's)
 and `handler_write_review_robustness` (ten thousand ids of each kind
 through the guard and a hundred thousand related ids on a row, linear
 growth).
@@ -4369,7 +4430,7 @@ is unit verify_anchoring-1b (`verify_anchoring/skip.rs`). Unit verify_anchoring-
 report and the claim anchors; unit verify_anchoring-attest
 (`verify_anchoring/attest.rs`) holds the attestation write gate and its
 predicates; the drift readers are verify_anchoring-2. `path_history.py`,
-which `_once_here` asks whether HEAD or a commit behind it held a path, is
+which `_once_tracked` asks whether HEAD or a commit behind it held a path, is
 `verify_anchoring/history.rs`. Fixture: `path_history_posix.jsonl`
 (`tests/contract/gen_path_history.py`, POSIX only: a scratch checkout
 whose objects are written as stored blocks, so no git and no zlib level
@@ -4388,7 +4449,7 @@ decides its bytes). Tests: `golden_path_history_posix`, and
 | `_sparse_enabled` | 609-621 | files (the config and `config.worktree`) | built (1b) |
 | `_parts_below` | 624-651 | `realpath`, `normcase` (the flavour) | built (1b) |
 | `_SKIP_MEMO_CAP`, `_SKIP_MEMO`, `_clear_skip_memo`, `_skip_index` | 790-844 | files, `githead.stamp`, `gitfile_rule.object_format` | built (1b: a `SkipMemo` the caller owns, no lock) |
-| `_nearest_checkout`, `_place_below`, `_once_here`, `_name_once_here`, `_SkipIndex.keeps`, `_SkipIndex.keeps_below_a_folder`, `_SkipIndex.names_elsewhere` (no memo) | `_nearest_checkout` to `_name_once_here` | discovery (`githead.locate`), `githead.head_sha` and `head_unborn`, `expanduser`, `isdir` | built (`skip.rs`, `sparse.rs`) |
+| `_nearest_checkout`, `_place_below`, `_once_tracked`, `_SkipIndex.keeps`, `_SkipIndex.keeps_below_a_folder` | `_nearest_checkout` to `_once_tracked` | discovery (`githead.locate`), `expanduser`, `isdir` | built (`skip.rs`, `sparse.rs`) |
 | `path_history.py` (`in_past_head`, `_root_trees`, `_folder`) | whole | files, `githead.head_sha`, the object reader | built (`verify_anchoring/history.rs`; the memo is `SkipMemo::folders`, no lock) |
 | `_absent_by_sparsity` | 847-890 | discovery (`githead.locate`), `expanduser`, `isdir` | built (1b) |
 | `PathDriftReport` (`has_drift`, `has_claim_anchored_drift`, `should_report`, `to_dict`) | 68-296 | nothing | built (2a) |
@@ -4398,10 +4459,10 @@ decides its bytes). Tests: `golden_path_history_posix`, and
 | `holds_commit` | 574-595 | discovery and the object reader | built (detect) |
 | `_join_under`, `_resolves_under`, `_worktree_root_is_live` | 1510-1584 | `expanduser`, `isabs`, `realpath`, `isdir` (the host and the file system) | built (attest) |
 | `_is_absolute_attestation`, `unverifiable_attestations`, `_unverifiable_at`, `_normalize_attestations` | 1721-1926 | the host of `attestation_paths`; `_normalize_for_compare`, `_path_exists`, `_absent_by_sparsity`, `_claim_key` (closures) | built (attest) |
-| `_relative_attestation_keys`, `_read_attestations`, `_AttestationRead`, `_attestation_read`, `_read_citations` | 1237-1384 | the host of `attestation_paths`; `_claim_key`, `_path_exists`, `_absent_by_sparsity`, `_once_here`, `_name_once_here`, `_resolves_under` (the trait `ClaimReads`); `_CITED_FILE_RE` (a closure) | built (passes) |
+| `_relative_attestation_keys`, `_read_attestations`, `_AttestationRead`, `_attestation_read`, `_read_citations` | 1237-1384 | the host of `attestation_paths`; `_claim_key`, `_path_exists`, `_absent_by_sparsity`, `_resolves_under`, `os.path.isdir` (the trait `ClaimReads`); `_RELATIVE_CITATION_RE` (a closure) | built (passes) |
 | `_check_anchored_attestations` | 1387-1507 | as above | built (passes) |
-| `_cited_files`, `_is_checkable_citation`, `_check_anchored_citations` | 1587-1718 | as above | built (passes) |
-| `detect_path_drift`, `_detect_unanchored`, `_AnchoredRead`, `_detect_anchored` | 893-1234 | the candidate scan (home and user lookup), the module functions (the trait `DriftReads`), the anchor (`ReadAnchor`), `_CITED_FILE_RE` (a closure) | built (detect) |
+| `_is_checkable_citation`, `_check_anchored_citations` | 1587-1718 | as above | built (passes) |
+| `detect_path_drift`, `_detect_unanchored`, `_AnchoredRead`, `_detect_anchored` | 893-1234 | the candidate scan (home and user lookup), the module functions (the trait `DriftReads`), the anchor (`ReadAnchor`), `_RELATIVE_CITATION_RE` (a closure) | built (detect) |
 
 The cut: the whole of 598-890 with its fixture world (a MemFs `Rule`
 for discovery, stamps that move during a read) is past one unit's
@@ -4677,42 +4738,42 @@ lines confirmed at 1e9a5ba4: `_relative_attestation_keys` 1237-1259,
   `expected_absent`; else the miss rule, claim-anchored.
 - `read_citations` and `check_anchored_citations` take the citations of
   the bounded body (`_bounded_scan_text`) from a closure, filter them with
-  `is_checkable_citation`, put the file names alone last (`cited_files`),
-  join with `attest::join_under`, dedupe by claim key, and count the
-  budget (`MAX_ANCHORED_CITATION_STATS`, 8) at the stat, so filtered or already-seen matches spend none. A missing file
-  for which `_once_here` answers False is dropped, though its key stays
-  seen. A file name alone asks `_name_once_here` instead, and is in no
-  bucket when it exists.
+  `is_checkable_citation`, join with `attest::join_under`, dedupe by claim
+  key, and count the budget (`MAX_ANCHORED_CITATION_STATS`, 8) at the
+  stat, so filtered or already-seen matches spend none. A missing file
+  whose parent (`os.path.dirname`, `expanduser` of the host, then
+  `isdir`) is not a directory is dropped, though its key stays seen.
   `read_citations` reads nothing for an anchor without a root (the
   reference asserts one).
 - `check_anchored_attestations` is inert without a root; an absolute
   attestation counts only where `_resolves_under` answers True, and is
   kept as spelled; every miss is claim-anchored.
-- `is_checkable_citation`: no dot in a first folder past its first code
-  point, the last dot's tail through `unicode::lower` in
+- `is_checkable_citation`: a slash, no dot in the first segment past its
+  first code point, the last dot's tail through `unicode::lower` in
   `CHECKABLE_CITATION_EXTENSIONS` (so `a/b.loc` with U+212A KELVIN SIGN is
-  checkable) or the name in `EXTENSIONLESS_FILES`, and no placeholder once
-  a slash is put in front.
+  checkable), and no placeholder once a slash is put in front.
 - Effects: `ClaimReads` (`key`, `path_exists`, `absent_by_sparsity`,
-  `once_here`, `name_once_here`, `resolves_under`) stands for the module
-  functions, bound to
+  `resolves_under`, `isdir`) stands for the module functions, bound to
   `attest::resolves_under`, the skip reader and `_claim_key` where
   `_detect_anchored` is wired. The anchor is the trait `ReadAnchor`
   (`root`, `rule`, `convicting`, `absolute`); `ClaimAnchor` implements it
   in that unit. Every raise of the host (`expanduser`, the path
   interpretation) is passed up, leaving the buckets as far as they got.
 
-Patterns: `_CITED_FILE_RE` is never matched by hand here. Its `finditer`
-over the bounded text is the closure `CitationMatches`, answering the span
-of group 1 of each match (`verify::anchors::cited_files` on the engine);
-the fixtures feed the spans Python's `re` found. A
+Patterns: `_RELATIVE_CITATION_RE` (verify_candidates.py 238-243) is never
+matched by hand here. Its `finditer` over the bounded text is the closure
+`CitationMatches`, answering the span of group 1 of each match; the
+fixtures feed the spans Python's `re` found. It moves onto
+`pyre::Regex` with its first reader in `verify_candidates`, and is in
+the engine's inventory already (a literal pattern of the reference). A
 span outside the text is passed over, which no match of the pattern
 gives.
 
 Fixtures: `tests/contract/gen_verify_anchoring_passes.py` writes
 `verify_anchoring_passes.jsonl` (not gated: the host of
 `gen_attestation_paths` is scripted for both flavours, `Path` is the
-flavour's pure class, the closures answer by rule
+flavour's pure class, `os.path` of the module is the flavour's
+`dirname` with the scripted `expanduser`, the closures answer by rule
 with each effect logged in order, and the bodies are ASCII) and
 `verify_anchoring_passes_unicode.jsonl` (gated on the Unicode release:
 `is_checkable_citation` around every code point, by count and SHA-256).
@@ -4722,7 +4783,7 @@ past the budget.
 
 Tests: `golden_verify_anchoring_passes`, `verify_anchoring_passes_kills`
 (the budget at the stat, the dedup by key, the miss rule's order, the
-history rule, the filter, an unreadable absence that shares a key with a
+parent rule, the filter, an unreadable absence that shares a key with a
 readable target), `verify_anchoring_passes_robustness` (megabyte
 spellings, 200,000 matches, spans past the text and reversed spans;
 linear time in the number of attestations). The refused-spelling and
@@ -4789,7 +4850,7 @@ declines (`Raised::NotPorted`) where the reference answers. The
 and its `absolute` takes `AnchorPaths`) is left to the unit that wires
 `Anchoring` into the verify handler.
 
-Patterns: `_CITED_FILE_RE` is the passes' closure
+Patterns: `_RELATIVE_CITATION_RE` is the passes' closure
 (`CitationMatches`), as there. No other pattern is used.
 
 The Windows gap: the candidate scan declines off Unix and `holds_commit`
@@ -4851,7 +4912,7 @@ unit callermodel: it comes in as the `ReadAnchor` a read is given.
 | `HostReads::isdir` | `os.path.isdir` | `stat` | built |
 | `HostReads::routelike` | `_is_multi_segment_routelike` | `stat`, the home | built |
 | `HostReads::root_is_live` | `_worktree_root_is_live` | `stat`, `expanduser` | built |
-| `citations` | `_CITED_FILE_RE.finditer` | nothing (the engine) | built |
+| `citations` | `_RELATIVE_CITATION_RE.finditer` | nothing (the engine) | built |
 | `effects`, `HostDrift` (`Drift`, `verdict_drift`, `take_error`) | `detect_path_drift` as search and verdict call it | all of the above | built |
 
 ### Outputs and their tiers
@@ -6609,7 +6670,7 @@ brief's prediction of about 320 is missed; the cap of 600 holds.
 | `Store.returned_rows` | `store.py` 1458-1462, `store_returned.py` 270-298 | the connection | built, `StandingReads` over `store::returned` |
 | `Store.digest_unanswered_ids` | `store_digest.py` 824-842 | the connection, the mark | built, `StandingReads` over `digest_reads` |
 | `Store.inbound_links` | `store_index.py` 339-366 | the connection | built, `StandingReads` over `store::index_reads` |
-| `standing.held_ids`, `out_of_force` | `standing.py` 297-313, `_marks` and `out_of_force` | the reads above, `tau_set` | built, `StandingReads` over `standing::reads::out_of_force` |
+| `standing.held_ids` | `standing.py` 297-313 | the reads above, `tau_set` | built, `StandingReads` over `standing::reads::held_ids` |
 | `Store.digest_mark` | `store_digest.py` 476 | the writing store | built, `StoreMarks` over `WritableStore::digest_mark` |
 
 Outputs and their tiers:
@@ -6862,8 +6923,7 @@ No regular expression is involved.
   with `ClaimAnchor` its anchor; a test double answers any anchor type.
 - `detect_path_drift`'s module bindings wait for verify_candidates unit
   4, so the read is a closure of (body, verified paths, absent paths,
-  worktree root, anchor), the paths built by `record_paths` and
-  `absent_paths`.
+  worktree root, anchor), the paths built by `record_paths`.
   `unchecked_verdict` is a closure too. `compute_verification_status`,
   `commit_drift_status` and `staleness_verdict_from_report` are the
   crate's own.
@@ -9508,10 +9568,10 @@ reference's key order). Nothing in it asks the machine: the rows and the
 window are arguments.
 
 - The group. `group_of(show)` is `RULE` exactly when `show.get("rule")
-  == RULE` holds, which only the `str` `"rs-v9"` (`recall_state::RULE`,
+  == RULE` holds, which only the `str` `"rs-v8"` (`recall_state::RULE`,
   which `recall.RULE` re-exports) satisfies; a missing key, None, an
   `int`, a `bool`, a float, a list holding the rule, a dict keyed by it,
-  or a near spelling (`"rs-v9 "`, `"RS-V9"`, `"rs-v"`) is
+  or a near spelling (`"rs-v8 "`, `"RS-V8"`, `"rs-v"`) is
   `EARLIER_RULES`. A show falls in exactly one group, so the groups add
   up to the section (the ledger's hazard). The docstring's "rs-v5" is
   history: the rule is whatever `RULE` holds.
@@ -9569,7 +9629,7 @@ Fixtures and tests: `gen_eval_model.generate_split` writes
 `eval_model_split.jsonl` (not gated: ASCII ids and rules, stamps with
 offsets, the reports' floats and orders the same under every release;
 36 rows and a sweep, 51 KB). It holds `surface_rule_split` over 25 logs
-(shows under rs-v9, under earlier rules, without a rule, with non-`str`
+(shows under rs-v8, under earlier rules, without a rule, with non-`str`
 rules on briefs and on prompt rows, with an empty rule and near
 spellings; `rc3_admitted` a list with non-`str` items, with the empty
 `str`, a dict, a tuple, a `str`, None, empty and missing; delivered equal
@@ -9864,7 +9924,7 @@ with it), reads a window group that is absent, or a window `by_rule`
 that is not a dict, as the empty rate, writes a group key through
 `str()` after its rates are read, and writes a membership delta line
 only for a column whose `membership_delta` is a dict. The current
-rule's name is `recall_settle::RULE` (`rs-v9`).
+rule's name is `recall_settle::RULE` (`rs-v8`).
 
 Fixtures: `gen_eval_render.generate_markdown` writes
 `eval_render_markdown.jsonl` (not gated: its texts are ASCII but for
@@ -10544,7 +10604,7 @@ hands one.
   `TypeError` on an unhashable trigger are the reference's. A `show` or
   `use` row with a stamp joins it unless the bridge answers another
   conversation the stamp does not run beside (`runs_beside(spans,
-  stamp, bridged, renames)`, in the reference's argument order); without a stamp
+  stamp, bridged)`, in the reference's argument order); without a stamp
   it joins its own session when that names a conversation, else the
   bridge. A row without ids (`id` of a show, `ids or memory_ids` of a
   use) joins nothing. Each conversation's rows stay in log order.
@@ -10813,8 +10873,7 @@ past `_SNIPPET_SCAN_CHARS`).
   it is made only when `path_drift` holds, otherwise the hit carries the
   empty report and nothing is read. Its attestation legs are
   `record_paths` of the record (the literal targets where the record has
-  them, else the reference lists), the absent one with its ``!path``
-  claims (`absent_paths`); the origin's `worktree_root` is passed
+  them, else the reference lists); the origin's `worktree_root` is passed
   only when no anchor is given and the record has an origin (an empty root
   is passed as it is). The snippet is `_query_biased_snippet` at its
   default 200 characters over the caller's `SnippetMemo`; the score is
@@ -14481,8 +14540,8 @@ its MAC is the right one for it.
   and `forget_pruned` sweeps what an earlier build's prune left on the
   log. In a paired store both do nothing: a removal that is old on this
   device can be undone or edited on another, and a forget would win there
-  too. A prune has to know first that every device has the removal, which
-  the exchange will be able to say.
+  too. `sync prune` forgets there, once every device has heard of the
+  removal ("Sync: forgetting and pruning by command").
 - Not here: `memory_remove`'s body, the audit export, the migration's
   skip of forgotten ids and the CLI's prune. They stay the reference's.
 
@@ -14618,8 +14677,8 @@ on the owner's list can write any text it likes.
 
 ## Sync: device keys, the device list and pairing (`src/sync`)
 
-`sync::device`, `sync::devices` and `sync::pairing`. Nothing calls them
-yet: the commands need the exchange over SSH.
+`sync::device`, `sync::devices` and `sync::pairing`. What a store does with
+them is in "Sync: adding, removing and resetting a device" below.
 
 - A device's key is one Ed25519 pair to a store on a machine
   (`ed25519-dalek`, checked with `verify_strict`), in
@@ -14740,7 +14799,14 @@ as it did in every store that is not.
   version whose signer the list does not know: its own from before a reset,
   or another device's that the admin's list lost with a restored backup. The
   others would refuse the old signature, and the memory would come back.
-- A prune does nothing (see Forgetting).
+- It signs again only for what its log has a row of, with a MAC that
+  verifies (`Provenance::wrote`), and the first list signs only for `erased`
+  rows that do. Whoever can write the file can put a forget or a version of
+  nobody's in it, and signed here it would be taken everywhere. One of those
+  is left as it is, and the others refuse it. A row from before the store got
+  a new key cannot be told from one, and is taken for the store's own.
+- A prune takes what every device has heard of ("Sync: forgetting and pruning
+  by command"). The reference's own, `prune_tombstones`, prunes nothing here.
 - Forgetting a memory takes the copies conflicts left of it, which it has
   to name (see above). Forgetting a copy leaves the memory as it stands and
   takes the rest of what the store has of its text: the memory's earlier
@@ -14766,8 +14832,9 @@ as it did in every store that is not.
   removal made elsewhere still stands. An edit no version said yet gets its
   version first. A record that had such a link in an earlier text only loses
   the salts of its earlier texts.
-- The reference has no device key, so `Store.forget` raises
-  PairedStoreError in a paired store. Its other writes are taken: they
+- The reference has no device key, so its `Store.forget` has the native
+  program sign it in a paired store, and is refused without one
+  (PairedStoreError). Its other writes are taken: they
   become versions at the next exchange.
 
 Assumed, for the audit: a store is paired when its `device_list` holds a
@@ -14838,8 +14905,15 @@ on the other side.
   that never was sent.
 - So is one from before the store got a new key, as it does when it is moved
   without the old one: nothing shows what was changed since. Where another
-  device sends the same text signed, that is taken. The rest wait for an edit,
-  one by one, until pairing can ask about them all at once.
+  device sends the same text signed, that is taken. The rest wait for an edit
+  each, or for one yes to all of them, which pairing asks for
+  (`WritableStore::own_again`). Each is then written again as the log has it,
+  under the key the store has now. One that says something else than the
+  log's old row does, or does not point to a row that says the same, was
+  changed around the store, and is not among them. A forget that takes a
+  link out of one takes it out of the record and of that row, and puts
+  nothing: that is no yes. In a store that is not paired it puts the memory
+  again, as the reference does, and nobody is asked about it later.
 - Pairing under another admin signs again for each version of a device the
   new list does not know (`Row::signed_again`), under this device's name
   and with the salt and commitment it had. `Rows::of` takes one version
@@ -14861,7 +14935,7 @@ Assumed, for the audit:
 | test | what | class |
 | --- | --- | --- |
 | `store_altered_kills` | an earlier text put back in the file, with its row, and then a copy forgotten, a link of before forgotten, a later row damaged, or the log cut off and grown again: the other device keeps the later text; what nobody touched stays in a damaged log; what is from before a new key keeps its row, and gets no version when a link or a file name goes; edits beside a forget in several parts travel; a version that was changed is not signed again | i |
-| `store_tracked_kills` | one version for each kind of change and none for what is no change, on the last version; the rest tracked beside a memory that cannot be sent; versions signed again after another pairing; the one spelling of what travels, nothing of this device in it, and every other spelling refused; a memory whose text, scopes or log row was changed in the file, or that was put back to what it said before, which gets no version and takes none, also when a link goes out of it; a log with a row damaged or gone; one from before a new key, which takes what another device says too | i |
+| `store_tracked_kills` | one version for each kind of change and none for what is no change, on the last version; the rest tracked beside a memory that cannot be sent; versions signed again after another pairing; the one spelling of what travels, nothing of this device in it, and every other spelling refused; a memory whose text, scopes or log row was changed in the file, or that was put back to what it said before, which gets no version and takes none, also when a link goes out of it; a log with a row damaged or gone, or its end cut off; one from before a new key, which takes what another device says too | i |
 
 ## Sync: applying what another device sends (`src/store/given.rs`, `src/store/received.rs`)
 
@@ -14991,8 +15065,8 @@ Not covered:
 ## Sync: the exchange (`src/store/exchange.rs`, `src/sync/wire.rs`)
 
 `exchange::call` and `exchange::answer` bring two paired stores to hold the
-same, over any stream between them. SSH will be that stream. Nothing starts
-one yet: the commands, the timer and SSH need the daemon.
+same, over any stream between them. SSH is that stream ("Sync: over SSH"
+below). The timer needs the daemon.
 
 - Each side first writes the line `bettermemory sync 1`. A device that
   speaks another number, and a shell that prints a greeting, are each told
@@ -15052,6 +15126,7 @@ Assumed, for the audit:
   said after them from someone inside the SSH connection.
 - There is no time limit here. Whoever opens the stream has to give it one,
   or a device that stops answering holds the exchange, though not the store.
+  `sync::timed` is that limit.
 - A device can hold back what it has, and the other only sees that it was
   not told. `Report::same` is what the caller found, and the answerer can
   only say that it is not so.
@@ -15073,6 +15148,248 @@ and no exchange with it goes on.
 | `store_exchange_kills` | what a review broke: a refused forget and an edit that cannot be sent are not the same, a word that a reader kept is cleared by an idle exchange, a device that asks never lacks its own text and neither does one that holds the copy of a copy, a device removed while it is connected, answers without an end, a long greeting, the longest history, what a broken exchange had done | i |
 | `store_exchange_memory` | the largest message of each shape, from a listed device to the one that answers and the one that calls: what this process holds at its peak, on Linux | i |
 | `store_relay_kills` | an edit whose text lost on another device, heard of through a third one that refused the copy, or got the memory and not the copy: kept, also where it was removed since, and as the same memory the others have; not kept where it was forgotten. Words that two devices typed, or held from before they were paired: one copy where they lost together and one each where they lost apart, none where somebody went on from them, forgotten for both, and no trace of them once they are replaced. Words that a copy says no more, or that were forgotten, and are then written again or were typed on another device: kept. The first text of a copy, made apart on two devices, that was replaced: not kept again | i |
+
+## Sync: over SSH (`src/sync/ssh.rs`, `src/sync/timed.rs`, `src/store/over_ssh.rs`, `src/cli/sync_cmd.rs`)
+
+`bettermemory sync now TARGET` runs one exchange with a paired device and
+says what it did. `bettermemory sync answer` is the other end, which `ssh`
+starts. `over_ssh::call` and `over_ssh::answer` are the same for a program.
+None of them pairs a store (`bettermemory device` does), and one that is
+not paired calls nobody.
+
+On the device that answers, this line in `~/.ssh/authorized_keys` lets a key
+do that one thing (`ssh::authorized_key` makes it from a `.pub` file's text
+and the whole path of the program):
+
+```
+restrict,command="/usr/local/bin/bettermemory sync answer" ssh-ed25519 AAAA...
+```
+
+- SSH carries bytes and encrypts them. The exchange still has each device
+  show its own key, so the SSH key decides who may knock and nothing else.
+- `ssh` is started without a shell. TARGET is a host, `user@host` or a name
+  from the owner's ssh configuration, where a port goes too. It has only
+  letters, digits, `.`, `_`, `-` (and `+` in a user), or is an IPv6 address,
+  and starts with no `-`. It comes after the end of the options, and then
+  one fixed command (`ssh::COMMAND`), which looks for `bettermemory` on the
+  `PATH` that `ssh` has there, and then in `~/.local/bin` and Homebrew's two
+  folders: `ssh` starts no login shell, and on a Mac neither is on that
+  `PATH`. Where it is in none of them, the owner is told (`Why::NoProgram`),
+  and `device join` shows what goes before the key in `authorized_keys`, with
+  the whole path of the program (`ssh::held_to`), or to install it for good
+  where `uvx` ran it from its cache. The configuration can put it into a command a shell
+  runs (`ProxyCommand`), which is why no other character gets through.
+- The owner's configuration holds but for `ssh::OPTIONS`, which are given
+  first and so stand. `ssh` asks nothing (`BatchMode`), forwards nothing,
+  runs no local command, shares no connection, and gives up on a machine
+  that is not there after 15 s, or went away after 60 s. A host key that is
+  not known is refused and not learned, also where the configuration would
+  take it. So the owner connects once by hand first. All of this is for the
+  connection to the other device: the `ssh` that a `ProxyJump` starts for the
+  machine between goes by the configuration alone.
+- It gets a session of its own, and so no terminal to ask on, neither does
+  the `ssh` a jump host needs. It gets no file this process has open.
+- It has ended when `call` returns: it is given 2 s once the line is closed,
+  and is then killed with what it started and reaped. The same is so of
+  every error and of a panic.
+- What it writes as an error is read all the time, so a flood holds nothing
+  up. The last 2 KiB are kept, of which 300 characters are shown on one
+  line, with nothing in them that controls a terminal. They are used where
+  the line failed and for nothing else.
+- `timed::Patience` limits how long no byte goes either way (2 minutes, and a
+  second more for each 1,024 bytes that were sent since the last answer) and
+  the whole (1 hour), at both ends. So a device that sent a megabyte to one
+  that fell asleep waits 19 minutes, and does not hold its store meanwhile.
+  `ssh`'s own check gives up later than that (`ServerAliveCountMax`): it stands
+  in line behind what is being sent, and took a line of 1 KB a second for dead.
+  The silence has to be longer than a device takes for one message and for its
+  wait for its own store. Two threads do the reading and the writing, since a
+  pipe has no time limit on every system.
+- `Why` tells apart that `ssh` is not here, that it did not get through, that
+  nothing answered, that the time was up and that the exchange ended.
+- Neither end holds its store while it waits for the other. Another program
+  can have the store open and write to it. Where one holds it, this waits
+  30 s for it.
+- Both commands find the store as `log verify` does. They make none, and give
+  none a new key: a program started by `sshd` has not the environment of a
+  login shell, and `BETTERMEMORY_KEYS_DIR` missing there would else look like
+  a lost key. A store that needs more than a plain open is to be opened by
+  bettermemory first.
+- `sync answer` ignores `SSH_ORIGINAL_COMMAND` and all arguments, writes
+  nothing on stdout but the exchange, and refuses to run on a terminal. What
+  it says as an error goes to the other device, so it names no path. It ends
+  with 0 when the exchange was done, 1 when it ended early, 2 on a terminal
+  and 3 without a store it can open. `sync now` ends with the same, and with
+  0 also where some memories were refused or kept back: its report says so.
+- The argument parser is the Python build's, whose help the goldens hold, and
+  that build has no sync. So the binary hands `sync` to `cli::sync_cmd`
+  before the parser sees it, and the parser's own help does not list it.
+
+Assumed, for the audit:
+
+- The owner's ssh configuration, their agent and `PATH` are the owner's.
+  Whoever can change them can run programs here anyway.
+- `restrict,command` is what holds an SSH key to one command. A key that may
+  also log in, may.
+- Whoever has a key that may answer, and is on no device list, makes the
+  answering device start one process and hears that they are not on the list,
+  or that the device is not paired or has no store it can open. They can do
+  so again and again. `sshd` is what limits that. Where a device waits to be
+  added they can take its turns, and have its owner asked about words that no
+  other screen of theirs shows.
+- What `ssh` said can be the other machine's words. They are shown as said by
+  ssh and nothing is decided by them.
+- A key that may run `sync answer` for one store may do it for no other: the
+  store is the one the account's settings choose.
+
+Not covered:
+
+- Windows. The calling half (`Ssh`, `Link`, `Timed`, `over_ssh`) is built
+  there. The commands are not yet: which store the settings choose is read on
+  POSIX alone, as for `log verify`. What `ssh` started itself is not killed
+  with it there.
+- `ForkAfterAuthentication`, `SessionType` and `StdinNull` in the owner's
+  configuration cannot be undone for an `ssh` older than 8.7, which refuses
+  options it does not know. A sync over such a host fails, with nothing or by
+  its time limit, or leaves an `ssh` that went to the background.
+- What the device that answers could not clear from its files is told
+  nowhere. Its next exchange clears it.
+- `Lend::here` is left at its default: a project that only some of the
+  evidence says is one of this device's is not asked about in a checkout
+  that is here. The daemon knows its machine and can say.
+- A device whose store another program holds for more than 30 s ends the
+  exchange with `database is locked`. The next one goes on from there.
+- Where `sync now` is killed, or ended with Ctrl-C, nobody kills `ssh`. It
+  sees its input close and ends by itself, after 15 s where it was still
+  connecting. It waits for the command there to end first. `sync answer` does
+  at once, but what a machine runs in its place may not.
+- A greeting that the other machine's shell prints before the command ends
+  the sync, with a message that says so.
+
+| test | what | class |
+| --- | --- | --- |
+| `sync_ssh_kills` | what is a target and what could be read as more than one, all that `ssh` is told, the `authorized_keys` line and what could add to it, a line that is silent, that is only slow, that never ends or that nobody reads, a caller that stops halfway, a store that is not paired | i |
+| `sync_over_ssh` | two stores over the real command: a whole sync with what a caller asked for ignored, a line that breaks at 14 places each way, a machine that refuses, greets, sends garbage or an answer of the wrong form, dies, is killed or floods; the program gone after silence, an end that does not come and a panic, and what it started; the store free before every read at both ends, written to by others while a sync waits, and waited for when in use; `sync answer` with arguments, on a terminal, with no store, no key and no pairing; what `sync now` prints. `two_devices_sync_over_openssh` (ignored in CI) is the whole over an `sshd` of its own on 127.0.0.1, with a key held to the command, and a configuration that would take any host key, forward, share the connection and run commands. `answer_ends_where_nobody_reads_it` (ignored in CI, it takes two minutes) is a caller whose machine falls asleep. Both: `cargo test --test sync_over_ssh -- --ignored` | i |
+
+## Sync: adding, removing and resetting a device (`src/store/pairing.rs`)
+
+`pairing::add` on the admin and `pairing::join` on the new device pair two
+stores over any stream between them. `pairing::remove` takes a device off the
+list, and `pairing::reset` makes a store a device of its own again. The words
+and the questions go to the caller (`Ask`).
+
+`cli::device_cmd` has the commands, native only as `sync` is, and
+`store::pair_over_ssh` runs the two halves over SSH:
+
+- The owner has to say yes at both screens, and what `sshd` starts has none.
+  So `bettermemory device join` waits at the keyboard of the new device, and
+  `bettermemory device add NAME TARGET` calls it as `sync now` would. `sync
+  answer` there passes the line on to the one that waits. The one line in
+  `authorized_keys` that lets a key sync is enough to pair too, and it pairs
+  nothing that nobody waits for.
+- The one that waits listens on a socket in a directory of its own that only
+  its user gets into. A file beside the store's keys, `<store id>.join`, says
+  where, and whoever waits has it locked. So one that was killed waits no
+  more, and the next one clears its directory away. The file stays, empty. A
+  directory that others get into is not taken for this owner's.
+- It waits on after every call that did not add it: a sync, which is told so,
+  one that says nothing, one that is gone when the owner has answered, or
+  another program that has this device's store. A no on either side ends it,
+  and so does whatever else the other device stops for after the words.
+- Who calls has 30 s until there are words to compare, and is heard in the
+  order they came, eight at most. While the owner is asked about one, the
+  others are told that. A person has 15 minutes for the words.
+- A yes is the whole word, typed after the question. `remove` and `reset`
+  ask as well. None of these runs without a terminal.
+- `sync now` asks at a terminal whether what a limit holds back may go
+  (`Allowed`), and then syncs once more.
+
+- Both screens show the six words, and a person says yes on both. The admin
+  signs the new key into its list only when it has its own owner's yes and
+  has heard the other's. The new device takes a list only after its own.
+  Asked on the admin alone, someone in between who was turned away there
+  could still hand the new device a list of their own.
+- Each yes is signed with the device's key (`DeviceKey::sign`, as the
+  exchange signs), over the two keys and the two random numbers of this
+  pairing. So nobody in between can say it for a device whose owner said no,
+  nor send one from an earlier pairing.
+- The new device takes the list from the key the words were made of alone,
+  and only one that names it.
+- What can be told before anyone compares words is: a name that cannot be
+  had, a key that was removed, a copy of this device, a device that is on the
+  list under another name or follows another admin.
+- The admin keeps the list and then sends it. What breaks before that leaves
+  both as they were. What breaks after it leaves the new device on a list it
+  may not have. `add` then says so, and adding the device again under the
+  same name sends it the list. What breaks later still, when both have it,
+  is the same to the admin, and adding again does no harm.
+- The words can take minutes, and the store is not held meanwhile. The list
+  is read again in the transaction that changes it, so a device that another
+  process removed by then stays removed. A store that was reset by then is
+  not paired.
+- Removing is the admin's alone, and for good. The new device sends the
+  admin the list it has of it, if it has one. An admin put back to a backup
+  so hears what it had removed when it adds a device, and not only at the
+  next exchange. It keeps what it hears also where that is why the device
+  cannot be added.
+- Resetting draws a new device key first and drops the list then. Stopped in
+  between, the store is on a list that does not have its key, which nobody
+  talks to, and another reset ends it. Memories stay, and what was forgotten
+  stays forgotten: the next pairing signs all of it again under the new key.
+- A paired store whose device key is gone says so and draws no other one,
+  which no list would have.
+- Two stores with the same memories, migrated from one folder or copied, join
+  up by the memories' ids at their first exchange.
+- After a pairing each side looks for memories from before its store got a
+  new key. Where there are any, its owner is told of them (`Ask::vouch`,
+  `Unchecked` has how many and which) and can say yes to all once. The yes is
+  to those they were told of, as they stood then. On a no they stay here, and
+  `pairing::own_again` asks again. Where rows were taken out of the log or
+  changed under the key it has now, nobody is asked: the last word on a
+  memory could be among them. That is an error of its own
+  (`Added::vouched`), and the pairing stands. An exchange sends none of them
+  then, and gives the log as the reason.
+
+Assumed, for the audit:
+
+- The person compares the words on two screens. Shown through the one
+  connection that is being checked, they would show nothing.
+- Someone who says yes to words that differ pairs with whoever is in between.
+- The yes to memories from before a new key covers whatever was done to the
+  store's file and its log together while it had another key or none. Nothing
+  can show that. Their outside-input labels are not held against the log
+  either, before the yes or after it.
+- Nobody is asked about a memory from before a new key that stands at a
+  version of its own. The next pairing signs that version again, whoever it
+  says made it: the list that knew the devices went with the reset. So it can
+  be one that was put in the file and its log together.
+- There is no time limit here. Whoever opens the stream gives it one.
+- A device that keeps silent about its removal can be added again by an admin
+  that was put back to before it. The others refuse it, and the first of them
+  the admin meets ends it there as well.
+
+Not covered:
+
+- A memory pruned by a build from before schema step 8 left no record that
+  it was forgotten (`leftover_ids`), and comes back from a device that has
+  it.
+- Two copies of one store under one user of one machine have one keys
+  directory and so one device key. Resetting either gives both a new one.
+- A device that was reset and not removed is on the list twice when it is
+  added again: under its old name with a key nobody has, and under a new one.
+  `remove` of the old name frees it.
+- When the admin is reset, the others follow a list that nobody can change
+  any more. Each has to be reset and added again.
+- An admin that was put back to an old backup and adds a new device signs a
+  list with a lower number than the others have. The first of them it meets
+  has the later list, which does not name the new device. That one is then on
+  no list, without a word, and has to be added again.
+
+| test | what | class |
+| --- | --- | --- |
+| `store_pairing` | devices added, removed, reset and added again; a no on either screen; what is refused before the words; a lost and a damaged device key; a removed device that comes back to an admin with an old backup, from before the removal and from before any list, whether it says that it was removed or not; a new list after the admin is lost; a reset that stops half way; two stores with the same memories, one of them edited, removed and forgotten in part; a copy without its key, with a yes and a no; memories altered under the old key, the new one, or between question and answer, those a newer build wrote or an exchange signed before, one that loses a link after a no, and a log that was cut or lost a version the store keeps; the limit on forgets and the projects in two stores paired by nothing else | i |
+| `device_commands` | two people at two terminals, each with a store and a program in the place of `ssh`: devices paired, listed, synced, removed, reset and paired again; a no, or less than a whole yes, on either screen; a device nobody waits on, no terminal, what a killed one left; a mass forget kept back, then let go by a yes | i |
+| `store_pairing_kills` | every field of every message altered while both say yes; a yes forged, borrowed and replayed, on either side; someone in between with keys of their own; a list from another key, or without this device; a version, a forget and an `erased` row put in the store's file; a line that breaks at any byte (each third, or all with `BM_PAIRING_STEP=1`); either store failing at each row it writes; a process that dies at each message; a device removed, a store reset and one paired with another while the words are compared | i |
 
 ## Sync: which project a memory is in (`src/store/projects.rs`)
 
@@ -15116,14 +15433,23 @@ makes one, by the rules of an import (`membership::portable`).
   becomes a boundary. One that is in the boundary already is it before one that
   would come in, and is known by the name from then on. Where a clone here could
   be it, and the other device does not tell the two apart, the owner is asked.
-- A device says of a project whether the owner split it off another one
-  (`split`), as they do with `project new` for a fork that is to be apart. It
-  can show the commits and the remote of what it was forked from. So only the
-  id in a file makes it one with a project of another device, and the owner is
-  asked otherwise, in a checkout that is there. What is made for it keeps its
-  commits and not its remotes, so the next device is not told that it is what it
-  was forked from. A fork that was split off here is not taken for what comes
-  from another device either.
+- A device says of a project whether the owner told it apart from others that
+  show the same (`apart`), as they do with `project new` for a fork that is to
+  be apart: null, or the remotes it shows `alone` and those that only the others
+  show, which stand `beside` it. It can show the commits and the remote of what
+  it was forked from. So it is one with a project of another device only where
+  that one shows a remote of its own, if it has any, and none that stands
+  beside it. A clone of the fork is the fork, and one of the original is that,
+  whichever of the two the owner was asked about. The same is looked at for the
+  projects that were told apart here. Where nothing tells two apart, one that
+  was split off is no other's, and neither are two that an answer told apart: the
+  owner is asked, in a checkout that is there. What is made for one that is
+  apart keeps the remotes that tell it from the others.
+  The same goes for one that the owner told apart by an answer (at the first
+  sight of a checkout, or of a project that came from elsewhere) or by
+  `project unjoin`, once it shows a commit and a remote of the other one, as a
+  fork does that fetches from what it was forked from. While it does not, its
+  own clones are known by what it shows, and nobody is asked.
 - What a project shows changes with every commit, and a folder may show
   nothing. So a project also carries the names other devices know it by:
   `sync:`, a device's key, and a tag of its own there. The tag is a hash of
@@ -15195,6 +15521,80 @@ those that show nothing are made a second time on the others.
 | test | what | class |
 | --- | --- | --- |
 | `store_projects` | the same repository on two devices, whoever calls; a memory for every project, and one that comes with none; a project made once, with its parent and its boundary, and found again when it shows other commits; two of one name that show nothing; one project by way of three devices; merged ones; a home that stands; a copy; a repository in a boundary, beside the same one outside of it, on both devices or made there; a boundary that is declared later; a fork kept apart, whichever of the two comes first, with a file of its own or by way of a third device; a boundary around what others have as well, or that came by another device, or that is none here, with a third device that hears of it, and what the owner says to that, beside another boundary, in another one, or as one here later; a clone that comes into the boundary, and then has another remote; two that share their first commit and go into one together; a boundary that a hub tells of as well; what is written outside, which no name brings in; what a folder has that somebody is in, when that becomes a boundary; a clone that has not got the file yet that makes the repository a boundary, before and after it comes, with what the owner says to it, by way of a third device, a folder with a clone in it, on two devices too, a part, and one that is a boundary itself, a fork, a copy of the file elsewhere, and what the owner took apart; a project that goes from one boundary to another and back; the project a fork was split off from, which comes later; rows that name a project which is gone; a folder of this device, or of a third one, that another says is a repository; a repository that shows nothing until its first commit; the question where only the commits say it, asked in the checkout that is there; a device that speaks for another's project, that says two of others are one, or that speaks first of one; an id given twice; what is in no project by way of a third device; more than a message holds; and 27 descriptions that cannot be read | i |
+
+## Sync: forgetting and pruning by command (`src/cli/forget_cmd.rs`, `src/store/prune.rs`, `src/store/met.rs`)
+
+`bettermemory sync forget ID...` and `bettermemory sync prune --older-than
+DAYS`, for the owner and for the Python build, which has no key to sign a
+forget with. In a paired store its `Store.forget` (`memory_remove`) and
+`tombstones prune` run this program (`src/bettermemory/native_program.py`)
+with `--json`, the store file they have open (`--store`), its keys directory
+(`--keys`) and the session. The answer is one line on stdout. A refusal has
+the class the reference raises (`refused`) and why. The Python store writes
+nothing itself and holds no transaction meanwhile.
+
+- A forget takes all the ids or none, as in "Forgetting a record". One that
+  takes the other side of a conflict is refused with that one's id
+  (`CopiesHeldError`). `memory_remove` takes one id, so the refusal says to
+  forget that one first.
+- A prune takes a removal only once every other device on the list has heard
+  of it from this one. An exchange notes in `meta` the last row of the log
+  that both held everything of (`has_to`, `met::said_to`), and
+  the row that removed the memory has to be at or before it, for each
+  device. So no clock is compared but the age of the removal. What another
+  program writes while the two talk has no version yet and is not heard of,
+  though both compare the same: `has_to` stops before the first of it.
+- A prune goes in transactions of 100. One that stops part way says why
+  (`stopped`, exit 1) beside what it forgot, and clears the files of that.
+- The Python build gives the program 300 s. One that is stopped then has
+  forgotten all it was asked or nothing, and the store is asked which. A
+  server waits for it in a thread, so it answers others meanwhile.
+- What stays is said with the devices it waits for. Where all devices sync
+  through one, only that one prunes, since the others never sync with each
+  other.
+- A removed memory with a copy that is not to go stays too.
+- What the other devices take of a prune is under the limit on forgets
+  (below), so they ask their owner past 20 memories a day.
+- The forget of a prune says that one made it, behind its time (`Forget`,
+  signed with it). A device where the memory stands leaves it and asks its
+  owner, whatever the number: it was restored there since, or edited after
+  the device was put back to a backup, or the device came later and has the
+  memory from before. The other forgets go on. It is asked anew at each
+  exchange, so it ends when the memory is removed there, or its owner says
+  yes. To keep the text they write it as a new memory: the other device has
+  forgotten the id and takes it from nobody. A forget that the owner asked
+  for by the memory's id takes it there too, also once a prune forgot it:
+  it is signed again (`paired::sign_by_name`).
+- An `erased` row that a prune wrote says so (`"pruned": true`), so one from
+  before the store was paired is signed as a prune's as well: the other device
+  can have gone on from the same memory, as after an import of one 8.x folder
+  on both.
+- An exchange that leaves the two apart moves no `has_to`: one memory that
+  the other device refuses, or a limit that waits for its owner, holds up all
+  prunes until it is settled. The prune names the devices (`apart`).
+- `sync_with:<key>` in `meta` says of each device when an exchange with it
+  last came to its end, whether both held the same, what the limit kept on
+  either side, where `ssh` found it, and when the last call failed and why.
+  Both ends note it. `device list` shows it, and `device list --json` gives
+  it to other programs. `sync_own` is this device's own key, for the reference's
+  `doctor`, whose `sync` check warns of all this (`doctor_sync.py`). A call that failed is noted only for a device that
+  was found at that target before, by `device add` or by a sync.
+
+Left as it is:
+
+- `meta` is not signed. Who can write the store's file can have a prune
+  believe that a device has heard of a removal. They could as well delete
+  the memory.
+- What a prune of a build before 9.0.0 left on the log is not swept in a
+  paired store (`forget_pruned`): another device may hold the memory still.
+  `tombstones prune` shows the ids, and `sync forget` takes them.
+- An import that runs again, or `rollback`, brings no forgotten memory back:
+  the first asks `is_forgotten`, which knows the forgets of all devices, and
+  the second only removes.
+
+| test | what | class |
+| --- | --- | --- |
+| `forget_commands` | two paired stores, each with a program in the place of `ssh`: a forget by hand and by `--json` gone from both stores' files after one sync, all or none, a prune before and after the other device has heard, after a removal that is newer, one in the middle of a sync on either end, a restore and a new pairing, one that stops part way, a conflict with one side removed and with both; with `BM_REFERENCE_PYTHON`, `memory_remove` of the Python build, and an 8.x directory imported on both and again after a forget, with a rollback | i |
 
 ## Sync: the limit on forgets (`src/store/brake.rs`)
 
@@ -15776,17 +16176,13 @@ one `impl Membership<S>` block and one more bound on `MembershipLog`, for
   own parent, which is in the document twice.
 - The candidates are kept in the order they were found, so of two projects
   the store has no row for the same one is named in the KeyError.
-- A project's `tag` is what a sync names it by (`src/store/projects.rs`). A
-  sync gives an import none, finds what it made by names of its own, fills
-  a project that showed nothing itself, and looks itself for a boundary that
-  is none here (`Around::skips_gone`).
 - `_import_line` is `line_import` with the candidate's name read before the
   question's id is drawn. Nothing between the two writes a project.
 
 Fixture: `gen_membership_portable.py` writes `membership_portable.jsonl` (not
-gated, 218 cases): every rule of T16 by hand, over one store, and 60 small
+gated, 146 cases): every rule of T16 by hand, over one store, and 60 small
 stores drawn by the LCG of unit 1, each with the answer and every store call
-in order. 8,000 more drawn stores were compared once and agree. Test:
+in order. 3,000 more drawn stores were compared once and agree. Test:
 `golden_membership_portable`. No robustness file: an identity's lists are cut
 by `PortableIdentity.from_json`, and the rest are store rows.
 
@@ -20878,7 +21274,7 @@ defaults `create=False` reads a missing file as.
 
 | function | reference | needs from the machine | status |
 |---|---|---|---|
-| `create::DEFAULT_CONFIG` | `DEFAULT_CONFIG`, 67-286 | none (`default_config.toml`, `include_str!`, 11,834 bytes, checked by sha256) | built |
+| `create::DEFAULT_CONFIG` | `DEFAULT_CONFIG`, 67-286 | none (`default_config.toml`, `include_str!`, 11,870 bytes, checked by sha256) | built |
 | `create::load_config_creating` | `load_config` with `create=True`, 1340-1367 | `create::Create` and `config::Fs` | built |
 | `create::SystemCreate::mkdir_parent` | `Path.parent.mkdir(parents=True, exist_ok=True)` | `std::fs::create_dir`, `is_dir` | built |
 | `create::SystemCreate::exists` | `Path.exists` (3.13) | `std::fs::metadata` | built |
@@ -21031,7 +21427,7 @@ calls `body_diff`.
 ## The refusals and the bundle of the tool handlers (`_handlers.py`, unit handlers-2a)
 
 `tool_handlers` reproduces the part of `_handlers.py` that is not one of
-the served tools. The map, by reference line:
+the nine served tools. The map, by reference line:
 
 | Function | Lines | What it needs from the machine | Status |
 | --- | --- | --- | --- |
@@ -21119,7 +21515,7 @@ Outputs and their tiers:
 | --- | --- | --- |
 | the nine `DESC_*` texts | `tools/list` | T2 |
 | each tool's argument names, order and defaults | the served input schema, and what an omitted argument does | T2 |
-| the empty dict for an omitted `review` or `standing` | the body's argument | T2 |
+| the empty dict for an omitted `review`, `relations` or `standing` | the body's argument | T2 |
 | the refusal wrapping (handlers-2a's `refusals_as_tool_errors`) | the tool's error text | T2 |
 
 What it reproduces:
@@ -21149,10 +21545,10 @@ What it reproduces:
   unchanged: the served schema's validation belongs to the server (the
   builder unit), and a direct call passes what it is given, so a value
   the schema would refuse reaches the body as it is (rows pin it).
-- `review` (on `memory_write` and `memory_update`) and `standing` (on
-  `memory_admin`) default to `Field(default_factory=dict)`: they are
-  `Option<PyValue>`, None being the `FieldInfo` a call that omits them
-  receives (or is given), which the forwarder replaces with the empty dict before the run. A `None`
+- `review` (on `memory_write` and `memory_update`) and `relations` and
+  `standing` (on `memory_admin`) default to `Field(default_factory=dict)`: they are `Option<PyValue>`, None being
+  the `FieldInfo` a call that omits them receives (or is given), which
+  the forwarder replaces with the empty dict before the run. A `None`
   given is `Some(PyValue::None)` and passes as it is, as the
   `isinstance(..., FieldInfo)` check lets it. `memory_update`'s
   `standing` is a number and is never filled. The replacement moves the
@@ -22775,7 +23171,7 @@ unit. The map by function:
 | `settle_unused` | 272-347 | the same, `sessions.joined_sessions`, the recorder it builds | built (unit 1) |
 | `previous_audit_at` | 350-365 | the store's event reads, the clock | built (unit 1) |
 | `review_unanswered` | 466-542 | the same, the recorder, the recall state, `review.find_chain` | built (unit 1) |
-| `_probe_message` | 48-153 | the probe (`audit.probe_for_miss`), the pool without its lapsed memories (`_live_pool`), `store.has_memories`, four settings | built (unit 2, `recall_settle::interrupted`) |
+| `_probe_message` | 48-153 | the probe (`audit.probe_for_miss`), the pool (`handlers.search.resolve_search_pool`), `store.has_memories`, four settings | built (unit 2, `recall_settle::interrupted`) |
 | `settle_interrupted` | 368-463 | the transcript (`interrupted_turns`), `Path.expanduser` and `is_file`, the probe, the store's event read, the recorder it builds, the clock | built (unit 2, `recall_settle::interrupted`) |
 
 Unit 1 also builds `events._event_id_items` and `_event_id_list`
@@ -22860,8 +23256,7 @@ calendar, and the event scan's growth (20,000 events against 2,000).
 What unit 2 (settleint) reproduces, in `recall_settle::interrupted`.
 
 - `probe_message` (`_probe_message`): the pool first
-  (`_live_pool(store, message, excluded_scopes=, admission=, now=)`, a
-  closure that holds `now`),
+  (`resolve_search_pool(store, message, excluded_scopes=, admission=)`),
   then `store.has_memories()` only when the pool is empty (the
   reference's `bool(pool) or store.has_memories()` short-circuits), then
   the probe with the pool's records and statistics provider, the
@@ -22948,8 +23343,6 @@ map by function (lines at 998253b2):
 | `harness_joined_sessions` | 159-177 | nothing | built (unit 1) |
 | `hook_spans` | 180-198 | nothing | built (unit 1) |
 | `runs_beside` | 201-223 | nothing | built (unit 1) |
-| `renames`, `_names_rename` | since 9.0.0rc20 | nothing | built |
-| `join_window` | since 9.0.0rc20 | the store's event reads | its caller's |
 | `live_harness_sessions` | 226-238 | nothing | built (unit 1) |
 | `bridged_session` | 241-323 | nothing | built (unit 1) |
 | `joined_sessions` | 326-340 | nothing | built (unit 1) |
@@ -23003,18 +23396,9 @@ dict keeps them, read by `get` and `entries`.
   instants. `min` and `max` keep their first argument on a tie, so of two
   stamps equal as instants in different offsets the earlier row's
   spelling stays at both ends.
-- `renames`: per non-empty `str` session of the `session_brief` and
-  `segment_opened` rows the SessionStart hook wrote with a `source` of
-  `clear`, `fork` or `resume` and a `ts` that parses, the newest stamp
-  and its source, the later row's on a tie. It compares and hashes
-  nothing, so it raises on no value.
-- `runs_beside`: `conversation` has no entry in `renames` (its server
-  carries its own id, so every other id is another session's), or
-  `other` has a span whose last stamp is at or after that start (`>=` as
+- `runs_beside`: `other` has a span, and `conversation` has none, or
+  `other`'s last stamp is at or after `conversation`'s first (`>=` as
   instants).
-- `join_window` reads a store and is not built: the traits' `events_since`
-  (`hook_stop_side`, `recall_prompt`, `recall_settle`,
-  `capture_batch::store`) answer what it does.
 - `live_harness_sessions`: the sessions of `hook_spans` other than the
   given one that run beside it; empty for an empty harness session.
 - `bridged_session`: the events walked newest first, skipping hook rows
@@ -23024,11 +23408,10 @@ dict keeps them, read by `get` and `entries`.
   session keeps the first stamp the reversed walk meets (`setdefault`:
   its newest). With none stamped, `_latest_in_process_session` answers.
   Else the sessions stamped with a conversation that runs beside this one
-  are set aside, which is every one of them unless `renames` names this
-  conversation; and when it does, the stamps of the sessions not set
-  aside that wrote at or after that start (in the given worktree only,
-  when one is given) are counted, and two or more, or none after a
-  resume or a fork, set aside every stamped session. `_latest_in_process_session`
+  are set aside; and when this conversation has a hook row, the stamps of
+  the sessions not set aside that wrote at or after its first hook row
+  (in the given worktree only, when one is given) are counted, and two or
+  more set aside every stamped session. `_latest_in_process_session`
   then answers over the events whose `_session_of` is not set aside (an
   event without one is kept).
 - `joined_sessions`: `harness_joined_sessions` when it names any, else
@@ -23039,7 +23422,7 @@ No pattern of `re` is involved. No reference finding.
 Fixtures: `tests/contract/gen_sessions.py` writes `sessions.jsonl` (not
 gated: every id, stamp and worktree is ASCII, every stamp carries an
 offset or reads as UTC; 61 KB). The header holds the triggers and the
-count; 74 rows are hand-built logs (each trigger, an absent, None, int,
+count; 56 rows are hand-built logs (each trigger, an absent, None, int,
 bool, float and other `str` trigger, list, dict and empty-list triggers at
 the newest and the oldest row, the session and session_id fallbacks with
 each false value, a truthy non-`str` session, the worktree match and its
@@ -23047,15 +23430,13 @@ fallback, scope toggle sequences with non-`str` scopes and kinds, harness
 stamps that are not a non-empty `str`, the scenarios of
 `bridged_session`'s docstring: a server stamped before a /clear, a /clear
 beside another window's turn in the same worktree and in another, the
-foreign join, a live other window, a conversation that began on its own
-beside an earlier session's server, a resume, a fork and a clear before
-and after a call, a
+foreign join, a live other window, a /resume's first and second call, a
 restamped session, equal instants in other offsets, a span one
 microsecond short), each with every function's answer for every harness
 session, worktree and anchor the log names plus null, empty and absent
 ones. The last row is a sweep of 5,000 logs drawn by a 64-bit LCG from
 pools of kinds, triggers (an unhashable one among them), sessions,
-session ids, harness stamps, worktrees, scopes, sources and timestamps the row
+session ids, harness stamps, worktrees, scopes and timestamps the row
 holds, each
 through `bridged_session` and `joined_sessions` (five harness sessions by
 three worktrees), `live_harness_sessions` and
@@ -23076,7 +23457,7 @@ closures that stand for them today (`hook_stop_side`'s `StopSide`
 methods `bridged_session`, `joined_sessions`, `harness_joined_sessions`
 and `_disabled_scopes_from_events`, `recall_settle::Sessions`, and the
 `latest_session` closure of `hook::emit_hook_attributions`);
-`recall_counters` reads `hook_spans`, `renames` and `runs_beside`.
+`recall_counters` reads `hook_spans` and `runs_beside`.
 
 ## The prompt recall's steps (`recall_prompt.py`)
 
@@ -23263,7 +23644,7 @@ a character like any other.
 | `_SEEN_KINDS`, `_RECALL_HEADER` | 374-381 | nothing | built (`SEEN_KINDS`, `RECALL_HEADER`) |
 | `RecallPointer`, `_annotation`, `_core`, `_one_excerpt`, `_recall_line`, `render_recall_block` | 1268-1380 | Unicode data (`isspace`) | built (`render`) |
 | `recall_admission.summarize`, `disputed_marks` | recall_admission.py 126-160 | Unicode data (`isspace`) | built (`render::summarize`, `render::disputed_marks`) |
-| `_select_brief`, in `brief_select.py` since ENG-408 with `_RuleView`, `rule_text`, `_live`, `_coming_up`, `_merged`, `_values`, `_enough`, `BriefSelection` and `brief_layout` | `brief_select.py` | the store, `rules`, `lifetimes`, `recall_brief`'s selection pieces | not built (its pieces are built, recall_brief-1) |
+| `_select_brief` | 388-526 | the store, `recall_brief`'s selection pieces | not built (its pieces are built, recall_brief-1) |
 | `confirm_compaction`, `_attribute_compaction` | 529-710 | the recall state, the store's session read, the transcript (`recall_brief`'s three reads), the caller's capture, the recorder, the clock | built (`compact`) |
 | `session_brief` and the brief's segment and log helpers | 713-1252 | the store, the log, the clock | not built (recall-2) |
 | `clean_prompt` | 1254-1265 | nothing | not built (it is `owner_prompt.probe_text`, a later unit) |
@@ -23338,8 +23719,6 @@ it was the text's length).
   tested against a frozenset, so a list kind raises before the stamp is
   read. A harness stamp that names `harness_session` never tests the
   session (`or` short-circuits), so an unhashable session there answers.
-  A stamp of another id counts from `renamed_at` on, the start `renames`
-  gives this conversation in the recent events.
   `event.get("status", "committed")` keeps a present `None`, so a write
   with a null status is not committed and one with no status is. The id
   lists are `returned or memory_ids or hit_ids` with Python truthiness
@@ -23347,16 +23726,8 @@ it was the text's length).
 - `seen_in_segment` joins `{key[1]} | joined_sessions(...)` (the
   `recall_settle::Sessions` trait) and reads the log from
   `min(own_since, started_at)`, the first on a tie, as `min` keeps it.
-  The kinds passed are `SEEN_KINDS` and the two of `SHOWN_FIELDS`; the
-  reference passes a frozenset, whose order no caller may read.
-- `seen_in_log` starts from the segment's `shown` and walks the rows in
-  log order. A `prompt_recall` or `session_brief` row under
-  `harness_session`, no subagent's, at or after `since` puts back those
-  of its ids that are in `shown`; the conversation's other sights put
-  theirs in. A committed update whose
-  `fields` is a list holding `content`, by a session that is not the
-  conversation's, takes its id out (`changed_text`), unless the row
-  counts for the checkout.
+  The kinds passed are `SEEN_KINDS`; the reference passes a frozenset,
+  whose order no caller may read.
 - `choose_hits` takes the turn as the trait `PromptTurnView` (its store,
   its admission, surface, key, clock, worktree root and remint), the
   segment's `shown` and `started_at` with the own cut and the recent
@@ -23368,9 +23739,7 @@ it was the text's length).
   (`outside_input.withheld`), read after the trust rows and before the
   contradiction stamps as the reference reads them, as a set of ids: a
   hit it names is held as ``outside_input``, after the provenance gate
-  and before the contradiction one. `lapsed_ids` is
-  `lifetimes.lapsed_ids` over the heads the probe did not rank: one it
-  names holds its slot as ``lapsed``, after the other gates. Its binding over the log is the
+  and before the contradiction one. Its binding over the log is the
   `RecallStore` binding's, left with the rest of it. `in_force` is the crate's; ids cross into it as Rust
   strings, so an admitted hit id holding a lone surrogate cannot reach it
   unchanged, and `choose_hits` declines (`ChooseError::NotUnicode`)
@@ -23394,9 +23763,9 @@ already-chosen test runs only on a head that took a history hit's slot
 record does not load is dropped before the admission is consulted, so it
 leaves no held entry even when the admission withheld it.
 
-Tests: `recall_choose.jsonl` (not gated, 84 KB) holds 15 `_seen_in_log`
+Tests: `recall_choose.jsonl` (not gated, 80 KB) holds 15 `_seen_in_log`
 cases (kinds, stamps, the harness stamp, the two halves and each cut met
-exactly, statuses, the id lists) and 40 `_choose_hits` cases over scripted fakes (two of them an outside-input hold, of a hit and of a history head, two a lapsed head), 24 of them
+exactly, statuses, the id lists) and 38 `_choose_hits` cases over scripted fakes (two of them an outside-input hold, of a hit and of a history head), 21 of them
 through `_deliver_recall` (admission, provenance, contradiction and its
 standing exemption in the store's order, seen in the view and the log, the cap, history heads
 and their own gates, held records, an extender, disputed marks, a control
@@ -23501,25 +23870,27 @@ naive clock;
 and 10,000 shown ids settled by one confirmation, to linear growth. The
 fakes are `tests/common/recall_compact.rs`.
 
-What is left: `brief_select.py`, whose pieces recall_brief-1 built
-(`_delivered`, `_ranked`, `_ranked_by`, `_suppressed_reason` and
-`brief_text.py`), `rules.py` and `lifetimes.py`, and `session_brief` with
+What is left: `_select_brief` (388-526), whose pieces recall_brief-1 built
+(`_BriefSelection`, `_delivered`, `_ranked`, `_ranked_by`,
+`_suppressed_reason`, `recall_brief.py` 67-168), and `session_brief` with
 its helpers (recall-2).
 
 ## The session brief's pieces (`recall_brief.py`)
 
 `recall_brief.py` (518 lines at 35539fa9f) holds what the SessionStart
-brief is built from: the selection pieces `brief_select._select_brief`
-calls, the three transcript reads behind the compact signal, and the
-orphan notice. The brief's text left it for `brief_text.py` (ENG-408). The native module is `recall_brief`.
+brief is built from: the selection pieces `recall._select_brief` calls,
+the brief's render, the three transcript reads behind the compact
+signal, and the orphan notice. The native module is `recall_brief`.
 
 | function | reference lines | what it needs from the machine | status |
 | --- | --- | --- | --- |
+| `_BriefSelection` | 67-77 | nothing | built (recall_brief-1) |
 | `_suppressed_reason` | 80-89 | the admission's homes read | built (recall_brief-1) |
 | `_ranked_by` | 92-93 | nothing | built (recall_brief-1) |
 | `_delivered` | 96-110 | the store's trust read | built (recall_brief-1) |
 | `_ranked` | 113-167 | the ranker, the admission, the pool's statistics, the clock | built (recall_brief-1) |
-| `brief_text.py`: `HEADER`, the labels, the sizes, the marks, `Item`, `Layout`, `opening`, `lay_out` and what they call | whole | two patterns through `pyre` | built (recall_brief-1) |
+| `BRIEF_HEADER`, `BRIEF_STANDING_LABEL`, `BRIEF_WORK_LABEL`, `BRIEF_SUMMARY_CHARS` | 171-178 | nothing | built (recall_brief-1) |
+| `_brief_line`, `render_brief` | 181-209 | nothing | built (recall_brief-1) |
 | `COMPACT_MARKER_WINDOW_SECONDS`, `_marker_near` | 64, 212-227 | the transcript file | built (recall_brief-2) |
 | `_CONVERSATION_TYPES`, `_EVER`, `HOOK_TIMEOUT_SECONDS`, `_session_went_on` | 230-306 | the transcript file, read backwards | built (recall_brief-2) |
 | `_AGENT_ID`, `_subagents_folder`, `_subagent_transcript` | 312-349 | the file system, the home folder; one pattern through `pyre` | built (recall_brief-2) |
@@ -23532,21 +23903,23 @@ implements `recall::compact::TranscriptLeaves` over
 `transcript::compact_marker`, `transcript::reverse::ReverseLines` and
 fsdata, and takes `SUBAGENT_WAIT_SECONDS` over from `recall::compact`.
 recall_brief-3 is the orphan notice, a unit of its own: it reads
-`store::create::store_orphans`, `Path.resolve` and `shlex.quote`.
-`brief_select._select_brief` is recall-1's and calls this unit.
+`store::create::store_orphans`, `Path.resolve` and `shlex.quote`. `recall._select_brief` (`recall.py` 388-526) is
+recall-1's and calls this unit.
 
 ### Unit recall_brief-1, as built (`recall_brief::select`, `recall_brief::render`)
 
-Reference lines at 35539fa9f: `_suppressed_reason` 80-89, `_ranked_by`
-92-93, `_delivered` 96-110, `_ranked` 113-167; and `brief_text.py` whole.
+Reference lines at 35539fa9f: `_BriefSelection` 67-77,
+`_suppressed_reason` 80-89, `_ranked_by` 92-93, `_delivered` 96-110,
+`_ranked` 113-167, the constants 171-178, `_brief_line` 181-184,
+`render_brief` 187-209.
 
 Outputs and their tiers:
 
 | output | where it ends up | tier |
 | --- | --- | --- |
-| `Layout::text` | the SessionStart hook's `additionalContext` | T2 |
-| `Layout::ids`, `Layout::left_out` | the brief row's shown ids and `left_out`, a signed log payload | T1 |
-| `ranked_by` | the brief row's `ranked_by` | T1 |
+| `render_brief`'s text | the SessionStart hook's `additionalContext` | T2 |
+| `render_brief`'s ids | the brief row's shown ids, a signed log payload | T1 |
+| `BriefSelection::ranked_by` | the brief row's `ranked_by` | T1 |
 | `suppressed_reason`, the `suppressed` entries and `candidates` | the `recall_suppressed` row | T1 |
 | `delivered`'s and `ranked`'s lists | decide the ids written and shown | T1 |
 
@@ -23593,22 +23966,21 @@ Every output is reproduced exactly; the unit states no difference.
   ones that panic). The three configuration fields come in as
   `recall_settle::interrupted::Settings` (its `telemetry_enabled` is not
   read).
-- `lay_out` takes the four lists in the order they print and answers the
-  `Layout`; `Layout::text` prints the items of a set of ids (None: every
-  one). Lengths are code points. A room the reference reads as negative
-  is 0 here: no item fits either. `BriefTextError` is a fault of the
-  engine under the two patterns, which they do not reach.
+- `render_brief` answers `("", [])` for two empty lists, else the header
+  and each non-empty list under its label, one `<id> <summary>` line a
+  record (`recall::render::summarize` at 80), a non-empty mark after one
+  space, joined by "\n"; the ids standing first. Marks are a
+  `HashMap<PyStr, PyStr>` (`Marks`); None is no marks.
 - The ranker's own refusal of a pool mixing naive and aware stamps once
   it scores (`SearchError::InvalidInput` where the reference raises
   TypeError, the search unit's stated bound) passes through unchanged;
   the browse of such a pool raises TypeError as the reference does, and
   a row pins it.
 
-Regular expressions: `brief_text.py`'s `_STARTS_ITEM` and `_STOP`, through
-`pyre` with the reference's own text (the module's `_AGENT_ID` is
-recall_brief-2's).
+Regular expressions: none (the module's `_AGENT_ID` is recall_brief-2's,
+through `pyre`).
 
-Tests: `recall_brief_select.jsonl` (not gated, 352 KB, 131 cases):
+Tests: `recall_brief_select.jsonl` (not gated, 28 KB, 77 cases):
 `_ranked_by` over empty, ASCII and stable whitespace probes, lone
 surrogates and code points past ASCII whose `str.isspace` Unicode 14.0,
 15.0, 15.1 and 16.0 read alike (U+180E, U+200B, U+1680, U+2000, U+200A,
@@ -23621,14 +23993,11 @@ negative, each mode, an unknown and a surrogate mode with and without a
 search to run, a whitespace probe with an unknown mode and nothing to
 fill, a repeated id, a repeated id inside a browse of `limit` records,
 an admission refusing, a naive stamp beside an aware one), with the
-scripted admission's and provider's calls; `opening` over where a
-sentence ends and goes on (short forms, initials, versions, numbered
-lines, closing marks, full-width stops, every line break, lone
-surrogates, U+180E, U+200B, U+1680 and U+205F) and at 300 and 600 code
-points; `lay_out` over empty lists, names, marks and counts, a text that
-holds the header and the labels, the last length that fits whole and one
-more, and full briefs (the shares, the cut mark, the count of the rules
-left out, the room kept for the lists after). These rows answer alike under Python 3.11,
+scripted admission's and provider's calls; `render_brief` over list and
+mark combinations (summaries at 79, 80 and 81 code points, lone
+surrogates in bodies and marks, empty marks, marks for ids not shown,
+one list empty, a record in both lists, a body and a mark over U+180E,
+U+200B, U+1680 and U+205F). These rows answer alike under Python 3.11,
 3.12, 3.13 and 3.14 (each interpreter's rows compared byte for byte).
 `recall_brief_select_ranked.jsonl` (Unicode and platform gated, 15 KB,
 27 cases) holds every `_ranked` row with a probe that is not blank (the
@@ -23645,11 +24014,10 @@ U+2029, U+205F, U+3000 and lone U+D800 and U+DFFF.
 holds the fill skipping picked ids, the provider on the probe's search
 only, an empty input without a store read, a store error passed through,
 the surrogate decline before the read, `paths` and `drift` never read,
-an item's marks in order, the empty brief, a long rule cut only when the
-brief is full, the count of the rules left out, the mode read only by a search
+the mark's single space, the empty brief, the mode read only by a search
 that runs and a repeated id's last record; `recall_brief_select_robustness`
 holds 5,000 records ranked and filled (near-linear growth from 500),
-megabyte bodies browsed, long bodies laid out (linear growth), limits at the ends
+megabyte bodies browsed and rendered (linear growth), limits at the ends
 of `i64` and 100,000 records through the label gate.
 
 ### Unit recall_brief-2, as built (`recall_brief::transcript_reads`)
@@ -24148,18 +24516,11 @@ What each piece reproduces:
 - `note_shown`: the surface is `surface or (recall if delivery else
   brief)`, so an empty surface falls through; `setdefault` keeps an id's
   first show; a delivery counts one, also when `ids` is empty.
-- `show_again` takes out of the segment (`show_anew`) the ids a given view
-  has shown and whose show is still the view's, so that the claim after
-  it takes them; nothing for a session not held or another segment's
-  view. `replay` does the same for a `prompt_recall` row naming an id the
-  segment has shown.
 - `claim_delivery` keeps the ids not in `shown`, in order, an id repeated
   in the list kept each time; nothing kept answers `([], segment)` and
   counts no delivery. `claim_brief` filters both lists against `shown`
   before noting either, so an id in both lists, or twice in one, is kept
-  each time, and counts no delivery. The brief a compact shows, claimed at
-  the moment its signal is held, is named on the signal, so
-  `attribute_compaction` takes back the ids it showed first.
+  each time, and counts no delivery.
 - `forget` pops; `note_settled` and `note_review_roots` add under
   `_held`.
 
@@ -28519,14 +28880,14 @@ repeat and alternations decided by their first character; T1 variable
 repeats each decided where it stands; T2 choice points that do not nest;
 T3 choice points that nest. The census errs upward and reads every site
 as a scan (the methods are not read). Engine and builder sites only; the
-hand sites are pyre-8's. Counts: T0 31, T1 56, T2 33, T3 7.
+hand sites are pyre-8's. Counts: T0 31, T1 56, T2 33, T3 6.
 
 | tier | sites | the sites |
 | --- | --- | --- |
 | T0 | 31 | `anchor.py:_HEX64`, `backup.py:_HEX_DIGEST_RE`, `capture.py:_TOKEN_RE`, `cli/_common.py:parse_iso_cutoff.-`, `durability.py:_AS_OF_DATE_RE`, `durability.py:_ISO_DATE_RE`, `durability.py:_LEGACY_SHA_MARKER_RE`, `durability.py:_PATTERN_OVERRIDES`, `durability.py:_PATTERN_OVERRIDES#2`, `durability.py:_PHRASE_REGEXES`, `durability.py:_RELATIVE_DATE_PATTERNS#5`, `durability.py:_SENTENCE_END_RE`, `durability.py:_TODO_PATTERNS`, `durability.py:_TODO_PATTERNS#4`, `durability.py:_TODO_PATTERNS#6`, `durability.py:_USERS_OPENER_RE`, `events.py:_SECRET_PATTERNS#5`, `key_lifecycle.py:_HEX_KEY`, `location.py:_DRIVE`, `location_witness.py:_NONCE`, `machine.py:_ID_RE`, `managed.py:_parse_mounts.point`, `membership_records.py:_DRIVE_PATH`, `models.py:_SENTENCE_END_RE`, `project_file.py:_ID_RE`, `scope_match.py:_declared_root_spans.pattern`, `scope_match.py:_project_name_matches.pattern`, `search_lexicon.py:_ALIAS_ANCHOR_PATTERNS`, `store_schema.py:_add_membership_tables.lacking`, `store_schema.py:_add_membership_tables.wanted`, `supersession.py:_ASCII_DIGIT_RE` |
 | T1 | 56 | `_daemon_client.py:_NONCE`, `cli/completion_cmd.py:_OPTION`, `cli/completion_cmd.py:_WORD`, `cli/completion_cmd.py:_summary.text`, `conflicts.py:_CLAUSE_SPLIT_RE`, `conflicts.py:_NEGATION_TOKEN_RE`, `credentials.py:_URI_USERINFO_RE`, `credentials.py:_is_placeholder.tokens`, `credentials.py:_looks_like_secret.-`, `credentials.py:_looks_like_secret.-#2`, `credentials.py:_looks_like_secret.-#3`, `credentials.py:_looks_like_secret.-#5`, `credentials.py:_safe_snippet.window`, `durability.py:_NEXT_WORD_RE`, `durability.py:_PATTERN_OVERRIDES#3`, `durability.py:_QUOTED_SPAN_RE`, `durability.py:_SUITE_WORD_RE`, `durability.py:_TODO_HEADING_RE`, `durability.py:_TODO_PATTERNS#2`, `durability.py:_TODO_PATTERNS#3`, `durability.py:_TODO_PATTERNS#5`, `durability.py:_snippet_around.chunk`, `eval_model.py:_SINCE_PATTERN`, `events.py:_SECRET_PATTERNS#2`, `events.py:_SECRET_PATTERNS#3`, `events.py:_SECRET_PATTERNS#4`, `githead.py:_packed_shape.-`, `gitobjects.py:_HEX`, `handlers/write_gates.py:_HARD_WRAP_RE`, `handlers/write_gates.py:_LIST_PREFIX_RE`, `health_stats.py:_SIBLING_SUFFIX_RE`, `machine.py:_darwin_hardware.found`, `membership_migrate.py:_SHA`, `membership_records.py:_FULL_SHA`, `models.py:_LEADING_DATE_RE`, `models.py:_SLUG_RE`, `origin_gitfiles.py:_BARE_FALSE`, `posture_sandbox.py:_LEGACY_IPV4`, `recall_brief.py:_AGENT_ID`, `scope_match.py:_trim_evidence.chunk`, `secret_scan.py:_PATH_KEYS_RE`, `secret_scan.py:_PLAIN_KEY_RE`, `secret_scan.py:_PLAIN_TOKEN_RE`, `service_units.py:_UV_EPHEMERAL`, `store_index.py:_FTS_DEFINITION`, `store_schema.py:_PROPOSALS_INDEX_OBJECTS`, `store_schema.py:_SESSION_INDEX_OBJECTS`, `supersession.py:_CLAUSE_RE`, `supersession.py:_DOTTED_RE`, `supersession.py:_INTEGER_RE`, `supersession.py:_NUMERIC_TOKEN_RE`, `supersession.py:_WORD_RE`, `v8.py:_SHARD_TAG_RE`, `v8.py:_TRAILING_COUNTER_RE`, `verify_candidates.py:_BACKTICK_RE`, `verify_candidates.py:_DOMAIN_ROUTE_RE` |
 | T2 | 33 | `credentials.py:_DATETIME_SHAPE_RE`, `credentials.py:_NUMBER_SUFFIX_RE`, `credentials.py:_looks_like_secret.-#4`, `durability.py:_ASSISTANTS_ANSWER_RE`, `durability.py:_COMMIT_HASH_RE`, `durability.py:_DRIFTING_COUNT_RE`, `durability.py:_IMPERATIVE_OPENER_RE`, `durability.py:_PATTERN_OVERRIDES#4`, `durability.py:_PATTERN_OVERRIDES#5`, `durability.py:_PATTERN_OVERRIDES#6`, `durability.py:_RELATIVE_DATE_PATTERNS`, `durability.py:_RELATIVE_DATE_PATTERNS#2`, `durability.py:_RELATIVE_DATE_PATTERNS#3`, `durability.py:_RELATIVE_DATE_PATTERNS#4`, `durability.py:_TEST_TOTAL_RE`, `events.py:_SECRET_PATTERNS`, `githead.py:packed_names.line`, `handlers/write_gates.py:_SENTENCE_SPLIT_RE`, `key_lifecycle.py:_KEY_FILE_NAME`, `location_stamps.py:_DRVFS_ANAME`, `mirror_format.py:_ID_TOMBSTONE_RE`, `origin.py:_primary_root_of.m`, `owner_prompt.py:_ENVELOPES`, `review.py:_SENTENCE_BREAK_RE`, `search_lexicon.py:_spelling_tables.fts5`, `service_units.py:_LAUNCHCTL_FIELDS`, `service_units.py:_LAUNCHCTL_FIELDS#2`, `service_units.py:_LAUNCHCTL_FIELDS#3`, `store_schema.py:_V8_MEMORY_NAME`, `supersession.py:_CUE_RE`, `supersession.py:_PROPER_NOUN_RE`, `symbols.py:_SUPPRESSING_PROSE`, `verify_candidates.py:_BARE_RE` |
-| T3 | 7 | `credentials.py:_GENERIC_KEYWORD_RE`, `durability.py:_ASSISTANT_SAID_RE`, `handlers/write_gates.py:_PREFERENCE_RE`, `handlers/write_gates.py:_USER_CLAIM_RE`, `symbols.py:_SYMBOL_IN_MODULE`, `verify_candidates.py:_CITED_FILE_RE`, `verify_candidates.py:_RELATIVE_CITATION_RE` |
+| T3 | 6 | `credentials.py:_GENERIC_KEYWORD_RE`, `durability.py:_ASSISTANT_SAID_RE`, `handlers/write_gates.py:_PREFERENCE_RE`, `handlers/write_gates.py:_USER_CLAIM_RE`, `symbols.py:_SYMBOL_IN_MODULE`, `verify_candidates.py:_RELATIVE_CITATION_RE` |
 
 **Size.** The 150,000-byte cap of pyre-1 is on `pyre.jsonl` alone
 (`gen_pyre.py` and `golden_pyre_fold` assert it); this unit writes no
@@ -28735,13 +29096,12 @@ Stated limits. Only failures are remembered, so a lookaround that
 succeeds after a scan is run again at every start: `(?=[^b]*?b)a` with
 `finditer` over `a * n + b` takes 1,007,010 steps at 1,000 and 4,014,010
 at 2,000 (pinned). The census of condition 8 over the inventory flags
-five sites whose lookaround bodies hold an unbounded repeat:
+four sites whose lookaround bodies hold an unbounded repeat:
 `_COMMIT_HASH_RE`, the third and fourth `_PATTERN_OVERRIDES` of
-`durability.py`, `_PREFERENCE_RE`, and `_STOP` of `brief_text.py`. Each
-body is entered only at a word boundary after a fixed literal, at the
-boundary that opens a hex run or after a run of stops, so the scans of
-two entries do not overlap; that is a reading of the patterns, not a
-measurement. One interval per repeat is a heuristic.
+`durability.py`, and `_PREFERENCE_RE`. Each body is entered only at a
+word boundary after a fixed literal or at the boundary that opens a hex
+run, so the scans of two entries do not overlap; that is a reading of
+the patterns, not a measurement. One interval per repeat is a heuristic.
 Every node of the plain program (and of copy B) is recorded by every run
 of the call, and copy A is entered only at an attempt's start and left at
 its first unit, so its cost depends on the pattern alone; the worst case
@@ -42514,9 +42874,7 @@ and `delete_tombstone` 0 / 0.
 - `_active_or_raise(memory_id)` (1011-1026): not a valid ULID:
   MemoryNotFoundError "invalid id: {id!r}"; an active row: the record;
   a tombstone: TombstonedError "memory {id} was removed: {reason}"; else
-  MemoryNotFoundError, for a forgotten id "memory {id} was removed for good
-  at {when} UTC. ..." (`forget::absent`, from `log.forgotten_at`), for any
-  other "no memory with id {id}".
+  MemoryNotFoundError "no memory with id {id}".
 
 Refused as not ported, nothing written: `home` and `standing`
 arguments, `put_tombstone`, `restore`, `restore_trimmed` and relink,
@@ -42606,8 +42964,7 @@ calls, classes ii: Unicode and pydantic-core gates, POSIX only as
   verification fields, claims and `verified_head` carried, the copy
   validated as a check (857-858), then `put_memory`. Returns the copy.
 - `active_or_raise(tx, id)` (1011-1026): MemoryNotFoundError "invalid id:
-  {id!r}" / "no memory with id {id}" / the forgotten id's words
-  (`forget::absent`), TombstonedError "memory {id} was
+  {id!r}" / "no memory with id {id}", TombstonedError "memory {id} was
   removed: {reason}", each `str()` a `repr` (KeyError).
 - The unvalidated copy (857-859): no native caller can build a record
   the check would change, since a native `Memory` holds validated values.
@@ -43042,8 +43399,8 @@ What each reproduces:
 - `load_one` is `_active_or_raise` over a plain connection with the texts
   of `writers::active_or_raise`, its transaction twin: "invalid id:
   'x'" for an id `is_valid_ulid` refuses, then the active row, then
-  "memory X was removed: reason" for a tombstone, then the words for a
-  forgotten id (`forget::absent`), then "no memory with id X". An id with both an active row and a tombstone answers the record.
+  "memory X was removed: reason" for a tombstone, then "no memory with id
+  X". An id with both an active row and a tombstone answers the record.
 
 Decisions. Rows are built as `writers::one_row` builds them (column names
 from the statement, values through `store::sql_value`), in a private copy
@@ -45422,8 +45779,9 @@ the `prompts/list`, `resources/list`, `resources/templates/list` and
 
 - `SERVER_NAME` and `INSTRUCTIONS`: `_Served("bettermemory", ...)` and
   `builder.INSTRUCTIONS`.
-- `TOOLS`: the five tools in `_register_tools`' order (memory_search,
-  memory_show, memory_write, memory_update, memory_remove). Each description is
+- `TOOLS`: the nine tools in `_register_tools`' order (memory_search,
+  memory_show, memory_write, memory_update, memory_remove, memory_verify,
+  memory_record_use, episode, memory_admin). Each description is
   `tool_handlers::descriptions`' constant, never restated. Each schema is
   one compact JSON text constant in the order it is served, parsed by
   `json::loads` into an ordered `PyValue`: the schema pydantic writes
@@ -45511,7 +45869,7 @@ negotiation over hostile requested versions; a product version carried
 as given, surrounding spaces included).
 
 The finding above (an object held under `default`, `enum` or `const`
-loses its `title`) does not reach the five served schemas: every
+loses its `title`) does not reach the nine served schemas: every
 `default` there is a bool or a string, every `enum` a list of strings,
 and none has a `const`.
 
@@ -45738,12 +46096,8 @@ params, `initialized`) is T3 and internal.
 is looked up first: an unknown name is a result with `isError` and the
 text `Unknown tool: <name>`, the name as sent. Then `Arguments::validate`
 (a refusal is `Error executing tool <name>: <the ValidationError's
-text>`; mcp_args also owes the check that comes before it,
-`_Served._unknown`, for an argument the tool or the action does not have:
-its refusal by the tools of `REFUSE_UNKNOWN`, which goes in the same
-place, and the note the other tools' replies end with), then the call
-through `Tools` (`Forwarders`, the nine forwarders of a `ToolHandlers`
-over its `ToolBodies`). Every failure's text passes
+text>`), then the call through `Tools` (`Forwarders`, the nine forwarders
+of a `ToolHandlers` over its `ToolBodies`). Every failure's text passes
 through `defang_control_tokens` whole, as `_Served.call_tool` rewrites
 `str(exc)`. Defanging only the part after the prefix differs: a turn
 marker at the detail's start is no marker after `tool <name>: `, so a

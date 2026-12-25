@@ -182,28 +182,7 @@ fn an_earlier_runs_missing_rule_reads_none_and_a_live_one_view() {
 }
 
 #[test]
-fn a_commit_nobody_holds_says_nothing_against_the_remote() {
-    let mut f = fx(
-        "kill-unheld",
-        &[("K1", "P1", "/a", &[])],
-        &["P1"],
-        &[remote("P1", "github.com/acme/b")],
-    );
-    let b = format!("{GH}b");
-    for (root, strong, weak) in [
-        ("/r", &[FULL, "abcd123"][..], &[][..]),
-        ("/w", &[][..], &["beef"][..]),
-    ] {
-        let d = f.gone(root, &[rec(strong, weak, Some(&b))]);
-        assert_eq!(
-            (t(&d.rule), t(&d.project)),
-            ("remote".to_owned(), "P1".to_owned())
-        );
-    }
-}
-
-#[test]
-fn a_remote_nobody_carries_leaves_the_commits_as_witnesses() {
+fn a_remote_is_refused_while_the_records_hold_a_commit() {
     let mut f = fx(
         "kill-refused",
         &[("K1", "P1", "/a", &[])],
@@ -213,7 +192,7 @@ fn a_remote_nobody_carries_leaves_the_commits_as_witnesses() {
     let before = f.seq();
     let d = f.gone(
         "/r",
-        &[rec(&[FULL, "abcd123"], &[], Some(&format!("{GH}z")))],
+        &[rec(&[FULL, "abcd123"], &[], Some(&format!("{GH}b")))],
     );
     assert_eq!(t(&d.rule), "none");
     assert_ne!(t(&d.project), "P1");
@@ -224,28 +203,8 @@ fn a_remote_nobody_carries_leaves_the_commits_as_witnesses() {
         .map(|(_, p)| p["commit"].clone())
         .collect();
     assert_eq!(witnessed, [json!(FULL)], "the abbreviated id is no witness");
-}
-
-#[test]
-fn a_cited_commit_of_another_project_is_not_overruled_by_the_remote() {
-    let mut f = fx(
-        "kill-cited",
-        &[("K1", "P1", "/a", &[]), ("K2", "P2", "/b", &["beef"])],
-        &["P1", "P2"],
-        &[remote("P1", "github.com/acme/b")],
-    );
-    let b = format!("{GH}b");
-    let d = f.gone("/r", &[rec(&[], &["beef"], Some(&b))]);
+    let d = f.gone("/w", &[rec(&[], &["beef"], Some(&format!("{GH}b")))]);
     assert_eq!(t(&d.rule), "none");
-    // The carrier's own is no objection.
-    let mut f = fx(
-        "kill-cited-own",
-        &[("K1", "P1", "/a", &["beef"])],
-        &["P1"],
-        &[remote("P1", "github.com/acme/b")],
-    );
-    let d = f.gone("/r", &[rec(&[], &["beef"], Some(&b))]);
-    assert_eq!(t(&d.rule), "remote");
 }
 
 #[test]

@@ -11,14 +11,13 @@ use std::any::Any;
 use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::tool_handlers::forwarders::*;
 use bettermemory_core::tool_handlers::Failure;
-use bettermemory_core::unicode::cps;
 use common::tool_handlers::{bundle, retryable, Bundle, TestRecorder, TestStore};
 
 const DEEP: usize = 200_000;
 
 /// Bodies that measure what they were given without copying it: the
-/// depth of `review` or the length of `scopes`, else the argument itself;
-/// and answer a value nested `DEEP` deep for one id of `memory_show`.
+/// depth of `review`, `relations` or `standing`, or the length of
+/// `scopes`; and answer a value nested `DEEP` deep for `memory_admin`.
 struct Measure;
 
 fn depth(mut v: &PyValue) -> usize {
@@ -60,14 +59,10 @@ impl ToolBodies<TestStore, TestRecorder, ()> for Measure {
     fn memory_show(
         &self,
         _: &Bundle,
-        a: &ShowArgs,
+        _: &ShowArgs,
         _: Option<&dyn Any>,
     ) -> Result<PyValue, Failure> {
-        // `deep`: the answer is nested `DEEP` deep.
-        match &a.id {
-            PyValue::Str(id) if *id == cps("deep") => Ok(nested(DEEP)),
-            id => Ok(id.clone()),
-        }
+        int(0)
     }
     fn memory_write(
         &self,
@@ -93,6 +88,40 @@ impl ToolBodies<TestStore, TestRecorder, ()> for Measure {
     ) -> Result<PyValue, Failure> {
         int(0)
     }
+    fn memory_verify(
+        &self,
+        _: &Bundle,
+        a: &VerifyArgs,
+        _: Option<&dyn Any>,
+    ) -> Result<PyValue, Failure> {
+        Ok(a.id.clone())
+    }
+    fn memory_record_use(
+        &self,
+        _: &Bundle,
+        _: &RecordUseArgs,
+        _: Option<&dyn Any>,
+    ) -> Result<PyValue, Failure> {
+        int(0)
+    }
+    fn episode(
+        &self,
+        _: &Bundle,
+        a: &EpisodeArgs,
+        _: Option<&dyn Any>,
+    ) -> Result<PyValue, Failure> {
+        Ok(a.max_episodes.clone())
+    }
+    fn memory_admin(
+        &self,
+        _: &Bundle,
+        a: &AdminArgs,
+        _: Option<&dyn Any>,
+    ) -> Result<PyValue, Failure> {
+        let d = depth(a.relations.as_ref().unwrap()) + depth(a.standing.as_ref().unwrap());
+        assert_eq!(d, DEEP);
+        Ok(nested(DEEP))
+    }
 }
 
 #[test]
@@ -106,8 +135,9 @@ fn deep_objects_pass_without_a_copy() {
     u.review = Some(nested(DEEP));
     let got = deps.memory_update(&Measure, u, None, &retryable).unwrap();
     assert_eq!(got, PyValue::Int(DEEP.to_string()));
-    let a = ShowArgs::new(PyValue::str("deep"));
-    let got = deps.memory_show(&Measure, a, None, &retryable).unwrap();
+    let mut a = AdminArgs::new(PyValue::str("relations"));
+    a.relations = Some(nested(DEEP));
+    let got = deps.memory_admin(&Measure, a, None, &retryable).unwrap();
     assert_eq!(depth(&got), DEEP);
 }
 
@@ -121,14 +151,14 @@ fn integers_past_every_width() {
         i64::MIN.to_string(),
         "0".into(),
     ] {
-        let mut a = SearchArgs::new(PyValue::str("q"));
-        a.scopes = PyValue::Int(n.clone());
-        let got = deps.memory_search(&Measure, a, None, &retryable).unwrap();
+        let mut e = EpisodeArgs::new(PyValue::str("handoff"));
+        e.max_episodes = PyValue::Int(n.clone());
+        let got = deps.episode(&Measure, e, None, &retryable).unwrap();
         assert_eq!(got, PyValue::Int(n));
     }
     let id = PyValue::Str(vec![0xD800, 0x10FFFF, 0]);
     let got = deps
-        .memory_show(&Measure, ShowArgs::new(id.clone()), None, &retryable)
+        .memory_verify(&Measure, VerifyArgs::new(id.clone()), None, &retryable)
         .unwrap();
     assert_eq!(got, id);
 }

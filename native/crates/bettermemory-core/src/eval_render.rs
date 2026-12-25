@@ -434,7 +434,7 @@ pub fn render_threshold_sweep_text(report: &ThresholdSweepReport) -> PyStr {
         lines.push(cps(
             "No replayable misses in window. The sweep needs `search_miss` events with \
              `top_hits` (2.6.4+) to produce a comparison; run with `--since all` if your recent \
-             window is empty, or wait until the Stop hook has fired a few times.",
+             window is empty, or wait until `memory_audit_turn` has fired a few times.",
         ));
         return text(&lines);
     }

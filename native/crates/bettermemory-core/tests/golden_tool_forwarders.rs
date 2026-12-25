@@ -163,7 +163,8 @@ macro_rules! bodies {
 
 bodies!(
     memory_search: SearchArgs, memory_show: ShowArgs, memory_write: WriteArgs,
-    memory_update: UpdateArgs, memory_remove: RemoveArgs
+    memory_update: UpdateArgs, memory_remove: RemoveArgs, memory_verify: VerifyArgs,
+    memory_record_use: RecordUseArgs, episode: EpisodeArgs, memory_admin: AdminArgs
 );
 
 /// Calls the forwarder `tool` over `deps`: the required arguments from
@@ -195,6 +196,10 @@ fn call(
         "memory_write" => go!(WriteArgs, memory_write, a, b),
         "memory_update" => go!(UpdateArgs, memory_update, a),
         "memory_remove" => go!(RemoveArgs, memory_remove, a),
+        "memory_verify" => go!(VerifyArgs, memory_verify, a),
+        "memory_record_use" => go!(RecordUseArgs, memory_record_use, a, b),
+        "episode" => go!(EpisodeArgs, episode, a),
+        "memory_admin" => go!(AdminArgs, memory_admin, a),
         other => panic!("no tool {other}"),
     }
 }
@@ -225,17 +230,25 @@ fn defaults(
         "memory_write" => of!(WriteArgs::new(n(), n()), WriteArgs),
         "memory_update" => of!(UpdateArgs::new(n()), UpdateArgs),
         "memory_remove" => of!(RemoveArgs::new(n()), RemoveArgs),
+        "memory_verify" => of!(VerifyArgs::new(n()), VerifyArgs),
+        "memory_record_use" => of!(RecordUseArgs::new(n(), n()), RecordUseArgs),
+        "episode" => of!(EpisodeArgs::new(n()), EpisodeArgs),
+        "memory_admin" => of!(AdminArgs::new(n()), AdminArgs),
         other => panic!("no tool {other}"),
     }
 }
 
 /// The served order with each tool's description.
-const SERVED: [(&str, &str); 5] = [
+const SERVED: [(&str, &str); 9] = [
     ("memory_search", DESC_MEMORY_SEARCH),
     ("memory_show", DESC_MEMORY_SHOW),
     ("memory_write", DESC_MEMORY_WRITE),
     ("memory_update", DESC_MEMORY_UPDATE),
     ("memory_remove", DESC_MEMORY_REMOVE),
+    ("memory_verify", DESC_MEMORY_VERIFY),
+    ("memory_record_use", DESC_MEMORY_RECORD_USE),
+    ("episode", DESC_EPISODE),
+    ("memory_admin", DESC_MEMORY_ADMIN),
 ];
 
 #[test]
@@ -276,7 +289,7 @@ fn descriptions_and_defaults_as_served() {
             checked += 1;
         }
     }
-    assert_eq!(checked, 37);
+    assert_eq!(checked, 69);
 }
 
 #[test]

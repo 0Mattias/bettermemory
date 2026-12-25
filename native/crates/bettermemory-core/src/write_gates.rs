@@ -22,7 +22,6 @@ use crate::credentials::spans::{find_credential_markers, CredentialMatch};
 use crate::durability::TransientMatch;
 use crate::durability::{find_capture_rule_hits, CaptureError};
 use crate::durability::{find_transient_markers, MarkerError};
-use crate::lifetimes::key_of;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::records::{Category, Memory};
 use crate::response_write::{add_similar, credential_to_dict, transient_to_dict};
@@ -51,9 +50,9 @@ passes this refusal. Write the token's bare name without its delimiters (`im_sta
 /// The transient refusal's hint, verbatim.
 pub const TRANSIENT_HINT: &str = "The body contains transient-state markers that won't be \
 true in a week. Three remedies: rephrase to the durable level-up version (extract the \
-architectural decision, the why, what-was-built \u{2014} discard the timestamp/state); file \
-work in progress under a key:<name> scope, which this check lets through and the next write \
-with the key replaces; or pass acknowledge_transient=True if the marker is genuinely \
+architectural decision, the why, what-was-built \u{2014} discard the timestamp/state); route \
+genuine run-state to episode_write, the journal tier built for exactly this content (no \
+durability gate there); or pass acknowledge_transient=True if the marker is genuinely \
 durable in context.";
 
 /// The scope mismatch refusal's hint, verbatim.
@@ -352,28 +351,13 @@ impl<D: GateDeps> WriteGate<D> for ControlTokenGate {
     }
 }
 
-/// `slot_lifts`: whether a ``key:`` scope lets work in progress through the
-/// durability check. A hunch takes no slot, and an ambient memory is a rule
-/// with no end, so the key lifts nothing for either.
-pub fn slot_lifts(scopes: &[PyStr], category: Option<Category>) -> bool {
-    key_of(scopes).is_some() && !matches!(category, Some(Category::Hunch | Category::Ambient))
-}
-
 /// `TransientGate`: the body's transient markers, stored on the context;
-/// none, or `acknowledge_transient`, passes, and so does a body filed under
-/// a ``key:<name>`` scope, whose markers are not read, where the category
-/// has a slot (`slot_lifts`).
+/// none, or `acknowledge_transient`, passes.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TransientGate;
 
 impl<D: GateDeps> WriteGate<D> for TransientGate {
     fn evaluate(&self, _deps: &mut D, gc: &mut GateContext) -> Result<GateResult, GateError> {
-        // A name that is no category has a slot, as no category at all does.
-        let named = |(value, _): &&(&str, Category)| unicode::cps(value) == gc.category;
-        let category = Category::MEMBERS.iter().find(named).map(|(_, c)| *c);
-        if slot_lifts(&gc.scopes, category) {
-            return Ok(GateResult::Continue);
-        }
         gc.transient_hits = find_transient_markers(&gc.content)?;
         if gc.transient_hits.is_empty() || gc.acknowledge_transient {
             return Ok(GateResult::Continue);
@@ -454,8 +438,8 @@ force=True if the new memory is meaningfully different.";
 /// The tombstone refusal's hint, verbatim.
 pub const PREVIOUSLY_REMOVED_HINT: &str = "A previously-removed memory has high content \
 overlap with this write. Inspect each `removed_reason` \u{2014} if the rejection still \
-applies, drop the write; if the fact is now correct, `bettermemory \
-tombstones restore <id>` brings the memory back instead of a parallel entry. Pass force=True to bypass \
+applies, drop the write; if the fact is now correct, call memory_admin(action=\"restore\", \
+id=...) on the tombstone instead of writing a parallel entry. Pass force=True to bypass \
 when the new memory is meaningfully different from the removed one.";
 
 /// The capture rule refusal's hint, verbatim.

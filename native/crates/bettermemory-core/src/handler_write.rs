@@ -4,8 +4,9 @@
 //! `_CaptureWrite`, `_CAPTURE_TOKEN_HINTS`, `_END_CAPTURE`), the policy
 //! check (`_check_write_policy`), the payload (`_write_payload`), the
 //! duplicate's corroboration (`_corroborate_duplicate`), the capture
-//! refusal hints (`_CAPTURE_REFUSAL_HINTS`, `_capture_refusal_hint`) and
-//! the commit's arguments (`_commit_args`, `_CommitArgs`).
+//! refusal hints (`_CAPTURE_REFUSAL_HINTS`, `_capture_refusal_hint`), the
+//! commit's arguments (`_commit_args`, `_CommitArgs`) and
+//! `_ACKNOWLEDGEABLE`.
 //!
 //! `memory_write` itself is rebuilt to the ENG-408 design by a later
 //! unit. Everything these leaves read of the store, the request and the
@@ -31,8 +32,7 @@ pub use crate::capture_batch::{
 /// The rule `_admit_capture` names when the session does not join.
 pub const SESSION_MISMATCH: &str = "capture_session_mismatch";
 
-/// The gate refusals a write passes with an acknowledge flag, sorted. The
-/// reference names them no more: no refusal carries related memories.
+/// `_ACKNOWLEDGEABLE` (a frozenset; sorted here, the order is not read).
 pub const ACKNOWLEDGEABLE: [&str; 3] =
     ["scope_mismatch", "transient_warning", "user_claim_warning"];
 
@@ -132,8 +132,7 @@ pub trait CaptureBatchId {
 }
 
 /// `_CaptureWrite`: the batch a capture write joined and the session
-/// evidence its member row records. `review` is None: the reference's
-/// deferred review left with the capture's closing call.
+/// evidence its member row records.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CaptureWrite<B> {
     pub batch: B,

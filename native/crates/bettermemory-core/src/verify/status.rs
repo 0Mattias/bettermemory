@@ -75,11 +75,11 @@ pub fn drift_recommendation(count: i64) -> String {
     let plural = if count == 1 { "" } else { "s" };
     format!(
         "{count} commit{plural} touching this memory's cited or attested \
-         paths landed since the last check \u{2014} calendar verification \
+         paths landed since the last memory_verify \u{2014} calendar verification \
          looks fresh but the claims' ground truth has moved. Spot-check at \
          least one verifiable claim against the current HEAD; call \
-         memory_update(id, verified=True) if it still holds, or \
-         memory_update its content if it has drifted."
+         memory_verify(id, note=...) if it still holds, or memory_update \
+         first if it has drifted."
     )
 }
 
@@ -93,7 +93,7 @@ pub fn claim_drift_recommendation(count: i64, drifted: &[PyStr]) -> PyStr {
         "implicate"
     };
     let mut out = cps(&format!(
-        "{count} commit{plural} since the last check {verb} {} declared claim{cplural} (",
+        "{count} commit{plural} since the last memory_verify {verb} {} declared claim{cplural} (",
         drifted.len()
     ));
     for (i, claim) in drifted.iter().take(3).enumerate() {
@@ -107,8 +107,8 @@ pub fn claim_drift_recommendation(count: i64, drifted: &[PyStr]) -> PyStr {
     }
     out.extend(cps(
         ") \u{2014} the claimed binding itself was touched, not merely its file. \
-         Spot-check those claims at HEAD; memory_update(id, verified=True) if they \
-         hold, memory_update its content if not.",
+         Spot-check those claims at HEAD; memory_verify if they hold, \
+         memory_update (body and claims together) if not.",
     ));
     out
 }

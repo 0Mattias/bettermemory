@@ -205,7 +205,9 @@ pub fn in_session_instruction(
         cps(&format!(
             "Pass review={{\"unsafe\": <0 to 1>, \"secret\": <0 to 1>, \"standing\": <0 to \
              1>}} with each write, the probability that each holds. unsafe: \
-             {UNSAFE_STATEMENT} secret: {SECRET_STATEMENT} standing: {STANDING_STATEMENT}"
+             {UNSAFE_STATEMENT} secret: {SECRET_STATEMENT} standing: {STANDING_STATEMENT} \
+             Once all are saved, answer every relations_pending in one closing call, as its \
+             hint says."
         )),
         cps(
             "When you are done, stop, and tell the user in one short line what you saved, \

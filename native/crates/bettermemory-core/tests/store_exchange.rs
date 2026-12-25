@@ -348,7 +348,9 @@ fn a_stranger_learns_nothing() {
     }
     let mut alone = unpaired("ex-alone");
     let [(one, _), (other, _)] = sync_over(&mut alone, &mut d[0], usize::MAX);
-    assert_eq!(why(&one), "this device is not paired with another");
+    let first = "to add it, run `bettermemory device join` on it first";
+    let alone = format!("this device is not paired with another; {first}");
+    assert_eq!(why(&one), alone);
     assert!(matches!(
         other.map_err(|e| e.why),
         Err(Stopped::Wire(WireError::Lost(_)))

@@ -39,15 +39,24 @@ recorded all the same, and the memory is refused when it arrives.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from . import native_program
 from .erasure import erased_payload, without_links
-from .log import ERASED, LogRow, forgotten_ids, is_forgotten, payload_sha256
+from .log import (
+    ERASED,
+    PRUNED,
+    LogRow,
+    forgotten_ids,
+    is_forgotten,
+    payload_sha256,
+)
 from .models import is_valid_ulid
 from .store_rows import _unknown_record_fields, body_sha256
 from .store_schema import NotFoundError, PairedStoreError
@@ -89,6 +98,7 @@ def forget(
     *,
     session: str | None = None,
     missing_ok: bool = False,
+    is_pruned: bool = False,
 ) -> Forgotten:
     """Forget each of `memory_ids`, active or removed (the module
     docstring): all of them, or none when one cannot be. NotFoundError for
@@ -102,8 +112,11 @@ def forget(
     nothing is written: the log is searched for what is asked here, and a
     shorter text would match rows that name no memory.
 
-    PairedStoreError in a store paired with the owner's other devices
-    (`_refuse_paired`), and nothing is written."""
+    With `is_pruned` the row on the log says that a prune did it
+    (`log.PRUNED`).
+
+    In a store paired with the owner's other devices the native program
+    does it (`_forget_everywhere`), and signs it for them."""
     ids = tuple(dict.fromkeys(str(i) for i in memory_ids))
     if not ids:
         return Forgotten((), 0, (), True)
@@ -111,10 +124,17 @@ def forget(
         for memory_id in ids:
             if not is_valid_ulid(memory_id):
                 raise ValueError(f"not a memory's id: {memory_id}")
+    if is_paired(self._conn):
+        return _forget_everywhere(self, ids, session=session, missing_ok=missing_ok)
     rows = 0
     unlinked: list[str] = []
     with self._transaction() as tx:
-        _refuse_paired(tx)
+        if is_paired(tx):
+            # Since it was asked, a moment ago.
+            raise PairedStoreError(
+                "this store was just paired with another of your devices, and "
+                "nothing was forgotten. Forget it again."
+            )
         if missing_ok:
             ids = tuple(i for i in ids if _is_held(tx, i) or not is_forgotten(tx, i))
         for start in range(0, len(ids), FORGET_BATCH):
@@ -124,6 +144,7 @@ def forget(
                 ids[start : start + FORGET_BATCH],
                 session=session,
                 missing_ok=missing_ok,
+                is_pruned=is_pruned,
             )
             rows += count
             unlinked.extend(relinked)
@@ -172,19 +193,74 @@ def _is_merged(record: bytes) -> bool:
     return parts == 1 and len(below) == 2 * (levels - 1) and not any(below[1::2])
 
 
-def _refuse_paired(tx: sqlite3.Connection) -> None:
-    """Raise when the store holds a device list. The other devices take a
-    forget only when this device has signed it, and hold copies of the text
-    that this build would not look for (native `store::paired`), so one made
-    here would be undone by the next sync."""
-    if (
-        _holds(tx, "sqlite_master", "name", "device_list")
-        and tx.execute("SELECT 1 FROM device_list").fetchone()
-    ):
+def is_paired(conn: sqlite3.Connection) -> bool:
+    """Does the store hold a device list? The other devices take a forget
+    only when this device has signed it, and hold copies of the text that
+    this build would not look for (native `store::paired`), so one made by
+    this build alone would be undone by the next sync."""
+    return (
+        _holds(conn, "sqlite_master", "name", "device_list")
+        and conn.execute("SELECT 1 FROM device_list").fetchone() is not None
+    )
+
+
+def _forget_everywhere(
+    self: Store, ids: tuple[str, ...], *, session: str | None, missing_ok: bool
+) -> Forgotten:
+    """`forget` in a paired store, by the native program. It writes on a
+    connection of its own, so it cannot join a transaction of this one."""
+    if self._tx_depth:
         raise PairedStoreError(
-            "this store syncs with your other devices, and this build cannot tell "
-            "them to forget. Use the native build of bettermemory to forget or prune."
+            "a store that syncs with your other devices forgets nothing inside a batch"
         )
+    _refuse_no_ids(ids)
+    try:
+        done = native_program.forget(self, ids, session=session, missing_ok=missing_ok)
+    except native_program.GaveUpError:
+        return _done_anyway(self, ids)
+    return _as_forgotten(done)
+
+
+async def forget_everywhere(
+    self: Store, memory_id: str, *, session: str | None
+) -> Forgotten:
+    """The same for a server, which answers others meanwhile: the program can
+    wait for a writer and read a long log, and only its call is in a thread
+    of its own."""
+    ids = (memory_id,)
+    _refuse_no_ids(ids)
+    try:
+        done = await asyncio.to_thread(
+            native_program.forget, self, ids, session=session, missing_ok=False
+        )
+    except native_program.GaveUpError:
+        return _done_anyway(self, ids)
+    return _as_forgotten(done)
+
+
+def _refuse_no_ids(ids: tuple[str, ...]) -> None:
+    """NotFoundError for a text that is no memory's id, which the program
+    would take for one of its options."""
+    for memory_id in ids:
+        if not is_valid_ulid(memory_id):
+            raise NotFoundError(memory_id)
+
+
+def _done_anyway(self: Store, ids: tuple[str, ...]) -> Forgotten:
+    """What a program that was stopped did, called while its GaveUpError is
+    handled: all of it or nothing, and then that error."""
+    if not all(is_forgotten(self._conn, memory_id) for memory_id in ids):
+        raise  # noqa: PLE0704
+    return Forgotten(ids, 0, (), False)
+
+
+def _as_forgotten(done: Mapping[str, Any]) -> Forgotten:
+    return Forgotten(
+        tuple(done["forgotten"]),
+        int(done["rows"]),
+        tuple(done["unlinked"]),
+        bool(done["cleared"]),
+    )
 
 
 def _forget(
@@ -194,6 +270,7 @@ def _forget(
     *,
     session: str | None,
     missing_ok: bool,
+    is_pruned: bool,
 ) -> tuple[int, list[str]]:
     """`forget`'s writes for one batch, inside its transaction: how many
     log rows were replaced, and the records put again without a link."""
@@ -216,7 +293,8 @@ def _forget(
             continue
         tx.execute("UPDATE log SET payload = ? WHERE seq = ?", (left, row.seq))
         entries.append([row.seq, row.mac, payload_sha256(left)])
-    self._append(tx, ERASED, {"ids": list(ids), "rows": entries}, session=session)
+    said = {"ids": list(ids), "rows": entries, **({PRUNED: True} if is_pruned else {})}
+    self._append(tx, ERASED, said, session=session)
     drop_records(tx, ids)
     return len(entries), unlinked
 
@@ -454,12 +532,15 @@ def leftover_ids(conn: sqlite3.Connection) -> list[str]:
 
 def forget_pruned(self: Store, *, session: str | None = None) -> list[str]:
     """Forget what `leftover_ids` finds, a batch to a transaction, and
-    return the ids."""
+    return the ids. In a paired store nothing: that its time was up here says
+    nothing of the memory on another device, where a forget would go too."""
+    if is_paired(self._conn):
+        return []
     done: list[str] = []
     found = leftover_ids(self._conn)
     for start in range(0, len(found), FORGET_BATCH):
         batch = found[start : start + FORGET_BATCH]
-        done.extend(self.forget(batch, session=session).ids)
+        done.extend(self.forget(batch, session=session, is_pruned=True).ids)
     return done
 
 

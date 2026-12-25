@@ -545,8 +545,8 @@
 //!   (`recall::compact`);
 //! - [`recall_brief`]: the session brief's selection pieces (the label
 //!   gate `delivered`, the ranking by the owner's words `ranked` and
-//!   `ranked_by`, why a withheld record was withheld), its text
-//!   (`brief_text.py`: `lay_out`, `opening`), and the transcript reads behind the compact signal
+//!   `ranked_by`, why a withheld record was withheld), its render
+//!   (`render_brief`), and the transcript reads behind the compact signal
 //!   (`TranscriptReads`: the marker near a stamp, whether the session's
 //!   conversation went on, a subagent's transcript and the subagent whose
 //!   transcript holds a marker), and the orphan notice the brief leads
@@ -565,9 +565,6 @@
 //! - [`user_claims`]: the user-claim detector of `handlers/write_gates.py`
 //!   (`_find_user_claims` with its sentence, list and claim patterns on
 //!   the engine) and `UserClaimGate`'s decision, refusal and event fields;
-//! - [`rules`] and [`lifetimes`]: whether a record reads as a rule, and
-//!   whether it still comes up by itself given its dates, its standing
-//!   answer and its last use;
 //! - [`gitconfig`]: the text of a git config file as the reference reads it;
 //! - [`git_read_budget`] and [`git_calls`]: the shared deadline of a
 //!   call's history reads (`git_read_budget.py` whole), and `_git.py`'s
@@ -803,7 +800,7 @@
 //!   the URI password on the engine, and the spans, snippets and markers;
 //! - [`builder`]: the server builder's two pure schema scrubs
 //!   (`_strip_titles`, `_fold_nullable`) and the served surface
-//!   (`builder::surface`: the instructions, the five tools and their
+//!   (`builder::surface`: the instructions, the nine tools and their
 //!   schemas, the `initialize` result and its version negotiation);
 //! - [`jiter`]: pydantic-core 2.50.1's `from_json` (jiter 0.16.0's
 //!   `PythonParse` with its defaults), which the MCP SDK reads a
@@ -979,7 +976,6 @@ pub mod install_hints;
 pub mod jiter;
 pub mod json;
 pub mod lexicon;
-pub mod lifetimes;
 pub mod location;
 pub mod location_answer;
 pub mod location_cache;
@@ -1063,7 +1059,6 @@ pub mod response_trust;
 pub mod response_write;
 pub mod review;
 pub mod review_counters;
-pub mod rules;
 pub mod scope_match;
 pub mod search;
 pub mod search_dedup;

@@ -19,7 +19,7 @@ use bettermemory_core::githead::discovery::{locate, Env};
 use bettermemory_core::verify_anchoring::anchor::ClaimAnchor;
 use bettermemory_core::verify_anchoring::history::{in_past_head, walked, FolderMemo, FOLDERS_CAP};
 use bettermemory_core::verify_anchoring::passes::ReadAnchor;
-use bettermemory_core::verify_anchoring::skip::{once_here, SkipMemo};
+use bettermemory_core::verify_anchoring::skip::{once_tracked, SkipMemo};
 use common::anchor_host::{detect, outcome, world, NoPaths, World, GIT};
 use common::parity::Ledger;
 use serde_json::Value;
@@ -181,11 +181,11 @@ fn what_is_no_file_for_the_index_answers_false() {
     }
 }
 
-/// `once_here` of `path` in the checkout `w`.
+/// `once_tracked` of `path` in the checkout `w`.
 fn once(w: &World, path: &str) -> Result<bool, Failure> {
     let path = format!("{}/w/{path}", w.root);
     with_rule(Flavour::Posix, |rule| {
-        once_here(
+        once_tracked(
             rule,
             &Env::default(),
             &|p| p.to_vec(),
@@ -202,7 +202,7 @@ fn the_windows_flavour_declines() {
     let mut memo = SkipMemo::new();
     let mut ask = |flavour| {
         with_rule(flavour, |rule| {
-            once_here(
+            once_tracked(
                 rule,
                 &Env::default(),
                 &|p| p.to_vec(),

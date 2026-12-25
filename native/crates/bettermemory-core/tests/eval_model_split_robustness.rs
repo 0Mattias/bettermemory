@@ -38,7 +38,7 @@ fn stamp(i: usize) -> PyValue {
 
 /// `conversations` conversations of 100 rows each, interleaved: per
 /// conversation 20 shows (every fifth row; a brief, then recalls under
-/// rs-v9 with rc3 lists, under rs-v4 and under the empty rule in turn),
+/// rs-v8 with rc3 lists, under rs-v4 and under the empty rule in turn),
 /// opens and uses of the shown ids between them.
 fn big_log(conversations: usize) -> Vec<PyValue> {
     let mut events = Vec::with_capacity(conversations * 100);

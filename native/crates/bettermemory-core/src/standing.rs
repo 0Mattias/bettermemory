@@ -6,8 +6,7 @@
 //! is the review's), and `answered_by` takes the request's actor
 //! (`identity::Published::current_actor`). What reads the store (the body
 //! sha memo, `answers`, `backlog`, `guarded_ids`, `makes_standing`,
-//! `held_ids`, `out_of_force`, `standing_ids`, `refusal_rows`,
-//! `held_by_removal`) is
+//! `held_ids`, `standing_ids`, `refusal_rows`, `held_by_removal`) is
 //! unit standing-2's, in the submodule `reads`, re-exported here.
 
 use crate::float_repr;
@@ -33,9 +32,9 @@ pub const SOURCES: [&str; 3] = [SOURCE_REVIEW, SOURCE_UPDATE, SOURCE_ASKED];
 /// `BATCH`: the records one answer_standing response shows.
 pub const BATCH: usize = RELATED_CAP;
 /// `_CALL`.
-pub const CALL: &str = "`bettermemory review standing`";
-/// `_ANSWER_CALL`.
-pub const ANSWER_CALL: &str = "`bettermemory review standing --answer <id>=<0 to 1> --answer ...`";
+pub const CALL: &str = "memory_admin(action=\"answer_standing\")";
+/// `_ANSWER_FORMAT`.
+pub const ANSWER_FORMAT: &str = "standing={<id>: <0 to 1>, ...}";
 
 /// The exception the reference raises: its class and message.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -200,7 +199,7 @@ pub fn held_lines(ids: &[PyStr]) -> Vec<PyStr> {
         return Vec::new();
     }
     let mut out = vec![unicode::cps(&format!(
-        "Held out of force until an agent reads it against the rules in force ({}):",
+        "Held out of force until an agent reads it against the standing roster ({}):",
         ids.len()
     ))];
     for id in ids {
@@ -267,6 +266,7 @@ pub fn batch_hint(remaining: i128) -> String {
     }
     format!(
         "Give each record the probability that the statement holds of its \
-text, in one call: {ANSWER_CALL}. The next records come back with the reply."
+text, in one call: {}, {ANSWER_FORMAT}). The next records come back with the reply.",
+        &CALL[..CALL.len() - 1]
     )
 }

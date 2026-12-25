@@ -34,7 +34,7 @@ use crate::gitsystem::record::surrogateescape;
 use crate::pyvalue::PyStr;
 use crate::search::hit::Drift;
 use crate::unicode;
-use crate::verify::anchors::{cited_files, AnchorError};
+use crate::verify::anchors::{relative_citations, AnchorError};
 use crate::verify_anchoring::anchor::{AnchorPaths, ClaimAnchor, UNANCHORED};
 use crate::verify_anchoring::attest::{
     resolves_under, unverifiable_attestations, worktree_root_is_live, AnchorView, FlavouredFs,
@@ -44,7 +44,7 @@ use crate::verify_anchoring::detect::{detect_path_drift, DriftError, DriftReads,
 use crate::verify_anchoring::passes::{CitationMatches, ClaimReads, ReadAnchor};
 use crate::verify_anchoring::report::PathDriftReport;
 use crate::verify_anchoring::skip::{
-    absent_by_sparsity, name_once_here, once_here, parts_below, sparse_enabled, SkipMemo,
+    absent_by_sparsity, once_tracked, parts_below, sparse_enabled, SkipMemo,
 };
 use crate::verify_candidates::keys::{self, claim_key, is_multi_segment_routelike, path_exists};
 use crate::verify_candidates::scan::{normalize_for_compare, ScanError, UserHome, UserLookup};
@@ -303,9 +303,9 @@ impl<F: Fs, A: Answers + ?Sized, R: Records + ?Sized> ClaimReads for HostReads<'
         }
     }
 
-    /// `_once_here(path)`. Only a citation joined to a root reaches it,
+    /// `_once_tracked(path)`. Only a citation joined to a root reaches it,
     /// once `path_exists` has expanded and read the same path.
-    fn once_here(&mut self, path: &[u32]) -> bool {
+    fn once_tracked(&mut self, path: &[u32]) -> bool {
         if self.stopped() {
             return false;
         }
@@ -314,26 +314,7 @@ impl<F: Fs, A: Answers + ?Sized, R: Records + ?Sized> ClaimReads for HostReads<'
         };
         let (home, lookup) = (self.home, self.lookup);
         let expand = |p: &[u8]| expanduser_bytes(p, home, lookup);
-        match once_here(self.rule, self.env, &expand, self.memo, &bytes) {
-            Ok(b) => b,
-            Err(e) => {
-                self.kept.keep(sparsity_error(e));
-                false
-            }
-        }
-    }
-
-    /// `_name_once_here(path)`, reached as `once_here` is.
-    fn name_once_here(&mut self, path: &[u32]) -> bool {
-        if self.stopped() {
-            return false;
-        }
-        let Some(bytes) = fsencode(path) else {
-            return false;
-        };
-        let (home, lookup) = (self.home, self.lookup);
-        let expand = |p: &[u8]| expanduser_bytes(p, home, lookup);
-        match name_once_here(self.rule, self.env, &expand, self.memo, &bytes) {
+        match once_tracked(self.rule, self.env, &expand, self.memo, &bytes) {
             Ok(b) => b,
             Err(e) => {
                 self.kept.keep(sparsity_error(e));
@@ -350,6 +331,16 @@ impl<F: Fs, A: Answers + ?Sized, R: Records + ?Sized> ClaimReads for HostReads<'
         let expand = |p: &[u32]| expanduser(p, home, lookup);
         let host = host_of(self.rule.ctx.fs, self.rule.ctx.flavour, &expand);
         resolves_under(&host, &self.real(), self.cwd, path, root)
+    }
+
+    /// `os.path.isdir(path)`: False on every OSError and ValueError.
+    fn isdir(&mut self, path: &[u32]) -> bool {
+        if self.stopped() {
+            return false;
+        }
+        fsencode(path)
+            .filter(|b| !b.contains(&0))
+            .is_some_and(|b| self.real().isdir(&b))
     }
 }
 
@@ -389,11 +380,11 @@ fn host_of<'a, F: Fs + ?Sized>(
     }
 }
 
-/// `_CITED_FILE_RE.finditer` on the engine: the engine's
+/// `_RELATIVE_CITATION_RE.finditer` on the engine: the engine's
 /// `MemoryError` kept and no spans answered; nothing read once a raise is
 /// kept.
 pub fn citations(kept: &Kept) -> impl Fn(&[u32]) -> Vec<(usize, usize)> + '_ {
-    citations_with(kept, cited_files)
+    citations_with(kept, relative_citations)
 }
 
 /// [`citations`] over a given finder.

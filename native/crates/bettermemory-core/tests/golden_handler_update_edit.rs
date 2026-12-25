@@ -307,18 +307,11 @@ fn run(r: &Value) -> (Value, Vec<Value>) {
             }
         }
         "gate" => {
-            let mut ex = mem(&t(&r["old"]), category(&r["ex"]), &global(), Vec::new());
-            ex.fields.scopes = r["had"].as_array().unwrap().iter().map(t).collect();
+            let ex = mem(&t(&r["old"]), category(&r["ex"]), &global(), Vec::new());
             let content = opt(&r["content"]);
-            let scopes: Vec<_> = r["scopes"].as_array().unwrap().iter().map(t).collect();
-            let edit = gate_body_edit::<()>(
-                &ex,
-                content.as_deref(),
-                &scopes,
-                category(&r["cat"]),
-                ack(&r["ack"]),
-            )
-            .expect("the detectors answer");
+            let edit =
+                gate_body_edit::<()>(&ex, content.as_deref(), category(&r["cat"]), ack(&r["ack"]))
+                    .expect("the detectors answer");
             json!([
                 wc(&edit.body),
                 edit.refusal.as_ref().map_or(Value::Null, w),

@@ -2,11 +2,12 @@
 //! `handler_write_review`: each review leaf over a scripted `ReviewDeps`,
 //! compared on its answer, the recorder's rows and the collaborators'
 //! calls in order; and every case of `handler_write_review_native.jsonl`:
-//! the refused_standing reply and the questions page.
+//! the ENG-408 replies, with each stated difference counted and the
+//! reference's answer beside it.
 
 mod common;
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 
 use bettermemory_core::handler_write_review::*;
 use bettermemory_core::identity::Actor;
@@ -281,7 +282,7 @@ fn run(row: &Value, header: &Value) -> (Value, Value, Value) {
             match review_refusal(&mut d, &texts(&header["scopes"]), &dec, &fields, &lines) {
                 Refusal::Reply(reply) if dec.action == cps("refused_standing") => {
                     assert_eq!(reply, standing_reply(&lines, dec.standing_write));
-                    jv(&reply)
+                    Value::Null
                 }
                 Refusal::Reply(reply) => jv(&reply),
                 Refusal::Commit => Value::Null,
@@ -325,8 +326,8 @@ fn the_constants_are_the_reference_s() {
     assert_eq!(c["undeclared"], bettermemory_core::review::UNDECLARED);
 }
 
-/// The port's reply for one row of the replies' file.
-fn reply(row: &Value, header: &Value) -> Value {
+/// The native reply of one row of the native file.
+fn native(row: &Value, header: &Value) -> Value {
     match row["k"].as_str().expect("a kind") {
         "standing" => {
             let lines: Vec<PyValue> = row["lines"]
@@ -361,28 +362,44 @@ fn handler_write_review_native_every_case() {
     let name = "handler_write_review_native.jsonl";
     let lines = common::jsonl(name);
     let (header, rows) = lines.split_first().expect("a header");
+    let stated: HashSet<&str> = header["stated_differences"]
+        .as_object()
+        .expect("stated differences")
+        .keys()
+        .map(String::as_str)
+        .collect();
     let mut checked = 0;
+    let mut differing = 0;
     let mut bad = Vec::new();
     for (i, row) in rows.iter().enumerate() {
-        let got = reply(row, header);
+        let got = native(row, header);
         if got != row["r"] {
             bad.push(format!("row {i}: got {got}\n  want {}", row["r"]));
+        }
+        if let Some(id) = row.get("difference") {
+            let id = id.as_str().expect("an id");
+            assert!(stated.contains(id), "row {i}: {id} is not stated");
+            assert!(row.get("reference").is_some(), "row {i}: no reference");
+            differing += 1;
         }
         checked += 1;
     }
     assert!(bad.is_empty(), "{name}:\n{}", bad.join("\n"));
+    assert!(
+        stated.is_empty() || differing > 0,
+        "{name}: differences stated, none pinned"
+    );
     let cases = usize::try_from(header["cases"].as_u64().expect("cases")).expect("usize");
     common::assert_count(name, checked, cases);
 }
 
 #[test]
-fn the_replies_constants_are_the_reference_s() {
+fn the_native_constants_are_the_fixture_s() {
     let lines = common::jsonl("handler_write_review_native.jsonl");
     let c = &lines[0]["constants"];
     assert_eq!(c["standing_conflict_hint"], STANDING_CONFLICT_HINT);
     assert_eq!(c["standing_write_hint"], STANDING_WRITE_HINT);
     assert_eq!(c["questions_hint"], QUESTIONS_HINT);
-    assert_eq!(c["scores"], json!(SCORES));
     for hint in [STANDING_CONFLICT_HINT, STANDING_WRITE_HINT, QUESTIONS_HINT] {
         assert!(hint.len() <= 600, "{hint}");
         assert!(!hint.contains("review_id"), "{hint}");

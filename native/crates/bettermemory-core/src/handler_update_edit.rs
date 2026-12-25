@@ -28,7 +28,7 @@ use crate::standing::ReadError;
 use crate::standing_guard::{check, GuardDeps, GuardError, Held};
 use crate::unicode::{cps, py_strip};
 use crate::user_claims::{find_user_claims, UserClaimError};
-use crate::write_gates::{control_token_to_dict, slot_lifts};
+use crate::write_gates::control_token_to_dict;
 
 /// `_ROW`: the key under which a refusal carries its ``update`` row's
 /// fields to the owed reply.
@@ -165,7 +165,6 @@ user with memory_write)",
 pub fn gate_body_edit<E>(
     existing: &Memory,
     content: Option<&[u32]>,
-    new_scopes: &[PyStr],
     new_category: Option<Category>,
     ack: Acknowledge,
 ) -> Result<BodyEdit, EditError<E>> {
@@ -177,20 +176,7 @@ pub fn gate_body_edit<E>(
         truncation_acknowledged: false,
         markers_acknowledged: Vec::new(),
     };
-    // The category the edit leaves, and whether each side's slot lifts the
-    // durability check.
-    let had = existing.fields.category;
-    let category = new_category.or(had);
-    let lifted = slot_lifts(new_scopes, category);
     let Some(content) = content else {
-        if slot_lifts(&existing.fields.scopes, had) && !lifted {
-            // The value leaves its slot, or becomes a rule, so it lasts from
-            // here on and meets the check its slot had lifted.
-            let (refused, acknowledged) =
-                transient_gate(&edit.body, ack.transient).map_err(EditError::Marker)?;
-            edit.refusal = refused;
-            edit.markers_acknowledged = acknowledged;
-        }
         return Ok(edit);
     };
     let mut body = py_strip(content).to_vec();
@@ -203,8 +189,7 @@ pub fn gate_body_edit<E>(
     if edit.refusal.is_none() {
         edit.refusal = control_token_gate(body);
     }
-    // A slot (a `key:` scope) holds work in progress, as at a write.
-    if edit.refusal.is_none() && !lifted {
+    if edit.refusal.is_none() {
         let (refused, acknowledged) =
             transient_gate(body, ack.transient).map_err(EditError::Marker)?;
         edit.refusal = refused;

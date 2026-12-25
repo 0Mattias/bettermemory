@@ -241,5 +241,5 @@ fn check_answered_ids_sorts_the_foreign_ids() {
         Err(AnswerFault::Teach(m)) => unicode::to_string(&m).unwrap(),
         other => panic!("{other:?}"),
     };
-    assert!(m.starts_with("review.relation names ids of no active memory: ['a', 'z']."));
+    assert!(m.starts_with("review.relation names ids no review of this write showed: ['a', 'z']."));
 }

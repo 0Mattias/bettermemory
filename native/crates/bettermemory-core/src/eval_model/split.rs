@@ -4,7 +4,7 @@
 //! surfaces section.
 //!
 //! A show belongs to the current rule ([`RULE`]) exactly when its `rule`
-//! is the `str` `"rs-v9"`; every other show, a missing rule, None, an
+//! is the `str` `"rs-v8"`; every other show, a missing rule, None, an
 //! `int`, a `bool` or a list included, belongs to [`EARLIER_RULES`]. So a
 //! show falls in exactly one group, and the two groups add up to the
 //! section. Each group's tallies are `compute_surface_report` with the

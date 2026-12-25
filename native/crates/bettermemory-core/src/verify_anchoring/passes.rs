@@ -8,15 +8,17 @@
 //! Effects are arguments. The host ([`Host`]) answers `os.name`,
 //! `os.path.expanduser` and the `os.lstat` of `attestation_paths`; the
 //! module functions `_claim_key`, `_path_exists`, `_absent_by_sparsity`,
-//! `_once_here`, `_name_once_here` and `_resolves_under` are the methods of
-//! [`ClaimReads`]; the anchor is a [`ReadAnchor`]. `_CITED_FILE_RE`'s
-//! `finditer` over the bounded text is a closure answering the span of
-//! group 1 of each match, in order.
+//! `_resolves_under` and `os.path.isdir` are the methods of
+//! [`ClaimReads`]; the anchor is a [`ReadAnchor`]. `_RELATIVE_CITATION_RE`
+//! waits for the regular expression engine: its `finditer` over the
+//! bounded text is a closure answering the span of group 1 of each match,
+//! in order.
 
 use std::collections::HashSet;
 
 use crate::attestation_paths::{interpret_path, joined_path, path_mode, Host, Mode, Paths, Raised};
 use crate::fsdata::Flavour;
+use crate::gitfile_rule::hostpath::text::dirname;
 use crate::pyvalue::PyStr;
 use crate::unicode;
 use crate::verify_anchoring::anchor::{CONVICTING_ANCHORS, SPARSE_CHECKOUT};
@@ -24,9 +26,7 @@ use crate::verify_anchoring::attest::{is_absolute_attestation, join_under, pure_
 use crate::verify_candidates::validate::{
     bounded_scan_text, escapes_root, is_placeholder_path, refused_spelling,
 };
-use crate::verify_candidates::{
-    CHECKABLE_CITATION_EXTENSIONS, EXTENSIONLESS_FILES, MAX_ANCHORED_CITATION_STATS,
-};
+use crate::verify_candidates::{CHECKABLE_CITATION_EXTENSIONS, MAX_ANCHORED_CITATION_STATS};
 
 /// What the passes read of a `ClaimAnchor`: `root`, `rule`, `convicting`
 /// and `absolute(path)` (the path to read, or None, and its rule).
@@ -45,29 +45,17 @@ pub trait ClaimReads {
     fn path_exists(&mut self, path: &[u32]) -> bool;
     /// `_absent_by_sparsity(path)`.
     fn absent_by_sparsity(&mut self, path: &[u32]) -> bool;
-    /// `_once_here(path)`.
-    fn once_here(&mut self, path: &[u32]) -> bool;
-    /// `_name_once_here(path)`.
-    fn name_once_here(&mut self, path: &[u32]) -> bool;
+    /// `_once_tracked(path)`.
+    fn once_tracked(&mut self, path: &[u32]) -> bool;
     /// `_resolves_under(path, Path(root))`, `root` spelled as `str` of it.
     fn resolves_under(&mut self, path: &[u32], root: &[u32]) -> Result<bool, Raised>;
+    /// `os.path.isdir(path)`.
+    fn isdir(&mut self, path: &[u32]) -> bool;
 }
 
-/// `_CITED_FILE_RE.finditer(text)`: the span of group 1 of each
+/// `_RELATIVE_CITATION_RE.finditer(text)`: the span of group 1 of each
 /// match, in order. A span outside `text` is passed over.
 pub type CitationMatches<'a> = &'a dyn Fn(&[u32]) -> Vec<(usize, usize)>;
-
-/// `_cited_files(body)` over the bounded text: the checkable citations that
-/// name a folder, then the file names alone, each in order.
-fn cited_files<'t>(text: &'t [u32], matches: CitationMatches<'_>) -> Vec<&'t [u32]> {
-    let (mut cited, names): (Vec<_>, Vec<_>) = matches(text)
-        .into_iter()
-        .filter_map(|(start, end)| text.get(start..end))
-        .filter(|rel| is_checkable_citation(rel))
-        .partition(|rel| rel.contains(&u32::from(b'/')));
-    cited.extend(names);
-    cited
-}
 
 /// `_AnchoredRead`: the buckets of one anchored read and the seen set
 /// every pass dedupes against. `_check_anchored_attestations` and
@@ -285,6 +273,17 @@ pub fn read_attestations(
     Ok(())
 }
 
+/// The parent rule of both citation passes: `os.path.isdir` of
+/// `os.path.expanduser(os.path.dirname(resolved))`.
+fn parent_is_dir(
+    host: &dyn Host,
+    reads: &mut dyn ClaimReads,
+    resolved: &[u32],
+) -> Result<bool, Raised> {
+    let parent = host.expanduser(&dirname(flavour_of(host), resolved))?;
+    Ok(reads.isdir(&parent))
+}
+
 /// `_read_citations(anchor, body, out)`. The anchor has a root (the
 /// reference asserts it); one without reads nothing here.
 pub fn read_citations(
@@ -298,10 +297,18 @@ pub fn read_citations(
     let Some(root) = anchor_root(host, anchor)? else {
         return Ok(());
     };
+    let text = bounded_scan_text(body);
     let mut stats = 0;
-    for cited in cited_files(bounded_scan_text(body), matches) {
+    for (start, end) in matches(text) {
         if stats >= MAX_ANCHORED_CITATION_STATS {
             break;
+        }
+        // A span past the bounded text is no match of it.
+        let Some(cited) = text.get(start..end) else {
+            continue;
+        };
+        if !is_checkable_citation(cited) {
+            continue;
         }
         let Some(resolved) = join_under(flavour_of(host), &root, cited)? else {
             continue;
@@ -310,19 +317,11 @@ pub fn read_citations(
             continue;
         }
         stats += 1;
-        let alone = !cited.contains(&u32::from(b'/'));
         if reads.path_exists(&resolved) {
-            if !alone {
-                out.checked.push(resolved);
-            }
+            out.checked.push(resolved);
             continue;
         }
-        let here = if alone {
-            reads.name_once_here(&resolved)
-        } else {
-            reads.once_here(&resolved)
-        };
-        if !here {
+        if !parent_is_dir(host, reads, &resolved)? && !reads.once_tracked(&resolved) {
             continue;
         }
         let (convicting, rule) = (anchor.convicting(), anchor.rule());
@@ -393,27 +392,24 @@ pub fn check_anchored_attestations(
     Ok(())
 }
 
-/// `_is_checkable_citation(rel)`: a first folder, where there is one, with
-/// no dot past its first code point, a listed extension (by `str.lower`)
-/// or a listed name without one, and no placeholder once rooted.
+/// `_is_checkable_citation(rel)`: a directory segment, a first segment
+/// with no dot past its first code point, a listed extension (by
+/// `str.lower`) and no placeholder once rooted.
 pub fn is_checkable_citation(rel: &[u32]) -> bool {
     let slash = u32::from(b'/');
     let dot = u32::from(b'.');
-    if let Some(cut) = rel.iter().position(|&c| c == slash) {
-        if rel[..cut].iter().skip(1).any(|&c| c == dot) {
-            return false;
-        }
+    let Some(cut) = rel.iter().position(|&c| c == slash) else {
+        return false;
+    };
+    if rel[..cut].iter().skip(1).any(|&c| c == dot) {
+        return false;
     }
     let ext_start = rel.iter().rposition(|&c| c == dot).map_or(0, |i| i + 1);
     let ext = unicode::lower(&rel[ext_start..]);
-    let one_of = |names: &[&str], it: &[u32]| {
-        names
-            .iter()
-            .any(|e| e.chars().map(u32::from).eq(it.iter().copied()))
-    };
-    let name = rel.iter().rposition(|&c| c == slash).map_or(0, |i| i + 1);
-    if !one_of(&CHECKABLE_CITATION_EXTENSIONS, &ext) && !one_of(&EXTENSIONLESS_FILES, &rel[name..])
-    {
+    let listed = CHECKABLE_CITATION_EXTENSIONS
+        .iter()
+        .any(|e| e.chars().map(u32::from).eq(ext.iter().copied()));
+    if !listed {
         return false;
     }
     let mut rooted = vec![slash];
@@ -433,10 +429,18 @@ pub fn check_anchored_citations(
     out: &mut AnchoredRead,
 ) -> Result<(), Raised> {
     let flavour = flavour_of(host);
+    let text = bounded_scan_text(body);
     let mut stats = 0;
-    for cited in cited_files(bounded_scan_text(body), matches) {
+    for (start, end) in matches(text) {
         if stats >= MAX_ANCHORED_CITATION_STATS {
             break;
+        }
+        // A span past the bounded text is no match of it.
+        let Some(cited) = text.get(start..end) else {
+            continue;
+        };
+        if !is_checkable_citation(cited) {
+            continue;
         }
         let Some(resolved) = join_under(flavour, root, cited)? else {
             continue;
@@ -445,19 +449,11 @@ pub fn check_anchored_citations(
             continue;
         }
         stats += 1;
-        let alone = !cited.contains(&u32::from(b'/'));
         if reads.path_exists(&resolved) {
-            if !alone {
-                out.checked.push(resolved);
-            }
+            out.checked.push(resolved);
             continue;
         }
-        let here = if alone {
-            reads.name_once_here(&resolved)
-        } else {
-            reads.once_here(&resolved)
-        };
-        if !here {
+        if !parent_is_dir(host, reads, &resolved)? && !reads.once_tracked(&resolved) {
             continue;
         }
         out.checked.push(resolved.clone());

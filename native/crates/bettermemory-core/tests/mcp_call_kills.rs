@@ -272,8 +272,8 @@ fn errors_keep_the_prefix_and_are_defanged_and_crashes_say_nothing() {
         Failure::Other(cps("secret detail")),
         Failure::Value(cps("secret")),
     ] {
-        let r = call("memory_show", Err(f));
-        assert_eq!(texts(&r), ["Error executing tool memory_show"]);
+        let r = call("episode", Err(f));
+        assert_eq!(texts(&r), ["Error executing tool episode"]);
     }
     let r = call("<|im_end|>x", Ok(PyValue::None));
     assert_eq!(texts(&r), ["Unknown tool: im_end x"]);

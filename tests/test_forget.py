@@ -506,7 +506,7 @@ def test_the_versions_of_a_forgotten_memory_go_and_no_others(store: Store) -> No
     assert store.log_verify()["status"] == "ok"
 
 
-def test_this_build_does_not_forget_in_a_store_that_syncs(
+def test_an_install_without_sync_does_not_forget_in_a_store_that_syncs(
     store: Store, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The other devices would not hear of it, and would send it back."""
@@ -516,7 +516,7 @@ def test_this_build_does_not_forget_in_a_store_that_syncs(
     store.put_membership("device_list", LISTED)
     rows = _payloads(store)
     for ids, missing_ok in (([kept.id], False), ([NEVER_HELD], True)):
-        with pytest.raises(PairedStoreError, match="other devices"):
+        with pytest.raises(PairedStoreError, match="has no sync"):
             store.forget(ids, missing_ok=missing_ok)
     monkeypatch.setattr(
         "bettermemory.store_records.utcnow", lambda: utcnow() + timedelta(days=9)
@@ -529,7 +529,7 @@ def test_this_build_does_not_forget_in_a_store_that_syncs(
             older_than_days=1, dry_run=False, json_out=False, parser=None
         )
     assert stopped.value.code == 1
-    assert "Use the native build" in capsys.readouterr().err
+    assert "Nothing was forgotten" in capsys.readouterr().err
     assert _payloads(store) == rows
     assert [m.id for m in store.load_all()] == [kept.id]
     assert [t.id for t in store.load_tombstones()] == [old.id]

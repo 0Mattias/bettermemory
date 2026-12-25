@@ -565,16 +565,6 @@ impl<S: MembershipStore> Membership<S> {
             }
             let evidence = joined(&[by, &lit(": import question "), &pr.id]);
             self.merge_in(&imported, &target, &evidence)?;
-            // The file that says so may be read first in a folder further in.
-            if let Some(PyValue::List(files)) = pr.evidence.get("file_ids") {
-                for file in files {
-                    let file = str_of(file)?;
-                    if self.file_binding_read(&file)?.is_none() {
-                        let evidence = joined(&[&lit("import question "), &pr.id]);
-                        self.bind_file(&file, &target, &evidence, false, None, None)?;
-                    }
-                }
-            }
             (joined(&[&lit("join:"), &target]), target)
         } else {
             let p = self.project(&imported)?;

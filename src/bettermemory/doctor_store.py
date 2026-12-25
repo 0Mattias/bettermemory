@@ -299,6 +299,7 @@ def check_store(ctx: _Context) -> list[Check]:
     naming the restore): the open is refused then, and the file, its key
     and its head are the restore's to change until it finishes (ENG-208;
     the `restore` check says the restore runs)."""
+    from .doctor_sync import read_sync
     from .doctor_upgrade import read_upgrade
     from .restore_lock import RestoreRunningError
     from .store import (
@@ -354,6 +355,7 @@ def check_store(ctx: _Context) -> list[Check]:
         ).fetchone()
         ctx.index = index_report(store)
         ctx.upgrade = read_upgrade(store)
+        ctx.sync = read_sync(store)
     details.update(
         {
             "store_id": status["store_id"],

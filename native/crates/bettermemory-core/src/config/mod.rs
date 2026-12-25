@@ -582,7 +582,7 @@ pub const REMOVED_BEHAVIOR_KEYS: [(&str, &str, &str); 11] = [
     (
         "full_tool_surface",
         NINE,
-        "the surface is five tools, always",
+        "the surface is nine tools, always",
     ),
     ("curation_hint_threshold", NINE, HINT_GONE),
     ("curation_hint_enabled", NINE, HINT_GONE),
@@ -639,35 +639,6 @@ pub const REMOVED_SECTIONS: [(&str, &str, &str); 2] = [
         "the write-reflex proposal queue left with the nine-tool surface",
     ),
 ];
-
-/// `written_by_8x(section, key, value)`: whether a removed setting's line
-/// holds what 8.x itself wrote there (`WRITTEN_BY_8X`), equal and of one type.
-fn written_by_8x(section: &str, key: &str, value: &Value) -> bool {
-    match (section, key) {
-        (
-            "behavior",
-            "corroboration_boost"
-            | "require_write_confirmation"
-            | "rescue_expansion"
-            | "endorsement_boost"
-            | "outcome_demotion"
-            | "standing_tier"
-            | "full_tool_surface",
-        )
-        | ("telemetry", "log_queries_verbatim")
-        | ("consolidate", "auto_apply")
-        | ("proposals", "auto_propose") => *value == Value::Boolean(false),
-        ("behavior", "curation_hint_enabled" | "recall_in_project") => {
-            *value == Value::Boolean(true)
-        }
-        ("behavior", "curation_hint_threshold") => *value == Value::Integer(Int::from_i128(5)),
-        ("telemetry", "max_bytes") => *value == Value::Integer(Int::from_i128(10_000_000)),
-        ("consolidate", "auto_apply_interval_hours") => *value == Value::Float(24.0),
-        ("consolidate", "auto_apply_max_memories") => *value == Value::Integer(Int::from_i128(500)),
-        ("proposals", "max_pending") => *value == Value::Integer(Int::from_i128(20)),
-        _ => false,
-    }
-}
 
 /// `config_cmd._removed_keys(section)`.
 pub fn removed_keys(section: &str) -> &'static [(&'static str, &'static str, &'static str)] {
@@ -1201,10 +1172,7 @@ pub(crate) fn evaluate(
             continue;
         };
         for (key, removed_in, why) in registry {
-            if table
-                .remove(key)
-                .is_some_and(|value| !written_by_8x(section, key, &value))
-            {
+            if table.remove(key).is_some() {
                 warn_removed_key(section, key, removed_in, why, &source.resolved, ctx)?;
             }
         }
@@ -1214,11 +1182,7 @@ pub(crate) fn evaluate(
             continue;
         };
         let keys: Vec<String> = match &raw {
-            Value::Table(t) => t
-                .iter()
-                .filter(|(key, value)| !written_by_8x(name, key, value))
-                .map(|(key, _)| key.clone())
-                .collect(),
+            Value::Table(t) => t.keys().cloned().collect(),
             _ => vec![String::new()],
         };
         for key in keys {

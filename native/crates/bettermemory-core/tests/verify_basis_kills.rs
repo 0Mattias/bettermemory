@@ -190,12 +190,14 @@ fn the_ellipsis_comes_past_three() {
     let four = claim_drift_recommendation(2, &texts(4));
     let text: String = four.iter().map(|&c| char::from_u32(c).unwrap()).collect();
     assert!(text.contains("(c0, c1, c2\u{2026})"));
-    assert!(text.starts_with("2 commits since the last check implicate 4 declared claims"));
+    assert!(text.starts_with("2 commits since the last memory_verify implicate 4 declared claims"));
     let one: String = claim_drift_recommendation(1, &texts(1))
         .iter()
         .map(|&c| char::from_u32(c).unwrap())
         .collect();
-    assert!(one.starts_with("1 commit since the last check implicates 1 declared claim (c0)"));
+    assert!(
+        one.starts_with("1 commit since the last memory_verify implicates 1 declared claim (c0)")
+    );
     assert!(drift_recommendation(0).starts_with("0 commits touching"));
     assert!(drift_recommendation(-1).starts_with("-1 commits touching"));
 }

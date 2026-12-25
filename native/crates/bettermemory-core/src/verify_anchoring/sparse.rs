@@ -175,19 +175,6 @@ impl SkipIndex {
     pub fn keeps_above(&self, parts: &[Vec<u8>]) -> bool {
         (1..parts.len()).any(|cut| self.keeps(&parts[..cut]))
     }
-
-    /// `_SkipIndex.names_elsewhere(parts)`: an entry other than the path
-    /// has its file name, in any ASCII case.
-    pub fn names_elsewhere(&self, parts: &[Vec<u8>]) -> bool {
-        let Some(last) = parts.last() else {
-            return false;
-        };
-        let own = parts.join(&b'/');
-        self.kept.iter().chain(&self.skipped).any(|name| {
-            let start = name.iter().rposition(|&b| b == b'/').map_or(0, |at| at + 1);
-            name[start..].eq_ignore_ascii_case(last) && *name != own
-        })
-    }
 }
 
 fn word(data: &[u8], at: usize, width: usize) -> u64 {

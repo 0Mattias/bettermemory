@@ -122,8 +122,12 @@ fn ties_sort_by_tool_name() {
             "memory_search",
             "memory_show",
             "memory_write",
+            "episode",
+            "memory_admin",
+            "memory_record_use",
             "memory_remove",
             "memory_update",
+            "memory_verify",
         ]
     );
     assert_eq!(r.rows[0].share, Some(1.0 / 3.0));

@@ -15,9 +15,8 @@ use super::{before, compute_eval, compute_threshold_sweep, whole_seconds, Answer
 use super::{EvalReport, ThresholdSweepReport};
 use crate::datetime::DateTime;
 use crate::eval_model::{
-    is_in_session_side_effect_kind, is_known_side_effect_kind, is_model_use, tool_of_kind, Bound,
-    EvalModelError, ToolUsageRow, KNOWN_SIDE_EFFECT_KINDS, RETIRED_TOOLS, TOOLS_WITHOUT_TELEMETRY,
-    TOOL_EVENT_KIND_TO_TOOL,
+    is_in_session_side_effect_kind, is_known_side_effect_kind, tool_of_kind, Bound, EvalModelError,
+    ToolUsageRow, KNOWN_SIDE_EFFECT_KINDS, TOOLS_WITHOUT_TELEMETRY, TOOL_EVENT_KIND_TO_TOOL,
 };
 use crate::eval_rates::parse_ts;
 use crate::events::truthy;
@@ -141,13 +140,11 @@ pub fn tool_counters() -> Vec<(&'static str, i64)> {
 
 /// The rollup's rows from the counters and the total: `share` is `count /
 /// total` as two ints divide (None when the total is 0), `has_telemetry`
-/// is `tool not in TOOLS_WITHOUT_TELEMETRY`; a retired tool with no call has
-/// no row; sorted by count descending,
+/// is `tool not in TOOLS_WITHOUT_TELEMETRY`; sorted by count descending,
 /// then by tool in code point order.
 pub fn usage_rows(per_tool: &[(&str, i64)], total_tool_calls: i64) -> Vec<ToolUsageRow> {
     let mut rows: Vec<ToolUsageRow> = per_tool
         .iter()
-        .filter(|&&(tool, count)| count != 0 || !RETIRED_TOOLS.contains(&tool))
         .map(|&(tool, count)| {
             let share = (total_tool_calls > 0)
                 .then(|| int_true_div(i128::from(count), i128::from(total_tool_calls)));
@@ -167,8 +164,7 @@ pub fn usage_rows(per_tool: &[(&str, i64)], total_tool_calls: i64) -> Vec<ToolUs
 /// naive cutoff is TypeError at the first readable stamp); the rest are in
 /// the window, counted before the kind is read; a kind that is not a `str`
 /// is then skipped, and so is a settlement (`is_settlement`, TypeError for
-/// an unhashable `surface` on a `use` row) and a `use` row no call wrote
-/// (`is_model_use`); a kind a tool maps counts as a
+/// an unhashable `surface` on a `use` row); a kind a tool maps counts as a
 /// call of that tool, a known side-effect kind is skipped, any other is
 /// tallied as unmapped in the order first met.
 pub fn compute_tool_usage(
@@ -198,9 +194,6 @@ pub fn compute_tool_usage(
             continue;
         };
         if is_settlement(ev)? {
-            continue;
-        }
-        if kind == &cps("use") && !is_model_use(ev) {
             continue;
         }
         if let Some(tool) = tool_of_kind(kind) {

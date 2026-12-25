@@ -8,7 +8,7 @@
 //! ([`PyValue`]), passed on unchanged: the served schema's validation is
 //! the server's (a later builder unit), and a direct call passes what it
 //! is given. An object argument whose default is
-//! `Field(default_factory=dict)` (`review`, `standing`) is
+//! `Field(default_factory=dict)` (`review`, `relations`, `standing`) is
 //! `Option<PyValue>`: None is the `FieldInfo` a call that omits it
 //! receives, which the forwarder turns into the empty dict before the
 //! body runs; `Some(PyValue::None)` is a `None` given, passed as it is.
@@ -163,7 +163,6 @@ tool_args! {
         acknowledge_truncation: PyValue = no(),
         standing: PyValue = none(),
         said: PyValue = none(),
-        verified: PyValue = no(),
         review: Option<PyValue> = None,
     }
 }
@@ -180,8 +179,7 @@ tool_args! {
 }
 
 tool_args! {
-    /// `memory_verify`'s arguments, which no client sends since 9.0.0
-    /// (`handlers::verify::tool`). The reference's signature puts `ctx`
+    /// `memory_verify`'s arguments. The reference's signature puts `ctx`
     /// before `path_mode`; the context is not an argument here.
     VerifyArgs ("memory_verify") {
         id;
@@ -192,6 +190,53 @@ tool_args! {
         verified_absent_paths: PyValue = none(),
         claims: PyValue = none(),
         path_mode: PyValue = PyValue::str("auto"),
+    }
+}
+
+tool_args! {
+    /// `memory_record_use`'s arguments.
+    RecordUseArgs ("memory_record_use") {
+        memory_ids, outcome;
+        note: PyValue = none(),
+        claim_excerpts: PyValue = none(),
+    }
+}
+
+tool_args! {
+    /// `episode`'s arguments.
+    EpisodeArgs ("episode") {
+        action;
+        body: PyValue = none(),
+        takeaway: PyValue = none(),
+        scopes: PyValue = none(),
+        swarm_id: PyValue = none(),
+        prior_session_id: PyValue = none(),
+        max_episodes: PyValue = none(),
+        include_bodies: PyValue = no(),
+    }
+}
+
+tool_args! {
+    /// `memory_admin`'s arguments.
+    AdminArgs ("memory_admin") {
+        action;
+        id: PyValue = none(),
+        scope: PyValue = none(),
+        scopes: PyValue = none(),
+        old_scope: PyValue = none(),
+        new_scope: PyValue = none(),
+        scan: PyValue = no(),
+        verdict: PyValue = none(),
+        note: PyValue = none(),
+        reason: PyValue = none(),
+        before: PyValue = none(),
+        relations: Option<PyValue> = None,
+        answer: PyValue = none(),
+        target: PyValue = none(),
+        said: PyValue = none(),
+        standing: Option<PyValue> = None,
+        section: PyValue = none(),
+        query: PyValue = none(),
     }
 }
 
@@ -226,6 +271,30 @@ pub trait ToolBodies<S, R, B> {
         &self,
         deps: &ToolHandlers<S, R, B>,
         args: &RemoveArgs,
+        ctx: Option<&dyn Any>,
+    ) -> Result<PyValue, Failure>;
+    fn memory_verify(
+        &self,
+        deps: &ToolHandlers<S, R, B>,
+        args: &VerifyArgs,
+        ctx: Option<&dyn Any>,
+    ) -> Result<PyValue, Failure>;
+    fn memory_record_use(
+        &self,
+        deps: &ToolHandlers<S, R, B>,
+        args: &RecordUseArgs,
+        ctx: Option<&dyn Any>,
+    ) -> Result<PyValue, Failure>;
+    fn episode(
+        &self,
+        deps: &ToolHandlers<S, R, B>,
+        args: &EpisodeArgs,
+        ctx: Option<&dyn Any>,
+    ) -> Result<PyValue, Failure>;
+    fn memory_admin(
+        &self,
+        deps: &ToolHandlers<S, R, B>,
+        args: &AdminArgs,
         ctx: Option<&dyn Any>,
     ) -> Result<PyValue, Failure>;
 }
@@ -305,5 +374,53 @@ where
         retryable: Retryable,
     ) -> Result<PyValue, Failure> {
         self.forward(ctx, &|d| bodies.memory_remove(d, &args, ctx), retryable)
+    }
+
+    /// `ToolHandlers.memory_verify`.
+    pub fn memory_verify(
+        &self,
+        bodies: &dyn ToolBodies<S, R, B>,
+        args: VerifyArgs,
+        ctx: Option<&dyn Any>,
+        retryable: Retryable,
+    ) -> Result<PyValue, Failure> {
+        self.forward(ctx, &|d| bodies.memory_verify(d, &args, ctx), retryable)
+    }
+
+    /// `ToolHandlers.memory_record_use`.
+    pub fn memory_record_use(
+        &self,
+        bodies: &dyn ToolBodies<S, R, B>,
+        args: RecordUseArgs,
+        ctx: Option<&dyn Any>,
+        retryable: Retryable,
+    ) -> Result<PyValue, Failure> {
+        self.forward(ctx, &|d| bodies.memory_record_use(d, &args, ctx), retryable)
+    }
+
+    /// `ToolHandlers.episode`.
+    pub fn episode(
+        &self,
+        bodies: &dyn ToolBodies<S, R, B>,
+        args: EpisodeArgs,
+        ctx: Option<&dyn Any>,
+        retryable: Retryable,
+    ) -> Result<PyValue, Failure> {
+        self.forward(ctx, &|d| bodies.episode(d, &args, ctx), retryable)
+    }
+
+    /// `ToolHandlers.memory_admin`: an omitted `relations` or `standing`
+    /// is the empty dict.
+    pub fn memory_admin(
+        &self,
+        bodies: &dyn ToolBodies<S, R, B>,
+        args: AdminArgs,
+        ctx: Option<&dyn Any>,
+        retryable: Retryable,
+    ) -> Result<PyValue, Failure> {
+        let mut args = args;
+        filled(&mut args.relations);
+        filled(&mut args.standing);
+        self.forward(ctx, &|d| bodies.memory_admin(d, &args, ctx), retryable)
     }
 }

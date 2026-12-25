@@ -24,7 +24,7 @@ use crate::eval_model::RateCI;
 use crate::events::{truthy, HARNESS_SESSION_FIELD, HARNESS_STAMPED_KINDS};
 use crate::pyvalue::{cmp_int_text, PyError, PyStr, PyValue};
 use crate::recall_state::{agent_of, is_settlement, SURFACE_BRIEF, SURFACE_RECALL};
-use crate::sessions::{hook_spans, is_out_of_process, renames, runs_beside};
+use crate::sessions::{hook_spans, is_out_of_process, runs_beside};
 use crate::unicode::{cps, py_strip};
 
 /// `RECALL_GRADE`: the event kind `bettermemory recall grade` writes.
@@ -349,7 +349,6 @@ fn conversation_rows<'a>(
         }
     }
     let spans = hook_spans(&hooks)?;
-    let renamed = renames(&hooks);
     let mut latest: HashMap<&PyStr, &PyStr> = HashMap::new();
     let mut out: HashMap<&[u32], Vec<After>> = HashMap::new();
     for (row, stamp) in bounded {
@@ -374,7 +373,7 @@ fn conversation_rows<'a>(
             // /resume: a stamp whose hooks do not run beside the bridged
             // conversation is that window's own server under its old id.
             Some(own) => match bridged {
-                Some(b) if own != b && !runs_beside(&spans, own, b, &renamed) => b,
+                Some(b) if own != b && !runs_beside(&spans, own, b) => b,
                 _ => own,
             },
             None => match (session, bridged) {
@@ -570,12 +569,7 @@ pub fn compute_surface_report<E: From<PyError>>(
         }
         let kind = field(row, "kind");
         if spells(kind, "segment_opened") {
-            // A resume's or a fork's row names the segment it was in, for
-            // the join alone: it opened none.
-            let source = field(row, "source");
-            if !spells(source, "resume") && !spells(source, "fork") {
-                opened_rows.push(row);
-            }
+            opened_rows.push(row);
         } else if spells(kind, "review_unanswered") {
             unanswered.push(row);
         } else if spells(kind, RECALL_GRADE) {

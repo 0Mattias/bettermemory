@@ -24,7 +24,7 @@ use crate::records::is_valid_ulid;
 use crate::unicode::cps;
 
 /// `recall_state.RULE` (`recall_state.py`).
-pub const RULE: &str = "rs-v9";
+pub const RULE: &str = "rs-v8";
 /// `recall_state.DEFAULT_HARNESS` (`recall_state.py`).
 pub const DEFAULT_HARNESS: &str = "claude-code";
 /// `recall_state.STATE_IDLE_SECONDS` (`recall_state.py`).
@@ -65,8 +65,7 @@ pub enum LoadFailure {
 pub trait SettleStore {
     /// `store.events_of_kinds(kinds, since=since)`.
     fn events_of_kinds(&mut self, kinds: &[&str], since: &DateTime) -> Vec<PyValue>;
-    /// `sessions.join_window(store, key[1], since=)`: `events_since`, led
-    /// by the row of the session's own older /clear or /resume.
+    /// `store.events_since(since)`.
     fn events_since(&mut self, since: &DateTime) -> Vec<PyValue>;
     /// `store.load_one(id).body`.
     fn load_one(&mut self, id: &[u32]) -> Result<PyStr, LoadFailure>;

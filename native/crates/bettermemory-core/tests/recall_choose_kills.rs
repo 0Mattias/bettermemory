@@ -19,17 +19,8 @@ fn sessions() -> BTreeSet<PyStr> {
 fn seen(events: Value, hs: Option<&str>) -> Result<Vec<String>, ChooseError> {
     let events: Vec<PyValue> = events.as_array().unwrap().iter().map(plain).collect();
     let hs = hs.map(cps);
-    ch::seen_in_log(
-        &events,
-        &dt(T),
-        &dt(T),
-        &sessions(),
-        None,
-        hs.as_deref(),
-        None,
-        &[],
-    )
-    .map(|s| s.iter().map(|x| common::choose::text(x)).collect())
+    ch::seen_in_log(&events, &dt(T), &dt(T), &sessions(), None, hs.as_deref())
+        .map(|s| s.iter().map(|x| common::choose::text(x)).collect())
 }
 
 const TS: &str = "2026-01-01T12:00:05.000Z";
@@ -42,26 +33,6 @@ fn a_write_with_a_null_status_is_not_committed_but_a_missing_one_is() {
         {"kind": "show", "ts": TS, "session": "S", "id": "s1", "status": "refused"},
     ]);
     assert_eq!(seen(ev, None).unwrap(), ["s1", "w2"]);
-}
-
-#[test]
-fn another_sessions_change_of_the_text_makes_a_shown_memory_news() {
-    let change = |session: &str, fields: Value| json!({"kind": "update", "ts": TS, "session": session, "id": "m", "fields": fields});
-    let left = |events: Value| {
-        let events: Vec<PyValue> = events.as_array().unwrap().iter().map(plain).collect();
-        let (t, hs, shown) = (dt(T), cps("H"), [cps("m")]);
-        let seen = ch::seen_in_log(&events, &t, &t, &sessions(), None, Some(&hs), None, &shown);
-        seen.unwrap().len()
-    };
-    assert_eq!(left(json!([])), 1);
-    assert_eq!(left(json!([change("Q", json!(["content"]))])), 0);
-    // Its scopes changed, or the change is the session's own.
-    assert_eq!(left(json!([change("Q", json!(["scopes"]))])), 1);
-    assert_eq!(left(json!([change("S", json!(["content"]))])), 1);
-    // The conversation was shown the new text after the change.
-    let shown = json!({"kind": "prompt_recall", "ts": TS, "session": "H", "shown_ids": ["m"]});
-    assert_eq!(left(json!([change("Q", json!(["content"])), shown])), 1);
-    assert_eq!(left(json!([shown, change("Q", json!(["content"]))])), 0);
 }
 
 #[test]
@@ -223,17 +194,8 @@ fn a_deeply_nested_tuple_kind_is_hashable_without_recursion() {
         ])
     };
     let t = dt(T);
-    let ok = ch::seen_in_log(&[event(kind)], &t, &t, &sessions(), None, None, None, &[]);
+    let ok = ch::seen_in_log(&[event(kind)], &t, &t, &sessions(), None, None);
     assert_eq!(ok.map(|s| s.len()), Ok(0));
-    let err = ch::seen_in_log(
-        &[event(unhashable)],
-        &t,
-        &t,
-        &sessions(),
-        None,
-        None,
-        None,
-        &[],
-    );
+    let err = ch::seen_in_log(&[event(unhashable)], &t, &t, &sessions(), None, None);
     assert_eq!(err, Err(ChooseError::TypeError));
 }

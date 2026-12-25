@@ -1,7 +1,7 @@
 //! Every case of `review_tables.jsonl` and `review_tables_unicode.jsonl`
 //! against `review`: the header's constants, payload and shas, the tau
 //! overrides, `to_dict`, `RelatedSet`, `to_line`, `related_text`,
-//! `related_entry`, `write_sentences` and the seeded sweep's digest.
+//! `related_entry`, `_write_sentences` and the seeded sweep's digest.
 
 mod common;
 

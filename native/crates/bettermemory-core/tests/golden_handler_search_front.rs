@@ -122,7 +122,6 @@ fn front_row(row: &Value, opened: &sf::Opened, at: DateTime) {
         .collect();
     assert_eq!(json!(ids), row["memories"], "{label}: side map");
     assert_eq!(json!(front.matched_leg), row["legs"], "{label}: legs");
-    assert_eq!(json!(front.unlisted), row["unlisted"], "{label}: unlisted");
     let rows = Value::Array(front.out.iter().map(compact).collect());
     assert_eq!(rows, row["rows"], "{label}: hit dicts");
     assert_eq!(

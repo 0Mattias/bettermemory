@@ -10,7 +10,7 @@ use bettermemory_core::datetime::{DateError, DateTime};
 use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::response_reason::NEGATIVE_OUTCOME_WINDOW_DAYS;
 use bettermemory_core::response_rejections::{
-    attach_recent_negative_outcomes, recent_rejections, settled_at, RejectionFault, Settled,
+    attach_recent_negative_outcomes, recent_rejections, RejectionFault,
 };
 use bettermemory_core::response_trust::Row;
 use serde_json::{json, Value};
@@ -61,33 +61,15 @@ pub fn events_of(v: &Value) -> Vec<Row> {
         .collect()
 }
 
-/// `ids`, each last updated before any use (the generator's default).
-#[allow(dead_code)]
-pub fn unsettled(ids: &[PyStr]) -> Settled {
-    let never = now_of(&json!("0001-01-01T00:00:00+00:00"));
-    ids.iter().map(|id| (id.clone(), never)).collect()
-}
-
-/// A case's ``set``: the moment each id was settled.
-fn settled_of(case: &Value) -> Settled {
-    let given = case.get("set").and_then(Value::as_object);
-    given
-        .into_iter()
-        .flatten()
-        .map(|(id, at)| (cps(id), now_of(at)))
-        .collect()
-}
-
 pub fn run_neg_events(
     hits: &[PyStr],
     nout: usize,
     events: &[Row],
     now: &DateTime,
     w: i64,
-    settled: &Settled,
 ) -> Value {
     let mut out = rows(hits, nout);
-    match attach_recent_negative_outcomes(&mut out, hits, events, now, w, settled) {
+    match attach_recent_negative_outcomes(&mut out, hits, events, now, w) {
         Ok(()) => json!({"rows": spell_rows(&out)}),
         Err(_) => json!({"declined": "naive now"}),
     }
@@ -103,7 +85,6 @@ pub fn run_neg(case: &Value) -> Value {
         &events_of(&case["ev"]),
         &now_of(&case["now"]),
         w,
-        &settled_of(case),
     )
 }
 
@@ -133,17 +114,7 @@ pub fn spell_rejections(r: &[(PyStr, Vec<PyValue>)]) -> Value {
 
 pub fn run_rej(case: &Value) -> Value {
     let (log, mut store) = store_of(case.get("st").cloned().unwrap_or(json!({})));
-    let mut records = unsettled(&strs(&case["ids"]));
-    for (id, touched) in case
-        .get("rec")
-        .and_then(Value::as_object)
-        .into_iter()
-        .flatten()
-    {
-        let verified = (!touched[1].is_null()).then(|| now_of(&touched[1]));
-        records.insert(cps(id), settled_at(&now_of(&touched[0]), verified.as_ref()));
-    }
-    let got = recent_rejections(&mut store, &records, &now_of(&case["now"]));
+    let got = recent_rejections(&mut store, &strs(&case["ids"]), &now_of(&case["now"]));
     let mut answer = json!({});
     match got {
         Ok(r) => answer["r"] = spell_rejections(&r),
@@ -217,6 +188,5 @@ pub fn neg_case(d: &mut Draw) -> Value {
         &rows,
         &now_of(&json!(NOW)),
         NEGATIVE_OUTCOME_WINDOW_DAYS,
-        &Settled::new(),
     )
 }

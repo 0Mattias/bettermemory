@@ -1,6 +1,6 @@
 //! Every case of `sessions.jsonl` (not gated) against the native
 //! `sessions`: the triggers, and over each hand-built log `_session_of`,
-//! `hook_spans`, `renames`, `runs_beside`, `_latest_in_process_session`,
+//! `hook_spans`, `runs_beside`, `_latest_in_process_session`,
 //! `harness_joined_sessions`, `live_harness_sessions`, `bridged_session`,
 //! `joined_sessions` and `_disabled_scopes_from_events` for every argument
 //! the row lists; then the seeded sweep by line count and SHA-256. The
@@ -101,12 +101,6 @@ fn check_log(r: &Value) {
 
     let spans = ss::hook_spans(&events);
     assert_eq!(spans_value(&spans), r["spans"], "spans: {name}");
-    let renamed = ss::renames(&events);
-    let listed: Vec<Value> = renamed
-        .iter()
-        .map(|(s, (at, source))| json!([text(s), at.isoformat(), text(source)]))
-        .collect();
-    assert_eq!(Value::Array(listed), r["renames"], "renames: {name}");
     match &spans {
         Ok(spans) => {
             let mut names: Vec<PyStr> = spans.entries().iter().map(|(s, _)| s.clone()).collect();
@@ -116,7 +110,7 @@ fn check_log(r: &Value) {
                 .map(|o| {
                     json!(names
                         .iter()
-                        .map(|c| ss::runs_beside(spans, o, c, &renamed))
+                        .map(|c| ss::runs_beside(spans, o, c))
                         .collect::<Vec<_>>())
                 })
                 .collect();

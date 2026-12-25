@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 
 use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::recall::choose::{self as ch, ChooseError};
-use bettermemory_core::recall::{RECALL_MAX_POINTERS, SEEN_KINDS, SHOWN_FIELDS};
+use bettermemory_core::recall::{RECALL_MAX_POINTERS, SEEN_KINDS};
 use common::choose::{cps, dt, plain, run, text, T};
 use serde_json::{json, Value};
 
@@ -22,10 +22,6 @@ fn seen_case(c: &Value) -> Value {
     };
     let wt = c["wt"].as_str().map(cps);
     let hs = c["hs"].as_str().map(cps);
-    let shown: Vec<PyStr> = c["shown"]
-        .as_array()
-        .map(|a| a.iter().map(|s| cps(s.as_str().unwrap())).collect())
-        .unwrap_or_default();
     match ch::seen_in_log(
         &events,
         &dt(c["since"].as_str().unwrap_or(T)),
@@ -33,8 +29,6 @@ fn seen_case(c: &Value) -> Value {
         &sessions,
         wt.as_deref(),
         hs.as_deref(),
-        c["ren"].as_str().map(dt).as_ref(),
-        &shown,
     ) {
         Ok(seen) => json!(seen.iter().map(|s| text(s)).collect::<Vec<_>>()),
         Err(ChooseError::TypeError) => json!({"err": "TypeError"}),
@@ -55,7 +49,6 @@ fn recall_choose_every_case() {
     let mut kinds = SEEN_KINDS.to_vec();
     kinds.sort_unstable();
     assert_eq!(header["seen_kinds"], json!(kinds));
-    assert_eq!(header["shown_fields"], json!(SHOWN_FIELDS));
     let rows = &lines[1..];
     assert_eq!(header["n"], json!(rows.len()));
     let mut checked = 0;

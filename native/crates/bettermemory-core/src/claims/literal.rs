@@ -135,11 +135,6 @@ pub fn parse_claim(raw: &[u32]) -> Result<Claim, ClaimError> {
     }
     let (path_part, sep, rest) = partition(text, &[COLON, COLON]);
     let path_part = strip(path_part);
-    // `path_part.rstrip("/") or path_part`.
-    let path_part = match path_part.iter().rposition(|&c| c != u32::from('/')) {
-        Some(last) => &path_part[..=last],
-        None => path_part,
-    };
     if path_part.is_empty() {
         return Msg::new()
             .s("claim ")
@@ -205,8 +200,8 @@ pub fn parse_claim(raw: &[u32]) -> Result<Claim, ClaimError> {
             .s("claim value ")
             .r(value)
             .s(" is not a Python literal \u{2014} quote ")
-            .s("strings (`path::NAME='foo'`), and claim the path alone for ")
-            .s("values that aren't literals")
+            .s("strings (`path::NAME='foo'`), and claim the symbol form ")
+            .s("(`path::NAME`) for values that aren't literals")
             .refuse(),
         Err(gap) => Err(ClaimError::Gap(gap)),
     }

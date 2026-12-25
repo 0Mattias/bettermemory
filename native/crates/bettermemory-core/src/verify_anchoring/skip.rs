@@ -24,8 +24,7 @@ use crate::gitfile_rule::follow::Records;
 use crate::gitfile_rule::format::object_format;
 use crate::gitfile_rule::gitdir::{Ctx, Failure};
 use crate::githead::discovery::{locate, parts, pure, stamp, Env, Found};
-use crate::githead::signature::CtxRefs;
-use crate::githead::{head_sha, head_unborn, GitDir};
+use crate::githead::GitDir;
 use crate::gitsystem::answers::text;
 
 use super::history::{in_past_head, FolderMemo};
@@ -44,7 +43,7 @@ pub type Stamps = [Option<Stamp>; 2];
 pub struct SkipMemo {
     held: Vec<(Vec<u8>, Stamps, Option<Arc<SkipIndex>>)>,
     /// `path_history`'s memo, which lives as long: the folders
-    /// [`once_here`] read.
+    /// [`once_tracked`] read.
     pub folders: FolderMemo,
 }
 
@@ -369,17 +368,15 @@ fn islink<F: Fs + ?Sized>(ctx: &Ctx<'_, F>, path: &[u8]) -> bool {
     }
 }
 
-/// `_once_here(path)`: whether `path`, absent from the disk, is taken to
-/// have been a file of its checkout: the index still holds it, or a commit
-/// HEAD descends from did
-/// ([`in_past_head`](super::history::in_past_head)). Whether its folder is
-/// there answers outside a repository, for an index not read exactly, for
-/// a HEAD the files do not settle, and for a path the sparse patterns leave
-/// out. Not one: a path below a submodule not checked out and, where the
-/// folder is gone too, one that a tracked file still ends in below some
-/// folder or one below a link that does not answer. The Windows flavour
-/// declines.
-pub fn once_here<F: Fs, A: Answers + ?Sized, R: Records + ?Sized>(
+/// `_once_tracked(path)`: whether `path`, absent from the disk with its
+/// folder, is known to have been a file of its checkout: the index still
+/// holds it, or a commit HEAD descends from did
+/// ([`in_past_head`](super::history::in_past_head)). Not one: a path the
+/// sparse patterns leave out, one that a tracked file still ends in below
+/// some folder, and one below a link that does not answer or a submodule
+/// not checked out; an index not read exactly answers False. The Windows
+/// flavour declines.
+pub fn once_tracked<F: Fs, A: Answers + ?Sized, R: Records + ?Sized>(
     rule: &Rule<'_, F, A, R>,
     env: &Env,
     expanduser: &dyn Fn(&[u8]) -> Vec<u8>,
@@ -391,69 +388,24 @@ pub fn once_here<F: Fs, A: Answers + ?Sized, R: Records + ?Sized>(
         return Err(Failure::NotPorted);
     }
     let Some(place) = nearest_checkout(rule, env, expanduser, path) else {
-        return Ok(isdir(ctx, &split(&expanduser(path)).0));
+        return Ok(false);
     };
     let gone = place.tail.len();
-    if gone == 0 {
-        return Ok(false);
-    }
-    let folder = gone == 1;
-    if !folder && islink(ctx, &joined(&place.start, &place.tail[0])) {
+    if gone == 0 || islink(ctx, &joined(&place.start, &place.tail[0])) {
         return Ok(false);
     }
     let gd = place.found.gd.clone();
     let Some(parts) = place_below(ctx, place)?.filter(|p| !p.is_empty()) else {
-        return Ok(folder);
+        return Ok(false);
     };
     let Some(index) = skip_index(rule, &gd, memo)?.filter(|i| !i.skips(&parts)) else {
-        return Ok(folder);
+        return Ok(false);
     };
     if index.keeps(&parts) {
         return Ok(true);
     }
-    if !folder && index.keeps_below_a_folder(&parts) {
+    if index.keeps_below_a_folder(&parts) || index.keeps_above(&parts[..=parts.len() - gone]) {
         return Ok(false);
-    }
-    if index.keeps_above(&parts[..=parts.len() - gone]) {
-        return Ok(false);
-    }
-    let refs = CtxRefs(ctx);
-    if folder && head_sha(&refs, &gd).is_none() && head_unborn(&refs, &gd).is_none() {
-        return Ok(true);
-    }
-    in_past_head(rule, &gd, &parts, &mut memo.folders)
-}
-
-/// `_name_once_here(path)`: [`once_here`] for a citation that is a file
-/// name alone, `path` being that name joined to the root: the checkout held
-/// exactly this path and its index holds no other file of the name. False
-/// wherever no repository answers exactly. The Windows flavour declines.
-pub fn name_once_here<F: Fs, A: Answers + ?Sized, R: Records + ?Sized>(
-    rule: &Rule<'_, F, A, R>,
-    env: &Env,
-    expanduser: &dyn Fn(&[u8]) -> Vec<u8>,
-    memo: &mut SkipMemo,
-    path: &[u8],
-) -> Result<bool, Failure> {
-    let ctx = rule.ctx;
-    if ctx.flavour == Flavour::Windows {
-        return Err(Failure::NotPorted);
-    }
-    let Some(place) = nearest_checkout(rule, env, expanduser, path) else {
-        return Ok(false);
-    };
-    let gd = place.found.gd.clone();
-    let Some(parts) = place_below(ctx, place)?.filter(|p| !p.is_empty()) else {
-        return Ok(false);
-    };
-    let Some(index) = skip_index(rule, &gd, memo)? else {
-        return Ok(false);
-    };
-    if index.skips(&parts) || index.names_elsewhere(&parts) {
-        return Ok(false);
-    }
-    if index.keeps(&parts) {
-        return Ok(true);
     }
     in_past_head(rule, &gd, &parts, &mut memo.folders)
 }

@@ -12,7 +12,7 @@
 //! anchor, the path drift read and the commit leg's lookup, and the legs'
 //! store at the end of a resolving call that raised nothing.
 
-use crate::attestation_paths::{claimed_absent, record_path_refs, PathRefs, Record};
+use crate::attestation_paths::{record_path_refs, PathRefs, Record};
 use crate::datetime::DateTime;
 use crate::pyvalue::PyStr;
 use crate::verify::status::{
@@ -238,14 +238,7 @@ pub fn verdict<L: CommitLegs, A: VerdictAnchoring>(
         None => None,
     };
     let verified = record_path_refs(&memory.record, false);
-    let claimed = claimed_absent(&memory.record, &memory.claims);
-    let absent = claimed.as_ref().map_or_else(
-        || record_path_refs(&memory.record, true),
-        |paths| PathRefs {
-            kind: paths.kind,
-            items: paths.items.iter().map(Vec::as_slice).collect(),
-        },
-    );
+    let absent = record_path_refs(&memory.record, true);
     let root = if anchor.is_none() { origin_root } else { None };
     let path_drift = (reads.path_drift)(&memory.body, &verified, &absent, root, anchor.as_ref());
     let mut commit_drift = None;

@@ -2,7 +2,7 @@
 //! `standing::reads::StandingStore` (`Store.body_of`, `standing_rows`,
 //! `digest_unanswered_ids`, `returned_rows`, `standing_candidate_ids`,
 //! `get_many`, `tombstone_links`) and `in_force::LinkReader`
-//! (`Store.inbound_links`, `standing.out_of_force`), and [`StoreMarks`] is
+//! (`Store.inbound_links`, `standing.held_ids`), and [`StoreMarks`] is
 //! `Store.digest_mark` as a `digest_reads::MarkSource`.
 //!
 //! Every method but `tombstone_links` has no error slot. Where the
@@ -229,16 +229,15 @@ impl StandingStore for StandingReads<'_> {
         .unwrap_or(Some(Vec::new()))
     }
 
-    /// The marked ids once each with their ``via``, in the order of the
-    /// reference's dict.
-    fn returned_rows(&mut self, ids: Option<&[String]>) -> Vec<(String, String)> {
+    /// The marked ids once each, in the order of the reference's dict.
+    fn returned_rows(&mut self, ids: Option<&[String]>) -> Vec<String> {
         let rows = self
             .kept(|c| returned::returned_rows(c, ids).map_err(errors::returned))
             .unwrap_or_default();
         let mut seen = HashSet::new();
         rows.into_iter()
-            .map(|(id, via, _)| (id, via))
-            .filter(|(id, _)| seen.insert(id.clone()))
+            .map(|(id, _, _)| id)
+            .filter(|id| seen.insert(id.clone()))
             .collect()
     }
 
@@ -297,7 +296,7 @@ impl LinkReader for StandingReads<'_> {
             return HashSet::new();
         }
         let tau_set = self.tau_set;
-        match standing::out_of_force(self, Some(ids), tau_set) {
+        match standing::held_ids(self, Some(ids), tau_set) {
             Ok(held) if self.failed.is_none() => held,
             Ok(_) => HashSet::new(),
             Err(e) => {

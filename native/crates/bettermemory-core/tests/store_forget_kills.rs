@@ -8,8 +8,7 @@
 //! copy of a forgotten memory taken back by one of the writers, and a forget
 //! of a memory never held that is lost, or that reads the log for a text
 //! that is no id; what another device signed as forgotten taken back, and a
-//! version sync signed that outlives its memory; a forgotten memory answered
-//! as an id nobody ever had.
+//! version sync signed that outlives its memory.
 
 mod common;
 
@@ -21,7 +20,6 @@ use bettermemory_core::store::bulk::put_plain;
 use bettermemory_core::store::create;
 use bettermemory_core::store::forget::{is_forgotten, Residue, ERASE_REVISION};
 use bettermemory_core::store::open::{open_for_writing, WritableStore};
-use bettermemory_core::store::record_reads::load_one;
 use bettermemory_core::store::writers::{Put, PutTombstone, Relink};
 use bettermemory_core::store::StoreFile;
 use bettermemory_core::unicode::cps;
@@ -405,44 +403,6 @@ fn what_another_device_forgot_is_refused() {
     conn.execute_batch("DROP TABLE forgets").expect("drop");
     assert!(is_forgotten(&conn, &both()[0]).expect("asked"));
     assert!(!is_forgotten(&conn, &gone).expect("asked"));
-}
-
-/// A read of a forgotten memory says that it was removed for good and when,
-/// by the forget's own stamp here or on another device; an id the store
-/// never held is only not found.
-#[test]
-fn a_forgotten_memory_is_not_an_unknown_id() {
-    let (f, mut store) = fresh("said");
-    three(&mut store);
-    let there = ulid(7, "01M");
-    let signed = json!({"memory_id": there, "at": "2026-12-22T01:02:03Z",
-                        "device": "1".repeat(64), "signature": "5".repeat(128)});
-    put_signed(&mut store, "forget", signed);
-    forget(&mut store, &both());
-    let conn = Connection::open(&f.file).expect("open");
-    let here: String = conn
-        .query_row("SELECT ts FROM log WHERE kind = 'erased'", [], |r| r.get(0))
-        .expect("an erased row");
-    let said = |id: &str| {
-        let e = load_one(&conn, &cps(id)).expect_err("absent");
-        (e.class(), e.to_string())
-    };
-    let gone = |id: &str, at: &str| {
-        let at = at[..16].replace('T', " ");
-        (
-            "MemoryNotFoundError".to_owned(),
-            format!(
-                "MemoryNotFoundError: memory {id} was removed for good at {at} UTC. \
-                 Save what it said again only if the user asks for it"
-            ),
-        )
-    };
-    let id = &both()[0];
-    assert_eq!(said(id), gone(id, &here));
-    assert_eq!(said(&there), gone(&there, "2026-12-22T01:02:03Z"));
-    let never = ulid(8, "01M");
-    let unknown = format!("MemoryNotFoundError: no memory with id {never}");
-    assert_eq!(said(&never), ("MemoryNotFoundError".to_owned(), unknown));
 }
 
 /// The versions of a forgotten memory leave the table and the log, salt and

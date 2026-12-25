@@ -358,14 +358,11 @@ fn condition_8_census_of_unbounded_repeats_in_lookarounds() {
 
 /// The inventory's sites whose lookaround bodies hold an unbounded repeat.
 /// Each body is entered only at a word boundary after a fixed literal
-/// (`(?!\s+you\b)`, `(?!\s+(?:of|when|that)\b)`, `(?!\s+\w+s\b)`), at the
-/// word boundary that opens a hex run (`_COMMIT_HASH_RE`'s two lookaheads)
-/// or after a run of stops (`_STOP`'s `(?=[ \n]+[^a-z \n]|$)`, which reads
-/// the spaces after that run and nothing past them), so the scans of two
-/// entries do not overlap; a body that fails is remembered. This is the
-/// reading of the patterns, not a measurement.
-const FLAGGED: [&str; 5] = [
-    "[\"brief_text.py:_STOP\"]",
+/// (`(?!\s+you\b)`, `(?!\s+(?:of|when|that)\b)`, `(?!\s+\w+s\b)`) or at the
+/// word boundary that opens a hex run (`_COMMIT_HASH_RE`'s two lookaheads),
+/// so the scans of two entries do not overlap; a body that fails is
+/// remembered. This is the reading of the patterns, not a measurement.
+const FLAGGED: [&str; 4] = [
     "[\"durability.py:_COMMIT_HASH_RE\"]",
     "[\"durability.py:_PATTERN_OVERRIDES#3\"]",
     "[\"durability.py:_PATTERN_OVERRIDES#4\"]",

@@ -127,7 +127,7 @@ fn standing_every_case() {
     assert_eq!(header["sources"], json!(SOURCES));
     assert_eq!(header["batch"], json!(BATCH));
     assert_eq!(header["call"], json!(CALL));
-    assert_eq!(header["format"], json!(ANSWER_CALL));
+    assert_eq!(header["format"], json!(ANSWER_FORMAT));
     assert_eq!(header["related_cap"], json!(RELATED_CAP));
     assert_eq!(header["related_text_chars"], json!(RELATED_TEXT_CHARS));
     assert_eq!(header["statement"], json!(STANDING_STATEMENT));

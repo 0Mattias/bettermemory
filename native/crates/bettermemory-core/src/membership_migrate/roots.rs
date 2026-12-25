@@ -246,10 +246,7 @@ impl<S: MembershipStore> Run<S> {
             (chosen, rule) = (Some(comp_s[0].clone()), cps("lineage"));
         } else if comp_s.is_empty() && comp_w.len() == 1 && same_name.contains(&comp_w[0]) {
             (chosen, rule) = (Some(comp_w[0].clone()), cps("lineage_cited+same_name"));
-        } else if by_strong.is_empty() && !keys.is_empty() {
-            // The recorded commits no live repository holds say nothing
-            // against its remote: a branch squashed on merge and deleted
-            // takes its own with it, and the worktree's records name them.
+        } else if strong.is_empty() && weak.is_empty() && !keys.is_empty() {
             let mut projects = BTreeSet::new();
             for x in &live {
                 projects.insert(self.live_project(x)?);
@@ -259,9 +256,7 @@ impl<S: MembershipStore> Run<S> {
                 .filter(|p| remotes.get(p).is_some_and(|ks| !ks.is_disjoint(&keys)))
                 .collect();
             if let [only] = carriers[..] {
-                if by_weak.keys().all(|p| p == only) {
-                    (chosen, rule) = (Some(only.clone()), cps("remote"));
-                }
+                (chosen, rule) = (Some(only.clone()), cps("remote"));
             }
         }
         let mut asks = false;

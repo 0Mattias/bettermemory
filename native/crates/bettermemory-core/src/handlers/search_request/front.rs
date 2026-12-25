@@ -115,8 +115,6 @@ pub struct Front {
     /// The pool with each hit's record as it was read in full.
     pub memories: Vec<Memory>,
     pub matched_leg: LegsOut,
-    /// How many more records of the pool matched than were asked for.
-    pub unlisted: usize,
     pub surface: &'static str,
     pub prior_boundary: Option<DateTime>,
     pub max_results: i64,
@@ -248,8 +246,8 @@ pub fn front<A: outer::Admission>(
         model: req.model,
     };
     let pool = if !req.since_prior_session {
-        // `hunches=True`: a search returns a hunch, whatever its age,
-        // named on its hit.
+        // `hunches=True`: a search returns a hunch, named on its hit,
+        // until the ranker drops it as faded.
         Some(deps.pools.resolve_search_pool_with_hunches(
             req.query,
             &filters,
@@ -341,7 +339,6 @@ pub fn front<A: outer::Admission>(
         memo: &memo,
         hydrate: Some(&mut hydrate),
         path_drift: true,
-        unlisted: 0,
     };
     let mut matched_leg = LegsOut::new();
     let ranked_at = (deps.clock)();
@@ -354,7 +351,6 @@ pub fn front<A: outer::Admission>(
         &mut fx,
         Some(&mut matched_leg),
     );
-    let unlisted = fx.unlisted;
     if let Some(e) = failed.into_inner() {
         return Err(e.into());
     }
@@ -378,7 +374,6 @@ pub fn front<A: outer::Admission>(
         hits,
         memories,
         matched_leg,
-        unlisted,
         surface,
         prior_boundary,
         max_results,

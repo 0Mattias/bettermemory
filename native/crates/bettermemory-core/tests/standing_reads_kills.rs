@@ -159,28 +159,6 @@ fn the_review_off_holds_nothing() {
     assert_eq!(out[2][0], json!([a]));
 }
 
-/// A plain mark holds a record only when it names another record that is
-/// gone: one naming an active record (a link dropped) or itself (a
-/// restore) read as held would drop a fact the user kept.
-#[test]
-fn a_fact_is_out_of_force_only_when_what_replaced_it_is_gone() {
-    let _t = turn();
-    let (a, b, cc) = (id('A'), id('B'), id('C'));
-    let recs = json!([
-        rec(&a, json!(0.1), json!("m"), "1"),
-        rec(&b, json!(0.1), json!("m"), "2"),
-        rec(&cc, json!(0.1), json!("m"), "3")
-    ]);
-    let c = case(
-        recs,
-        json!({"bodies": bodies(&[&a, &b, &cc]), "returned": [a, b, cc],
-               "vias": {&b: a, &cc: cc}, "ops": [["out", null], ["held", null]]}),
-    );
-    let out = world::answer(&c);
-    assert_eq!(out[0][0], json!([a]));
-    assert_eq!(out[1][0], json!([]));
-}
-
 #[test]
 fn refusal_rows_keys_dates_and_dedup() {
     let _t = turn();

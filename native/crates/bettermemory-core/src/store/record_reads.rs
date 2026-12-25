@@ -420,8 +420,7 @@ pub fn filename_for(conn: &Connection, memory_id: &str) -> Result<Option<String>
 /// `load_one` (1029-1031), that is `_active_or_raise` (1011-1026) over a
 /// plain connection, with `writers::active_or_raise`'s texts (its
 /// transaction twin): MemoryNotFoundError for an id that is not a ULID or
-/// has no row, saying of a forgotten one that it was removed for good and
-/// when, and TombstonedError naming the removal's reason.
+/// has no row, TombstonedError naming the removal's reason.
 pub fn load_one(conn: &Connection, memory_id: &[u32]) -> Result<Memory, ReadError> {
     if !is_valid_ulid(memory_id) {
         let mut message = unicode::cps("invalid id: ");
@@ -451,8 +450,10 @@ pub fn load_one(conn: &Connection, memory_id: &[u32]) -> Result<Memory, ReadErro
             &format!("memory {id} was removed: {reason}"),
         ));
     }
-    let words = super::forget::absent(conn, &id)?;
-    Err(ReadError::raised("MemoryNotFoundError", &words))
+    Err(ReadError::raised(
+        "MemoryNotFoundError",
+        &format!("no memory with id {id}"),
+    ))
 }
 
 /// One row of `standing_rows` (`store_records.py:242-302`), its eight

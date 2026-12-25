@@ -42,12 +42,6 @@ fn hook(session: &str, minute: u32) -> Value {
         "triggered_from": "stop_hook", "ts": ts(minute)})
 }
 
-/// A SessionStart that showed no brief.
-fn start(session: &str, minute: u32, source: &str) -> Value {
-    json!({"kind": "segment_opened", "session": session, "source": source,
-        "triggered_from": "session_hook", "ts": ts(minute)})
-}
-
 fn tool(session: &str, minute: u32, stamp: Option<&str>, worktree: Option<&str>) -> Value {
     let mut e = json!({"kind": "search", "session": session, "ts": ts(minute)});
     if let Some(s) = stamp {
@@ -101,7 +95,7 @@ fn a_session_keeps_its_newest_stamp() {
     // and sets sess_a aside. Read forwards, h_x (quiet) would keep it.
     let events = log(json!([
         hook("h_x", 1),
-        start("h_new", 2, "clear"),
+        hook("h_new", 2),
         tool("sess_a", 3, Some("h_x"), None),
         tool("sess_a", 4, Some("h_y"), None),
         hook("h_y", 5),
@@ -114,28 +108,16 @@ fn a_session_keeps_its_newest_stamp() {
 fn a_last_hook_row_at_the_first_runs_beside() {
     let events = log(json!([
         hook("h_a", 1),
-        {"kind": "session_brief", "session": "h_b", "triggered_from": "session_hook",
-            "source": "clear", "ts": "2026-01-01T14:03:00+02:00"},
+        {"kind": "turn_audited", "session": "h_b", "triggered_from": "prompt_hook",
+            "ts": "2026-01-01T14:03:00+02:00"},
         {"kind": "turn_audited", "session": "h_a", "triggered_from": "stop_hook",
             "ts": "2026-01-01T06:33:00-05:30"},
     ]));
     let spans = ss::hook_spans(&events).unwrap();
-    let renamed = ss::renames(&events);
-    assert!(ss::runs_beside(&spans, &cps("h_a"), &cps("h_b"), &renamed));
-    assert!(!ss::runs_beside(
-        &spans,
-        &cps("h_none"),
-        &cps("h_b"),
-        &renamed
-    ));
-    // h_a took no new id: every other id is another session's.
-    assert!(ss::runs_beside(&spans, &cps("h_b"), &cps("h_a"), &renamed));
-    assert!(ss::runs_beside(
-        &spans,
-        &cps("h_none"),
-        &cps("h_a"),
-        &renamed
-    ));
+    assert!(ss::runs_beside(&spans, &cps("h_a"), &cps("h_b")));
+    assert!(ss::runs_beside(&spans, &cps("h_b"), &cps("h_a")));
+    assert!(!ss::runs_beside(&spans, &cps("h_none"), &cps("h_a")));
+    assert!(ss::runs_beside(&spans, &cps("h_a"), &cps("h_none")));
     assert_eq!(
         ss::live_harness_sessions(&events, h("h_b").as_deref()),
         set(&["h_a"])
@@ -144,47 +126,10 @@ fn a_last_hook_row_at_the_first_runs_beside() {
         hook("h_a", 1),
         {"kind": "x", "session": "h_a", "triggered_from": "stop_hook",
             "ts": "2026-01-01T12:02:59.999999+00:00"},
-        start("h_b", 3, "clear"),
+        hook("h_b", 3),
     ]));
     let spans = ss::hook_spans(&short).unwrap();
-    let renamed = ss::renames(&short);
-    assert!(!ss::runs_beside(&spans, &cps("h_a"), &cps("h_b"), &renamed));
-}
-
-#[test]
-fn an_earlier_session_is_never_a_new_ones_bridge() {
-    // h_prev ended, or its turn goes on; h_new began with its own server.
-    for begun in [hook("h_new", 3), start("h_new", 3, "startup")] {
-        let events = log(json!([
-            hook("h_prev", 1),
-            tool("sess_a", 2, Some("h_prev"), None),
-            begun,
-            tool("sess_a", 4, Some("h_prev"), None),
-        ]));
-        let me = h("h_new");
-        assert_eq!(ss::bridged_session(&events, me.as_deref(), None), Ok(None));
-        assert_eq!(ss::joined_sessions(&events, me.as_deref(), None), set(&[]));
-    }
-}
-
-#[test]
-fn a_resume_takes_a_server_only_once_it_has_written() {
-    for source in ["resume", "fork"] {
-        let mut rows = vec![
-            hook("h_prev", 1),
-            tool("sess_a", 2, Some("h_prev"), None),
-            start("h_new", 3, source),
-        ];
-        let me = h("h_new");
-        let events = log(Value::Array(rows.clone()));
-        assert_eq!(ss::bridged_session(&events, me.as_deref(), None), Ok(None));
-        rows.push(tool("sess_a", 4, Some("h_prev"), None));
-        let events = log(Value::Array(rows));
-        assert_eq!(
-            ss::bridged_session(&events, me.as_deref(), None),
-            some("sess_a")
-        );
-    }
+    assert!(!ss::runs_beside(&spans, &cps("h_a"), &cps("h_b")));
 }
 
 #[test]
@@ -216,7 +161,7 @@ fn a_clear_beside_another_windows_turn_sets_both_servers_aside() {
         tool("sess_a", 2, Some("h_old"), Some("/wt/a")),
         hook("h_b", 3),
         tool("sess_b", 4, Some("h_b"), Some("/wt/a")),
-        start("h_new", 5, "clear"),
+        hook("h_new", 5),
         tool("sess_a", 6, Some("h_old"), Some("/wt/a")),
         tool("sess_b", 7, Some("h_b"), Some("/wt/a")),
         tool("sess_u", 8, Some(""), Some("/wt/a")),
@@ -238,7 +183,7 @@ fn a_clear_beside_another_windows_turn_sets_both_servers_aside() {
         hook("h_old", 1),
         tool("sess_a", 2, Some("h_old"), Some("/wt/a")),
         hook("h_b", 3),
-        start("h_new", 5, "clear"),
+        hook("h_new", 5),
         tool("sess_a", 6, Some("h_old"), Some("/wt/a")),
         tool("sess_b", 7, Some("h_b"), Some("/wt/b")),
     ]));

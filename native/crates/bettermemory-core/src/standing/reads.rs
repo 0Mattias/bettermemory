@@ -1,8 +1,7 @@
 //! The store-reading half of `standing.py` (unit standing-2): the body
 //! sha memo (`_SHA_BOUND`, `_SHAS`, `_clear_shas`), `_current`,
 //! `answers`, `Backlog`, `backlog`, `guarded_ids`, `makes_standing`,
-//! `_marks`, `held_ids`, `out_of_force`, `standing_ids`, `refusal_rows` and
-//! `held_by_removal`.
+//! `held_ids`, `standing_ids`, `refusal_rows` and `held_by_removal`.
 //!
 //! The store is the trait [`StandingStore`] (its reads named as the
 //! reference's `Store` methods) and the admission the trait [`Admission`]
@@ -69,9 +68,9 @@ pub trait StandingStore: LinkReader {
     fn standing_rows(&mut self, ids: Option<&[String]>) -> Vec<StandingRow>;
     /// `Store.digest_unanswered_ids()`.
     fn digest_unanswered_ids(&mut self) -> Option<Vec<String>>;
-    /// `Store.returned_rows(ids)`: the marked ids, each with its ``via``,
-    /// in the order of the reference's dict.
-    fn returned_rows(&mut self, ids: Option<&[String]>) -> Vec<(String, String)>;
+    /// `Store.returned_rows(ids)`: the marked ids, in the order of the
+    /// reference's dict (its values are not read here).
+    fn returned_rows(&mut self, ids: Option<&[String]>) -> Vec<String>;
     /// `Store.standing_candidate_ids(tau)`.
     fn standing_candidate_ids(&mut self, tau: Option<f64>) -> Option<Vec<String>>;
     /// `Store.get_many(ids)`: the records found, in the order asked.
@@ -346,84 +345,19 @@ pub fn held_ids<S: StandingStore + ?Sized>(
     if !super::asking(tau_set) {
         return Ok(HashSet::new());
     }
-    Ok(marks(store, ids)?
-        .into_iter()
-        .filter(|mark| mark.standing)
-        .map(|mark| mark.id)
-        .collect())
-}
-
-/// One entry of `_marks`: a marked record, the record whose change brought
-/// it back, and whether it is standing.
-struct Mark {
-    id: String,
-    via: String,
-    standing: bool,
-}
-
-/// `_marks(store, ids)`, in the standing rows' order.
-fn marks<S: StandingStore + ?Sized>(
-    store: &mut S,
-    ids: Option<&[String]>,
-) -> Result<Vec<Mark>, ReadError> {
     let marked = store.returned_rows(ids);
     if marked.is_empty() {
-        return Ok(Vec::new());
+        return Ok(HashSet::new());
     }
-    let asked: Vec<String> = marked.iter().map(|(id, _)| id.clone()).collect();
-    let vias: HashMap<String, String> = marked.into_iter().collect();
-    let mut out = Vec::new();
-    for row in store.standing_rows(Some(&asked)) {
-        let standing = is_standing(
+    let mut out = HashSet::new();
+    for row in store.standing_rows(Some(&marked)) {
+        if is_standing(
             cps_of(row.category.as_ref()).as_deref(),
             current(store, &row)?,
-        );
-        if let Some(via) = vias.get(&row.id) {
-            out.push(Mark {
-                via: via.clone(),
-                id: row.id,
-                standing,
-            });
+        ) {
+            out.insert(row.id);
         }
     }
-    Ok(out)
-}
-
-/// `out_of_force(store, ids)`, given whether the review is in force: the
-/// held standing records, and the plain ones whose mark names another
-/// record that is no longer active.
-pub fn out_of_force<S: StandingStore + ?Sized>(
-    store: &mut S,
-    ids: Option<&[String]>,
-    tau_set: bool,
-) -> Result<HashSet<String>, ReadError> {
-    let mut out = HashSet::new();
-    if !super::asking(tau_set) {
-        return Ok(out);
-    }
-    let mut plain: Vec<(String, String)> = Vec::new();
-    for mark in marks(store, ids)? {
-        if mark.standing {
-            out.insert(mark.id);
-        } else if mark.via != mark.id {
-            plain.push((mark.id, mark.via));
-        }
-    }
-    if plain.is_empty() {
-        return Ok(out);
-    }
-    let sources = first_seen(&plain.iter().map(|(_, via)| via.clone()).collect::<Vec<_>>());
-    let active: HashSet<String> = store
-        .standing_rows(Some(&sources))
-        .into_iter()
-        .map(|row| row.id)
-        .collect();
-    out.extend(
-        plain
-            .into_iter()
-            .filter(|(_, via)| !active.contains(via))
-            .map(|(id, _)| id),
-    );
     Ok(out)
 }
 

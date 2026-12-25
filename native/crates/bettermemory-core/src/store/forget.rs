@@ -43,7 +43,7 @@ use super::writers::{provenance_failed, py_failed, RecordWriteError, Relink, Wri
 use super::{log_row, sql_value, SqlValue, LOG_SELECT};
 use crate::erasure::{erased_payload, with_field, without_links};
 use crate::json;
-use crate::log::erased::{forgotten_ids, payload_sha256, ERASED};
+use crate::log::erased::{forgotten_ids, payload_sha256, ERASED, PRUNED};
 use crate::log::LogRow;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::records::{is_valid_ulid, json_text};
@@ -146,6 +146,8 @@ fn digest_failed(e: DigestError) -> RecordWriteError {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Missing {
     Refused,
+    /// Refused, and signed as what a prune takes ([`Transaction::forget_as_old`]).
+    Pruned,
     Recorded,
     /// Recorded, and one already forgotten is forgotten once more
     /// ([`forget_again`]).
@@ -157,7 +159,8 @@ enum Missing {
 
 /// `forget`'s writes, inside `tx`'s own nested entry: all of `ids`, or
 /// none when one cannot be. With [`Missing::Recorded`] an id already
-/// forgotten, and not held again, is passed over.
+/// forgotten, and not held again, is passed over. One that a prune forgot is
+/// forgotten by its owner from then on ([`paired::sign_by_name`]).
 ///
 /// The memories that `ids` came of lose their earlier texts too, or those
 /// of them that are among `only`.
@@ -169,8 +172,15 @@ fn forget_in(
     reads: Relink<'_>,
     session: Option<&str>,
 ) -> Result<Forgotten, RecordWriteError> {
+    let named = match missing {
+        Missing::Refused | Missing::Recorded => paired::sign_by_name(tx, ids, session)?,
+        _ => Vec::new(),
+    };
     let mut asked = Vec::new();
     for id in ids {
+        if named.contains(id) && !is_held(tx.connection(), id)? {
+            continue;
+        }
         if missing != Missing::Recorded
             || is_held(tx.connection(), id)?
             || !is_forgotten(tx.connection(), id)?
@@ -189,6 +199,7 @@ fn forget_in(
     let ids = asked.as_slice();
     if ids.is_empty() {
         return Ok(Forgotten {
+            ids: named,
             residue: Residue::Pending,
             ..nothing_forgotten()
         });
@@ -236,8 +247,11 @@ fn forget_in(
         rows += more.rows;
         losses.extend(&more.losses);
     }
+    let ids = ids
+        .iter()
+        .chain(named.iter().filter(|id| !ids.contains(id)));
     Ok(Forgotten {
-        ids: ids.to_vec(),
+        ids: ids.cloned().collect(),
         rows,
         unlinked: unique(&unlinked),
         losses,
@@ -257,7 +271,8 @@ fn refuse_copies(named: &[String], copies: &[String]) -> Result<(), RecordWriteE
         class: COPIES_HELD,
         message: unicode::cps(&format!(
             "forgetting {} also forgets the other side of a conflict between your devices, {}. \
-             To forget both, name both. To keep its text, write it as a new memory first.",
+             To forget both, forget that one first, or name both in one call. To keep its text, \
+             write it as a new memory first.",
             named.join(", "),
             copies.join(", "),
         )),
@@ -332,7 +347,7 @@ fn forget_batch(
     } = of;
     let ids: BTreeSet<PyStr> = batch.iter().map(|id| unicode::cps(id)).collect();
     for id in batch {
-        if missing == Missing::Refused
+        if matches!(missing, Missing::Refused | Missing::Pruned)
             && !is_held(tx.connection(), id)?
             && !leftover_ids(tx.connection())?.iter().any(|left| left == id)
         {
@@ -418,16 +433,20 @@ fn forget_batch(
         count += 1;
         replaced.push((row.seq, left));
     }
-    let payload = dict(vec![
+    let mut payload = vec![
         (
             "ids",
             PyValue::List(batch.iter().map(|id| PyValue::str(id)).collect()),
         ),
         ("rows", PyValue::List(entries)),
-    ]);
+    ];
+    if missing == Missing::Pruned {
+        payload.push((PRUNED, PyValue::Bool(true)));
+    }
+    let payload = dict(payload);
     let logged = session.map(unicode::cps);
     let erased = tx.append_at(&unicode::cps(ERASED), &payload, logged.as_deref(), None)?;
-    paired::sign_forgets(tx, batch, &erased.ts, session)?;
+    paired::sign_forgets(tx, batch, &erased.ts, missing == Missing::Pruned, session)?;
     sources.list_again(tx, session)?;
     // Read again, so the search digest has no word of an earlier text.
     let gone: Vec<String> = batch.iter().chain(sources.ids()).cloned().collect();
@@ -563,14 +582,14 @@ pub(super) fn is_held(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
     Ok(holds(conn, "memories", "id", id)? || holds(conn, "tombstones", "id", id)?)
 }
 
-/// `log._forgets`: the one column a query of the `forgets` table answers;
-/// none in a store an earlier build made and no writing open has added it to.
+/// `log._forgets`: the ids a query of the `forgets` table answers; none in
+/// a store an earlier build made and no writing open has added it to.
 fn forgets(conn: &Connection, sql: &str, params: &[&str]) -> rusqlite::Result<Vec<String>> {
-    let found = conn.prepare(sql).and_then(|mut statement| {
+    let ids = conn.prepare(sql).and_then(|mut statement| {
         let rows = statement.query_map(rusqlite::params_from_iter(params), |row| row.get(0))?;
         rows.collect()
     });
-    match found {
+    match ids {
         Err(e) if e.to_string().contains("no such table") => Ok(Vec::new()),
         other => other,
     }
@@ -578,42 +597,18 @@ fn forgets(conn: &Connection, sql: &str, params: &[&str]) -> rusqlite::Result<Ve
 
 /// `log.is_forgotten`: is `id` one the `erased` rows name as forgotten, or
 /// one another of the owner's devices forgot? Asked for one id by every
-/// write of a record the store does not hold.
+/// write of a record the store does not hold: SQLite looks it up in
+/// `forgets`, then through the `erased` rows for the id as a whole JSON
+/// string, which among what such a row holds only its `ids` can be.
 pub fn is_forgotten(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
-    Ok(forgotten_at(conn, id)?.is_some())
-}
-
-/// `log.forgotten_at`: when `id` was forgotten, as its row is stamped, or
-/// None when it was not. SQLite looks it up in `forgets`, then through the
-/// `erased` rows for the id as a whole JSON string, which among what such a
-/// row holds only its `ids` can be.
-pub fn forgotten_at(conn: &Connection, id: &str) -> rusqlite::Result<Option<String>> {
-    let sql = "SELECT at FROM forgets WHERE memory_id = ?";
-    if let Some(at) = forgets(conn, sql, &[id])?.into_iter().next() {
-        return Ok(Some(at));
+    let sql = "SELECT memory_id FROM forgets WHERE memory_id = ?";
+    if !forgets(conn, sql, &[id])?.is_empty() {
+        return Ok(true);
     }
     conn.prepare_cached(
-        "SELECT ts FROM log WHERE kind = ? AND seq > 0 AND instr(payload, ?) > 0 \
-         ORDER BY seq LIMIT 1",
+        "SELECT 1 FROM log WHERE kind = ? AND seq > 0 AND instr(payload, ?) > 0 LIMIT 1",
     )?
-    .query_row([ERASED, &format!("\"{id}\"")], |row| row.get(0))
-    .optional()
-}
-
-/// The words of `_active_or_raise` for an id no table holds: removed for
-/// good and when, or never one of the store's.
-pub(super) fn absent(conn: &Connection, id: &str) -> rusqlite::Result<String> {
-    Ok(match forgotten_at(conn, id)? {
-        Some(at) => {
-            let at: String = at.chars().take(16).collect();
-            format!(
-                "memory {id} was removed for good at {} UTC. Save what it said again \
-                 only if the user asks for it",
-                at.replace('T', " ")
-            )
-        }
-        None => format!("no memory with id {id}"),
-    })
+    .exists([ERASED, &format!("\"{id}\"")])
 }
 
 /// `_refuse_forgotten`: ForgottenError when the store was told to forget
@@ -1131,6 +1126,18 @@ impl Transaction<'_> {
         self.scope(|tx| forget_in(tx, &ids, None, Missing::Refused, reads, session))
     }
 
+    /// [`Transaction::forget`] of memories that were removed long ago, which
+    /// a prune takes. It says so to the other devices ([`super::prune`]).
+    pub(super) fn forget_as_old(
+        &mut self,
+        ids: &[String],
+        reads: Relink<'_>,
+        session: Option<&str>,
+    ) -> Result<Forgotten, RecordWriteError> {
+        let how = Missing::Pruned;
+        self.scope(|tx| forget_in(tx, ids, None, how, reads, session))
+    }
+
     /// [`WritableStore::forget_missing_ok`] joining this transaction, as
     /// [`Transaction::forget`] joins it.
     pub fn forget_missing_ok(
@@ -1288,14 +1295,7 @@ impl WritableStore {
         let mut failed = None;
         for batch in left.chunks(FORGET_BATCH) {
             let hook = Some(&mut relay as &mut dyn FnMut(_));
-            match self.commit_forget(
-                &mut *provider,
-                batch,
-                Missing::Refused,
-                reads,
-                session,
-                hook,
-            ) {
+            match self.commit_forget(&mut *provider, batch, Missing::Pruned, reads, session, hook) {
                 Ok((forgotten, committed)) => {
                     value.extend(forgotten.ids);
                     chunks.push(committed);

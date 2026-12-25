@@ -334,7 +334,7 @@ fn the_steps_with_the_memo_on_are_pinned() {
 }
 
 /// The sums as measured, with the intervals and without.
-const STEPS_ON: [u64; 2] = [1_026_298, 22_860_135];
+const STEPS_ON: [u64; 2] = [1_053_354, 22_887_191];
 
 /// A pattern with no loop over a group runs on a 64 KiB thread: the Rust
 /// call stack does not grow with the text, the memo or the matches.

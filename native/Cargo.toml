@@ -16,3 +16,18 @@ debug = false
 # files"). The answers are the same at every level.
 [profile.dev.package.zlib-rs]
 opt-level = 3
+
+# So are SQLite, the hashes and the signatures: nearly all the time of the
+# tests that sync several stores went there. Checks for overflow and debug
+# assertions stay on.
+[profile.dev.package.libsqlite3-sys]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.curve25519-dalek]
+opt-level = 3
+
+[profile.dev.package.ed25519-dalek]
+opt-level = 3

@@ -51,67 +51,7 @@ impl Lossy for String {
 }
 
 fn gate(body: &str, old: &str, cat: Option<Category>, ack: Acknowledge) -> BodyEdit {
-    gate_body_edit::<()>(&mem(old), Some(&cps(body)), &[], cat, ack).expect("the detectors answer")
-}
-
-/// A `key:<name>` slot holds a value replaced in place: what is true only
-/// now passes there, and nothing else does.
-#[test]
-fn a_slot_lifts_the_transient_gate_alone() {
-    let gate = |body: &str, scope: &str| {
-        let (old, scopes) = (mem(LONG), [cps("tools"), cps(scope)]);
-        gate_body_edit::<()>(
-            &old,
-            Some(&cps(body)),
-            &scopes,
-            None,
-            Acknowledge::default(),
-        )
-        .expect("the detectors answer")
-        .refusal
-    };
-    let now = "The build is currently red.";
-    assert!(gate(now, "key:build").is_none());
-    for scope in ["key:", "keys:build", "Key:build", "projects:key"] {
-        assert!(gate(now, scope).is_some(), "{scope}");
-    }
-    assert!(gate(&format!("Currently {AWS} is in use."), "key:build").is_some());
-
-    let (tools, key) = ([cps("tools")], [cps("key:build")]);
-    for (had, new) in [
-        (Category::Fact, Some(Category::Hunch)),
-        (Category::Fact, Some(Category::Ambient)),
-        (Category::Hunch, None),
-        (Category::Ambient, None),
-    ] {
-        let mut old = mem(LONG);
-        old.fields.category = Some(had);
-        let ack = Acknowledge::default();
-        let edit = gate_body_edit::<()>(&old, Some(&cps(now)), &key, new, ack);
-        assert!(edit.expect("answers").refusal.is_some(), "{had:?} {new:?}");
-    }
-
-    // A value that leaves its slot is a fact, and meets the check then.
-    let mut held = mem(now);
-    held.fields.scopes = key.to_vec();
-    let leave = |old: &_, scopes: &[_], transient| {
-        let ack = Acknowledge {
-            transient,
-            ..Acknowledge::default()
-        };
-        gate_body_edit::<()>(old, None, scopes, None, ack).expect("answers")
-    };
-    assert!(leave(&held, &tools, false).refusal.is_some());
-    assert!(leave(&held, &key, false).refusal.is_none());
-    assert!(leave(&mem(now), &tools, false).refusal.is_none());
-    let rule = Some(Category::Ambient);
-    let ruled = gate_body_edit::<()>(&held, None, &key, rule, Acknowledge::default());
-    assert!(ruled.expect("answers").refusal.is_some(), "a rule");
-    let mut guess = held.clone();
-    guess.fields.category = Some(Category::Hunch);
-    assert!(leave(&guess, &tools, false).refusal.is_none());
-    let waved = leave(&held, &tools, true);
-    assert!(waved.refusal.is_none() && !waved.markers_acknowledged.is_empty());
+    gate_body_edit::<()>(&mem(old), Some(&cps(body)), cat, ack).expect("the detectors answer")
 }
 
 const AWS: &str = concat!("AKIAZ7Q2XKLM", "4PRT9WVB");
@@ -193,7 +133,7 @@ fn a_flag_with_nothing_to_wave_through_records_nothing() {
 #[test]
 fn no_content_leaves_the_body_and_runs_no_gate() {
     let m = mem(&format!("key {AWS} <|im_start|>"));
-    let edit = gate_body_edit::<()>(&m, None, &[], None, Acknowledge::default()).unwrap();
+    let edit = gate_body_edit::<()>(&m, None, None, Acknowledge::default()).unwrap();
     assert_eq!(edit.body, m.fields.body);
     assert_eq!(edit.refusal, None);
 }
