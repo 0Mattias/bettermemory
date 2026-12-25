@@ -703,6 +703,7 @@ def _decide_write(
     )
     if deciding.caller is not None:
         payload["caller"] = deciding.caller
+    _refuse_unseen_change(deps, payload, review)
     holder: Memory | None = None
     if _lifetimes.key_of(payload["scopes"]) is not None:
         holder = _settle.slot_holder(
@@ -1450,6 +1451,40 @@ def _validate_declared_supersedes(deps: ToolHandlers, ids: Any) -> list[dict[str
             }
         )
     return links
+
+
+def _refuse_unseen_change(
+    deps: ToolHandlers, payload: dict[str, Any], review: Any
+) -> None:
+    """Refuse a write that replaces a memory another session changed since
+    this one last saw it: named in `supersedes`, or answered ``update`` in
+    ``review.relation``. The writer judged the text it had read, and the
+    other session's newer one would go out of force with neither told. A
+    memory_show is the sight the call needs to go through."""
+    from .update import _changed_elsewhere
+
+    replaced = [str(link["target_id"]) for link in payload.get("links") or ()]
+    relation = review.get("relation") if isinstance(review, dict) else None
+    if isinstance(relation, dict):
+        replaced += [
+            memory_id
+            for memory_id, answer in relation.items()
+            if isinstance(memory_id, str) and answer == _review.LABEL_UPDATE
+        ]
+    for memory_id in dict.fromkeys(replaced):
+        if not is_valid_ulid(memory_id):
+            continue
+        try:
+            target = deps.store.load_one(memory_id)
+        except (MemoryNotFoundError, TombstonedError):
+            continue
+        if _changed_elsewhere(deps, target):
+            raise ValueError(
+                f"nothing was written: another session changed {memory_id}, "
+                "which this call replaces, since this session last saw it. Read "
+                "it with memory_show, and send the call again if it is still "
+                "replaced."
+            )
 
 
 def _persist(

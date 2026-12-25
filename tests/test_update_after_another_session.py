@@ -15,6 +15,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
+from mcp.server.mcpserver.exceptions import ToolError
 
 from bettermemory.config import Config, StorageConfig, TelemetryConfig
 from bettermemory.events import Recorder
@@ -304,3 +305,27 @@ def test_a_hit_on_a_text_that_fits_in_it_is_a_sight_of_it() -> None:
         _row("search", "ours", returned=["m"]),
     ]
     assert not changed_since_seen(rows, "m", session="ours", hit_is_whole=True)
+
+
+@pytest.mark.parametrize("by", ["supersedes", "relation"])
+async def test_a_write_that_replaces_a_changed_memory_asks_to_read_it_first(
+    store: Store, opened: Open, by: str
+) -> None:
+    """The writer judged the text it had read. The other session's newer one
+    was marked as replaced, and neither was told."""
+    ours, theirs = opened(), opened()
+    id = await _saved(theirs)
+    await call_tool(ours, "memory_show", {"id": id})
+    await _update(theirs, id, content=THEIRS)
+    call: dict[str, Any] = {"content": MINE, "scopes": ["shop"]}
+    if by == "supersedes":
+        call["supersedes"] = [id]
+    else:
+        call["review"] = {"relation": {id: "update"}}
+    with pytest.raises(ToolError, match=f"another session changed {id}"):
+        await call_tool(ours, "memory_write", call)
+    assert store.count_memories() == 1
+    # The session that made the change knows it, and so does ours once it looks.
+    await call_tool(ours, "memory_show", {"id": id})
+    written = await call_tool(ours, "memory_write", call)
+    assert written["status"] == "committed", written
