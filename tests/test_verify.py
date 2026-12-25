@@ -453,14 +453,12 @@ def test_anchored_citation_does_not_duplicate_an_attested_path(
 
 def test_anchored_citations_respect_the_stat_budget(tmp_path: Path) -> None:
     """A body citing hundreds of files must not turn one retrieval into
-    hundreds of stats. The budget is the STAT cap (8), not the commit
-    anchor cap (24) — an anchor is one pathspec string in a single `git
-    log`, a citation is a syscall on the hottest read path."""
+    hundreds of stats. The budget is the commit anchors' cap (24)."""
     (tmp_path / "src").mkdir()
     body = " ".join(f"src/mod{i}.py" for i in range(60))
     report = detect_path_drift(body, worktree_root=tmp_path)
     assert len(report.missing) == _MAX_ANCHORED_CITATION_STATS
-    assert _MAX_ANCHORED_CITATION_STATS < _MAX_ANCHOR_CITATIONS
+    assert _MAX_ANCHORED_CITATION_STATS == _MAX_ANCHOR_CITATIONS
 
 
 def test_filtered_noise_does_not_exhaust_the_stat_budget(tmp_path: Path) -> None:

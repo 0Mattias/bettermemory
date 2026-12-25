@@ -504,3 +504,18 @@ def test_a_path_behind_a_closed_folder_is_not_called_missing(
         closed.chmod(0o700)
     (closed / "backup.sh").unlink()
     assert shop.verdict(id) == RECOMMENDED
+
+
+# ---------------------------------------------------------------------------
+# A memory that lists many files (verify-9)
+# ---------------------------------------------------------------------------
+
+
+def test_the_tenth_file_of_a_list_is_looked_at_too(shop: Shop) -> None:
+    names = [f"src/step_{n:02}.py" for n in range(12)]
+    shop.commit(dict.fromkeys(names, "x = 1\n"))
+    text = f"The steps are {', '.join(names)}, in this order."
+    id, checked = shop.write(text), shop.write(f"Again: {text}")
+    assert shop.check(checked)["verified_paths"] == names
+    (shop.root / names[9]).unlink()
+    assert FRESH not in (shop.verdict(id), shop.verdict(checked))

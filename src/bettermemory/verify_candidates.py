@@ -270,17 +270,13 @@ _RELATIVE_CITATION_RE = re.compile(
 _MAX_ANCHOR_CITATIONS = 24
 
 # Stat budget for the ANCHORED CITATION pass
-# (`verify_anchoring._check_anchored_citations`), reconciling the two caps
-# above rather than picking one. They are different currencies:
-# `_MAX_ANCHOR_CITATIONS` (24) bounds pathspec STRINGS handed to one
-# `git log` invocation, while every citation that pass checks costs a
-# `stat()` on the hottest retrieval path — the same currency
-# `_MAX_PATHS_PER_BODY` (8) already prices. So the citation pass borrows
-# the stat cap, not the anchor cap, and gets its own budget rather than
-# sharing the body extractor's: a body that already spent all eight slots
-# on absolute citations still gets its relative claims checked, and the
-# worst case per call stays a fixed, small number of syscalls.
-_MAX_ANCHORED_CITATION_STATS = _MAX_PATHS_PER_BODY
+# (`verify_anchoring._check_anchored_citations`), of its own rather than
+# shared with the body extractor's: a body that already spent its slots on
+# absolute citations still gets its relative claims checked. As many as the
+# commit count reads: a stat costs microseconds, and with eight a memory that
+# lists twelve files read fresh with the tenth one deleted, and a check
+# attested the first eight alone.
+_MAX_ANCHORED_CITATION_STATS = _MAX_ANCHOR_CITATIONS
 
 # Extensions a relative citation must carry to be existence-checked.
 #
