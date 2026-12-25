@@ -13,6 +13,12 @@ from bettermemory.brief_text import Item, lay_out, opening
 LABELS = (bt.RULES_LABEL, bt.EVERYWHERE_LABEL, bt.VALUES_LABEL, bt.RECENT_LABEL)
 
 
+_NOT_FIT = (
+    "did not fit. Before you change something, memory_search for it: that finds "
+    "the ones about it."
+)
+
+
 def _items(prefix: str, texts: list[str]) -> list[Item]:
     return [Item(id=f"{prefix}{i}", text=text) for i, text in enumerate(texts)]
 
@@ -169,13 +175,13 @@ def test_a_rule_without_a_stop_is_left_out_and_counted_when_full() -> None:
     text = layout.text()
     assert "xxx" not in text
     assert layout.ids() == [f"r{i}" for i in range(1, 9)]
-    assert text.splitlines()[-1] == ("1 more rule did not fit; memory_search finds it.")
+    assert text.splitlines()[-1] == f"1 more rule {_NOT_FIT}"
 
 
 def test_a_rule_too_long_for_the_brief_is_still_counted() -> None:
     layout = lay_out(_items("r", ["x" * 7_000]), [], [], _items("n", ["A note."]))
     assert layout.text().splitlines()[1:] == [
-        "1 rule did not fit; memory_search finds it.",
+        f"1 rule {_NOT_FIT}",
         "Recent:",
         "- A note.",
     ]
@@ -195,7 +201,7 @@ def test_many_rules_leave_room_for_the_other_lists() -> None:
     assert shown["r"] >= 10 and shown["g"] >= 5
     assert "- release: Step 0" in text
     left = 120 - shown["r"] - shown["g"]
-    assert f"{left} more rules did not fit; memory_search finds them." in text
+    assert f"{left} more rules {_NOT_FIT}" in text
     # The count ends the rules, before the values.
     lines = text.splitlines()
     assert lines[lines.index(bt.VALUES_LABEL) - 1].startswith(f"{left} more rules")
@@ -208,6 +214,36 @@ def test_the_recent_memories_never_cost_a_rule_its_room() -> None:
     layout = lay_out(_items("r", [rule]), [], _items("v", ["Now."]), _items("n", notes))
     assert rule in layout.text() and "- Now." in layout.text()
     assert 0 < sum(i.startswith("n") for i in layout.ids()) <= 8
+
+
+def test_the_values_that_find_no_room_are_named() -> None:
+    values = [
+        Item(f"v{i}", f"Step {i} is done. " * 40, name=f"part-{i}") for i in range(15)
+    ]
+    layout = lay_out([], [], values, _items("n", ["A note."]))
+    text = layout.text()
+    out = [f"part-{i}" for i in range(15) if f"v{i}" not in layout.ids()]
+    assert out and list(layout.values_out) == out
+    line = f"{len(out)} current values did not fit; memory_search finds each by name: "
+    assert line + ", ".join(out) in text.splitlines()
+    assert len(text) <= bt.CEILING
+
+
+def test_a_value_without_a_stop_is_named_beside_many_rules() -> None:
+    steps = "release checklist:\n" + "\n".join(f"step {i} sign it" for i in range(90))
+    rule = "Do this one thing. " + "It has a long reason behind it. " * 14
+    rules = [Item(f"r{i}", rule, short="Do this one thing.") for i in range(14)]
+    layout = lay_out(rules, [], [Item("v", steps, name="release")], [])
+    assert layout.left_out == 0 and layout.values_out == ("release",)
+    line = "1 current value did not fit; memory_search finds each by name: release"
+    assert layout.text().splitlines()[-1] == line
+
+
+def test_the_names_of_the_values_left_out_stop_at_their_room() -> None:
+    values = [Item(f"v{i}", "x" * 5_800, name=f"slot-{i:03}") for i in range(200)]
+    line = lay_out([], [], values, []).text().splitlines()[-1]
+    assert line.startswith("200 current values") and line.endswith(", ...")
+    assert 200 < len(line) <= bt._NAMES_ROOM
 
 
 def test_no_stored_text_forges_a_line() -> None:
@@ -266,5 +302,7 @@ def test_the_ceiling_and_whole_sentences_hold(
                 for block, ends in map(bt._block, filter(None, (item.text, item.short)))
                 for end in ends
             )
+    asked = sum(1 for item in values if item.text.split())
+    assert len(layout.sections[2][1]) + len(layout.values_out) == asked
     kept = set(layout.ids()[::2])
     assert len(layout.text(kept)) <= len(text)

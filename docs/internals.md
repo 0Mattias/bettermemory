@@ -96,8 +96,9 @@ memory verify --claim`.
   or 600 characters each, cut after a whole sentence, its first at the
   least. What is cut is marked. When they do not fit even so, room is kept
   for the rules from outside the project and for the values, a rule whose
-  first sentence is over 600 characters comes after the others, and a line
-  counts the rules left out. The recent memories take what is left. No sentence is cut. A session whose SessionStart hook got no
+  first sentence is over 600 characters comes after the others, a line
+  counts the rules left out, and one names the values left out. The recent
+  memories take what is left. No sentence is cut. A session whose SessionStart hook got no
   answer in its time (a slow or busy daemon) has no `session_brief` or
   `segment_opened` row, so its first prompt is answered with that brief
   (`recall_opening.py`). A hook's time runs from its arrival at the daemon,

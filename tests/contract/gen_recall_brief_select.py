@@ -549,6 +549,7 @@ def _lay_out(*lists: list[Item], shown: list[str] | None = None) -> dict[str, An
             for label, items in layout.sections
         ],
         "left_out": layout.left_out,
+        "values_out": list(layout.values_out),
         "shown": shown,
         **text_field("o", layout.text(None if shown is None else set(shown))),
     }
@@ -680,6 +681,15 @@ def _lay_out_rows() -> list[dict[str, Any]]:
                 (30, sentence * 30),
             )
         ),
+        # The values that find no room are named, as far as the names' room.
+        _lay_out(
+            [], [], [_item(f"v{i}", sentence * 15, f"part-{i}") for i in range(15)], []
+        ),
+        _lay_out(
+            short, [], [_item(f"v{i}", "x" * 5_900, f"k{i}") for i in range(99)], note
+        ),
+        _lay_out([], [], [_item("v", "x" * 5_900, "n" * 300)], note),
+        _lay_out(ten, [], [_item("v", "x" * 1_300, " a\nb ")], note),
         # A short text that is the text, none, or blank; and no text at all.
         _lay_out(
             [

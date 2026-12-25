@@ -64,8 +64,10 @@ KEPT = 1_500
 #: its first two sentences may be together.
 OPENING_ONE = 600
 OPENING_TWO = 300
-#: Room for the line that counts the rules left out.
-_COUNT_ROOM = 80
+#: Room for the line that counts the rules left out, and the most the one
+#: that names the current values left out takes.
+_COUNT_ROOM = 130
+_NAMES_ROOM = 300
 
 DISPUTED_MARK = "(disputed by another memory)"
 CHANGED_MARK = "(part of this changed since; memory_search finds the newer one)"
@@ -115,10 +117,12 @@ class Item:
 @dataclass(frozen=True)
 class Layout:
     """The lists that fit, each its label and its printed items as ``(id,
-    text)``, and how many rules found no room."""
+    text)``, how many rules found no room, and the names of the current
+    values that found none."""
 
     sections: tuple[tuple[str, tuple[tuple[str, str], ...]], ...]
     left_out: int = 0
+    values_out: tuple[str, ...] = ()
 
     def ids(self) -> list[str]:
         return [item_id for _, items in self.sections for item_id, _ in items]
@@ -139,6 +143,8 @@ class Layout:
                 rules += len(kept)
             if index == _RULE_LISTS - 1 and self.left_out:
                 lines.append(_count_line(self.left_out, rules > 0))
+            if index == _RULE_LISTS and self.values_out:
+                lines.append(_values_line(self.values_out))
         return "\n".join([HEADER, *lines]) if lines else ""
 
 
@@ -148,9 +154,28 @@ _RULE_LISTS = 2
 
 def _count_line(count: int, after_others: bool) -> str:
     more = " more" if after_others else ""
-    if count == 1:
-        return f"1{more} rule did not fit; memory_search finds it."
-    return f"{count}{more} rules did not fit; memory_search finds them."
+    noun = "rule" if count == 1 else "rules"
+    return (
+        f"{count}{more} {noun} did not fit. Before you change something, "
+        "memory_search for it: that finds the ones about it."
+    )
+
+
+def _values_line(names: Sequence[str]) -> str:
+    """Names the current values that found no room: a search for a slot's
+    name finds its value. The names stop where the line is `_NAMES_ROOM`."""
+    noun = "value" if len(names) == 1 else "values"
+    lead = f"{len(names)} current {noun} did not fit; memory_search finds each by name:"
+    # The dots and the full stop, then the names with a comma between them.
+    room = _NAMES_ROOM - len(lead) - 6
+    listed: list[str] = []
+    for name in names:
+        room -= len(name) + 2
+        if room < 0:
+            break
+        listed.append(name)
+    rest = "" if len(listed) == len(names) else ", ..." if listed else " ..."
+    return f"{lead}{' ' if listed else ''}{', '.join(listed)}{rest}"
 
 
 def _goes_on(block: str, start: int) -> bool:
@@ -281,6 +306,11 @@ class _Blocks:
             yield block
 
 
+def _count(items: Iterable[Item]) -> int:
+    """How many of `items` hold any text, which `_Blocks` makes a block of."""
+    return sum(1 for item in items if item.text.strip())
+
+
 def _item_block(item: Item, short: bool) -> _Block | None:
     if short and item.short and item.text.strip():
         less, breaks = _folded(item.short)
@@ -344,14 +374,14 @@ def _fitting(
     else the last. Everything whole; the rules whole and the values at their
     share; the rules without their reasons; the same, each at no more than a
     share (`RULE_SHARES`)."""
-    asked = sum(1 for item in (*rules, *everywhere) if item.text.strip())
+    asked = _count(rules) + _count(everywhere)
     value_blocks = _Blocks(values)
     printed_values = _all_printed(value_blocks, None)
     whole = _rules_within([_Blocks(rules), _Blocks(everywhere)], None, room)
     if whole and _costs(whole) + _cost(VALUES_LABEL, printed_values) <= room:
         return [*whole, printed_values], asked, True
     printed_values = _all_printed(value_blocks, VALUE_SHARE)
-    room -= min(_cost(VALUES_LABEL, printed_values), KEPT)
+    room -= _kept_for_values(printed_values, _count(values))
     if whole and _costs(whole) <= room:
         return [*whole, printed_values], asked, True
     blocks = [_Blocks(items, short=True) for items in (rules, everywhere)]
@@ -380,6 +410,26 @@ def _costs(rule_lists: Sequence[Sequence[tuple[str, str]]]) -> int:
     return _cost(RULES_LABEL, here) + _cost(EVERYWHERE_LABEL, everywhere)
 
 
+def _kept_for_values(printed: Sequence[tuple[str, str]], asked: int) -> int:
+    """What the rules leave for the values `printed` of the `asked` ones:
+    their room up to `KEPT`, and the line that names the ones left out."""
+    cost = _cost(VALUES_LABEL, printed)
+    if cost <= KEPT and len(printed) == asked:
+        return cost
+    return min(cost, KEPT) + _NAMES_ROOM + 1
+
+
+def _that_fit(texts: Sequence[tuple[str, str]], left: int) -> list[tuple[str, str]]:
+    """The items of a list that fit `left`, each line with its break. A
+    shorter one after an item that finds no room may still fit."""
+    fits: list[tuple[str, str]] = []
+    for item_id, text in texts:
+        if len(text) + 1 <= left:
+            fits.append((item_id, text))
+            left -= len(text) + 1
+    return fits
+
+
 def lay_out(
     rules: Sequence[Item],
     everywhere: Sequence[Item],
@@ -393,33 +443,41 @@ def lay_out(
     reasons, then their length (`_fitting`). When the rules do not fit even
     so, a list leaves the ones after it what they are kept (`KEPT`), and an
     item that finds no room is left out while a shorter one after it may
-    still fit. The recent memories take what is left either way."""
+    still fit. The current values that find none are named. The recent
+    memories take what is left either way."""
     room = CEILING - len(HEADER)
     texts, asked, fit = _fitting(rules, everywhere, values, room)
     if not fit:
         room -= _COUNT_ROOM
     texts.append(_all_printed(_Blocks(recent), VALUE_SHARE))
+    named = [
+        (item.id, " ".join(item.name.split())) for item in values if item.text.strip()
+    ]
+    # What the lists before each one leave for it.
     lists = (
         (RULES_LABEL, 0),
-        (EVERYWHERE_LABEL, KEPT),
-        (VALUES_LABEL, KEPT),
+        (EVERYWHERE_LABEL, min(_cost(EVERYWHERE_LABEL, texts[1]), KEPT)),
+        (VALUES_LABEL, _kept_for_values(texts[2], len(named))),
         (RECENT_LABEL, 0),
     )
     sections: list[tuple[str, tuple[tuple[str, str], ...]]] = []
+    values_out: tuple[str, ...] = ()
     for at, (label, _) in enumerate(lists):
-        later = sum(
-            min(_cost(lists[after][0], texts[after]), lists[after][1])
-            for after in range(at + 1, len(lists))
-        )
+        later = sum(kept for _, kept in lists[at + 1 :])
         left = room - later - len(label) - 1
-        fits: list[tuple[str, str]] = []
-        for item_id, text in texts[at]:
-            if len(text) + 1 <= left:
-                fits.append((item_id, text))
-                left -= len(text) + 1
-        room -= _cost(label, fits)
+        fits, names = _that_fit(texts[at], left), 0
+        while at == _RULE_LISTS and len(fits) < len(named):
+            # The line that names the ones left out may cost another its room.
+            found = {item_id for item_id, _ in fits}
+            values_out = tuple(name for i, name in named if i not in found)
+            if (takes := len(_values_line(values_out)) + 1) <= names:
+                break
+            names = takes
+            fits = _that_fit(texts[at], left - names)
+        room -= _cost(label, fits) + names
         sections.append((label, tuple(fits)))
     return Layout(
         sections=tuple(sections),
         left_out=asked - sum(len(items) for _, items in sections[:_RULE_LISTS]),
+        values_out=values_out,
     )

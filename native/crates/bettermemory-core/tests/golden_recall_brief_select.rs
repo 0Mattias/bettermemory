@@ -407,6 +407,12 @@ fn lay_out_row(row: &Value) {
         .collect();
     assert_eq!(sections, row["sections"], "{row}");
     assert_eq!(json!(layout.left_out), row["left_out"], "{row}");
+    let names: Vec<String> = layout
+        .values_out
+        .iter()
+        .map(|name| to_string(name).expect("a name"))
+        .collect();
+    assert_eq!(json!(names), row["values_out"], "{row}");
     let shown: Option<HashSet<PyStr>> = row["shown"].as_array().map(|ids| {
         ids.iter()
             .map(|id| cps(id.as_str().expect("an id")))

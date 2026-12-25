@@ -1620,6 +1620,8 @@ Fixed:
   lose a few, and the first prompt then brings the rules.
 - `memory_search` with `since_prior_session` no longer reads the whole log: on a
   store of 15,000 memories it took 6 to 8 seconds.
+- The session brief names the current values it has no room for, and says how to
+  find the rules it has none for.
 - On a full disk, searches, shows and the brief also answer in a folder the
   store has not recorded.
 - What a session saves after it deleted its scratch folder is still shown
