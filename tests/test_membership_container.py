@@ -753,10 +753,8 @@ def test_i42_an_rc3_client_posting_a_container_path_gives_l8(
     )
     rows = daemon.rows(since)
     assert "membership" not in reply
-    # One for the opening this session's start hook never asked for, which
-    # its first prompt makes up for (`recall_opening`), and one for the prompt.
-    row, again = _of(rows, "resolution_indeterminate")
-    assert row["cwd"] == _MOUNT and again == row
+    (row,) = _of(rows, "resolution_indeterminate")
+    assert row["cwd"] == _MOUNT
     assert reply["stdout"] == line_unreadable(_MOUNT, row["detail"])
     assert reply["ids"] == []
     assert _of(rows, "checkout_registered") == []

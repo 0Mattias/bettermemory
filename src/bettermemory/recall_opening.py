@@ -25,8 +25,11 @@ from typing import Any
 from . import recall as _recall
 from .config import Config
 from .events import hook_body
+from .location import Exchange
+from .membership_records import UNRESOLVED_STATES
 from .models import utcnow
 from .recall import HookResult
+from .recall_admission import _resolve_caller
 from .recall_state import DEFAULT_HARNESS, RecallState
 from .store import Store
 
@@ -46,15 +49,30 @@ def missed_opening(
     store: Store,
     state: RecallState,
     posted: Mapping[str, Any] | None,
-) -> HookResult | None:
-    """The session brief for a session no SessionStart was answered for, or
-    None when one was, or when making it failed."""
+) -> tuple[HookResult, bool] | None:
+    """The session brief for a session no SessionStart was answered for,
+    with whether it is the prompt's whole answer; None when one was
+    answered, or when making the brief failed. It is the whole answer while
+    the daemon asks the client about its location, and where nothing could
+    be read there: the recall would show nothing either, and would log the
+    same folder a second time."""
     key = (harness or DEFAULT_HARNESS, session_id)
     try:
         if state.was_opened(store, key, now=utcnow()):
             return None
+        found = _resolve_caller(
+            store=store,
+            cfg=config,
+            cwd=cwd,
+            origin=None,
+            posted=posted,
+            session_id=session_id,
+        )
+        if isinstance(found, Exchange):
+            ask = {"ask": found.to_reply()}
+            return HookResult(stdout="", surface="prompt_recall", membership=ask), True
         with state.one_start():
-            return _recall.session_brief(
+            opening = _recall.session_brief(
                 session_id=session_id,
                 source="startup",
                 harness=harness,
@@ -64,7 +82,10 @@ def missed_opening(
                 store=store,
                 state=state,
                 posted=posted,
+                resolution=found,
             )
+        unread = found is not None and found.outcome in UNRESOLVED_STATES
+        return opening, unread
     except Exception as exc:  # noqa: BLE001 - the prompt's own answer still counts
         log.warning(
             "the opening this session missed was not shown: %s: %s",
@@ -92,7 +113,7 @@ def prompt_hook(
     What the brief shows, the recall does not point at again. Where the
     daemon has to ask the client about its location, that question alone is
     the answer; the client posts the prompt again with what it read."""
-    opening = missed_opening(
+    missed = missed_opening(
         session_id=session_id,
         harness=harness,
         transcript_path=transcript_path,
@@ -102,8 +123,9 @@ def prompt_hook(
         state=state,
         posted=posted,
     )
-    if opening is not None and "ask" in (opening.membership or {}):
-        return replace(opening, surface="prompt_recall")
+    opening = missed[0] if missed is not None else None
+    if missed is not None and missed[1]:
+        return replace(missed[0], surface="prompt_recall")
     result = _recall.prompt_recall(
         prompt=prompt,
         session_id=session_id,

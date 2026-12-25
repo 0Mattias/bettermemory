@@ -97,7 +97,6 @@ from typing import Any
 
 from . import identity
 from . import origin as _origin
-from . import standing as _standing
 from .audit import MissReport
 from .brief_select import (
     BRIEF_WORK as BRIEF_WORK,
@@ -1731,24 +1730,9 @@ def prompt_recall(
     model = turn.admission.model
     if model is None or turn.resolution is None:
         return empty
-    # This surface shows no rule of every project, which a session opens
-    # with, so a memory that one replaced is held here and not left to it.
-    replaced: list[dict[str, str]] = []
-    if turn.surface == PROMPT_RECALL:
-        gone = _standing.replaced_for_all(
-            turn.store, [hit.id for hit in report.top_hits]
-        )
-        replaced = [
-            {"id": hit.id, "reason": "superseded"}
-            for hit in report.top_hits
-            if hit.id in gone
-        ]
-        left = tuple(hit for hit in report.top_hits if hit.id not in gone)
-        report = replace(report, top_hits=left)
     chosen, suppressed, rc3_candidates = _choose_hits(
         turn, report, view, model, turn.resolution, own_since=own_since, recent=recent
     )
-    suppressed = [*replaced, *suppressed]
     if not chosen:
         return recorded_hold("every_hit_held", suppressed)
     # A chosen id the segment has shown is one another session changed since.

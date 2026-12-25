@@ -78,6 +78,15 @@ def test_the_first_prompt_gives_the_opening_the_session_missed(world: _World) ->
     assert _prompt(world, state=RecallState()).stdout == ""
 
 
+def test_a_folder_nothing_can_be_read_in_is_told_and_logged_once(world: _World) -> None:
+    gone = world.repo.parent / "gone"
+    first = _prompt(world, cwd=gone)
+    assert first.surface == "prompt_recall" and first.ids == ()
+    assert first.stdout.count("nothing from any project is shown here") == 1
+    rows = world.store.membership_log(["resolution_indeterminate"])
+    assert len(list(rows)) == 1
+
+
 def test_a_session_that_had_its_opening_gets_no_second_one(world: _World) -> None:
     assert RULE in _start(world).stdout
     assert _prompt(world).stdout == ""
