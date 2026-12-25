@@ -85,11 +85,13 @@ Your agent decides what's worth keeping and brings it back when it
 matters. A few things you can say if you like:
 
 - *"Remember that deploys go out on Tuesdays."*
+- *"In all my projects, answer in British English."*
 - *"What do you remember about this project?"*
 - *"Forget what you saved about the old login flow."*
 
 What you say in one project stays with that project, in every copy of it on
-your computer.
+your computer, unless you say it's for all of them. A project is a git
+repository; what you say outside one, every project finds.
 
 Want to see it catch an out-of-date note? Run `uvx bettermemory try`. It
 uses a throwaway store and needs no setup.

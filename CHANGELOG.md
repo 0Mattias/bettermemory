@@ -1648,6 +1648,12 @@ Added:
 - `bettermemory doctor` names a `-wal` file that keeps growing.
 - After an upgrade, forgetting a memory says which of version 8's files still
   hold it.
+- The first save in a folder that is no git repository says that every project
+  finds what is saved there, and how to keep it to the folder.
+- A save with the scope `global` says that the scope shares nothing, and
+  names what does.
+- Outside a project, the first value under a `key:` scope names the one another
+  folder holds.
 
 ### 9.0.0rc19
 
