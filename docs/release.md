@@ -117,6 +117,8 @@ The tag push triggers the `Release` workflow. Watch it from the Actions tab. On 
 - `bettermemory==<X.Y.Z>` is on PyPI.
 - A GitHub release with auto-generated notes appears on the Releases page, with the sdist and wheel attached as assets.
 
+What the build runs is pinned (8.0.4): `tools/build-requirements.txt` holds the build backend, hatchling, and every package it needs to one version and its hashes, and `release.yml` builds with `uv build --build-constraint tools/build-requirements.txt --require-hashes`. A package the file does not list stops the build. The `build` job takes one named release of uv and no cache, and builds and uploads the files before it installs the dev packages and runs the gates. To bump the backend, use the command in the file's header, then rebuild a tagged release and compare the files.
+
 ## Dry run via TestPyPI
 
 Before a real release (especially the first one, or any release with packaging changes), push to TestPyPI first via the manual trigger:
