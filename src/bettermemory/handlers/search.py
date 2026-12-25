@@ -691,11 +691,12 @@ def _prior_session_boundary(
         prior_boundary = find_prior_session_boundary(
             (
                 event
-                for event in deps.store.iter_events()
+                for event in deps.store.iter_events_by_stamp_backward()
                 if (at := parse_event_ts(event.get("ts"))) is None or at <= now
             ),
             deps.recorder.session_for_request(),
             current_harness_session_id=identity.current_harness_session(),
+            latest_first=True,
         )
     return prior_boundary
 

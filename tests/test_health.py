@@ -797,6 +797,34 @@ def test_find_prior_session_boundary_skips_malformed_events() -> None:
     assert find_prior_session_boundary(events, "sess_current") == _utc(2026, 4, 5)
 
 
+def test_the_prior_session_is_found_without_reading_the_log(tmp_path: Path) -> None:
+    start = datetime(2026, 11, 1, tzinfo=timezone.utc)
+    events = [
+        {
+            "kind": "show",
+            "session": session,
+            "ts": (start + timedelta(seconds=at)).isoformat(),
+        }
+        for at, session in enumerate(["old"] * 500 + ["prior"] + ["me"] * 5)
+    ]
+    read: list[Any] = []
+
+    def latest_first() -> Any:
+        for event in reversed(events):
+            read.append(event)
+            yield event
+
+    found = find_prior_session_boundary(latest_first(), "me", latest_first=True)
+    assert found == find_prior_session_boundary(events, "me")
+    assert found == start + timedelta(seconds=500)
+    assert len(read) == 7
+    with Store(tmp_path / "store") as store:
+        for session in ("a", "b", "me"):
+            store.record_event("show", session=session, id="m")
+        stamps = [e["ts"] for e in store.iter_events_by_stamp_backward()]
+        assert stamps == sorted(stamps, reverse=True) and len(stamps) == 3
+
+
 # ---------------------------------------------------------------------------
 # Heavily used — top-k by applied count
 # ---------------------------------------------------------------------------
