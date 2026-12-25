@@ -211,11 +211,38 @@ def test_a_repository_connected_after_its_first_session_asks_once(
     assert (res.candidates, brief) == ((), ["late"])
     commit(late)
     assert lab.view(late)[0].proposal == res.proposal  # never joined unasked
+    # The next clone is not asked which of the two it is.
+    other, brief = lab.view(clone(shop, tmp_path / "other", url=URL))
+    assert (other.outcome, brief) == (SILENT, ["shop"])
 
     lab.answer(late, "join")
     assert lab.view(late)[1] == lab.view(shop)[1] == ["late", "shop"]
     commit(late)
     assert lab.view(late)[0].outcome == SILENT
+
+
+def test_a_clone_that_only_a_late_repository_knows_ends_in_the_project(
+    tmp_path: Path, lab: Lab
+) -> None:
+    """A shallow clone of a commit the asked repository alone has shown: it is
+    asked about the project, not put in with the asked one, and the answer
+    given there settles it."""
+    shop = _shop(tmp_path, lab)
+    lab.view(shop)
+    late = _connected_late(tmp_path, lab, shop)
+    commit(late)
+    _asked(lab.view(late)[0])
+    quick = clone(late, tmp_path / "quick", "--depth", "1", url=URL)
+    lab.write("quick", quick)
+    res, brief = lab.view(quick)
+    assert '"shop" (P001)' in _asked(res) and brief == ["quick"]
+
+    lab.answer(late, "join")
+    lab.view(late)
+    lab.view(quick)
+    res, brief = lab.view(quick)
+    assert (res.outcome, res.lines, brief) == (SILENT, (), ["late", "quick", "shop"])
+    assert _open(lab) == []
 
 
 def test_a_repository_kept_apart_is_not_asked_again(tmp_path: Path, lab: Lab) -> None:

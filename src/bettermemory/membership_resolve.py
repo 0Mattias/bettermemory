@@ -76,6 +76,7 @@ from .membership_records import (
     INDETERMINATE,
     LIVE,
     NEW,
+    OPEN,
     OUTSIDE,
     PRIMARY,
     REMOTE_DIVERGED,
@@ -262,6 +263,7 @@ def _tally(
                 )
             )
     _without_placeholders(self, loc, cands)
+    _without_late(self, cands)
     # The project file's claim against the history.
     if bound_file is not None and bound_file in cands:
         if not (_HISTORY & cands[bound_file]):
@@ -304,6 +306,30 @@ def _without_placeholders(
     for pid in asked:
         same = T in cands[pid] or self._strength(loc, pid, cands[pid]) >= 2
         if B not in cands[pid] and (strong or not same):
+            del cands[pid]
+
+
+def _without_late(self: Membership, cands: MutableMapping[str, set[str]]) -> None:
+    """A project still asked whether it is another one (`_asked_late`) is no
+    candidate beside others either, or each clone of the repository would be
+    asked which of the two it is. Kept is one whose own checkout stood at this
+    path (B) or is copied here (T): what was written there is here. Unlike a
+    placeholder's, two witnesses of its own keep it in no place: every address
+    it names is the other project's too, so a clone it alone knows the commit
+    of is asked about that one, and the answer given at either settles it."""
+    if len(cands) < 2:
+        return
+    late = {
+        self._canon(self.checkout(str(row["checkout"])).project)
+        for row in self._store.membership_rows(
+            "proposals", where={"state": OPEN, "kind": FIRST_SIGHT}
+        )
+        if row["reason"] == CONNECTED_LATER
+    }
+    if late.issuperset(cands):
+        return
+    for pid in late.intersection(cands):
+        if not {B, T} & cands[pid]:
             del cands[pid]
 
 

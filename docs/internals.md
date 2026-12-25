@@ -1065,7 +1065,8 @@ A repository opened before it was connected (`git init`, a session, then
 the remote and a pull) is a new project at first sight. From the sighting on
 that holds another project's commits and names its remote it is asked about
 once (`_asked_late`, reason `connected_later`), and an answer alone joins
-it, since it has records of its own by then.
+it, since it has records of its own by then. Until then it is no candidate
+beside others, like a placeholder (`_without_late`).
 
 The question about a root project file (L3) is withdrawn, its answer
 `withdrawn`, by the sighting that finds no file there, one of the checkout's

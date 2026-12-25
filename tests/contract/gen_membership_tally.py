@@ -18,7 +18,7 @@ from bettermemory.membership_records import Specific
 
 from ._common import jsonl
 from .gen_membership_core import StubError, _raised, _spelled
-from .gen_membership_rows import enc
+from .gen_membership_rows import _PROPOSAL, enc
 from .gen_membership_shared_heal import _T, _LogStub
 from .gen_membership_views import _History, _k, _loc, _p, _v, _w
 
@@ -354,7 +354,23 @@ def _placeholder_cases() -> list[tuple[dict[str, Any], dict[str, Any]]]:
             expect_rekey=[["Asked", "K"]],
         ),
         case("boundary", False, {}, exclude=["Real"]),
+        # Settled, and asked whether it is another project: no candidate beside
+        # one; a copy of it is.
+        case(None, True, copied | {"proposals": [_open("connected_later")]}),
+        case(None, True, copied | {"proposals": [_open("connected_later")]}, **copy),
+        case(None, True, copied | {"proposals": [_open("one_witness")]}),
     ]
+
+
+def _open(reason: str) -> dict[str, Any]:
+    return dict(
+        _PROPOSAL,
+        id="Q1",
+        checkout="K",
+        kind="first_sight",
+        reason=reason,
+        state="open",
+    )
 
 
 def _seeded() -> list[Any]:
