@@ -180,6 +180,14 @@ def test_the_second_app_begun_from_one_starter_kit_asks(
     assert lab.view(again)[1] == ["blog"]
 
 
+def _asks_late(at: Path) -> None:
+    """Skip where the disk keeps no birth time: a git directory's number may
+    be a deleted one's there, so the question is not asked."""
+    key = location.object_key(str(at / ".git"))
+    if key is None or key[2] is None:
+        pytest.skip("no birth time here: BETTERMEMORY_TEST_NO_BIRTH, or the disk")
+
+
 def _connected_late(tmp_path: Path, lab: Lab, shop: Path) -> Path:
     """`git init`, a session with a note, and only then the remote and a pull."""
     late = tmp_path / "late"
@@ -196,6 +204,7 @@ def test_a_repository_connected_after_its_first_session_asks_once(
     tmp_path: Path, lab: Lab, looked: str
 ) -> None:
     shop = _shop(tmp_path, lab)
+    _asks_late(shop)
     lab.view(shop)
     late = tmp_path / "late"
     if looked == "between":
@@ -229,6 +238,7 @@ def test_a_clone_that_only_a_late_repository_knows_ends_in_the_project(
     asked about the project, not put in with the asked one, and the answer
     given there settles it."""
     shop = _shop(tmp_path, lab)
+    _asks_late(shop)
     lab.view(shop)
     late = _connected_late(tmp_path, lab, shop)
     commit(late)
@@ -248,6 +258,7 @@ def test_a_clone_that_only_a_late_repository_knows_ends_in_the_project(
 
 def test_a_repository_kept_apart_is_not_asked_again(tmp_path: Path, lab: Lab) -> None:
     shop = _shop(tmp_path, lab)
+    _asks_late(shop)
     lab.view(shop)
     late = _connected_late(tmp_path, lab, shop)
     _asked(lab.view(late)[0])

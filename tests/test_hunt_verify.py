@@ -287,9 +287,8 @@ def test_a_link_moved_long_ago_is_found_without_reading_every_commit(
             "commit refs/heads/main\ncommitter T <t@example.com> 1900000000 +0000\n"
             f"data 1\nx\n{first}M 100644 inline n.txt\ndata <<E\n{n}\nE\n\n"
             for n, first in enumerate(lines)
-        ),
+        ).encode(),  # as text, Windows ends its lines in \r\n
         cwd=shop.root,
-        text=True,
         check=True,
     )
     shop.git("reset", "-q", "--hard")

@@ -255,7 +255,7 @@ def test_init_writes_no_path_in_a_package_managers_cache(
     cached = _script(tmp_path / "cache" / "uv" / "archive-v0" / "Qx3kZ1" / "bin")
     kept = _script(tmp_path / "local" / "bin")
     monkeypatch.setenv("PATH", os.pathsep.join(map(str, (cached.parent, kept.parent))))
-    assert init.find_binary() == str(kept)
+    assert Path(init.find_binary() or "") == kept  # PATHEXT's own letter case
     monkeypatch.setenv("PATH", str(cached.parent))
     target = tmp_path / "mcp.json"
     with pytest.raises(ValueError, match="uv tool install bettermemory"):
@@ -387,6 +387,12 @@ def test_a_home_folder_nobody_has_is_no_bug_in_doctor(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv(config.ENV_DIR_OVERRIDE, "~nosuchuser9/mem")
+    if sys.platform == "win32":
+        # There Python makes up a folder beside the user's own for any name.
+        def unknown(path: Path) -> Path:
+            raise RuntimeError(f"no home for {path}")
+
+        monkeypatch.setattr(Path, "expanduser", unknown)
     check = doctor.check_store_location(
         _Context(cwd=None, config=config.Config(), directory=None)
     )
@@ -402,7 +408,7 @@ def test_the_plugin_beside_an_entry_of_its_own_is_named(
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude))
     monkeypatch.chdir(tmp_path)
     binary = _script(tmp_path / "bin")
-    _script(tmp_path / "bin2").rename(tmp_path / "bin" / "uvx")
+    _script(tmp_path / "bin2").rename(tmp_path / "bin" / f"uvx{binary.suffix}")
     monkeypatch.setenv("PATH", str(binary.parent))
 
     def add_the_entry() -> str:
