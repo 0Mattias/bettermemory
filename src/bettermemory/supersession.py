@@ -70,11 +70,13 @@ IN DOUBT BOTH STAY. A wrong link hides a true memory, and a missed one
 leaves two standing. So a pair that passes with a
 cue is a link only where nothing leaves room for two things
 (`_surely_one`): both bodies say the same but for the value, or the new
-one names the value it gives up and says nothing more of what it is
-about. "The gateway moved to port 9443 on staging" is reported against "the
-gateway listens on port 8443", and so is a change told with other words
-on either side: a conflict with its cue, which the write path turns into a
-mark on a memory that stays in force (`write_settle.clear_report`). The strongest pair in doubt does not stand in for a sure
+one, which names the value it gives up, says who made the change as well.
+"The gateway moved to port 9443 on staging" is reported against "the
+gateway listens on port 8443", and "the gateway moved from port 8443 to
+9443" against "the staging gateway listens on port 8443": a conflict with
+its cue, which the write path turns into a mark on a memory that stays in
+force (`write_settle.clear_report`). So is a change told with other words
+on either side. The strongest pair in doubt does not stand in for a sure
 one behind it.
 
 A new body that carries a change cue (`CHANGE_CUES`: moved, switched,
@@ -100,10 +102,10 @@ must be at most `MAX_CLAIM_TOKENS` content tokens and
 `MAX_CLAIM_SENTENCES` sentences; a session record or a ruling is never
 a candidate on either side, however many change cues it carries.
 
-MEASURED. On 841 pairs of true facts, most of them easy to take for one
-another, the rule replaces none; before `_surely_one` it replaced 27. 303
+MEASURED. On 874 pairs of true facts, most of them easy to take for one
+another, the rule replaces none; before `_surely_one` it replaced 62. 303
 of them it read only once it was written. Of 591 changed facts it replaces
-185 and reports 146 more, in doubt or without a cue. On the sealed corpus's
+154 and reports 177 more, in doubt or without a cue. On the sealed corpus's
 ingestion order it reports 27 of the 40 update statements against the
 statement each replaces and links none, since each says more than its
 value; it sets nothing on any distractor, hard negative, reversion that
@@ -130,7 +132,7 @@ import math
 import re
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from collections.abc import Set as AbstractSet
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
 from . import _caches
@@ -1161,38 +1163,37 @@ def _span_of(claim: _Claim, surface: str, at: int | None) -> range:
     return range(start, start + len(surface.split()))
 
 
-def _surely_one(
-    new: _Claim, old: _Claim, pair: _Pair, cues: Sequence[str]
-) -> frozenset[str] | None:
-    """None where the two bodies leave room for two things, so that the new
-    one cannot take the old one out of force: a wrong link hides a true
-    memory, and a missed one leaves two standing. They are of one thing where
-    both say the same but for the value. Where the new one names the value it
-    gives up, it may also say who made the change, or the old one may say
-    more: then the words that it says more with are the answer. Everything
-    else can be two things: "... for checkout" and "... for onboarding", "the
-    gateway" and "the gateway on staging"."""
+def _surely_one(new: _Claim, old: _Claim, pair: _Pair, cues: Sequence[str]) -> bool:
+    """Whether the two bodies are of one thing, so that the new one can take
+    the old one out of force: a wrong link hides a true memory, and a missed
+    one leaves two standing. They are where both say the same but for the
+    value; a new one that names the value it gives up may also say who made
+    the change. Everything else leaves room for two things: "... for
+    checkout" and "... for onboarding", "the gateway" and "the staging
+    gateway", whichever of the two says more."""
     named = pair.evidence == "stated"
     if not old.reading.words:
-        return None  # Too long to be read: it can say more.
+        return False  # Too long to be read: it can say more.
     if _change.asks(new.body) or _change.turned(new.reading, old.reading):
-        return None
+        return False
     if not named and set(cues) <= _ONCE_MORE:
-        return None  # "The build broke again" is one more time, and no change.
+        return False  # "The build broke again" is one more time, and no change.
     at_new, at_old = pair.at or (None, None)
     value = _span_of(new, pair.new, at_new)
     ours = _change.own_words(new.reading, value, old.reading, old.raw, _SAYS_CHANGE)
     if ours.hedged or ours.said_of or (ours.words and not named):
-        return None
+        return False
     if _change.gives_up_another(new.reading, pair.given_up_at, old.raw):
-        return None
+        return False
     if not named and _change.names_what_changed(new.reading, value):
-        return None
+        return False
     if not pair.dated and _joined_apart(new, old, pair, value.start):
-        return None
+        return False
     if set(cues) == {"now"} and not named and not pair.new.isdigit():
         if value and _change.takes_another(new.reading, value.start):
-            return None
+            return False
+    if not pair.dated and _change.reaches_further(new.reading, value):
+        return False
     theirs = _change.own_words(
         old.reading,
         _span_of(old, pair.old, at_old),
@@ -1200,9 +1201,7 @@ def _surely_one(
         new.raw,
         _SAYS_CHANGE,
     )
-    if theirs.words and (ours.words or not named):
-        return None
-    return theirs.words
+    return not (theirs.words or theirs.hedged)
 
 
 def _joined_apart(new: _Claim, old: _Claim, pair: _Pair, at: int) -> bool:
@@ -1248,8 +1247,11 @@ def _one_family(a: str, b: str) -> bool:
 
 def _numbered(new: _Claim, old: _Claim, pair: _Pair) -> bool:
     """Whether the pair's numbers name what each body is about and are not
-    what it says of it: "Run 17 found two leaks" and "Run 18 found one"."""
-    if not all(_numeric_shape(value) for value in (pair.new, pair.old)):
+    what it says of it: "Run 17 found two leaks" and "Run 18 found one", and
+    not "Gateway port: 9443 (was 8443)"."""
+    if pair.marker in ("was", "were") or not all(
+        _numeric_shape(value) for value in (pair.new, pair.old)
+    ):
         return False
     return all(
         (at := _where(claim, surface)) is not None
@@ -1273,7 +1275,7 @@ def _rule(body: str, ordered: Iterable[tuple[float, _Old]]) -> SupersessionRepor
     new = _claim(body, raw_content_tokens(body), anchored=bool(cues))
     new_surface = _surface_forms(body)
 
-    supersedes: list[tuple[SupersessionMatch, frozenset[str]]] = []
+    supersedes: list[SupersessionMatch] = []
     conflicts: list[SupersessionMatch] = []
     doubtful: list[SupersessionMatch] = []
     doubts = 0
@@ -1323,8 +1325,7 @@ def _rule(body: str, ordered: Iterable[tuple[float, _Old]]) -> SupersessionRepor
             # One replaced claim (`_one_claim_replaced`): the strongest
             # match, then each later one carrying its old value. One that may
             # be about another thing (`_surely_one`) is none of them.
-            which = _surely_one(new, old, pair, cues)
-            if which is None:
+            if not _surely_one(new, old, pair, cues):
                 doubtful.append(_match("conflict", pair))
                 doubts += 1
                 if doubts >= MAX_DOUBTS:
@@ -1337,7 +1338,7 @@ def _rule(body: str, ordered: Iterable[tuple[float, _Old]]) -> SupersessionRepor
                     t for t in _word_tokens(found.old_value) if t in record.raw
                 }
             if found.old_value.lower() == replaced:
-                supersedes.append((found, which))
+                supersedes.append(found)
                 if len(supersedes) >= MAX_LINKS_PER_WRITE:
                     break
             continue
@@ -1348,31 +1349,19 @@ def _rule(body: str, ordered: Iterable[tuple[float, _Old]]) -> SupersessionRepor
             if len(conflicts) >= MAX_LINKS_PER_WRITE:
                 break
 
-    # Of the claims that carry the value given up, the ones about just the
-    # thing the body speaks of: "the gateway" before "the staging gateway".
-    # Where each says more, nothing says which one is meant.
-    linked = [match for match, more in supersedes if not more]
-    if not linked and len({more for _match, more in supersedes}) == 1:
-        linked = [match for match, _more in supersedes]
-    if not linked:
+    if not supersedes:
         # The claim it replaces, if any, is among these: all stay in force
         # and the pairs are filed.
         replaced = doubtful[0].old_value.lower() if doubtful else None
     # What stays in force and has the value given up, or is more like the body
     # than the claim replaced, is filed beside a link too: a rule among them
     # has to be heard.
-    ids = {match.memory_id for match in linked}
+    least = supersedes[0].similarity if supersedes else math.inf
     unsure = [
-        replace(match, outcome="conflict")
-        for match, _more in supersedes
-        if match.memory_id not in ids
-    ]
-    least = linked[0].similarity if linked else math.inf
-    unsure += [
         m for m in doubtful if m.old_value.lower() == replaced or m.similarity >= least
     ]
     conflicts = [*unsure, *conflicts][:MAX_LINKS_PER_WRITE]
-    return SupersessionReport(eligible=True, supersedes=linked, conflicts=conflicts)
+    return SupersessionReport(eligible=True, supersedes=supersedes, conflicts=conflicts)
 
 
 def _values_apart(new: _Claim, old: _Claim) -> tuple[set[str], set[str]]:

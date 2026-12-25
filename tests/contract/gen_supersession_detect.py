@@ -414,7 +414,7 @@ NEW12 = (
 )
 PAGER_NEW = "Paging for the auth service moved to Opsgenie last week."
 PAGER_A = "Paging for the auth service goes to PagerDuty."
-PAGER_B = "Paging for the auth service is routed to PAGERDUTY today."
+PAGER_B = "Paging for the auth service is routed to PAGERDUTY."
 PAGER_C = "Paging for the auth service goes to Pagerduty-Bridge."
 
 
@@ -499,6 +499,37 @@ ROOM_PAIRS = [
     ("The gateway moved from port 8443 to 9443, and that is final.", GATEWAY),
     ("This week the gateway moved from port 8443 to 9443.", GATEWAY),
     ("The gateway moved from port 8443 to 9443 in summer.", GATEWAY),
+    # What the stored one alone says: which one, a second thing, a hedge.
+    ("The gateway moved to port 9443.", GATEWAY_ON),
+    ("The back door code is now 4711.", "The door code is 1147."),
+    ("The door code is now 4711.", "The back door code is 1147."),
+    ("The door code is now 4711.", "The door code is 1147 unless it rains."),
+    ("The review moved from 9:00 to 15:00.", "Review 9:00 and lunch at 15:00."),
+    # A name that is a small word.
+    ("The US gateway moved from port 8443 to 9443.", GATEWAY),
+    (GATEWAY_NEW, "The gateway in the US listens on port 8443."),
+    (GATEWAY_NEW, "Let us say the gateway listens on port 8443."),
+    ("The US gateway moved from 8443 to 9443.", "The US gateway is on port 8443."),
+    (GATEWAY_NEW, "The gateway for team A listens on port 8443."),
+    (GATEWAY_NEW, "A gateway listens on port 8443."),
+    # What reaches one thing more, and how far a number goes.
+    ("The importer was extended to read Parquet.", "The importer reads CSV."),
+    ("The importer was expanded to Node 22.", "The importer supports Node 20."),
+    ("The limit was extended to 60 seconds.", "The limit is 30 seconds."),
+    ("The limit was extended to $60.", "The limit is $30."),
+    # The two sides of a noun.
+    ("Traffic out now goes over port 9443.", "Traffic in goes over port 8443."),
+    ("Traffic in now goes over port 9443.", "Traffic in goes over port 8443."),
+    ("The door on now opens with code 4711.", "The door off opens with code 1147."),
+    ("The door moved in to 4711.", "The door moved out to 1147."),
+    # The value before, in a bracket.
+    ("Gateway port: 9443 (was 8443)", "Gateway port: 8443"),
+    ("Gateway ports: 9443 [were 8443]", "Gateway ports: 8443"),
+    ("Gateway port: 9443, was 8443", "Gateway port: 8443"),
+    ("Gateway port: 8443 (was 7443)", "Gateway port: 8443"),
+    ("The API runs on Node 22 (was Node 20).", "The API runs on Node 20."),
+    ("The API runs on Node 22 (was Node, 20).", "The API runs on Node 20."),
+    ("Run 18 failed, run 17 was fine.", "Run 17 failed."),
     # Who does it.
     ("He now works from desk 12.", "She works from desk 14."),
     ("He now sits at desk 12.", "He sits at desk 14."),
@@ -731,8 +762,8 @@ def _ascii_cases() -> list[dict[str, Any]]:
     # 64th ends the walk.
     for doubts in (1, 63, 64):
         cases += _both(CALLS_NEW, _recs(*[CALLS_FROM] * doubts, CALLS_TO))
-    # Two claims that carry the value given up: each says more, both say
-    # the same more, and one says no more. What is not linked is filed.
+    # Claims that carry the value given up and say more: none is linked, and
+    # they are filed beside a link to the one that says no more.
     cases += _both(GATEWAY_NEW, _recs(GATEWAY_ON, GATEWAY_IN))
     cases += _both(GATEWAY_NEW, _recs(GATEWAY_ON, "The staging gateway is on 8443."))
     cases += _both(GATEWAY_NEW, _recs(GATEWAY_ON, GATEWAY, GATEWAY_IN))

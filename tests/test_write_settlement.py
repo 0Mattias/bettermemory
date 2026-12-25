@@ -882,6 +882,19 @@ async def test_a_repeat_that_denies_it_is_not_counted_either(h: Harness) -> None
     assert h.store.load_one(stored).corroborations == 0
 
 
+async def test_a_value_with_the_one_before_in_a_bracket_is_no_repeat(
+    h: Harness,
+) -> None:
+    for old, new in (
+        ("Gateway port: 8443", "Gateway port: 9443 (was 8443)"),
+        ("The API runs on Node 20.", "The API runs on Node 22 (was Node 20)."),
+    ):
+        stored = (await h.write(old))["id"]
+        res = await h.write(new)
+        assert res["status"] == "committed", res
+        assert [row["id"] for row in res["supersedes"]] == [stored]
+
+
 async def test_a_true_repeat_is_counted(h: Harness) -> None:
     stored = h.seed("The ledger gateway listens on port 8443 behind the proxy.")
     res = await h.write("The ledger gateway listens on port 8443 behind the proxy.")
@@ -1009,8 +1022,8 @@ _MOVES = {
     "number": (
         "The staging ledger database listens on port 5432 behind the proxy.",
         [
-            "The staging ledger database moved from port 5432 to port 6543.",
-            "The staging ledger database listens on port 6543 instead of 5432.",
+            "The staging ledger database behind the proxy moved from port 5432 to port 6543.",
+            "The staging ledger database listens on port 6543 instead of 5432 behind the proxy.",
             "The staging ledger database now listens on port 6543 behind the proxy.",
         ],
     ),
@@ -1267,6 +1280,26 @@ async def test_a_value_changed_twice_leaves_only_the_last(h: Harness) -> None:
         (
             "Dinner with Ana is on Friday at 19:00.",
             "Dinner with Ana moved from 19:00 to 20:30.",
+        ),
+        (
+            "The staging API runs on Node 20.",
+            "The API was upgraded from Node 20 to Node 22.",
+        ),
+        (
+            "The staging ledger database listens on port 5432 behind the proxy.",
+            "The staging ledger database moved from port 5432 to port 6543.",
+        ),
+        (
+            "The API runs on Node 20 in Docker.",
+            "The API was upgraded from Node 20 to Node 22.",
+        ),
+        (
+            "The standup is at 9:00 and the retro at 15:00.",
+            "The standup moved from 9:00 to 15:00.",
+        ),
+        (
+            "The importer reads CSV files.",
+            "The importer was extended to read Parquet files.",
         ),
     ],
 )

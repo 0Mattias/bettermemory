@@ -596,12 +596,17 @@ at the default it had.
   moved to port 9443 on staging" took the port of the other gateway out of
   force: a word of change and two values of one shape were enough. A write
   now replaces a memory by itself only when both say the same but for the
-  value, or when it names the value it gives up and says nothing more of what
-  it is about. Any other change leaves both in force: the write extends the
-  older memory, which names the newer one. Of 841 made-up pairs of true
-  memories, 303 of them read only once the rule was written, 27 were replaced
-  before and none is now. The cost: of 591 changed ones 185 are replaced
-  unasked, from 303, and more are marked instead. (`supersession.py`,
+  value, or when it also names the value it gives up and says no more than
+  who made the change. "The API was upgraded from Node 20 to Node 22" leaves
+  "the staging API runs on Node 20" in force, and "Node 20 and pnpm" too. So
+  does what is extended to something new ("to read Parquet"), but for a date
+  or a number. Any such change leaves both in force: the write extends the
+  older memory, which names the newer one. Of 874 made-up pairs of true
+  memories, 303 of them read only once the rule was written, 62 were replaced
+  before and none is now. The cost: of 591 changed ones 154 are replaced
+  unasked, from 298, and more are marked instead. A value with the one before
+  in a bracket, "9443 (was 8443)", is a change and no longer refused as a
+  repeat. (`supersession.py`,
   `change_reading.py`, `handlers/write_settle.py`; natively `supersession`.
   `tests/test_supersession.py`)
 - **A memory that says more than what changed stays in sight.** A write that

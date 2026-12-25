@@ -11343,21 +11343,22 @@ code). The module's `mod.rs` gains the module line and its `pub use`.
   or `MAX_DOUBTS` of them may be about another thing (`_surely_one`), and
   then stops pulling, so records past that point are never scored
   and their tokens and bodies never read. Beside a link the report's
-  conflicts hold the sure matches not linked and the ones in doubt that
-  hold the value given up, before the pairs filed on overlap. Set differences and
+  conflicts hold the ones in doubt that hold the value given up, before
+  the pairs filed on overlap. Set differences and
   intersections are on token strings; `sorted` of strings and of
   `(str, str)` pairs is code point order (`String` order, UTF-8 byte
   order being code point order). The replaced value is compared through
   `unicode::lower` (`str.lower`, final sigma included). The summary is
   `models_text::snippet_for(old_body, 100)`; the similarity
   `search::num::round4`.
-- **`_surely_one`** answers the words the stored body says more with, or
-  None where the pair is only filed. `reading::own_words` and its helpers
+- **`_surely_one`** answers whether the pair is a link; one that is not
+  is only filed. `reading::own_words` and its helpers
   count letters in code points (`_spelled_in`: `len`,
   `os.path.commonprefix`) and read `str.isalpha` and `str.rstrip` through
   `unicode`. The reference's `range(0)`, a value no word spells, is the
   empty range `0..0`: it holds no word, and every word stands behind it.
-  `reading::names_what_changed` answers false for it.
+  `reading::names_what_changed` and `reading::reaches_further` answer
+  false for it.
 - **`_one_claim_replaced`** is ported (`one_claim_replaced`) though the
   rule inlines it, and is pinned on its own.
 
@@ -11395,12 +11396,14 @@ the floor read in a batch over it, the ceiling at a bound equal to the
 score and under its rounding, 65 and 129 shares of tied bounds, the cap
 reached before the second batch, a repeated id in each order the
 heap reads it, and, of `_surely_one`, 1, 63 and 64 pairs in doubt before
-a sure one, claims that say more in one way and in two beside one that
-says no more, pairs in doubt filed beside a link, and a note for each
+a sure one, claims that say more, alone and beside one that says no
+more, pairs in doubt filed beside a link, and a note for each
 thing that leaves room for another (a question, a hedge, a qualifier, a
 label, an owner or a doer, a way, one more time, a joined name, a word
 with another ending, a value the clause speaks of, another measure, which
-ones, a while, a second sentence). The
+ones, a while, a second sentence, a small word that is a name, what was
+extended, a side of a noun, what the stored note alone says) or gives the
+value before in a bracket. The
 two `sweep` rows draw 5,000 stores each of 20 records and a new body, one
 from the words of the rule's values and cues and one from the words
 `change_reading` reads, by a seeded generator, and pin, per store, the scan's report, the
@@ -11408,7 +11411,7 @@ digest path's report and its call log, by count and SHA-256 (the two
 reports agree on every store).
 
 `golden_supersession_detect` checks every row whole and regenerates the
-sweeps (56 s in a debug build). `supersession_detect_kills` (20) pins
+sweeps (56 s in a debug build). `supersession_detect_kills` (22) pins
 the ceiling rounded and strict (an unrounded ceiling or `>=` hands a
 record on before the next batch is read), the read order of a rounded
 tie by id in both paths, the stable bound sort (which shares make the
@@ -11417,8 +11420,8 @@ five bodies read), a cue match kept only with the replaced value
 (lowered), a cue never conflicting on overlap alone, the 64th pair in
 doubt ending the walk and none standing in for a sure one, the ones that
 hold the value given up filed beside the link, the plain claim replaced
-before the ones that say more, which are filed, a word's endings measured
-in code points, the sorted fallback pair, the
+before the ones that say more, which are filed, what the stored note says
+more or a change adds linking nothing, a word's endings measured in code points, the sorted fallback pair, the
 100-character summary, the floors at equality, a share under the floor
 scored in its batch, a repeated id raising or ordered by token sets,
 by raw score, in the order pushed and by `_siftup`'s right child, an

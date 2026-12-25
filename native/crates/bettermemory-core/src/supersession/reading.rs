@@ -139,6 +139,8 @@ const EVENTS: &str = "change migration move redesign refactor release rewrite ro
 const REASONS: &str = "good reason reasons";
 const PLACES: &str = "at behind by during for from in inside of on per under via with within";
 const OWNERS: &str = "her his its their";
+/// `_NAMES`: as they are written.
+const NAMES: [&str; 3] = ["IT", "US", "WHO"];
 /// `_WHOSE`: the words of each owner or doer, a row an owner.
 const WHOSE: [&str; 5] = ["i we my our", "you your", "he his", "she her", "they their"];
 /// `_TURNED`.
@@ -150,11 +152,20 @@ const TURNED: [[&str; 2]; 6] = [
     ["before", "after"],
     ["above", "below"],
 ];
+/// `_SIDES`: the ones that follow a noun as well, by their place in `TURNED`.
+const SIDES: [(&str, (usize, usize)); 4] = [
+    ("in", (2, 0)),
+    ("out", (2, 1)),
+    ("on", (3, 0)),
+    ("off", (3, 1)),
+];
 /// `_TAKES`.
 const TAKES: &str = "accept accepts allow allows available can check checks contain contains \
      filter filters has have include includes may need needs open opens post posts read reads \
      require requires return returns send sends speak speaks support supports take takes \
      translated work works write writes";
+/// `_REACHES`.
+const REACHES: &str = "broadened expanded extended widened";
 /// `_MEASURED`: light words that say what is counted or named.
 const MEASURED: &str = "address addresses calls current day days directory event events file \
      files folder job jobs length month months name names next number slot slots week weeks \
@@ -202,6 +213,7 @@ pub struct Word {
     pub low: String,
     pub tokens: Arc<[String]>,
     pub closes: u8,
+    pub aside: bool,
     /// `word.text == word.low`.
     pub lowered: bool,
 }
@@ -381,6 +393,7 @@ fn word(text: &[u32], closes: u8) -> Word {
         low: plain(&low),
         tokens: word_tokens(text),
         closes,
+        aside: false,
         lowered: low == text,
     }
 }
@@ -420,6 +433,7 @@ fn words_of(body: &[u32]) -> Vec<Word> {
                     low: "->".to_string(),
                     tokens: Arc::from([]),
                     closes: 0,
+                    aside: false,
                     lowered: true,
                 });
                 continue;
@@ -447,6 +461,7 @@ fn words_of(body: &[u32]) -> Vec<Word> {
                 continue;
             }
             let mut found = word(kept, closes);
+            found.aside = one_of(raw[0], "([");
             if closes == CLAUSE_END
                 && (among(&found.low, TITLES)
                     || (found.low.len() <= 4
@@ -685,6 +700,11 @@ fn numeral(c: u32) -> bool {
     (0x30..=0x39).contains(&c)
 }
 
+/// `_figured(word)`.
+fn figured(text: &[u32]) -> bool {
+    text.iter().any(|&c| numeral(c))
+}
+
 /// `shaped(word)`.
 pub fn shaped(word: &Word) -> bool {
     word.text.iter().any(|&c| numeral(c) || c == u32::from('-')) || capital(&word.text)
@@ -716,7 +736,11 @@ fn span(words: &[Word], units: &[Unit], mut i: usize, loose: bool) -> Option<(us
         return Some((unit.start, unit.end));
     }
     if !loose {
-        return shaped(&words[i]).then_some((i, i + 1));
+        // "Node 20"
+        let number = words[i].closes == 0
+            && !figured(&words[i].text)
+            && words.get(i + 1).is_some_and(|w| figured(&w.text));
+        return shaped(&words[i]).then_some((i, i + 1 + usize::from(number)));
     }
     let mut end = i;
     while end < words.len() && end - i < 4 {
@@ -852,7 +876,7 @@ fn gone_of(words: &[Word], units: &[Unit], cues: &BTreeSet<String>) -> Vec<Gone>
                 denies("not", i + 1)
             }
             ("previously" | "formerly" | "originally", _) => Some((low.to_string(), i + 1, false)),
-            ("was" | "were", _) if changed => Some((low.to_string(), i + 1, false)),
+            ("was" | "were", _) if changed || word.aside => Some((low.to_string(), i + 1, false)),
             _ if among(low, DROPS) && !among(after, STOPS) => Some((low.to_string(), i + 1, true)),
             _ => None,
         };
@@ -1296,6 +1320,13 @@ pub struct Own {
     pub hedged: bool,
 }
 
+/// `_small_name(words, i)`.
+fn small_name(words: &[Word], i: usize) -> bool {
+    let text = &words[i].text;
+    NAMES.iter().any(|name| *text == unicode::cps(name))
+        || (*text == [u32::from('A')] && i > 0 && words[i - 1].closes == 0)
+}
+
 /// `_WHILES`.
 fn a_while(low: &str) -> bool {
     among(low, WHILES) || among(low, SPANS)
@@ -1444,6 +1475,7 @@ pub fn own_words(
             ends = why;
         }
         if !(value.contains(&i) || timed.contains(&i) || reading.given_up(i).is_some()) {
+            let named = opens_the_name(words, i, &theirs);
             own.hedged |= !lows.contains(low)
                 && (among(low, HEDGES)
                     || which_ones(words, i, &theirs)
@@ -1454,13 +1486,16 @@ pub fn own_words(
                     || (low == "back"
                         && !among(before, WENT)
                         && !opens
-                        && meets(&words[i - 1].tokens, &theirs)));
-            let named = opens_the_name(words, i, &theirs);
-            let fresh: Vec<&String> = word
+                        && meets(&words[i - 1].tokens, &theirs))
+                    || (low == "back" && named));
+            let mut fresh: Vec<&String> = word
                 .tokens
                 .iter()
                 .filter(|t| !skip.contains(*t) && !spelled_in(t, &theirs))
                 .collect();
+            if small_name(words, i) && other.words.iter().all(|w| w.text != word.text) {
+                fresh.push(&word.low);
+            }
             if !fresh.is_empty() && ends == 0 && (named || !says_nothing(words, i)) {
                 own.words.extend(fresh.into_iter().cloned());
                 own.said_of = own.said_of
@@ -1571,6 +1606,11 @@ pub fn turned(new: &Reading, old: &Reading) -> bool {
             if among(&before.low, ARTICLES) && i > 1 && words[i - 2].closes == 0 {
                 before = &words[i - 2];
             }
+            if let Some((_, (pair, way))) = SIDES.iter().find(|(side, _)| *side == words[i].low) {
+                if !among(&before.low, WENT) {
+                    found.extend(before.tokens.iter().map(|t| (t, *pair, *way)));
+                }
+            }
             for (pair, ways) in TURNED.iter().enumerate() {
                 if let Some(way) = ways.iter().position(|w| *w == before.low) {
                     found.extend(words[i].tokens.iter().map(|t| (t, pair, way)));
@@ -1594,6 +1634,17 @@ pub fn takes_another(reading: &Reading, at: usize) -> bool {
     words[clause_start(words, at)..at]
         .iter()
         .any(|w| among(&w.low, TAKES))
+}
+
+/// `reaches_further(reading, value)`.
+pub fn reaches_further(reading: &Reading, value: &Range<usize>) -> bool {
+    if value.is_empty() {
+        return false;
+    }
+    let words = &reading.words;
+    let lead = &words[clause_start(words, value.start)..value.start];
+    lead.iter().any(|w| among(&w.low, REACHES))
+        && (lead.last().is_some_and(|w| capital(&w.text)) || amount(reading, value.start).is_none())
 }
 
 /// `gives_up_another(reading, at, other)`.

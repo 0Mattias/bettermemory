@@ -305,7 +305,9 @@ def test_a_claim_on_another_part_of_the_subject_is_filed() -> None:
 #: third, which is in freer words; the rule before `change_reading` scored 23
 #: and 77, and 7 and 78. "hard" was written blind as well, for true pairs that
 #: are easy to mistake: another service, environment, person or part, in the
-#: same words and with a change word.
+#: same words and with a change word. "qualified" holds true pairs where the
+#: older note says which one it speaks of, or one thing more, and the newer
+#: one does not.
 _PAIRS = [
     json.loads(line)
     for line in (_ROOT / "tests" / "fixtures" / "change_reading" / "pairs.jsonl")
@@ -346,12 +348,12 @@ def test_the_blind_pairs_are_pinned() -> None:
         if p["set"].startswith("blind")
     )
     assert counts == {
-        ("replaces", "replaces"): 113,
-        ("replaces", "disputes"): 104,
+        ("replaces", "replaces"): 83,
+        ("replaces", "disputes"): 131,
         ("replaces", "nothing"): 136,
         ("disputes", "disputes"): 50,
         ("disputes", "nothing"): 30,
-        ("nothing", "nothing"): 428,
+        ("nothing", "nothing"): 427,
         ("nothing", "disputes"): 23,
     }
 
@@ -372,7 +374,7 @@ def test_the_pairs_of_a_night_check_are_pinned() -> None:
 
 def test_no_true_pair_takes_the_older_note_out_of_force() -> None:
     """A wrong link hides a true memory, so a pair in doubt is filed and both
-    notes stay: of 841 true pairs none is replaced, and 303 of them were
+    notes stay: of 874 true pairs none is replaced, and 303 of them were
     first read by `_surely_one` after it was written."""
     counts = Counter(
         (p["set"] == "hard", p["want"], _outcome(p["old"], p["new"])) for p in _PAIRS
@@ -381,10 +383,28 @@ def test_no_true_pair_takes_the_older_note_out_of_force() -> None:
     assert {k[1:]: n for k, n in counts.items() if k[0]} == {
         ("nothing", "nothing"): 113,
         ("nothing", "disputes"): 17,
-        ("replaces", "replaces"): 11,
-        ("replaces", "disputes"): 27,
+        ("replaces", "replaces"): 7,
+        ("replaces", "disputes"): 31,
         ("replaces", "nothing"): 92,
     }
+
+
+def test_an_older_note_that_says_more_stays_and_is_marked() -> None:
+    """ "The staging API runs on Node 20" is not what "the API was upgraded
+    from Node 20 to Node 22" speaks of, or may not be, and "Node 20 and pnpm"
+    is not all it changes. Of these 32 pairs 30 were replaced while a change
+    that names the value it gives up could take such a note with it."""
+    pairs = [p for p in _PAIRS if p["set"] == "qualified"]
+    assert len(pairs) == 32
+    assert [p for p in pairs if _outcome(p["old"], p["new"]) != "disputes"] == []
+
+
+def test_what_is_replaced_unasked_is_pinned() -> None:
+    """The cost of the doubt: a change that is only marked leaves two notes."""
+    counts = Counter(
+        _outcome(p["old"], p["new"]) for p in _PAIRS if p["want"] == "replaces"
+    )
+    assert counts == {"replaces": 154, "disputes": 177, "nothing": 260}
 
 
 @pytest.mark.parametrize(
@@ -432,6 +452,16 @@ def test_a_change_of_what_may_be_another_thing_is_filed(old: str, new: str) -> N
         ("The queue for failed jobs has 3 workers.",
          "The queue for delayed jobs now has 5 workers."),
         ("Users have 5 GB of storage.", "New users now have 10 GB of storage."),
+        # Reached as well, and not instead.
+        ("The importer reads CSV.", "The importer was extended to read Parquet."),
+        ("The matrix covers Python 3.12.", "The matrix was extended to Python 3.13."),
+        # The other way.
+        ("Traffic in goes over port 8443.",
+         "Traffic out now goes over port 9443."),
+        # A name that is a small word elsewhere.
+        ("The office opens at 9:00.", "The office in the US now opens at 8:00."),
+        ("The IT helpdesk uses Zendesk.",
+         "The helpdesk switched from Zendesk to Freshdesk."),
         # Which one, said after the change.
         ("The gateway listens on port 8443.",
          "The gateway moved to port 9443. That's the staging one."),
@@ -451,6 +481,21 @@ def test_a_change_word_beside_another_thing_replaces_nothing(
     old: str, new: str
 ) -> None:
     assert _outcome(old, new) != "replaces"
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "values"),
+    [
+        ("Gateway port: 8443", "Gateway port: 9443 (was 8443)", ("9443", "8443")),
+        ("The API runs on Node 20.", "The API runs on Node 22 (was Node 20).",
+         ("22", "20")),
+    ],
+)  # fmt: skip
+def test_the_value_before_in_a_bracket_is_given_up(
+    old: str, new: str, values: tuple[str, str]
+) -> None:
+    (match,) = detect_supersession(new, [_memory(old)]).supersedes
+    assert (match.new_value, match.old_value) == values
 
 
 def test_what_has_the_value_given_up_is_filed_beside_the_link() -> None:
@@ -505,9 +550,10 @@ def test_a_body_that_does_not_say_which_of_two_things_it_means_replaces_neither(
     final = _memory("The final review is on March 3.")
     either = _memory("The review is on March 3.")
     new = "The review moved from March 3 to March 17."
-    assert [m.memory_id for m in detect_supersession(new, [final]).supersedes] == [
-        final.id
-    ]
+    # Nor the one there is: the other may be in no note.
+    report = detect_supersession(new, [final])
+    assert report.supersedes == []
+    assert [m.memory_id for m in report.conflicts] == [final.id]
     report = detect_supersession(new, [staging, final])
     assert report.supersedes == []
     assert {m.memory_id for m in report.conflicts} == {staging.id, final.id}

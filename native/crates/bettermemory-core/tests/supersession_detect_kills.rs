@@ -256,7 +256,7 @@ fn a_cue_match_must_carry_the_replaced_value() {
         "Paging for the auth service moved to Opsgenie last week.",
         &recs(&[
             "Paging for the auth service goes to PagerDuty.",
-            "Paging for the auth service is routed to PAGERDUTY today.",
+            "Paging for the auth service is routed to PAGERDUTY.",
             "Paging for the auth service goes to Pagerduty-Bridge.",
         ]),
     );
@@ -336,13 +336,64 @@ fn of_two_claims_that_carry_the_value_the_plain_one_is_replaced() {
         assert_eq!(text(&m.outcome), "conflict");
         assert_eq!(m.cue.as_deref().map(text).as_deref(), Some("moved"));
     }
-    // The same more: both are replaced.
+    // The same more, and one alone: the change may be of another gateway.
     let r = scan(NEW, &recs(&[ON, ON]));
-    assert_eq!(ids(&r.supersedes), vec![m0.clone(), m1.clone()]);
+    assert!(r.supersedes.is_empty());
+    assert_eq!(ids(&r.conflicts), vec![m0.clone(), m1.clone()]);
+    let r = scan(NEW, &recs(&[ON]));
+    assert!(r.supersedes.is_empty());
+    assert_eq!(ids(&r.conflicts), vec![m0.clone()]);
     // One says no more: that one alone, and the others are filed beside it.
     let r = scan(NEW, &recs(&[ON, PLAIN, IN]));
     assert_eq!(ids(&r.supersedes), vec![m1]);
     assert_eq!(ids(&r.conflicts), vec![m0, pair("m02", "8443")]);
+}
+
+#[test]
+fn what_the_older_note_says_more_or_the_change_adds_replaces_nothing() {
+    let outcome = |new: &str, old: &str| {
+        let r = scan(new, &recs(&[old]));
+        (r.supersedes.len(), r.conflicts.len())
+    };
+    const LINK: (usize, usize) = (1, 0);
+    const FILED: (usize, usize) = (0, 1);
+    const NEW: &str = "The gateway moved from port 8443 to 9443.";
+    for old in [
+        "The gateway in the US listens on port 8443.",
+        "The gateway for team A listens on port 8443.",
+        "The gateway listens on port 8443 and 8080.",
+        "The back gateway listens on port 8443.",
+        "The gateway listens on port 8443 unless it rains.",
+    ] {
+        assert_eq!(outcome(NEW, old), FILED, "{old}");
+    }
+    assert_eq!(outcome(NEW, "A gateway listens on port 8443."), LINK);
+    // What was extended keeps what it had, but for a number.
+    let csv = "The importer reads CSV.";
+    assert_eq!(
+        outcome("The importer was extended to read Parquet.", csv),
+        FILED
+    );
+    let limit = "The limit is 30 seconds.";
+    assert_eq!(
+        outcome("The limit was extended to 60 seconds.", limit),
+        LINK
+    );
+    let node = "The importer supports Node 20.";
+    assert_eq!(
+        outcome("The importer was extended to Node 22.", node),
+        FILED
+    );
+    // The two sides of a noun.
+    let into = "Traffic in goes over port 8443.";
+    assert_eq!(outcome("Traffic out now goes over port 9443.", into), FILED);
+    assert_eq!(outcome("Traffic in now goes over port 9443.", into), LINK);
+    // The value before, in a bracket.
+    let port = "Gateway port: 8443";
+    assert_eq!(outcome("Gateway port: 9443 (was 8443)", port), LINK);
+    assert_eq!(outcome("Gateway port: 8443 (was 7443)", port), (0, 0));
+    let api = "The API runs on Node 20.";
+    assert_eq!(outcome("The API runs on Node 22 (was Node 20).", api), LINK);
 }
 
 #[test]

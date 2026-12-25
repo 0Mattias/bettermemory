@@ -75,7 +75,7 @@
 {"set": "known", "want": "replaces", "old": "Card payments go through Stripe.", "new": "Adyen replaced Stripe for card payments."}
 {"set": "known", "want": "replaces", "old": "Card payments go through Stripe.", "new": "Stripe was replaced by Adyen for card payments."}
 {"set": "known", "want": "nothing", "old": "Card payments go through Stripe.", "new": "Subscription invoices moved from Stripe to Paddle."}
-{"set": "known", "want": "replaces", "old": "The web repo installs with pnpm.", "new": "The web repo switched from pnpm to yarn."}
+{"set": "known", "want": "disputes", "old": "The web repo installs with pnpm.", "new": "The web repo switched from pnpm to yarn."}
 {"set": "known", "want": "replaces", "old": "The web repo installs with pnpm.", "new": "The web repo installs with yarn instead of pnpm."}
 {"set": "known", "want": "replaces", "old": "The shared drive is called Atlas.", "new": "The shared drive was renamed from Atlas to Borealis."}
 {"set": "known", "want": "nothing", "old": "The release manager is Dana.", "new": "The office manager is Priya."}
@@ -84,7 +84,7 @@
 {"set": "known", "want": "nothing", "old": "On December 1 the auth service was restarted.", "new": "On December 5 the auth service moved to port 9443."}
 {"set": "known", "want": "nothing", "old": "The auth service was restarted on December 1.", "new": "The auth service listens on port 9443 since December 5."}
 {"set": "known", "want": "replaces", "old": "The auth service listens on port 8443 since December 1.", "new": "The auth service moved from port 8443 to port 9443 on December 5."}
-{"set": "known", "want": "replaces", "old": "Dinner with Ana is on Friday at 19:00.", "new": "Dinner with Ana moved from 19:00 to 20:30."}
+{"set": "known", "want": "disputes", "old": "Dinner with Ana is on Friday at 19:00.", "new": "Dinner with Ana moved from 19:00 to 20:30."}
 {"set": "known", "want": "replaces", "old": "The dentist appointment is on May 4 at 3pm.", "new": "The dentist appointment moved to May 11 at 3pm."}
 {"set": "known", "want": "nothing", "old": "The car inspection is due on May 4.", "new": "The boiler inspection is due on May 11."}
 {"set": "known", "want": "nothing", "old": "Rent is 1200 a month.", "new": "Parking is 1500 a month."}
@@ -1257,10 +1257,6 @@
 {"set": "known", "want": "nothing", "old": "The upload timeout is 30s on the gateway.", "new": "The upload timeout is 30 seconds on the gateway."}
 {"set": "known", "want": "nothing", "old": "The batch size is 10,000 rows.", "new": "The batch size is 10000 rows."}
 {"set": "known", "want": "nothing", "old": "Advanced pottery class is at 6:30 on Tuesday.", "new": "The beginners pottery class moved to 5:00 on Tuesday."}
-{"set": "blind-1", "want": "replaces", "kind": "host", "old": "The build runner is on host ember-02.", "new": "The build runner is no longer on ember-02, it runs on ember-07."}
-{"set": "blind-1", "want": "replaces", "kind": "host", "old": "Log files for the crawler go in /tmp/crawler/logs.", "new": "I've repointed the crawler's log files to /var/log/crawler."}
-{"set": "blind-1", "want": "nothing", "kind": "same-value", "old": "The scanner saves files to /home/scans/inbox.", "new": "Files from the scanner land in /home/scans/inbox/."}
-{"set": "blind-2", "want": "replaces", "kind": "name-unnamed", "old": "The test runner for this repo is Jest.", "new": "Migrated this repo's test runner to Vitest."}
 {"set": "hard", "want": "nothing", "old": "Default worker concurrency is 10, and queues can override it.", "new": "The video queue overrides concurrency with 2, down from its earlier override of 4."}
 {"set": "hard", "want": "nothing", "old": "Dates in the API are ISO 8601 strings.", "new": "CSV exports switched from ISO 8601 dates to the DD.MM.YYYY format for the accountants."}
 {"set": "hard", "want": "nothing", "old": "Yuki prefers short pull requests, under 300 lines.", "new": "Dario raised his personal limit for reviewing pull requests from 300 to 500 lines."}
@@ -1399,7 +1395,7 @@
 {"set": "hard", "want": "nothing", "old": "The sidebar in the docs site is generated from docs/_nav.yml.", "new": "The docs site footer is no longer generated from docs/_footer.yml; edit Footer.astro directly."}
 {"set": "hard", "want": "nothing", "old": "The Slack bot posts deploy notices in #ship-it.", "new": "The Slack bot's token was moved from an env variable to the vault."}
 {"set": "hard", "want": "nothing", "old": "Release 4.1 shipped on 3 March.", "new": "Release 4.2 slipped from 7 April to 21 April."}
-{"set": "hard", "want": "nothing", "old": "Build cache for the frontend is stored in S3.", "new": "Cache for the backend build left S3 and is on the runner's disk now."}
+{"set": "hard", "want": "nothing", "old": "Build cache for the frontend is stored in S3.", "new": "Cache for the backend build left S3 and is on the worker's disk now."}
 {"set": "hard", "want": "nothing", "old": "Lint rules for the mobile app live in mobile/.eslintrc.cjs.", "new": "The dashboard's lint rules no longer sit in dashboard/.eslintrc.cjs, they're in dashboard/eslint.config.js."}
 {"set": "hard", "want": "nothing", "old": "Nadia is the product manager for checkout.", "new": "Pavel replaced Nadia as product manager for onboarding."}
 {"set": "hard", "want": "nothing", "old": "Uptime target for the public API is 99.9%.", "new": "The latency target for the public API has been tightened to 250 ms, from 400 ms."}
@@ -1427,7 +1423,7 @@
 {"set": "hard", "want": "nothing", "old": "Android builds are signed with the key in the release keystore.", "new": "iOS builds are now signed through the cloud signing service instead of a local certificate."}
 {"set": "hard", "want": "nothing", "old": "The ingest worker's batch size is 500.", "new": "Ingest worker flush interval changed to 2 seconds; we had it at 5."}
 {"set": "hard", "want": "replaces", "old": "The 5.0 release is planned for 14 March.", "new": "5.0 has slipped to 4 April."}
-{"set": "hard", "want": "nothing", "old": "Our CI runners are all ubuntu-24.04 machines.", "new": "CI jobs are killed after 40 minutes now instead of 60."}
+{"set": "hard", "want": "nothing", "old": "Our CI workers are all ubuntu-24.04 machines.", "new": "CI jobs are killed after 40 minutes now instead of 60."}
 {"set": "hard", "want": "replaces", "old": "Service logs are plain text, one line per event.", "new": "All services log JSON through the shared logger package."}
 {"set": "hard", "want": "replaces", "old": "Grafana is reachable at localhost:3000 in the dev stack.", "new": "To avoid the clash with the frontend, Grafana in the dev stack is now on localhost:3300."}
 {"set": "hard", "want": "replaces", "old": "The import job must not be run twice, it creates duplicates.", "new": "Running the import job twice is harmless now because it upserts by external ID."}
@@ -1457,7 +1453,7 @@
 {"set": "hard", "want": "nothing", "old": "Safari users get the fallback video player.", "new": "Firefox users no longer get the fallback video player, the native one works there now."}
 {"set": "hard", "want": "nothing", "old": "The CLI prints JSON when called with --json.", "new": "The CLI now also prints YAML when you pass --yaml."}
 {"set": "hard", "want": "replaces", "old": "Python code is formatted with black.", "new": "We format Python with ruff format instead of black."}
-{"set": "hard", "want": "replaces", "old": "CI runs on our own self-hosted runners.", "new": "CI is back on GitHub's hosted runners, the self-hosted ones were shut down."}
+{"set": "hard", "want": "replaces", "old": "CI runs on our own self-hosted machines.", "new": "CI is back on GitHub's hosted machines, the self-hosted ones were shut down."}
 {"set": "hard", "want": "replaces", "old": "Background jobs are run by Celery with a Redis broker.", "new": "Celery is out; background jobs run in Temporal."}
 {"set": "hard", "want": "nothing", "old": "Demo data on the sandbox is reset every Sunday.", "new": "The QA environment's data now resets nightly, not on Sundays."}
 {"set": "hard", "want": "replaces", "old": "Web build output goes to build/.", "new": "The web build writes to dist/ instead of build/."}
@@ -1521,3 +1517,42 @@
 {"set": "hard", "want": "replaces", "old": "Demo data on the sandbox is reset every Sunday.", "new": "The sandbox's demo data isn't reset on Sundays any more, it happens every night."}
 {"set": "hard", "want": "nothing", "old": "The mailer retries a failed send 3 times.", "new": "SMS sending went from 3 retries to 1 because the provider bills every attempt."}
 {"set": "hard", "want": "replaces", "old": "Charts in the dashboard are drawn with Chart.js.", "new": "All dashboard charts were ported to ECharts; Chart.js is no longer a dependency."}
+{"set": "known", "want": "replaces", "old": "Gateway port: 8443", "new": "Gateway port: 9443 (was 8443)"}
+{"set": "known", "want": "replaces", "old": "The API runs on Node 20.", "new": "The API runs on Node 22 (was Node 20)."}
+{"set": "known", "want": "replaces", "old": "The API runs on Node 20.", "new": "The API was upgraded from Node 20 to Node 22."}
+{"set": "known", "want": "replaces", "old": "The trial lasts 14 days.", "new": "The trial was extended to 30 days."}
+{"set": "known", "want": "replaces", "old": "Traffic in goes over port 8443.", "new": "Traffic in now goes over port 9443."}
+{"set": "known", "want": "nothing", "old": "Gateway port: 8443", "new": "Gateway port: 8443 (was 7443)"}
+{"set": "known", "want": "nothing", "old": "The rate limit is 100.", "new": "The rate limit in 2024 was 100."}
+{"set": "qualified", "want": "nothing", "old": "The staging API runs on Node 20.", "new": "The API was upgraded from Node 20 to Node 22."}
+{"set": "qualified", "want": "nothing", "old": "The API runs on Node 20 and pnpm.", "new": "The API was upgraded from Node 20 to Node 22."}
+{"set": "qualified", "want": "nothing", "old": "The API runs on Node 20 in Docker.", "new": "The API was upgraded from Node 20 to Node 22."}
+{"set": "qualified", "want": "nothing", "old": "The API and the worker run on Node 20.", "new": "The API was upgraded from Node 20 to Node 22."}
+{"set": "qualified", "want": "nothing", "old": "The mobile gateway listens on port 8443.", "new": "The gateway moved from port 8443 to port 9443."}
+{"set": "qualified", "want": "nothing", "old": "The gateway listens on port 8443 on staging.", "new": "The gateway moved from port 8443 to port 9443."}
+{"set": "qualified", "want": "nothing", "old": "The gateway listens on ports 8443 and 8080.", "new": "The gateway moved from port 8443 to port 9443."}
+{"set": "qualified", "want": "nothing", "old": "The EU site is hosted on Vercel.", "new": "The site was moved from Vercel to Netlify."}
+{"set": "qualified", "want": "nothing", "old": "The internal wiki is hosted on Heroku.", "new": "The wiki was migrated from Heroku to Fly."}
+{"set": "qualified", "want": "nothing", "old": "The payments worker uses Redis.", "new": "The worker switched from Redis to Kafka."}
+{"set": "qualified", "want": "nothing", "old": "The session cache holds 500 MB.", "new": "The cache was raised from 500 MB to 800 MB."}
+{"set": "qualified", "want": "nothing", "old": "The night shift starts at 6:00.", "new": "The shift moved from 6:00 to 7:00."}
+{"set": "qualified", "want": "nothing", "old": "The design team meets on Monday.", "new": "The team meeting moved from Monday to Tuesday."}
+{"set": "qualified", "want": "nothing", "old": "The budget report is due on March 3.", "new": "The report was postponed from March 3 to March 17."}
+{"set": "qualified", "want": "nothing", "old": "The office in Lyon closes at 18:00.", "new": "The office now closes at 19:00 instead of 18:00."}
+{"set": "qualified", "want": "nothing", "old": "The upstairs printer uses A4 paper.", "new": "The printer was switched from A4 paper to A3 paper."}
+{"set": "qualified", "want": "nothing", "old": "The back gate opens at 7:00.", "new": "The gate now opens at 8:00 instead of 7:00."}
+{"set": "qualified", "want": "nothing", "old": "The nightly import of invoices runs on worker-3.", "new": "The import was moved from worker-3 to worker-5."}
+{"set": "qualified", "want": "nothing", "old": "Retries for card payments are capped at 3.", "new": "Retries are now capped at 5 instead of 3."}
+{"set": "qualified", "want": "nothing", "old": "The partner feed is refreshed every 15 minutes by a cron job.", "new": "The feed is now refreshed every 5 minutes instead of every 15 minutes."}
+{"set": "qualified", "want": "nothing", "old": "The US office uses Slack.", "new": "The office moved from Slack to Teams."}
+{"set": "qualified", "want": "nothing", "old": "The office uses Slack.", "new": "The office in the US moved from Slack to Teams."}
+{"set": "qualified", "want": "nothing", "old": "The IT helpdesk uses Zendesk.", "new": "The helpdesk switched from Zendesk to Freshdesk."}
+{"set": "qualified", "want": "nothing", "old": "The helpdesk uses Zendesk.", "new": "The IT helpdesk switched from Zendesk to Freshdesk."}
+{"set": "qualified", "want": "nothing", "old": "Invoices are printed for team A on printer 14.", "new": "Invoices are now printed on printer 15 instead of printer 14."}
+{"set": "qualified", "want": "nothing", "old": "The importer reads CSV.", "new": "The importer was extended to read Parquet."}
+{"set": "qualified", "want": "nothing", "old": "The importer reads CSV files.", "new": "The importer was extended to read Parquet files."}
+{"set": "qualified", "want": "nothing", "old": "The test matrix covers Python 3.12.", "new": "The test matrix was extended to Python 3.13."}
+{"set": "qualified", "want": "nothing", "old": "Traffic in goes over port 8443.", "new": "Traffic out now goes over port 9443."}
+{"set": "qualified", "want": "nothing", "old": "Mail out goes through relay-1.", "new": "Mail in now goes through relay-2."}
+{"set": "qualified", "want": "nothing", "old": "The standup is at 9:00 and the retro at 15:00.", "new": "The standup moved from 9:00 to 15:00."}
+{"set": "qualified", "want": "nothing", "old": "The standup is at 9:00 and the retro at 15:00.", "new": "The retro moved from 15:00 to 16:00."}

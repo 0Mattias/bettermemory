@@ -220,12 +220,14 @@ _OPPOSITES: dict[str, tuple[int, int]] = {
 @dataclass(frozen=True)
 class Word:
     """One word of a body: as written less the marks around it, the same
-    lower-cased, its content tokens, and the clause mark it ends with."""
+    lower-cased, its content tokens, the clause mark it ends with, and
+    whether it opens a bracket ("9443 (was 8443)")."""
 
     text: str
     low: str
     tokens: tuple[str, ...]
     closes: int
+    aside: bool = False
 
 
 @dataclass(frozen=True)
@@ -367,7 +369,7 @@ def words_of(body: str, tokens: Callable[[str], tuple[str, ...]]) -> tuple[Word,
                 or (low in _MONTHS and len(low) <= 4 and low not in _WHOLE)
             ):
                 closes = 0  # "Jan. 12", "Mr. Vance", and not "in May. 12 stores"
-            out.append(Word(kept, low, tokens(kept), closes))
+            out.append(Word(kept, low, tokens(kept), closes, raw[0] in "(["))
         _close(out)
     return tuple(out)
 
@@ -546,8 +548,9 @@ def _span(
     words: Sequence[Word], units: Sequence[Unit], i: int, loose: bool
 ) -> tuple[int, int] | None:
     """The value that starts at word `i` or after the small words there: a
-    whole date or time, one word shaped like a value, or, where `loose`, up
-    to four words before the clause, or a word that ends it, stops."""
+    whole date or time, one word shaped like a value and the number behind a
+    name, or, where `loose`, up to four words before the clause, or a word
+    that ends it, stops."""
 
     def stopped(at: int) -> bool:
         return at >= len(words) or (at > 0 and words[at - 1].closes == _CLAUSE_END)
@@ -562,7 +565,10 @@ def _span(
     if unit is not None:
         return unit.start, unit.end
     if not loose:
-        return (i, i + 1) if shaped(words[i]) else None
+        end = i + 1
+        if not words[i].closes and not _figured(words[i]) and end < len(words):
+            end += _figured(words[end])  # "Node 20"
+        return (i, end) if shaped(words[i]) else None
     end = i
     while end < len(words) and end - i < 4:
         if words[end].low in _STOPS or (end > i and words[end].low in _BE):
@@ -674,7 +680,7 @@ def _gone(
         ) and after not in _NOT_YET:
             found = ("not", *_denied(words, units, i + 1))
         elif low in ("previously", "formerly", "originally") or (
-            low in ("was", "were") and changed
+            low in ("was", "were") and (changed or word.aside)
         ):
             found = (low, i + 1, False)
         elif low in _DROPS and after not in _STOPS:
@@ -1073,6 +1079,8 @@ _PLACES = frozenset(
     "at behind by during for from in inside of on per under via with within".split()
 )
 _OWNERS = frozenset("her his its their".split())
+#: Names that are small words where they are not written in capitals.
+_NAMES = frozenset("IT US WHO".split())
 #: Whose a thing is, or who does it.
 _WHOSE = {
     "i": "we",
@@ -1088,7 +1096,7 @@ _WHOSE = {
     "her": "she",
     "their": "they",
 }
-#: Prepositions that turn what a claim says round.
+#: Words that turn what a claim says round.
 _TURNED = (
     ("from", "to"),
     ("with", "without"),
@@ -1097,6 +1105,8 @@ _TURNED = (
     ("before", "after"),
     ("above", "below"),
 )
+#: The ones that follow a noun as well, by their place in `_TURNED`.
+_SIDES = {"in": (2, 0), "out": (2, 1), "on": (3, 0), "off": (3, 1)}
 #: What takes another thing beside the one it has: "now supports PayPal".
 _TAKES = frozenset(
     (
@@ -1106,6 +1116,8 @@ _TAKES = frozenset(
         "translated work works write writes"
     ).split()
 )
+#: What reaches a thing beside the ones it had: "extended to read Parquet".
+_REACHES = frozenset("broadened expanded extended widened".split())
 #: Light words that say what is counted or named (`_measures`).
 _MEASURED = frozenset(
     (
@@ -1139,6 +1151,13 @@ _WHEN = frozenset("by in last next over that this".split())
 _ENDINGS = frozenset("al ation d ed er es ing ion ly ment or r s".split())
 #: The ones a verb and the noun made of it differ in.
 _VERB_ENDINGS = frozenset("ed ing ion".split())
+
+
+def _small_name(words: Sequence[Word], i: int) -> bool:
+    """Whether word `i`, which has no content token, is a name all the same:
+    "in the US", "the IT helpdesk", "plan A"."""
+    text = words[i].text
+    return text in _NAMES or (text == "A" and i > 0 and not words[i - 1].closes)
 
 
 class Own(NamedTuple):
@@ -1261,6 +1280,7 @@ def own_words(
         before = "" if opens else words[i - 1].low
         ends = _says_why(words, i, opens or i >= value.stop) or ends
         if not (i in value or i in timed or reading.given_up(i) is not None):
+            named = _opens_the_name(words, i, theirs)
             if word.low not in lows and (
                 word.low in _HEDGES
                 or _which_ones(words, i, theirs)
@@ -1277,12 +1297,16 @@ def own_words(
                     and not opens
                     and not theirs.isdisjoint(words[i - 1].tokens)
                 )
+                or (word.low == "back" and named)
             ):
                 hedged = True
-            named = _opens_the_name(words, i, theirs)
             fresh = [
                 t for t in word.tokens if t not in skip and not _spelled_in(t, theirs)
             ]
+            if _small_name(words, i) and all(
+                word.text != held.text for held in other.words
+            ):
+                fresh.append(word.low)
             if fresh and not ends and (named or not _says_nothing(words, i)):
                 owned.update(fresh)
                 said_of = (
@@ -1373,8 +1397,8 @@ def asks(body: str) -> bool:
 
 def turned(new: Reading, old: Reading) -> bool:
     """Whether the two speak of opposite ways or sides of one thing: "calls
-    from billing" and "calls to billing", or of what two people have: "my
-    flight" and "her flight"."""
+    from billing" and "calls to billing", "traffic in" and "traffic out", or
+    of what two people have: "my flight" and "her flight"."""
     sides: list[set[tuple[str, int, int]]] = []
     owners: list[set[str]] = []
     for reading in (new, old):
@@ -1386,6 +1410,9 @@ def turned(new: Reading, old: Reading) -> bool:
                 continue
             if before.low in _ARTICLES and i > 1 and not words[i - 2].closes:
                 before = words[i - 2]
+            if words[i].low in _SIDES and before.low not in _WENT:
+                pair, way = _SIDES[words[i].low]
+                found.update((token, pair, way) for token in before.tokens)
             for pair, ways in enumerate(_TURNED):
                 if before.low in ways:
                     way = ways.index(before.low)
@@ -1403,6 +1430,21 @@ def takes_another(reading: Reading, at: int) -> bool:
     words = reading.words
     clause = words[_clause_start(words, at) : at]
     return any(word.low in _TAKES for word in clause)
+
+
+def reaches_further(reading: Reading, value: range) -> bool:
+    """Whether the clause of the value at `value`, which is no date, says that
+    something now reaches it as well: "the importer was extended to read
+    Parquet", "extended to Node 22". A number behind no name is how far it
+    goes: "extended to 60 seconds"."""
+    words = reading.words
+    if not value:
+        return False
+    start = _clause_start(words, value.start)
+    if all(word.low not in _REACHES for word in words[start : value.start]):
+        return False
+    named = value.start > start and _capital(words[value.start - 1].text)
+    return named or _amount(reading, value.start) is None
 
 
 def gives_up_another(reading: Reading, at: int | None, other: AbstractSet[str]) -> bool:
