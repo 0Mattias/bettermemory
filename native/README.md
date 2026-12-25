@@ -14432,16 +14432,15 @@ its MAC is the right one for it.
   connection closes. A cut waits for a reader inside SQLite with every
   writer kept out, so it waits a tenth of a second at a time, and lets the
   others write in between (`cut_log`).
-- The reference runs that `VACUUM` once in a store's life and trusts
-  `PRAGMA secure_delete` after it. That is not enough: when SQLite moves
-  rows between pages it leaves their old bytes in the unused part of a page
+- `PRAGMA secure_delete` alone is not enough: when SQLite moves rows
+  between pages it leaves their old bytes in the unused part of a page
   (`rebuildPage` in its btree.c), and nothing clears a copy made before the
   forget. In a store of any size about a fifth of the pages hold such
   bytes, most of them of memories that stand, so looking for them would
   not spare the rewrite. meta says after which `erased` row the file was
   last rewritten (`forgotten_rewritten`) and the log cut
   (`forgotten_cut`). Where the log has a later one, because a stop, a busy
-  store or a full disk came first or because the reference forgot, the next
+  store or a full disk came first, or an earlier build forgot, the next
   forget, exchange or writing open does it; the open waits for no other
   connection. While a reader of older pages keeps the write-ahead log,
   nothing is rewritten: each rewrite would stay in it. On a disk with less
@@ -14463,11 +14462,10 @@ its MAC is the right one for it.
 
   Others read meanwhile and do not wait. A writer waits up to that long, of
   its 5 s. The copy is made in memory (`temp_store`), and the write-ahead
-  log grows by the size of the file until it is cut. The first forget in a
-  store builds the search digest again, as the reference does, which is
-  most of its time (35 s with 50,000 memories, 5 s with 10,000). Later ones
-  do not: a `VACUUM` keeps the tombstones' row numbers, by which the digest
-  names them, and that is looked at each time.
+  log grows by the size of the file until it is cut. The search digest is
+  not built again, which would take far longer than all of this: a `VACUUM`
+  keeps the tombstones' row numbers, by which the digest names them, and
+  that is looked at each time.
 - The first forget in a store raises its `min_reader_revision` and
   `min_writer_revision` to `ERASE_REVISION` (7): an older build has no
   word for an erased row and would call the store tampered. Schema step 7

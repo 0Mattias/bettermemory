@@ -8,7 +8,7 @@ from .. import standing as _standing
 from .._response import isoformat
 from ..control_tokens import refuse_control_tokens
 from ..credentials import find_credential_markers, secret_spans
-from ..store_forget import clear_residue
+from ..store_forget import HELD, clear_residue
 from . import _guard
 from . import standing_review as _standing_review
 from . import uncovered as _uncovered
@@ -174,13 +174,15 @@ def _forget(
                 return changed
             done = deps.store.forget([id], session=session)
         # A forget inside another transaction leaves this to its caller.
-        cleared = done.cleared or clear_residue(deps.store)
+        residue = done.residue and clear_residue(deps.store)
     except OSError as exc:
         raise ValueError(f"failed to forget memory {id}: {exc}") from exc
     deps.recorder.record("remove", id=id, forgotten=True)
     reply: dict[str, Any] = {"removed": id, "forgotten": True, "note": FOR_GOOD}
-    if not cleared:
+    if residue == HELD:
         reply["pending"] = PENDING_CLEAR
+    elif residue:
+        reply["pending"] = PENDING_FAILED.format(why=residue)
     return _with_brought_back(deps, removal, reply)
 
 
@@ -243,8 +245,24 @@ FOR_GOOD = (
 #: could not be cleared yet (`store_forget.clear_residue`).
 PENDING_CLEAR = (
     "Forgotten: nothing reads it any more. Another connection kept the store "
-    "from clearing the freed space on disk; the next memory_remove does it."
+    "from clearing the freed space on disk, where words of it can still stand; "
+    "the next memory_remove does it, or the next start of bettermemory."
+)
+
+#: The same where the disk or the file would not let it (a full disk).
+PENDING_FAILED = (
+    "Forgotten: nothing reads it any more. The store's file could not be "
+    "rewritten to clear the freed space ({why}), so words of it can still "
+    "stand there. The next memory_remove, `bettermemory tombstones prune` or "
+    "start of bettermemory tries again; it needs free disk space for about "
+    "the size of the store."
 )
 
 
-__all__ = ["DESC_MEMORY_REMOVE", "FOR_GOOD", "PENDING_CLEAR", "memory_remove"]
+__all__ = [
+    "DESC_MEMORY_REMOVE",
+    "FOR_GOOD",
+    "PENDING_CLEAR",
+    "PENDING_FAILED",
+    "memory_remove",
+]

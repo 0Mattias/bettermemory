@@ -287,7 +287,7 @@ def _cli_tombstones_prune(
     import json as _json
     from datetime import timedelta
 
-    from ..store_forget import leftover_ids
+    from ..store_forget import has_residue, leftover_ids
     from ..store_schema import PairedStoreError
 
     ctx = cli_context()
@@ -351,6 +351,7 @@ def _cli_tombstones_prune(
     try:
         pruned_ids = store.prune_tombstones(cutoff)
         swept = store.forget_pruned()
+        owed = has_residue(store)
     except PairedStoreError as exc:
         sys.stderr.write(f"bettermemory tombstones prune: {exc}\n")
         raise SystemExit(1) from exc
@@ -367,6 +368,7 @@ def _cli_tombstones_prune(
                 {
                     "deleted": pruned_ids,
                     "erased_from_log": swept,
+                    "freed_space_cleared": not owed,
                     "cutoff_days": days,
                 },
                 indent=2,
@@ -374,6 +376,13 @@ def _cli_tombstones_prune(
             + "\n"
         )
         return
+    if owed:
+        sys.stdout.write(
+            "The store's file is not cleared yet of what was forgotten: another "
+            "program held it, or its disk has less free space than the store "
+            "needs for a copy of itself. Words of it can still stand in unused "
+            "parts of the file. Run this again to clear it.\n"
+        )
     if swept:
         sys.stdout.write(
             f"Erased what the log still held of {len(swept)} record(s) pruned "

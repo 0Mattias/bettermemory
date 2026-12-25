@@ -116,7 +116,6 @@ fn run(case: &Value, header: &Value) -> Result<usize, String> {
     }
     let mut checked = 0;
     let mut first_call = true;
-    let mut rewrites = 0;
     for step in case["steps"].as_array().expect("steps") {
         if let Some(edit) = step.get("edit") {
             bulk::setup(edit, &mut store, at);
@@ -178,8 +177,7 @@ fn run(case: &Value, header: &Value) -> Result<usize, String> {
                 step["rows"]
             ));
         }
-        let full = bulk::less_rewrites(&file, || state(&c, &root, store_id, pragmas));
-        let full = bulk::rewritten_once(full, &kinds, &mut rewrites);
+        let full = state(&c, &root, store_id, pragmas);
         let st = written::state_digest(&full);
         if st != step["state"] {
             return Err(format!(

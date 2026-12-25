@@ -74,7 +74,7 @@ from .store_rows import (
     body_sha256,
 )
 from . import store_returned as _returned
-from .store_forget import FORGET_BATCH, clear_residue
+from .store_forget import FORGET_BATCH, clear_residue, has_residue
 
 if TYPE_CHECKING:
     from .store import Store
@@ -1394,6 +1394,8 @@ def prune_tombstones(
     self._in_chunks(
         [ids[i : i + FORGET_BATCH] for i in range(0, len(ids), FORGET_BATCH)], prune
     )
-    if pruned and not self._tx_depth:
+    # Also what an earlier forget was kept from clearing: a prune that finds
+    # nothing to prune is how its message says to try again.
+    if not self._tx_depth and has_residue(self):
         clear_residue(self)
     return pruned

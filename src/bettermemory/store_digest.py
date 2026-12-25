@@ -544,13 +544,16 @@ def keeps_digest(open_: Callable[_P, Store]) -> Callable[_P, Store]:
     records, 65 s at 150,000: bench/scale), as its schema steps are, so
     no search or hook waits for it. A reader's open leaves the digest as
     it is, and a store that cannot be written opens as it stands
-    (`digest_mark` answers None and says why once)."""
+    (`digest_mark` answers None and says why once). After it the file is
+    cleared of what a forget had to leave (`store_forget.clear_left_residue`)."""
+    from .store_forget import clear_left_residue
 
     @functools.wraps(open_)
     def opened(*args: _P.args, **kwargs: _P.kwargs) -> Store:
         store = open_(*args, **kwargs)
         if kwargs.get("allow_rekey") and _may_write(store):
             store.digest_mark()
+            clear_left_residue(store)
         return store
 
     return opened

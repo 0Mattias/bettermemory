@@ -60,8 +60,7 @@ pub const ERASE_REVISION: i64 = 7;
 pub const RESIDUE_CLEARED_KEY: &str = "freed_pages_cleared";
 
 /// The last `erased` row of the log that the file was rewritten after, by its
-/// seq in meta. The reference knows no such key and leaves it, so what it
-/// forgets is seen here too.
+/// seq in meta (`RESIDUE_REWRITTEN_KEY`).
 pub const RESIDUE_REWRITTEN_KEY: &str = "forgotten_rewritten";
 
 /// The same for the write-ahead log, which was cut after that.
@@ -1345,15 +1344,14 @@ impl WritableStore {
     /// frees (`PRAGMA secure_delete`), but not the copies SQLite leaves in
     /// the unused part of a page when it moves rows between pages, and one
     /// of those can be older than the forget. So after each forget the file
-    /// is rewritten from the rows it holds (`VACUUM`), where the reference
-    /// does that once in a store's life ([`RESIDUE_CLEARED_KEY`]). Then the
+    /// is rewritten from the rows it holds (`VACUUM`). Then the
     /// write-ahead log is copied into the file and cut to nothing.
     ///
     /// Another connection can keep either from finishing. The memory is
     /// already forgotten, and the next forget, exchange or writing open
     /// tries again ([`RESIDUE_REWRITTEN_KEY`], [`RESIDUE_CUT_KEY`]).
     pub fn clear_residue(&mut self) -> Residue {
-        match self.try_clear_residue(true) {
+        match self.try_clear_residue() {
             Ok(true) => Residue::Cleared,
             Ok(false) => Residue::Held,
             Err(rusqlite::Error::SqliteFailure(_, Some(message))) => Residue::Failed(message),
@@ -1368,7 +1366,7 @@ impl WritableStore {
     }
 
     /// Clear the files where a stop, a busy store or a full disk kept a
-    /// forget from it, or where the reference forgot. It waits for no other
+    /// forget from it (`clear_left_residue`). It waits for no other
     /// connection: the next open tries again.
     pub(super) fn clear_left_residue(&mut self) {
         let is_left = self.has_residue().unwrap_or(false);
@@ -1376,14 +1374,13 @@ impl WritableStore {
             return;
         }
         // Nothing is said of it, and the next open tries again.
-        let _ = self.try_clear_residue(false);
+        let _ = self.try_clear_residue();
         let wait = Duration::from_secs_f64(self.busy_timeout_seconds);
         let _ = self.connection().busy_timeout(wait);
     }
 
-    /// `as_reference`: a store's first rewrite builds the search digest again
-    /// in any case, which takes long in a large store.
-    fn try_clear_residue(&mut self, as_reference: bool) -> rusqlite::Result<bool> {
+    /// `_clear`.
+    fn try_clear_residue(&mut self) -> rusqlite::Result<bool> {
         // Read before the rewrite: what another connection forgets during it
         // is left for the next.
         let last = last_erased(self.connection())?;
@@ -1400,7 +1397,7 @@ impl WritableStore {
             if !self.cut_log()? {
                 return Ok(false);
             }
-            match self.rewrite(is_first && as_reference, last) {
+            match self.rewrite(last) {
                 // The write-ahead log waits for the same connection.
                 Err(e) if e.sqlite_error_code() == Some(ErrorCode::DatabaseBusy) => {
                     return Err(e);
@@ -1421,7 +1418,7 @@ impl WritableStore {
 
     /// Rewrite the file from the rows it holds, for all that was forgotten up
     /// to the row `last` of the log.
-    fn rewrite(&self, rebuild: bool, last: i64) -> rusqlite::Result<()> {
+    fn rewrite(&self, last: i64) -> rusqlite::Result<()> {
         let conn = self.connection();
         // A forget does this itself. The reference does not.
         if !is_merged(conn)? {
@@ -1435,9 +1432,8 @@ impl WritableStore {
         vacuumed?;
         // The digest names tombstones by a row number that SQLite says a
         // VACUUM may change. This one does not, and to build the digest
-        // again takes far longer than all of this, so past the first
-        // time, where the reference does it, it is only looked for.
-        let rebuild = rebuild || tombstone_rows(conn)? != named;
+        // again takes far longer than all of this, so it is looked for.
+        let rebuild = tombstone_rows(conn)? != named;
         if rebuild {
             conn.execute_batch("DROP TABLE IF EXISTS digest_state")?;
         }

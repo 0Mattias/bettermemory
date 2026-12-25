@@ -6,7 +6,11 @@ searched for its bytes, before the forget (it is there) and after it.
 
 from __future__ import annotations
 
+import random
+import sqlite3
 from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -14,8 +18,10 @@ import pytest
 
 from bettermemory.events import Recorder
 from bettermemory.hook import run_audit
+from bettermemory.log import ERASED
 from bettermemory.models import LinkType, MemoryLink
 from bettermemory.recall import WORDS
+from bettermemory.store import Store
 
 from ._mcp import call_tool
 from ._review_rows import Harness, fix_origin_and_identity, set_tau
@@ -239,3 +245,130 @@ async def test_the_prompt_that_asks_for_a_forget_leaves_no_words_of_it(
     hook_rows.record("recall_held", cause="no_signal", probe_query="run the tests")
     run_audit(**{**audit, "user_message": "run the tests"})
     assert h.events("turn_audited")[-1]["probe_query"]["preview"] == "run the tests"
+
+
+# -- the file itself ----------------------------------------------------------
+
+
+def _erased_seq(store: Store) -> int:
+    return max(row.seq for row in store.log_rows() if row.kind == ERASED)
+
+
+@contextmanager
+def _no_rewrite(store: Store) -> Iterator[None]:
+    """VACUUM fails, as it does on a disk without room for the copy: it
+    attaches a file of its own, which this refuses."""
+    store.conn.set_authorizer(
+        lambda action, *_: (
+            sqlite3.SQLITE_DENY
+            if action == sqlite3.SQLITE_ATTACH
+            else sqlite3.SQLITE_OK
+        )
+    )
+    try:
+        yield
+    finally:
+        store.conn.set_authorizer(None)
+
+
+def test_no_copy_sqlite_made_of_a_moved_row_outlives_a_forget(tmp_path: Path) -> None:
+    """SQLite leaves a row's old bytes in the unused part of a page when it
+    moves rows between pages, ``secure_delete`` or not. These writes leave
+    one of the search index, with every word of a memory in it, that the
+    eleventh forget didn't reach while only the first rewrote the file."""
+    draw = random.Random(1)
+    words = (
+        "deploy staging vault region build cache worker queue schema index token "
+        "header limit budget owner review"
+    ).split()
+    held: dict[int, str] = {}
+    store = Store(tmp_path / "s")
+
+    def body(n: int) -> str:
+        text = [draw.choice(words) for _ in range(draw.randrange(8, 90))]
+        text.insert(draw.randrange(len(text)), f"gnu{n}x")
+        return " ".join(text)
+
+    def add(n: int) -> None:
+        held[n] = store.write(content=body(n), scopes=["x"]).id
+
+    def edit() -> None:
+        n = draw.choice(sorted(held))
+        memory = store.show(held[n])
+        store.update(memory.model_copy(update={"body": body(n)}))
+
+    for n in range(60):
+        add(n)
+        edit()
+    for n in range(60, 72):
+        gone = draw.choice(sorted(held))
+        assert store.forget([held.pop(gone)]).cleared
+        assert _bytes_with(tmp_path, f"gnu{gone}x") == {}, n
+        assert int(store.meta()["forgotten_rewritten"]) == _erased_seq(store)
+        add(n)
+        edit()
+        edit()
+    store.close()
+
+
+@pytest.mark.parametrize("again", ["open", "prune", "forget_pruned"])
+def test_a_rewrite_that_failed_is_made_up_for(tmp_path: Path, again: str) -> None:
+    """The memory is forgotten and its text stands in pages an earlier build
+    freed. The user frees some disk space, and starts bettermemory again or
+    runs the prune again, which finds nothing to prune."""
+    store = Store(tmp_path / "s")
+    memory = store.write(content=f"{WORD} " + "filler " * 400, scopes=["x"])
+    store.conn.execute("PRAGMA secure_delete = OFF")
+    for n in range(20):
+        text = f"{WORD}{n} " * 900
+        store.update(store.show(memory.id).model_copy(update={"body": text}))
+    store.tombstone(memory.id, reason="x")
+    store.conn.execute("PRAGMA secure_delete = ON")
+    with _no_rewrite(store):
+        done = store.forget([memory.id])
+    assert not done.cleared
+    assert _bytes_with(tmp_path)
+
+    if again == "open":
+        path = store.path
+        store.close()
+        Store.open(path).close()  # A reader's open owes nothing.
+        assert _bytes_with(tmp_path)
+        store = Store.open(path, allow_rekey=True)
+    elif again == "prune":
+        assert store.prune_tombstones(timedelta(days=1)) == []
+    else:
+        assert store.forget_pruned() == []
+    assert _bytes_with(tmp_path) == {}
+    assert int(store.meta()["forgotten_cut"]) == _erased_seq(store)
+    store.close()
+
+
+async def test_the_reply_says_why_words_can_still_stand(h: Harness) -> None:
+    memory = h.seed(f"{WORD} pays the staging bill.")
+    with _no_rewrite(h.store):
+        done = await _remove(h, memory)
+    assert done["forgotten"] is True
+    assert "authorization denied" in done["pending"]
+    assert "Another connection" not in done["pending"]
+    assert "pending" not in await _remove(h, h.seed("The vault opens at nine."))
+
+
+def test_a_rewrite_keeps_the_digest(tmp_path: Path) -> None:
+    """To build it again takes most of a forget's time in a large store."""
+    store = Store(tmp_path / "s")
+    ids = [store.write(content=f"record {n}", scopes=["x"]).id for n in range(9)]
+    for memory_id in ids[:4]:
+        store.tombstone(memory_id, reason="x")
+    store.digest_mark()
+    held = store.conn.execute("SELECT value FROM digest_state WHERE key = 'mac'")
+    before = held.fetchone()
+    store.forget([ids[1]])
+    assert (
+        store.conn.execute(
+            "SELECT value FROM digest_state WHERE key = 'mac'"
+        ).fetchone()
+        == before
+    )
+    assert store.digest_mark() is not None
+    store.close()
