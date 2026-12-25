@@ -36,6 +36,10 @@ pub const MIN_CONTAINMENT: f64 = 0.60;
 pub const MIN_CONTAINMENT_TOKENS: usize = 4;
 pub const STOPWORD_RATIO_MAX: f64 = 0.80;
 
+pub const MIN_SHORT_WIDTH: usize = 10;
+/// `_UNSPACED_FROM`: the first code point of the scripts without spaces.
+const UNSPACED_FROM: u32 = 0x2E80;
+
 /// The distinct content tokens of a text (`_content_token_set`); each
 /// token is ASCII, held as bytes.
 pub type TokenSet = BTreeSet<Vec<u8>>;
@@ -121,6 +125,52 @@ fn punct_strip(token: &[u32]) -> &[u32] {
     &rest[..keep]
 }
 
+/// `_stopword_ratio(tokens)`.
+fn stopword_ratio(tokens: &[&[u32]]) -> f64 {
+    let stopwords = tokens
+        .iter()
+        .filter(|t| is_stopword(&unicode::lower(punct_strip(t))))
+        .count();
+    stopwords as f64 / tokens.len() as f64
+}
+
+/// `text.rstrip(marks).strip()` of an already stripped text.
+fn strip_marks(text: &[u32], is_mark: impl Fn(u32) -> bool) -> &[u32] {
+    let end = text.iter().rposition(|&c| !is_mark(c)).map_or(0, |i| i + 1);
+    strip(&text[..end])
+}
+
+/// `_UNSPACED_ENDS`.
+fn is_unspaced_end(c: u32) -> bool {
+    matches!(c, 0x3002 | 0xFF01 | 0xFF1F)
+}
+
+/// `_short_candidates(body)`.
+pub fn short_candidates(body: &[u32]) -> Vec<PyStr> {
+    let whole = strip_marks(strip(body), |c| {
+        matches!(c, 0x2E | 0x21 | 0x3F) || is_unspaced_end(c)
+    });
+    let mut pieces = vec![whole];
+    if whole.iter().any(|&c| c >= UNSPACED_FROM) {
+        pieces.extend(
+            whole
+                .split(|&c| c == 0x0A || is_unspaced_end(c))
+                .map(strip)
+                .filter(|part| *part != whole),
+        );
+    }
+    let width =
+        |t: &[u32]| -> usize { t.iter().map(|&c| 1 + usize::from(c >= UNSPACED_FROM)).sum() };
+    pieces
+        .into_iter()
+        .filter(|piece| {
+            width(piece) >= MIN_SHORT_WIDTH
+                && stopword_ratio(&split_whitespace(piece)) < STOPWORD_RATIO_MAX
+        })
+        .map(|piece| piece[..piece.len().min(MAX_EXCERPT_CHARS)].to_vec())
+        .collect()
+}
+
 /// `_candidate_sentences(body)`.
 pub fn candidate_sentences(body: &[u32]) -> Vec<PyStr> {
     let mut out = Vec::new();
@@ -136,11 +186,7 @@ pub fn candidate_sentences(body: &[u32]) -> Vec<PyStr> {
         if tokens.len() < MIN_TOKEN_COUNT {
             continue;
         }
-        let stopwords = tokens
-            .iter()
-            .filter(|t| is_stopword(&unicode::lower(punct_strip(t))))
-            .count();
-        if stopwords as f64 / tokens.len() as f64 >= STOPWORD_RATIO_MAX {
+        if stopword_ratio(&tokens) >= STOPWORD_RATIO_MAX {
             continue;
         }
         let end = sentence
@@ -219,15 +265,41 @@ fn contains(haystack: &[u32], needle: &[u32]) -> bool {
     false
 }
 
+/// `_joined(left, right)`: two neighbours of one word.
+fn joined(left: u32, right: u32) -> bool {
+    [left, right]
+        .iter()
+        .all(|&c| c < UNSPACED_FROM && unicode::is_word(c))
+}
+
+/// `_stands_in(needle, haystack)`: the needle (not empty) on word borders.
+fn stands_in(needle: &[u32], haystack: &[u32]) -> bool {
+    haystack.windows(needle.len()).enumerate().any(|(at, w)| {
+        w == needle
+            && !(at > 0 && joined(haystack[at - 1], needle[0]))
+            && !haystack
+                .get(at + needle.len())
+                .is_some_and(|&next| joined(needle[needle.len() - 1], next))
+    })
+}
+
+/// `_short_matches(sentence, haystack, reply_tokens)`.
+pub fn short_matches(sentence: &[u32], haystack: &[u32], reply_tokens: &TokenSet) -> bool {
+    let needle = normalize(sentence);
+    !needle.is_empty() && (stands_in(&needle, haystack) || contained(sentence, reply_tokens))
+}
+
 /// `_sentence_matches(sentence, haystack, reply_tokens)`.
 pub fn sentence_matches(sentence: &[u32], haystack: &[u32], reply_tokens: &TokenSet) -> bool {
     let needle = normalize(sentence);
     if needle.is_empty() {
         return false;
     }
-    if contains(haystack, &needle) {
-        return true;
-    }
+    contains(haystack, &needle) || contained(sentence, reply_tokens)
+}
+
+/// `_contained(sentence, reply_tokens)`.
+fn contained(sentence: &[u32], reply_tokens: &TokenSet) -> bool {
     let sentence_tokens = content_token_set(sentence);
     let matched = sentence_tokens.intersection(reply_tokens).count();
     if matched < MIN_CONTAINMENT_TOKENS {
@@ -255,8 +327,15 @@ pub fn attribute_uses(
         if body.is_empty() {
             continue;
         }
-        for sentence in candidate_sentences(body) {
-            if sentence_matches(&sentence, &haystack, &reply_tokens) {
+        let sentences = candidate_sentences(body);
+        let (sentences, matches): (_, fn(&[u32], &[u32], &TokenSet) -> bool) =
+            if sentences.is_empty() {
+                (short_candidates(body), short_matches)
+            } else {
+                (sentences, sentence_matches)
+            };
+        for sentence in sentences {
+            if matches(&sentence, &haystack, &reply_tokens) {
                 out.push(AttributionMatch {
                     memory_id: memory_id.clone(),
                     claim_excerpt: sentence,

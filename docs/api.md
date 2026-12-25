@@ -184,7 +184,7 @@ The hooks show a memory unasked for a lifetime after its last use (`src/betterme
 
 A hunch has a lifetime of 30 days, though the hooks show no hunch at any age.
 
-What starts the lifetime again: `memory_show`, `memory_update` of anything but `standing` alone, a verification, a `bettermemory rename-scope` that touches the memory, a write that repeats the memory (a `duplicate`), and a reply that used it (a use the Stop hook settled as `applied` from the reply's words). What does not: being shown by a hook, being returned by a search, and the automatic `applied` of a hit the reply did not use. A log an earlier build wrote can also hold a `corrected` use, which starts it, and `ignored` and `contradicted` ones, which do not.
+What starts the lifetime again: `memory_show`, `memory_update` of anything but `standing` alone, a verification, a `bettermemory rename-scope` that touches the memory, a write that repeats the memory (a `duplicate`), and a reply that used it (a use the Stop hook settled as `applied` from the reply's words). The reply uses a memory when a sentence of it stands there, or most of its telling words do; a memory shorter than a sentence of six words, or written without spaces, is looked for whole. What does not: being shown by a hook, being returned by a search, and the automatic `applied` of a hit the reply did not use. A log an earlier build wrote can also hold a `corrected` use, which starts it, and `ignored` and `contradicted` ones, which do not.
 
 ### The outside-input label and `bettermemory outside (list | confirm ID)`
 
