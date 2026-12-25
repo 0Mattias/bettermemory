@@ -296,7 +296,7 @@ Witness codes as in section 2.2; lines L1 to L10 as in section 5.4. Every ASK ON
 | X4 | a note written in a client's folder outside any repository | workspace file | F | that client's repositories only, never global | E34 f |
 | X5 | a monorepo with nested project files | file ids | F chain | SILENT; a package gets its own and the root's, never a sibling's | E35 a to c |
 | X6 | a nested file whose id belongs to another repository | a binding elsewhere | contradiction | ASK ONCE, L7; `project join` or `project init --new` | E35 e to g |
-| X6a | a package copied inside its repository with its nested file | the part's folder, whose file has the id still | contradiction | ASK ONCE, L7; `project init --new` in the copy, or `project join` | |
+| X6a | a package copied inside its repository with its nested file | the part's folder, whose file has the id still | contradiction | ASK ONCE, L7; `project init --new` in the copy, or `project join`, which holds for the two folders in every clone and worktree | |
 | X7 | a policy against writes into repositories | no token | A2, C, H, R, F | as the rows above, the line saying skipped:policy | E15 f, g, E17, E20 d, E33 |
 | X8 | read-only checkouts; NFS (no birth time; exports read-only or another account's) | object, token, stamps | O with T or A2; H+R | SILENT; no token where it cannot be written | E20 a to c, E15; NFS argued, CI leg |
 | X9 | SMB (renumbered objects, no hard links) | path, commits, token | B+H+T | SILENT, re-keyed; the token by exclusive create | E11 c; SMB argued, CI leg |

@@ -1222,6 +1222,13 @@ def _caller(
         if _copy_is_gone(self, pr):
             self._close(pr, WITHDRAWN, "evidence:project_file")
             continue
+        if pr.reason == COPIED_PART:
+            of, copy, original = (
+                str(pr.evidence.get(x)) for x in ("copied_file", "dir", "original")
+            )
+            if _said_one_part(self, of, copy, original):
+                self._close(pr, "join:" + pr.candidates[0], "rule:subproject_joined")
+                continue
         shown = self.restated(pr).line
         if shown not in out:
             out.append(shown)
@@ -2227,7 +2234,7 @@ def _subproject(
         original = None
         if base in self.chain_of(bound):
             original = _copied_from(self, f, loc)
-            if original is None:
+            if original is None or _said_one_part(self, f.id, f.dir, original):
                 lines.extend(self._file_flag(f, bound))
                 parent = bound
                 continue
@@ -2293,6 +2300,42 @@ def _copied_from(self: Membership, f: ProjectFileRef, loc: Location) -> str | No
     if _same_path(original, f.dir) or _file_id_in(original) != f.id:
         return None
     return original
+
+
+def _said_one_part(self: Membership, file_id: str, copy: str, original: str) -> bool:
+    """Whether the user said in some checkout that the part in `original` and
+    the copy of its project file in `copy` are one: what a join answered there.
+    It holds in every clone and worktree, or each new one would ask again and
+    hide the part's memories meanwhile. The two folders are compared from where
+    their paths part, which is the same in each."""
+
+    def names(path: str) -> list[str]:
+        spelled = _norm(path)
+        if not spelled.startswith("/"):
+            spelled = spelled.replace("\\", "/")
+        return spelled.split("/")
+
+    def apart(a: str, b: str) -> tuple[list[str], list[str]]:
+        one, two = names(a), names(b)
+        same = len(os.path.commonprefix([one, two]))
+        return one[same:], two[same:]
+
+    here, bound = apart(copy, original), self._file_binding(file_id)
+    for row in self._store.membership_rows(
+        "proposals", where={"kind": SUBPROJECT_CONTRADICTION, "state": ANSWERED}
+    ):
+        pr = _proposal_from(row)
+        if (
+            pr.reason == COPIED_PART
+            and pr.evidence.get("copied_file") == file_id
+            and pr.answer is not None
+            and pr.answer.startswith("join:")
+            and self._canon(pr.answer[len("join:") :]) == bound
+            and apart(str(pr.evidence.get("dir")), str(pr.evidence.get("original")))
+            == here
+        ):
+            return True
+    return False
 
 
 def _file_id_in(folder: str) -> str | None:

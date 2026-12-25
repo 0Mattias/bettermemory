@@ -255,6 +255,12 @@ impl<'a, S: MembershipLog> Rungs<'a, S> {
                 m.close(&pr, &cps(WITHDRAWN), &cps("evidence:project_file"), None)?;
                 continue;
             }
+            if m.copy_is_one_part(&pr)? {
+                let part = pr.candidates.first().cloned().unwrap_or_default();
+                let answer = [cps("join:"), part].concat();
+                m.close(&pr, &answer, &cps("rule:subproject_joined"), None)?;
+                continue;
+            }
             let shown = m.restated(&pr, self.file)?.line;
             if held.insert(shown.clone()) {
                 out.push(shown);

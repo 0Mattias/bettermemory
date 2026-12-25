@@ -299,10 +299,22 @@ def _copy_cases() -> list[dict[str, Any]]:
     said = "nested file /w/r/a/bettermemory.toml in checkout K1"
     declared = "declaration:os:u: bettermemory project init in /w/r/a"
     asked = _q("Q001", state="open", answer=None, reason="copied_part")
+
+    def one(copied: str, at: str, to: str = "P2", fid: str = "FA") -> dict[str, Any]:
+        """The answer given at checkout K2: the two folders are one part."""
+        evidence = {"copied_file": fid, "dir": copied, "original": at}
+        answer = {"reason": "copied_part", "answer": "join:" + to}
+        return _q("Q001", checkout="K2", evidence_json=evidence, **answer)
+
     return [
         copy("copied"),
         copy("copied-asked", proposals=[asked]),
         copy("copied-answered", proposals=[_q("Q001", answer="join:P2")]),
+        copy("one-part", proposals=[one("/two/a", "/two/api")]),
+        copy("one-part-deeper", proposals=[one("/two/x/a", "/two/x/api")]),
+        copy("other-folders", proposals=[one("/two/b", "/two/api")]),
+        copy("other-file", proposals=[one("/two/a", "/two/api", fid="FB")]),
+        copy("other-part", proposals=[one("/two/a", "/two/api", to="P3")]),
         copy("copied-elsewhere", log=[bound("K2", "/two/api")]),
         copy("renamed", filed={}),
         copy("another-file-there", filed={"/w/r/api": "FB"}),

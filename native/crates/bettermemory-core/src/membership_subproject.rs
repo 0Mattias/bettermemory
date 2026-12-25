@@ -219,7 +219,11 @@ impl<S: MembershipLog> Membership<S> {
             let mut original = None;
             if self.chain_of(Some(&bound))?.contains(&base) {
                 original = self.copied_from(f, loc, file)?;
-                if original.is_none() {
+                let one = match &original {
+                    None => true,
+                    Some(o) => self.said_one_part(&f.id, &f.dir, o)?,
+                };
+                if one {
                     lines.extend(self.file_flag(f, &bound)?);
                     parent = bound;
                     continue;
@@ -367,6 +371,74 @@ impl<S: MembershipLog> Membership<S> {
             .iter()
             .any(|at| text(at).and_then(|folder| id_in(file, &folder)) != wanted)
     }
+}
+
+impl<S: MembershipLog> Membership<S> {
+    /// `_said_one_part(file_id, copy, original)`: whether a join answered in
+    /// some checkout that the part in `original` and the copy of its project
+    /// file in `copy` are one.
+    fn said_one_part(
+        &mut self,
+        file_id: &[u32],
+        copy: &[u32],
+        original: &[u32],
+    ) -> Result2<bool, S::Error> {
+        let (here, bound) = (apart(copy, original), self.file_binding_read(file_id)?);
+        let rows = self.read(
+            "proposals",
+            &Query {
+                where_: Some(vec![
+                    (cps("kind"), PyValue::str(SUBPROJECT_CONTRADICTION)),
+                    (cps("state"), PyValue::str(ANSWERED)),
+                ]),
+                ..Query::default()
+            },
+        )?;
+        let join = cps(JOIN);
+        for row in &rows {
+            let pr = proposal_from(row).map_err(Error::Raised)?;
+            let Some(part) = pr.answer.as_ref().and_then(|a| a.strip_prefix(&join[..])) else {
+                continue;
+            };
+            if pr.reason != cps(COPIED_PART)
+                || !matches!(pr.evidence.get("copied_file"), Some(PyValue::Str(x)) if x == file_id)
+                || Some(self.canon(part)?) != bound
+            {
+                continue;
+            }
+            let at = |key: &str| py_text(pr.evidence.get(key).unwrap_or(&PyValue::None));
+            if apart(&at("dir")?, &at("original")?) == here {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Whether the open question `pr` is about a copied part of which that
+    /// was said since in another checkout.
+    pub(crate) fn copy_is_one_part(&mut self, pr: &Proposal) -> Result2<bool, S::Error> {
+        if pr.reason != cps(COPIED_PART) {
+            return Ok(false);
+        }
+        let at = |key: &str| py_text(pr.evidence.get(key).unwrap_or(&PyValue::None));
+        self.said_one_part(&at("copied_file")?, &at("dir")?, &at("original")?)
+    }
+}
+
+/// `_said_one_part`'s `apart`: the names of two folders from where their
+/// paths part.
+fn apart(a: &[u32], b: &[u32]) -> (Vec<PyStr>, Vec<PyStr>) {
+    let names = |path: &[u32]| -> Vec<PyStr> {
+        let spelled = norm(path);
+        let posix = spelled.first() == Some(&u32::from(b'/'));
+        spelled
+            .split(|&c| c == u32::from(b'/') || (!posix && c == u32::from(b'\\')))
+            .map(<[u32]>::to_vec)
+            .collect()
+    };
+    let (one, two) = (names(a), names(b));
+    let same = one.iter().zip(&two).take_while(|(x, y)| x == y).count();
+    (one[same..].to_vec(), two[same..].to_vec())
 }
 
 /// `_file_id_in(folder)`: None too where the read fails.

@@ -469,6 +469,33 @@ def test_a_copied_package_in_another_clone_is_asked_about_there(
     assert (res.outcome, res.lines, brief) == (SILENT, (), ["api"])
 
 
+def test_one_part_in_two_folders_is_said_once_for_every_checkout(
+    tmp_path: Path, lab: Lab
+) -> None:
+    """Each new worktree asked again whether the two are one part, and hid the
+    part's memories from the second folder until somebody answered there too."""
+    root, _, billing = _monorepo(tmp_path, lab)
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "copied")
+    early = tmp_path / "early"
+    git(root, "worktree", "add", "-q", str(early), "-b", "early")
+    _asked(lab.view(early / "packages" / "billing")[0])
+    _asked(lab.view(billing)[0])
+    lab.answer(billing, "join")
+
+    git(root, "worktree", "add", "-q", str(tmp_path / "late"), "-b", "late")
+    other = clone(root, tmp_path / "other", url=URL)
+    for checkout in early, tmp_path / "late", other:
+        res, brief = lab.view(checkout / "packages" / "billing")
+        assert (res.outcome, res.lines, brief) == (SILENT, (), ["api"])
+    assert _open(lab) == []
+
+    # A third folder is another question.
+    copy(billing, root / "packages" / "invoices")
+    location.forget()
+    _asked(lab.view(root / "packages" / "invoices")[0])
+
+
 @pytest.mark.parametrize("gone", ["api", "billing"])
 def test_a_renamed_or_deleted_copy_is_no_question(
     tmp_path: Path, lab: Lab, gone: str
