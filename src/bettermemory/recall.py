@@ -1799,9 +1799,10 @@ def _choose_hits(
     hit_ids = [hit.id for hit in report.top_hits]
     # What is in force (RS-F7 part 3): an admitted hit some admitted
     # record supersedes yields its slot to its head; a head shown in its
-    # own slot, or already in the segment, holds the slot (``superseded``).
+    # own slot, or already in the segment, holds the slot (``superseded``),
+    # and so does one this surface may not show (`_PromptTurn.replacing`).
     forced = in_force(
-        store, [rid for rid in hit_ids if rid in admitted_here], admission
+        store, [rid for rid in hit_ids if rid in admitted_here], turn.replacing
     )
     own = {
         entry.id for entry in forced.values() if not entry.history and not entry.held
@@ -1866,6 +1867,7 @@ def _choose_hits(
                 or head_id in own
                 or head_id in seen
                 or any(taken.id == head_id for _hit, taken, _row, _f in chosen)
+                or not admission.admits_id(head_id)
             ):
                 held = "superseded"
             else:

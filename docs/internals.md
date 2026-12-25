@@ -77,7 +77,9 @@ memory verify --claim`.
 
   A record of another label than local, imported or synced, one waiting
   after an outside call, a hunch, and one that is history or held out of force
-  (`in_force`) are in none of the three; a lapsed memory (`lifetimes`) and
+  (`in_force`) are in none of the three. A link counts here when it comes from
+  the project or from a memory written outside every project (`rules.RuleView`),
+  which the brief itself shows only as a rule. A lapsed memory (`lifetimes`) and
   one with an open contradiction are not in the last two. The rules and
   the recent memories rank by the probe through the search ranker, and by
   recency when it is empty. The brief takes 6,000 characters at most

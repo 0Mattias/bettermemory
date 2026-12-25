@@ -18,6 +18,7 @@ from bettermemory.in_force import in_force
 from bettermemory.location import resolve_caller
 from bettermemory.membership import SESSION_BRIEF
 from bettermemory.origin import Origin
+from bettermemory.rules import RuleView
 
 from ._mcp import call_tool
 from ._review_rows import Harness, fix_origin_and_identity, set_tau
@@ -104,9 +105,11 @@ async def test_a_key_of_two_projects_named_by_their_scopes_is_two_slots(
     assert blog["status"] == "committed" and blog["id"] != shop["id"]
     assert _bodies(h) == {SHOP, BLOG}
     caller = resolve_caller(h.store, h.config, str(Path.cwd()))
+    admission = Admission.of(SESSION_BRIEF, caller)
     values = _values(
         h.store,
-        Admission.of(SESSION_BRIEF, caller),
+        admission,
+        RuleView(admission, h.store),
         frozenset(),
         datetime.now(timezone.utc),
     )

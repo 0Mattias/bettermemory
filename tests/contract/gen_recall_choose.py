@@ -218,6 +218,7 @@ def _choose(case: dict[str, Any]) -> dict[str, Any]:
     turn = SimpleNamespace(
         store=f,
         admission=f,
+        replacing=f,
         surface=SURFACE,
         key=tuple(KEY),
         caller=SimpleNamespace(worktree_root=case.get("wt")),

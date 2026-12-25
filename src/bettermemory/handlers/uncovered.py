@@ -71,12 +71,12 @@ _BACK = "This memory is in force again: a session brief can deliver it."
 
 
 def _covers(admission: Admission, newer: Home | None, older: Home | None) -> bool:
-    """Whether every session that is shown a memory of the home `older` on
-    its own is shown one of `newer` too, by the rule every surface admits
-    records with (`membership_records.relation`): a project's memory is
-    shown in it and below it, one written outside any project in the
-    projects its scopes name, and to a search anywhere. False when either
-    home is not known."""
+    """Whether a memory of the home `newer` replaces one of `older` in
+    every session that is shown the older one on its own, by the rule the
+    delivery reads links with (`brief_select._live`): a project's memory
+    counts in it and below it, one written outside any project in the
+    projects its scopes name, or everywhere when they name none. False when
+    either home is not known."""
     if newer is None or older is None:
         return False
     places = older.named if older.project == GLOBAL else {older.project}
@@ -86,7 +86,7 @@ def _covers(admission: Admission, newer: Home | None, older: Home | None) -> boo
         at = admission.project_home(place)
         chain = {at.project, *at.chain}
         if newer.project == GLOBAL:
-            if newer.named.isdisjoint(chain):
+            if newer.named and newer.named.isdisjoint(chain):
                 return False
         elif newer.project not in chain or newer.tenant != at.tenant:
             return False
