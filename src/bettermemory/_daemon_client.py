@@ -921,6 +921,13 @@ def daemon_process_env(
     directory once the process has moved there. The state directory is
     set to `state_dir`, resolved.
 
+    The variables that name one repository to git (`_git.SCRUBBED_ENV`:
+    ``GIT_DIR``, ``GIT_WORK_TREE`` and the rest) are dropped. Git exports
+    them to a hook of a linked worktree, and a session hook that ran
+    there may be what starts the daemon: `location` would read every
+    later caller's folder as that one repository, and file what they
+    save under its project.
+
     The keys directory is resolved but for its last component
     (`_pin_keys_dir`): a keys directory that is a symbolic link reaches
     the daemon as the link. Resolved through, a link to a volume that is
@@ -928,7 +935,9 @@ def daemon_process_env(
     no key, wrote a new one and rekeyed the store, the very failure the
     owner's opener refuses for a link it can see (`log.KeyRing.load_current`
     reads it as a key it cannot read, and the daemon exits saying so)."""
-    pinned = dict(env)
+    from ._git import SCRUBBED_ENV
+
+    pinned = {name: value for name, value in env.items() if name not in SCRUBBED_ENV}
     if not pinned.get(_STORE_DIR_ENV):
         pinned[_STORE_DIR_ENV] = str(Path(store_path).parent)
     for name in _PATH_ENVS:
@@ -960,7 +969,8 @@ def enter_state_dir(state_dir: Path, store_path: Path | str) -> Path:
     started from, and Windows holds a process's working directory open
     against a rename or a delete for the process's life. The path
     variables are pinned in this environment first (`daemon_process_env`),
-    since they must be made absolute before the process moves. A spawned
+    since they must be made absolute before the process moves, and the
+    names it drops are removed here too. A spawned
     daemon arrives here already pinned and already in its state directory,
     so for it nothing changes. The directory is made or healed owner-only
     (`_fsutil.ensure_owner_only_dir`) before the daemon opens its lock in
@@ -969,9 +979,10 @@ def enter_state_dir(state_dir: Path, store_path: Path | str) -> Path:
 
     state_dir = Path(state_dir).expanduser().resolve()
     ensure_owner_only_dir(state_dir, parents=True)
-    os.environ.update(
-        daemon_process_env(os.environ, state_dir=state_dir, store_path=store_path)
-    )
+    pinned = daemon_process_env(os.environ, state_dir=state_dir, store_path=store_path)
+    for name in [name for name in os.environ if name not in pinned]:
+        del os.environ[name]
+    os.environ.update(pinned)
     os.chdir(state_dir)
     return state_dir
 
