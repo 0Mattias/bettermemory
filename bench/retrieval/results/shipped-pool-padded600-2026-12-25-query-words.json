@@ -1,7 +1,7 @@
 {
   "provenance": {
     "bettermemory_version": "9.0.0rc19",
-    "commit": "be01c963",
+    "commit": "f75ba7cd9",
     "tree_dirty": true,
     "date": "2026-12-25",
     "machine": {
@@ -188,7 +188,7 @@
       ],
       "engaged": 20,
       "gold_nominated": 0.95,
-      "mean_pool_size": 115.1
+      "mean_pool_size": 120.4
     },
     {
       "arm": "lexical",
@@ -510,7 +510,7 @@
       ],
       "engaged": 20,
       "gold_nominated": 0.95,
-      "mean_pool_size": 108.9
+      "mean_pool_size": 116.0
     }
   ],
   "prefilter_delta": []
