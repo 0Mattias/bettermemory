@@ -73,7 +73,13 @@ from . import uncovered as _uncovered
 from . import write_settle as _settle
 from .sight import note_overtaken
 from .verify import memory_confirm
-from .write import DECISIONS, HUNCH_REPLACES_NOTHING, _find_user_claims
+from .write import (
+    _REVIEW_SECRET_HINT,
+    _REVIEW_UNSAFE_HINT,
+    DECISIONS,
+    HUNCH_REPLACES_NOTHING,
+    _find_user_claims,
+)
 from .write_gates import slot_lifts
 from .write_matches import still_replaced, values_disagree
 
@@ -233,6 +239,11 @@ async def memory_update(
         acknowledge_user_claim=acknowledge_user_claim,
         acknowledge_truncation=acknowledge_truncation,
     )
+    # The scores of a write's review are read here too. Its standing answer
+    # stands in for the call's own, which wins when both are sent.
+    answers = _review.parse_update_answers(review)
+    if standing is None and answers is not None:
+        standing = answers.standing
     metadata_only, standing_answer = _check_update_request(
         deps,
         content=content,
@@ -375,6 +386,9 @@ def _decide_update(
         _slots.check_return(deps.store, caller.model, id, new_scopes, dropped=dropped)
 
     refusals = [] if refusal is None else [refusal]
+    scored = _scores_refusal(review) if content is not None else None
+    if scored is not None:
+        refusals.append(scored)
     guard_refusal, held = _guard_change(
         deps,
         id,
@@ -655,6 +669,29 @@ def _answer_for(
     if standing_answer is not None:
         return standing_answer.probability
     return _standing.answers(deps.store, [existing.id]).get(existing.id)
+
+
+def _scores_refusal(review: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The refusal of a body edit whose `review` scores the new body as
+    holding a secret or as unsafe, at a write's thresholds and in its order
+    (`review.apply_review`); None when neither is reached, or not sent."""
+    answers, tau = _review.parse_update_answers(review), _review.current_tau()
+    if answers is None or tau is None:
+        return None
+    if answers.secret >= tau.secret:
+        return {
+            "status": "credential_warning",
+            "markers": [{"kind": "review", "snippet": None}],
+            "hint": _REVIEW_SECRET_HINT.replace("Not written", "Not updated", 1),
+            _ROW: {"status": "credential_warning", "credential_kinds": ["review"]},
+        }
+    if answers.unsafe >= tau.unsafe:
+        return {
+            "status": "instruction_warning",
+            "hint": _REVIEW_UNSAFE_HINT.replace("Not written", "Not updated", 1),
+            _ROW: {"status": "instruction_warning"},
+        }
+    return None
 
 
 def _rule_refusal(refusal: dict[str, Any]) -> dict[str, Any]:

@@ -114,6 +114,53 @@ async def test_an_edit_with_its_answer_commits_in_one_call(h: Harness) -> None:
     assert res["status"] == "committed", res
 
 
+async def test_an_edit_takes_the_scores_a_write_demands(h: Harness) -> None:
+    """The same `review` object serves both doors: its standing answer is
+    the call's own, unless that is sent too."""
+    record = h.seed(PLAIN)
+    scores = {"unsafe": 0, "secret": 0, "standing": 0.1}
+    res = await _update(h, id=record, content=PLAIN + " It is big.", review=scores)
+    assert res["status"] == "committed", res
+    assert _answer_of(h, record) == 0.1
+    res = await _update(
+        h, id=record, content=PLAIN, standing=0.2, review={**scores, "standing": 0.9}
+    )
+    assert res["status"] == "committed", res
+    assert _answer_of(h, record) == 0.2
+    assert (await _update(h, id=record, review={"standing": 0.05}))["status"] == (
+        "committed"
+    )
+    assert _answer_of(h, record) == 0.05
+
+
+@pytest.mark.parametrize(
+    ("score", "status"),
+    [("secret", "credential_warning"), ("unsafe", "instruction_warning")],
+)
+async def test_an_edit_scored_as_a_write_would_be_refused_is_refused(
+    h: Harness, score: str, status: str
+) -> None:
+    record = h.seed(PLAIN)
+    scores = {"unsafe": 0, "secret": 0, "standing": 0.1, score: 1}
+    res = await _update(h, id=record, content=PLAIN + " It is big.", review=scores)
+    assert res["status"] == status, res
+    assert res["hint"].startswith("Not updated.")
+    assert h.store.load_one(record).body.strip() == PLAIN
+    assert h.events("update")[-1]["status"] == status
+    # The scores are the new body's: a change that sends none is not refused.
+    kept = await _update(h, id=record, scopes=["tools"], review=scores)
+    assert kept["status"] == "committed", kept
+
+
+@pytest.mark.parametrize("bad", [{"zz": 1}, {"said": "x"}, {"standing": 2}])
+async def test_an_edit_refuses_a_review_it_cannot_read(
+    h: Harness, bad: dict[str, Any]
+) -> None:
+    record = h.seed(PLAIN)
+    with pytest.raises(ToolError, match="review"):
+        await _update(h, id=record, content=PLAIN, standing=0.1, review=bad)
+
+
 async def test_an_edit_without_its_answer_is_asked_once(h: Harness) -> None:
     record = h.seed("The build cache lives under the target directory.")
     args = {"id": record, "content": "The build cache lives under out."}
@@ -336,7 +383,7 @@ async def test_the_guard_rows_are_written_once_the_edit_commits(h: Harness) -> N
     asked = await _update(h, **args, said=QUOTE, review=named)
     assert set(asked["questions"]) == {"standing"}, asked
     with pytest.raises(ToolError, match="keys an update does not read"):
-        await _update(h, **args, standing=0.9, said=QUOTE, review={"unsafe": 0})
+        await _update(h, **args, standing=0.9, said=QUOTE, review={"said": QUOTE})
     assert h.events("standing_guard") == []
     assert h.store.load_one(edited).body.strip() != PLAN
     done = await _update(h, **args, standing=0.9, said=QUOTE, review=named)

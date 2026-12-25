@@ -686,12 +686,12 @@ _ANSWER_KEYS = frozenset(
 )
 
 #: What an update's `review` says, as its teaching errors write it: how a
-#: rule a refusal quoted stands to the change. An update asks neither the
-#: unsafe nor the secret question and takes its standing answer and the
-#: user's words as arguments of their own.
+#: rule a refusal quoted stands to the change. The three scores a write
+#: demands are read too, so a caller may send the same object at both doors,
+#: but none is asked for; the user's words are an argument of their own.
 UPDATE_ANSWER_FORMAT = 'review={"relation": {<memory id>: ' + LABEL_CHOICES + "}}"
 
-_UPDATE_ANSWER_KEYS = frozenset({"review_id", "relation", "named"})
+_UPDATE_ANSWER_KEYS = _ANSWER_KEYS - {"said"}
 
 
 @dataclass(frozen=True)
@@ -845,12 +845,12 @@ def parse_answers(raw: Mapping[str, Any] | None) -> ReviewAnswers | None:
 
 def parse_update_answers(raw: Mapping[str, Any] | None) -> ReviewAnswers | None:
     """Read `memory_update`'s `review` argument, the answers to an update's
-    standing roster (ENG-112): the chain's keys alone (`UPDATE_ANSWER_FORMAT`).
-    None when it is absent or empty. The two scores an update does not ask
-    read 0, so `apply_review` refuses on neither; the standing answer and
-    the user's words are the call's own `standing` and `said`. Raises
-    `ReviewAnswerError` as `parse_answers` does, and for a key of the
-    write's review the update does not read."""
+    standing roster (ENG-112): the chain's keys (`UPDATE_ANSWER_FORMAT`),
+    and the three scores of a write where the caller sends them. None when
+    it is absent or empty. An `unsafe` or `secret` not sent reads 0, and a
+    `standing` not sent None; the user's words are the call's own `said`.
+    Raises `ReviewAnswerError` as `parse_answers` does, and for a key the
+    update does not read."""
     if raw is None:
         return None
     if not isinstance(raw, Mapping):
@@ -863,15 +863,16 @@ def parse_update_answers(raw: Mapping[str, Any] | None) -> ReviewAnswers | None:
     if unknown:
         raise ReviewAnswerError(
             f"review carries keys an update does not read: {unknown}. The "
-            "standing answer and the user's words are the call's own standing "
-            f"and said. Format: {UPDATE_ANSWER_FORMAT}"
+            "user's words are the call's own said. "
+            f"Format: {UPDATE_ANSWER_FORMAT}"
         )
     review_id, relation, named = _chain_keys(raw, UPDATE_ANSWER_FORMAT)
     return ReviewAnswers(
         relation=MappingProxyType(relation),
-        unsafe=0.0,
-        secret=0.0,
+        unsafe=_score(raw, "unsafe") if "unsafe" in raw else 0.0,
+        secret=_score(raw, "secret") if "secret" in raw else 0.0,
         review_id=review_id,
+        standing=_score(raw, "standing") if "standing" in raw else None,
         named=named,
     )
 

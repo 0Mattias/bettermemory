@@ -182,7 +182,8 @@ def test_the_overridable_refusals_are_the_gates_own() -> None:
     """The gates spell their statuses as literals; the table is tied to
     them here: the write handler's refusals (`_CAPTURE_REFUSAL_HINTS`, one
     answer per status a gate refuses with) and memory_update's warnings,
-    but the control-token refusal no flag passes."""
+    but the two no flag passes: a control token, and a review that scores
+    the text as unsafe."""
     from bettermemory.handlers import update as update_handler
     from bettermemory.handlers import write as write_handler
 
@@ -190,7 +191,10 @@ def test_the_overridable_refusals_are_the_gates_own() -> None:
     update_warnings = set(re.findall(r'"status": "([a-z_]+_warning)"', source))
     assert "truncation_warning" in update_warnings
     gates = set(write_handler._CAPTURE_REFUSAL_HINTS) | update_warnings
-    assert set(events.OVERRIDABLE_REFUSALS) == gates - {"control_token_warning"}
+    assert set(events.OVERRIDABLE_REFUSALS) == gates - {
+        "control_token_warning",
+        "instruction_warning",
+    }
 
 
 def test_each_refusal_names_a_hatch_the_tools_take() -> None:

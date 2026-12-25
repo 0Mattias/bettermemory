@@ -659,6 +659,12 @@ at the default it had.
   a duplicate and counted as one more time the old value was said. The
   reply now says that the stored memory states another value, and counts
   nothing. (`handlers/write_gates.py`)
+- **An update takes the answers a save does.** `memory_update` refused a
+  `review` with the three scores that `memory_write` asks for, and in a test
+  54 of 57 corrections refused that way were never sent again. It reads them
+  now: `standing` counts as the call's own, and a new text scored as a secret
+  or as unsafe is refused as a save is. (`review.py`, `handlers/update.py`;
+  natively `review::answers`. `tests/test_update_protocol.py`)
 - **An update made from an old read no longer undoes another session's.**
   `memory_update` takes the whole new text. When two sessions had read one
   memory and each changed a fact in it, the second one's text won, the
