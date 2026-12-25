@@ -897,4 +897,9 @@ async def test_the_stop_hook_and_a_search_draw_one_pool(
     server = build_server(config=cfg, store=Store(tmp_path), state=SessionState())
     await _call(server, "memory_search", query="alpha beta")
 
-    assert drawn == [("alpha beta", POOL_SIZE), ("alpha beta", POOL_SIZE)]
+    # The search found nothing, so a last draw of one looks for the reason.
+    assert drawn == [
+        ("alpha beta", POOL_SIZE),
+        ("alpha beta", POOL_SIZE),
+        ("alpha beta", 1),
+    ]

@@ -623,9 +623,55 @@ async def memory_search(
         # these are not all of them.
         rendered[-1]["more_matches_not_listed"] = unlisted
     if tell is not None:
+        if not rendered:
+            tell(
+                _nothing_found(
+                    deps,
+                    query,
+                    admission=admission,
+                    auto_scope=auto_scope,
+                    disabled=set(state.disabled_scopes),
+                    since=since_prior_session,
+                    boundary=prior_boundary,
+                    filters={
+                        "scopes": scopes,
+                        "exclude_scopes": exclude_scopes,
+                        "client": client,
+                        "model": model,
+                    },
+                )
+            )
         for line in _open_questions(deps, state, caller.resolution):
             tell(f"Tell the user: {line}")
     return rendered
+
+
+def _nothing_found(
+    deps: ToolHandlers,
+    query: str,
+    *,
+    admission: Admission,
+    auto_scope: bool,
+    disabled: set[str],
+    since: bool,
+    boundary: datetime | None,
+    filters: dict[str, object],
+) -> str:
+    """The sentence an empty answer carries (`empty_search.why_empty`)."""
+    from . import empty_search
+
+    if since:
+        if boundary is None:
+            return empty_search.FIRST_SESSION
+        return empty_search.NO_CHANGE
+    return empty_search.why_empty(
+        deps.store,
+        query,
+        admission=admission,
+        auto_scope=auto_scope,
+        filters=filters,
+        disabled=disabled,
+    )
 
 
 class _TopExpansion(NamedTuple):
