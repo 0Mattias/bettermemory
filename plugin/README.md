@@ -52,7 +52,10 @@ and never blocks the turn.
   the worktree, the stored rules on where such files go are shown to the
   model once, and the repeated call goes through. Before a call that
   reads outside content (the web, another MCP server), it notes that the
-  session has read some, which labels a memory written afterwards.
+  session has read some. What that session saves afterwards, your own
+  rules too, waits for you: a search finds it, but no session opens with
+  it until you run `bettermemory outside confirm ID` in a terminal
+  (`bettermemory outside list` names what waits).
 
 ## Troubleshooting
 

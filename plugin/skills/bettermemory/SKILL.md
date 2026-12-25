@@ -42,6 +42,8 @@ A search lists five hits. When more matched, the last one carries `more_matches_
 
 A session that sees no brief has no rule, current value or recent memory to be shown for the repository; `memory_search` still reaches what is stored. Outside any repository the brief prints only the rules that hold in every project.
 
+Once this session has read a web page or called another MCP server, what you save or rewrite waits for the user, their own rules too: the reply says so in `waits_for_user`, and its `hint` has the command they run in a terminal. Pass it on.
+
 ## Transparency
 
 When a retrieved memory shapes your reply, say so briefly:
