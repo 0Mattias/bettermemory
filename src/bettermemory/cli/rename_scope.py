@@ -72,6 +72,9 @@ def _cli_rename_scope(
     """
     import json as _json
 
+    from ..handlers.slots import check_rename
+    from .project_cmd import read_model
+
     ctx = cli_context()
     store = ctx.store
     config = ctx.config
@@ -86,6 +89,7 @@ def _cli_rename_scope(
                 f"new scope {clean_new!r} is not in the allowed list: "
                 f"{sorted(config.scopes.allowed)}"
             )
+        check_rename(store, read_model(ctx), clean_old, clean_new)
     except ValueError as exc:
         if parser is not None:
             parser.error(str(exc))

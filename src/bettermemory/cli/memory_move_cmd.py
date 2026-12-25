@@ -88,6 +88,7 @@ def run(args: argparse.Namespace, *, sub_parser: argparse.ArgumentParser) -> Non
 
 def _move(record_id: str, project_id: str) -> None:
     from ..membership import GLOBAL, Declaration
+    from ..handlers.slots import check_move
     from .project_cmd import (
         context,
         named,
@@ -106,6 +107,10 @@ def _move(record_id: str, project_id: str) -> None:
     if target == home.project:
         print(f"bettermemory: {record_id} is already in {named(model, target)}")
         return
+    try:
+        check_move(ctx.store, model, record_id, target)
+    except ValueError as exc:
+        refuse(str(exc))
     written = f" (written in checkout {home.checkout})" if home.checkout else ""
     print(
         f"bettermemory memory move: {home.kind} {record_id}{written} leaves "

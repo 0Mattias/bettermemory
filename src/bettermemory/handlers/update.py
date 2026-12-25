@@ -67,6 +67,7 @@ from ._shared import (
     caller_anchoring,
 )
 from . import _guard
+from . import slots as _slots
 from . import standing_review as _standing_review
 from . import uncovered as _uncovered
 from . import write_settle as _settle
@@ -332,6 +333,14 @@ def _decide_update(
         # call leaves a fact, and its link is set.
         raise ValueError(HUNCH_REPLACES_NOTHING)
 
+    dropped = _dropped_supersedes(
+        existing, existing.model_copy(update={"links": new_links})
+    )
+    if dropped:
+        # Before the questions, since no answer to them passes it.
+        _, caller = caller_anchoring(deps.store, deps.config)
+        _slots.check_return(deps.store, caller.model, id, new_scopes, dropped=dropped)
+
     refusals = [] if refusal is None else [refusal]
     guard_refusal, held = _guard_change(
         deps,
@@ -365,6 +374,7 @@ def _decide_update(
     )
     if check is not None and check.refusal is not None:
         refusals.append(_rule_refusal(check.refusal))
+    _check_released(deps, existing, new_scopes, check)
     if refusals or asks_standing:
         return _owed_reply(deps, id, refusals, asks_standing)
 
@@ -419,6 +429,23 @@ def _decide_update(
     return _standing_review.with_held(
         response, _standing_review.held_reply(deps, dropped)
     )
+
+
+def _check_released(
+    deps: ToolHandlers,
+    existing: Memory,
+    scopes: list[str],
+    check: _standing_review.RuleCheck | None,
+) -> None:
+    """Raise a teaching ValueError when the edit, which leaves `scopes`, puts
+    a memory held out of force back into a ``key:`` slot another memory has
+    taken since (`slots.check_restore`)."""
+    if check is None or not check.releases or _lifetimes.key_of(scopes) is None:
+        return
+    if existing.id in _standing.out_of_force(deps.store, [existing.id]):
+        _, caller = caller_anchoring(deps.store, deps.config)
+        edited = existing.model_copy(update={"scopes": scopes})
+        _slots.check_restore(deps.store, caller.model, edited)
 
 
 def _changed_elsewhere(
@@ -731,6 +758,7 @@ def _answer_standing_only(
     )
     if check is not None and check.refusal is not None:
         refusals.append(_rule_refusal(check.refusal))
+    _check_released(deps, existing, existing.scopes, check)
     if refusals:
         return _owed_reply(deps, id, refusals, False)
     links = _standing_review.rule_links(list(existing.links), check)
