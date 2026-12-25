@@ -399,7 +399,7 @@ The `silent_misses` rollup carries `{audited_total, miss_total, unique_miss_memo
 
 A Stop whose caller nothing could be read for (a folder that cannot be read) probes a pool from which membership admits nothing, so its audit verdict is `no_signal`, counted in `no_signal_total` and never a miss. The caller's resolution writes its `resolution_indeterminate` row, and the session's first output says that nothing from any project is shown there.
 
-`dead_weight` and `cold_memories` measure different failure modes: dead weight is "retrieved but did not help", cold is "the ranker is not surfacing this at all".
+`dead_weight` and `cold_memories` measure different failure modes: dead weight is "retrieved but did not help", cold is "the ranker is not surfacing this at all". A standing rule is in neither, since a reply follows it without quoting it, and a memory that a reply used is not cold.
 
 
 ### `bettermemory review conflicts`

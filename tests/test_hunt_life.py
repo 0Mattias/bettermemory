@@ -221,3 +221,21 @@ async def test_two_slots_with_near_names_are_no_typo(h: Harness) -> None:
     assert set(report.rare_scopes) == {"tool", "tools"}
     (advice,) = [r for r in report.recommendations if r.kind == "fix_typo_scopes"]
     assert "key:" not in (advice.scope or "")
+
+
+async def test_a_rule_is_neither_dead_weight_nor_cold(h: Harness) -> None:
+    rule = h.seed_rule("Always run the linter before pushing to main.")
+    fact = h.seed("The linter runs on the green runner before a push.")
+    unread = h.seed_rule("Never paste a customer's name into a ticket.")
+    # The Stop settled something once, so the report judges at all.
+    h.recorder.record("turn_audited", triggered_from="stop_hook")
+    h.recorder.record("search", returned=[rule, fact])
+    report = _months_on(h)
+    assert [s.id for s in report.dead_weight] == [fact]
+    assert unread not in {s.id for s in report.cold_memories}
+
+
+async def test_what_a_reply_used_is_not_cold(h: Harness) -> None:
+    used, cold = h.seed("Invoices go out on Monday."), h.seed("Tea is upstairs.")
+    h.recorder.record("use", ids=[used], outcome="applied", auto=False)
+    assert [s.id for s in _months_on(h).cold_memories] == [cold]

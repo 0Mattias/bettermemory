@@ -45,6 +45,7 @@ from __future__ import annotations
 import os
 import stat
 from collections import Counter, defaultdict
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -264,6 +265,7 @@ def _dead_weight_bucket(
     hook_telemetry_events: int | None,
     now: datetime,
     cutoff: datetime,
+    rules: Collection[str],
 ) -> tuple[list[MemoryStats], TelemetryCoverage | None, bool]:
     """Gate on the hook's telemetry and list the dead weight; returns it, the coverage and the gate."""
     # Dead weight: the memory IS being retrieved within the window but
@@ -280,7 +282,8 @@ def _dead_weight_bucket(
     # (`_usage_buckets`). Ambient-category memories are excluded from
     # both buckets: their value is implicit (they shape responses without
     # being cited), so the use signal is structurally absent and a count
-    # of zero there is not an indictment.
+    # of zero there is not an indictment. So are the user's standing rules
+    # (`rules`): a reply follows a rule and doesn't recite it.
     #
     # ...and none of that reasoning holds on a store where nothing was
     # ever in a position to record an apply. The honesty gate empties
@@ -311,6 +314,8 @@ def _dead_weight_bucket(
     # the input SIGNAL is missing for every row at once.
     if telemetry_covered:
         for s in by_id.values():
+            if s.id in rules:
+                continue
             first_seen = rollups.earliest_retrieval_by_id.get(s.id)
             if _is_dead_weight(
                 category=s.category,
@@ -337,6 +342,7 @@ def _usage_buckets(
     heavily_used_min_applied: int,
     heavily_used_top_k: int,
     resolution_events_by_id: dict[str, list[dict[str, Any]]],
+    rules: Collection[str],
 ) -> tuple[list[MemoryStats], list[MemoryStats], list[MemoryStats]]:
     """Sort out the cold, the heavily used and the contradicted memories; returns the three lists."""
     # Cold memories: never retrieved at all in the window. Either nobody is
@@ -344,14 +350,18 @@ def _usage_buckets(
     # surfacing it. Distinct from dead weight — a cold memory hasn't had
     # the chance to be "applied" or "ignored", so a curation pass should
     # ask "is the trigger for this memory still real?", not "is the body
-    # misleading?". Sorted oldest-first like dead_weight; same ambient
-    # exclusion.
+    # misleading?". The hooks deliver memories no search returned, so one a
+    # reply used is not cold, nor is a rule, which every session opens with.
+    # Opening one is no use: a curation pass opens the cold ones to read them. Sorted oldest-first like dead_weight; same
+    # ambient exclusion.
     cold_memories = [
         s
         for s in by_id.values()
         if s.category != Category.AMBIENT
         and s.created < cutoff
         and s.retrieval_count == 0
+        and s.applied_count == 0
+        and s.id not in rules
     ]
     cold_memories.sort(key=lambda s: s.created)
 
@@ -758,6 +768,7 @@ def _health_report(
     admission: DriftScope | None,
     estate_progress: EstateProgress | None,
     estate_root_limit: int | None,
+    rules: Collection[str],
 ) -> HealthReport:
     """Build every bucket of the report from the census and the event rollups; returns the report."""
     by_id = census.by_id
@@ -789,7 +800,12 @@ def _health_report(
     )
 
     dead_weight, telemetry_coverage, telemetry_covered = _dead_weight_bucket(
-        by_id, rollups, hook_telemetry_events, now, cutoff
+        by_id,
+        rollups,
+        hook_telemetry_events,
+        now,
+        cutoff,
+        rules,
     )
 
     cold_memories, heavily_used, contradicted = _usage_buckets(
@@ -798,6 +814,7 @@ def _health_report(
         heavily_used_min_applied,
         heavily_used_top_k,
         rollups.resolution_events_by_id,
+        rules,
     )
 
     scope_health, rare_scopes = _scope_buckets(
@@ -897,6 +914,7 @@ def compute_health(
     admission: DriftScope | None = None,
     estate_progress: EstateProgress | None = None,
     estate_root_limit: int | None = _CROSS_REPO_MAX_ROOTS,
+    rules: Collection[str] = (),
 ) -> HealthReport:
     """Build a `HealthReport` from active memories + the event stream.
 
@@ -925,6 +943,9 @@ def compute_health(
     events older than a busy shard's freshly-cut archive, so the
     concatenated form this docstring used to describe would have fed
     `last_*` timestamps out of order.
+
+    `rules` names the standing memories (`standing.guarded_ids`), which are
+    neither dead weight nor cold.
 
     `window_days` controls the dead-weight cutoff: a memory is dead-weight
     when its latest maintenance touch (created / updated / last-verified)
@@ -1019,6 +1040,7 @@ def compute_health(
         admission=admission,
         estate_progress=estate_progress,
         estate_root_limit=estate_root_limit,
+        rules=rules,
     )
     # Recommendations are distilled from the buckets, so the honesty
     # gate in `_dead_weight_bucket` reaches them for free: an emptied
@@ -1832,6 +1854,9 @@ def report_for_store(
             typo_scope_exceptions = load_config().scopes.typo_exceptions
         except Exception:  # noqa: BLE001 - a bad config must not block health
             typo_scope_exceptions = []
+    # Imported here, as elsewhere: `standing` reads the store.
+    from .standing import guarded_ids
+
     tombstoned_ids = {t.id for t in store.load_tombstones()}
     memories = store.load_all()
     report = compute_health(
@@ -1852,6 +1877,7 @@ def report_for_store(
         admission=admission,
         estate_progress=progress_for_store(store),
         estate_root_limit=estate_root_limit,
+        rules=guarded_ids(store, [memory.id for memory in memories]),
     )
     report.provenance = provenance_debt(store, memories)
     report.recommendations = _compute_recommendations(report)
