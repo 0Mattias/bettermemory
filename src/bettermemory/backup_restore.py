@@ -25,7 +25,15 @@ from typing import Any
 
 from . import backup as _backup
 from . import restore_lock
-from .log import Head, HistoryOrigin, KeyRing, KeyUnreadableError, parse_origin
+from .log import (
+    Head,
+    HistoryOrigin,
+    KeyRing,
+    KeyUnreadableError,
+    fingerprint,
+    is_cut_short,
+    parse_origin,
+)
 from .time_utils import isoformat_utc
 
 
@@ -96,6 +104,33 @@ def _unverified_detail(
     return said
 
 
+def _kept_out(live: KeyRing, actions: list[dict[str, Any]]) -> str | None:
+    """Why a key this restore files cannot be, or None: another key is at a
+    name it needs. Found here, before the store is moved: met after, it left
+    a part-restored store that no run of the same restore could finish."""
+    for action in actions:
+        # A key made current is written over the one it retires, whose own
+        # name is the one that must be free; a retired key goes to its own.
+        current = action["action"] == "make_current"
+        name = action["retires"] if current else action["fingerprint"]
+        if name is None:
+            continue
+        path = live.retired_path(name)
+        try:
+            held = path.read_bytes()
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            return f"the key file {path} cannot be read ({exc}); nothing changed"
+        if fingerprint(held) != name and not is_cut_short(held):
+            return (
+                f"{path}, where the key {name[:16]} is to be kept, holds another "
+                "key: move that file aside and run the restore again; nothing "
+                "changed"
+            )
+    return None
+
+
 def _plan_restore(
     verification: dict[str, Any],
     self_signed: bool,
@@ -128,6 +163,10 @@ def _plan_restore(
         # Read as missing, the store's current key would be written over
         # by the bundle's. Refused before anything changes.
         report["detail"] = f"{exc}; make it readable and run the restore again"
+        return None
+    kept_out = _kept_out(live, actions)
+    if kept_out is not None:
+        report["detail"] = kept_out
         return None
     aside = _backup._aside_base(store_file, stamp)
     before = live.read_head()

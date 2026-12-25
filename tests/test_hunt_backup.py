@@ -6,6 +6,7 @@ beside a store that is still in use.
 
 from __future__ import annotations
 
+import errno
 import os
 import shutil
 import sqlite3
@@ -428,3 +429,88 @@ def test_a_key_file_of_another_store_or_of_none_restores_nothing(
         report = restore_bundle(made, target, apply=True, key_files=[file])
         assert report["status"] == "refused" and why in report["detail"]
     assert not target.exists()
+
+
+# ---------------------------------------------------------------------------
+# A key file cut short by a full disk or a kill
+# ---------------------------------------------------------------------------
+
+
+def _full_disk(monkeypatch: pytest.MonkeyPatch, takes: int = 0) -> None:
+    """The next key file `write_key_once` writes meets a full disk, which
+    takes `takes` bytes of it first."""
+    real, left = os.write, [takes]
+
+    def write(fd: int, data: bytes | memoryview) -> int:
+        if len(data) > 32:
+            return real(fd, data)
+        if left[0]:
+            took, left[0] = left[0], 0
+            return real(fd, bytes(data)[:took])
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+    monkeypatch.setattr("bettermemory.store_keys.os.write", write)
+
+
+@pytest.mark.parametrize("takes", [0, 7])
+def test_a_rotation_works_again_once_the_disk_has_room(
+    store_file: Path, keys_dir: Path, takes: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = {path.name: path.read_bytes() for path in keys_dir.glob("*.key*")}
+    with monkeypatch.context() as full:
+        _full_disk(full, takes)
+        assert _run_cli(["key", "rotate", "--yes"], full) == 1
+    assert {path.name: path.read_bytes() for path in keys_dir.glob("*.key*")} == before
+    assert _run_cli(["key", "rotate", "--yes"], monkeypatch) == 0
+    assert _run_cli(["log", "verify"], monkeypatch) == 0
+
+
+@pytest.mark.parametrize("left", [b"", b"seven b"])
+def test_a_key_file_a_kill_cut_short_is_no_other_key(
+    store_file: Path, keys_dir: Path, left: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The name is made and then written: a kill between the two leaves an
+    empty file, which kept the key that belongs there out for good."""
+    made = Path(create_backup(store_file)["bundle"])
+    store_id = _store_id(store_file)
+    ring = KeyRing(keys_dir, store_id)
+    first = ring.current_path().read_bytes()
+    ring.retired_path(fingerprint(first)).write_bytes(left)
+    assert _run_cli(["key", "rotate", "--yes"], monkeypatch) == 0
+    assert ring.retired_path(fingerprint(first)).read_bytes() == first
+
+    # The next key's own name cut short: a restore to the first key retires it.
+    second = ring.current_path().read_bytes()
+    ring.retired_path(fingerprint(second)).write_bytes(left)
+    report = restore_bundle(made, store_file, apply=True)
+    assert report["status"] == "restored", report["detail"]
+    assert ring.retired_path(fingerprint(second)).read_bytes() == second
+
+
+def test_an_import_files_a_key_over_a_file_cut_short(
+    store_file: Path, keys_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ring = KeyRing(keys_dir, _store_id(store_file))
+    key = ring.current_path().read_bytes()
+    exported = str(tmp_path / "keys.json")
+    assert _run_cli(["key", "export", "--out", exported], monkeypatch) == 0
+    _lose_the_key(store_file, keys_dir)
+    ring.retired_path(fingerprint(key)).write_bytes(b"")
+    assert _run_cli(["key", "import", exported], monkeypatch) == 0
+    assert _run_cli(["log", "verify"], monkeypatch) == 0
+
+
+def test_a_restore_is_refused_before_the_swap_when_a_key_cannot_be_kept(
+    store_file: Path, keys_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made = Path(create_backup(store_file)["bundle"])
+    assert _run_cli(["key", "rotate", "--yes"], monkeypatch) == 0
+    ring = KeyRing(keys_dir, _store_id(store_file))
+    current = ring.current_path().read_bytes()
+    taken = ring.retired_path(fingerprint(current))
+    taken.write_bytes(b"x" * 32)
+    before = store_file.read_bytes()
+    report = restore_bundle(made, store_file, apply=True)
+    assert report["status"] == "refused" and str(taken) in report["detail"]
+    assert report["moved_aside"] == [] and store_file.read_bytes() == before
+    assert _run_cli(["backup", "unlock"], monkeypatch) == 0

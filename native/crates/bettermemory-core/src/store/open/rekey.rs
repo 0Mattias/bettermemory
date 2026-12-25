@@ -25,7 +25,7 @@ use rusqlite::Connection;
 use super::upkeep::{self, Cause, NameError, TailFailure, Warning};
 use super::{binding_failure, not_ported, Boundary, NotPorted, OpenError, WritableStore};
 use crate::log::ring::binding_path::{BindingError, BindingPath};
-use crate::log::ring::{KeyFiles, KeyUnreadable, RingError};
+use crate::log::ring::{is_cut_short, KeyFiles, KeyUnreadable, RingError};
 use crate::log::segments::{chain_segments, Segment};
 use crate::log::{fingerprint, Key, KeyRing, LogRow, VerifyError, REKEY};
 use crate::pyvalue::{PyStr, PyValue};
@@ -302,7 +302,7 @@ fn require_retirable(files: &KeyFiles, key: &Key) -> Result<(), OpenError> {
             })
         }
     };
-    if held.bytes() == key.bytes() {
+    if held.bytes() == key.bytes() || is_cut_short(held.bytes()) {
         return Ok(());
     }
     Err(OpenError::Admission(admission::Refusal {

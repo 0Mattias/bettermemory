@@ -27,6 +27,7 @@ check a bound file is admitted by (`store_schema.admit_store`).
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import logging
 import os
@@ -44,6 +45,7 @@ from typing import Any
 from ._fsutil import (
     _REPLACE_ATTEMPTS,
     _REPLACE_BACKOFF_S,
+    atomic_write_bytes,
     ensure_owner_only_dir,
     fsync_file,
     replace_atomic,
@@ -59,6 +61,7 @@ from .log import (
     Segment,
     check_origin,
     fingerprint,
+    is_cut_short,
     iter_rows,
     last_row,
     row_verifies,
@@ -886,9 +889,12 @@ def pending_key_path(keyring: KeyRing) -> Path:
 
 
 def write_key_once(path: Path, key: bytes) -> bool:
-    """Create ``path`` holding ``key``, owner-only, only when nothing is
+    """Create ``path`` holding ``key``, owner-only, only when no key is
     there: False when a file is, which is never written over (an owner's
-    open wrote a key meanwhile, or a copy is there already)."""
+    open wrote a key meanwhile, or a copy is there already), save one cut
+    short, which holds no key (`log.is_cut_short`): a kill between the open
+    and the write below left it. A write that fails here (a full disk)
+    takes its own file away again."""
     try:
         fd = os.open(
             path,
@@ -896,13 +902,34 @@ def write_key_once(path: Path, key: bytes) -> bool:
             0o600,
         )
     except FileExistsError:
-        return False
+        if not _cut_short_at(path):
+            return False
+        atomic_write_bytes(path, key, mode_before_rename=0o600)
+        return True
     try:
-        os.write(fd, key)
-        fsync_file(fd)
-    finally:
-        os.close(fd)
+        try:
+            # A disk that fills up in the middle takes part of the bytes and
+            # says so only in the count.
+            view = memoryview(key)
+            while view:
+                view = view[os.write(fd, view) :]
+            fsync_file(fd)
+        finally:
+            os.close(fd)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(path)
+        raise
     return True
+
+
+def _cut_short_at(path: Path) -> bool:
+    """Whether the file at ``path`` is a key file cut short: a file of its
+    own (a link names something the user put there) that can be read."""
+    try:
+        return stat.S_ISREG(os.lstat(path).st_mode) and is_cut_short(path.read_bytes())
+    except OSError:
+        return False
 
 
 def _bound_here_or_nowhere(keyring: KeyRing, store_file: Path) -> bool:
