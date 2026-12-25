@@ -1469,9 +1469,10 @@ Fixed:
   after 14).
 - A memory found in one turn and used in the next, or at the end of a long
   turn, counts as used.
-- After two projects were merged by mistake, a save under a key both hold no
-  longer overwrites the other project's value, and `project unjoin` gives each
-  its own back.
+- After two projects were merged by mistake, a save under a key that both or
+  only the other one holds no longer overwrites the other project's value, from
+  a worktree too, and `project unjoin` gives each its own back. Merged again,
+  the two open with the value written last.
 - `bettermemory health` no longer calls `key:` scopes typos of each other, no
   longer advises removing standing rules, and lists no memory as never
   retrieved that replies have used.

@@ -105,6 +105,7 @@ __all__ = [
     "apart_from",
     "bearing",
     "check_no_circle",
+    "homes_changed",
     "check_not_overtaken",
     "check_slot_free",
     "cue_report",
@@ -261,11 +262,21 @@ QUESTIONS_HINT = (
 #: The scores a write's `review` carries.
 SCORES = ("unsafe", "secret", "standing")
 
-#: The log rows that change what a write is decided on.
+#: The log rows that change what a write is decided on. A memory put back in
+#: force, and a merge of two projects made or undone, can each fill or free a
+#: ``key:`` slot with no change to a memory.
 _RECORDS_CHANGED = (
     "SELECT kind, payload FROM log WHERE seq > ? AND kind IN "
     "('memory_put', 'memory_delete', 'home_put', 'standing_put', "
-    "'standing_delete')"
+    "'standing_delete', 'returned_delete', 'project_merged', "
+    "'project_unmerged')"
+)
+#: Those that can leave the caller in another project than it was resolved
+#: in: the rule of a home written again names what moved it after a ``|``.
+_HOMES_CHANGED = (
+    "SELECT 1 FROM log WHERE seq > ? AND "
+    "(kind IN ('project_merged', 'project_unmerged') "
+    "OR kind = 'home_put' AND payload LIKE '%|%') LIMIT 1"
 )
 #: Of those, the rows a new memory is stored with, by what each holds.
 _ADDS = {"memory_put": "memory", "home_put": "home", "standing_put": "standing"}
@@ -359,6 +370,13 @@ def check_not_overtaken(store: Store, read_at: Reading) -> None:
     stored = _stored_since(store, read_at, rows)
     if stored is None or _bears_on(store, read_at.body, read_at.scopes, stored):
         raise Overtaken
+
+
+def homes_changed(store: Store, read_at: Reading) -> bool:
+    """Whether memories went to another project after `read_at`, so that the
+    caller has to be resolved again."""
+    found = store.conn.execute(_HOMES_CHANGED, (read_at.seq,)).fetchone()
+    return found is not None
 
 
 def check_repeats_stand(
@@ -533,10 +551,10 @@ def slot_holder(
     and for a `rule` written outside any project, which holds in every one
     as well, it is the one that holds there (`slots.places`). Of several,
     one that waits for the user (`outside_input`) where this session read
-    outside content too, else one that does not wait, then one written in
-    this checkout, then the last updated: two projects merged for a while
-    hold one each, and a write into the other's could not be undone with the
-    merge. So the one this checkout has is taken where the other's write
+    outside content too, else one that does not wait, then one of this side
+    of a merge (`_own_side`), then the last updated: two projects merged for
+    a while hold one each, and a write into the other's could not be undone
+    with the merge. So the one this side has is taken where the other's write
     replaced it, too (`_set_aside`). None with no key, where the
     caller's project could not be read, and for a hunch, which replaces
     nothing. A hunch that carries the key holds nothing either, nor does a
@@ -553,29 +571,52 @@ def slot_holder(
         return next(iter(held), None)
     waiting = store.outside_withheld([memory.id for memory in held])
     outside = read_outside(store)
-    homes = caller.model.homes([memory.id for memory in held])
-    here = {
-        i for i, home in homes.items() if home.checkout == caller.resolution.checkout
-    }
+    own = _own_side(caller, [memory.id for memory in held])
     return max(
         held,
-        key=lambda m: ((m.id in waiting) == outside, m.id in here, m.updated, m.id),
+        key=lambda m: ((m.id in waiting) == outside, m.id in own, m.updated, m.id),
         default=None,
     )
+
+
+def _own_side(caller: Caller, ids: Collection[str]) -> set[str]:
+    """Those of `ids` that stay with the caller's checkout when a merge of two
+    projects is undone (``project unjoin``): each side's checkouts, which a
+    merge leaves on their own project, take what was written in them along,
+    so a value written into a memory of the other side would leave with it,
+    and that side would be without its own. All of them where nothing was
+    merged."""
+    model, checkout = caller.model, caller.resolution.checkout
+    if checkout is None:
+        return set(ids)
+    homes = model.homes(list(ids))
+    if all(home.checkout in (None, checkout) for home in homes.values()):
+        return set(homes)
+    side = {found.id: found.project for found in model.checkouts()}
+    here = side.get(checkout)
+    return {
+        memory_id
+        for memory_id, home in homes.items()
+        if home.checkout is None
+        or home.rule.endswith(":move")
+        or (there := side.get(home.checkout)) in (None, here)
+        # What holds in every project or in a part, no merge brought along.
+        or model.canonical(there) != home.project
+    }
 
 
 def _set_aside(
     store: Store, scopes: Sequence[str], caller: Caller, held: Sequence[Memory]
 ) -> Memory | None:
-    """The value of this checkout that a write from another one took out of
-    the slot (`BESIDE_NOTE`), when `held`, what is in force there, was all
-    written elsewhere. The write takes it back (`give_back`): under the id of
-    the other checkout's value it would stay there when the merge is undone,
-    and this checkout would open with the value from before. None for a rule,
+    """The value of this side of a merge that a write from the other took out
+    of the slot (`BESIDE_NOTE`), when `held`, what is in force there, is all
+    the other's (`_own_side`). The write takes it back (`give_back`): under
+    the id of the other side's value it would leave with that side when the
+    merge is undone, and this one would open with the value from before. None
+    for a rule,
     or beside one, and where a value waits for the user."""
-    here = caller.resolution.checkout
     by = {memory.id for memory in held}
-    if not held or here is None or read_outside(store):
+    if not held or read_outside(store):
         return None
     aside = {
         link.target_id
@@ -583,9 +624,9 @@ def _set_aside(
         for link in memory.links
         if link.type == LinkType.SUPERSEDES and link.note == BESIDE_NOTE
     }
-    homes = caller.model.homes([*by, *aside])
-    mine = [i for i in aside if i in homes and homes[i].checkout == here]
-    if not mine or any(i in homes and homes[i].checkout == here for i in by):
+    own = _own_side(caller, {*by, *aside}) if aside else set()
+    mine = [i for i in aside if i in own]
+    if not mine or not own.isdisjoint(by):
         return None
     if _standing.guarded_anywhere(store, [*by, *mine]) or store.outside_withheld(
         [*by, *mine]
@@ -602,12 +643,17 @@ def _set_aside(
 
 def give_back(store: Store, holder: Memory, by: Iterable[str]) -> None:
     """Drop the links with which the values `by` took `holder` out of its
-    slot, before a write into it replaces them."""
-    for memory in store.get_many(list(by)):
+    slot, before a write into it replaces them, and those another value of
+    the key took it out with (`BESIDE_NOTE`), whatever project that one is in
+    by now: they were made for the value `holder` had, and in a merge made
+    anew they would put this one out of the slot."""
+    named = set(by)
+    for memory in store.get_many([*named, *replaced_by(store, holder.id)]):
         kept = [
             link
             for link in memory.links
             if (link.type, link.target_id) != (LinkType.SUPERSEDES, holder.id)
+            or not (memory.id in named or link.note == BESIDE_NOTE)
         ]
         if len(kept) < len(memory.links):
             store.put_memory(memory.model_copy(update={"links": kept}))
@@ -679,7 +725,8 @@ class SlotTurn:
     session that read outside content do not go under an id sessions open
     with: they are stored beside its holder, which keeps the slot until the
     user confirms them. A clean session's do not go under an id that waits:
-    they replace it."""
+    they replace it. Nor does a value go under the id of one that the other
+    side of a merge wrote (`_own_side`)."""
 
     #: The write goes under an id of its own.
     anew: bool = False
@@ -713,12 +760,13 @@ def slot_turn(
     the session read."""
     if holder is None:
         return SlotTurn()
+    foreign = caller is not None and holder.id not in _own_side(caller, [holder.id])
     outside = read_outside(store)
     if outside:
         anew = holder.id not in store.outside_withheld([holder.id])
         if anew and _standing.guarded_anywhere(store, [holder.id]):
-            return SlotTurn()
-        return SlotTurn(anew=anew, beside=anew)
+            return SlotTurn(anew=foreign)
+        return SlotTurn(anew=anew or foreign, beside=anew)
     others: list[str] = []
     if caller is not None:
         slots = _slots_of(caller, scopes, origin, everywhere=everywhere, rule=rule)
@@ -728,7 +776,9 @@ def slot_turn(
         rules = _standing.guarded_anywhere(store, others) if others else ()
         others = [i for i in others if i not in rules]
     waits = holder.id in store.outside_withheld([holder.id])
-    return SlotTurn(anew=waits, others=tuple(others))
+    if foreign:
+        others.insert(0, holder.id)
+    return SlotTurn(anew=waits or foreign, others=tuple(others))
 
 
 def waits_hint(memory: Memory, holder: Memory) -> str:

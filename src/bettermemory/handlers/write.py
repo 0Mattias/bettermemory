@@ -761,6 +761,9 @@ def _decide_write(
     """One decision over the memories as they stand, and its commit.
     Raises `write_settle.Overtaken`, nothing written, when another call
     made a change in between that bears on it."""
+    began = deciding.read_at
+    if began is not None and _settle.homes_changed(deps.store, began):
+        deciding.caller = None
     deciding.read_at = _settle.reading(deps.store, content, scopes)
     # A capture write (`source="capture:<token>"`) joins the open batch its
     # token names, or is refused before anything else runs. On a capture
