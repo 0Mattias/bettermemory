@@ -66,6 +66,9 @@ fn less(fields: &PyValue, name: &str) -> PyValue {
     PyValue::Dict(items.iter().filter(|(k, _)| *k != name).cloned().collect())
 }
 
+/// The ids whose texts are forgotten, each with the one text of it that is not.
+pub(super) type Stays = BTreeMap<PyStr, Option<PyStr>>;
+
 /// `Told`: what the forgotten memories said, and whether another text says
 /// it again.
 pub(super) struct Told<'c> {
@@ -83,7 +86,7 @@ impl<'c> Told<'c> {
     /// forgets them, when no table holds the others any more.
     pub(super) fn new(
         conn: &'c Connection,
-        lots: &[(&Vec<LogRow>, BTreeMap<PyStr, Option<PyStr>>)],
+        lots: &[(&Vec<LogRow>, Stays)],
     ) -> Result<Self, RecordWriteError> {
         let mut told = Told {
             conn,
