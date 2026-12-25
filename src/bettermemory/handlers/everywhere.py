@@ -39,7 +39,7 @@ from .. import standing as _standing
 from .._printable import quoted
 from ..in_force import EveryProject, replacing, superseding
 from ..lifetimes import KEY_SCOPE, key_of
-from ..membership import GLOBAL, Declaration, Home
+from ..membership import GLOBAL, Declaration, Home, Membership
 from ..membership_records import PROJECT_SCOPE
 from ..models import Category, LinkType, Memory
 from ..scope_match import is_common_name
@@ -375,13 +375,16 @@ def _superseded(memory: Memory) -> list[str]:
 
 def _exceptions(store: Store, memory_id: str) -> dict[str, str]:
     """The memories that replaced one of every project for themselves, each
-    with the project it belongs to, or the scopes that name its projects."""
+    with the project it belongs to, its merges followed, or the scopes that
+    name its projects."""
     sources = superseding(store, [memory_id])
     out: dict[str, str] = {}
+    model = Membership(store, "")
     for row in store.standing_rows(sources) if sources else ():
         named = [scope for scope in row["scopes"] if scope.startswith(PROJECT_SCOPE)]
         if row["recorded"] not in (None, GLOBAL):
-            out[row["id"]] = str(row["recorded"])
+            recorded = str(row["recorded"])
+            out[row["id"]] = model.canonical(recorded) or recorded
         elif named:
             out[row["id"]] = " ".join(named)
     return out

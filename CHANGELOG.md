@@ -135,8 +135,11 @@ at the default it had.
   force everywhere when one project writes its own in its place, or when
   it is restored beside such an exception, and one you keep in one project
   is not lost when another drops its old exception to it. A `key:` scope
-  with `everywhere` takes a slot of its own and leaves the project's. `memory_show` and
-  the commands say "every project" of such a memory. The served
+  with `everywhere` takes a slot of its own and leaves the project's.
+  `memory_show` and the commands say "every project" of such a memory. A
+  rule saved after a web page was read waits for you, as any memory does;
+  its reply now says so, and the rule it is to replace stays in sight until
+  you confirm it. The served
   descriptions paid for the new words within their ceiling: what a
   staleness verdict means and what a key's next write does are said
   once, not twice. (`handlers/everywhere.py`, `slots.py`, `write_settle.py`,

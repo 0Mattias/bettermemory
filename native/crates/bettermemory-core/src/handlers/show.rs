@@ -601,7 +601,8 @@ where
     };
     let mut out =
         render_show(&row, &memory, &drift_lists(drift), &mut parse).map_err(ShowError::Render)?;
-    if recorded_everywhere(store, &record_id) {
+    // A held rule is delivered nowhere, whatever its home says.
+    if get(&out, "held").is_none() && recorded_everywhere(store, &record_id) {
         set(&mut out, "holds_in", PyValue::str("every project"));
     }
     Ok(out)

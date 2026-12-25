@@ -262,7 +262,8 @@ def _select_brief(
 
     nothing = BriefSelection([], [], _ranked_by(probe))
     view = _rules.RuleView(admission, store)
-    answered, worded = _rules.rule_ids(store, view)
+    # As `_live` reads them: what waits for the user takes no rule away.
+    answered, worded = _rules.rule_ids(store, _outside.Unconfirmed(store, view))
     known = [*answered, *worded]
     seeded = store.index_spelled_here() if known else False
     rules = _live(store, store.light_by_ids(known, seed_tokens=seeded), view)

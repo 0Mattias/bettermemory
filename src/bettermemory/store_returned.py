@@ -141,6 +141,14 @@ def _superseded(conn: sqlite3.Connection, record_id: str) -> bool:
 #: the two have (`_replaced_for_all`): the same project's, and one written
 #: outside any project whose scopes name none (`membership_records.GLOBAL`
 #: and ``PROJECT_SCOPE``, which import the store).
+#: A merged project's homes keep its id, so its merges are followed.
+_CANONICAL_SQL = (
+    "COALESCE((WITH RECURSIVE into_(id) AS (SELECT {home}.project UNION "
+    "SELECT p.merged_into FROM projects p JOIN into_ ON p.id = into_.id "
+    "WHERE p.merged_into IS NOT NULL) "
+    "SELECT into_.id FROM into_ LEFT JOIN projects p ON p.id = into_.id "
+    "WHERE p.merged_into IS NULL LIMIT 1), {home}.project)"
+)
 _FOR_ALL_SQL = (
     "SELECT 1 FROM memory_links l JOIN memories m ON m.id = l.source_id "
     "LEFT JOIN homes s ON s.record_id = l.source_id "
@@ -149,7 +157,8 @@ _FOR_ALL_SQL = (
     "AND (s.project IS NULL OR t.project IS NULL "
     "OR CASE s.project WHEN 'global' "
     "THEN m.scopes_json NOT LIKE '%\"projects:%' "
-    "ELSE s.project = t.project END) LIMIT 1"
+    "ELSE " + _CANONICAL_SQL.format(home="s") + " = "
+    "" + _CANONICAL_SQL.format(home="t") + " END) LIMIT 1"
 )
 
 

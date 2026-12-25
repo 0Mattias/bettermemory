@@ -79,7 +79,8 @@ async def memory_show(
     )
     note_overtaken(deps, [memory.id], read_at)
     out = deps.responses.render_show(shown_state, memory, drift)
-    if _everywhere.recorded_everywhere(deps.store, memory.id):
+    # A held rule is delivered nowhere, whatever its home says.
+    if not out.get("held") and _everywhere.recorded_everywhere(deps.store, memory.id):
         out["holds_in"] = _everywhere.EVERY_PROJECT
     return out
 

@@ -641,9 +641,16 @@ def logged_answer(
 
 
 def home_of(store: Store, record_id: str) -> str | None:
-    """The project the ``homes`` row of `record_id` names, active or not."""
+    """The project the ``homes`` row of `record_id` names, active or not,
+    with its merges followed."""
+    from .membership import Membership
+
     rows = store.membership_rows("homes", where={"record_id": record_id})
-    return str(rows[0]["project"]) if rows else None
+    if not rows:
+        return None
+    # Only the projects are read; no machine is asked for.
+    named = str(rows[0]["project"])
+    return Membership(store, "").canonical(named) or named
 
 
 def replaced_here_alone(

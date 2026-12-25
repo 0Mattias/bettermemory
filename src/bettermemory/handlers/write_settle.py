@@ -132,6 +132,7 @@ __all__ = [
     "slot_report",
     "slot_turn",
     "views_of",
+    "rule_waits_hint",
     "waits_hint",
 ]
 
@@ -729,6 +730,18 @@ def waits_hint(memory: Memory, holder: Memory) -> str:
     )
 
 
+def rule_waits_hint(store: Store, memory_id: str) -> str | None:
+    """What the reply says of a rule that a session which read outside
+    content wrote or changed; None for one that waits for nobody."""
+    if memory_id not in store.outside_withheld([memory_id]):
+        return None
+    return _RULE_WAITS_HINT.format(id=memory_id)
+
+
+_RULE_WAITS_HINT = (
+    "This session read outside content, so {id} waits for the user: no "
+    "session opens with it until they run `bettermemory outside confirm {id}`."
+)
 _WAITS_HINT = (
     "This session read outside content, so {id} waits for the user: until "
     "they run `bettermemory outside confirm {id}`, sessions open with the "
@@ -927,7 +940,9 @@ def exception_hint(store: Store, memory: Memory, caller: Caller) -> str | None:
     wide = EveryProject(store)
     if not wide.admits_id(memory.id):
         return None
-    view = in_sight(store, caller)
+    # One that waits for the user is shown to nobody, so it stands in no
+    # rule's place yet.
+    view = _outside.Unconfirmed(store, in_sight(store, caller))
     here = in_force(store, [memory.id], view)[memory.id].id
     if here == memory.id:
         own = slot_holder(store, memory.scopes, caller, category=None)

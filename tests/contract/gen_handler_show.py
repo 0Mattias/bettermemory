@@ -389,6 +389,13 @@ def _plain_cases() -> list[dict[str, Any]]:
             m=_m(category="ambient"),
         ),
         _c(
+            "held: a rule of every project holds in none",
+            tau=True,
+            returned=[ID],
+            standing=[_srow(category="ambient", recorded="global")],
+            m=_m(category="ambient"),
+        ),
+        _c(
             "held: a fact whose replacement was removed",
             tau=True,
             returned=[ID],

@@ -522,6 +522,97 @@ async def test_a_clean_rule_for_every_project_replaces_the_one_that_waited(
     assert h.store.load_one(own["id"]).body.startswith("The release day page")
 
 
+def _after_the_web(h: Desk, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The name of the session writing now; "web" read a page."""
+    OUTSIDE.clear()
+    OUTSIDE.note(h.store.path, "web", "WebFetch")
+    name = ["clean"]
+    monkeypatch.setattr(identity, "current_harness_session", lambda: name[0])
+    return name
+
+
+async def test_a_rule_that_waits_leaves_the_one_it_replaces_in_sight(
+    h: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = _after_the_web(h, monkeypatch)
+    await h.rule(BRITISH, everywhere=True)
+    session[0] = "web"
+    new = await h.rule(AMERICAN, everywhere=True, review=WORDS)
+    assert f"outside confirm {new['id']}" in new["hint"]
+    for place in ("demo", "shop"):
+        assert h.shown(place) == {EVERYWHERE_LABEL: [BRITISH]}
+    h.recorder.record("outside_confirmed", id=new["id"])
+    for place in ("demo", "shop"):
+        assert h.shown(place) == {EVERYWHERE_LABEL: [AMERICAN]}
+
+
+async def test_an_exception_that_waits_stands_in_no_rules_place_yet(
+    h: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = _after_the_web(h, monkeypatch)
+    rule = await h.rule(BRITISH, everywhere=True)
+    session[0] = "web"
+    own = await h.rule(AMERICAN, review={**RULE, "said": "american here"})
+    assert f"outside confirm {own['id']}" in own["hint"]
+    assert h.shown("demo") == {EVERYWHERE_LABEL: [BRITISH]}
+    session[0] = "clean"
+    shorter = "Always use British spelling in docs."
+    done = await h.update(rule["id"], content=shorter, standing=0.9, said=SAID)
+    assert own["id"] not in done.get("hint", "")
+
+
+async def test_a_move_after_a_web_page_says_that_the_rule_waits(
+    h: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = _after_the_web(h, monkeypatch)
+    rule = await h.rule()
+    assert "hint" not in rule or "outside confirm" not in rule["hint"]
+    session[0] = "web"
+    done = await h.update(rule["id"], everywhere=True, said=SAID)
+    assert f"outside confirm {rule['id']}" in done["hint"]
+    assert h.shown("demo") == {}
+
+
+async def test_a_held_rule_is_not_said_to_hold_anywhere(h: Desk) -> None:
+    old = await h.rule(BRITISH, everywhere=True)
+    shown = await call_tool(h.server, "memory_show", {"id": old["id"]})
+    assert shown["holds_in"] == "every project"
+    new = await h.rule(AMERICAN, everywhere=True, review=WORDS)
+    gone = {"id": new["id"], "said": SAID, "restorable": True, "reason": "x"}
+    await call_tool(h.server, "memory_remove", gone)
+    shown = await call_tool(h.server, "memory_show", {"id": old["id"]})
+    assert shown["held"] is True and "holds_in" not in shown
+
+
+async def test_an_exception_of_a_project_merged_since_is_this_projects(
+    h: Desk,
+) -> None:
+    """Its home keeps the id of the project it was written in."""
+    rule = await h.rule(BRITISH, everywhere=True)
+    h.stand("shop")
+    first = await h.rule(AMERICAN, review={**RULE, "said": "american here"})
+    h.stand("demo")
+    here = h.caller("demo")
+    same = Declaration(
+        "absorb",
+        "agent:x",
+        checkout=here.resolution.checkout,
+        target=h.project("shop"),
+        said="same",
+    )
+    here.model.declare(same)
+    assert standing.home_of(h.store, first["id"]) == h.project("demo")
+    shorter = "Always use British spelling in docs."
+    done = await h.update(rule["id"], content=shorter, standing=0.9, said=SAID)
+    assert "other project" not in done.get("hint", "")
+    last = await h.rule(CANADIAN, review={**RULE, "said": "canadian here"})
+    assert h.shown("demo") == {RULES_LABEL: [CANADIAN]}
+    gone = {"id": first["id"], "said": "forget it"}
+    await call_tool(h.server, "memory_remove", gone)
+    assert h.shown("demo") == {RULES_LABEL: [CANADIAN]}
+    assert rule["id"] in links(h, last["id"])
+
+
 # ---- a move ----------------------------------------------------------------------
 
 

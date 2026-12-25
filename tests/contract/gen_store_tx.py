@@ -6,7 +6,7 @@ The native build runs record writes in a transaction (``native/``,
 from the store `Store.create` makes under ``store_create.json``'s fixed
 values, opened as the owner (as ``store_write.jsonl``'s are), and runs its
 steps: an edit between transactions (the journal mode, the ``returned``
-table dropped, the homes of records), or a transaction. A transaction is ``store._transaction()``
+table dropped, projects, the homes of records), or a transaction. A transaction is ``store._transaction()``
 around a list of items, each one of: a mutation (``store._mutate``); a
 nested scope (``with store._transaction():`` around items, optionally
 failing at its end), whose failure the driver catches at the scope, so the
@@ -318,6 +318,22 @@ def cases() -> list[dict[str, Any]]:
                 tx(name(1, 1)),
             ],
         },
+        {
+            # The homes of a merged project keep its id: 1 is of 01A, merged
+            # into 01B and that into 01C, 2 of 01C and 3 of 01D, another one.
+            "name": "a_replacement_in_a_merged_project",
+            "steps": [
+                {"edit": "projects", "of": {"01A": "01B", "01B": "01C", "01C": None}},
+                {"edit": "projects", "of": {"01D": None}},
+                {"edit": "homes", "of": {_a(1): "01A", _a(2): "01C", _a(3): "01D"}},
+                tx(put(1), put(4, [1])),
+                tx(put(2, [1])),
+                tx(delete(4)),
+                tx(delete(2)),
+                tx(put(3, [1])),
+                tx(put(2, [1])),
+            ],
+        },
     ]
     # Nested failures at the first, middle and last step of a scope that
     # changes marks, with the outer transaction going on, and with the
@@ -383,6 +399,13 @@ def _edit(edit: dict[str, Any], store: Store) -> None:
         store.conn.execute(f"PRAGMA journal_mode = {edit['mode']}")
     elif what == "drop_returned":
         store.conn.execute("DROP TABLE returned")
+        store.conn.commit()
+    elif what == "projects":
+        store.conn.executemany(
+            "INSERT INTO projects (id, name, merged_into, minted) "
+            "VALUES (?, 'made', ?, '2001-02-03T04:05:06.000000Z')",
+            list(edit["of"].items()),
+        )
         store.conn.commit()
     elif what == "homes":
         store.conn.executemany(

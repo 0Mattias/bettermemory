@@ -281,7 +281,8 @@ fn settle(
         let active = is_active(conn, id)?;
         // `store_returned._replaced_for_all`.
         let replaced_for_all = || -> rusqlite::Result<bool> {
-            conn.prepare(
+            let (newer, older) = (canonical_sql("s"), canonical_sql("t"));
+            conn.prepare(&format!(
                 "SELECT 1 FROM memory_links l JOIN memories m ON m.id = l.source_id \
                  LEFT JOIN homes s ON s.record_id = l.source_id \
                  LEFT JOIN homes t ON t.record_id = l.target_id \
@@ -289,8 +290,8 @@ fn settle(
                  AND (s.project IS NULL OR t.project IS NULL \
                  OR CASE s.project WHEN 'global' \
                  THEN m.scopes_json NOT LIKE '%\"projects:%' \
-                 ELSE s.project = t.project END) LIMIT 1",
-            )?
+                 ELSE {newer} = {older} END) LIMIT 1",
+            ))?
             .exists([SUPERSEDES, id.as_str(), id.as_str()])
         };
         // `record_id in _targets(conn, via)`, asked of another record.
@@ -323,6 +324,18 @@ fn settle(
         }
     }
     Ok((puts, deletes))
+}
+
+/// `store_returned._CANONICAL_SQL`: the project a `homes` row stands for now.
+/// A merged project's homes keep its id, so its merges are followed.
+fn canonical_sql(home: &str) -> String {
+    format!(
+        "COALESCE((WITH RECURSIVE into_(id) AS (SELECT {home}.project UNION \
+         SELECT p.merged_into FROM projects p JOIN into_ ON p.id = into_.id \
+         WHERE p.merged_into IS NOT NULL) \
+         SELECT into_.id FROM into_ LEFT JOIN projects p ON p.id = into_.id \
+         WHERE p.merged_into IS NULL LIMIT 1), {home}.project)"
+    )
 }
 
 fn dict(items: &[(&str, PyValue)]) -> PyValue {

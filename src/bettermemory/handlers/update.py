@@ -618,6 +618,9 @@ def _decide_update(
         response = _everywhere.with_hint(
             response, place or _place_hint(deps, updated, None, None)
         )
+    if "holds_in" in response:
+        hint = _settle.rule_waits_hint(deps.store, id)
+        response = _everywhere.with_hint(response, hint)
     response = _everywhere.holds_again(deps, response, uncovers)
     # A supersedes link this edit dropped may bring a standing memory back
     # into force: held until it is read (ENG-200), but for a rule that was

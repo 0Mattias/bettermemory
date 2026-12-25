@@ -212,7 +212,7 @@ What starts the lifetime again: `memory_show`, `memory_update` of anything but `
 
 ### The outside-input label and `bettermemory outside (list | confirm ID)`
 
-A memory written in a session that read outside content waits for the owner before the surfaces that deliver memory text unasked use it.
+A memory written in a session that read outside content waits for the owner before the surfaces that deliver memory text unasked use it. The reply to a rule that waits says so, and a rule it is to replace stays in sight until then.
 
 - **What counts as outside.** WebFetch, WebSearch, `ReadMcpResourceTool` and `ListMcpResourcesTool` (unless they name bettermemory's own server), and any `mcp__<server>__` tool of a server other than `bettermemory` or `plugin_bettermemory_*`. The plugin's second PreToolUse entry binds `bettermemory hook pre-tool` to them; the client posts the call with nothing of its input but a resource tool's `server`, and the daemon notes the tool under the harness session (`CLAUDE_CODE_SESSION_ID`, the hooks' `session_id`) and answers nothing.
 - **The label.** A `memory_write` that commits in a noted session, or a `memory_update` that changes the body or the category there, writes one `outside_input` state row: `{id, door, tools, owner_lines}`, `owner_lines` the sha256s of the record's rule lines that the prompt hook saw the user type in the caller's checkout. The model sets no field and clears none; nothing changes on the record. An update of scopes, confidence or links alone brings in no text and writes none.
