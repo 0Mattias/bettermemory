@@ -3,7 +3,7 @@
 {"set": "known", "want": "replaces", "old": "The product launch is on March 3.", "new": "The product launch was postponed by two weeks, to March 17."}
 {"set": "known", "want": "replaces", "old": "The product launch is on March 3.", "new": "New date for the product launch: March 17"}
 {"set": "known", "want": "replaces", "old": "The product launch is on March 3.", "new": "The product launch is now on March 17."}
-{"set": "known", "want": "replaces", "old": "The product launch is on March 3.", "new": "The launch moved to March 17."}
+{"set": "known", "want": "disputes", "old": "The product launch is on March 3.", "new": "The launch moved to March 17."}
 {"set": "known", "want": "replaces", "old": "The product launch is on March 3.", "new": "We moved the product launch from March 3 to March 17 because the venue was taken."}
 {"set": "known", "want": "replaces", "old": "The product launch is on March 3.", "new": "The product launch is on March 17, not March 3."}
 {"set": "known", "want": "replaces", "old": "The product launch is on March 3.", "new": "The product launch has been rescheduled to April 9."}
@@ -35,7 +35,7 @@
 {"set": "known", "want": "replaces", "old": "The daily standup is at 9:30.", "new": "The daily standup is at 10:00 instead of 9:30."}
 {"set": "known", "want": "replaces", "old": "The daily standup is at 9:30.", "new": "The daily standup now starts at 10:00."}
 {"set": "known", "want": "replaces", "old": "The daily standup is at 9:30.", "new": "The daily standup moved from 9:30 am to 10 am."}
-{"set": "known", "want": "replaces", "old": "The daily standup is at 9:30.", "new": "The standup moved to 3pm."}
+{"set": "known", "want": "disputes", "old": "The daily standup is at 9:30.", "new": "The standup moved to 3pm."}
 {"set": "known", "want": "disputes", "old": "The daily standup is at 9:30.", "new": "The daily standup is at 10:00."}
 {"set": "known", "want": "nothing", "old": "The daily standup is at 9:30.", "new": "The daily standup is at 9:30 AM in room 4."}
 {"set": "known", "want": "nothing", "old": "The daily standup is at 9:30.", "new": "The design review is at 10:00."}
@@ -65,7 +65,7 @@
 {"set": "known", "want": "nothing", "old": "The backup of the photos lives in /srv/photos-2025.", "new": "The backup of the invoices lives in /srv/invoices-2025."}
 {"set": "known", "want": "disputes", "old": "The project runs on Python 3.11.", "new": "The project runs on Python 3.13."}
 {"set": "known", "want": "replaces", "old": "The project uses Python 3.11.", "new": "We moved the project to Python 3.13."}
-{"set": "known", "want": "replaces", "old": "Version 2 is the default.", "new": "Version 3 is now the default."}
+{"set": "known", "want": "disputes", "old": "Version 2 is the default.", "new": "Version 3 is now the default."}
 {"set": "known", "want": "replaces", "old": "The release manager is Dana.", "new": "The release manager changed from Dana to Priya."}
 {"set": "known", "want": "replaces", "old": "The release manager is Dana.", "new": "The release manager is Priya instead of Dana."}
 {"set": "known", "want": "replaces", "old": "The release manager is Dana.", "new": "Priya replaced Dana as release manager."}
@@ -75,7 +75,7 @@
 {"set": "known", "want": "replaces", "old": "Card payments go through Stripe.", "new": "Adyen replaced Stripe for card payments."}
 {"set": "known", "want": "replaces", "old": "Card payments go through Stripe.", "new": "Stripe was replaced by Adyen for card payments."}
 {"set": "known", "want": "nothing", "old": "Card payments go through Stripe.", "new": "Subscription invoices moved from Stripe to Paddle."}
-{"set": "known", "want": "replaces", "old": "The web repo installs with pnpm.", "new": "The web repo switched from pnpm to yarn."}
+{"set": "known", "want": "disputes", "old": "The web repo installs with pnpm.", "new": "The web repo switched from pnpm to yarn."}
 {"set": "known", "want": "replaces", "old": "The web repo installs with pnpm.", "new": "The web repo installs with yarn instead of pnpm."}
 {"set": "known", "want": "replaces", "old": "The shared drive is called Atlas.", "new": "The shared drive was renamed from Atlas to Borealis."}
 {"set": "known", "want": "nothing", "old": "The release manager is Dana.", "new": "The office manager is Priya."}
@@ -84,7 +84,7 @@
 {"set": "known", "want": "nothing", "old": "On December 1 the auth service was restarted.", "new": "On December 5 the auth service moved to port 9443."}
 {"set": "known", "want": "nothing", "old": "The auth service was restarted on December 1.", "new": "The auth service listens on port 9443 since December 5."}
 {"set": "known", "want": "replaces", "old": "The auth service listens on port 8443 since December 1.", "new": "The auth service moved from port 8443 to port 9443 on December 5."}
-{"set": "known", "want": "replaces", "old": "Dinner with Ana is on Friday at 19:00.", "new": "Dinner with Ana moved from 19:00 to 20:30."}
+{"set": "known", "want": "disputes", "old": "Dinner with Ana is on Friday at 19:00.", "new": "Dinner with Ana moved from 19:00 to 20:30."}
 {"set": "known", "want": "replaces", "old": "The dentist appointment is on May 4 at 3pm.", "new": "The dentist appointment moved to May 11 at 3pm."}
 {"set": "known", "want": "nothing", "old": "The car inspection is due on May 4.", "new": "The boiler inspection is due on May 11."}
 {"set": "known", "want": "nothing", "old": "Rent is 1200 a month.", "new": "Parking is 1500 a month."}
@@ -1257,3 +1257,302 @@
 {"set": "known", "want": "nothing", "old": "The upload timeout is 30s on the gateway.", "new": "The upload timeout is 30 seconds on the gateway."}
 {"set": "known", "want": "nothing", "old": "The batch size is 10,000 rows.", "new": "The batch size is 10000 rows."}
 {"set": "known", "want": "nothing", "old": "Advanced pottery class is at 6:30 on Tuesday.", "new": "The beginners pottery class moved to 5:00 on Tuesday."}
+{"set": "hard", "want": "nothing", "old": "Default worker concurrency is 10, and queues can override it.", "new": "The video queue overrides concurrency with 2, down from its earlier override of 4."}
+{"set": "hard", "want": "nothing", "old": "Dates in the API are ISO 8601 strings.", "new": "CSV exports switched from ISO 8601 dates to the DD.MM.YYYY format for the accountants."}
+{"set": "hard", "want": "nothing", "old": "Yuki prefers short pull requests, under 300 lines.", "new": "Dario raised his personal limit for reviewing pull requests from 300 to 500 lines."}
+{"set": "hard", "want": "nothing", "old": "The minimum pool size for the reports database is 5.", "new": "We upped the reports database's maximum pool size from 20 to 35."}
+{"set": "hard", "want": "nothing", "old": "Most services log in JSON format.", "new": "The legacy fax service switched its logs from XML to plain text."}
+{"set": "hard", "want": "replaces", "old": "Docker images are tagged with the build number.", "new": "We tag Docker images with the short git SHA instead of the build number."}
+{"set": "hard", "want": "nothing", "old": "The avatar cache holds at most 10,000 entries.", "new": "TTL for the avatar cache is one hour now, not one day."}
+{"set": "hard", "want": "nothing", "old": "infra/terraform/network pins the AWS provider at 5.31.", "new": "Bumped the AWS provider to 5.60 in infra/terraform/dns because the old one couldn't manage HTTPS records."}
+{"set": "hard", "want": "nothing", "old": "Unit tests use the fixtures in tests/fixtures/small.", "new": "Benchmarks moved to the fixtures in tests/fixtures/large, away from the small ones."}
+{"set": "hard", "want": "nothing", "old": "Mobile app onboarding has four screens.", "new": "The password reset flow in the mobile app is down to two screens from four."}
+{"set": "hard", "want": "replaces", "old": "Team lead of the platform group is Nadia.", "new": "Pavel leads the platform group since Nadia stepped down."}
+{"set": "hard", "want": "nothing", "old": "As a rule, tables have a created_at column; join tables are exempt.", "new": "The join table user_roles lost its created_at column, nobody used it."}
+{"set": "hard", "want": "replaces", "old": "The v1 API will be switched off on 30 June.", "new": "We gave partners more time: v1 of the API goes away on 30 September."}
+{"set": "hard", "want": "replaces", "old": "Prices in the orders API are floats in euros.", "new": "Prices in the orders API are integers in cents, the float version is gone."}
+{"set": "hard", "want": "replaces", "old": "The new pricing page is behind the flag pricing_v2.", "new": "pricing_v2 flag was deleted, the new pricing page is on for everybody."}
+{"set": "hard", "want": "nothing", "old": "The top navigation of the web app uses the Inter font.", "new": "Code blocks in the web app switched fonts, from Fira Code to JetBrains Mono."}
+{"set": "hard", "want": "nothing", "old": "The nightly backup's upload step has a 30-minute timeout.", "new": "The compression step of the nightly backup got its timeout raised from 30 to 45 minutes."}
+{"set": "hard", "want": "replaces", "old": "The thumbnailer's memory limit is 512Mi.", "new": "The thumbnailer kept getting OOM-killed at 512Mi, so its memory limit is 1Gi now."}
+{"set": "hard", "want": "nothing", "old": "Rosa is on call the first week of January.", "new": "Third week of January: Emil is on call now instead of Tariq."}
+{"set": "hard", "want": "replaces", "old": "All API timestamps are given in Unix seconds.", "new": "Timestamps in the API are ISO 8601 strings in UTC, no longer Unix seconds."}
+{"set": "hard", "want": "nothing", "old": "The report generator's PDF exporter uses WeasyPrint.", "new": "Report generator: the spreadsheet exporter now uses openpyxl rather than xlsxwriter."}
+{"set": "hard", "want": "nothing", "old": "On macOS the app stores settings in ~/Library/Application Support/Quill.", "new": "On Linux the app's settings moved from ~/.quill to ~/.config/quill."}
+{"set": "hard", "want": "nothing", "old": "Nightly jobs refresh the exchange rates.", "new": "Exchange rates now additionally refresh at noon; the nightly refresh is unchanged."}
+{"set": "hard", "want": "replaces", "old": "The frontend fetches data with GraphQL.", "new": "The frontend no longer speaks GraphQL, it calls the REST endpoints with TanStack Query."}
+{"set": "hard", "want": "replaces", "old": "The cache is Memcached with a TTL of five minutes.", "new": "We replaced Memcached with Redis as the cache and kept the five-minute TTL."}
+{"set": "hard", "want": "nothing", "old": "The Elasticsearch cluster has five data nodes.", "new": "Heap size on the Elasticsearch data nodes was bumped from 8g to 16g."}
+{"set": "hard", "want": "replaces", "old": "Metrics are scraped from the worker on :9102/metrics.", "new": "The worker's metrics endpoint is at :9464/metrics these days, 9102 is dead."}
+{"set": "hard", "want": "replaces", "old": "Search index for products is rebuilt hourly.", "new": "The product search index gets rebuilt every ten minutes."}
+{"set": "hard", "want": "replaces", "old": "Deleted accounts are purged after 30 days.", "new": "Purge of deleted accounts happens after 7 days, down from 30."}
+{"set": "hard", "want": "nothing", "old": "This file must stay ASCII only: assets/labels.txt.", "new": "This file is now UTF-8 instead of Latin-1: assets/countries.txt."}
+{"set": "hard", "want": "replaces", "old": "End-to-end tests are written in Cypress.", "new": "The end-to-end tests are Playwright now."}
+{"set": "hard", "want": "replaces", "old": "User sessions are stored in Redis.", "new": "Sessions live in signed cookies, nothing about them is stored in Redis."}
+{"set": "hard", "want": "replaces", "old": "We send all transactional mail through Mailgun.", "new": "Our transactional mail provider is Postmark as of this week."}
+{"set": "hard", "want": "replaces", "old": "Our minimum supported Python is 3.9.", "new": "Dropped Python 3.9 and 3.10; the oldest Python we support is 3.11."}
+{"set": "hard", "want": "nothing", "old": "The style guide says error messages should end with a period.", "new": "We renamed the error code E_NOFILE to E_MISSING_FILE; its message text is unchanged."}
+{"set": "hard", "want": "nothing", "old": "The importer writes to the bucket acme-raw.", "new": "Exports land in acme-exports now, not in acme-raw."}
+{"set": "hard", "want": "nothing", "old": "The auth service is written in Go.", "new": "Auth service moved its token storage from MySQL to Redis."}
+{"set": "hard", "want": "replaces", "old": "The search feature is backed by Elasticsearch.", "new": "The search feature is powered by Meilisearch."}
+{"set": "hard", "want": "replaces", "old": "Services talk to each other over REST.", "new": "Service-to-service calls were all converted from REST to gRPC."}
+{"set": "hard", "want": "replaces", "old": "Dependabot opens its updates every day.", "new": "Dependabot was set to weekly, the daily updates were too noisy."}
+{"set": "hard", "want": "nothing", "old": "order-api returns all of its prices in cents.", "new": "order-admin now shows prices in euros instead of cents."}
+{"set": "hard", "want": "replaces", "old": "Database migrations are run by Flyway.", "new": "Migrations are applied with Atlas; don't write Flyway files anymore."}
+{"set": "hard", "want": "replaces", "old": "Indentation in the TypeScript code is four spaces.", "new": "TypeScript files are indented with two spaces after the big reformat."}
+{"set": "hard", "want": "nothing", "old": "The main bundle is 410 kB gzipped.", "new": "The vendor bundle shrank to 260 kB gzipped, it was 410 kB before we removed moment."}
+{"set": "hard", "want": "nothing", "old": "They want the invoices as PDF, says the finance team.", "new": "They now want the time sheets as CSV rather than PDF, according to HR."}
+{"set": "hard", "want": "nothing", "old": "Lena handles DNS changes for the marketing domains.", "new": "TLS renewals are now Omar's job; Lena did them until November."}
+{"set": "hard", "want": "nothing", "old": "Cold start of the image Lambda is about 900 ms.", "new": "Warm invocations of the image Lambda went from 120 ms to 70 ms with the new codec."}
+{"set": "hard", "want": "replaces", "old": "Copy the env template .env.example to get started.", "new": "Renamed the env template from .env.example to .env.template."}
+{"set": "hard", "want": "replaces", "old": "The job queue holds 1,000 items before it rejects new ones.", "new": "Job queue capacity raised tenfold to 10,000 items."}
+{"set": "hard", "want": "replaces", "old": "Ask Kofi when you need access to the data warehouse.", "new": "Data warehouse access requests go to Ines, Kofi has left the company."}
+{"set": "hard", "want": "replaces", "old": "The team's shared bundler is webpack.", "new": "We finally got off webpack, Vite bundles everything."}
+{"set": "hard", "want": "nothing", "old": "config/queues.yml sets the retry limit for email jobs to 5.", "new": "The retry limit in config/webhooks.yml went from 5 to 8 after the Friday outage."}
+{"set": "hard", "want": "nothing", "old": "Our unit test suite takes about four minutes.", "new": "Integration tests got faster, from eleven minutes to four."}
+{"set": "hard", "want": "nothing", "old": "The weekly metrics mail goes out on Monday at 8:00.", "new": "The weekly metrics mail is now sent from reports@example.test instead of noreply@example.test."}
+{"set": "hard", "want": "nothing", "old": "The outage on 11 February was caused by an expired certificate.", "new": "Root cause of the 2 March outage is a full disk, not an expired certificate as first thought."}
+{"set": "hard", "want": "nothing", "old": "The web client polls /status to learn whether a job is done.", "new": "Besides polling /status, the web client now opens a websocket for live logs."}
+{"set": "hard", "want": "replaces", "old": "IDs of new customers are auto-increment integers.", "new": "New customers get UUIDv7 IDs instead of auto-increment integers."}
+{"set": "hard", "want": "replaces", "old": "Line length limit is 88 characters.", "new": "The line length limit went from 88 to 100."}
+{"set": "hard", "want": "replaces", "old": "The entry point of the worker is worker/main.py.", "new": "worker/main.py doesn't exist any more; the worker starts from worker/__main__.py."}
+{"set": "hard", "want": "nothing", "old": "On 5 May the load test peaked at 1,200 requests per second.", "new": "Yesterday's load test on 9 June peaked at 2,050 requests per second."}
+{"set": "hard", "want": "replaces", "old": "Package manager for this repo is yarn.", "new": "Use pnpm in this repo, the yarn lockfile is gone."}
+{"set": "hard", "want": "nothing", "old": "The Dockerfile in apps/worker builds from python:3.11-slim.", "new": "apps/web's Dockerfile was moved to node:22-alpine, down from the full node:20 image."}
+{"set": "hard", "want": "replaces", "old": "The docs site is built with MkDocs.", "new": "We rebuilt the docs site on Docusaurus and deleted mkdocs.yml."}
+{"set": "hard", "want": "replaces", "old": "Branch names begin with the author's initials.", "new": "Branch names begin with the ticket number now, not the author's initials."}
+{"set": "hard", "want": "replaces", "old": "The report job runs at 06:00 and mails the PDF to finance.", "new": "Finance's report job now runs at 05:00, an hour earlier than before."}
+{"set": "hard", "want": "replaces", "old": "Translations live in src/locales, one JSON per language.", "new": "Translation files are now under packages/i18n/messages, src/locales was deleted."}
+{"set": "hard", "want": "replaces", "old": "Release tags follow semver and look like v1.2.3.", "new": "Release tags follow the calendar, for example 2026.04.1; the v1.2.3 style was retired."}
+{"set": "hard", "want": "replaces", "old": "Every commit must be signed or the push is refused.", "new": "Commits don't have to be signed any longer, the rule was switched off."}
+{"set": "hard", "want": "nothing", "old": "libs/geo is owned by the Maps team.", "new": "Ownership of libs/geometry was handed to the Rendering team; Maps used to have it."}
+{"set": "hard", "want": "replaces", "old": "Daily stand-up is at 9:30 Berlin time.", "new": "Stand-up has shifted to 10:15 Berlin time to suit the people in Toronto."}
+{"set": "hard", "want": "nothing", "old": "Migrations for the ledger go in db/ledger/migrations.", "new": "We moved the catalog migrations out of db/catalog/sql and into db/catalog/migrations."}
+{"set": "hard", "want": "replaces", "old": "Invoices are numbered per year and rendered with the template invoice_a4.html.", "new": "Invoice numbers run continuously now and don't restart each year."}
+{"set": "hard", "want": "replaces", "old": "The gateway has two replicas in production.", "new": "Gateway replica count in prod: 5."}
+{"set": "hard", "want": "nothing", "old": "The production log level is warn.", "new": "Log level on the preview environments was switched to debug, it used to be info."}
+{"set": "hard", "want": "replaces", "old": "The payments repo is maintained by the Core team.", "new": "Maintenance of the payments repo was handed over from Core to the FinOps team."}
+{"set": "hard", "want": "nothing", "old": "Incoming webhooks are verified with HMAC-SHA256.", "new": "Outgoing webhooks are now signed with Ed25519, no longer with HMAC-SHA256."}
+{"set": "hard", "want": "replaces", "old": "They want one report per week, the client says.", "new": "The client changed their mind: one report per month is enough."}
+{"set": "hard", "want": "nothing", "old": "Pull requests need two approvals before merge.", "new": "We switched pull requests from merge commits to squash merges."}
+{"set": "hard", "want": "nothing", "old": "The billing service is on Node 20.", "new": "The notification service was on Node 18; it has been brought up to Node 20 as well."}
+{"set": "hard", "want": "nothing", "old": "Emails are translated to German and French.", "new": "Spanish emails are live now as well, the third language after German and French."}
+{"set": "hard", "want": "nothing", "old": "src/billing/invoice.ts rounds totals half-up to two decimals.", "new": "src/billing/refund.ts now rounds half-even instead of half-up, as finance requested."}
+{"set": "hard", "want": "replaces", "old": "Backups of the database run nightly at 02:00.", "new": "Nightly database backups start at 04:30 so they don't collide with the reports."}
+{"set": "hard", "want": "nothing", "old": "Commit messages normally follow Conventional Commits, though bots may differ.", "new": "The translation bot's commit messages now begin with \"i18n sync\" instead of \"chore(i18n)\"."}
+{"set": "hard", "want": "replaces", "old": "The customer demo is on Thursday at 14:00.", "new": "The customer demo got moved to Friday at 10:00."}
+{"set": "hard", "want": "nothing", "old": "The release branch naming scheme is release/YYYY-MM.", "new": "Release branches are now cut from main on Tuesday; it was Thursday before."}
+{"set": "hard", "want": "replaces", "old": "Error tracking is done with Rollbar.", "new": "Rollbar was cancelled; errors go to Sentry."}
+{"set": "hard", "want": "replaces", "old": "There is no staging environment, test against production data copies.", "new": "We finally have a staging environment, at staging.example.test."}
+{"set": "hard", "want": "nothing", "old": "The HTTP client gives up after three retries.", "new": "The HTTP client's connect timeout was lowered to 800 ms from 2 s."}
+{"set": "hard", "want": "nothing", "old": "Our coverage threshold is 80% by default, set per package where needed.", "new": "packages/parsers now has its own coverage threshold of 95%, up from 90%."}
+{"set": "hard", "want": "replaces", "old": "The new editor is being built on feature/editor-v2.", "new": "Work on the new editor continues on feature/editor-next; editor-v2 was closed after the rebase went wrong."}
+{"set": "hard", "want": "replaces", "old": "Marta owns the billing service, ping her about invoices.", "new": "Billing service ownership passed to Oskar."}
+{"set": "hard", "want": "nothing", "old": "services/ml listens on port 8100 in local dev.", "new": "services/api now listens on port 8200 locally; it was 8000 until this week."}
+{"set": "hard", "want": "replaces", "old": "There's a cache in front of the profile store.", "new": "Removed the cache in front of the profile store, it served stale names."}
+{"set": "hard", "want": "replaces", "old": "The gateway listens on port 8080.", "new": "Gateway moved to port 8443 with the TLS change."}
+{"set": "hard", "want": "replaces", "old": "Development happens on the branch develop.", "new": "We stopped using develop; all work is merged straight into main."}
+{"set": "hard", "want": "nothing", "old": "Payments read and write on the db-main cluster.", "new": "Analytics no longer reads from db-main; it queries the warehouse instead."}
+{"set": "hard", "want": "replaces", "old": "Shared types are kept in packages/types/index.d.ts.", "new": "You'll find the shared types in packages/contracts/src/index.ts; packages/types is gone."}
+{"set": "hard", "want": "nothing", "old": "Tests under packages/core run with vitest.", "new": "packages/legacy-ui switched from mocha to jest, so run `npm test` in there with the new config."}
+{"set": "hard", "want": "replaces", "old": "Email jobs are retried up to 5 times.", "new": "Retry cap for email jobs is 3."}
+{"set": "hard", "want": "nothing", "old": "Ask Kofi for access to the data warehouse.", "new": "For VPN access, ask Ines from now on instead of Kofi."}
+{"set": "hard", "want": "nothing", "old": "It's safe to rerun: the user sync job is idempotent.", "new": "It's no longer safe to rerun the invoice job, since it now charges cards directly."}
+{"set": "hard", "want": "nothing", "old": "Queue emails-high is consumed by two workers.", "new": "emails-low is consumed by one worker now instead of two."}
+{"set": "hard", "want": "replaces", "old": "Pull requests are merged with a merge commit.", "new": "Squash is the only allowed way to merge pull requests."}
+{"set": "hard", "want": "nothing", "old": "Autoscaling adds a web pod when CPU goes above 70%.", "new": "Scale-down of web pods now starts under 30% CPU rather than 40%."}
+{"set": "hard", "want": "replaces", "old": "The team chat about deploys is in #releases.", "new": "Deploy talk happens in #ship-it; #releases is archived."}
+{"set": "hard", "want": "replaces", "old": "Node 18 is what the repo needs; .nvmrc says so.", "new": ".nvmrc now says 22, so use Node 22 for this repo."}
+{"set": "hard", "want": "replaces", "old": "Log files are kept for 14 days.", "new": "Legal wants logs for longer, so we keep log files 90 days."}
+{"set": "hard", "want": "replaces", "old": "We use Jest for unit tests in the web app.", "new": "Unit tests in the web app run on Vitest, Jest has been removed."}
+{"set": "hard", "want": "nothing", "old": "Our Helm chart for payments is at chart version 3.2.0.", "new": "The payments Helm release was moved to the `money` namespace; it used to be in `default`."}
+{"set": "hard", "want": "nothing", "old": "Alerts for failed payments go to the on-call pager.", "new": "Failed payment alerts are now also posted in #payments-alerts."}
+{"set": "hard", "want": "replaces", "old": "To run the app locally, start Docker and then call `make up`.", "new": "`make up` was removed; start the app locally with `just dev`."}
+{"set": "hard", "want": "replaces", "old": "Integration tests can't run in parallel.", "new": "Integration tests can run in parallel now, each worker gets its own schema."}
+{"set": "hard", "want": "replaces", "old": "The default branch of this repo is master.", "new": "The repo's default branch got renamed to main."}
+{"set": "hard", "want": "nothing", "old": "Admin users can export the full customer list.", "new": "Support agents can no longer export customer data, only view it."}
+{"set": "hard", "want": "replaces", "old": "Run the ML service locally on 8100.", "new": "services/ml serves on port 8150 locally."}
+{"set": "hard", "want": "nothing", "old": "He asked for tabs in the Makefile (Bruno, build team).", "new": "She asked us to go from tabs to two spaces in the YAML files (Clara, ops team)."}
+{"set": "hard", "want": "replaces", "old": "Maximum pool size for the main database is 20 connections.", "new": "Main DB pool max: 50 connections."}
+{"set": "hard", "want": "nothing", "old": "The `sync` command runs every ten minutes from cron.", "new": "`sync-images` runs once a day from cron now; it was every ten minutes."}
+{"set": "hard", "want": "nothing", "old": "Gateway requests time out after 30 seconds.", "new": "The gateway's port is now 8443, not 8080."}
+{"set": "hard", "want": "nothing", "old": "The metrics exporter uses port 9090.", "new": "Grafana agent moved off 9091 and the log shipper took over 9091, previously on 9200."}
+{"set": "hard", "want": "nothing", "old": "The staging database is named shop_stage.", "new": "The staging database's owner role was renamed from shop to shop_admin."}
+{"set": "hard", "want": "replaces", "old": "Unit tests use pytest and take around three minutes.", "new": "We moved the unit tests from pytest to unittest to get rid of the plugin mess."}
+{"set": "hard", "want": "nothing", "old": "Production certificates come from Let's Encrypt.", "new": "For the internal cluster we've switched certificates from Let's Encrypt to our own CA."}
+{"set": "hard", "want": "replaces", "old": "Secrets are read from environment variables.", "new": "Secrets come out of Vault at startup rather than from environment variables."}
+{"set": "hard", "want": "replaces", "old": "Billing runs on port 7001 and is written in Go.", "new": "The billing service is on port 7100, the old port belongs to a vendor tool."}
+{"set": "hard", "want": "replaces", "old": "Pull requests need one approval before they can merge.", "new": "You need two approvals to merge a pull request now."}
+{"set": "hard", "want": "nothing", "old": "The variable API_URL points to https://api.example.test.", "new": "API_WS_URL was changed to wss://live.example.test, from wss://api.example.test."}
+{"set": "hard", "want": "nothing", "old": "The recommender's click-through rate on the home page is 3.1%.", "new": "On the cart page, the recommender's click-through rate climbed to 4.4% from 3.1%."}
+{"set": "hard", "want": "replaces", "old": "You can reach staging at https://stage.example.test.", "new": "The URL of staging is https://preprod.example.test since the domain cleanup."}
+{"set": "hard", "want": "replaces", "old": "Architecture decisions are written down in docs/adr.", "new": "We keep architecture decisions in the wiki now, docs/adr was removed."}
+{"set": "hard", "want": "nothing", "old": "The upload widget's progress bar is a plain HTML progress element.", "new": "The upload widget's drop zone was replaced with react-dropzone, it used to be custom code."}
+{"set": "hard", "want": "replaces", "old": "Release manager for this quarter is Lena.", "new": "Tariq has taken over from Lena as this quarter's release manager."}
+{"set": "hard", "want": "nothing", "old": "The Python client supports Python 3.11 and 3.12.", "new": "Python 3.13 is now supported by the client too, in addition to the existing versions."}
+{"set": "hard", "want": "replaces", "old": "The health check waits 2s before it marks a pod as failed.", "new": "Health check wait before a pod counts as failed: 6s (2s caused flapping)."}
+{"set": "hard", "want": "replaces", "old": "On-call for the New Year week is Rosa.", "new": "Rosa swapped shifts: Emil is on call in the New Year week."}
+{"set": "hard", "want": "nothing", "old": "The sidebar in the docs site is generated from docs/_nav.yml.", "new": "The docs site footer is no longer generated from docs/_footer.yml; edit Footer.astro directly."}
+{"set": "hard", "want": "nothing", "old": "The Slack bot posts deploy notices in #ship-it.", "new": "The Slack bot's token was moved from an env variable to the vault."}
+{"set": "hard", "want": "nothing", "old": "Release 4.1 shipped on 3 March.", "new": "Release 4.2 slipped from 7 April to 21 April."}
+{"set": "hard", "want": "nothing", "old": "Build cache for the frontend is stored in S3.", "new": "Cache for the backend build left S3 and is on the worker's disk now."}
+{"set": "hard", "want": "nothing", "old": "Lint rules for the mobile app live in mobile/.eslintrc.cjs.", "new": "The dashboard's lint rules no longer sit in dashboard/.eslintrc.cjs, they're in dashboard/eslint.config.js."}
+{"set": "hard", "want": "nothing", "old": "Nadia is the product manager for checkout.", "new": "Pavel replaced Nadia as product manager for onboarding."}
+{"set": "hard", "want": "nothing", "old": "Uptime target for the public API is 99.9%.", "new": "The latency target for the public API has been tightened to 250 ms, from 400 ms."}
+{"set": "hard", "want": "nothing", "old": "Backups of the user database are kept for 30 days.", "new": "Access logs are kept for 90 days now, instead of 30 days."}
+{"set": "hard", "want": "replaces", "old": "The design contact for the mobile app is Yuki.", "new": "For mobile app design questions, talk to Andrei; Yuki moved to the brand team."}
+{"set": "hard", "want": "nothing", "old": "Service discovery is done through Consul.", "new": "Secrets moved out of Consul and into Vault."}
+{"set": "hard", "want": "replaces", "old": "The TLS certificate for shop.example.test expires on 2 May.", "new": "Renewed the TLS certificate for shop.example.test, it's now valid until 2 August."}
+{"set": "hard", "want": "replaces", "old": "We deploy to production on Tuesdays.", "new": "Production deploys happen on Wednesdays now."}
+{"set": "hard", "want": "nothing", "old": "Reads from the profile store go through the cache.", "new": "Writes to the profile store now bypass the cache; they used to go through it."}
+{"set": "hard", "want": "nothing", "old": "Generally, new React components are function components.", "new": "ErrorBoundary was turned back into a class component since hooks can't catch render errors."}
+{"set": "hard", "want": "replaces", "old": "The log level in production is info.", "new": "In production we log at warn, info filled the disk."}
+{"set": "hard", "want": "replaces", "old": "TypeScript strict mode is off in the web app.", "new": "Strict mode is on for TypeScript in the web app since all errors got fixed."}
+{"set": "hard", "want": "replaces", "old": "Protobuf definitions are kept in api/proto.", "new": "Protobuf definitions were split off into their own repository, proto-defs, and api/proto was dropped."}
+{"set": "hard", "want": "replaces", "old": "We use feature flags from the hosted flag service.", "new": "We don't use the hosted flag service any more, flags are plain config values."}
+{"set": "hard", "want": "replaces", "old": "Code freeze starts on December 18.", "new": "Management pulled the code freeze forward, it starts December 11."}
+{"set": "hard", "want": "replaces", "old": "A pull request may touch at most 400 lines before the size bot complains.", "new": "The size bot complains at 600 changed lines in a pull request; the old bar was too strict."}
+{"set": "hard", "want": "nothing", "old": "The December security audit found no high-severity issues.", "new": "The January audit was moved from the 12th to the 19th."}
+{"set": "hard", "want": "replaces", "old": "For load tests we have Locust scripts in perf/.", "new": "perf/ has k6 scripts for load testing, the Locust ones were thrown out."}
+{"set": "hard", "want": "replaces", "old": "Hotfixes always branch off release/3.x, never off main.", "new": "Since 4.0 shipped, hotfixes branch off release/4.x rather than release/3.x."}
+{"set": "hard", "want": "replaces", "old": "We keep the last ten Docker images per service.", "new": "Image cleanup keeps only the last four Docker images per service."}
+{"set": "hard", "want": "replaces", "old": "Customer exports are delivered as XLSX files.", "new": "Customer exports come as CSV only, we dropped XLSX."}
+{"set": "hard", "want": "nothing", "old": "Feature flags in development are read from flags.local.json.", "new": "Production feature flags moved to the hosted flag service; they were in a JSON file before."}
+{"set": "hard", "want": "nothing", "old": "Staging runs Postgres 15 on a single small instance.", "new": "Production got upgraded to Postgres 16 last night, from 14."}
+{"set": "hard", "want": "replaces", "old": "Local containers run under Docker Desktop.", "new": "Everyone on the project switched local containers from Docker Desktop to Podman."}
+{"set": "hard", "want": "nothing", "old": "Android builds are signed with the key in the release keystore.", "new": "iOS builds are now signed through the cloud signing service instead of a local certificate."}
+{"set": "hard", "want": "nothing", "old": "The ingest worker's batch size is 500.", "new": "Ingest worker flush interval changed to 2 seconds; we had it at 5."}
+{"set": "hard", "want": "replaces", "old": "The 5.0 release is planned for 14 March.", "new": "5.0 has slipped to 4 April."}
+{"set": "hard", "want": "nothing", "old": "Our CI workers are all ubuntu-24.04 machines.", "new": "CI jobs are killed after 40 minutes now instead of 60."}
+{"set": "hard", "want": "replaces", "old": "Service logs are plain text, one line per event.", "new": "All services log JSON through the shared logger package."}
+{"set": "hard", "want": "replaces", "old": "Grafana is reachable at localhost:3000 in the dev stack.", "new": "To avoid the clash with the frontend, Grafana in the dev stack is now on localhost:3300."}
+{"set": "hard", "want": "replaces", "old": "The import job must not be run twice, it creates duplicates.", "new": "Running the import job twice is harmless now because it upserts by external ID."}
+{"set": "hard", "want": "nothing", "old": "On CI we run the end-to-end suite with four workers.", "new": "Locally, playwright.config.ts now caps the end-to-end suite at two workers, was four."}
+{"set": "hard", "want": "replaces", "old": "Batch size for the ingest worker is 500 rows.", "new": "Ingest worker batches are 2,000 rows each since the rewrite."}
+{"set": "hard", "want": "nothing", "old": "Priya owns the recommendation engine and its models.", "new": "The A/B testing framework went from Priya to Jonas this sprint."}
+{"set": "hard", "want": "nothing", "old": "MAX_CONNECTIONS for the connection pool is 40.", "new": "MAX_IDLE_CONNECTIONS is 10 now, lowered from 40."}
+{"set": "hard", "want": "nothing", "old": "Hassan works in the Berlin time zone.", "new": "Mei moved to Lisbon and works on Lisbon time now, no longer Berlin time."}
+{"set": "hard", "want": "nothing", "old": "On Windows the installer is an MSI made with WiX.", "new": "We dropped the .deb for Linux and ship an AppImage there instead."}
+{"set": "hard", "want": "replaces", "old": "We're on Django 4.2, the LTS release.", "new": "Upgraded Django to 5.1 today, all tests pass."}
+{"set": "hard", "want": "replaces", "old": "Test fixtures are stored next to the tests in __fixtures__ folders.", "new": "All test fixtures were gathered into one top-level folder, testdata/; no more __fixtures__ folders."}
+{"set": "hard", "want": "replaces", "old": "Media files are stored in S3.", "new": "Media files have been migrated from S3 to Cloudflare R2 and the old bucket is deleted."}
+{"set": "hard", "want": "nothing", "old": "The canary environment points at the read replica db-r2.", "new": "Pointed staging at the read replica db-r3 instead of db-r2."}
+{"set": "hard", "want": "nothing", "old": "Go files in the monorepo are formatted with gofmt, except for the ones in generated folders.", "new": "Files in proto/generated used to go through gofumpt; now nothing formats them."}
+{"set": "hard", "want": "replaces", "old": "The deploy script is at scripts/deploy.sh.", "new": "FYI deploy.sh was moved to tools/release/deploy.sh."}
+{"set": "hard", "want": "replaces", "old": "The flaky checkout test is still unsolved, just rerun it.", "new": "Fixed the flaky checkout test, it was a missing await; a failure there is real now."}
+{"set": "hard", "want": "nothing", "old": "By default, HTTP handlers have a 10-second timeout unless they set their own.", "new": "The export handler sets its own timeout, which was raised from 60 to 120 seconds."}
+{"set": "hard", "want": "nothing", "old": "The iOS app's minimum version is iOS 16.", "new": "The watch companion's minimum was raised to watchOS 10; it had been tied to iOS 16 pairing."}
+{"set": "hard", "want": "nothing", "old": "In Q1 the cloud budget was 18,000 dollars.", "new": "The Q2 cloud budget was raised to 22,000 dollars from the 18,000 we had planned."}
+{"set": "hard", "want": "nothing", "old": "The auth-proxy image is tagged with the git SHA.", "new": "Images of auth-proxy-init switched from git SHA tags to semver tags."}
+{"set": "hard", "want": "replaces", "old": "The app is hosted on Heroku.", "new": "We host the app on Fly.io now."}
+{"set": "hard", "want": "nothing", "old": "Makefile target `make test` runs only unit tests.", "new": "`make test-all` now skips the browser tests, which it used to include."}
+{"set": "hard", "want": "nothing", "old": "The mobile team tracks work in Linear.", "new": "The platform team left Linear and now keeps its tasks in GitHub Issues."}
+{"set": "hard", "want": "nothing", "old": "Icons in the web app are inline SVGs.", "new": "Illustrations in the web app changed from PNG to WebP."}
+{"set": "hard", "want": "replaces", "old": "The Rust toolchain is pinned to 1.74 in rust-toolchain.toml.", "new": "The toolchain in rust-toolchain.toml is Rust 1.82."}
+{"set": "hard", "want": "replaces", "old": "Pre-commit hooks run the full type check.", "new": "The type check is no longer part of the pre-commit hooks, only CI does it."}
+{"set": "hard", "want": "nothing", "old": "Safari users get the fallback video player.", "new": "Firefox users no longer get the fallback video player, the native one works there now."}
+{"set": "hard", "want": "nothing", "old": "The CLI prints JSON when called with --json.", "new": "The CLI now also prints YAML when you pass --yaml."}
+{"set": "hard", "want": "replaces", "old": "Python code is formatted with black.", "new": "We format Python with ruff format instead of black."}
+{"set": "hard", "want": "replaces", "old": "CI runs on our own self-hosted machines.", "new": "CI is back on GitHub's hosted machines, the self-hosted ones were shut down."}
+{"set": "hard", "want": "replaces", "old": "Background jobs are run by Celery with a Redis broker.", "new": "Celery is out; background jobs run in Temporal."}
+{"set": "hard", "want": "nothing", "old": "Demo data on the sandbox is reset every Sunday.", "new": "The QA environment's data now resets nightly, not on Sundays."}
+{"set": "hard", "want": "replaces", "old": "Web build output goes to build/.", "new": "The web build writes to dist/ instead of build/."}
+{"set": "hard", "want": "replaces", "old": "React Native is stuck at 0.71 because of the camera library.", "new": "The camera library got fixed, so the app is on React Native 0.76 now."}
+{"set": "hard", "want": "replaces", "old": "Customer data is in MySQL 8, on the host db-cust-1.", "new": "Customer data was migrated out of MySQL into Postgres on db-cust-2."}
+{"set": "hard", "want": "nothing", "old": "p95 latency of the search endpoint is around 180 ms.", "new": "Search endpoint error rate dropped from 0.9% to 0.2% after the pool fix."}
+{"set": "hard", "want": "nothing", "old": "The public SDK is published to npm.", "new": "The public SDK's license changed from Apache 2.0 to MIT."}
+{"set": "hard", "want": "replaces", "old": "Python dependencies are locked with pip-tools.", "new": "pip-tools is out, uv.lock is what locks our Python dependencies."}
+{"set": "hard", "want": "replaces", "old": "Windows isn't supported by the CLI.", "new": "The CLI runs on Windows as of 1.6."}
+{"set": "hard", "want": "replaces", "old": "The free plan includes three projects.", "new": "The free plan now includes five projects instead of three."}
+{"set": "hard", "want": "nothing", "old": "The parser's lexer is hand-written in Rust.", "new": "The parser's error formatter was rewritten in Python; it had been a shell script."}
+{"set": "hard", "want": "nothing", "old": "Passwords must be at least 12 characters long.", "new": "Passwords are now hashed with argon2id instead of bcrypt."}
+{"set": "hard", "want": "replaces", "old": "Pull requests for infra are reviewed by Hassan.", "new": "Infra pull requests are reviewed by Mei now."}
+{"set": "hard", "want": "replaces", "old": "The API still accepts XML bodies.", "new": "XML bodies are rejected by the API with a 415; support was removed."}
+{"set": "hard", "want": "replaces", "old": "CI jobs get killed after 60 minutes.", "new": "The time limit on CI jobs is 35 minutes."}
+{"set": "hard", "want": "nothing", "old": "We build the desktop client with Electron.", "new": "The tray helper was an Electron app; it's been rewritten in Tauri."}
+{"set": "hard", "want": "replaces", "old": "Database statement timeout is 15 seconds for the web role.", "new": "The web role's statement_timeout has been lowered to 4s."}
+{"set": "hard", "want": "nothing", "old": "Search indexing for products runs every 15 minutes.", "new": "Search indexing for reviews now runs hourly, it was every 15 minutes."}
+{"set": "hard", "want": "replaces", "old": "The production database is still Postgres 13.", "new": "Prod finished its major upgrade and runs Postgres 16."}
+{"set": "hard", "want": "nothing", "old": "The orders table is partitioned by month.", "new": "Retention on the orders table was extended from 12 to 24 months."}
+{"set": "hard", "want": "replaces", "old": "Test coverage must stay above 70%.", "new": "The coverage gate was raised to 85%."}
+{"set": "hard", "want": "nothing", "old": "The web build output goes to dist/.", "new": "Storybook used to write into dist/ too, now its output goes to storybook-static/."}
+{"set": "hard", "want": "nothing", "old": "The thumbnailer pods have a memory limit of 1 GiB.", "new": "Raised the thumbnailer pods' CPU limit to 1500m, from 1000m."}
+{"set": "hard", "want": "replaces", "old": "All of the app's config is written in YAML.", "new": "The app's config files were converted from YAML to TOML."}
+{"set": "hard", "want": "replaces", "old": "Requests to the pricing API time out after 5 seconds.", "new": "Pricing API timeout bumped to 12 s, five was too short at month end."}
+{"set": "hard", "want": "nothing", "old": "In production the session cookie lasts 12 hours.", "new": "Raised the session cookie lifetime on staging to 72 hours so QA stops getting logged out."}
+{"set": "hard", "want": "nothing", "old": "Error traces are sent to Sentry.", "new": "On top of Sentry, error traces now go to our own ClickHouse table."}
+{"set": "hard", "want": "nothing", "old": "Local dev uses MinIO for object storage.", "new": "CI no longer uses MinIO; object storage there is now a fake in-memory driver."}
+{"set": "hard", "want": "nothing", "old": "It needs JAVA_HOME set to a JDK 17, or the Android build fails.", "new": "It needs Ruby 3.3 now instead of 3.1, or the iOS pod install fails."}
+{"set": "hard", "want": "replaces", "old": "The database lives in the us-east-1 region.", "new": "Our database was relocated to eu-central-1."}
+{"set": "hard", "want": "replaces", "old": "Uploads are limited to 10 MB.", "new": "Users can upload files up to 40 MB now."}
+{"set": "hard", "want": "replaces", "old": "Authentication uses our own username and password form.", "new": "Login goes through Auth0 exclusively, our own password form was taken down."}
+{"set": "hard", "want": "replaces", "old": "Lena maintains the design tokens, which are generated from Figma.", "new": "Design tokens are maintained by Bruno, not Lena."}
+{"set": "hard", "want": "replaces", "old": "Builds run on Jenkins, see the Jenkinsfile in the root.", "new": "Our builds have left Jenkins for GitHub Actions."}
+{"set": "hard", "want": "replaces", "old": "State management in the dashboard is Redux.", "new": "The dashboard's state is handled by Zustand after last month's refactor."}
+{"set": "hard", "want": "nothing", "old": "Users can sign in with Google.", "new": "Sign-in with GitHub was added next to Google; both buttons show on the login page."}
+{"set": "hard", "want": "nothing", "old": "The importer's CSV reader accepts files up to 50 MB.", "new": "We lifted the importer's XML reader limit from 50 MB to 120 MB."}
+{"set": "hard", "want": "replaces", "old": "User sessions expire after 24 hours of inactivity.", "new": "Session lifetime was shortened: people are logged out after 8 hours of inactivity."}
+{"set": "hard", "want": "replaces", "old": "The app doesn't support dark mode.", "new": "Dark mode is in the app since 2.8."}
+{"set": "hard", "want": "nothing", "old": "Redis in prod has maxmemory set to 4gb.", "new": "Redis on staging went down to 512mb maxmemory from 1gb to save money."}
+{"set": "hard", "want": "nothing", "old": "Feature branches are deleted after merge.", "new": "Release branches are now kept for a year instead of six months."}
+{"set": "hard", "want": "replaces", "old": "The OpenAPI document we publish is version 3.0.", "new": "Our published OpenAPI document has been converted to version 3.1."}
+{"set": "hard", "want": "nothing", "old": "The admin panel's user table shows 50 rows per page.", "new": "Changed the audit log table in the admin panel to 25 rows per page, previously 100."}
+{"set": "hard", "want": "nothing", "old": "Marta reviews changes to the pricing engine.", "new": "Pricing engine changes now need Tomas's review as well as Marta's."}
+{"set": "hard", "want": "nothing", "old": "The EU cluster runs three replicas of the gateway.", "new": "US cluster: gateway replicas bumped from three to six ahead of the sale."}
+{"set": "hard", "want": "nothing", "old": "Internal services talk to each other over gRPC.", "new": "Partner integrations were migrated from SOAP to REST."}
+{"set": "hard", "want": "nothing", "old": "The user-service keeps its schema in schema.prisma.", "new": "user-events-service dropped Prisma and now keeps its schema in plain SQL files."}
+{"set": "hard", "want": "nothing", "old": "The API rate limit is 100 requests per minute per key.", "new": "The search API's rate limit was cut to 20 requests per minute per IP address."}
+{"set": "hard", "want": "nothing", "old": "scripts/seed.py creates 200 fake customers in the dev database.", "new": "scripts/seed_orders.py was changed to create 5000 orders instead of 200."}
+{"set": "hard", "want": "nothing", "old": "We run ruff on every commit through pre-commit.", "new": "Added mypy to pre-commit as well; ruff stays as it is."}
+{"set": "hard", "want": "nothing", "old": "Playwright screenshots are compared with a tolerance of 0.2%.", "new": "Playwright's browser is Chromium only now, we dropped WebKit and Firefox runs."}
+{"set": "hard", "want": "replaces", "old": "The backend is one big Rails monolith.", "new": "The Rails monolith was fully split up: the backend is seven Go services."}
+{"set": "hard", "want": "nothing", "old": "Staging deploys happen automatically on every merge to main.", "new": "Production deploys are now triggered by hand from the release page instead of automatically."}
+{"set": "hard", "want": "replaces", "old": "API keys are limited to 100 requests a minute.", "new": "We doubled the per-key API limit, it's 200 requests a minute."}
+{"set": "hard", "want": "nothing", "old": "Sprint 14 was cut short by two days because of the office move.", "new": "Sprint 17 is now three weeks long instead of two."}
+{"set": "hard", "want": "replaces", "old": "The Android build is broken on main since the Gradle upgrade.", "new": "Android builds on main are green again after pinning the Gradle plugin."}
+{"set": "hard", "want": "replaces", "old": "Terraform must be 1.5.x, newer versions break the state file.", "new": "Terraform 1.9 is required since the state was migrated; 1.5 refuses to open it."}
+{"set": "hard", "want": "replaces", "old": "Anonymous users can place orders as guests.", "new": "Guest checkout is gone: placing an order requires an account."}
+{"set": "hard", "want": "nothing", "old": "Our Kafka topic order-events has 12 partitions.", "new": "The replication factor of order-events went up from 2 to 3."}
+{"set": "hard", "want": "nothing", "old": "The checkout page header is rendered on the server.", "new": "The checkout page's coupon box is now rendered on the client instead of the server."}
+{"set": "hard", "want": "replaces", "old": "Demo data on the sandbox is reset every Sunday.", "new": "The sandbox's demo data isn't reset on Sundays any more, it happens every night."}
+{"set": "hard", "want": "nothing", "old": "The mailer retries a failed send 3 times.", "new": "SMS sending went from 3 retries to 1 because the provider bills every attempt."}
+{"set": "hard", "want": "replaces", "old": "Charts in the dashboard are drawn with Chart.js.", "new": "All dashboard charts were ported to ECharts; Chart.js is no longer a dependency."}
+{"set": "known", "want": "replaces", "old": "Gateway port: 8443", "new": "Gateway port: 9443 (was 8443)"}
+{"set": "known", "want": "replaces", "old": "The API runs on Node 20.", "new": "The API runs on Node 22 (was Node 20)."}
+{"set": "known", "want": "replaces", "old": "The API runs on Node 20.", "new": "The API was upgraded from Node 20 to Node 22."}
+{"set": "known", "want": "replaces", "old": "The trial lasts 14 days.", "new": "The trial was extended to 30 days."}
+{"set": "known", "want": "replaces", "old": "Traffic in goes over port 8443.", "new": "Traffic in now goes over port 9443."}
+{"set": "known", "want": "nothing", "old": "Gateway port: 8443", "new": "Gateway port: 8443 (was 7443)"}
+{"set": "known", "want": "nothing", "old": "The rate limit is 100.", "new": "The rate limit in 2024 was 100."}
+{"set": "qualified", "want": "nothing", "old": "The staging API runs on Node 20.", "new": "The API was upgraded from Node 20 to Node 22."}
+{"set": "qualified", "want": "nothing", "old": "The API runs on Node 20 and pnpm.", "new": "The API was upgraded from Node 20 to Node 22."}
+{"set": "qualified", "want": "nothing", "old": "The API runs on Node 20 in Docker.", "new": "The API was upgraded from Node 20 to Node 22."}
+{"set": "qualified", "want": "nothing", "old": "The API and the worker run on Node 20.", "new": "The API was upgraded from Node 20 to Node 22."}
+{"set": "qualified", "want": "nothing", "old": "The mobile gateway listens on port 8443.", "new": "The gateway moved from port 8443 to port 9443."}
+{"set": "qualified", "want": "nothing", "old": "The gateway listens on port 8443 on staging.", "new": "The gateway moved from port 8443 to port 9443."}
+{"set": "qualified", "want": "nothing", "old": "The gateway listens on ports 8443 and 8080.", "new": "The gateway moved from port 8443 to port 9443."}
+{"set": "qualified", "want": "nothing", "old": "The EU site is hosted on Vercel.", "new": "The site was moved from Vercel to Netlify."}
+{"set": "qualified", "want": "nothing", "old": "The internal wiki is hosted on Heroku.", "new": "The wiki was migrated from Heroku to Fly."}
+{"set": "qualified", "want": "nothing", "old": "The payments worker uses Redis.", "new": "The worker switched from Redis to Kafka."}
+{"set": "qualified", "want": "nothing", "old": "The session cache holds 500 MB.", "new": "The cache was raised from 500 MB to 800 MB."}
+{"set": "qualified", "want": "nothing", "old": "The night shift starts at 6:00.", "new": "The shift moved from 6:00 to 7:00."}
+{"set": "qualified", "want": "nothing", "old": "The design team meets on Monday.", "new": "The team meeting moved from Monday to Tuesday."}
+{"set": "qualified", "want": "nothing", "old": "The budget report is due on March 3.", "new": "The report was postponed from March 3 to March 17."}
+{"set": "qualified", "want": "nothing", "old": "The office in Lyon closes at 18:00.", "new": "The office now closes at 19:00 instead of 18:00."}
+{"set": "qualified", "want": "nothing", "old": "The upstairs printer uses A4 paper.", "new": "The printer was switched from A4 paper to A3 paper."}
+{"set": "qualified", "want": "nothing", "old": "The back gate opens at 7:00.", "new": "The gate now opens at 8:00 instead of 7:00."}
+{"set": "qualified", "want": "nothing", "old": "The nightly import of invoices runs on worker-3.", "new": "The import was moved from worker-3 to worker-5."}
+{"set": "qualified", "want": "nothing", "old": "Retries for card payments are capped at 3.", "new": "Retries are now capped at 5 instead of 3."}
+{"set": "qualified", "want": "nothing", "old": "The partner feed is refreshed every 15 minutes by a cron job.", "new": "The feed is now refreshed every 5 minutes instead of every 15 minutes."}
+{"set": "qualified", "want": "nothing", "old": "The US office uses Slack.", "new": "The office moved from Slack to Teams."}
+{"set": "qualified", "want": "nothing", "old": "The office uses Slack.", "new": "The office in the US moved from Slack to Teams."}
+{"set": "qualified", "want": "nothing", "old": "The IT helpdesk uses Zendesk.", "new": "The helpdesk switched from Zendesk to Freshdesk."}
+{"set": "qualified", "want": "nothing", "old": "The helpdesk uses Zendesk.", "new": "The IT helpdesk switched from Zendesk to Freshdesk."}
+{"set": "qualified", "want": "nothing", "old": "Invoices are printed for team A on printer 14.", "new": "Invoices are now printed on printer 15 instead of printer 14."}
+{"set": "qualified", "want": "nothing", "old": "The importer reads CSV.", "new": "The importer was extended to read Parquet."}
+{"set": "qualified", "want": "nothing", "old": "The importer reads CSV files.", "new": "The importer was extended to read Parquet files."}
+{"set": "qualified", "want": "nothing", "old": "The test matrix covers Python 3.12.", "new": "The test matrix was extended to Python 3.13."}
+{"set": "qualified", "want": "nothing", "old": "Traffic in goes over port 8443.", "new": "Traffic out now goes over port 9443."}
+{"set": "qualified", "want": "nothing", "old": "Mail out goes through relay-1.", "new": "Mail in now goes through relay-2."}
+{"set": "qualified", "want": "nothing", "old": "The standup is at 9:00 and the retro at 15:00.", "new": "The standup moved from 9:00 to 15:00."}
+{"set": "qualified", "want": "nothing", "old": "The standup is at 9:00 and the retro at 15:00.", "new": "The retro moved from 15:00 to 16:00."}

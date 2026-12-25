@@ -52,12 +52,7 @@ __all__ = [
     "with_held",
 ]
 
-_HELD_HINT = (
-    "Each memory under `held` is standing and came back into force through "
-    "this call. It is held out of force, and not delivered, until it is read "
-    "against the rules in force: give its standing answer, which does that, "
-    "with "
-)
+_HELD_HINT = "Each memory under `held` is standing and came back through this call. "
 
 
 @dataclass(frozen=True)
@@ -209,7 +204,8 @@ def held_reply(deps: ToolHandlers, ids: list[str]) -> dict[str, Any]:
     """The reply keys of a call that brought standing memories back into
     force (ENG-200): ``held``, each of `ids` now held, as a refusal names a
     standing memory (`standing.refusal_rows`), and the ``hint`` naming
-    the update that reads each; {} when none is held."""
+    the calls that settle each (`standing.held_calls`); {} when none is
+    held."""
     from ..admission import Admission
     from ..membership import REVIEW_STRATA
 
@@ -218,12 +214,11 @@ def held_reply(deps: ToolHandlers, ids: list[str]) -> dict[str, Any]:
     if not ordered:
         return {}
     _, caller = caller_anchoring(deps.store, deps.config)
-    calls = ", ".join(f'memory_update(id="{i}", standing=<0 to 1>)' for i in ordered)
     return {
         "held": _standing.refusal_rows(
             deps.store, ordered, Admission.of(REVIEW_STRATA, caller)
         ),
-        "hint": _HELD_HINT + calls + ".",
+        "hint": _HELD_HINT + _standing.held_calls(ordered),
     }
 
 

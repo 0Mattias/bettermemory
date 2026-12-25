@@ -134,8 +134,8 @@ def check_restore(
         raise ValueError(
             _HELD.format(key=key, holder=holder)
             + f"{memory.id} was not brought back. If what it says is the value "
-            f"now, write that with memory_write and the scope key:{key}, which "
-            "replaces the holder."
+            f"now, write that with memory_write, the scope key:{key} and force=True, "
+            "which replaces the holder."
         )
 
 

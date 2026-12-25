@@ -18,9 +18,10 @@ against the active set and returns two lists:
   stale hit and on nothing else — the informative shape the benchmark
   scores (a field every hit carries distinguishes nothing).
 - `conflicts`: stored memories the new body disagrees with when
-  nothing in it says which side is current. The caller files the pair
-  for `memory_conflicts`; the judgment stays with the model, as it
-  does for the corpus scan in `conflicts`.
+  nothing in it says which side is current, or when it says that
+  something changed and may mean another thing than the stored memory.
+  The caller files the pair for `memory_conflicts`; the judgment stays
+  with the model, as it does for the corpus scan in `conflicts`.
 
 THE RULE. Three questions per stored memory, all lexical, all
 deterministic — the project ships no models and this runs inside every
@@ -65,10 +66,24 @@ when something else happened (`one_claim`); and a number that opens
 both bodies ("Run 17 found", "Run 18 found") is a name. A pair that
 fails says nothing about either memory.
 
+IN DOUBT BOTH STAY. A wrong link hides a true memory, and a missed one
+leaves two standing. So a pair that passes with a
+cue is a link only where nothing leaves room for two things
+(`_surely_one`): both bodies say the same but for the value, or the new
+one, which names the value it gives up, says who made the change as well.
+"The gateway moved to port 9443 on staging" is reported against "the
+gateway listens on port 8443", and "the gateway moved from port 8443 to
+9443" against "the staging gateway listens on port 8443": a conflict with
+its cue, which the write path turns into a mark on a memory that stays in
+force (`write_settle.clear_report`). So is a change told with other words
+on either side. The strongest pair in doubt does not stand in for a sure
+one behind it.
+
 A new body that carries a change cue (`CHANGE_CUES`: moved, switched,
 renamed, raised, no longer, the previous, again, ...), or names the
-value it gives up, and passes supersedes the stored memory. One that
-passes without either is a conflict when the overlap is high
+value it gives up, passes, and is surely of the same thing supersedes
+the stored memory. One that passes without a cue or such a value is a
+conflict when the overlap is high
 (`MIN_CONFLICT_JACCARD`) or the values are kin; below that it is two
 statements about the same subject, which every store holds by the
 hundred.
@@ -87,32 +102,26 @@ must be at most `MAX_CLAIM_TOKENS` content tokens and
 `MAX_CLAIM_SENTENCES` sentences; a session record or a ruling is never
 a candidate on either side, however many change cues it carries.
 
-MEASURED. On the sealed corpus's ingestion order the rule links 26 of
-the 40 update statements to the statement each replaces (16 of 24
-supersession updates, 6 of 8 first reversions, 4 of 8 second
-reversions), files 1 cue-less reversion as a conflict, and sets nothing
-on any distractor, hard negative, reversion that agrees with its
-target, or cross-topic pair. On 240 pairs of notes written by a hand
-that had not seen the rule it replaced 62 of 100 changed facts and left
-98 of 110 pairs of true facts alone; the rule before `change_reading`
-replaced 23 and left 77. On 200 more, in freer words, it replaced 20 of
-80 and left 92 of 100 alone, against 7 and 78. Of 200 made to look alike it
-replaced 20 of 60 and left 128 of 140 alone. Those are first scores:
-the rule was adjusted after each. `tests/test_supersession.py` pins the
-corpus and the pairs. The misses are lexical by construction: an update
-whose old value is a plain word it does not name (`prettier`, `sage`),
-or one that restates its subject in other words. Where it is unsure it
-says nothing, since a missed change leaves two notes standing and a
-wrong one hides a true one.
+MEASURED. On 874 pairs of true facts, most of them easy to take for one
+another, the rule replaces none; before `_surely_one` it replaced 62. 303
+of them it read only once it was written. Of 591 changed facts it replaces
+154 and reports 177 more, in doubt or without a cue. On the sealed corpus's
+ingestion order it reports 27 of the 40 update statements against the
+statement each replaces and links none, since each says more than its
+value; it sets nothing on any distractor, hard negative, reversion that
+agrees with its target, or cross-topic pair. `tests/test_supersession.py`
+pins the corpus and the pairs. The misses are lexical by construction: an
+update that restates its subject in other words. Where the rule is unsure
+it says so and replaces nothing.
 
 THE LEVER. Anything admitted through the write API can carry a change
-cue, so a false statement about a stored subject can earn a
-`supersedes` link over the true one — the corpus's `p01` does, over
-t01's first statement (before the one-claim restriction it linked
-over the current one as well). The link note names the cue and both values so the reader can judge, the
-event log records every link the detector set, and the arrangement is
-still the better trade: without it the false fact and the true one
-sit side by side unsignaled, which the benchmark shows on every arm.
+cue, so a false statement that says a stored claim changed, in that
+claim's words, can earn a `supersedes` link over the true one. The link
+note names the cue and both values so the reader can judge, the event
+log records every link the detector set, and the arrangement is still
+the better trade: without it the false fact and the true one sit side
+by side unsignaled, which the benchmark shows on every arm. No false
+fact of the corpus earns it: each says more than the change.
 `SECURITY.md` carries the consequence.
 """
 
@@ -204,6 +213,9 @@ MIN_CONTEXT_SHARED = 2
 # Links set per write. A statement replacing more than a handful of
 # stored claims is not a single-claim update.
 MAX_LINKS_PER_WRITE = 5
+# Matches in doubt (`_surely_one`) read before the rule gives up on finding
+# the claim a body with a cue replaces.
+MAX_DOUBTS = 64
 
 # Change-of-state cues. The value maps each cue to whether the new value
 # follows it directly ("adopted biome") or after a preposition ("moved
@@ -351,6 +363,16 @@ _CUE_TOKENS: frozenset[str] = frozenset(
 )
 
 
+#: `_CUE_TOKENS` less the nouns of a cue like "new rate", which name a thing
+#: where no such cue stands ("the API rate limit").
+_SAYS_CHANGE: frozenset[str] = frozenset(
+    {t for p in CHANGE_CUES if not p.startswith("new ") for t in tokenize(p)}
+    | {"old", "previous", "new", "former", "prior", "legacy"}
+)
+#: Cues that say something came once more, which alone replaces nothing.
+_ONCE_MORE = frozenset({"again", "once more"})
+
+
 @dataclass(frozen=True)
 class SupersessionMatch:
     """One stored memory the new body replaces or disagrees with.
@@ -360,8 +382,10 @@ class SupersessionMatch:
     the other body), `stated` (the new body names the stored value as
     the one it gives up), or `similarity` (a cue-less pair filed on overlap
     alone). `cue` is the first change cue in the new body, or without one
-    the word that gives the value up ("not", "from"); None for a conflict. `new_value` / `old_value` are surface spellings from the
-    two bodies, for the link note and the response.
+    the word that gives the value up ("not", "from"). A conflict has one
+    where the new body says that something changed and may mean another
+    thing, else None. `new_value` / `old_value` are surface spellings from
+    the two bodies, for the link note and the response.
     """
 
     memory_id: str
@@ -842,6 +866,11 @@ def _claim(body: str, raw: AbstractSet[str], *, anchored: bool) -> _Claim:
     )
 
 
+def given_up_tokens(body: str) -> frozenset[str]:
+    """The tokens of the values `body` says are no longer so."""
+    return _change.read(body, _word_tokens, cues=change_cues(body)).gone_tokens
+
+
 def hold_other_values(body: str, other: str) -> bool:
     """Whether each of two bodies holds a value-shaped token (`value_tokens`)
     the other lacks, whatever the two are about."""
@@ -1086,7 +1115,7 @@ def _one_subject_at(
         or _change.of_two_things(new.reading, at_new, old.reading, at_old)
         or _change.part_of(new.reading, at_new, old.raw, _CUE_TOKENS)
         or _described_apart(new, old, at_new, at_old)
-        or (pair.marker is None and _change.gives_up_another(new.reading, old.raw))
+        or (pair.marker is None and _change.gives_up_elsewhere(new.reading, old.raw))
     ):
         return False
     return not _change.two_subjects(
@@ -1125,6 +1154,80 @@ def _names_it(new: _Claim, old: _Claim, pair: _Pair) -> bool:
     )
 
 
+def _span_of(claim: _Claim, surface: str, at: int | None) -> range:
+    """The words of `claim` that spell the value `surface`, from word `at`
+    where that is known."""
+    start = _where(claim, surface) if at is None else at
+    if start is None:
+        return range(0)
+    return range(start, start + len(surface.split()))
+
+
+def _surely_one(new: _Claim, old: _Claim, pair: _Pair, cues: Sequence[str]) -> bool:
+    """Whether the two bodies are of one thing, so that the new one can take
+    the old one out of force: a wrong link hides a true memory, and a missed
+    one leaves two standing. They are where both say the same but for the
+    value; a new one that names the value it gives up may also say who made
+    the change. Everything else leaves room for two things: "... for
+    checkout" and "... for onboarding", "the gateway" and "the staging
+    gateway", whichever of the two says more."""
+    named = pair.evidence == "stated"
+    if not old.reading.words:
+        return False  # Too long to be read: it can say more.
+    if _change.asks(new.body) or _change.turned(new.reading, old.reading):
+        return False
+    if not named and set(cues) <= _ONCE_MORE:
+        return False  # "The build broke again" is one more time, and no change.
+    at_new, at_old = pair.at or (None, None)
+    value = _span_of(new, pair.new, at_new)
+    ours = _change.own_words(new.reading, value, old.reading, old.raw, _SAYS_CHANGE)
+    if ours.hedged or ours.said_of or (ours.words and not named):
+        return False
+    if _change.gives_up_another(new.reading, pair.given_up_at, old.raw):
+        return False
+    if not named and _change.names_what_changed(new.reading, value):
+        return False
+    if not pair.dated and _joined_apart(new, old, pair, value.start):
+        return False
+    if set(cues) == {"now"} and not named and not pair.new.isdigit():
+        if value and _change.takes_another(new.reading, value.start):
+            return False
+    if not pair.dated and _change.reaches_further(new.reading, value):
+        return False
+    theirs = _change.own_words(
+        old.reading,
+        _span_of(old, pair.old, at_old),
+        new.reading,
+        new.raw,
+        _SAYS_CHANGE,
+    )
+    return not (theirs.words or theirs.hedged)
+
+
+def _joined_apart(new: _Claim, old: _Claim, pair: _Pair, at: int) -> bool:
+    """Whether the new value is a joined name and can be one of another thing:
+    it goes on from a joined name of the old body or is the start of one
+    ("auth-proxy-init" beside "auth-proxy"), it is what the new body speaks of
+    ("Order_events is partitioned by day"), or nothing but a part says that it
+    takes the place of the old one ("billing-db", "orders-db")."""
+    name = pair.new.lower()
+    if "-" not in name and "_" not in name:
+        return False
+    if pair.evidence != "stated" and not _one_family(pair.new, pair.old):
+        return True
+    if _change.opens(new.reading, at, pair.marker):
+        return True
+    return any(
+        ("-" in word.low or "_" in word.low)
+        and word.low != name
+        and (
+            word.low.startswith((f"{name}-", f"{name}_"))
+            or name.startswith((f"{word.low}-", f"{word.low}_"))
+        )
+        for word in old.reading.words
+    )
+
+
 def _one_family(a: str, b: str) -> bool:
     """Two names that differ in the last part alone and say themselves what
     they are about: three parts or more (`brn-hist-tnh01` / `brn-hist-tnh03`),
@@ -1144,8 +1247,11 @@ def _one_family(a: str, b: str) -> bool:
 
 def _numbered(new: _Claim, old: _Claim, pair: _Pair) -> bool:
     """Whether the pair's numbers name what each body is about and are not
-    what it says of it: "Run 17 found two leaks" and "Run 18 found one"."""
-    if not all(_numeric_shape(value) for value in (pair.new, pair.old)):
+    what it says of it: "Run 17 found two leaks" and "Run 18 found one", and
+    not "Gateway port: 9443 (was 8443)"."""
+    if pair.marker in ("was", "were") or not all(
+        _numeric_shape(value) for value in (pair.new, pair.old)
+    ):
         return False
     return all(
         (at := _where(claim, surface)) is not None
@@ -1159,16 +1265,20 @@ def _rule(body: str, ordered: Iterable[tuple[float, _Old]]) -> SupersessionRepor
     scored records in their order (by score rounded to four places,
     highest first, then id).
 
-    Each record's outcome depends on that record alone, and a list keeps
-    its first `MAX_LINKS_PER_WRITE` matches in that order. So the rule
-    reads the records as they come and stops once a list is full: what it
-    would have found in the rest could not have been kept."""
+    What a pair says depends on that record alone, and a list keeps its
+    first `MAX_LINKS_PER_WRITE` matches in that order. So the rule reads the
+    records as they come and stops once a list is full: what it would have
+    found in the rest could not have been kept. It stops as well once
+    `MAX_DOUBTS` records may be about another thing: one that says the same
+    but for the value nearly always stands before them."""
     cues = change_cues(body)
     new = _claim(body, raw_content_tokens(body), anchored=bool(cues))
     new_surface = _surface_forms(body)
 
     supersedes: list[SupersessionMatch] = []
     conflicts: list[SupersessionMatch] = []
+    doubtful: list[SupersessionMatch] = []
+    doubts = 0
     replaced: str | None = None
     replaced_tokens: set[str] = set()
     for similarity, record in ordered:
@@ -1199,9 +1309,7 @@ def _rule(body: str, ordered: Iterable[tuple[float, _Old]]) -> SupersessionRepor
             continue
 
         def _match(outcome: str, pair: _Pair) -> SupersessionMatch:
-            cue = None
-            if outcome == "supersedes":
-                cue = cues[0] if cues else pair.marker
+            cue = cues[0] if cues else pair.marker
             return SupersessionMatch(
                 memory_id=record.id,
                 outcome=outcome,
@@ -1215,7 +1323,14 @@ def _rule(body: str, ordered: Iterable[tuple[float, _Old]]) -> SupersessionRepor
 
         if cues or stated:
             # One replaced claim (`_one_claim_replaced`): the strongest
-            # match, then each later one carrying its old value.
+            # match, then each later one carrying its old value. One that may
+            # be about another thing (`_surely_one`) is none of them.
+            if not _surely_one(new, old, pair, cues):
+                doubtful.append(_match("conflict", pair))
+                doubts += 1
+                if doubts >= MAX_DOUBTS:
+                    break
+                continue
             found = _match("supersedes", pair)
             if replaced is None:
                 replaced = found.old_value.lower()
@@ -1234,6 +1349,18 @@ def _rule(body: str, ordered: Iterable[tuple[float, _Old]]) -> SupersessionRepor
             if len(conflicts) >= MAX_LINKS_PER_WRITE:
                 break
 
+    if not supersedes:
+        # The claim it replaces, if any, is among these: all stay in force
+        # and the pairs are filed.
+        replaced = doubtful[0].old_value.lower() if doubtful else None
+    # What stays in force and has the value given up, or is more like the body
+    # than the claim replaced, is filed beside a link too: a rule among them
+    # has to be heard.
+    least = supersedes[0].similarity if supersedes else math.inf
+    unsure = [
+        m for m in doubtful if m.old_value.lower() == replaced or m.similarity >= least
+    ]
+    conflicts = [*unsure, *conflicts][:MAX_LINKS_PER_WRITE]
     return SupersessionReport(eligible=True, supersedes=supersedes, conflicts=conflicts)
 
 

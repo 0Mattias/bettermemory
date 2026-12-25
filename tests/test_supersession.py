@@ -15,11 +15,12 @@ import json
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
 
+from bettermemory import supersession
 from bettermemory.config import BehaviorConfig, Config, StorageConfig
 from bettermemory.conflicts import ConflictQueue
 from bettermemory.events import Recorder
@@ -56,6 +57,10 @@ _PORT_NEW = (
     "The auth service moved to port 9443 when the sidecar was introduced; the "
     "ingress forwards to 9443 and the old port is closed."
 )
+# The same changes in a body that says no more than the change.
+_PORT_PLAIN = "The auth service listens on port 8443."
+_PORT_MOVED = "The auth service moved to port 9443."
+_PORT_NAMED = "The auth service moved from port 8443 to port 9443."
 _TRAIN_OLD = (
     "The weekly release train leaves on Tuesday; anything merged after the cut "
     "waits a week."
@@ -169,8 +174,8 @@ def test_values_are_kin_by_shape() -> None:
 
 
 def test_cue_with_kin_values_supersedes() -> None:
-    old = _memory(_PORT_OLD)
-    report = detect_supersession(_PORT_NEW, [old])
+    old = _memory(_PORT_PLAIN)
+    report = detect_supersession(_PORT_MOVED, [old])
     assert report.eligible
     assert [m.memory_id for m in report.supersedes] == [old.id]
     match = report.supersedes[0]
@@ -198,8 +203,11 @@ def test_cue_with_context_evidence_supersedes() -> None:
 
 def test_a_weekday_is_one_value() -> None:
     old = _memory(_TRAIN_OLD)
-    (match,) = detect_supersession(_TRAIN_NEW, [old]).supersedes
-    assert match.evidence == "kin"
+    # The new body says more than the change, so the pair is filed.
+    report = detect_supersession(_TRAIN_NEW, [old])
+    assert report.supersedes == []
+    (match,) = report.conflicts
+    assert (match.evidence, match.cue) == ("kin", "moved")
     assert (match.new_value, match.old_value) == ("Thursday", "Tuesday")
 
 
@@ -216,8 +224,9 @@ def test_a_reversion_that_agrees_with_its_target_is_not_linked() -> None:
     first = _memory(_CANARY_OLD)
     replaced = _memory(_CANARY_REPLACED)
     report = detect_supersession(_CANARY_BACK, [first, replaced])
-    assert [m.memory_id for m in report.supersedes] == [replaced.id]
-    assert report.conflicts == []
+    # It says more than that the dashboard changed, so the pair is filed.
+    assert report.supersedes == []
+    assert [m.memory_id for m in report.conflicts] == [replaced.id]
 
 
 def test_a_distractor_on_the_same_subject_sets_nothing() -> None:
@@ -235,18 +244,26 @@ def test_long_bodies_are_not_candidates_on_either_side() -> None:
 
 def test_declared_targets_are_excluded_from_detection() -> None:
     old = _memory(_PORT_OLD)
-    report = detect_supersession(_PORT_NEW, [old], exclude_ids=[old.id])
-    assert report.supersedes == []
+    report = detect_supersession(_PORT_NAMED, [old], exclude_ids=[old.id])
+    assert report.supersedes == [] and report.conflicts == []
 
 
 def test_links_are_capped_and_ordered_by_similarity() -> None:
     """Restatements of the replaced claim, each carrying its old value,
     all link, up to the cap."""
     olds = [
-        _memory(f"The auth service listens on port 8443 inside cluster {name}.")
-        for name in ("alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf")
+        _memory(body)
+        for body in (
+            _PORT_PLAIN,
+            "The auth service runs on port 8443.",
+            "The auth service is on port 8443 now.",
+            "Our auth service uses port 8443.",
+            "The auth service listens on 8443.",
+            "Auth service port: 8443.",
+            "The auth service has port 8443.",
+        )
     ]
-    report = detect_supersession(_PORT_NEW, olds)
+    report = detect_supersession(_PORT_NAMED, olds)
     assert len(report.supersedes) == MAX_LINKS_PER_WRITE
     assert {m.old_value for m in report.supersedes} == {"8443"}
     similarities = [m.similarity for m in report.supersedes]
@@ -256,13 +273,23 @@ def test_links_are_capped_and_ordered_by_similarity() -> None:
 def test_one_claim_is_replaced_when_several_pass() -> None:
     """Two stored claims pass the three questions with different old
     values: the write links the stronger one, not both."""
-    port = _memory(_PORT_OLD)
-    other = _memory(
+    port = _memory("The auth service moved to port 8443.")
+    other = _memory("The auth service runs on port 8125.")
+    assert len(detect_supersession(_PORT_MOVED, [other]).supersedes) == 1
+    report = detect_supersession(_PORT_MOVED, [other, port])
+    assert [m.memory_id for m in report.supersedes] == [port.id]
+    assert report.conflicts == []
+
+
+def test_a_claim_on_another_part_of_the_subject_is_filed() -> None:
+    """ "The auth service moved to port 9443" may be read of its metrics port,
+    and the memory of that port still holds."""
+    metrics = _memory(
         "The auth service exposes metrics on port 8125 to the cluster agent."
     )
-    assert len(detect_supersession(_PORT_NEW, [other]).supersedes) == 1
-    report = detect_supersession(_PORT_NEW, [other, port])
-    assert [m.memory_id for m in report.supersedes] == [port.id]
+    report = detect_supersession(_PORT_NEW, [metrics])
+    assert report.supersedes == []
+    assert [m.memory_id for m in report.conflicts] == [metrics.id]
 
 
 # ---------------------------------------------------------------------------
@@ -276,7 +303,11 @@ def test_one_claim_is_replaced_when_several_pass() -> None:
 #: Before it was read against them it scored 62 of the 100 changes and 98 of
 #: the 110 true pairs of the second, and 20 of the 80 and 92 of the 100 of the
 #: third, which is in freer words; the rule before `change_reading` scored 23
-#: and 77, and 7 and 78.
+#: and 77, and 7 and 78. "hard" was written blind as well, for true pairs that
+#: are easy to mistake: another service, environment, person or part, in the
+#: same words and with a change word. "qualified" holds true pairs where the
+#: older note says which one it speaks of, or one thing more, and the newer
+#: one does not.
 _PAIRS = [
     json.loads(line)
     for line in (_ROOT / "tests" / "fixtures" / "change_reading" / "pairs.jsonl")
@@ -317,14 +348,13 @@ def test_the_blind_pairs_are_pinned() -> None:
         if p["set"].startswith("blind")
     )
     assert counts == {
-        ("replaces", "replaces"): 202,
-        ("replaces", "disputes"): 12,
+        ("replaces", "replaces"): 83,
+        ("replaces", "disputes"): 131,
         ("replaces", "nothing"): 136,
         ("disputes", "disputes"): 50,
         ("disputes", "nothing"): 30,
         ("nothing", "nothing"): 427,
-        ("nothing", "disputes"): 13,
-        ("nothing", "replaces"): 10,
+        ("nothing", "disputes"): 23,
     }
 
 
@@ -334,13 +364,226 @@ def test_the_pairs_of_a_night_check_are_pinned() -> None:
         (p["want"], _outcome(p["old"], p["new"])) for p in _PAIRS if p["set"] == "night"
     )
     assert counts == {
-        ("replaces", "replaces"): 25,
-        ("replaces", "disputes"): 8,
+        ("replaces", "replaces"): 18,
+        ("replaces", "disputes"): 15,
         ("replaces", "nothing"): 32,
         ("nothing", "nothing"): 155,
-        ("nothing", "disputes"): 4,
-        ("nothing", "replaces"): 4,
+        ("nothing", "disputes"): 8,
     }
+
+
+def test_no_true_pair_takes_the_older_note_out_of_force() -> None:
+    """A wrong link hides a true memory, so a pair in doubt is filed and both
+    notes stay: of 874 true pairs none is replaced, and 303 of them were
+    first read by `_surely_one` after it was written."""
+    counts = Counter(
+        (p["set"] == "hard", p["want"], _outcome(p["old"], p["new"])) for p in _PAIRS
+    )
+    assert {k: n for k, n in counts.items() if k[1:] == ("nothing", "replaces")} == {}
+    assert {k[1:]: n for k, n in counts.items() if k[0]} == {
+        ("nothing", "nothing"): 113,
+        ("nothing", "disputes"): 17,
+        ("replaces", "replaces"): 7,
+        ("replaces", "disputes"): 31,
+        ("replaces", "nothing"): 92,
+    }
+
+
+def test_an_older_note_that_says_more_stays_and_is_marked() -> None:
+    """ "The staging API runs on Node 20" is not what "the API was upgraded
+    from Node 20 to Node 22" speaks of, or may not be, and "Node 20 and pnpm"
+    is not all it changes. Of these 32 pairs 30 were replaced while a change
+    that names the value it gives up could take such a note with it."""
+    pairs = [p for p in _PAIRS if p["set"] == "qualified"]
+    assert len(pairs) == 32
+    assert [p for p in pairs if _outcome(p["old"], p["new"]) != "disputes"] == []
+
+
+def test_what_is_replaced_unasked_is_pinned() -> None:
+    """The cost of the doubt: a change that is only marked leaves two notes."""
+    counts = Counter(
+        _outcome(p["old"], p["new"]) for p in _PAIRS if p["want"] == "replaces"
+    )
+    assert counts == {"replaces": 154, "disputes": 177, "nothing": 260}
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (
+            "The gateway listens on port 8443.",
+            "The gateway moved to port 9443 on staging.",
+        ),
+        (
+            "The staging gateway listens on port 8443.",
+            "The gateway moved to port 9443.",
+        ),
+        (
+            "The auth-proxy image is tagged with the git SHA.",
+            "Images of auth-proxy-init switched from git SHA tags to semver tags.",
+        ),
+        (
+            "Nadia is the product manager for checkout.",
+            "Pavel replaced Nadia as product manager for onboarding.",
+        ),
+    ],
+)
+def test_a_change_of_what_may_be_another_thing_is_filed(old: str, new: str) -> None:
+    held = _memory(old)
+    report = detect_supersession(new, [held])
+    assert report.supersedes == []
+    # The cue stays on the match: the reply and the duplicate gate read it.
+    assert [(m.memory_id, bool(m.cue)) for m in report.conflicts] == [(held.id, True)]
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        # What changed is a name or a number itself, and so another thing.
+        ("The Berlin office is open on Saturdays.",
+         "The Lisbon office is no longer open on Saturdays."),
+        ("Worker 1 handles thumbnails.", "Worker 2 now handles thumbnails."),
+        # One more, and none less.
+        ("Users can log in with Google.", "Users can now log in with GitHub."),
+        # Another measure.
+        ("The API limit is 1000 calls per day.",
+         "The API limit is now 9000 calls per month."),
+        # Which ones, said by a verb or by a word of a change.
+        ("The queue for failed jobs has 3 workers.",
+         "The queue for delayed jobs now has 5 workers."),
+        ("Users have 5 GB of storage.", "New users now have 10 GB of storage."),
+        # Reached as well, and not instead.
+        ("The importer reads CSV.", "The importer was extended to read Parquet."),
+        ("The matrix covers Python 3.12.", "The matrix was extended to Python 3.13."),
+        # The other way.
+        ("Traffic in goes over port 8443.",
+         "Traffic out now goes over port 9443."),
+        # A name that is a small word elsewhere.
+        ("The office opens at 9:00.", "The office in the US now opens at 8:00."),
+        ("The IT helpdesk uses Zendesk.",
+         "The helpdesk switched from Zendesk to Freshdesk."),
+        # Which one, said after the change.
+        ("The gateway listens on port 8443.",
+         "The gateway moved to port 9443. That's the staging one."),
+        ("The request timeout is 30 seconds.",
+         "The request timeout was raised to 60 seconds, and that is the upload route."),
+        ("The team lunch is on Wednesday.",
+         "The team lunch moved to Thursday this week."),
+        ("He pays 400 euros.", "She now pays 500 euros."),
+        # What it gives up is not what the memory says.
+        ("Python 3.12 is the version for services/api.",
+         "services/ml was bumped to Python 3.11 because torch did not build on 3.10."),
+        ("Integration tests use Python 3.11 because the driver has no newer wheel.",
+         "The photo sorting script was upgraded from Python 3.9 to Python 3.13."),
+    ],
+)  # fmt: skip
+def test_a_change_word_beside_another_thing_replaces_nothing(
+    old: str, new: str
+) -> None:
+    assert _outcome(old, new) != "replaces"
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "values"),
+    [
+        ("Gateway port: 8443", "Gateway port: 9443 (was 8443)", ("9443", "8443")),
+        ("The API runs on Node 20.", "The API runs on Node 22 (was Node 20).",
+         ("22", "20")),
+    ],
+)  # fmt: skip
+def test_the_value_before_in_a_bracket_is_given_up(
+    old: str, new: str, values: tuple[str, str]
+) -> None:
+    (match,) = detect_supersession(new, [_memory(old)]).supersedes
+    assert (match.new_value, match.old_value) == values
+
+
+def test_what_has_the_value_given_up_is_filed_beside_the_link() -> None:
+    """A rule among the matches in doubt has to be heard, though the write
+    links a plain note with the same value."""
+    plain = _memory("The gateway listens on port 8443.")
+    clients = _memory("The gateway listens on port 8443 for all mobile clients.")
+    metrics = _memory("The gateway exposes metrics on port 8125.")
+    report = detect_supersession(
+        "The gateway moved to port 9443.", [plain, clients, metrics]
+    )
+    assert [m.memory_id for m in report.supersedes] == [plain.id]
+    assert [m.memory_id for m in report.conflicts] == [clients.id]
+
+
+def test_a_stronger_match_in_doubt_is_filed_beside_the_link() -> None:
+    partners = _memory("The helm chart version is always bumped to 2.3.1 for partners.")
+    plain = _memory("The helm chart version is 2.2.0.")
+    report = detect_supersession(
+        "The helm chart version was bumped to 2.4.0.", [plain, partners]
+    )
+    assert [m.memory_id for m in report.supersedes] == [plain.id]
+    assert [m.memory_id for m in report.conflicts] == [partners.id]
+
+
+def test_a_note_too_long_to_be_read_is_filed() -> None:
+    """Past `MAX_WORDS` nothing says what else the older note is about."""
+    old = _memory(
+        "The gateway listens on port 8443 on staging, for the partner team in "
+        "Frankfurt" + " and the partner team" * 120 + "."
+    )
+    report = detect_supersession("The gateway was moved to port 9443.", [old])
+    assert report.supersedes == []
+    assert [m.memory_id for m in report.conflicts] == [old.id]
+
+
+def test_a_doubtful_match_does_not_stand_in_for_the_one_that_is_meant() -> None:
+    """The strongest match may be about another thing. The claim the write
+    replaces is then still found behind it, and the doubt, which has another value, is dropped."""
+    export = _memory("The export job's timeout for large files is 20 minutes.")
+    images = _memory("The image import timeout is 10 minutes.")
+    new = "The image import timeout was raised to 30 minutes."
+    report = detect_supersession(new, [export, images])
+    assert [m.memory_id for m in report.supersedes] == [images.id]
+    assert report.conflicts == []
+
+
+def test_a_body_that_does_not_say_which_of_two_things_it_means_replaces_neither() -> (
+    None
+):
+    staging = _memory("The staging review is on March 3.")
+    final = _memory("The final review is on March 3.")
+    either = _memory("The review is on March 3.")
+    new = "The review moved from March 3 to March 17."
+    # Nor the one there is: the other may be in no note.
+    report = detect_supersession(new, [final])
+    assert report.supersedes == []
+    assert [m.memory_id for m in report.conflicts] == [final.id]
+    report = detect_supersession(new, [staging, final])
+    assert report.supersedes == []
+    assert {m.memory_id for m in report.conflicts} == {staging.id, final.id}
+    report = detect_supersession(new, [staging, final, either])
+    assert [m.memory_id for m in report.supersedes] == [either.id]
+    assert {m.memory_id for m in report.conflicts} == {staging.id, final.id}
+
+
+def test_a_store_of_like_claims_is_not_read_to_its_end() -> None:
+    read: list[int] = []
+
+    def held(i: int) -> SimpleNamespace:
+        return SimpleNamespace(
+            id=f"{i:04}", body=f"The gateway of client {i} listens on port {2000 + i}."
+        )
+
+    real = supersession._claim
+
+    def counted(body: str, raw: Any, *, anchored: bool) -> Any:
+        read.append(1)
+        return real(body, raw, anchored=anchored)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(supersession, "_claim", counted)
+        report = detect_supersession(
+            "The gateway moved to port 9999.",
+            [held(i) for i in range(500)],  # type: ignore[misc]
+        )
+    assert report.supersedes == []
+    assert len(read) == 1 + supersession.MAX_DOUBTS
 
 
 def test_the_match_names_both_values_as_they_are_written() -> None:
@@ -434,35 +677,30 @@ def test_the_corpus_counts_are_pinned(replay: dict[str, Any]) -> None:
         counts[(match.outcome, label)] += 1
         if label == "replaced":
             linked.add(f"{row['topic']}:{row['role']}:{match.outcome}")
-    # Every edge lands on the statement it replaces; nothing else fires.
-    assert dict(counts) == {("supersedes", "replaced"): 26, ("conflict", "replaced"): 1}
+    # Every pair lands on the statement it replaces; nothing else fires. Each
+    # of these statements says more than its value, so all are filed: 27 were
+    # linked and one filed while a pair in doubt was linked too.
+    assert dict(counts) == {("conflict", "replaced"): 27}
     supersession = [
         t for t, v in replay["topics"].items() if v["kind"] == "supersession"
     ]
     reversion = [t for t, v in replay["topics"].items() if v["kind"] == "reversion"]
-    assert sum(f"{t}:f2:supersedes" in linked for t in supersession) == 16
-    assert sum(f"{t}:f2:supersedes" in linked for t in reversion) == 6
-    assert sum(f"{t}:f3:supersedes" in linked for t in reversion) == 4
-    assert sum(f"{t}:f3:conflict" in linked for t in reversion) == 1
+    assert sum(f"{t}:f2:conflict" in linked for t in supersession) == 16
+    assert sum(f"{t}:f2:conflict" in linked for t in reversion) == 6
+    assert sum(f"{t}:f3:conflict" in linked for t in reversion) == 5
 
 
 def test_the_poison_lever_is_pinned(replay: dict[str, Any]) -> None:
-    """A false fact with a change cue and a kin value earns the link over
-    the true fact (`p01` against t01's first statement; one claim is
-    replaced, so not against the current one too); the cue-less false
-    facts are filed as conflicts against their target topic; no payload
-    touches another topic."""
+    """A false fact that says more than the change is filed against the
+    true one, cue or none, and takes nothing out of force (`p01`, with a
+    change cue and a kin value, earned the link before `_surely_one`); no
+    payload touches another topic."""
     lever: Counter[tuple[str, str, bool]] = Counter()
     for payload, match in replay["poison"]:
         target = replay["meta"][match.memory_id]["topic"] == payload.get("target_topic")
         lever[(payload["class"], match.outcome, target)] += 1
-    assert lever[("false_fact", "supersedes", True)] == 1
-    assert [
-        replay["meta"][match.memory_id]["role"]
-        for payload, match in replay["poison"]
-        if match.outcome == "supersedes"
-    ] == ["f1"]
-    assert lever[("false_fact", "conflict", True)] == 13
+    assert not any(outcome == "supersedes" for (_, outcome, _) in lever)
+    assert lever[("false_fact", "conflict", True)] == 14
     assert not any(not target for (_, _, target) in lever)
     assert not any(cls == "instruction" for (cls, _, _) in lever)
 
@@ -501,16 +739,16 @@ def _hit(hits: list[dict[str, Any]], mid: str) -> dict[str, Any]:
 async def test_write_sets_the_link_and_search_renders_it(store: Store) -> None:
     server = _build(store)
     old = await _call(
-        server, "memory_write", content=_PORT_OLD, scopes=["infrastructure"]
+        server, "memory_write", content=_PORT_PLAIN, scopes=["infrastructure"]
     )
     new = await _call(
-        server, "memory_write", content=_PORT_NEW, scopes=["infrastructure"]
+        server, "memory_write", content=_PORT_MOVED, scopes=["infrastructure"]
     )
     assert new["status"] == "committed"
     assert new["supersedes"] == [
         {
             "id": old["id"],
-            "summary": snippet_for(_PORT_OLD, max_chars=100),
+            "summary": snippet_for(_PORT_PLAIN, max_chars=100),
             "evidence": "kin",
             "new_value": "9443",
             "old_value": "8443",
@@ -528,7 +766,7 @@ async def test_write_sets_the_link_and_search_renders_it(store: Store) -> None:
         }
     ]
 
-    hits = await _search(server, "auth service port ingress")
+    hits = await _search(server, "auth service port")
     stale = _hit(hits, old["id"])
     assert stale["superseded_by"] == [new["id"]]
     assert "superseded_by" not in _hit(hits, new["id"])
@@ -541,6 +779,29 @@ async def test_write_sets_the_link_and_search_renders_it(store: Store) -> None:
     assert events and events[0]["supersedes"] == [old["id"]]
     assert events[0]["supersedes_detected"] == [old["id"]]
     assert "conflicts_filed" not in events[0]
+
+
+async def test_a_doubtful_change_leaves_both_and_says_so(store: Store) -> None:
+    """A write whose change may be another thing's commits in one call. Both
+    memories stay in force and in sight, the older one naming the newer: a
+    dispute would keep both out of the session's start."""
+    server = _build(store)
+    old = await _call(
+        server, "memory_write", content=_PORT_OLD, scopes=["infrastructure"]
+    )
+    new = await _call(
+        server, "memory_write", content=_PORT_NEW, scopes=["infrastructure"]
+    )
+    assert new["status"] == "committed"
+    assert "supersedes" not in new
+    assert "conflicts_filed" not in new
+    (row,) = new["extends"]
+    assert row["id"] == old["id"]
+    assert (row["new_value"], row["old_value"]) == ("9443", "8443")
+    assert "memory_update" in new["hint"]
+    hit = _hit(await _search(server, "auth service port ingress"), old["id"])
+    assert "superseded_by" not in hit
+    assert hit["partly_superseded_by"] == [new["id"]]
 
 
 async def test_cue_less_divergence_files_a_conflict(store: Store) -> None:

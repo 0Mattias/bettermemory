@@ -495,35 +495,33 @@ async def test_a_disputed_cue_link_is_dropped(
 
 # Two cue targets for one write: the cue code links both.
 TWO_PORTS_OLD = (
-    "The staging API listens on port 8443 behind the gateway.",
-    "The production API listens on port 8443 behind the gateway.",
+    "The API listens on port 8443 behind the gateway.",
+    "Behind the gateway, the API is on port 8443.",
 )
-TWO_PORTS_NEW = (
-    "The staging API and the production API now listen on port 9443 behind the gateway."
-)
+TWO_PORTS_NEW = "The API now listens on port 9443 behind the gateway."
 
 
 async def test_only_the_disputed_one_of_two_cue_links_is_dropped(
     h: Harness, tau: float
 ) -> None:
-    staging, production = (h.seed(text) for text in TWO_PORTS_OLD)
+    kept, disputed = (h.seed(text) for text in TWO_PORTS_OLD)
     assert {m.memory_id for m in _cue_report(h, TWO_PORTS_NEW).supersedes} == {
-        staging,
-        production,
+        kept,
+        disputed,
     }
-    res = await _labelled(h, TWO_PORTS_NEW, {production: "conflict"})
+    res = await _labelled(h, TWO_PORTS_NEW, {disputed: "conflict"})
     assert res["status"] == "committed"
-    assert [r["id"] for r in res["supersedes"]] == [staging]
+    assert [r["id"] for r in res["supersedes"]] == [kept]
     memory = h.store.load_one(res["id"])
-    assert [link.target_id for link in memory.links] == [staging]
+    assert [link.target_id for link in memory.links] == [kept]
     (filed,) = res["conflicts_filed"]
     assert (filed["id"], filed["detector"]) == (
-        production,
+        disputed,
         review.DETECTOR_REVIEW_DISAGREES,
     )
     (row,) = h.events("write")
-    assert row["supersedes_cue_dropped"] == [production]
-    assert row["supersedes_detected"] == [staging]
+    assert row["supersedes_cue_dropped"] == [disputed]
+    assert row["supersedes_detected"] == [kept]
 
 
 def test_a_cue_target_the_call_does_not_answer_keeps_its_link() -> None:

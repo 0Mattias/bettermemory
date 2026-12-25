@@ -141,6 +141,8 @@ async def test_the_case_is_read_against_its_ruling_through_every_door(
     if door != "cli_restore":
         assert [row["id"] for row in res["held"]] == [plan], res
         assert f'memory_update(id="{plan}"' in res["hint"]
+        # The user who had the newer rule removed may want neither.
+        assert f'memory_remove(id="{plan}", said=' in res["hint"]
     refused = await _tool(h, "memory_update", id=plan, standing=0.9)
     assert refused["status"] == review.ACTION_STANDING, refused
     assert [(row["id"], row["text"]) for row in refused["standing"]] == [

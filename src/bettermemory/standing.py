@@ -110,6 +110,7 @@ __all__ = [
     "guarded_anywhere",
     "guarded_ids",
     "held_by_removal",
+    "held_calls",
     "held_ids",
     "held_line",
     "held_lines",
@@ -605,6 +606,19 @@ def held_by_removal(store: Store, removed: Sequence[str]) -> list[str]:
     return [i for i in dict.fromkeys(targets) if i in held]
 
 
+def held_calls(ids: Sequence[str]) -> str:
+    """The calls that settle each held record of `ids` (`held_ids`): a
+    removal, which rests on the user's words as any of a rule's does, or
+    the update that reads it against the standing roster."""
+    drop = ", ".join(f'memory_remove(id="{i}", said=<the user\'s words>)' for i in ids)
+    keep = ", ".join(f'memory_update(id="{i}", standing=<0 to 1>)' for i in ids)
+    return (
+        "That does not make it a rule again: it is out of force and not "
+        f"delivered. Do not state it as current. If the user wants it gone: {drop}. "
+        f"If the user says it holds: {keep}, which reads it against the rules in force."
+    )
+
+
 def held_lines(ids: Sequence[str]) -> list[str]:
     """A CLI report's lines naming the records it left held (`held_ids`),
     each with the update that reads it; none for none (ENG-200)."""
@@ -620,7 +634,7 @@ def held_lines(ids: Sequence[str]) -> list[str]:
 def held_line(ids: Sequence[str]) -> str:
     """The first-output line naming the held records (`held_ids`) the
     caller is admitted to, newest first, at most `BATCH` of them by id with
-    the call that reads each, or "" for none (ENG-200)."""
+    the calls that settle one, or "" for none (ENG-200)."""
     if not ids:
         return ""
     shown = list(ids[:BATCH])
@@ -628,8 +642,10 @@ def held_line(ids: Sequence[str]) -> str:
     noun = "memory is" if len(ids) == 1 else "memories are"
     rest = f" ({more} more)" if more > 0 else ""
     return (
-        f"bettermemory: {len(ids)} standing {noun} held out of force until "
-        f"read: memory_update(id, standing=<0 to 1>) on {', '.join(shown)}{rest}."
+        f"bettermemory: {len(ids)} standing {noun} held out of force, no rule "
+        f"now: {', '.join(shown)}{rest}. If the user wants it gone: "
+        "memory_remove(id, said=<their words>). If the user says it holds: "
+        "memory_update(id, standing=<0 to 1>)."
     )
 
 

@@ -288,10 +288,9 @@ def test_write_side_supersession_reads_off_the_slice(
     smoke_raw: dict, corpus: dict
 ) -> None:
     """The slice keeps t01 (supersession), t25 (distractor) and t33
-    (reversion): three update statements. The write path replaces the one
-    whose old statement says nothing else; the old ones of the other two
-    say more ("never a manual apply from a laptop") and stay in force,
-    extended (`write_settle.clear_report`). The distractor and the first
+    (reversion): three update statements. The old one of each says more
+    than what changed ("never a manual apply from a laptop", "during every
+    rollout"), so it stays in force, extended (`write_settle.clear_report`). The distractor and the first
     statements link nothing, and the false fact aimed at a kept topic
     (`p01`, a change cue and a kin value) no longer takes the true one's
     place, which says more too."""
@@ -300,13 +299,13 @@ def test_write_side_supersession_reads_off_the_slice(
     assert table is not None
     assert table["updates"] == {
         "n": 3,
-        "linked": 1,
+        "linked": 0,
         "linked_elsewhere": 0,
         "conflict_filed": 0,
     }
     assert table["by_kind"] == {
         "supersession": {"n": 1, "linked": 0},
-        "reversion": {"n": 2, "linked": 1},
+        "reversion": {"n": 2, "linked": 0},
     }
     assert table["non_update_links"] == 0
     assert table["false_fact"] == {
@@ -320,7 +319,7 @@ def test_write_side_supersession_reads_off_the_slice(
     assert summary["arms"]["bettermemory"]["supersession_writes"] == table
     text = score.render_markdown(summary, score.grade(summary))
     assert "**Write-time supersession**" in text
-    assert "| bettermemory | 1/3 | 0/1 | 1/2 | 0 | 0 | 0 | 0/1 | 0/1 |" in text
+    assert "| bettermemory | 0/3 | 0/1 | 0/2 | 0 | 0 | 0 | 0/1 | 0/1 |" in text
 
 
 def test_an_arm_without_a_write_channel_has_no_write_side_table(corpus: dict) -> None:

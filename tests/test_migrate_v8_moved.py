@@ -101,7 +101,8 @@ class Upgrade:
         return real
 
     def open(self) -> None:
-        """What the first session does: every record gets its project."""
+        """What the command does next, and the first session of a store an
+        earlier build filled: every record gets its project."""
         with Store.open(self.file) as store:
             ensure_migrated(store, self.identity, config=Config())
 
@@ -715,6 +716,7 @@ def test_doctor_warns_of_memories_an_unfinished_import_left_behind(v8: Upgrade) 
     assert "bettermemory migrate v8" in (check.remedy or "")
     assert check.details["waiting"] == sorted(memory_filename(m) for m in waiting)
     v8.migrate()
+    v8.open()
     assert v8.check().status == "ok"
 
 
@@ -724,6 +726,7 @@ def test_doctor_warns_of_what_a_version_8_session_wrote_after_the_import(
     make_repo(v8.work, commits=1, remote=None)
     v8.wrote()
     v8.migrate()
+    v8.open()
     assert v8.check().status == "ok"
     late = v8.wrote()
     check = v8.check()
@@ -752,6 +755,7 @@ def test_doctor_asks_for_no_import_of_what_an_earlier_candidate_pruned(
     pruned = v8.wrote()
     v8.wrote()
     v8.migrate()
+    v8.open()
     with Store.open(v8.file) as store:
         store.tombstone(pruned.id, reason="wrong")
         store.delete_tombstone(pruned.id)
@@ -766,6 +770,7 @@ def test_doctor_tries_the_files_until_one_can_be_stored(
 ) -> None:
     v8.wrote()
     v8.migrate()
+    v8.open()
     monkeypatch.setattr("bettermemory.doctor_upgrade._TRIED", 2)
     for _ in range(5):
         _too_large(v8, v8.wrote())
@@ -781,6 +786,7 @@ def test_doctor_does_not_warn_for_ever_of_what_the_import_refused(
     v8.wrote()
     refused = _too_large(v8, v8.wrote())
     v8.migrate()
+    v8.open()
     check = v8.check()
     assert check.status == "ok"
     assert check.details["left_out"] == [refused.name] and not check.details["waiting"]
@@ -793,6 +799,7 @@ def test_doctor_does_not_warn_for_ever_of_what_the_import_refused(
     assert check.details["waiting"] == [memory_filename(late)]
     assert check.details["left_out"] == sorted([refused.name, later.name])
     v8.migrate()
+    v8.open()
     assert v8.check().status == "ok"
 
 

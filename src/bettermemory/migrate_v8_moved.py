@@ -170,7 +170,7 @@ def _joined(store: Store) -> Iterator[tuple[str, str]]:
             yield str(row["checkout"]), str(row["project"])
 
 
-def _has_homes(store: Store) -> bool:
+def has_homes(store: Store) -> bool:
     """Whether the store has the tables an owner's open adds."""
     return bool(
         store.conn.execute(
@@ -207,7 +207,7 @@ def from_store(store: Store, *, empty: bool = False) -> list[Unfollowed]:
     another checkout by; at a remote it only asks. With `empty`, the ones no
     active memory is left in too."""
     conn = store.conn
-    if not _has_homes(store):
+    if not has_homes(store):
         return []
     merged: Mapping[str, str | None] = {
         str(r[0]): r[1] for r in conn.execute("SELECT id, merged_into FROM projects")
@@ -283,7 +283,7 @@ def unplaced(store: Store) -> list[Unfollowed]:
     do."""
     from .origin_model import Origin
 
-    if not _has_homes(store):
+    if not has_homes(store):
         return []
     known = seen_at(store)
     records: list[Written] = []
@@ -341,6 +341,7 @@ __all__ = [
     "Unfollowed",
     "Written",
     "carried",
+    "has_homes",
     "from_records",
     "from_store",
     "no_repository",

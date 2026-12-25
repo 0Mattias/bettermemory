@@ -13,6 +13,7 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
 from bettermemory import _handlers, cli, identity
+from bettermemory.brief_select import _live
 from bettermemory.admission import EVERY_RECORD
 from bettermemory.in_force import in_force
 from bettermemory.location import resolve_caller
@@ -262,6 +263,51 @@ async def test_a_confirmed_value_is_the_slots(
     h.recorder.record("outside_confirmed", id=waited)
     web(False)
     assert (await h.write(NEW, scopes=KEY))["id"] == waited
+
+
+async def test_an_edit_after_a_web_page_leaves_the_slots_value(
+    h: Harness, web: Callable[[bool], None]
+) -> None:
+    web(False)
+    held = (await h.write("Release train: step one.", scopes=KEY))["id"]
+    web(True)
+    with pytest.raises(ToolError, match=f"memory_write and the scope {KEY[0]}"):
+        await _update(h, held, content="Release train: step two.", standing=0)
+    assert _shown(h) == ["Release train: step one."]
+
+
+async def test_a_change_after_a_web_page_leaves_the_old_fact(
+    h: Harness, web: Callable[[bool], None]
+) -> None:
+    web(False)
+    held = (await h.write("Billing listens on port 7001."))["id"]
+    web(True)
+    done = await h.write("Billing listens on port 7002 instead of 7001.")
+    assert done["status"] == "committed" and "supersedes" not in done
+    assert [row["id"] for row in done["extends"]] == [held]
+    assert "waits for the user" in done["hint"]
+    assert in_force(h.store, [held], EVERY_RECORD)[held].id == held
+
+
+async def test_a_fact_that_waits_takes_nothing_out_of_the_sessions_start(
+    h: Harness, web: Callable[[bool], None]
+) -> None:
+    """What a session after a web page says it replaces is shown until the
+    user confirms the new one."""
+
+    def shown() -> list[str]:
+        return [m.id for m in _live(h.store, h.store.load_all(), EVERY_RECORD) or []]
+
+    held = (await h.write(OLD, scopes=KEY))["id"]
+    web(True)
+    new = await h.write("Release train: step nine.", supersedes=[held])
+    assert [row["id"] for row in new["supersedes"]] == [held]
+    assert shown() == [held]
+    h.recorder.record("outside_confirmed", id=new["id"])
+    assert shown() == [new["id"]]
+    # An edit of it takes nothing back.
+    await _update(h, new["id"], content="Release train: step ten.", standing=0)
+    assert shown() == []
 
 
 async def test_a_rule_in_a_slot_goes_on_the_users_words(

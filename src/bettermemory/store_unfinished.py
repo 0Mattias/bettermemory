@@ -54,9 +54,9 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-#: The tables a store's creation or an import writes a row into. A file
-#: with no row in any of them holds nothing anyone wrote.
-_ROW_TABLES = ("meta", "log", "memories", "tombstones", "episodes")
+#: The search index, whose shadow tables SQLite fills as it makes them. No
+#: other table has a row before a creation's first commit.
+_INDEX = "memories_fts"
 #: How long a look at the file waits for a writer that holds it.
 _READ_TIMEOUT_SECONDS = 5.0
 #: How long a half-made store has to lie still before it is taken for one
@@ -88,7 +88,7 @@ def _own_tables() -> frozenset[str]:
 def half_made(path: Path) -> bool:
     """Whether the file at `path` is a store whose creation was stopped
     before its first commit: SQLite reads it, it has no table but a store's
-    own, and no table a store keeps records in has a row. A file that is not a
+    own, and none of them but the search index's has a row. A file that is not a
     database, that cannot be read or that has another program's table is not
     one: what it is, is not known. Writes nothing."""
     try:
@@ -101,8 +101,8 @@ def half_made(path: Path) -> bool:
         there = _tables(conn)
         return there <= _own_tables() and not any(
             conn.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone()
-            for table in _ROW_TABLES
-            if table in there
+            for table in there
+            if not table.startswith(_INDEX)
         )
     except sqlite3.Error:
         return False

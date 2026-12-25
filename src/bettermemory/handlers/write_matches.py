@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Set as AbstractSet
 from typing import TYPE_CHECKING, Any
 
 from .. import supersession as _supersession
@@ -34,6 +35,7 @@ from ..admission import Admission
 from ..in_force import in_force
 from ..membership import SEARCH_AUTO_SCOPE, SEARCH_UNSCOPED, SUB_PROJECT
 from ..models import Memory, SimilarHit
+from ..search import raw_content_tokens
 from ..store_returned import replaced_by
 from ..store_slots import later_values
 from ._shared import caller_anchoring
@@ -215,9 +217,30 @@ def states_another_value(body: str, memory: Memory) -> bool:
     return bool(report.supersedes or report.conflicts)
 
 
+def values_apart(
+    memory: Memory, other: Memory
+) -> list[tuple[AbstractSet[str], AbstractSet[str]]]:
+    """The two values of one thing the cue code finds in the two, by their
+    words: `memory`'s and `other`'s."""
+    ours = _supersession.detect_supersession(memory.body, [other])
+    theirs = _supersession.detect_supersession(other.body, [memory])
+    return [
+        (raw_content_tokens(mine), raw_content_tokens(its))
+        for mine, its in (
+            *((m.new_value, m.old_value) for m in (*ours.supersedes, *ours.conflicts)),
+            *(
+                (m.old_value, m.new_value)
+                for m in (*theirs.supersedes, *theirs.conflicts)
+            ),
+        )
+    ]
+
+
 def replaces_memory(body: str, memory: Memory) -> bool:
-    """Whether `body` says that what `memory` states has changed."""
-    return bool(_supersession.detect_supersession(body, [memory]).supersedes)
+    """Whether `body` says that what `memory` states has changed, or may be
+    saying so (a conflict with a cue): it is no repeat of it in either case."""
+    report = _supersession.detect_supersession(body, [memory])
+    return bool(report.supersedes) or any(m.cue for m in report.conflicts)
 
 
 class Matches:

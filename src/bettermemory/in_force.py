@@ -39,9 +39,10 @@ from .models import LinkType
 
 if TYPE_CHECKING:
     from .admission import RecordView
+    from .models import Memory
     from .store import Store
 
-__all__ = ["CHANGE_NOTE", "InForce", "changed_since", "in_force"]
+__all__ = ["CHANGE_NOTE", "InForce", "brought_up", "changed_since", "in_force"]
 
 #: How the note of a link opens that the cue code set
 #: (`supersession.SupersessionMatch.note`).
@@ -64,6 +65,8 @@ class InForce:
     replaces: str | None = None
     extended_by: str | None = None
     held: bool = False
+    #: Each record extending `id`, with the one in force that stands for it.
+    extenders: tuple[tuple[str, str], ...] = ()
 
     @property
     def history(self) -> bool:
@@ -134,45 +137,79 @@ def in_force(
     out: dict[str, InForce] = {}
     for asked in dict.fromkeys(ids):
         target = head(asked)
-        extenders = {
-            head(source) for source in admitted_sources(target, LinkType.EXTENDS.value)
-        } - {target}
+        stands = tuple(
+            (source, at)
+            for source in admitted_sources(target, LinkType.EXTENDS.value)
+            if (at := head(source)) != target
+        )
+        extenders = {at for _source, at in stands}
         out[asked] = InForce(
             asked=asked,
             id=target,
             replaces=asked if target != asked else None,
             extended_by=newest(extenders - held),
             held=target in held,
+            extenders=tuple(pair for pair in stands if pair[1] not in held),
         )
     return out
+
+
+def brought_up(note: str | None, older: Memory, newer: Memory) -> bool:
+    """Whether `older` was brought up to date with `newer`, which the link
+    `note` says changed a value of it: it states the new value that `newer`
+    still does, or it was updated since and states the old one no more. Its
+    time alone does not say: another scope, or a word about another part,
+    changes nothing of a value."""
+    from .search import raw_content_tokens
+
+    states = raw_content_tokens(older.body)
+    new, old = _values_of(note)
+    if new and new <= (states & raw_content_tokens(newer.body)):
+        return True
+    return older.updated > newer.updated and not (old and old <= states)
+
+
+def _values_of(note: str | None) -> tuple[frozenset[str], frozenset[str]]:
+    """The words of the new and of the old value in the `note` of a link the
+    cue code set (`supersession.SupersessionMatch.note`)."""
+    from .search import raw_content_tokens
+
+    said = (note or "").partition(" in this memory, ")[2].rpartition(" (")[0]
+    new, _, old = said.partition(" against ")
+    return frozenset(raw_content_tokens(new)), frozenset(raw_content_tokens(old))
 
 
 def changed_since(store: Store, forced: Iterable[InForce]) -> dict[str, str]:
     """Of `forced`, the records in force that say other things beside a value
     a newer one says has changed, each with the newer one's id. A write
     extends such a record and does not replace it, since the rest of it still
-    holds (`write_settle.clear_report`). A record updated after the newer one
-    was brought up to date and is not among them."""
-    newer = {e.id: e.extended_by for e in forced if e.extended_by and not e.history}
-    if not newer:
+    holds (`write_settle.clear_report`). A record brought up to date with the
+    newer one (`brought_up`) is not among them."""
+    stands = {e.id: dict(e.extenders) for e in forced if e.extenders and not e.history}
+    if not stands:
         return {}
-    links = store.links_for_many(newer)
-    said = {
-        target: source
-        for target, source in newer.items()
-        if any(
-            kind == LinkType.EXTENDS.value
-            and by == source
-            and (note or "").startswith(CHANGE_NOTE)
-            for kind, by, note in links[target][1]
-        )
-    }
+    links = store.links_for_many(stands)
+    said = [
+        (target, stands[target][by], note)
+        for target in stands
+        for kind, by, note in links[target][1]
+        if kind == LinkType.EXTENDS.value
+        and by in stands[target]
+        and (note or "").startswith(CHANGE_NOTE)
+    ]
     if not said:
         return {}
-    named = store.light_by_ids([*said, *said.values()])
-    updated = {memory.id: memory.updated for memory in named}
-    return {
-        target: source
-        for target, source in said.items()
-        if updated.keys() >= {target, source} and updated[target] <= updated[source]
-    }
+    ids = [i for target, newer, _note in said for i in (target, newer)]
+    named = {memory.id: memory for memory in store.light_by_ids(ids)}
+    out: dict[str, str] = {}
+    for target, newer, note in said:
+        if target not in named or newer not in named:
+            continue
+        if brought_up(note, named[target], named[newer]):
+            continue
+        if target not in out or (named[out[target]].updated, out[target]) < (
+            named[newer].updated,
+            newer,
+        ):
+            out[target] = newer
+    return out
