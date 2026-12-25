@@ -175,6 +175,38 @@ async def test_a_disabled_scope_does_not_starve_the_pool(
     assert {h["id"] for h in hits} == set(tool_ids)
 
 
+async def test_function_words_do_not_crowd_the_subject_out_of_the_pool(
+    memory_dir: Path, store: Store
+) -> None:
+    """The index matches the words the rankers score. Short notes that
+    share only "it", "is" and "when" with a question filled the pool ahead
+    of the one longer memory that names its subject, and scored nothing:
+    the question found no memory where its subject alone found one."""
+    openings = ("It is the port of", "When we need", "What do they want from")
+    with store._transaction():
+        for i in range(POOL_SIZE + 40):
+            store.write(
+                content=f"{openings[i % 3]} worker {i}.",
+                scopes=["tools"],
+                home=GLOBAL_HOME,
+            )
+        steps = " ".join(f"step{j} restarts worker{j}." for j in range(60))
+        subject = store.write(
+            content=f"Zanzibar runbook: {steps}", scopes=["tools"], home=GLOBAL_HOME
+        ).id
+    server = _build_server(memory_dir)
+
+    for query in (
+        "zanzibar",
+        "what do we do when it is the zanzibar",
+    ):
+        hits = _unwrap(await _call(server, "memory_search", query=query))
+        assert [h["id"] for h in hits] == [subject], query
+
+    # A query of function words alone is still answered.
+    assert _unwrap(await _call(server, "memory_search", query="what is it"))
+
+
 def test_the_pool_holds_its_size_of_admitted_rows_in_the_indexes_order(
     store: Store,
 ) -> None:

@@ -661,11 +661,14 @@ pub fn fts_phrase(term: &str) -> String {
     format!("\"{}\"", term.replace('"', "\"\""))
 }
 
-/// `fts_match_query`.
+/// `fts_match_query`: the stopwords are left out unless the query holds
+/// nothing else, as the rankers leave them out.
 pub fn fts_match_query(query: &[u32]) -> String {
     let mut seen = HashSet::new();
     let mut groups = Vec::new();
-    for tok in tokenize(query) {
+    let raw = tokenize(query);
+    let content = strip_stopwords(&raw);
+    for tok in if content.is_empty() { raw } else { content } {
         if !seen.insert(tok.clone()) {
             continue;
         }
