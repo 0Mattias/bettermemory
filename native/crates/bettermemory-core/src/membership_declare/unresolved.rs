@@ -32,7 +32,7 @@ use crate::membership_lines::line_unresolved;
 use crate::membership_records::outcomes::Declaration;
 use crate::membership_records::paths::basename;
 use crate::membership_records::records::{
-    Checkout, Project, Proposal, View, IMPORT, LEGACY, UNRESOLVED,
+    Checkout, Project, Proposal, View, FOLDER, IMPORT, LEGACY, UNRESOLVED,
 };
 use crate::pyvalue::{PyStr, PyValue};
 use crate::store::caller::Resolution;
@@ -248,6 +248,38 @@ impl<S: MembershipStore> Membership<S> {
             }
         }
         Ok(best)
+    }
+
+    /// `location._seen_as(model, folder, repository)`: whether
+    /// `folder` is where this machine last saw a checkout, a repository's
+    /// or else a folder project's.
+    pub fn seen_as(&self, folder: &[u32], repository: bool) -> Result2<bool, S::Error> {
+        let views = self.read(
+            "checkout_views",
+            &Query {
+                where_: Some(vec![
+                    (cps("machine"), s(&self.machine)),
+                    (cps("path"), s(&norm(folder))),
+                ]),
+                ..Query::default()
+            },
+        )?;
+        let mut seen = false;
+        for view in &views {
+            let k = self.checkout(&str_of(column(view, "checkout")?)?)?;
+            if k.views_on(&self.machine)
+                .last()
+                .is_none_or(|v| v.path != norm(folder))
+            {
+                continue; // moved on since
+            }
+            seen |= if repository {
+                !is(&k.kind, FOLDER) && !is(&k.kind, UNRESOLVED)
+            } else {
+                is(&k.kind, FOLDER)
+            };
+        }
+        Ok(seen)
     }
 
     /// `_unresolved_of(session, path)` (779-791): on any machine, those

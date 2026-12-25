@@ -22,6 +22,7 @@ use rusqlite::Connection;
 
 use crate::datetime::{self, DateTime};
 use crate::float_repr;
+use crate::json as text_json;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::records::rows::load_json;
 use crate::scope_match::detect::{ComputedScopes, ScopeMemoKey, ScopesAndRoots};
@@ -267,7 +268,17 @@ pub fn digest_scope_groups<M: MarkSource + ?Sized>(
             SqlValue::Integer(n) => n,
             _ => return Err(ReadError::Raised("TypeError")),
         };
-        groups.push((scopes, unicode::cps(&text(&row[1])), count));
+        // `_cwd_from`: a directory whose name is not UTF-8 is JSON there.
+        let cwd = text(&row[1]);
+        let cwd = match cwd
+            .starts_with('"')
+            .then(|| text_json::loads(&unicode::cps(&cwd)))
+        {
+            Some(Ok(PyValue::Str(ref native))) => native.clone(),
+            Some(_) => return Err(ReadError::Raised("ValueError")),
+            None => unicode::cps(&cwd),
+        };
+        groups.push((scopes, cwd, count));
     }
     Ok(Answer {
         rows: Some(groups),

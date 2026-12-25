@@ -73,6 +73,12 @@ pub trait CallerModel {
         history: Option<&[u32]>,
         strict: bool,
     ) -> Result<Resolution, Self::Error>;
+    /// `_unreadable_checkout(model, cap)`: why a folder read as outside
+    /// any repository is a checkout this store saw. A model with no file
+    /// system to ask knows none.
+    fn unreadable_checkout(&mut self, _cap: &Capture) -> Result<Option<PyStr>, Self::Error> {
+        Ok(None)
+    }
     /// `Membership.session_resolution(loc, resolution, path)`.
     fn session_resolution(
         &mut self,
@@ -361,9 +367,21 @@ where
             errors = c.file_errors.clone();
             history = capturer.history_of(&c);
             loc = to_location(&c, &identity.id, session);
-            let mut w = writing.borrow_mut();
-            w.git_dir = loc.git_dir.clone();
-            w.bare = loc.kind == Some(Kind::Bare);
+            {
+                let mut w = writing.borrow_mut();
+                w.git_dir = loc.git_dir.clone();
+                w.bare = loc.kind == Some(Kind::Bare);
+            }
+            cap = Some(c);
+        }
+    }
+    if let Some(c) = &cap {
+        if let Some(broken) = model.unreadable_checkout(c)? {
+            let mut lost = Capture::new(c.cwd.clone(), State::Indeterminate);
+            lost.detail = broken;
+            lost.cwd_key = c.cwd_key.clone();
+            loc = to_location(&lost, &identity.id, session);
+            history = None;
         }
     }
     let res = process.locks.with_location_lock(&loc, || {

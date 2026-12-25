@@ -1,5 +1,6 @@
 //! Witness tallying and evidence strength, what a sighting adds, and the
 //! ladder's entry (`resolve`), from the membership resolution ladder.
+pub mod late;
 pub mod observe;
 pub mod resolve;
 pub mod tally;

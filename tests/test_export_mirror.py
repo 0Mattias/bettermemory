@@ -25,6 +25,7 @@ import pytest
 
 from bettermemory import _frontmatter as frontmatter
 from bettermemory._fsutil import atomic_write_bytes
+from bettermemory.migrate_v8 import migrate
 from bettermemory.mirror import (
     MIRROR_MARKER,
     MirrorRefused,
@@ -36,6 +37,7 @@ from bettermemory.mirror import (
 from bettermemory.mirror_format import (
     EPISODE_METADATA_KEYS,
     EPISODES_DIR,
+    HUNCH_MARK,
     MEMORY_METADATA_KEYS,
     TOMBSTONE_DIR,
     TOMBSTONE_METADATA_KEYS,
@@ -45,9 +47,12 @@ from bettermemory.mirror_format import (
     tombstone_filename,
 )
 from bettermemory.models import (
+    Category,
     Confidence,
     Episode,
+    LinkType,
     Memory,
+    MemoryLink,
     Source,
     generate_ulid,
 )
@@ -464,3 +469,77 @@ def test_a_mirror_with_other_line_endings_is_still_a_mirror(
     path = target / "2026-09-26-a-record.md"
     path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
     assert write_mirror(store, target).written == 1
+
+
+def test_a_text_too_long_for_the_format_stops_no_mirror(
+    store: Store, tmp_path: Path
+) -> None:
+    """`memory_remove(restorable=true)` takes a reason of any length, and the
+    file format holds 64 KB of frontmatter. The mirror cuts it, as version 8
+    did, and what the store has forgotten since leaves the mirror."""
+    plain, linked, gone, big = (_memory(f"record {n}") for n in range(4))
+    for record in (plain, linked, gone, big):
+        store.put_memory(record)
+    target = tmp_path / "mirror"
+    write_mirror(store, target)
+    store.tombstone(gone.id, "it failed with this log: " + "error line 12; " * 5000)
+    note = MemoryLink(type=LinkType.EXTENDS, target_id=big.id, note="n" * 70_000)
+    store.put_memory(linked.model_copy(update={"links": [note]}))
+    claims = ["c" * 1500 + str(n) for n in range(60)]
+    store.put_memory(big.model_copy(update={"claims": claims}))
+    store.forget([plain.id])
+
+    report = write_mirror(store, target)
+    assert (report.active, report.tombstones) == (1, 1)
+    assert report.cut == [linked.id, gone.id] and report.left_out == [big.id]
+    assert _md_files(target) == {memory_filename(linked)}
+    (path,) = iter_tombstone_paths(target)
+    reason = parse_tombstone_file(path).removed_reason
+    assert reason.startswith("it failed with this log") and len(reason) == 800
+    text = report.render_text()
+    assert f"cut to 800 characters, too long for the format whole: {linked.id}" in text
+    assert f"1 not in the mirror, too large for the format: {big.id}." in text
+    assert write_mirror(store, target).unchanged == 2
+
+
+@pytest.mark.parametrize("other", ["2024-11-02-use-pnpm.md", "2024-11-02-Use-PNPM.md"])
+def test_two_memories_with_one_old_file_name_are_both_mirrored(
+    store: Store, tmp_path: Path, other: str
+) -> None:
+    """Two 8.x directories imported into one store, each with a file from
+    before its name held the id."""
+    shop, blog = _memory("Use pnpm in the shop."), _memory("Use pnpm 9 in the blog.")
+    store.put_memory(shop, filename="2024-11-02-use-pnpm.md")
+    store.put_memory(blog, filename=other)
+    target = tmp_path / "mirror"
+    assert write_mirror(store, target).active == 2
+    assert _md_files(target) == {"2024-11-02-use-pnpm.md", memory_filename(blog)}
+    assert write_mirror(store, target).unchanged == 2
+
+
+def test_a_hunch_says_so_in_words_version_8_reads(store: Store, tmp_path: Path) -> None:
+    """Version 8 takes a category it does not know for none, a fact, and
+    writes the file again without it. The way back into a store of version 9
+    takes the words off again."""
+    guess = _memory("Maybe the login bug is the cache?", category=Category.HUNCH)
+    dropped = _memory("Maybe the port is 1?", category=Category.HUNCH)
+    fact = _memory("The port is 2.")
+    for record in (guess, dropped, fact):
+        store.put_memory(record)
+    store.tombstone(dropped.id, "it was not")
+    target = tmp_path / "mirror"
+    write_mirror(store, target)
+
+    path = target / memory_filename(guess)
+    assert parse_memory_file(path).body == f"{HUNCH_MARK}{guess.body}"
+    assert parse_memory_file(target / memory_filename(fact)).body == fact.body
+    (dead,) = iter_tombstone_paths(target)
+    assert parse_tombstone_file(dead).body == f"{HUNCH_MARK}{dropped.body}"
+
+    other = tmp_path / "other" / STORE_FILENAME
+    migrate(target, other, keys_dir=tmp_path / "keys2")
+    with Store.open(other, keys_dir=tmp_path / "keys2") as again:
+        back = again.get_memory(guess.id)
+        assert (back.category, back.body) == (Category.HUNCH, guess.body)
+        assert again.get_tombstone(dropped.id).body == dropped.body
+    assert migrate(target, store.path, keys_dir=store.keys_dir).changed == []

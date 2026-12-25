@@ -174,6 +174,10 @@ def _cli_export_mirror(
         except MirrorRefused as exc:
             parser.error(str(exc))
     sys.stdout.write(report.render_text())
+    if report.left_out:
+        raise SystemExit(1)
+    if report.left_out:
+        raise SystemExit(1)
 
 
 def _membership_part(store: Store, record_ids: list[str]) -> dict[str, Any] | None:
@@ -437,6 +441,16 @@ def _cli_export(
     import json as _json
 
     directory, store = _open_export_store(parser)
+
+    if output:
+        from .log_cmd import store_file_refusal
+
+        refusal = store_file_refusal(Path(output), store)
+        if refusal is not None:
+            store.close()
+            if parser is not None:
+                parser.error(f"--output: {refusal}")
+            raise ValueError(refusal)
 
     scope_set = _export_scope_set(scopes, parser)
 

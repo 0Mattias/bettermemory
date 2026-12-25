@@ -325,6 +325,25 @@ def test_i37a_a_store_cloned_whole_forks_at_import(
     assert len(list(scene.store.membership_log(["store_forked"]))) == 1
 
 
+def test_a_store_that_forgot_a_memory_is_no_fork_of_its_own_export(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A forget takes the memory's id out of the homes and out of the rows
+    that wrote it, and an export made before it still names it."""
+    res = scene.see(scene.repo("app"))
+    kept = put_record(scene.store, None, res.home)
+    forgotten = put_record(scene.store, None, res.home)
+    exported = scene.root / "mine.json"
+    exported.write_text(json.dumps(portable_export(scene.store)), encoding="utf-8")
+    scene.store.forget([forgotten])
+    store_id = scene.store.membership_store_id
+    bm(monkeypatch, "membership", "import", str(exported))
+    assert "store forked" not in capsys.readouterr().out
+    assert scene.store.membership_store_id == store_id
+    assert scene.model.home(kept) is not None
+    assert scene.model.home(forgotten) is None
+
+
 def test_an_imported_file_over_another_projects_history_asks_in_both_checkouts(
     scene: Scene,
 ) -> None:

@@ -20,6 +20,7 @@ use super::{sql_value, SqlValue};
 use crate::json;
 use crate::lexicon;
 use crate::log::erased::is_erased;
+use crate::native_text;
 use crate::pyvalue::{self, PyStr, PyValue};
 use crate::records::rows::{self, Row};
 use crate::unicode;
@@ -632,7 +633,14 @@ pub fn read_entry(conn: &Connection, removed: bool, id: &str) -> Res<Option<Entr
             .ok_or(DigestError::Unreadable("a record column"))
     };
     let cwd = match fields.origin.as_ref().and_then(|o| o.cwd.as_ref()) {
-        Some(cwd) => unicode::to_string(cwd).ok_or(DigestError::Unreadable("a cwd"))?,
+        // `_cwd_of`: a name that is not UTF-8 as an ASCII JSON string.
+        Some(cwd) => match unicode::to_string(cwd) {
+            Some(text) => text,
+            None => native_text::encoded_json(&PyValue::Str(cwd.clone()))
+                .ok()
+                .and_then(|text| unicode::to_string(&text))
+                .ok_or(DigestError::Unreadable("a cwd"))?,
+        },
         None => String::new(),
     };
     Ok(Some(Entry {

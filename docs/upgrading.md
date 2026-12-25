@@ -151,6 +151,9 @@ bettermemory config path
 If you go back a second time, name a new folder. The first one holds what
 version 8 saved, and the command won't write over it.
 
+Version 8 has no hunches. Yours come along as ordinary memories that open with
+"Hunch, not checked:".
+
 **2. If you put the old files away,** move them back:
 
 ```sh

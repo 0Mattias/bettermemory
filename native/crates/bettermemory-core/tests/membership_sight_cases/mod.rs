@@ -434,7 +434,7 @@ impl SightRungs<SightStore> for Stubs {
     }
 }
 
-fn log_rows(case: &PyValue) -> Vec<LogRow> {
+pub fn log_rows(case: &PyValue) -> Vec<LogRow> {
     case.get("log")
         .map(|lg| {
             list(lg)

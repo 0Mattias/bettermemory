@@ -154,7 +154,7 @@ fn word(code: &[u32]) -> Option<&'static str> {
 }
 
 /// `", ".join(WORDS[c] for c in codes if c in WORDS)`.
-fn words<'a>(codes: impl IntoIterator<Item = &'a PyStr>) -> PyStr {
+pub(crate) fn words<'a>(codes: impl IntoIterator<Item = &'a PyStr>) -> PyStr {
     let found: Vec<PyStr> = codes.into_iter().filter_map(|c| word(c)).map(cps).collect();
     found.join(cps(", ").as_slice())
 }

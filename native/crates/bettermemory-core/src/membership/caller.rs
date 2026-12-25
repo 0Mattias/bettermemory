@@ -15,12 +15,14 @@ use std::rc::Rc;
 use super::sight::SightReads;
 use super::{Membership, Result2};
 use crate::capture::location::Location;
+use crate::capture::{Capture, State};
 use crate::checkout_token::read::Fault;
 use crate::checkout_token::remint::remint;
 use crate::checkout_token::write::{Machine as TokenMachine, TokenFs};
 use crate::checkout_token::Lineage;
 use crate::fsdata::Flavour;
 use crate::gitfile_rule::gitdir::Ctx;
+use crate::gitfile_rule::hostpath::text::{dirname, join};
 use crate::handler_host::NOT_PORTED;
 use crate::location_resolve::{CallerModel, RecordHome};
 use crate::machine::MachineIdentity;
@@ -50,6 +52,15 @@ pub trait Machine<E> {
     fn declared(&self) -> DeclaredBatch<'static>;
     /// `membership_records._DIR_PATHS`.
     fn dir_paths(&self) -> Flavour;
+    /// `os.path.lexists(path)`; False where no file system is asked.
+    fn lexists(&self, _path: &[u32]) -> bool {
+        false
+    }
+    /// `location._is_damaged(entry, repository)`, asked of an entry that is
+    /// there.
+    fn is_damaged(&self, _entry: &[u32], _repository: bool) -> bool {
+        true
+    }
 }
 
 /// The model of one request on its machine.
@@ -109,6 +120,41 @@ impl<S: AliasLog, H: Machine<S::Error>> CallerModel for OnMachine<S, H> {
             dir_paths: machine.dir_paths(),
         };
         self.model.borrow_mut().resolve_on(host, loc, strict, None)
+    }
+
+    fn unreadable_checkout(&mut self, cap: &Capture) -> Result<Option<PyStr>, Self::Error> {
+        if (self.halt)() {
+            return Err(halted());
+        }
+        if cap.state != State::Outside {
+            return Ok(None);
+        }
+        let flavour = self.machine.dir_paths();
+        let mut folder = cap.cwd.clone();
+        while cap.root.as_ref() != Some(&folder) {
+            for (name, what) in [
+                (".git", "repository"),
+                ("bettermemory.toml", "project file"),
+            ] {
+                let entry = join(flavour, &folder, &[&cps(name)]);
+                let repository = name == ".git";
+                if self.machine.lexists(&entry)
+                    && self.model.borrow().seen_as(&folder, repository)?
+                    && self.machine.is_damaged(&entry, repository)
+                {
+                    let mut why = cps(what);
+                    why.extend(cps(" unreadable: "));
+                    why.extend(&entry);
+                    return Ok(Some(why));
+                }
+            }
+            let parent = dirname(flavour, &folder);
+            if parent == folder {
+                break;
+            }
+            folder = parent;
+        }
+        Ok(None)
     }
 
     fn session_resolution(

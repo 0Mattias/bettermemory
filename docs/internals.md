@@ -947,7 +947,9 @@ and the root commit are no witness.
 The first rung that answers decides (`Membership.resolve`):
 
 0. Nothing readable (the cwd unreadable to the session, a dropped mount,
-   an rc3 client posting a path the daemon cannot see): nothing from any
+   an rc3 client posting a path the daemon cannot see, or a folder where
+   this machine's store saw a checkout whose `.git` entry or project file
+   is still there and damaged, `_unreadable_checkout`): nothing from any
    project, line L8 and a `resolution_indeterminate` row. An evicted HEAD
    or config at first sight whose fetch outruns the capture's budget: the
    same for that prompt, line L9 and a `resolution_deferred` row; the next
@@ -1040,8 +1042,9 @@ for it.
 
 Every sighting adds its HEAD as a witness, its remotes and its root file.
 A provisional project re-tallies when its evidence signature (HEAD,
-remotes, file, token, shallow) changes and joins by itself when two
-witnesses now agree; the question is answered by evidence, with a
+remotes, file, token, shallow) changes, or when a project its question
+names has learned its HEAD, a remote of its or its project file since
+(`_learned`), and joins by itself when two witnesses now agree; the question is answered by evidence, with a
 `proposal_answered` row naming it.
 
 The provisional project of a checkout with a first-sight question open is a
@@ -1056,7 +1059,20 @@ question too (`_asked_there`), and one answer settles both.
 
 A known checkout whose remotes were all replaced asks (L5) where another
 repository of its project has an address and none of them has the new one,
-whichever address it had before.
+whichever address it had before. The question closes when the checkout
+names a remote of its project again: changed back, or the new address
+brought to the project by another clone's answer.
+
+A repository opened before it was connected (`git init`, a session, then
+the remote and a pull) is a new project at first sight. From the sighting on
+that holds another project's commits and names its remote it is asked about
+once (`_asked_late`, reason `connected_later`), and an answer alone joins
+it, since it has records of its own by then. Until then it is no candidate
+beside others, like a placeholder (`_without_late`).
+
+The question about a root project file (L3) is withdrawn, its answer
+`withdrawn`, by the sighting that finds no file there, one of the checkout's
+own project, or one of a third project, which is then asked about.
 
 **An alias clone and its full-URL clone** (ENG-207). Before 9.0.0rc14 a
 remote spelled with an `insteadOf` alias (`gh:acme/lib`) keyed as
@@ -1178,6 +1194,7 @@ its kind (`first_sight`, `file_contradiction`, `remote_diverged`,
 its candidates, its
 evidence, its reason (the contradiction, or what fell short:
 `one_witness`, `content_only`, `several_projects`, `a3_history_join`;
+`connected_later`, above;
 the migration's `legacy_no_live_checkout`; `unresolved_location`, below)
 and its exact line. Until it is
 answered the checkout's project is provisional, nothing of another
@@ -1187,7 +1204,8 @@ it; so does evidence arriving. The lines (`line_*` in `membership_lines.py`):
 L1 a checkout that may be a known project, L2 a new project, L3 a project
 file naming another project, L4 joined, L5 a remote that diverged, L6 the
 records of a gone folder that may belong here, L7 a sub-project file
-naming a project outside its repository, L8 unreadable, L9 deferred, L10
+naming a project outside its repository, or one copied from another
+folder in it (`_copied_from`, reason `copied_part`), L8 unreadable, L9 deferred, L10
 an imported project that may be one here.
 
 A command's directory is stored data, never shell text (ENG-234).
@@ -2147,7 +2165,9 @@ only: a capture with the token write off.
   Witness rows carry the full id only.
 - A record with no root: no origin is `global:no_origin`. A remote key
   joins the one project carrying it, live or not: the one live carrier
-  (`remote_no_root`), else the one carrier with no live checkout, decided
+  (`remote_no_root`), else the project the ladder gives the cwd, where the
+  repository there has that remote (`cwd:<rule>`; these are homed before
+  the others), else the one carrier with no live checkout, decided
   in this run or an earlier one (`remote_no_live_checkout`); with several
   carriers nothing is minted and the record goes to the first minted
   (`remote_ambiguous`), the report naming them all. Only a remote no

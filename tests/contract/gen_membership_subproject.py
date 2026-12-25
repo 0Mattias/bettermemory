@@ -13,7 +13,8 @@ A case holds ``f`` (``sub``, ``answer``, ``line`` or ``nested``),
 ``tables``, ``fail`` (``[method, n]``: the n-th store call of that method
 raises) and ``loc`` (a location as `gen_membership_ladder` spells it);
 ``sub`` names ``pid`` and runs `_subproject` for the checkout ``K1`` read
-from the tables; ``answer`` names ``dir`` and runs `_nested_answer` for
+from the tables, ``log`` the rows of the membership log and ``filed`` the
+project file ids by folder that the read of another folder answers; ``answer`` names ``dir`` and runs `_nested_answer` for
 ``K1``; ``line`` names ``file`` (an index into the location's files),
 ``ids`` (bound, base, parent) and ``q``. It records ``o`` (for ``sub``
 ``[parent, lines]``, for ``answer`` the answer, for ``line`` the line,
@@ -25,7 +26,9 @@ file system is read, and nothing nests deep.
 
 from __future__ import annotations
 
+import json
 from typing import Any
+from unittest.mock import patch
 
 from bettermemory import membership as mm
 from bettermemory import membership_resolve as mr
@@ -33,7 +36,7 @@ from bettermemory import membership_resolve as mr
 from ._common import jsonl
 from .gen_membership_core import _now, _raised, _spelled
 from .gen_membership_folder import _Stub
-from .gen_membership_ladder import _bases, _from_tables, _k, _loc, _p
+from .gen_membership_ladder import _bases, _from_tables, _k, _loc, _p, _v
 from .gen_membership_rows import _PROPOSAL, enc
 
 _SUB = "subproject_contradiction"
@@ -41,7 +44,7 @@ _SUB = "subproject_contradiction"
 
 def _run(case: dict[str, Any]) -> dict[str, Any]:
     tables = case.get("tables", {})
-    stub = _Stub(tables, [])
+    stub = _Stub(tables, case.get("log", []))
     stub.fail = case.get("fail")
     m = mm.Membership(
         stub,  # type: ignore[arg-type]
@@ -56,7 +59,8 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
     try:
         if f == "sub":
             k = _from_tables(tables, "K1")
-            parent, lines = mr._subproject(m, loc, k, case["pid"])
+            with patch.object(mr, "_file_id_in", case.get("filed", {}).get):
+                parent, lines = mr._subproject(m, loc, k, case["pid"])
             out["o"] = [parent, list(lines)]
         elif f == "answer":
             out["o"] = mr._nested_answer(m, "K1", case["dir"])
@@ -122,7 +126,7 @@ def _q(qid: str, d: Any = "/w/r/a", **kw: Any) -> dict[str, Any]:
 
 def _case(f: str, **kw: Any) -> dict[str, Any]:
     tables: dict[str, Any] = {"projects": _projects(), "checkouts": [_k("K1")]}
-    for t in ("projects", "project_files", "proposals"):
+    for t in ("projects", "project_files", "proposals", "checkouts", "checkout_views"):
         if t in kw:
             tables[t] = kw.pop(t)
     return {"f": f, "tables": tables, "loc": _at(), **kw}
@@ -274,6 +278,46 @@ def _walk_cases() -> list[dict[str, Any]]:
     ]
 
 
+def _copy_cases() -> list[dict[str, Any]]:
+    """The file FA of the part P2, met at /w/r/a: a copy where the folder P2
+    was bound in, read below this root, has it too (``filed``)."""
+
+    def bound(at: str, folder: str, fid: str = "FA") -> list[str]:
+        payload = {"file_id": fid, "project": "P2", "checkout": at, "dir": folder}
+        return ["project_file_bound", json.dumps(payload)]
+
+    def copy(n: str, **kw: Any) -> dict[str, Any]:
+        base: dict[str, Any] = {
+            "project_files": [_bind("FA", "P2")],
+            "checkouts": [_k("K1"), _k("K2")],
+            "checkout_views": [_v("K1", "/w/r", 1), _v("K2", "/two", 2)],
+            "log": [bound("K1", "/w/r/api")],
+            "filed": {"/w/r/api": "FA"},
+        }
+        return _sub(_A, n=n, **(base | kw))
+
+    said = "nested file /w/r/a/bettermemory.toml in checkout K1"
+    declared = "declaration:os:u: bettermemory project init in /w/r/a"
+    asked = _q("Q001", state="open", answer=None, reason="copied_part")
+    return [
+        copy("copied"),
+        copy("copied-asked", proposals=[asked]),
+        copy("copied-answered", proposals=[_q("Q001", answer="join:P2")]),
+        copy("copied-elsewhere", log=[bound("K2", "/two/api")]),
+        copy("renamed", filed={}),
+        copy("another-file-there", filed={"/w/r/api": "FB"}),
+        copy("latest-binding", log=[bound("K1", "/w/r/api"), bound("K1", "/w/r/a")]),
+        copy("bound-here", project_files=[_bind("FA", "P2") | {"evidence": said}]),
+        copy(
+            "declared-here", project_files=[_bind("FA", "P2") | {"evidence": declared}]
+        ),
+        copy("no-place", log=[bound("K1", "/w/r/api", "FB")]),
+        copy("outside", log=[bound("K1", "/gone/api")]),
+        copy("no-checkout", log=[bound("K9", "/w/r/api")]),
+        copy("another-machine", loc=_at(_A, m="M2")),
+    ]
+
+
 def _answer_cases() -> list[dict[str, Any]]:
     return [
         _case("answer", dir="/w/r/a"),
@@ -324,7 +368,13 @@ def _line_cases() -> list[dict[str, Any]]:
 
 
 def _cases() -> list[dict[str, Any]]:
-    return [*_nested_cases(), *_walk_cases(), *_answer_cases(), *_line_cases()]
+    return [
+        *_nested_cases(),
+        *_walk_cases(),
+        *_copy_cases(),
+        *_answer_cases(),
+        *_line_cases(),
+    ]
 
 
 def _header_bases() -> dict[str, Any]:

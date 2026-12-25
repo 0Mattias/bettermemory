@@ -2357,8 +2357,8 @@ def test_a_question_on_a_second_checkout_keeps_it_where_it_asks_its_project(
         and (kind == REMOTE_DIVERGED)
     ):
         assert (res.checkout, res.rule) == (dup, "object+token")
-        assert res.outcome == (ASK if answer == "open" else SILENT)
-        assert DUPLICATE_CHECKOUT not in asked
+        # An open one about a project file is withdrawn: there is no such file.
+        assert res.outcome == SILENT and asked == []
     elif records == "none":
         assert (res.checkout, res.outcome, res.rule) == (hid, SILENT, "object+remint")
         assert admitted == ["h1"] and DUPLICATE_CHECKOUT not in asked

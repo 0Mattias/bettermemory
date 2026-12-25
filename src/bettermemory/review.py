@@ -56,6 +56,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 from . import supersession as _supersession
 from .models import Memory, is_valid_ulid, snippet_window
+from .native_text import encoded_json, has_surrogates
 from .search import raw_content_tokens
 from .time_utils import parse_event_ts
 
@@ -1232,7 +1233,10 @@ def subject_digest(
     caller's worktree (which decides admission) and the targets (a write's
     declared `supersedes`, an update's links; an update's record is bound by
     its chain). Answers given on a chain
-    hold only for a call with the same digest."""
+    hold only for a call with the same digest. A worktree whose name is not
+    UTF-8 is spelled in JSON's escapes, which UTF-8 can hold."""
+    if worktree is not None and has_surrogates(worktree):
+        worktree = encoded_json(worktree)
     blob = canonical_json(
         {
             "door": door,

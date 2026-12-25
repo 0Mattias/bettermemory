@@ -13,18 +13,25 @@
 //! signature. No file is read, no path is resolved and no regular
 //! expression is used.
 
+use std::ops::ControlFlow;
+use std::rc::Rc;
+
 use crate::capture::location::{Location, ProjectFileRef};
-use crate::capture::paths::inside;
+use crate::capture::paths::{inside, norm};
 use crate::capture::Kind;
+use crate::membership::ladder::payload_of;
 use crate::membership::proposals::{Line, Opening};
-use crate::membership::shared_heal::MembershipLog;
+use crate::membership::queries::ProjectFileId;
+use crate::membership::shared_heal::{log_each, MembershipLog};
 use crate::membership::{Error, Membership, Query, Result2};
 use crate::membership_lines::{line_subproject, Raised};
 use crate::membership_records::paths::{basename, same_path};
-use crate::membership_records::records::{ANSWERED, SUBPROJECT_CONTRADICTION};
+use crate::membership_records::records::{
+    Proposal, ANSWERED, COPIED_PART, SUBPROJECT_CONTRADICTION,
+};
 use crate::membership_rows::proposal_from;
 use crate::pyvalue::{py_str_limited, PyError, PyStr, PyValue};
-use crate::unicode::cps;
+use crate::unicode::{cps, to_string};
 
 /// The prefix of an accepted subproject answer.
 const JOIN: &str = "join:";
@@ -158,6 +165,7 @@ impl<S: MembershipLog> Membership<S> {
         loc: &Location,
         k: &crate::membership_records::records::Checkout,
         pid: &[u32],
+        file: ProjectFileId<'_>,
     ) -> Result2<(Option<PyStr>, Vec<PyStr>), S::Error> {
         let nested = nested_files(loc);
         if nested.is_empty() || loc.kind == Some(Kind::Folder) {
@@ -208,10 +216,14 @@ impl<S: MembershipLog> Membership<S> {
                 parent = sp.id;
                 continue;
             };
+            let mut original = None;
             if self.chain_of(Some(&bound))?.contains(&base) {
-                lines.extend(self.file_flag(f, &bound)?);
-                parent = bound;
-                continue;
+                original = self.copied_from(f, loc, file)?;
+                if original.is_none() {
+                    lines.extend(self.file_flag(f, &bound)?);
+                    parent = bound;
+                    continue;
+                }
             }
             let kind = cps(SUBPROJECT_CONTRADICTION);
             if !self
@@ -219,7 +231,7 @@ impl<S: MembershipLog> Membership<S> {
                 .iter()
                 .any(|x| x.kind == kind)
             {
-                self.ask_subproject(f, k, &bound, &base, &parent)?;
+                self.ask_subproject(f, k, &bound, &base, &parent, original)?;
             }
             break;
         }
@@ -239,6 +251,7 @@ impl<S: MembershipLog> Membership<S> {
         bound: &[u32],
         base: &[u32],
         parent: &[u32],
+        original: Option<PyStr>,
     ) -> Result2<(), S::Error> {
         let names = match self.subproject_names(bound, base, parent) {
             Ok(n) => n,
@@ -252,24 +265,113 @@ impl<S: MembershipLog> Membership<S> {
         };
         let line = |q: &[u32]| line_of(f, bound, &names, q);
         let kind = cps(SUBPROJECT_CONTRADICTION);
+        let (key, reason) = match &original {
+            None => ("file", kind.clone()),
+            Some(_) => ("copied_file", cps(COPIED_PART)),
+        };
+        let mut evidence = vec![
+            (PyValue::str(key), s(&f.id)),
+            (PyValue::str("dir"), s(&f.dir)),
+            (PyValue::str("path"), s(&f.path)),
+            (PyValue::str("parent"), s(parent)),
+            (PyValue::str("name"), s(&f.name)),
+        ];
+        evidence.extend(original.map(|o| (PyValue::str("original"), PyValue::Str(o))));
         let opening = Opening {
             checkout: Some(k.id.clone()),
-            kind: kind.clone(),
+            kind,
             candidates: vec![bound.to_vec()],
-            evidence: vec![
-                (PyValue::str("file"), s(&f.id)),
-                (PyValue::str("dir"), s(&f.dir)),
-                (PyValue::str("path"), s(&f.path)),
-                (PyValue::str("parent"), s(parent)),
-                (PyValue::str("name"), s(&f.name)),
-            ],
-            reason: kind,
+            evidence,
+            reason,
             line: Line::Of(&line),
             distinct: None,
         };
         self.open_proposal_with(&opening, None)?;
         Ok(())
     }
+}
+
+impl<S: MembershipLog> Membership<S> {
+    /// `_copied_from(f, loc)`: the folder of this checkout that a part was
+    /// bound in, where `f` in another folder is a copy of its file.
+    fn copied_from(
+        &mut self,
+        f: &ProjectFileRef,
+        loc: &Location,
+        file: ProjectFileId<'_>,
+    ) -> Result2<Option<PyStr>, S::Error> {
+        let Some(here) = loc.root.as_ref().filter(|r| !r.is_empty()) else {
+            return Ok(None);
+        };
+        if loc.machine != self.machine || !self.reads_here() {
+            return Ok(None);
+        }
+        let row = self.read(
+            "project_files",
+            &Query {
+                where_: Some(vec![(cps("file_id"), s(&f.id))]),
+                ..Query::default()
+            },
+        )?;
+        if let Some(PyValue::Str(said)) = row.first().and_then(|r| r.get("evidence")) {
+            let nested = [cps("nested file "), f.path.clone(), cps(" in ")].concat();
+            let declared = [cps(" in "), f.dir.clone()].concat();
+            if said.starts_with(&nested) || said.ends_with(&declared) {
+                return Ok(None);
+            }
+        }
+        let mut place: Option<(PyStr, PyStr)> = None;
+        let log = Rc::clone(&self.store);
+        let id = to_string(&f.id).unwrap_or_default();
+        log_each(&*log, Some(&["project_file_bound"]), None, |row| {
+            if row.payload.contains(&id) {
+                let payload = payload_of(&row.payload)?;
+                let ours = matches!(payload.get("file_id"), Some(PyValue::Str(x)) if *x == f.id);
+                if let (true, Some(PyValue::Str(at)), Some(PyValue::Str(dir))) =
+                    (ours, payload.get("checkout"), payload.get("dir"))
+                {
+                    place = Some((at.clone(), dir.clone()));
+                }
+            }
+            Ok(ControlFlow::Continue(()))
+        })?;
+        let Some((at, folder)) = place else {
+            return Ok(None);
+        };
+        let views = match self.checkout(&at) {
+            Ok(k) => k.views,
+            Err(Error::Raised(e)) if e.class == "KeyError" => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        let Some(root) = views.iter().find(|v| inside(&folder, &v.path)) else {
+            return Ok(None);
+        };
+        let mut original = norm(here);
+        original.extend_from_slice(&norm(&folder)[norm(&root.path).len()..]);
+        let copy = !same_path(&original, &f.dir) && id_in(file, &original).as_ref() == Some(&f.id);
+        Ok(copy.then_some(original))
+    }
+
+    /// `_copy_is_gone(pr)`: whether the question is about a copied part's
+    /// file that no longer is one.
+    pub(crate) fn copy_is_gone(&self, pr: &Proposal, file: ProjectFileId<'_>) -> bool {
+        if pr.reason != cps(COPIED_PART) || !self.reads_here() {
+            return false;
+        }
+        let text = |key: &str| match pr.evidence.get(key) {
+            Some(PyValue::Str(t)) => Some(t.clone()),
+            _ => None,
+        };
+        let wanted = text("copied_file");
+        ["dir", "original"]
+            .iter()
+            .any(|at| text(at).and_then(|folder| id_in(file, &folder)) != wanted)
+    }
+}
+
+/// `_file_id_in(folder)`: None too where the read fails.
+fn id_in(file: ProjectFileId<'_>, folder: &[u32]) -> Option<PyStr> {
+    file(folder).ok().flatten()
 }
 
 fn line_of(f: &ProjectFileRef, bound: &[u32], n: &Names, q: &[u32]) -> PyStr {
