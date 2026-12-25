@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shlex
 import sys
 from pathlib import Path
 from typing import Any
@@ -332,7 +333,10 @@ def render_create(result: dict[str, Any]) -> str:
         )
     else:
         lines.extend(_unchecked_lines(result["unchecked"]))
-    lines.append(f"  check it with: bettermemory backup verify {result['bundle']}")
+    lines.append(
+        "  check it with: bettermemory backup verify "
+        f"{shlex.quote(str(result['bundle']))}"
+    )
     return _text(lines)
 
 
@@ -568,6 +572,13 @@ def render_restore(report: dict[str, Any]) -> str:
         verb = "moved aside" if done else "move aside"
         for move in moves:
             lines.append(f"  {verb}: {move['from']} -> {move['to']}")
+        if plan.get("linked_to") is not None and moves:
+            lines.append(
+                f"  {report['store']} {'was' if done else 'is'} a symbolic link to "
+                f"{plan['linked_to']}: the restored store "
+                f"{'is' if done else 'will be'} a file in the link's place, and the "
+                "store before it stays there"
+            )
         lines.extend(_aside_lines(report.get("earlier_aside")))
         for action in report["keys_installed"] if done else plan["keys"]:
             what = (

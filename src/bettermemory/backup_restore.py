@@ -18,6 +18,8 @@ restore writes (``backup.restore_record_path``).
 from __future__ import annotations
 
 import contextlib
+import os
+import shlex
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -120,7 +122,7 @@ def _unverified_detail(
     is brought to there is none yet."""
     said = (
         f"the bundle does not verify ({verification['status']}); run "
-        f"`bettermemory backup verify {bundle}` for the report"
+        f"`bettermemory backup verify {shlex.quote(str(bundle))}` for the report"
     )
     if verification["status"] == _backup.MISMATCHED:
         return said
@@ -234,7 +236,14 @@ def _plan_restore(
     except OSError:
         bound = None
     binding_before = _backup._path_str(bound)
-    binding_after = str(store_file.resolve())
+    # A store file that is a symbolic link is itself what the restore renames,
+    # and the restored store a file where the link was.
+    linked = os.path.realpath(store_file) if store_file.is_symlink() else None
+    binding_after = str(
+        store_file.resolve()
+        if linked is None
+        else store_file.parent.resolve() / store_file.name
+    )
     log_end = _backup._replaced_log_end(store_file, store_id, facts, bound)
     record = _backup.restore_record_path(keys_root, store_id)
     report["plan"] = {
@@ -261,6 +270,7 @@ def _plan_restore(
             "after": _backup._origin_dict(origin),
         },
         "binding": {"before": binding_before, "after": binding_after},
+        "linked_to": linked,
         "record": str(record),
         "trusted_bundle_key": trusted_key,
         "unfinished_restore": restore_lock.read_marker(store_file),

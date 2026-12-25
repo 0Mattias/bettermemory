@@ -1600,7 +1600,9 @@ def _take_restore_lock(
             str(path) for path in files_aside(store_file, held.previous)
         ]
         held.mark(
-            bundle=str(bundle),
+            # Absolute: the command to finish this restore is read back from
+            # here, by the daemon's log or a session in another directory.
+            bundle=os.path.abspath(bundle),
             stage="checking that no process has the store open",
             aside=None,
             earlier_aside=[Path(path).name for path in report["earlier_aside"]],

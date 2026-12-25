@@ -9,6 +9,7 @@ from __future__ import annotations
 import errno
 import json
 import os
+import shlex
 import shutil
 import sqlite3
 import subprocess
@@ -710,3 +711,54 @@ def test_no_room_for_the_check_is_no_verdict_on_the_bundle(
         assert ("TMPDIR" in said) == (where != "deadline")
     assert store_file.read_bytes() == before
     assert _run_cli(["backup", "restore", made, "--yes"], monkeypatch) == 0
+
+
+# ---------------------------------------------------------------------------
+# What a restore prints
+# ---------------------------------------------------------------------------
+
+
+def test_the_command_to_finish_a_restore_works_from_any_folder(
+    store_file: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from bettermemory import restore_lock
+
+    made = Path(create_backup(store_file)["bundle"])
+    monkeypatch.chdir(made.parent)
+    _fail_after_the_swap(made.name, store_file, monkeypatch)
+    marker = restore_lock.read_marker(store_file)
+    assert marker is not None and marker["bundle"] == str(made)
+
+
+def test_the_command_to_check_a_backup_is_quoted(
+    store_file: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    argv = ["backup", "create", "--out", str(tmp_path / "my backups")]
+    assert _run_cli(argv, monkeypatch) == 0
+    [made] = (tmp_path / "my backups").iterdir()
+    assert f"backup verify {shlex.quote(str(made))}" in capsys.readouterr().out
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs symbolic links")
+def test_a_restore_over_a_linked_store_says_where_the_store_is_now(
+    store_file: Path,
+    tmp_path: Path,
+    keys_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    disk = tmp_path / "disk2"
+    disk.mkdir()
+    store_file.rename(disk / store_file.name)
+    store_file.symlink_to(disk / store_file.name)
+    made = create_backup(store_file)["bundle"]
+    _put(store_file, "gamma")
+    assert _run_cli(["backup", "restore", made, "--yes"], monkeypatch) == 0
+    said = capsys.readouterr().out
+    assert f"was a symbolic link to {disk / store_file.name}" in said
+    bound = KeyRing(keys_dir, _store_id(store_file)).read_binding()
+    assert bound == store_file and not store_file.is_symlink()
+    assert f"-> {bound}" in said
