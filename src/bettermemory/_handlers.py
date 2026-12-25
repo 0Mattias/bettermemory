@@ -43,6 +43,7 @@ from .handlers._shared import (
     _hook_attributed_pending_ids,
     _validate_content_size,
     _validate_write_payload,
+    reading,
 )
 from .origin import capture as capture_origin
 from .session import SessionSource
@@ -449,26 +450,30 @@ class ToolHandlers:
     ) -> list[dict[str, Any]]:
         deps = self.for_request(ctx)
         return await deps._run(
-            lambda d: _handlers_pkg.memory_search(
-                d,
-                query,
-                scopes=scopes,
-                exclude_scopes=exclude_scopes,
-                max_results=max_results,
-                expand_top=expand_top,
-                auto_scope=auto_scope,
-                since_prior_session=since_prior_session,
-                mode=mode,
-                client=client,
-                model=model,
-                ctx=ctx,
+            lambda d: reading(
+                _handlers_pkg.memory_search(
+                    d,
+                    query,
+                    scopes=scopes,
+                    exclude_scopes=exclude_scopes,
+                    max_results=max_results,
+                    expand_top=expand_top,
+                    auto_scope=auto_scope,
+                    since_prior_session=since_prior_session,
+                    mode=mode,
+                    client=client,
+                    model=model,
+                    ctx=ctx,
+                )
             )
         )
 
     @_refusals_as_tool_errors
     async def memory_show(self, id: str, ctx: Context | None = None) -> dict[str, Any]:
         deps = self.for_request(ctx)
-        return await deps._run(lambda d: _handlers_pkg.memory_show(d, id, ctx=ctx))
+        return await deps._run(
+            lambda d: reading(_handlers_pkg.memory_show(d, id, ctx=ctx))
+        )
 
     @_refusals_as_tool_errors
     async def memory_write(

@@ -85,6 +85,7 @@ recall's steps that read the log, probe and record its rows) and
 from __future__ import annotations
 
 import logging
+import sqlite3
 import threading
 from collections import OrderedDict, deque
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
@@ -109,6 +110,7 @@ from .events import (
     HARNESS_SESSION_FIELD,
     Recorder,
     TooLate,
+    disk_refused,
     wrote_text,
     hook_body,
     in_time,
@@ -1064,21 +1066,23 @@ def _note_brief_suppressed(
 
     Not on a store open for reading only (no key here, or its versions):
     the row would be refused, and the hook would show nothing at all,
-    `keyless_notice` included."""
+    `keyless_notice` included. A full disk that refuses it stops nothing."""
     if not store.has_key or store.conn.execute("PRAGMA query_only").fetchone()[0]:
         return
     if selection.suppressed and resolution is not None:
-        store.record_membership(
-            "recall_suppressed",
-            {
-                "surface": SESSION_BRIEF,
-                "checkout": resolution.checkout,
-                "caller_rule": resolution.rule,
-                "suppressed": [dict(entry) for entry in selection.suppressed],
-                "candidates": selection.candidates,
-            },
-            session=session,
-        )
+        payload = {
+            "surface": SESSION_BRIEF,
+            "checkout": resolution.checkout,
+            "caller_rule": resolution.rule,
+            "suppressed": [dict(entry) for entry in selection.suppressed],
+            "candidates": selection.candidates,
+        }
+        try:
+            store.record_membership("recall_suppressed", payload, session=session)
+        except sqlite3.OperationalError as exc:
+            if not disk_refused(exc):
+                raise
+            log.warning("recall_suppressed not recorded: %s", exc)
 
 
 def _print_brief(

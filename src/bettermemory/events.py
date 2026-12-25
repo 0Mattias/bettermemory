@@ -463,6 +463,11 @@ def _reading_goes_on(kind: str, fields: Mapping[str, Any], exc: Exception) -> bo
         kind == "use" and fields.get("attribution") == "auto"
     ):
         return False
+    return disk_refused(exc)
+
+
+def disk_refused(exc: Exception) -> bool:
+    """Whether `exc` is SQLite's for a disk that takes no write."""
     code = getattr(exc, "sqlite_errorcode", None)
     return (
         isinstance(exc, sqlite3.OperationalError)
@@ -1112,6 +1117,7 @@ __all__ = [
     "KeptFields",
     "StoreBusy",
     "deadline",
+    "disk_refused",
     "hook_body",
     "is_audit_row",
     "named_event_fields",

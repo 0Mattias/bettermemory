@@ -17,6 +17,7 @@ alone, never `recall`, and `recall` imports it.
 from __future__ import annotations
 
 import logging
+import sqlite3
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from datetime import datetime
@@ -27,6 +28,7 @@ from . import identity
 from . import standing as _standing
 from .admission import NO_RESOLUTION, Admission
 from .config import Config
+from .events import disk_refused
 from .location import Exchange
 from .membership import SEARCH_AUTO_SCOPE, Membership, Resolution
 from .models import Memory
@@ -209,8 +211,10 @@ def _resolve_caller(
     On a store this process may not write (its versions, or a key it does
     not hold) the resolution is made in a transaction that is rolled back,
     as a tool's is (`handlers._shared.caller_anchoring`), so that the hook
-    shows what the store holds."""
-    from .location import resolve_hook
+    shows what the store holds. So it is on a disk too full to keep what it
+    writes; the session then keeps no stand, whose checkout the store may not
+    hold."""
+    from .location import forget_session, resolve_hook
     from .store_schema import writes_rolled_back
 
     where: Path | None = cwd
@@ -220,19 +224,29 @@ def _resolve_caller(
         declared = identity.workspace_declaration()
         if declared is not None:
             where = declared[0]
-    try:
-        with writes_rolled_back(store) as rolled_back:
-            if rolled_back:
-                cfg = replace(
-                    cfg, membership=replace(cfg.membership, write_token=False)
-                )
+
+    def resolve(*, keep: bool) -> Resolution | Exchange:
+        with writes_rolled_back(store, always=not keep) as rolled_back:
+            cut = replace(cfg.membership, write_token=False)
             return resolve_hook(
                 store,
-                cfg,
+                replace(cfg, membership=cut) if rolled_back else cfg,
                 None if where is None else str(where),
                 posted,
                 session=session_id,
             )
+
+    try:
+        try:
+            return resolve(keep=True)
+        except sqlite3.OperationalError as exc:
+            if not disk_refused(exc):
+                raise
+            log.warning("the caller's folder is not recorded: %s", exc)
+        found = resolve(keep=False)
+        if session_id is not None:
+            forget_session(session_id)
+        return found
     except Exception as exc:  # noqa: BLE001 - reported, never raised at the hook
         log.warning("membership resolution failed: %s: %s", exc.__class__.__name__, exc)
         return None

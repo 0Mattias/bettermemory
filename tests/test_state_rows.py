@@ -30,7 +30,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from bettermemory import events, review, store_events
 from bettermemory import hook as hook_module
 from bettermemory.builder import build_server
-from bettermemory.config import Config, TelemetryConfig
+from bettermemory.config import Config, StorageConfig, TelemetryConfig
 from bettermemory.events import Recorder
 from bettermemory.models import utcnow
 from bettermemory.recall import HookResult, RecallState, session_brief
@@ -46,6 +46,7 @@ from ._review_rows import (
     fix_origin_and_identity,
     set_tau,
 )
+from .test_membership_security import stand_in_checkout
 from .test_recall_prompt import BODY, QUERY, PromptWorld, config
 
 SESSION = "transcript-recall"
@@ -718,6 +719,83 @@ def test_a_full_disk_keeps_no_brief_and_no_recall_back(world: PromptWorld) -> No
         assert world.recall(state=state).ids == (memory.id,)
         assert memory.id in _brief(world, world.config, state=RecallState()).ids
     assert _rows(world.store, "prompt_recall") == []
+
+
+class _NoRoom:
+    """A store's connection on a disk with no room: SQLite writes the pages
+    of a transaction out at its ``COMMIT``, which fails."""
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+
+    def execute(self, sql: str, *args: Any) -> sqlite3.Cursor:
+        if sql == "COMMIT":
+            error = sqlite3.OperationalError("database or disk is full")
+            error.sqlite_errorcode = sqlite3.SQLITE_FULL
+            raise error
+        return self._conn.execute(sql, *args)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._conn, name)
+
+
+@pytest.mark.parametrize("folder", ["not seen today", "never seen"])
+async def test_a_full_disk_keeps_no_memory_back_where_the_folder_is_to_be_recorded(
+    tmp_path_factory: pytest.TempPathFactory,
+    store: Store,
+    monkeypatch: pytest.MonkeyPatch,
+    folder: str,
+) -> None:
+    """The caller's folder is recorded before anything is read: a new one's
+    rows, a known one's sighting once a day. A disk that filled up overnight
+    failed every read of the next morning with ``store_full``, and its brief
+    held what no project's session is shown."""
+    config = Config(storage=StorageConfig(directory=str(store.path.parent)))
+    server = build_server(config=config, store=store, state=SessionState())
+
+    async def save(content: str) -> str:
+        done = await call_tool(
+            server, "memory_write", {"content": content, "scopes": ["shop"]}
+        )
+        assert done["status"] == "committed", done
+        return str(done["id"])
+
+    stand_in_checkout(tmp_path_factory.mktemp("known"), monkeypatch)
+    kept = await save("The till closes at six.")
+    if folder == "never seen":
+        stand_in_checkout(tmp_path_factory.mktemp("new"), monkeypatch)
+    else:
+        store.conn.execute(
+            "UPDATE checkout_views SET last_seen = '2026-01-01T00:00:00.000000Z'"
+        )
+    checkouts = len(store.membership_rows("checkouts"))
+    conn = store._conn
+    store._conn = _NoRoom(conn)  # type: ignore[assignment]
+    try:
+        asked = {"query": "till closes", "auto_scope": False}
+        assert kept in str(await call_tool(server, "memory_search", asked))
+        shown = await call_tool(server, "memory_show", {"id": kept})
+        assert shown["body"] == "The till closes at six.\n"
+        opened = session_brief(
+            session_id="morning",
+            source="startup",
+            cwd=Path.cwd(),
+            config=config,
+            store=store,
+            state=RecallState(),
+        )
+        assert opened.ids == ((kept,) if folder == "not seen today" else ())
+        with pytest.raises(ToolError, match=r"store_full \(retryable\)"):
+            await call_tool(
+                server, "memory_write", {"content": "Lunch at noon.", "scopes": ["x"]}
+            )
+    finally:
+        store._conn = conn
+    assert len(store.membership_rows("checkouts")) == checkouts
+    here = await save("The oven is cleaned on Mondays.")
+    [home] = store.membership_rows("homes", where={"record_id": here})
+    assert home["checkout"] in {k["id"] for k in store.membership_rows("checkouts")}
+    assert store.log_verify()["status"] == "ok"
 
 
 # ---------------------------------------------------------------------------

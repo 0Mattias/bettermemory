@@ -1231,7 +1231,10 @@ timeout (5 seconds), and a failure that remains fails the call:
   fail that call, a call of another tool, the same way.
   A disk that is full answers `store_full` in the same two ways, and one
   that fails otherwise (an I/O error, a damaged file) `store_failed`,
-  each saying whether the call's write was kept.
+  each saying whether the call's write was kept. A search, a show and the
+  hooks that only show go on without their row on such a disk, and in a
+  folder whose own row it cannot take (a new one, or a known one's
+  sighting of the day).
 - A hook shows nothing, writes one line on its stderr and leaves a
   WARNING in the daemon's log, so nothing is shown that the log does not
   hold. A hook's body runs under its budget: the timeout `hooks.json`

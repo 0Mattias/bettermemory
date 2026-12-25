@@ -291,7 +291,7 @@ class _RolledBack(Exception):
 
 
 @contextlib.contextmanager
-def writes_rolled_back(store: Store) -> Iterator[bool]:
+def writes_rolled_back(store: Store, *, always: bool = False) -> Iterator[bool]:
     """Run a read on `store` that records as it goes, whether or not its
     connection may write. On a connection that refuses writes (``PRAGMA
     query_only``, a store open for reading only by its versions,
@@ -305,7 +305,9 @@ def writes_rolled_back(store: Store) -> Iterator[bool]:
     write, and the store keeps none of it. Yields whether it does so,
     and the block then writes nothing outside the store either (the
     caller turns the checkout token's write off). On any other connection
-    the block runs as it is and the yield is False.
+    the block runs as it is and the yield is False, unless `always`: a read
+    on a disk too full to keep what it records (`events.disk_refused`),
+    which a rolled-back transaction never puts on the disk.
 
     The block must not await: `store`'s connection serves one call at a
     time, and the lifted ``query_only`` holds for nothing but the block.
@@ -319,7 +321,7 @@ def writes_rolled_back(store: Store) -> Iterator[bool]:
     refused = conn.execute("PRAGMA query_only").fetchone()[
         0
     ] or not require_current_writer(conn, store.path, refuse=False)
-    if not refused and store.has_key:
+    if not refused and store.has_key and not always:
         yield False
         return
     conn.execute("PRAGMA query_only = OFF")
