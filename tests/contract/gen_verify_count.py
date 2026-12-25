@@ -455,14 +455,14 @@ def _cases() -> list[dict[str, Any]]:
         _ccd({"dates": _ts(-1)}, body="src/x.py", lva=T0.replace(tzinfo=None)),
         _ccd({"dates": [T0.replace(tzinfo=None).isoformat()]}, body="src/x.py"),
         _ccd(
-            {"dates": _ts(1), "pairs": [[[_ts(1)[0], A]]], "stream": LIT},
-            claims=["literal:m.py:TIMEOUT=30", "not a claim"],
+            {"dates": _ts(1), "pairs": [[[_ts(1)[0], A]]] * 2, "stream": LIT},
+            claims=["m.py::TIMEOUT=30", "not a claim"],
         ),
         _ccd({"dates": _ts(1)}, claims=["path:a\x01b"], body="src/x.py"),
         _ccd(
             {"th": ["/w", D], "walk": WALKED, "stream": LIT},
             vh=A,
-            claims=["literal:m.py:TIMEOUT=30"],
+            claims=["m.py::TIMEOUT=30"],
         ),
         _ccd({"th": ["/w", D], "walk": WALKED, "hist": True}, vh=A, body="m.py"),
         _ccd(
@@ -509,7 +509,7 @@ def generate() -> dict[str, bytes]:
             ({"dates": _ts(1), "ts": _ts(1)}, {"body": "m.py"}),
             (
                 {"dates": _ts(1), "pairs": [[[_ts(1)[0], A]]], "stream": LIT},
-                {"claims": ["literal:m.py:TIMEOUT=30"]},
+                {"claims": ["m.py::TIMEOUT=30"]},
             ),
             (
                 {"th": ["/w", D], "walk": WALKED, "hist": True},
@@ -522,7 +522,7 @@ def generate() -> dict[str, bytes]:
                     "stream": None,
                     "split": [LIT, [A], ["m.py"], []],
                 },
-                {"claims": ["literal:m.py:TIMEOUT=30"]},
+                {"claims": ["m.py::TIMEOUT=30"]},
             ),
         ]
         for script, record in scenarios:

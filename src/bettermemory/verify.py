@@ -717,7 +717,11 @@ def _claim_legs(
     (`resolve_repo_pathspecs`), and the claimed paths a claim the detector
     cannot address takes out of the governed leg (a container literal),
     which fall back to any-touch on their own path, the floor a claim is
-    never worse than. Claimed paths are toplevel-relative by construction
+    never worse than. A file claimed by its path alone is in both: the
+    `weak` tier names the claim when the file goes, and any commit that
+    touches the file counts as for a cited one, since such a claim names no
+    binding to narrow to (the claim the refusal of a name outside Python
+    advises, `claims._names_unread`). Claimed paths are toplevel-relative by construction
     (the declare-time oracle resolved them against the origin worktree
     root), so they are pathspecs as they stand.
 
@@ -727,7 +731,8 @@ def _claim_legs(
     neither leg: a claims-only memory read not-applicable on the
     reachable basis and the repo-wide count on the author-date one."""
     governed = governed_claim_paths(list(claims)) if claims else []
-    governed_set = {path_key(path) for path in governed}
+    bound = {path_key(claim.rel_path) for claim in claims if claim.kind != "path"}
+    narrowed = {path_key(path) for path in governed} & bound
     specs: list[str] = []
     if anchors:
         resolved = resolve_repo_pathspecs(cwd, list(anchors), toplevel=toplevel)
@@ -738,7 +743,7 @@ def _claim_legs(
     ungoverned = [
         spec
         for spec in dict.fromkeys((*specs, *claimed))
-        if path_key(spec) not in governed_set
+        if path_key(spec) not in narrowed
     ]
     return ungoverned, governed
 

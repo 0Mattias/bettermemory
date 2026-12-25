@@ -2545,10 +2545,8 @@ def test_attributes_the_files_cannot_settle_are_never_memoised(
     core.attributesFile in the repository's configuration names a file no
     stat of the repository covers. Neither is settled by a handful of
     stats, so such a hit resolves through git on every attach, as the
-    uncached code does. The directory claim fires only where a file below
-    it is added or removed, which no algorithm moves, so its attribute is
-    `-diff`, and it moves nothing either: the files are diffed as text
-    (`origin_history.AS_STORED_DIFF`)."""
+    uncached code does. The directory claim counts every commit that touches
+    a file below it, as a cited directory does, which no attribute moves."""
     claim = "src" if shape == "directory claim" else "src/app.py::handler"
     repo, caller, memories, ids = _claimed(
         tmp_path, memory_dir, monkeypatch, claim=claim
@@ -2561,13 +2559,14 @@ def test_attributes_the_files_cannot_settle_are_never_memoised(
         _git(repo, "config", "core.attributesFile", str(attributes))
     for _ in range(2):
         before, calls = _attach(memories, caller, monkeypatch)
-    assert _counts(before, ids) == [0, None]
+    unmoved = [2, 2] if shape == "directory claim" else [0, None]
+    assert _counts(before, ids) == unmoved
     assert calls, "resolved through git again"
     assert len(_response._DRIFT_MEMO) == 0
 
     if shape == "directory claim":
         attributes.write_text("*.py -diff\n", encoding="utf-8")
-        expected = [0, None]
+        expected = unmoved
     else:
         attributes.write_text(_LEVER, encoding="utf-8")
         expected = [2, 2]
