@@ -268,16 +268,35 @@ def queued_text(row: Mapping[str, Any]) -> str | None:
     return prompt
 
 
+#: How the harness writes a slash command the owner sent.
+_COMMAND_OPENINGS = ("<command-message>", "<command-name>")
+
+
+def _others(row: Mapping[str, Any]) -> bool:
+    """Whether a row's marks say that the owner did not submit it."""
+    if row.get("isMeta") or row.get("isCompactSummary") or _subagents(row):
+        return True
+    origin = row.get("turnOrigin")
+    return origin is not None and origin != HUMAN_ORIGIN
+
+
+def is_command(row: Mapping[str, Any]) -> bool:
+    """Whether the row is a slash command the owner sent. Its text is the
+    harness's, so `owner_prompt` answers None and nothing is probed for it,
+    but the owner asked for the reply."""
+    if _others(row):
+        return False
+    text = submitted_text(row)
+    return text is not None and text.lstrip().startswith(_COMMAND_OPENINGS)
+
+
 def owner_prompt(row: Mapping[str, Any], *, cut: bool = True) -> str | None:
     """The owner's typed text of a transcript row as the probe reads it
     (`owner_text`), or None when the row is not the owner's: not a
     submitted user row, flagged ``isMeta`` or ``isCompactSummary``, a
     subagent's (``isSidechain`` or ``agentId``), or carrying a
     ``turnOrigin`` other than ``human``. `cut` as in `owner_text`."""
-    if row.get("isMeta") or row.get("isCompactSummary") or _subagents(row):
-        return None
-    origin = row.get("turnOrigin")
-    if origin is not None and origin != HUMAN_ORIGIN:
+    if _others(row):
         return None
     text = submitted_text(row)
     return None if text is None else owner_text(text, cut=cut)
@@ -290,6 +309,7 @@ __all__ = [
     "HUMAN_ORIGIN",
     "PROMPT_CUT_CHARS",
     "QUEUED_COMMAND",
+    "is_command",
     "is_submitted",
     "owner_prompt",
     "owner_text",
