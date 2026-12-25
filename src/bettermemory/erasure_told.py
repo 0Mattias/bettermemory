@@ -186,11 +186,15 @@ class Told:
     def _roots(self) -> re.Pattern[str]:
         """How a word of the forgotten memories can begin in a plain text:
         no stem differs from its word in the first two letters, and only a
-        three-letter one in the third ("fly", of "flies")."""
+        three-letter one in the third ("fly", of "flies"). A word can also
+        begin inside a run of digits and letters ("kb", of "2.4KB")."""
         roots = {w[:3] if len(w) > 3 else w[:2] for w in self._about}
         if not roots:
             return re.compile(r"(?!x)x")
-        return re.compile(f"(?<![a-z0-9])(?:{'|'.join(sorted(map(re.escape, roots)))})")
+        return re.compile(
+            "(?:(?<![a-z0-9])|(?<=[0-9])(?=[a-z]))"
+            f"(?:{'|'.join(sorted(map(re.escape, roots)))})"
+        )
 
     def rows(self, after: int = 0) -> Iterator[tuple[LogRow, str]]:
         """Each row past `after` that repeats one of them, with the payload
