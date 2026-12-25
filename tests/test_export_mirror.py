@@ -25,6 +25,7 @@ import pytest
 
 from bettermemory import _frontmatter as frontmatter
 from bettermemory._fsutil import atomic_write_bytes
+from bettermemory.migrate_v8 import migrate
 from bettermemory.mirror import (
     MIRROR_MARKER,
     MirrorRefused,
@@ -36,6 +37,7 @@ from bettermemory.mirror import (
 from bettermemory.mirror_format import (
     EPISODE_METADATA_KEYS,
     EPISODES_DIR,
+    HUNCH_MARK,
     MEMORY_METADATA_KEYS,
     TOMBSTONE_DIR,
     TOMBSTONE_METADATA_KEYS,
@@ -45,6 +47,7 @@ from bettermemory.mirror_format import (
     tombstone_filename,
 )
 from bettermemory.models import (
+    Category,
     Confidence,
     Episode,
     LinkType,
@@ -512,3 +515,31 @@ def test_two_memories_with_one_old_file_name_are_both_mirrored(
     assert write_mirror(store, target).active == 2
     assert _md_files(target) == {"2024-11-02-use-pnpm.md", memory_filename(blog)}
     assert write_mirror(store, target).unchanged == 2
+
+
+def test_a_hunch_says_so_in_words_version_8_reads(store: Store, tmp_path: Path) -> None:
+    """Version 8 takes a category it does not know for none, a fact, and
+    writes the file again without it. The way back into a store of version 9
+    takes the words off again."""
+    guess = _memory("Maybe the login bug is the cache?", category=Category.HUNCH)
+    dropped = _memory("Maybe the port is 1?", category=Category.HUNCH)
+    fact = _memory("The port is 2.")
+    for record in (guess, dropped, fact):
+        store.put_memory(record)
+    store.tombstone(dropped.id, "it was not")
+    target = tmp_path / "mirror"
+    write_mirror(store, target)
+
+    path = target / memory_filename(guess)
+    assert parse_memory_file(path).body == f"{HUNCH_MARK}{guess.body}"
+    assert parse_memory_file(target / memory_filename(fact)).body == fact.body
+    (dead,) = iter_tombstone_paths(target)
+    assert parse_tombstone_file(dead).body == f"{HUNCH_MARK}{dropped.body}"
+
+    other = tmp_path / "other" / STORE_FILENAME
+    migrate(target, other, keys_dir=tmp_path / "keys2")
+    with Store.open(other, keys_dir=tmp_path / "keys2") as again:
+        back = again.get_memory(guess.id)
+        assert (back.category, back.body) == (Category.HUNCH, guess.body)
+        assert again.get_tombstone(dropped.id).body == dropped.body
+    assert migrate(target, store.path, keys_dir=store.keys_dir).changed == []

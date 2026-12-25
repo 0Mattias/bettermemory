@@ -47,6 +47,7 @@ from .mirror_format import (
     episode_metadata,
     memory_filename,
     memory_metadata,
+    mirror_body,
     tombstone_filename,
 )
 from .models import Episode, Memory, MemoryLink, TombstonedMemory
@@ -101,7 +102,7 @@ def render_memory(memory: Memory, *, cut: bool = False) -> bytes:
     if cut:
         links = [_cut_note(link) for link in memory.links]
         memory = memory.model_copy(update={"links": links})
-    return _dump(memory.body, memory_metadata(memory))
+    return _dump(mirror_body(memory.category, memory.body), memory_metadata(memory))
 
 
 def render_tombstone(
@@ -132,7 +133,7 @@ def render_tombstone(
     metadata["removed_reason"] = _cut(reason) if cut else reason
     if dead.removed_session is not None:
         metadata["removed_session"] = dead.removed_session
-    return _dump(dead.body, metadata)
+    return _dump(mirror_body(dead.category, dead.body), metadata)
 
 
 def render_episode(episode: Episode) -> bytes:

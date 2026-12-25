@@ -108,6 +108,7 @@ from .mirror_format import (
     active_filename_for_tombstone,
     is_legacy_tombstone_name,
     memory_filename,
+    store_body,
 )
 from .models import (
     Episode,
@@ -347,6 +348,10 @@ def _mirror_targets(path: Path, record: _Record) -> _Record:
         if not isinstance(native, str):
             raise ValueError("native_origin must hold an encoded JSON object")
         added["origin"] = Origin.model_validate(json.loads(native))
+    if not isinstance(record, Episode):
+        body = store_body(record.category, record.body)
+        if body != record.body:
+            added["body"] = body
     if not added:
         return record
     restored = type(record).model_validate({**record.model_dump(), **added})
