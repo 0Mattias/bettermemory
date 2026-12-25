@@ -537,6 +537,81 @@ async def test_plain_statements_count_as_more_too(
     assert standing.guarded_ids(h.store, [stored]) == [stored]
 
 
+TWO_IN_ONE = [
+    ("Sign commits and never push to main.", "Push to main when the tests pass."),
+    ("Use port 8080 for billing; always sign commits.", "Never sign commits."),
+    (
+        "Ledger releases go out on Tuesday, with a review by Dana.",
+        "Ledger releases go out on Thursday.",
+    ),
+    (
+        "Ledger releases go out on Tuesday and need a review by Dana.",
+        "Ledger releases moved from Tuesday to Thursday.",
+    ),
+]
+
+
+@pytest.mark.parametrize(("rule", "body"), TWO_IN_ONE)
+@pytest.mark.parametrize("door", ["words", "relation", "key"])
+async def test_a_sentence_that_says_two_things_is_not_replaced_for_one(
+    h: Harness, rule: str, body: str, door: str
+) -> None:
+    review: dict[str, Any] = {"standing": 0.9, "said": "change that one thing"}
+    scopes = ["key:one"] if door == "key" else ["tools"]
+    stored = (await h.write(rule, scopes=scopes, review={"standing": 0.9}))["id"]
+    if door == "relation":
+        review["relation"] = {stored: "update"}
+    res = await h.write(body, scopes=scopes, review=review)
+    assert res["status"] == "refused_standing", res
+    assert [line["id"] for line in res["standing"]] == [stored]
+    assert res["standing"][0]["more"] is True
+    assert write_settle.MORE_HINT in res["hint"]
+    assert h.store.load_one(stored).body.strip() == rule
+    assert standing.guarded_ids(h.store, [stored]) == [stored]
+
+
+@pytest.mark.parametrize(("rule", "body"), TWO_IN_ONE)
+@pytest.mark.parametrize("named", [False, True])
+async def test_an_update_leaves_a_rule_that_says_more_in_force(
+    h: Harness, rule: str, body: str, named: bool
+) -> None:
+    stored = h.seed_rule(rule)
+    edit = {"id": h.seed("Lunch is at noon."), "content": body, "standing": 0.9}
+    if named:
+        edit["review"] = {"relation": {stored: "update"}}
+    done = await call_tool(
+        h.server, "memory_update", {**edit, "said": "change that one thing"}
+    )
+    assert done["status"] == "committed"
+    assert [line["id"] for line in done["standing"]] == [stored]
+    assert standing.guarded_ids(h.store, [stored]) == [stored]
+
+
+@pytest.mark.parametrize(
+    ("rule", "body"),
+    [
+        (f"{SIGN[:-1]}, because the auditors ask for it.", "Never sign commits."),
+        (
+            "Never push to main, not even for urgent hotfixes.",
+            "Push to main when green.",
+        ),
+        ("When the tests fail, never push to main.", "Push to main."),
+        (
+            "Always sign commits in the ledger and billing repositories.",
+            "Never sign commits in the ledger and billing repositories.",
+        ),
+        ("Use tabs, not spaces, in Python files.", "Use spaces in Python files."),
+    ],
+)
+async def test_a_rule_that_says_one_thing_gives_its_place(
+    h: Harness, rule: str, body: str
+) -> None:
+    stored = h.seed_rule(rule)
+    done = await h.write(body, force=True, review={"standing": 0.9, "said": SAID})
+    assert done["status"] == "committed", done
+    assert _links(h, done["id"]) == [(LinkType.SUPERSEDES, stored)]
+
+
 async def test_a_rule_with_its_reason_is_one_statement(h: Harness) -> None:
     rule = h.seed_rule(f"{SIGN} Because the auditors ask for it.")
     done = await h.write(NEVER_SIGN, review={"standing": 0.9, "said": SAID})

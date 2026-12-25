@@ -127,7 +127,6 @@ def check_rules(
             (excluded if keeps else named).append(target)
     report = _settle.cue_report(deps, body, excluded, view)
     quotes = _settle.rules_against(deps, body, [*excluded, *named], view, disabled)
-    whole = list(named)
     if report is not None:
         named += [m.memory_id for m in report.supersedes]
     named = [i for i in dict.fromkeys(named) if i not in excluded]
@@ -135,11 +134,12 @@ def check_rules(
     if not rules:
         return RuleCheck(releases=releases)
     words = _guard.read_words(deps, caller, said)
-    lines = _settle.rule_lines(deps.store, rules, quotes, view)
+    lines = _settle.rule_lines(deps.store, rules, quotes, view, body=body)
     if words is not None:
-        # A rule that says other things too keeps its place, unless the call
-        # names it: the words change one sentence, which stands in it still.
-        left = [line for line in lines if line.get("more") and line["id"] not in whole]
+        # A rule that says other things too keeps its place: the words change
+        # one of them, which stands in it still. Only a ``supersedes`` link
+        # the call gives replaces it whole.
+        left = [line for line in lines if line.get("more")]
         kept = {line["id"] for line in left}
         return RuleCheck(
             replaces=[i for i in rules if i not in kept],
