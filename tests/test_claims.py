@@ -18,6 +18,7 @@ import errno
 import os
 import shutil
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
@@ -1006,3 +1007,28 @@ def test_one_call_reads_a_bounded_amount_of_source(
     monkeypatch.setattr("bettermemory.claims._GONE_FALSE_BYTES", 10)
     asked = [(name, ["a.py::N=1"], tmp_path) for name in ("one", "two")]
     assert list(claims_gone_false(asked)) == ["one"]
+
+
+def test_a_file_is_parsed_again_only_when_it_changed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every search asks for the claims of its hits, and a parse holds the
+    whole daemon."""
+    module = tmp_path / "a.py"
+    module.write_text("N = 2\n")
+    long_ago = time.time_ns() - 3_600_000_000_000
+    os.utime(module, ns=(long_ago, long_ago))
+    monkeypatch.setattr("bettermemory.claims._SETTLED_NS", 0)
+    read: list[str] = []
+
+    def reading(claim: Claim, root: Path) -> str | None:
+        read.append(claim.render())
+        return check_claim(claim, root)
+
+    monkeypatch.setattr("bettermemory.claims.check_claim", reading)
+    asked = [("m", ["a.py::N=2"], tmp_path)]
+    for _ in range(3):
+        assert claims_gone_false(asked) == {}
+    assert read == ["a.py::N=2"]
+    module.write_text("N = 3\n")
+    assert list(claims_gone_false(asked)) == ["m"]

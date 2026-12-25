@@ -98,12 +98,16 @@ import itertools
 import math
 import os
 import re
+import threading
+import time
 import unicodedata
+from collections import OrderedDict
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from . import _caches
 from ._location_probe import path_missing
 
 __all__ = [
@@ -802,6 +806,45 @@ def _check_bindings(claim: Claim, parsed: ast.Module) -> str | None:
     )
 
 
+#: What `check_claim` said of a claim on a name, by the claim, its file and the
+#: file's stat, the newest last. Every search asks again for its hits, and
+#: parsing holds the interpreter: 1 MiB of source stopped every session of the
+#: daemon for a second or more, each time.
+_CHECKED: OrderedDict[tuple[object, ...], str | None] = OrderedDict()
+_CHECKED_CLAIMS = 2_000
+_CHECKED_LOCK = threading.Lock()
+#: A file changed this shortly ago may change again without a new stat.
+_SETTLED_NS = 2_000_000_000
+
+
+@_caches.register
+def _forget_checked() -> None:
+    with _CHECKED_LOCK:
+        _CHECKED.clear()
+
+
+def _checked(claim: Claim, root: Path, target: Path, st: os.stat_result) -> str | None:
+    """`check_claim` of a claim on a name in the file `target`, whose stat was
+    `st` before; kept while the file keeps that stat."""
+    key = (
+        str(target),
+        claim.render(),
+        *(st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns),
+    )
+    with _CHECKED_LOCK:
+        if key in _CHECKED:
+            _CHECKED.move_to_end(key)
+            return _CHECKED[key]
+    settled = time.time_ns() - max(st.st_mtime_ns, st.st_ctime_ns) > _SETTLED_NS
+    reason = check_claim(claim, root)
+    if settled and not (reason and INDETERMINATE_REASON_MARKER in reason):
+        with _CHECKED_LOCK:
+            _CHECKED[key] = reason
+            while len(_CHECKED) > _CHECKED_CLAIMS:
+                _CHECKED.popitem(last=False)
+    return reason
+
+
 def claims_gone_false(
     records: Iterable[tuple[str, list[str], str | Path]],
 ) -> dict[str, list[str]]:
@@ -827,13 +870,13 @@ def claims_gone_false(
             try:
                 if target is None or not _is_regular_file(target):
                     continue
-                size = target.stat().st_size
+                st = target.stat()
             except (OSError, ValueError):
                 continue
-            if size > left:
+            if st.st_size > left:
                 continue
-            left -= size
-            reason = check_claim(claim, root)
+            left -= st.st_size
+            reason = _checked(claim, root, target, st)
             if reason is None or any(
                 mark in reason
                 for mark in (
