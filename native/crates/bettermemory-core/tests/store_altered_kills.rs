@@ -406,6 +406,7 @@ fn a_version_that_was_changed_is_not_signed_again() {
         parents: vec![],
         split_from: vec![],
         restates: false,
+        changes: 0,
     };
     let forged = Some(forged.expect("a commitment"));
     let row = Row::signed(&d[1].key, &m(1), version, forged).expect("signed");

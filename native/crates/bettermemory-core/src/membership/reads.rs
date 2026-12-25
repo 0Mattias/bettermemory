@@ -100,6 +100,14 @@ impl<S: MembershipStore> Membership<S> {
 
     /// `_file_binding(file_id)` (727-730).
     pub fn file_binding_read(&mut self, file_id: &[u32]) -> Result2<Option<PyStr>, S::Error> {
+        match self.file_bound_to(file_id)? {
+            None => Ok(None),
+            Some(pid) => self.canonical(Some(&pid)),
+        }
+    }
+
+    /// The same, and not what that project was merged into since.
+    pub fn file_bound_to(&self, file_id: &[u32]) -> Result2<Option<PyStr>, S::Error> {
         let rows = self.read(
             "project_files",
             &Query {
@@ -107,13 +115,9 @@ impl<S: MembershipStore> Membership<S> {
                 ..Query::default()
             },
         )?;
-        match rows.first() {
-            None => Ok(None),
-            Some(r) => {
-                let pid = str_of(column(r, "project")?)?;
-                self.canonical(Some(&pid))
-            }
-        }
+        rows.first()
+            .map(|r| str_of(column(r, "project")?))
+            .transpose()
     }
 
     /// `_checkouts(where=..., column_in=...)` (843-860): the rows with

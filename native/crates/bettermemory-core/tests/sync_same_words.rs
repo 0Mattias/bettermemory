@@ -232,12 +232,13 @@ fn tell(seed: u64) {
             }
             8 => {
                 let again = rng.id();
-                held.history = held.history.restated(&again).expect("restated");
                 if rng.below(2) == 0 {
                     held.removed = !held.removed;
                 } else {
                     held.outside = !held.outside;
                 }
+                let is_removed = held.removed;
+                held.history = held.history.restated(&again, is_removed).expect("restated");
                 said.insert(again, held.words);
             }
             9 if id != root => devices[at].forget(&[id].into()),

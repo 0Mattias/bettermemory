@@ -101,6 +101,7 @@ fn long(d: &mut Paired, key: &DeviceKey, n: u64, count: usize) -> String {
             parents: std::mem::replace(&mut parents, vec![id]),
             split_from: Vec::new(),
             restates: false,
+            changes: 0,
         };
         rows.push(
             Row::signed(key, &m(n), version, Some(commitment))

@@ -735,7 +735,10 @@ fn index_record(conn: &Connection, removed: bool, id: &str) -> Res<()> {
 /// that far in the log. A store with no digest has nothing to drop.
 pub fn drop_records(conn: &Connection, ids: &[String]) -> Res<()> {
     if state(conn)?.is_none() {
-        return Ok(());
+        // What a build that was stopped left behind has no state to say what
+        // it holds, and no use: the next one starts from nothing.
+        let left = "DROP TABLE IF EXISTS digest_records; DROP TABLE IF EXISTS digest_tokens";
+        return Ok(conn.execute_batch(left)?);
     }
     for id in ids {
         index_record(conn, false, id)?;

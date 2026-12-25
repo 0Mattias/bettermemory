@@ -191,6 +191,8 @@ default behaviour moves.
   other is kept beside it as a memory of its own, and `memory_conflicts`
   lists the pair. An edit that lost on another device is kept beside its
   memory here too, whether or not the copy made there ever arrives. A
+  removal or a restore stands on every device until somebody undoes it,
+  also where the memory's text was kept as a copy meanwhile. A
   forgotten memory is refused in every form it can
   arrive in. A failure part of the way, a full disk too, changes nothing.
   This is the native build's alone. (`store::given`, `store::received`)
@@ -308,6 +310,22 @@ default behaviour moves.
 
 #### Fixed
 
+- **No word of a forgotten memory stays in an unused part of the file.**
+  When SQLite moves rows between pages it leaves their old bytes behind,
+  also with `secure_delete`, so in about one of 100 forgets under heavy
+  sync a word could still be found in `memory.sqlite`. The native build now
+  rewrites the file after each forget, once for an exchange with another
+  device. With 1,000 memories a forget takes 0.05 s, with 10,000 0.3 s and
+  with 50,000 1.6 s. Where another process keeps the store busy or the
+  process is stopped first, the next forget, exchange or open does it. The
+  Python build still rewrites it at the first forget only, and the native
+  one clears what that left when it opens the store. (natively
+  `store::forget`, `store::received`, `store::open`)
+- **The search index keeps no word of a forgotten memory.** In a small
+  store the words of a forgotten memory stayed in the index, marked as
+  deleted. No search found them, but they were in the file. The next forget
+  takes out what earlier ones left. (`store_forget`; natively
+  `store::forget`)
 - **A forgotten memory's log rows are no events to any reader.** Forgetting
   a memory blanks the log rows about it and leaves them in the log.
   `Store.iter_events` still returned them as events, alone among the event
