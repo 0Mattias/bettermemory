@@ -505,6 +505,12 @@ def _recorded_refusal(
         and not another_value
     ):
         _corroborate_duplicate(deps, state, decision)
+    if decision.response.get("status") == "duplicate" and captured is None:
+        _outside.say_waiting(
+            deps.store,
+            decision.response,
+            [match["id"] for match in decision.response["matches"]],
+        )
     if captured is not None:
         decision.event_kwargs.setdefault("capture_batch", captured.batch.batch)
         _capture_refusal_hint(decision.response)
@@ -1078,6 +1084,7 @@ def _review_refusal(
         # and skipped for a capture the same way.
         if payload.get("capture") is None:
             _corroborate_duplicate(deps, state, reject)
+            _outside.say_waiting(deps.store, reject.response, decision.restated)
         deps.recorder.record("write", **reject.event_kwargs)
         return reject.response
     return None
@@ -1901,6 +1908,7 @@ def _commit_write(
     foreign = _settle.foreign_ids([h.id for h in commit.related], caller)
     commit = replace(commit, related=[h for h in commit.related if h.id not in foreign])
     warnings: list[str] = []
+    labeled = False
     try:
         with deps.store.batch():
             memory, supersession = _persist(
@@ -1954,7 +1962,7 @@ def _commit_write(
             # The outside-input label (`outside_input`): this session called
             # an outside tool, so the record waits for the owner before it is
             # delivered unasked.
-            _outside.label_committed(
+            labeled = _outside.label_committed(
                 deps,
                 memory.id,
                 memory.body,
@@ -2003,6 +2011,12 @@ def _commit_write(
         response["hint"] = " ".join(
             filter(None, [response.get("hint"), _KEPT_APART_HINT.format(id=memory.id)])
         )
+    if (
+        (labeled or holder is not None)
+        and captured is None
+        and category_enum != Category.HUNCH
+    ):
+        _outside.say_waiting(deps.store, response, [memory.id])
     return response
 
 

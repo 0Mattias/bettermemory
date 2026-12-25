@@ -260,7 +260,8 @@ memory verify --claim`.
   model (`outside_input.py`). Until `bettermemory outside confirm ID`,
   the session brief leaves it out, prompt recall holds it back
   (`outside_input`) and the rule check restates only the rule lines the
-  user typed. Search, show and list read it as any record.
+  user typed. Search, show and list read it as any record. The reply that
+  leaves a memory waiting says so (`say_waiting`).
 - Write gates instead of trust: durability check (rejects transient
   state), credential check (rejects secret-shaped tokens),
   control-token check (rejects chat-template control tokens), duplicate

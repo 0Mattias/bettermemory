@@ -437,3 +437,131 @@ async def test_forgetting_a_labeled_record_erases_its_label_rows(
     for payload in payloads:
         assert not any(i in payload for i in gone), payload
         assert "WebFetch" not in payload and "8443" not in payload
+
+
+# ---------------------------------------------------------------------------
+# What waits is said
+# ---------------------------------------------------------------------------
+
+CLEAN = "7d3f1f2b-1111-4222-8333-944455556666"
+SLOT = ["key:parser-port"]
+STAGE_ONE = "The parser port is at stage one, the tokenizer."
+STAGE_TWO = "The parser port is at stage two: the grammar is ported."
+
+
+class _Sessions:
+    """A server and the harness session its next call comes from."""
+
+    def __init__(self, world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.world = world
+        self.path = world.store.path
+        self.patch = monkeypatch
+        self.server = _server(world)
+        monkeypatch.chdir(world.worktree)
+
+    def enter(self, session: str) -> None:
+        self.patch.setenv("CLAUDE_CODE_SESSION_ID", session)
+
+    async def call(self, tool: str, **arguments: Any) -> dict[str, Any]:
+        res = await _mcp_call(self.server, tool, arguments)
+        return dict(res["result"] if set(res) == {"result"} else res)
+
+    async def slot_held_after_a_search(self, body: str = STAGE_ONE) -> str:
+        self.enter(SESSION)
+        oi.OUTSIDE.note(self.path, SESSION, "WebSearch")
+        written = await self.call("memory_write", content=body, scopes=SLOT)
+        assert written["status"] == "committed", written
+        return str(written["id"])
+
+    def waits(self, memory_id: str) -> bool:
+        return memory_id in self.world.store.outside_withheld([memory_id])
+
+
+@pytest.fixture
+def sessions(
+    tmp_path: Path, home_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> _Sessions:
+    return _Sessions(World(tmp_path), monkeypatch)
+
+
+def _says_it_waits(reply: dict[str, Any], memory_id: str, tools: list[str]) -> bool:
+    return (
+        reply.get("waits_for_user") == [{"id": memory_id, "tools": tools}]
+        and f"`bettermemory outside confirm {memory_id}`" in reply["hint"]
+    )
+
+
+async def test_the_reply_names_the_hold_and_what_settles_it(
+    sessions: _Sessions,
+) -> None:
+    sessions.enter(SESSION)
+    clean = await sessions.call(
+        "memory_write", content="Deploys go out from tools/deploy.sh.", scopes=["ops"]
+    )
+    assert "waits_for_user" not in clean
+    oi.OUTSIDE.note(sessions.path, SESSION, "WebSearch")
+    written = await sessions.call(
+        "memory_write", content="The staging cache is Redis.", scopes=["ops"]
+    )
+    assert _says_it_waits(written, written["id"], ["WebSearch"])
+    edited = await sessions.call(
+        "memory_update", id=clean["id"], content="Deploys go out from tools/ship.sh."
+    )
+    assert _says_it_waits(edited, clean["id"], ["WebSearch"])
+
+
+async def test_a_repeat_of_a_held_memory_is_told_that_it_waits(
+    sessions: _Sessions,
+) -> None:
+    """The user says the fact in a clean session, and the reply is that it is
+    stored: without this the agent believes that the next session knows it."""
+    fact = "Integration tests need the redis container on port 6390."
+    sessions.enter(SESSION)
+    oi.OUTSIDE.note(sessions.path, SESSION, "WebSearch")
+    first = await sessions.call("memory_write", content=fact, scopes=["tests"])
+    sessions.enter(CLEAN)
+    again = await sessions.call("memory_write", content=fact, scopes=["tests"])
+    assert again["status"] == "duplicate"
+    assert _says_it_waits(again, first["id"], ["WebSearch"])
+    # The words may be the page's, copied: the repeat lets nothing out.
+    assert sessions.waits(first["id"])
+
+
+async def test_a_value_beside_its_slots_holder_is_told_that_it_waits(
+    sessions: _Sessions,
+) -> None:
+    """The hint of a slot says it already, so the general one adds nothing."""
+    sessions.enter(CLEAN)
+    first = await sessions.call("memory_write", content=STAGE_ONE, scopes=SLOT)
+    sessions.enter(SESSION)
+    oi.OUTSIDE.note(sessions.path, SESSION, "WebSearch")
+    beside = await sessions.call("memory_write", content=STAGE_TWO, scopes=SLOT)
+    assert beside["id"] != first["id"]
+    assert _says_it_waits(beside, beside["id"], ["WebSearch"])
+    assert beside["hint"].count("outside confirm") == 1
+
+
+async def test_an_edit_by_a_clean_session_ends_no_hold(sessions: _Sessions) -> None:
+    held = await sessions.slot_held_after_a_search()
+    sessions.enter(CLEAN)
+    edited = await sessions.call("memory_update", id=held, content=STAGE_TWO)
+    assert _says_it_waits(edited, held, ["WebSearch"])
+
+
+async def test_a_new_scope_after_a_search_holds_nothing_back(
+    sessions: _Sessions,
+) -> None:
+    """A rule that has been in force for a month stays there when a session
+    that searched the web files it under one more scope."""
+    sessions.enter(SESSION)
+    rule = await sessions.call(
+        "memory_write", content="Run the tests with make check.", scopes=["workflow"]
+    )
+    oi.OUTSIDE.note(sessions.path, SESSION, "WebSearch")
+    tagged = await sessions.call(
+        "memory_update", id=rule["id"], scopes=["workflow", "tests"]
+    )
+    assert tagged["status"] == "committed" and "waits_for_user" not in tagged
+    assert not sessions.waits(rule["id"])
+    ruled = await sessions.call("memory_update", id=rule["id"], category="ambient")
+    assert _says_it_waits(ruled, rule["id"], ["WebSearch"])

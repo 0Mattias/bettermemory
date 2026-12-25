@@ -423,7 +423,7 @@ def _decide_update(
     )
     merged = existing.model_copy(update=update_fields)
     was_out = _uncovered.is_out(deps, id)
-    label = _outside_label(deps)
+    label = _outside_label(deps, existing, standing_answer)
     # The edit and every row about it are one transaction: its event, its
     # outside-input label, the user's words it rests on, the pairs it
     # settles, and the release of a held memory the check read (ENG-200).
@@ -467,9 +467,12 @@ def _decide_update(
     dropped = _dropped_supersedes(existing, updated)
     _standing.bring_back(deps.store, dropped)
     response = _uncovered.settled(deps, still_replaced(deps, response), was_out)
-    return _standing_review.with_held(
+    response = _standing_review.with_held(
         response, _standing_review.held_reply(deps, dropped)
     )
+    if updated.category != Category.HUNCH:
+        _outside.say_waiting(deps.store, response, [id])
+    return response
 
 
 def _check_released(
@@ -522,18 +525,28 @@ def _changed_elsewhere(deps: ToolHandlers, existing: Memory) -> bool:
     )
 
 
-def _outside_label(deps: ToolHandlers) -> Callable[[Memory], None]:
+def _outside_label(
+    deps: ToolHandlers, existing: Memory, standing_answer: StandingAnswer | None
+) -> Callable[[Memory], None]:
     """What writes the outside-input label (`outside_input`) of a committed
-    update, for a session that called an outside tool: any change counts, a
-    body edit, a category that makes the record ambient or a re-scope alike.
-    The caller is resolved here, only for such a session, so the label itself
-    can be written inside the update's transaction."""
+    update, for a session that called an outside tool: an edit of the body, or
+    a category or standing answer that changed, which could make a rule of it.
+    A change of scopes, confidence or links brings in no text, and labeling it
+    would take a rule that has long been the user's out of every later
+    session. The caller is resolved here, only for such a session, so the
+    label itself can be written inside the update's transaction."""
     session = identity.current_harness_session()
     if not _outside.OUTSIDE.tools(deps.store.path, session):
         return lambda _updated: None
     _, caller = caller_anchoring(deps.store, deps.config)
 
     def label(updated: Memory) -> None:
+        if (
+            updated.body == existing.body
+            and updated.category == existing.category
+            and standing_answer is None
+        ):
+            return
         _outside.label_committed(
             deps,
             updated.id,
