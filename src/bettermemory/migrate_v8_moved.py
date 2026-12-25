@@ -9,7 +9,7 @@ hook that opens it says so. With neither, once the folder is gone, a removed
 worktree's among them, nothing in the store says where it went. Its memories
 are kept, as a project of their own with no folder, and no search from the
 repository's new place finds them until its user has the two merged. That is
-the agent's ``join_project``, which takes the old project into the new place's
+``bettermemory project merge``, which takes the old project into the new place's
 own. ``bettermemory project join`` goes the other way round: it takes one
 checkout into the old project, away from its linked worktrees and from
 whatever it was joined with before.
@@ -330,9 +330,9 @@ def way_back(items: Sequence[Unfollowed]) -> str:
         )
     return (
         "if the repository, or the one this was a worktree of, is still "
-        f"somewhere, ask the agent in a session there to merge {which} into its "
-        "own (`memory_admin`, action `join_project`); if it is gone for good, "
-        "there is nothing to do"
+        f"somewhere, merge {which} into its own, with `bettermemory project "
+        "merge` and that project's id, run there; if it is gone for good, there "
+        "is nothing to do"
     )
 
 
