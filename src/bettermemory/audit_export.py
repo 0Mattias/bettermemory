@@ -66,7 +66,8 @@ redacted here like a body. A payload that is not a JSON object is
 redacted whole. With
 ``include_bodies`` every payload is exported as the log holds it, every
 version of every body included, which makes the output as sensitive as
-the store file.
+the store file. Without it the login of a repository's address
+(``https://user:token@host/...``), which an earlier build kept, is cut.
 
 Streaming. The rows are read through one cursor inside one read
 transaction, so the export is a consistent snapshot even while the
@@ -106,6 +107,7 @@ from .log import (
     history_replaced_row,
     row_stands,
 )
+from .origin_remote import without_login
 from .store import MEMBERSHIP_EVENT_KINDS, MUTATION_KINDS, Store
 from .time_utils import isoformat_utc, parse_event_ts
 
@@ -175,6 +177,16 @@ def redact_payload(value: Any) -> Any:
     if isinstance(value, list):
         return [redact_payload(item) for item in value]
     return value
+
+
+def _without_logins(value: Any) -> Any:
+    """``value`` less the login of an address in it: a repository's, in a
+    row from before the capture cut it (`origin_remote.without_login`)."""
+    if isinstance(value, dict):
+        return {key: _without_logins(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_without_logins(item) for item in value]
+    return without_login(value) if isinstance(value, str) else value
 
 
 def nests_deeper_than(value: Any, limit: int) -> bool:
@@ -446,7 +458,7 @@ def _audit_lines(
             exported: Any = payload if parsed else text
         elif isinstance(payload, dict):
             try:
-                exported = redact_payload(payload)
+                exported = _without_logins(redact_payload(payload))
             except RecursionError:
                 exported = redact_text(text)
         else:

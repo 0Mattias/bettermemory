@@ -42,6 +42,7 @@ from .models import (
     TombstonedMemory,
     record_payload,
 )
+from .origin_remote import without_login
 from .store_schema import is_v8_memory_name
 from .time_utils import parse_event_ts
 
@@ -381,7 +382,11 @@ def _version(
             return sorted(got, key=str)
         if name == "origin":
             where = got if isinstance(got, dict) else {}
-            return {k: where[k] for k in _ORIGIN if where.get(k)} or None
+            said = {k: where[k] for k in _ORIGIN if where.get(k)}
+            if isinstance(said.get("repo"), str):
+                # An earlier build kept the login the reader now leaves out.
+                said["repo"] = without_login(said["repo"])
+            return said or None
         if name == "removed_reason" and state != REMOVED:
             return None
         # An empty list and a field an older build did not write say the same.

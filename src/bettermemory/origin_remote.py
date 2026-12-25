@@ -78,6 +78,24 @@ _HOST_ALIASES = {
 _VENDOR_ROUTE_PREFIXES: dict[str, str] = {"scm": "bitbucket", "a": "gerrit"}
 
 
+# What stands before the host: a user and a password, or a token in either
+# place. It never holds a slash, and the last at sign ends it.
+_WEB_LOGIN_RE = re.compile(r"(\bhttps?://)[^/?#\s\"\\]*@", re.IGNORECASE)
+_PASSWORD_RE = re.compile(
+    r"(\b[a-z][a-z0-9+.-]*://[^/?#\s\"\\:@]*):[^/?#\s\"\\]*@", re.IGNORECASE
+)
+
+
+def without_login(text: str) -> str:
+    """`text` with each address in it less its login: the user name too in
+    an http(s) address, where a token often stands in its place, and the
+    password alone elsewhere (``ssh://git@host/...`` keeps its ``git``).
+    None of it says which project a remote is (`_parse_remote`)."""
+    if "://" not in text or "@" not in text:
+        return text
+    return _PASSWORD_RE.sub(r"\1@", _WEB_LOGIN_RE.sub(r"\1", text))
+
+
 def _parse_remote(url: str) -> tuple[str, str, str] | None:
     """Parse a remote URL into (host, owner, name). Returns None when the
     URL can't be parsed — caller falls back to raw string comparison.

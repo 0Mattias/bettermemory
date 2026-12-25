@@ -552,6 +552,8 @@ Redaction: every string under the field names `body`, `takeaway`, `claims`, `cla
 
 `verified` is a per-row check: it does not see a deleted tail, a row missing from the middle (the `prev_mac` link does) or a table edited without a log row. An editor without the key can make later rows read `null` (by editing `meta.key_fingerprint` or inserting a `rekey` row), so treat `null` like `false` where the key should be held.
 
+A repository's address is kept and shown without its login since 9.0.0: `https://user:token@host/...` as `https://host/...`. The export cuts it from a row an earlier build wrote; `--include-bodies` prints such a row as the log holds it.
+
 ### `bettermemory log anchor [--out FILE] [--json]`
 
 Takes an anchor of the log's last row, `{"format": "bettermemory.anchor/1", "store_id", "seq", "mac", "chain_sha256", "created_at"}` (`src/bettermemory/anchor.py`). `chain_sha256` is the SHA-256 over, for every row with seq up to the anchor's in ascending order, the row's MAC followed by one newline byte, so it can be reproduced with `sqlite3 <copy of memory.sqlite> "SELECT mac FROM log WHERE seq <= N ORDER BY seq" | shasum -a 256`. Without `--out` it prints the anchor as one JSON line, so `>> anchors.jsonl` keeps a log of them; with `--out FILE` it writes FILE `0600` atomically and prints where, as `{anchor, out}` with `--json`. It does not verify the log first. Exit status 0 taken, 2 for no store, a config or a store file that cannot be read, an empty log, or an `--out` that cannot be written or that names the store file, its `-wal` or `-shm`, or a path in the keys directory. Keep anchors off the host; `log verify --anchor` checks them.
