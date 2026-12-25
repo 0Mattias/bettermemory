@@ -1,0 +1,516 @@
+//! Whether a memory holds goes with it to the owner's other devices: put out
+//! of force with what replaced it, or in force again by the owner's word, and
+//! the word said last stands on all of them.
+#![cfg(unix)]
+
+mod common;
+
+use std::collections::BTreeSet;
+
+use bettermemory_core::json::loads;
+use bettermemory_core::pyvalue::PyValue;
+use bettermemory_core::store::exchange::{Allowed, Report};
+use bettermemory_core::store::received::{Terms, Took};
+use bettermemory_core::store::writers::{Put, Relink};
+use bettermemory_core::unicode::cps;
+use common::brake::{meet, value};
+use common::bulk::{memory, Replay};
+use common::owner::{owner, LIMITS};
+use common::paired::{m, provider, Paired, AT};
+use common::written::instant;
+use serde_json::{json, Value};
+
+const OLD: &str = "Dmitri owns billing for the quagga shop.";
+const NEW: &str = "Elena owns billing for the quagga shop now.";
+
+/// The hour `h` of the day before the devices meet.
+fn hour(h: u32) -> String {
+    format!("2001-02-02T{h:02}:00:00+00:00")
+}
+
+fn clock(at: &str) -> Replay {
+    Replay::setup(instant(at))
+}
+
+impl Paired {
+    /// Write the memory `n`, which replaces those of `replaces`, or change it.
+    fn says(&mut self, n: u64, body: &str, replaces: &[u64], at: &str) {
+        let link = |n: &u64| json!({"type": "supersedes", "target_id": m(*n), "note": null});
+        let links: Vec<Value> = replaces.iter().map(link).collect();
+        let record = json!({"id": m(n), "body": body, "scopes": ["global"],
+            "confidence": "high", "source": "explicit-statement", "links": links,
+            "created": "2001-01-01T00:00:00+00:00", "updated": at});
+        self.store
+            .put_memory(&mut clock(at), &memory(&record), Put::default())
+            .expect("put");
+    }
+
+    fn removes(&mut self, n: u64, at: &str) {
+        self.store
+            .tombstone(&mut clock(at), &m(n), "wrong", None, None)
+            .expect("removed");
+    }
+
+    fn restores(&mut self, n: u64, at: &str) {
+        self.store
+            .restore(&mut clock(at), &m(n), None, Relink::default())
+            .expect("restored");
+    }
+
+    fn forgets(&mut self, n: u64, at: &str) {
+        self.store
+            .forget(&mut clock(at), &[m(n)], Relink::default(), None)
+            .expect("forgotten");
+    }
+
+    /// The owner says that the memory `n` holds. Was it out of force?
+    fn holds_again(&mut self, n: u64, at: &str) -> bool {
+        let released = self.store.release_returned(&m(n), None, &mut clock(at));
+        released.expect("released").0
+    }
+
+    /// The memories that `standing.out_of_force` leaves out, by their text.
+    fn out(&self) -> Vec<String> {
+        self.texts(
+            "SELECT m.body FROM returned r JOIN memories m ON m.id = r.record_id \
+             WHERE r.via != r.record_id AND r.via NOT IN (SELECT id FROM memories) \
+             ORDER BY m.body",
+        )
+    }
+
+    /// Those that hold: no other replaces them, and they are not out.
+    fn in_force(&self) -> Vec<String> {
+        let out: BTreeSet<String> = self.out().into_iter().collect();
+        let held = self.texts(
+            "SELECT body FROM memories WHERE id NOT IN (SELECT l.target_id FROM memory_links l \
+             JOIN memories m ON m.id = l.source_id WHERE l.type = 'supersedes') ORDER BY body",
+        );
+        held.into_iter()
+            .filter(|body| !out.contains(body))
+            .collect()
+    }
+}
+
+/// `caller` calls `other`: both hold the same after it, say the same of what
+/// holds, and calling again sends nothing and writes nothing.
+fn meets(d: &mut [Paired], caller: usize, other: usize) -> [Report; 2] {
+    let nobody = Allowed::default();
+    let ends = meet(d, caller, other, AT, &nobody);
+    assert!(ends[0].same && ends[1].same, "{ends:?}");
+    assert_eq!(d[caller].heads(), d[other].heads());
+    assert_eq!(d[caller].in_force(), d[other].in_force());
+    assert_eq!(d[caller].out(), d[other].out());
+    let logs = [caller, other].map(|at| d[at].log_rows());
+    for [a, b] in [[caller, other], [other, caller]] {
+        for end in meet(d, a, b, AT, &nobody) {
+            assert!(end.same && end.sent.is_empty() && end.took.is_empty());
+        }
+    }
+    assert_eq!(logs, [caller, other].map(|at| d[at].log_rows()));
+    for at in [caller, other] {
+        d[at].sound();
+    }
+    ends
+}
+
+/// Two devices that both know that the second fact replaced the first.
+fn replaced(name: &str, n: usize) -> Vec<Paired> {
+    let mut d = owner(name, n);
+    d[0].says(1, OLD, &[], &hour(1));
+    d[0].says(2, NEW, &[1], &hour(2));
+    meets(&mut d, 0, 1);
+    d
+}
+
+#[test]
+fn a_new_device_hears_what_no_longer_holds() {
+    for is_forgotten in [false, true] {
+        for [caller, other] in [[1, 2], [2, 1]] {
+            let mut d = replaced(&format!("out-new-{is_forgotten}-{caller}"), 3);
+            if is_forgotten {
+                d[0].forgets(2, &hour(3));
+            } else {
+                d[0].removes(2, &hour(3));
+            }
+            assert_eq!(d[0].out(), [OLD]);
+            meets(&mut d, 0, 1);
+            assert_eq!(d[1].out(), [OLD], "it learned of the removal");
+            meets(&mut d, caller, other);
+            assert_eq!(
+                d[2].out(),
+                [OLD],
+                "it never knew the memory that replaced it"
+            );
+        }
+    }
+}
+
+#[test]
+fn what_the_owner_says_holds_again_holds_everywhere() {
+    for [caller, other] in [[0, 1], [1, 0]] {
+        let mut d = replaced(&format!("out-again-{caller}"), 3);
+        d[0].removes(2, &hour(3));
+        meets(&mut d, 0, 1);
+        assert!(d[0].holds_again(1, &hour(4)));
+        let heads = d.iter().map(Paired::heads).collect::<Vec<_>>();
+        assert_ne!(heads[0], heads[1]);
+        meets(&mut d, caller, other);
+        assert_eq!(d[1].in_force(), [OLD]);
+        meets(&mut d, 1, 2);
+        assert_eq!(d[2].in_force(), [OLD]);
+        // Nothing takes that back but another word.
+        meets(&mut d, 2, 0);
+        assert_eq!(d[0].in_force(), [OLD]);
+    }
+}
+
+/// It hears of the removal and of the owner's word after it at one time, and
+/// its own clock is past both.
+#[test]
+fn a_word_after_the_removal_stands_where_both_come_at_once() {
+    for is_forgotten in [false, true] {
+        let mut d = replaced(&format!("out-at-once-{is_forgotten}"), 2);
+        d[0].removes(2, &hour(3));
+        assert!(d[0].holds_again(1, &hour(4)));
+        if is_forgotten {
+            d[0].forgets(2, &hour(5));
+        }
+        meets(&mut d, 1, 0);
+        assert_eq!(d[1].in_force(), [OLD]);
+        assert_eq!(d[0].in_force(), [OLD]);
+    }
+}
+
+/// `memory_update(links=[])`, and later the memory that had the link goes.
+#[test]
+fn a_wrong_link_taken_off_leaves_nothing_out() {
+    let mut d = replaced("out-link", 2);
+    let other = "Elena owns the warehouse of the quagga shop.";
+    d[0].says(2, other, &[], &hour(3));
+    meets(&mut d, 0, 1);
+    for one in &d {
+        assert_eq!(one.in_force(), [OLD, other]);
+    }
+    // What `handlers.uncovered.before_removal` does.
+    d[0].holds_again(1, &hour(4));
+    d[0].removes(2, &hour(4));
+    meets(&mut d, 0, 1);
+    assert_eq!(d[1].in_force(), [OLD]);
+}
+
+/// The one said last stands, whoever said it, and whoever calls.
+#[test]
+fn of_two_words_the_later_one_stands() {
+    for later in [0, 1] {
+        for [caller, other] in [[0, 1], [1, 0]] {
+            let mut d = replaced(&format!("out-later-{later}-{caller}"), 2);
+            d[0].removes(2, &hour(3));
+            meets(&mut d, 0, 1);
+            assert!(d[0].holds_again(1, &hour(4)));
+            meets(&mut d, 0, 1);
+            // Replaced again on one, and what replaced it removed there; a
+            // word that it holds on the other.
+            let [first, last] = [later, 1 - later].map(|said| if said == 0 { 5 } else { 8 });
+            d[0].says(
+                3,
+                "Mara owns billing for the quagga shop.",
+                &[1],
+                &hour(first),
+            );
+            d[0].removes(3, &hour(first + 1));
+            d[1].says(
+                4,
+                "Noor owns billing for the quagga shop.",
+                &[1],
+                &hour(last),
+            );
+            d[1].removes(4, &hour(last + 1));
+            assert!(d[1].holds_again(1, &hour(last + 2)));
+            meets(&mut d, caller, other);
+            let holds: &[&str] = if last > first { &[OLD] } else { &[] };
+            assert_eq!(d[0].in_force(), holds);
+        }
+    }
+}
+
+/// A clock that runs ahead has no last word: what is said knowing it is said
+/// after it.
+#[test]
+fn a_word_from_the_future_is_answered() {
+    let ahead = "2031-02-03T04:00:00+00:00";
+    let mut d = replaced("out-ahead", 2);
+    d[0].removes(2, ahead);
+    meets(&mut d, 0, 1);
+    assert_eq!(d[1].out(), [OLD]);
+    assert!(d[1].holds_again(1, &hour(4)));
+    meets(&mut d, 0, 1);
+    assert_eq!(d[0].in_force(), [OLD]);
+    // And out again, by a clock that is right.
+    d[0].says(3, NEW, &[1], &hour(5));
+    d[0].removes(3, &hour(6));
+    meets(&mut d, 0, 1);
+    assert_eq!(d[1].out(), [OLD]);
+}
+
+/// What replaced it is put back, and then it is no more: the word before
+/// says nothing of that.
+#[test]
+fn a_memory_replaced_again_is_out_again() {
+    let mut d = replaced("out-twice", 2);
+    d[0].removes(2, &hour(3));
+    assert!(d[0].holds_again(1, &hour(4)));
+    meets(&mut d, 0, 1);
+    d[1].restores(2, &hour(5));
+    meets(&mut d, 0, 1);
+    assert_eq!(d[0].in_force(), [NEW]);
+    d[0].removes(2, &hour(6));
+    meets(&mut d, 0, 1);
+    for one in &d {
+        assert_eq!(one.out(), [OLD]);
+    }
+}
+
+/// Nothing signs a word. A file that was written to says on no device that a
+/// memory holds, or that it does not.
+#[test]
+fn a_word_written_around_the_store_is_put_back() {
+    let mut d = replaced("out-around", 2);
+    d[0].says(3, "a third one, about the quagga", &[], &hour(2));
+    d[0].removes(2, &hour(3));
+    meets(&mut d, 0, 1);
+    let forged = format!(
+        "DELETE FROM returned; INSERT INTO returned (record_id, via, returned) \
+         VALUES ('{}', '{}', '2001-02-03T01:00:00Z');",
+        m(3),
+        m(2)
+    );
+    d[0].store.connection().execute_batch(&forged).expect("sql");
+    meets(&mut d, 0, 1);
+    for one in &d {
+        assert_eq!(one.out(), [OLD]);
+    }
+}
+
+#[test]
+fn a_word_that_is_spelled_wrong_is_refused_whole() {
+    let mut d = replaced("out-spelled", 2);
+    d[0].removes(2, &hour(3));
+    let sent = d[0].gives(&Default::default());
+    let is_it = |sent: &&PyValue| value(sent)["memory_id"] == m(1);
+    let whole = value(sent.memories.iter().find(is_it).expect("sent"));
+    let word = &whole["beside"]["holds"];
+    assert_eq!(word["via"], m(2), "{whole}");
+    let bad = [
+        json!({"holds": {"said": word["said"], "via": "elena"}}),
+        json!({"holds": {"said": word["said"]}}),
+        json!({"holds": {"said": word["said"], "via": 3}}),
+        json!({"holds": {"said": "yesterday", "via": null}}),
+        json!({"holds": {"said": "2001-02-02T03:00:00+00:00", "via": null}}),
+        json!({"holds": {"said": "9999-02-02T03:00:00Z", "via": null}}),
+        json!({"holds": {"said": word["said"], "via": null, "why": "x"}}),
+        json!({"holds": word, "else": 1}),
+        json!({"holds": null}),
+        json!({}),
+        json!(null),
+    ];
+    for beside in bad {
+        let mut memory = whole.clone();
+        memory["beside"] = beside.clone();
+        let row = loads(&cps(&memory.to_string())).expect("json");
+        let before = d[1].log_rows();
+        let (took, _) = d[1]
+            .store
+            .take_memories(&mut provider(), &[row], Terms::of(LIMITS, None))
+            .expect("taken");
+        let [Took::Refused(why)] = took.memories.as_slice() else {
+            panic!("{beside}: {took:?}");
+        };
+        assert!(why.starts_with("what came beside it is"), "{beside}: {why}");
+        assert_eq!(d[1].log_rows(), before);
+    }
+}
+
+/// Of two edits made apart the one that does not stand is a copy with an id
+/// of its own, which nothing that replaced the memory names.
+#[test]
+fn the_copy_of_a_fact_that_was_replaced_does_not_hold() {
+    let texts = [
+        "Dmitri of the quagga shop bills.",
+        "Dmitri has the quagga bills.",
+    ];
+    for is_removed in [false, true] {
+        for [caller, other] in [[0, 1], [1, 0]] {
+            let mut d = replaced(&format!("out-copy-{is_removed}-{caller}"), 3);
+            if is_removed {
+                d[0].removes(2, &hour(3));
+                meets(&mut d, 0, 1);
+            }
+            d[0].says(1, texts[0], &[], &hour(4));
+            d[1].says(1, texts[1], &[], &hour(5));
+            meets(&mut d, caller, other);
+            meets(&mut d, 1, 2);
+            for one in &d {
+                assert_eq!(one.count(), 3 - usize::from(is_removed), "both are kept");
+                let holds: &[&str] = if is_removed { &[] } else { &[NEW] };
+                assert_eq!(one.in_force(), holds);
+                assert_eq!(one.out().len(), 1 + usize::from(is_removed));
+                assert_eq!(one.texts("SELECT id FROM conflicts"), [""; 0]);
+            }
+            // It is one that the owner can say holds.
+            let copy = format!(
+                "SELECT record_id FROM returned WHERE record_id != '{}'",
+                m(1)
+            );
+            let copy = d[2].texts(&copy).remove(0);
+            let released = d[2]
+                .store
+                .release_returned(&copy, None, &mut clock(&hour(6)));
+            assert!(released.expect("released").0);
+            meets(&mut d, 2, 0);
+            assert_eq!(d[0].in_force(), d[2].in_force());
+            assert_eq!(d[0].in_force().len(), 2 - usize::from(is_removed));
+        }
+    }
+}
+
+/// SplitMix64.
+struct Dice(u64);
+
+impl Dice {
+    fn roll(&mut self, sides: usize) -> usize {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        ((z ^ (z >> 31)) % sides as u64) as usize
+    }
+
+    fn one(&mut self, of: &[u64]) -> Option<u64> {
+        (!of.is_empty()).then(|| of[self.roll(of.len())])
+    }
+}
+
+/// What an owner does to the facts on one device.
+#[derive(Clone, Debug)]
+enum Does {
+    Says(u64, Vec<u64>),
+    Removes(u64),
+    Restores(u64),
+    Forgets(u64),
+    HoldsAgain(u64),
+}
+
+impl Paired {
+    fn numbers(&self, sql: &str) -> Vec<u64> {
+        let ids = self.texts(sql);
+        (1..=99).filter(|n| ids.contains(&m(*n))).collect()
+    }
+
+    /// One thing an owner could do here now.
+    fn could(&self, dice: &mut Dice, next: u64) -> Option<Does> {
+        let active = self.numbers("SELECT id FROM memories");
+        let removed = self.numbers("SELECT id FROM tombstones");
+        let marked = self.numbers("SELECT record_id FROM returned");
+        let some = |dice: &mut Dice, but: u64| -> Vec<u64> {
+            let is_one = |n: &u64| *n != but && dice.roll(3) == 0;
+            active.iter().copied().filter(is_one).take(2).collect()
+        };
+        Some(match dice.roll(12) {
+            0..=3 => Does::Says(next, some(dice, next)),
+            4 | 5 => {
+                let one = dice.one(&active)?;
+                Does::Says(one, some(dice, one))
+            }
+            6..=8 => Does::Removes(dice.one(&active)?),
+            9 => Does::Restores(dice.one(&removed)?),
+            10 => Does::Forgets(dice.one(&[active, removed].concat())?),
+            _ => Does::HoldsAgain(dice.one(&marked)?),
+        })
+    }
+
+    fn does(&mut self, what: &Does, at: &str) {
+        match what {
+            Does::Says(n, replaces) => {
+                self.says(*n, &format!("fact {n} of the quagga"), replaces, at);
+            }
+            Does::Removes(n) => self.removes(*n, at),
+            Does::Restores(n) => self.restores(*n, at),
+            Does::Forgets(n) => self.forgets(*n, at),
+            Does::HoldsAgain(n) => {
+                self.holds_again(*n, at);
+            }
+        }
+    }
+}
+
+/// `BM_FORCE_HISTORIES` sets how many, and `BM_FORCE_FROM` the first.
+fn histories() -> impl Iterator<Item = u64> {
+    let set = |name: &str, or: u64| std::env::var(name).map_or(or, |n| n.parse().expect(name));
+    let from = set("BM_FORCE_FROM", 0);
+    from..from + set("BM_FORCE_HISTORIES", 6)
+}
+
+const STEPS: u32 = 24;
+
+fn minute(n: u32) -> String {
+    format!("2001-02-02T{:02}:{:02}:00+00:00", n / 60, n % 60)
+}
+
+/// An owner who goes from one device to another, and lets each hear of the
+/// last one first, is told on every one what one device alone would say.
+#[test]
+fn devices_in_turn_say_what_one_device_would() {
+    for seed in histories() {
+        let mut dice = Dice(seed);
+        let mut d = owner(&format!("out-turn-{seed}"), 3);
+        let mut alone = owner(&format!("out-alone-{seed}"), 1).remove(0);
+        let (mut at, mut next) = (0, 1);
+        for step in 1..=STEPS {
+            let to = dice.roll(3);
+            if to != at {
+                meets(&mut d, at, to);
+                at = to;
+            }
+            let Some(does) = d[at].could(&mut dice, next) else {
+                continue;
+            };
+            d[at].does(&does, &minute(step));
+            alone.does(&does, &minute(step));
+            next += u64::from(matches!(does, Does::Says(n, _) if n == next));
+            assert_eq!(
+                d[at].in_force(),
+                alone.in_force(),
+                "{seed}/{step}: {does:?}"
+            );
+            assert_eq!(d[at].out(), alone.out(), "{seed}/{step}: {does:?}");
+        }
+        for to in (0..3).filter(|to| *to != at) {
+            meets(&mut d, at, to);
+            assert_eq!(d[to].in_force(), alone.in_force(), "{seed}");
+        }
+    }
+}
+
+/// Whatever they did apart, they agree once they have met.
+#[test]
+fn devices_apart_agree_on_what_holds() {
+    for seed in histories() {
+        let mut dice = Dice(seed ^ 0x5eed);
+        let mut d = owner(&format!("out-apart-{seed}"), 3);
+        for step in 1..=STEPS {
+            let at = dice.roll(3);
+            if dice.roll(5) == 0 {
+                meets(&mut d, at, (at + 1) % 3);
+            }
+            // Ids of its own, as each device mints them.
+            let next = u64::from(step);
+            if let Some(does) = d[at].could(&mut dice, next) {
+                d[at].does(&does, &minute(step));
+            }
+        }
+        for [a, b] in [[0, 1], [1, 2], [2, 0], [0, 1]] {
+            meets(&mut d, a, b);
+        }
+        assert_eq!(d[0].in_force(), d[2].in_force(), "{seed}");
+    }
+}

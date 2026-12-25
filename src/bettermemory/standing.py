@@ -418,8 +418,10 @@ def out_of_force(store: Store, ids: Sequence[str] | None = None) -> set[str]:
     and the uncovered facts, the plain ones that came back because the
     memory that replaced them was removed. A record brought back by its own
     restore names itself, and one brought back by a dropped link names a
-    record still active, so neither is uncovered. A restore of the removed
-    record supersedes them again, which drops their marks
+    record still active, so neither is uncovered. The second text of a
+    replaced fact that two devices edited apart is marked by a version, which
+    is no record (the native build's ``received::split_off``). A restore of
+    the removed record supersedes them again, which drops their marks
     (`store_returned.settle`). Nothing is with the review off."""
     if not asking():
         return set()

@@ -73,7 +73,10 @@ _EARLIER = (
 )
 
 #: What an update that did not settle a held fact says.
-_STILL_OUT = "The change is saved, but the memory that replaced this one was removed. "
+_STILL_OUT = (
+    "The change is saved, but this memory was replaced, and nothing in force says "
+    "by what. "
+)
 
 _BACK = "This memory is in force again: a session brief can deliver it."
 
@@ -252,9 +255,8 @@ def uncovered_facts(deps: ToolHandlers) -> dict[str, Any]:
     return {
         "uncovered_total": len(rows),
         "uncovered": rows[:FACTS_LISTED],
-        "uncovered_hint": "The memory that replaced each of these was removed. "
-        + _standing.UNCOVERED_HINT
-        + _standing.settling_calls(["<id>"]),
+        "uncovered_hint": "Each of these was replaced, and nothing in force says by "
+        "what. " + _standing.UNCOVERED_HINT + _standing.settling_calls(["<id>"]),
     }
 
 

@@ -360,7 +360,7 @@ pub fn held_hint(id: &[u32]) -> PyValue {
 /// `standing.UNCOVERED_HINT` and `standing.settling_calls` of its id.
 pub fn uncovered_hint(id: &[u32]) -> PyValue {
     let mut hint = cps(concat!(
-        "The memory that replaced this one was removed. ",
+        "This memory was replaced, and nothing in force says by what. ",
         "That does not make it true again: it is out of force, so no brief ",
         "delivers it and a search marks it `held`. Do not state it as current. ",
         "If the user wants it forgotten too: memory_remove(id=\""

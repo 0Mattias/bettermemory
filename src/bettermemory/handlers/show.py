@@ -242,7 +242,7 @@ def _apply_show_trust_and_standing(
             )
         else:
             response["held_hint"] = (
-                "The memory that replaced this one was removed. "
+                "This memory was replaced, and nothing in force says by what. "
                 + _standing.UNCOVERED_HINT
                 + _standing.settling_calls([memory.id])
             )

@@ -1,6 +1,8 @@
 //! What stands beside a memory and travels with it, outside of what its
 //! versions sign: its standing answer, which says whether it is a rule of
-//! its owner's (`standing.py`).
+//! its owner's (`standing.py`), the last word on whether it holds
+//! ([`super::out_of_force`]), and what its owner ruled on it and another one
+//! ([`super::verdicts`]).
 //!
 //! An answer is about one text, by its sha256, and is given after the memory
 //! was written, also long after it went to the other devices. So it makes no
@@ -17,8 +19,8 @@
 //! standing for good is that whoever answers after hearing of it is given a
 //! later time ([`super::home::after_known`]).
 //!
-//! What is not sent is that a memory was put out of force (`returned`): a
-//! mark that is gone leaves nothing to tell it from one that never was.
+//! The word on whether a memory holds is about no text, and goes by the same
+//! order.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
@@ -30,9 +32,11 @@ use sha2::{Digest, Sha256};
 use super::forget::is_held;
 use super::given::heads;
 use super::home::put_standing_row;
+use super::out_of_force::{self, Word};
 use super::paired::{dict, told};
+use super::received::Stop;
 use super::tx::Transaction;
-use super::write::WriteError;
+use super::verdicts::{self, Verdict};
 use super::writers::RecordWriteError;
 use crate::control_tokens::find_control_tokens;
 use crate::credentials::spans::find_credential_markers;
@@ -44,9 +48,11 @@ use crate::standing::SOURCES;
 use crate::sync::ssh::unseen;
 use crate::unicode::{self, cps};
 
-/// The field of a memory that is sent, and the one in it.
+/// The field of a memory that is sent, and those that can be in it.
 const BESIDE: &str = "beside";
 const STANDING: &str = "standing";
+const HOLDS: &str = "holds";
+const VERDICTS: &str = "verdicts";
 
 /// The most characters of who gave an answer: a client and a model, each as
 /// long as `identity.MAX_DECLARED_LEN`, and what is between them.
@@ -154,6 +160,36 @@ impl Answer {
     }
 }
 
+/// What stands beside a memory: one of them at least, where anything does.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Beside {
+    standing: Option<Answer>,
+    holds: Option<Word>,
+    verdicts: Vec<Verdict>,
+}
+
+impl Beside {
+    /// What stands beside the memory `id` here.
+    pub(super) fn of(conn: &Connection, id: &str) -> rusqlite::Result<Beside> {
+        Ok(Beside {
+            standing: answer(conn, id)?,
+            holds: out_of_force::word(conn, id)?,
+            verdicts: verdicts::with(conn, Some(id))?
+                .remove(id)
+                .unwrap_or_default(),
+        })
+    }
+
+    fn sent(&self) -> Option<PyValue> {
+        let holds = self.holds.as_ref().map(|word| (HOLDS, word.sent()));
+        let standing = self.standing.as_ref().map(|one| (STANDING, one.sent()));
+        let verdicts = (!self.verdicts.is_empty()).then(|| verdicts::sent(&self.verdicts));
+        let verdicts = verdicts.map(|all| (VERDICTS, all));
+        let all: Vec<_> = holds.into_iter().chain(standing).chain(verdicts).collect();
+        (!all.is_empty()).then(|| dict(all))
+    }
+}
+
 /// An answer, with the text of its memory, active or removed.
 const READ: &str = "SELECT s.record_id, s.probability, s.body_sha256, s.source, s.answered_by, \
                     s.answered, coalesce(m.body, t.body) FROM standing s \
@@ -177,16 +213,12 @@ pub(super) fn answer(conn: &Connection, id: &str) -> rusqlite::Result<Option<Ans
     Ok(found.flatten())
 }
 
-fn beside(answer: &Answer) -> PyValue {
-    dict(vec![(STANDING, answer.sent())])
-}
-
 /// What is sent beside the memory `id`: nothing, where nothing is.
 pub(super) fn sent(
     conn: &Connection,
     id: &str,
 ) -> rusqlite::Result<Option<(&'static str, PyValue)>> {
-    Ok(answer(conn, id)?.map(|answer| (BESIDE, beside(&answer))))
+    Ok(Beside::of(conn, id)?.sent().map(|beside| (BESIDE, beside)))
 }
 
 /// What each memory stands at, as two devices compare it: its version, and
@@ -194,14 +226,23 @@ pub(super) fn sent(
 /// does. A version alone is [`version_of`] it.
 pub fn stands(conn: &Connection) -> rusqlite::Result<BTreeMap<String, String>> {
     let mut out = heads(conn)?;
+    let mut all: BTreeMap<String, Beside> = BTreeMap::new();
+    for (id, word) in out_of_force::words(conn)? {
+        all.entry(id).or_default().holds = Some(word);
+    }
+    for (id, verdicts) in verdicts::with(conn, None)? {
+        all.entry(id).or_default().verdicts = verdicts;
+    }
     let mut statement = conn.prepare_cached(READ)?;
     let mut rows = statement.query([])?;
     while let Some(row) = rows.next()? {
-        let Some(at) = out.get_mut(&row.get::<_, String>(0)?) else {
-            continue;
-        };
         if let Some(answer) = current(row)? {
-            let text = json::canonical_payload(&beside(&answer)).unwrap_or_default();
+            all.entry(row.get(0)?).or_default().standing = Some(answer);
+        }
+    }
+    for (id, beside) in &all {
+        if let (Some(at), Some(sent)) = (out.get_mut(id), beside.sent()) {
+            let text = json::canonical_payload(&sent).unwrap_or_default();
             at.push(' ');
             at.push_str(&hex(&Sha256::digest(text.as_bytes()))[..SHORT]);
         }
@@ -222,35 +263,47 @@ pub(super) fn version_of(stands: &str) -> Option<(&str, bool)> {
 /// Why what stands beside a memory that came is not taken, and it with it.
 const UNREAD: &str = "what came beside it is nothing this version knows";
 
-/// The answer that came beside the memory `sent`, None where none did. It has
-/// to be spelled as [`sent`] does, and be about the text that came.
-pub(super) fn read(sent: &PyValue) -> Result<Option<Answer>, &'static str> {
+/// What came beside the memory `sent`. It has to be spelled as [`sent`] does,
+/// and an answer be about the text that came.
+pub(super) fn read(sent: &PyValue) -> Result<Beside, &'static str> {
     let Some(beside) = sent.get(BESIDE) else {
-        return Ok(None);
+        return Ok(Beside::default());
     };
-    let answer = read_answer(beside).ok_or(UNREAD)?;
-    let body = sent.get("content").and_then(|content| content.get("body"));
-    let body = match body {
-        Some(PyValue::Str(body)) => unicode::to_string(body),
-        _ => None,
+    let read = Beside {
+        standing: beside.get(STANDING).and_then(read_answer),
+        holds: beside.get(HOLDS).and_then(Word::read),
+        verdicts: beside
+            .get(VERDICTS)
+            .and_then(verdicts::read)
+            .unwrap_or_default(),
     };
-    if body.is_some_and(|body| hex(&Sha256::digest(body.as_bytes())) == answer.body_sha256) {
-        Ok(Some(answer))
-    } else {
-        Err("what came beside it is about another text")
+    // No field more than there are, in any.
+    let text = |of: &PyValue| json::canonical_payload(of).ok();
+    let spelled = read.sent().as_ref().and_then(text);
+    if spelled.is_none() || spelled != text(beside) {
+        return Err(UNREAD);
+    }
+    match &read.standing {
+        Some(answer) if body_sent(sent) != answer.body_sha256 => {
+            Err("what came beside it is about another text")
+        }
+        _ => Ok(read),
     }
 }
 
-fn read_answer(beside: &PyValue) -> Option<Answer> {
-    let answer = beside.get(STANDING)?;
-    let text = |name: &str| match answer.get(name)? {
-        PyValue::Str(text) => unicode::to_string(text),
-        _ => None,
-    };
+/// The hash of the text that came as the memory `sent`.
+pub(super) fn body_sent(sent: &PyValue) -> String {
+    let body = sent.get("content").and_then(|content| content.get("body"));
+    let body = string(body).unwrap_or_default();
+    hex(&Sha256::digest(body.as_bytes()))
+}
+
+fn read_answer(answer: &PyValue) -> Option<Answer> {
+    let text = |name: &str| string(answer.get(name));
     let PyValue::Float(probability) = answer.get("probability")? else {
         return None;
     };
-    let read = Answer::of(
+    Answer::of(
         *probability,
         [
             text("body_sha256")?,
@@ -258,23 +311,28 @@ fn read_answer(beside: &PyValue) -> Option<Answer> {
             text("answered_by")?,
             text("answered")?,
         ],
-    )?;
-    // No field more than there are, in either.
-    let text = |of: &PyValue| json::canonical_payload(of).ok();
-    (text(&self::beside(&read)) == text(beside)).then_some(read)
+    )
 }
 
-/// Give the memory `id`, and each of the `copies` split off it, the last of the answers `known` that is
-/// about the text it stands at now, where that is after its own.
+/// Take what came beside the memory `id`: `theirs`, where `ours` stood there
+/// before, and `body` is the hash of the text that came. The memory, and each of the `copies` split off it, gets the last of
+/// both answers that is about the text it stands at now, where that is after
+/// its own.
 ///
 /// So a memory that a conflict split keeps on both sides the answer of the
-/// side whose text it is.
+/// side whose text it is. A word on whether it holds is the memory's alone.
 pub(super) fn settle(
     tx: &mut Transaction<'_>,
     (id, copies): (&str, &[String]),
-    known: &[Answer],
+    [ours, theirs]: [Beside; 2],
+    body: &str,
     session: Option<&str>,
-) -> Result<(), WriteError> {
+) -> Result<(), Stop> {
+    if let Some(word) = &theirs.holds {
+        out_of_force::settle(tx, id, word, session)?;
+    }
+    verdicts::settle(tx, (id, body), &theirs.verdicts, session)?;
+    let known: Vec<Answer> = ours.standing.into_iter().chain(theirs.standing).collect();
     if known.is_empty() {
         return Ok(());
     }
@@ -304,14 +362,18 @@ pub(super) fn settle(
     Ok(())
 }
 
-/// Put each answer that was changed around the store, or taken out of it, back
-/// to what the log says of it last, and take it out where the log has none. Nothing signs an
+/// Put each word ([`out_of_force::put_back`]), each ruling
+/// ([`verdicts::put_back`]) and each answer that was changed
+/// around the store, or taken out of it, back to what the log says of it last,
+/// and take it out where the log has none. Nothing signs an
 /// answer, so whatever stands here is what every other device takes: a file
 /// that was written to must not say on all of them that a rule is none.
 pub(super) fn put_back(
     tx: &mut Transaction<'_>,
     session: Option<&str>,
 ) -> Result<(), RecordWriteError> {
+    out_of_force::put_back(tx, session)?;
+    verdicts::put_back(tx, session)?;
     let held = {
         let sql = "SELECT record_id, probability, body_sha256, source, answered_by, answered \
                    FROM standing";

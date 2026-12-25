@@ -538,7 +538,7 @@ impl WritableStore {
                 (PyValue::str("returned"), PyValue::str(&stamp)),
             ]);
             let payload = PyValue::Dict(vec![(PyValue::str("returned"), mark)]);
-            tx.mutate_returned_put(&payload, session)?;
+            tx.mutate_returned("returned_put", &payload, session)?;
             marked.push(id);
         }
         tx.connection()

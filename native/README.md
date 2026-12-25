@@ -14834,11 +14834,10 @@ on the other side.
 - Of a label's line hashes only those of lines the body has travel
   (`content::line_hashes`, cut as `rule_check.rule_lines` cuts them).
 - What stays: `origin` (folders and repository), every `verified_*` field,
-  corroborations, and the session and principal of the writer. So does that a
-  memory was put out of force (the `returned` table): "Sync: what stands
-  beside a memory" below says why.
-- The standing answer goes beside the content and not in it, so an answer
-  makes no version (the same section).
+  corroborations, and the session and principal of the writer.
+- The standing answer, whether the memory holds, and what was ruled on it and
+  another one go beside the content and not in it, so none of them makes a
+  version ("Sync: what stands beside a memory" below).
 - `read` refuses a content that this build would not write byte for byte,
   so a field it does not know is never dropped in silence.
 - A write makes no version. `WritableStore::track_versions` runs before an
@@ -14958,6 +14957,33 @@ without it lets its agent change the rule unasked.
   `given::heads` and `given::knows` are of versions alone. Where the two stand
   at one version and not at one answer, whoever has one sends the memory with
   it and asks for the other's.
+- Whether it holds (`store::out_of_force`): `{"said", "via"}`, where `via` is
+  the memory whose change put it out of force, and null where the owner said
+  that it holds. It is what the log says last of it: the table `returned` has no
+  row for a mark that was taken off. It goes with a memory that is active and
+  that nothing replaces; of any other its links say it. The later word stands,
+  and of two said at one time the one that keeps it out of force.
+  - A mark that a device makes because another one removed what replaced the
+    memory, or took the link off, is of the time that this was done, or of the
+    last change of the replacing memory known here, whichever is earlier
+    (`Transaction::arriving`). So no word that the owner said since is older.
+  - A mark or a release made here after one from a clock that runs ahead is
+    given a moment after it (`out_of_force::after`, `released`, and
+    `store_returned._after`). A `returned_delete` then says so in `released`.
+  - A word that comes for a memory which is replaced here is written and its mark
+    dropped, both in one transaction. Where the removal comes after it, the
+    mark is that word again (`out_of_force::since`).
+  - The copy that a conflict split makes of a memory that is out of force is put
+    out of force as well, by the copy's first version. The two are not listed as
+    a conflict.
+- What was ruled on it and another one (`store::verdicts`): a list of
+  `{"body", "ruling", "said", "with"}`, 100 at most, those with the first ids. It
+  goes with the memory whose id sorts last, while both are active and stand at
+  the texts the ruling is about. The later one stands, and of two at one time
+  the one that they contradict each other. The note stays: it could quote what
+  was forgotten since.
+- Before an exchange each of the three is put back to what this store's log says
+  of it (`beside::put_back`), where the file was written to around the store.
 - A memory whose text this store has is taken past a limit that was lowered
   since: it comes for its answer, or removed. One that the store holds, with
   whatever text, or that was split off one it holds, may have as many scopes as the default allows, since two
@@ -14968,15 +14994,6 @@ Not covered:
 - `review standing` shows a text in one call and takes the answer in another. A
   sync between the two can bring other words, and the answer is then about
   those. One that would start or end a rule still asks first.
-- That a fact is out of force, since what replaced it was removed, does not
-  travel. A store holds a mark for it (`returned`) and drops the mark when the
-  owner says the fact holds again. A mark that was dropped leaves no row, so it
-  looks like one that never was. The device that hears of the removal makes a
-  mark of its own, with the time it heard of it, and by that time it would
-  stand over the owner's word from before. The log has the drop, with the time
-  this device wrote it and not when it was said, and nothing where the fact was
-  replaced again meanwhile. It takes a row that stays, with the state and the
-  time it was said, written wherever either build makes or drops a mark.
 - A listed device can date an answer to the last moment that is taken, and no
   other can follow it until the text is edited. It can edit the text as well.
 - An answer that arrives makes a memory a rule here without its being read
@@ -14986,6 +15003,8 @@ Not covered:
 | test | what | class |
 | --- | --- | --- |
 | `store_beside_memory` | an answer on a second device and through it on a third, given before or after they met; the last one whoever gave it and whoever calls, and nothing sent or written by the next exchange; one from the future answered after; one about an older text; the copy of a conflict, a removal, a forget, a lowered limit; 29 wrong spellings; and the reference on the second device, which refuses to change the rule unasked | i |
+| `store_out_of_force` | a fact whose replacement was removed or forgotten, on a device that heard of it and on a new one; that it holds again, before and after they met; a link taken off and the memory removed later; the later of two words, one from the future, a memory replaced again; the copy of a replaced memory's second text; a file written to; 11 wrong spellings; and random histories on three devices, in turn against one device alone and apart until they agree (`BM_FORCE_HISTORIES`, `BM_FORCE_FROM`) | i |
+| `store_verdicts` | a ruling on a listed pair and on one the other never saw, whichever is listed first and whoever calls; one ruling on two edits made apart, on three devices; the later of two; one on another text or a memory that is gone; a file written to; 12 wrong spellings | i |
 
 ## Sync: applying what another device sends (`src/store/given.rs`, `src/store/received.rs`)
 

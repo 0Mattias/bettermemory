@@ -31,21 +31,22 @@ use super::create::Provider;
 use super::forget::{forget_again, is_forgotten, is_held, reached, FORGET_BATCH};
 use super::given::{held, pruned, Held};
 use super::open::WritableStore;
+use super::out_of_force::{self, Word};
 use super::paired::{self, forgotten_of};
 use super::projects::{Arriving, Sent};
+use super::put_here::write;
 use super::refiled::{filed_as_both, split_at};
 use super::tracked::{
-    erase, forgotten_at, is_newer, list_restored, moved_on, next, outside_labels, unlinked_version,
-    Said,
+    erase, forgotten_at, is_newer, list_restored, moved_on, next, unlinked_version, Said,
 };
 use super::tx::{Committed, Transaction};
 use super::write::WriteError;
-use super::writers::{relink, Put, PutTombstone, RecordWriteError, Relink};
+use super::writers::RecordWriteError;
 use crate::conflicts::{pair_id, ConflictCandidate};
 use crate::datetime::DateTime;
 use crate::erasure::with_field;
 use crate::json;
-use crate::pyvalue::{PyStr, PyValue};
+use crate::pyvalue::PyValue;
 use crate::records::{Memory, Tombstone};
 use crate::sync::content::{self, Outside, Record};
 use crate::sync::device::{DeviceKey, PublicKey};
@@ -75,7 +76,7 @@ pub const MOST_VERSIONS: usize = 10_000;
 const MOST_SCOPES: i64 = 64;
 
 /// How a conflict that sync found is named in the queue.
-const METHOD: &str = "sync";
+pub(super) const METHOD: &str = "sync";
 
 /// What a memory that arrives may be, as `[behavior]` sets it for one that
 /// is written here, and how much the other devices may take. Zero is no
@@ -691,127 +692,6 @@ fn with_local(mut new: Record, old: &Record) -> Record {
     new
 }
 
-/// Write `record` under its id in place of `old`, and its outside-input
-/// label with it. A link to a forgotten memory is left out: its note could
-/// quote it. So is one to itself, which no record may have. Whether the text
-/// is written as it was signed: when it is not, the memory gets a version
-/// that says so ([`unlinked_version`]).
-fn write(
-    tx: &mut Transaction<'_>,
-    id: &str,
-    mut record: Record,
-    outside: Option<&Outside>,
-    old: Option<&Record>,
-    label: &str,
-    session: Option<&str>,
-) -> Result<bool, Stop> {
-    let links = match &mut record {
-        Record::Active(memory) => &mut memory.links,
-        Record::Removed(_, links) => links,
-    };
-    let targets: Vec<String> = links
-        .iter()
-        .filter_map(|l| unicode::to_string(&l.target_id))
-        .collect();
-    let gone = forgotten_of(tx.connection(), targets.iter().map(String::as_str))?;
-    let sent = links.len();
-    // A copy has the id of an edit, which the text could name.
-    links.retain(|l| {
-        unicode::to_string(&l.target_id).is_some_and(|t| t != id && !gone.contains(&t))
-    });
-    let as_signed = links.len() == sent;
-
-    let label = PyValue::str(label);
-    let (corroborations, last_corroborated) = match old {
-        Some(old) => corroborated(tx.connection(), id, old.is_removed())?,
-        None => ("0".to_owned(), None),
-    };
-    if let (Record::Active(memory), Some(_)) = (&mut record, old) {
-        memory.corroborations.clone_from(&corroborations);
-        memory.last_corroborated = last_corroborated;
-    }
-    match (&record, old.map(Record::is_removed)) {
-        (Record::Active(_), Some(true)) => tx.delete_tombstone(id, session)?,
-        (Record::Removed(..), Some(false)) => {
-            let gone = paired::dict(vec![("id", PyValue::str(id))]);
-            tx.mutate("memory_delete", &gone, session)?;
-        }
-        _ => {}
-    }
-    match &record {
-        Record::Active(memory) => {
-            let put = Put {
-                provenance: Some(&label),
-                session,
-                ..Put::default()
-            };
-            tx.put_memory(memory, put)?;
-            // As a restore here does.
-            if old.is_some_and(Record::is_removed) {
-                let ring = tx.store_mut().ring();
-                relink(tx, &ring, Relink::default(), id, session)?;
-                tx.name_returned(id, id, session);
-            }
-        }
-        Record::Removed(dead, links) => {
-            let links = PyValue::List(links.iter().map(|l| l.dump(false)).collect());
-            let args = PutTombstone {
-                provenance: Some(&label),
-                links: Some(&links),
-                corroborations: Some(&PyValue::Int(corroborations)),
-                last_corroborated,
-                session,
-                ..PutTombstone::default()
-            };
-            tx.put_tombstone(dead, args)?;
-        }
-    }
-
-    let stands = outside_labels(tx.connection(), Some(id))?.remove(id);
-    if stands.as_ref() == outside {
-        return Ok(as_signed);
-    }
-    let strings = |of: Vec<PyStr>| PyValue::List(of.into_iter().map(PyValue::Str).collect());
-    let (kind, event) = match outside {
-        Some(outside) => (
-            "outside_input",
-            vec![
-                ("door", PyValue::str("sync")),
-                ("id", PyValue::str(id)),
-                (
-                    "owner_lines",
-                    strings(outside.owner_lines.iter().cloned().collect()),
-                ),
-                ("tools", strings(outside.tools.clone())),
-            ],
-        ),
-        None => ("outside_confirmed", vec![("id", PyValue::str(id))]),
-    };
-    let logged = session.map(unicode::cps);
-    tx.append_at(
-        &unicode::cps(kind),
-        &paired::dict(event),
-        logged.as_deref(),
-        None,
-    )?;
-    Ok(as_signed)
-}
-
-/// How often `id` was corroborated on this device, and when last.
-fn corroborated(
-    conn: &Connection,
-    id: &str,
-    removed: bool,
-) -> Result<(String, Option<DateTime>), Stop> {
-    let table = if removed { "tombstones" } else { "memories" };
-    let sql =
-        format!("SELECT CAST(corroborations AS TEXT), last_corroborated FROM {table} WHERE id = ?");
-    let (count, last): (String, Option<String>) =
-        conn.query_row(&sql, [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
-    let last = last.and_then(|at| DateTime::from_isoformat(&unicode::cps(&at)).ok());
-    Ok((count, last))
-}
-
 /// Keep `rows`, each with its salt where the store has one.
 fn keep_rows(
     tx: &mut Transaction<'_>,
@@ -855,7 +735,8 @@ fn home_with(
 }
 
 /// List `copy` and the memory it was split off as a conflict, once, while
-/// both are in force.
+/// both hold. Which of two texts was right is no question of one that was
+/// replaced.
 fn list_pair(
     tx: &mut Transaction<'_>,
     memory: &str,
@@ -868,7 +749,8 @@ fn list_pair(
         .connection()
         .prepare_cached("SELECT 1 FROM conflicts WHERE id = ?")?
         .exists([&pair])?;
-    if listed {
+    let is_out = |id| out_of_force::is_out(tx.connection(), id);
+    if listed || is_out(memory)? || is_out(copy)? {
         return Ok(());
     }
     let summary = |id: &str| paired::summary_of(tx.connection(), id);
@@ -957,6 +839,10 @@ fn kept_now(conn: &Connection, split: &Split) -> rusqlite::Result<Option<String>
 }
 
 /// Keep the text that does not stand as a memory of its own.
+///
+/// What replaced the memory names it by its id, and the copy has another. So
+/// where the memory is out of force the copy is put out of force too: both
+/// say what no longer holds.
 fn split_off(
     tx: &mut Transaction<'_>,
     key: &DeviceKey,
@@ -985,7 +871,13 @@ fn split_off(
         SYNCED.to_owned()
     };
     let record = renamed(record.clone(), id);
+    let updated = record.fields().updated;
     let as_signed = write(tx, id, record, outside.as_ref(), None, &label, session)?;
+    if out_of_force::is_out(tx.connection(), ours.rows.history().memory_id())? {
+        if let Some(word) = Word::out(&updated, copy.head()) {
+            out_of_force::settle(tx, id, &word, session)?;
+        }
+    }
     let rows = rows.split_off(copy, key).map_err(refused)?;
     let salts = salt
         .filter(|_| as_signed)
@@ -1556,7 +1448,12 @@ fn forget_each(
         for forget in new {
             paired::put(tx, "forget", &forget.row(), session)?;
         }
-        forget_again(tx, &ids, None, session)
+        let times = new.iter().map(|forget| unicode::cps(forget.at()));
+        let times = times.filter_map(|at| DateTime::from_isoformat(&at).ok());
+        tx.arriving(times.max_by_key(DateTime::instant_us));
+        let done = forget_again(tx, &ids, None, session);
+        tx.arriving(None);
+        done
     });
     match done {
         Ok(done) => Ok((done.ids, done.losses)),
@@ -1681,14 +1578,14 @@ fn take_all(
     }
     let mut losses = Losses::default();
     let came = (id, Came::Sent(sent));
-    // The one of the text that stands, before another takes its place.
-    let own = beside::answer(tx.connection(), id)?;
+    // An answer is about the text that stands, before another takes its place.
+    let ours = beside::Beside::of(tx.connection(), id)?;
     let taken = take_one(tx, devices, key, came, terms, brake, (seen, &mut losses))?;
     if taken.took != Took::Forgotten {
         let theirs = beside::read(sent).map_err(refused)?;
-        let known: Vec<_> = own.into_iter().chain(theirs).collect();
         let copies = [taken.took.copies(), &taken.keep].concat();
-        beside::settle(tx, (id, &copies), &known, terms.session)?;
+        let body = beside::body_sent(sent);
+        beside::settle(tx, (id, &copies), [ours, theirs], &body, terms.session)?;
     }
     let mut news = vec![(id.to_owned(), taken.new)];
     let mut tried = 0;

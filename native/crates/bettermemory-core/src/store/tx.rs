@@ -45,6 +45,7 @@ use rusqlite::{Connection, OptionalExtension};
 use super::create::Provider;
 use super::fold::Applier;
 use super::open::{require_current_writer, WritableStore};
+use super::out_of_force;
 use super::write::{
     before, candidates, is_active, last_row, load_current, move_head, native_origin, pending_is,
     HeadMove, WriteBoundary, WriteError, WriteNotPorted, KINDS, SUPERSEDES,
@@ -105,7 +106,16 @@ pub const CHUNK_YIELD_SECONDS: f64 = 0.05;
 /// The records a transaction's writes named for `settle`: each with the
 /// record whose change named it and the session (`Store._tx_returns`).
 /// Ordered by id, as `settle` reads them (`sorted(pending.items())`).
-type Pending = BTreeMap<String, (String, Option<String>)>;
+type Pending = BTreeMap<String, Named>;
+
+/// A record named for `settle`.
+#[derive(Clone, Debug)]
+struct Named {
+    via: String,
+    session: Option<String>,
+    /// When another device changed what names it ([`Transaction::arriving`]).
+    at: Option<DateTime>,
+}
 
 /// What a transaction's commit wrote.
 #[derive(Debug)]
@@ -214,6 +224,8 @@ pub struct Transaction<'s> {
     last: Option<LogRow>,
     /// `_tx_returns`.
     returns: Pending,
+    /// When another device changed what is written now.
+    arriving: Option<DateTime>,
     /// The rows written so far that a rollback has not taken back.
     rows: Vec<LogRow>,
     /// How many times [`Transaction::payloads_replaced`] was told of any.
@@ -251,7 +263,9 @@ impl std::fmt::Debug for Transaction<'_> {
 /// `store_returned.settle`: the `returned` rows the named records leave
 /// due as the transaction leaves the store, the puts and the deletions,
 /// each with its session. The wall clock is read once, only when a record
-/// is named and the table exists, as `settle` reads it.
+/// is named and the table exists, as `settle` reads it. What another device
+/// changed is marked as of its change ([`Transaction::arriving`]), and not at
+/// all where the owner said later that the record holds.
 type Rows = Vec<(PyValue, Option<String>)>;
 
 fn settle(
@@ -268,13 +282,11 @@ fn settle(
     if !has_table {
         return Ok((Vec::new(), Vec::new()));
     }
-    let stamp = provider
-        .wall_now()
-        .map_err(WriteError::Clock)?
-        .isoformat_utc();
+    let stamp = provider.wall_now().map_err(WriteError::Clock)?;
     let mut puts = Vec::new();
     let mut deletes = Vec::new();
-    for (id, (via, session)) in pending {
+    for (id, named) in pending {
+        let session = &named.session;
         let marked = conn
             .prepare("SELECT 1 FROM returned WHERE record_id = ?")?
             .exists([id])?;
@@ -299,15 +311,42 @@ fn settle(
                 ));
             }
         } else if !marked {
+            let (via, at) = match &named.at {
+                Some(then) => match out_of_force::since(conn, id, &named.via, then)? {
+                    Some(of) => of,
+                    None => continue,
+                },
+                None => {
+                    let at = out_of_force::after(conn, id, stamp)?;
+                    (named.via.clone(), at.isoformat_utc())
+                }
+            };
             let mark = dict(&[
                 ("record_id", PyValue::str(id)),
-                ("via", PyValue::str(via)),
-                ("returned", PyValue::str(&stamp)),
+                ("via", PyValue::str(&via)),
+                ("returned", PyValue::str(&at)),
             ]);
             puts.push((dict(&[("returned", mark)]), session.clone()));
         }
     }
     Ok((puts, deletes))
+}
+
+/// When the record `id` was changed that another device changed again `at`
+/// that time: what it says here, where that is earlier. Between the two its
+/// owner could have settled what the change leaves, and that stands.
+fn as_known(conn: &Connection, id: &str, at: DateTime) -> rusqlite::Result<DateTime> {
+    let updated: Option<String> = conn
+        .prepare_cached("SELECT updated FROM memories WHERE id = ?")?
+        .query_row([id], |row| row.get(0))
+        .optional()?;
+    let updated = updated.and_then(|at| DateTime::from_isoformat(&crate::unicode::cps(&at)).ok());
+    let is_earlier = |known: &DateTime| {
+        known
+            .instant_us()
+            .is_some_and(|k| Some(k) < at.instant_us())
+    };
+    Ok(updated.filter(is_earlier).unwrap_or(at))
 }
 
 fn dict(items: &[(&str, PyValue)]) -> PyValue {
@@ -498,6 +537,7 @@ impl<'s> Transaction<'s> {
             depth: 1,
             last: None,
             returns: Pending::new(),
+            arriving: None,
             rows: Vec::new(),
             replaced: 0,
             lost_first: None,
@@ -804,10 +844,14 @@ impl Transaction<'_> {
         session: Option<&str>,
     ) -> Result<LogRow, WriteError> {
         let row = self.append(kind, payload, session)?;
+        self.applied(row, payload)
+    }
+
+    fn applied(&mut self, row: LogRow, payload: &PyValue) -> Result<LogRow, WriteError> {
         // The caller's payload, as `_mutate` applies its mapping; the row
         // holds its canonical text, which `refold` replays.
         Applier::live(&self.store.conn)
-            .apply_live(kind, payload, &row.mac)
+            .apply_live(&row.kind, payload, &row.mac)
             .map_err(|(class, text)| WriteError::Refused { class, text })?;
         self.passed(WriteBoundary::Applied);
         Ok(row)
@@ -844,12 +888,14 @@ impl Transaction<'_> {
         }
         self.step(|tx| {
             let state = before(&tx.store.conn, kind, payload)?;
+            let at = match (&state, tx.arriving) {
+                (Some(state), Some(at)) => Some(as_known(&tx.store.conn, &state.record_id, at)?),
+                _ => None,
+            };
             let row = tx.write_row(kind, payload, session)?;
             if let Some(state) = state {
                 for id in candidates(&tx.store.conn, kind, &state)? {
-                    tx.returns
-                        .entry(id)
-                        .or_insert_with(|| (state.record_id.clone(), session.map(str::to_owned)));
+                    tx.name_at(&id, &state.record_id, session, at);
                 }
             }
             Ok(row)
@@ -875,16 +921,19 @@ impl Transaction<'_> {
     }
 
     /// `_mutate(tx, "returned_put", payload, session=)` as
-    /// `store_returned.backfill` calls it (a direct
-    /// [`Transaction::mutate`] refuses the kind): the row appended and
+    /// `store_returned.backfill` calls it, and either kind of row for a word
+    /// that came or is said again ([`super::out_of_force`]; a direct
+    /// [`Transaction::mutate`] refuses the kinds): the row appended and
     /// applied under a savepoint of its own, as `settle`'s rows are. The
-    /// kind names no record for `settle`.
-    pub(crate) fn mutate_returned_put(
+    /// kinds name no record for `settle`.
+    pub(crate) fn mutate_returned(
         &mut self,
+        kind: &'static str,
         payload: &PyValue,
         session: Option<&str>,
     ) -> Result<LogRow, WriteError> {
-        self.step(|tx| tx.write_row("returned_put", payload, session))
+        debug_assert!(matches!(kind, "returned_put" | "returned_delete"));
+        self.step(|tx| tx.write_row(kind, payload, session))
     }
 
     /// `_mutate` for a membership table's own kind
@@ -1045,9 +1094,21 @@ impl Transaction<'_> {
     /// change named it and the session, unless a write in this transaction
     /// named it first (`_tx_returns.setdefault`, as `_put_restored` does).
     pub fn name_returned(&mut self, record_id: &str, via: &str, session: Option<&str>) {
-        self.returns
-            .entry(record_id.to_owned())
-            .or_insert_with(|| (via.to_owned(), session.map(str::to_owned)));
+        self.name_at(record_id, via, session, self.arriving);
+    }
+
+    fn name_at(&mut self, id: &str, via: &str, session: Option<&str>, at: Option<DateTime>) {
+        self.returns.entry(id.to_owned()).or_insert_with(|| Named {
+            via: via.to_owned(),
+            session: session.map(str::to_owned),
+            at,
+        });
+    }
+
+    /// What is written from here on was changed on another device, `at` that
+    /// time; None for what this one changes.
+    pub(super) fn arriving(&mut self, at: Option<DateTime>) {
+        self.arriving = at;
     }
 
     /// `Store.release_returned(record_id, session=)` inside this
@@ -1074,8 +1135,18 @@ impl Transaction<'_> {
             if !marked {
                 return Ok(false);
             }
-            let payload = dict(&[("record_id", PyValue::str(record_id))]);
-            tx.step(|tx| tx.write_row("returned_delete", &payload, session))?;
+            let mut items = vec![("record_id", PyValue::str(record_id))];
+            let now = tx.log_now()?;
+            if let Some(at) = out_of_force::released(tx.connection(), record_id, &now)? {
+                items.push(("released", PyValue::str(&at)));
+            }
+            let (payload, ts) = (dict(&items), crate::unicode::cps(&now.isoformat_utc()));
+            tx.step(|tx| {
+                let session = session.map(crate::unicode::cps);
+                let kind = crate::unicode::cps("returned_delete");
+                let row = tx.append_at(&kind, &payload, session.as_deref(), Some(&ts))?;
+                tx.applied(row, &payload)
+            })?;
             Ok(true)
         })
     }

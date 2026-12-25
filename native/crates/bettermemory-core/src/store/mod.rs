@@ -68,10 +68,12 @@ pub mod mint;
 pub mod open;
 pub mod over_ssh;
 pub mod pair_over_ssh;
+pub mod out_of_force;
 pub mod paired;
 pub mod pairing;
 pub mod pool;
 pub mod projects;
+mod put_here;
 pub mod provenance;
 pub mod prune;
 pub mod reads;
@@ -100,6 +102,7 @@ pub use versions::{
     check_versions, check_versions_points, DiagnosticError, StoreVersionError, Verdict,
     VersionDiagnostic,
 };
+mod verdicts;
 pub mod write;
 pub mod writers;
 

@@ -88,7 +88,11 @@ last try failed. `bettermemory doctor` says so too.
   what both did. That never brings old words or a removed memory back.
 - **Edited on both since the last sync:** one text stands, the same one on every
   device. A fixed rule picks it, not the clock, so it may be the older edit. The
-  other text is kept as a memory of its own, and the pair is listed for you.
+  other text is kept as a memory of its own, and the pair is listed for you. If the
+  memory had been replaced before, neither text counts as current, and none is listed.
+- **No longer true, or true again:** when you remove what replaced a fact, the old
+  fact counts as current on no device. When you say on one that it holds after all,
+  it holds on all of them. What you said last stands.
 - **Removed so that it can be restored:** it is removed on the other too. If the
   other edited it since the last sync, the edit stands.
 - **Forgotten:** it goes everywhere, for good. No edit on another device saves it.
@@ -110,8 +114,8 @@ If both are right, take the pair off the list:
 bettermemory review conflicts --resolve ID --verdict compatible
 ```
 
-Here `ID` is the pair's, which starts with `cf-`. **This answer doesn't travel.**
-Give it on each device.
+Here `ID` is the pair's, which starts with `cf-`. Your other devices have the answer
+after the next sync, as long as neither text changed since.
 
 ## Forgetting
 

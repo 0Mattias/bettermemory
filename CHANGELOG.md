@@ -392,6 +392,15 @@ at the default it had.
   could change it unasked, and the change came back to all. The answer goes
   along with the memory now, and the one given last stands everywhere.
   (`store::beside`)
+- **What no longer holds holds on no device.** A fact whose replacement you
+  removed was out of force only where you did that, and a word that it holds
+  again stayed there too. A new device showed the old fact as current. Both
+  travel with the fact now, and the one said last stands everywhere. The second
+  text of a replaced fact, which two devices had edited apart, is out of force
+  as well. (`store::out_of_force`, `store_returned`)
+- **A disputed pair is ruled on once.** Every other device asked again. The
+  ruling goes along with the two memories while both stand at the texts it was
+  about. (`store::verdicts`)
 - **Another scope or a link is no edit of the words.** Two devices that had
   both changed a memory, one of them only its scope, kept two: old words came
   back beside new ones, and a removed memory came back. New words and removals

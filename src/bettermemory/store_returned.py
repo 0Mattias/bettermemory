@@ -27,6 +27,11 @@ commit (`handlers.standing_review.release`). Removing the record drops
 its mark, and so does a record that supersedes it again; a later return
 marks it again.
 
+A mark and its release go to the owner's other devices, the later of two
+words standing on all of them (the native build's ``store::out_of_force``,
+which reads them from the log). So a word said knowing one from a clock that
+runs ahead is said a moment after that one (`_after`).
+
 A restore also puts back the index rows of the links into the record:
 removing it dropped them (the ``memory_links_cleanup`` trigger deletes
 the rows into a deleted record as well as out of it), so a restored
@@ -52,7 +57,7 @@ import logging
 import sqlite3
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
 from .models import LinkType, MemoryLink
@@ -76,6 +81,7 @@ __all__ = [
     "link_past",
     "linking_sources",
     "missing_links",
+    "release_row",
     "replaced_by",
     "returned_rows",
     "settle",
@@ -205,7 +211,7 @@ def settle(
     (one step 2 could not write) gets none."""
     if not pending or not _has_table(conn):
         return [], []
-    stamp = isoformat_utc(now or datetime.now(timezone.utc))
+    now = now or datetime.now(timezone.utc)
     puts: list[tuple[dict[str, str], str | None]] = []
     deletes: list[tuple[dict[str, str], str | None]] = []
     for record_id, (via, session) in sorted(pending.items()):
@@ -216,10 +222,56 @@ def settle(
                 dropped = "superseded" if active else "removed"
                 deletes.append(({"record_id": record_id, "dropped": dropped}, session))
         elif not marked:
+            stamp = isoformat_utc(_after(_last_word(conn, record_id), now) or now)
             puts.append(
                 ({"record_id": record_id, "via": via, "returned": stamp}, session)
             )
     return puts, deletes
+
+
+def _after(word: object, now: datetime) -> datetime | None:
+    """A moment after the time `word`, where that is not before `now`."""
+    try:
+        said = datetime.fromisoformat(str(word))
+        return said + timedelta(microseconds=1) if said >= now else None
+    except (ValueError, TypeError, OverflowError):
+        return None
+
+
+def _last_word(conn: sqlite3.Connection, record_id: str) -> str | None:
+    """When the log's last mark of the record was put, or released
+    (``released``, and the row's own time where that says none); None where
+    there is none, or where the record was removed since. A mark dropped
+    because the record was replaced again was the last word all the same."""
+    row = conn.execute(
+        "SELECT kind, ts, payload FROM log "
+        "WHERE kind IN ('returned_put', 'returned_delete') AND instr(payload, ?) "
+        "AND coalesce(json_extract(payload, '$.returned.record_id'), "
+        "json_extract(payload, '$.record_id')) = ? "
+        "AND json_extract(payload, '$.dropped') IS NOT 'superseded' "
+        "ORDER BY seq DESC LIMIT 1",
+        (record_id, record_id),
+    ).fetchone()
+    if row is None:
+        return None
+    payload = json.loads(row[2])
+    if row[0] == "returned_put":
+        return str(payload["returned"].get("returned"))
+    if "dropped" in payload:
+        return None
+    return str(payload.get("released", row[1]))
+
+
+def release_row(conn: sqlite3.Connection, record_id: str) -> dict[str, str]:
+    """The ``returned_delete`` row that releases the record's mark. It says
+    when only where that is not the time of the row: the mark is from a clock
+    that runs ahead."""
+    marked = conn.execute(
+        "SELECT returned FROM returned WHERE record_id = ?", (record_id,)
+    ).fetchone()
+    after = _after(marked and marked[0], datetime.now(timezone.utc))
+    row = {"record_id": record_id}
+    return row if after is None else {**row, "released": isoformat_utc(after)}
 
 
 def linking_sources(

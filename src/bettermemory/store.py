@@ -1596,9 +1596,8 @@ class Store:
         with self._transaction() as tx:
             if not _returned.returned_rows(self, [record_id]):
                 return False
-            self._mutate(
-                tx, "returned_delete", {"record_id": record_id}, session=session
-            )
+            released = _returned.release_row(tx, record_id)
+            self._mutate(tx, "returned_delete", released, session=session)
         return True
 
     def returned_rows(

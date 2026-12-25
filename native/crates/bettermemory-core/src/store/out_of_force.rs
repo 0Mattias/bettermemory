@@ -1,0 +1,422 @@
+//! What is said last of whether a memory holds, as it travels beside it
+//! ([`super::beside`]): out of force because what replaced it is gone, or in
+//! force again because its owner said so (`store_returned.py`).
+//!
+//! A mark (the table `returned`) says only the first, and one that was taken
+//! off leaves nothing in the table. The log has both, so it is read there: the
+//! last `returned_put` or `returned_delete` about a memory is what is said of
+//! it. A `returned_delete` that says why the mark was `dropped` is about a
+//! memory that is replaced again, whose links say the rest, or removed.
+//!
+//! Of two words the later one stands, of two said at one time the one that
+//! keeps the memory out of force. A device that learns only now that a memory
+//! was removed says what that leaves out of force at the time of the removal,
+//! not at its own ([`Transaction::arriving`]): so whatever the owner said
+//! after it, anywhere, comes later. Whoever says a word knowing an earlier one
+//! says it later than that one ([`after`]).
+//!
+//! It is sent only for a memory that is active and that nothing replaces:
+//! for any other its links say it. A word that comes for one that is replaced
+//! here is written, and its mark dropped at once: the removal that it goes with
+//! may come after it, and says it again ([`since`]).
+
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, BTreeSet};
+
+use rusqlite::{Connection, OptionalExtension};
+
+use super::paired::{dict, is_active, told};
+use super::tx::Transaction;
+use super::write::{WriteError, SUPERSEDES};
+use super::writers::RecordWriteError;
+use crate::datetime::DateTime;
+use crate::json;
+use crate::pyvalue::PyValue;
+use crate::records::is_valid_ulid;
+use crate::unicode::{self, cps};
+
+const PUT: &str = "returned_put";
+const DELETE: &str = "returned_delete";
+
+/// The last year there is. A word from it could be followed by none.
+const END: &str = "9999";
+
+/// Why a mark is taken off: another memory replaces the one it is on, or the
+/// log says nothing of it.
+const REPLACED_AGAIN: &str = "superseded";
+const UNWRITTEN: &str = "unwritten";
+
+/// The memories that another active one replaces.
+const REPLACED: &str = "SELECT l.target_id FROM memory_links l \
+                        JOIN memories m ON m.id = l.source_id \
+                        WHERE l.type = ? AND l.target_id != l.source_id";
+
+/// Whether a memory holds, and since when.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Word {
+    said: String,
+    /// `said`, in microseconds.
+    at: i128,
+    /// The memory whose change put it out of force. None where it holds.
+    via: Option<String>,
+}
+
+impl Word {
+    fn of(said: &str, via: Option<String>) -> Option<Word> {
+        let time = DateTime::from_isoformat(&cps(said)).ok()?;
+        let is_ours = time.offset_us == Some(0)
+            && time.isoformat_utc() == said
+            && !said.starts_with(END)
+            && via.as_deref().is_none_or(|via| is_valid_ulid(&cps(via)));
+        is_ours.then_some(Word {
+            said: said.to_owned(),
+            at: time.instant_us()?,
+            via,
+        })
+    }
+
+    /// The word that `via` put a memory out of force at `time`.
+    pub(super) fn out(time: &DateTime, via: &str) -> Option<Word> {
+        Word::of(&time.isoformat_utc(), Some(via.to_owned()))
+    }
+
+    pub(super) fn sent(&self) -> PyValue {
+        let via = self.via.as_deref().map_or(PyValue::None, PyValue::str);
+        dict(vec![("said", PyValue::str(&self.said)), ("via", via)])
+    }
+
+    /// None for what [`Word::sent`] does not spell so.
+    pub(super) fn read(sent: &PyValue) -> Option<Word> {
+        let via = match sent.get("via")? {
+            PyValue::None => None,
+            via => Some(string(Some(via))?),
+        };
+        Word::of(&string(sent.get("said"))?, via)
+    }
+
+    /// The order all devices have them in: the last one stands.
+    fn order(&self, other: &Word) -> Ordering {
+        self.at
+            .cmp(&other.at)
+            .then_with(|| self.via.cmp(&other.via))
+    }
+
+    /// The row of the log that says it of the memory `id`.
+    fn row(&self, id: &str) -> (&'static str, PyValue) {
+        let id = ("record_id", PyValue::str(id));
+        let said = PyValue::str(&self.said);
+        match &self.via {
+            Some(via) => {
+                let mark = dict(vec![id, ("via", PyValue::str(via)), ("returned", said)]);
+                (PUT, dict(vec![("returned", mark)]))
+            }
+            None => (DELETE, dict(vec![id, ("released", said)])),
+        }
+    }
+
+    fn write(
+        &self,
+        tx: &mut Transaction<'_>,
+        id: &str,
+        session: Option<&str>,
+    ) -> Result<(), WriteError> {
+        let (kind, payload) = self.row(id);
+        tx.mutate_returned(kind, &payload, session).map(|_| ())
+    }
+}
+
+/// What the log says last of a memory.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Last {
+    /// The last word on it, if it was not removed since.
+    word: Option<Word>,
+    /// The mark was dropped, because it was replaced again.
+    is_replaced: bool,
+}
+
+/// What a row of the log says of a memory.
+enum Said {
+    /// None where the row says nothing that this build would.
+    Word(Option<Word>),
+    Dropped,
+    Removed,
+}
+
+impl Last {
+    fn then(&mut self, said: Said) {
+        match said {
+            Said::Word(word) => {
+                *self = Last {
+                    word,
+                    is_replaced: false,
+                }
+            }
+            Said::Dropped => self.is_replaced = true,
+            Said::Removed => *self = Last::default(),
+        }
+    }
+}
+
+/// The memory that a row is about, and what it says of it.
+fn said(kind: &str, ts: &str, payload: &str) -> Option<(String, Said)> {
+    let payload = json::loads(&cps(payload)).ok()?;
+    if kind == PUT {
+        let mark = payload.get("returned")?;
+        let via = string(mark.get("via"));
+        let is_named = via.is_some();
+        let word = string(mark.get("returned")).and_then(|said| Word::of(&said, via));
+        let word = word.filter(|_| is_named);
+        return Some((string(mark.get("record_id"))?, Said::Word(word)));
+    }
+    let id = string(payload.get("record_id"))?;
+    if let Some(why) = payload.get("dropped") {
+        let is_replaced = string(Some(why)).is_some_and(|why| why == REPLACED_AGAIN);
+        let why = if is_replaced {
+            Said::Dropped
+        } else {
+            Said::Removed
+        };
+        return Some((id, why));
+    }
+    let released = match payload.get("released") {
+        Some(said) => string(Some(said)),
+        // The reference says when only where it is not the time of the row.
+        None => {
+            let ts = DateTime::from_isoformat(&cps(ts)).ok();
+            ts.map(|ts| ts.isoformat_utc())
+        }
+    };
+    let word = released.and_then(|said| Word::of(&said, None));
+    Some((id, Said::Word(word)))
+}
+
+fn string(value: Option<&PyValue>) -> Option<String> {
+    match value {
+        Some(PyValue::Str(text)) => unicode::to_string(text),
+        _ => None,
+    }
+}
+
+/// What the log says last of each memory, of `one` alone where it is given.
+fn last(conn: &Connection, one: Option<&str>) -> rusqlite::Result<BTreeMap<String, Last>> {
+    let mut out: BTreeMap<String, Last> = BTreeMap::new();
+    let sql = "SELECT kind, ts, payload FROM log WHERE kind IN (?1, ?2) AND seq > 0 \
+               AND (?3 IS NULL OR instr(payload, ?3)) ORDER BY seq";
+    let mut statement = conn.prepare_cached(sql)?;
+    let mut rows = statement.query((PUT, DELETE, one))?;
+    while let Some(row) = rows.next()? {
+        let (kind, ts, payload): (String, String, String) = (row.get(0)?, row.get(1)?, row.get(2)?);
+        // Another memory could be put out of force through this one.
+        let row = said(&kind, &ts, &payload).filter(|(id, _)| one.is_none_or(|one| one == id));
+        if let Some((id, said)) = row {
+            out.entry(id).or_default().then(said);
+        }
+    }
+    Ok(out)
+}
+
+fn is_replaced(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
+    conn.prepare_cached(&format!("{REPLACED} AND l.target_id = ? LIMIT 1"))?
+        .exists([SUPERSEDES, id])
+}
+
+/// The last word on the memory `id`, whatever it is now.
+fn known(conn: &Connection, id: &str) -> rusqlite::Result<Option<Word>> {
+    Ok(last(conn, Some(id))?.remove(id).and_then(|last| last.word))
+}
+
+/// The word that is sent beside the memory `id`.
+pub(super) fn word(conn: &Connection, id: &str) -> rusqlite::Result<Option<Word>> {
+    if !is_active(conn, id)? || is_replaced(conn, id)? {
+        return Ok(None);
+    }
+    known(conn, id)
+}
+
+/// The word that is sent beside each memory that has one.
+pub(super) fn words(conn: &Connection) -> rusqlite::Result<BTreeMap<String, Word>> {
+    let all = last(conn, None)?;
+    if all.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let mut statement = conn.prepare_cached(REPLACED)?;
+    let replaced = statement.query_map([SUPERSEDES], |row| row.get::<_, String>(0))?;
+    let replaced: BTreeSet<String> = replaced.collect::<rusqlite::Result<_>>()?;
+    let mut out = BTreeMap::new();
+    for (id, last) in all {
+        if let Some(word) = last.word {
+            if !replaced.contains(&id) && is_active(conn, &id)? {
+                out.insert(id, word);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Take `theirs` as the last word on the memory `id`, where it comes after
+/// what is known here.
+pub(super) fn settle(
+    tx: &mut Transaction<'_>,
+    id: &str,
+    theirs: &Word,
+    session: Option<&str>,
+) -> Result<(), WriteError> {
+    let conn = tx.connection();
+    if !is_active(conn, id)?
+        || known(conn, id)?.is_some_and(|own| own.order(theirs) != Ordering::Less)
+    {
+        return Ok(());
+    }
+    theirs.write(tx, id, session)?;
+    if theirs.via.is_some() && is_replaced(tx.connection(), id)? {
+        drop_mark(tx, id, REPLACED_AGAIN, session)?;
+    }
+    Ok(())
+}
+
+/// Take the mark off the memory `id`, which is no word on it.
+fn drop_mark(
+    tx: &mut Transaction<'_>,
+    id: &str,
+    why: &str,
+    session: Option<&str>,
+) -> Result<(), WriteError> {
+    let gone = vec![
+        ("record_id", PyValue::str(id)),
+        ("dropped", PyValue::str(why)),
+    ];
+    tx.mutate_returned(DELETE, &dict(gone), session).map(|_| ())
+}
+
+/// Is the memory `id` out of force: replaced by one that stands, or by one
+/// that is gone?
+pub(super) fn is_out(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
+    if is_replaced(conn, id)? {
+        return Ok(true);
+    }
+    let via = known(conn, id)?.and_then(|word| word.via);
+    Ok(match via {
+        Some(via) => via != id && !is_active(conn, &via)?,
+        None => false,
+    })
+}
+
+/// When a word that is said of the memory `id` at `now` is said: a moment
+/// after the last one, where that is from a clock that runs ahead.
+pub(super) fn after(conn: &Connection, id: &str, now: DateTime) -> rusqlite::Result<DateTime> {
+    let ahead = known(conn, id)?.filter(|word| now.instant_us() <= Some(word.at));
+    let after = ahead
+        .and_then(|word| DateTime::from_isoformat(&cps(&word.said)).ok())
+        .and_then(|said| said.minus_micros(-1).ok());
+    Ok(after.unwrap_or(now))
+}
+
+/// What puts the memory `id` out of force, where another device took off at
+/// `then` what replaced it: that one, `via`, or what was said later, which may
+/// have come before. None where the owner said later that the memory holds.
+pub(super) fn since(
+    conn: &Connection,
+    id: &str,
+    via: &str,
+    then: &DateTime,
+) -> rusqlite::Result<Option<(String, String)>> {
+    Ok(match known(conn, id)? {
+        Some(word) if then.instant_us() <= Some(word.at) => word.via.map(|via| (via, word.said)),
+        _ => Some((via.to_owned(), then.isoformat_utc())),
+    })
+}
+
+/// Say again what the log says, where a row was written to it, or to the
+/// table, around the store. Nothing signs a word, so what stands here is what
+/// every other device takes.
+pub(super) fn put_back(
+    tx: &mut Transaction<'_>,
+    session: Option<&str>,
+) -> Result<(), RecordWriteError> {
+    let marks = {
+        let sql = "SELECT record_id, via, returned FROM returned";
+        let mut statement = tx.connection().prepare_cached(sql)?;
+        let text = |row: &rusqlite::Row<'_>, i| row.get::<_, String>(i).ok();
+        let rows = statement.query_map([], |row| {
+            Ok((
+                text(row, 0).unwrap_or_default(),
+                (text(row, 1), text(row, 2)),
+            ))
+        })?;
+        rows.collect::<rusqlite::Result<BTreeMap<_, _>>>()?
+    };
+    // What this store wrote last, and None where nobody can tell.
+    let mut rows = told(tx, PUT)?;
+    rows.extend(told(tx, DELETE)?);
+    rows.sort_by_key(|(row, _)| row.seq);
+    let mut ours: BTreeMap<String, Option<Last>> = BTreeMap::new();
+    for (row, is_ours) in rows {
+        let said = said(&row.kind, &row.ts, &row.payload);
+        let Some((id, said)) = said.filter(|_| is_ours != Some(false)) else {
+            continue;
+        };
+        let last = ours.entry(id).or_insert_with(|| Some(Last::default()));
+        match (is_ours, said) {
+            (None, _) => *last = None,
+            // Whatever was said before it.
+            (_, said @ (Said::Word(_) | Said::Removed)) => {
+                last.insert(Last::default()).then(said);
+            }
+            (_, said) => {
+                if let Some(last) = last {
+                    last.then(said);
+                }
+            }
+        }
+    }
+    let read = last(tx.connection(), None)?;
+    let ids: BTreeSet<&String> = marks.keys().chain(read.keys()).collect();
+    for id in ids {
+        let Some(said) = ours.remove(id).unwrap_or_else(|| Some(Last::default())) else {
+            continue;
+        };
+        let marked = marks
+            .get(id)
+            .map(|(via, at)| (via.as_deref(), at.as_deref()));
+        let should = match &said.word {
+            Some(Word {
+                via: Some(via),
+                said: at,
+                ..
+            }) if !said.is_replaced => Some((Some(&**via), Some(&**at))),
+            _ => None,
+        };
+        if read.get(id) == Some(&said) && marked == should {
+            continue;
+        }
+        match &said.word {
+            Some(word) if word.via.is_none() || is_active(tx.connection(), id)? => {
+                word.write(tx, id, session)?;
+                if said.is_replaced {
+                    drop_mark(tx, id, REPLACED_AGAIN, session)?;
+                }
+            }
+            _ if read.get(id).is_none_or(|read| *read == said) && marked.is_none() => {}
+            _ => drop_mark(tx, id, UNWRITTEN, session)?,
+        }
+    }
+    Ok(())
+}
+
+/// The time in the `returned_delete` row that takes the mark off the memory
+/// `id` at `now`, where that is not `now`: the mark is from a clock that runs
+/// ahead, and the word that it holds again is said knowing it.
+pub(super) fn released(
+    conn: &Connection,
+    id: &str,
+    now: &DateTime,
+) -> rusqlite::Result<Option<String>> {
+    let marked: Option<String> = conn
+        .prepare_cached("SELECT returned FROM returned WHERE record_id = ?")?
+        .query_row([id], |row| row.get(0))
+        .optional()?;
+    let marked = marked.and_then(|at| DateTime::from_isoformat(&cps(&at)).ok());
+    let ahead = marked.filter(|marked| marked.instant_us() >= now.instant_us());
+    let after = ahead.and_then(|marked| marked.minus_micros(-1).ok());
+    Ok(after.map(|after| after.isoformat_utc()))
+}

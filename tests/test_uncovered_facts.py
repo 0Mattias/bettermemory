@@ -19,6 +19,7 @@ replaced it for everyone who is shown it, and a held one refuses nothing.
 from __future__ import annotations
 
 import dataclasses
+import json
 import os
 from collections.abc import Iterator
 from pathlib import Path
@@ -35,7 +36,8 @@ from bettermemory.in_force import in_force
 from bettermemory.location import resolve_caller
 from bettermemory.recall import RecallState, session_brief
 from bettermemory.rollback import apply_rollback, plan_rollback
-from bettermemory.store import StandingAnswer
+from bettermemory.models import generate_ulid
+from bettermemory.store import StandingAnswer, Store
 
 from ._mcp import call_tool
 from ._review_rows import FACTS, Harness, fix_origin_and_identity, set_tau
@@ -531,3 +533,64 @@ def test_a_full_or_unsigned_memory_takes_no_link(
     )
     assert not store_returned.link_past(h.store, end, [old])
     assert h.store.load_one(end).links == []
+
+
+def _returned(store: Store) -> list[tuple[str, dict[str, Any]]]:
+    rows = store._conn.execute(
+        "SELECT kind, payload FROM log WHERE kind LIKE 'returned_%' ORDER BY seq"
+    )
+    return [(kind, json.loads(payload)) for kind, payload in rows]
+
+
+AHEAD = "2090-01-01T00:00:00Z"
+JUST_AFTER = "2090-01-01T00:00:00.000001Z"
+
+
+async def test_a_word_said_knowing_one_from_the_future_is_later(h: Harness) -> None:
+    """Of two words the later stands on every device of the owner, and one of
+    those can have a clock that runs ahead (native ``store::out_of_force``)."""
+    old = h.seed(OLD)
+    ahead = {"record_id": old, "via": _replace(h, old, NEW), "returned": AHEAD}
+    with h.store._transaction() as tx:
+        h.store._mutate(tx, "memory_delete", {"id": ahead["via"]}, session=None)
+        h.store._tx_returns.clear()
+        h.store._mutate(tx, "returned_put", {"returned": ahead}, session="sync:hub")
+    assert standing.uncovered_ids(h.store) == {old}
+    assert h.store.release_returned(old)
+    assert _returned(h.store)[-1] == (
+        "returned_delete",
+        {"record_id": old, "released": JUST_AFTER},
+    )
+    # What puts it out of force again is said after that.
+    newer = _replace(h, old, NEWER)
+    await call_tool(h.server, "memory_remove", {"id": newer})
+    kind, payload = _returned(h.store)[-1]
+    assert kind == "returned_put"
+    assert payload["returned"]["returned"] == "2090-01-01T00:00:00.000002Z"
+    # And one that knows of none from the future says no time but its own.
+    other = h.seed(FACTS[0])
+    await call_tool(
+        h.server, "memory_remove", {"id": _replace(h, other, "Not so any more.")}
+    )
+    assert h.store.release_returned(other)
+    assert _returned(h.store)[-1] == ("returned_delete", {"record_id": other})
+
+
+async def test_the_second_text_of_a_replaced_fact_is_not_current(h: Harness) -> None:
+    """Native ``received::split_off`` marks the copy by its version, which is
+    no memory: the one that replaced the fact is still in force."""
+    old = h.seed(OLD)
+    _replace(h, old, NEW)
+    copy = h.seed("Dmitri of the shop owns billing.")
+    mark = {
+        "record_id": copy,
+        "via": generate_ulid(),
+        "returned": "2026-01-01T00:00:00Z",
+    }
+    with h.store._transaction() as tx:
+        h.store._mutate(tx, "returned_put", {"returned": mark}, session="sync:hub")
+    assert standing.uncovered_ids(h.store) == {copy}
+    shown = await call_tool(h.server, "memory_show", {"id": copy})
+    assert shown["held"] is True
+    assert shown["held_hint"].startswith("This memory was replaced, and nothing in")
+    assert standing.settling_calls([copy]) in shown["held_hint"]
