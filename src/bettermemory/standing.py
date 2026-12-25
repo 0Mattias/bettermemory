@@ -706,8 +706,10 @@ def hold_again(store: Store, record_id: str, targets: Sequence[str]) -> list[str
     (`stand_past`). Returns them."""
     marks = store.returned_rows(targets)
     back = [i for i in targets if i in marks and marks[i]["via"] == record_id]
-    held = held_ids(store, back)
-    back = [i for i in back if i in held]
+    # Whether or not the review is on now: once it is, the mark would hold
+    # the rule out of force everywhere.
+    rules = {i for i, _via, rule in _marks(store, back) if rule} if back else set()
+    back = [i for i in back if i in rules]
     stand_past(store, record_id, back)
     for target in back:
         store.release_returned(target)

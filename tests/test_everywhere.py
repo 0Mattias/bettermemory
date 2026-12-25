@@ -614,6 +614,51 @@ async def test_an_exception_of_a_project_merged_since_is_this_projects(
     assert rule["id"] in links(h, last["id"])
 
 
+async def test_a_hunch_said_for_every_project_names_the_whole_call(h: Desk) -> None:
+    hunch = await h.write(BRITISH, category="hunch")
+    done = await h.write(BRITISH, everywhere=True, review=RULE)
+    assert done["status"] == "duplicate" and "holds_in" not in done
+    assert "everywhere=True" in done["hint"] and "said=" in done["hint"]
+    call = {"content": BRITISH, "category": "fact", "standing": 0.9}
+    await h.update(hunch["id"], everywhere=True, said=SAID, **call)
+    (line,) = h.shown("shop")[EVERYWHERE_LABEL]
+    assert line.startswith(BRITISH)
+
+
+async def test_a_reordered_rule_is_not_said_to_hold_everywhere(h: Desk) -> None:
+    await h.rule("Prefer tabs over spaces in every Python file.", everywhere=True)
+    turned = "Prefer spaces over tabs in every Python file."
+    done = await h.write(turned, everywhere=True, review=RULE)
+    assert done["status"] == "duplicate" and "holds_in" not in done
+
+
+async def test_an_exception_dropped_while_the_review_is_off_holds_nothing(
+    h: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await h.rule(BRITISH, everywhere=True)
+    own = await h.rule(AMERICAN, review={**RULE, "said": "american here"})
+    with monkeypatch.context() as off:
+        off.setattr(review, "TAU_UNSAFE", None)
+        gone = {"id": own["id"], "said": "forget it"}
+        await call_tool(h.server, "memory_remove", gone)
+        assert h.store.returned_rows() == {}
+    for place in ("demo", "shop"):
+        assert h.shown(place) == {EVERYWHERE_LABEL: [BRITISH]}
+
+
+async def test_a_held_exception_is_not_said_to_hold(h: Desk) -> None:
+    rule = await h.rule(BRITISH, everywhere=True)
+    own = await h.rule(AMERICAN, review={**RULE, "said": "american here"})
+    last = await h.rule(CANADIAN, everywhere=True, review=WORDS)
+    gone = {"id": last["id"], "said": "forget it"}
+    await call_tool(h.server, "memory_remove", gone)
+    done = await h.update(rule["id"], standing=0.9, said="keep british")
+    assert own["id"] in done["hint"] and "held out of" in done["hint"]
+    assert "holds in its place" not in done["hint"]
+    await h.update(own["id"], standing=1, said="american here")
+    assert h.shown("demo") == {RULES_LABEL: [AMERICAN]}
+
+
 # ---- a move ----------------------------------------------------------------------
 
 

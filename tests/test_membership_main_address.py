@@ -26,6 +26,7 @@ from bettermemory.recall import WORDS
 
 from .test_membership_migrate_apart import World
 from .test_membership_migration import git, make_repo, neutral_git
+from .test_membership_resolution import remove
 
 __all__ = ["neutral_git"]
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git not on PATH")
@@ -207,7 +208,7 @@ def test_a_fork_opened_later_is_asked_though_it_holds_their_commit(
     world: World,
 ) -> None:
     original, fork, head = _original_and_fork(world)
-    shutil.rmtree(original)
+    remove(original)
     gone = world.memory(_APP, root=original, head=head)
     world.migrate()
     here, line = world.opened(fork)
@@ -217,7 +218,7 @@ def test_a_fork_opened_later_is_asked_though_it_holds_their_commit(
 
 def test_a_second_clone_of_the_fork_is_the_forks(world: World) -> None:
     original, fork, head = _original_and_fork(world)
-    shutil.rmtree(original)
+    remove(original)
     mine = world.memory(_MINE, root=fork)
     gone = world.memory(_APP, root=original, head=head)
     world.migrate()
@@ -547,7 +548,7 @@ def test_a_clone_of_a_local_folder_that_is_gone_joins_it(world: World) -> None:
     clone = world.tmp / "work" / "clone"
     git(world.tmp, "clone", "-q", str(original), str(clone))
     head = git(original, "rev-parse", "HEAD")
-    shutil.rmtree(original)
+    remove(original)
     gone = world.memory(None, root=original, head=head)
     world.migrate()
     assert world.opened(clone)[0] == world.home(gone)
@@ -588,3 +589,31 @@ async def test_a_search_tells_a_client_with_no_hook(
     first = await told()
     assert first == ([] if hook else [f"Tell the user: {question.line}"])
     assert await told() == []
+
+
+def test_a_fork_the_ladder_places_takes_in_no_gone_folder(world: World) -> None:
+    """Two memories from before 8.x kept a root: the fork's is placed by its
+    folder, which makes the fork's project in this run, and the gone folder's
+    names the address the fork has as its ``upstream``. They stay apart."""
+    live = world.tmp / "work" / "fork"
+    make_repo(live, commits=2, remote=None)
+    git(live, "remote", "add", "origin", _MINE)
+    git(live, "remote", "add", "upstream", _APP)
+
+    def rootless(cwd: Path, repo: str) -> str:
+        made = world.memory(repo)
+        memory = world.store.load_one(made)
+        assert memory.origin is not None
+        origin = memory.origin.model_copy(
+            update={"cwd": str(cwd), "worktree_root": None}
+        )
+        world.store.put_memory(memory.model_copy(update={"origin": origin}))
+        return made
+
+    own = rootless(live, _MINE)
+    gone = rootless(world.tmp / "work" / "gone-app", _APP)
+    world.migrate()
+    assert world.home(own) != world.home(gone)
+    here, line = world.opened(live)
+    assert here == world.home(own)
+    assert line

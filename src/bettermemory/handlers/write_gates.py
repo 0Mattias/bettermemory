@@ -645,7 +645,7 @@ KEY_HINT = (
 HUNCH_HINT = (
     "Not written. The first memory under `matches` says this as a hunch, "
     "which only a search shows. If it is established now, confirm it: "
-    'memory_update(id="{id}", content=<this body>, category="{category}"{standing}).'
+    'memory_update(id="{id}", content=<this body>, category="{category}"{more}).'
 )
 #: The reply to a rule stored as a plain memory, which binds no later write.
 NO_RULE_HINT = (
@@ -664,12 +664,12 @@ def _kind_hint(deps: GateDeps, gc: GateContext, top: str, alike: Alike) -> str |
         return None
     rule = _standing.is_standing(category.value, gc.standing)
     if top in alike.hunches:
-        scored = rule and category != Category.AMBIENT
-        return HUNCH_HINT.format(
-            id=top,
-            category=category.value,
-            standing=f", standing={gc.standing:g}" if scored else "",
-        )
+        more = ""
+        if rule and category != Category.AMBIENT:
+            more = f", standing={gc.standing:g}"
+        if gc.everywhere:
+            more += ", everywhere=True, said=<the user's words>"
+        return HUNCH_HINT.format(id=top, category=category.value, more=more)
     if rule and not _standing.guarded_ids(deps.store, [top]):
         change = (
             'category="ambient"'
@@ -765,7 +765,13 @@ class DedupActiveGate(WriteGate):
                 )
             response: dict[str, Any] = {"status": "duplicate"}
             deps.responses.add_similar(response, "matches", high)
-            if gc.everywhere and not gc.top_disputed and top not in alike.widens:
+            says_it = not gc.top_disputed and not gc.top_rearranged
+            if (
+                gc.everywhere
+                and says_it
+                and top not in alike.widens
+                and _kind_hint(deps, gc, top, alike) is None
+            ):
                 response["holds_in"] = "every project"
             return Reject(
                 response={

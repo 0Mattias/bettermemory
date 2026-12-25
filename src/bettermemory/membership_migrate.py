@@ -1725,6 +1725,7 @@ class _Run:
         k = self.model.checkout(res.checkout) if res.checkout else None
         where = self._view_path(k) if k is not None else cwd
         self._home(rec, res.project, res.checkout, rule)
+        self._now_live(cwd, res.checkout)
         self.rootless.append(
             RootlessHome(
                 rec.id,
@@ -1737,6 +1738,20 @@ class _Run:
             )
         )
         return True
+
+    def _now_live(self, cwd: str, checkout: str | None) -> None:
+        """Count the repository the ladder found at `cwd` among the live ones.
+        This run may have minted its project a moment ago, and one with no
+        live checkout known would take in what a gone folder left at any of
+        its remotes (`_by_remote`)."""
+        cap = self._probe(cwd, at_root=False).capture
+        if checkout is None or checkout in self.live:
+            return
+        if cap is None or cap.state != location.REPO:
+            return
+        history = location.RepositoryHistory(cap.common_dir) if cap.common_dir else None
+        self.live[checkout] = _live_at(checkout, cap.root or cwd, history, cap)
+        self.away = None
 
     def _at_its_remote(self, rec: _Record) -> bool:
         """Whether a record's cwd lies in the repository at the address it

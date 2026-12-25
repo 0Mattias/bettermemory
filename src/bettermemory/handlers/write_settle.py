@@ -234,6 +234,15 @@ _EXCEPTION_HINT = (
     'have the rule of every project hold here too: memory_remove(id="{id}", '
     "said=<the user's words>)."
 )
+#: The same where the project's own rule is held: it had been replaced too,
+#: and what replaced it was removed, so the project opens with neither.
+_HELD_EXCEPTION_HINT = (
+    "This project had the rule {id}{text} in its place, which is held out of "
+    "force until it is settled, so no rule of the two holds here yet. If the "
+    'user still wants that one here: memory_update(id="{id}", standing=1, '
+    "said=<the user's words>). To have the rule of every project hold here too: "
+    'memory_remove(id="{id}", said=<the user\'s words>).'
+)
 _IN_A_CIRCLE = (
     "{newer} replaced {older}, so {older} cannot replace it in turn: neither "
     "would be in force. To have {older} hold again, remove {newer}: "
@@ -940,7 +949,10 @@ def exception_hint(store: Store, memory: Memory, caller: Caller) -> str | None:
         return None
     (line,) = rule_lines(store, [here], {}, view, body="")
     text = f' ("{line["text"]}")' if line["text"] else ""
-    return _EXCEPTION_HINT.format(id=here, text=text)
+    held = here in _standing.held_ids(store, [here])
+    return (_HELD_EXCEPTION_HINT if held else _EXCEPTION_HINT).format(
+        id=here, text=text
+    )
 
 
 def cue_report(
