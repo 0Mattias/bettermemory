@@ -22,14 +22,15 @@ from mcp.server.mcpserver.exceptions import ToolError
 from bettermemory import (
     anchor,
     backup,
+    log,
     native_program,
-    store_events,
     store_forget,
     store_schema,
     store_tables,
 )
 from bettermemory.audit_export import export_lines
 from bettermemory.capture import body_hash
+from bettermemory.cli import main as cli_main
 from bettermemory.cli import tombstones
 from bettermemory.conflicts import (
     ConflictCandidate,
@@ -38,7 +39,7 @@ from bettermemory.conflicts import (
     scan_conflicts,
 )
 from bettermemory.config import BehaviorConfig, Config, StorageConfig
-from bettermemory.erasure import erased_payload
+from bettermemory.erasure import ForgottenIds, erased_payload
 from bettermemory.events import Recorder
 from bettermemory.handlers import write
 from bettermemory.handlers.remove import FOR_GOOD
@@ -64,6 +65,7 @@ from bettermemory.store import (
 from bettermemory.store_forget import _is_merged
 from bettermemory.store_schema import PairedStoreError
 from bettermemory.store_versions import StoreVersionError
+from bettermemory.time_utils import isoformat_utc
 
 from ._mcp import call_tool
 from .test_daemon import _auth, mcp_session, running_app
@@ -732,6 +734,24 @@ def test_only_a_store_that_forgot_something_keeps_earlier_builds_out(
 # -- pruning ------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    "raw", ["[", "[" * 100_000 + "]" * 100_000], ids=["cut", "deep"]
+)
+@pytest.mark.parametrize("prune", [False, True])
+def test_a_damaged_memory_keeps_no_other_from_being_forgotten(
+    store: Store, memory_dir: Path, raw: str, prune: bool
+) -> None:
+    old, new = _told_everywhere(store)
+    if prune:
+        store.tombstone(old.id, reason=f"{WORD} wrong")
+    _edit(store, "UPDATE memories SET scopes_json = ? WHERE id = ?", raw, new.id)
+    if prune:
+        assert store.prune_tombstones(timedelta(0)) == [old.id]
+    else:
+        assert store.forget([old.id]).rows > 0
+    assert _bytes_with(memory_dir) == {}
+
+
 def test_a_prune_forgets(store: Store, memory_dir: Path) -> None:
     old, _ = _told_everywhere(store)
     store.tombstone(old.id, reason=f"{WORD} wrong")
@@ -810,6 +830,30 @@ async def test_a_restorable_removal_keeps_its_tombstone_until_it_is_forgotten(
     said = await call_tool(server, "memory_remove", {"id": memory.id})
     assert said["forgotten"] is True
     assert _bytes_with(memory_dir) == {}
+
+
+async def test_a_session_under_a_wrong_clock_does_not_hide_what_came_after_it(
+    store: Store, memory_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The clock stood an hour ahead during one session, as before a
+    computer's first time sync. Every later session was told that nothing
+    had changed since, until that hour had passed."""
+    config = Config(storage=StorageConfig(directory=str(memory_dir)))
+    Recorder(store=store, session_id="sess_first").record("search", query="right")
+    ahead = isoformat_utc(utcnow() + timedelta(hours=1))
+    with monkeypatch.context() as wrong:
+        wrong.setattr(log, "_utcnow_iso", lambda: ahead)
+        Recorder(store=store, session_id="sess_ahead").record("search", query="wrong")
+    assert [row["ts"] for row in store.iter_events()][-1] == ahead
+    kept = store.write(content="Deploys go through the vault.", scopes=["x"])
+    async with running_app(config, store) as client:
+        async with mcp_session(
+            client, headers=_auth(**{HEADER_SESSION: "sess_second"})
+        ) as session:
+            said = await session.call_tool(
+                "memory_search", {"query": "", "since_prior_session": True}
+            )
+    assert kept.id in str(said.structured_content)
 
 
 async def test_a_forget_does_not_move_the_prior_sessions_end(
@@ -1072,8 +1116,8 @@ def _leaked(store: Store, monkeypatch: pytest.MonkeyPatch) -> tuple[Memory, Memo
     gone = store.write(content=f"The {WORD} limit is 5", scopes=["work"])
     store.forget([gone.id])
     with monkeypatch.context() as patch:
-        for module in (store_tables, store_events):
-            patch.setattr(module, "is_gone", lambda *_: False)
+        patch.setattr(store_tables, "is_gone", lambda *_: False)
+        patch.setattr(ForgottenIds, "is_gone", lambda *_: False)
         pair = {"id": "cf-1", "a_id": kept.id, "b_id": gone.id, "status": "pending"}
         said = {"summary_a": kept.body, "summary_b": gone.body, "similarity": 1.0}
         how = {"method": "jaccard", "detector": "numeric", "created": "t"}
@@ -1210,3 +1254,16 @@ async def test_memory_remove_takes_what_still_quotes_a_forgotten_memory(
     assert _bytes_with(memory_dir) == {}
     with pytest.raises(ToolError):
         await call_tool(server, "memory_remove", {"id": gone.id})
+
+
+def test_a_prune_of_everything_says_why_it_is_refused(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`--older-than 0` was answered "--older-than is required"."""
+    monkeypatch.setattr(
+        "sys.argv", ["bettermemory", "tombstones", "prune", "--older-than", "0"]
+    )
+    with pytest.raises(SystemExit) as ended:
+        cli_main()
+    assert ended.value.code == 2
+    assert "--older-than 0: 1 day is the least" in capsys.readouterr().err

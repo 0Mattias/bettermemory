@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import os
 import shutil
 from collections.abc import Iterator
@@ -32,7 +33,9 @@ from .test_membership_resolution import (
     lab,
     lab_of,
     make_repo,
+    move,
     neutral_git,
+    remove,
 )
 
 __all__ = ["lab", "lab_of", "neutral_git"]
@@ -80,6 +83,7 @@ def _shim_in(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """This process as a shim started in `folder`."""
     os.chdir(folder)
     monkeypatch.setattr(shim, "_STARTED_IN", shim._own_folder(), raising=False)
+    monkeypatch.setattr(shim, "_outside", shim._in_no_project(str(folder)))
 
 
 @posix
@@ -115,6 +119,41 @@ def test_a_save_after_the_folder_is_deleted_is_never_global(
     _over_http(headers)
     lab.write("after", origin.capture().cwd)
     assert lab.project_of("after") != GLOBAL
+
+
+@posix
+@pytest.mark.parametrize("became", ["nothing", "a repository"])
+def test_a_save_after_a_scratch_folder_is_deleted_is_in_no_project_still(
+    tmp_path: Path,
+    lab: Lab,
+    daemon_folder: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    became: str,
+) -> None:
+    """A session in no project saves for every session. Once it deleted its
+    folder, what it saved was kept apart and shown to none. A folder that was
+    made a repository meanwhile is a project's, and stays one."""
+    monkeypatch.setattr(shim, "_outside", False, raising=False)
+    scratch = tmp_path / "scratch" / "deep"
+    scratch.mkdir(parents=True)
+    _shim_in(scratch, monkeypatch)
+    lab.write("before", shim._forward_headers(None)[identity.HEADER_WORKSPACE])
+    assert lab.project_of("before") == GLOBAL
+    if became == "a repository":
+        make_repo(scratch)
+        shim._forward_headers(None)
+    shutil.rmtree(tmp_path / "scratch")
+    headers = shim._forward_headers(None)
+    os.chdir(daemon_folder)
+    _over_http(headers)
+    lab.write("after", origin.capture().cwd)
+    assert (lab.project_of("after") == GLOBAL) is (became == "nothing")
+
+
+def test_the_shim_knows_a_project_file_by_its_name() -> None:
+    from bettermemory.project_file import PROJECT_FILE_NAME
+
+    assert f'"{PROJECT_FILE_NAME}"' in inspect.getsource(shim._in_no_project)
 
 
 @posix
@@ -396,10 +435,10 @@ async def test_a_save_kept_apart_says_so_and_names_the_way_home(
     server, store = _server(tmp_path / "store")
     text = "The loader reads its settings once at startup."
 
-    async def save(folder: Path, content: str) -> dict[str, Any]:
+    async def save(folder: Path, content: str, **more: Any) -> dict[str, Any]:
         ctx = fake_ctx(headers={identity.HEADER_WORKSPACE: str(folder)})
         written: dict[str, Any] = await _call(
-            server, "memory_write", content=content, scopes=["tools"], ctx=ctx
+            server, "memory_write", content=content, scopes=["tools"], ctx=ctx, **more
         )
         return written
 
@@ -413,6 +452,9 @@ async def test_a_save_kept_apart_says_so_and_names_the_way_home(
         again = await save(gone, "Backups are written to the red disk.")
         assert again["status"] == "duplicate"
         assert f"bettermemory memory move {apart['id']} --project" in again["hint"]
+        rule = "Never commit without asking the user first."
+        wide = await save(gone, rule, category="ambient", everywhere=True)
+        assert wide["holds_in"] == "every project" and "hint" not in wide
     finally:
         store.close()
 
@@ -447,3 +489,145 @@ def test_a_prompt_from_the_deleted_folder_does_not_unseat_the_session(
     plain.mkdir()
     assert prompt(plain).project == GLOBAL
     assert saved(tree) != stood.project
+
+
+# A known checkout that cannot be read for a while
+# ---------------------------------------------------------------------------
+
+
+def _worktree_of_a_moved_main(tmp_path: Path, lab: Lab) -> tuple[Path, Path]:
+    main = make_repo(tmp_path / "main")
+    lab.write("main", main)
+    tree = tmp_path / "tree"
+    git(main, "worktree", "add", "-q", str(tree), "-b", "side")
+    lab.view(tree)
+    return tree, move(main, tmp_path / "moved")
+
+
+def test_a_save_in_a_worktree_whose_main_folder_moved_is_never_global(
+    tmp_path: Path, lab: Lab
+) -> None:
+    tree, moved = _worktree_of_a_moved_main(tmp_path, lab)
+    other = make_repo(tmp_path / "other")
+    seen = lab.view(tree, session="s")[0]
+    assert seen.outcome == INDETERMINATE and seen.lines
+    lab.write("meanwhile", tree, session="s")
+    assert lab.project_of("meanwhile") != GLOBAL
+    assert lab.admitted(lab.view(other)[0], SEARCH_AUTO_SCOPE) == []
+    git(moved, "worktree", "repair", str(tree))
+    # The session that wrote it goes on where it is readable again.
+    assert lab.view(tree, session="s")[1] == ["main", "meanwhile"]
+
+
+def test_a_folder_below_a_checkout_with_an_empty_head_is_not_outside(
+    tmp_path: Path, lab: Lab
+) -> None:
+    a = make_repo(tmp_path / "a")
+    lab.write("before", a / "src")
+    head = a / ".git" / "HEAD"
+    was = head.read_text()
+    head.write_text("")
+    lab.write("meanwhile", a / "src", session="s")
+    assert lab.project_of("meanwhile") != GLOBAL
+    head.write_text(was)
+    lab.view(a / "src", session="s")
+    assert _brief(lab, a) == ["before", "meanwhile"]
+
+
+def test_an_unreadable_repository_inside_another_is_not_the_other_ones(
+    tmp_path: Path, lab: Lab
+) -> None:
+    """Git walks past the inner one's empty HEAD to the outer repository, and
+    a note saved there counted as the outer project's."""
+    outer = make_repo(tmp_path / "outer")
+    lab.write("outer", outer)
+    inner = make_repo(outer / "vendor" / "inner")
+    lab.write("inner", inner, session="t")
+    head = inner / ".git" / "HEAD"
+    was = head.read_text()
+    head.write_text("")
+    location.forget()
+    assert _brief(lab, inner / "src") == []
+    lab.write("meanwhile", inner / "src", session="t")
+    assert lab.project_of("meanwhile") != lab.project_of("outer")
+    assert _brief(lab, outer) == _brief(lab, outer / "vendor") == ["outer"]
+    head.write_text(was)
+    location.forget()
+    lab.view(inner / "src", session="t")
+    assert _brief(lab, inner) == ["inner", "meanwhile"]
+
+
+def test_merge_marks_in_a_folder_projects_file_do_not_open_it(
+    tmp_path: Path, lab: Lab
+) -> None:
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    lab.init_file(plain, "plain")
+    lab.write("before", plain)
+    file = plain / project_file.PROJECT_FILE_NAME
+    was = file.read_text()
+    file.write_text("<<<<<<< HEAD\n" + was)
+    res = lab.write("meanwhile", plain, session="s")
+    assert any(project_file.PROJECT_FILE_NAME in line for line in res.lines)
+    assert lab.project_of("meanwhile") != GLOBAL
+    file.write_text(was)
+    lab.view(plain, session="s")
+    assert _brief(lab, plain) == ["before", "meanwhile"]
+
+
+def test_a_folder_that_is_no_checkout_any_more_is_outside(
+    tmp_path: Path, lab: Lab
+) -> None:
+    a = make_repo(tmp_path / "a")
+    lab.write("before", a)
+    remove(a / ".git")
+    assert lab.view(a)[0].project == GLOBAL
+    # A `.git` that names nothing, where no checkout was ever seen.
+    b = tmp_path / "b"
+    b.mkdir()
+    (b / ".git").write_text(f"gitdir: {tmp_path / 'nowhere'}\n")
+    assert lab.view(b)[0].project == GLOBAL
+
+
+def test_a_git_shell_and_a_file_without_its_table_are_no_damage(
+    tmp_path: Path, lab: Lab
+) -> None:
+    a = make_repo(tmp_path / "a")
+    lab.write("repository", a)
+    remove(a / ".git")
+    (a / ".git" / "objects").mkdir(parents=True)
+    assert lab.view(a)[0].project == GLOBAL
+
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    lab.init_file(plain, "plain")
+    lab.write("folder", plain)
+    file = plain / project_file.PROJECT_FILE_NAME
+    file.write_text("# no project any more\n[tool]\nname = 'x'\n")
+    assert lab.view(plain)[0].project == GLOBAL
+    file.write_text("")
+    assert lab.view(plain)[0].outcome == INDETERMINATE
+
+
+async def test_a_save_in_a_worktree_whose_main_clone_is_deleted_is_told_of(
+    tmp_path: Path,
+) -> None:
+    main, tree = make_repo(tmp_path / "main"), tmp_path / "tree"
+    git(main, "worktree", "add", "-q", str(tree), "-b", "side")
+    server, store = _server(tmp_path / "store")
+
+    async def save(content: str) -> dict[str, Any]:
+        ctx = fake_ctx(headers={identity.HEADER_WORKSPACE: str(tree)})
+        written: dict[str, Any] = await _call(
+            server, "memory_write", content=content, scopes=["tools"], ctx=ctx
+        )
+        return written
+
+    try:
+        assert "hint" not in await save("The loader reads its settings at startup.")
+        remove(main)
+        apart = await save("Backups are written to the red disk.")
+        assert apart["status"] == "committed"
+        assert f"bettermemory memory move {apart['id']} --project" in apart["hint"]
+    finally:
+        store.close()

@@ -1906,8 +1906,9 @@ fn put_restored(
         session,
     )?;
     tx.mutate("memory_put", &payload, session)?;
-    relink(tx, ring, reads, &id, session)?;
+    // Named first: its own restore brings it back, not a link put again.
     tx.name_at(&id, &id, session, Some(memory.fields.updated));
+    relink(tx, ring, reads, &id, session)?;
     Ok(())
 }
 

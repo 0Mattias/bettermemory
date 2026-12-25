@@ -20,6 +20,7 @@ use rusqlite::types::Value as Bound;
 use rusqlite::{Connection, OptionalExtension};
 
 use super::create::{Provider, MEMBERSHIP_STORE_ID};
+use super::forget::is_forgotten;
 use super::open::WritableStore;
 use super::provenance::BATCH;
 use super::rows::{
@@ -703,7 +704,8 @@ pub fn next_membership_number(
 }
 
 /// `Store.wrote_record(record_id)`: a home names it, or a memory,
-/// tombstone or episode row of the log holds its `"id"` pair.
+/// tombstone or episode row of the log holds its `"id"` pair, or it was
+/// forgotten here, which leaves neither.
 pub fn wrote_record(conn: &Connection, record_id: &str) -> Result<bool, WriteError> {
     if conn
         .prepare("SELECT 1 FROM homes WHERE record_id = ?")?
@@ -717,12 +719,13 @@ pub fn wrote_record(conn: &Connection, record_id: &str) -> Result<bool, WriteErr
         text: None,
     })?;
     let needle = &text[1..text.len() - 1];
-    Ok(conn
+    let logged = conn
         .prepare(
             "SELECT 1 FROM log WHERE kind IN ('memory_put', 'tombstone_put', 'episode_put') \
              AND instr(payload, ?) > 0 LIMIT 1",
         )?
-        .exists([needle])?)
+        .exists([needle])?;
+    Ok(logged || is_forgotten(conn, record_id)?)
 }
 
 /// `Store.membership_store_id`: meta's value, or RuntimeError.

@@ -53,10 +53,9 @@ fn settle_closes_in_read_order_and_reads_legacy_remotes_only() {
     let got = m.settle_legacy_questions().expect("settles");
     assert_eq!(
         ids(&got),
-        ["Q01", "Q04", "Q07", "Q13", "Q14", "Q15", "Q17", "Q18", "Q19", "Q22", "Q27"]
+        ["Q01", "Q04", "Q06", "Q07", "Q13", "Q14", "Q15", "Q17", "Q18", "Q19", "Q22", "Q27"]
     );
-    // Q27: C5's only remote r:z is held by L3's non-legacy checkout, so
-    // closed. Q28: L2 has remotes, C1 none: compatible, left open.
+    // Q06, Q07, Q27: L3 has a live checkout, so nothing is left to decide. Q28: L2 has remotes, C1 none: compatible, left open.
     let read = ids(&got);
     assert!(read.contains(&"Q27".to_string()));
     assert!(!read.contains(&"Q28".to_string()));

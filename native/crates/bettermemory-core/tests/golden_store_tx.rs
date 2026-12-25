@@ -56,6 +56,26 @@ fn run(case: &Value, header: &Value) -> Result<usize, String> {
                 "drop_returned" => {
                     conn.execute_batch("DROP TABLE returned").expect("drop");
                 }
+                "projects" => {
+                    for (id, into) in edit["of"].as_object().expect("of") {
+                        conn.execute(
+                            "INSERT INTO projects (id, name, merged_into, minted) \
+                             VALUES (?, 'made', ?, '2001-02-03T04:05:06.000000Z')",
+                            (id.as_str(), into.as_str()),
+                        )
+                        .expect("projects");
+                    }
+                }
+                "homes" => {
+                    for (id, project) in edit["of"].as_object().expect("of") {
+                        conn.execute(
+                            "INSERT INTO homes (record_id, kind, project, rule, decided) \
+                             VALUES (?, 'memory', ?, 'given', '2001-02-03T04:05:06.000000Z')",
+                            [id.as_str(), project.as_str().expect("project")],
+                        )
+                        .expect("homes");
+                    }
+                }
                 _ => written::edit(edit, &store, &c, store_id),
             }
             continue;

@@ -6,7 +6,10 @@ recent memories, in which order. `brief_text` prints them.
   written outside any project. In each group the ones an agent answered
   for come before the ones that only read as rules, then the ones the user
   repeated, and a rule two records hold prints once. One is printed whole,
-  or without its reasons (`rules.rule_text`) when there is no room.
+  or without its reasons (`rules.rule_text`) when there is no room. One of
+  every project gives way to the project's rule with its ``key:``. A
+  session outside any project is shown the rules written there that name no
+  project, and nothing else.
 - Current values: the project's records in a ``key:`` slot, the newest
   record of each.
 - Recent: the project's other records, eight at most, the ones the
@@ -87,7 +90,12 @@ def _live(
     """`memories` less the ones of another label than local, imported or
     synced, the ones written after an outside call and not yet confirmed, and the
     ones out of force under `view`; None when the store verifies no
-    label."""
+    label.
+
+    `view` is the rules' for every list. The brief shows no fact written
+    outside any project, but one that replaced a record of this project
+    still replaces it: `memory move ID --project global` moves the new
+    value out of the project, not back to the old one."""
     found = _delivered(store, memories)
     if not found:
         return found
@@ -158,11 +166,16 @@ def _projects_named(memory: Memory) -> frozenset[str]:
 
 
 def _values(
-    store: Store, admission: Admission, rules: Collection[str], now: datetime
+    store: Store,
+    admission: Admission,
+    view: RecordView,
+    rules: Collection[str],
+    now: datetime,
 ) -> list[Memory] | None:
     """The current values, newest first: of the records the brief is
     admitted to that hold a ``key:`` slot and are no rule, the newest of
-    each slot, the caller's own project before any other. None when the store verifies no label."""
+    each slot, the caller's own project before any other. What `view` admits decides which
+    are replaced (`_live`). None when the store verifies no label."""
     ids = store.ids_scoped(_lifetimes.KEY_SCOPE)
     admission.prime(ids)
     held = _live(
@@ -174,14 +187,14 @@ def _values(
             )
             if memory.category != Category.HUNCH
         ],
-        admission,
+        view,
     )
     if held is None:
         return None
     # A key is a slot of its project, so the caller's own is its value here,
     # whatever a project around it or a record outside any holds under it.
     # Two of the caller's own that name other projects in their scopes are
-    # two slots (`handlers.write_settle._slot_names`).
+    # two slots (`handlers.slots.place`).
     own = {
         memory.id
         for memory in held
@@ -204,6 +217,10 @@ def _values(
         newest.setdefault((key, names), memory)
     shown = sorted(newest.values(), key=lambda m: (m.updated, m.id), reverse=True)
     return _coming_up(store, shown, now)
+
+
+def _names_a_project(memory: Memory) -> bool:
+    return any(scope.startswith(PROJECT_SCOPE) for scope in memory.scopes)
 
 
 def _enough(memories: Iterable[Memory]) -> bool:
@@ -245,28 +262,38 @@ def _select_brief(
 
     nothing = BriefSelection([], [], _ranked_by(probe))
     view = _rules.RuleView(admission, store)
-    answered, worded = _rules.rule_ids(store, view)
+    # As `_live` reads them: what waits for the user takes no rule away.
+    answered, worded = _rules.rule_ids(store, _outside.Unconfirmed(store, view))
     known = [*answered, *worded]
     seeded = store.index_spelled_here() if known else False
     rules = _live(store, store.light_by_ids(known, seed_tokens=seeded), view)
     excluded = set(known)
-    values = _values(store, admission, excluded, now)
+    here = admission.in_project
+    values = _values(store, admission, view, excluded, now) if here else []
     if rules is None or values is None:
         return nothing
+    if not here:
+        # No project's rules are for work outside any, its named ones
+        # included, whichever folder they were written in.
+        rules = [memory for memory in rules if not _names_a_project(memory)]
+        if not rules:
+            return nothing
     prefilter = admission.on(POOL_PREFILTER)
     pool = resolve_search_pool(store, probe, excluded_scopes=set(), admission=prefilter)
     # The newest are read a pool's worth at a time, until enough of them
     # can be shown or there are no more: a store's worth is never read to
     # show eight.
     size = POOL_SIZE
-    while True:
-        newest = (
+    recent: list[Memory] = []
+    while here:
+        newest_pool = (
             resolve_search_pool(
                 store, "", excluded_scopes=set(), admission=prefilter, size=size
-            ).memories
+            )
             if probe.strip() or size != POOL_SIZE
-            else pool.memories
+            else pool
         )
+        newest = newest_pool.memories
         ranked = {memory.id for memory in pool.memories} if probe.strip() else set()
         rows = [
             *(pool.memories if probe.strip() else []),
@@ -282,13 +309,14 @@ def _select_brief(
                 and _lifetimes.key_of(memory.scopes) is None
                 and admission.admits_id(memory.id)
             ],
-            admission,
+            view,
         )
         if found is None:
             return nothing
         recent = _coming_up(store, found, now)
         fresh = {memory.id for memory in newest}
-        if len(newest) < size or _enough(m for m in recent if m.id in fresh):
+        # A pool leaves its hunches out, so its length does not tell its end.
+        if not newest_pool.more or _enough(m for m in recent if m.id in fresh):
             break
         size *= 4
     if not rules and not values and not recent:
@@ -328,6 +356,20 @@ def _select_brief(
         for memory in rules
         if view.admission.relation(view.admission.home(memory.id)) == GLOBAL_RELATION
     )
+    # A project's value of a key stands before the one of every project, but
+    # for one whose scopes name other projects, which is another slot
+    # (`handlers.slots.place`).
+    own_keys = {
+        _lifetimes.key_of(memory.scopes)
+        for memory in rules
+        if memory.id not in outside
+        and not view.admission.names_another(memory.id, memory.scopes)
+    } - {None}
+    rules = [
+        memory
+        for memory in rules
+        if memory.id not in outside or _lifetimes.key_of(memory.scopes) not in own_keys
+    ]
     guessed = frozenset(worded)
     rules, said, varied = _merged(rules, outside, guessed)
 
@@ -340,13 +382,13 @@ def _select_brief(
             key=lambda memory: (memory.id in guessed, -said.get(memory.id, 1)),
         )
 
-    here = rank([m for m in rules if m.id not in outside], len(rules), view.admission)
+    own = rank([m for m in rules if m.id not in outside], len(rules), view.admission)
     rest = rank([m for m in rules if m.id in outside], len(rules), view.admission)
     top = rank(recent, BRIEF_WORK, admission)
     if not all(opening(memory.body) for memory in top):
         top = rank([m for m in recent if opening(m.body)], BRIEF_WORK, admission)
     return BriefSelection(
-        [*repeated_first(here), *repeated_first(rest)],
+        [*repeated_first(own), *repeated_first(rest)],
         [*values, *top],
         _ranked_by(probe),
         everywhere=frozenset(memory.id for memory in rest),

@@ -71,6 +71,7 @@ fn expected(held: i64, recorded: Option<i64>) -> PyStr {
         &cps("alpha"),
         &cps("P002"),
         recorded,
+        None,
         Some(&cps("Q1")),
     )
 }

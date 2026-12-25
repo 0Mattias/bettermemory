@@ -539,8 +539,8 @@ def test_nothing_to_brief_prints_nothing_and_records_nothing(
 
 
 def test_nothing_outside_a_repository(world: _World, tmp_path: Path) -> None:
-    """Outside any project the brief shows nothing and records nothing; a
-    caller nothing could be read for is shown nothing and its row says
+    """Outside any project the brief shows no project's memory, and with no
+    rule for every project nothing at all, and records nothing; a caller nothing could be read for is shown nothing and its row says
     so (design 3.5)."""
     world.fresh("prefer short release notes in this project")
     nowhere = Origin(cwd=str(tmp_path))

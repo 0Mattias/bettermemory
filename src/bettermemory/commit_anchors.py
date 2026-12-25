@@ -59,8 +59,15 @@ class CommitAnchors:
 
 
 def project_commit_anchors(
-    paths: tuple[str, ...], anchor: ClaimAnchor | None
+    paths: tuple[str, ...],
+    anchor: ClaimAnchor | None,
+    *,
+    attested: tuple[str, ...] = (),
 ) -> CommitAnchors:
+    """`paths` as the count reads them, from the checkout's root. A relative
+    one of the body's may count from the folder the record was written in
+    (`ClaimAnchor.placed`); an `attested` one counts from the root, as every
+    verification stores it."""
     if anchor is None or anchor.rule == "global_record":
         return CommitAnchors(paths)
     roots = anchor.recorded_roots + (
@@ -85,7 +92,7 @@ def project_commit_anchors(
         # A recorded Windows UNC view can establish the path's meaning
         # even on POSIX, where its leading backslashes are otherwise data.
         if not absolute_spelling(path) and not expected:
-            out.append(path)
+            out.append(path if path in attested else anchor.placed(path))
             continue
         # Preserve the existing filesystem reading for an in-place path
         # with parent traversal; never rebase it lexically across a move.

@@ -23,10 +23,9 @@ git's source (docs/operations.md, "Supported git").
 from __future__ import annotations
 
 import re
-import shutil
 from dataclasses import dataclass
 
-from . import _git as _git_runner
+from . import _git as _git_runner, _programs
 
 #: The oldest git version bettermemory supports, (major, minor).
 MINIMUM: tuple[int, int] = (2, 34)
@@ -76,7 +75,7 @@ class Installed:
 
 def installed() -> Installed:
     """The git on PATH and its version, asked once (``git version``)."""
-    path = shutil.which("git")
+    path = _programs.find(_git_runner.PROGRAM)
     if path is None:
         return Installed(None, None, None)
     done = _git_runner.run_git(["version"], timeout=VERSION_TIMEOUT_SECONDS)

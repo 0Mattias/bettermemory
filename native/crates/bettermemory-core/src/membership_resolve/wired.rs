@@ -108,7 +108,7 @@ impl<S: AliasLog> Membership<S> {
                 m.rejoin(k, at, history, tenant)
             };
         let mut subproject = |m: &mut Membership<S>, at: &Location, k: &Checkout, pid: &[u32]| {
-            m.subproject(at, k, pid)
+            m.subproject(at, k, pid, file)
         };
         let mut remint = |k: &Checkout, at: &Location, found: Option<&PyStr>| {
             try_shared_remint(

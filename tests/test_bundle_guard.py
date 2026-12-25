@@ -386,7 +386,11 @@ def test_the_restore_the_refusal_names_gives_a_store_that_writes(
     before = _tree(bundle)
     monkeypatch.setenv("BETTERMEMORY_DIR", str(linked_dir))
     argv = ["backup", "restore", str(bundle), "--yes"]
-    assert _run_cli(argv, monkeypatch) == 0, capsys.readouterr()
+    # The store the bundle was made of still stands in its own directory
+    # here, so the restore first asks for the word that this one replaces it.
+    assert _run_cli(argv, monkeypatch) == 1
+    assert "--move-store" in capsys.readouterr().out
+    assert _run_cli([*argv, "--move-store"], monkeypatch) == 0, capsys.readouterr()
     capsys.readouterr()
     assert bundle_refusal(link) is None
     with Store.open(link, keys_dir=keys_dir) as opened:

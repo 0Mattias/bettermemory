@@ -36,7 +36,6 @@ from .log import (
     LogRow,
     canonical_payload,
     is_erased,
-    is_gone,
     iter_rows,
     verify_chain,
 )
@@ -137,8 +136,9 @@ def record_event(
 ) -> LogRow | None:
     """One telemetry row. ``query`` and ``probe_query`` are redacted to
     a hash, a short preview and a length before the row is signed, as
-    the v8 recorder redacted them. With ``best_effort`` a storage
-    failure is logged and swallowed, so a measurement never fails the
+    the v8 recorder redacted them. One that names a memory the store has
+    forgotten keeps no free text (`erasure.without_gone`). With ``best_effort``
+    a storage failure is logged and swallowed, so a measurement never fails the
     tool call it describes; without it the failure is raised. A write
     another writer's lock refused (`_busy`) is tried up to ``attempts``
     times in all, `EVENT_RETRY_PAUSE_SECONDS` apart, and once only inside
@@ -168,7 +168,8 @@ def record_event(
     for attempt in range(1, tries + 1):
         try:
             with _waiting_until(self, deadline), self._transaction() as tx:
-                said = without_gone(kind, payload, functools.partial(is_gone, tx))
+                gone = functools.partial(self._forgotten_ids.is_gone, tx)
+                said = without_gone(kind, payload, gone)
                 if kind == "rename_scope":
                     said = without_gone_names(tx, said)
                 return self._append(tx, kind, said, session=session)
@@ -343,6 +344,10 @@ def capture_rows(
 #: The most strings `events_of_kinds` narrows by (`naming`): one
 #: ``instr`` term each. A longer list reads every row of the kinds.
 NAMING_BOUND = 200
+#: The start of a window no row is stamped before. It is the whole log and
+#: its floor is not looked up: that is a walk over every stamp, 25 ms on
+#: 400,000 rows, which a session start made two or three times.
+_WHOLE_LOG = "1970-01-01T00:00:00"
 
 
 def events_of_kinds(
@@ -380,7 +385,7 @@ def events_of_kinds(
         if len(needles) > NAMING_BOUND:
             needles = []
     cut = _iso(since.astimezone(timezone.utc)).replace("+00:00", "Z")[:19]
-    floor = self._window_floor(cut)
+    floor = 0 if cut <= _WHOLE_LOG else self._window_floor(cut)
     if floor is None:
         return
     placeholders = ",".join("?" * len(names))
@@ -455,6 +460,7 @@ def events_known_to(
     since: datetime,
     session: str,
     harness_session: str | None = None,
+    numbered: bool = False,
 ) -> Iterator[dict[str, Any]]:
     """The telemetry rows of `kinds` that hold `naming` and tell what one
     session knew of it and who wrote it, in log order: its own rows, those
@@ -467,7 +473,8 @@ def events_known_to(
     searches, which are most of a log: over a second where 122,000 rows
     named one memory. Here a session's rows come through `log_by_session`
     and the writes through `log_by_kind`. A store without one of the
-    indexes refuses the hint and is read as that does."""
+    indexes refuses the hint and is read as that does. `numbered` adds each
+    row's ``seq``."""
     names = sorted(set(kinds))
     cut = _iso(since.astimezone(timezone.utc)).replace("+00:00", "Z")[:19]
     floor = self._window_floor(cut)
@@ -500,19 +507,30 @@ def events_known_to(
             (floor, *names, named),
         )
     known = ((int(raw["seq"]), self._event_from_raw(raw)) for raw in rows)
-    for _, event in merge(known, texts_arrived(self, naming), key=itemgetter(0)):
+    for seq, event in merge(known, texts_arrived(self, naming), key=itemgetter(0)):
         if event is not None:
+            if numbered:
+                event["seq"] = seq
             yield event
 
 
-#: Each row that put the memory or its removal, and whether it says another
-#: text than the one before. A row that was damaged is `log_verify`'s to tell.
+#: What an update replaces whole, by its name in the log's events.
+_PARTS = {"content": "body", "scopes": "scopes", "links": "links"}
+_PART_SQL = (
+    "coalesce(json_extract(payload, '$.memory.{0}'), "
+    "json_extract(payload, '$.tombstone.{0}'))"
+)
+
+#: Each row that put the memory or its removal, and which of `_PARTS` are not
+#: what they were in the one before. A row that was damaged is `log_verify`'s
+#: to tell.
 _TEXTS_SQL = (
-    "SELECT seq, ts, session, coalesce(json_extract(payload, '$.memory.body'), "
-    "json_extract(payload, '$.tombstone.body')) IS NOT "
-    "lag(coalesce(json_extract(payload, '$.memory.body'), "
-    "json_extract(payload, '$.tombstone.body'))) OVER (ORDER BY seq) AS is_other "
-    "FROM log WHERE kind IN ('memory_put', 'tombstone_put') "
+    "SELECT seq, ts, session, "
+    + ", ".join(
+        f"{sql} IS NOT lag({sql}) OVER (ORDER BY seq) AS {part}"
+        for part, sql in ((p, _PART_SQL.format(at)) for p, at in _PARTS.items())
+    )
+    + " FROM log WHERE kind IN ('memory_put', 'tombstone_put') "
     "AND instr(payload, ?1) > 0 AND CASE WHEN json_valid(payload) THEN "
     "coalesce(json_extract(payload, '$.memory.id'), "
     "json_extract(payload, '$.tombstone.id')) END = ?1 ORDER BY seq"
@@ -528,8 +546,9 @@ _CAME_SQL = (
 def texts_arrived(
     self: Store, memory_id: str, *, after: int = 0
 ) -> list[tuple[int, dict[str, Any]]]:
-    """The rows past `after` by which a sync gave the memory another text
-    than it had, each with its number, as the ``update`` of another session.
+    """The rows past `after` by which a sync gave the memory another text,
+    other scopes or other links than it had, each with its number, as the
+    ``update`` of another session.
     No session here wrote them, so the log holds no such event: the device
     where the change was made has it. A text can come with its removal, and
     a restore here only brings it back.
@@ -548,17 +567,39 @@ def texts_arrived(
     puts = self._conn.execute(_TEXTS_SQL, (memory_id,)).fetchall()
     for raw in puts:
         by = str(raw["session"] or "").startswith(SYNC_SESSION)
-        if by and raw["is_other"] and raw["seq"] > after:
-            out.append((int(raw["seq"]), _as_update(raw, memory_id)))
+        parts = [part for part in _PARTS if raw[part]]
+        if by and parts and raw["seq"] > after:
+            out.append((int(raw["seq"]), _as_update(raw, memory_id, parts)))
     if not out and puts and came["seq"] < puts[0]["seq"]:
-        out.append((int(came["seq"]), _as_update(came, memory_id)))
+        out.append((int(came["seq"]), _as_update(came, memory_id, list(_PARTS))))
     return out
 
 
-def _as_update(raw: Any, memory_id: str) -> dict[str, Any]:
+def _as_update(raw: Any, memory_id: str, parts: list[str]) -> dict[str, Any]:
     event: dict[str, Any] = {"kind": "update", "id": memory_id, "ts": str(raw["ts"])}
-    event |= {"fields": ["content"], "session": str(raw["session"])}
+    event |= {"fields": parts, "session": str(raw["session"])}
     return event
+
+
+def body_at(self: Store, memory_id: str, seq: int, *, since: datetime) -> str | None:
+    """The memory's text as it stood at the log row `seq`, off the last
+    ``memory_put`` of it up to there, or None where the log has none from
+    `since` on or a forget erased it."""
+    cut = _iso(since.astimezone(timezone.utc)).replace("+00:00", "Z")[:19]
+    floor = self._window_floor(cut)
+    if floor is None:
+        return None
+    for raw in self._conn.execute(
+        "SELECT payload FROM log WHERE kind = 'memory_put' AND seq BETWEEN ? AND ? "
+        "AND instr(payload, ?) > 0 ORDER BY seq DESC",
+        (floor, seq, memory_id),
+    ):
+        memory = json.loads(raw["payload"]).get("memory")
+        # A memory that links to this one names it too.
+        if isinstance(memory, dict) and memory.get("id") == memory_id:
+            body = memory.get("body")
+            return body if isinstance(body, str) else None
+    return None
 
 
 def events_after(

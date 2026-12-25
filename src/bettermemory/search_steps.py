@@ -33,6 +33,7 @@ from typing import Callable
 
 from . import search_lexicon as _lexicon
 from .models import Memory
+from .query_words import without_filler
 from .search_bm25 import CorpusStats, _filler_floor_stats, _merge_corpus_stats
 from .search_lane import _matched_leg, _scaffold_floor_stats
 
@@ -78,8 +79,14 @@ def _record_matched_legs(
     return matched_leg_out
 
 
-def _query_tokens(query: str, allow_empty_query: bool) -> tuple[list[str], bool]:
-    """Tokenize `query` minus stopwords; return the tokens and the fallback flag."""
+def _query_tokens(
+    query: str, allow_empty_query: bool, *, keep_filler: bool = False
+) -> tuple[list[str], bool]:
+    """Tokenize `query` minus stopwords and, while another word remains, the
+    everyday words of `query_words`; return the tokens and the fallback flag.
+    `keep_filler` leaves those words in: the rescue-expansion lane, which no
+    default turns on, was tuned with them and loses questions without them
+    (`bench/retrieval`)."""
     from . import search as _search
 
     raw_tokens = _lexicon.tokenize(query)
@@ -98,6 +105,8 @@ def _query_tokens(query: str, allow_empty_query: bool) -> tuple[list[str], bool]
     # semantics for both empty and stopword-only queries — see
     # `search`'s `allow_empty_query`.
     query_tokens = _search._strip_stopwords(raw_tokens)
+    if not keep_filler:
+        query_tokens = without_filler(query_tokens, raw_tokens)
     stopword_fallback = False
     if not query_tokens and raw_tokens and not allow_empty_query:
         query_tokens = raw_tokens

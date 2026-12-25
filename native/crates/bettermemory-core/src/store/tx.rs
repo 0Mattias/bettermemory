@@ -293,15 +293,16 @@ fn settle(
             .prepare("SELECT 1 FROM returned WHERE record_id = ?")?
             .exists([id])?;
         let active = is_active(conn, id)?;
-        let superseded = || -> rusqlite::Result<bool> {
+        // `record_id in _targets(conn, via)`.
+        let via_replaces_it = || -> rusqlite::Result<bool> {
             conn.prepare(
-                "SELECT 1 FROM memory_links l JOIN memories m ON m.id = l.source_id \
-                 WHERE l.type = ? AND l.target_id = ? AND l.source_id != ? LIMIT 1",
+                "SELECT 1 FROM memory_links \
+                 WHERE source_id = ? AND type = ? AND target_id = ?",
             )?
-            .exists([SUPERSEDES, id.as_str(), id.as_str()])
+            .exists([named.via.as_str(), SUPERSEDES, id.as_str()])
         };
-        // `not active or _superseded(...)`: the second query only when active.
-        if !active || superseded()? {
+        // `not active or ...`: the second query only when active.
+        if !active || replaced_for_all(conn, id)? {
             if marked {
                 let dropped = if active { "superseded" } else { "removed" };
                 deletes.push((
@@ -312,7 +313,7 @@ fn settle(
                     session.clone(),
                 ));
             }
-        } else if !marked {
+        } else if !marked && (named.via == *id || !via_replaces_it()?) {
             let (via, at) = match &named.at {
                 Some(then) if named.is_arriving => {
                     match out_of_force::since(conn, id, &named.via, then)? {
@@ -347,6 +348,40 @@ fn updated(conn: &Connection, id: &str) -> rusqlite::Result<Option<DateTime>> {
         .flatten();
     let read = |at: String| DateTime::from_isoformat(&crate::unicode::cps(&at)).ok();
     Ok(updated.and_then(read))
+}
+
+/// `store_returned._replaced_for_all`: whether another active record replaces
+/// the record `id` for every session that is shown it.
+pub(super) fn replaced_for_all(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
+    conn.prepare_cached(&format!("{} LIMIT 1", for_all_sql()))?
+        .exists([SUPERSEDES, id, id])
+}
+
+/// `store_returned._FOR_ALL_SQL`, over the links `l` to the record `?2`.
+pub(super) fn for_all_sql() -> String {
+    let (newer, older) = (canonical_sql("s"), canonical_sql("t"));
+    format!(
+        "SELECT 1 FROM memory_links l JOIN memories m ON m.id = l.source_id \
+         LEFT JOIN homes s ON s.record_id = l.source_id \
+         LEFT JOIN homes t ON t.record_id = l.target_id \
+         WHERE l.type = ? AND l.target_id = ? AND l.source_id != ? \
+         AND (s.project IS NULL OR t.project IS NULL \
+         OR CASE s.project WHEN 'global' \
+         THEN m.scopes_json NOT LIKE '%\"projects:%' \
+         ELSE {newer} = {older} END)"
+    )
+}
+
+/// `store_returned._CANONICAL_SQL`: the project a `homes` row stands for now.
+/// A merged project's homes keep its id, so its merges are followed.
+fn canonical_sql(home: &str) -> String {
+    format!(
+        "COALESCE((WITH RECURSIVE into_(id) AS (SELECT {home}.project UNION \
+         SELECT p.merged_into FROM projects p JOIN into_ ON p.id = into_.id \
+         WHERE p.merged_into IS NOT NULL) \
+         SELECT into_.id FROM into_ LEFT JOIN projects p ON p.id = into_.id \
+         WHERE p.merged_into IS NULL LIMIT 1), {home}.project)"
+    )
 }
 
 fn dict(items: &[(&str, PyValue)]) -> PyValue {

@@ -52,6 +52,34 @@ pub fn pending_conflict_pairs(
     Ok(out)
 }
 
+/// `open_conflict_pairs`: the pending pairs whose two memories are active,
+/// neither replacing the other.
+pub fn open_conflict_pairs(
+    conn: &Connection,
+) -> Result<Vec<(String, String, String)>, EventReadError> {
+    let pairs = pending_conflict_pairs(conn)?;
+    if pairs.is_empty() {
+        return Ok(pairs);
+    }
+    let mut stmt = conn.prepare_cached(
+        "SELECT id FROM conflicts AS c WHERE status = 'pending' AND (\
+         NOT EXISTS (SELECT 1 FROM memories WHERE id = c.a_id) \
+         OR NOT EXISTS (SELECT 1 FROM memories WHERE id = c.b_id) \
+         OR EXISTS (SELECT 1 FROM memory_links WHERE type = 'supersedes' \
+         AND ((source_id = c.a_id AND target_id = c.b_id) \
+         OR (source_id = c.b_id AND target_id = c.a_id))))",
+    )?;
+    let mut rows = stmt.query([])?;
+    let mut closed = std::collections::HashSet::new();
+    while let Some(row) = rows.next()? {
+        closed.insert(column(row, 0)?.py_str());
+    }
+    Ok(pairs
+        .into_iter()
+        .filter(|(_, _, id)| !closed.contains(id))
+        .collect())
+}
+
 /// A fetched column: `sqlite3` decodes every selected column as it
 /// fetches the row, so a text that is not UTF-8 raises OperationalError.
 fn column(row: &rusqlite::Row<'_>, i: usize) -> Result<SqlValue, EventReadError> {

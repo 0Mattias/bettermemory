@@ -74,8 +74,8 @@ def _anchoring_row(case: dict[str, Any]) -> dict[str, Any]:
     )
 
     @contextlib.contextmanager
-    def writes_rolled_back(s: Any) -> Iterator[bool]:
-        assert s is store
+    def writes_rolled_back(s: Any, *, always: bool = False) -> Iterator[bool]:
+        assert s is store and not always
         calls.append(["enter", case["rolled_back"]])
         try:
             yield case["rolled_back"]

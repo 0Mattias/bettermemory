@@ -18,7 +18,7 @@ use sha2::{Digest, Sha256};
 use super::{is_standing, record_text, TAU_STANDING};
 use crate::admission::EveryRecord;
 use crate::datetime::DateError;
-use crate::in_force::{in_force, LinkReader, RecordView};
+use crate::in_force::{in_force, InForce, LinkReader, RecordView, WALKED};
 use crate::pyvalue::{PyStr, PyValue};
 use crate::records::{LinkType, Memory, MemoryLink};
 use crate::store::caller::ModelError;
@@ -283,8 +283,88 @@ pub fn backlog<S: StandingStore + ?Sized, A: Admission + ?Sized>(
     Ok(Backlog { ids: waiting })
 }
 
+/// `membership_records.GLOBAL`: the home of a record that holds in every
+/// project.
+const GLOBAL: &str = "global";
+/// `membership_records.PROJECT_SCOPE`: the prefix a record names a project
+/// with.
+const PROJECT_SCOPE: &str = "projects:";
+
+fn global(row: &StandingRow) -> bool {
+    row.recorded.as_deref() == Some(unicode::cps(GLOBAL).as_slice())
+}
+
+fn names_a_project(row: &StandingRow) -> bool {
+    let named = unicode::cps(PROJECT_SCOPE);
+    row.scopes.iter().any(|s| s.starts_with(&named))
+}
+
+/// `handlers.everywhere.recorded_everywhere(store, memory)`: whether an
+/// active record holds in every project, by its home row.
+pub fn recorded_everywhere<S: StandingStore + ?Sized>(store: &mut S, id: &str) -> bool {
+    store
+        .standing_rows(Some(&[id.to_owned()]))
+        .first()
+        .is_some_and(|row| global(row) && !names_a_project(row))
+}
+
+/// `in_force.HeldEverywhere`: the view under which records written outside any
+/// project are read for being replaced in every project: the ones among
+/// their successors that hold in every project too.
+struct HeldEverywhere {
+    ids: HashSet<String>,
+}
+
+impl HeldEverywhere {
+    fn read<S: StandingStore + ?Sized>(store: &mut S, ids: &[String]) -> Self {
+        let mut kept: HashSet<String> = HashSet::new();
+        let mut seen: HashSet<String> = ids.iter().cloned().collect();
+        let mut frontier = ids.to_vec();
+        while !frontier.is_empty() {
+            let found = store.inbound_links(&frontier, &WALKED);
+            let mut sources: Vec<String> = Vec::new();
+            for target in &frontier {
+                for (_, source, _) in found.get(target).into_iter().flatten() {
+                    if seen.insert(source.clone()) {
+                        sources.push(source.clone());
+                    }
+                }
+            }
+            frontier = Vec::new();
+            if sources.is_empty() {
+                break;
+            }
+            for row in store.standing_rows(Some(&sources)) {
+                if global(&row) && !names_a_project(&row) {
+                    kept.insert(row.id.clone());
+                    frontier.push(row.id);
+                }
+            }
+        }
+        HeldEverywhere { ids: kept }
+    }
+}
+
+impl RecordView for HeldEverywhere {
+    fn prime(&mut self, _ids: &[String]) {}
+    fn admits_id(&mut self, id: &str) -> bool {
+        self.ids.contains(id)
+    }
+}
+
+impl Admission for HeldEverywhere {
+    fn admits_row(
+        &mut self,
+        _scopes: &[PyStr],
+        recorded: Option<&[u32]>,
+    ) -> Result<bool, ModelError> {
+        Ok(recorded == Some(unicode::cps(GLOBAL).as_slice()))
+    }
+}
+
 /// `guarded_ids(store, ids)`: `standing_ids` under every record, held
-/// ones included.
+/// ones included, and of the ones written outside any project the ones no
+/// record that holds in every project replaced.
 pub fn guarded_ids<S: StandingStore>(
     store: &mut S,
     ids: &[String],
@@ -292,7 +372,27 @@ pub fn guarded_ids<S: StandingStore>(
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    standing_ids(store, &mut EveryRecord, Some(ids), true)
+    let mut known = standing_ids(store, &mut EveryRecord, Some(ids), true)?;
+    let mut left: Vec<String> = Vec::new();
+    for id in ids {
+        if !known.contains(id) && !left.contains(id) {
+            left.push(id.clone());
+        }
+    }
+    if left.is_empty() {
+        return Ok(known);
+    }
+    let wide: Vec<String> = store
+        .standing_rows(Some(&left))
+        .into_iter()
+        .filter(global)
+        .map(|row| row.id)
+        .collect();
+    if !wide.is_empty() {
+        let mut view = HeldEverywhere::read(store, &wide);
+        known.extend(standing_ids(store, &mut view, Some(&wide), true)?);
+    }
+    Ok(known)
 }
 
 /// `makes_standing(store, record_id, category=, probability=,
@@ -311,13 +411,27 @@ pub fn makes_standing<S: StandingStore>(
         return Ok(false);
     }
     let asked = [record_id.to_owned()];
-    let forced = in_force(store, &asked, &mut EveryRecord);
-    let forced = forced
-        .into_iter()
-        .find(|f| f.asked == record_id)
-        .expect("in_force answers every asked id");
+    let of = |forced: Vec<InForce>| {
+        forced
+            .into_iter()
+            .find(|f| f.asked == record_id)
+            .expect("in_force answers every asked id")
+    };
+    let mut forced = of(in_force(store, &asked, &mut EveryRecord));
     if forced.history() {
-        return Ok(false);
+        if !store
+            .standing_rows(Some(&asked))
+            .first()
+            .is_some_and(global)
+        {
+            return Ok(false);
+        }
+        // `replaced_everywhere`.
+        let mut view = HeldEverywhere::read(store, &asked);
+        forced = of(in_force(store, &asked, &mut view));
+        if forced.history() {
+            return Ok(false);
+        }
     }
     if forced.held {
         return Ok(true);

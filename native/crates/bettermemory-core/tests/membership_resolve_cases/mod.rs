@@ -355,6 +355,7 @@ pub fn run_wired_by(case: &PyValue, real: Attempt<'_, SightStore>) -> Ran {
     fake.0.borrow_mut().outer = flag(case.get("outer"));
     let (mut loc, keys) = sighting(case);
     loc.alias_keys = texts(case.get("alias")).into_iter().collect();
+    loc.other_keys = texts(case.get("others")).into_iter().collect();
     let order = history_order(case);
     let spec = case.get("history").filter(|h| **h != PyValue::None);
     let reader = spec.map(|spec| GitReader {
@@ -606,6 +607,7 @@ pub fn run_on_machine(case: &PyValue) -> Ran {
     fake.0.borrow_mut().outer = flag(case.get("outer"));
     let (mut loc, _) = sighting(case);
     loc.alias_keys = texts(case.get("alias")).into_iter().collect();
+    loc.other_keys = texts(case.get("others")).into_iter().collect();
     let spec = case
         .get("history")
         .filter(|h| **h != PyValue::None)
@@ -672,6 +674,7 @@ fn capture_of(loc: &Location, common_dir: Option<PyStr>) -> Capture {
     cap.ref_tips = loc.ref_tips.clone();
     cap.remote_keys = loc.remote_keys.iter().cloned().collect();
     cap.alias_keys = loc.alias_keys.iter().cloned().collect();
+    cap.other_keys = loc.other_keys.iter().cloned().collect();
     cap.shallow = loc.shallow;
     cap.token = loc.token.clone();
     cap.token_written = loc.token_written.clone();
@@ -808,6 +811,7 @@ fn called(case: &PyValue, opened: bool, halt: bool) -> CalledWith {
     fake.0.borrow_mut().outer = flag(case.get("outer"));
     let (mut loc, _) = sighting(case);
     loc.alias_keys = texts(case.get("alias")).into_iter().collect();
+    loc.other_keys = texts(case.get("others")).into_iter().collect();
     let spec = case
         .get("history")
         .filter(|h| **h != PyValue::None)

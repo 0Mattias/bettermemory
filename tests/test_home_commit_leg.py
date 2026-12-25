@@ -398,7 +398,10 @@ async def test_every_surface_counts_a_memory_away_from_home_at_its_home(
     read = await _surfaces(world, rid, where)
     _agree(rid, read)
     show = read.show
-    assert read.hit is not None and read.top is not None
+    # A known checkout git no longer reads is one nothing can be read for, not
+    # a folder outside: no search shows a project's memory there.
+    apart = where == "objects"
+    assert (read.hit is None, read.top is None) == (apart, apart)
     assert (read.auto is not None) == (where in _ADMITTED)
     if leg == "path":
         # The path leg ran at A's live view before too.

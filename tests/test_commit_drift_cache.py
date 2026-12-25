@@ -802,8 +802,7 @@ def test_every_hit_at_an_anchor_whose_names_timed_out_is_kept_a_minute(
     memory_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Two memories verified at one anchor whose walk's names meet their
-    timeout: the walk lists its commits alone, once for the search, and
-    each hit counts them all. The first hit's value was kept for a minute,
+    timeout: the walk lists its commits alone, once for the search. The first hit's value was kept for a minute,
     as a timeout's is; the second, served the search's walk with no
     process, counted no failure, and its value was kept until the head
     moved (ENG-220's review, round D). Each is kept a minute, and then
@@ -841,7 +840,9 @@ def test_every_hit_at_an_anchor_whose_names_timed_out_is_kept_a_minute(
     monkeypatch.setattr(subprocess, "run", names_time_out)
     out, _ = _attach(memories, caller, monkeypatch)
     assert len(walks) == 2, "premise: the names, then the commits alone, once"
-    assert [_by_id(out)[i]["commit_drift_count"] for i in ids] == [1, 1]
+    # Each hit counts the listed commit; the trees say the second file is the
+    # same (`verify_trees.settle`).
+    assert [_by_id(out)[i]["commit_drift_count"] for i in ids] == [1, 0]
     assert not _response._DRIFT_MEMO
     assert len(_response._DRIFT_TIMED_OUT) == 2, _STORES
     out, calls = _attach(memories, caller, monkeypatch)
@@ -849,7 +850,7 @@ def test_every_hit_at_an_anchor_whose_names_timed_out_is_kept_a_minute(
     clock[0] += _response._TIMED_OUT_SECONDS
     out, calls = _attach(memories, caller, monkeypatch)
     assert len(walks) == 4, "each resolved again: one walk for the search"
-    assert [_by_id(out)[i]["commit_drift_count"] for i in ids] == [1, 1]
+    assert [_by_id(out)[i]["commit_drift_count"] for i in ids] == [1, 0]
 
 
 @pytest.mark.usefixtures("discovery")
@@ -2545,10 +2546,8 @@ def test_attributes_the_files_cannot_settle_are_never_memoised(
     core.attributesFile in the repository's configuration names a file no
     stat of the repository covers. Neither is settled by a handful of
     stats, so such a hit resolves through git on every attach, as the
-    uncached code does. The directory claim fires only where a file below
-    it is added or removed, which no algorithm moves, so its attribute is
-    `-diff`, and it moves nothing either: the files are diffed as text
-    (`origin_history.AS_STORED_DIFF`)."""
+    uncached code does. The directory claim counts every commit that touches
+    a file below it, as a cited directory does, which no attribute moves."""
     claim = "src" if shape == "directory claim" else "src/app.py::handler"
     repo, caller, memories, ids = _claimed(
         tmp_path, memory_dir, monkeypatch, claim=claim
@@ -2561,13 +2560,14 @@ def test_attributes_the_files_cannot_settle_are_never_memoised(
         _git(repo, "config", "core.attributesFile", str(attributes))
     for _ in range(2):
         before, calls = _attach(memories, caller, monkeypatch)
-    assert _counts(before, ids) == [0, None]
+    unmoved = [2, 2] if shape == "directory claim" else [0, None]
+    assert _counts(before, ids) == unmoved
     assert calls, "resolved through git again"
     assert len(_response._DRIFT_MEMO) == 0
 
     if shape == "directory claim":
         attributes.write_text("*.py -diff\n", encoding="utf-8")
-        expected = [0, None]
+        expected = unmoved
     else:
         attributes.write_text(_LEVER, encoding="utf-8")
         expected = [2, 2]

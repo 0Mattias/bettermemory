@@ -246,6 +246,7 @@ fn answer<F: bettermemory_core::fsdata::Fs>(
         "sp": spellings,
         "ky": keyed.keys.iter().map(|k| text(k)).collect::<Vec<_>>(),
         "al": keyed.aliases.iter().map(|k| text(k)).collect::<Vec<_>>(),
+        "ot": keyed.others.iter().map(|k| text(k)).collect::<Vec<_>>(),
         "dc": keyed.declined.as_deref().map(label),
     })
 }

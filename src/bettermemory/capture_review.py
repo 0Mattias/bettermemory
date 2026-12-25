@@ -34,7 +34,13 @@ from typing import Any
 from . import capture as cap
 from .log import CAPTURE_UNDO
 from .models import Memory, utcnow
-from .standing import bring_back_undone, held_by_removal, held_lines
+from .standing import (
+    bring_back_undone,
+    held_by_removal,
+    held_lines,
+    made_rules,
+    removed_exceptions,
+)
 from .store import NotFoundError, Store, TombstonedError
 from .time_utils import isoformat_utc, parse_event_ts
 
@@ -43,6 +49,8 @@ CHANGED_UPDATED = "updated"
 CHANGED_VERIFIED = "verified"
 CHANGED_LINKED = "linked"
 CHANGED_CONFLICT = "conflict"
+CHANGED_REPEATED = "said again"
+CHANGED_RULE = "made a rule"
 
 # The write path files a member's own conflict pairs just after its commit
 # (`handlers.write._file_conflicts`, `_file_review_pairs`), the member as
@@ -213,6 +221,7 @@ def plan_undo(
         except (NotFoundError, TombstonedError):
             continue
     links = store.links_for_many(list(active))
+    rules = made_rules(store, list(active))
     conflicted: set[str] = set()
     own: list[dict[str, Any]] = []
     closing = _closing_filed(store, batch_id)
@@ -237,6 +246,12 @@ def plan_undo(
             why.append(CHANGED_LINKED)
         if memory_id in conflicted:
             why.append(CHANGED_CONFLICT)
+        # The user has said it themself since, or made it a rule: neither
+        # moves `updated`, and both make it theirs and not the capture's.
+        if memory.last_corroborated is not None:
+            why.append(CHANGED_REPEATED)
+        if memory_id in rules:
+            why.append(CHANGED_RULE)
         if why:
             report.changed[memory_id] = why
         else:
@@ -307,6 +322,7 @@ def apply_undo(store: Store, report: UndoReport) -> UndoReport:
         cap.record_undo(store, report.batch, report.to_undo)
     report.committed = True
     bring_back_undone(store, report.to_undo)
+    removed_exceptions(store, report.to_undo)
     report.held = held_by_removal(store, report.to_undo)
     return report
 

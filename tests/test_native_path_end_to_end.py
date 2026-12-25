@@ -22,6 +22,7 @@ from .test_membership_folder import _KINDS, _document
 from .test_store import _memory
 from .test_identity import _call, _server
 from ._mcp import fake_ctx
+from ._review_rows import set_tau
 
 __all__ = ["scene"]
 
@@ -152,5 +153,38 @@ async def test_mcp_write_show_and_search_keep_a_native_checkout_origin(
         json.dumps(shown, ensure_ascii=False).encode("utf-8")
         json.dumps(found, ensure_ascii=False).encode("utf-8")
         assert store.log_verify()["status"] == "ok"
+    finally:
+        store.close()
+
+
+async def test_an_answered_write_commits_in_a_native_folder_and_its_digest_is_current(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The review's subject and the store's digest both hold the caller's
+    folder as text: a name that is not UTF-8 refused every answered save
+    there, and left the whole store's digest behind for good."""
+    set_tau(monkeypatch)
+    folder = _repository(tmp_path)
+    server, store = _server(tmp_path / "store")
+    ctx = fake_ctx(headers={identity.HEADER_WORKSPACE_JSON: json.dumps(folder)})
+    answered = {"unsafe": 0, "secret": 0, "standing": 0}
+    try:
+        for content in (
+            "Deploys go out on Tuesdays after the smoke test.",
+            "The staging host is blue.",
+        ):
+            written = await _call(
+                server,
+                "memory_write",
+                content=content,
+                scopes=["projects:loader"],
+                review=answered,
+                ctx=ctx,
+            )
+            assert written["status"] == "committed", written
+        assert store.digest_mark() is not None
+        assert store.digest_scope_groups() == [(["projects:loader"], folder, 2)]
+        for (cwd,) in store.conn.execute("SELECT cwd FROM digest_records"):
+            cwd.encode("utf-8")
     finally:
         store.close()

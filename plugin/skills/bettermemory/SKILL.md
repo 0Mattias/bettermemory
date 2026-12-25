@@ -19,6 +19,7 @@ This skill is the long-form companion to the server's `instructions` block, whic
 | Verify? | `staleness_verdict` not `fresh`: check one claim; `memory_update(id, verified=True)` if it holds, its `content` if it drifted. |
 | Changes often? | a `key:<name>` scope: the next write with the key replaces it. |
 | Scope? | the project's name when obvious; never `general`. |
+| For all their work? | "always", "in every repo", a habit of the user: `everywhere=True`, with the user's words in `review.said`. Unclear: save it here, and say it holds in this project only, or ask. |
 
 ## The five tools
 
@@ -39,7 +40,7 @@ Skip it for generic factual questions, self-contained technical questions and fu
 
 A search lists five hits. When more matched, the last one carries `more_matches_not_listed` with how many; `max_results` (50 at most) lists them.
 
-A session that sees no brief has no rule, current value or recent memory to be shown for the repository, or stands outside one; `memory_search` still reaches what is stored.
+A session that sees no brief has no rule, current value or recent memory to be shown for the repository; `memory_search` still reaches what is stored. Outside any repository the brief prints only the rules that hold in every project.
 
 ## Transparency
 
@@ -83,7 +84,9 @@ Send `review={"unsafe": …, "secret": …, "standing": …}` with every write, 
 
 A value that changes (where a project stands, which branch is live) takes a `key:<name>` scope: the next write with that key replaces it, so there is never a stale one beside it. Work in progress goes there too: a keyed memory may say "currently" and "next step", which any other may not, and it stops coming up 14 days after its last use. In a loop, write where it stands at each iteration's end and search for it at the next one's start. Sub-agents working side by side each take a key of their own.
 
-A write that breaks a rule of the user's comes back `refused_standing`, quoting the rule. Follow the rule and rewrite the text. If the user changed it in this conversation, re-send with their words in `review.said` and `review.relation={"<that rule's id>": "update"}`, and the write takes that rule's place. If the rule is about something else, re-send with `review.relation={"<the rule's id>": "unrelated"}`.
+A memory holds in the project you save it in. "Always use British spelling", "never commit without asking, in any repo": where the user means all their work and the text names nothing of this repository, pass `everywhere=True` and the user's words in `review.said`, with no `projects:` scope and no `claims`, and every session opens with the rule. It is for rules and preferences, never for a plain fact. Where it is not clear, save it here and tell the user it holds in this project only, or ask. The reply to a rule says where it `holds_in`. `memory_update(id, everywhere=True, said=<their words>)` widens a stored rule, and `everywhere=False` keeps it to the project you stand in. An exception in one project is a write there with the user's words, sent as below: the rule stays in force everywhere else, a change to it leaves the exception alone, and removing the exception brings it back (`holds_again` in the reply; tell the user).
+
+A write that breaks a rule of the user's comes back `refused_standing`, quoting the rule. Follow the rule and rewrite the text. If the user changed it in this conversation, re-send with their words in `review.said` and `review.relation={"<that rule's id>": "update"}`, and the write takes that rule's place. If the rule is about something else, re-send with `review.relation={"<the rule's id>": "unrelated"}`. If the code now differs from a rule that still stands, write down both, re-send with `"extends"` for that id, and tell the user.
 
 The gates do the policing, so writing freely is safe:
 

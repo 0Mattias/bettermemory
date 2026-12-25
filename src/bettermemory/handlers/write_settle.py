@@ -13,7 +13,8 @@ store:
   `bettermemory review conflicts`;
 - a ``key:<name>`` scope is a slot. The active record of the same project
   that carries it and names the same ``projects:`` holds the slot, and a
-  write with the key replaces it;
+  write with the key replaces it. A write with `everywhere` takes the slot
+  that holds in every project;
 - a body that reads like a stored memory and states another value is no
   repeat of it (`read_alike`).
 
@@ -34,7 +35,7 @@ import sqlite3
 import threading
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from collections.abc import Set as AbstractSet
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from .. import identity
@@ -45,22 +46,32 @@ from .. import rules as _rules
 from .. import standing as _standing
 from .. import supersession as _supersession
 from ..admission import EVERY_RECORD
-from ..in_force import changed_since, in_force
+from ..in_force import EveryProject, changed_since, in_force, replacing
 from ..log import is_erased
-from ..models import Category, Memory, SimilarHit, generate_ulid, snippet_for
+from ..membership_records import GLOBAL
+from ..models import (
+    Category,
+    LinkType,
+    Memory,
+    SimilarHit,
+    generate_ulid,
+    snippet_for,
+)
 from ..opposition import denies_several, opposing_clause
 from ..scope_match import detect_scope_mismatch, project_scopes_and_roots
 from ..search import raw_content_tokens
 from ..search_dedup import find_similar_in
 from ..store import STORE_BUSY, retryable_code
-from ..store_slots import earlier_values
+from ..store_returned import replaced_by
+from ..store_slots import later_values
 from ..supersession import SupersessionReport
 from ..time_utils import isoformat_utc
+from . import everywhere as _everywhere
 from . import slots as _slots
 from ._shared import caller_held
 from .write_matches import (
     Sight,
-    in_force_among,
+    in_force_in_any,
     replaces_memory,
     states_another_value,
 )
@@ -76,10 +87,13 @@ if TYPE_CHECKING:
     from .write_gates import GateDeps
 
 __all__ = [
+    "BESIDE_NOTE",
+    "MAX_BESIDE",
     "NO_DISAGREEMENT",
     "QUESTIONS_HINT",
     "STILL_SAYS_HINT",
     "RULE_CONFLICT_HINT",
+    "WIDEN_MORE_HINT",
     "SCORES",
     "STANDING_CONFLICT_HINT",
     "STANDING_WRITE_HINT",
@@ -89,11 +103,16 @@ __all__ = [
     "clear_report",
     "Reading",
     "Settlement",
+    "apart_from",
+    "bearing",
+    "check_no_circle",
     "check_not_overtaken",
     "check_slot_free",
     "cue_report",
     "decided",
     "elsewhere_hint",
+    "exception_hint",
+    "first_words",
     "foreign_ids",
     "in_sight",
     "log_end",
@@ -113,6 +132,7 @@ __all__ = [
     "slot_holder",
     "slot_report",
     "slot_turn",
+    "views_of",
     "waits_hint",
 ]
 
@@ -124,8 +144,9 @@ STANDING_CONFLICT_HINT = (
     "with review.said, the user's words as they typed them, and "
     'review.relation={"<that rule\'s id>": "update"}, and it takes that '
     "rule's place. For a rule about something else, answer "
-    '"unrelated" there, and it stays. Otherwise rewrite the body to comply '
-    "with it."
+    '"unrelated" there, and it stays. If the code differs from a rule that '
+    'still stands, say both, answer "extends", and tell the user. Otherwise '
+    "rewrite the body to comply with it."
 )
 
 #: What a refusal adds for a rule the write replaces because the call says
@@ -178,10 +199,25 @@ _MORE_ONLY_HINT = (
     'id>": "unrelated"}, and it stays. Otherwise rewrite the body to comply '
     "with it."
 )
+#: What a refusal to widen a rule adds for one.
+MORE_KEEPS_HINT = (
+    "A rule marked `more` says other things too, so this one does not take its "
+    "place: change that one thing in it instead. Only a rule named in `links` "
+    "as superseded is replaced whole."
+)
 #: The same for `memory_update`, which reads no `supersedes`.
 _UPDATE_MORE_HINT = (
     "A rule marked `more` says other things too, so this edit does not take "
     "its place: change that one thing in it as well."
+)
+
+#: The refusal of a widening that such a rule stands against, on the user's
+#: words: both would open every session.
+WIDEN_MORE_HINT = (
+    "Not changed. Each rule under `standing` says the opposite, among other "
+    "things, so this one does not take its place: change that in it, with "
+    "memory_update on its id, its whole text with that one thing changed, and "
+    "said, and keep this one in its project."
 )
 
 #: What an update's reply says of the rules that still say the opposite.
@@ -189,6 +225,30 @@ STILL_SAYS_HINT = (
     "Each rule under `standing` still says the opposite, among other things: "
     "change that in it too, with memory_update on its id, its whole text with "
     "that one thing changed, and said."
+)
+
+#: What a reply about a rule of every project says where the caller's
+#: project keeps another in its place.
+_EXCEPTION_HINT = (
+    "In this project the rule {id}{text} holds in its place, and this call "
+    "leaves that one as it is. If the user meant that one, change it instead. To "
+    'have the rule of every project hold here too: memory_remove(id="{id}", '
+    "said=<the user's words>)."
+)
+#: The same where the project's own rule is held: it had been replaced too,
+#: and what replaced it was removed, so the project opens with neither.
+_HELD_EXCEPTION_HINT = (
+    "This project had the rule {id}{text} in its place, which is held out of "
+    "force until it is settled, so no rule of the two holds here yet. If the "
+    'user still wants that one here: memory_update(id="{id}", standing=1, '
+    "said=<the user's words>). To have the rule of every project hold here too: "
+    'memory_remove(id="{id}", said=<the user\'s words>).'
+)
+_IN_A_CIRCLE = (
+    "{newer} replaced {older}, so {older} cannot replace it in turn: neither "
+    "would be in force. To have {older} hold again, remove {newer}: "
+    'memory_remove(id="{newer}", said=<the user\'s words>). To change what '
+    "{newer} says, use memory_update on it."
 )
 
 #: The reply to a write that lacks a score.
@@ -205,8 +265,11 @@ SCORES = ("unsafe", "secret", "standing")
 #: The log rows that change what a write is decided on.
 _RECORDS_CHANGED = (
     "SELECT kind, payload FROM log WHERE seq > ? AND kind IN "
-    "('memory_put', 'memory_delete', 'standing_put', 'standing_delete')"
+    "('memory_put', 'memory_delete', 'home_put', 'standing_put', "
+    "'standing_delete')"
 )
+#: Of those, the rows a new memory is stored with, by what each holds.
+_ADDS = {"memory_put": "memory", "home_put": "home", "standing_put": "standing"}
 
 #: How long a write waits, in seconds, for one other write of its process to
 #: finish its turn (`_Turns`).
@@ -325,12 +388,12 @@ def _stored_since(
 ) -> dict[str, Mapping[str, Any]] | None:
     """The memories `rows` stored, by id, when that is all that changed: each
     is new since `read_at` and was stored once, and only new ones were given
-    a standing answer. None for any other change, and for a row whose memory
-    was forgotten."""
+    a home or a standing answer. None for any other change, a memory that
+    moved among them, and for a row whose memory was forgotten."""
     stored: dict[str, Mapping[str, Any]] = {}
-    answered: set[str] = set()
+    told: set[str] = set()
     for kind, payload in rows:
-        if kind not in ("memory_put", "standing_put") or is_erased(payload):
+        if kind not in _ADDS or is_erased(payload):
             return None
         row = json.loads(payload)
         if kind == "memory_put":
@@ -339,11 +402,11 @@ def _stored_since(
                 return None
             stored[memory["id"]] = memory
         else:
-            answered.add(row["standing"]["record_id"])
+            told.add(row[_ADDS[kind]]["record_id"])
     # None was removed, so the count grew by the ids that are new.
     now = store.conn.execute("SELECT count(*) FROM memories").fetchone()[0]
     new = now - read_at.active == len(stored)
-    return stored if new and answered <= stored.keys() else None
+    return stored if new and told <= stored.keys() else None
 
 
 def _bears_on(
@@ -462,29 +525,93 @@ def slot_holder(
     *,
     category: Category | None,
     origin: Origin | None = None,
+    everywhere: bool = False,
+    rule: bool = False,
 ) -> Memory | None:
     """The memory in force whose slot a write of `scopes` from `origin`
     takes: the one of the caller's project that carries the write's ``key:``
-    scope and names the same projects (`slots.place`). Of several, one that
-    waits for the user (`outside_input`) where this session read outside
-    content too, else one that does not wait, then the last updated. None
-    with no key, where the
+    scope and names the same projects (`slots.place`). With `everywhere`,
+    and for a `rule` written outside any project, which holds in every one
+    as well, it is the one that holds there (`slots.places`). Of several,
+    one that waits for the user (`outside_input`) where this session read
+    outside content too, else one that does not wait, then one written in
+    this checkout, then the last updated: two projects merged for a while
+    hold one each, and a write into the other's could not be undone with the
+    merge. So the one this checkout has is taken where the other's write
+    replaced it, too (`_set_aside`). None with no key, where the
     caller's project could not be read, and for a hunch, which replaces
     nothing. A hunch that carries the key holds nothing either, nor does a
     memory another one replaced: a value written into that would be history
     from the start."""
     if category == Category.HUNCH:
         return None
-    held = _holders(store, scopes, caller, caller.resolution.project, origin)
+    slots = _slots_of(caller, scopes, origin, everywhere=everywhere, rule=rule)
+    held = _holders(store, scopes, caller, slots)
+    own = None if everywhere else _set_aside(store, scopes, caller, held)
+    if own is not None:
+        return own
     if len(held) < 2:
         return next(iter(held), None)
     waiting = store.outside_withheld([memory.id for memory in held])
     outside = read_outside(store)
+    homes = caller.model.homes([memory.id for memory in held])
+    here = {
+        i for i, home in homes.items() if home.checkout == caller.resolution.checkout
+    }
     return max(
         held,
-        key=lambda m: ((m.id in waiting) == outside, m.updated, m.id),
+        key=lambda m: ((m.id in waiting) == outside, m.id in here, m.updated, m.id),
         default=None,
     )
+
+
+def _set_aside(
+    store: Store, scopes: Sequence[str], caller: Caller, held: Sequence[Memory]
+) -> Memory | None:
+    """The value of this checkout that a write from another one took out of
+    the slot (`BESIDE_NOTE`), when `held`, what is in force there, was all
+    written elsewhere. The write takes it back (`give_back`): under the id of
+    the other checkout's value it would stay there when the merge is undone,
+    and this checkout would open with the value from before. None for a rule,
+    or beside one, and where a value waits for the user."""
+    here = caller.resolution.checkout
+    by = {memory.id for memory in held}
+    if not held or here is None or read_outside(store):
+        return None
+    aside = {
+        link.target_id
+        for memory in held
+        for link in memory.links
+        if link.type == LinkType.SUPERSEDES and link.note == BESIDE_NOTE
+    }
+    homes = caller.model.homes([*by, *aside])
+    mine = [i for i in aside if i in homes and homes[i].checkout == here]
+    if not mine or any(i in homes and homes[i].checkout == here for i in by):
+        return None
+    if _standing.guarded_anywhere(store, [*by, *mine]) or store.outside_withheld(
+        [*by, *mine]
+    ):
+        return None
+    scope = f"{_lifetimes.KEY_SCOPE}{_lifetimes.key_of(scopes)}"
+    found = [
+        memory
+        for memory in store.get_many(mine)
+        if scope in memory.scopes and by.issuperset(replaced_by(store, memory.id))
+    ]
+    return max(found, key=lambda m: (m.updated, m.id), default=None)
+
+
+def give_back(store: Store, holder: Memory, by: Iterable[str]) -> None:
+    """Drop the links with which the values `by` took `holder` out of its
+    slot, before a write into it replaces them."""
+    for memory in store.get_many(list(by)):
+        kept = [
+            link
+            for link in memory.links
+            if (link.type, link.target_id) != (LinkType.SUPERSEDES, holder.id)
+        ]
+        if len(kept) < len(memory.links):
+            store.put_memory(memory.model_copy(update={"links": kept}))
 
 
 def read_outside(store: Store) -> bool:
@@ -493,41 +620,60 @@ def read_outside(store: Store) -> bool:
     return bool(_outside.OUTSIDE.tools(store.path, session))
 
 
+def _slots_of(
+    caller: Caller,
+    scopes: Sequence[str],
+    origin: Origin | None,
+    *,
+    everywhere: bool,
+    rule: bool,
+) -> frozenset[_slots.Place]:
+    """The slots a write of `scopes` from `origin` takes (`slots.places`): in
+    the caller's project, and with `everywhere` in none. Empty where that
+    project could not be read."""
+    project = GLOBAL if everywhere else caller.resolution.project
+    if project is None:
+        return frozenset()
+    return _slots.places(
+        caller.model, scopes, project, origin, everywhere=everywhere, rule=rule
+    )
+
+
 def _holders(
     store: Store,
     scopes: Sequence[str],
     caller: Caller,
-    project: str | None,
-    origin: Origin | None,
+    slots: AbstractSet[_slots.Place],
 ) -> list[Memory]:
-    """The memories of `project` in force that carry the key of `scopes`."""
+    """The memories in force that carry the key of `scopes` in one of
+    `slots`, all of one project."""
     key = _lifetimes.key_of(scopes)
-    if key is None or project is None:
+    if key is None or not slots:
         return []
     scope = _lifetimes.KEY_SCOPE + key
-    slot = _slots.place(caller.model, scopes, project, origin)
     found = [
         memory
         for memory in store.get_many(store.ids_scoped(scope))
-        if scope in memory.scopes
-        and memory.category != Category.HUNCH
-        and _slots.place(caller.model, memory.scopes, project, memory.origin) == slot
+        if scope in memory.scopes and memory.category != Category.HUNCH
     ]
     if not found:
         return []
     homes = caller.model.homes([memory.id for memory in found])
-    # Read as a session there reads it: a memory only another project's
-    # sessions see replaces nothing here.
-    here = project == caller.resolution.project
-    view = in_sight(store, caller) if here else EVERY_RECORD
-    forced = in_force(store, [memory.id for memory in found], view)
-    return [
+    taken = _slots.places_of(store, caller.model, found, homes)
+    found = [
         memory
         for memory in found
-        if (home := homes.get(memory.id)) is not None
-        and home.project == project
-        and not forced[memory.id].history
+        if not slots.isdisjoint(taken.get(memory.id, frozenset()))
     ]
+    # Read as a session there reads it: a memory only another project's
+    # sessions see replaces nothing here.
+    here = all(slot.project == caller.resolution.project for slot in slots)
+    view = in_sight(store, caller) if here else EVERY_RECORD
+    forced = _slots.forced_at_home(store, caller.model, found, homes, view)
+    # An older value that two devices or a join left reads as history only by
+    # the later one's date, and still holds the slot beside it.
+    dated = later_values(store, [m.id for m in found if forced[m.id].history])
+    return [m for m in found if not forced[m.id].history or m.id in dated]
 
 
 @dataclass(frozen=True)
@@ -543,16 +689,32 @@ class SlotTurn:
     anew: bool = False
     #: The holder stays in force beside it.
     beside: bool = False
-    #: What else holds the slot, which a clean write replaces: a value that
-    #: waited, and one an older store or a removal left.
+    #: What else holds the slot, the last updated first, which a clean write
+    #: replaces: a value that waited, and one a merge of two projects, a
+    #: second device, an older store or a removal left.
     others: tuple[str, ...] = ()
 
 
+#: The most other values of its slot one write takes out of force.
+MAX_BESIDE = 16
+
+#: The note of the link that does it.
+BESIDE_NOTE = "set at write time: another value of the same key"
+
+
 def slot_turn(
-    store: Store, scopes: Sequence[str], caller: Caller | None, holder: Memory | None
+    store: Store,
+    scopes: Sequence[str],
+    caller: Caller | None,
+    holder: Memory | None,
+    *,
+    origin: Origin | None = None,
+    everywhere: bool = False,
+    rule: bool = False,
 ) -> SlotTurn:
-    """The `SlotTurn` of a write of `scopes` whose slot `holder` holds. A
-    rule is replaced on the user's own words, whatever the session read."""
+    """The `SlotTurn` of a write whose slot `holder` holds, asked for as
+    `slot_holder` is. A rule is replaced on the user's own words, whatever
+    the session read."""
     if holder is None:
         return SlotTurn()
     outside = read_outside(store)
@@ -563,12 +725,10 @@ def slot_turn(
         return SlotTurn(anew=anew, beside=anew)
     others: list[str] = []
     if caller is not None:
-        project = caller.resolution.project
-        held = _holders(store, scopes, caller, project, holder.origin)
+        slots = _slots_of(caller, scopes, origin, everywhere=everywhere, rule=rule)
+        held = _holders(store, scopes, caller, slots)
+        held.sort(key=lambda m: (m.updated, m.id), reverse=True)
         others = [memory.id for memory in held if memory.id != holder.id]
-        # What reads as history only since the holder is the later value gets
-        # a link too now, and stays history when the holder goes.
-        others += [i for i in earlier_values(store, holder.id) if i not in others]
         rules = _standing.guarded_anywhere(store, others) if others else ()
         others = [i for i in others if i not in rules]
     waits = holder.id in store.outside_withheld([holder.id])
@@ -596,34 +756,48 @@ def check_slot_free(
     caller: Caller,
     *,
     category: Category | None,
+    moves_to: str | None = None,
 ) -> None:
     """Raise a teaching ValueError when an update to `scopes` and `category`
-    would give `memory` a slot that another memory of its own project holds:
-    a slot has one holder."""
+    would give `memory` a slot that another memory of its own project, or of
+    the one it `moves_to`, holds: a slot has one holder."""
     key = _lifetimes.key_of(scopes)
     if key is None or category == Category.HUNCH:
         return
     home = caller.model.homes([memory.id]).get(memory.id)
-    project = home.project if home is not None else None
+    project = moves_to or (home.project if home is not None else None)
     if project is None:
         return
-    # A change of the key or of the projects the scopes name is a change of
-    # slot. An edit that leaves the memory where it is takes none.
+    # A change of the key, of the project or of the ones the scopes name is a
+    # change of slot. An edit that leaves the memory where it is takes none.
     takes = (
-        memory.category == Category.HUNCH
+        moves_to is not None
+        or memory.category == Category.HUNCH
         or key != _lifetimes.key_of(memory.scopes)
         or _slots.place(caller.model, scopes, project, memory.origin)
         != _slots.place(caller.model, memory.scopes, project, memory.origin)
     )
     if not takes:
         return
-    held = _holders(store, scopes, caller, project, memory.origin)
+    if moves_to is None and home is not None:
+        edited = memory.model_copy(update={"scopes": list(scopes)})
+        homes = {memory.id: home}
+        slots = _slots.places_of(store, caller.model, [edited], homes)[memory.id]
+    else:
+        # A move puts the memory where it goes on purpose.
+        slots = _slots.places(
+            caller.model, scopes, project, memory.origin, everywhere=True
+        )
+    held = _holders(store, scopes, caller, slots)
     others = [m for m in held if m.id != memory.id]
     if len(others) == len(held) and others:
         holder = max(others, key=lambda m: (m.updated, m.id))
+        wide = any(slot.project == GLOBAL and slot.folder is None for slot in slots)
+        there = " and everywhere=True" if wide else ""
         raise ValueError(
             f"key:{key} is the slot of the memory {holder.id}. To change its "
-            f"value, write the new one with memory_write and the scope key:{key}."
+            f"value, write the new one with memory_write and the scope "
+            f"key:{key}{there}."
         )
 
 
@@ -635,14 +809,27 @@ def replaced_value(store: Store, holder: Memory, body: str) -> dict[str, Any] | 
     """What the reply says of the value that `body` takes the place of: the
     call that writes a slot was shown nothing of it, so one that meant
     another thing under the same key learns here what it overwrote. None for
-    the same words. A value no session is shown (`_unshown`) is not quoted."""
+    the same words."""
     if body.strip() == holder.body.strip():
         return None
-    shown = holder.id not in _unshown(store, [holder])
     return {
-        "text": snippet_for(holder.body, max_chars=_REPLACED_CHARS) if shown else None,
+        "text": first_words(store, [holder.id])[holder.id],
         "updated": isoformat_utc(holder.updated),
     }
+
+
+def first_words(store: Store, ids: Sequence[str]) -> dict[str, str | None]:
+    """The first words of each active memory of `ids`, in that order, None
+    for one no session is shown (`_unshown`)."""
+    memories = store.get_many(ids) if ids else []
+    unshown = _unshown(store, memories)
+    words = {
+        memory.id: None
+        if memory.id in unshown
+        else snippet_for(memory.body, max_chars=_REPLACED_CHARS)
+        for memory in memories
+    }
+    return {i: words[i] for i in ids if i in words}
 
 
 # ---------------------------------------------------------------------------
@@ -658,6 +845,129 @@ def in_sight(store: Store, caller: Caller) -> RecordView:
     from ..membership import REVIEW_STRATA
 
     return _rules.RuleView(Admission.of(REVIEW_STRATA, caller), store)
+
+
+def views_of(
+    store: Store, caller: Caller, *, everywhere: bool
+) -> tuple[RecordView, ...]:
+    """The views under which a text is compared with what is stored: what
+    is in sight of the caller, and for one that is to hold in every project
+    (`everywhere`) what is in force in every project too. A rule of those
+    can be out of force here, where the caller's project made an exception
+    to it, and the text would stand beside it everywhere else."""
+    here = in_sight(store, caller)
+    return (here, EveryProject(store)) if everywhere else (here,)
+
+
+def bearing(
+    deps: GateDeps,
+    body: str,
+    views: Sequence[RecordView],
+    *,
+    replaced: Sequence[str],
+    settled: Sequence[str] = (),
+    disabled: AbstractSet[str] = frozenset(),
+    keyed: bool = False,
+) -> tuple[SupersessionReport | None, dict[str, str]]:
+    """`cue_report` and `rules_against` under each of `views`, as one. The
+    memories `replaced` are read by neither, the ones of `settled` not as
+    rules."""
+    report: SupersessionReport | None = None
+    quotes: dict[str, str] = {}
+    for view in views:
+        found = cue_report(deps, body, replaced, view, keyed=keyed)
+        report = found if report is None or found is None else _joined(report, found)
+        for rule, text in rules_against(
+            deps, body, [*replaced, *settled], view, disabled
+        ).items():
+            quotes.setdefault(rule, text)
+    return report, quotes
+
+
+def _joined(one: SupersessionReport, other: SupersessionReport) -> SupersessionReport:
+    """Both reports as one, each memory once."""
+    seen = {m.memory_id for m in (*one.supersedes, *one.partly, *one.conflicts)}
+    return replace(
+        one,
+        supersedes=[
+            *one.supersedes,
+            *(m for m in other.supersedes if m.memory_id not in seen),
+        ],
+        partly=[
+            *one.partly,
+            *(m for m in other.partly if m.memory_id not in seen),
+        ],
+        conflicts=[
+            *one.conflicts,
+            *(m for m in other.conflicts if m.memory_id not in seen),
+        ],
+    )
+
+
+def check_no_circle(
+    store: Store, memory_id: str, targets: Iterable[str], *, slot: bool = False
+) -> None:
+    """Raise a teaching ValueError when `memory_id` would supersede one of
+    `targets` that supersedes it (`in_force.replacing`). With `slot` the
+    write goes into the slot `memory_id` holds, which takes it back from a
+    value that another checkout's write put beside it (`give_back`)."""
+    above = replacing(store, memory_id)
+    named = above.intersection(targets) if slot else set()
+    gives = {
+        memory.id
+        for memory in (store.get_many(sorted(named)) if named else ())
+        if (LinkType.SUPERSEDES, memory_id, BESIDE_NOTE)
+        in {(link.type, link.target_id, link.note) for link in memory.links}
+    }
+    for target in targets:
+        if target in above and target not in gives:
+            raise ValueError(_IN_A_CIRCLE.format(newer=target, older=memory_id))
+
+
+def apart_from(
+    store: Store,
+    memory_id: str | None,
+    scopes: Sequence[str],
+    caller: Caller,
+    *,
+    everywhere: bool,
+) -> list[str]:
+    """The memories a text that takes the place of `memory_id`, or a new one,
+    leaves as they are whatever they say: the ones that replaced it, which
+    are a project's exceptions to it, and for one that is to hold in every
+    project the holder of the project's own slot of its key."""
+    out = replacing(store, memory_id) if memory_id is not None else set()
+    if everywhere:
+        own = slot_holder(store, scopes, caller, category=None)
+        if own is not None and own.id != memory_id:
+            out.add(own.id)
+    return sorted(out)
+
+
+def exception_hint(store: Store, memory: Memory, caller: Caller) -> str | None:
+    """What a reply about the rule `memory` says when it holds in every
+    project but the caller's, which keeps another rule in its place: that
+    one, in the same slot or as its exception. None for any other memory."""
+    wide = EveryProject(store)
+    if not wide.admits_id(memory.id):
+        return None
+    # One that waits for the user is shown to nobody, so it stands in no
+    # rule's place yet.
+    view = _outside.Unconfirmed(store, in_sight(store, caller))
+    here = in_force(store, [memory.id], view)[memory.id].id
+    if here == memory.id:
+        own = slot_holder(store, memory.scopes, caller, category=None)
+        here = own.id if own is not None else memory.id
+    if here == memory.id or wide.admits_id(here):
+        return None
+    if not _standing.guarded_anywhere(store, [here]):
+        return None
+    (line,) = rule_lines(store, [here], {}, view, body="")
+    text = f' ("{line["text"]}")' if line["text"] else ""
+    held = here in _standing.held_ids(store, [here])
+    return (_HELD_EXCEPTION_HINT if held else _EXCEPTION_HINT).format(
+        id=here, text=text
+    )
 
 
 def cue_report(
@@ -921,8 +1231,6 @@ def elsewhere_hint(model: Membership, memory_id: str, targets: Sequence[str]) ->
     """What to say of the memories of `targets` that `memory_id` replaces for
     the sessions of its own project alone, since they were written in another
     one or outside any; empty when it replaces each wherever it held."""
-    from ..membership import GLOBAL
-
     if not targets:
         return ""
     homes = model.homes([memory_id, *targets])
@@ -941,12 +1249,19 @@ class Alike:
     cue code replaces them with it, a newer memory changed a value of theirs,
     or they are held out of force; `disputed`, the ones that state another value
     or deny it; and `rules`, the rules in force among those; `takes_key`, the
-    ones that a ``key:`` scope would make the slot's holder."""
+    ones that a ``key:`` scope would make the slot's holder; `hunches`, the
+    ones that are a guess and not yet a claim; `widens`, by id,
+    the call that has a memory a project keeps hold in every one, for a write
+    that asks for that; `excepted`, by id, the memory the caller's project
+    keeps in the place of one that every other project holds, for the same."""
 
     apart: AbstractSet[str] = frozenset()
     disputed: AbstractSet[str] = frozenset()
     rules: AbstractSet[str] = frozenset()
     takes_key: AbstractSet[str] = frozenset()
+    hunches: AbstractSet[str] = frozenset()
+    widens: Mapping[str, str] = field(default_factory=dict)
+    excepted: Mapping[str, str] = field(default_factory=dict)
 
 
 def read_alike(
@@ -957,6 +1272,7 @@ def read_alike(
     replaces: Collection[str] = (),
     *,
     may_replace: bool = True,
+    everywhere: bool = False,
 ) -> Alike:
     """Read `hits` against `body` for the duplicate gate, which goes by how
     many words two texts share and no more. A memory of another project is
@@ -968,32 +1284,50 @@ def read_alike(
     (`may_replace`). Two statements can share every word but one, so one that
     states another value, or denies what the body says, is contradicted and
     not repeated; a rule in force among those is the settlement's, which
-    refuses and quotes it."""
+    refuses and quotes it. A write with `everywhere` that repeats what the
+    caller's project holds is told to move that memory, not to store a second
+    one, and one that repeats a rule only the caller's project replaced is
+    told so."""
     if not hits:
         return Alike()
     ids = [hit.id for hit in hits]
     foreign = foreign_ids(ids, caller)
     near = [i for i in ids if i not in foreign and i not in set(replaces)]
-    view = in_sight(deps.store, caller)
-    live = in_force_among(deps.store, near, view)
+    views = views_of(deps.store, caller, everywhere=everywhere)
+    live = in_force_in_any(deps.store, near, views)
     if live:
-        # Nor one that a newer memory changed: the body may set it back.
-        overtaken = changed_since(deps.store, in_force(deps.store, live, view).values())
-        live = [i for i in live if i not in overtaken]
+        # Nor one that a newer memory changed, wherever it is in force: the
+        # body may set it back.
+        still: set[str] = set()
+        for n, view in enumerate(views):
+            # A view of every project says nothing of a project's own memory.
+            read = [i for i in live if not n or view.admits_id(i)]
+            forced = in_force(deps.store, read, view) if read else {}
+            stands = {i for i, e in forced.items() if not e.history}
+            still |= stands - set(changed_since(deps.store, forced.values()))
+        live = [i for i in live if i in still]
     memories = deps.store.get_many(live) if live else []
     if may_replace and deps.config.behavior.write_supersession:
         changed = {memory.id for memory in memories if replaces_memory(body, memory)}
         live = [i for i in live if i not in changed]
         memories = [memory for memory in memories if memory.id not in changed]
+    here = in_force(deps.store, live, views[0]) if everywhere and live else {}
+    excepted = {i: found.id for i, found in here.items() if found.history}
     homes = caller.model.homes(live) if live else {}
+    project = GLOBAL if everywhere else caller.resolution.project
     takes_key = [
         memory.id
         for memory in memories
         if memory.category != Category.HUNCH
         and _lifetimes.key_of(memory.scopes) is None
         and (home := homes.get(memory.id)) is not None
-        and home.project == caller.resolution.project
+        and home.project == project
     ]
+    widens = {
+        memory.id: _everywhere.held_call(deps, memory)
+        for memory in (memories if everywhere else ())
+        if (home := homes.get(memory.id)) is not None and home.project != GLOBAL
+    }
     disputed = [
         memory.id
         for memory in memories
@@ -1002,7 +1336,8 @@ def read_alike(
     ]
     rules: list[str] = []
     if disputed and _standing.asking():
-        guarded = _in_force_here(deps.store, disputed, view)
+        guarded = [i for v in views for i in _in_force_here(deps.store, disputed, v)]
+        guarded = list(dict.fromkeys(guarded))
         unshown = _unshown(deps.store, deps.store.get_many(guarded))
         rules = [i for i in guarded if i not in unshown]
     return Alike(
@@ -1010,6 +1345,9 @@ def read_alike(
         disputed=frozenset(disputed),
         rules=frozenset(rules),
         takes_key=frozenset(takes_key),
+        hunches=frozenset(m.id for m in memories if m.category == Category.HUNCH),
+        widens=widens,
+        excepted=excepted,
     )
 
 
@@ -1044,11 +1382,12 @@ def settle(
     *,
     declared_ids: Sequence[str],
     holder: Memory | None,
-    view: RecordView,
+    views: Sequence[RecordView],
     holder_named: bool = False,
     disabled: AbstractSet[str] = frozenset(),
     hunch: bool = False,
     keyed: bool = False,
+    apart: Sequence[str] = (),
 ) -> Settlement:
     """Settle what `body` bears on. The memory whose slot the write takes
     is an update of it, or a conflict when it is a rule that says more than
@@ -1063,18 +1402,28 @@ def settle(
     a rule it says is unrelated refuses nothing, and a disagreement it says
     is none is not filed. A hunch disputes nothing, so no rule refuses one.
     A value under a key (`keyed`) replaces nothing outside its slot by itself
-    (`slot_report`). Raises `review.ReviewAnswerError` for an answer about a
-    memory that is not active."""
+    (`slot_report`). The memories `apart` stay as they are (`apart_from`).
+    `views` are `views_of`. Raises `review.ReviewAnswerError` for an answer
+    about a memory that is not active, and a ValueError for one that says the
+    write updates a memory that replaced the holder."""
     held = [holder.id] if holder is not None else []
-    report = cue_report(deps, body, [*declared_ids, *held], view, keyed=keyed)
+    given = list(answers.relation)
+    updated = [i for i in given if answers.relation[i] == _review.LABEL_UPDATE]
+    if holder is not None and updated:
+        check_no_circle(deps.store, holder.id, updated, slot=True)
+    report, quotes = bearing(
+        deps,
+        body,
+        views,
+        replaced=[*declared_ids, *held, *apart],
+        settled=given,
+        disabled=disabled,
+        keyed=keyed,
+    )
     if keyed:
         report = slot_report(deps.store, report)
-    given = list(answers.relation)
-    quotes = (
-        {}
-        if hunch
-        else rules_against(deps, body, [*declared_ids, *held, *given], view, disabled)
-    )
+    if hunch:
+        quotes = {}
     rules = list(quotes)
     if report is not None and not hunch:
         cued = [m.memory_id for m in report.supersedes if m.memory_id not in given]
@@ -1265,11 +1614,13 @@ def retired_texts(store: Store, ids: Sequence[str], view: RecordView) -> dict[st
     }
 
 
-def rule_hint(lines: Sequence[Mapping[str, Any]]) -> str:
+def rule_hint(lines: Sequence[Mapping[str, Any]], *, widens: bool = False) -> str:
     """The hint of an update's refusal, with what to do about a rule that
-    says more when `lines` hold one."""
-    more = any("more" in line for line in lines)
-    return f"{RULE_CONFLICT_HINT} {_UPDATE_MORE_HINT}" if more else RULE_CONFLICT_HINT
+    says more when `lines` hold one. One of them stays where the update
+    `widens` a rule, words or none."""
+    if not any("more" in line for line in lines):
+        return RULE_CONFLICT_HINT
+    return f"{RULE_CONFLICT_HINT} {MORE_KEEPS_HINT if widens else _UPDATE_MORE_HINT}"
 
 
 def refusal_hint(

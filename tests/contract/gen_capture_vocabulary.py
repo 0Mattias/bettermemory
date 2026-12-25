@@ -213,6 +213,7 @@ def _captures() -> list[Capture]:
         manifest=("alpha", (("a.txt", 3), ("b/c.txt", 0))),
         hostname="host.example.invalid",
         alias_keys=("example.invalid/alias/alpha",),
+        other_keys=("example.invalid/upstream/alpha",),
         kept_apart=True,
         tree_recorded=True,
         config_sources=("/etc/gitconfig",),
@@ -269,6 +270,7 @@ def _edges(full: Capture) -> Iterator[Capture]:
         "ref_tips",
         "remote_keys",
         "alias_keys",
+        "other_keys",
         "stamps",
         "files",
         "file_errors",
@@ -297,6 +299,9 @@ def _edges(full: Capture) -> Iterator[Capture]:
     yield r(full, remote_keys=("k",) * 257)
     yield r(full, alias_keys=("k",) * 256)
     yield r(full, alias_keys=("k",) * 257)
+    yield r(full, other_keys=("k",) * 256)
+    yield r(full, other_keys=("k",) * 257)
+    yield r(full, other_keys=("\u00e9", "\ud800"))
     yield r(full, stamps=(("s", 0, 0, 0, 0),) * 8)
     yield r(full, stamps=(("s", 0, 0, 0, 0),) * 9)
     yield r(full, stamps=(("s", -1, 2**63, -(2**64), 10**40),))
@@ -341,6 +346,9 @@ def _hostile() -> Iterator[tuple[dict[str, Any], list[str]]]:
     yield {"ref_tips": [H40] * 65}, []
     yield {"remotes": ["a"] * 257}, []
     yield {"aliases": [1]}, []
+    yield {"others": [1]}, []
+    yield {"others": []}, []
+    yield {"others": None}, []
     yield {"file_errors": [None]}, []
     yield {"file_errors": ["e"] * 65}, []
     for k in (
@@ -405,7 +413,7 @@ def _hostile() -> Iterator[tuple[dict[str, Any], list[str]]]:
 _REFUSED = {
     "cwd": 1, "state": "x", "root": 1, "kind": "x", "git_dir": 1, "common_dir": 1,
     "object": 1, "common_object": 1, "root_object": 1, "cwd_object": 1, "head": "x",
-    "branch": 1, "ref_tips": 1, "remotes": 1, "aliases": 1, "token": 1,
+    "branch": 1, "ref_tips": 1, "remotes": 1, "aliases": 1, "others": 1, "token": 1,
     "token_written": 1, "token_status": 1, "stamps": 1, "ticks": 1, "files": 1,
     "file_errors": 1, "detail": 1, "manifest": 1, "hostname": 1,
 }  # fmt: skip

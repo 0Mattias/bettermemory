@@ -15,7 +15,9 @@ refuse it, or not the reason the refusal gave:
   (`Sight`);
 - a memory that says the same of another number, date or version. "Run 17"
   and "run 18" are two facts, and neither confirms the other
-  (`states_another_value`).
+  (`states_another_value`). One that holds its words in another order, or
+  a number more or less, may be either, so its writer is asked
+  (`rearranges`).
 
 `memory_write` hands the gates a `Matches`, and refuses no write for a
 review answer that only a replaced memory is restated; `memory_update` and
@@ -30,9 +32,11 @@ from collections.abc import Callable, Iterable, Sequence
 from collections.abc import Set as AbstractSet
 from typing import TYPE_CHECKING, Any
 
+from .. import search_lexicon as _lexicon
+from .. import standing as _standing
 from .. import supersession as _supersession
 from ..admission import Admission
-from ..in_force import in_force
+from ..in_force import EveryProject, in_force
 from ..membership import SEARCH_AUTO_SCOPE, SEARCH_UNSCOPED, SUB_PROJECT
 from ..models import Memory, SimilarHit
 from ..search import raw_content_tokens
@@ -48,10 +52,13 @@ if TYPE_CHECKING:
 
 __all__ = [
     "ANOTHER_VALUE_HINT",
+    "REARRANGED_HINT",
     "Matches",
     "Sight",
     "in_force_among",
+    "in_force_in_any",
     "replaces_memory",
+    "rearranges",
     "states_another_value",
     "still_replaced",
 ]
@@ -63,6 +70,17 @@ ANOTHER_VALUE_HINT = (
     "another value, so this was not counted as a repeat of it. If this write "
     "is the newer one, use memory_update on that id. If both hold, re-send "
     "this same call with force=True."
+)
+
+#: The refusal of a write that holds a stored memory's words in another
+#: order, or with a number more or less.
+REARRANGED_HINT = (
+    "Not written. The first memory under `matches` holds the same words in "
+    "another order, or one number more or less, so this was not counted as a "
+    "repeat of it. Compare the two. If they say the same, there is nothing "
+    "left to do. If this write is right and that memory is not, use "
+    "memory_update on that id. If both hold, re-send this same call with "
+    "force=True."
 )
 
 #: What a `previously_removed` refusal adds when an active memory had
@@ -243,6 +261,63 @@ def replaces_memory(body: str, memory: Memory) -> bool:
     return bool(report.supersedes) or any(m.cue for m in report.conflicts)
 
 
+#: The words that part two clauses, and the marks one ends in.
+_JOINERS = frozenset({"and", "but", "or", "while"})
+_CLAUSE_MARKS = ",;.!?"
+
+
+def rearranges(body: str, memory: Memory) -> bool:
+    """Whether `body`, which reads like `memory`, holds the same words in
+    another order, or differs from it only by a number beside one they share.
+
+    Overlap counts words and not places, so "staging uses 5432 and
+    production uses 5433" is the same to it with the two ports exchanged,
+    and "Node 18 and Node 20" is nearly the same without the 18. Whether
+    such a text repeats the memory or corrects it is for its writer to say.
+    The same clauses in another order are a repeat."""
+    texts = [
+        _one_spelling(text)
+        for text in (body, _supersession._strip_provenance(memory.body))
+    ]
+    new, old = (_content_words(text) for text in texts)
+    if new == old:
+        return False
+    if sorted(new) == sorted(old):
+        clauses = [_clauses(text) for text in texts]
+        return clauses[0] != clauses[1]
+    # Only beside a number both hold: "Node 20" of "Node 18 and Node 20" may
+    # be a correction, where a statement repeated without its one date is a
+    # repeat.
+    numbers = [
+        {w for w in words if _supersession._ASCII_DIGIT_RE.search(w)}
+        for words in (new, old)
+    ]
+    differ = set(new) ^ set(old)
+    return bool(
+        differ and numbers[0] & numbers[1] and differ <= numbers[0] | numbers[1]
+    )
+
+
+def _clauses(text: str) -> list[list[str]]:
+    """The content words of each clause of `text`, in no order of clauses."""
+    clauses: list[list[str]] = []
+    for line in text.splitlines():
+        clauses.append([])
+        for word in line.split():
+            if word.lower() in _JOINERS:
+                clauses.append([])
+                continue
+            clauses[-1].append(word)
+            if word[-1] in _CLAUSE_MARKS:
+                clauses.append([])
+    read = (_content_words(" ".join(words)) for words in clauses)
+    return sorted(words for words in read if words)
+
+
+def _content_words(text: str) -> list[str]:
+    return _lexicon._strip_stopwords(_lexicon.tokenize(text))
+
+
 class Matches:
     """What the duplicate gate for removed memories asks of the ones it
     found, and the scope gate of the scopes it would suggest. The caller is read when a match is found, not before."""
@@ -295,6 +370,19 @@ def in_force_among(store: Store, ids: Sequence[str], view: RecordView) -> list[s
     return [i for i in ids if not forced[i].history and not forced[i].held]
 
 
+def in_force_in_any(
+    store: Store, ids: Sequence[str], views: Sequence[RecordView]
+) -> list[str]:
+    """`in_force_among` under the first of `views`, the caller's own, and of
+    the others those that one admits: a rule of every project may be replaced
+    where the caller stands alone (`write_settle.views_of`)."""
+    live = set(in_force_among(store, ids, views[0]))
+    for view in views[1:]:
+        left = [i for i in ids if i not in live and view.admits_id(i)]
+        live.update(in_force_among(store, left, view))
+    return [i for i in ids if i in live]
+
+
 def _head(store: Store, memory_id: str, view: RecordView) -> str | None:
     """The memory in force under `view` that took the place of `memory_id`,
     active or removed; None when none did."""
@@ -307,18 +395,30 @@ def _head(store: Store, memory_id: str, view: RecordView) -> str | None:
     return in_force(store, sources[-1:], view)[sources[-1]].id
 
 
+def _holds_elsewhere(store: Store, memory_id: str) -> bool:
+    """Whether the replaced `memory_id` is a rule of every project that none
+    of every project replaced: out of force where an exception was made."""
+    return (
+        EveryProject(store).admits_id(memory_id)
+        and bool(_standing.guarded_anywhere(store, [memory_id]))
+        and not _standing.replaced_for_all(store, [memory_id])
+    )
+
+
 def still_replaced(deps: ToolHandlers, response: dict[str, Any]) -> dict[str, Any]:
     """`response` of a change to an active memory, with the one that
     replaced it under ``superseded_by`` and what to do when what it says
-    holds again. Unchanged for a memory nothing the caller sees replaced;
-    the caller is read only for one that something did."""
+    holds again. Unchanged for a memory nothing the caller sees replaced, and
+    for a rule of every project that only some projects made an exception to,
+    which is in force (`write_settle.exception_hint` names the exception);
+    the caller is read only for one that something replaced."""
     memory_id = response["id"]
     later = later_values(deps.store, [memory_id])
     if not later and not replaced_by(deps.store, memory_id):
         return response
     _, caller = caller_anchoring(deps.store, deps.config)
     head = _head(deps.store, memory_id, Sight.of(caller))
-    if head is None:
+    if head is None or _holds_elsewhere(deps.store, memory_id):
         return response
     hint = _STILL_REPLACED.format(id=head)
     given = response.get("hint")

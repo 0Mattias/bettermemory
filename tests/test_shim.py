@@ -620,3 +620,89 @@ def test_an_unmigrated_v8_directory_is_refused_in_one_line(
     assert "bettermemory migrate v8" in lines[0]
     assert not _store_path(tmp_path).exists()
     assert not _state_path(tmp_path).exists()
+
+
+# ---------------------------------------------------------------------------
+# Half an emoji
+# ---------------------------------------------------------------------------
+
+
+def _half(text: str) -> str:
+    """`text` as JavaScript's ``JSON.stringify`` writes it."""
+    return text.replace("HALF", "\\ud83d")
+
+
+@pytest.mark.parametrize("args", [[], ["serve"]])
+def test_a_call_with_half_an_emoji_is_answered(
+    daemon_env: dict[str, str], tmp_path: Path, args: list[str]
+) -> None:
+    """The line was dropped by the SDK's reader and the call never answered:
+    the agent waited out its own time limit, and nothing was saved."""
+    lines: list[dict[str, Any]] = [
+        {
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": {"name": "raw", "version": "1"},
+            },
+        },
+        {"method": "notifications/initialized"},
+        {
+            "id": 2,
+            "method": "tools/call",
+            "params": {
+                "name": "memory_search",
+                "arguments": {"query": "party HALF hat"},
+            },
+        },
+    ]
+    child = subprocess.Popen(
+        [sys.executable, "-m", "bettermemory", *args],
+        env=daemon_env,
+        cwd=tmp_path,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+    )
+    assert child.stdin is not None and child.stdout is not None
+    killer = threading.Timer(90, child.kill)
+    killer.start()
+    try:
+        for line in lines:
+            child.stdin.write(_half(json.dumps({"jsonrpc": "2.0", **line})) + "\n")
+        child.stdin.flush()
+        answered = [json.loads(child.stdout.readline())["id"] for _ in range(2)]
+    finally:
+        killer.cancel()
+        child.kill()
+        child.communicate()
+    assert answered == [1, 2]
+
+
+def test_only_half_an_emoji_is_mended() -> None:
+    from mcp import types
+    from mcp.shared.message import SessionMessage
+
+    from bettermemory.shim import _mended
+
+    def read(line: str) -> Any:
+        try:
+            return types.jsonrpc_message_adapter.validate_json(line, by_name=False)
+        except ValueError as exc:
+            return exc
+
+    call = '{"jsonrpc":"2.0","id":7,"method":"m","params":{"a":"x HALF","n":1.5}}'
+    mended = _mended(read(_half(call)))
+    assert isinstance(mended, SessionMessage)
+    assert mended.message.model_dump(exclude_unset=True) == {
+        "jsonrpc": "2.0",
+        "id": 7,
+        "method": "m",
+        "params": {"a": "x \ufffd", "n": 1.5},
+    }
+    for line in ("no json", _half('{"id":7,"a":"HALF"}'), '{"jsonrpc":"2.0","id":7}'):
+        broken = read(line)
+        assert _mended(broken) is broken

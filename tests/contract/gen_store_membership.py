@@ -275,6 +275,14 @@ def cases() -> list[dict[str, Any]]:
                 put("home", HOME),
                 call("wrote", id="R1"),
                 call("wrote", id="R2"),
+                sql(
+                    (
+                        "INSERT INTO forgets(memory_id, at, device, signature) "
+                        "VALUES ('R2', 't', 'd', 's')",
+                        [],
+                    )
+                ),
+                call("wrote", id="R2"),
                 call("store_id"),
                 sql(("DELETE FROM meta WHERE key = 'membership_store_id'", [])),
                 call("store_id"),

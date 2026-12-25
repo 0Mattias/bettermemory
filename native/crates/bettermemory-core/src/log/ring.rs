@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use super::{fingerprint, HistoryOrigin, Key, KeyRing, RETIRED_PREFIX_CHARS};
 use crate::json::{self, DumpOptions};
 use crate::pyvalue::{py_str, repr_str, PyError, PyValue};
-use crate::store::create::owner_only_dir;
+use crate::store::create::{owner_only_dir, KEY_BYTES};
 use crate::store::write::replace_retrying;
 use crate::unicode;
 
@@ -197,7 +197,7 @@ fn is_link_loop(code: Option<i32>) -> bool {
 /// `atomic_write_bytes(path, data, mode_before_rename=0o600)`: the file
 /// is 0600 whatever the umask (the reference's fchmod and its post-rename
 /// chmod), never wider at the visible path.
-fn write_private(path: &Path, data: &[u8]) -> io::Result<()> {
+pub(crate) fn write_private(path: &Path, data: &[u8]) -> io::Result<()> {
     replace_retrying(path, data)?;
     #[cfg(unix)]
     {
@@ -206,6 +206,12 @@ fn write_private(path: &Path, data: &[u8]) -> io::Result<()> {
         let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
     }
     Ok(())
+}
+
+/// `is_cut_short`: less than a key, what a write that a full disk or a
+/// kill stopped leaves. Such a file holds no key and may be written over.
+pub fn is_cut_short(held: &[u8]) -> bool {
+    held.len() < KEY_BYTES
 }
 
 /// The FileExistsError `retire_current` raises (EEXIST).
@@ -491,17 +497,20 @@ impl<L: RingLock> KeyFiles<L> {
         };
         let key_fingerprint = fingerprint(key.bytes());
         let target = self.retired_path(&key_fingerprint);
-        if path_exists(&target)? {
-            let held = match fs::read(&target) {
+        let held = if path_exists(&target)? {
+            match fs::read(&target) {
                 Ok(bytes) => Key::new(bytes),
                 Err(cause) => return Err(KeyUnreadable::new(target, &cause, None).into()),
-            };
-            if held.bytes() != key.bytes() {
-                return Err(RingError::Os(already_exists()));
             }
-            fs::remove_file(self.current_path())?;
         } else {
+            Key::new(Vec::new())
+        };
+        if held.bytes() == key.bytes() {
+            fs::remove_file(self.current_path())?;
+        } else if is_cut_short(held.bytes()) {
             rename_retrying(&self.current_path(), &target)?;
+        } else {
+            return Err(RingError::Os(already_exists()));
         }
         Ok(Some(key_fingerprint))
     }

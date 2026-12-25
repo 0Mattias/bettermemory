@@ -57,7 +57,12 @@ from ..models import (
     snippet_for,
     validate_scope,
 )
-from ..recall import CHANGE_KINDS, changed_since_seen, written_by_another
+from ..recall import (
+    CHANGE_KINDS,
+    changed_since_seen,
+    read_before_own_edits,
+    written_by_another,
+)
 from ..search import raw_content_tokens
 from ..store import ConcurrentUpdateError, StandingAnswer, error_code_name
 from ..store_forget import has_synced
@@ -70,11 +75,13 @@ from ._shared import (
     caller_anchoring,
 )
 from . import _guard
+from . import everywhere as _everywhere
+from . import settled_disputes as _settled_disputes
 from . import slots as _slots
 from . import standing_review as _standing_review
 from . import uncovered as _uncovered
 from . import write_settle as _settle
-from .sight import note_overtaken
+from .sight import leaves_out_own_edit, note_overtaken, refuse_unseen
 from .verify import memory_confirm
 from .write import (
     _REVIEW_SECRET_HINT,
@@ -94,6 +101,14 @@ _STANDING_HINT = (
     "Not updated. Re-send this same call, with the same arguments and "
     "acknowledge flags, adding standing=<0 to 1>: the probability that the "
     "statement holds of the new content."
+)
+
+#: The reply to a move of a rule to every project that another memory has
+#: hold there, word for word.
+_HELD_ALREADY_HINT = (
+    "Not changed: the memory under `matches` says this already and holds in "
+    "every project. {id} stays with its project; remove it if it says nothing "
+    "of its own."
 )
 
 #: The key under which a refusal carries its ``update`` row's fields to
@@ -130,16 +145,32 @@ log = logging.getLogger("bettermemory.handlers.update")
 #: What a stale reply says beside the memory's text.
 _STALE_HINT = (
     "Not updated: this memory was changed after you last saw it, and this "
-    "edit could have undone that change. `body` is its text now; memory_show "
-    "has its scopes and links. Put both changes together and send the update "
-    "again."
+    "edit could have undone that change. `body`, `scopes` and `links` are what "
+    "it holds now. Put both changes together and send the update again."
+)
+
+#: The same for a change this conversation made itself (`_lacks_own_edit`).
+_STALE_OWN_HINT = (
+    "Not updated: this conversation changed this memory after it last read it, "
+    "and this text leaves that change out. If another agent in it made the "
+    "change, put both together and send the update again; if you mean to drop "
+    "it, send the same call again. `body` is what the memory says now."
+)
+
+#: The same for a call that says something of the text and leaves it as it is:
+#: ``verified``, a ``standing`` answer or a ``category`` alone.
+_STALE_TEXT_HINT = (
+    "Not updated: this memory's text was changed after you last saw it, and "
+    "this call says something of the text. `body` is what it says now: send "
+    "the same call again if it holds of that too."
 )
 
 DESC_MEMORY_UPDATE = (
     "Edit a memory; pass what changes. `content` needs `standing`, resets "
-    "verification. verified=True, alone: you checked it and it still holds. "
+    "verification. verified=True, alone: checked, still holds. "
     "`links` replaces all edges (supersedes, contradicts, extends, "
-    "depends_on). `said`: the user's words, for a standing rule."
+    "depends_on). `everywhere`: True for every project, False for this one. "
+    "`said`: the user's words, for a standing rule."
 )
 
 
@@ -213,17 +244,29 @@ async def memory_update(
     said: str | None = None,
     verified: bool = False,
     review: dict[str, Any] | None = None,
+    everywhere: bool | None = None,
     ctx: Context | None = None,
 ) -> dict[str, Any]:
     if verified:
-        changes = (content, scopes, confidence, category, links, standing)
+        changes = (content, scopes, confidence, category, links, standing, everywhere)
         if any(change is not None for change in changes):
             raise ValueError(
                 "verified=True says the memory holds as it stands, so it takes "
                 "no other change: send the change alone, or verified=True alone"
             )
+        # The stamp is for the text the caller checked, so a text another
+        # session put in its place is given back first. `existing` goes on
+        # as the snapshot the stamp is compared with: a change after this
+        # read refuses it.
+        read_at = _settle.log_end(deps.store)
+        existing = deps.store.load_one(id)
+        if _changed_elsewhere(deps, existing):
+            _advance_turn(deps.sessions.for_request(ctx), deps.recorder)
+            return _stale_reply(
+                deps, existing, existing.updated, read_at, hint=_STALE_TEXT_HINT
+            )
         was_out = _uncovered.is_out(deps, id)
-        reply = await memory_confirm(deps, id, ctx=ctx)
+        reply = await memory_confirm(deps, id, ctx=ctx, _found=existing)
         if "verified" not in reply:
             return reply
         # A stamp puts nothing back in force, and the reply says so as any
@@ -247,14 +290,20 @@ async def memory_update(
     answers = _review.parse_update_answers(review)
     if standing is None and answers is not None:
         standing = answers.standing
-    metadata_only, standing_answer = _check_update_request(
-        deps,
-        content=content,
-        scopes=scopes,
-        confidence=confidence,
-        category=category,
-        links=links,
-        standing=standing,
+    edits = (content, scopes, confidence, category, links, standing)
+    metadata_only, standing_answer = (
+        # A move alone (`handlers.everywhere`) edits nothing of the memory.
+        (True, None)
+        if everywhere is not None and all(edit is None for edit in edits)
+        else _check_update_request(
+            deps,
+            content=content,
+            scopes=scopes,
+            confidence=confidence,
+            category=category,
+            links=links,
+            standing=standing,
+        )
     )
 
     # An update is decided on the memories as they stand when it commits, as
@@ -271,12 +320,22 @@ async def memory_update(
         existing = deps.store.load_one(id)
         if read_as is not None and existing.updated != read_as:
             return _stale_reply(deps, existing, existing.updated, read_at.seq)
-        if (
-            content is not None
-            and content.strip() + "\n" != existing.body
-            and _changed_elsewhere(deps, existing)
-        ):
-            return _stale_reply(deps, existing, existing.updated, read_at.seq)
+        # A move takes the text to other projects, so it rests on what this
+        # session read of it too.
+        stale_hint = _undoes_another(
+            deps,
+            existing,
+            content=content,
+            scopes=scopes,
+            links=links,
+            judged=standing is not None
+            or category is not None
+            or everywhere is not None,
+        )
+        if stale_hint is not None:
+            return _stale_reply(
+                deps, existing, existing.updated, read_at.seq, hint=stale_hint
+            )
         read_as = existing.updated
         return _decide_update(
             deps,
@@ -298,6 +357,7 @@ async def memory_update(
             said=said,
             review=review,
             disabled=disabled,
+            everywhere=everywhere,
         )
 
     decided = _settle.decided(deps, DECISIONS, decide)
@@ -329,11 +389,13 @@ def _decide_update(
     said: str | None,
     review: dict[str, Any] | None,
     disabled: frozenset[str],
+    everywhere: bool | None,
 ) -> dict[str, Any]:
     """One decision over the memories as they stand at `read_at`, and its
     commit. Raises `write_settle.Overtaken`, nothing
     written, when another call changed a memory in between."""
-    if metadata_only and standing_answer is not None:
+    move = _everywhere.plan(deps, existing, everywhere)
+    if metadata_only and standing_answer is not None and move is None:
         return _answer_standing_only(
             deps,
             id,
@@ -350,10 +412,21 @@ def _decide_update(
     new_category = _new_category(existing, category)
     if content is not None and content.strip() != existing.body.strip():
         _check_slot_edit(deps, existing)
+    if everywhere:
+        _everywhere.check_widened(
+            new_scopes,
+            claims=bool(existing.claims) and content is None,
+            stored=lambda: _everywhere.held_call(deps, existing),
+        )
     if _lifetimes.key_of(new_scopes) is not None:
         _, caller = caller_anchoring(deps.store, deps.config)
         _settle.check_slot_free(
-            deps.store, existing, new_scopes, caller, category=new_category
+            deps.store,
+            existing,
+            new_scopes,
+            caller,
+            category=new_category,
+            moves_to=move.target if move is not None else None,
         )
     body_edit = _gate_body_edit(
         deps,
@@ -372,6 +445,11 @@ def _decide_update(
         return _owed_reply(deps, id, [refusal], False)
     new_body = body_edit.body
     new_links = _new_links(id, existing, links)
+    named = _supersedes(existing.links)
+    replaces = [i.target_id for i in new_links if i.type == LinkType.SUPERSEDES]
+    added = [i for i in replaces if i not in named]
+    _settle.check_no_circle(deps.store, id, added)
+    refuse_unseen(deps, added)
     if new_category == Category.HUNCH and any(
         link.type in (LinkType.SUPERSEDES, LinkType.CONTRADICTS) for link in new_links
     ):
@@ -405,7 +483,29 @@ def _decide_update(
     )
     if guard_refusal is not None:
         refusals.append(guard_refusal)
+    probability = _answer_for(deps, existing, standing_answer)
+    rule = _everywhere.rule_after(new_category, probability)
     asks_standing = _asks_standing(existing, new_body, standing_answer)
+    widens = move is not None and move.widens
+    stands = rule
+    if move is not None and move.target is not None:
+        stated = (new_body, _category_value(new_category), existing.source.value)
+        stands = _everywhere.shown_as_rule(*stated, probability)
+        if widens and not asks_standing:
+            _everywhere.check_is_rule(*stated, probability)
+            twin = _everywhere.twin_of(deps, existing, new_body)
+            if twin is not None:
+                return _held_already(deps, id, twin)
+    uncovers = _everywhere.rules_uncovered(deps.store, existing, move)
+    # One whose link goes with the move is told of as any such one is.
+    uncovers = {i: where for i, where in uncovers.items() if i not in dropped}
+    place = _place_hint(deps, existing, move, new_body)
+    move_refusal, move_held = _everywhere.guard_move(
+        deps, existing, move, stands=stands, said=said
+    )
+    # The words an edit of the rule rests on carry its move too.
+    if move_refusal is not None and guard_refusal is None:
+        refusals.append(_rule_refusal(move_refusal))
 
     # A change that makes a rule is read against the rules in force
     # (`standing_review`). An edit still owing its standing answer is read
@@ -414,19 +514,25 @@ def _decide_update(
         deps,
         existing,
         body=new_body,
-        category=new_category.value if new_category is not None else None,
-        probability=_answer_for(deps, existing, standing_answer),
+        category=_category_value(new_category),
+        probability=probability,
         links=new_links,
         said=said,
         review=review,
         disabled=disabled,
         holds=_uncovered.says_it_holds(existing, content, new_links),
+        scopes=new_scopes,
+        widens=widens and stands,
     )
     if check is not None and check.refusal is not None:
         refusals.append(_rule_refusal(check.refusal))
     _check_released(deps, existing, new_scopes, check)
     if refusals or asks_standing:
-        return _owed_reply(deps, id, refusals, asks_standing)
+        owed = _owed_reply(deps, id, refusals, asks_standing)
+        if not refusals:
+            return owed
+        owed = _everywhere.holds_again(deps, owed, uncovers, done=False)
+        return _everywhere.with_hint(owed, place)
 
     settled_links = _standing_review.rule_links(list(new_links), check)
     update_fields = _update_fields(
@@ -438,19 +544,40 @@ def _decide_update(
         new_links=settled_links,
     )
     merged = existing.model_copy(update=update_fields)
+    # A move alone writes the memory's home and leaves its record, its last
+    # edit's time included, as it is.
+    edited = not metadata_only or standing_answer is not None
+    edited = edited or settled_links != list(existing.links)
+    dropped = _dropped_supersedes(existing, merged)
+    excepted = _everywhere.excepted(deps.store, existing, dropped)
     was_out = _uncovered.is_out(deps, id)
     later = later_values(deps.store, [id]).get(id)
-    label = _outside_label(deps)
-    # The edit and every row about it are one transaction: its event, its
-    # outside-input label, the user's words it rests on, the pairs it
-    # settles, and the release of a held memory the check read (ENG-200).
+    label = _outside_label(deps, existing, standing_answer)
+    updated = existing
+    # The edit and every row about it are one transaction: the memory's move,
+    # the exceptions it carries, its event, its outside-input label, the
+    # user's words it rests on, the pairs it settles, and the release of a
+    # held memory the check read (ENG-200).
     with deps.store.batch():
         _settle.check_not_overtaken(deps.store, read_at)
-        commit = _commit_update(deps, id, merged, content, standing_answer)
-        if commit[1] is not None:
-            return commit[1]
-        updated = commit[0]
+        if edited:
+            commit = _commit_update(
+                deps,
+                id,
+                merged,
+                content,
+                standing_answer,
+                # Nobody has said the changed rule again: its count was the
+                # old one's.
+                said_anew=new_body.strip() != existing.body.strip()
+                and bool(_standing.guarded_ids(deps.store, [id])),
+            )
+            if commit[1] is not None:
+                return commit[1]
+            updated = commit[0]
         _standing_review.release(deps, id, check)
+        _everywhere.apply(updated, move)
+        _everywhere.carry_exceptions(deps.store, updated)
         extras = _standing_review.after_commit(deps, check, by=id)
         _record_update(
             deps,
@@ -464,30 +591,58 @@ def _decide_update(
             standing=standing,
             standing_answer=standing_answer,
             rule_linked=settled_links != list(new_links),
+            everywhere=everywhere,
         )
         label(updated)
+        # Named in the reply first: what it leaves filed is closed after it.
+        agreed = _settled_disputes.settled_by(deps, existing, updated)
         _settle_disputes(deps, existing, updated)
-        unchecked = _words_written(deps, held, check, by=id)
+        unchecked = _words_written(deps, _with_move(held, move_held), check, by=id)
     response = deps.responses.committed(updated)
     response.update(extras)
     response.update(unchecked)
     if later and content is not None:
         response.update(_took_the_slot(deps, updated, later[0][0]))
     replaced = _dropped_supersedes(updated, existing)
+    response = _settled_disputes.named_in(response, agreed)
+    _add_place(
+        deps,
+        updated,
+        response,
+        rule=rule,
+        move=move,
+        new_words=content is not None or standing is not None,
+    )
+    # A row that says where its rule holds on needs no second word.
+    holding = {
+        row["id"] for row in response.get("supersedes") or () if "holds_in" in row
+    }
+    replaced = [i for i in _dropped_supersedes(updated, existing) if i not in holding]
     if replaced:
         _, caller = caller_anchoring(deps.store, deps.config)
         elsewhere = _settle.elsewhere_hint(caller.model, id, replaced)
-        if elsewhere:
-            response["hint"] = " ".join(filter(None, [response.get("hint"), elsewhere]))
+        response = _everywhere.with_hint(response, elsewhere or None)
+    if move is not None or content is not None or standing is not None:
+        response = _everywhere.with_hint(
+            response, place or _place_hint(deps, updated, None, None)
+        )
+    response = _everywhere.holds_again(deps, response, uncovers)
     # A supersedes link this edit dropped may bring a standing memory back
-    # into force, held until it is read (ENG-200). A plain fact is in force
+    # into force: held until it is read (ENG-200), but for a rule that was
+    # out of force in this memory's project alone. A plain fact is in force
     # again at once: dropping the link says that it holds.
-    dropped = _dropped_supersedes(existing, updated)
+    deps.store.settle_returns()
     _standing.bring_back(deps.store, dropped)
+    response = _everywhere.put_back(deps, excepted, response)
+    if dropped:
+        _uncovered.release_covered(deps, id, dropped)
     response = _uncovered.settled(deps, still_replaced(deps, response), was_out)
-    return _standing_review.with_held(
+    response = _standing_review.with_held(
         response, _standing_review.held_reply(deps, dropped)
     )
+    if updated.category != Category.HUNCH:
+        _outside.say_waiting(deps.store, response, [id])
+    return response
 
 
 def _check_slot_edit(deps: ToolHandlers, existing: Memory) -> None:
@@ -538,33 +693,80 @@ def _took_the_slot(deps: ToolHandlers, updated: Memory, before: str) -> dict[str
     return {} if said is None else {"replaced": {"id": before, **said}}
 
 
+def _undoes_another(
+    deps: ToolHandlers,
+    existing: Memory,
+    *,
+    content: str | None,
+    scopes: list[str] | None,
+    links: list[dict[str, Any]] | None,
+    judged: bool,
+) -> str | None:
+    """The hint of the ``stale`` reply an update made from an old read gets,
+    or None. `content`, `scopes` and `links` each replace the whole of what
+    the memory holds, so each is asked about where the call would take
+    something away: another text, a scope or a link the call leaves out. A
+    call that adds to a list it knows only in part takes nothing. `judged`
+    is a standing answer or a category given for the text as it stands."""
+    if content is None:
+        if judged and _changed_elsewhere(deps, existing):
+            return _STALE_TEXT_HINT
+    elif content.strip() + "\n" != existing.body:
+        if _changed_elsewhere(deps, existing):
+            return _STALE_HINT
+        if _lacks_own_edit(deps, existing, content):
+            return _STALE_OWN_HINT
+    if (
+        scopes is not None
+        and not {s.strip() for s in scopes}.issuperset(existing.scopes)
+        and _changed_elsewhere(deps, existing, "scopes")
+    ):
+        return _STALE_HINT
+    if links is not None:
+        kept = {(str(e.get("type")), str(e.get("target_id"))) for e in links}
+        held = {(link.type.value, link.target_id) for link in existing.links}
+        if not kept >= held and _changed_elsewhere(deps, existing, "links"):
+            return _STALE_HINT
+    return None
+
+
 #: Before every row of a log.
 _EVER = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 
-def _changed_elsewhere(deps: ToolHandlers, existing: Memory) -> bool:
-    """Whether another session wrote the memory's text after this one last
-    saw it (`recall.changed_since_seen`), or a sync brought another one. The store's own check cannot tell:
-    it compares with the record as this call read it, and the edit or the
+def _since(deps: ToolHandlers, existing: Memory) -> datetime:
+    """Where the log's rows of the memory begin. Its dates can be another
+    device's, by a clock that is ahead, and the rows are stamped by the one
+    here."""
+    return _EVER if has_synced(deps.store.conn) else existing.created
+
+
+def _changed_elsewhere(deps: ToolHandlers, existing: Memory, part: str = "") -> bool:
+    """Whether another session set the memory's text, or with `part` its
+    ``scopes`` or ``links``, after this one last saw it
+    (`recall.changed_since_seen`), or a sync brought others. The store's own
+    check cannot tell: it compares with the record as this call read it, and the edit or the
     removal was decided on an earlier read. The log is asked for the memory's
     writes first, and for what this session saw only when one of them was
     another session's."""
     came = deps.store.texts_arrived(existing.id)
     if existing.updated == existing.created and not came:
         return False
-    # The dates of a memory can be another device's, by a clock that is ahead,
-    # and the rows are stamped by the one here.
-    since = _EVER if has_synced(deps.store.conn) else existing.created
+    since = _since(deps, existing)
     session = deps.recorder.session_for_request()
     harness_session = identity.current_harness_session()
     writes = deps.store.events_of_kinds(
         ("write", "update"), since=since, naming=[existing.id]
     )
-    if (
-        not written_by_another(
-            writes, existing.id, session=session, harness_session=harness_session
+    if not (
+        any((part or "content") in event["fields"] for _, event in came)
+        or written_by_another(
+            writes,
+            existing.id,
+            session=session,
+            harness_session=harness_session,
+            part=part,
         )
-        and not came
     ):
         return False
     return changed_since_seen(
@@ -579,21 +781,139 @@ def _changed_elsewhere(deps: ToolHandlers, existing: Memory) -> bool:
         session=session,
         harness_session=harness_session,
         hit_is_whole=snippet_for(existing.body) == existing.body.strip(),
+        part=part,
     )
 
 
-def _outside_label(deps: ToolHandlers) -> Callable[[Memory], None]:
+def _lacks_own_edit(deps: ToolHandlers, existing: Memory, content: str) -> bool:
+    """Whether `content` was made from what this session read before its own
+    last edits (`sight.leaves_out_own_edit`): the work of two agents that run
+    at once in one conversation, whose rows bear one session."""
+    if existing.updated == existing.created:
+        return False
+    session = deps.recorder.session_for_request()
+    harness_session = identity.current_harness_session()
+    read_at = read_before_own_edits(
+        deps.store.events_known_to(
+            CHANGE_KINDS,
+            naming=existing.id,
+            since=_since(deps, existing),
+            session=session,
+            harness_session=harness_session,
+            numbered=True,
+        ),
+        existing.id,
+        session=session,
+        harness_session=harness_session,
+        hit_is_whole=snippet_for(existing.body) == existing.body.strip(),
+    )
+    if read_at is None:
+        return False
+    read = deps.store.body_at(existing.id, read_at, since=_since(deps, existing))
+    return read is not None and leaves_out_own_edit(read, existing.body, content)
+
+
+def _place_hint(
+    deps: ToolHandlers,
+    memory: Memory,
+    move: _everywhere.Move | None,
+    body: str | None,
+) -> str | None:
+    """What the reply to a change of a rule says of the caller's project: the
+    rule it keeps in the place of one of every project
+    (`write_settle.exception_hint`), or what of it the text `body` names,
+    where the `move` takes it to every project."""
+    widens = move is not None and move.widens
+    if not widens and not _everywhere.recorded_everywhere(deps.store, memory.id):
+        return None
+    _, caller = caller_anchoring(deps.store, deps.config)
+    if not widens or body is None:
+        return _settle.exception_hint(deps.store, memory, caller)
+    repo = memory.origin.repo if memory.origin is not None else None
+    return _everywhere.names_here_hint(_everywhere.names_here(body, caller, repo))
+
+
+def _held_already(deps: ToolHandlers, id: str, twin: Memory) -> dict[str, Any]:
+    """The reply to the widening of a copy: `twin` says it everywhere."""
+    refusal = {
+        _ROW: {"status": "duplicate", "matches": [twin.id]},
+        "status": "duplicate",
+        "matches": [{"id": twin.id, "text": _standing.record_text(twin.body)}],
+        "holds_in": _everywhere.EVERY_PROJECT,
+        "hint": _HELD_ALREADY_HINT.format(id=id),
+    }
+    return _owed_reply(deps, id, [refusal], False)
+
+
+def _category_value(category: Category | None) -> str | None:
+    return category.value if category is not None else None
+
+
+def _supersedes(links: Sequence[MemoryLink]) -> set[str]:
+    return {link.target_id for link in links if link.type == LinkType.SUPERSEDES}
+
+
+def _with_move(
+    held: _guard.Held | None, move_held: _guard.Held | None
+) -> _guard.Held | None:
+    """The one row of a call whose edit and move rest on the same words."""
+    if held is None or move_held is None:
+        return held or move_held
+    records = tuple(dict.fromkeys([*held.records, *move_held.records]))
+    return _guard.Held(held.door, records, held.words)
+
+
+def _add_place(
+    deps: ToolHandlers,
+    updated: Memory,
+    response: dict[str, Any],
+    *,
+    rule: bool,
+    move: _everywhere.Move | None,
+    new_words: bool,
+) -> None:
+    """Say in a committed reply where the memory holds, when it is a rule or
+    the call moved it (`everywhere.reply_fields`). The caller is resolved
+    only for such a one."""
+    if move is not None:
+        caller = move.caller
+    elif rule:
+        _, caller = caller_anchoring(deps.store, deps.config)
+    else:
+        return
+    _everywhere.reply_fields(
+        deps,
+        caller,
+        updated,
+        response,
+        rule=rule,
+        asked=move is not None,
+        new_words=new_words and move is None,
+    )
+
+
+def _outside_label(
+    deps: ToolHandlers, existing: Memory, standing_answer: StandingAnswer | None
+) -> Callable[[Memory], None]:
     """What writes the outside-input label (`outside_input`) of a committed
-    update, for a session that called an outside tool: any change counts, a
-    body edit, a category that makes the record ambient or a re-scope alike.
-    The caller is resolved here, only for such a session, so the label itself
-    can be written inside the update's transaction."""
+    update, for a session that called an outside tool: an edit of the body, or
+    a category or standing answer that changed, which could make a rule of it.
+    A change of scopes, confidence or links brings in no text, and labeling it
+    would take a rule that has long been the user's out of every later
+    session. The caller is resolved here, only for such a session, so the
+    label itself can be written inside the update's transaction."""
     session = identity.current_harness_session()
     if not _outside.OUTSIDE.tools(deps.store.path, session):
         return lambda _updated: None
     _, caller = caller_anchoring(deps.store, deps.config)
 
     def label(updated: Memory) -> None:
+        if (
+            updated.body == existing.body
+            and updated.category == existing.category
+            and standing_answer is None
+        ):
+            return
         _outside.label_committed(
             deps,
             updated.id,
@@ -853,7 +1173,7 @@ def _check_update_request(
     if metadata_only and standing is None:
         raise ValueError(
             "memory_update needs at least one of content, scopes, "
-            "confidence, category, links, standing, or verified"
+            "confidence, category, links, standing, everywhere, or verified"
         )
     # The standing answer (unit RS-F7 part 1): for the body this call
     # leaves, read before anything else so a malformed one writes nothing.
@@ -909,12 +1229,16 @@ def _answer_standing_only(
         said=said,
         review=review,
         disabled=disabled,
+        # The notice of a held rule asks for this answer to settle it. A low
+        # one says that it is no rule, and not that it no longer holds.
+        holds=bool(_standing.held_ids(deps.store, [id])),
     )
     if check is not None and check.refusal is not None:
         refusals.append(_rule_refusal(check.refusal))
     _check_released(deps, existing, existing.scopes, check)
+    place = _place_hint(deps, existing, None, None)
     if refusals:
-        return _owed_reply(deps, id, refusals, False)
+        return _everywhere.with_hint(_owed_reply(deps, id, refusals, False), place)
     links = _standing_review.rule_links(list(existing.links), check)
     updated = existing
     was_out = _uncovered.is_out(deps, id)
@@ -928,6 +1252,7 @@ def _answer_standing_only(
             if commit[1] is not None:
                 return commit[1]
             updated = commit[0]
+            _everywhere.carry_exceptions(deps.store, updated)
         else:
             deps.store.put_standing(id, standing_answer)
         _standing_review.release(deps, id, check)
@@ -942,6 +1267,15 @@ def _answer_standing_only(
     response = deps.responses.committed(updated)
     response.update(extras)
     response.update(unchecked)
+    _add_place(
+        deps,
+        updated,
+        response,
+        rule=_everywhere.rule_after(updated.category, standing_answer.probability),
+        move=None,
+        new_words=True,
+    )
+    response = _everywhere.with_hint(response, place)
     return _uncovered.settled(deps, still_replaced(deps, response), was_out)
 
 
@@ -1576,12 +1910,17 @@ def _update_fields(
 
 
 def _stale_reply(
-    deps: ToolHandlers, existing: Memory, updated: datetime, read_at: int
+    deps: ToolHandlers,
+    existing: Memory,
+    updated: datetime,
+    read_at: int,
+    *,
+    hint: str = _STALE_HINT,
 ) -> dict[str, Any]:
-    """Record a stale update and return its reply. It gives the memory's text
-    as it stands, so its row counts as a sight of it and the edit sent again
-    goes through, unless another session changed the text once more since
-    `existing` was read, after the log row `read_at`."""
+    """Record a stale update and return its reply. It gives the memory's
+    text, scopes and links as they stand, so its row counts as a sight of
+    them and the edit sent again goes through, unless another session changed
+    the text once more since `existing` was read, after the log row `read_at`."""
     current = isoformat(updated)
     deps.recorder.record(
         "update", status="stale", id=existing.id, current_updated=current
@@ -1592,7 +1931,11 @@ def _stale_reply(
         "memory_id": existing.id,
         "current_updated": current,
         "body": existing.body,
-        "hint": _STALE_HINT,
+        "scopes": list(existing.scopes),
+        "links": [
+            link.model_dump(mode="json", exclude_none=True) for link in existing.links
+        ],
+        "hint": hint,
     }
 
 
@@ -1602,6 +1945,8 @@ def _commit_update(
     merged: Memory,
     content: str | None,
     standing_answer: StandingAnswer | None,
+    *,
+    said_anew: bool = False,
 ) -> tuple[Memory, None] | tuple[None, dict[str, Any]]:
     """Take the merged record; return `(committed, None)`, or `(None, stale response)`."""
     try:
@@ -1617,6 +1962,7 @@ def _commit_update(
             merged,
             preserve_verification=content is None,
             standing=standing_answer,
+            said_anew=said_anew,
         )
     except ConcurrentUpdateError as exc:
         # W2: another agent landed an update between this handler's
@@ -1656,6 +2002,7 @@ def _record_update(
     standing: float | None,
     standing_answer: StandingAnswer | None,
     rule_linked: bool,
+    everywhere: bool | None = None,
 ) -> None:
     """Take the committed record and the call; record the `update` success
     row (``links`` among the fields when the change replaced a rule)."""
@@ -1668,6 +2015,7 @@ def _record_update(
             ("category", category),
             ("links", links),
             ("standing", standing),
+            ("everywhere", everywhere),
         )
         if value is not None
     ]

@@ -415,6 +415,7 @@ def _posix_answer(row: dict[str, Any], root: Path) -> dict[str, Any]:
                     )
                     out["ky"] = [label(t) for t in found.keys]
                     out["al"] = [label(t) for t in found.aliases]
+                    out["ot"] = [label(t) for t in found.others]
                     out["nm"] = [label(t) for t in found.sources]
                     out["dc"] = (
                         None if found.declined is None else label(found.declined)

@@ -165,7 +165,12 @@ def _anchor(spec: tuple[str | None, str, bool]) -> Any:
         return p, "standin"
 
     return types.SimpleNamespace(
-        root=root, rule=rule, convicting=convicting, absolute=absolute
+        root=root,
+        rule=rule,
+        convicting=convicting,
+        absolute=absolute,
+        # A record written at the root: its folder has no native twin yet.
+        placed=lambda cited: cited,
     )
 
 

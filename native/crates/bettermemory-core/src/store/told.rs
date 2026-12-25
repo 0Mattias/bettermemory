@@ -180,8 +180,13 @@ impl<'c> Told<'c> {
         let mut words: Vec<Vec<String>> = words.into_iter().map(|word| vec![word]).collect();
         let piece = lower(piece);
         if piece.len() >= 3 {
-            // One word, which any word that begins so can be.
-            let begins = |word: &&String| cps(word).starts_with(&piece);
+            // One word, which any word that begins so can be. They are kept as
+            // stems, and the text can be cut behind one: "invoic|es".
+            let begins = |word: &&String| {
+                let stem = cps(word);
+                stem.starts_with(&piece)
+                    || (stem.len() > 3 && piece.starts_with(&stem) && piece.len() - stem.len() < 4)
+            };
             words.push(self.about.keys().filter(begins).cloned().collect());
         }
         let mut shared: BTreeMap<PyStr, usize> = BTreeMap::new();

@@ -442,6 +442,7 @@ pub fn location(change: &PyValue) -> Location {
         ref_tips: Vec::new(),
         remote_keys,
         alias_keys: BTreeSet::new(),
+        other_keys: BTreeSet::new(),
         shallow: get("shallow") == PyValue::Bool(true),
         token: text("token"),
         token_written: text("token_written"),

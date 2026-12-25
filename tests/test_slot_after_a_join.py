@@ -77,8 +77,10 @@ async def test_sessions_open_with_the_newest_and_the_next_save_leaves_one(
         cli.main()
         assert [shown(f) for f in folders] == [[f"- status: {BLOG}"]] * 2
         done = await save(folders[0], BOTH)
-        assert done["id"] == blog
-        assert [row["id"] for row in done["supersedes"]] == [shop]
+        # The folder's own holder takes the value, so that an undone join can
+        # give the other project back what it had.
+        assert done["id"] == shop
+        assert [row["id"] for row in done["supersedes"]] == [blog]
         assert [shown(f) for f in folders] == [[f"- status: {BOTH}"]] * 2
     finally:
         store.close()

@@ -145,6 +145,8 @@ fn step(
             let live = Live {
                 checkout: k.clone(),
                 path: text(&op["path"]),
+                main: Default::default(),
+                remotes: Default::default(),
                 history: None,
             };
             r.live.insert(k, live);
@@ -170,6 +172,8 @@ fn step(
             let live = Live {
                 checkout: text(&op["checkout"]),
                 path: Vec::new(),
+                main: Default::default(),
+                remotes: Default::default(),
                 history: None,
             };
             json!(t(&r.live_project(&live)?))

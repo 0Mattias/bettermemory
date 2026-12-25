@@ -108,12 +108,19 @@ impl Paired {
         )
     }
 
-    /// Those that hold: no other replaces them, and they are not out.
+    /// Those that hold: no other replaces them in their own project, and they
+    /// are not out. What was said in no project is in one of unknown name on
+    /// the other devices.
     fn in_force(&self) -> Vec<String> {
         let out: BTreeSet<String> = self.out().into_iter().collect();
         let held = self.texts(
-            "SELECT body FROM memories WHERE id NOT IN (SELECT l.target_id FROM memory_links l \
-             JOIN memories m ON m.id = l.source_id WHERE l.type = 'supersedes') ORDER BY body",
+            "WITH known AS (SELECT * FROM homes WHERE project NOT IN \
+             (SELECT id FROM projects WHERE name LIKE 'unknown, %')) \
+             SELECT body FROM memories WHERE id NOT IN (SELECT l.target_id FROM memory_links l \
+             JOIN memories m ON m.id = l.source_id LEFT JOIN known s ON s.record_id = l.source_id \
+             LEFT JOIN known t ON t.record_id = l.target_id WHERE l.type = 'supersedes' \
+             AND (s.project IS NULL OR t.project IS NULL OR s.project IN ('global', t.project))) \
+             ORDER BY body",
         );
         held.into_iter()
             .filter(|body| !out.contains(body))
@@ -760,9 +767,47 @@ impl Paired {
         })
     }
 
-    fn does(&mut self, what: &Does, at: &str) {
+    /// Two projects that every device has a checkout of.
+    fn has_projects(&mut self) {
+        for (id, name) in [("P901", "quarry"), ("P902", "orchard")] {
+            self.put(
+                "project",
+                &json!({"id": id, "name": name, "merged_into": null, "provisional": null,
+                    "parent": null, "tenant": null, "folder": 0, "boundary": 0, "minted": AT}),
+            );
+            self.put(
+                "project_witness",
+                &json!({"project": id, "commit_id": id[2..].repeat(20), "arrival": 1,
+                    "source": "sighting", "fingerprint": null}),
+            );
+            let remote = format!("example.test/a/{name}");
+            self.put(
+                "project_remote",
+                &json!({"project": id, "remote_key": remote}),
+            );
+        }
+    }
+
+    /// With `homes` the memories are of so many projects, the first of which
+    /// is none: what is said there holds in all.
+    fn does(&mut self, what: &Does, at: &str, homes: Option<u64>) {
         match what {
             Does::Says(n, replaces) => {
+                let is_new = self
+                    .texts("SELECT record_id FROM homes")
+                    .iter()
+                    .all(|id| *id != m(*n));
+                if let Some(homes) = homes.filter(|_| is_new) {
+                    let project = [json!("global"), json!("P901"), json!("P902")]
+                        [(n % homes) as usize]
+                        .clone();
+                    self.put(
+                        "home",
+                        &json!({"record_id": m(*n), "kind": "memory",
+                        "project": project, "checkout": null, "rule": "caller",
+                        "decided": "2001-01-01T00:00:00Z"}),
+                    );
+                }
                 self.says(*n, &format!("fact {n} of the quagga"), replaces, at);
             }
             Does::Removes(n) => self.removes(*n, at),
@@ -803,6 +848,8 @@ fn devices_in_turn_say_what_one_device_would() {
         let mut dice = Dice(seed);
         let mut d = owner(&format!("out-turn-{seed}"), 3);
         let mut alone = owner(&format!("out-alone-{seed}"), 1).remove(0);
+        d.iter_mut().for_each(Paired::has_projects);
+        alone.has_projects();
         let (mut at, mut next) = (0, 1);
         for step in 1..=STEPS {
             let to = dice.roll(3);
@@ -813,8 +860,9 @@ fn devices_in_turn_say_what_one_device_would() {
             let Some(does) = d[at].could(&mut dice, next) else {
                 continue;
             };
-            d[at].does(&does, &minute(seed, at, step));
-            alone.does(&does, &minute(seed, 0, step));
+            let homes = Some(1 + 2 * (seed / 2 % 2));
+            d[at].does(&does, &minute(seed, at, step), homes);
+            alone.does(&does, &minute(seed, 0, step), homes);
             next += u64::from(matches!(does, Does::Says(n, _) if n == next));
             assert_eq!(
                 d[at].in_force(),
@@ -836,6 +884,7 @@ fn devices_apart_agree_on_what_holds() {
     for seed in histories() {
         let mut dice = Dice(seed ^ 0x5eed);
         let mut d = owner(&format!("out-apart-{seed}"), 3);
+        d.iter_mut().for_each(Paired::has_projects);
         for step in 1..=STEPS {
             let at = dice.roll(3);
             if dice.roll(5) == 0 {
@@ -844,7 +893,8 @@ fn devices_apart_agree_on_what_holds() {
             // Ids of its own, as each device mints them.
             let next = u64::from(step);
             if let Some(does) = d[at].could(&mut dice, next) {
-                d[at].does(&does, &minute(seed, at, step));
+                let homes = [None, Some(1), Some(3)][(seed / 2 % 3) as usize];
+                d[at].does(&does, &minute(seed, at, step), homes);
             }
         }
         for [a, b] in [[0, 1], [1, 2], [2, 0], [0, 1]] {

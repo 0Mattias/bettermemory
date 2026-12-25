@@ -35,8 +35,8 @@ pub const INSTRUCTIONS: &str = concat!(
     "memory_update(id, verified=True) if it holds, its new `content` if it ",
     "does not.\n",
     "Say briefly when a memory shaped your reply. Keep work in progress in one ",
-    "memory with a key:<name> scope: the next write replaces it.\n",
-    "`bettermemory ...` in a reply is a shell command; where it is not ",
+    "memory with a key:<name> scope.\n",
+    "`bettermemory ...` in a reply is a shell command; if it is not ",
     "installed, `uvx bettermemory@latest ...`."
 );
 
@@ -107,7 +107,8 @@ const WRITE_INPUT: &str = concat!(
     r#""category":{"default":"fact","type":"string"},"#,
     r#""claims":{"items":{"type":"string"},"type":["array","null"]},"#,
     r#""supersedes":{"items":{"type":"string"},"type":["array","null"]},"#,
-    r#""review":{"additionalProperties":true,"type":"object"}},"#,
+    r#""review":{"additionalProperties":true,"type":"object"},"#,
+    r#""everywhere":{"default":false,"type":"boolean"}},"#,
     r#""required":["content","scopes"],"type":"object"}"#
 );
 
@@ -123,7 +124,8 @@ const UPDATE_INPUT: &str = concat!(
     r#""acknowledge_truncation":{"default":false,"type":"boolean"},"#,
     r#""standing":{"type":["number","null"]},"said":{"type":["string","null"]},"#,
     r#""verified":{"default":false,"type":"boolean"},"#,
-    r#""review":{"additionalProperties":true,"type":"object"}},"#,
+    r#""review":{"additionalProperties":true,"type":"object"},"#,
+    r#""everywhere":{"type":["boolean","null"]}},"#,
     r#""required":["id"],"type":"object"}"#
 );
 

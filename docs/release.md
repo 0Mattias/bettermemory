@@ -200,12 +200,18 @@ job checks the files against `SHA256SUMS` again, writes the SBOM with
 is how the job is exercised ahead of a tag.
 
 What the build pins, so that the files are reproducible from the tag:
-the build backend is `hatchling==1.32.4` in `pyproject.toml`
-(`uv build` resolves it afresh under build isolation, and `uv.lock`'s
-hashes do not cover it; bump it on purpose, rebuild a tagged release with
-the new version and compare the files), and the `build` job restores no
-uv cache (`enable-cache: false`), so nothing an earlier run wrote reaches
-the environment that builds what PyPI receives.
+the build backend is `hatchling==1.32.4` in `pyproject.toml`, and
+`tools/build-requirements.txt` holds it and every package it needs to one
+version and its hashes. `uv build` reads neither from `uv.lock`, so
+`release.yml` hands it that file
+(`uv build --build-constraint tools/build-requirements.txt --require-hashes`):
+a package it doesn't list stops the build. Bump the two together, on
+purpose, with the command in the file's header, rebuild a tagged release
+and compare the files. The `build` job builds and hashes the files before
+it installs the dev packages and runs the suite, takes one named release
+of uv, and restores no uv cache (`enable-cache: false`), so nothing an
+earlier run wrote, and nothing the gates install, reaches the environment
+that builds what PyPI receives.
 
 ## Dry run via TestPyPI
 

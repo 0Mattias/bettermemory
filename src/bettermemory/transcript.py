@@ -36,6 +36,7 @@ from typing import Any
 
 from .owner_prompt import (
     INTERRUPT_OPENING,
+    is_command,
     is_submitted,
     owner_prompt,
     submitted_text,
@@ -155,11 +156,13 @@ class StopTurn:
     assistant text of the turn after that row, or anywhere in the turn
     when none is the owner's; None when there is none. `model` is the
     newest assistant row's model in the same rows, with or without
-    text."""
+    text. `command` says, of a turn without a prompt, that the owner began
+    it with a slash command."""
 
     prompt: str | None
     reply: str | None
     model: str | None
+    command: bool = False
 
 
 class _Pending:
@@ -213,6 +216,7 @@ def stop_turn(
     target = prompt_id
     in_turn = False
     submitted = False
+    command = False
     pending = _Pending()
     reply: str | None = None
     model: str | None = None
@@ -245,6 +249,7 @@ def stop_turn(
         prompt = owner_prompt(row)
         if prompt is not None:
             return StopTurn(prompt=prompt, reply=reply, model=model)
+        command = command or is_command(row)
         if target is None:
             break  # without ids, a submitted row ends its turn
     else:
@@ -252,7 +257,7 @@ def stop_turn(
             return None  # the budget ended inside the turn: undecided
     if not submitted:
         return None
-    return StopTurn(prompt=None, reply=reply, model=model)
+    return StopTurn(prompt=None, reply=reply, model=model, command=command)
 
 
 @dataclass(frozen=True)

@@ -17,8 +17,9 @@ values name who else submitted it (``task_notification``, ``peer``,
 as the payload is.
 
 Text. The complete app envelope blocks (`ENVELOPE_TAGS`) are removed
-wherever they stand, and the rest is cut at `PROMPT_CUT_CHARS`
-(`probe_text`). What is left is not the owner's when it is blank or opens
+wherever they stand, and the rest is cut to `PROMPT_CUT_CHARS`, its first
+and its last half (`probe_text`): a terminal hands over a paste as if it were
+typed, and the question about it stands before it or behind it. What is left is not the owner's when it is blank or opens
 with a shape the harness composes (`COMPOSED_OPENINGS`): a harness tag, a
 harness sentence, or an envelope tag left unclosed.
 
@@ -40,7 +41,7 @@ and judge its words by `owner_text`, as a submitted row's are judged.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from typing import Any
 
 #: The most characters of a prompt the probe reads.
@@ -104,14 +105,84 @@ _ENVELOPES: tuple[re.Pattern[str], ...] = tuple(
 )
 
 
+#: The most openings of a tag a text may hold for the tag's pattern to be
+#: used. For an opening that never closes the pattern reads on to the end of
+#: the text, so with many of them (a paste of what `grep "<system-reminder>"`
+#: prints) its time grows with the square of the size: 5 s for 400 KB, with
+#: the interpreter held and every session of the daemon waiting.
+_FEW_OPENINGS = 20
+
+#: The letters `re` reads as an ASCII one without regard to case and
+#: `str.lower` does not turn into that one letter.
+_LIKE_ASCII = str.maketrans({"\u017f": "s", "\u0131": "i", "\u0130": "i"})
+
+
+def _closings(low: str, tag: str) -> Iterator[tuple[int, int]]:
+    """The spans of the closing `tag` tags of `low`, a lower-case text."""
+    closing = f"</{tag}"
+    at = 0
+    while (start := low.find(closing, at)) >= 0:
+        at = end = start + len(closing)
+        while low[end : end + 1].isspace():
+            end += 1
+        if low.startswith(">", end):
+            yield start, end + 1
+
+
+def _blocks(low: str, tag: str) -> Iterator[tuple[int, int]]:
+    """The spans of the complete `tag` blocks of `low`, a lower-case text:
+    what the tag's pattern in `_ENVELOPES` matches, in one reading of the
+    text."""
+    opening = f"<{tag}"
+    closings = _closings(low, tag)
+    close = next(closings, None)
+    at = 0
+    shut = -1
+    while (start := low.find(opening, at)) >= 0:
+        at = after = start + len(opening)
+        if low[after : after + 1].isalnum() or low.startswith("_", after):
+            continue  # a longer name
+        if shut < after:
+            shut = low.find(">", after)
+            if shut < 0:
+                return
+        if shut > after and low[shut - 1] == "/":
+            at = shut + 1
+        else:
+            while close is not None and close[0] <= shut:
+                close = next(closings, None)
+            if close is None:
+                continue
+            at = close[1]
+        yield start, at
+
+
+def _without_blocks(text: str, tag: str, envelope: re.Pattern[str]) -> str:
+    """`text` with each complete `tag` block replaced by a space."""
+    low = text.translate(_LIKE_ASCII).lower()
+    if low.count(f"<{tag}") <= _FEW_OPENINGS:
+        return envelope.sub(" ", text)
+    kept: list[str] = []
+    at = 0
+    for start, end in _blocks(low, tag):
+        kept.append(text[at:start])
+        at = end
+    kept.append(text[at:])
+    return " ".join(kept)
+
+
 def probe_text(text: str, *, cut: bool = True) -> str:
     """`text` as the probe reads it: every complete envelope block
-    (`ENVELOPE_TAGS`) replaced by a space, then cut at
-    `PROMPT_CUT_CHARS`. With `cut` False the words are kept whole, for a
+    (`ENVELOPE_TAGS`) replaced by a space, then, when longer than
+    `PROMPT_CUT_CHARS`, its first and its last half that many characters,
+    with a line break between them. With `cut` False the words are kept whole, for a
     reader that counts them rather than probes them (capture)."""
-    for envelope in _ENVELOPES:
-        text = envelope.sub(" ", text)
-    return text[:PROMPT_CUT_CHARS] if cut else text
+    for tag, envelope in zip(ENVELOPE_TAGS, _ENVELOPES, strict=True):
+        text = _without_blocks(text, tag, envelope)
+    if not cut or len(text) <= PROMPT_CUT_CHARS:
+        return text
+    head = PROMPT_CUT_CHARS // 2
+    return f"{text[:head]}\n{text[head + 1 - PROMPT_CUT_CHARS :]}"
 
 
 def owner_text(text: str, *, cut: bool = True) -> str | None:
@@ -202,16 +273,35 @@ def queued_text(row: Mapping[str, Any]) -> str | None:
     return prompt
 
 
+#: How the harness writes a slash command the owner sent.
+_COMMAND_OPENINGS = ("<command-message>", "<command-name>")
+
+
+def _others(row: Mapping[str, Any]) -> bool:
+    """Whether a row's marks say that the owner did not submit it."""
+    if row.get("isMeta") or row.get("isCompactSummary") or _subagents(row):
+        return True
+    origin = row.get("turnOrigin")
+    return origin is not None and origin != HUMAN_ORIGIN
+
+
+def is_command(row: Mapping[str, Any]) -> bool:
+    """Whether the row is a slash command the owner sent. Its text is the
+    harness's, so `owner_prompt` answers None and nothing is probed for it,
+    but the owner asked for the reply."""
+    if _others(row):
+        return False
+    text = submitted_text(row)
+    return text is not None and text.lstrip().startswith(_COMMAND_OPENINGS)
+
+
 def owner_prompt(row: Mapping[str, Any], *, cut: bool = True) -> str | None:
     """The owner's typed text of a transcript row as the probe reads it
     (`owner_text`), or None when the row is not the owner's: not a
     submitted user row, flagged ``isMeta`` or ``isCompactSummary``, a
     subagent's (``isSidechain`` or ``agentId``), or carrying a
     ``turnOrigin`` other than ``human``. `cut` as in `owner_text`."""
-    if row.get("isMeta") or row.get("isCompactSummary") or _subagents(row):
-        return None
-    origin = row.get("turnOrigin")
-    if origin is not None and origin != HUMAN_ORIGIN:
+    if _others(row):
         return None
     text = submitted_text(row)
     return None if text is None else owner_text(text, cut=cut)
@@ -224,6 +314,7 @@ __all__ = [
     "HUMAN_ORIGIN",
     "PROMPT_CUT_CHARS",
     "QUEUED_COMMAND",
+    "is_command",
     "is_submitted",
     "owner_prompt",
     "owner_text",

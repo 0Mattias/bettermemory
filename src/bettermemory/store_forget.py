@@ -18,7 +18,8 @@ SQLite freed and did not clear. `forget` takes all of that out of the store:
    `log verify` still answers for the whole chain;
 3. the index and the digest lose its words, and after the commit the
    file's freed pages and its write-ahead log are cleared
-   (`clear_residue`).
+   (`clear_residue`), and the copies of the store that stopped commands
+   left behind are removed (`scratch`).
 
 What stays in the store: the id, the seq, stamp, session and kind of each
 row, each row's MAC, and the ids, scores and codes of events that named
@@ -49,6 +50,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import sqlite3
 from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass
@@ -68,6 +70,7 @@ from .log import (
     payload_sha256,
 )
 from .models import is_valid_ulid
+from .scratch import sweep, sweep_restores
 from .store_rows import _unknown_record_fields, body_sha256
 from .store_schema import MUTATION_KINDS, NotFoundError, PairedStoreError
 from .store_versions import raise_minimums
@@ -125,6 +128,7 @@ def forget(
     missing_ok: bool = False,
     is_pruned: bool = False,
     clear: bool = True,
+    found: Found | None = None,
 ) -> Forgotten:
     """Forget each of `memory_ids`, active or removed (the module
     docstring): all of them, or none when one cannot be. NotFoundError for
@@ -140,7 +144,8 @@ def forget(
     shorter text would match rows that name no memory.
 
     Without `clear` the caller clears the file itself (`clear_residue`),
-    once for several forgets.
+    once for several forgets. `found` is what `look` found of these ids (or
+    of more), for a caller that opens the transaction itself.
 
     With `is_pruned` the row on the log says that a prune did it
     (`log.PRUNED`).
@@ -158,6 +163,10 @@ def forget(
         return _forget_everywhere(self, ids, session=session, missing_ok=missing_ok)
     rows = 0
     unlinked: list[str] = []
+    if found is None:
+        found = Found()
+        if not self._tx_depth and len(ids) <= FORGET_BATCH:
+            found = look(self, ids)
     with self._transaction() as tx:
         if has_synced(tx):
             # Since it was asked, a moment ago.
@@ -181,6 +190,7 @@ def forget(
                 session=session,
                 missing_ok=missing_ok,
                 is_pruned=is_pruned,
+                found=found,
             )
             rows += count
             unlinked.extend(relinked)
@@ -188,7 +198,37 @@ def forget(
             raise_minimums(tx, ERASE_REVISION)
             _merge_index(tx)
     residue = clear_residue(self) if clear and not self._tx_depth else HELD
+    if ids:
+        sweep()
+        sweep_restores(self._path)
     return Forgotten(ids, rows, tuple(dict.fromkeys(unlinked)), residue)
+
+
+@dataclass(frozen=True)
+class Found:
+    """What a walk over the log up to the row `upto` found for a forget: the
+    seqs of the rows that name one of the ids, and the rows that repeat one
+    without naming it, each with the payload it keeps. Read before the write
+    transaction opens, because the walk over a long log takes seconds that no
+    other writer should wait for; under the lock these rows are read again
+    and only later ones are walked (`look`)."""
+
+    upto: int = 0
+    naming: tuple[int, ...] = ()
+    telling: tuple[tuple[LogRow, str], ...] = ()
+
+
+def look(self: Store, ids: Sequence[str]) -> Found:
+    """The walk over the log that a forget of `ids` needs, before its
+    transaction. Nothing is looked for where a text is no memory id: a
+    short one would match rows that name none, and `forget` refuses it."""
+    if not all(map(is_valid_ulid, ids)):
+        return Found()
+    conn = self._conn
+    upto = int(conn.execute("SELECT COALESCE(MAX(seq), 0) FROM log").fetchone()[0])
+    named = _naming_rows(conn, tuple(ids))
+    telling = Told(conn, named, frozenset(ids)).rows()
+    return Found(upto, tuple(row.seq for row in named), tuple(telling))
 
 
 def _merge_index(tx: sqlite3.Connection) -> None:
@@ -335,6 +375,7 @@ def _forget(
     session: str | None,
     missing_ok: bool,
     is_pruned: bool,
+    found: Found,
 ) -> tuple[int, list[str]]:
     """`forget`'s writes for one batch, inside its transaction: how many
     log rows were replaced, and the records put again without a link."""
@@ -346,7 +387,10 @@ def _forget(
                 raise NotFoundError(memory_id)
         _delete_rows(self, tx, memory_id, frozenset(ids), session=session)
     unlinked = _unlink(self, tx, frozenset(ids), session=session)
-    named = _naming_rows(tx, ids)
+    named = _naming_rows(tx, ids, found)
+    if any(row.seq > found.upto and row.kind == "memory_put" for row in named):
+        # Edited since: the new text has words the walk did not look for.
+        found = Found(0)
     digests = _body_digests(named, frozenset(ids))
     entries: list[list[Any]] = []
     for row in named:
@@ -358,8 +402,20 @@ def _forget(
         tx.execute("UPDATE log SET payload = ? WHERE seq = ?", (left, row.seq))
         entries.append([row.seq, row.mac, payload_sha256(left)])
     # The rows that repeat a forgotten memory and name none.
-    erased = {entry[0] for entry in entries}
-    for row, left in Told(tx, named, frozenset(ids)).rows(erased):
+    done = {entry[0] for entry in entries}
+    told = Told(tx, named, frozenset(ids))
+    for row, left in (*found.telling, *told.rows(found.upto)):
+        if row.seq in done:
+            continue
+        if row.seq <= found.upto:
+            now = _row_at(tx, row.seq)
+            if now is None:
+                continue
+            if now != row:
+                row, again = now, told.payload(now)
+                if again is None:
+                    continue
+                left = again
         tx.execute("UPDATE log SET payload = ? WHERE seq = ?", (left, row.seq))
         entries.append([row.seq, row.mac, payload_sha256(left)])
     if is_pruned:
@@ -592,27 +648,57 @@ def _linking(
 _PUT_MARKS = ("corroboration", "relink")
 
 
-def _naming_rows(tx: sqlite3.Connection, ids: tuple[str, ...]) -> list[LogRow]:
+#: Up to how many ids SQLite looks for in each payload, one after another.
+_FEW_IDS = 8
+
+
+def _naming_rows(
+    conn: sqlite3.Connection, ids: tuple[str, ...], found: Found | None = None
+) -> list[LogRow]:
     """Every log row whose payload contains one of `ids`, in order: one
-    walk over the log, however many ids are asked."""
-    return [
-        LogRow(
-            int(raw[0]),
-            str(raw[1]),
-            None if raw[2] is None else str(raw[2]),
-            str(raw[3]),
-            str(raw[4]),
-            str(raw[5]),
-            str(raw[6]),
-        )
-        for raw in tx.execute(
-            "SELECT seq, ts, session, kind, payload, prev_mac, mac FROM log "
-            "WHERE seq > 0 AND ("
-            + " OR ".join(["instr(payload, ?) > 0"] * len(ids))
-            + ") ORDER BY seq",
-            ids,
-        )
-    ]
+    walk over the log, however many ids are asked, or over the rows past
+    what `found` already looked at."""
+    known, after = (found.naming, found.upto) if found is not None else ((), 0)
+    names = re.compile("|".join(map(re.escape, ids))).search
+    if len(ids) <= _FEW_IDS:
+        seqs = [
+            int(row[0])
+            for row in conn.execute(
+                "SELECT seq FROM log WHERE seq > ? AND ("
+                + " OR ".join(["instr(payload, ?) > 0"] * len(ids))
+                + ") ORDER BY seq",
+                (after, *ids),
+            )
+        ]
+    else:
+        # Each payload is read once, not once for each id.
+        seqs = [
+            int(seq)
+            for seq, payload in conn.execute(
+                "SELECT seq, payload FROM log WHERE seq > ? ORDER BY seq", (after,)
+            )
+            if names(payload)
+        ]
+    rows = [_row_at(conn, seq) for seq in (*known, *seqs)]
+    return [row for row in rows if row is not None and names(row.payload)]
+
+
+def _row_at(conn: sqlite3.Connection, seq: int) -> LogRow | None:
+    raw = conn.execute(
+        "SELECT seq, ts, session, kind, payload, prev_mac, mac FROM log WHERE seq = ?",
+        (seq,),
+    ).fetchone()
+    if raw is None:
+        return None
+    return LogRow(
+        int(raw[0]),
+        str(raw[1]),
+        None if raw[2] is None else str(raw[2]),
+        str(raw[3]),
+        str(raw[4]),
+        str(raw[5]),
+        str(raw[6]),
+    )
 
 
 def _body_digests(rows: Sequence[LogRow], ids: frozenset[str]) -> frozenset[str]:
@@ -847,6 +933,7 @@ __all__ = [
     "RESIDUE_CUT_KEY",
     "RESIDUE_REWRITTEN_KEY",
     "Forgotten",
+    "Found",
     "clear_left_residue",
     "clear_residue",
     "erased_places",
@@ -854,4 +941,5 @@ __all__ = [
     "forget_pruned",
     "has_residue",
     "leftover_ids",
+    "look",
 ]

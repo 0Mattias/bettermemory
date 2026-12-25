@@ -40,7 +40,7 @@ fn id_items_keep_original_indices_and_read_a_string_whole() {
 fn a_use_stamped_at_the_segment_start_counts() {
     let e = events(json!([{"kind": "use", "ts": T, "session": "S", "ids": ["a"]}]));
     assert_eq!(
-        rs::used_in_segment(&e, &dt(T), &[], &set(&["S"])),
+        rs::used_in_segment(&e, &dt(T), &[], &set(&["S"]), true),
         set(&["a"])
     );
 }
@@ -48,7 +48,7 @@ fn a_use_stamped_at_the_segment_start_counts() {
 #[test]
 fn an_empty_harness_session_never_joins_by_stamp() {
     let e = events(json!([{"kind": "use", "ts": T, "harness_session": "", "ids": ["a"]}]));
-    assert!(rs::used_in_segment(&e, &dt(T), &[], &set(&["S"])).is_empty());
+    assert!(rs::used_in_segment(&e, &dt(T), &[], &set(&["S"]), true).is_empty());
 }
 
 #[test]
@@ -58,7 +58,7 @@ fn ids_fall_back_to_memory_ids_only_when_ids_is_falsy() {
         {"kind": "use", "ts": T, "session": "S", "ids": [], "memory_ids": ["c"]}
     ]));
     assert_eq!(
-        rs::used_in_segment(&e, &dt(T), &[], &set(&["S"])),
+        rs::used_in_segment(&e, &dt(T), &[], &set(&["S"]), true),
         set(&["c"])
     );
 }

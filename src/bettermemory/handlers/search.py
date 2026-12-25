@@ -70,7 +70,8 @@ from ..search import (
     top_hit_leads_runner_up,
 )
 from ..store import MemoryNotFoundError, Store, TombstonedError
-from ..verdict import memory_verdict
+from ..time_utils import parse_event_ts
+from ..verdict import claims_gone_false, memory_verdict
 from ..commit_legs import UNCHECKED_RECOMMENDATIONS
 from ..verify_basis import UNREAD_RECOMMENDATIONS
 from ._shared import Context, _advance_turn, _attach_use_tokens, caller_anchoring
@@ -83,7 +84,9 @@ if TYPE_CHECKING:
     from .._handlers import ToolHandlers
     from ..admission import Admission
     from ..models import MemoryHit
+    from ..membership import Resolution
     from ..origin import Origin
+    from ..session import SessionState
     from ..verdict import MemoryVerdict
     from ..verify import Anchoring
 
@@ -93,8 +96,7 @@ DESC_MEMORY_SEARCH = (
     "(auto_scope=False: cross-project). `scopes` keeps tags, "
     "`exclude_scopes` drops them; `since_prior_session`: this session's "
     "changes; `expand_top`: the top hit's body; `client`, `model`: one "
-    "declared writer. A staleness_verdict other than fresh: `reason` names "
-    "the failed check or objection and its remedy."
+    "declared writer."
 )
 
 
@@ -400,6 +402,27 @@ def _corpus_stats_provider(
     return _corpus_stats
 
 
+def _open_questions(
+    deps: ToolHandlers, state: SessionState, caller: Resolution | None
+) -> list[str]:
+    """The questions open on the caller's checkout that this session has not
+    been told of, for a client with no hook to say them: one asks about
+    memories no search here shows, which would look lost. None where the
+    prompt hook has run in the checkout, whose session start says them."""
+    from ..recall import WORDS, membership_model
+
+    if caller is None or caller.checkout is None:
+        return []
+    if WORDS.seen(deps.store.path, caller.checkout):
+        return []
+    session = deps.recorder.session_for_request()
+    return [
+        line
+        for question, line in membership_model(deps.store).questions_here(caller)
+        if state.first_time(session, question)
+    ]
+
+
 @git_read_budget.async_call
 async def memory_search(
     deps: ToolHandlers,
@@ -414,6 +437,7 @@ async def memory_search(
     client: str | None = None,
     model: str | None = None,
     ctx: Context | None = None,
+    tell: Callable[[str], None] | None = None,
 ) -> list[dict[str, Any]]:
     """Body of the ``memory_search`` MCP tool — pre-Round-2 was a method
     on ``ToolHandlers``. The signature mirrors the original (minus the
@@ -453,7 +477,6 @@ async def memory_search(
     surface = SEARCH_AUTO_SCOPE if auto_scope else SEARCH_UNSCOPED
     admission = Admission.of(surface, caller)
     links = admission.on(LINKS)
-
     prior_boundary = _prior_session_boundary(deps, since_prior_session)
     pool = _candidate_pool(
         deps,
@@ -556,6 +579,9 @@ async def memory_search(
         # match ("forget everything about my old job") has to know that
         # these are not all of them.
         rendered[-1]["more_matches_not_listed"] = unlisted
+    if tell is not None:
+        for line in _open_questions(deps, state, caller.resolution):
+            tell(f"Tell the user: {line}")
     return rendered
 
 
@@ -617,8 +643,17 @@ def _prior_session_boundary(
     if since_prior_session:
         from ..health import find_prior_session_boundary
 
+        # A row stamped ahead of the clock was recorded while the clock was
+        # wrong. As the boundary it hid everything saved since it was set
+        # right, until its date came; without it the boundary falls on the
+        # last row before it.
+        now = utcnow()
         prior_boundary = find_prior_session_boundary(
-            deps.store.iter_events(),
+            (
+                event
+                for event in deps.store.iter_events()
+                if (at := parse_event_ts(event.get("ts"))) is None or at <= now
+            ),
             deps.recorder.session_for_request(),
             current_harness_session_id=identity.current_harness_session(),
         )
@@ -796,6 +831,15 @@ def _attach_hit_signals(
     # has not classified the row; never read from the file.
     deps.responses.attach_provenance(out, store=deps.store)
     _attach_sources(out, memories)
+    # The commit leg counts from a verify's stamp; a hit without one has its
+    # claims on names asked again, as `memory_show` asks them.
+    wanted = {row["id"] for row in out}
+    gone_false = claims_gone_false(
+        (m for m in memories if m.id in wanted), anchoring=anchoring
+    )
+    for row in out:
+        if row["id"] in gone_false:
+            row["_claims_false"] = gone_false[row["id"]]
 
 
 def _attach_sources(out: list[dict[str, Any]], memories: list[Any]) -> None:
@@ -829,9 +873,9 @@ def _attach_hit_relations(
     now: datetime,
 ) -> None:
     """Take the response rows; attach recent negative outcomes and link
-    relations. `excluded` keeps records out of the displayed annotations;
-    only `disabled`, the session's disabled scopes, keeps a contradiction
-    from objecting."""
+    relations. `excluded` keeps records out of the annotation pass; only
+    `disabled`, the session's disabled scopes, keeps the record that
+    contradicts or replaces a hit from being named on it."""
     # Per-hit `recent_negative_outcomes`: a hit that was ignored or
     # contradicted inside the window and not applied, corrected or verified
     # since says so, so the model does not keep re-suggesting what was
@@ -872,8 +916,10 @@ def _attach_hit_relations(
         # (`verdict_and_reason`, `render_hit`), the same read memory_show
         # makes. Only the session's disabled scopes keep a contradicting
         # record out: `exclude_scopes` narrows what the search lists, not
-        # what objects to a record it lists.
-        from .._response import contradicting_ids
+        # what objects to a record it lists. The records that supersede a
+        # hit are read the same way: a hit whose replacement goes unnamed
+        # reads as current.
+        from .._response import contradicting_ids, superseding_ids
 
         contradicted = contradicting_ids(
             deps.store,
@@ -882,8 +928,17 @@ def _attach_hit_relations(
             excluded_scopes=disabled,
             links_map=links_map,
         )
+        superseded = superseding_ids(
+            deps.store,
+            [str(row["id"]) for row in out],
+            admission=links,
+            excluded_scopes=disabled,
+            links_map=links_map,
+        )
         for row in out:
             row["_contradicted_by"] = contradicted.get(row["id"], [])
+            row["_superseded_by"] = superseded.get(row["id"], [])
+            _leave_out_exceptions(row, links)
         # A hit held out of force (a standing record no roster has read,
         # ENG-200, or a fact whose replacement was removed) is flagged, so
         # a search is not read as putting it back in force.
@@ -893,6 +948,36 @@ def _attach_hit_relations(
         for row in out:
             if row["id"] in held:
                 row["held"] = True
+
+
+def _leave_out_exceptions(row: dict[str, Any], links: Admission | None) -> None:
+    """Drop from a hit's replacements those that hold in a part of the
+    caller's project alone. A search in a repository lists the memories of
+    its sub-projects too, but a rule of one part replaces the repository's
+    only there (`uncovered`): at the root "write tests with pytest" is in
+    force, whatever ``legacy/`` says. The annotated entries and the whole
+    list of ids (`_superseded_by`) alike."""
+    if links is None or links.caller is None:
+        return
+    found = links.home(row["id"])
+    if found is None:
+        return
+    here = links.caller.project
+
+    def holds(other: str) -> bool:
+        home = links.home(other)
+        return (
+            home is None
+            or home.project in (here, *found.chain)
+            or here not in home.chain
+        )
+
+    for key in ("superseded_by", "partly_superseded_by"):
+        kept = [entry for entry in row.pop(key, ()) if holds(entry["id"])]
+        if kept:
+            row[key] = kept
+    if "_superseded_by" in row:
+        row["_superseded_by"] = [i for i in row["_superseded_by"] if holds(i)]
 
 
 def _expand_unread(

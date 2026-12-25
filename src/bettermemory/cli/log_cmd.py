@@ -17,6 +17,7 @@ import argparse
 import contextlib
 import json
 import os
+import sqlite3
 import sys
 import tempfile
 from collections.abc import Iterator, Mapping, Sequence
@@ -410,6 +411,14 @@ def _cli_log_verify(
             merge_into_report(
                 report, check_anchors(store.conn, store.store_id, anchors)
             )
+    except sqlite3.DatabaseError as exc:
+        parser.exit(
+            1,
+            f"{parser.prog}: {store.path} cannot be read whole ({exc}), so its "
+            "log is not verified: the file is damaged, or its disk is failing. "
+            "`bettermemory backup restore BUNDLE --yes` puts a backup in its "
+            "place\n",
+        )
     finally:
         store.close()
     if json_out:
@@ -443,8 +452,18 @@ def _same_file(a: Path, b: Path) -> bool:
 def _refuse_store_files(
     parser: argparse.ArgumentParser, out: Path, store: Store
 ) -> None:
-    """Refuse an ``--out`` that names the store file, its ``-wal`` or
-    ``-shm``, or a path in the keys directory. The output replaces its
+    """Refuse an ``--out`` that names one of the store's own files or a path
+    in the keys directory (`store_file_refusal`)."""
+    refusal = store_file_refusal(out, store)
+    if refusal is not None:
+        store.close()
+        parser.error(f"--out: {refusal}")
+
+
+def store_file_refusal(out: Path, store: Store) -> str | None:
+    """Why an output may not go to ``out``: it names the store file, its
+    ``-wal`` or ``-shm``, or a path in the keys directory; None where it may.
+    The output replaces its
     path atomically: a read-only command must not put JSON where the
     store was (a daemon still serving it would go on writing to the
     unlinked file), nor a file among the keys and the head checkpoint.
@@ -473,14 +492,13 @@ def _refuse_store_files(
         _same_file(path.parent, store_file.parent) and fold(path.name) in own_names
         for path in (target, resolved)
     ):
-        store.close()
-        parser.error(f"--out: {out} is the store's own file")
+        return f"{out} is the store's own file"
     if any(
         _same_file(directory, keys_dir)
         for directory in (target, resolved, *target.parents, *resolved.parents)
     ):
-        store.close()
-        parser.error(f"--out: {out} is in the keys directory {keys_dir}")
+        return f"{out} is in the keys directory {keys_dir}"
+    return None
 
 
 @contextlib.contextmanager

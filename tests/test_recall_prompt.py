@@ -188,10 +188,21 @@ def test_a_pasted_block_is_not_probed(world: PromptWorld) -> None:
     assert world.recalls() == []
 
 
-def test_the_prompt_is_cut_at_2000(world: PromptWorld) -> None:
+@pytest.mark.parametrize(
+    ("prompt", "shown"),
+    [
+        (QUERY + "\n" + "lorem " * 400, True),
+        # A paste first and the question about it behind it, as in a terminal,
+        # which hands over a paste as if it were typed.
+        ("lorem " * 400 + "\n" + QUERY, True),
+        ("lorem " * 400 + QUERY + " " + "lorem " * 400, False),
+    ],
+)
+def test_a_long_prompt_is_probed_at_both_ends(
+    world: PromptWorld, prompt: str, shown: bool
+) -> None:
     world.write()
-    assert world.recall(("lorem " * 400)[:PROMPT_CUT_CHARS] + QUERY).stdout == ""
-    assert world.recall(QUERY + " " + "lorem " * 400).stdout != ""
+    assert (world.recall(prompt).stdout != "") is shown
 
 
 @pytest.mark.parametrize(
@@ -358,6 +369,19 @@ def test_an_imported_record_announces_itself(world: PromptWorld) -> None:
     line = world.recall().stdout.splitlines()[1]
     assert line.startswith(f"{memory.id} ")
     assert "[provenance: imported]" in line
+
+
+def test_a_memory_another_window_just_saved_comes_up(world: PromptWorld) -> None:
+    """A minute is what the Stop's audit leaves a turn, not how long another
+    session's save has to wait. The session that wrote it is not told."""
+    memory = world.write()
+    now = datetime.now(timezone.utc)
+    world.store.put_memory(memory.model_copy(update={"created": now, "updated": now}))
+    world.store.record_event(
+        "write", session="server", id=memory.id, harness_session="writer"
+    )
+    assert world.recall(session_id="writer").ids == ()
+    assert world.recall(session_id="reader").ids == (memory.id,)
 
 
 def test_the_retrieval_shield_no_longer_holds_a_delivery(world: PromptWorld) -> None:
@@ -801,6 +825,19 @@ def test_git_indeterminate_delivers_nothing(world: PromptWorld) -> None:
         assert result.ids == ()
         assert "nothing from any project is shown here" in result.stdout
     assert world.recalls() == []
+
+
+def test_a_folder_that_is_gone_is_said_once_a_session(world: PromptWorld) -> None:
+    """A session whose folder was deleted got the same line at every prompt."""
+    unknown = world.resolve(None).resolution
+    state = RecallState()
+
+    def said(session: str) -> str:
+        return world.recall(resolution=unknown, state=state, session_id=session).stdout
+
+    assert "nothing from any project is shown here" in said("s1")
+    assert said("s1") == ""
+    assert "nothing from any project is shown here" in said("s2")
 
 
 def test_the_state_is_shared_across_calls(world: PromptWorld) -> None:

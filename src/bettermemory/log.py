@@ -516,6 +516,15 @@ def _same_file(a: Path, b: Path) -> bool:
         return False
 
 
+def is_cut_short(held: bytes) -> bool:
+    """Whether what a key file holds is less than a key: a write that a full
+    disk or a kill stopped (`store_keys.write_key_once` made the name first
+    and wrote after). Such a file holds no key, so nothing is lost by
+    writing one over it; read as another key, it kept the one that belongs
+    there out for good."""
+    return len(held) < KEY_BYTES
+
+
 @dataclass
 class KeyRing:
     """One store's keys, head checkpoint and origin anchor under
@@ -609,27 +618,30 @@ class KeyRing:
         None when there was no current key; raises `KeyUnreadableError`
         when the key file cannot be read (`load_current`), or a file at the
         retired name cannot, and FileExistsError when that name holds
-        another key: the current key is then left where it is."""
+        another key: the current key is then left where it is. A file there
+        cut short by a write that failed is replaced (`is_cut_short`)."""
         key = self.load_current()
         if key is None:
             return None
         key_fingerprint = fingerprint(key)
         target = self.retired_path(key_fingerprint)
+        held = b""
         if target.exists():
             try:
                 held = target.read_bytes()
             except OSError as exc:
                 raise KeyUnreadableError(target, exc) from exc
-            if held != key:
-                raise FileExistsError(
-                    errno.EEXIST,
-                    f"cannot retire key {key_fingerprint[:16]}: its retired name "
-                    "holds another key",
-                    str(target),
-                )
+        if held == key:
             self.current_path().unlink()
-        else:
+        elif is_cut_short(held):
             replace_atomic(self.current_path(), target)
+        else:
+            raise FileExistsError(
+                errno.EEXIST,
+                f"cannot retire key {key_fingerprint[:16]}: its retired name "
+                "holds another key",
+                str(target),
+            )
         return key_fingerprint
 
     def retired_paths(self) -> list[Path]:
@@ -1093,7 +1105,13 @@ def forgotten_ids(conn: sqlite3.Connection) -> set[str]:
     of the owner's devices forgot (the ``forgets`` table). Read without
     checking the rows: it only keeps an import from bringing a record
     back, and a forged row could do no more than keep one out."""
-    out = {str(row[0]) for row in _forgets(conn, "SELECT memory_id FROM forgets")}
+    told = {str(row[0]) for row in _forgets(conn, "SELECT memory_id FROM forgets")}
+    return told | erased_ids(conn)
+
+
+def erased_ids(conn: sqlite3.Connection) -> frozenset[str]:
+    """The ids of `forgotten_ids` that this store's ``erased`` rows name."""
+    out: set[str] = set()
     for row in erased_rows(conn):
         try:
             ids = json.loads(row.payload)["ids"]
@@ -1101,7 +1119,7 @@ def forgotten_ids(conn: sqlite3.Connection) -> set[str]:
             continue
         if isinstance(ids, list):
             out.update(i for i in ids if isinstance(i, str))
-    return out
+    return frozenset(out)
 
 
 def is_forgotten(conn: sqlite3.Connection, record_id: str) -> bool:
@@ -1115,7 +1133,7 @@ def forgotten_at(conn: sqlite3.Connection, record_id: str) -> str | None:
     it was not. SQLite looks it up in ``forgets``, then through the
     ``erased`` rows that hold it as a whole JSON string for one that names
     it in its ``ids``."""
-    told = _forgets(conn, "SELECT at FROM forgets WHERE memory_id = ?", record_id)
+    told = _told(conn, record_id)
     if told:
         return str(told[0][0])
     row = conn.execute(
@@ -1137,6 +1155,15 @@ def is_gone(conn: sqlite3.Connection, record_id: str) -> bool:
         (record_id, record_id),
     ).fetchone()
     return held is None and is_forgotten(conn, record_id)
+
+
+def _told(conn: sqlite3.Connection, record_id: str) -> list[Any]:
+    return _forgets(conn, "SELECT at FROM forgets WHERE memory_id = ?", record_id)
+
+
+def is_told_forgotten(conn: sqlite3.Connection, record_id: str) -> bool:
+    """Whether another of the owner's devices forgot ``record_id``."""
+    return bool(_told(conn, record_id))
 
 
 def is_erased(payload: str) -> bool:
@@ -1780,7 +1807,10 @@ __all__ = [
     "is_gone",
     "history_replaced_kind",
     "history_replaced_row",
+    "is_cut_short",
+    "erased_ids",
     "is_erased",
+    "is_told_forgotten",
     "iter_rows",
     "last_rekey_name",
     "last_row",

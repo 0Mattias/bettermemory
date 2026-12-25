@@ -147,6 +147,8 @@ def declare(self: Membership, decl: Declaration) -> Declared:
             self._declared(decl, project)
         if decl.checkout is not None:
             self._settle_part_questions(self.checkout(decl.checkout))
+        if project is not None:
+            self._close_found(self._canon(project))
         rows = tuple(self._rows)
         remint = self._remint
     return Declared(
@@ -1069,9 +1071,11 @@ def _answer_unresolved(
             dataclasses.replace(p, provisional=None, name=decl.name or p.name)
         )
         answer, result = "new", unresolved
-    u = self.checkout(str(pr.evidence["unresolved_checkout"]))
-    if u.replaced_by is None:
-        self._put_checkout(dataclasses.replace(u, replaced_by=k.id))
+    # Records that name no folder have no checkout.
+    if (kid := pr.evidence["unresolved_checkout"]) is not None:
+        u = self.checkout(str(kid))
+        if u.replaced_by is None:
+            self._put_checkout(dataclasses.replace(u, replaced_by=k.id))
     self._close(pr, answer, by, said=decl.said)
     return result
 

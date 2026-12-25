@@ -203,7 +203,14 @@ fn answer(case: &Value) -> Value {
                 &used_refs,
                 case["l"].as_i64().expect("lookback"),
             ) {
-                Ok(set) => dumped(&ids(set)),
+                Ok(found) => dumped(&PyValue::List(
+                    found
+                        .into_iter()
+                        .map(|(id, auto)| {
+                            PyValue::List(vec![PyValue::Str(id), PyValue::Bool(auto)])
+                        })
+                        .collect(),
+                )),
                 Err(e) => err(e.name()),
             }
         }

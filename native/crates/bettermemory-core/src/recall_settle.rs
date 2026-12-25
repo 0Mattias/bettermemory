@@ -174,16 +174,18 @@ pub fn event_joined(event: &PyValue, harness_session: &[u32], sessions: &BTreeSe
 }
 
 /// `_used_in_segment`: the ids any joined `use` event at or after `since`
-/// names (`ids`, else `memory_ids`).
+/// names (`ids`, else `memory_ids`); the ``auto`` ones only with `auto`.
 pub fn used_in_segment(
     events: &[PyValue],
     since: &DateTime,
     harness_session: &[u32],
     sessions: &BTreeSet<PyStr>,
+    auto: bool,
 ) -> BTreeSet<PyStr> {
     let mut used = BTreeSet::new();
     for event in events {
-        if !is_str(field(event, "kind"), "use") {
+        let by_itself = matches!(field(event, "auto"), PyValue::Bool(true));
+        if !is_str(field(event, "kind"), "use") || (by_itself && !auto) {
             continue;
         }
         match stamp_of(event) {
@@ -250,7 +252,7 @@ pub fn settle_shown(
     let mut sessions: BTreeSet<PyStr> = a.sessions.iter().cloned().collect();
     sessions.insert(key.1.clone());
     let events = store.events_of_kinds(&["use"], &view.started_at);
-    let used = used_in_segment(&events, &view.started_at, &key.1, &sessions);
+    let used = used_in_segment(&events, &view.started_at, &key.1, &sessions, false);
     let mut bodies: Vec<(PyStr, PyStr)> = Vec::new();
     for id in pending {
         if used.contains(id) {
@@ -353,7 +355,7 @@ pub fn settle_unused<R: Recorder>(
             }
         }
     }
-    let attested = used_in_segment(&events, &closed.started_at, &key.1, &sessions);
+    let attested = used_in_segment(&events, &closed.started_at, &key.1, &sessions, true);
     let mut recorder = make_recorder(&RecorderSpec {
         session_id: &key.1,
         enabled: telemetry,

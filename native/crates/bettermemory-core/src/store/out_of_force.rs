@@ -27,7 +27,7 @@ use rusqlite::{Connection, OptionalExtension};
 
 use super::forget::is_held;
 use super::paired::{dict, is_active, told};
-use super::tx::Transaction;
+use super::tx::{for_all_sql, replaced_for_all, Transaction};
 use super::write::{WriteError, SUPERSEDES};
 use super::writers::RecordWriteError;
 use crate::datetime::DateTime;
@@ -47,11 +47,6 @@ const END: &str = "9999";
 const REPLACED_AGAIN: &str = "superseded";
 const REMOVED: &str = "removed";
 const UNWRITTEN: &str = "unwritten";
-
-/// The memories that another active one replaces.
-const REPLACED: &str = "SELECT l.target_id FROM memory_links l \
-                        JOIN memories m ON m.id = l.source_id \
-                        WHERE l.type = ? AND l.target_id != l.source_id";
 
 /// `store_slots.OVERTAKEN`: is the link `l` from the earlier of two memories
 /// that each say they replaced the other?
@@ -232,11 +227,6 @@ fn last(conn: &Connection, one: Option<&str>) -> rusqlite::Result<BTreeMap<Strin
     Ok(out)
 }
 
-fn is_replaced(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
-    conn.prepare_cached(&format!("{REPLACED} AND l.target_id = ? LIMIT 1"))?
-        .exists([SUPERSEDES, id])
-}
-
 fn known(conn: &Connection, id: &str) -> rusqlite::Result<Last> {
     Ok(last(conn, Some(id))?.remove(id).unwrap_or_default())
 }
@@ -280,7 +270,7 @@ pub(super) fn settle(
 
 /// Is the active memory `id` without the mark that `word` says it has?
 fn lacks_mark(conn: &Connection, id: &str, word: &Word) -> rusqlite::Result<bool> {
-    Ok(word.via.is_some() && marked(conn, id)?.is_none() && !is_replaced(conn, id)?)
+    Ok(word.via.is_some() && marked(conn, id)?.is_none() && !replaced_for_all(conn, id)?)
 }
 
 /// What put the memory `id` out of force, by its mark.
@@ -320,7 +310,7 @@ fn say(
     word.write(tx, id, session)?;
     if !is_active(tx.connection(), id)? {
         drop_mark(tx, id, REMOVED, session)
-    } else if word.via.is_some() && is_replaced(tx.connection(), id)? {
+    } else if word.via.is_some() && replaced_for_all(tx.connection(), id)? {
         drop_mark(tx, id, REPLACED_AGAIN, session)
     } else {
         Ok(())
@@ -341,7 +331,7 @@ pub(super) fn came_back(
     session: Option<&str>,
 ) -> Result<(), WriteError> {
     let conn = tx.connection();
-    if marked(conn, id)?.is_some() || is_replaced(conn, id)? {
+    if marked(conn, id)?.is_some() || replaced_for_all(conn, id)? {
         return Ok(());
     }
     let words = [known(conn, id)?.ever, left_by_removed(conn, id)?];
@@ -378,15 +368,11 @@ fn drop_mark(
 /// replaced by a memory of another project holds in its own.
 pub(super) fn is_out(tx: &Transaction<'_>, id: &str) -> rusqlite::Result<bool> {
     let conn = tx.connection();
-    let sql = format!(
-        "{REPLACED} AND l.target_id = ?2 AND NOT {OVERTAKEN} AND NOT EXISTS \
-         (SELECT 1 FROM homes a JOIN homes b ON b.record_id = l.target_id \
-         WHERE a.record_id = l.source_id AND a.project != b.project) LIMIT 1"
-    );
-    if conn.prepare_cached(&sql)?.exists([SUPERSEDES, id])? {
+    let sql = format!("{} AND NOT {OVERTAKEN} LIMIT 1", for_all_sql());
+    if conn.prepare_cached(&sql)?.exists([SUPERSEDES, id, id])? {
         return Ok(true);
     }
-    if is_replaced(conn, id)? {
+    if replaced_for_all(conn, id)? {
         return Ok(false);
     }
     let via = match tx.named(id) {

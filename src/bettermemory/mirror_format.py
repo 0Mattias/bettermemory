@@ -20,7 +20,14 @@ from .native_text import origin_projection
 import re
 
 from .identity import SOURCE_PROCESS_CWD
-from .models import SCHEMA_VERSION, Episode, Memory, build_filename, make_slug
+from .models import (
+    SCHEMA_VERSION,
+    Category,
+    Episode,
+    Memory,
+    build_filename,
+    make_slug,
+)
 
 # ---------------------------------------------------------------------------
 # The layout
@@ -50,6 +57,16 @@ def memory_filename(memory: Memory) -> str:
     return build_filename(
         memory.created, f"{make_slug(memory.body)}-{memory.id.lower()}"
     )
+
+
+def mirror_body(category: Category | None, body: str) -> str:
+    """The body the mirror writes: a hunch's opens with `HUNCH_MARK`."""
+    return HUNCH_MARK + body.strip() if category is Category.HUNCH else body
+
+
+def store_body(category: Category | None, body: str) -> str:
+    """The body a mirror's file stands for: `mirror_body` undone."""
+    return body.removeprefix(HUNCH_MARK) if category is Category.HUNCH else body
 
 
 def tombstone_filename(active_filename: str, memory_id: str) -> str:
@@ -107,6 +124,9 @@ MEMORY_METADATA_KEYS: tuple[str, ...] = (
 )
 # Optional v9 mirror extensions; the v8 key set above stays frozen.
 PATH_TARGET_METADATA_KEYS = ("verified_path_targets", "verified_absent_path_targets")
+# Version 8 knows no hunch: it reads the category as none, which it takes for a
+# fact, and drops the key when it writes the file again. So the body says it.
+HUNCH_MARK = "Hunch, not checked: "
 
 # A tombstone appends these to the active record's keys.
 TOMBSTONE_METADATA_KEYS: tuple[str, ...] = (
@@ -234,6 +254,7 @@ def episode_metadata(episode: Episode) -> dict[str, object]:
 __all__ = [
     "EPISODES_DIR",
     "EPISODE_METADATA_KEYS",
+    "HUNCH_MARK",
     "MEMORY_METADATA_KEYS",
     "TOMBSTONE_DIR",
     "TOMBSTONE_METADATA_KEYS",
@@ -243,5 +264,7 @@ __all__ = [
     "is_legacy_tombstone_name",
     "memory_filename",
     "memory_metadata",
+    "mirror_body",
+    "store_body",
     "tombstone_filename",
 ]

@@ -15,7 +15,9 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
+from mcp.server.mcpserver.exceptions import ToolError
 
+from bettermemory import review
 from bettermemory.config import Config, StorageConfig, TelemetryConfig
 from bettermemory.events import Recorder
 from bettermemory.identity import ENV_HARNESS_SESSION
@@ -105,6 +107,22 @@ async def test_a_change_made_since_is_given_back_not_undone(
     assert (await _update(theirs, id, content=READ))["status"] == "stale"
 
 
+async def test_a_move_of_a_text_changed_since_is_asked_about_again(
+    store: Store, opened: Open
+) -> None:
+    """``everywhere`` takes a text to other projects, so it is given back too
+    when it is not the one this session read."""
+    ours, theirs = opened(), opened()
+    id = await _saved(theirs)
+    await call_tool(ours, "memory_show", {"id": id})
+    assert (await _update(theirs, id, content=THEIRS))["status"] == "committed"
+    move: dict[str, Any] = {"everywhere": True, "standing": 0.9, "said": "in every one"}
+    reply = await _update(ours, id, **move)
+    assert reply["status"] == "stale" and reply["body"] == f"{THEIRS}\n"
+    done = await _update(ours, id, **move)
+    assert done["status"] == "committed" and done["holds_in"] == "every project"
+
+
 LONG = (
     "The billing service runs in the payments cluster and is deployed from the "
     "release branch by the platform team, who also keep its dashboards and "
@@ -171,7 +189,8 @@ async def test_only_a_change_of_the_text_stops_only_a_change_of_the_text(
     assert (await _update(ours, id, content=BOTH))["status"] == "committed"
     assert (await _update(theirs, id, content=THEIRS))["status"] == "stale"
     assert (await _update(theirs, id, content=THEIRS))["status"] == "committed"
-    assert (await _update(ours, id, scopes=["shop"]))["status"] == "committed"
+    both = ["shop", "returns"]
+    assert (await _update(ours, id, scopes=both))["status"] == "committed"
     # An edit of the scopes shows no text, so the change still counts.
     assert (await _update(ours, id, content=MINE))["status"] == "stale"
     assert store.load_one(id).body == f"{THEIRS}\n"
@@ -303,3 +322,116 @@ def test_a_hit_on_a_text_that_fits_in_it_is_a_sight_of_it() -> None:
         _row("search", "ours", returned=["m"]),
     ]
     assert not changed_since_seen(rows, "m", session="ours", hit_is_whole=True)
+
+
+@pytest.mark.parametrize("by", ["supersedes", "relation"])
+async def test_a_write_that_replaces_a_changed_memory_asks_to_read_it_first(
+    store: Store, opened: Open, by: str
+) -> None:
+    """The writer judged the text it had read. The other session's newer one
+    was marked as replaced, and neither was told."""
+    ours, theirs = opened(), opened()
+    id = await _saved(theirs)
+    await call_tool(ours, "memory_show", {"id": id})
+    await _update(theirs, id, content=THEIRS)
+    call: dict[str, Any] = {"content": MINE, "scopes": ["shop"]}
+    if by == "supersedes":
+        call["supersedes"] = [id]
+    else:
+        call["review"] = {"relation": {id: "update"}}
+    with pytest.raises(ToolError, match=f"another session changed {id}"):
+        await call_tool(ours, "memory_write", call)
+    assert store.count_memories() == 1
+    # The session that made the change knows it, and so does ours once it looks.
+    await call_tool(ours, "memory_show", {"id": id})
+    written = await call_tool(ours, "memory_write", call)
+    assert written["status"] == "committed", written
+
+
+async def test_a_repeat_of_a_text_another_session_changed_is_not_dropped(
+    store: Store, opened: Open
+) -> None:
+    """``restates`` was given for the text the writer had read. The new one
+    was refused as a repeat of a memory that says something else by now."""
+    ours, theirs = opened(), opened()
+    id = await _saved(theirs)
+    await call_tool(ours, "memory_show", {"id": id})
+    await _update(theirs, id, content=THEIRS)
+    call = {
+        "content": MINE,
+        "scopes": ["shop"],
+        "review": {
+            "unsafe": 0,
+            "secret": 0,
+            "standing": 0,
+            "relation": {id: "restates"},
+        },
+    }
+    with review.tau_override(0.3):
+        with pytest.raises(ToolError, match=f"another session changed {id}"):
+            await call_tool(ours, "memory_write", call)
+        await call_tool(ours, "memory_show", {"id": id})
+        assert (await call_tool(ours, "memory_write", call))["status"] == "duplicate"
+
+
+async def test_a_link_an_update_adds_to_a_changed_memory_asks_to_read_it_first(
+    store: Store, opened: Open
+) -> None:
+    ours, theirs = opened(), opened()
+    id = await _saved(theirs)
+    await call_tool(ours, "memory_show", {"id": id})
+    mine = await _saved(ours, content="Refund windows live in shop.toml.")
+    await _update(theirs, id, content=THEIRS)
+    links = [{"type": "supersedes", "target_id": id}]
+    with pytest.raises(ToolError, match=f"another session changed {id}"):
+        await _update(ours, mine, links=links)
+    assert not store.load_one(mine).links
+    await call_tool(ours, "memory_show", {"id": id})
+    assert (await _update(ours, mine, links=links))["status"] == "committed"
+    # A link that is there already says nothing new.
+    await _update(theirs, id, content=BOTH)
+    assert (await _update(ours, mine, links=links))["status"] == "committed"
+
+
+@pytest.mark.parametrize("by", ["supersedes", "link"])
+async def test_replacing_a_memory_another_session_replaced_names_the_new_one(
+    store: Store, opened: Open, by: str
+) -> None:
+    """Two sessions replaced one memory, each with its own text. Both texts
+    stayed in force and neither session heard of the other's."""
+    ours, theirs = opened(), opened()
+    id = await _saved(theirs)
+    await call_tool(ours, "memory_show", {"id": id})
+    mine = await _saved(ours, content="Refund windows live in shop.toml.")
+    newer = await call_tool(
+        theirs,
+        "memory_write",
+        {"content": THEIRS, "scopes": ["shop"], "supersedes": [id]},
+    )
+
+    async def replace(server: Any, target: str) -> Any:
+        if by == "link":
+            links = [{"type": "supersedes", "target_id": target}]
+            return await _update(server, mine, links=links)
+        call = {"content": MINE, "scopes": ["shop"], "supersedes": [target]}
+        return await call_tool(server, "memory_write", call)
+
+    with pytest.raises(ToolError, match=f"replaced {id}.* with {newer['id']}"):
+        await replace(ours, id)
+    await call_tool(ours, "memory_show", {"id": newer["id"]})
+    assert (await replace(ours, newer["id"]))["status"] == "committed"
+
+
+async def test_who_replaced_it_or_never_met_it_may_replace_it_again(
+    opened: Open,
+) -> None:
+    theirs, third = opened(), opened()
+    id = await _saved(theirs)
+    for server, desk in ((theirs, "Ada"), (theirs, "Ben"), (third, "Cleo")):
+        call = {
+            "content": f"{desk} keeps the desk for parcels sent back.",
+            "scopes": ["shop"],
+            "supersedes": [id],
+        }
+        written = await call_tool(server, "memory_write", call)
+        assert written["status"] == "committed", written

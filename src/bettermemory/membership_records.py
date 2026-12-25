@@ -100,6 +100,7 @@ H = "H"
 HF = "Hf"
 HB = "Hb"
 R = "R"
+A = "A"
 D = "D"
 F = "F"
 T = "T"
@@ -115,6 +116,7 @@ WORDS: Mapping[str, str] = {
     HF: "holds its commits rewritten (same authors, dates and messages)",
     HB: "holds the file contents of its commits",
     R: "names its remote",
+    A: "is at its address",
     D: "names a remote you declared for it",
     F: "carries its project file",
     T: "carries its checkout token",
@@ -169,6 +171,15 @@ VIEW_REFRESH = timedelta(days=1)
 
 # Proposal kinds and states (design 2.1, 3.4).
 FIRST_SIGHT = "first_sight"
+#: The reason of a first-sight question about a settled project of its own
+#: that was first seen before it was connected (`membership_resolve._asked_late`).
+CONNECTED_LATER = "connected_later"
+#: The answer of a question the ladder closed itself, since what it asked
+#: about is gone: nobody decided anything.
+WITHDRAWN = "withdrawn"
+#: The reason of a part's question (L7) where the part's project file is in
+#: another folder of the checkout too (`membership_resolve._copied_from`).
+COPIED_PART = "copied_part"
 FILE_CONTRADICTION = "file_contradiction"
 REMOTE_DIVERGED = "remote_diverged"
 SUBPROJECT_CONTRADICTION = "subproject_contradiction"
@@ -188,18 +199,31 @@ ANSWERED = "answered"
 #: principal that closes one whose evidence decides nothing.
 LEGACY_NO_LIVE_CHECKOUT = "legacy_no_live_checkout"
 LEGACY_SEPARATE = "rule:legacy_separate"
+#: Closes one whose records are in a live project now.
+LEGACY_FOUND = "rule:legacy_found"
+#: The home rule of the records the migration found naming a repository no
+#: live project has, and no folder.
+FOLDERLESS_RULE = "migration:remote_no_live_checkout"
 
 
-def legacy_asks(*, rule: str, same_name: bool, compatible: bool) -> bool:
+def legacy_asks(
+    *, rule: str, same_name: bool, compatible: bool, apart: bool = False
+) -> bool:
     """Whether a migration's legacy question (L6) decides anything: the
     records' commits are held by more than one compatible live project
     (``rule`` ambiguous), or by citation alone by a compatible project of
-    the same name. Held by citation alone under another name, or through
-    a remote the holder does not carry, they decide nothing: the records
-    stay a project of their own with no live checkout and no one is
-    asked (the owner's ruling of 2026-10-21: nothing in the product waits
-    on a human)."""
-    return rule == "ambiguous" or (rule == "none" and same_name and compatible)
+    the same name; or the records are kept apart (``apart``) from a live
+    repository that names their address beside its own, or holds a HEAD they
+    were verified at under another address: a fork of theirs, or theirs
+    renamed, and only its user can say which. Held by citation alone under
+    another name they decide nothing: the records stay a project of their own
+    with no live checkout and no one is asked (the owner's ruling of
+    2026-10-21: nothing in the product waits on a human). Nothing waits on
+    any of these questions either; one kept apart is asked because its
+    memories would look lost."""
+    return rule == "ambiguous" or (
+        rule == "none" and ((same_name and compatible) or apart)
+    )
 
 
 # Export and import (design 8.7, E27): the witness commits a portable
@@ -486,6 +510,8 @@ class Location:
     the global config that git rewrites to another key, so
     ``remote_keys`` less them are the remotes git fetches from
     (`location_git.read_remotes`, `membership_alias`, ENG-207).
+    ``other_keys`` are those of the remotes beside its main one, and
+    ``main_keys`` the main one's.
     ``ticks`` is whether the git directory's file system keeps its times
     in FILETIME's 100 ns ticks, as the capture decided it over all it
     read there (`location_stamps.kept_in_ticks`, ENG-235), or None where
@@ -508,6 +534,7 @@ class Location:
     ref_tips: tuple[str, ...] = ()
     remote_keys: frozenset[str] = frozenset()
     alias_keys: frozenset[str] = frozenset()
+    other_keys: frozenset[str] = frozenset()
     shallow: bool = False
     token: str | None = None
     token_written: str | None = None
@@ -522,6 +549,14 @@ class Location:
     session: str | None = None
     main_tree: bool = False
     history: HistoryReader | None = field(default=None, compare=False, repr=False)
+
+    @property
+    def main_keys(self) -> frozenset[str]:
+        """The keys of the repository's main remote: ``origin``, or where it
+        has none the first by name (`location_git.read_remotes`). 8.x knew a
+        repository by that address alone; a fork's ``upstream`` or the
+        starter an app was begun from is another's."""
+        return frozenset(self.remote_keys) - self.other_keys
 
     @property
     def born(self) -> bool:

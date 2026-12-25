@@ -47,6 +47,7 @@ __all__ = [
     "rule_ids",
     "rule_text",
     "said_by_user",
+    "text_reads_as_rule",
     "unanswered_rules",
 ]
 
@@ -186,7 +187,12 @@ def reads_as_rule(memory: Memory) -> bool:
     itself one, or it is the user's own words and directs later work. A
     hunch never does."""
     category = memory.category.value if memory.category else None
-    return _is_rule(_words(memory.body), category, memory.source.value)
+    return text_reads_as_rule(memory.body, category, memory.source.value)
+
+
+def text_reads_as_rule(body: str, category: str | None, source: str | None) -> bool:
+    """`reads_as_rule` for a text not stored yet."""
+    return _is_rule(_words(body), category, source)
 
 
 # What each body read says (`_words`), by its sha256: a session start on a

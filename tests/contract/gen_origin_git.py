@@ -11,7 +11,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from bettermemory import (
     _git,
@@ -22,7 +22,7 @@ from bettermemory import (
     origin_history,
 )
 
-from ._common import captured_by, jsonl
+from ._common import captured_by, git_answered_by, jsonl
 
 _FILE = "origin_git.jsonl"
 
@@ -141,7 +141,7 @@ def _scripted(case: dict[str, Any]) -> dict[str, Any]:
             captured_by(_git.log, lines, logging.DEBUG),
             captured_by(origin.log, lines, logging.DEBUG),
             patch.object(gitfile_rule, "discovery_refusal", return_value=reason),
-            patch("subprocess.run", run),
+            git_answered_by(run),
             patch("os.path.isdir", return_value=True),
         ):
             try:
@@ -199,14 +199,12 @@ def generate_python() -> dict[str, bytes]:
     ):
         code = getattr(errno, name)
         at = Path("stat-check")
+        asked = Mock(return_value=subprocess.CompletedProcess([], 0, b"", b""))
         with (
             _counts(),
             patch.object(Path, "stat", side_effect=OSError(code, "scripted")),
             patch.object(gitfile_rule, "discovery_refusal", return_value=None),
-            patch(
-                "subprocess.run",
-                return_value=subprocess.CompletedProcess([], 0, b"", b""),
-            ) as asked,
+            git_answered_by(asked),
             captured_by(origin.log, _Lines(), logging.DEBUG),
         ):
             root = origin._probe_worktree_root(at)

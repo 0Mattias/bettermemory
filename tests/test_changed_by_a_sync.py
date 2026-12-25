@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from bettermemory import native_program
+from bettermemory.models import LinkType, MemoryLink
 from bettermemory.store import Store
 
 from ._mcp import call_tool
@@ -243,3 +244,25 @@ async def test_an_edit_here_of_a_memory_from_a_clock_ahead(h: Harness) -> None:
         {"id": known, "content": GREEN + " Top shelf.", "standing": 0.1},
     )
     assert said.get("status") == "stale", said
+
+
+@pytest.mark.parametrize("part", ["scopes", "links"])
+async def test_a_scope_or_a_link_that_a_sync_brought_is_not_taken_away_unseen(
+    h: Harness, part: str
+) -> None:
+    """An update replaces the whole list, and this session knows the one from
+    before."""
+    other = str((await h.write("The spare key is with Dana.", scopes=["ops"]))["id"])
+    known = await _known(h)
+    memory = h.store.load_one(known)
+    link = MemoryLink(type=LinkType.SUPERSEDES, target_id=other)
+    came = {"scopes": ["ops", "safes"]} if part == "scopes" else {"links": [link]}
+    h.store.put_memory(memory.model_copy(update=came), session="sync:hub")
+    edit = {"id": known, part: ["ops", "keys"] if part == "scopes" else []}
+    said = await call_tool(h.server, "memory_update", edit)
+    assert said["status"] == "stale", said
+    assert getattr(h.store.load_one(known), part) == came[part]
+    # It is no other text, so an edit of that alone goes through.
+    text = {"id": known, "content": GREEN + " Top shelf.", "standing": 0.1}
+    said = await call_tool(h.server, "memory_update", text)
+    assert said["status"] == "committed", said

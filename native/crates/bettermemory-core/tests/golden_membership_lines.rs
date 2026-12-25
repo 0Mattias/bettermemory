@@ -207,6 +207,7 @@ fn native(f: &str, a: &[PyValue]) -> PyStr {
             &t(6),
             opt_int(&a[7]),
             o(&q(8)),
+            o(&q(9)),
         ),
         "line_subproject" => {
             ml::line_subproject(&t(0), &t(1), &t(2), &t(3), &t(4), &t(5), o(&q(6)))

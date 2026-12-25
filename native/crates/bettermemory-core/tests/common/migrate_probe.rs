@@ -97,6 +97,8 @@ pub fn capture_of(spec: &Value, path: &str) -> Capture {
     cap.head = spec["head"].as_str().map(cps);
     let remotes = spec["remotes"].as_array().into_iter().flatten();
     cap.remote_keys = remotes.map(|k| cps(k.as_str().expect("a key"))).collect();
+    let others = spec["others"].as_array().into_iter().flatten();
+    cap.other_keys = others.map(|k| cps(k.as_str().expect("a key"))).collect();
     let number = |v: &Value| v.as_i64().expect("a number").to_string();
     let key = |name: &str| {
         let parts = spec[name].as_array()?;

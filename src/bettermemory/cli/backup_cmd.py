@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shlex
 import sys
 from pathlib import Path
 from typing import Any
@@ -104,6 +105,17 @@ def add_subparser(
         ),
     )
     verify.add_argument(
+        "--key-file",
+        action="append",
+        default=[],
+        metavar="FILE",
+        help=(
+            "Check the bundle under the keys in FILE too (what `key export` "
+            "wrote, or a .key file), kept apart from the bundle. May be given "
+            "more than once."
+        ),
+    )
+    verify.add_argument(
         "--json", action="store_true", help="Emit the report as JSON instead of text."
     )
 
@@ -120,7 +132,9 @@ def add_subparser(
         "rewinds the head checkpoint to the bundle's and records the rewind "
         "in <store_id>.backup_restore.json beside it, then runs log verify "
         "on the restored store. Without --yes prints the plan and changes "
-        "nothing. Exit 0 when restored and the log verifies, 1 when refused "
+        "nothing. Old rows whose key is held nowhere (the store once lost its "
+        "key) don't stop a restore: it names them, and log verify then reads "
+        "unverifiable. Exit 0 when restored, 1 when refused "
         "or failed, 2 on a usage error, 3 when --yes was not given."
     )
     restore = backup_sub.add_parser("restore", help=text, description=text)
@@ -142,6 +156,29 @@ def add_subparser(
         ),
     )
     restore.add_argument(
+        "--move-store",
+        action="store_true",
+        help=(
+            "Restore into this directory though the store the bundle was made "
+            "of is still in use in another one. The keys go with the restored "
+            "store, and the other opens for reading only from then on; without "
+            "this such a restore is refused."
+        ),
+    )
+    restore.add_argument(
+        "--key-file",
+        action="append",
+        default=[],
+        metavar="FILE",
+        help=(
+            "Take the store's keys from FILE (what `key export` wrote, or a "
+            ".key file), kept apart from the bundle: on a new machine, where "
+            "`key import` has no store to file them for yet. A key in it counts "
+            "as one the keys directory holds, and the ones the bundle's log "
+            "names are filed there. May be given more than once."
+        ),
+    )
+    restore.add_argument(
         "--json", action="store_true", help="Emit the result as JSON instead of text."
     )
 
@@ -149,10 +186,12 @@ def add_subparser(
         "Remove the record a restore that did not finish left beside the "
         "store (<store>.restore-lock): while it is there, every writing open "
         "of the store is refused, since the store may be part restored. "
-        "Running the restore again finishes it instead. Without --yes prints "
-        "the record and changes nothing. "
+        "Running the restore again finishes it instead. A store that restore "
+        "had moved aside, with nothing in its place yet, is put back first. "
+        "Without --yes prints the record and changes nothing. "
         "Exit 0 when there is nothing to clear or it was cleared, 1 while a "
-        "restore holds the lock or a command reads or opens the store, 2 on a "
+        "restore holds the lock or a command reads or opens the store, or when "
+        "no store is there and the record does not say where it went, 2 on a "
         "usage error, 3 when --yes was not given."
     )
     unlock = backup_sub.add_parser("unlock", help=text, description=text)
@@ -199,6 +238,10 @@ def _bundle_dir(value: str, parser: argparse.ArgumentParser) -> Path:
     return bundle
 
 
+def _key_files(args: argparse.Namespace) -> list[Path]:
+    return [Path(name).expanduser() for name in args.key_file]
+
+
 def _emit_json(document: dict[str, Any]) -> None:
     sys.stdout.write(json.dumps(document, indent=2, sort_keys=True) + "\n")
 
@@ -212,6 +255,20 @@ def _text(lines: list[str]) -> str:
     from ..history import printable
 
     return "\n".join(printable(line) for line in lines) + "\n"
+
+
+def _unchecked_lines(unchecked: list[dict[str, Any]]) -> list[str]:
+    """What cannot be checked of rows whose key is held nowhere, in the
+    words `create`, `verify` and `restore` share."""
+    return [
+        f"  seq {run['first_seq']} to {run['last_seq']}: signed with the key "
+        f"{str(run['key_fingerprint'])[:16]}, which is not held here, so nothing "
+        "can show who wrote these rows. The bundle's signature shows only that "
+        "they are as the store held them when it was backed up. A restore takes "
+        "them, and `log verify` then reads the store unverifiable, as it did "
+        "before"
+        for run in unchecked
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -265,11 +322,21 @@ def render_create(result: dict[str, Any]) -> str:
     else:
         lines.append(
             f"  key {fingerprint[:16]} not included: verifying or restoring "
-            "needs it from the keys directory; back that up apart from the bundles"
+            "needs it from the keys directory; back that up apart from the "
+            "bundles (`bettermemory key export --out FILE`, given back with "
+            "`backup restore BUNDLE --key-file FILE`)"
         )
     if "mac" not in manifest:
-        lines.append("  manifest NOT signed: the store's key is not held here")
-    lines.append(f"  check it with: bettermemory backup verify {result['bundle']}")
+        lines.append(
+            "  manifest NOT signed: the store's key is not held here, and `backup "
+            "restore` refuses the bundle"
+        )
+    else:
+        lines.extend(_unchecked_lines(result["unchecked"]))
+    lines.append(
+        "  check it with: bettermemory backup verify "
+        f"{shlex.quote(str(result['bundle']))}"
+    )
     return _text(lines)
 
 
@@ -279,11 +346,14 @@ def render_create(result: dict[str, Any]) -> str:
 
 
 def _verify(args: argparse.Namespace, *, parser: argparse.ArgumentParser) -> None:
-    from ..backup import VERIFY_EXIT, verify_bundle
+    from ..backup import VERIFY_EXIT, BackupError, verify_bundle
 
     bundle = _bundle_dir(args.bundle, parser)
     keys_dir = Path(args.keys_dir).expanduser() if args.keys_dir else None
-    report = verify_bundle(bundle, keys_dir=keys_dir)
+    try:
+        report = verify_bundle(bundle, keys_dir=keys_dir, key_files=_key_files(args))
+    except BackupError as exc:
+        parser.error(str(exc))
     if args.json:
         _emit_json(report)
     else:
@@ -327,7 +397,11 @@ def render_verify(report: dict[str, Any], *, title: str = "backup verify") -> st
         lines.append(f"  manifest signature {report['manifest_mac']}")
     for key in report["keys"]:
         source = key["source"] or "held nowhere"
-        where = {"bundle": "from the bundle", "keys_dir": "from the keys directory"}
+        where = {
+            "bundle": "from the bundle",
+            "keys_dir": "from the keys directory",
+            "key_file": "from the key file",
+        }
         lines.append(f"  key {key['fingerprint'][:16]} {where.get(source, source)}")
     log = report["log"]
     if log is not None:
@@ -336,6 +410,7 @@ def render_verify(report: dict[str, Any], *, title: str = "backup verify") -> st
             f"{len(log['segments'])} segment(s), head {log['head']['status']}, "
             f"fold {log['fold']['status']}"
         )
+        lines.extend(_unchecked_lines(report["unchecked"] or []))
     problems = list(report["problems"])
     if log is not None:
         problems += list(log["problems"])
@@ -361,6 +436,8 @@ def _restore(args: argparse.Namespace, *, parser: argparse.ArgumentParser) -> No
         _store_file(parser),
         apply=args.yes,
         trust_bundle_key=args.trust_bundle_key,
+        key_files=_key_files(args),
+        move_store=args.move_store,
     )
     if args.json:
         _emit_json(report)
@@ -462,6 +539,19 @@ def render_restore(report: dict[str, Any]) -> str:
                 f"  current store {current}; the bundle is a different store, "
                 f"{plan['bundle_store_id']}"
             )
+        if report.get("displaced") is not None:
+            lines.append(
+                f"  the store at {report['displaced']} is still there: "
+                + (
+                    "it opens for reading only now, and every session that uses "
+                    "it no longer saves"
+                    if status == "restored"
+                    else "it opens for reading only once this restore is done, so "
+                    "the restore waits for --move-store beside --yes"
+                    if status == "planned"
+                    else "a finished restore leaves it open for reading only"
+                )
+            )
         if plan.get("trusted_bundle_key"):
             lines.append(
                 f"  trusting the bundle's own key {plan['trusted_bundle_key'][:16]} "
@@ -482,6 +572,14 @@ def render_restore(report: dict[str, Any]) -> str:
         verb = "moved aside" if done else "move aside"
         for move in moves:
             lines.append(f"  {verb}: {move['from']} -> {move['to']}")
+        if plan.get("linked_to") is not None and moves:
+            lines.append(
+                f"  {report['store']} {'was' if done else 'is'} a symbolic link to "
+                f"{plan['linked_to']}: the restored store "
+                f"{'is' if done else 'will be'} a file in the link's place, and the "
+                "store before it stays there"
+            )
+        lines.extend(_aside_lines(report.get("earlier_aside")))
         for action in report["keys_installed"] if done else plan["keys"]:
             what = (
                 "current key" if action["action"] == "make_current" else "retired key"
@@ -524,7 +622,14 @@ def render_restore(report: dict[str, Any]) -> str:
         )
     log = report["log"]
     if log is not None:
-        lines.append(f"  log verify of the restored store: {log['status']}")
+        lines.append(
+            f"  log verify of the restored store: {log['status']}"
+            + (
+                ", as the bundle read, for the rows no key here can check"
+                if status == "restored" and log["status"] != "ok"
+                else ""
+            )
+        )
     return _text(lines)
 
 
@@ -534,7 +639,8 @@ def render_restore(report: dict[str, Any]) -> str:
 
 
 def _unlock(args: argparse.Namespace, *, parser: argparse.ArgumentParser) -> None:
-    from ..restore_lock import UNLOCK_EXIT, unlock
+    from ..restore_aside import UNLOCK_REFUSED, unlock
+    from ..restore_lock import UNLOCK_EXIT
 
     try:
         report = unlock(_store_file(parser), apply=args.yes)
@@ -545,11 +651,11 @@ def _unlock(args: argparse.Namespace, *, parser: argparse.ArgumentParser) -> Non
         _emit_json(report)
     else:
         sys.stdout.write(render_unlock(report))
-    raise SystemExit(UNLOCK_EXIT[report["status"]])
+    raise SystemExit({**UNLOCK_EXIT, UNLOCK_REFUSED: 1}[report["status"]])
 
 
 def render_unlock(report: dict[str, Any]) -> str:
-    """The text form of a `restore_lock.unlock` report."""
+    """The text form of a `restore_aside.unlock` report."""
     from ..restore_lock import HOLDER_READER, describe
 
     lock = report["lock"]
@@ -571,17 +677,41 @@ def render_unlock(report: dict[str, Any]) -> str:
             f"a restore holds {lock} now{record}; let it finish, or run this "
             "again once it has stopped"
         )
+    back = [m for m in report.get("put_back") or [] if not m["to"].endswith("-shm")]
+    if back:
+        # The store file's own move is the last of those made.
+        planned = (
+            f"to put the store back ({back[-1]['from']}, where that restore had "
+            "moved it before it stopped)"
+        )
+        cleared = (
+            f"the store is back from {back[-1]['from']}, where that restore had "
+            "moved it, and opens as it was before"
+        )
+    else:
+        planned = "to clear it and open the store as it stands"
+        cleared = "the store opens as it stands"
     line = {
         "clear": f"nothing to clear: {lock} records no restore",
         "held": held,
         "planned": (
             f"{lock} records a restore that did not finish{record}; run again "
-            "with --yes to clear it and open the store as it stands, or run "
-            "that restore again to finish it"
+            f"with --yes {planned}, or run that restore again to finish it"
         ),
-        "cleared": (
-            f"cleared {lock}, a restore that did not finish{record}; the store "
-            "opens as it stands"
-        ),
+        "cleared": f"cleared {lock}, a restore that did not finish{record}; {cleared}",
+        "refused": f"refused, nothing changed: {report.get('detail')}",
     }[report["status"]]
-    return _text([f"bettermemory backup unlock: {line}"])
+    return _text(
+        [f"bettermemory backup unlock: {line}", *_aside_lines(report.get("aside"))]
+    )
+
+
+def _aside_lines(aside: list[str] | None) -> list[str]:
+    """Where an unfinished restore's report says the user's own store is."""
+    if not aside:
+        return []
+    return [
+        "  the store as it was before that restore is kept at "
+        f"{aside[0]}"
+        + (f" (and, from a later try, {', '.join(aside[1:])})" * (len(aside) > 1))
+    ]

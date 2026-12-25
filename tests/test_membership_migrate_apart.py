@@ -153,10 +153,10 @@ def test_an_old_projects_memories_do_not_enter_the_repository_in_its_place(
     assert here not in (None, project)
     # The new repository's first sight says what was here, and the way back.
     assert f"bettermemory project join {project}" in line
-    # Opened where it is now, the old project has them; by its remote alone,
-    # which a copy names too, the session is asked.
-    there, line = world.opened(world.moved)
-    assert there == project if verified else f"({project}): names its remote" in line
+    # Opened where it is now, the old project has them: by its commits, or by
+    # its address alone.
+    there, _line = world.opened(world.moved)
+    assert there == project
 
 
 def test_the_old_project_live_elsewhere_takes_them(world: World) -> None:

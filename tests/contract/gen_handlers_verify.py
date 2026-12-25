@@ -687,7 +687,7 @@ def _gate_lines(root: str, gated: bool) -> list[dict[str, Any]]:
             run = lambda: hv._is_callers_tree(at(case["a"]), at(case["b"]))  # noqa: E731
         else:
             origin = (
-                types.SimpleNamespace(worktree_root=at(case["wt"]))
+                types.SimpleNamespace(worktree_root=at(case["wt"]), cwd=None)
                 if case["origin"]
                 else None
             )
@@ -958,7 +958,7 @@ def _check_lines(root: str) -> list[dict[str, Any]]:
         patches: list[Any] = [mock.patch("os.getcwd", lambda: root + "/tree")]
         if f == "site":
             origin = (
-                types.SimpleNamespace(worktree_root=at(case["wt"]))
+                types.SimpleNamespace(worktree_root=at(case["wt"]), cwd=None)
                 if case["origin"]
                 else None
             )
@@ -1587,6 +1587,8 @@ def _handler_lines() -> list[dict[str, Any]]:
             "record_paths": paths_of,
             "_refuse_evidence_free_stamp": evidence,
             "check_symbol_citations": symbols,
+            # The caller's linked worktree has no native twin yet.
+            "_linked_worktree": lambda *_args: None,
             "_verified_head": head,
             "_stamp_or_stale": stamp,
             "_verify_response": respond,

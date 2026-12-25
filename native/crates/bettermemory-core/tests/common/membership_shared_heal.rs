@@ -185,6 +185,7 @@ pub fn location(spec: &PyValue) -> Location {
         ref_tips: Vec::new(),
         remote_keys: BTreeSet::new(),
         alias_keys: BTreeSet::new(),
+        other_keys: BTreeSet::new(),
         shallow: false,
         token: opt_text(spec.get("t")),
         token_written: opt_text(spec.get("w")),

@@ -60,6 +60,7 @@ _MIRROR_TAKES = frozenset(
         "episode_metadata",
         "memory_filename",
         "memory_metadata",
+        "mirror_body",
         "tombstone_filename",
     }
 )

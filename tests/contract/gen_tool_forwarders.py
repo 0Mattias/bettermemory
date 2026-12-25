@@ -79,6 +79,7 @@ _VALUES: dict[str, Any] = {
     "claims": ["src/a.py::f"],
     "supersedes": ["m-0"],
     "review": {"unsafe": 0.1, "secret": 0.0},
+    "everywhere": True,
     "verified": True,
     "links": [{"type": "extends", "target": "m-2"}],
     "said": "the user said so",
@@ -181,7 +182,7 @@ def _call(
     ((d, args, kwargs),) = seen
     received = {
         "pos": list(args),
-        "kw": [[k, v] for k, v in kwargs.items() if k != "ctx"],
+        "kw": [[k, v] for k, v in kwargs.items() if k not in ("ctx", "tell")],
         "ctx": kwargs["ctx"] is marker,
         "deps": d is deps,
     }

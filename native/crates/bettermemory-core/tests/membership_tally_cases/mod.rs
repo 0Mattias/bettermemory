@@ -345,6 +345,7 @@ pub fn run(header: &PyValue, case: &PyValue) -> (PyValue, Option<PyValue>) {
     } else {
         let ordered = values(case.get("keys"));
         loc.remote_keys = ordered.iter().cloned().collect();
+        loc.other_keys = values(case.get("others")).into_iter().collect();
         let history = case
             .get("history")
             .filter(|v| **v != PyValue::None)

@@ -1,4 +1,4 @@
-//! The ask: `shutil.which("git")`, `_git.run_git`'s command shaping,
+//! The ask: `_programs.find("git")`, `_git.run_git`'s command shaping,
 //! `_ask`, `_older_system`, `_version`, `_reads_remotes` and `_probe_ask`,
 //! with the monotonic deadline of `ASK_SECONDS` and `git_read_budget`.
 //!
@@ -45,8 +45,6 @@ pub const OUTPUT_LIMIT: usize = 1 << 20;
 pub const FALLBACK: &str = "/etc/gitconfig";
 /// `os.devnull` on POSIX.
 const DEVNULL: &str = "/dev/null";
-/// `shutil._WIN_DEFAULT_PATHEXT`.
-pub const WIN_DEFAULT_PATHEXT: &str = ".COM;.EXE;.BAT;.CMD;.VBS;.JS;.WS;.MSC";
 
 /// `_git.SCRUBBED_ENV`.
 pub const SCRUBBED_ENV: [&str; 7] = [
@@ -216,7 +214,7 @@ fn encoded(flavour: Flavour, path: &[u32]) -> Option<Vec<u8>> {
     }
 }
 
-/// `shutil._access_check(name, F_OK | X_OK)`: it exists, git may run it,
+/// The last test of `_programs.find`: it exists, git may run it,
 /// and it is no folder.
 fn runnable<F: Fs>(fs: &F, flavour: Flavour, cwd: &[u8], name: &[u32]) -> bool {
     let Some(bytes) = encoded(flavour, name) else {
@@ -233,28 +231,6 @@ fn runnable<F: Fs>(fs: &F, flavour: Flavour, cwd: &[u8], name: &[u32]) -> bool {
         return false;
     }
     st.kind != Kind::Directory
-}
-
-/// `os.path.normcase(dir)`: itself on POSIX; under Windows, `/` as `\`
-/// and lower case, as `ntpath.normcase` off Windows has it (Windows' own
-/// asks `LCMapStringEx`).
-fn normcase(flavour: Flavour, dir: &[u32]) -> PyStr {
-    match flavour {
-        Flavour::Posix => dir.to_vec(),
-        Flavour::Windows => {
-            let swapped: PyStr = dir
-                .iter()
-                .map(|&c| {
-                    if c == u32::from(b'/') {
-                        u32::from(b'\\')
-                    } else {
-                        c
-                    }
-                })
-                .collect();
-            unicode::lower(&swapped)
-        }
-    }
 }
 
 /// `os.path.join(dir, file)` of text.
@@ -298,13 +274,29 @@ fn decode_pass(mut b: &[u8]) -> PyStr {
     }
 }
 
-/// `shutil.which("git")` under `flavour`, the environment `env` and the
-/// working directory `cwd`; `cs_path` is what `os.confstr("CS_PATH")`
-/// gives where PATH is unset (`os.defpath` where it is unavailable, None
-/// where it names nothing). Under Windows, `.` is searched first unless
-/// `NoDefaultCurrentDirectoryInExePath` is set
-/// (`NeedCurrentDirectoryForExePath` of a name with no `\`), and each of
-/// PATHEXT's extensions is tried.
+/// PATH's separator, `os.pathsep`.
+fn path_sep(flavour: Flavour) -> u32 {
+    u32::from(match flavour {
+        Flavour::Posix => b':',
+        Flavour::Windows => b';',
+    })
+}
+
+/// `_programs.folders(path)`: the entries of a PATH that are absolute, in
+/// order, as written, the question put to a file in the entry.
+pub fn folders(flavour: Flavour, path: &[u32]) -> Vec<PyStr> {
+    let sep = path_sep(flavour);
+    path.split(|&c| c == sep)
+        .filter(|dir| answers::absolute(flavour, &join_text(flavour, dir, &cps("x"))))
+        .map(<[u32]>::to_vec)
+        .collect()
+}
+
+/// `_programs.find(_git.PROGRAM)` under `flavour`, the environment `env`
+/// and the working directory `cwd`: the first git that can run in PATH's
+/// absolute folders, ``git.exe`` alone under Windows. `cs_path` is what
+/// `os.confstr("CS_PATH")` gives where PATH is unset (`os.defpath` where
+/// it is unavailable, None where it names nothing).
 pub fn which<F: Fs>(
     fs: &F,
     flavour: Flavour,
@@ -316,69 +308,21 @@ pub fn which<F: Fs>(
         Some(p) => p.clone(),
         None => cs_path?.to_vec(),
     };
-    if path.is_empty() {
-        return None;
-    }
-    let sep = u32::from(match flavour {
-        Flavour::Posix => b':',
-        Flavour::Windows => b';',
+    let program = cps(match flavour {
+        Flavour::Posix => "git",
+        Flavour::Windows => "git.exe",
     });
-    let mut dirs: Vec<PyStr> = path.split(|&c| c == sep).map(<[u32]>::to_vec).collect();
-    let cmd = cps("git");
-    let mut files: Vec<PyStr> = vec![];
-    if flavour == Flavour::Windows {
-        if lookup(flavour, env, "NoDefaultCurrentDirectoryInExePath").is_none() {
-            dirs.insert(0, cps("."));
-        }
-        let source = match lookup(flavour, env, "PATHEXT") {
-            Some(v) if !v.is_empty() => v.clone(),
-            _ => cps(WIN_DEFAULT_PATHEXT),
-        };
-        let exts: Vec<PyStr> = source
-            .split(|&c| c == sep)
-            .filter(|e| !e.is_empty())
-            .map(|e| {
-                let end = e
-                    .iter()
-                    .rposition(|&c| c != u32::from(b'.'))
-                    .map_or(0, |i| i + 1);
-                e[..end].to_vec()
-            })
-            .collect();
-        files = exts
-            .iter()
-            .map(|e| {
-                let mut f = cmd.clone();
-                f.extend_from_slice(e);
-                f
-            })
-            .collect();
-        let norm = unicode::upper(&cmd);
-        if exts.iter().any(|e| norm.ends_with(&unicode::upper(e))) {
-            files.insert(0, cmd.clone());
-        }
-    } else {
-        files.push(cmd);
-    }
-    let mut seen: std::collections::HashSet<PyStr> = std::collections::HashSet::new();
-    for dir in &dirs {
-        if !seen.insert(normcase(flavour, dir)) {
-            continue;
-        }
-        for file in &files {
-            let name = join_text(flavour, dir, file);
-            if runnable(fs, flavour, cwd, &name) {
-                return Some(name);
-            }
-        }
-    }
-    None
+    folders(flavour, &path)
+        .iter()
+        .map(|dir| join_text(flavour, dir, &program))
+        .find(|name| runnable(fs, flavour, cwd, name))
 }
 
 /// `_git._environment(extra, unset)` over `env`: `dict(os.environ)`,
 /// `unset` removed, `extra` set, `GIT_OPTIONAL_LOCKS=0` and `NO_FETCH`
-/// set, `SCRUBBED_ENV` and `RESHAPING_ENV` removed; a name keeps the
-/// place it first had, as a dict's does.
+/// set, `SCRUBBED_ENV` and `RESHAPING_ENV` removed, PATH left its absolute
+/// [`folders`] under this host's rule; a name keeps the place it first
+/// had, as a dict's does.
 pub fn environment(env: &Env, extra: &[(PyStr, PyStr)], unset: &[&str]) -> Env {
     let mut slots: Vec<Option<(PyStr, PyStr)>> = Vec::with_capacity(env.len() + 8);
     let mut at: HashMap<PyStr, usize> = HashMap::with_capacity(env.len() + 8);
@@ -412,6 +356,11 @@ pub fn environment(env: &Env, extra: &[(PyStr, PyStr)], unset: &[&str]) -> Env {
     }
     for name in SCRUBBED_ENV.iter().chain(RESHAPING_ENV.iter()) {
         pop(&mut slots, &mut at, name);
+    }
+    let host = Flavour::host();
+    let path = at.get(&cps("PATH")).and_then(|&i| slots[i].as_mut());
+    if let Some((_, value)) = path {
+        *value = folders(host, value).join(&path_sep(host));
     }
     slots.into_iter().flatten().collect()
 }

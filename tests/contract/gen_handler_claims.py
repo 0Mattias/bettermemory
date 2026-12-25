@@ -195,6 +195,8 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
         mock.patch("pathlib.Path", pathlib.PurePosixPath),
         mock.patch("os.path.isdir", isdir),
         mock.patch.object(_shared, "check_claim", check_claim),
+        # The hint on where paths count from has no native twin yet.
+        mock.patch.object(_shared, "from_the_top", lambda *_args: ""),
     ):
         try:
             o: dict[str, Any] = {

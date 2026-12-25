@@ -1,7 +1,8 @@
 """The records a write brings back into force (ENG-200).
 
 A record is in force under every record when no active record holds a
-``supersedes`` link to it (`in_force`). It comes back into force in one
+``supersedes`` link to it (`in_force`), and out of force where one of
+another project does only in that project (`_replaced_for_all`). It comes back into force in one
 store transaction: the last record superseding it is removed or put
 without the link, or it is itself restored with none superseding it. Each
 of those writes names it (`candidates`), and the commit of the
@@ -84,13 +85,18 @@ __all__ = [
     "missing_links",
     "release_row",
     "replaced_by",
+    "release_rewritten",
     "returned_rows",
+    "said_now",
     "settle",
 ]
 
 #: The payload field of a put that only puts a record's link rows back
 #: after a restore (`relink`). The fold reads only the record.
 RELINK_MARK = "relink"
+
+#: meta's key once `release_rewritten` has read a store.
+REWRITTEN_KEY = "returned_rewritten"
 
 #: The links one record holds at most (`models.Memory._check_links`).
 LINK_CAP = 64
@@ -157,6 +163,41 @@ def _superseded(conn: sqlite3.Connection, record_id: str) -> bool:
     return row is not None
 
 
+#: The active records that supersede one wherever it is shown, by the homes
+#: the two have (`_replaced_for_all`): the same project's, and one written
+#: outside any project whose scopes name none (`membership_records.GLOBAL`
+#: and ``PROJECT_SCOPE``, which import the store).
+#: A merged project's homes keep its id, so its merges are followed.
+_CANONICAL_SQL = (
+    "COALESCE((WITH RECURSIVE into_(id) AS (SELECT {home}.project UNION "
+    "SELECT p.merged_into FROM projects p JOIN into_ ON p.id = into_.id "
+    "WHERE p.merged_into IS NOT NULL) "
+    "SELECT into_.id FROM into_ LEFT JOIN projects p ON p.id = into_.id "
+    "WHERE p.merged_into IS NULL LIMIT 1), {home}.project)"
+)
+_FOR_ALL_SQL = (
+    "SELECT 1 FROM memory_links l JOIN memories m ON m.id = l.source_id "
+    "LEFT JOIN homes s ON s.record_id = l.source_id "
+    "LEFT JOIN homes t ON t.record_id = l.target_id "
+    "WHERE l.type = ? AND l.target_id = ? AND l.source_id != ? "
+    "AND (s.project IS NULL OR t.project IS NULL "
+    "OR CASE s.project WHEN 'global' "
+    "THEN m.scopes_json NOT LIKE '%\"projects:%' "
+    "ELSE " + _CANONICAL_SQL.format(home="s") + " = "
+    "" + _CANONICAL_SQL.format(home="t") + " END) LIMIT 1"
+)
+
+
+def _replaced_for_all(conn: sqlite3.Connection, record_id: str) -> bool:
+    """Whether another active record supersedes `record_id` for every session
+    that is shown it. One of a single project takes a rule of every project
+    out of force there alone, so it neither lets go of the mark that holds
+    the rule in the others nor keeps one from being put. Of a record with no
+    home nothing is known, and it counts as before."""
+    params = (_SUPERSEDES, record_id, record_id)
+    return conn.execute(_FOR_ALL_SQL, params).fetchone() is not None
+
+
 def _marked(conn: sqlite3.Connection, record_id: str) -> bool:
     row = conn.execute(
         "SELECT 1 FROM returned WHERE record_id = ?", (record_id,)
@@ -221,12 +262,15 @@ def settle(
     """The ``returned`` rows a transaction's record writes leave due, read
     as the transaction leaves the store: for each named record with the
     record whose change named it and the session, a mark to put when it
-    is active, no active record supersedes it and it has none, and its
-    mark to delete when it is no longer active or an active record
-    supersedes it again (a later return marks it again), the deletion
+    is active, no active record supersedes it for every session that is
+    shown it (`_replaced_for_all`) and it has none, and its
+    mark to delete when it is no longer active or one does so
+    again (a later return marks it again), the deletion
     saying which (``dropped``: ``removed`` or ``superseded``; a release by
-    a read against the rules says none, `Store.release_returned`). So a mark is only
-    ever on an active record in force. A store whose file lacks the table
+    a read against the rules says none, `Store.release_returned`). A record
+    that was in force and is now superseded in one project is not marked:
+    it came back nowhere. So a mark is only ever on an active record in force
+    somewhere. A store whose file lacks the table
     (one step 2 could not write) gets none."""
     if not pending or not _has_table(conn):
         return [], []
@@ -236,11 +280,11 @@ def settle(
     for record_id, (via, session, updated) in sorted(pending.items()):
         marked = _marked(conn, record_id)
         active = _is_active(conn, record_id)
-        if not active or _superseded(conn, record_id):
+        if not active or _replaced_for_all(conn, record_id):
             if marked:
                 dropped = "superseded" if active else "removed"
                 deletes.append(({"record_id": record_id, "dropped": dropped}, session))
-        elif not marked:
+        elif not marked and (via == record_id or record_id not in _targets(conn, via)):
             stamp = _latest(updated, _after(_last_word(conn, record_id), now))
             puts.append(
                 (
@@ -262,6 +306,11 @@ def _after(known: object, now: datetime) -> datetime:
         return said + timedelta(microseconds=1) if said >= now else now
     except (ValueError, TypeError, OverflowError):
         return now
+
+
+def said_now(conn: sqlite3.Connection, record_id: str) -> datetime:
+    """The time of what is said now of whether the record holds."""
+    return _after(_last_word(conn, record_id), datetime.now(timezone.utc))
 
 
 def _latest(updated: str | None, now: datetime) -> datetime:
@@ -346,7 +395,9 @@ def replaced_by(store: Store, record_id: str) -> list[str]:
     return [source for source in found if source not in left]
 
 
-def link_past(store: Store, source_id: str, targets: Iterable[str]) -> bool:
+def link_past(
+    store: Store, source_id: str, targets: Iterable[str], *, note: str = PAST_NOTE
+) -> bool:
     """Give the active record `source_id` its own ``supersedes`` link to
     each of `targets` it has none to: they were replaced by a record it
     replaced, which is about to be removed. Nothing else in it changes, its
@@ -360,7 +411,7 @@ def link_past(store: Store, source_id: str, targets: Iterable[str]) -> bool:
         source = store.load_one(source_id)
         linked = {link.target_id for link in source.links if link.type == _SUPERSEDES}
         added = [
-            MemoryLink(type=LinkType.SUPERSEDES, target_id=i, note=PAST_NOTE)
+            MemoryLink(type=LinkType.SUPERSEDES, target_id=i, note=note)
             for i in dict.fromkeys(targets)
             if i not in linked and i != source_id
         ]
@@ -538,3 +589,72 @@ def ensure_backfilled(store: Store) -> list[str]:
             len(marked),
         )
     return marked
+
+
+def release_rewritten(store: Store) -> list[str]:
+    """Once in a store: drop the marks of the records whose text was changed
+    after they came back into force. An update that sends a marked record's
+    text settles it (`handlers.uncovered.says_it_holds`). A release candidate
+    before that rule kept the mark, which held nothing out there, so the
+    first open here would take a value written and shown since out of every
+    session, unasked. Returns the ids released. A store with no mark is left
+    as it is, so a command that only reads writes nothing. A failure is logged and
+    leaves the key, so the next open tries again."""
+    if not store.has_key:
+        return []
+    row = store._conn.execute(
+        "SELECT 1 FROM meta WHERE key = ?", (REWRITTEN_KEY,)
+    ).fetchone()
+    if row is not None or not returned_rows(store):
+        return []
+    released: list[str] = []
+    try:
+        with store._transaction() as tx:
+            released = [i for i in _rewritten(store) if store.release_returned(i)]
+            tx.execute(
+                "INSERT OR IGNORE INTO meta(key, value) VALUES (?, '1')",
+                (REWRITTEN_KEY,),
+            )
+    except (sqlite3.Error, OSError, ValueError) as exc:
+        log.warning(
+            "returned: reading the rewritten records failed and will run at the "
+            "next open: %s",
+            exc,
+        )
+        return []
+    if released:
+        log.info(
+            "returned: %d records whose text was changed after they came back "
+            "into force are in force again",
+            len(released),
+        )
+    return released
+
+
+def _rewritten(store: Store) -> list[str]:
+    """The marked records whose text differs from the one they had when they
+    were marked, by id."""
+    marks = returned_rows(store)
+    marked = {
+        memory.id: memory.body
+        for memory in store.get_many(list(marks))
+        if isoformat_utc(memory.updated) > marks[memory.id]["returned"]
+    }
+    if not marked:
+        return []
+    bodies: dict[str, str] = {}
+    then: dict[str, str] = {}
+    for kind, payload in store._conn.execute(
+        "SELECT kind, payload FROM log WHERE kind IN ('memory_put', 'returned_put') "
+        "ORDER BY seq"
+    ):
+        try:
+            fields = json.loads(payload)
+            if kind == "memory_put":
+                bodies[fields["memory"]["id"]] = fields["memory"]["body"]
+            else:
+                record_id = fields["returned"]["record_id"]
+                then[record_id] = bodies[record_id]
+        except (TypeError, ValueError, KeyError):
+            continue
+    return sorted(i for i, body in marked.items() if i in then and then[i] != body)

@@ -301,7 +301,7 @@ class _Anchoring:
         self.log.append(["prime", list(ids)])
 
     def for_record(
-        self, record_id: str, *, origin_root: str | None
+        self, record_id: str, *, origin_root: str | None, origin_cwd: str | None = None
     ) -> va.ClaimAnchor | None:
         self.log.append(["for_record", record_id, origin_root])
         entry = self.table.get(record_id)

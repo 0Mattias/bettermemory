@@ -6,8 +6,7 @@
 //! Windows stdin write, as pure functions run everywhere; on POSIX `communicate`'s
 //! check of the time after each wait and its OSError;
 //! and on POSIX a timed-out child reaped, the environment exactly the one
-//! given, `argv[0]`, a relative candidate read in the child's working
-//! directory and passed bare, a candidate in no runnable format skipped
+//! given, `argv[0]`, a relative PATH entry passed over, a candidate in no runnable format skipped
 //! and never run, and the working directory's own error.
 
 use bettermemory_core::git_process::{
@@ -29,16 +28,14 @@ fn list(items: &[&str]) -> Vec<Vec<u8>> {
 fn candidates_follow_the_given_path_in_order() {
     assert_eq!(
         candidates(b"git", Some(b"/a:/b/:")),
-        list(&["/a/git", "/b/git", "git"])
+        list(&["/a/git", "/b/git"])
     );
-    // `os.path.join('', 'git')` is the bare name, and of an empty
-    // `argv0` the folder with a slash, or the empty name itself.
-    assert_eq!(candidates(b"git", Some(b"")), list(&["git"]));
-    assert_eq!(
-        candidates(b"git", Some(b"::")),
-        list(&["git", "git", "git"])
-    );
-    assert_eq!(candidates(b"", Some(b"/a::/b/")), list(&["/a/", "", "/b/"]));
+    // No entry that `execve` would read in the working directory, and of
+    // an empty `argv0` the folder with a slash.
+    for path in ["", "::", ".", "bin", "./bin:"] {
+        assert_eq!(candidates(b"git", Some(path.as_bytes())), list(&[]));
+    }
+    assert_eq!(candidates(b"", Some(b"/a::/b/")), list(&["/a/", "/b/"]));
     assert_eq!(
         candidates(b"git", None),
         list(&["/bin/git", "/usr/bin/git"])
@@ -549,19 +546,6 @@ mod live {
     }
 
     #[test]
-    fn an_empty_path_entry_names_the_git_in_the_childs_working_directory() {
-        let r = root("rel");
-        script(&r.join("repo/git"), "printf here\n");
-        std::fs::create_dir_all(r.join("other")).unwrap();
-        let got = run(&["git"], Some(&r.join("repo")), &env(""), 30.0);
-        assert_eq!(stdout(&got), "here");
-        // Not this process's working directory: there it is not found.
-        let got = run(&["git"], Some(&r.join("other")), &env(""), 30.0);
-        assert!(matches!(got, Spawned::NotFound(_)), "{got:?}");
-        let _ = std::fs::remove_dir_all(&r);
-    }
-
-    #[test]
     fn a_missing_working_directory_names_itself_and_stops_the_search() {
         let r = root("cwd");
         script(&r.join("bin/git"), "printf good\n");
@@ -656,22 +640,27 @@ mod live {
         let _ = std::fs::remove_dir_all(&r);
     }
 
-    /// An empty PATH entry passes the bare name, as `os.path.join('',
-    /// 'git')` does: a script's interpreter sees `git` as its `$0`. An
-    /// empty `argv[0]` there is the empty name, which is not found.
+    /// A git in the child's working directory is not run, whatever
+    /// relative entry PATH has: none is found, and one in an absolute
+    /// folder after it runs.
     #[test]
-    fn an_empty_path_entry_passes_the_bare_name() {
+    fn a_relative_path_entry_is_passed_over() {
         let r = root("bare");
-        script(&r.join("repo/git"), "printf '%s' \"$0\"\n");
-        let got = run(&["git"], Some(&r.join("repo")), &env(""), 30.0);
-        assert_eq!(stdout(&got), "git");
-        match run(&[""], Some(&r.join("repo")), &env(""), 30.0) {
-            Spawned::NotFound(text) => {
-                let text = to_string(&text).unwrap();
-                assert!(text.starts_with("[Errno 2] "), "{text}");
-                assert!(text.ends_with(": ''"), "{text}");
+        script(&r.join("repo/git"), "printf no\n");
+        script(&r.join("repo/sub/git"), "printf no\n");
+        script(&r.join("bin/git"), "printf yes\n");
+        for path in ["", ".", "sub", "./sub:"] {
+            match run(&["git"], Some(&r.join("repo")), &env(path), 30.0) {
+                Spawned::NotFound(text) => {
+                    let text = to_string(&text).unwrap();
+                    assert!(text.starts_with("[Errno 2] "), "{text}");
+                    assert!(text.ends_with(": 'git'"), "{text}");
+                }
+                other => panic!("{path}: {other:?}"),
             }
-            other => panic!("{other:?}"),
+            let path = format!("{path}:{}/bin", r.display());
+            let got = run(&["git"], Some(&r.join("repo")), &env(&path), 30.0);
+            assert_eq!(stdout(&got), "yes");
         }
         let _ = std::fs::remove_dir_all(&r);
     }

@@ -3952,6 +3952,20 @@
      "type": "str"
     },
     {
+     "action": "append",
+     "choices": null,
+     "default": [],
+     "dest": "key_file",
+     "flags": [
+      "--key-file"
+     ],
+     "help": "Check the bundle under the keys in FILE too (what `key export` wrote, or a .key file), kept apart from the bundle. May be given more than once.",
+     "metavar": "FILE",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
      "action": "store_true",
      "choices": null,
      "default": false,
@@ -4029,6 +4043,34 @@
      "action": "store_true",
      "choices": null,
      "default": false,
+     "dest": "move_store",
+     "flags": [
+      "--move-store"
+     ],
+     "help": "Restore into this directory though the store the bundle was made of is still in use in another one. The keys go with the restored store, and the other opens for reading only from then on; without this such a restore is refused.",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "append",
+     "choices": null,
+     "default": [],
+     "dest": "key_file",
+     "flags": [
+      "--key-file"
+     ],
+     "help": "Take the store's keys from FILE (what `key export` wrote, or a .key file), kept apart from the bundle: on a new machine, where `key import` has no store to file them for yet. A key in it counts as one the keys directory holds, and the ones the bundle's log names are filed there. May be given more than once.",
+     "metavar": "FILE",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store_true",
+     "choices": null,
+     "default": false,
      "dest": "json",
      "flags": [
       "--json"
@@ -4044,8 +4086,8 @@
     "backup",
     "restore"
    ],
-   "description": "Restore a bundle over the store this command resolves. Refuses while a daemon holds the store (close every session, run `bettermemory down`), refuses a store that is itself inside a backup bundle, and refuses a bundle that does not verify, including one signed only by a key it carries unless --trust-bundle-key. Moves the current store file and its -wal and -shm aside as <store>.pre-restore-<UTC timestamp> (never deleted), copies the bundle's database in, installs any key it needs from the bundle, rewinds the head checkpoint to the bundle's and records the rewind in <store_id>.backup_restore.json beside it, then runs log verify on the restored store. Without --yes prints the plan and changes nothing. Exit 0 when restored and the log verifies, 1 when refused or failed, 2 on a usage error, 3 when --yes was not given.",
-   "help": "Restore a bundle over the store this command resolves. Refuses while a daemon holds the store (close every session, run `bettermemory down`), refuses a store that is itself inside a backup bundle, and refuses a bundle that does not verify, including one signed only by a key it carries unless --trust-bundle-key. Moves the current store file and its -wal and -shm aside as <store>.pre-restore-<UTC timestamp> (never deleted), copies the bundle's database in, installs any key it needs from the bundle, rewinds the head checkpoint to the bundle's and records the rewind in <store_id>.backup_restore.json beside it, then runs log verify on the restored store. Without --yes prints the plan and changes nothing. Exit 0 when restored and the log verifies, 1 when refused or failed, 2 on a usage error, 3 when --yes was not given."
+   "description": "Restore a bundle over the store this command resolves. Refuses while a daemon holds the store (close every session, run `bettermemory down`), refuses a store that is itself inside a backup bundle, and refuses a bundle that does not verify, including one signed only by a key it carries unless --trust-bundle-key. Moves the current store file and its -wal and -shm aside as <store>.pre-restore-<UTC timestamp> (never deleted), copies the bundle's database in, installs any key it needs from the bundle, rewinds the head checkpoint to the bundle's and records the rewind in <store_id>.backup_restore.json beside it, then runs log verify on the restored store. Without --yes prints the plan and changes nothing. Old rows whose key is held nowhere (the store once lost its key) don't stop a restore: it names them, and log verify then reads unverifiable. Exit 0 when restored, 1 when refused or failed, 2 on a usage error, 3 when --yes was not given.",
+   "help": "Restore a bundle over the store this command resolves. Refuses while a daemon holds the store (close every session, run `bettermemory down`), refuses a store that is itself inside a backup bundle, and refuses a bundle that does not verify, including one signed only by a key it carries unless --trust-bundle-key. Moves the current store file and its -wal and -shm aside as <store>.pre-restore-<UTC timestamp> (never deleted), copies the bundle's database in, installs any key it needs from the bundle, rewinds the head checkpoint to the bundle's and records the rewind in <store_id>.backup_restore.json beside it, then runs log verify on the restored store. Without --yes prints the plan and changes nothing. Old rows whose key is held nowhere (the store once lost its key) don't stop a restore: it names them, and log verify then reads unverifiable. Exit 0 when restored, 1 when refused or failed, 2 on a usage error, 3 when --yes was not given."
   },
   {
    "arguments": [
@@ -4092,8 +4134,8 @@
     "backup",
     "unlock"
    ],
-   "description": "Remove the record a restore that did not finish left beside the store (<store>.restore-lock): while it is there, every writing open of the store is refused, since the store may be part restored. Running the restore again finishes it instead. Without --yes prints the record and changes nothing. Exit 0 when there is nothing to clear or it was cleared, 1 while a restore holds the lock or a command reads or opens the store, 2 on a usage error, 3 when --yes was not given.",
-   "help": "Remove the record a restore that did not finish left beside the store (<store>.restore-lock): while it is there, every writing open of the store is refused, since the store may be part restored. Running the restore again finishes it instead. Without --yes prints the record and changes nothing. Exit 0 when there is nothing to clear or it was cleared, 1 while a restore holds the lock or a command reads or opens the store, 2 on a usage error, 3 when --yes was not given."
+   "description": "Remove the record a restore that did not finish left beside the store (<store>.restore-lock): while it is there, every writing open of the store is refused, since the store may be part restored. Running the restore again finishes it instead. A store that restore had moved aside, with nothing in its place yet, is put back first. Without --yes prints the record and changes nothing. Exit 0 when there is nothing to clear or it was cleared, 1 while a restore holds the lock or a command reads or opens the store, or when no store is there and the record does not say where it went, 2 on a usage error, 3 when --yes was not given.",
+   "help": "Remove the record a restore that did not finish left beside the store (<store>.restore-lock): while it is there, every writing open of the store is refused, since the store may be part restored. Running the restore again finishes it instead. A store that restore had moved aside, with nothing in its place yet, is put back first. Without --yes prints the record and changes nothing. Exit 0 when there is nothing to clear or it was cleared, 1 while a restore holds the lock or a command reads or opens the store, or when no store is there and the record does not say where it went, 2 on a usage error, 3 when --yes was not given."
   },
   {
    "arguments": [

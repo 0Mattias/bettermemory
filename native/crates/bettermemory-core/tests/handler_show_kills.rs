@@ -164,11 +164,33 @@ fn the_standing_question_rides_an_unanswered_record_while_asked() {
     assert!(field(&o, "standing_question").is_some());
     let (o, _, log) = shown(json!({"tau": false, "standing": [row]}));
     assert_eq!(field(&o, "standing_question"), None);
-    assert_eq!(
-        read(&log, "standing_rows"),
-        None,
-        "nothing read while not asked"
+    assert!(
+        read(&log, "standing_rows") > read(&log, "contradicting"),
+        "read for where it holds alone while not asked"
     );
+}
+
+#[test]
+fn a_record_that_holds_in_every_project_says_so() {
+    let row = |recorded: Value, scopes: Value| {
+        json!({"id": ID, "category": null, "updated": "2026-01-02T03:04:05+00:00",
+            "scopes": scopes, "recorded": recorded, "log_mac": null,
+            "probability": null, "body_sha256": null})
+    };
+    let held = |row: Value| {
+        let (o, _, _) = shown(json!({"standing": [row]}));
+        field(&o, "holds_in").cloned()
+    };
+    assert_eq!(
+        held(row(json!("global"), json!(["tools"]))),
+        Some(json!("every project"))
+    );
+    assert_eq!(
+        held(row(json!("global"), json!(["tools", "projects:a"]))),
+        None
+    );
+    assert_eq!(held(row(json!("P001"), json!(["tools"]))), None);
+    assert_eq!(held(row(json!(null), json!(["tools"]))), None);
 }
 
 #[test]

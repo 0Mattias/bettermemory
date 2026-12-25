@@ -29,6 +29,7 @@ records a row is about, are shared with the log export (`audit_export`).
 from __future__ import annotations
 
 import json
+import sqlite3
 from collections.abc import Callable, Collection, Iterator, Mapping
 from typing import Any
 
@@ -43,6 +44,8 @@ from .log import (
     REKEY,
     STORE_CREATED,
     canonical_payload,
+    erased_ids,
+    is_told_forgotten,
 )
 from .models import is_valid_ulid
 from .store_schema import MUTATION_KINDS
@@ -272,6 +275,42 @@ def _names(value: Any, ids: Collection[str]) -> bool:
     return False
 
 
+class ForgottenIds:
+    """What `log.is_forgotten` answers, for one connection that asks at every
+    event. An ``erased`` row holds an entry for each row it cleared, megabytes
+    of them after a prune, and most events carry an id of their own that no
+    memory has: looked for in those rows each time, it cost every prompt and
+    search tens of milliseconds under the write lock. So the ids are read once
+    and again when there is a newer ``erased`` row."""
+
+    def __init__(self) -> None:
+        self._newest: tuple[int, str] | None = None
+        self._ids: frozenset[str] = frozenset()
+
+    def is_gone(self, conn: sqlite3.Connection, record_id: str) -> bool:
+        """What `log.is_gone` answers."""
+        held = conn.execute(
+            "SELECT 1 FROM memories WHERE id = ? UNION ALL "
+            "SELECT 1 FROM tombstones WHERE id = ?",
+            (record_id, record_id),
+        ).fetchone()
+        if held is not None:
+            return False
+        self._read(conn)
+        return record_id in self._ids or is_told_forgotten(conn, record_id)
+
+    def _read(self, conn: sqlite3.Connection) -> None:
+        row = conn.execute(
+            "SELECT seq, mac FROM log WHERE kind = ? AND seq > 0 "
+            "ORDER BY seq DESC LIMIT 1",
+            (ERASED,),
+        ).fetchone()
+        newest = None if row is None else (int(row[0]), str(row[1]))
+        if newest != self._newest:
+            self._ids = frozenset() if newest is None else erased_ids(conn)
+            self._newest = newest
+
+
 def erased_payload(
     kind: str,
     payload: str,
@@ -316,6 +355,7 @@ def erased_payload(
 
 
 __all__ = [
+    "ForgottenIds",
     "REDACTED_FIELDS",
     "erased_payload",
     "record_ids",

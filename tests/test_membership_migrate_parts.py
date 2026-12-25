@@ -1072,3 +1072,35 @@ def test_a_wall_keeps_what_was_written_behind_it_when_its_folder_is_gone(
     location.forget()
     migrate(store, location.process_machine(), now=lambda: _NOW)
     assert _home_of(store, record)[0] == project
+
+
+def test_a_memory_with_its_remote_and_no_root_goes_to_the_repository_it_is_in(
+    tmp_path: Path, lab: tuple[Store, Config]
+) -> None:
+    """8.x kept no root before 1.5.0. Where such a record's folder lies in a
+    repository with the remote it names, a session there finds it at once;
+    minted for the remote alone, its project was a stranger the first session
+    asked about. One whose folder is gone joins that project by the remote,
+    and one whose remote the repository there does not have does not."""
+    store, config = lab
+    url = "https://example.invalid/acme/app.git"
+    app = checkout(tmp_path / "app", files={"src/main.txt": "main\n"})
+    _git(app, "remote", "add", "origin", url)
+
+    def written(cwd: Path, repo: str) -> str:
+        origin = Origin(cwd=str(cwd), repo=repo)
+        return store.write_episode(
+            session_id="s1", body="b", origin=origin, now=_NOW
+        ).id
+
+    lost = written(tmp_path / "gone", url)
+    here = written(app / "src", url)
+    other = written(app, "https://example.invalid/other/thing.git")
+
+    migrate(store, location.process_machine(), now=lambda: _NOW)
+
+    project = _live(store, config, app)[0]
+    assert _pending(store) == []
+    assert _home_of(store, here)[0] == project
+    assert _home_of(store, lost)[::2] == (project, "migration:remote_no_root")
+    assert _home_of(store, other)[0] != project

@@ -15,6 +15,7 @@ from __future__ import annotations
 import http.server
 import json
 import os
+import shlex
 import shutil
 import sqlite3
 import sys
@@ -24,13 +25,14 @@ from collections import namedtuple
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 import bettermemory
-from bettermemory import _daemon_client, claude_paths, doctor, gitversion
+from bettermemory import _daemon_client, claude_paths, doctor, doctor_store, gitversion
 from bettermemory import config as _config
 from bettermemory.cli import _build_parser
 from bettermemory.cli import main as cli_main
@@ -135,6 +137,7 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Env]:
         return None if found is None else str(found)
 
     monkeypatch.setattr(shutil, "which", which)
+    monkeypatch.setattr("bettermemory._programs.find", which)
     monkeypatch.setattr(doctor, "this_install_binary", lambda: None)
     # The faked PATH holds no git: the git check reads a supported one
     # (tests/test_doctor_git.py asks the real `installed`).
@@ -159,7 +162,8 @@ def _state(env: Env, **overrides: Any) -> Path:
         "token": "t" * 32,
         "version": _daemon_client.package_version(),
         "store": str(store_path),
-        "started": "2026-10-27T00:00:00Z",
+        # After the settings file was written, which the check compares.
+        "started": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
     }
     state.update(overrides)
     return _daemon_client.write_state(_daemon_client.resolve_state_dir(), state)
@@ -795,7 +799,9 @@ def test_a_store_under_a_system_directory_warns(
     monkeypatch.setenv("BETTERMEMORY_DIR", "/etc/bettermemory-doctor-probe")
     check = env.checks()["store_location"]
     assert check.status == "warn"
-    assert "system directory" in check.summary
+    # On Windows, where the path names no drive, that is said first.
+    summaries = [finding["summary"] for finding in check.details["findings"]]
+    assert any("system directory" in summary for summary in summaries)
 
 
 # ---------------------------------------------------------------------------
@@ -938,6 +944,22 @@ def test_a_store_created_after_an_orphan_warns(env: Env) -> None:
     assert orphan.name in check.summary
     assert "bettermemory down" in (check.remedy or "")
     assert check.details["orphans"] == [str(orphan)]
+
+
+def test_a_wal_file_that_goes_on_growing_warns(env: Env) -> None:
+    """A database browser left open in a read keeps SQLite from emptying the
+    file: 67 MB beside a store of 1 MB after a hundred saves, "ok"."""
+    path = env.make_store()
+    wal = path.with_name(path.name + "-wal")
+    size = path.stat().st_size
+    env.monkeypatch.setattr(doctor_store, "WAL_WARN_BYTES", size)
+    wal.write_bytes(bytes(2 * size))
+    assert env.checks()["store"].status == "ok"
+    wal.write_bytes(bytes(2 * size + 1))
+    check = env.checks()["store"]
+    assert check.status == "warn"
+    assert f"{wal.name} is" in check.summary
+    assert "lsof" in (check.remedy or "")
 
 
 def _log_rows(path: Path) -> int:
@@ -1187,6 +1209,22 @@ def test_a_daemon_that_holds_the_lock_but_does_not_answer_warns(
     assert "daemon not answering (pid 4242 holds the lock)" in check.summary
 
 
+def test_a_daemon_out_of_sight_is_not_a_stale_file(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In a container that shares the state directory the pid is not there
+    and the lock is held; `up`, the stale file's remedy, starts nothing."""
+    monkeypatch.setattr(
+        _daemon_client, "health", lambda port, timeout=1.0, nonce=None: None
+    )
+    _state(env)
+    with _held_lock(env):
+        check = env.checks()["daemon"]
+    assert check.status == "warn"
+    assert "stale" not in check.summary
+    assert f"pid {_DEAD_PID} is not seen from here" in check.summary
+
+
 def test_the_daemon_proof_waits_as_long_as_status_does() -> None:
     """ENG-185 H9 (review fold H12). doctor's wait for the daemon's proof
     is the one `bettermemory status` gives the same probe; nothing tied the
@@ -1404,7 +1442,9 @@ def test_claude_code_is_read_where_claude_config_dir_points(
     )
     env.write_json(config_dir / ".claude.json", registered)
     check = env.checks()["claude_code"]
-    assert check.status == "ok", check
+    # Both are on, so every memory tool is there twice.
+    assert check.status == "warn", check
+    assert str(config_dir / ".claude.json") in check.summary
     assert check.details["plugin_source"] == str(config_dir / "settings.json")
     assert check.details["mcp_registrations"] == [str(config_dir / ".claude.json")]
 
@@ -1878,7 +1918,7 @@ def test_a_project_scope_entry_names_its_config_path(env: Env) -> None:
     check = env.checks()["clients"]
     assert check.status == "fail"
     assert "not on PATH" in check.summary
-    assert f"--config-path {mcp_json}" in (check.remedy or "")
+    assert f"--config-path {shlex.quote(str(mcp_json))}" in (check.remedy or "")
 
 
 def test_an_entry_of_another_install_warns(

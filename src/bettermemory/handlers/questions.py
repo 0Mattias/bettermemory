@@ -31,6 +31,7 @@ from ..declare import declaring_model
 from ..membership import (
     FILE_CONTRADICTION,
     FIRST_SIGHT,
+    LEGACY,
     GLOBAL,
     OPEN,
     SUBPROJECT_CONTRADICTION,
@@ -38,6 +39,7 @@ from ..membership import (
     Membership,
     Proposal,
 )
+from ..membership_records import WITHDRAWN
 from ..recall import WORDS
 from ._shared import Context, _advance_turn, request_cwd
 
@@ -85,6 +87,10 @@ def _question(model: Membership, qid: str | None, checkout: str | None) -> Propo
             pr = model.proposal(qid)
         except KeyError:
             raise ValueError(f"no question {qid}") from None
+        if pr.answer == WITHDRAWN:
+            raise ValueError(
+                f"question {qid} is closed: what it asked about is no longer there"
+            )
         if pr.state != OPEN:
             raise ValueError(f"question {qid} is already answered ({pr.answer})")
         return pr
@@ -202,14 +208,15 @@ async def answer_question(
             Declaration("new", principal, checkout=pr.checkout, proposal=pr.id)
         )
         location.forget()
+        which = f"checkout {pr.checkout} is project {_named(model, done.project)}"
+        if pr.kind == LEGACY:
+            # About records kept elsewhere: the checkout's project stands.
+            which = f"{_named(model, done.project)} is a project of its own"
         return {
             "question": pr.id,
             "answer": "separate",
             "project": done.project,
-            "line": (
-                f"question {pr.id} answered: separate; checkout {pr.checkout} is "
-                f"project {_named(model, done.project)}; nothing moved"
-            ),
+            "line": f"question {pr.id} answered: separate; {which}; nothing moved",
             "tethered": None,
         }
     named = {model.canonical(c) or c for c in pr.candidates}
