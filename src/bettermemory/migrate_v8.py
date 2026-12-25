@@ -265,7 +265,9 @@ class Inventory:
             return str(path)
 
 
-def _count_json_lines(path: Path) -> int:
+def _count_json_lines(path: Path, *, but: Collection[str] = ()) -> int:
+    """The JSON objects of a file of one a line, less the ones that have a
+    value under a name in `but`."""
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
@@ -279,7 +281,7 @@ def _count_json_lines(path: Path) -> int:
             parsed = json.loads(line)
         except (ValueError, RecursionError):
             continue
-        if isinstance(parsed, dict):
+        if isinstance(parsed, dict) and all(parsed.get(n) is None for n in but):
             count += 1
     return count
 
@@ -491,7 +493,10 @@ def inventory(root: Path | str) -> Inventory:
         )
 
     dropped = {
-        "pending_writes": _count_json_lines(root / PENDING_WRITES_FILENAME),
+        # 8.x keeps a row for each write it saved or let expire.
+        "pending_writes": _count_json_lines(
+            root / PENDING_WRITES_FILENAME, but=("consumed_at", "expired_at")
+        ),
         "proposals": _count_json_lines(root / PROPOSALS_FILENAME),
     }
     lock_files = 0

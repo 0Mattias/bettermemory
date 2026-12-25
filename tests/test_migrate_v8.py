@@ -455,6 +455,29 @@ def test_new_v8_events_are_imported_by_a_later_run(
     assert report.log_rows == 2
 
 
+def test_an_event_with_no_time_of_its_own_is_imported_once(
+    v8: V8Fixture, store_path: Path, keys_dir: Path
+) -> None:
+    """Such a row carries the time of the run that brought it in, which no
+    later run has."""
+    for n in range(2):
+        _append_event(v8.root, {"session": "sess_c", "kind": "show", "n": n})
+    first = migrate(v8.root, store_path, keys_dir=keys_dir)
+    assert first.events["unstamped"] == 2
+    second = migrate(v8.root, store_path, keys_dir=keys_dir)
+    assert second.events["imported"] == 0 and second.log_rows == 0
+    assert second.events["present"] == first.events["found"]
+
+
+def test_only_a_write_that_still_waits_is_counted_as_dropped(v8: V8Fixture) -> None:
+    """8.x leaves a row for each write it saved or let expire."""
+    waiting = inventory(v8.root).dropped["pending_writes"]
+    with (v8.root / ".pending_writes.jsonl").open("a", encoding="utf-8") as handle:
+        for state in ({"consumed_at": 1.0}, {"expired_at": 1.0}, {"expired_at": None}):
+            handle.write(json.dumps({"pending_id": "p", **state}) + "\n")
+    assert inventory(v8.root).dropped["pending_writes"] == waiting + 1
+
+
 def _as_rc17(fields: dict[str, Any]) -> dict[str, Any]:
     """The event writer before 9.0.0rc18: the query fields redacted, every
     other string as the event gave it."""
