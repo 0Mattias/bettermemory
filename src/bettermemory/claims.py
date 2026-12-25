@@ -106,7 +106,7 @@ from collections import OrderedDict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from . import _caches
 from ._location_probe import path_missing
@@ -126,6 +126,7 @@ __all__ = [
     "load_claims",
     "check_claim",
     "claims_gone_false",
+    "FalseClaim",
     "claim_reason_is_indeterminate",
     "claim_paths",
     "claim_is_addressable",
@@ -865,6 +866,15 @@ def _checked(claim: Claim, root: Path, target: Path, st: os.stat_result) -> str 
 #: What a read says of a claim whose file is not there.
 FILE_GONE = "the file is gone"
 
+
+class FalseClaim(NamedTuple):
+    """A claim the tree contradicts: ``<claim>: <what the tree says>``, and
+    the whole path of its file when that is what is gone."""
+
+    said: str
+    gone: str | None = None
+
+
 #: The most characters of a value a read quotes: it is the file's, and a table
 #: in it can be any size.
 _VALUE_SHOWN = 80
@@ -891,10 +901,10 @@ def claims_gone_false(
     records: Iterable[tuple[str, list[str], str | Path]],
     *,
     left_out: Callable[[str], bool] = lambda _path: False,
-) -> dict[str, list[str]]:
+) -> dict[str, list[FalseClaim]]:
     """The claims the tree contradicts, by record: `records` gives each
     record's id, its stored claims and the root they are read at, and the
-    answer gives, for each id with any, ``<claim>: <what the tree says>``.
+    answer gives, for each id with any, what it says (`FalseClaim`).
 
     The read side of a record no verify has stamped. Its claims were checked
     when they were declared and no stamp says when, so the commit leg has
@@ -905,7 +915,7 @@ def claims_gone_false(
     not be read, does not parse, is over the size `check_claim` reads or past
     this call's `_GONE_FALSE_BYTES` says nothing."""
     left = _GONE_FALSE_BYTES
-    found: dict[str, list[str]] = {}
+    found: dict[str, list[FalseClaim]] = {}
     for record_id, stored, base in records:
         try:
             said, left = _gone_false(load_claims(stored), Path(base), left, left_out)
@@ -919,10 +929,10 @@ def claims_gone_false(
 
 def _gone_false(
     claims: list[Claim], root: Path, left: int, left_out: Callable[[str], bool]
-) -> tuple[list[str], int]:
+) -> tuple[list[FalseClaim], int]:
     """`claims_gone_false` for one record: what the tree at `root` says
     against its claims, and how much of `left` is left to read."""
-    said: list[str] = []
+    said: list[FalseClaim] = []
     for claim in claims:
         if claim.kind == "absent":
             continue
@@ -930,8 +940,9 @@ def _gone_false(
         if target is None:
             continue
         if _occupancy(target) is False:
-            if not left_out(os.path.join(root, claim.rel_path)):
-                said.append(f"{claim.render()}: {FILE_GONE}")
+            path = str(root / claim.rel_path)
+            if not left_out(path):
+                said.append(FalseClaim(f"{claim.render()}: {FILE_GONE}", path))
             continue
         if claim.kind == "path":
             continue
@@ -956,7 +967,7 @@ def _gone_false(
         ):
             continue
         stated = replace(claim, value=_clipped(claim.value)).render()
-        said.append(f"{stated}: {_says(claim, reason)}")
+        said.append(FalseClaim(f"{stated}: {_says(claim, reason)}"))
     return said, left
 
 

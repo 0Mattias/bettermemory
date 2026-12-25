@@ -1653,6 +1653,8 @@ Fixed:
   search up for a second, once, instead of for as long as the drive is silent.
 - `memory verify --path` looks for a name like `notes/todo list` too. It took
   one with a space for a command and recorded it as present.
+- `memory_show` lists a file in a folder like `.github` once, and no longer
+  puts a claim about `a.py` on another folder's `a.py`.
 
 Changed:
 

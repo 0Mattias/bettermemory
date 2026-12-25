@@ -242,12 +242,17 @@ pub fn detect_unanchored(
         claim_anchored_missing: texts(&out.claim_anchored)?,
         unconfirmed: texts(&out.unconfirmed)?,
         unconfirmed_reasons: out.reasons,
+        root: anchor_root.map(text).transpose()?,
         ..PathDriftReport::default()
     })
 }
 
-/// `_AnchoredRead.report(rule)`.
-pub fn anchored_report(out: &AnchoredRead, rule: &str) -> Result<PathDriftReport, Raised> {
+/// `_AnchoredRead.report(anchor)`, `rule` and `root` the anchor's.
+pub fn anchored_report(
+    out: &AnchoredRead,
+    rule: &str,
+    root: Option<&[u32]>,
+) -> Result<PathDriftReport, Raised> {
     Ok(PathDriftReport {
         checked: texts(&out.checked)?,
         missing: texts(&out.missing)?,
@@ -260,6 +265,7 @@ pub fn anchored_report(out: &AnchoredRead, rule: &str) -> Result<PathDriftReport
         present_but_attested_absent: texts(&out.present_absent)?,
         anchor: Some(rule.to_owned()),
         failed: None,
+        root: root.map(text).transpose()?,
     })
 }
 
@@ -360,7 +366,11 @@ pub fn detect_anchored(
     if anchor.root().is_some() {
         read_citations(host, reads, anchor, body, fx.matches, &mut out)?;
     }
-    Ok(anchored_report(&out, &anchor.rule())?)
+    Ok(anchored_report(
+        &out,
+        &anchor.rule(),
+        anchor.root().as_deref(),
+    )?)
 }
 
 /// `holds_commit(root, sha)`: the store of the checkout at `root`

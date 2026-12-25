@@ -121,7 +121,7 @@ def with_objection(verdict: str, objected: bool) -> str:
 
 def claims_gone_false(
     memories: Iterable[Memory], *, anchoring: Anchoring | None
-) -> dict[str, list[str]]:
+) -> dict[str, list[_claims.FalseClaim]]:
     """The claims that no longer hold, by id, of the records of `memories` no
     verify has stamped (`claims.claims_gone_false`).
 

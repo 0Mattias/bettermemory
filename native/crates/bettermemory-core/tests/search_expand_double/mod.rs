@@ -139,6 +139,7 @@ pub fn report(pd: &Value) -> PathDriftReport {
         present_but_attested_absent: strings(&pd["present_but_attested_absent"]),
         anchor: pd["anchor"].as_str().map(str::to_owned),
         failed: pd["failed"].as_str().map(str::to_owned),
+        root: None,
     }
 }
 

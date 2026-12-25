@@ -270,6 +270,7 @@ pub fn drift_lists(report: &PathDriftReport) -> PathDriftLists {
         dropped_as_route: c(&report.dropped_as_route),
         checked: c(&report.checked),
         anchor: report.anchor.as_deref().map(cps),
+        root: report.root.as_deref().map(cps),
     }
 }
 

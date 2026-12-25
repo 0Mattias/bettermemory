@@ -195,6 +195,10 @@ class PathDriftReport:
     `claim_anchored_missing`, so it moves no verdict. `present_but_attested_absent` holds the paths attested absent
     that are present in the checkout they were attested in.
 
+    `root` is the folder relative paths were read at, None where none were:
+    how a reader of the report finds the whole path of one. `to_dict` leaves
+    it out.
+
     `failed` names the error that ended the read, None for one that ran
     (`path_drift_or_failed`). Such a report holds nothing else, and the
     record it is of never reads ``fresh`` on it.
@@ -211,6 +215,7 @@ class PathDriftReport:
     present_but_attested_absent: tuple[str, ...] = ()
     anchor: str | None = None
     failed: str | None = None
+    root: str | None = None
 
     @property
     def has_drift(self) -> bool:
@@ -1353,6 +1358,7 @@ def _detect_unanchored(
         claim_anchored_missing=tuple(claim_anchored),
         unconfirmed=tuple(unread),
         unconfirmed_reasons=tuple(unread.values()),
+        root=None if anchor_root is None else str(anchor_root),
     )
 
 
@@ -1401,7 +1407,7 @@ class _AnchoredRead:
             if claim:
                 self.claim_anchored.append(path)
 
-    def report(self, rule: str) -> PathDriftReport:
+    def report(self, anchor: ClaimAnchor) -> PathDriftReport:
         return PathDriftReport(
             checked=tuple(self.checked),
             missing=tuple(self.missing),
@@ -1412,7 +1418,8 @@ class _AnchoredRead:
             unconfirmed=tuple(self.unconfirmed),
             unconfirmed_reasons=tuple(self.reasons),
             present_but_attested_absent=tuple(self.present_absent),
-            anchor=rule,
+            anchor=anchor.rule,
+            root=anchor.root,
         )
 
 
@@ -1504,7 +1511,7 @@ def _detect_anchored(
     _read_attestations(anchor, verified_paths, absent_paths, out)
     if anchor.root is not None:
         _read_citations(anchor, body, out)
-    return out.report(anchor.rule)
+    return out.report(anchor)
 
 
 def _relative_attestation_keys(

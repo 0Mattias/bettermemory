@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import base64
 import os
+import posixpath
 import sqlite3
 import threading
 import time
@@ -26,7 +27,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeAlias
 
-from .attestation_paths import commit_paths
+from .attestation_paths import absolute_spelling, commit_paths
 from . import _caches, githead
 from ._git import timed_out_calls
 from . import git_read_budget
@@ -65,7 +66,13 @@ from .verify_trees import Trees, settle
 from .time_utils import isoformat_utc as _isoformat_utc
 from .time_utils import isoformat_utc_optional as _isoformat_utc_optional
 from .time_utils import parse_event_ts
-from .claims import Claim, governed_claim_paths, load_claims
+from .claims import (
+    FILE_GONE,
+    Claim,
+    FalseClaim,
+    governed_claim_paths,
+    load_claims,
+)
 
 if TYPE_CHECKING:
     from .admission import Admission, DriftScope
@@ -2399,10 +2406,10 @@ def _row_reason(
         rejections=row.get("recent_negative_outcomes") or (),
         check_failed=drift.get("failed"),
         claims_false=[
-            said
-            for said in row.get("_claims_false") or ()
+            found.said
+            for found in row.get("_claims_false") or ()
             # A file the text names too is among the missing paths already.
-            if not any(_names_gone(said, path) for path in drift.get("missing") or ())
+            if found.gone is None or found.gone not in (drift.get("missing") or ())
         ],
     )
 
@@ -2418,23 +2425,13 @@ def _slashed(path: str) -> str:
     return path if _NATIVE_SEP is None else path.replace(_NATIVE_SEP, "/")
 
 
-def _names_gone(said: str, missing: str) -> bool:
-    """Whether `said`, one line of `claims.claims_gone_false`, is about the
-    file `missing` that is not there."""
-    from .claims import FILE_GONE
-
-    claim, _, why = said.rpartition(": ")
-    path = "/" + claim.partition("::")[0]
-    return why == FILE_GONE and f"/{_slashed(missing)}".endswith(path)
-
-
 def _path_states(
-    memory: Memory, drift: PathDriftReport, claims_false: Sequence[str] = ()
+    memory: Memory, drift: PathDriftReport, claims_false: Sequence[FalseClaim] = ()
 ) -> tuple[dict[str, str], list[str]]:
     """Every path the read checked, the record attests or its claims name,
     once, with what the read found; and the claims that name more than a
     path (a symbol or a literal), which the map cannot carry."""
-    from .claims import FILE_GONE, parse_claim
+    from .claims import parse_claim
 
     states: dict[str, list[str]] = {}
 
@@ -2464,12 +2461,16 @@ def _path_states(
 
     def spelled(path: str) -> str:
         """The key the read already holds for an attested or claimed
-        spelling (the read resolves a relative one against the record's
-        root, joined with the platform's separator), else the spelling
-        itself."""
-        if path in states:
+        spelling, else the spelling itself. The read resolves a relative one
+        against `drift.root`, joined with the platform's separator; a report
+        that does not say its root is asked for a path that ends in it."""
+        if path in states or absolute_spelling(path):
             return path
-        tail = "/" + _slashed(path).lstrip("./")
+        below = posixpath.normpath(_slashed(path))
+        if drift.root is not None:
+            whole = _slashed(drift.root).rstrip("/") + "/" + below
+            return next((key for key in states if _slashed(key) == whole), path)
+        tail = "/" + below
         return next((key for key in states if _slashed(key).endswith(tail)), path)
 
     for path in memory.verified_paths:
@@ -2484,6 +2485,7 @@ def _path_states(
         for spelling, target in (targets or {}).items():
             if target is not None and target != spelling:
                 add(spelled(spelling), f"target {target}")
+    gone = {found.said for found in claims_false if found.gone is not None}
     claims: list[str] = []
     for raw in memory.claims:
         try:
@@ -2493,7 +2495,7 @@ def _path_states(
             continue
         if claim.kind == "path":
             key = spelled(claim.rel_path)
-            if key not in states and f"{claim.rel_path}: {FILE_GONE}" in claims_false:
+            if key not in states and f"{claim.render()}: {FILE_GONE}" in gone:
                 add(key, "missing")
             add(key, "claimed present")
         elif claim.kind == "absent":

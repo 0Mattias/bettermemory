@@ -992,17 +992,18 @@ def test_only_what_the_tree_contradicts_has_gone_false(tmp_path: Path) -> None:
         "broken.py::N=1",
         "!a.py",
     ]
+    gone = str(tmp_path / "gone.py")
     assert claims_gone_false([("m", stored, tmp_path)]) == {
         "m": [
-            "a.py::N=1: `N` in 'a.py' is currently `2`, not `1`",
-            "a.py::g: `g` is not a top-level def/class in 'a.py'",
-            "gone.py::N=1: the file is gone",
-            "gone.py: the file is gone",
+            ("a.py::N=1: `N` in 'a.py' is currently `2`, not `1`", None),
+            ("a.py::g: `g` is not a top-level def/class in 'a.py'", None),
+            ("gone.py::N=1: the file is gone", gone),
+            ("gone.py: the file is gone", gone),
         ]
     }
     # A sparse checkout leaves files out that are not gone.
     left_out = claims_gone_false([("m", stored, tmp_path)], left_out=lambda _: True)
-    assert not any("gone" in said for said in left_out["m"])
+    assert not any(found.gone for found in left_out["m"])
 
 
 def test_one_call_reads_a_bounded_amount_of_source(

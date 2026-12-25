@@ -17,6 +17,8 @@ pub struct PathDriftReport {
     pub anchor: Option<String>,
     /// The class of the error that ended the read; nothing else is set then.
     pub failed: Option<String>,
+    /// The folder relative paths were read at; `to_dict` leaves it out.
+    pub root: Option<String>,
 }
 
 /// One value of `to_dict`: a list of paths, the anchor's rule, or the

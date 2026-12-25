@@ -232,3 +232,32 @@ def test_a_sparse_checkout_set_in_an_included_file_is_one(shop: Shop) -> None:
     shown = shop.call("memory_show", id=id)
     assert shown["staleness_verdict"] == FRESH
     assert "unconfirmed: sparse_checkout" in shown["paths"].values()
+
+
+# ---------------------------------------------------------------------------
+# What is said of a file is said of that file, once
+# ---------------------------------------------------------------------------
+
+
+def test_a_claim_is_shown_on_the_file_it_names(shop: Shop) -> None:
+    """The claim on the top `a.py` stood on `sub/a.py`, which the text names."""
+    shop.commit({"a.py": "N = 1\n", "sub/a.py": "N = 1\n"})
+    id = shop.write("The limits stand in sub/a.py for the import.", "a.py")
+    paths = shop.call("memory_show", id=id)["paths"]
+    assert paths == {f"{shop.root}/sub/a.py": "present", "a.py": "claimed present"}
+    (shop.root / "a.py").unlink()
+    (shop.root / "sub/a.py").unlink()
+    shown = shop.call("memory_show", id=id)
+    assert shown["paths"]["a.py"] == "missing; claimed present"
+    assert "a.py: the file is gone" in shown["reason"]
+
+
+def test_a_file_in_a_dot_folder_is_listed_once(shop: Shop) -> None:
+    ci = ".github/workflows/ci.yml"
+    shop.commit({ci: "on: push\n"})
+    id = shop.checked(f"The tests run on every push ({ci}).")
+    paths = shop.call("memory_show", id=id)["paths"]
+    assert paths == {f"{shop.root}/{ci}": "present, attested"}
+    (shop.root / ci).unlink()
+    paths = shop.call("memory_show", id=id)["paths"]
+    assert paths == {f"{shop.root}/{ci}": "missing, attested or anchored"}

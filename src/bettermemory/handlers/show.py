@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from .._handlers import ToolHandlers
     from ..admission import Admission
     from ..models import Memory
+    from ..claims import FalseClaim
     from ..verdict import MemoryVerdict
 
 
@@ -112,7 +113,7 @@ def _apply_objection(
 
 def _show_verdict(
     deps: ToolHandlers, memory: Memory
-) -> tuple[MemoryVerdict, Admission, list[str]]:
+) -> tuple[MemoryVerdict, Admission, list[FalseClaim]]:
     """Take the shown memory; return its verdict for the caller's checkout,
     the caller's LINKS admission, and the claims of an unstamped record that
     no longer hold (`verdict.claims_gone_false`)."""
