@@ -123,7 +123,7 @@ import math
 import re
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from collections.abc import Set as AbstractSet
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
 from . import _caches
@@ -397,11 +397,15 @@ class SupersessionMatch:
 class SupersessionReport:
     """What `detect_supersession` found. `eligible` is False when the new
     body is not claim-sized, in which case both lists are empty and the
-    caller knows the detector declined rather than found nothing."""
+    caller knows the detector declined rather than found nothing. `partly`
+    is the write path's (`write_settle.cue_report`): the memories that say
+    other things beside the value that changed. The detector leaves it
+    empty."""
 
     eligible: bool
     supersedes: list[SupersessionMatch]
     conflicts: list[SupersessionMatch]
+    partly: list[SupersessionMatch] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------

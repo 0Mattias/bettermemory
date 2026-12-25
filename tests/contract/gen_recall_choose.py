@@ -88,6 +88,15 @@ class _Fakes:
         links = self.case.get("links", {})
         return {t: [tuple(x) for x in links[t]] for t in targets if t in links}
 
+    def links_for_many(self, ids: Any) -> dict[str, Any]:
+        """The links with no note: none was set by the cue code, whose mark
+        (`in_force.changed_since`) the native build does not have."""
+        links = self.case.get("links", {})
+        return {
+            t: ([], [(kind, by, None) for kind, by, *_ in links.get(t, [])])
+            for t in ids
+        }
+
     def load_many(self, ids: Any) -> list[Any]:
         self.log.append(["load", list(ids)])
         mem = self.case.get("mem", {})
