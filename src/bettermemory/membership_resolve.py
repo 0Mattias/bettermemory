@@ -32,9 +32,10 @@ import os
 from collections import defaultdict
 from collections.abc import Callable, Collection, Mapping, MutableMapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import checkout_token, location
+from . import checkout_token, location, project_file
 from .history import quoted
 from .location import view_path
 from .location_git import PROBE_BUDGET, UNANSWERED, bounded_read, bounded_reads
@@ -62,6 +63,7 @@ from .membership_records import (
     CONNECTED_LATER,
     CONTENT_MATCH,
     CONTENT_MAX,
+    COPIED_PART,
     DEFERRED,
     DIFFERENT,
     FILE_CONTRADICTION,
@@ -1191,6 +1193,9 @@ def _caller(
         tenant = self.project(caller).tenant
     out = [*lines, *sub_lines]
     for pr in self._open_proposals(k.id):
+        if _copy_is_gone(self, pr):
+            self._close(pr, WITHDRAWN, "evidence:project_file")
+            continue
         shown = self.restated(pr).line
         if shown not in out:
             out.append(shown)
@@ -2158,7 +2163,8 @@ def _subproject(
     """A project file inside the repository, between the cwd and the
     root, names a sub-project of the repository's project (D13):
     bound at first sight with the repository's project (or the next
-    file up) as its parent. A file bound outside that chain asks (L7)."""
+    file up) as its parent. A file bound outside that chain asks (L7),
+    and so does a copy of a part's file (`_copied_from`)."""
     nested = list(reversed(loc.nested_files))  # outermost first
     if not nested or loc.kind == FOLDER:
         return None, []
@@ -2192,10 +2198,13 @@ def _subproject(
             )
             parent = sp.id
             continue
+        original = None
         if base in self.chain_of(bound):
-            lines.extend(self._file_flag(f, bound))
-            parent = bound
-            continue
+            original = _copied_from(self, f, loc)
+            if original is None:
+                lines.extend(self._file_flag(f, bound))
+                parent = bound
+                continue
         if not any(
             x.kind == SUBPROJECT_CONTRADICTION for x in self._open_proposals(k.id)
         ):
@@ -2203,19 +2212,92 @@ def _subproject(
                 checkout=k.id,
                 kind=SUBPROJECT_CONTRADICTION,
                 candidates=[bound],
+                # A copy's file is not under "file", which names one bound
+                # outside the chain (`_settle_part_questions`).
                 evidence={
-                    "file": f.id,
+                    "file" if original is None else "copied_file": f.id,
                     "dir": f.dir,
                     "path": f.path,
                     "parent": parent,
                     "name": f.name,
+                    **({} if original is None else {"original": original}),
                 },
-                reason=SUBPROJECT_CONTRADICTION,
+                reason=SUBPROJECT_CONTRADICTION if original is None else COPIED_PART,
                 line=self._subproject_line(f, bound, base, parent),
                 signature=None,
             )
         break
     return (parent if parent != pid else None), lines
+
+
+def _copied_from(self: Membership, f: ProjectFileRef, loc: Location) -> str | None:
+    """The folder of this checkout that a part was bound in, where the
+    project file `f` in another folder is a copy of that one's: a package made
+    by ``cp -r packages/api packages/billing`` carries api's id, and each read
+    the other's memories as its own. The place is the one the binding's log
+    row names, below the root of the checkout it was bound in, read below this
+    root. None where `f` is at that place, and where no file of this id is
+    there now: a renamed package stays the part it was. Read only where this
+    process sees the caller's files."""
+    if not (loc.machine == self.machine and self.reads_here) or not loc.root:
+        return None
+    rows = self._store.membership_rows("project_files", where={"file_id": f.id})
+    said = str(rows[0]["evidence"]) if rows else ""
+    if said.startswith(f"nested file {f.path} in ") or said.endswith(f" in {f.dir}"):
+        return None
+    place: tuple[str, str] | None = None
+    for row in self._store.membership_log(["project_file_bound"]):
+        if f.id not in row.payload:
+            continue
+        payload = json.loads(row.payload)
+        if isinstance(payload, dict) and payload.get("file_id") == f.id:
+            at, folder = payload.get("checkout"), payload.get("dir")
+            if isinstance(at, str) and isinstance(folder, str):
+                place = (at, folder)
+    if place is None:
+        return None
+    try:
+        views = self.checkout(place[0]).views
+    except KeyError:
+        return None
+    root = next((v.path for v in views if _inside(place[1], v.path)), None)
+    if root is None:
+        return None
+    original = _norm(loc.root) + _norm(place[1])[len(_norm(root)) :]
+    if _same_path(original, f.dir) or _file_id_in(original) != f.id:
+        return None
+    return original
+
+
+def _file_id_in(folder: str) -> str | None:
+    """The id of the project file in `folder`, read within `PROBE_BUDGET`
+    (`bounded_read`); None for no file, one that names no project, one a
+    provider holds elsewhere, or no answer in time."""
+    path = Path(folder) / project_file.PROJECT_FILE_NAME
+
+    def read() -> str | None:
+        if location._evicted(os.stat(path)):
+            return None
+        found = project_file.parse(path)
+        return found.id if isinstance(found, project_file.ProjectFile) else None
+
+    try:
+        got = bounded_read(str(path), "project_file", read, PROBE_BUDGET)
+    except (OSError, ValueError):
+        return None
+    return None if got is UNANSWERED else got
+
+
+def _copy_is_gone(self: Membership, pr: Proposal) -> bool:
+    """Whether the question `pr` is about a copied part's file that no longer
+    is one: removed, given an id of its own, or the only one left."""
+    if pr.reason != COPIED_PART or not self.reads_here:
+        return False
+    wanted = pr.evidence.get("copied_file")
+    return any(
+        _file_id_in(str(pr.evidence.get(where))) != wanted
+        for where in ("dir", "original")
+    )
 
 
 # -- plain folders ---------------------------------------------------------------------------

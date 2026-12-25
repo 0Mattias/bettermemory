@@ -30,6 +30,9 @@ pub const UNRESOLVED: &str = "unresolved";
 pub const SUPERSEDED: &str = "superseded";
 /// The proposal kinds and states (design 2.1, 3.4).
 pub const FIRST_SIGHT: &str = "first_sight";
+/// The reason of a part's question where its project file is in another
+/// folder of the checkout too.
+pub const COPIED_PART: &str = "copied_part";
 /// The answer of a question the ladder closed itself, since what it asked
 /// about is gone.
 pub const WITHDRAWN: &str = "withdrawn";

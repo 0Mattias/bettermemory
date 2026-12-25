@@ -175,6 +175,9 @@ CONNECTED_LATER = "connected_later"
 #: The answer of a question the ladder closed itself, since what it asked
 #: about is gone: nobody decided anything.
 WITHDRAWN = "withdrawn"
+#: The reason of a part's question (L7) where the part's project file is in
+#: another folder of the checkout too (`membership_resolve._copied_from`).
+COPIED_PART = "copied_part"
 FILE_CONTRADICTION = "file_contradiction"
 REMOTE_DIVERGED = "remote_diverged"
 SUBPROJECT_CONTRADICTION = "subproject_contradiction"

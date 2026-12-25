@@ -1201,7 +1201,8 @@ it; so does evidence arriving. The lines (`line_*` in `membership_lines.py`):
 L1 a checkout that may be a known project, L2 a new project, L3 a project
 file naming another project, L4 joined, L5 a remote that diverged, L6 the
 records of a gone folder that may belong here, L7 a sub-project file
-naming a project outside its repository, L8 unreadable, L9 deferred, L10
+naming a project outside its repository, or one copied from another
+folder in it (`_copied_from`, reason `copied_part`), L8 unreadable, L9 deferred, L10
 an imported project that may be one here.
 
 A command's directory is stored data, never shell text (ENG-234).

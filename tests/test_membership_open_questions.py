@@ -395,3 +395,69 @@ def test_a_placeholder_merged_by_hand_asks_no_more(tmp_path: Path, lab: Lab) -> 
     location.forget()
     res, brief = lab.view(quick)
     assert (res.outcome, res.lines, brief) == (SILENT, (), ["shop"])
+
+
+def _monorepo(tmp_path: Path, lab: Lab) -> tuple[Path, Path, Path]:
+    """A repository whose package `api` is a part, and a copy of the package."""
+    root = make_repo(tmp_path / "mono", remote=URL)
+    api = root / "packages" / "api"
+    api.mkdir(parents=True)
+    lab.init_file(api, "api")
+    lab.write("api", api)
+    billing = copy(api, root / "packages" / "billing")
+    location.forget()
+    return root, api, billing
+
+
+def test_a_copied_package_is_asked_about_and_gets_a_part_of_its_own(
+    tmp_path: Path, lab: Lab
+) -> None:
+    _, api, billing = _monorepo(tmp_path, lab)
+    line = _asked(lab.view(billing)[0])
+    assert '"api"' in line and "same project file is in another folder" in line
+    assert lab.view(billing)[1] == []
+    assert lab.view(api)[0].project == lab.project_of("api")
+
+    lab.init_file(billing, "billing", new=True)
+    lab.write("billing", billing)
+    assert lab.view(api)[1] == ["api"]
+    assert lab.view(billing)[1] == ["billing"]
+    assert _open(lab) == []
+
+
+def test_a_copied_package_in_another_clone_is_asked_about_there(
+    tmp_path: Path, lab: Lab
+) -> None:
+    root, _, _ = _monorepo(tmp_path, lab)
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "copied")
+    other = clone(root, tmp_path / "other", url=URL)
+    assert lab.view(other / "packages" / "api")[1] == ["api"]
+    _asked(lab.view(other / "packages" / "billing")[0])
+
+    # The user means one part in two folders: said once.
+    lab.answer(other / "packages" / "billing", "join")
+    res, brief = lab.view(other / "packages" / "billing")
+    assert (res.outcome, res.lines, brief) == (SILENT, (), ["api"])
+
+
+@pytest.mark.parametrize("gone", ["api", "billing"])
+def test_a_renamed_or_deleted_copy_is_no_question(
+    tmp_path: Path, lab: Lab, gone: str
+) -> None:
+    root, api, billing = _monorepo(tmp_path, lab)
+    _asked(lab.view(billing)[0])
+    remove(root / "packages" / gone)
+    location.forget()
+    left = billing if gone == "api" else api
+    res, brief = lab.view(left)
+    assert (res.outcome, res.lines, brief) == (SILENT, (), ["api"])
+    assert _open(lab) == []
+
+
+def test_a_package_that_was_renamed_stays_its_part(tmp_path: Path, lab: Lab) -> None:
+    root, api, billing = _monorepo(tmp_path, lab)
+    remove(api)
+    location.forget()
+    res, brief = lab.view(billing)
+    assert (res.outcome, res.lines, brief) == (SILENT, (), ["api"])

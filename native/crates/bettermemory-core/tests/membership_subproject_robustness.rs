@@ -20,7 +20,9 @@ use bettermemory_core::membership::Error;
 use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::unicode::cps;
 use common::membership_rows::{field, lines, list};
-use membership_subproject_cases::{checkout, location, model, project, question, s, sub_case};
+use membership_subproject_cases::{
+    checkout, filed, location, model, project, question, s, sub_case,
+};
 
 const FILE: &str = "membership_subproject.jsonl";
 
@@ -49,7 +51,12 @@ fn two_thousand_nested_files_are_minted_in_one_walk() {
     );
     let mut m = model(&case);
     let (parent, lines) = m
-        .subproject(&location(&case), &checkout(&case), &cps("P1"))
+        .subproject(
+            &location(&case),
+            &checkout(&case),
+            &cps("P1"),
+            &filed(&case),
+        )
         .expect("an answer");
     assert!(lines.is_empty());
     assert_eq!(parent, Some(cps("P2001")));
@@ -156,7 +163,12 @@ fn a_megabyte_folder_is_minted_whole() {
     );
     let mut m = model(&case);
     let (parent, _) = m
-        .subproject(&location(&case), &checkout(&case), &cps("P1"))
+        .subproject(
+            &location(&case),
+            &checkout(&case),
+            &cps("P1"),
+            &filed(&case),
+        )
         .expect("an answer");
     let p = m.project(&parent.expect("a part")).unwrap();
     assert_eq!(p.name.len(), 1 << 20);
