@@ -66,6 +66,7 @@ nothing is standing but ambient records.
 
 from __future__ import annotations
 
+import json
 import threading
 from collections import OrderedDict
 from collections.abc import Mapping, Sequence
@@ -82,6 +83,7 @@ from .store_returned import replaced_by
 
 if TYPE_CHECKING:
     from .admission import RecordView
+    from .models import Memory
     from .store import Store
 
 __all__ = [
@@ -511,6 +513,24 @@ def backlog_line(count: int) -> str:
         f"bettermemory: {count} {noun} no standing answer. Answer them "
         f"yourself: {_CALL} shows {BATCH} at a time."
     )
+
+
+def logged_answer(store: Store, memory: Memory) -> StandingAnswer | None:
+    """The last standing answer the log holds for the body of `memory`, for
+    a store that puts an older body back: the answer in force names the body
+    that stood in between. None when that body never had one."""
+    wanted = body_sha256(memory.body)
+    for raw in store.conn.execute(
+        "SELECT payload FROM log WHERE kind = 'standing_put' "
+        "AND instr(payload, ?) > 0 ORDER BY seq DESC",
+        (memory.id,),
+    ):
+        row = json.loads(raw[0]).get("standing") or {}
+        if row.get("record_id") == memory.id and row.get("body_sha256") == wanted:
+            return StandingAnswer(
+                float(row["probability"]), str(row["source"]), str(row["answered_by"])
+            )
+    return None
 
 
 def held_by_removal(store: Store, removed: Sequence[str]) -> list[str]:

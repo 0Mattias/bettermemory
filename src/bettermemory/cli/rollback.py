@@ -16,7 +16,8 @@ def add_subparser(
         "Remove the memories one actor wrote, leaving every other "
         "actor's in place. Dry-run by default; --apply --yes commits. "
         "Every removal is a tombstone, so `tombstones restore` puts a "
-        "record back."
+        "record back. The value of a key: scope the actor overwrote goes "
+        "back to the one before."
     )
     parser = sub.add_parser("rollback", help=help_text, description=help_text)
     parser.add_argument(
@@ -40,7 +41,8 @@ def add_subparser(
             "Only records CREATED at or after this timestamp, e.g. "
             "'2026-09-01T00:00:00Z'. Filters `created` rather than "
             "`updated`, because the actor and the creation timestamp "
-            "are stamped by the same write event. Requires an explicit "
+            "are stamped by the same write event; the value of a key: "
+            "scope counts from when it was written. Requires an explicit "
             "UTC offset or trailing Z. Omit to select everything the "
             "actor ever wrote."
         ),
@@ -72,7 +74,13 @@ def add_subparser(
 
 def run(args: argparse.Namespace) -> None:
     """Plan (and with --apply --yes, commit) a by-actor rollback."""
-    from ..rollback import apply_rollback, plan_rollback, render_json, render_text
+    from ..rollback import (
+        apply_rollback,
+        plan_rollback,
+        render_json,
+        render_text,
+        store_slots,
+    )
     from ..session import SessionState
 
     ctx = cli_context()
@@ -93,6 +101,7 @@ def run(args: argparse.Namespace) -> None:
         store.load_all(),
         client=args.by_actor,
         since=since,
+        slots=store_slots(store),
     )
     report.applied = bool(args.apply)
 
