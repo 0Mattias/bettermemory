@@ -555,8 +555,11 @@ def slot_holder(
     waiting = store.outside_withheld([memory.id for memory in held])
     outside = read_outside(store)
     homes = caller.model.homes([memory.id for memory in held])
+    # What a sync brought names no checkout, and none is a merge's.
     here = {
-        i for i, home in homes.items() if home.checkout == caller.resolution.checkout
+        i
+        for i, home in homes.items()
+        if home.checkout in (None, caller.resolution.checkout)
     }
     return max(
         held,
@@ -570,7 +573,7 @@ def _set_aside(
 ) -> Memory | None:
     """The value of this checkout that a write from another one took out of
     the slot (`BESIDE_NOTE`), when `held`, what is in force there, was all
-    written elsewhere. The write takes it back (`give_back`): under the id of
+    written in others of this device. The write takes it back (`give_back`): under the id of
     the other checkout's value it would stay there when the merge is undone,
     and this checkout would open with the value from before. None for a rule,
     or beside one, and where a value waits for the user."""
@@ -586,7 +589,7 @@ def _set_aside(
     }
     homes = caller.model.homes([*by, *aside])
     mine = [i for i in aside if i in homes and homes[i].checkout == here]
-    if not mine or any(i in homes and homes[i].checkout == here for i in by):
+    if not mine or any(i in homes and homes[i].checkout in (None, here) for i in by):
         return None
     if _standing.guarded_anywhere(store, [*by, *mine]) or store.outside_withheld(
         [*by, *mine]

@@ -13,9 +13,10 @@ from typing import Any
 
 import pytest
 
-from bettermemory import native_program
+from bettermemory import native_program, scratch
+from bettermemory.handlers.write_settle import BESIDE_NOTE
 from bettermemory.models import LinkType, MemoryLink
-from bettermemory.store import Store
+from bettermemory.store import RecordHome, Store
 
 from ._mcp import call_tool
 from ._review_rows import Harness, fix_origin_and_identity, set_tau
@@ -266,3 +267,65 @@ async def test_a_scope_or_a_link_that_a_sync_brought_is_not_taken_away_unseen(
     text = {"id": known, "content": GREEN + " Top shelf.", "standing": 0.1}
     said = await call_tool(h.server, "memory_update", text)
     assert said["status"] == "committed", said
+
+
+@pytest.mark.parametrize("ahead", [0, 3600])
+async def test_what_replaced_a_memory_from_a_clock_ahead_is_asked_after(
+    h: Harness, ahead: int
+) -> None:
+    """The memory came from a device whose clock is an hour ahead. Another
+    session here replaced it, and this one, which knows it, replaces it too."""
+    known = await _known(h)
+    memory = h.store.load_one(known)
+    later = memory.created + timedelta(seconds=ahead)
+    _arrives(h.store, known, memory.body, created=later, updated=later)
+    await call_tool(h.server, "memory_show", {"id": known})
+    link = MemoryLink(type=LinkType.SUPERSEDES, target_id=known)
+    new = h.store.write(
+        content=RED, scopes=["ops"], home=h.home, session="another", links=[link]
+    )
+    h.store.record_event("write", id=new.id, status="committed", session="another")
+    with pytest.raises(Exception, match="has not seen"):
+        await h.write("Omar has the deploy key.", scopes=["ops"], supersedes=[known])
+
+
+async def test_a_write_takes_the_later_value_and_not_its_own_from_before(
+    h: Harness,
+) -> None:
+    """The other device wrote a later value of the key. Both devices edit that
+    one from then on, or a sync would find two values and drop one unasked."""
+    scopes = ["key:kettle"]
+    own = await h.write("The kettle work waits at the lid.", scopes=scopes)
+    (home,) = h.store.membership_rows("homes", where={"record_id": own["id"]})
+    beside = MemoryLink(type=LinkType.SUPERSEDES, target_id=own["id"], note=BESIDE_NOTE)
+    for links in ([beside], []):
+        later = h.store.write(
+            content="The kettle work waits at the spout.",
+            scopes=scopes,
+            home=RecordHome(home["project"], None, "import:commits"),
+            session="sync:hub",
+            links=links,
+        )
+        done = await h.write("The kettle work is at the handle.", scopes=scopes)
+        assert done["id"] == later.id
+        assert h.store.load_one(own["id"]).links == []
+
+
+async def test_a_forget_takes_the_copies_that_stopped_commands_left(
+    h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    known = await _known(h)
+    program = tmp_path / "program"
+    program.write_bytes(b"")
+    monkeypatch.setattr(native_program, "PROGRAM", program)
+    said = {**FORGET, "forgotten": [known]}
+    monkeypatch.setattr(native_program, "forget", lambda *_args, **_named: said)
+    aside = h.store.path.parent / f"{scratch.restore_prefix(h.store.path)}x.tmp"
+    for tool in (False, True):
+        aside.write_text(GREEN)
+        if tool:
+            gone = await call_tool(h.server, "memory_remove", {"id": known})
+            assert gone["forgotten"] is True
+        else:
+            h.store.forget([known])
+        assert not aside.exists()

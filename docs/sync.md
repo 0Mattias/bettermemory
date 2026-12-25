@@ -168,8 +168,10 @@ To keep it apart:
 3. There, run `bettermemory project join ID`, with the id of the fork's project that
    came by sync. `project list` marks it `provisional: import`.
 
-**Moving a memory to another project doesn't travel.** Run
-`bettermemory memory move ID --project PROJECT` on each device. Project ids like
+**Moving a memory to another project doesn't travel**, and nor does having one
+that is there already hold in every project. Run
+`bettermemory memory move ID --project PROJECT` on each device, or ask the agent on
+each for the rule to hold everywhere. Project ids like
 `P001` differ between computers, so look them up there with `project list`.
 
 ## On a Mac: "Local Network"

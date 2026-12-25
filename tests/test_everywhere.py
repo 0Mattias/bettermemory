@@ -28,7 +28,7 @@ from bettermemory.project_file import PROJECT_FILE_NAME
 from bettermemory.recall import RecallState, prompt_recall, session_brief
 from bettermemory.recall_admission import held_line
 from bettermemory.rollback import apply_rollback, plan_rollback
-from bettermemory.store import StandingAnswer
+from bettermemory.store import RecordHome, StandingAnswer
 
 from ._mcp import call_tool
 from ._review_rows import FACTS, Harness, fix_origin_and_identity, set_tau
@@ -1629,3 +1629,20 @@ async def test_a_plain_word_is_no_path_of_the_project(h: Desk) -> None:
     h.stand("shop")
     body = "Always use British spelling in docs, and shopping lists stay short."
     assert (await h.rule(body, everywhere=True))["holds_in"] == "every project"
+
+
+async def test_a_rule_leaves_a_value_that_a_sync_brought(h: Desk) -> None:
+    """It was written in a folder of no project on another device, and what
+    comes from there says no folder."""
+    text = "The notes work waits at step two."
+    home = RecordHome(GLOBAL, None, "import:global")
+    fact = h.store.write(
+        content=text, scopes=["key:status"], home=home, session="sync:hub"
+    )
+    h.stand("demo")
+    rule = "Always tell the status in one line."
+    done = await h.write(
+        rule, scopes=["key:status"], everywhere=True, review={**RULE}
+    )
+    assert done["status"] == "committed" and done["id"] != fact.id
+    assert h.store.load_one(fact.id).body.strip() == text

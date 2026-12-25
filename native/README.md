@@ -14973,8 +14973,15 @@ without it lets its agent change the rule unasked.
     `store_returned._after`), also where the memory was removed in between. A
     `returned_delete` then says so in `released`. A mark is no earlier than the
     last change of the memory that brought it about.
+  - "Replaced" is said of a memory that another active one replaces wherever it
+    is shown (`tx::replaced_for_all`): one of its own project, or of none. One
+    that a memory of another project alone replaces keeps its mark, and so does
+    the later of two that replaced each other.
   - A word that comes for a memory which is removed or replaced here is written
-    and its mark dropped, both in one transaction. Where the removal of what
+    and its mark dropped, both in one transaction. At the end of a message each
+    mark that such a word speaks of and that is lacking is put
+    (`out_of_force::put_lacking`): the project of a memory comes after its word,
+    and the removal of what replaced it can too. Where the removal of what
     replaced it comes after it, the mark is that word again
     (`out_of_force::since`).
   - A memory that was removed here and comes back, by a restore elsewhere or by
@@ -15005,6 +15012,8 @@ without it lets its agent change the rule unasked.
 
 Not covered:
 
+- A copy of the store that a stopped command left (`scratch.py`) can hold what
+  another device forgot until a forget here, or the next open by the owner.
 - `review standing` shows a text in one call and takes the answer in another. A
   sync between the two can bring other words, and the answer is then about
   those. One that would start or end a rule still asks first.
@@ -15030,7 +15039,7 @@ Not covered:
 | test | what | class |
 | --- | --- | --- |
 | `store_beside_memory` | an answer on a second device and through it on a third, given before or after they met; the last one whoever gave it and whoever calls, and nothing sent or written by the next exchange; one from the future answered after; one about an older text; the copy of a conflict, a removal, a forget, a lowered limit; 29 wrong spellings; and the reference on the second device, which refuses to change the rule unasked | i |
-| `store_out_of_force` | a fact whose replacement was removed or forgotten, on a device that heard of it and on a new one; that it holds again, before and after they met; a link taken off and the memory removed later; the later of two words, one from the future, a memory replaced again, a removal and a restore by a clock that is behind, a rule that comes back; what is said of a memory while it is removed or replaced; a changed row of the log; the copy of a replaced memory's second text, with the removal known and news, and of one that holds; a file written to; 11 wrong spellings; and random histories on three devices, in turn against one device alone and apart until they agree, every other one with clocks hours apart (`BM_FORCE_HISTORIES`, `BM_FORCE_FROM`) | i |
+| `store_out_of_force` | a fact whose replacement was removed or forgotten, on a device that heard of it and on a new one; that it holds again, before and after they met; a link taken off and the memory removed later; the later of two words, one from the future, a memory replaced again, a removal and a restore by a clock that is behind, a rule that comes back; a memory that one of another project replaces too, or alone, and two that replaced each other; what is said of a memory while it is removed or replaced; a changed row of the log; the copy of a replaced memory's second text, with the removal known and news, and of one that holds; a file written to; 11 wrong spellings; and random histories on three devices, in turn against one device alone and apart until they agree, in one project, two or none, every other one with clocks hours apart (`BM_FORCE_HISTORIES`, `BM_FORCE_FROM`) | i |
 | `store_verdicts` | a ruling on a listed pair and on one the other never saw, whichever is listed first and whoever calls; one ruling on two edits made apart, on three devices; the later of two, also among more than go with one memory; one that comes before its other text; one on another text or a memory that is gone; a file written to; 12 wrong spellings | i |
 
 ## Sync: applying what another device sends (`src/store/given.rs`, `src/store/received.rs`)

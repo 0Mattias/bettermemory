@@ -293,14 +293,6 @@ fn settle(
             .prepare("SELECT 1 FROM returned WHERE record_id = ?")?
             .exists([id])?;
         let active = is_active(conn, id)?;
-        // `record_id in _targets(conn, via)`.
-        let via_replaces_it = || -> rusqlite::Result<bool> {
-            conn.prepare(
-                "SELECT 1 FROM memory_links \
-                 WHERE source_id = ? AND type = ? AND target_id = ?",
-            )?
-            .exists([named.via.as_str(), SUPERSEDES, id.as_str()])
-        };
         // `not active or ...`: the second query only when active.
         if !active || replaced_for_all(conn, id)? {
             if marked {
@@ -313,7 +305,7 @@ fn settle(
                     session.clone(),
                 ));
             }
-        } else if !marked && (named.via == *id || !via_replaces_it()?) {
+        } else if !marked && (named.via == *id || !replaces(conn, &named.via, id)?) {
             let (via, at) = match &named.at {
                 Some(then) if named.is_arriving => {
                     match out_of_force::since(conn, id, &named.via, then)? {
@@ -350,25 +342,49 @@ fn updated(conn: &Connection, id: &str) -> rusqlite::Result<Option<DateTime>> {
     Ok(updated.and_then(read))
 }
 
+/// `record_id in _targets(conn, via)`.
+pub(super) fn replaces(conn: &Connection, via: &str, id: &str) -> rusqlite::Result<bool> {
+    conn.prepare_cached(
+        "SELECT 1 FROM memory_links WHERE source_id = ? AND type = ? AND target_id = ?",
+    )?
+    .exists([via, SUPERSEDES, id])
+}
+
 /// `store_returned._replaced_for_all`: whether another active record replaces
 /// the record `id` for every session that is shown it.
 pub(super) fn replaced_for_all(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
-    conn.prepare_cached(&format!("{} LIMIT 1", for_all_sql()))?
+    conn.prepare_cached(&for_all_sql())?
         .exists([SUPERSEDES, id, id])
 }
 
-/// `store_returned._FOR_ALL_SQL`, over the links `l` to the record `?2`.
-pub(super) fn for_all_sql() -> String {
-    let (newer, older) = (canonical_sql("s"), canonical_sql("t"));
+/// `store_returned._FOR_ALL_SQL`.
+fn for_all_sql() -> String {
     format!(
         "SELECT 1 FROM memory_links l JOIN memories m ON m.id = l.source_id \
          LEFT JOIN homes s ON s.record_id = l.source_id \
          LEFT JOIN homes t ON t.record_id = l.target_id \
          WHERE l.type = ? AND l.target_id = ? AND l.source_id != ? \
-         AND (s.project IS NULL OR t.project IS NULL \
-         OR CASE s.project WHEN 'global' \
-         THEN m.scopes_json NOT LIKE '%\"projects:%' \
-         ELSE {newer} = {older} END)"
+         AND {} AND NOT {OVERTAKEN} LIMIT 1",
+        everywhere_sql("m")
+    )
+}
+
+/// `store_slots.OVERTAKEN`: is the link `l` from the earlier of two memories
+/// that each say they replaced the other?
+const OVERTAKEN: &str = "EXISTS (SELECT 1 FROM memory_links back \
+                         JOIN memories one ON one.id = back.target_id \
+                         JOIN memories other ON other.id = back.source_id \
+                         WHERE back.source_id = l.target_id AND back.type = 'supersedes' \
+                         AND back.target_id = l.source_id \
+                         AND (one.updated, one.id) < (other.updated, other.id))";
+
+/// Is the record `newer`, whose home is the row `s`, shown wherever the one of
+/// the home `t` is? With no home nothing is known, and it counts as shown.
+pub(super) fn everywhere_sql(newer: &str) -> String {
+    let (its, older) = (canonical_sql("s"), canonical_sql("t"));
+    format!(
+        "(s.project IS NULL OR t.project IS NULL OR CASE s.project WHEN 'global' \
+         THEN {newer}.scopes_json NOT LIKE '%\"projects:%' ELSE {its} = {older} END)"
     )
 }
 

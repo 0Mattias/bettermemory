@@ -32,6 +32,19 @@ fn clock(at: &str) -> Replay {
     Replay::setup(instant(at))
 }
 
+/// The memories that another one replaces in their own project, of two that
+/// replaced each other the earlier. What was said in
+/// no project is in one of unknown name on the other devices.
+const REPLACED: &str = "WITH known AS (SELECT * FROM homes WHERE project NOT IN \
+    (SELECT id FROM projects WHERE name LIKE 'unknown, %')), \
+    replaced AS (SELECT l.target_id FROM memory_links l \
+    JOIN memories m ON m.id = l.source_id LEFT JOIN known s ON s.record_id = l.source_id \
+    LEFT JOIN known t ON t.record_id = l.target_id WHERE l.type = 'supersedes' \
+    AND (s.project IS NULL OR t.project IS NULL OR s.project IN ('global', t.project)) \
+    AND NOT EXISTS (SELECT 1 FROM memory_links back JOIN memories old ON old.id = l.target_id \
+    WHERE back.source_id = l.target_id AND back.target_id = l.source_id \
+    AND back.type = 'supersedes' AND (m.updated, m.id) < (old.updated, old.id)))";
+
 impl Paired {
     /// Write the memory `n`, which replaces those of `replaces`, or change it.
     fn says(&mut self, n: u64, body: &str, replaces: &[u64], at: &str) {
@@ -109,19 +122,12 @@ impl Paired {
     }
 
     /// Those that hold: no other replaces them in their own project, and they
-    /// are not out. What was said in no project is in one of unknown name on
-    /// the other devices.
+    /// are not out.
     fn in_force(&self) -> Vec<String> {
         let out: BTreeSet<String> = self.out().into_iter().collect();
-        let held = self.texts(
-            "WITH known AS (SELECT * FROM homes WHERE project NOT IN \
-             (SELECT id FROM projects WHERE name LIKE 'unknown, %')) \
-             SELECT body FROM memories WHERE id NOT IN (SELECT l.target_id FROM memory_links l \
-             JOIN memories m ON m.id = l.source_id LEFT JOIN known s ON s.record_id = l.source_id \
-             LEFT JOIN known t ON t.record_id = l.target_id WHERE l.type = 'supersedes' \
-             AND (s.project IS NULL OR t.project IS NULL OR s.project IN ('global', t.project))) \
-             ORDER BY body",
-        );
+        let held = self.texts(&format!(
+            "{REPLACED} SELECT body FROM memories WHERE id NOT IN replaced ORDER BY body"
+        ));
         held.into_iter()
             .filter(|body| !out.contains(body))
             .collect()
@@ -137,6 +143,7 @@ fn meets(d: &mut [Paired], caller: usize, other: usize) -> [Report; 2] {
     assert_eq!(d[caller].heads(), d[other].heads());
     assert_eq!(d[caller].in_force(), d[other].in_force());
     assert_eq!(d[caller].out(), d[other].out());
+    assert_eq!(d[caller].marks(), d[other].marks());
     let logs = [caller, other].map(|at| d[at].log_rows());
     for [a, b] in [[caller, other], [other, caller]] {
         for end in meet(d, a, b, AT, &nobody) {
@@ -712,6 +719,102 @@ fn a_restore_stands_by_whatever_clock() {
     }
 }
 
+impl Paired {
+    fn is_of(&mut self, n: u64, project: &str) {
+        self.put(
+            "home",
+            &json!({"record_id": m(n), "kind": "memory", "project": project,
+                "checkout": null, "rule": "caller", "decided": "2001-01-01T00:00:00Z"}),
+        );
+    }
+
+    /// The marks of those that no other replaces, where a mark says something.
+    fn marks(&self) -> Vec<String> {
+        self.texts(&format!(
+            "{REPLACED} SELECT record_id || ' via ' || via FROM returned \
+             WHERE record_id NOT IN replaced ORDER BY 1"
+        ))
+    }
+}
+
+/// A fact that is out of force in its own project stays so where a memory of
+/// another project replaces it too, also on a device that hears of both
+/// memories before it hears of their projects.
+#[test]
+fn a_new_device_marks_what_another_project_replaces_too() {
+    let mut d = owner("out-new-home", 2);
+    d.iter_mut().for_each(Paired::has_projects);
+    for (n, project) in [(1, "P901"), (2, "P902"), (3, "P902")] {
+        d[0].is_of(n, project);
+    }
+    d[0].says(1, "The quarry is open.", &[], &hour(1));
+    d[0].says(2, OLD, &[], &hour(1));
+    d[0].says(3, NEW, &[2], &hour(2));
+    d[0].removes(3, &hour(4));
+    d[0].says(1, "Elena bills for the quarry.", &[2], &hour(5));
+    assert_eq!(d[0].marks().len(), 1);
+    meets(&mut d, 0, 1);
+    assert_eq!(d[0].marks(), d[1].marks());
+}
+
+/// The same where one message says that another project's memory replaces it,
+/// and that the one that did in its own is removed, whichever comes first.
+#[test]
+fn a_removal_marks_what_the_same_message_replaces_elsewhere() {
+    for [old, own, other] in [[2, 3, 4], [3, 2, 4], [2, 3, 1]] {
+        let mut d = owner(&format!("out-first-{old}-{other}"), 2);
+        d.iter_mut().for_each(Paired::has_projects);
+        for (n, project) in [(old, "P902"), (own, "P902"), (other, "P901")] {
+            d[0].is_of(n, project);
+        }
+        d[0].says(old, OLD, &[], &hour(1));
+        d[0].says(own, NEW, &[old], &hour(2));
+        meets(&mut d, 0, 1);
+        d[0].says(other, "Elena bills for the quarry.", &[old], &hour(3));
+        d[0].removes(own, &hour(4));
+        meets(&mut d, 0, 1);
+        assert_eq!(d[0].marks().len(), 1);
+        assert_eq!(d[0].marks(), d[1].marks());
+    }
+}
+
+/// What a memory of another project replaced held in its own all along, and
+/// does so when it comes back from a removal, though that one is gone by then.
+#[test]
+fn what_another_project_replaced_comes_back_in_force() {
+    let mut d = owner("out-other-gone", 2);
+    d.iter_mut().for_each(Paired::has_projects);
+    d[0].is_of(1, "P902");
+    d[0].is_of(2, "P901");
+    d[0].says(1, OLD, &[], &hour(1));
+    d[0].says(2, "Elena bills for the quarry.", &[1], &hour(2));
+    meets(&mut d, 0, 1);
+    d[0].removes(1, &hour(3));
+    d[0].removes(2, &hour(4));
+    d[1].says(1, "Dmitri owns the quagga's billing.", &[], &hour(5));
+    meets(&mut d, 0, 1);
+    for one in &d {
+        assert_eq!(one.in_force(), ["Dmitri owns the quagga's billing."]);
+        assert_eq!(one.marks(), [""; 0]);
+    }
+}
+
+/// Of two that replaced each other the later one holds. What a third leaves
+/// of it when that is removed is said on every device.
+#[test]
+fn the_later_of_two_that_replaced_each_other_goes_out_everywhere() {
+    let mut d = owner("out-circle", 2);
+    d[0].says(1, OLD, &[], &hour(1));
+    d[0].says(2, NEW, &[1], &hour(2));
+    d[0].says(3, "Mara owns billing for the quagga shop.", &[1], &hour(3));
+    d[0].says(1, OLD, &[2], &hour(4));
+    meets(&mut d, 0, 1);
+    d[0].removes(3, &hour(5));
+    assert_eq!(d[0].marks(), [format!("{} via {}", m(1), m(3))]);
+    meets(&mut d, 0, 1);
+    assert_eq!(d[0].marks(), d[1].marks());
+}
+
 /// SplitMix64.
 struct Dice(u64);
 
@@ -765,6 +868,16 @@ impl Paired {
             10 => Does::Forgets(dice.one(&[active, removed].concat())?),
             _ => Does::HoldsAgain(dice.one(&marked)?),
         })
+    }
+
+    /// Would it say that a memory replaces one that replaced it?
+    fn closes_a_circle(&self, what: &Does) -> bool {
+        let Does::Says(n, replaces) = what else {
+            return false;
+        };
+        let sql = "SELECT source_id FROM memory_links WHERE target_id = '{}'";
+        let by = self.numbers(&sql.replace("{}", &m(*n)));
+        replaces.iter().any(|one| by.contains(one))
     }
 
     /// Two projects that every device has a checkout of.
@@ -860,6 +973,11 @@ fn devices_in_turn_say_what_one_device_would() {
             let Some(does) = d[at].could(&mut dice, next) else {
                 continue;
             };
+            // Of two that replaced each other the one of the later date holds,
+            // and with clocks apart that need not be the one said last.
+            if seed % 2 == 1 && d[at].closes_a_circle(&does) {
+                continue;
+            }
             let homes = Some(1 + 2 * (seed / 2 % 2));
             d[at].does(&does, &minute(seed, at, step), homes);
             alone.does(&does, &minute(seed, 0, step), homes);
@@ -901,5 +1019,6 @@ fn devices_apart_agree_on_what_holds() {
             meets(&mut d, a, b);
         }
         assert_eq!(d[0].in_force(), d[2].in_force(), "{seed}");
+        assert_eq!(d[0].marks(), d[2].marks(), "{seed}");
     }
 }

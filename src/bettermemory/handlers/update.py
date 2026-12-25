@@ -32,7 +32,7 @@ from __future__ import annotations
 import logging
 import sqlite3
 from collections.abc import Callable, Sequence
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from .. import identity
@@ -65,7 +65,6 @@ from ..recall import (
 )
 from ..search import raw_content_tokens
 from ..store import ConcurrentUpdateError, StandingAnswer, error_code_name
-from ..store_forget import has_synced
 from ..store_slots import later_values
 from ._shared import (
     Context,
@@ -81,7 +80,12 @@ from . import slots as _slots
 from . import standing_review as _standing_review
 from . import uncovered as _uncovered
 from . import write_settle as _settle
-from .sight import leaves_out_own_edit, note_overtaken, refuse_unseen
+from .sight import (
+    leaves_out_own_edit,
+    note_overtaken,
+    refuse_unseen,
+    since_written,
+)
 from .verify import memory_confirm
 from .write import (
     _REVIEW_SECRET_HINT,
@@ -730,17 +734,6 @@ def _undoes_another(
     return None
 
 
-#: Before every row of a log.
-_EVER = datetime(1970, 1, 1, tzinfo=timezone.utc)
-
-
-def _since(deps: ToolHandlers, existing: Memory) -> datetime:
-    """Where the log's rows of the memory begin. Its dates can be another
-    device's, by a clock that is ahead, and the rows are stamped by the one
-    here."""
-    return _EVER if has_synced(deps.store.conn) else existing.created
-
-
 def _changed_elsewhere(deps: ToolHandlers, existing: Memory, part: str = "") -> bool:
     """Whether another session set the memory's text, or with `part` its
     ``scopes`` or ``links``, after this one last saw it
@@ -752,7 +745,7 @@ def _changed_elsewhere(deps: ToolHandlers, existing: Memory, part: str = "") -> 
     came = deps.store.texts_arrived(existing.id)
     if existing.updated == existing.created and not came:
         return False
-    since = _since(deps, existing)
+    since = since_written(deps, existing)
     session = deps.recorder.session_for_request()
     harness_session = identity.current_harness_session()
     writes = deps.store.events_of_kinds(
@@ -797,7 +790,7 @@ def _lacks_own_edit(deps: ToolHandlers, existing: Memory, content: str) -> bool:
         deps.store.events_known_to(
             CHANGE_KINDS,
             naming=existing.id,
-            since=_since(deps, existing),
+            since=since_written(deps, existing),
             session=session,
             harness_session=harness_session,
             numbered=True,
@@ -809,7 +802,7 @@ def _lacks_own_edit(deps: ToolHandlers, existing: Memory, content: str) -> bool:
     )
     if read_at is None:
         return False
-    read = deps.store.body_at(existing.id, read_at, since=_since(deps, existing))
+    read = deps.store.body_at(existing.id, read_at, since=since_written(deps, existing))
     return read is not None and leaves_out_own_edit(read, existing.body, content)
 
 

@@ -57,6 +57,7 @@ pub(super) fn settle<'a>(
             out_of_force::came_back(tx, id, is_rule, updated, session)?;
         }
     }
+    out_of_force::put_lacking(tx, session)?;
     for (memory, copy, word) in &left.made {
         if let Some(word) = word {
             if out_of_force::is_out(tx, memory)? {

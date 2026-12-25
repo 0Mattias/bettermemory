@@ -17,7 +17,7 @@ edit of its own can come in between.
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
 from .. import identity
@@ -26,6 +26,7 @@ from ..models import Memory, is_valid_ulid
 from ..recall import CHANGE_KINDS, written_by_another
 from ..search import raw_content_tokens
 from ..store import MemoryNotFoundError, TombstonedError
+from ..store_forget import has_synced
 from ..store_returned import replaced_by
 from ._shared import caller_anchoring
 from .write_matches import Sight, _head
@@ -67,6 +68,17 @@ def note_overtaken(
             deps.recorder.record("show", id=i, overtaken=True)
 
 
+#: Before every row of a log.
+_EVER = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+
+def since_written(deps: ToolHandlers, memory: Memory) -> datetime:
+    """Where the log's rows of the memory begin. Its dates can be another
+    device's, by a clock that is ahead, and the rows are stamped by the one
+    here."""
+    return _EVER if has_synced(deps.store.conn) else memory.created
+
+
 def _met(deps: ToolHandlers, memory_id: str, since: datetime) -> bool:
     """Whether a row of this session, or a pointer a hook showed it, names
     the memory."""
@@ -95,9 +107,10 @@ def _replaced_unseen(deps: ToolHandlers, memory: Memory) -> str | None:
         return None
     _, caller = caller_anchoring(deps.store, deps.config)
     head = _head(deps.store, memory.id, Sight.of(caller))
-    if head is None or _met(deps, head, memory.created):
+    since = since_written(deps, memory)
+    if head is None or _met(deps, head, since):
         return None
-    return head if _met(deps, memory.id, memory.created) else None
+    return head if _met(deps, memory.id, since) else None
 
 
 def refuse_unseen(deps: ToolHandlers, memory_ids: Iterable[str]) -> None:

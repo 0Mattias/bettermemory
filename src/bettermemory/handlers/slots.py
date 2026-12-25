@@ -46,6 +46,10 @@ __all__ = [
 _HELD = "key:{key} is the slot of the memory {holder}, and a slot has one value: "
 
 
+#: The folder of what says none, outside any project (`places`).
+NO_FOLDER = ""
+
+
 class Place(NamedTuple):
     """Whose slot of a key a memory takes: two memories with the same key and
     one place are two values of one thing."""
@@ -89,9 +93,14 @@ def places(
     whichever folder that was asked in. A `rule` takes both, since every
     session opens with it wherever it was written."""
     own = place(model, scopes, project, origin)
-    if project != GLOBAL or not (everywhere or rule):
+    if project != GLOBAL:
         return frozenset({own})
     wide = place(model, scopes, project, None)
+    if own == wide:
+        # What a sync brought says no folder, and nor does a client without one.
+        own = own._replace(folder=NO_FOLDER)
+    if not (everywhere or rule):
+        return frozenset({own})
     return frozenset({wide} if everywhere else {wide, own})
 
 

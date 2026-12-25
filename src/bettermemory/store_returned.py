@@ -184,7 +184,7 @@ _FOR_ALL_SQL = (
     "OR CASE s.project WHEN 'global' "
     "THEN m.scopes_json NOT LIKE '%\"projects:%' "
     "ELSE " + _CANONICAL_SQL.format(home="s") + " = "
-    "" + _CANONICAL_SQL.format(home="t") + " END) LIMIT 1"
+    "" + _CANONICAL_SQL.format(home="t") + f" END) AND NOT {OVERTAKEN} LIMIT 1"
 )
 
 
@@ -193,7 +193,8 @@ def _replaced_for_all(conn: sqlite3.Connection, record_id: str) -> bool:
     that is shown it. One of a single project takes a rule of every project
     out of force there alone, so it neither lets go of the mark that holds
     the rule in the others nor keeps one from being put. Of a record with no
-    home nothing is known, and it counts as before."""
+    home nothing is known, and it counts as before. The earlier of two that
+    replaced each other replaces nothing (`store_slots.OVERTAKEN`)."""
     params = (_SUPERSEDES, record_id, record_id)
     return conn.execute(_FOR_ALL_SQL, params).fetchone() is not None
 

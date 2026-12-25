@@ -27,7 +27,7 @@ use rusqlite::{Connection, OptionalExtension};
 
 use super::forget::is_held;
 use super::paired::{dict, is_active, told};
-use super::tx::{for_all_sql, replaced_for_all, Transaction};
+use super::tx::{everywhere_sql, replaced_for_all, replaces, Transaction};
 use super::write::{WriteError, SUPERSEDES};
 use super::writers::RecordWriteError;
 use crate::datetime::DateTime;
@@ -47,15 +47,6 @@ const END: &str = "9999";
 const REPLACED_AGAIN: &str = "superseded";
 const REMOVED: &str = "removed";
 const UNWRITTEN: &str = "unwritten";
-
-/// `store_slots.OVERTAKEN`: is the link `l` from the earlier of two memories
-/// that each say they replaced the other?
-const OVERTAKEN: &str = "EXISTS (SELECT 1 FROM memory_links back \
-                         JOIN memories one ON one.id = back.target_id \
-                         JOIN memories other ON other.id = back.source_id \
-                         WHERE back.source_id = l.target_id AND back.type = 'supersedes' \
-                         AND back.target_id = l.source_id \
-                         AND (one.updated, one.id) < (other.updated, other.id))";
 
 /// Whether a memory holds, and since when.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -273,6 +264,27 @@ fn lacks_mark(conn: &Connection, id: &str, word: &Word) -> rusqlite::Result<bool
     Ok(word.via.is_some() && marked(conn, id)?.is_none() && !replaced_for_all(conn, id)?)
 }
 
+/// Put each mark that the log speaks of and no row has, once a whole message is
+/// taken. A word is taken with its memory, and a mark dropped where another one
+/// replaces that: the project of either, or the removal of the other, can come
+/// after it. What the commit will say itself is left to it.
+pub(super) fn put_lacking(
+    tx: &mut Transaction<'_>,
+    session: Option<&str>,
+) -> Result<(), WriteError> {
+    for (id, word) in words(tx.connection())? {
+        let is_told = match tx.named(&id) {
+            Some((via, _)) => via == id || !replaces(tx.connection(), via, &id)?,
+            None => false,
+        };
+        if !is_told && is_active(tx.connection(), &id)? && lacks_mark(tx.connection(), &id, &word)?
+        {
+            word.write(tx, &id, session)?;
+        }
+    }
+    Ok(())
+}
+
 /// What put the memory `id` out of force, by its mark.
 fn marked(conn: &Connection, id: &str) -> rusqlite::Result<Option<String>> {
     conn.prepare_cached("SELECT via FROM returned WHERE record_id = ?")?
@@ -281,15 +293,19 @@ fn marked(conn: &Connection, id: &str) -> rusqlite::Result<Option<String>> {
 }
 
 /// The last word that a memory removed here leaves on the memory `id`, which it
-/// replaced. None was said where the one was removed after the other.
+/// replaced wherever that is shown. None was said where the one was removed
+/// after the other.
 fn left_by_removed(conn: &Connection, id: &str) -> rusqlite::Result<Option<Word>> {
-    let mut statement = conn.prepare_cached(
-        "SELECT t.id, t.removed FROM tombstones t WHERE t.id != ?1 \
-         AND instr(t.links_json, ?1) AND json_valid(t.links_json) \
-         AND EXISTS (SELECT 1 FROM json_each(t.links_json) l \
+    let mut statement = conn.prepare_cached(&format!(
+        "SELECT gone.id, gone.removed FROM tombstones gone \
+         LEFT JOIN homes s ON s.record_id = gone.id \
+         LEFT JOIN homes t ON t.record_id = ?1 WHERE gone.id != ?1 \
+         AND instr(gone.links_json, ?1) AND json_valid(gone.links_json) \
+         AND EXISTS (SELECT 1 FROM json_each(gone.links_json) l \
          WHERE json_extract(l.value, '$.type') = ?2 \
-         AND json_extract(l.value, '$.target_id') = ?1)",
-    )?;
+         AND json_extract(l.value, '$.target_id') = ?1) AND {}",
+        everywhere_sql("gone")
+    ))?;
     let words = statement.query_map([id, SUPERSEDES], |row| {
         let (via, removed): (String, String) = (row.get(0)?, row.get(1)?);
         let removed = DateTime::from_isoformat(&cps(&removed)).ok();
@@ -368,12 +384,8 @@ fn drop_mark(
 /// replaced by a memory of another project holds in its own.
 pub(super) fn is_out(tx: &Transaction<'_>, id: &str) -> rusqlite::Result<bool> {
     let conn = tx.connection();
-    let sql = format!("{} AND NOT {OVERTAKEN} LIMIT 1", for_all_sql());
-    if conn.prepare_cached(&sql)?.exists([SUPERSEDES, id, id])? {
-        return Ok(true);
-    }
     if replaced_for_all(conn, id)? {
-        return Ok(false);
+        return Ok(true);
     }
     let via = match tx.named(id) {
         Some((via, Some(then))) => since(conn, id, via, then)?.map(|(via, _)| via),

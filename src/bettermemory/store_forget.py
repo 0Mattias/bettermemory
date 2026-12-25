@@ -199,8 +199,7 @@ def forget(
             _merge_index(tx)
     residue = clear_residue(self) if clear and not self._tx_depth else HELD
     if ids:
-        sweep()
-        sweep_restores(self._path)
+        _sweep_copies(self)
     return Forgotten(ids, rows, tuple(dict.fromkeys(unlinked)), residue)
 
 
@@ -304,6 +303,7 @@ def _forget_everywhere(
         done = native_program.forget(self, ids, session=session, missing_ok=missing_ok)
     except native_program.GaveUpError:
         return _done_anyway(self, ids)
+    _sweep_copies(self)
     return _as_forgotten(done)
 
 
@@ -335,6 +335,7 @@ async def forget_everywhere(
         )
     except native_program.GaveUpError:
         return _done_anyway(self, ids)
+    _sweep_copies(self)
     return _as_forgotten(done)
 
 
@@ -346,6 +347,12 @@ def _refuse_no_ids(ids: tuple[str, ...]) -> None:
             raise NotFoundError(memory_id)
 
 
+def _sweep_copies(self: Store) -> None:
+    """Remove the copies of the store that stopped commands left (`scratch`)."""
+    sweep()
+    sweep_restores(self._path)
+
+
 def _done_anyway(self: Store, ids: tuple[str, ...]) -> Forgotten:
     """What a program that was stopped did, called while its GaveUpError is
     handled: all of it or nothing, and then that error. One forgotten before
@@ -354,6 +361,7 @@ def _done_anyway(self: Store, ids: tuple[str, ...]) -> Forgotten:
         raise  # noqa: PLE0704
     if _quoted(self, self._conn, ids):
         raise  # noqa: PLE0704
+    _sweep_copies(self)
     return Forgotten(ids, 0, (), HELD)
 
 
