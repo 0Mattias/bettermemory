@@ -337,6 +337,17 @@ def test_the_hook_word_parses_and_is_in_the_harness_table() -> None:
         ("echo x > /dev/null", []),
         ("python - <<'EOF'\nopen('x.md','w').write('> y')\nEOF", []),
         ("git commit -m 'a > b.md'", []),
+        # More than one line: a line break ends a statement.
+        ("cat <<'EOF' > plan.md\n# Plan\nEOF\ngit add plan.md", ["plan.md"]),
+        ('echo "# Plan" > plan.md\ngit add plan.md', ["plan.md"]),
+        ('mkdir -p docs\n\necho "# Plan" > docs/plan.md\n', ["docs/plan.md"]),
+        ("cd docs\ntee plan.md <<'EOF' > /dev/null\nx\nEOF", ["plan.md"]),
+        ("echo '== tests =='\npytest -q > out.txt", []),
+        ("ls # don't\necho hi > a.md # why\ngit add a.md", ["a.md"]),
+        # Unless a backslash or a pipe goes on with it.
+        ("echo hi \\\n  > a.md", ["a.md"]),
+        ("echo hi |\n  tee a.md", ["a.md"]),
+        ('git commit -m "one\necho two > b.md"', []),
     ],
 )
 def test_bash_authored_targets(command: str, targets: list[str]) -> None:
