@@ -2165,7 +2165,9 @@ only: a capture with the token write off.
   Witness rows carry the full id only.
 - A record with no root: no origin is `global:no_origin`. A remote key
   joins the one project carrying it, live or not: the one live carrier
-  (`remote_no_root`), else the one carrier with no live checkout, decided
+  (`remote_no_root`), else the project the ladder gives the cwd, where the
+  repository there has that remote (`cwd:<rule>`; these are homed before
+  the others), else the one carrier with no live checkout, decided
   in this run or an earlier one (`remote_no_live_checkout`); with several
   carriers nothing is minted and the record goes to the first minted
   (`remote_ambiguous`), the report naming them all. Only a remote no
