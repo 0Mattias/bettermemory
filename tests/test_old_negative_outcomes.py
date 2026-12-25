@@ -13,6 +13,7 @@ from bettermemory.events import Recorder
 from bettermemory.server import build_server
 from bettermemory.session import SessionState
 from bettermemory.store import Store
+from bettermemory.time_utils import isoformat_utc
 
 from .test_server_negative_outcomes import _call, _seed, _unwrap
 from ._internal_rows import raw_hits
@@ -36,9 +37,13 @@ async def test_search_retains_a_rejection_for_its_documented_window(
         recorder = Recorder(store=store, session_id=state.session_id, enabled=True)
         server = build_server(config=cfg, store=store, state=state, recorder=recorder)
         # Older than the window: a rejection is of the text as it stood
-        # then, and one from before the last update would be settled.
+        # then, and one from before the last update would be settled: so
+        # the row of its save is as old.
         memory_id = await _seed(server, "python package dependency records")
         written = datetime.now(timezone.utc) - timedelta(days=60)
+        store.conn.execute(
+            "UPDATE log SET ts = ? WHERE kind = 'write'", (isoformat_utc(written),)
+        )
         store.put_memory(
             store.load_one(memory_id).model_copy(
                 update={"created": written, "updated": written}

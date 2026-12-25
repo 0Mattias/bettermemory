@@ -82,11 +82,13 @@ async def test_header_channel_drops_the_same_path() -> None:
     ctx = fake_ctx()
     ctx.request_context.request.headers[identity.HEADER_WORKSPACE] = "/tmp/x\x00y"
     ws = identity.resolve(ctx.request_context, environ={}).workspace
-    assert ws.source == SOURCE_PROCESS_CWD
+    # A header that names a folder nobody can use is no word for the
+    # process's own.
+    assert ws == identity.Workspace(path=None, source=identity.SOURCE_HEADER)
 
 
 @pytest.mark.parametrize(
-    "bad", ["\x00", "\t", "\n", "\r", "\x7f", "x" * (identity.MAX_DECLARED_LEN + 1)]
+    "bad", ["\x00", "\t", "\n", "\r", "\x7f", "x" * (identity.MAX_PATH_LEN + 1)]
 )
 async def test_bad_root_is_skipped_for_a_later_usable_root(bad: str) -> None:
     seen = await _capture_under(

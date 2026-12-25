@@ -55,6 +55,7 @@ from bettermemory.time_utils import isoformat_utc
 
 from .test_membership_cost import (
     _BASE_STATS,
+    _folders,
     _Counts,
     counted,
     git,
@@ -1597,7 +1598,8 @@ def test_e16_an_alias_clone_that_never_joins_costs_what_any_checkout_does(
     holding none of its witness commits, is left as it is at each
     sighting. After its first, a steady prompt there spawns no git and
     makes the stat calls of a checkout with no alias (E16: 10, and one
-    for each config file read for its remotes; 2 lstat)."""
+    for each config file read for its remotes and for each folder up to the
+    file system's root; 2 lstat)."""
     store, identity, config = lab
     full, alias, q, p = _pair_on_git(tmp_path, lab)
     _global_rule(_RULE)
@@ -1611,7 +1613,8 @@ def test_e16_an_alias_clone_that_never_joins_costs_what_any_checkout_does(
         f"steady alias clone: spawns={warm.spawns} stat={warm.stats} lstat={warm.lstats}"
     )
     assert warm.spawns == 0
-    assert warm.stats <= _BASE_STATS + len(files) and warm.lstats <= 2
+    assert warm.stats <= _BASE_STATS + len(files) + _folders(alias)
+    assert warm.lstats <= 2
     assert warm.readlinks == 0  # GIT_CONFIG_NOSYSTEM: no system answer read
 
 
