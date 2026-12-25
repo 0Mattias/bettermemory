@@ -404,6 +404,11 @@ def _answer_join(
         pass  # that folder is the other project: read by `_nested_answer`
     elif pr.kind == FILE_CONTRADICTION:
         self._move_checkout(k, target, by)
+    elif pr.kind == REMOTE_DIVERGED:
+        # A project it was not asked about: this one checkout goes there.
+        # Its project is a settled one, with other checkouts and their
+        # records, not the placeholder a first sight's question is about.
+        self._join_checkout(k, target, by)
     elif pr.kind == DUPLICATE_CHECKOUT:
         # The first record's project: this checkout and its records move
         # there (ENG-215), and the first record, which no sighting reads

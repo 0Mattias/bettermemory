@@ -868,7 +868,12 @@ def _along(model: Membership, k: Checkout, mine: str, target: str) -> str:
 
 
 def _join(project_id: str) -> None:
-    from ..membership import FILE_CONTRADICTION, SUBPROJECT_CONTRADICTION, Declaration
+    from ..membership import (
+        FILE_CONTRADICTION,
+        REMOTE_DIVERGED,
+        SUBPROJECT_CONTRADICTION,
+        Declaration,
+    )
 
     ctx = context()
     # The resolution first, so the model reads the projects it minted.
@@ -890,7 +895,10 @@ def _join(project_id: str) -> None:
         )
         print(f"  {pr.line}")
         print(f"  with: the same project as {named(model, target)}")
-    else:
+    # A changed remote asks about the checkout's own project; another one
+    # named there moves the checkout, as with no question open.
+    moves = pr is None or (pr.kind == REMOTE_DIVERGED and target != mine)
+    if moves:
         print(
             f"bettermemory project join: checkout {k.id} at {_where(k)} leaves "
             f"{named(model, mine)} and joins {named(model, target)}; what was "
@@ -899,7 +907,7 @@ def _join(project_id: str) -> None:
         along = _along(model, k, mine, target)
         if along:
             print(f"  as do the project's other checkouts: {along}")
-    if pr is None or pr.kind == FILE_CONTRADICTION:
+    if moves or (pr is not None and pr.kind == FILE_CONTRADICTION):
         parts = _parts_said(model, k)
         if parts:
             print(parts)

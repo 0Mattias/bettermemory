@@ -14,6 +14,7 @@ import pytest
 from bettermemory import _handlers, identity, location, origin, shim
 from bettermemory.events import Recorder
 from bettermemory.membership import (
+    ASK,
     GLOBAL,
     INDETERMINATE,
     Declaration,
@@ -22,6 +23,7 @@ from bettermemory.membership import (
 from .test_membership_resolution import (
     Lab,
     clone,
+    git,
     lab,
     lab_of,
     make_repo,
@@ -191,6 +193,37 @@ def _declare(lab: Lab, cwd: Path, action: str, **kw: str | None) -> str | None:
 
 def _brief(lab: Lab, cwd: Path) -> list[str]:
     return lab.view(cwd)[1]
+
+
+def test_a_repointed_clone_joins_another_project_alone(
+    tmp_path: Path, lab: Lab
+) -> None:
+    shop = make_repo(tmp_path / "shop", remote=_HOST + "shop.git")
+    blog = make_repo(tmp_path / "blog", remote=_HOST + "blog.git")
+    lab.write("shop", shop)
+    lab.write("blog", blog)
+    second = clone(shop, tmp_path / "shop2", url=_HOST + "shop.git")
+    lab.write("second", second)
+    git(second, "remote", "set-url", "origin", _HOST + "blog.git")
+    asked = lab.view(second)[0]
+    assert asked.outcome == ASK
+    target = lab.project_of("blog")
+    assert _declare(lab, second, "join", target=target) == target
+    assert _brief(lab, shop) == ["shop"]
+    assert _brief(lab, blog) == ["blog", "second"]
+    assert _brief(lab, second) == ["blog", "second"]
+    assert lab.model().pending() == []
+
+
+def test_the_only_clone_of_a_project_still_takes_it_along(
+    tmp_path: Path, lab: Lab
+) -> None:
+    shop = make_repo(tmp_path / "shop", remote=_HOST + "shop.git")
+    blog = make_repo(tmp_path / "blog", remote=_HOST + "blog.git")
+    lab.write("shop", shop)
+    lab.write("blog", blog)
+    _declare(lab, shop, "join", target=lab.project_of("blog"))
+    assert _brief(lab, blog) == _brief(lab, shop) == ["blog", "shop"]
 
 
 @pytest.mark.parametrize("how", ["new", "join"])
