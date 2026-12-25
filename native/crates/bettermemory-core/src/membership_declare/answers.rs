@@ -423,7 +423,11 @@ impl<S: MembershipLog> Membership<S> {
         if is(&pr.kind, REMOTE_DIVERGED) || is(&pr.kind, DUPLICATE_CHECKOUT) {
             self.close(pr, &lit("new"), by, None)?;
             let name = or(decl.name.as_deref(), &self.checkout_name(k)).to_vec();
-            let own = self.split(k, &name, by)?;
+            let remotes = match pr.evidence.get("new") {
+                Some(new) if is(&pr.kind, REMOTE_DIVERGED) => members(new, true)?,
+                _ => k.remotes.clone(),
+            };
+            let own = self.split(k, &name, by, &remotes)?;
             if let Some(file_id) = decl.file_id.as_deref() {
                 self.bind_file(
                     file_id,

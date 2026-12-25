@@ -1,7 +1,8 @@
 # Share your memories between computers
 
 Your computers can hold the same memories. They talk to each other over `ssh`,
-with nothing in between: no account, no server of ours, no cloud folder.
+with nothing in between: no account, no server of ours, no cloud folder. Each one
+has a secret key of its own, which never leaves it.
 
 ## Does it work on mine?
 
@@ -18,30 +19,50 @@ Where it doesn't work, everything else in bettermemory does.
 
 - **Pairing is one way.** Once a store is paired, no version before 9.0.0 can open
   it again, not even after you take the computer off the list. Both screens say so
-  before you answer. `bettermemory backup create` first, if you want a way back.
-- **bettermemory has to be installed as a command on both,** with
-  `uv tool install bettermemory`. The Claude Code plugin alone doesn't add one.
-- **`ssh` has to get from one to the other without asking for a password.** Try
-  `ssh NAME true`: it should end without a word. A sync finds bettermemory by itself
-  where `uv`, `pipx` and Homebrew put it. If it's somewhere else, `device join` shows
-  the line that tells `ssh` where.
+  before you answer. Run `bettermemory backup create` first if you want a way back.
+- **Install the same version of bettermemory on both,** with
+  `uv tool install bettermemory`. The Claude Code plugin alone doesn't add the
+  command. If both had the same memories in version 8, [import](upgrading.md) them on
+  one computer only.
+- **Each needs a store.** `bettermemory project list` makes one if there is none.
+  Then `bettermemory device list` should say `This device is not paired with another.`
+  If it doesn't know the word `device`, that install has no sync.
+- **The first computer has to reach the new one with `ssh`,** without a password.
+  Run `ssh desk.local` once, with the new one's name, and accept its key. Then
+  `ssh -o BatchMode=yes desk.local true` should print nothing. The new one has to let
+  `ssh` in: on a Mac, turn on Remote Login in System Settings, under General,
+  Sharing. On Linux, an `ssh` server has to run.
 
 ## Pair two computers
 
-On the new one:
+On the new one, at its own keyboard or in an `ssh` session:
 
 ```sh
 bettermemory device join
 ```
 
-It waits, and says what to run on the first one:
+It waits. On the first one:
 
 ```sh
 bettermemory device add desk desk.local
 ```
 
-`desk` is what you want to call it, and `desk.local` is what you'd give `ssh`. Both
-screens then show six words. If they're the same, type `yes` on both.
+`desk` is what you want to call the new one: `a-z`, `0-9` and `-`. `desk.local` is
+what you'd give `ssh`. Both screens then show six words. If they're the same, type
+`yes` on both. If not, type `no`.
+
+The first one now keeps the list of your devices. Only it can add or remove one, so
+add a third computer from there too.
+
+On that list the first one is called by its host name. If both computers have the
+same host name, give it another in this first `add`:
+
+```sh
+bettermemory device add desk desk.local --as laptop
+```
+
+If `add` says it found no bettermemory on the other device, `device join` there
+shows a line for `~/.ssh/authorized_keys` that says where it is.
 
 ## Sync
 
@@ -49,19 +70,99 @@ screens then show six words. If they're the same, type `yes` on both.
 bettermemory sync now desk.local
 ```
 
+One run brings both up to date. Either computer can start it, if it can reach the
+other with `ssh`. If it breaks off, run it again: it goes on from there.
+
 **Nothing syncs by itself in 9.0.** Run this when you switch computers, or have
-`cron` or `launchd` run it. One run brings both up to date, whichever of the two
-starts it.
+`cron` or `launchd` run it, with the full path that `which bettermemory` shows. A
+scheduled run asks nothing, and what needs your yes waits.
 
-If you changed the same memory on both, one version stands and the other is kept as
-a copy. Nothing is lost.
+`bettermemory device list` shows when each device last synced, what waits and why the
+last try failed. `bettermemory doctor` says so too.
 
-Forgetting reaches the other computer too: the text is erased there at its next
-sync. More than 20 forgotten memories a day from another computer wait, and
-`sync now` asks you before they go, so a mistake there can't empty this one.
+## What happens to a memory
 
-`bettermemory device list` says when each computer last synced, what waits for your
-yes and why the last try failed. `bettermemory doctor` warns about it too.
+- **New or edited on one:** the other gets it. A text that looks like it holds a
+  secret is not taken, and `sync now` says so.
+- **Edited on both since the last sync:** one text stands, the same one on every
+  device. A fixed rule picks it, not the clock, so it may be the older edit. The
+  other text is kept as a memory of its own, and the pair is listed for you.
+- **Removed so that it can be restored:** it is removed on the other too. If the
+  other edited it since the last sync, the edit stands.
+- **Forgotten:** it goes everywhere, for good. No edit on another device saves it.
+
+## When both changed the same memory
+
+```sh
+bettermemory review conflicts
+```
+
+This lists each pair with both ids. If one text is wrong, forget it:
+`bettermemory sync forget ID`. That reaches your other devices. If it says the other
+side would go too, keep both, or save the text you want as a new memory and then
+forget both ids in one command.
+
+If both are right, take the pair off the list:
+
+```sh
+bettermemory review conflicts --resolve ID --verdict compatible
+```
+
+Here `ID` is the pair's, which starts with `cf-`. **This answer doesn't travel.**
+Give it on each device.
+
+## Forgetting
+
+`bettermemory sync forget ID` forgets a memory, and so does your agent when you ask
+it to. Your other devices forget it when they next sync.
+
+**Backups and exports you made earlier still hold the text.** Forgetting reaches the
+stores of your paired devices, not those files. Delete them yourself.
+
+A mistake on one device shouldn't empty the others. So other devices can have one
+forget at most 20 memories a day without your yes. If a sync would go past that,
+the forgets wait, and `sync now` lists them and asks. The limit is for forgetting
+only. What was removed and can be restored isn't counted:
+`bettermemory tombstones restore ID` brings it back. Forgetting old removals with
+`bettermemory tombstones prune` never takes a memory that still stands on another
+device without your yes there.
+
+Before you answer, you can read a memory that waits, on the device that still has it:
+
+```sh
+bettermemory memory history ID --diff
+```
+
+Your yes on the device that keeps the list counts for the one it's syncing with too.
+On any other device it counts for that device alone. So run `sync now` on the one
+that keeps the list, once for each of the others. To keep a text that waits, write it
+as a new memory before you say yes.
+
+## Projects and forks
+
+A memory goes to the same repository on the other computer, whatever the folder is
+called. bettermemory knows a repository by its commits and remotes. Where it can't
+tell, it asks and doesn't guess:
+
+```sh
+bettermemory project pending
+```
+
+Each question comes with the commands that answer it. Answer on each device.
+
+**A fork** shares its commits with the original, so it can land in the same project.
+To keep it apart:
+
+1. On the first computer, in the fork's folder, run `bettermemory project new`. Then
+   sync.
+2. On the other one, run `bettermemory project list`. If its clone of the fork is
+   listed under the original, run `bettermemory project new` in that clone.
+3. There, run `bettermemory project join ID`, with the id of the fork's project that
+   came by sync. `project list` marks it `provisional: import`.
+
+**Moving a memory to another project doesn't travel.** Run
+`bettermemory memory move ID --project PROJECT` on each device. Project ids like
+`P001` differ between computers, so look them up there with `project list`.
 
 ## On a Mac: "Local Network"
 
@@ -70,11 +171,23 @@ runs the sync, macOS asks once whether it may find devices on your local network
 Say yes, or the sync won't reach a computer in your own home or office. You can change it
 later in System Settings, under Privacy & Security, Local Network.
 
-## Take a computer off
+## Take a computer off, or pair it again
+
+On the device that keeps the list:
 
 ```sh
-bettermemory device list
 bettermemory device remove desk
 ```
 
-It keeps the memories it has, and gets no new ones.
+`desk` keeps the memories it has, and gets no new ones.
+
+To bring back a computer that is or was on a list:
+
+1. On that computer: `bettermemory device reset`. Its memories stay.
+2. On the one that keeps the list: `bettermemory device remove desk`, if `desk` is
+   still there. A reset doesn't take the old name off the list.
+3. Pair it again, as above. It may ask whether you trust the memories from before the
+   reset. Without your yes they stay on that computer.
+
+If the computer that keeps the list is lost, run `device reset` on each of the
+others. Then pair them again from the one that is to keep the new list.

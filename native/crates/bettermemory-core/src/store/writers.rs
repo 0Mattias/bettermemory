@@ -834,8 +834,9 @@ impl WritableStore {
         args: WriteArgs<'_>,
         hook: Hook<'_>,
     ) -> Result<Done<Memory>, RecordWriteError> {
-        let (memory, put, standing) = write_before(provider, &args)?;
+        let (mut memory, put, standing) = write_before(provider, &args)?;
         let mut tx = start(self, provider, hook)?;
+        drop_forgotten_links(tx.connection(), &mut memory)?;
         put_checked(&mut tx, &memory, Some(LOCAL.to_owned()), put, standing)?;
         let committed = tx.commit()?;
         Ok(Done {
@@ -897,6 +898,59 @@ fn write_before<'a>(
     Ok((memory, put, standing))
 }
 
+/// `_held_links`: the links of a new text less those to a forgotten memory.
+/// Made from what was read before the forget, one would bring back its note.
+fn drop_forgotten_links(conn: &Connection, memory: &mut Memory) -> rusqlite::Result<()> {
+    let mut links = Vec::with_capacity(memory.links.len());
+    for link in std::mem::take(&mut memory.links) {
+        let target = unicode::to_string(&link.target_id);
+        if !target.map_or(Ok(false), |id| super::forget::is_forgotten(conn, &id))? {
+            links.push(link);
+        }
+    }
+    memory.links = links;
+    Ok(())
+}
+
+/// `_keys_of`: the `key:` scopes of a memory, in order.
+pub(super) fn keys_of(memory: &Memory) -> Vec<&PyStr> {
+    let is_key = |scope: &&PyStr| scope.starts_with(&unicode::cps("key:"));
+    let mut keys: Vec<&PyStr> = memory.fields.scopes.iter().filter(is_key).collect();
+    keys.sort();
+    keys
+}
+
+/// `_just_after`: the next date, for an edit that is no later value and that
+/// another writer has to notice; the last one there is stays.
+pub(super) fn just_after(updated: &DateTime) -> DateTime {
+    let stored = updated.assume_utc();
+    stored.minus_micros(-1).unwrap_or(stored)
+}
+
+/// `_updated_in_slot`: when an edit of `current` was made. Of two values of
+/// one key the one changed last is current. So a new text is dated after the
+/// stored one also where that is ahead of this machine's clock, and an edit
+/// of anything but the text and the key moves the date by the least there is.
+fn updated_in_slot(
+    now: DateTime,
+    memory: &Memory,
+    current: &Memory,
+    says_the_same: bool,
+) -> DateTime {
+    let keys = keys_of(current);
+    if keys.is_empty() {
+        return now;
+    }
+    let after = just_after(&current.fields.updated);
+    let is_same = says_the_same && keys == keys_of(memory);
+    let is_later = now.assume_utc().instant_us() > after.instant_us();
+    if is_later && !is_same {
+        now
+    } else {
+        after
+    }
+}
+
 /// `update` (811-859) inside `tx`: the active record read, the snapshot
 /// compared unless `force`, `updated` from the wall clock, the rollup
 /// (and with `preserve_verification` the verification fields) carried,
@@ -916,7 +970,8 @@ fn update_in(
         });
     }
     let mut new = memory.clone();
-    new.fields.updated = tx.wall_now()?;
+    let now = tx.wall_now()?;
+    new.fields.updated = updated_in_slot(now, memory, &current, update.preserve_verification);
     new.corroborations = current.corroborations.clone();
     new.last_corroborated = current.last_corroborated;
     if update.preserve_verification {
@@ -932,18 +987,7 @@ fn update_in(
         n.claims = c.claims.clone();
         n.verified_head = c.verified_head.clone();
     }
-    // An edit made from what was read before a forget would bring the link's
-    // note back.
-    let mut links = Vec::with_capacity(new.links.len());
-    for link in new.links {
-        let target = unicode::to_string(&link.target_id);
-        if !target.map_or(Ok(false), |id| {
-            super::forget::is_forgotten(tx.connection(), &id)
-        })? {
-            links.push(link);
-        }
-    }
-    new.links = links;
+    drop_forgotten_links(tx.connection(), &mut new)?;
     validate_as_check(&new)?;
     let put = Put {
         session: update.session,
@@ -2214,8 +2258,11 @@ impl Transaction<'_> {
     /// `Store.write` joining this transaction: the record built and
     /// `_standing_row` read before `put_memory`'s savepoint.
     pub fn write(&mut self, args: WriteArgs<'_>) -> Result<Memory, RecordWriteError> {
-        let (memory, put, standing) = write_before(self.provider_mut(), &args)?;
-        self.scope(|tx| put_checked(tx, &memory, Some(LOCAL.to_owned()), put, standing))?;
+        let (mut memory, put, standing) = write_before(self.provider_mut(), &args)?;
+        self.scope(|tx| {
+            drop_forgotten_links(tx.connection(), &mut memory)?;
+            put_checked(tx, &memory, Some(LOCAL.to_owned()), put, standing)
+        })?;
         Ok(memory)
     }
 

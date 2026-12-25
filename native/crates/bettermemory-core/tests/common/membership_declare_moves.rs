@@ -351,7 +351,10 @@ pub fn answer(
             PyValue::Str(m.absorb(k.expect("k"), &arg(a, 0), &arg(a, 1), said.as_deref())?)
         }
         "unmerge" => PyValue::Str(m.unmerge(&arg(a, 0), &arg(a, 1))?),
-        "split" => PyValue::Str(m.split(k.expect("k"), &arg(a, 0), &arg(a, 1))?),
+        "split" => {
+            let k = k.expect("k");
+            PyValue::Str(m.split(k, &arg(a, 0), &arg(a, 1), &k.remotes)?)
+        }
         "parts" => PyValue::List(m.parts_in(&arg(a, 0))?.iter().map(part_out).collect()),
         "reparent" => {
             let k = k.expect("k");

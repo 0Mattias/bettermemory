@@ -21,6 +21,7 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::{Connection, OptionalExtension};
 
 use super::create::Provider;
+use super::forget::is_gone;
 use super::home::{self, dict, not_found, record_refusal, refused, truthy, type_name, Home};
 use super::open::WritableStore;
 use super::provenance::BATCH;
@@ -345,19 +346,38 @@ pub fn verifications_for(
     Ok(out)
 }
 
+/// Does a `conflict_put` pair a memory that was forgotten? A scan reads the
+/// memories before it writes what it found, and one that was forgotten in
+/// between would have its words back for good.
+fn pairs_a_gone(tx: &Transaction<'_>, payload: &PyValue) -> rusqlite::Result<bool> {
+    for id in crate::erasure::record_ids("conflict_put", payload) {
+        if let Some(id) = unicode::to_string(&id) {
+            if is_gone(tx.connection(), &id)? {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
 impl Transaction<'_> {
     /// `Store.put_conflict(record, session=)` inside this transaction
     /// (`_transaction()` joining a `batch()`): the record refused as
     /// [`WritableStore::put_conflict`] refuses it before anything, then
     /// `conflict_put` under a savepoint of its own ([`Transaction::scope`]),
-    /// whose failure takes back only what it wrote.
+    /// whose failure takes back only what it wrote. None, and nothing
+    /// written, when a memory of the pair was forgotten since it was read.
     pub fn put_conflict(
         &mut self,
         record: &PyValue,
         session: Option<&str>,
-    ) -> Result<LogRow, WriteError> {
+    ) -> Result<Option<LogRow>, WriteError> {
         let payload = conflict_payload(record)?;
+        if pairs_a_gone(self, &payload)? {
+            return Ok(None);
+        }
         self.scope(|tx| tx.mutate("conflict_put", &payload, session))
+            .map(Some)
     }
 
     /// `Store.delete_conflict(conflict_id, session=)` inside this
@@ -712,7 +732,11 @@ impl WritableStore {
         provider: &mut dyn Provider,
     ) -> Result<Committed, WriteError> {
         let payload = conflict_payload(record)?;
-        one(self, provider, "conflict_put", &payload, session, None)
+        let mut tx = self.begin(provider)?;
+        if !pairs_a_gone(&tx, &payload)? {
+            tx.mutate("conflict_put", &payload, session)?;
+        }
+        tx.commit()
     }
 
     /// `Store.delete_conflict(conflict_id, session=)`.

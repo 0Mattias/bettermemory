@@ -24,7 +24,7 @@
 //! it says.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::Connection;
 
@@ -35,7 +35,7 @@ use super::writers::RecordWriteError;
 use crate::datetime::DateTime;
 use crate::erasure::with_field;
 use crate::log::LogRow;
-use crate::membership::portable::{shows_nothing, tag, Around, Source, TAG};
+use crate::membership::portable::{shows_nothing, tag, Apart, Around, Source, TAG};
 use crate::membership::shared_heal::MembershipLog;
 use crate::membership::{
     Error, LivenessSeam, Membership, MembershipStore, Options, Query, Written,
@@ -66,10 +66,17 @@ const WAITS: &str = "waits:";
 /// taken for the same project.
 const WALL: &str = "wall";
 
-/// Where it says whether the owner split it off another one, as they do with a
-/// fork that is to be apart from what it was forked from. The two are never
-/// made one by what both show.
-const SPLIT: &str = "split";
+/// Where it says that the owner told it apart from others that show the same,
+/// as they do with a fork and what it was forked from: null, or what tells it
+/// from those ([`Apart`]), which are the remotes it shows `alone` and those
+/// that stand `beside` it. Two that are apart are never made one by what both
+/// show.
+const APART: &str = "apart";
+
+/// What stands before the name another device has a project by, and what it
+/// said tells that from others ([`APART`]): nothing, or one of those remotes. So
+/// the next device hears of it too, whichever of the two this one has a clone of.
+const TOLD_APART: &str = "apart:";
 
 /// The most projects one message describes. Each one that is new to a store
 /// is looked for among all it has.
@@ -316,7 +323,9 @@ pub fn describe(
     let mut projects = Vec::new();
     let is_whole = out.projects.len() <= MOST_PROJECTS;
     let tags = tags(&mut model).map_err(failed)?;
-    let split = model.split_off_here().map_err(failed)?;
+    let described = out.projects.iter().take(MOST_PROJECTS);
+    let described: Vec<PyStr> = described.map(|(id, _)| id.clone()).collect();
+    let apart = model.apart_here(&described).map_err(failed)?;
     let walled = out.projects.into_iter().zip(out.walls);
     for ((id, mut identity), wall) in walled.take(MOST_PROJECTS) {
         // Its own first, then those of the projects merged into it.
@@ -332,6 +341,8 @@ pub fn describe(
             .into_iter()
             .partition(|id| is_sync_name(id));
         identity.file_ids = files;
+        let others = others.into_iter();
+        let others = others.filter(|name| !name.starts_with(&cps(TOLD_APART)));
         for name in others {
             // The next device can have the file already.
             match awaited(&name) {
@@ -342,6 +353,10 @@ pub fn describe(
         }
         // The rest of an address can be a key to it, or a path here.
         identity.remotes.retain(|one| is_plain(one));
+        // Nor does a project show what it is told apart by not showing.
+        if let Some(apart) = apart.get(&id) {
+            identity.remotes.retain(|one| !apart.beside.contains(one));
+        }
         if names_only {
             known.truncate(1);
             identity.file_ids.clear();
@@ -360,7 +375,12 @@ pub fn describe(
         for (field, value) in [
             ("known", known),
             (WALL, wall),
-            (SPLIT, PyValue::Bool(split.contains(&id))),
+            (
+                APART,
+                apart
+                    .get(&id)
+                    .map_or(PyValue::None, |of| told(of, names_only)),
+            ),
         ] {
             said = with_field(&said, field, value);
         }
@@ -394,24 +414,115 @@ fn named_by(key: PublicKey) -> PyStr {
 fn is_plain(remote: &[u32]) -> bool {
     let remote = to_string(remote).unwrap_or_default();
     let (host, path) = remote.split_once('/').unwrap_or((&remote, ""));
-    let (host, port) = host.split_once(':').unwrap_or((host, ""));
+    let (host, port) = host.split_once(':').unwrap_or((host, "0"));
     let is_fine = |c: char| c.is_alphanumeric() || "-._~%+/".contains(c);
     !host.is_empty()
         && !host.starts_with('.')
+        && !port.is_empty()
         && port.chars().all(|c| c.is_ascii_digit())
         && host.chars().chain(path.chars()).all(is_fine)
 }
 
 /// Is `file_id` no file's, but a name that came with a memory?
 pub(crate) fn is_sync_name(file_id: &[u32]) -> bool {
-    [KNOWN, HEARD, WAITS]
+    [KNOWN, HEARD, WAITS, TOLD_APART]
         .iter()
         .any(|begins| file_id.starts_with(&cps(begins)))
+}
+
+/// Does the name say something to a sync only? What waits, and what is apart,
+/// is so on this device.
+pub(crate) fn is_for_sync_only(name: &[u32]) -> bool {
+    [WAITS, TOLD_APART]
+        .iter()
+        .any(|begins| name.starts_with(&cps(begins)))
 }
 
 /// The name by which the project `id` waits for `file`.
 pub(crate) fn waits_as(id: &[u32], file: &[u32]) -> PyStr {
     [&cps(WAITS), id, &cps(":"), file].concat()
+}
+
+/// What begins the names that keep what a device said tells its project `name`
+/// from others.
+fn apart_of(name: &[u32]) -> PyStr {
+    [&cps(TOLD_APART), name, &cps(" ")].concat()
+}
+
+/// The names that keep that its project `name` is `apart` from others.
+fn apart_as(name: &[u32], apart: &Apart) -> Vec<PyStr> {
+    let begins = apart_of(name);
+    let said = |field: &str, remote: &[u32]| [&begins, &cps(field), remote].concat();
+    let mut names = vec![begins.clone()];
+    names.extend(apart.alone.iter().map(|one| said("alone ", one)));
+    names.extend(apart.beside.iter().map(|one| said("beside ", one)));
+    names
+}
+
+/// Keep what `one` says tells it from others, in place of what the same device
+/// said before.
+fn keep_apart<S: MembershipLog>(
+    model: &mut Membership<S>,
+    is: &PyStr,
+    (one, whose): (&Read, &Whose<'_>),
+    from: Source<'_>,
+) -> Result<(), Error<S::Error>> {
+    // One that shows nothing says nothing of it either.
+    let theirs = || one.known.iter().filter(|name| whose.is_theirs(name));
+    let Some(first) = theirs().next().filter(|_| !shows_nothing(&one.identity)) else {
+        return Ok(());
+    };
+    let apart = one.apart.iter();
+    let now: BTreeSet<PyStr> = apart.flat_map(|of| apart_as(first, of)).collect();
+    let mut before = BTreeSet::new();
+    for name in theirs() {
+        for (name, bound) in model.names_from(&apart_of(name))? {
+            if now.contains(&name) && model.canon(&bound)? == model.canon(is)? {
+                before.insert(name);
+                continue;
+            }
+            let key = PyValue::Dict(vec![(PyValue::str("file_id"), PyValue::Str(name))]);
+            model.delete("project_file", &key)?;
+        }
+    }
+    let evidence = [&cps("import from "), from.source].concat();
+    for name in now.difference(&before) {
+        model.bind_file(name, is, &evidence, false, None, None)?;
+    }
+    Ok(())
+}
+
+/// What other devices said tells each project here from others
+/// ([`Read::apart`]).
+pub(crate) fn told_elsewhere<S: MembershipLog>(
+    model: &mut Membership<S>,
+) -> Result<BTreeMap<PyStr, Apart>, Error<S::Error>> {
+    let mut told: BTreeMap<PyStr, Apart> = BTreeMap::new();
+    for (name, bound) in model.names_from(&cps(TOLD_APART))? {
+        let Some(id) = model.canonical(Some(&bound))? else {
+            continue;
+        };
+        let apart = told.entry(id).or_default();
+        let mut said = name.splitn(3, |one| *one == u32::from(' ')).skip(1);
+        let field = to_string(said.next().unwrap_or_default());
+        let list = match field.as_deref() {
+            Some("alone") => &mut apart.alone,
+            Some("beside") => &mut apart.beside,
+            _ => continue,
+        };
+        if let Some(remote) = said.next().filter(|one| !list.iter().any(|of| of == one)) {
+            list.push(remote.to_vec());
+        }
+    }
+    // The owner joined two of them: what told those apart tells nothing now.
+    told.retain(|_, apart| {
+        let (alone, beside) = (apart.alone.clone(), apart.beside.clone());
+        apart.alone.retain(|one| !beside.contains(one));
+        apart.beside.retain(|one| !alone.contains(one));
+        let is_joined = apart.alone.len() < alone.len();
+        !(is_joined && apart.alone.is_empty() && apart.beside.is_empty())
+    });
+    Ok(told)
 }
 
 /// The id of the file that `name` says a project waits for.
@@ -462,7 +573,7 @@ struct Read {
     known: Vec<PyStr>,
     parent: Option<usize>,
     wall: Option<usize>,
-    is_split: bool,
+    apart: Option<Apart>,
 }
 
 fn strings(value: Option<&PyValue>) -> Option<Vec<PyStr>> {
@@ -474,6 +585,38 @@ fn strings(value: Option<&PyValue>) -> Option<Vec<PyStr>> {
         _ => None,
     };
     items.iter().map(text).collect()
+}
+
+/// `apart` as it is told. What cannot be told in full says that nothing tells
+/// the two apart, so the owner is asked.
+fn told(apart: &Apart, names_only: bool) -> PyValue {
+    let (alone, beside) = (&apart.alone, &apart.beside);
+    let all = || alone.iter().chain(beside);
+    let is_whole = !names_only
+        && alone.len().max(beside.len()) <= MOST_SHOWN
+        && all().all(|one| one.len() <= MOST_CHARS && is_plain(one));
+    let list = |remotes: &[PyStr]| {
+        let told = remotes.iter().filter(|_| is_whole).cloned();
+        PyValue::List(told.map(PyValue::Str).collect())
+    };
+    let fields = [("alone", list(alone)), ("beside", list(beside))];
+    PyValue::Dict(fields.map(|(name, list)| (PyValue::str(name), list)).into())
+}
+
+/// What `told` says.
+fn read_apart(told: &PyValue) -> Result<Apart, String> {
+    let list = |name: &str| {
+        let list = strings(told.get(name))
+            .ok_or("its project does not say what tells it from the others")?;
+        match list.len() > MOST_SHOWN || list.iter().any(|one| one.len() > MOST_CHARS) {
+            true => Err("its project shows too much".to_owned()),
+            false => Ok(list),
+        }
+    };
+    Ok(Apart {
+        alone: list("alone")?,
+        beside: list("beside")?,
+    })
 }
 
 /// Is `name` a device's key with a tag, or with none for what comes from it
@@ -541,15 +684,17 @@ fn read(sent: &[PyValue], at: usize) -> Result<Read, String> {
     if wall.is_some_and(|wall| !is_wall(wall)) {
         return Err("its project is in one that is no boundary".to_owned());
     }
-    let Some(PyValue::Bool(is_split)) = row.get(SPLIT) else {
-        return Err("its project does not say if it was split off".to_owned());
+    let apart = match row.get(APART) {
+        Some(PyValue::None) => None,
+        Some(of) => Some(read_apart(of)?),
+        None => return Err("its project does not say if it is apart from others".to_owned()),
     };
     Ok(Read {
         identity,
         known,
         parent,
         wall,
-        is_split: *is_split,
+        apart,
     })
 }
 
@@ -636,7 +781,8 @@ impl<'a> Arriving<'a> {
             let around = Around {
                 parent: parent.as_deref(),
                 wall: wall.as_deref(),
-                is_split: one.is_split,
+                is_split: false,
+                apart: one.apart.as_ref(),
                 tags: &[],
                 skips_gone: true,
                 is_asked: false,
@@ -682,7 +828,7 @@ impl<'a> Arriving<'a> {
             }],
             parent: None,
             wall: None,
-            is_split: false,
+            apart: None,
         }
     }
 }
@@ -835,7 +981,7 @@ fn keep_up<S: MembershipLog>(
         model.now_inside(is, one.identity.boundary, &outside, around)?;
     }
     // Where another one here shows it, the owner is to join the two.
-    if shows_more && !around.is_split && model.joined(&one.identity, around)?.1.is_empty() {
+    if shows_more && around.apart.is_none() && model.joined(&one.identity, around)?.1.is_empty() {
         model.now_shows(is, &one.identity, from)?;
     }
     Ok(())
@@ -986,6 +1132,22 @@ fn find<S: MembershipLog>(
             Some(joined) if is_beside(model, &joined.project, said, around)? => Some(joined),
             _ => None,
         };
+        // The device that sends has that one beside this, and says they are two.
+        if let (Some(joined), Some(_)) = (&found, &one.apart) {
+            if is_another(model, &joined.project, said)? {
+                found = None;
+            }
+        }
+        // Or it has another one of here as this.
+        for name in &one.known {
+            let (Some(joined), Some(id)) = (&found, whose.made(name)) else {
+                continue;
+            };
+            let id = model.canon(id)?;
+            if id != joined.project && alike.contains(&id) {
+                found = None;
+            }
+        }
         // Something else can have a copy of the file it waited for.
         if let Some(come) = found.as_ref().filter(|_| has_waited) {
             let here = model.portable_identity(&come.project, None)?;
@@ -1099,5 +1261,6 @@ fn find<S: MembershipLog>(
             model.bind_file(&name, &found.project, &evidence, false, None, None)?;
         }
     }
+    keep_apart(model, &found.project, said, from)?;
     Ok(found)
 }

@@ -4,7 +4,7 @@
 //! Asked after [`super::tracked`] has given each change its version, on the
 //! same connection. Nothing here is written.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::{Connection, OptionalExtension};
 
@@ -22,6 +22,13 @@ pub fn forgets(conn: &Connection) -> rusqlite::Result<BTreeMap<String, PyValue>>
     let kept = forgets_kept(conn)?.into_iter();
     let sent = kept.map(|forget| (forget.memory_id().to_owned(), forget.sent()));
     Ok(sent.collect())
+}
+
+/// The memories that a prune forgot, and no owner by their ids.
+pub(super) fn pruned(conn: &Connection) -> rusqlite::Result<BTreeSet<String>> {
+    let kept = forgets_kept(conn)?.into_iter();
+    let pruned = kept.filter(Forget::is_pruned);
+    Ok(pruned.map(|one| one.memory_id().to_owned()).collect())
 }
 
 /// The forgets as the store keeps them.

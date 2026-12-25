@@ -16,6 +16,7 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from .log import is_gone
 from .store_schema import (
     _CONFLICT_COLUMNS,
     _IMPORT_COLUMNS,
@@ -142,6 +143,10 @@ def put_conflict(
         if not conflict[required]:
             raise ValueError(f"a conflict needs {required}")
     with self._transaction() as tx:
+        # A scan reads the memories before it writes what it found. One that
+        # was forgotten in between would have its words back for good.
+        if any(is_gone(tx, str(conflict[side])) for side in ("a_id", "b_id")):
+            return
         self._mutate(tx, "conflict_put", {"conflict": conflict}, session=session)
 
 

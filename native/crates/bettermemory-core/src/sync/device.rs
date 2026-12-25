@@ -79,7 +79,7 @@ impl fmt::Debug for PublicKey {
 }
 
 /// `N` bytes from exactly that many lowercase hex pairs.
-pub(super) fn unhex<const N: usize>(text: &str) -> Option<[u8; N]> {
+pub(crate) fn unhex<const N: usize>(text: &str) -> Option<[u8; N]> {
     let digit = |b: u8| match b {
         b'0'..=b'9' => Some(b - b'0'),
         b'a'..=b'f' => Some(b - b'a' + 10),
@@ -153,10 +153,7 @@ pub fn key_path(keys_dir: &Path, store_id: &str) -> PathBuf {
 /// other length is an error, and is left as it is.
 pub fn load(keys_dir: &Path, store_id: &str) -> io::Result<Option<DeviceKey>> {
     if !is_store_id(store_id) {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "not a store id",
-        ));
+        return Err(not_a_store_id());
     }
     let path = key_path(keys_dir, store_id);
     let bytes = match std::fs::read(&path) {
@@ -178,13 +175,32 @@ pub fn load(keys_dir: &Path, store_id: &str) -> io::Result<Option<DeviceKey>> {
 /// This store's device key, drawn and written if it has none. Two
 /// processes that ask at once get one key.
 pub fn load_or_create(keys_dir: &Path, store_id: &str) -> io::Result<DeviceKey> {
-    if let Some(key) = load(keys_dir, store_id)? {
-        return Ok(key);
+    match load(keys_dir, store_id)? {
+        Some(key) => Ok(key),
+        None => draw_unless(keys_dir, store_id, || load(keys_dir, store_id)),
+    }
+}
+
+/// A new device key in place of the one this store has, if it has one that
+/// can be read or not. Nothing the others know of the old one says that this
+/// is the same device.
+pub fn renew(keys_dir: &Path, store_id: &str) -> io::Result<DeviceKey> {
+    draw_unless(keys_dir, store_id, || Ok(None))
+}
+
+/// Under the key file's lock, the key `found` there, or a new one.
+fn draw_unless(
+    keys_dir: &Path,
+    store_id: &str,
+    found: impl FnOnce() -> io::Result<Option<DeviceKey>>,
+) -> io::Result<DeviceKey> {
+    if !is_store_id(store_id) {
+        return Err(not_a_store_id());
     }
     owner_only_dir(keys_dir)?;
     let path = key_path(keys_dir, store_id);
     let _held = flock_excl(&path, ".lock").map_err(|e| io::Error::other(format!("{e:?}")))?;
-    if let Some(key) = load(keys_dir, store_id)? {
+    if let Some(key) = found()? {
         return Ok(key);
     }
     let key = DeviceKey::draw()?;
@@ -192,4 +208,8 @@ pub fn load_or_create(keys_dir: &Path, store_id: &str) -> io::Result<DeviceKey> 
     // Owner-only from the first byte, and whole or not there.
     replace_retrying(&path, &seed[..])?;
     Ok(key)
+}
+
+fn not_a_store_id() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, "not a store id")
 }

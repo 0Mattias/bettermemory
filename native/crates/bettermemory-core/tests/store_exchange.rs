@@ -110,7 +110,11 @@ fn what_one_writes_all_have() {
         cleared: true,
         ..Report::default()
     };
-    assert_eq!(caller.expect("well"), idle("d1"));
+    let keeps = Report {
+        keeps_the_list: true,
+        ..idle("d1")
+    };
+    assert_eq!(caller.expect("well"), keeps);
     assert_eq!(answerer.expect("well"), idle("d0"));
     assert!(asked.len() + said.len() < 6000, "{}", asked.len());
     assert_eq!(d.iter().map(Paired::log).collect::<Vec<_>>(), logs);
@@ -306,7 +310,8 @@ fn a_removed_device_gets_nothing() {
             // removed one that calls is given the list, and both see it.
             let ends = [why(&one), why(&two)];
             let here = "that device was removed from the device list";
-            let there = "this device is not on the device list any more";
+            let there = "this device is not on the device list any more. To pair it again, run \
+                         `bettermemory device reset` on it first";
             let told = |why: &str| format!("the other device stopped: {why}");
             let expected = [
                 [there.to_owned(), told(there)],
@@ -338,7 +343,8 @@ fn a_stranger_learns_nothing() {
         };
         let ends = [why(&one), why(&other)];
         assert!(
-            ends.contains(&"that device is not on the device list".to_owned()),
+            ends.iter()
+                .any(|why| why.starts_with("that device is not on the device list. If it")),
             "{ends:?}"
         );
         let wrote = String::from_utf8_lossy(&[a, b].concat()).into_owned();
@@ -348,7 +354,9 @@ fn a_stranger_learns_nothing() {
     }
     let mut alone = unpaired("ex-alone");
     let [(one, _), (other, _)] = sync_over(&mut alone, &mut d[0], usize::MAX);
-    assert_eq!(why(&one), "this device is not paired with another");
+    let first = "to add it, run `bettermemory device join` on it first";
+    let alone = format!("this device is not paired with another; {first}");
+    assert_eq!(why(&one), alone);
     assert!(matches!(
         other.map_err(|e| e.why),
         Err(Stopped::Wire(WireError::Lost(_)))

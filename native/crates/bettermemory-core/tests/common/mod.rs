@@ -23,6 +23,8 @@ pub mod commit_legs;
 pub mod conflicts_queue;
 pub mod created;
 pub mod dedup;
+#[cfg(unix)]
+pub mod devices;
 pub mod docfreq_source;
 pub mod docfreq_store;
 pub mod event_reads;
@@ -65,6 +67,7 @@ pub mod origin_history_located;
 pub mod origin_reach_walk;
 pub mod owner;
 pub mod paired;
+pub mod pairing;
 pub mod parity;
 pub mod provenance;
 pub mod recall_brief_fs;

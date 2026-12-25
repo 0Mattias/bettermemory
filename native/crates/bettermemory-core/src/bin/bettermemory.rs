@@ -7,7 +7,7 @@ use bettermemory_core::argparse::help::DefaultHelp;
 use bettermemory_core::argparse::Outcome;
 use bettermemory_core::cli::log_cmd::VerifyArgs;
 use bettermemory_core::cli::root::{self, Fault, Formatted, ProductEnded};
-use bettermemory_core::cli::Exit;
+use bettermemory_core::cli::{device_cmd, sync_cmd, Exit};
 use bettermemory_core::fsutil::fsdecode;
 use bettermemory_core::json::utf8_text;
 use bettermemory_core::pyvalue::{int_from_str, PyValue};
@@ -72,6 +72,30 @@ fn run() -> io::Result<i32> {
         .skip(1)
         .map(|arg| fsdecode(&arg))
         .collect();
+    // Before the parser, which lists the commands of the Python build, and
+    // that one has no sync.
+    let own = argv.split_first().and_then(|(word, rest)| {
+        let word = bettermemory_core::unicode::to_string(word)?;
+        match word.as_str() {
+            "sync" => Some(sync_cmd::run(rest, env!("BETTERMEMORY_VERSION"))),
+            "device" => Some(device_cmd::run(rest, env!("BETTERMEMORY_VERSION"))),
+            _ => None,
+        }
+    });
+    if let Some(done) = own {
+        let Outcome {
+            code,
+            stdout,
+            stderr,
+        } = done;
+        write_text(io::stderr().lock(), &stderr)?;
+        // A write that `sync answer` gave up on, since nobody reads it, has
+        // stdout still. It has no report, so it does not wait for that.
+        if !stdout.is_empty() {
+            write_text(io::stdout().lock(), &stdout)?;
+        }
+        return Ok(code);
+    }
     let result = root::product_main(
         &argv,
         env!("BETTERMEMORY_VERSION"),

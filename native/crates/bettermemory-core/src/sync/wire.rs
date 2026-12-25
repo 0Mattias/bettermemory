@@ -79,6 +79,17 @@ impl fmt::Display for WireError {
             }
             WireError::TooDeep => f.write_str("a message is nested too deep"),
             WireError::NotJson => f.write_str("a message is not JSON"),
+            // The other end is gone, by reading or by writing.
+            WireError::Lost(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::UnexpectedEof
+                        | io::ErrorKind::BrokenPipe
+                        | io::ErrorKind::ConnectionReset
+                ) =>
+            {
+                f.write_str("the connection was lost")
+            }
             WireError::Lost(e) => write!(f, "the connection was lost: {e}"),
         }
     }

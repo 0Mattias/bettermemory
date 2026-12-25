@@ -20,6 +20,7 @@ use std::rc::Rc;
 use super::{joined, lit};
 use crate::events::truthy;
 use crate::json;
+use crate::membership::reads::full_sha;
 use crate::membership::shared_heal::{log_each, MembershipLog};
 use crate::membership::vocab::GLOBAL;
 use crate::membership::{
@@ -390,12 +391,29 @@ impl<S: MembershipLog> Membership<S> {
         Ok(dst)
     }
 
+    /// `_only_here(old, remotes)`: has `old` another checkout, and is one of
+    /// `remotes` of none there, as those of a fork are? What shows the same as the
+    /// original says of no clone whose it is.
+    fn is_only_here(&mut self, old: &[u32], remotes: &[PyStr]) -> Result2<bool, S::Error> {
+        let left = self.checkouts_of(old)?;
+        let is_left = |one: &PyStr| left.iter().any(|k| k.remotes.contains(one));
+        Ok(!left.is_empty() && remotes.iter().any(|one| !is_left(one)))
+    }
+
     /// `_split(k, name, by)` (592-606): a project of the checkout's own,
     /// minted in the old project's tenant, the checkout, its homes and its
     /// parts (read before the move) moved to it, a provisional old project
     /// left with no checkout merged into it, and a token given to the
-    /// checkout as read anew.
-    pub fn split(&mut self, k: &Checkout, name: &[u32], by: &[u32]) -> Result2<PyStr, S::Error> {
+    /// checkout as read anew. The project of a fork shows the checkout's last
+    /// HEAD and `remotes` at once: until the next session there nothing else
+    /// would tell it from its original on another device.
+    pub fn split(
+        &mut self,
+        k: &Checkout,
+        name: &[u32],
+        by: &[u32],
+        remotes: &[PyStr],
+    ) -> Result2<PyStr, S::Error> {
         let old = self.canon(&k.project)?;
         let parts = self.parts_in(&k.id)?;
         let tenant = self.project(&old)?.tenant;
@@ -414,6 +432,12 @@ impl<S: MembershipLog> Membership<S> {
         if provisional.is_some_and(|v| !v.is_empty()) && self.checkouts_of(&old)?.is_empty() {
             let evidence = joined(&[&lit("the placeholder of checkout "), &k.id, &lit(", "), by]);
             self.merge_in(&old, &p.id, &evidence)?;
+        } else if self.is_only_here(&old, remotes)? {
+            if let Some(head) = k.last_head.as_deref().filter(|head| full_sha(head)) {
+                let source = [cps("head@"), k.id.clone()].concat();
+                self.add_witness_in(&p.id, head, &source, None)?;
+            }
+            self.add_remotes(&p.id, remotes)?;
         }
         let fresh = self.checkout(&k.id)?;
         self.give_token(&fresh)?;

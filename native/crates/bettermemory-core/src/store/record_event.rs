@@ -19,11 +19,13 @@ use rusqlite::Connection;
 use super::create::Provider;
 use super::event_reads::CAPTURE_KINDS;
 use super::exception::{ExceptionFamily, StoreException};
+use super::forget::is_gone;
 use super::open::WritableStore;
 use super::reads::{failure_of, set_busy_timeout, ReadError};
 use super::rows::{event_import_payload, not_telemetry};
 use super::tx::Transaction;
 use super::write::WriteError;
+use crate::erasure::without_gone;
 use crate::event_hook::{is_busy, primary_code, BusyTimeout};
 use crate::event_redact::{name_fields, redact_event_fields, Spans};
 use crate::json::{canonical_payload, loads};
@@ -337,11 +339,13 @@ impl BoundCall<'_> {
         tx: &mut Transaction<'_>,
         payload: &PreparedPayload,
     ) -> Result<LogRow, WriteError> {
+        let kind = unicode::to_string(self.kind).unwrap_or_default();
+        let gone = |id: &str| is_gone(tx.connection(), id);
+        let less = without_gone(&kind, &payload.value, gone)?;
+        let said = less.as_ref().unwrap_or(&payload.value);
         match self.session {
-            Session::Text(value) => tx.append_at(self.kind, &payload.value, value, None),
-            Session::Value(value) => {
-                tx.append_event(self.kind, &payload.value, value, &payload.actor_keys)
-            }
+            Session::Text(value) => tx.append_at(self.kind, said, value, None),
+            Session::Value(value) => tx.append_event(self.kind, said, value, &payload.actor_keys),
         }
     }
 

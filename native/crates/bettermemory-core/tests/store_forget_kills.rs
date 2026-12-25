@@ -17,10 +17,14 @@ use std::path::{Path, PathBuf};
 
 use bettermemory_core::cli::log_report::Report;
 use bettermemory_core::pyvalue::PyValue;
+use bettermemory_core::recall_prompt::PyException;
 use bettermemory_core::store::bulk::put_plain;
 use bettermemory_core::store::create;
 use bettermemory_core::store::forget::{is_forgotten, Residue, ERASE_REVISION};
 use bettermemory_core::store::open::{open_for_writing, WritableStore};
+use bettermemory_core::store::record_event::{
+    record_event, EventCall, EventLogger, EventTransaction, Logged,
+};
 use bettermemory_core::store::record_reads::load_one;
 use bettermemory_core::store::writers::{Put, PutTombstone, Relink};
 use bettermemory_core::store::StoreFile;
@@ -474,4 +478,65 @@ fn the_versions_of_a_forgotten_memory_go_with_it() {
         count("SELECT count(*) FROM log WHERE instr(payload, 'salt2')"),
         1
     );
+}
+
+struct Quiet;
+
+impl EventLogger for Quiet {
+    fn emit(&mut self, _: &[u32], _: Logged) -> Result<(), PyException> {
+        Ok(())
+    }
+}
+
+/// A scan or a use note that read the memory before the forget and writes
+/// after it brings none of its words back, and one about the memories the
+/// store holds is kept as it is.
+#[test]
+fn what_is_written_after_the_forget_holds_no_word() {
+    let (at, mut store) = fresh("after");
+    three(&mut store);
+    forget(&mut store, &both());
+    let last = last_seq(&at.file);
+    let pair = |a: String, b: String| {
+        json!({"id": "cf-1", "a_id": a, "b_id": b, "summary_a": WORD, "summary_b": "x",
+               "similarity": 1.0, "method": "jaccard", "detector": "numeric",
+               "created": SETUP, "status": "pending"})
+    };
+    for one in [
+        pair(ulid(2, "01M"), ulid(1, "01M")),
+        pair(ulid(3, "01M"), ulid(2, "01M")),
+    ] {
+        store
+            .put_conflict(&payload(&one.to_string()), None, &mut provider())
+            .expect("nothing to file");
+    }
+    assert_eq!(last_seq(&at.file), last);
+    let mut event = |kind: &str, fields: Value| {
+        let fields = payload(&fields.to_string());
+        let PyValue::Dict(fields) = &fields else {
+            unreachable!("an object")
+        };
+        let call = EventCall {
+            kind: &cps(kind),
+            session: None,
+            best_effort: false,
+            attempts: 1,
+            deadline: None,
+        };
+        let mut provider = provider();
+        let target = EventTransaction::Store(&mut store, &mut provider);
+        let mut spans = |_: &[u32]| Vec::new();
+        let row = record_event(Ok(target), &call, fields, None, &mut spans, &mut Quiet);
+        let row = row.expect("recorded").expect("a row");
+        serde_json::from_str::<Value>(&row.payload).expect("JSON")
+    };
+    let ids = [ulid(2, "01M"), ulid(1, "01M")];
+    let used = |ids: &[String]| json!({"ids": ids, "claim_excerpts": [WORD], "outcome": "applied"});
+    let some = event("use", used(&ids));
+    assert_eq!(some, json!({"ids": ids.clone(), "outcome": "applied"}));
+    assert_eq!(event("use", used(&ids[..1])), used(&ids[..1]));
+    // One about the forgotten memory itself keeps its id.
+    let verified = |id: &str| json!({"id": id, "verified_versions": [WORD]});
+    assert_eq!(event("verify", verified(&ids[1])), json!({"id": ids[1]}));
+    assert_eq!(event("verify", verified(&ids[0])), verified(&ids[0]));
 }

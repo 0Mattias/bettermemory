@@ -242,6 +242,10 @@ CONTROL_KINDS = CONTROL_KINDS | frozenset({KEY_IMPORTED, KEY_ADOPTED})
 # the MAC it keeps and the SHA-256 of the payload that stands there now
 # (the module docstring, "Erased rows").
 ERASED = "erased"
+# The field, true, by which an `erased` row says that a prune took its
+# memories and not an owner who named them. The store's other devices are told
+# so once it is paired (native `store::paired`).
+PRUNED = "pruned"
 CONTROL_KINDS = CONTROL_KINDS | {ERASED}
 
 # What an erased row's payload becomes when nothing in it outlives the
@@ -1109,17 +1113,30 @@ def is_forgotten(conn: sqlite3.Connection, record_id: str) -> bool:
 def forgotten_at(conn: sqlite3.Connection, record_id: str) -> str | None:
     """When ``record_id`` was forgotten, as its row is stamped, or None when
     it was not. SQLite looks it up in ``forgets``, then through the
-    ``erased`` rows for the id as a whole JSON string, which among what such
-    a row holds only its ``ids`` can be."""
+    ``erased`` rows that hold it as a whole JSON string for one that names
+    it in its ``ids``."""
     told = _forgets(conn, "SELECT at FROM forgets WHERE memory_id = ?", record_id)
     if told:
         return str(told[0][0])
     row = conn.execute(
         "SELECT ts FROM log WHERE kind = ? AND seq > 0 AND instr(payload, ?) > 0 "
+        "AND EXISTS (SELECT 1 FROM json_each(payload, '$.ids') WHERE value = ?) "
         "ORDER BY seq LIMIT 1",
-        (ERASED, json.dumps(record_id)),
+        (ERASED, json.dumps(record_id), record_id),
     ).fetchone()
     return None if row is None else str(row[0])
+
+
+def is_gone(conn: sqlite3.Connection, record_id: str) -> bool:
+    """Was the memory ``record_id`` forgotten, and does the store hold no
+    memory of that id now? What a write that read it before the forget asks
+    before it writes any of its words."""
+    held = conn.execute(
+        "SELECT 1 FROM memories WHERE id = ? "
+        "UNION ALL SELECT 1 FROM tombstones WHERE id = ?",
+        (record_id, record_id),
+    ).fetchone()
+    return held is None and is_forgotten(conn, record_id)
 
 
 def is_erased(payload: str) -> bool:
@@ -1714,6 +1731,7 @@ __all__ = [
     "CONTROL_KINDS",
     "ERASED",
     "ERASED_PAYLOAD",
+    "PRUNED",
     "Erasure",
     "FOREIGN_SEGMENT",
     "GENESIS_MAC",
@@ -1759,6 +1777,7 @@ __all__ = [
     "forgotten_at",
     "forgotten_ids",
     "is_forgotten",
+    "is_gone",
     "history_replaced_kind",
     "history_replaced_row",
     "is_erased",

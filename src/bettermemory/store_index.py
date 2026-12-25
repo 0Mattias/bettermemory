@@ -54,6 +54,7 @@ from .log import INDEX_REBUILT, STORE_CREATED
 from .search import fts_index_text, fts_match_query, tokenizer_fingerprint
 from .store_schema import _PROVENANCE_BATCH
 from .store_rows import _dt, _iso, _load_json
+from .store_slots import LATER_VALUE, later_values
 
 if TYPE_CHECKING:
     from .doctor import Check
@@ -312,7 +313,9 @@ def links_for_many(
     str, tuple[list[tuple[str, str, str | None]], list[tuple[str, str, str | None]]]
 ]:
     """Outbound and inbound link rows per id, the v8 shape: outbound
-    ``(type, target_id, note)``, inbound ``(type, source_id, note)``."""
+    ``(type, target_id, note)``, inbound ``(type, source_id, note)``. A
+    later value of a memory's slot is inbound as if it were linked
+    (`store_slots.later_values`)."""
     ids = list(dict.fromkeys(memory_ids))
     out: dict[
         str,
@@ -333,6 +336,10 @@ def links_for_many(
         ids,
     ):
         out[row["target_id"]][1].append((row["type"], row["source_id"], row["note"]))
+    for memory_id, later in later_values(self, ids).items():
+        inbound = out[memory_id][1]
+        inbound.extend(("supersedes", source, LATER_VALUE) for source, _at in later)
+        inbound.sort(key=lambda edge: edge[:2])
     return out
 
 
@@ -342,7 +349,9 @@ def inbound_links(
     """``{target: [(type, source_id, source updated)]}`` for the links of
     `types` into each of `target_ids`, oldest source first (id breaking
     a tie). A link's source is always an active memory: the cleanup
-    trigger drops a removed one's rows. What `in_force` walks."""
+    trigger drops a removed one's rows. A later value of a target's slot
+    supersedes it without one (`store_slots.later_values`). What `in_force`
+    walks."""
     ids = list(dict.fromkeys(target_ids))
     kinds = sorted(set(types))
     out: dict[str, list[tuple[str, str, str]]] = {}
@@ -363,6 +372,11 @@ def inbound_links(
             out.setdefault(str(row["target_id"]), []).append(
                 (str(row["type"]), str(row["source_id"]), str(row["updated"]))
             )
+    if "supersedes" in kinds:
+        for target, later in later_values(self, ids).items():
+            edges = out.setdefault(target, [])
+            edges.extend(("supersedes", source, at) for source, at in later)
+            edges.sort(key=lambda edge: (edge[2], edge[1]))
     return out
 
 

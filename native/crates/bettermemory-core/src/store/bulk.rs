@@ -18,7 +18,7 @@ use super::paired;
 use super::provenance::decode_json_bytes;
 use super::tx::{Committed, Transaction};
 use super::write::{WriteBoundary, WriteError};
-use super::writers::{RecordWriteError, Relink, WriterNotPorted};
+use super::writers::{just_after, keys_of, RecordWriteError, Relink, WriterNotPorted};
 use super::{sql_value, SqlValue};
 use crate::datetime::DateTime;
 use crate::json;
@@ -309,7 +309,7 @@ impl WritableStore {
         if old == new {
             return Ok(Bulk { value: out, chunks });
         }
-        let mut ids: Vec<String> = Vec::new();
+        let mut renaming = Vec::new();
         for row in rows_of(
             self.connection(),
             &format!("{MEMORY_SELECT} ORDER BY rowid"),
@@ -317,9 +317,14 @@ impl WritableStore {
         )? {
             let memory = rows::memory(&row).map_err(RecordWriteError::Record)?;
             if scopes_after_rename(&memory.fields.scopes, old, new).is_some() {
-                ids.push(text(&memory.fields.id)?);
+                let updated = memory.fields.updated.assume_utc().instant_us();
+                let at = updated.filter(|_| !keys_of(&memory).is_empty());
+                renaming.push((at, text(&memory.fields.id)?));
             }
         }
+        // Where a key itself is renamed, the value changed last goes last.
+        renaming.sort_by_key(|(at, _)| *at);
+        let ids: Vec<String> = renaming.into_iter().map(|(_, id)| id).collect();
         let mut relay = |b: WriteBoundary| {
             if let Some(h) = hook.as_mut() {
                 h(b);
@@ -361,9 +366,9 @@ impl WritableStore {
     /// does not define is left for that build. Returns the ids pruned,
     /// oldest removal first.
     ///
-    /// A paired store prunes nothing. A forget there is for every device,
-    /// and one that was away may have restored or edited the memory: that
-    /// its time is up here is nobody's word that it should go there.
+    /// A paired store prunes nothing here. A forget there is for every
+    /// device, and one that was away may have restored or edited the memory
+    /// ([`WritableStore::prune_everywhere`]).
     pub fn prune_tombstones(
         &mut self,
         provider: &mut dyn Provider,
@@ -396,20 +401,7 @@ impl WritableStore {
                 text: None,
             })
         })?;
-        let mut doomed: Vec<(i128, String)> = Vec::new();
-        for row in rows_of(
-            self.connection(),
-            &format!("{TOMBSTONE_SELECT} ORDER BY removed, rowid"),
-            None,
-        )? {
-            let dead = rows::tombstone(&row).map_err(RecordWriteError::Record)?;
-            let removed = earlier(&dead.removed, &cutoff)?;
-            if removed.1 {
-                doomed.push((removed.0, text(&dead.fields.id)?));
-            }
-        }
-        doomed.sort();
-        let ids: Vec<String> = doomed.into_iter().map(|(_, id)| id).collect();
+        let ids = removed_before(self.connection(), &cutoff)?;
         let batches: Vec<&[String]> = ids.chunks(FORGET_BATCH).collect();
         let mut pruned: Vec<PyStr> = Vec::new();
         let chunks = self.in_chunks(provider, hook, &batches, |tx, batch: &&[String]| {
@@ -423,7 +415,7 @@ impl WritableStore {
                 }
             }
             if !due.is_empty() {
-                let forgotten = tx.forget(&due, reads, session)?;
+                let forgotten = tx.forget_as_old(&due, reads, session)?;
                 pruned.extend(forgotten.ids.iter().map(|id| unicode::cps(id)));
             }
             Ok::<(), RecordWriteError>(())
@@ -438,9 +430,34 @@ impl WritableStore {
     }
 }
 
+/// The memories removed before `cutoff`, the oldest removal first.
+pub(super) fn removed_before(
+    conn: &Connection,
+    cutoff: &DateTime,
+) -> Result<Vec<String>, RecordWriteError> {
+    let mut doomed: Vec<(i128, String)> = Vec::new();
+    for row in rows_of(
+        conn,
+        &format!("{TOMBSTONE_SELECT} ORDER BY removed, rowid"),
+        None,
+    )? {
+        let dead = rows::tombstone(&row).map_err(RecordWriteError::Record)?;
+        let removed = earlier(&dead.removed, cutoff)?;
+        if removed.1 {
+            doomed.push((removed.0, text(&dead.fields.id)?));
+        }
+    }
+    doomed.sort();
+    Ok(doomed.into_iter().map(|(_, id)| id).collect())
+}
+
 /// Is the tombstone `id` still there, removed before `cutoff`, and one
 /// this build knows every field of?
-fn still_due(conn: &Connection, id: &str, cutoff: &DateTime) -> Result<bool, RecordWriteError> {
+pub(super) fn still_due(
+    conn: &Connection,
+    id: &str,
+    cutoff: &DateTime,
+) -> Result<bool, RecordWriteError> {
     let Some(raw) = one(conn, &format!("{TOMBSTONE_SELECT} WHERE id = ?"), id)? else {
         return Ok(false);
     };
@@ -499,7 +516,14 @@ fn rename_active(
     };
     let mut refreshed = memory.clone();
     refreshed.fields.scopes = renamed;
-    refreshed.fields.updated = tx.wall_now()?;
+    // Of two values of one key the one changed last is current, and another
+    // scope's name changes no value.
+    refreshed.fields.updated =
+        if keys_of(&memory).is_empty() || old.starts_with(&unicode::cps("key:")) {
+            tx.wall_now()?
+        } else {
+            just_after(&memory.fields.updated)
+        };
     match tx.scope(|tx| put_plain(tx, &refreshed, session)) {
         Ok(()) => {
             out.active.push(memory.fields.id.clone());

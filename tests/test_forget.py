@@ -23,6 +23,7 @@ from bettermemory import anchor, backup, store_schema
 from bettermemory.audit_export import export_lines
 from bettermemory.capture import body_hash
 from bettermemory.cli import tombstones
+from bettermemory.conflicts import ConflictCandidate, ConflictQueue
 from bettermemory.config import BehaviorConfig, Config, StorageConfig
 from bettermemory.erasure import erased_payload
 from bettermemory.events import Recorder
@@ -506,7 +507,7 @@ def test_the_versions_of_a_forgotten_memory_go_and_no_others(store: Store) -> No
     assert store.log_verify()["status"] == "ok"
 
 
-def test_this_build_does_not_forget_in_a_store_that_syncs(
+def test_an_install_without_sync_does_not_forget_in_a_store_that_syncs(
     store: Store, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The other devices would not hear of it, and would send it back."""
@@ -516,7 +517,7 @@ def test_this_build_does_not_forget_in_a_store_that_syncs(
     store.put_membership("device_list", LISTED)
     rows = _payloads(store)
     for ids, missing_ok in (([kept.id], False), ([NEVER_HELD], True)):
-        with pytest.raises(PairedStoreError, match="other devices"):
+        with pytest.raises(PairedStoreError, match="has no sync"):
             store.forget(ids, missing_ok=missing_ok)
     monkeypatch.setattr(
         "bettermemory.store_records.utcnow", lambda: utcnow() + timedelta(days=9)
@@ -529,7 +530,7 @@ def test_this_build_does_not_forget_in_a_store_that_syncs(
             older_than_days=1, dry_run=False, json_out=False, parser=None
         )
     assert stopped.value.code == 1
-    assert "Use the native build" in capsys.readouterr().err
+    assert "Nothing was forgotten" in capsys.readouterr().err
     assert _payloads(store) == rows
     assert [m.id for m in store.load_all()] == [kept.id]
     assert [t.id for t in store.load_tombstones()] == [old.id]
@@ -812,3 +813,54 @@ async def test_a_forget_does_not_move_the_prior_sessions_end(
             said = await session.call_tool("memory_remove", {"id": gone.id})
             assert not said.is_error
             assert await new_here(session) == {kept.id}
+
+
+def test_a_scan_that_read_it_before_the_forget_brings_no_word_back(
+    store: Store, memory_dir: Path
+) -> None:
+    kept = store.write(content="The retry limit is 3", scopes=["work"])
+    gone = store.write(content=f"The {WORD} retry limit is 5", scopes=["work"])
+    pair = ConflictCandidate(
+        id="cf-1",
+        a_id=kept.id,
+        b_id=gone.id,
+        summary_a=kept.body,
+        summary_b=gone.body,
+        similarity=1.0,
+        method="jaccard",
+        detector="numeric",
+        created=utcnow().isoformat(),
+    )
+    read = {m.id: m for m in store.load_all()}
+    store.forget([gone.id])
+    queue = ConflictQueue(store)
+    queue.upsert_scan([pair], read)
+    queue.file_pair(pair)
+    _settled(store)
+    assert queue.load() == []
+    assert _bytes_with(memory_dir) == {}
+
+
+def test_an_event_after_the_forget_says_nothing_of_it(
+    store: Store, memory_dir: Path
+) -> None:
+    kept = store.write(content="The retry limit is 3", scopes=["work"])
+    gone = store.write(content=f"The {WORD} limit is 5", scopes=["work"])
+    store.forget([gone.id])
+    use: dict[str, Any] = {"outcome": "applied", "claim_excerpts": [WORD]}
+    row = store.record_event("use", ids=[kept.id, gone.id], **use)
+    assert row is not None
+    assert json.loads(row.payload)["ids"] == [kept.id, gone.id]
+    _settled(store)
+    assert _bytes_with(memory_dir) == {}
+    # One about the forgotten memory itself keeps its id.
+    row = store.record_event("verify", id=gone.id, verified_versions=[WORD])
+    assert row is not None and json.loads(row.payload) == {"id": gone.id}
+    # Nor does a new text that quotes it in a link.
+    link = MemoryLink(type=LinkType.SUPERSEDES, target_id=gone.id, note=WORD)
+    assert store.write(content="It is 4", scopes=["work"], links=[link]).links == []
+    _settled(store)
+    assert _bytes_with(memory_dir) == {}
+    # One about the memories the store holds keeps what it says.
+    row = store.record_event("use", ids=[kept.id], **use)
+    assert row is not None and WORD in row.payload

@@ -13,6 +13,7 @@ is a function of `self: Store` that `Store` binds by name. It logs as
 from __future__ import annotations
 
 import contextlib
+import functools
 import json
 import logging
 import sqlite3
@@ -23,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
+from .erasure import without_gone
 from .events import _redact_event_fields, named_event_fields
 from .identity import Actor
 from .log import (
@@ -31,6 +33,7 @@ from .log import (
     LogRow,
     canonical_payload,
     is_erased,
+    is_gone,
     iter_rows,
     verify_chain,
 )
@@ -157,7 +160,8 @@ def record_event(
     for attempt in range(1, tries + 1):
         try:
             with _waiting_until(self, deadline), self._transaction() as tx:
-                return self._append(tx, kind, payload, session=session)
+                said = without_gone(kind, payload, functools.partial(is_gone, tx))
+                return self._append(tx, kind, said, session=session)
         except (sqlite3.Error, OSError, RuntimeError) as exc:
             if attempt < tries and _busy(exc) and _time_left(deadline):
                 log.info(

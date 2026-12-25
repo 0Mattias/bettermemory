@@ -20,6 +20,10 @@
 //! here. The memories concerned wait for the owner, also when a day has
 //! passed, or fewer are left.
 //!
+//! A forget that a prune made is held back alone where it would take a memory
+//! that stands here, however few they are: the removal it goes by is not known
+//! here, or was undone. Nobody on the other device named the memory.
+//!
 //! The memories that wait, and those touched lately, stand in `meta`
 //! ([`BRAKE_KEY`]), written in the transaction that touches them. They are
 //! this store's own and in no log. Without them, as in a store folded again
@@ -160,6 +164,12 @@ pub(super) fn stands(conn: &Connection, id: &str) -> rusqlite::Result<String> {
         .query_row([id], |row| row.get(0))
         .optional()?;
     Ok(mac.flatten().unwrap_or_default())
+}
+
+/// Does the memory `id` stand here, and is not removed?
+fn is_active(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
+    conn.prepare_cached("SELECT 1 FROM memories WHERE id = ?")?
+        .exists([id])
 }
 
 /// Losses as an owner is shown them, each with how the memory stood then. A
@@ -642,15 +652,17 @@ impl Brake {
 
     /// Which to hold back of the forgets of `ids`, all that another device
     /// has and this store does not, and what those would take. If any is held
-    /// back, so is each that takes nothing here.
+    /// back, so is each that takes nothing here, but not for one of `pruned`,
+    /// which a prune made, that would take a memory which stands.
     pub(super) fn hold(
         &mut self,
         conn: &Connection,
         ids: &[String],
+        pruned: &BTreeSet<String>,
     ) -> Result<(BTreeSet<String>, Losses), RecordWriteError> {
         self.allow(conn)?;
         let (mut forgets, mut all) = (BTreeSet::new(), Losses::default());
-        if self.most.is_none() {
+        if self.most.is_none() && pruned.is_empty() {
             return Ok((forgets, all));
         }
         let mut reach = Reach::read(conn)?;
@@ -683,6 +695,7 @@ impl Brake {
         // to hold up another.
         let mut fresh = HashSet::new();
         let mut waiting = Vec::new();
+        let mut alone = BTreeSet::new();
         for (id, of) in takes {
             let counts = |(memory, loss): &&(u32, Loss)| {
                 let id = &reach.ids[*memory as usize];
@@ -694,6 +707,18 @@ impl Brake {
             if unasked.is_empty() {
                 continue;
             }
+            // It waits by itself, and is no reason to hold up another.
+            if pruned.contains(id) {
+                let mut stands = false;
+                for (memory, _) in unasked.iter().filter(|(_, loss)| *loss == Loss::Whole) {
+                    stands |= is_active(conn, &reach.ids[*memory as usize])?;
+                }
+                if stands {
+                    alone.insert(id.clone());
+                    waiting.push((id, of, true));
+                    continue;
+                }
+            }
             let waits = self.others.contains(id) || unasked.iter().any(is_waiting);
             if !waits {
                 fresh.extend(unasked.iter().map(|(memory, _)| *memory));
@@ -703,8 +728,15 @@ impl Brake {
         let names = fresh.iter().map(|memory| &reach.ids[*memory as usize]);
         let too_many = self.is_past(&names.collect());
         let mut taken: HashMap<u32, Loss> = HashMap::new();
+        // What a prune would take waits as long as it stands, and is asked for
+        // anew each time: it says nothing about a forget by the memory's id.
+        let mut by_a_prune: HashMap<u32, Loss> = HashMap::new();
         for (id, of, waits) in waiting {
             if too_many || waits {
+                let taken = match alone.contains(id) {
+                    true => &mut by_a_prune,
+                    false => &mut taken,
+                };
                 forgets.insert(id.clone());
                 for (memory, loss) in of {
                     let held = taken.entry(memory).or_insert(loss);
@@ -714,13 +746,14 @@ impl Brake {
         }
         // Only with some of which the owner is shown what they take: else there
         // would be nothing to say yes to.
-        if !forgets.is_empty() {
+        if forgets.len() > alone.len() {
             let room = MOST_OTHERS.saturating_sub(self.others.len());
             self.others.extend(nothing.iter().take(room).cloned());
             forgets.extend(nothing);
         }
         all.extend(&reach.losses(&taken.into_iter().collect::<Vec<_>>()));
         self.wait(&all);
+        all.extend(&reach.losses(&by_a_prune.into_iter().collect::<Vec<_>>()));
         Ok((forgets, all))
     }
 

@@ -30,11 +30,13 @@ from ..admission import Admission
 from ..membership import GLOBAL, SEARCH_AUTO_SCOPE
 from ..models import LinkType, Memory, MemoryLink
 from ..store_returned import link_past, replaced_by
+from ..store_slots import earlier_values, later_values
 from ._shared import caller_anchoring
 
 if TYPE_CHECKING:
     from .._handlers import ToolHandlers
     from ..membership import Home
+    from ..store import Store
 
 __all__ = [
     "Removal",
@@ -62,6 +64,12 @@ _AGAIN = (
 _ELSEWHERE = (
     "A memory with `admitted` false and `in_force` belongs to another project "
     "and holds there, as it did all along."
+)
+
+#: What it says of an older value of the same key.
+_EARLIER = (
+    "The removed memory was the later value of a key, and an older value is the "
+    "current one again: {ids}. Tell the user. If that one is wrong as well: {calls}."
 )
 
 #: What an update that did not settle a held fact says.
@@ -97,10 +105,12 @@ def _covers(admission: Admission, newer: Home | None, older: Home | None) -> boo
 class Removal:
     """What a removal needs to know of the facts under the memory `id`,
     read before it: `wider`, the ones it replaced only for some of the
-    sessions that are shown them."""
+    sessions that are shown them, and `earlier`, the older values of its
+    key, of which the last is the current one again on every device."""
 
     id: str
     wider: tuple[str, ...] = ()
+    earlier: tuple[str, ...] = ()
 
 
 def before_removal(deps: ToolHandlers, record_id: str) -> Removal:
@@ -117,6 +127,8 @@ def before_removal(deps: ToolHandlers, record_id: str) -> Removal:
     store = deps.store
     if not store.has_memory(record_id):
         return Removal(record_id)
+    # The older values of its key are history without a link (`store_slots`).
+    earlier = tuple(earlier_values(store, record_id))
     targets = [
         link.target_id
         for link in store.load_one(record_id).links
@@ -127,7 +139,7 @@ def before_removal(deps: ToolHandlers, record_id: str) -> Removal:
         store, [i for i, row in marks.items() if row["via"] == record_id != i]
     )
     if not targets:
-        return Removal(record_id)
+        return Removal(record_id, earlier=earlier)
     heads = replaced_by(store, record_id)
     _, caller = caller_anchoring(store, deps.config)
     admission = Admission.of(SEARCH_AUTO_SCOPE, caller)
@@ -140,7 +152,8 @@ def before_removal(deps: ToolHandlers, record_id: str) -> Removal:
     replaced = covered(record_id)
     for head in heads:
         link_past(store, head, [i for i in covered(head) if i in replaced])
-    return Removal(record_id, tuple(i for i in targets if i not in replaced))
+    wider = tuple(i for i in targets if i not in replaced)
+    return Removal(record_id, wider, earlier)
 
 
 def after_removal(
@@ -155,18 +168,19 @@ def after_removal(
     held = _standing.held_ids(store, back)
     out_now = _standing.uncovered_ids(store, back)
     again_ids = {i for i in back if i in removal.wider and i not in held}
-    ids = [i for i in back if i in out_now | again_ids]
+    earlier = _again_current(store, removal)
+    ids = [*(i for i in back if i in out_now | again_ids), *earlier]
     if not ids:
         return reply
     rows = _rows(deps, ids)
     for row in rows:
-        if row["id"] in again_ids:
+        if row["id"] in again_ids or row["id"] in earlier:
             row["in_force"] = True
-    again = [row for row in rows if "in_force" in row]
+    again = [row for row in rows if row["id"] in again_ids]
     hints = []
     if out_now:
         hints.append(
-            _LEAD.format(but=" without `in_force`" if again else "")
+            _LEAD.format(but=" without `in_force`" if again or earlier else "")
             + _standing.UNCOVERED_HINT
             + _standing.settling_calls([i for i in ids if i in out_now])
         )
@@ -175,7 +189,18 @@ def after_removal(
         hints.append(_AGAIN.format(calls=", ".join(here)))
     if len(here) < len(again):
         hints.append(_ELSEWHERE)
+    if earlier:
+        calls = ", ".join(f'memory_remove(id="{i}")' for i in earlier)
+        hints.append(_EARLIER.format(ids=", ".join(earlier), calls=calls))
     return {**reply, "uncovered": rows, "hint": _joined(reply, " ".join(hints))}
+
+
+def _again_current(store: Store, removal: Removal) -> list[str]:
+    """Those of `removal.earlier` that are the current value of their key
+    now that the later one is gone."""
+    held = [i for i in removal.earlier if store.has_memory(i)]
+    out = set(later_values(store, held)) | _standing.out_of_force(store, held)
+    return [i for i in held if i not in out]
 
 
 def is_out(deps: ToolHandlers, record_id: str) -> bool:

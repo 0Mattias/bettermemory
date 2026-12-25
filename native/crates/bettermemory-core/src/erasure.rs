@@ -17,6 +17,7 @@ use crate::json;
 use crate::log::erased::{ERASED, ERASED_PAYLOAD};
 use crate::log::replaced::HISTORY_REPLACED;
 use crate::pyvalue::{PyError, PyStr, PyValue};
+use crate::records::is_valid_ulid;
 use crate::store::rows::is_mutation;
 use crate::unicode;
 
@@ -179,6 +180,74 @@ pub(crate) fn without_text(value: &PyValue, digests: &BTreeSet<PyStr>) -> (PyVal
             (PyValue::List(kept), changed || went)
         }
         _ => (value.clone(), false),
+    }
+}
+
+/// What an event about a forgotten memory keeps (`_LEFT_FIELDS`): which
+/// one, and who did it.
+const LEFT_FIELDS: [&str; 7] = [
+    "id",
+    "memory_id",
+    "record_id",
+    "actor",
+    "attribution",
+    "forgotten",
+    "triggered_from",
+];
+
+/// `without_gone(kind, payload, is_gone)`: what the event of `kind` may
+/// still say once its memories are asked after (`is_gone`: was it forgotten),
+/// or None when that is all of it: only the ids and the actor where it is
+/// about one that was, and less its text ([`REDACTED_FIELDS`]) where it names
+/// one. A tool answers from what it read, and a forget can come between that
+/// and the event.
+pub fn without_gone<E>(
+    kind: &str,
+    payload: &PyValue,
+    mut is_gone: impl FnMut(&str) -> Result<bool, E>,
+) -> Result<Option<PyValue>, E> {
+    for id in record_ids(kind, payload) {
+        let Some(id) = unicode::to_string(&id) else {
+            continue;
+        };
+        if is_gone(&id)? {
+            let PyValue::Dict(items) = payload else {
+                return Ok(None);
+            };
+            let left = LEFT_FIELDS.map(PyValue::str);
+            let mut items = items.clone();
+            items.retain(|(name, _)| left.contains(name));
+            return Ok(Some(PyValue::Dict(items)));
+        }
+    }
+    let (kept, went) = without_text(payload, &BTreeSet::new());
+    if !went {
+        return Ok(None);
+    }
+    let mut named = Vec::new();
+    strings(&kept, &mut named);
+    let mut asked = BTreeSet::new();
+    for text in named {
+        if asked.insert(text.clone()) && is_gone(&text)? {
+            return Ok(Some(kept));
+        }
+    }
+    Ok(None)
+}
+
+/// `_strings(value)`: every string `value` holds that has the form of an
+/// id, at any depth.
+fn strings(value: &PyValue, out: &mut Vec<String>) {
+    match value {
+        PyValue::Str(s) if is_valid_ulid(s) => out.extend(unicode::to_string(s)),
+        PyValue::Dict(items) => {
+            for (key, item) in items {
+                strings(key, out);
+                strings(item, out);
+            }
+        }
+        PyValue::List(items) => items.iter().for_each(|item| strings(item, out)),
+        _ => {}
     }
 }
 

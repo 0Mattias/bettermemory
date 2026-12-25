@@ -855,9 +855,46 @@ def write(
             for entry in (links or [])
         ],
     )
-    return self.put_memory(
-        memory, provenance=LOCAL, session=session, home=home, standing=standing
-    )
+    with self._transaction():
+        memory = memory.model_copy(update={"links": _held_links(self, memory)})
+        return self.put_memory(
+            memory, provenance=LOCAL, session=session, home=home, standing=standing
+        )
+
+
+def _held_links(self: Store, memory: Memory) -> list[MemoryLink]:
+    """The links of a new text less those to a forgotten memory: made from
+    what was read before the forget, one would bring back its note."""
+    return [
+        link for link in memory.links if not is_forgotten(self._conn, link.target_id)
+    ]
+
+
+def _keys_of(memory: Memory) -> list[str]:
+    return sorted(scope for scope in memory.scopes if scope.startswith("key:"))
+
+
+def _just_after(updated: datetime) -> datetime:
+    """The next date, for an edit that is no later value and that another
+    writer has to notice; the last one there is stays."""
+    try:
+        return updated + timedelta(microseconds=1)
+    except OverflowError:
+        return updated
+
+
+def _updated_in_slot(memory: Memory, current: Memory, says_the_same: bool) -> datetime:
+    """When an edit of `current` was made. Of two values of one key the one
+    changed last is current (`store_slots`). So a new text is dated after
+    the stored one also where that is ahead of this machine's clock, as one
+    from another device can be, and an edit of anything but the text and
+    the key moves the date by the least there is."""
+    now, keys = utcnow(), _keys_of(current)
+    if not keys:
+        return now
+    after = _just_after(current.updated)
+    is_same = says_the_same and keys == _keys_of(memory)
+    return after if is_same else max(now, after)
 
 
 def update(
@@ -879,7 +916,8 @@ def update(
     False and resets them on purpose. The corroboration rollup is
     store-owned and carried over, but for `said_anew`, a new statement in
     the record's place, which nobody has repeated. ``standing`` writes the
-    edited body's standing answer in the same transaction.
+    edited body's standing answer in the same transaction. A memory with a
+    key is dated as `_updated_in_slot` says.
 
     The stored record is read, compared and replaced under one write
     lock (`_transaction`): of two updates built on one snapshot exactly
@@ -891,7 +929,7 @@ def update(
         if not force and current.updated != memory.updated:
             raise ConcurrentUpdateError(memory.id, current.updated)
         carried: dict[str, object] = {
-            "updated": utcnow(),
+            "updated": _updated_in_slot(memory, current, preserve_verification),
             "corroborations": 0 if said_anew else current.corroborations,
             "last_corroborated": None if said_anew else current.last_corroborated,
         }
@@ -908,13 +946,7 @@ def update(
                     "verified_head": current.verified_head,
                 }
             )
-        # An edit made from what was read before a forget would bring the
-        # link's note back.
-        carried["links"] = [
-            link
-            for link in memory.links
-            if not is_forgotten(self._conn, link.target_id)
-        ]
+        carried["links"] = _held_links(self, memory)
         new_memory = memory.model_copy(update=carried)
         Memory.model_validate(new_memory.model_dump())
         return self.put_memory(new_memory, session=session, standing=standing)
@@ -1286,7 +1318,11 @@ def rename_scope(
         renamed = _scopes_after_rename(memory.scopes, old, new)
         if renamed is None:
             return
-        refreshed = memory.model_copy(update={"scopes": renamed, "updated": utcnow()})
+        # Of two values of one key the one changed last is current
+        # (`store_slots`), and another scope's name changes no value.
+        keeps = _keys_of(memory) and not old.startswith("key:")
+        updated = _just_after(memory.updated) if keeps else utcnow()
+        refreshed = memory.model_copy(update={"scopes": renamed, "updated": updated})
         try:
             self.put_memory(refreshed, session=session)
         except (ValueError, ValidationError) as exc:
@@ -1322,14 +1358,21 @@ def rename_scope(
             return
         result["tombstoned"].append(dead.id)
 
-    self._in_chunks(
-        [
-            memory.id
-            for memory in self.iter_memories()
-            if _scopes_after_rename(memory.scopes, old, new) is not None
-        ],
-        rename_active,
+    renaming = [
+        memory
+        for memory in self.iter_memories()
+        if _scopes_after_rename(memory.scopes, old, new) is not None
+    ]
+    # Where a key itself is renamed, the value changed last goes last.
+    first = datetime.min.replace(tzinfo=timezone.utc)
+    renaming.sort(
+        key=lambda memory: (
+            memory.updated
+            if any(scope.startswith("key:") for scope in memory.scopes)
+            else first
+        )
     )
+    self._in_chunks([memory.id for memory in renaming], rename_active)
     if include_tombstones:
         self._in_chunks(
             [
@@ -1388,7 +1431,7 @@ def prune_tombstones(
     def prune(batch: list[str]) -> None:
         due = [memory_id for memory_id in batch if still_due(memory_id)]
         if due:
-            pruned.extend(self.forget(due, session=session).ids)
+            pruned.extend(self.forget(due, session=session, is_pruned=True).ids)
 
     ids = [memory_id for _, memory_id in doomed]
     self._in_chunks(

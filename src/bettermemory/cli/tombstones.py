@@ -5,11 +5,14 @@ from __future__ import annotations
 import argparse
 import sqlite3
 import sys
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ..models import utcnow, validate_scope
 from .._response import isoformat
 from ._common import cli_context, cli_recorder
+
+if TYPE_CHECKING:
+    from ..store import Store
 
 
 def add_subparser(
@@ -287,7 +290,7 @@ def _cli_tombstones_prune(
     import json as _json
     from datetime import timedelta
 
-    from ..store_forget import has_residue, leftover_ids
+    from ..store_forget import has_residue, is_paired, leftover_ids
     from ..store_schema import PairedStoreError
 
     ctx = cli_context()
@@ -298,6 +301,8 @@ def _cli_tombstones_prune(
     )
     if days is None or days <= 0:
         # Hard refusal — pruning everything by accident would be a foot-gun.
+        if older_than_days is not None:
+            parser.error("--older-than takes a number of days, 1 or more")
         parser.error(
             "--older-than is required (no default configured). Pass an "
             "explicit cutoff in days, or set "
@@ -306,6 +311,9 @@ def _cli_tombstones_prune(
     cutoff = timedelta(days=days)
 
     store = ctx.store
+    if is_paired(store.conn):
+        _prune_everywhere(store, days, dry_run=dry_run, json_out=json_out)
+        return
 
     if dry_run:
         # Use load_tombstones to inspect; don't call prune which deletes.
@@ -353,7 +361,11 @@ def _cli_tombstones_prune(
         swept = store.forget_pruned()
         owed = has_residue(store)
     except PairedStoreError as exc:
-        sys.stderr.write(f"bettermemory tombstones prune: {exc}\n")
+        # It was paired since it was looked at above.
+        sys.stderr.write(
+            f"bettermemory tombstones prune: {exc}. Run it again to prune with "
+            f"your other devices.\n"
+        )
         raise SystemExit(1) from exc
     except sqlite3.Error as exc:
         sys.stderr.write(
@@ -396,3 +408,93 @@ def _cli_tombstones_prune(
     )
     for memory_id in pruned_ids:
         sys.stdout.write(f"  {memory_id}\n")
+
+
+def _prune_everywhere(
+    store: Store, days: int, *, dry_run: bool, json_out: bool
+) -> None:
+    """The prune of a store that syncs with the owner's other devices, which
+    forget the same (`native_program.prune`). A removal that one of them may
+    not have heard of stays."""
+    import json as _json
+
+    from ..native_program import GaveUpError, prune
+    from ..store_forget import leftover_ids
+    from ..store_schema import PairedStoreError
+
+    try:
+        done = prune(store, days, session=None, dry_run=dry_run)
+    except GaveUpError as exc:
+        sys.stderr.write(
+            f"bettermemory tombstones prune: {exc}. What it pruned before stays "
+            f"pruned. Run it again to prune the rest.\n"
+        )
+        raise SystemExit(1) from exc
+    except (PairedStoreError, OSError, ValueError) as exc:
+        sys.stderr.write(f"bettermemory tombstones prune: {exc}\n")
+        raise SystemExit(1) from exc
+    ids, unheard, beside = done["forgotten"], done["unheard"], done["beside"]
+    waits_for = ", ".join(done["waits_for"])
+    stopped = done["stopped"]
+    left = leftover_ids(store.conn)
+    if json_out:
+        report = {
+            "would_delete" if dry_run else "deleted": ids,
+            "would_erase_from_log" if dry_run else "erased_from_log": [],
+            "cutoff_days": days,
+            "kept_unheard": unheard,
+            "waits_for": done["waits_for"],
+            "apart": done["apart"],
+            "kept_beside_a_conflict": beside,
+            "left_on_log": left,
+            "stopped": stopped,
+        }
+        sys.stdout.write(_json.dumps(report, indent=2) + "\n")
+        if stopped:
+            raise SystemExit(1)
+        return
+    if ids:
+        did = "Would delete" if dry_run else "Deleted"
+        sys.stdout.write(
+            f"{did} {len(ids)} tombstone(s) older than {days} days, on your "
+            f"other devices too:\n"
+        )
+        for memory_id in ids:
+            sys.stdout.write(f"  {memory_id}\n")
+    elif not unheard and not beside:
+        sys.stdout.write(f"No tombstones older than {days} days.\n")
+    if unheard:
+        sys.stdout.write(
+            f"Kept {len(unheard)} until every device has heard of the removal "
+            f"from this one: {waits_for}. Sync with each of them from here, or "
+            f"prune on a device that syncs with all of them.\n"
+        )
+        for name in done["apart"]:
+            sys.stdout.write(
+                f"The last sync with {name} left the two apart, and until one does "
+                f"not, nothing removed since counts as heard there. A sync with it "
+                f"says which memories it could not bring over, and why.\n"
+            )
+    if beside:
+        sys.stdout.write(
+            f"Kept {len(beside)}, since forgetting them also takes the other "
+            f"side of a conflict between your devices.\n"
+        )
+    if left:
+        sys.stdout.write(
+            f"The log still holds the text of {len(left)} memories that an earlier "
+            f"version pruned. Another device may hold them still, so they go only "
+            f"where you name them: bettermemory sync forget {' '.join(left[:3])}"
+            f"{' ...' if len(left) > 3 else ''}\n"
+        )
+    if not done["cleared"]:
+        sys.stdout.write(
+            "Another program is reading the store, so some of what was deleted "
+            "is still in its files. The next forget or sync clears it.\n"
+        )
+    if stopped:
+        sys.stderr.write(
+            f"bettermemory tombstones prune: stopped part way ({stopped}). Run it "
+            f"again to prune the rest.\n"
+        )
+        raise SystemExit(1)

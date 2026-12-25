@@ -820,6 +820,26 @@ def test_a_malformed_document_is_refused(
     assert why in capsys.readouterr().err
 
 
+def test_a_fork_that_was_split_off_shows_what_it_is_at_once(scene: Scene) -> None:
+    """Nobody has to work in it first: a sync right after `project new` tells
+    it from the original by what it shows."""
+    kettle = make_repo(scene.root / "kettle", remote=URL1)
+    scene.see(kettle)
+    # A second clone shows nothing that the first does not. Until somebody
+    # works in it a new clone is still one of the project it was in.
+    twin = clone_of(kettle, scene.root / "twin", remote=URL1)
+    scene.see(twin)
+    other = _split_off(scene, twin, "twin")
+    assert scene.model._remotes_of(other) == set()
+    assert scene.model.witness_commits(other) == []
+    fork = clone_of(kettle, scene.root / "fork", remote=URL1)
+    scene.see(fork)
+    fork.remotes = {URL1, URL4}
+    mine = _split_off(scene, fork, "fork")
+    assert scene.model._remotes_of(mine) == {URL1, URL4}
+    assert scene.model.witness_commits(mine)
+
+
 def test_a_store_brought_over_as_files_keeps_its_walls(
     scene: Scene,
     teammate: Side,

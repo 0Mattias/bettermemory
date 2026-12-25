@@ -8,7 +8,7 @@ from .. import standing as _standing
 from .._response import isoformat
 from ..control_tokens import refuse_control_tokens
 from ..credentials import find_credential_markers, secret_spans
-from ..store_forget import HELD, clear_residue
+from ..store_forget import HELD, clear_residue, forget_everywhere, is_paired
 from . import _guard
 from . import standing_review as _standing_review
 from . import uncovered as _uncovered
@@ -44,7 +44,7 @@ async def memory_remove(
     if not restorable:
         # A forgotten memory keeps no reason: one that says why a fact is
         # wrong usually says the fact.
-        return _forget(deps, id, said, session=state.session_id)
+        return await _forget(deps, id, said, session=state.session_id)
     if not reason or not reason.strip():
         raise ValueError("restorable=True needs a non-empty reason")
     # The tombstone keeps the reason, and a later write that overlaps the
@@ -152,7 +152,7 @@ async def memory_remove(
     return _with_brought_back(deps, removal, {"removed": id})
 
 
-def _forget(
+async def _forget(
     deps: ToolHandlers, id: str, said: str | None, *, session: str | None
 ) -> dict[str, Any]:
     """Forget the memory `id`, active or already removed (`Store.forget`).
@@ -167,14 +167,19 @@ def _forget(
         return refusal
     removal = _uncovered.before_removal(deps, id)
     try:
-        with deps.store.batch():
-            # As in `memory_remove`: under the lock nothing can change it.
-            changed = _changed_reply(deps, id)
-            if changed is not None:
-                return changed
-            done = deps.store.forget([id], session=session)
-        # A forget inside another transaction leaves this to its caller.
-        residue = done.residue and clear_residue(deps.store)
+        if is_paired(deps.store.conn):
+            # The native program does it, on a connection of its own.
+            done = await forget_everywhere(deps.store, id, session=session)
+            residue = done.residue
+        else:
+            with deps.store.batch():
+                # As in `memory_remove`: under the lock nothing can change it.
+                changed = _changed_reply(deps, id)
+                if changed is not None:
+                    return changed
+                done = deps.store.forget([id], session=session)
+            # A forget inside another transaction leaves this to its caller.
+            residue = done.residue and clear_residue(deps.store)
     except OSError as exc:
         raise ValueError(f"failed to forget memory {id}: {exc}") from exc
     deps.recorder.record("remove", id=id, forgotten=True)

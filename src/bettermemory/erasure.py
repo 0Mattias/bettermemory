@@ -29,7 +29,7 @@ records a row is about, are shared with the log export (`audit_export`).
 from __future__ import annotations
 
 import json
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from typing import Any
 
 from .log import (
@@ -44,6 +44,7 @@ from .log import (
     STORE_CREATED,
     canonical_payload,
 )
+from .models import is_valid_ulid
 from .store_schema import MUTATION_KINDS
 
 # The payload fields that hold free text: what a memory, a tombstone or
@@ -104,6 +105,8 @@ _MEMORY_KEYED_DELETES = frozenset({"version_delete", "forget_delete"})
 _RECORD_KEYED_DELETES = frozenset({"home_delete", "standing_delete", "returned_delete"})
 # The fields a telemetry or control row names a record under.
 _ID_FIELDS = ("id", "memory_id", "record_id")
+# What an event about a forgotten memory keeps: which one, and who did it.
+_LEFT_FIELDS = (*_ID_FIELDS, "actor", "attribution", "forgotten", "triggered_from")
 
 
 # The control rows that are about the store and not about a record: the
@@ -217,13 +220,44 @@ def _without_text(value: Any, digests: Collection[str]) -> Any:
             for key, item in value.items()
             if key not in REDACTED_FIELDS
         }
-    if isinstance(value, list):
+    if isinstance(value, (list, tuple)):
         return [
             _without_text(item, digests)
             for item in value
             if not (isinstance(item, str) and item in digests)
         ]
     return value
+
+
+def without_gone(
+    kind: str, payload: dict[str, Any], is_gone: Callable[[str], bool]
+) -> dict[str, Any]:
+    """What the event of `kind` may still say once its memories are asked
+    after (`is_gone`: was it forgotten): only `_LEFT_FIELDS` where it is
+    about one that was, less its text (`REDACTED_FIELDS`) where it names
+    one, and else all of it. A tool answers from what it read, and a forget
+    can come between that and the event."""
+    if any(is_gone(record_id) for record_id in record_ids(kind, payload)):
+        return {name: payload[name] for name in payload if name in _LEFT_FIELDS}
+    kept = _without_text(payload, ())
+    if kept == payload:
+        return payload
+    named = dict.fromkeys(_strings(kept))
+    return kept if any(is_gone(text) for text in named) else payload
+
+
+def _strings(value: Any) -> Iterator[str]:
+    """Every string `value` holds that has the form of an id, at any depth."""
+    if isinstance(value, str):
+        if is_valid_ulid(value):
+            yield value
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield from _strings(key)
+            yield from _strings(item)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            yield from _strings(item)
 
 
 def _names(value: Any, ids: Collection[str]) -> bool:

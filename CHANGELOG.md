@@ -326,12 +326,14 @@ at the default it had.
   forgetting a copy takes its text from the history of the memory it was
   split from, and leaves that memory. Which of the two edits keeps the
   id is drawn, so a forget that would take the other one too is refused
-  until it names both. A paired store prunes nothing for
-  now: a removal that is old on one device can have been undone on
-  another. This is the native build's; the Python build refuses to forget
-  or prune in a paired store, since it cannot tell the other devices.
-  (`store_forget.py`, `cli/tombstones.py`; natively
-  `store::paired`, `store::forget`)
+  until that one is forgotten or named as well. `memory_remove` and
+  `bettermemory tombstones prune` have the package's native program sign
+  it, and `bettermemory sync forget ID...` does it by hand. A prune takes
+  only a removal that every device has heard of, and names those it waits
+  for. Where the memory stands on another device all the same, that device
+  keeps it and asks you. (`store_forget.py`, `native_program.py`, `cli/tombstones.py`;
+  natively `store::paired`, `store::forget`, `store::prune`,
+  `cli::forget_cmd`)
 - **An edit loses its links to what was forgotten.** One made from a
   record read before the forget brought the link back, and the note on it
   can quote the forgotten memory. (`store_records.py`; natively
@@ -354,9 +356,35 @@ at the default it had.
 - **Two paired stores can be brought to hold the same.** The exchange
   shows each device which one it is talking to, settles the device list,
   then sends forgets before memories, and only what the other lacks. It
-  can break off at any point and go on later. Nothing starts one yet: the
-  commands and SSH come with the native daemon. (`store::exchange`,
+  can break off at any point and go on later. (`store::exchange`,
   `sync::wire`)
+- **`bettermemory sync now TARGET` syncs with a paired device over SSH.**
+  It uses your own `ssh` and its configuration, asks nothing, forwards
+  nothing and takes no host key you have not accepted before (that of a
+  machine it jumps through is checked as your configuration says). Then it says
+  in plain words what came, what went, what was refused and why, and what
+  waits for your yes. The other device runs `bettermemory sync answer`,
+  which one line in its `authorized_keys` can make the only thing a key may
+  do. It is found in `~/.local/bin` and in Homebrew's folders too, where
+  `ssh` does not look by itself. A device that stops answering ends the sync, and neither holds its
+  store meanwhile. At a terminal it asks whether forgets that a limit holds
+  back may go. This is the native build's alone, on macOS and Linux for
+  now. (`sync::ssh`, `sync::timed`, `store::over_ssh`, `cli::sync_cmd`)
+- **Your devices can be paired.** Both show the same six words, and nothing
+  is paired until you have said yes on both. The device that added the
+  first one keeps the list, and is the only one that can add or remove. A
+  removed device stays out, also when the one that keeps the list is put
+  back to an old backup. A device can be reset to start again with its
+  memories, and what it forgot stays forgotten. Where a store was moved
+  without its key, you are told once how many memories are from before and
+  can say yes to all of them. What somebody else put in a store's file is
+  not signed for your other devices. No earlier version can open a store that
+  was paired, and both screens say so first. Run `bettermemory device join` on the
+  new device and `bettermemory device add NAME TARGET` on the one that keeps
+  the list; `device list` says when each last synced, what waits for your
+  yes and why the last try failed, and `device remove NAME` and `device
+  reset` do the rest. (`store::met`, `store::pairing`, `store::tracked`, `store::pair_over_ssh`,
+  `cli::device_cmd`)
 - **A mistake on one device does not empty the others.** In a day your
   other devices can erase 20 memories of a store at most, or what those said
   before. Where they forgot more at once, it holds back all those forgets,

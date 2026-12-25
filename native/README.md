@@ -14486,8 +14486,8 @@ its MAC is the right one for it.
   and `forget_pruned` sweeps what an earlier build's prune left on the
   log. In a paired store both do nothing: a removal that is old on this
   device can be undone or edited on another, and a forget would win there
-  too. A prune has to know first that every device has the removal, which
-  the exchange will be able to say.
+  too. `sync prune` forgets there, once every device has heard of the
+  removal ("Sync: forgetting and pruning by command").
 - Not here: `memory_remove`'s body, the audit export, the migration's
   skip of forgotten ids and the CLI's prune. They stay the reference's.
 
@@ -14623,8 +14623,8 @@ on the owner's list can write any text it likes.
 
 ## Sync: device keys, the device list and pairing (`src/sync`)
 
-`sync::device`, `sync::devices` and `sync::pairing`. Nothing calls them
-yet: the commands need the exchange over SSH.
+`sync::device`, `sync::devices` and `sync::pairing`. What a store does with
+them is in "Sync: adding, removing and resetting a device" below.
 
 - A device's key is one Ed25519 pair to a store on a machine
   (`ed25519-dalek`, checked with `verify_strict`), in
@@ -14745,7 +14745,14 @@ as it did in every store that is not.
   version whose signer the list does not know: its own from before a reset,
   or another device's that the admin's list lost with a restored backup. The
   others would refuse the old signature, and the memory would come back.
-- A prune does nothing (see Forgetting).
+- It signs again only for what its log has a row of, with a MAC that
+  verifies (`Provenance::wrote`), and the first list signs only for `erased`
+  rows that do. Whoever can write the file can put a forget or a version of
+  nobody's in it, and signed here it would be taken everywhere. One of those
+  is left as it is, and the others refuse it. A row from before the store got
+  a new key cannot be told from one, and is taken for the store's own.
+- A prune takes what every device has heard of ("Sync: forgetting and pruning
+  by command"). The reference's own, `prune_tombstones`, prunes nothing here.
 - Forgetting a memory takes the copies conflicts left of it, which it has
   to name (see above). Forgetting a copy leaves the memory as it stands and
   takes the rest of what the store has of its text: the memory's earlier
@@ -14771,8 +14778,9 @@ as it did in every store that is not.
   removal made elsewhere still stands. An edit no version said yet gets its
   version first. A record that had such a link in an earlier text only loses
   the salts of its earlier texts.
-- The reference has no device key, so `Store.forget` raises
-  PairedStoreError in a paired store. Its other writes are taken: they
+- The reference has no device key, so its `Store.forget` has the native
+  program sign it in a paired store, and is refused without one
+  (PairedStoreError). Its other writes are taken: they
   become versions at the next exchange.
 
 Assumed, for the audit: a store is paired when its `device_list` holds a
@@ -14843,8 +14851,15 @@ on the other side.
   that never was sent.
 - So is one from before the store got a new key, as it does when it is moved
   without the old one: nothing shows what was changed since. Where another
-  device sends the same text signed, that is taken. The rest wait for an edit,
-  one by one, until pairing can ask about them all at once.
+  device sends the same text signed, that is taken. The rest wait for an edit
+  each, or for one yes to all of them, which pairing asks for
+  (`WritableStore::own_again`). Each is then written again as the log has it,
+  under the key the store has now. One that says something else than the
+  log's old row does, or does not point to a row that says the same, was
+  changed around the store, and is not among them. A forget that takes a
+  link out of one takes it out of the record and of that row, and puts
+  nothing: that is no yes. In a store that is not paired it puts the memory
+  again, as the reference does, and nobody is asked about it later.
 - Pairing under another admin signs again for each version of a device the
   new list does not know (`Row::signed_again`), under this device's name
   and with the salt and commitment it had. `Rows::of` takes one version
@@ -14866,7 +14881,7 @@ Assumed, for the audit:
 | test | what | class |
 | --- | --- | --- |
 | `store_altered_kills` | an earlier text put back in the file, with its row, and then a copy forgotten, a link of before forgotten, a later row damaged, or the log cut off and grown again: the other device keeps the later text; what nobody touched stays in a damaged log; what is from before a new key keeps its row, and gets no version when a link or a file name goes; edits beside a forget in several parts travel; a version that was changed is not signed again | i |
-| `store_tracked_kills` | one version for each kind of change and none for what is no change, on the last version; the rest tracked beside a memory that cannot be sent; versions signed again after another pairing; the one spelling of what travels, nothing of this device in it, and every other spelling refused; a memory whose text, scopes or log row was changed in the file, or that was put back to what it said before, which gets no version and takes none, also when a link goes out of it; a log with a row damaged or gone; one from before a new key, which takes what another device says too | i |
+| `store_tracked_kills` | one version for each kind of change and none for what is no change, on the last version; the rest tracked beside a memory that cannot be sent; versions signed again after another pairing; the one spelling of what travels, nothing of this device in it, and every other spelling refused; a memory whose text, scopes or log row was changed in the file, or that was put back to what it said before, which gets no version and takes none, also when a link goes out of it; a log with a row damaged or gone, or its end cut off; one from before a new key, which takes what another device says too | i |
 
 ## Sync: applying what another device sends (`src/store/given.rs`, `src/store/received.rs`)
 
@@ -14996,8 +15011,8 @@ Not covered:
 ## Sync: the exchange (`src/store/exchange.rs`, `src/sync/wire.rs`)
 
 `exchange::call` and `exchange::answer` bring two paired stores to hold the
-same, over any stream between them. SSH will be that stream. Nothing starts
-one yet: the commands, the timer and SSH need the daemon.
+same, over any stream between them. SSH is that stream ("Sync: over SSH"
+below). The timer needs the daemon.
 
 - Each side first writes the line `bettermemory sync 1`. A device that
   speaks another number, and a shell that prints a greeting, are each told
@@ -15057,6 +15072,7 @@ Assumed, for the audit:
   said after them from someone inside the SSH connection.
 - There is no time limit here. Whoever opens the stream has to give it one,
   or a device that stops answering holds the exchange, though not the store.
+  `sync::timed` is that limit.
 - A device can hold back what it has, and the other only sees that it was
   not told. `Report::same` is what the caller found, and the answerer can
   only say that it is not so.
@@ -15078,6 +15094,248 @@ and no exchange with it goes on.
 | `store_exchange_kills` | what a review broke: a refused forget and an edit that cannot be sent are not the same, a word that a reader kept is cleared by an idle exchange, a device that asks never lacks its own text and neither does one that holds the copy of a copy, a device removed while it is connected, answers without an end, a long greeting, the longest history, what a broken exchange had done | i |
 | `store_exchange_memory` | the largest message of each shape, from a listed device to the one that answers and the one that calls: what this process holds at its peak, on Linux | i |
 | `store_relay_kills` | an edit whose text lost on another device, heard of through a third one that refused the copy, or got the memory and not the copy: kept, also where it was removed since, and as the same memory the others have; not kept where it was forgotten. Words that two devices typed, or held from before they were paired: one copy where they lost together and one each where they lost apart, none where somebody went on from them, forgotten for both, and no trace of them once they are replaced. Words that a copy says no more, or that were forgotten, and are then written again or were typed on another device: kept. The first text of a copy, made apart on two devices, that was replaced: not kept again | i |
+
+## Sync: over SSH (`src/sync/ssh.rs`, `src/sync/timed.rs`, `src/store/over_ssh.rs`, `src/cli/sync_cmd.rs`)
+
+`bettermemory sync now TARGET` runs one exchange with a paired device and
+says what it did. `bettermemory sync answer` is the other end, which `ssh`
+starts. `over_ssh::call` and `over_ssh::answer` are the same for a program.
+None of them pairs a store (`bettermemory device` does), and one that is
+not paired calls nobody.
+
+On the device that answers, this line in `~/.ssh/authorized_keys` lets a key
+do that one thing (`ssh::authorized_key` makes it from a `.pub` file's text
+and the whole path of the program):
+
+```
+restrict,command="/usr/local/bin/bettermemory sync answer" ssh-ed25519 AAAA...
+```
+
+- SSH carries bytes and encrypts them. The exchange still has each device
+  show its own key, so the SSH key decides who may knock and nothing else.
+- `ssh` is started without a shell. TARGET is a host, `user@host` or a name
+  from the owner's ssh configuration, where a port goes too. It has only
+  letters, digits, `.`, `_`, `-` (and `+` in a user), or is an IPv6 address,
+  and starts with no `-`. It comes after the end of the options, and then
+  one fixed command (`ssh::COMMAND`), which looks for `bettermemory` on the
+  `PATH` that `ssh` has there, and then in `~/.local/bin` and Homebrew's two
+  folders: `ssh` starts no login shell, and on a Mac neither is on that
+  `PATH`. Where it is in none of them, the owner is told (`Why::NoProgram`),
+  and `device join` shows what goes before the key in `authorized_keys`, with
+  the whole path of the program (`ssh::held_to`), or to install it for good
+  where `uvx` ran it from its cache. The configuration can put it into a command a shell
+  runs (`ProxyCommand`), which is why no other character gets through.
+- The owner's configuration holds but for `ssh::OPTIONS`, which are given
+  first and so stand. `ssh` asks nothing (`BatchMode`), forwards nothing,
+  runs no local command, shares no connection, and gives up on a machine
+  that is not there after 15 s, or went away after 60 s. A host key that is
+  not known is refused and not learned, also where the configuration would
+  take it. So the owner connects once by hand first. All of this is for the
+  connection to the other device: the `ssh` that a `ProxyJump` starts for the
+  machine between goes by the configuration alone.
+- It gets a session of its own, and so no terminal to ask on, neither does
+  the `ssh` a jump host needs. It gets no file this process has open.
+- It has ended when `call` returns: it is given 2 s once the line is closed,
+  and is then killed with what it started and reaped. The same is so of
+  every error and of a panic.
+- What it writes as an error is read all the time, so a flood holds nothing
+  up. The last 2 KiB are kept, of which 300 characters are shown on one
+  line, with nothing in them that controls a terminal. They are used where
+  the line failed and for nothing else.
+- `timed::Patience` limits how long no byte goes either way (2 minutes, and a
+  second more for each 1,024 bytes that were sent since the last answer) and
+  the whole (1 hour), at both ends. So a device that sent a megabyte to one
+  that fell asleep waits 19 minutes, and does not hold its store meanwhile.
+  `ssh`'s own check gives up later than that (`ServerAliveCountMax`): it stands
+  in line behind what is being sent, and took a line of 1 KB a second for dead.
+  The silence has to be longer than a device takes for one message and for its
+  wait for its own store. Two threads do the reading and the writing, since a
+  pipe has no time limit on every system.
+- `Why` tells apart that `ssh` is not here, that it did not get through, that
+  nothing answered, that the time was up and that the exchange ended.
+- Neither end holds its store while it waits for the other. Another program
+  can have the store open and write to it. Where one holds it, this waits
+  30 s for it.
+- Both commands find the store as `log verify` does. They make none, and give
+  none a new key: a program started by `sshd` has not the environment of a
+  login shell, and `BETTERMEMORY_KEYS_DIR` missing there would else look like
+  a lost key. A store that needs more than a plain open is to be opened by
+  bettermemory first.
+- `sync answer` ignores `SSH_ORIGINAL_COMMAND` and all arguments, writes
+  nothing on stdout but the exchange, and refuses to run on a terminal. What
+  it says as an error goes to the other device, so it names no path. It ends
+  with 0 when the exchange was done, 1 when it ended early, 2 on a terminal
+  and 3 without a store it can open. `sync now` ends with the same, and with
+  0 also where some memories were refused or kept back: its report says so.
+- The argument parser is the Python build's, whose help the goldens hold, and
+  that build has no sync. So the binary hands `sync` to `cli::sync_cmd`
+  before the parser sees it, and the parser's own help does not list it.
+
+Assumed, for the audit:
+
+- The owner's ssh configuration, their agent and `PATH` are the owner's.
+  Whoever can change them can run programs here anyway.
+- `restrict,command` is what holds an SSH key to one command. A key that may
+  also log in, may.
+- Whoever has a key that may answer, and is on no device list, makes the
+  answering device start one process and hears that they are not on the list,
+  or that the device is not paired or has no store it can open. They can do
+  so again and again. `sshd` is what limits that. Where a device waits to be
+  added they can take its turns, and have its owner asked about words that no
+  other screen of theirs shows.
+- What `ssh` said can be the other machine's words. They are shown as said by
+  ssh and nothing is decided by them.
+- A key that may run `sync answer` for one store may do it for no other: the
+  store is the one the account's settings choose.
+
+Not covered:
+
+- Windows. The calling half (`Ssh`, `Link`, `Timed`, `over_ssh`) is built
+  there. The commands are not yet: which store the settings choose is read on
+  POSIX alone, as for `log verify`. What `ssh` started itself is not killed
+  with it there.
+- `ForkAfterAuthentication`, `SessionType` and `StdinNull` in the owner's
+  configuration cannot be undone for an `ssh` older than 8.7, which refuses
+  options it does not know. A sync over such a host fails, with nothing or by
+  its time limit, or leaves an `ssh` that went to the background.
+- What the device that answers could not clear from its files is told
+  nowhere. Its next exchange clears it.
+- `Lend::here` is left at its default: a project that only some of the
+  evidence says is one of this device's is not asked about in a checkout
+  that is here. The daemon knows its machine and can say.
+- A device whose store another program holds for more than 30 s ends the
+  exchange with `database is locked`. The next one goes on from there.
+- Where `sync now` is killed, or ended with Ctrl-C, nobody kills `ssh`. It
+  sees its input close and ends by itself, after 15 s where it was still
+  connecting. It waits for the command there to end first. `sync answer` does
+  at once, but what a machine runs in its place may not.
+- A greeting that the other machine's shell prints before the command ends
+  the sync, with a message that says so.
+
+| test | what | class |
+| --- | --- | --- |
+| `sync_ssh_kills` | what is a target and what could be read as more than one, all that `ssh` is told, the `authorized_keys` line and what could add to it, a line that is silent, that is only slow, that never ends or that nobody reads, a caller that stops halfway, a store that is not paired | i |
+| `sync_over_ssh` | two stores over the real command: a whole sync with what a caller asked for ignored, a line that breaks at 14 places each way, a machine that refuses, greets, sends garbage or an answer of the wrong form, dies, is killed or floods; the program gone after silence, an end that does not come and a panic, and what it started; the store free before every read at both ends, written to by others while a sync waits, and waited for when in use; `sync answer` with arguments, on a terminal, with no store, no key and no pairing; what `sync now` prints. `two_devices_sync_over_openssh` (ignored in CI) is the whole over an `sshd` of its own on 127.0.0.1, with a key held to the command, and a configuration that would take any host key, forward, share the connection and run commands. `answer_ends_where_nobody_reads_it` (ignored in CI, it takes two minutes) is a caller whose machine falls asleep. Both: `cargo test --test sync_over_ssh -- --ignored` | i |
+
+## Sync: adding, removing and resetting a device (`src/store/pairing.rs`)
+
+`pairing::add` on the admin and `pairing::join` on the new device pair two
+stores over any stream between them. `pairing::remove` takes a device off the
+list, and `pairing::reset` makes a store a device of its own again. The words
+and the questions go to the caller (`Ask`).
+
+`cli::device_cmd` has the commands, native only as `sync` is, and
+`store::pair_over_ssh` runs the two halves over SSH:
+
+- The owner has to say yes at both screens, and what `sshd` starts has none.
+  So `bettermemory device join` waits at the keyboard of the new device, and
+  `bettermemory device add NAME TARGET` calls it as `sync now` would. `sync
+  answer` there passes the line on to the one that waits. The one line in
+  `authorized_keys` that lets a key sync is enough to pair too, and it pairs
+  nothing that nobody waits for.
+- The one that waits listens on a socket in a directory of its own that only
+  its user gets into. A file beside the store's keys, `<store id>.join`, says
+  where, and whoever waits has it locked. So one that was killed waits no
+  more, and the next one clears its directory away. The file stays, empty. A
+  directory that others get into is not taken for this owner's.
+- It waits on after every call that did not add it: a sync, which is told so,
+  one that says nothing, one that is gone when the owner has answered, or
+  another program that has this device's store. A no on either side ends it,
+  and so does whatever else the other device stops for after the words.
+- Who calls has 30 s until there are words to compare, and is heard in the
+  order they came, eight at most. While the owner is asked about one, the
+  others are told that. A person has 15 minutes for the words.
+- A yes is the whole word, typed after the question. `remove` and `reset`
+  ask as well. None of these runs without a terminal.
+- `sync now` asks at a terminal whether what a limit holds back may go
+  (`Allowed`), and then syncs once more.
+
+- Both screens show the six words, and a person says yes on both. The admin
+  signs the new key into its list only when it has its own owner's yes and
+  has heard the other's. The new device takes a list only after its own.
+  Asked on the admin alone, someone in between who was turned away there
+  could still hand the new device a list of their own.
+- Each yes is signed with the device's key (`DeviceKey::sign`, as the
+  exchange signs), over the two keys and the two random numbers of this
+  pairing. So nobody in between can say it for a device whose owner said no,
+  nor send one from an earlier pairing.
+- The new device takes the list from the key the words were made of alone,
+  and only one that names it.
+- What can be told before anyone compares words is: a name that cannot be
+  had, a key that was removed, a copy of this device, a device that is on the
+  list under another name or follows another admin.
+- The admin keeps the list and then sends it. What breaks before that leaves
+  both as they were. What breaks after it leaves the new device on a list it
+  may not have. `add` then says so, and adding the device again under the
+  same name sends it the list. What breaks later still, when both have it,
+  is the same to the admin, and adding again does no harm.
+- The words can take minutes, and the store is not held meanwhile. The list
+  is read again in the transaction that changes it, so a device that another
+  process removed by then stays removed. A store that was reset by then is
+  not paired.
+- Removing is the admin's alone, and for good. The new device sends the
+  admin the list it has of it, if it has one. An admin put back to a backup
+  so hears what it had removed when it adds a device, and not only at the
+  next exchange. It keeps what it hears also where that is why the device
+  cannot be added.
+- Resetting draws a new device key first and drops the list then. Stopped in
+  between, the store is on a list that does not have its key, which nobody
+  talks to, and another reset ends it. Memories stay, and what was forgotten
+  stays forgotten: the next pairing signs all of it again under the new key.
+- A paired store whose device key is gone says so and draws no other one,
+  which no list would have.
+- Two stores with the same memories, migrated from one folder or copied, join
+  up by the memories' ids at their first exchange.
+- After a pairing each side looks for memories from before its store got a
+  new key. Where there are any, its owner is told of them (`Ask::vouch`,
+  `Unchecked` has how many and which) and can say yes to all once. The yes is
+  to those they were told of, as they stood then. On a no they stay here, and
+  `pairing::own_again` asks again. Where rows were taken out of the log or
+  changed under the key it has now, nobody is asked: the last word on a
+  memory could be among them. That is an error of its own
+  (`Added::vouched`), and the pairing stands. An exchange sends none of them
+  then, and gives the log as the reason.
+
+Assumed, for the audit:
+
+- The person compares the words on two screens. Shown through the one
+  connection that is being checked, they would show nothing.
+- Someone who says yes to words that differ pairs with whoever is in between.
+- The yes to memories from before a new key covers whatever was done to the
+  store's file and its log together while it had another key or none. Nothing
+  can show that. Their outside-input labels are not held against the log
+  either, before the yes or after it.
+- Nobody is asked about a memory from before a new key that stands at a
+  version of its own. The next pairing signs that version again, whoever it
+  says made it: the list that knew the devices went with the reset. So it can
+  be one that was put in the file and its log together.
+- There is no time limit here. Whoever opens the stream gives it one.
+- A device that keeps silent about its removal can be added again by an admin
+  that was put back to before it. The others refuse it, and the first of them
+  the admin meets ends it there as well.
+
+Not covered:
+
+- A memory pruned by a build from before schema step 8 left no record that
+  it was forgotten (`leftover_ids`), and comes back from a device that has
+  it.
+- Two copies of one store under one user of one machine have one keys
+  directory and so one device key. Resetting either gives both a new one.
+- A device that was reset and not removed is on the list twice when it is
+  added again: under its old name with a key nobody has, and under a new one.
+  `remove` of the old name frees it.
+- When the admin is reset, the others follow a list that nobody can change
+  any more. Each has to be reset and added again.
+- An admin that was put back to an old backup and adds a new device signs a
+  list with a lower number than the others have. The first of them it meets
+  has the later list, which does not name the new device. That one is then on
+  no list, without a word, and has to be added again.
+
+| test | what | class |
+| --- | --- | --- |
+| `store_pairing` | devices added, removed, reset and added again; a no on either screen; what is refused before the words; a lost and a damaged device key; a removed device that comes back to an admin with an old backup, from before the removal and from before any list, whether it says that it was removed or not; a new list after the admin is lost; a reset that stops half way; two stores with the same memories, one of them edited, removed and forgotten in part; a copy without its key, with a yes and a no; memories altered under the old key, the new one, or between question and answer, those a newer build wrote or an exchange signed before, one that loses a link after a no, and a log that was cut or lost a version the store keeps; the limit on forgets and the projects in two stores paired by nothing else | i |
+| `device_commands` | two people at two terminals, each with a store and a program in the place of `ssh`: devices paired, listed, synced, removed, reset and paired again; a no, or less than a whole yes, on either screen; a device nobody waits on, no terminal, what a killed one left; a mass forget kept back, then let go by a yes | i |
+| `store_pairing_kills` | every field of every message altered while both say yes; a yes forged, borrowed and replayed, on either side; someone in between with keys of their own; a list from another key, or without this device; a version, a forget and an `erased` row put in the store's file; a line that breaks at any byte (each third, or all with `BM_PAIRING_STEP=1`); either store failing at each row it writes; a process that dies at each message; a device removed, a store reset and one paired with another while the words are compared | i |
 
 ## Sync: which project a memory is in (`src/store/projects.rs`)
 
@@ -15121,14 +15379,30 @@ makes one, by the rules of an import (`membership::portable`).
   becomes a boundary. One that is in the boundary already is it before one that
   would come in, and is known by the name from then on. Where a clone here could
   be it, and the other device does not tell the two apart, the owner is asked.
-- A device says of a project whether the owner split it off another one
-  (`split`), as they do with `project new` for a fork that is to be apart. It
-  can show the commits and the remote of what it was forked from. So only the
-  id in a file makes it one with a project of another device, and the owner is
-  asked otherwise, in a checkout that is there. What is made for it keeps its
-  commits and not its remotes, so the next device is not told that it is what it
-  was forked from. A fork that was split off here is not taken for what comes
-  from another device either.
+- A device says of a project whether the owner told it apart from others that
+  show the same (`apart`), as they do with `project new` for a fork that is to
+  be apart: null, or the remotes it shows `alone` and those that only the others
+  show, which stand `beside` it. It is one with a project of another device
+  only where nothing else can be meant. A clone with the fork's remote and not
+  the original's is the fork, and one with only the original's is the original,
+  whichever of the two the owner was asked about. One with both can be either:
+  a fork often fetches from the original, and a clone of the original can get
+  the fork's remote. Then it is a project of its own and the owner is asked, in
+  a checkout that is there. So they are where nothing tells the two apart. What
+  the remotes rule out is not asked about. The same is looked at for the
+  projects that were told apart here.
+  Where a clone of a project is here, its remotes count: `project new` leaves
+  those of the fork with the project its clone was in before.
+- What a device said so is kept by its name for the project (`apart:`, with the
+  names of `project_files`) and told to the next device, also where only one of
+  the two came here. What it says later takes the place of that. Once the two
+  are joined again nothing is left of it. These names, and those of what waits,
+  are in no export. A remote that is a path on this machine is in none of them.
+  The same goes for one that the owner told apart by an answer (at the first
+  sight of a checkout, or of a project that came from elsewhere) or by
+  `project unjoin`, once it shows a commit and a remote of the other one, as a
+  fork does that fetches from what it was forked from. While it does not, its
+  own clones are known by what it shows, and nobody is asked.
 - What a project shows changes with every commit, and a folder may show
   nothing. So a project also carries the names other devices know it by:
   `sync:`, a device's key, and a tag of its own there. The tag is a hash of
@@ -15200,6 +15474,81 @@ those that show nothing are made a second time on the others.
 | test | what | class |
 | --- | --- | --- |
 | `store_projects` | the same repository on two devices, whoever calls; a memory for every project, and one that comes with none; a project made once, with its parent and its boundary, and found again when it shows other commits; two of one name that show nothing; one project by way of three devices; merged ones; a home that stands; a copy; a repository in a boundary, beside the same one outside of it, on both devices or made there; a boundary that is declared later; a fork kept apart, whichever of the two comes first, with a file of its own or by way of a third device; a boundary around what others have as well, or that came by another device, or that is none here, with a third device that hears of it, and what the owner says to that, beside another boundary, in another one, or as one here later; a clone that comes into the boundary, and then has another remote; two that share their first commit and go into one together; a boundary that a hub tells of as well; what is written outside, which no name brings in; what a folder has that somebody is in, when that becomes a boundary; a clone that has not got the file yet that makes the repository a boundary, before and after it comes, with what the owner says to it, by way of a third device, a folder with a clone in it, on two devices too, a part, and one that is a boundary itself, a fork, a copy of the file elsewhere, and what the owner took apart; a project that goes from one boundary to another and back; the project a fork was split off from, which comes later; rows that name a project which is gone; a folder of this device, or of a third one, that another says is a repository; a repository that shows nothing until its first commit; the question where only the commits say it, asked in the checkout that is there; a device that speaks for another's project, that says two of others are one, or that speaks first of one; an id given twice; what is in no project by way of a third device; more than a message holds; and 27 descriptions that cannot be read | i |
+
+## Sync: forgetting and pruning by command (`src/cli/forget_cmd.rs`, `src/store/prune.rs`, `src/store/met.rs`)
+
+`bettermemory sync forget ID...` and `bettermemory sync prune --older-than
+DAYS`, for the owner and for the Python build, which has no key to sign a
+forget with. In a paired store its `Store.forget` (`memory_remove`) and
+`tombstones prune` run this program (`src/bettermemory/native_program.py`)
+with `--json`, the store file they have open (`--store`), its keys directory
+(`--keys`) and the session. The answer is one line on stdout. A refusal has
+the class the reference raises (`refused`) and why. The Python store writes
+nothing itself and holds no transaction meanwhile.
+
+- A forget takes all the ids or none, as in "Forgetting a record". One that
+  takes the other side of a conflict is refused with that one's id
+  (`CopiesHeldError`). `memory_remove` takes one id, so the refusal says to
+  forget that one first.
+- A prune takes a removal only once every other device on the list has heard
+  of it from this one. An exchange notes in `meta` the last row of the log
+  that both held everything of (`has_to`, `met::said_to`), and
+  the row that removed the memory has to be at or before it, for each
+  device. So no clock is compared but the age of the removal. What another
+  program writes while the two talk has no version yet and is not heard of,
+  though both compare the same: `has_to` stops before the first of it.
+- A prune goes in transactions of 100. One that stops part way says why
+  (`stopped`, exit 1) beside what it forgot, and clears the files of that.
+- The Python build gives the program 300 s. One that is stopped then has
+  forgotten all it was asked or nothing, and the store is asked which. A
+  server waits for it in a thread, so it answers others meanwhile.
+- What stays is said with the devices it waits for. Where all devices sync
+  through one, only that one prunes, since the others never sync with each
+  other.
+- A removed memory with a copy that is not to go stays too.
+- What the other devices take of a prune is under the limit on forgets
+  (below), so they ask their owner past 20 memories a day.
+- The forget of a prune says that one made it, behind its time (`Forget`,
+  signed with it). A device where the memory stands leaves it and asks its
+  owner, whatever the number: it was restored there since, or edited after
+  the device was put back to a backup, or the device came later and has the
+  memory from before. The other forgets go on. It is asked anew at each
+  exchange, so it ends when the memory is removed there, or its owner says
+  yes. To keep the text they write it as a new memory: the other device has
+  forgotten the id and takes it from nobody. A forget that the owner asked
+  for by the memory's id takes it there too, also once a prune forgot it:
+  it is signed again (`paired::sign_by_name`), and takes the place of the
+  prune's on each device it comes to.
+- An `erased` row that a prune wrote says so (`"pruned": true`), so one from
+  before the store was paired is signed as a prune's as well: the other device
+  can have gone on from the same memory, as after an import of one 8.x folder
+  on both.
+- An exchange that leaves the two apart moves no `has_to`: one memory that
+  the other device refuses, or a limit that waits for its owner, holds up all
+  prunes until it is settled. The prune names the devices (`apart`).
+- `sync_with:<key>` in `meta` says of each device when an exchange with it
+  last came to its end, whether both held the same, what the limit kept on
+  either side, where `ssh` found it, and when the last call failed and why.
+  Both ends note it. `device list` shows it, and `device list --json` gives
+  it to other programs. `sync_own` is this device's own key, for the reference's
+  `doctor`, whose `sync` check warns of all this (`doctor_sync.py`). A call that failed is noted only for a device that
+  was found at that target before, by `device add` or by a sync.
+
+Left as it is:
+
+- `meta` is not signed. Who can write the store's file can have a prune
+  believe that a device has heard of a removal. They could as well delete
+  the memory.
+- What a prune of a build before 9.0.0 left on the log is not swept in a
+  paired store (`forget_pruned`): another device may hold the memory still.
+  `tombstones prune` shows the ids, and `sync forget` takes them.
+- An import that runs again, or `rollback`, brings no forgotten memory back:
+  the first asks `is_forgotten`, which knows the forgets of all devices, and
+  the second only removes.
+
+| test | what | class |
+| --- | --- | --- |
+| `forget_commands` | two paired stores, each with a program in the place of `ssh`: a forget by hand and by `--json` gone from both stores' files after one sync, all or none, a prune before and after the other device has heard, after a removal that is newer, one in the middle of a sync on either end, a restore and a new pairing, one that stops part way, a conflict with one side removed and with both; with `BM_REFERENCE_PYTHON`, `memory_remove` of the Python build, and an 8.x directory imported on both and again after a forget, with a rollback | i |
 
 ## Sync: the limit on forgets (`src/store/brake.rs`)
 

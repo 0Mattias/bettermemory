@@ -200,7 +200,9 @@ EXPORT_WITNESSES = 16
 # What a name begins with that the native build keeps among the ids of
 # project files: the name another of the owner's devices knows the project
 # by (`store::projects`). No file holds one.
-SYNC_NAMES = ("sync:", "heard:", "waits:")
+SYNC_NAMES = ("sync:", "heard:", "waits:", "apart:")
+#: Those of them that are so on this device only, so an export holds none.
+SYNC_ONLY_NAMES = ("waits:", "apart:")
 IMPORT_ONE_WITNESS = "import_one_witness"
 IMPORT_CONTRADICTION = "import_contradiction"
 IMPORT_SEVERAL = "import_several_projects"

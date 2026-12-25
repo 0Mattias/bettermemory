@@ -18,12 +18,13 @@ from __future__ import annotations
 
 import dataclasses
 import json
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from .location import NO_MACHINE, view_path
 from .membership_lines import line_unresolved
 from .membership_records import (
+    _FULL_SHA,
     ASK,
     DEFERRED,
     DUPLICATE_CHECKOUT,
@@ -496,7 +497,8 @@ def _answer_new(
         # (a second record of a shared git directory, ENG-215, keeps its
         # project by joining it).
         self._close(pr, "new", by)
-        mine = self._split(k, decl.name or self._checkout_name(k), by)
+        shows = pr.evidence.get("new") if pr.kind == REMOTE_DIVERGED else None
+        mine = self._split(k, decl.name or self._checkout_name(k), by, shows)
         if decl.file_id is not None:
             self._bind_file(
                 decl.file_id,
@@ -673,9 +675,27 @@ def _on_before_merges(self: Membership, project: str, pid: str) -> bool:
     return at == pid
 
 
-def _split(self: Membership, k: Checkout, name: str, by: str) -> str:
+def _only_here(self: Membership, old: str, remotes: Iterable[str]) -> list[str]:
+    """`remotes`, where `old` has another checkout and none there has one of
+    them: those of a fork. Else none: what shows the same as the original
+    says of no clone whose it is."""
+    shown, left = list(remotes), self._checkouts_of(old)
+    theirs = {remote for one in left for remote in one.remotes}
+    return shown if left and set(shown) - theirs else []
+
+
+def _split(
+    self: Membership,
+    k: Checkout,
+    name: str,
+    by: str,
+    remotes: Iterable[str] | None = None,
+) -> str:
     """``project new``: the checkout and what was written there become
-    a project of their own, and the checkout gets a token of its own."""
+    a project of their own, and the checkout gets a token of its own. The
+    project of a fork shows the checkout's last HEAD and `remotes` (the
+    checkout's) at once: until the next session there nothing else would
+    tell it from its original on another device."""
     old = self._canon(k.project)
     parts = self.parts_in(k.id)
     p = self._mint_project(
@@ -685,6 +705,10 @@ def _split(self: Membership, k: Checkout, name: str, by: str) -> str:
     self._reparent_parts(k, parts, p.id, by, "project new")
     if self.project(old).provisional and not self._checkouts_of(old):
         self._merge(old, p.id, evidence=f"the placeholder of checkout {k.id}, {by}")
+    elif shows := _only_here(self, old, k.remotes if remotes is None else remotes):
+        if k.last_head and _FULL_SHA.fullmatch(k.last_head):
+            self._add_witness(p.id, k.last_head, source=f"head@{k.id}", history=None)
+        self._add_remotes(p.id, shows)
     self._give_token(self.checkout(k.id))
     return p.id
 

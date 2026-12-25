@@ -307,7 +307,7 @@ impl<S: MembershipLog> Membership<S> {
                 return self.answer_new(pr, &k, decl, &by).map(Some);
             }
             let name = self.name_or_checkout(decl, &k);
-            return self.split(&k, &name, &by).map(Some);
+            return self.split(&k, &name, &by, &k.remotes).map(Some);
         }
         if !INITS.iter().any(|w| is(action, w)) {
             return value_error(format!("unknown declaration {}", shown(&repr_str(action))));
@@ -327,7 +327,7 @@ impl<S: MembershipLog> Membership<S> {
         let mut pid = self.canon(&k.project)?;
         if init_new {
             let name = self.name_or_checkout(decl, &k);
-            pid = self.split(&k, &name, &by)?;
+            pid = self.split(&k, &name, &by, &k.remotes)?;
         }
         let evidence = joined(&[&by, &lit(": bettermemory project "), action]);
         self.bind_file(
