@@ -284,7 +284,7 @@ pub fn tally_with_reads<M: TallyModel>(
 
 /// Beside a settled project, a placeholder is no candidate but where its own
 /// checkout stood at this path (B) or, with no settled project of two
-/// witnesses, where this is a copy of it (T).
+/// witnesses, where this is a copy of it (T) or it has two itself.
 fn without_placeholders<M: TallyModel>(
     model: &mut M,
     loc: &Location,
@@ -312,8 +312,15 @@ fn without_placeholders<M: TallyModel>(
         }
     }
     for pid in asked {
-        let codes = candidates.get(&pid).expect("asked project");
-        if !codes.contains(B) && (strong || !codes.contains(T)) {
+        let codes: Vec<_> = candidates
+            .get(&pid)
+            .expect("asked project")
+            .iter()
+            .copied()
+            .map(cps)
+            .collect();
+        let same = codes.contains(&cps(T)) || strength(model, loc, &pid, &codes)? >= 2;
+        if !codes.contains(&cps(B)) && (strong || !same) {
             candidates.remove(&pid);
         }
     }
