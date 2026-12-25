@@ -146,13 +146,13 @@ fn a_rounded_tie_is_read_by_id_not_by_score() {
     // 0.112150 (`x1`) and 0.112069 (`x0`) both round to 0.1121; sorting on
     // the raw score reads `x1` first.
     let new: String = format!(
-        "The auth service moved to port 9443 last week; {}.",
-        (0..48)
+        "The paging w0 moved to port 9443 last week; {}.",
+        (1..49)
             .map(|i| format!("w{i}"))
             .collect::<Vec<_>>()
             .join(" ")
     );
-    let recs = vec![pair("x1", &padded(11, 49)), pair("x0", &padded(12, 58))];
+    let recs = vec![pair("x1", &padded(10, 50)), pair("x0", &padded(11, 59))];
     let want = vec![pair("x0", "8443"), pair("x1", "8443")];
     let r = scan(&new, &recs);
     assert_eq!(ids(&r.supersedes), want);
@@ -421,9 +421,9 @@ fn a_repeated_id_at_scores_that_round_alike_reads_the_lower_first() {
     // Unstamped 0.112069 (8443 alone), stamped 0.112150 (7443 first): both
     // round to 0.1121, and the lower raw score pops first whichever was
     // pushed first.
-    let near: Vec<String> = (0..11)
+    let near: Vec<String> = (0..10)
         .map(|i| format!("w{i}"))
-        .chain((0..48).map(|i| format!("zz{i}")))
+        .chain((0..49).map(|i| format!("zz{i}")))
         .collect();
     let body = format!(
         "Paging uses port 8443 and 7443 for {}.{STAMP}",
@@ -433,11 +433,11 @@ fn a_repeated_id_at_scores_that_round_alike_reads_the_lower_first() {
         .iter()
         .map(|s| (*s).to_string())
         .collect();
-    tok.extend((0..12).map(|i| format!("w{i}")));
-    tok.extend((0..58).map(|i| format!("zz{i}")));
+    tok.extend((0..11).map(|i| format!("w{i}")));
+    tok.extend((0..59).map(|i| format!("zz{i}")));
     let new55 = format!(
-        "The auth service moved to port 9443 last week; {}.",
-        (0..48)
+        "The paging w0 moved to port 9443 last week; {}.",
+        (1..49)
             .map(|i| format!("w{i}"))
             .collect::<Vec<_>>()
             .join(" ")
