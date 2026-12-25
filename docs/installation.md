@@ -279,6 +279,10 @@ What the report can say beyond its counts:
   line names and make the change in version 9 if you want it. A memory
   that is `gone` was removed and pruned in 8.x and is still found here; a
   conflict that was `answered` there still waits for its answer here.
+- **`journal`**: what 8.x's sessions noted for the next one with
+  `episode_write`. The notes are kept, but no session opens with them and no
+  search finds them. `bettermemory episodes list` prints them: have your agent
+  read the last ones and save what is still open.
 - **`global`**: memories you scoped `global`. That scope did nothing in
   8.x and does nothing now: a memory written in a repository belongs to
   it, and a search in another repository does not show it, as in 8.x

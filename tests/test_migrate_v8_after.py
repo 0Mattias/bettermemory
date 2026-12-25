@@ -263,8 +263,10 @@ def test_the_settings_somebody_chose_that_are_no_longer_used_are_named(
 def test_the_report_says_each_in_a_line() -> None:
     report = MigrationReport("s", "t", False)
     quiet = report.render_text()
-    for word in ("scoped `global`", "no longer used", "git repository"):
+    for word in ("scoped `global`", "no longer used", "git repository", "journal"):
         assert word not in quiet
+    report.episodes["imported"] = 1
+    assert "1 episode kept, but no session is shown one" in report.render_text()
     said = replace(
         report, scoped_global=2, unused=["[a] b", "[c] d"], in_git=True
     ).render_text()
@@ -274,6 +276,27 @@ def test_the_report_says_each_in_a_line() -> None:
     assert (
         f"shares nothing through git, and {STORE_FILENAME} holds every memory" in said
     )
+
+
+def test_the_journal_an_import_brings_is_where_the_report_says(
+    v8: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """No session opens with 8.x's notes for the next one any more, and no
+    search finds them."""
+    note = generate_ulid()
+    folder = v8 / "episodes" / "sess_1"
+    folder.mkdir(parents=True)
+    (folder / f"{note}.md").write_text(
+        f"---\nid: {note}\nsession_id: sess_1\ncreated: 2026-01-02 03:04:05+00:00\n"
+        "takeaway: mail is left\n---\n\nHalf.\n"
+    )
+    assert "`bettermemory episodes list` prints them" in (
+        migrate(v8, v8 / STORE_FILENAME).render_text()
+    )
+    monkeypatch.setattr(sys, "argv", ["bettermemory", "episodes", "list"])
+    main()
+    assert "mail is left" in capsys.readouterr().out
+    assert "episodes list" not in migrate(v8, v8 / STORE_FILENAME).render_text()
 
 
 def test_a_store_git_would_take_up_is_said(v8: Path) -> None:

@@ -69,7 +69,7 @@ you know is stored.
 
 If the report named a problem, look its word up under
 [Coming from 8.x](installation.md#6-coming-from-8x): `skipped`, `settled`,
-`changed`, `no folder` or `recheck`.
+`changed`, `journal`, `no folder` or `recheck`.
 
 ## What's different
 
@@ -123,7 +123,7 @@ If the report named a problem, look its word up under
 | `memory_list_tombstones` | `bettermemory tombstones list` |
 | `memory_scope_disable`, `memory_scope_enable` | gone; `exclude_scopes` leaves a scope out of one search |
 | `memory_record_use` | gone; with the plugin, uses are counted by themselves |
-| `episode_write`, `episode_handoff` | `memory_write` with a `key:<name>` scope: one current note on where the work stands |
+| `episode_write`, `episode_handoff` | `memory_write` with a `key:<name>` scope: one current note on where the work stands. No session is shown the old notes; `bettermemory episodes list` prints them |
 | `memory_write_confirm`, `memory_write_cancel`, `memory_audit_turn`, `memory_curate`, `memory_proposals`, `episode_search`, `episode_promote`, `episode_patterns` | gone |
 
 ## 4. Put the old files away
