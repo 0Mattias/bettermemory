@@ -496,11 +496,10 @@ jobs:
   # 2a): the manifest the gates open by, and the files several tests read,
   # are then the ones an unsharded run reads.
   #
-  # DRAFT: a release gate since the wheels carry the program. This comment and
-  # the matrix (no Windows shard under `inputs.native`) need finishing.
-  # Before: not a release gate, the crate is not shipped, and under workflow_call
-  # the github context is the caller's, so `github.workflow` is "Release"
-  # there and release.yml's gate skips this job.
+  # A release gate since the wheels carry the program: release.yml calls this
+  # file with `native`, and the shards then run on the systems the program
+  # ships for, Linux and macOS. Under workflow_call the github context is the
+  # caller's, so `github.workflow` is "Release" there and picks the systems.
   native-parity:
     name: native parity (${{ matrix.os }}, ${{ matrix.shard }}/4)
     if: github.workflow == 'CI' || inputs.native
