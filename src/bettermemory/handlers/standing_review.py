@@ -135,7 +135,9 @@ def check_rules(
     if report is not None:
         named += [m.memory_id for m in report.supersedes]
     named = [i for i in dict.fromkeys(named) if i not in excluded]
-    rules = list(dict.fromkeys([*_standing.guarded_ids(deps.store, named), *quotes]))
+    rules = list(
+        dict.fromkeys([*_standing.guarded_anywhere(deps.store, named), *quotes])
+    )
     if not rules:
         return RuleCheck(releases=releases)
     lines = _settle.rule_lines(deps.store, rules, quotes, view, body=body)

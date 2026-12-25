@@ -4,14 +4,14 @@
 The native build reads it in
 ``native/crates/bettermemory-core/src/standing_guard.rs``. It pins
 `read_words`, `record`, `Held`, `check` and `guard` over stub
-collaborators: `standing.guarded_ids`, `standing.asking`,
+collaborators: `standing.guarded_anywhere`, `standing.asking`,
 `standing.refusal_rows`, `caller_anchoring`, `recall.WORDS` and the
 recorder answer from the row's script, and every call made to them is
 logged in order.
 
 A row (values are written by `V`): ``k`` is ``check``,
 ``guard`` or ``words``; ``door``, ``records``, ``said``, ``rule_s`` and
-``name`` are the arguments; the script is ``own`` (what `guarded_ids`
+``name`` are the arguments; the script is ``own`` (what `guarded_anywhere`
 returns), ``asking``, ``caller`` (``{"co": checkout}`` or ``{"raise":
 text}``, a RuntimeError out of `caller_anchoring`), ``seen``, ``holds``
 and ``rows`` (what `refusal_rows` returns). ``log`` is the calls, each a
@@ -115,7 +115,7 @@ def _stubs(sc: dict[str, Any], log: list[Any]) -> tuple[Any, list[Any]]:
         store=types.SimpleNamespace(path="S"), config=None, recorder=Recorder()
     )
     patches = [
-        mock.patch.object(standing, "guarded_ids", guarded_ids),
+        mock.patch.object(standing, "guarded_anywhere", guarded_ids),
         mock.patch.object(standing, "asking", asking),
         mock.patch.object(standing, "refusal_rows", refusal_rows),
         mock.patch.object(_guard, "caller_anchoring", caller_anchoring),

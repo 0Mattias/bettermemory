@@ -77,6 +77,7 @@ __all__ = [
     "check_not_overtaken",
     "check_slot_free",
     "cue_report",
+    "elsewhere_hint",
     "foreign_ids",
     "in_sight",
     "log_end",
@@ -380,7 +381,7 @@ def slot_report(
     replaced, which the user's words decide on (`_guard`)."""
     if report is None or not report.supersedes:
         return report
-    rules = _standing.guarded_ids(store, [m.memory_id for m in report.supersedes])
+    rules = _standing.guarded_anywhere(store, [m.memory_id for m in report.supersedes])
     return replace(
         report,
         supersedes=[m for m in report.supersedes if m.memory_id in rules],
@@ -505,13 +506,37 @@ def _unshown(store: Store, memories: Sequence[Memory]) -> set[str]:
 def foreign_ids(ids: Sequence[str], caller: Caller) -> frozenset[str]:
     """Of `ids`, the memories that do not hold where the caller stands
     (`write_matches.Sight`): another project's, and a sub-project's. One
-    with no home yet, or any where the caller's place could not
-    be read, is not known to be another project's."""
+    with no home yet is not known to be another project's, nor, where the
+    caller's place could not be read, any but one behind a boundary."""
     if not ids:
         return frozenset()
     sight = Sight.of(caller)
     sight.prime(ids)
     return frozenset(i for i in ids if not sight.admits_id(i))
+
+
+#: What a reply adds when a memory it replaces is at home elsewhere.
+_ELSEWHERE_HINT = (
+    "{ids} was written outside this project and stays in force there: this "
+    "memory replaces it only for sessions here. If the value changed "
+    "everywhere, change it there too, with memory_update on its id."
+)
+
+
+def elsewhere_hint(model: Membership, memory_id: str, targets: Sequence[str]) -> str:
+    """What to say of the memories of `targets` that `memory_id` replaces for
+    the sessions of its own project alone, since they were written in another
+    one or outside any; empty when it replaces each wherever it held."""
+    from ..membership import GLOBAL
+
+    if not targets:
+        return ""
+    homes = model.homes([memory_id, *targets])
+    here = homes.get(memory_id)
+    if here is None or here.project == GLOBAL:
+        return ""
+    wider = [i for i in targets if i in homes and homes[i].project != here.project]
+    return _ELSEWHERE_HINT.format(ids=", ".join(wider)) if wider else ""
 
 
 @dataclass(frozen=True)
@@ -654,7 +679,8 @@ def settle(
     rules = list(quotes)
     if report is not None and not hunch:
         cued = [m.memory_id for m in report.supersedes if m.memory_id not in given]
-        rules += [i for i in _standing.guarded_ids(deps.store, cued) if i not in quotes]
+        cued = _standing.guarded_anywhere(deps.store, cued)
+        rules += [i for i in cued if i not in quotes]
     if report is not None:
         report = replace(
             report,
@@ -674,7 +700,7 @@ def settle(
     # says more gives way only where `supersedes` names it.
     asked = {i for i in given if relation[i] == _review.LABEL_UPDATE and i in memories}
     whole = {*held, *asked} if not holder_named else asked
-    guarded = _standing.guarded_ids(deps.store, list(whole)) if whole else []
+    guarded = _standing.guarded_anywhere(deps.store, list(whole)) if whole else []
     kept = {i for i in guarded if says_more(memories[i], body)}
     for memory_id in held:
         relation[memory_id] = _review.LABEL_UPDATE
