@@ -66,7 +66,9 @@ def _days(text: str) -> int:
     try:
         value = int(text)
     except ValueError:
-        raise argparse.ArgumentTypeError(f"not a whole number of days: {text!r}")
+        raise argparse.ArgumentTypeError(
+            f"not a whole number of days: {text!r}"
+        ) from None
     if not 1 <= value <= MAX_DAYS:
         raise argparse.ArgumentTypeError(f"DAYS must be 1 to {MAX_DAYS}, got {value}")
     return value
@@ -379,15 +381,27 @@ def _collect(store: Store, *, days: int, now: datetime | None) -> dict[str, Any]
 
 
 # The per-day counts, in the order the text table prints them.
-_DAY_COLUMNS = ("created", "removed", "memory_puts", "episode_puts", "log_rows")
+_DAY_COLUMNS = (
+    "created",
+    "removed",
+    "forgotten",
+    "memory_puts",
+    "episode_puts",
+    "log_rows",
+)
 
 
 def _activity(conn: sqlite3.Connection, *, start: date, end: date) -> dict[str, Any]:
     """Per day of [start, end): records created (active and tombstoned,
-    by ``created``), memories removed (tombstones by ``removed``), both
-    by the UTC day ``date()`` reads off the stamp, and log rows written:
+    by ``created``), memories removed and restorable (tombstones by
+    ``removed``), both by the UTC day ``date()`` reads off the stamp,
+    memories forgotten for good (the ids the ``erased`` rows of the day
+    name; nothing is left that says when one was created), and log rows
+    written:
     ``memory_put`` rows (every write, edit, verification and
     corroboration), ``episode_put`` rows, and every row."""
+    from ..log import forgotten_by_row
+
     low, high = start.isoformat(), end.isoformat()
     series: dict[str, dict[str, int]] = {}
     day = start
@@ -412,6 +426,10 @@ def _activity(conn: sqlite3.Connection, *, start: date, end: date) -> dict[str, 
         "SELECT date(removed) AS day, COUNT(*) FROM tombstones "
         "WHERE date(removed) >= ? AND date(removed) < ? GROUP BY day",
     )
+    for erased_on, ids in forgotten_by_row(conn):
+        slot = series.get(erased_on[:10])
+        if slot is not None:
+            slot["forgotten"] += len(ids)
     for row in conn.execute(
         "SELECT substr(ts, 1, 10) AS day, kind, COUNT(*) FROM log "
         "WHERE ts >= ? AND ts < ? GROUP BY day, kind",
@@ -576,17 +594,19 @@ def render(report: dict[str, Any]) -> str:
         f"  last {_plural(window['days'], 'day')}, {window['from']} to "
         f"{window['to']}: {_plural(activity['sessions'], 'session')}, "
         f"{totals['created']} created, {totals['removed']} removed, "
+        f"{totals['forgotten']} forgotten for good, "
         f"{totals['log_rows']} log rows"
     )
     busy = [day for day in activity["days"] if any(day[c] for c in _DAY_COLUMNS)]
     if busy:
         lines.append(
-            "    day         created  removed  memory_puts  episode_puts  log_rows"
+            "    day         created  removed  forgotten  memory_puts  episode_puts"
+            "  log_rows"
         )
         for day in busy:
             lines.append(
                 f"    {day['day']}  {day['created']:>7}  {day['removed']:>7}  "
-                f"{day['memory_puts']:>11}  {day['episode_puts']:>12}  "
+                f"{day['forgotten']:>9}  {day['memory_puts']:>11}  {day['episode_puts']:>12}  "
                 f"{day['log_rows']:>8}"
             )
     return "\n".join(printable(line) for line in lines) + "\n"
