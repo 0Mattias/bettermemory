@@ -1087,7 +1087,7 @@ def _print_brief(
     # with the session's held state, which is read back from the log.
     layout = brief_layout(
         selection,
-        disputed=disputed_marks(store.pending_conflict_pairs()),
+        disputed=disputed_marks(store.open_conflict_pairs()),
         shown=() if again else shown,
     )
     fits = set(layout.ids())
@@ -1912,7 +1912,7 @@ def _deliver_recall(
     hold: Callable[[str, Sequence[Mapping[str, str]]], HookResult],
 ) -> HookResult:
     """Take the chosen hits; return the block claimed and recorded, or a hold."""
-    marks = disputed_marks(turn.store.pending_conflict_pairs())
+    marks = disputed_marks(turn.store.open_conflict_pairs())
     changed = changed_since(turn.store, [f for *_, f in chosen if f is not None])
     pointers = [
         RecallPointer(

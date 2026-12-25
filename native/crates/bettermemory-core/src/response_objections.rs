@@ -424,7 +424,15 @@ pub fn contradicting_ids(
                 outbound
                     .iter()
                     .chain(inbound)
-                    .filter(|(kind, other, _)| same(kind, "contradicts") && other != rid)
+                    .filter(|(kind, other, _)| {
+                        same(kind, "contradicts")
+                            && other != rid
+                            // One that replaced the other settled which holds.
+                            && !outbound
+                                .iter()
+                                .chain(inbound)
+                                .any(|(k, o, _)| same(k, "supersedes") && o == other)
+                    })
                     .map(|(_, other, _)| other),
             );
             (rid.clone(), found)

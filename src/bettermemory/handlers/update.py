@@ -67,6 +67,7 @@ from ._shared import (
     caller_anchoring,
 )
 from . import _guard
+from . import settled_disputes as _settled_disputes
 from . import slots as _slots
 from . import standing_review as _standing_review
 from . import uncovered as _uncovered
@@ -451,6 +452,7 @@ def _decide_update(
     response = deps.responses.committed(updated)
     response.update(extras)
     response.update(unchecked)
+    response = _settled_disputes.with_settled(deps, existing, updated, response)
     replaced = _dropped_supersedes(updated, existing)
     if replaced:
         _, caller = caller_anchoring(deps.store, deps.config)

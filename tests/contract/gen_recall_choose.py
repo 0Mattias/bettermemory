@@ -137,7 +137,7 @@ class _Fakes:
         contra = self.case.get("contra", [])
         return {rid: _dt(s) for rid, s in contra if rid in ids}
 
-    def pending_conflict_pairs(self) -> list[Any]:
+    def open_conflict_pairs(self) -> list[Any]:
         self.log.append(["pairs"])
         return [tuple(p) for p in self.case.get("pairs", [])]
 

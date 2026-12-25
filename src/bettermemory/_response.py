@@ -1964,7 +1964,7 @@ def contradicting_ids(
 ) -> dict[str, list[str]]:
     """The records each of `ids` is in a `contradicts` link with, in either
     direction, by id: uncapped, active (a removed record counts for
-    nothing), outside `excluded_scopes` (the session's disabled scopes),
+    nothing), neither replacing the other, outside `excluded_scopes` (the session's disabled scopes),
     and admitted by `admission` (an omitted admission admits every
     record). Both surfaces read a record's contradictions here
     (`verdict_and_reason`).
@@ -2008,12 +2008,16 @@ def contradicting_ids(
             dict.fromkeys(
                 other
                 for kind, other, _note in [*outbound, *inbound]
-                if kind == "contradicts" and other != record_id
+                if kind == "contradicts" and other not in (record_id, *replaced)
             )
         )
         for record_id, (outbound, inbound) in (
             (rid, edges.get(rid, ([], []))) for rid in wanted
         )
+        # One that replaced the other settled which of the two holds.
+        for replaced in [
+            {o for kind, o, _note in [*outbound, *inbound] if kind == "supersedes"}
+        ]
     }
     candidates = list(dict.fromkeys(oid for found in others.values() for oid in found))
     if not candidates:
