@@ -138,9 +138,7 @@ fn read_file(fs: &dyn Fs, role: &'static str, path: &str) -> Result<ConfigFile, 
     file.exists = true;
     match read_config_file(fs, path) {
         Ok(data) => file.data = Some(data),
-        Err(FileError::Raised(raised)) if raised.class == "ValueError" => {
-            file.error = Some(raised.message)
-        }
+        Err(FileError::Raised(raised)) if raised.is_value() => file.error = Some(raised.message),
         Err(FileError::Raised(raised)) => return Err(raised),
         Err(FileError::NotFound) => {
             let reason = if fs.is_symlink(path) {
@@ -181,9 +179,7 @@ fn read_managed_file(world: &World) -> Result<ConfigFile, Raised> {
                     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
                     match parse_managed_text(text, MANAGED_REGISTRY) {
                         Ok(data) => file.data = Some(data),
-                        Err(raised) if raised.class == "ValueError" => {
-                            file.error = Some(raised.message)
-                        }
+                        Err(raised) if raised.is_value() => file.error = Some(raised.message),
                         Err(raised) => return Err(raised),
                     }
                 }
@@ -689,7 +685,7 @@ fn value_findings(
     }
     let parsed = match parse_one(section, key, value, source, guards) {
         Ok(parsed) => parsed,
-        Err(raised) if raised.class == "ValueError" => {
+        Err(raised) if raised.is_value() => {
             let prefix = format!("malformed config in {}: ", source.text);
             let stripped = raised
                 .message

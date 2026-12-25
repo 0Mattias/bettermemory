@@ -96,6 +96,15 @@ impl Raised {
         }
     }
 
+    /// `_paths.PathRefusedError`, a ValueError: a configured path no store is
+    /// opened on.
+    pub(crate) fn path_refused(message: impl Into<String>) -> Raised {
+        Raised {
+            class: PATH_REFUSED,
+            message: message.into(),
+        }
+    }
+
     /// An `OSError` subclass: `str()` is `[Errno N] strerror: 'path'`.
     pub fn os(err: &OsFailure, path: &str) -> Raised {
         Raised {
@@ -109,16 +118,28 @@ impl Raised {
         }
     }
 
+    /// Caught by `except ValueError`, of the two classes the config's own
+    /// checks raise.
+    pub(crate) fn is_value(&self) -> bool {
+        self.class == "ValueError" || self.class == PATH_REFUSED
+    }
+
     /// Caught by `except (ValueError, OSError)`.
     pub fn is_value_or_os(&self) -> bool {
         value_or_os(self.class)
     }
 }
 
+const PATH_REFUSED: &str = "PathRefusedError";
+
 pub(crate) fn value_or_os(class: &str) -> bool {
     matches!(
         class,
-        "ValueError" | "UnicodeEncodeError" | "UnicodeDecodeError" | "TOMLDecodeError"
+        "ValueError"
+            | PATH_REFUSED
+            | "UnicodeEncodeError"
+            | "UnicodeDecodeError"
+            | "TOMLDecodeError"
     ) || OS_CLASSES.contains(&class)
 }
 const OS_CLASSES: [&str; 9] = [
@@ -1029,11 +1050,11 @@ const KEPT_THERE: &str = "an earlier version made a folder of this very name in 
                           session ran in, and what it saved is still there: move the one to keep \
                           to the path you write";
 
-/// `_paths.refuse_a_variable`: the ValueError for a path variable's value
+/// `_paths.refuse_a_variable`: the PathRefusedError for a path variable's value
 /// that [`names_a_variable`].
 fn refuse_a_variable(source: &str, path: &str) -> Result<(), Raised> {
     if names_a_variable(path) {
-        return Err(Raised::value(format!(
+        return Err(Raised::path_refused(format!(
             "{source} is set to {path}, and nothing expands a variable there: write the whole \
              path, or one that begins with ~ ({KEPT_THERE})"
         )));
@@ -1050,15 +1071,16 @@ fn coerce_store_directory(
 ) -> Result<Option<String>, ConfigError> {
     let directory = coerce_optional_str(value, label, path)?;
     match (value, &directory) {
-        (Some(v), Some(d)) if names_a_variable(d) => refuse(
-            label,
-            v,
-            path,
-            &format!(
+        (Some(v), Some(d)) if names_a_variable(d) => {
+            let expected = format!(
                 "a whole path, or one that begins with ~ (nothing expands a variable here; \
                  {KEPT_THERE})"
-            ),
-        ),
+            );
+            Err(ConfigError {
+                class: PATH_REFUSED,
+                ..malformed(label, v, path, &expected)?
+            })
+        }
         _ => Ok(directory),
     }
 }
@@ -1678,7 +1700,9 @@ pub(crate) fn dangling_link(fs: &dyn Fs, path: &str) -> Option<Raised> {
     if !gone || !fs.is_symlink(path) {
         return None;
     }
-    Some(Raised::value(format!("config {path}{DANGLING_LINK}")))
+    Some(Raised::path_refused(format!(
+        "config {path}{DANGLING_LINK}"
+    )))
 }
 
 /// `config.load_config(path, create=False)`.
