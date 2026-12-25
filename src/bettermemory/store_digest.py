@@ -413,9 +413,12 @@ def _mutated_ids(conn: sqlite3.Connection, after: int) -> tuple[list[str], int]:
 def drop_records(conn: sqlite3.Connection, ids: Iterable[str]) -> None:
     """Take `ids`, which a forget has deleted, out of the digest whether or
     not it has read that far in the log (`store_forget`): the puts it would
-    learn of them from are no longer there to read. A store with no digest
-    has nothing to drop."""
+    learn of them from are no longer there to read. Where a build was
+    stopped before it had a state, all it left goes: nothing says what that
+    holds, and the next build starts from nothing."""
     if _state(conn) is None:
+        conn.execute("DROP TABLE IF EXISTS digest_records")
+        conn.execute("DROP TABLE IF EXISTS digest_tokens")
         return
     for record_id in ids:
         for removed in (False, True):

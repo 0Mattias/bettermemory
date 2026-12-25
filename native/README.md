@@ -14478,9 +14478,48 @@ its MAC is the right one for it.
 
 - `Transaction::forget` joins an open transaction and leaves
   `Residue::Pending`; `WritableStore::forget` commits and then calls
-  `clear_residue` (one `VACUUM` in a store's life, then the write-ahead
-  log cut to nothing). `Residue::Held` is another connection still
-  reading the old pages; the next forget tries again.
+  `clear_residue` (a `VACUUM`, then the write-ahead log cut to nothing).
+  `Residue::Held` is another connection still reading the old pages; the
+  next forget or exchange cuts the log, or SQLite does when the last
+  connection closes. A cut waits for a reader inside SQLite with every
+  writer kept out, so it waits a tenth of a second at a time, and lets the
+  others write in between (`cut_log`).
+- The reference runs that `VACUUM` once in a store's life and trusts
+  `PRAGMA secure_delete` after it. That is not enough: when SQLite moves
+  rows between pages it leaves their old bytes in the unused part of a page
+  (`rebuildPage` in its btree.c), and nothing clears a copy made before the
+  forget. In a store of any size about a fifth of the pages hold such
+  bytes, most of them of memories that stand, so looking for them would
+  not spare the rewrite. meta says after which `erased` row the file was
+  last rewritten (`forgotten_rewritten`) and the log cut
+  (`forgotten_cut`). Where the log has a later one, because a stop, a busy
+  store or a full disk came first or because the reference forgot, the next
+  forget, exchange or writing open does it; the open waits for no other
+  connection. While a reader of older pages keeps the write-ahead log,
+  nothing is rewritten: each rewrite would stay in it. On a disk with less
+  room than the file is long each of these tries again, and fails.
+- FTS5 deletes a row by adding its words again, each marked. `optimize`
+  does not always drop those marks: in an index where what is deleted is as
+  large as what is left, they stay, and the index is one part from then on,
+  which it merges no more. Both builds read how FTS5 says its index is made
+  up (`is_merged`, `_is_merged`) and build it again then.
+- The rewrite is made once for a call and once for an exchange, however
+  many messages it had. One forget with it, in an optimized build with
+  memories of about 60 words:
+
+  | memories | file | before | now | memory at most |
+  | --- | --- | --- | --- | --- |
+  | 1,000 | 6 MB | 0.02 s | 0.05 s | 16 MB |
+  | 10,000 | 50 MB | 0.09 s | 0.3 s | 61 MB |
+  | 50,000 | 250 MB | 0.4 s | 1.6 s | 261 MB |
+
+  Others read meanwhile and do not wait. A writer waits up to that long, of
+  its 5 s. The copy is made in memory (`temp_store`), and the write-ahead
+  log grows by the size of the file until it is cut. The first forget in a
+  store builds the search digest again, as the reference does, which is
+  most of its time (35 s with 50,000 memories, 5 s with 10,000). Later ones
+  do not: a `VACUUM` keeps the tombstones' row numbers, by which the digest
+  names them, and that is looked at each time.
 - The first forget in a store raises its `min_reader_revision` and
   `min_writer_revision` to `ERASE_REVISION` (7): an older build has no
   word for an erased row and would call the store tampered. Schema step 7
@@ -14519,6 +14558,7 @@ and one written again.
 | `golden_store_forget` | every case of `store_forget.jsonl`, its setup's mutations and raw log rows made natively too | ii (Unicode, pydantic-core), POSIX |
 | `store_forget_not_posix` | the fixture's gap elsewhere | os |
 | `store_forget_kills` | the forgotten words in no byte of the store's files, the log and the fold still `ok`, the count in the report, an old payload put back `tampered`, an unknown id among known ones writing nothing, the minimums raised by the first forget only, a connection reading the old pages, a forget between two batches of a verify, a copy of a forgotten memory refused by every writer, a memory never held forgotten before it arrives, a text that is no id | i |
+| `store_residue_kills` | random writes and forgets from a seed that leaves a word in the unused part of a page where the file is rewritten only once, the store kept busy at each forget and cleared by the next open, a checkpoint of another connection waited for, a reader that stays keeping no writer out, a digest without its state, one rewrite for an exchange of many messages, the digest's row numbers after a rewrite | i |
 
 ## Sync: versions and merging (`src/sync`)
 
@@ -14534,8 +14574,8 @@ store, no network and no clock.
   (`agree_id`), by which every device sees that no text lost there. The
   derived ids are part of the format.
 - `merge` gives both devices one history and one text. Where one side was
-  made knowing the other, it stands. Of one text, removed on one side, the
-  removal stands, since nothing else was done to it, and a label of outside
+  made knowing the other, it stands. Of one text, the side stands that was
+  removed or restored more often, and a label of outside
   input on one side stands too. Of two texts, one that
   was forgotten loses, then one that is removed; otherwise a hash of the
   version ids decides. The text that loses becomes a memory of its own
@@ -14554,6 +14594,43 @@ store, no network and no clock.
 - Words are forgotten under every edit that said them, by the merges that
   say so (`Words::are_forgotten`). Words that were written again, knowing
   the forgotten ones, are new, and stay.
+- Every version says how often its text was removed or restored, all in all
+  (`Version::changes`): even while it is active, odd while it is removed.
+  Each removal or restore adds one to the most that its device has heard of
+  (`Words::changes`), over all edits that said the words, and over the copy
+  and the memory it was split off where the device has both
+  (`tracked::known_elsewhere`). So one that was made knowing another has the
+  higher number and stands, on whatever way the two meet: over a third
+  device, or after a forget gave the memory a version of its own on each. Of
+  two made apart the one stands whose device had heard of more; with the
+  same number both did the same. An edit starts at 0 again, or at 1 where it
+  was removed before it was sent.
+- A text can lose on one device while it is removed or restored on another.
+  The copy that the first keeps has not heard of that. Whoever has both
+  settles that copy with the one it would make itself (`Split::copy`), by the
+  same rules. Where the text stands there as an earlier change left it, the
+  copy starts so, and the last change that is known is made to it in a
+  version of its own (`Split::last`). And where both texts were removed, each while it lost
+  somewhere, the memory is removed (`Restate`).
+- A text that somebody replaced stays where it was kept as a copy before
+  that was known, as it was then. A removal, a restore or a label does not
+  always reach that copy: not where the text was replaced before any device
+  had heard of it, nor from a device that did not know that the text was
+  replaced. Two pairs of devices that settle the same two edits apart can
+  each keep another one at the memory, and one text is then two memories. Both
+  are left for the owner to clean up, because the copies are listed as
+  conflicts, and to take one away could lose an edit.
+- A device can stand at a text and have the copy of it as well, where a line
+  broke, or the text that won is too long for it. A removal is of the one it
+  was asked for. But the two are one text, which is counted once: where one of
+  them is removed, the other is too when the memory moves on, and can be
+  restored. A removal that is taken back before the next exchange makes no
+  version, and says nothing to the others.
+- Where another device removes or restores a memory, it keeps the label it has
+  here, as long as its words are the same. Where one confirms what came from
+  outside, or a line of it, that is its word, and the label here is `synced`. A restore made
+  here is this store's own word, and makes it `local`. A copy that is restored
+  is listed beside its memory, on the device that restored it too.
 - A removal, a restore and a change of the outside-input label *restate*
   their parent: each is a version, and no text of its own. An edit made
   knowing what was removed therefore leaves no copy of it. That a version
@@ -14594,7 +14671,7 @@ on the owner's list can write any text it likes.
 
 | test | what | class |
 | --- | --- | --- |
-| `sync_histories` | random histories of four devices that write, edit, remove, restore and forget apart and sync two at a time, through one hub or any two: equal after every sync and at the end, no text lost that nobody replaced or forgot, no memory taken that nobody forgot, nothing forgotten held once all have met, old backups put back included. `BM_SYNC_HISTORIES` sets how many (250) | i |
+| `sync_histories` | random histories of four devices that write, edit, remove, restore and forget apart and sync two at a time, through one hub or any two: equal after every sync and at the end, no text lost that nobody replaced or forgot, no memory taken that nobody forgot, nothing forgotten held once all have met, old backups put back included; and every text removed or not as the last change to it says, by an account that the test keeps without the versions. `BM_SYNC_HISTORIES` sets how many (250) | i |
 | `sync_same_words` | two to five devices that type the same three to five words again and again, with labels, removals, forgets of copies and parts that never arrive: no edit's words go from a device but where they were replaced or forgotten, or the copy that kept them was changed, and not where that was before the edit was made | i |
 | `sync_merge_kills` | each rule on its own, the same from both sides, and each refusal | i |
 
@@ -14650,12 +14727,20 @@ device that made it, and the rows of one memory beside its history.
   passes a version on cannot put another text under it, and a row whose
   text is gone gives nobody a way to test a guess.
 - The commitment is two HMACs under the one salt, 128 hex digits: of the
-  text, and of its state (removed or not, labelled or not). A version that
-  changes only the state keeps the salt, so its text half equals its
-  parent's, which is how a removal is told from an edit. An edit draws a
-  new salt.
+  text, and of its state (removed or not, labelled or not). Eight more hold
+  in the clear how often the text was removed or restored. `Rows::of`
+  refuses a number that no device comes to: less than its parent's, more
+  than 2^24 and there are versions for, in an edit more than 1, or, with the
+  text, one that says removed of a text that is not. A version that changes only the state keeps the
+  salt, so its text half equals its parent's, which is how a removal is
+  told from an edit. An edit draws a new salt.
 - A merge has no text of its own and no commitment. A split keeps the
-  commitment and salt of the version whose text it keeps.
+  commitment and salt of the version whose text it keeps, with the
+  highest number of changes that is known of it and fits: the device that
+  said the text can have heard of less. It is cut to 2^24, or one more
+  where the text is removed. The id of a split is made of all that its row
+  says (`split_id`), so two that know different things of the text make two
+  first versions, which merge.
 - A text that only lost a link to a forgotten memory is no edit either. Its
   version draws a new salt, since a guess at the link's note could be tested
   with the old one, so the commitments cannot show it. Its id does: it is
@@ -14677,8 +14762,20 @@ Assumed, for the audit:
   version, and it can edit any memory it may see; it cannot do either in
   another device's name.
 - Two rows with one text half say that the text did not change between
-  them, for example that it was removed and restored. That is all a row
-  without its salt says of a text.
+  them. A row also says whether the memory was removed, and how often. That
+  is all a row without its salt says of a text.
+- A listed device can say that a text was removed or restored more often
+  than it was, up to 2^24 times and one for each version it adds. Then its own word on that stands, as it does
+  where it removes the memory last. The owner's next removal or restore
+  counts on from there. A text with a higher number is kept as a copy with
+  2^24, or 2^24 + 1 where it is removed: the removal stands, and the owner
+  can restore the copy.
+- A memory that comes settles up to eight held copies of the text that did
+  not stand, of those that have not heard of what was done to it. A copy
+  that cannot be settled stays as it is and holds up no memory. One that
+  would lose more than may go in a day, or for which the message has no more
+  room, holds the memory back with it: once the memory is taken, nothing
+  asks for the copy again. Of the copies of one text, 64 are looked at.
 
 | test | what | class |
 | --- | --- | --- |
@@ -14849,7 +14946,10 @@ The exchange (below) calls them.
   what arrives never replaces it unseen.
 - Of two edits made apart, one stands and the other becomes a memory of
   its own in the same project. The pair is listed in `memory_conflicts`
-  with the method `sync` while both are in force.
+  with the method `sync` while both are in force, also where one of them is
+  restored later by what arrives. A pair the owner settled stays so, but a
+  forget of another copy of the same memory forgets that too, and then a
+  restore of one of the two lists them once more.
 - Where another device settled them, and a text of this device lost, the
   versions that arrive say so. This store then makes the copy itself, if it
   has none and nobody forgot it, as the same memory that the other device
@@ -14892,8 +14992,7 @@ Assumed, for the audit:
 - A listed device can say of two texts that they were the same words
   (`agree_id`), and a device that had the one loses it as by an edit.
 - Where two devices wrote the same text apart and one of them labelled it
-  as written after outside input, the label stands, unless the other side
-  removed the memory.
+  as written after outside input, the label stands.
 - An old backup put back brings its versions back. A memory forgotten since
   is refused by every device that knows of the forget, and leaves the
   restored one at its next exchange. One case gets past this: the backup was
@@ -14942,6 +15041,10 @@ Not covered:
 | --- | --- | --- |
 | `store_received_kills` | each rule above on its own, from both sides; every refusal, with the memory beside it taken; no byte of a forgotten text in any file of the store | i |
 | `store_beside_kills` | what a review found around a forget and a restore: a forget that would take the other of two edits refused, a removal no version says yet, links, marks and counts after a restore, salts, line hashes and events of earlier texts, a text erased with the salt that marks it, a text split off twice, a label and a standing answer kept, a stale edit's link, half a surrogate without a limit, and the lines of a body as the reference cuts them | i |
+| `store_restores` | a restore or a removal undone by a sync: with a link forgotten before or after it, over a third device, for a text that was kept as a copy meanwhile, from both sides, and where the last removal met an older one; what is left as it is; a conflict listed on a device that had the memory removed | i |
+| `store_restores_label` | other words that a listed device signs under a version that took a link out, or under a copy's first version, are labelled as that device's and not as this one's; so is what it confirmed, whole or a line of it, and not what it had not heard was from outside; a label that was changed in the file is not signed for; a pair the owner settled is not listed again; a restored copy is listed here whichever of three ways versions its restore | i |
+| `store_restores_altered` | what a listed device can do with the number of changes and with held copies: copies settled with their memory count for the day, the highest number stops no split, a forgotten text goes though its copy was edited meanwhile, a copy that cannot be settled or made holds up no memory, a small message settles few copies, copies that need nothing shield no other, a full message loses no removal, and what is held back with a copy is shown, undone and can be allowed | i |
+| `store_state_histories` | random histories of four real stores that remove, restore, label and edit two memories and forget what they link to: every text stands as the last change to it that a device has heard of says, after every exchange, and no label that another device had heard of is lost. `BM_STATE_HISTORIES` sets how many (3), `BM_STATE_FROM` the first, `BM_STATE_HISTORY` runs one with its steps printed | i |
 | `store_sync_histories` | random histories of four real stores that write, edit, link, label, check, remove, restore, prune and forget apart and exchange two at a time, with exchanges that break off, bring a part, arrive late or have writes in the middle, backups put back, new lists, and memories from before the pairing: each forget takes the memory and its copies and leaves every other as it was; equal after every full exchange; a word of what is forgotten, or the hash of its line, in no file, but where a kept memory still stands at it, and in none at the end; no memory gone that nobody forgot and no text that nobody replaced or forgot; an idle exchange writes nothing. `BM_STORE_HISTORIES` sets how many (2), `BM_STORE_FROM` the first, `BM_STORE_HISTORY` runs one with its steps printed | i |
 
 ## Sync: the exchange (`src/store/exchange.rs`, `src/sync/wire.rs`)
@@ -15047,12 +15150,24 @@ makes one, by the rules of an import (`membership::portable`).
   A repository in a workspace has no parent, so nothing else would say it:
   what is in a boundary is only ever taken for a project in the same one, and
   is made in it. A name joins nothing across it either: what is outside stays
-  outside, also where the two were one before. Where the folder that is the
-  boundary there is none here, only the id in a file makes two projects one, or
-  the owner, who is asked once. What is made for it does not show its remote.
-  The names it comes under are kept apart from the others (`INSIDE`), so it is
-  that project by whatever way it comes, and they are not sent on. Two devices
-  that have the boundary and never spoke to each other tell of two projects.
+  outside, also where the two were one before.
+- A repository or folder can be a boundary on one device and none on another,
+  whose clone has not got the project's file yet, or an older one. What is
+  behind the boundary would be found from every project there, so the two are
+  not one: a boundary is made for it, all that is in it goes in there, and the
+  owner is asked once, in a checkout of the clone. The clone stays what it is.
+  Once the file made the clone a boundary as well, what comes from then on is in
+  the clone, by the rules above (`has_come`). The same goes for a part, or a
+  clone in a folder, that was made in what waited. What came before stays where
+  it is until the owner answers and so joins the two: a sync joins no two
+  projects by itself, as that is hard to undo. Where somebody is in what waited,
+  and where the owner said that it is another one or took the two apart again,
+  what comes stays there.
+- What waits, and all in it, keeps the id of its file with its own (`waits:`),
+  as that is the clone's when it comes, and sends it on as the id it is. So it is found by
+  whichever device tells of it, and nothing else is taken for it. Where the
+  owner joined the two, a name says that from then on, also once they took the
+  boundary away there (`project init --rebind`).
 - One that comes to be in a boundary later comes into it here only where no
   other device spoke of it, nobody was in it and nobody wrote in it
   (`is_theirs_alone`). Else it is a project of its own from then on, and what
@@ -15117,23 +15232,28 @@ first can show the commits and remotes of two as one project, and both then
 come to it. All this decides where a memory is shown, and not what it says.
 
 Not covered: a project that is renamed or merged later is not changed on the
-other devices, and neither is a home that is written later. One that becomes a
-boundary itself does so on the others only where no other device spoke of it
-and nobody was in it. Elsewhere its file says it, once that is there, and until
-then its memories are shown outside. A boundary that is taken away stays on the
-others. The same
+other devices, and neither is a home that is written later. That one is a
+boundary by now is heard with the next memory in it, not before, and what came
+earlier stays where it is. A boundary that is taken away stays on the others,
+until it is taken away there. A device that hears of the project only by way of
+one where it was taken away has what it hears from there outside. A part that
+came with a boundary that waited is a second one beside the part here, with what
+came before, and nobody is asked: `bettermemory project join` makes them one.
+Where the clone that was asked about is gone and another has the file, nothing
+tells the owner that what waited is that one: `project join` does it. A device
+without a clone, or one that hears that two are apart from the device whose
+owner said so, goes by what the two show, and can have them as one or as two.
+The same
 repository in a boundary on one device and outside of it on the other is two
-projects, and nobody is asked. A device that has the folder and no boundary
-cannot tell a third one of the boundary, so what comes by way of it is outside
-there. A folder that shows nothing and goes out of a boundary and in again is
-made there again. A project has 64 file ids, 64 remotes and 32 names at most in a
+projects, and nobody is asked. A folder that shows nothing and goes out of a
+boundary and in again is made there again. A project has 64 file ids, 64 remotes and 32 names at most in a
 message. A
 device that is paired again under a new key has new names for its projects, so
 those that show nothing are made a second time on the others.
 
 | test | what | class |
 | --- | --- | --- |
-| `store_projects` | the same repository on two devices, whoever calls; a memory for every project, and one that comes with none; a project made once, with its parent and its boundary, and found again when it shows other commits; two of one name that show nothing; one project by way of three devices; merged ones; a home that stands; a copy; a repository in a boundary, beside the same one outside of it, on both devices or made there; a boundary that is declared later; a fork kept apart, whichever of the two comes first, with a file of its own or by way of a third device; a boundary around what others have as well, or that came by another device, or that is none here, with a third device that hears of it, and what the owner says to that, beside another boundary, in another one, or as one here later; a clone that comes into the boundary, and then has another remote; two that share their first commit and go into one together; a boundary that a hub tells of as well; what is written outside, which no name brings in; what a folder has that somebody is in, when that becomes a boundary; a project that goes from one boundary to another and back; the project a fork was split off from, which comes later; rows that name a project which is gone; a folder of this device, or of a third one, that another says is a repository; a repository that shows nothing until its first commit; the question where only the commits say it, asked in the checkout that is there; a device that speaks for another's project, that says two of others are one, or that speaks first of one; an id given twice; what is in no project by way of a third device; more than a message holds; and 27 descriptions that cannot be read | i |
+| `store_projects` | the same repository on two devices, whoever calls; a memory for every project, and one that comes with none; a project made once, with its parent and its boundary, and found again when it shows other commits; two of one name that show nothing; one project by way of three devices; merged ones; a home that stands; a copy; a repository in a boundary, beside the same one outside of it, on both devices or made there; a boundary that is declared later; a fork kept apart, whichever of the two comes first, with a file of its own or by way of a third device; a boundary around what others have as well, or that came by another device, or that is none here, with a third device that hears of it, and what the owner says to that, beside another boundary, in another one, or as one here later; a clone that comes into the boundary, and then has another remote; two that share their first commit and go into one together; a boundary that a hub tells of as well; what is written outside, which no name brings in; what a folder has that somebody is in, when that becomes a boundary; a clone that has not got the file yet that makes the repository a boundary, before and after it comes, with what the owner says to it, by way of a third device, a folder with a clone in it, on two devices too, a part, and one that is a boundary itself, a fork, a copy of the file elsewhere, and what the owner took apart; a project that goes from one boundary to another and back; the project a fork was split off from, which comes later; rows that name a project which is gone; a folder of this device, or of a third one, that another says is a repository; a repository that shows nothing until its first commit; the question where only the commits say it, asked in the checkout that is there; a device that speaks for another's project, that says two of others are one, or that speaks first of one; an id given twice; what is in no project by way of a third device; more than a message holds; and 27 descriptions that cannot be read | i |
 
 ## Sync: the limit on forgets (`src/store/brake.rs`)
 
@@ -51455,7 +51575,7 @@ recorded in any fixture.
 | `golden_store_bulk.rs` | `store_bulk.jsonl` (39 cases, 59 calls, 138 KB; Unicode and pydantic-core gated, POSIX only, as `store_tx.jsonl`): runs of 0, 3, 4, 5 and 12 records (a chunk is four under the default monotonic schedule), removed ones too, onto an existing scope, the same scope, a prefix, invalid scopes, no match, an item raising in the first, a middle and the last chunk, prunes with and without `now`, an offset `now`, ties, nothing and everything, `batch` with one, several, nested, a failing nested batch caught, a failure and a refusal; a blob label (also a quote), filename and links in active and removed rows, filenames and links also with bytes no codec reads (filenames marked not ported; an undecodable label is held in `store_bulk_robustness.rs`, as its reason's backslashes read as a UNC path to the host-fact check); schedules of its own at the hold's edge (exactly 0.1 apart, just under, just over, still, backwards, past it at once: `>` for `>=` fails); a second connection's lock failing a later chunk's BEGIN (rename, prune) or COMMIT (rollback journal); a returned mark settled by each chunk (settling once at the end fails); per call every read of each clock, the mint and the monotonic clock, every pause and each chunk's begin and commit in order, the value or refusal, the rows (count, kinds, digest), the state (every table, schema, files present, head; not raw bytes, which name the SQLite library that wrote them and keep freed cells), FTS5; a refold per case | ii |
 | `store_bulk_not_posix.rs` | the fixture's gap elsewhere | os |
 | `golden_store_bulk_prune.rs`, `store_bulk_prune_not_posix.rs`, `store_bulk_prune_kills.rs`, `store_bulk_prune_robustness.rs` | the episode prune on the same chunks: `store_bulk_prune.jsonl` (9 cases, 25 KB, gated as `store_bulk.jsonl`), its gap elsewhere, its rules and hostile states ("The schema steps at the writing open, the quiescent barrier and the episode prune") | ii, os, i, i |
-| `golden_store_forget.rs`, `store_forget_not_posix.rs`, `store_forget_kills.rs` | a memory forgotten: `store_forget.jsonl` (15 cases, gated as `store_bulk.jsonl`), its gap elsewhere, and on every platform the store's bytes, its log and its minimums afterwards ("Forgetting") | ii, os, i |
+| `golden_store_forget.rs`, `store_forget_not_posix.rs`, `store_forget_kills.rs`, `store_residue_kills.rs` | a memory forgotten: `store_forget.jsonl` (15 cases, gated as `store_bulk.jsonl`), its gap elsewhere, and on every platform the store's bytes, its log and its minimums afterwards ("Forgetting") | ii, os, i |
 | `store_bulk_cross.rs` | native's renames, prune and batch read by the reference equal to a twin it runs; the reference continues and native after it; the reverse; both sides on one fixed monotonic schedule with recorded pauses (no sleep), each call's chunk begins, commits and pauses asserted and equal to the reference's | i |
 | `store_bulk_kills.rs` | 152 kills at all 76 boundaries of a five-chunk rename and a two-chunk prune (abort in WAL, exit in rollback journal): the log holds exactly the chunks committed before the point, each whole; the reference opens, verifies and writes after each; at 58 sampled kills (every third point, each commit) the surviving log equals the reference's chunk placement for the same schedule | i |
 | `store_bulk_robustness.rs` | stored values nested 9,998 and 100,000 deep on a 512 KiB stack, a run of 100,000 items (and one failing at item 50,001), hostile scopes (empty, NUL, lone surrogates, 1 MiB), ages out of the calendar and a naive `now`; `put_plain` against `put_memory` over ten stored states | i |

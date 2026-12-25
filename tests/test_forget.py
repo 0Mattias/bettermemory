@@ -46,6 +46,7 @@ from bettermemory.store import (
     StandingAnswer,
     Store,
 )
+from bettermemory.store_forget import _is_merged
 from bettermemory.store_schema import PairedStoreError
 from bettermemory.store_versions import StoreVersionError
 
@@ -595,6 +596,39 @@ def test_pages_freed_before_the_first_forget_are_cleared(
     assert store.meta()["freed_pages_cleared"] == "1"
 
 
+def test_the_search_index_keeps_no_word(store: Store, memory_dir: Path) -> None:
+    """FTS5 deletes a row by adding its words again with a mark. In a small
+    store those stay when the index is merged, in the rows of a table."""
+    held = {
+        store.write(
+            content=" ".join(
+                f"{(n * 7919 + i * 104729) % 1048576:05x}gnu{n}x"
+                for i in range(9 + 9 * n)
+            ),
+            scopes=["x"],
+        ).id: f"gnu{n}x"
+        for n in range(1, 9)
+    }
+    for memory_id, word in list(held.items())[:6]:
+        store.forget([memory_id])
+        del held[memory_id]
+        assert _bytes_with(memory_dir, word) == {}
+        for other, kept in held.items():
+            hits = store.conn.execute(
+                "SELECT count(*) FROM memories_fts_data WHERE instr(block, ?)",
+                (kept.encode(),),
+            ).fetchone()
+            assert hits[0], other
+
+
+def test_an_index_of_another_kind_is_not_taken_for_a_merged_one() -> None:
+    merged = bytes([0, 0, 0, 7, 2, 1, 9, 0, 0, 0, 1, 3, 1, 1])
+    below = bytes([0, 0, 0, 7, 3, 1, 9, 0, 0, 0, 1, 3, 1, 1, 0, 0])
+    assert _is_merged(merged) and not _is_merged(below)
+    assert not _is_merged(merged[:4] + b"\xff\x00\x00\x01" + merged[4:])
+    assert not _is_merged(merged[:5])
+
+
 def test_a_reader_holding_a_snapshot_delays_only_the_clearing(
     store: Store, memory_dir: Path
 ) -> None:
@@ -614,6 +648,26 @@ def test_a_reader_holding_a_snapshot_delays_only_the_clearing(
         reader.close()
     assert store.forget([other.id]).cleared is True
     assert _bytes_with(memory_dir) == {}
+
+
+def test_a_digest_that_lost_its_state_keeps_no_word(
+    store: Store, memory_dir: Path
+) -> None:
+    """The first rewrite takes the state away and builds the digest again. A
+    stop between the two leaves what the digest held."""
+    word = "gnutwo2"  # A digest holds other words by their stems.
+    first = store.write(content="the kettle", scopes=["x"])
+    memory = store.write(content=f"{word} one", scopes=["x"])
+    store.write(content="the ladder", scopes=["x"])
+    store.digest_mark()
+    store.forget([first.id])
+    store.digest_mark()
+    held = "SELECT count(*) FROM digest_records WHERE instr(tokens, ?)"
+    assert store.conn.execute(held, (word,)).fetchone()[0] == 1
+    store.conn.execute("DROP TABLE digest_state")
+    assert store.forget([memory.id]).cleared is True
+    assert _bytes_with(memory_dir, word) == {}
+    assert store.digest_mark() is not None
 
 
 def test_a_backup_taken_before_keeps_it_and_one_after_does_not(

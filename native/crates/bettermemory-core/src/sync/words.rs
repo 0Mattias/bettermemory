@@ -10,6 +10,8 @@
 //!   asked by itself. Another edit that said the same is no reason to let
 //!   one go: its copy may say something else by now, or say so on another
 //!   device;
+//! - how often the words were removed or restored ([`Words::changes`]), and
+//!   whether two versions stand at the same ones ([`Words::are_same`]);
 //! - whether the words were forgotten ([`Words::are_forgotten`]). There the
 //!   other edits do count, but not one that this text was made after: words
 //!   that somebody writes again are new.
@@ -162,6 +164,22 @@ impl<'a> Words<'a> {
         };
         let start: Vec<&str> = edits.iter().flat_map(|edit| parents(edit)).collect();
         self.walk(start, |at, _| parents(at))
+    }
+
+    /// Do two versions stand at words that one edit said?
+    pub fn are_same(&self, one: &'a str, other: &'a str) -> bool {
+        !self.said(one).is_disjoint(&self.said(other))
+    }
+
+    /// How often the words `version` stands at were removed or restored, by
+    /// the version that knows of most of it.
+    pub fn changes(&self, version: &'a str) -> u32 {
+        let passed_on = self.passed_on(self.said(version));
+        let changes = passed_on
+            .iter()
+            .filter_map(|id| self.versions.get(id))
+            .map(|version| version.changes);
+        changes.max().unwrap_or(0)
     }
 
     /// Those of [`Words::said`] that can lose. Not one that another of them
@@ -381,6 +399,14 @@ impl<'a> Words<'a> {
     /// were forgotten where a memory was that has the id of one of them.
     pub fn all_alike(&self, versions: impl IntoIterator<Item = &'a str>) -> BTreeSet<&'a str> {
         self.alike(versions, &BTreeSet::new())
+    }
+
+    /// How often the words of the edit `text` were removed or restored, by
+    /// whichever version that says them knows of most of it.
+    pub fn changes_alike(&self, text: &'a str) -> u32 {
+        let alike = self.all_alike([text]);
+        let versions = alike.iter().filter_map(|id| self.versions.get(id));
+        versions.map(|version| version.changes).max().unwrap_or(0)
     }
 
     /// Were the words `version` stands at `forgotten`? They were where a copy

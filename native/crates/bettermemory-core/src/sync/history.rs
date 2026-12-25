@@ -29,6 +29,7 @@ use std::fmt;
 
 use sha2::{Digest, Sha256};
 
+use super::words::Words;
 use crate::machine::CROCKFORD;
 use crate::records::is_valid_ulid;
 use crate::unicode;
@@ -37,6 +38,12 @@ use crate::unicode;
 /// all versions of one. A forget of a copy takes the earlier texts of all of
 /// them, on the word of whoever made the copy, so they are few.
 pub(super) const MOST_ORIGINS: usize = 16;
+
+/// More removals and restores of one text than there are, before it is kept
+/// as a copy. What a device signs for could otherwise leave no number for a
+/// restore. Even, as that of a text in force: a copy that is removed can say
+/// one more.
+pub(super) const MOST_CHANGES: u32 = 1 << 24;
 
 /// Why a version or a history is refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -89,6 +96,10 @@ pub struct Version {
     /// memory. Not said by the row itself, but by the two rows' commitments
     /// or by its id ([`super::rows::Rows::of`]).
     pub restates: bool,
+    /// How often its text was removed or restored, all in all, which its row
+    /// says ([`super::rows::Commitment`]). None of a merge, which has no row
+    /// of its own that says anything.
+    pub changes: u32,
 }
 
 /// An id as records have them, from 16 bytes.
@@ -132,10 +143,14 @@ pub fn agree_id(memory_id: &str, kept: &str, other: &str) -> String {
 }
 
 /// The id of the first version of `memory_id`, a memory split off another
-/// that stands at `version`. Two devices that split the text off where one
-/// had it removed and the other had not make two, which then merge.
-pub fn split_id(memory_id: &str, version: &str) -> String {
-    derived("bettermemory sync split 1", &[memory_id, version])
+/// that stands at `version`, with what else that first version says. Two
+/// devices that split the text off knowing different things of it make two,
+/// which then merge.
+pub fn split_id(memory_id: &str, version: &str, changes: u32, split_from: &[String]) -> String {
+    let changes = changes.to_string();
+    let mut parts = vec![memory_id, version, &changes];
+    parts.extend(split_from.iter().map(String::as_str));
+    derived("bettermemory sync split 1", &parts)
 }
 
 /// The id of the version of `memory_id` made at `parent` by taking the links
@@ -164,23 +179,27 @@ impl History {
             parents: Vec::new(),
             split_from: Vec::new(),
             restates: false,
+            changes: 0,
         };
         History::of(memory_id, [first])
     }
 
     /// The history a split starts: `memory_id` is the edit whose text is
-    /// kept, `version` the one that says it, and `split_from` the memories
-    /// it came from, the oldest first.
+    /// kept, `version` the one that says it and that it was removed or
+    /// restored `changes` times, and `split_from` the memories it came from,
+    /// the oldest first.
     pub fn split(
         memory_id: &str,
         version: &str,
+        changes: u32,
         split_from: Vec<String>,
     ) -> Result<History, Fault> {
         let first = Version {
-            id: split_id(memory_id, version),
+            id: split_id(memory_id, version, changes, &split_from),
             parents: Vec::new(),
             split_from,
             restates: false,
+            changes,
         };
         History::of(memory_id, [first])
     }
@@ -287,6 +306,10 @@ impl History {
         self.versions.values()
     }
 
+    pub fn version(&self, id: &str) -> Option<&Version> {
+        self.versions.get(id)
+    }
+
     /// The memories this one's text came from, the oldest first: empty but
     /// for a split.
     pub fn split_from(&self) -> &[String] {
@@ -386,15 +409,41 @@ impl History {
 
     /// The history with an edit made at its head, under the drawn `id`.
     pub fn edited(&self, id: &str) -> Result<History, Fault> {
-        self.next(id, false)
+        self.next(id, false, 0)
     }
 
-    /// The history with a removal or a restore made at its head.
-    pub fn restated(&self, id: &str) -> Result<History, Fault> {
-        self.next(id, true)
+    /// The history with its head's text said again, `is_removed` or not.
+    pub fn restated(&self, id: &str, is_removed: bool) -> Result<History, Fault> {
+        self.restated_knowing(id, is_removed, 0)
     }
 
-    fn next(&self, id: &str, restates: bool) -> Result<History, Fault> {
+    /// The same on a device that knows of `known` removals and restores of
+    /// the text elsewhere ([`History::changes_to`]).
+    pub fn restated_knowing(
+        &self,
+        id: &str,
+        is_removed: bool,
+        known: u32,
+    ) -> Result<History, Fault> {
+        self.next(id, true, self.changes_to(is_removed, known))
+    }
+
+    /// How often the head's text was removed or restored
+    /// ([`Words::changes`]).
+    pub fn changes(&self) -> u32 {
+        Words::of(&[self]).changes(self.head())
+    }
+
+    /// The same once it `is_removed` or is not, on a device that knows of
+    /// `known` of them elsewhere: what is done to a copy, or to the memory it
+    /// was split off, is done after all that this device heard was done to
+    /// the text in the other one.
+    pub fn changes_to(&self, is_removed: bool, known: u32) -> u32 {
+        let changes = self.changes().max(known.min(MOST_CHANGES));
+        changes.saturating_add(u32::from((changes % 2 == 1) != is_removed))
+    }
+
+    fn next(&self, id: &str, restates: bool, changes: u32) -> Result<History, Fault> {
         if self.versions.contains_key(id) {
             return Err(Fault::TwoUnderOneId(id.to_owned()));
         }
@@ -403,6 +452,7 @@ impl History {
             parents: vec![self.head().to_owned()],
             split_from: Vec::new(),
             restates,
+            changes,
         };
         self.with([edit])
     }

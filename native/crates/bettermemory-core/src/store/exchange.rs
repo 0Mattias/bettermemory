@@ -712,6 +712,7 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
         let terms = Terms {
             from: self.other,
             allowed: Some(&self.allowed),
+            in_exchange: true,
             ..Terms::of(self.limits, Some(&self.session))
         };
         match self
@@ -1066,10 +1067,15 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
                 None => true,
                 Some(their) if their == head => false,
                 // Where this side knows their version, they are behind.
-                // Where it does not, it asks for theirs first.
-                Some(their) => self
-                    .store
-                    .lend(|store, _| given::knows(store.connection(), id, their))?,
+                // Where it does not, it asks for theirs first. It could have
+                // been refused here: then they have to settle the two.
+                Some(their) => {
+                    let asked = done.asked.contains(&(id.clone(), their.clone()));
+                    asked
+                        || self
+                            .store
+                            .lend(|store, _| given::knows(store.connection(), id, their))?
+                }
             };
             if they_are && !done.sent.contains(&(id.clone(), head.clone())) {
                 behind.push(id.clone());
@@ -1313,9 +1319,10 @@ pub fn run(
     if let Err(why) = &done {
         side.line.stop(why);
     }
-    // After every exchange, also one that broke off or brought nothing: the
-    // last one could have been stopped before it got here, or by a reader
-    // of the old pages. A stranger has nothing done for it.
+    // After every exchange, once for all of its messages, and also one that
+    // broke off or brought nothing: the last one could have been stopped
+    // before it got here, or by a reader of the old pages. A stranger has
+    // nothing done for it.
     let cleared = match side.other {
         Some(_) => side.store.lend(|store, _| store.clear_forgotten()),
         None => Ok(false),

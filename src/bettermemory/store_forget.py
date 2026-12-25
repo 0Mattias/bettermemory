@@ -129,9 +129,47 @@ def forget(
             unlinked.extend(relinked)
         if ids:
             raise_minimums(tx, ERASE_REVISION)
-            tx.execute("INSERT INTO memories_fts(memories_fts) VALUES ('optimize')")
+            _merge_index(tx)
     cleared = False if self._tx_depth else clear_residue(self)
     return Forgotten(ids, rows, tuple(dict.fromkeys(unlinked)), cleared)
+
+
+def _merge_index(tx: sqlite3.Connection) -> None:
+    """Merge the search index, so that no word of a deleted row is left in
+    it. FTS5 deletes a row by adding marks: its words again, each to say
+    that the row is gone. A merge of all of the index is to drop them, but
+    does only where it writes the highest level there is. Where the old
+    part is no larger than what is new, FTS5 merges below that, and the
+    marks stay in what is one part from then on, which it merges no more.
+    So then the index, a small one, is built again."""
+    tx.execute("INSERT INTO memories_fts(memories_fts) VALUES ('optimize')")
+    record = tx.execute("SELECT block FROM memories_fts_data WHERE id = 10").fetchone()
+    if not _is_merged(bytes(record[0])):
+        tx.execute("INSERT INTO memories_fts(memories_fts) VALUES ('rebuild')")
+
+
+def _is_merged(record: bytes) -> bool:
+    """Is the search index one part at its highest level, or empty, by the
+    record in which FTS5 keeps its structure (`fts5StructureDecode` in its
+    fts5_index.c)? False for a record that is another, as that of a table
+    with `contentless_delete` is."""
+    if record[4:8] == b"\xff\x00\x00\x01":
+        return False
+    numbers: list[int] = []
+    number = 0
+    for byte in record[4:]:
+        number = number << 7 | byte & 0x7F
+        if not byte & 0x80:
+            numbers.append(number)
+            number = 0
+    if len(numbers) < 3:
+        return False
+    levels, parts = numbers[:2]
+    if parts == 0:
+        return True
+    # How many merge there and how many are there, for each level.
+    below = numbers[3 : 3 + 2 * (levels - 1)]
+    return parts == 1 and len(below) == 2 * (levels - 1) and not any(below[1::2])
 
 
 def _refuse_paired(tx: sqlite3.Connection) -> None:

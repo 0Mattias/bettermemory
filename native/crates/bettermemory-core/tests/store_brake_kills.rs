@@ -207,7 +207,11 @@ fn an_id_forgotten_here_opens_no_way() {
 fn a_text_forgotten_here_goes_when_the_memory_moves_on() {
     let says = |d: &Paired| d.texts(&format!("SELECT body FROM memories WHERE id = '{}'", m(1)));
     let mut told = 0;
-    for n in 0..8 {
+    // Which of the two edits wins is drawn.
+    for n in 0..64 {
+        if told == 4 {
+            break;
+        }
         let mut d = holding(&format!("bk-moves-{n}"), 2, 0);
         d[0].write(1, "the kettle");
         meet(&mut d, 0, 1, AT, &Allowed::default());
@@ -235,7 +239,7 @@ fn a_text_forgotten_here_goes_when_the_memory_moves_on() {
         assert_eq!(d[0].limit_row(), count);
         told += 1;
     }
-    assert!(told > 0);
+    assert_eq!(told, 4);
 }
 
 /// One version id is one memory's. Said to be of sixty, it is taken with the
