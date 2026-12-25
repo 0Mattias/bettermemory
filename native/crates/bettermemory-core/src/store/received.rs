@@ -749,7 +749,7 @@ fn list_pair(
         .connection()
         .prepare_cached("SELECT 1 FROM conflicts WHERE id = ?")?
         .exists([&pair])?;
-    let is_out = |id| out_of_force::is_out(tx.connection(), id);
+    let is_out = |id| out_of_force::is_out(tx, id);
     if listed || is_out(memory)? || is_out(copy)? {
         return Ok(());
     }
@@ -838,11 +838,8 @@ fn kept_now(conn: &Connection, split: &Split) -> rusqlite::Result<Option<String>
     Ok(None)
 }
 
-/// Keep the text that does not stand as a memory of its own.
-///
-/// What replaced the memory names it by its id, and the copy has another. So
-/// where the memory is out of force the copy is put out of force too: both
-/// say what no longer holds.
+/// Keep the text that does not stand as a memory of its own: its id, and the
+/// word that puts it out of force, for [`settle_copies`].
 fn split_off(
     tx: &mut Transaction<'_>,
     key: &DeviceKey,
@@ -850,7 +847,7 @@ fn split_off(
     ours: &Ours,
     theirs: &Theirs,
     session: Option<&str>,
-) -> Result<String, Stop> {
+) -> Result<(String, Option<Word>), Stop> {
     let id = copy.memory_id();
     let mine = text == Whose::Ours;
     let (record, outside, rows, salt) = if mine {
@@ -873,11 +870,6 @@ fn split_off(
     let record = renamed(record.clone(), id);
     let updated = record.fields().updated;
     let as_signed = write(tx, id, record, outside.as_ref(), None, &label, session)?;
-    if out_of_force::is_out(tx.connection(), ours.rows.history().memory_id())? {
-        if let Some(word) = Word::out(&updated, copy.head()) {
-            out_of_force::settle(tx, id, &word, session)?;
-        }
-    }
     let rows = rows.split_off(copy, key).map_err(refused)?;
     let salts = salt
         .filter(|_| as_signed)
@@ -888,7 +880,55 @@ fn split_off(
     if !as_signed {
         unlinked_version(tx, key, id, None, session)?;
     }
-    Ok(id.to_owned())
+    Ok((id.to_owned(), Word::out(&updated, copy.head())))
+}
+
+/// The conflicts that sync listed of the memories `ids`, and nobody ruled on.
+fn listed(conn: &Connection, ids: &[String]) -> rusqlite::Result<BTreeMap<String, [String; 2]>> {
+    let mut statement = conn.prepare_cached(
+        "SELECT id, a_id, b_id FROM conflicts WHERE status = 'pending' AND method = ?1 \
+         AND ?2 IN (a_id, b_id)",
+    )?;
+    let mut out = BTreeMap::new();
+    for id in ids {
+        let rows =
+            statement.query_map([METHOD, id], |r| Ok((r.get(0)?, [r.get(1)?, r.get(2)?])))?;
+        for row in rows {
+            let (pair, both) = row?;
+            out.insert(pair, both);
+        }
+    }
+    Ok(out)
+}
+
+/// Settle the copies `made` of the memory `id`, now that all that came with it
+/// is taken. `before` are its conflicts as they were listed.
+///
+/// What replaced the memory names it by its id, and a copy has another. So
+/// where the memory is out of force the copy is put out of force too: both say
+/// what no longer holds. Which of the two was right is then no question.
+fn settle_copies(
+    tx: &mut Transaction<'_>,
+    (id, copies): (&str, &[String]),
+    made: &[(String, Option<Word>)],
+    before: &BTreeMap<String, [String; 2]>,
+    session: Option<&str>,
+) -> Result<(), Stop> {
+    if !made.is_empty() && out_of_force::is_out(tx, id)? {
+        for (copy, word) in made {
+            if let Some(word) = word {
+                out_of_force::settle(tx, copy, word, session)?;
+            }
+        }
+    }
+    let ids = [&[id.to_owned()], copies].concat();
+    for (pair, [a, b]) in listed(tx.connection(), &ids)? {
+        let is_new = !before.contains_key(&pair);
+        if is_new && (out_of_force::is_out(tx, &a)? || out_of_force::is_out(tx, &b)?) {
+            tx.delete_conflict(&pair, session)?;
+        }
+    }
+    Ok(())
 }
 
 /// The provenance label of the memory `id`, which `is` as it stands. Another
@@ -925,6 +965,8 @@ struct Taken {
     copies: Vec<Now>,
     /// The memories held that keep a text of it, whoever made them.
     keep: Vec<String>,
+    /// The copies made of it, each with what puts it out of force.
+    made: Vec<(String, Option<Word>)>,
 }
 
 /// A copy as it would be made now ([`copies_now`]), and the last that is
@@ -958,6 +1000,7 @@ fn take(
             new: BTreeSet::new(),
             copies: Vec::new(),
             keep: Vec::new(),
+            made: Vec::new(),
         });
     };
     let history = theirs.rows.history();
@@ -990,6 +1033,7 @@ fn take(
         new,
         copies: Vec::new(),
         keep: Vec::new(),
+        made: Vec::new(),
     })
 }
 
@@ -1022,6 +1066,7 @@ fn take_copy(
         new: BTreeSet::new(),
         copies: Vec::new(),
         keep: Vec::new(),
+        made: Vec::new(),
     };
     if was != Some(history.head()) {
         taken.new.insert(history.head().to_owned());
@@ -1095,7 +1140,7 @@ fn join(
         .map_err(refused)?;
 
     // The copy is written from what stands now, so before it is replaced.
-    let mut copies = Vec::new();
+    let (mut copies, mut made) = (Vec::new(), Vec::new());
     let mut now = Vec::new();
     let mut keep = Vec::new();
     if let Some(split) = &merged.split {
@@ -1108,9 +1153,10 @@ fn join(
         let kept = |id: &str| Ok::<_, Stop>(is_held(conn, id)? || is_forgotten(conn, id)?);
         for copy in split.copies(kept)? {
             let of = (split.text, &copy);
-            let id = split_off(tx, key, of, &ours, &theirs, session)?;
+            let (id, word) = split_off(tx, key, of, &ours, &theirs, session)?;
             do_last(tx, key, &id, split.last(), session)?;
-            copies.push(id);
+            copies.push(id.clone());
+            made.push((id, word));
         }
         now = copies_now(tx, key, (split, &copies), (&ours, &theirs), brake)?;
         if copies.is_empty() {
@@ -1200,6 +1246,7 @@ fn join(
         new,
         copies: now,
         keep,
+        made,
     })
 }
 
@@ -1580,12 +1627,14 @@ fn take_all(
     let came = (id, Came::Sent(sent));
     // An answer is about the text that stands, before another takes its place.
     let ours = beside::Beside::of(tx.connection(), id)?;
+    let before = listed(tx.connection(), &[id.to_owned()])?;
     let taken = take_one(tx, devices, key, came, terms, brake, (seen, &mut losses))?;
     if taken.took != Took::Forgotten {
         let theirs = beside::read(sent).map_err(refused)?;
         let copies = [taken.took.copies(), &taken.keep].concat();
         let body = beside::body_sent(sent);
         beside::settle(tx, (id, &copies), [ours, theirs], &body, terms.session)?;
+        settle_copies(tx, (id, &copies), &taken.made, &before, terms.session)?;
     }
     let mut news = vec![(id.to_owned(), taken.new)];
     let mut tried = 0;

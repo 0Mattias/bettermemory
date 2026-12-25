@@ -769,7 +769,8 @@ def _put_restored(
     self._mutate(tx, "tombstone_delete", {"id": memory.id}, session=session)
     self._mutate(tx, "memory_put", payload, session=session)
     self._relink(tx, memory.id, session=session)
-    self._tx_returns.setdefault(memory.id, (memory.id, session))
+    updated = isoformat_utc(memory.updated)
+    self._tx_returns.setdefault(memory.id, _returned.Named(memory.id, session, updated))
 
 
 def _relink(

@@ -497,7 +497,7 @@ class Store:
     # force, or removed with a ``returned`` mark, each with the record
     # whose change did it: read again and marked once, at the commit
     # (`store_returned`, ENG-200). A nested write that fails puts it back.
-    _tx_returns: dict[str, tuple[str, str | None]]
+    _tx_returns: dict[str, _returned.Named]
     # How many write transactions this connection has committed that
     # changed a record. The tool boundary reads it before and after a call
     # (`_handlers._kept_or_retryable`): a store error after the count moved
@@ -1564,8 +1564,9 @@ class Store:
         if kind in RECORD_MUTATION_KINDS:
             self._tx_records = True
         if state is not None:
+            named = _returned.Named(state.record_id, session, state.updated)
             for record_id in _returned.candidates(conn, kind, state):
-                self._tx_returns.setdefault(record_id, (state.record_id, session))
+                self._tx_returns.setdefault(record_id, named)
             if not self._tx_depth:
                 self._flush_returns(conn)
         return row

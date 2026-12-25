@@ -1045,6 +1045,8 @@ struct Done {
     /// version, and what stands beside it.
     sent: BTreeSet<(String, String)>,
     asked: BTreeSet<(String, String)>,
+    /// How many of those were of another version than the other side's.
+    moved: usize,
 }
 
 /// Do both stand at one version, and only what stands beside it differs?
@@ -1055,6 +1057,17 @@ struct Done {
 fn is_one_version(one: &str, other: &str) -> bool {
     let version = |stands| beside::version_of(stands).map(|(version, _)| version);
     version(one) == version(other)
+}
+
+/// What the memory of one side was sent at, or asked for, after `moved` others
+/// got another version, where the other side stands at `other`. What stands
+/// beside a memory can be about another one that comes after it, and is taken
+/// when it comes again.
+fn known_as(stands: &str, other: Option<&String>, moved: usize) -> String {
+    match other {
+        Some(other) if is_one_version(stands, other) => format!("{stands} {moved}"),
+        _ => stands.to_owned(),
+    }
 }
 
 fn has_beside(stands: &str) -> bool {
@@ -1196,6 +1209,7 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
                 .ok_or_else(astray)?,
             _ => return Err(astray()),
         };
+        let moved = done.moved;
         let mut behind = Vec::new();
         for (id, head) in mine {
             let they_are = match theirs.get(id) {
@@ -1210,7 +1224,11 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
                     asked || self.knows(id, their)?
                 }
             };
-            if they_are && !done.sent.contains(&(id.clone(), head.clone())) {
+            if they_are
+                && !done
+                    .sent
+                    .contains(&(id.clone(), known_as(head, theirs.get(id), moved)))
+            {
                 behind.push(id.clone());
             }
         }
@@ -1227,7 +1245,11 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
                 Some(own) if is_one_version(own, head) => has_beside(head),
                 Some(_) => !self.knows(id, head)?,
             };
-            if ahead && !done.asked.contains(&(id.clone(), head.clone())) {
+            if ahead
+                && !done
+                    .asked
+                    .contains(&(id.clone(), known_as(head, mine.get(id), moved)))
+            {
                 want.push(id.clone());
             }
         }
@@ -1240,7 +1262,8 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
         while !(behind.is_empty() && want.is_empty()) {
             let (mut ask, sent) = self.memories(&behind)?;
             for id in behind.drain(..sent) {
-                let head = mine[&id].clone();
+                let head = known_as(&mine[&id], theirs.get(&id), moved);
+                done.moved += usize::from(head == mine[&id]);
                 done.sent.insert((id, head));
             }
             let some = &want[..want.len().min(MOST_MEMORIES)];
@@ -1249,7 +1272,8 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
             self.refused_there(answer.get("refused"))?;
             let looked = looked(&answer, some.len())?;
             for id in want.drain(..looked) {
-                let head = theirs[&id].clone();
+                let head = known_as(&theirs[&id], mine.get(&id), moved);
+                done.moved += usize::from(head == theirs[&id]);
                 done.asked.insert((id, head));
             }
             let refused = self.take_memories(&answer)?;

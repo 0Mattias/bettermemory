@@ -373,6 +373,120 @@ fn the_copy_of_a_fact_that_was_replaced_does_not_hold() {
     }
 }
 
+/// The removal and the two edits are news at one time: whether the other
+/// device knew what replaced the memory, whoever calls, and whichever of the
+/// removal and the edit is taken first.
+#[test]
+fn a_copy_does_not_hold_where_the_removal_is_news_too() {
+    let texts = [
+        "Dmitri of the quagga shop bills.",
+        "Dmitri has the quagga bills.",
+    ];
+    for [old, new] in [[1, 2], [2, 1]] {
+        for is_known in [true, false] {
+            for [caller, other] in [[0, 1], [1, 0]] {
+                let mut d = owner(&format!("out-news-{old}-{is_known}-{caller}"), 2);
+                d[0].says(old, OLD, &[], &hour(1));
+                if !is_known {
+                    meets(&mut d, 0, 1);
+                }
+                d[0].says(new, NEW, &[old], &hour(2));
+                if is_known {
+                    meets(&mut d, 0, 1);
+                }
+                d[0].removes(new, &hour(3));
+                d[0].says(old, texts[0], &[], &hour(4));
+                d[1].says(old, texts[1], &[], &hour(5));
+                meets(&mut d, caller, other);
+                for one in &d {
+                    assert_eq!(one.out().len(), 2, "{old} {is_known} {caller}");
+                    assert_eq!(one.texts("SELECT id FROM conflicts"), [""; 0]);
+                }
+            }
+        }
+    }
+}
+
+/// A fact that holds has two texts to choose from: where a memory of another
+/// project replaced it, and where it is the later of two that replaced each
+/// other.
+#[test]
+fn the_copy_of_a_fact_that_holds_is_listed() {
+    let texts = [
+        "Elena bills for the quagga.",
+        "Elena does the quagga's billing.",
+    ];
+    for is_circle in [false, true] {
+        let mut d = owner(&format!("out-holds-{is_circle}"), 2);
+        d[0].says(1, OLD, &[], &hour(1));
+        d[0].says(2, NEW, &[], &hour(1));
+        meets(&mut d, 0, 1);
+        let replaces: &[u64] = if is_circle {
+            d[0].says(1, OLD, &[2], &hour(2));
+            &[1]
+        } else {
+            for one in &mut d {
+                for (n, project) in [(1, m(91)), (2, m(92))] {
+                    let row = json!({"record_id": m(n), "kind": "memory", "project": project,
+                        "checkout": null, "rule": "caller", "decided": "2001-01-01T00:00:00Z"});
+                    one.put("home", &row);
+                }
+            }
+            d[0].says(1, OLD, &[2], &hour(2));
+            &[]
+        };
+        d[1].says(2, NEW, replaces, &hour(3));
+        meets(&mut d, 0, 1);
+        d[0].says(2, texts[0], replaces, &hour(4));
+        d[1].says(2, texts[1], replaces, &hour(5));
+        meets(&mut d, 0, 1);
+        for one in &d {
+            assert_eq!(one.out(), [""; 0], "{is_circle}");
+            assert_eq!(one.texts("SELECT status FROM conflicts"), ["pending"]);
+        }
+    }
+}
+
+/// The clock of the second device is six hours ahead. There the fact was said
+/// to hold again and then replaced once more, and no word goes with a memory
+/// that is replaced.
+#[test]
+fn a_removal_is_later_than_what_it_removes() {
+    let mut d = replaced("out-unsent", 2);
+    d[1].removes(2, &hour(9));
+    assert!(d[1].holds_again(1, &hour(10)));
+    d[1].says(3, "Mara owns billing for the quagga shop.", &[1], &hour(11));
+    meets(&mut d, 0, 1);
+    d[0].removes(3, &hour(6));
+    meets(&mut d, 0, 1);
+    assert_eq!(d[0].out(), [OLD]);
+}
+
+/// So is what is put back by a clock that is behind, and a rule that was put
+/// back and read is not held by the device that hears of it.
+#[test]
+fn a_restore_stands_by_whatever_clock() {
+    let mut d = replaced("out-behind", 2);
+    d[0].removes(2, &hour(8));
+    meets(&mut d, 0, 1);
+    d[1].removes(1, &hour(5));
+    d[1].restores(1, &hour(6));
+    meets(&mut d, 0, 1);
+    assert_eq!(d[0].in_force(), [OLD]);
+
+    let mut d = owner("out-behind-rule", 2);
+    d[0].says(1, OLD, &[], &hour(9));
+    meets(&mut d, 0, 1);
+    d[1].removes(1, &hour(5));
+    meets(&mut d, 0, 1);
+    d[1].restores(1, &hour(6));
+    assert!(d[1].holds_again(1, &hour(7)));
+    meets(&mut d, 0, 1);
+    for one in &d {
+        assert_eq!(one.texts("SELECT record_id FROM returned"), [""; 0]);
+    }
+}
+
 /// SplitMix64.
 struct Dice(u64);
 
@@ -452,8 +566,11 @@ fn histories() -> impl Iterator<Item = u64> {
 
 const STEPS: u32 = 24;
 
-fn minute(n: u32) -> String {
-    format!("2001-02-02T{:02}:{:02}:00+00:00", n / 60, n % 60)
+/// What the clock of the device `at` says at a step. In every other history
+/// two of them are hours ahead.
+fn minute(seed: u64, at: usize, step: u32) -> String {
+    let ahead = if seed % 2 == 0 { 0 } else { [0, 5, 2][at] };
+    format!("2001-02-02T{ahead:02}:{step:02}:00+00:00")
 }
 
 /// An owner who goes from one device to another, and lets each hear of the
@@ -474,8 +591,8 @@ fn devices_in_turn_say_what_one_device_would() {
             let Some(does) = d[at].could(&mut dice, next) else {
                 continue;
             };
-            d[at].does(&does, &minute(step));
-            alone.does(&does, &minute(step));
+            d[at].does(&does, &minute(seed, at, step));
+            alone.does(&does, &minute(seed, 0, step));
             next += u64::from(matches!(does, Does::Says(n, _) if n == next));
             assert_eq!(
                 d[at].in_force(),
@@ -505,7 +622,7 @@ fn devices_apart_agree_on_what_holds() {
             // Ids of its own, as each device mints them.
             let next = u64::from(step);
             if let Some(does) = d[at].could(&mut dice, next) {
-                d[at].does(&does, &minute(step));
+                d[at].does(&does, &minute(seed, at, step));
             }
         }
         for [a, b] in [[0, 1], [1, 2], [2, 0], [0, 1]] {

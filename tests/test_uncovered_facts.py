@@ -22,6 +22,7 @@ import dataclasses
 import json
 import os
 from collections.abc import Iterator
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -567,6 +568,15 @@ async def test_a_word_said_knowing_one_from_the_future_is_later(h: Harness) -> N
     kind, payload = _returned(h.store)[-1]
     assert kind == "returned_put"
     assert payload["returned"]["returned"] == "2090-01-01T00:00:00.000002Z"
+    # Also where it was removed and restored in between.
+    await call_tool(
+        h.server, "memory_remove", {"id": old, "restorable": True, "reason": "x"}
+    )
+    h.store.restore(old)
+    kind, payload = _returned(h.store)[-1]
+    assert kind == "returned_put"
+    assert payload["returned"]["via"] == old
+    assert payload["returned"]["returned"] == "2090-01-01T00:00:00.000003Z"
     # And one that knows of none from the future says no time but its own.
     other = h.seed(FACTS[0])
     await call_tool(
@@ -574,6 +584,18 @@ async def test_a_word_said_knowing_one_from_the_future_is_later(h: Harness) -> N
     )
     assert h.store.release_returned(other)
     assert _returned(h.store)[-1] == ("returned_delete", {"record_id": other})
+
+
+async def test_a_mark_is_no_earlier_than_what_it_is_about(h: Harness) -> None:
+    """No word goes to the other devices with a memory that is replaced. One
+    that a clock ahead said before the replacement must not come last."""
+    old = h.seed(OLD)
+    new = h.store.load_one(_replace(h, old, NEW))
+    ahead = datetime(2090, 1, 1, tzinfo=timezone.utc)
+    h.store.put_memory(new.model_copy(update={"updated": ahead}), session="sync:hub")
+    await call_tool(h.server, "memory_remove", {"id": new.id})
+    kind, payload = _returned(h.store)[-1]
+    assert kind == "returned_put" and payload["returned"]["returned"] == AHEAD
 
 
 async def test_the_second_text_of_a_replaced_fact_is_not_current(h: Harness) -> None:

@@ -113,8 +113,10 @@ type Pending = BTreeMap<String, Named>;
 struct Named {
     via: String,
     session: Option<String>,
-    /// When another device changed what names it ([`Transaction::arriving`]).
+    /// When another device changed what names it ([`Transaction::arriving`]),
+    /// and otherwise the `updated` that one had before it was changed here.
     at: Option<DateTime>,
+    is_arriving: bool,
 }
 
 /// What a transaction's commit wrote.
@@ -312,12 +314,16 @@ fn settle(
             }
         } else if !marked {
             let (via, at) = match &named.at {
-                Some(then) => match out_of_force::since(conn, id, &named.via, then)? {
-                    Some(of) => of,
-                    None => continue,
-                },
-                None => {
+                Some(then) if named.is_arriving => {
+                    match out_of_force::since(conn, id, &named.via, then)? {
+                        Some(of) => of,
+                        None => continue,
+                    }
+                }
+                updated => {
                     let at = out_of_force::after(conn, id, stamp)?;
+                    let is_later = |u: &&DateTime| u.instant_us() > at.instant_us();
+                    let at = updated.as_ref().filter(is_later).copied().unwrap_or(at);
                     (named.via.clone(), at.isoformat_utc())
                 }
             };
@@ -332,21 +338,15 @@ fn settle(
     Ok((puts, deletes))
 }
 
-/// When the record `id` was changed that another device changed again `at`
-/// that time: what it says here, where that is earlier. Between the two its
-/// owner could have settled what the change leaves, and that stands.
-fn as_known(conn: &Connection, id: &str, at: DateTime) -> rusqlite::Result<DateTime> {
+/// The `updated` of the active record `id`.
+fn updated(conn: &Connection, id: &str) -> rusqlite::Result<Option<DateTime>> {
     let updated: Option<String> = conn
-        .prepare_cached("SELECT updated FROM memories WHERE id = ?")?
+        .prepare_cached("SELECT CAST(updated AS TEXT) FROM memories WHERE id = ?")?
         .query_row([id], |row| row.get(0))
-        .optional()?;
-    let updated = updated.and_then(|at| DateTime::from_isoformat(&crate::unicode::cps(&at)).ok());
-    let is_earlier = |known: &DateTime| {
-        known
-            .instant_us()
-            .is_some_and(|k| Some(k) < at.instant_us())
-    };
-    Ok(updated.filter(is_earlier).unwrap_or(at))
+        .optional()?
+        .flatten();
+    let read = |at: String| DateTime::from_isoformat(&crate::unicode::cps(&at)).ok();
+    Ok(updated.and_then(read))
 }
 
 fn dict(items: &[(&str, PyValue)]) -> PyValue {
@@ -844,14 +844,10 @@ impl Transaction<'_> {
         session: Option<&str>,
     ) -> Result<LogRow, WriteError> {
         let row = self.append(kind, payload, session)?;
-        self.applied(row, payload)
-    }
-
-    fn applied(&mut self, row: LogRow, payload: &PyValue) -> Result<LogRow, WriteError> {
         // The caller's payload, as `_mutate` applies its mapping; the row
         // holds its canonical text, which `refold` replays.
         Applier::live(&self.store.conn)
-            .apply_live(&row.kind, payload, &row.mac)
+            .apply_live(kind, payload, &row.mac)
             .map_err(|(class, text)| WriteError::Refused { class, text })?;
         self.passed(WriteBoundary::Applied);
         Ok(row)
@@ -888,14 +884,14 @@ impl Transaction<'_> {
         }
         self.step(|tx| {
             let state = before(&tx.store.conn, kind, payload)?;
-            let at = match (&state, tx.arriving) {
-                (Some(state), Some(at)) => Some(as_known(&tx.store.conn, &state.record_id, at)?),
-                _ => None,
+            let updated = match &state {
+                Some(state) => updated(&tx.store.conn, &state.record_id)?,
+                None => None,
             };
             let row = tx.write_row(kind, payload, session)?;
             if let Some(state) = state {
                 for id in candidates(&tx.store.conn, kind, &state)? {
-                    tx.name_at(&id, &state.record_id, session, at);
+                    tx.name_at(&id, &state.record_id, session, updated);
                 }
             }
             Ok(row)
@@ -1094,15 +1090,42 @@ impl Transaction<'_> {
     /// change named it and the session, unless a write in this transaction
     /// named it first (`_tx_returns.setdefault`, as `_put_restored` does).
     pub fn name_returned(&mut self, record_id: &str, via: &str, session: Option<&str>) {
-        self.name_at(record_id, via, session, self.arriving);
+        self.name_at(record_id, via, session, None);
     }
 
-    fn name_at(&mut self, id: &str, via: &str, session: Option<&str>, at: Option<DateTime>) {
-        self.returns.entry(id.to_owned()).or_insert_with(|| Named {
-            via: via.to_owned(),
-            session: session.map(str::to_owned),
-            at,
-        });
+    /// [`Transaction::name_returned`], where the one named by `via` was
+    /// `updated` when it was changed. What another device changed counts from
+    /// then, where that is earlier: between the two its owner could have
+    /// settled what the change leaves, and that stands.
+    pub(super) fn name_at(
+        &mut self,
+        record_id: &str,
+        via: &str,
+        session: Option<&str>,
+        updated: Option<DateTime>,
+    ) {
+        let both = [self.arriving, updated].into_iter().flatten();
+        let at = match self.arriving {
+            Some(_) => both.min_by_key(DateTime::instant_us),
+            None => updated,
+        };
+        let is_arriving = self.arriving.is_some();
+        self.returns
+            .entry(record_id.to_owned())
+            .or_insert_with(|| Named {
+                via: via.to_owned(),
+                session: session.map(str::to_owned),
+                at,
+                is_arriving,
+            });
+    }
+
+    /// What the commit will say put the record `id` out of force, if it was
+    /// named: the record whose change did, and when.
+    pub(super) fn named(&self, id: &str) -> Option<(&str, Option<&DateTime>)> {
+        let named = self.returns.get(id)?;
+        let at = named.at.as_ref().filter(|_| named.is_arriving);
+        Some((&named.via, at))
     }
 
     /// What is written from here on was changed on another device, `at` that
@@ -1136,17 +1159,11 @@ impl Transaction<'_> {
                 return Ok(false);
             }
             let mut items = vec![("record_id", PyValue::str(record_id))];
-            let now = tx.log_now()?;
+            let now = tx.wall_now()?;
             if let Some(at) = out_of_force::released(tx.connection(), record_id, &now)? {
                 items.push(("released", PyValue::str(&at)));
             }
-            let (payload, ts) = (dict(&items), crate::unicode::cps(&now.isoformat_utc()));
-            tx.step(|tx| {
-                let session = session.map(crate::unicode::cps);
-                let kind = crate::unicode::cps("returned_delete");
-                let row = tx.append_at(&kind, &payload, session.as_deref(), Some(&ts))?;
-                tx.applied(row, &payload)
-            })?;
+            tx.step(|tx| tx.write_row("returned_delete", &dict(&items), session))?;
             Ok(true)
         })
     }

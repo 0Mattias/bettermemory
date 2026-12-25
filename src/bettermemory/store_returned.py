@@ -58,7 +58,7 @@ import sqlite3
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from .models import LinkType, MemoryLink
 from .store_rows import _unknown_record_fields
@@ -74,6 +74,7 @@ log = logging.getLogger("bettermemory.store")
 __all__ = [
     "RELINK_MARK",
     "Before",
+    "Named",
     "backfill",
     "before",
     "candidates",
@@ -100,15 +101,25 @@ PAST_NOTE = "replaced through a memory since removed"
 _SUPERSEDES = LinkType.SUPERSEDES.value
 
 
+class Named(NamedTuple):
+    """What names a record for `settle`: the record whose change did, the
+    session, and the ``updated`` that one had before."""
+
+    via: str
+    session: str | None
+    updated: str | None
+
+
 @dataclass(frozen=True)
 class Before:
     """What a record mutation looked like before it was applied: the
-    record it writes or deletes, whether it was active, and the records
-    its ``supersedes`` links held then."""
+    record it writes or deletes, whether it was active, the records its
+    ``supersedes`` links held then, and its ``updated``."""
 
     record_id: str
     active: bool
     superseded: frozenset[str]
+    updated: str | None = None
 
 
 def _targets(conn: sqlite3.Connection, source_id: str) -> frozenset[str]:
@@ -126,6 +137,13 @@ def _is_active(conn: sqlite3.Connection, record_id: str) -> bool:
         conn.execute("SELECT 1 FROM memories WHERE id = ?", (record_id,)).fetchone()
         is not None
     )
+
+
+def _updated(conn: sqlite3.Connection, record_id: str) -> str | None:
+    row = conn.execute(
+        "SELECT updated FROM memories WHERE id = ?", (record_id,)
+    ).fetchone()
+    return None if row is None else str(row[0])
 
 
 def _superseded(conn: sqlite3.Connection, record_id: str) -> bool:
@@ -172,6 +190,7 @@ def before(
         record_id=record_id,
         active=active,
         superseded=_targets(conn, record_id) if active else frozenset(),
+        updated=_updated(conn, record_id),
     )
 
 
@@ -193,7 +212,7 @@ def candidates(conn: sqlite3.Connection, kind: str, state: Before) -> list[str]:
 
 def settle(
     conn: sqlite3.Connection,
-    pending: Mapping[str, tuple[str, str | None]],
+    pending: Mapping[str, Named],
     *,
     now: datetime | None = None,
 ) -> tuple[
@@ -214,7 +233,7 @@ def settle(
     now = now or datetime.now(timezone.utc)
     puts: list[tuple[dict[str, str], str | None]] = []
     deletes: list[tuple[dict[str, str], str | None]] = []
-    for record_id, (via, session) in sorted(pending.items()):
+    for record_id, (via, session, updated) in sorted(pending.items()):
         marked = _marked(conn, record_id)
         active = _is_active(conn, record_id)
         if not active or _superseded(conn, record_id):
@@ -222,33 +241,48 @@ def settle(
                 dropped = "superseded" if active else "removed"
                 deletes.append(({"record_id": record_id, "dropped": dropped}, session))
         elif not marked:
-            stamp = isoformat_utc(_after(_last_word(conn, record_id), now) or now)
+            stamp = _latest(updated, _after(_last_word(conn, record_id), now))
             puts.append(
-                ({"record_id": record_id, "via": via, "returned": stamp}, session)
+                (
+                    {
+                        "record_id": record_id,
+                        "via": via,
+                        "returned": isoformat_utc(stamp),
+                    },
+                    session,
+                )
             )
     return puts, deletes
 
 
-def _after(word: object, now: datetime) -> datetime | None:
-    """A moment after the time `word`, where that is not before `now`."""
+def _after(known: object, now: datetime) -> datetime:
+    """`now`, or a moment after the time `known` where that is not before it."""
     try:
-        said = datetime.fromisoformat(str(word))
-        return said + timedelta(microseconds=1) if said >= now else None
+        said = datetime.fromisoformat(str(known))
+        return said + timedelta(microseconds=1) if said >= now else now
     except (ValueError, TypeError, OverflowError):
-        return None
+        return now
+
+
+def _latest(updated: str | None, now: datetime) -> datetime:
+    """`now`, or `updated` where that is later."""
+    try:
+        return max(now, datetime.fromisoformat(str(updated)))
+    except (ValueError, TypeError):
+        return now
 
 
 def _last_word(conn: sqlite3.Connection, record_id: str) -> str | None:
     """When the log's last mark of the record was put, or released
     (``released``, and the row's own time where that says none); None where
-    there is none, or where the record was removed since. A mark dropped
-    because the record was replaced again was the last word all the same."""
+    there is none. A mark that was dropped since, with the record or because
+    it was replaced again, was the last word all the same."""
     row = conn.execute(
         "SELECT kind, ts, payload FROM log "
         "WHERE kind IN ('returned_put', 'returned_delete') AND instr(payload, ?) "
         "AND coalesce(json_extract(payload, '$.returned.record_id'), "
         "json_extract(payload, '$.record_id')) = ? "
-        "AND json_extract(payload, '$.dropped') IS NOT 'superseded' "
+        "AND json_extract(payload, '$.dropped') IS NULL "
         "ORDER BY seq DESC LIMIT 1",
         (record_id, record_id),
     ).fetchone()
@@ -257,8 +291,6 @@ def _last_word(conn: sqlite3.Connection, record_id: str) -> str | None:
     payload = json.loads(row[2])
     if row[0] == "returned_put":
         return str(payload["returned"].get("returned"))
-    if "dropped" in payload:
-        return None
     return str(payload.get("released", row[1]))
 
 
@@ -269,9 +301,10 @@ def release_row(conn: sqlite3.Connection, record_id: str) -> dict[str, str]:
     marked = conn.execute(
         "SELECT returned FROM returned WHERE record_id = ?", (record_id,)
     ).fetchone()
-    after = _after(marked and marked[0], datetime.now(timezone.utc))
+    now = datetime.now(timezone.utc)
+    after = _after(marked and marked[0], now)
     row = {"record_id": record_id}
-    return row if after is None else {**row, "released": isoformat_utc(after)}
+    return row if after == now else {**row, "released": isoformat_utc(after)}
 
 
 def linking_sources(

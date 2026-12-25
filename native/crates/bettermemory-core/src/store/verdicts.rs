@@ -3,8 +3,8 @@
 //!
 //! A ruling is about two texts. It is sent only while both memories are active
 //! and stand at the texts it was given for, and taken only where they do so
-//! here. It goes with the memory whose id sorts last: of the memories one
-//! device sends, the other one is taken first.
+//! here. It goes with the memory whose id sorts last, and is sent again where
+//! the other one was not there yet.
 //!
 //! Of two rulings on one pair the later one stands, of two given at one time
 //! the one that says they contradict each other. The note of a ruling is not
@@ -171,18 +171,11 @@ pub(super) fn settle(
         }
         Ok(body_of(tx.connection(), id)?.map(|body| hash_of(&body)))
     };
-    let own = with(tx.connection(), Some(id))?
-        .remove(id)
-        .unwrap_or_default();
     let Some(here) = hash(tx, id)?.filter(|here| sha256.starts_with(here)) else {
         return Ok(());
     };
     for one in theirs {
-        let is_known = |own: &Verdict| own.with == one.with && own.order(one) != Ordering::Less;
-        if *one.with >= *id
-            || own.iter().any(is_known)
-            || hash(tx, &one.with)?.as_ref() != Some(&one.body)
-        {
+        if *one.with >= *id || hash(tx, &one.with)?.as_ref() != Some(&one.body) {
             continue;
         }
         let Some(mut row) = listed(tx, id, &one.with)? else {
@@ -194,6 +187,17 @@ pub(super) fn settle(
         } else {
             (&one.body, &here)
         };
+        // The one that is known here, whatever goes with the memory.
+        let is_about = [&row.verdict_hash_a, &row.verdict_hash_b] == [&Some(cps(a)), &Some(cps(b))];
+        let own = row.verdict_ts.as_ref().filter(|_| is_about);
+        let own = own.and_then(|said| DateTime::from_isoformat(said).ok());
+        let own = own.zip(unicode::to_string(&row.status));
+        let own = own.and_then(|(said, status)| {
+            Verdict::of(one.with.clone(), one.body.clone(), &status, &said)
+        });
+        if own.is_some_and(|own| own.order(one) != Ordering::Less) {
+            continue;
+        }
         row.verdict_hash_a = Some(cps(a));
         row.verdict_hash_b = Some(cps(b));
         row.status = cps(RULINGS[one.ruling]);

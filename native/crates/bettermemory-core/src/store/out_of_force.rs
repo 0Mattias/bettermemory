@@ -51,6 +51,15 @@ const REPLACED: &str = "SELECT l.target_id FROM memory_links l \
                         JOIN memories m ON m.id = l.source_id \
                         WHERE l.type = ? AND l.target_id != l.source_id";
 
+/// `store_slots.OVERTAKEN`: is the link `l` from the earlier of two memories
+/// that each say they replaced the other?
+const OVERTAKEN: &str = "EXISTS (SELECT 1 FROM memory_links back \
+                         JOIN memories one ON one.id = back.target_id \
+                         JOIN memories other ON other.id = back.source_id \
+                         WHERE back.source_id = l.target_id AND back.type = 'supersedes' \
+                         AND back.target_id = l.source_id \
+                         AND (one.updated, one.id) < (other.updated, other.id))";
+
 /// Whether a memory holds, and since when.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Word {
@@ -130,6 +139,8 @@ impl Word {
 struct Last {
     /// The last word on it, if it was not removed since.
     word: Option<Word>,
+    /// The last one of all. What is said after it here is later.
+    ever: Option<Word>,
     /// The mark was dropped, because it was replaced again.
     is_replaced: bool,
 }
@@ -147,12 +158,16 @@ impl Last {
         match said {
             Said::Word(word) => {
                 *self = Last {
+                    ever: word.clone(),
                     word,
                     is_replaced: false,
                 }
             }
             Said::Dropped => self.is_replaced = true,
-            Said::Removed => *self = Last::default(),
+            Said::Removed => {
+                self.word = None;
+                self.is_replaced = false;
+            }
         }
     }
 }
@@ -288,13 +303,30 @@ fn drop_mark(
     tx.mutate_returned(DELETE, &dict(gone), session).map(|_| ())
 }
 
-/// Is the memory `id` out of force: replaced by one that stands, or by one
-/// that is gone?
-pub(super) fn is_out(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
-    if is_replaced(conn, id)? {
+/// Is the memory `id` out of force, once this transaction is written:
+/// replaced by one that stands, or by one that is gone?
+///
+/// Of two that replaced each other the later one holds, and one that is
+/// replaced by a memory of another project holds in its own.
+pub(super) fn is_out(tx: &Transaction<'_>, id: &str) -> rusqlite::Result<bool> {
+    let conn = tx.connection();
+    let sql = format!(
+        "{REPLACED} AND l.target_id = ?2 AND NOT {OVERTAKEN} AND NOT EXISTS \
+         (SELECT 1 FROM homes a JOIN homes b ON b.record_id = l.target_id \
+         WHERE a.record_id = l.source_id AND a.project != b.project) LIMIT 1"
+    );
+    if conn.prepare_cached(&sql)?.exists([SUPERSEDES, id])? {
         return Ok(true);
     }
-    let via = known(conn, id)?.and_then(|word| word.via);
+    if is_replaced(conn, id)? {
+        return Ok(false);
+    }
+    let known = known(conn, id)?;
+    let via = match tx.named(id) {
+        Some((via, Some(then))) => since(conn, id, via, then)?.map(|(via, _)| via),
+        Some((via, None)) => Some(via.to_owned()),
+        None => known.and_then(|word| word.via),
+    };
     Ok(match via {
         Some(via) => via != id && !is_active(conn, &via)?,
         None => false,
@@ -304,7 +336,8 @@ pub(super) fn is_out(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
 /// When a word that is said of the memory `id` at `now` is said: a moment
 /// after the last one, where that is from a clock that runs ahead.
 pub(super) fn after(conn: &Connection, id: &str, now: DateTime) -> rusqlite::Result<DateTime> {
-    let ahead = known(conn, id)?.filter(|word| now.instant_us() <= Some(word.at));
+    let ever = last(conn, Some(id))?.remove(id).and_then(|last| last.ever);
+    let ahead = ever.filter(|word| now.instant_us() <= Some(word.at));
     let after = ahead
         .and_then(|word| DateTime::from_isoformat(&cps(&word.said)).ok())
         .and_then(|said| said.minus_micros(-1).ok());
@@ -359,9 +392,8 @@ pub(super) fn put_back(
         match (is_ours, said) {
             (None, _) => *last = None,
             // Whatever was said before it.
-            (_, said @ (Said::Word(_) | Said::Removed)) => {
-                last.insert(Last::default()).then(said);
-            }
+            (_, said @ Said::Word(_)) => last.insert(Last::default()).then(said),
+            (_, Said::Removed) => last.get_or_insert_default().then(Said::Removed),
             (_, said) => {
                 if let Some(last) = last {
                     last.then(said);

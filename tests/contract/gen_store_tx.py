@@ -48,6 +48,7 @@ from typing import Any
 
 from bettermemory.models import Memory
 from bettermemory.store import Store
+from bettermemory.store_returned import Named
 
 from ._fixed import Ticker, fixed, ulid_mint
 from ._sandbox import world
@@ -340,7 +341,8 @@ def _run_items(
         elif "release" in item:
             store.release_returned(item["release"], session=item["session"])
         elif "name" in item:
-            store._tx_returns.setdefault(item["name"], (item["via"], item["session"]))
+            named = Named(item["via"], item["session"], None)
+            store._tx_returns.setdefault(item["name"], named)
         else:
             payload = json.loads(json.dumps(item["payload"]))
             store._mutate(conn, item["op"], payload, session=item.get("session"))

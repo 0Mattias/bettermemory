@@ -89,7 +89,8 @@ last try failed. `bettermemory doctor` says so too.
 - **Edited on both since the last sync:** one text stands, the same one on every
   device. A fixed rule picks it, not the clock, so it may be the older edit. The
   other text is kept as a memory of its own, and the pair is listed for you. If the
-  memory had been replaced before, neither text counts as current, and none is listed.
+  memory had been replaced before, neither text counts as current, and the pair is
+  not listed.
 - **No longer true, or true again:** when you remove what replaced a fact, the old
   fact counts as current on no device. When you say on one that it holds after all,
   it holds on all of them. What you said last stands.

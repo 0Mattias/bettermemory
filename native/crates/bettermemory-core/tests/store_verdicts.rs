@@ -177,6 +177,66 @@ fn of_two_rulings_the_later_one_stands() {
     }
 }
 
+/// The other memory of the pair comes after the ruling, or at another version:
+/// one exchange is enough all the same.
+#[test]
+fn a_ruling_that_comes_before_its_other_text_is_taken() {
+    for is_new in [false, true] {
+        for [caller, other] in [[0, 1], [1, 0]] {
+            let mut d = owner(&format!("verdict-before-{is_new}-{caller}"), 2);
+            d[0].write(1, "the kettle is somewhere");
+            if !is_new {
+                d[0].write(2, ATTIC);
+            }
+            meets(&mut d, 0, 1);
+            if !is_new {
+                // Filed otherwise on the other device meanwhile.
+                let mut row = common::brake::value(&d[1].gives(&Default::default()).memories[0])
+                    ["content"]
+                    .clone();
+                row["id"] = json!(m(1));
+                row["scopes"] = json!(["global", "kitchen"]);
+                row["updated"] = json!("2001-02-03T00:30:00+00:00");
+                let memory = common::bulk::memory(&row);
+                d[1].store
+                    .put_memory(&mut provider(), &memory, Default::default())
+                    .expect("filed");
+            }
+            d[0].write(1, HALL);
+            if is_new {
+                d[0].write(2, ATTIC);
+            }
+            d[0].rules([1, 2], "dismissed", LATER);
+            meets(&mut d, caller, other);
+            assert!(
+                d[1].ruled()[0].starts_with("dismissed"),
+                "{is_new} {caller}"
+            );
+        }
+    }
+}
+
+/// Only 100 go with one memory. The later one of a pair stands all the same.
+#[test]
+fn a_later_ruling_stands_among_many() {
+    let mut d = owner("verdict-many", 2);
+    for n in 1..=130 {
+        d[0].write(n, &format!("kettle {n} of the quagga"));
+    }
+    meets(&mut d, 0, 1);
+    for n in 1..=99 {
+        d[0].rules([n, 130], "dismissed", EARLY);
+    }
+    for n in 2..=101 {
+        d[1].rules([n, 130], "dismissed", EARLY);
+    }
+    d[0].rules([110, 130], "dismissed", EARLY);
+    d[1].rules([110, 130], "confirmed", LATER);
+    meets(&mut d, 0, 1);
+    let sql = format!("SELECT status FROM conflicts WHERE a_id = '{}'", m(110));
+    assert_eq!(d[1].texts(&sql), ["confirmed"]);
+}
+
 /// It is about the two texts, and none that came after them.
 #[test]
 fn a_ruling_on_other_texts_is_not_taken() {

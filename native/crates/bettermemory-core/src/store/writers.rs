@@ -1907,7 +1907,7 @@ fn put_restored(
     )?;
     tx.mutate("memory_put", &payload, session)?;
     relink(tx, ring, reads, &id, session)?;
-    tx.name_returned(&id, &id, session);
+    tx.name_at(&id, &id, session, Some(memory.fields.updated));
     Ok(())
 }
 

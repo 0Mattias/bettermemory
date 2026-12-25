@@ -94,11 +94,11 @@ fn write_now(
                 ..Put::default()
             };
             tx.put_memory(memory, put)?;
-            // As a restore here does.
+            // As a restore here does. The mark that one makes comes beside the
+            // memory, with the time of the restore.
             if old.is_some_and(Record::is_removed) {
                 let ring = tx.store_mut().ring();
                 relink(tx, &ring, Relink::default(), id, session)?;
-                tx.name_returned(id, id, session);
             }
         }
         Record::Removed(dead, links) => {

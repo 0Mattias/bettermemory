@@ -14969,19 +14969,29 @@ without it lets its agent change the rule unasked.
     (`Transaction::arriving`). So no word that the owner said since is older.
   - A mark or a release made here after one from a clock that runs ahead is
     given a moment after it (`out_of_force::after`, `released`, and
-    `store_returned._after`). A `returned_delete` then says so in `released`.
+    `store_returned._after`), also where the memory was removed in between. A
+    `returned_delete` then says so in `released`. A mark is no earlier than the
+    last change of the memory that brought it about, since no word was sent
+    while that one stood.
+  - Nothing is marked for having come back from a removal: the device that
+    restored it did, and that word comes with it.
   - A word that comes for a memory which is replaced here is written and its mark
     dropped, both in one transaction. Where the removal comes after it, the
     mark is that word again (`out_of_force::since`).
   - The copy that a conflict split makes of a memory that is out of force is put
-    out of force as well, by the copy's first version. The two are not listed as
-    a conflict.
+    out of force as well, by the copy's first version, and the two are not
+    listed as a conflict (`received::settle_copies`, once all that came with the
+    memory is taken). A memory that one of another project replaced holds in its
+    own, and of two that replaced each other the later one holds: there the copy
+    holds as well, and the two are listed.
 - What was ruled on it and another one (`store::verdicts`): a list of
   `{"body", "ruling", "said", "with"}`, 100 at most, those with the first ids. It
   goes with the memory whose id sorts last, while both are active and stand at
   the texts the ruling is about. The later one stands, and of two at one time
   the one that they contradict each other. The note stays: it could quote what
-  was forgotten since.
+  was forgotten since. Where the other memory is not there yet at its text, the
+  ruling is left out, and the memory is sent again with it once another one
+  has moved on (`exchange::known_as`).
 - Before an exchange each of the three is put back to what this store's log says
   of it (`beside::put_back`), where the file was written to around the store.
 - A memory whose text this store has is taken past a limit that was lowered
@@ -14995,7 +15005,14 @@ Not covered:
   sync between the two can bring other words, and the answer is then about
   those. One that would start or end a rule still asks first.
 - A listed device can date an answer to the last moment that is taken, and no
-  other can follow it until the text is edited. It can edit the text as well.
+  other can follow it until the text is edited. It can edit the text as well. A
+  word on whether a memory holds, or a ruling, that is dated so stands for good.
+- A copy that was put out of force with its memory stays so when the memory
+  comes back because a wrong link was taken off. It is found as held, and holds
+  when its owner says so.
+- A fact written anew on a device that never heard that it was replaced is out
+  of force once that device hears that the replacement was removed: nothing says
+  which of the two its writer knew. It is found as held as well.
 - An answer that arrives makes a memory a rule here without its being read
   against the rules of this device, as an answer given here would be.
 - An answer is taken back by nothing but a later one.
@@ -15003,8 +15020,8 @@ Not covered:
 | test | what | class |
 | --- | --- | --- |
 | `store_beside_memory` | an answer on a second device and through it on a third, given before or after they met; the last one whoever gave it and whoever calls, and nothing sent or written by the next exchange; one from the future answered after; one about an older text; the copy of a conflict, a removal, a forget, a lowered limit; 29 wrong spellings; and the reference on the second device, which refuses to change the rule unasked | i |
-| `store_out_of_force` | a fact whose replacement was removed or forgotten, on a device that heard of it and on a new one; that it holds again, before and after they met; a link taken off and the memory removed later; the later of two words, one from the future, a memory replaced again; the copy of a replaced memory's second text; a file written to; 11 wrong spellings; and random histories on three devices, in turn against one device alone and apart until they agree (`BM_FORCE_HISTORIES`, `BM_FORCE_FROM`) | i |
-| `store_verdicts` | a ruling on a listed pair and on one the other never saw, whichever is listed first and whoever calls; one ruling on two edits made apart, on three devices; the later of two; one on another text or a memory that is gone; a file written to; 12 wrong spellings | i |
+| `store_out_of_force` | a fact whose replacement was removed or forgotten, on a device that heard of it and on a new one; that it holds again, before and after they met; a link taken off and the memory removed later; the later of two words, one from the future, a memory replaced again, a removal and a restore by a clock that is behind; the copy of a replaced memory's second text, with the removal known and news, and of one that holds; a file written to; 11 wrong spellings; and random histories on three devices, in turn against one device alone and apart until they agree, every other one with clocks hours apart (`BM_FORCE_HISTORIES`, `BM_FORCE_FROM`) | i |
+| `store_verdicts` | a ruling on a listed pair and on one the other never saw, whichever is listed first and whoever calls; one ruling on two edits made apart, on three devices; the later of two, also among more than go with one memory; one that comes before its other text; one on another text or a memory that is gone; a file written to; 12 wrong spellings | i |
 
 ## Sync: applying what another device sends (`src/store/given.rs`, `src/store/received.rs`)
 
