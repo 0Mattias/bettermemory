@@ -2432,9 +2432,12 @@ whose `key:` slot it takes, what it replaces or disagrees with on a value
 (`supersession.py`), and the rules it is the opposite of
 (`opposition.py`), among the memories that apply where the caller stands.
 `review.py` decides on that and the three scores the call carries. The
-commit checks under the write lock that no memory changed since the
-decision was read, and the write is decided again when one did
-(`Overtaken`). A cue-less divergence is
+commit checks under the write lock that nothing changed since the decision
+was read that bears on it, and the write is decided again when something did
+(`Overtaken`): a memory stored since that the readers above make nothing of
+leaves it standing, any other change does not. The writes of one process
+take turns, and the last try holds the write lock from its first read, so
+no write is overtaken without end. A cue-less divergence is
 filed in the conflicts queue (`conflicts.py`). A write that passes lands
 in `store.py` as one signed log row and one table row in one
 transaction, with `log.py` signing the row and keeping the chain.
