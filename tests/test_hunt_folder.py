@@ -578,15 +578,16 @@ def test_merge_marks_in_a_folder_projects_file_do_not_open_it(
 def test_a_folder_that_is_no_checkout_any_more_is_outside(
     tmp_path: Path, lab: Lab
 ) -> None:
+    """One whose `.git` names a git directory that is gone is not told apart
+    from a worktree of a repository that moved, so it is no folder outside."""
     a = make_repo(tmp_path / "a")
     lab.write("before", a)
     remove(a / ".git")
     assert lab.view(a)[0].project == GLOBAL
-    # A `.git` that names nothing, where no checkout was ever seen.
     b = tmp_path / "b"
     b.mkdir()
     (b / ".git").write_text(f"gitdir: {tmp_path / 'nowhere'}\n")
-    assert lab.view(b)[0].project == GLOBAL
+    assert lab.view(b)[0].outcome == INDETERMINATE
 
 
 def test_a_git_shell_and_a_file_without_its_table_are_no_damage(
