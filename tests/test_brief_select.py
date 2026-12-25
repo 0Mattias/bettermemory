@@ -586,6 +586,18 @@ def test_a_hunch_does_not_end_the_search_for_the_projects_own(
     assert session.shown().get(bt.RECENT_LABEL) == ["The window is Tuesday."]
 
 
+def test_a_slot_is_one_whatever_its_own_project_is_called(session: Session) -> None:
+    """A save reads the same slot under each name its project has, or had
+    before two were joined, and so does the brief."""
+    session.put("Two of five.", scopes=("projects:root", "key:release"), days=2)
+    session.put("Five of five.", scopes=("key:release",), days=1)
+    session.put("Shop: one of two.", scopes=("projects:shop", "key:release"), days=3)
+    assert session.shown()[bt.VALUES_LABEL] == [
+        "release: Five of five.",
+        "release: Shop: one of two.",
+    ]
+
+
 def test_lapsed_memories_give_their_places_to_live_ones(session: Session) -> None:
     guess = Source.INFERRED
     session.put("Stale status.", scopes=("key:release",), days=15, source=guess)

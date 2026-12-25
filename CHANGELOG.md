@@ -1624,6 +1624,8 @@ Fixed:
   find the rules it has none for.
 - A current value in the session brief says when a newer one waits for your
   confirmation.
+- The session brief shows one current value of a key after two projects are
+  merged.
 - On a full disk, searches, shows and the brief also answer in a folder the
   store has not recorded.
 - What a session saves after it deleted its scratch folder is still shown

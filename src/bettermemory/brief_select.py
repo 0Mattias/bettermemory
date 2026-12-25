@@ -160,11 +160,18 @@ def _merged(
     return [m for m in rules if m.id in chosen], said, frozenset(varied)
 
 
-def _projects_named(memory: Memory) -> frozenset[str]:
-    """The ``projects:<name>`` scopes of `memory`, case-folded."""
-    return frozenset(
-        scope.casefold() for scope in memory.scopes if scope.startswith(PROJECT_SCOPE)
-    )
+def _slot(memory: Memory, admission: Admission) -> tuple[str | None, frozenset[str]]:
+    """The slot of the caller's project that `memory`, one of its own, takes,
+    as a save reads it (`handlers.slots.place`): its key and the other
+    projects its scopes name. Any name its own project has or had is none."""
+    # Imported here, as in `_select_brief`.
+    from .handlers.slots import place
+
+    key, caller = _lifetimes.key_of(memory.scopes), admission.caller
+    if admission.model is None or caller is None:
+        return key, frozenset()
+    found = place(admission.model, memory.scopes, str(caller.project), memory.origin)
+    return key, found.names
 
 
 def _values(
@@ -196,7 +203,7 @@ def _values(
     # A key is a slot of its project, so the caller's own is its value here,
     # whatever a project around it or a record outside any holds under it.
     # Two of the caller's own that name other projects in their scopes are
-    # two slots (`handlers.slots.place`).
+    # two slots (`_slot`).
     own = {
         memory.id
         for memory in held
@@ -213,7 +220,7 @@ def _values(
         names: frozenset[str] = frozenset()
         if memory.id in own:
             here.add(key)
-            names = _projects_named(memory)
+            _, names = _slot(memory, admission)
         elif key in here:
             continue
         newest.setdefault((key, names), memory)
@@ -231,31 +238,22 @@ def _newer_waits(
     """The ids of `values` whose slot holds a newer value beside them, one
     that waits for the user (`outside_input`) and replaces nothing until they
     confirm it: the one shown is the last clean value, not the current one."""
-    from .handlers.slots import place
-
-    model, caller = admission.model, admission.caller
-    if not values or model is None or caller is None:
+    if not values or admission.caller is None:
         return set()
     waiting = list(store.outside_withheld(store.ids_scoped(_lifetimes.KEY_SCOPE)))
-    here = str(caller.project)
+    here = admission.caller.project
 
-    def slot(memory: Memory) -> tuple[str | None, frozenset[str]]:
-        names = place(model, memory.scopes, here, memory.origin).names
-        return _lifetimes.key_of(memory.scopes), names
+    def own(memory: Memory) -> bool:
+        home = admission.home(memory.id)
+        return home is not None and home.project == here
 
-    shown = {
-        slot(memory): memory
-        for memory in values
-        if (home := admission.home(memory.id)) is not None and home.project == here
-    }
+    shown = {_slot(memory, admission): memory for memory in values if own(memory)}
     out: set[str] = set()
     for memory in store.light_by_ids([i for i in waiting if admission.admits_id(i)]):
-        home = admission.home(memory.id)
-        value = shown.get(slot(memory))
+        value = shown.get(_slot(memory, admission))
         if (
             value is not None
-            and home is not None
-            and home.project == here
+            and own(memory)
             and memory.category != Category.HUNCH
             and memory.updated > value.updated
         ):
