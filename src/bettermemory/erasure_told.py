@@ -178,7 +178,8 @@ class Told:
         three-letter one in the third ("fly", of "flies")."""
         roots = {w[:3] if len(w) > 3 else w[:2] for w in self._about}
         if not roots:
-            return re.compile(r"\b\B")
+            # Never matches, and every Python and the native engine read it alike.
+            return re.compile(r"[^\s\S]")
         return re.compile(f"(?<![a-z0-9])(?:{'|'.join(sorted(map(re.escape, roots)))})")
 
     def rows(self, after: int = 0) -> Iterator[tuple[LogRow, str]]:

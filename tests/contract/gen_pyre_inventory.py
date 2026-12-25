@@ -213,7 +213,7 @@ REPLACE_COUNTS = (0, 1)
 #: The methods of a site that make its pattern's row hold ``replace``.
 REPLACING = {"sub", "subn", "split"}
 #: The SHA-256 of the site lines (`_site_lines`), one per line.
-SITES_SHA256 = "74fc550d3ebb1048770137b346236e410f7e3829b06d1cbce390aa139c299072"
+SITES_SHA256 = "98991d5eabdac5966d11f7bbec20f6429989cb4332605018be4b4334105f987b"
 
 
 def _kind(site: Site) -> str:
