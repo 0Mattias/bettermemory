@@ -11,15 +11,17 @@ from types import SimpleNamespace
 import httpx2
 import pytest
 
-from bettermemory import _handlers, identity, origin, shim
+from bettermemory import _handlers, identity, location, origin, shim
 from bettermemory.events import Recorder
 from bettermemory.membership import (
     GLOBAL,
     INDETERMINATE,
+    Declaration,
 )
 
 from .test_membership_resolution import (
     Lab,
+    clone,
     lab,
     lab_of,
     make_repo,
@@ -168,3 +170,62 @@ def test_a_relative_workspace_is_read_from_the_clients_folder(
     sent = shim._forward_headers(None)[identity.HEADER_WORKSPACE]
     assert os.path.isabs(sent)
     assert os.path.realpath(sent) == os.path.realpath(tmp_path / "sub")
+
+
+# ---------------------------------------------------------------------------
+# Joining, separating and undoing move what they name, and nothing else
+# ---------------------------------------------------------------------------
+
+_HOST = "https://h.invalid/o/"
+
+
+def _declare(lab: Lab, cwd: Path, action: str, **kw: str | None) -> str | None:
+    """A `bettermemory project` command in the folder `cwd`."""
+    checkout = lab.caller(cwd).resolution.checkout
+    done = lab._declaring().declare(
+        Declaration(action, "os:user", checkout=checkout, **kw)
+    )
+    location.forget()
+    return done.project
+
+
+def _brief(lab: Lab, cwd: Path) -> list[str]:
+    return lab.view(cwd)[1]
+
+
+@pytest.mark.parametrize("how", ["new", "join"])
+def test_a_checkout_that_leaves_takes_back_nothing_the_user_moved(
+    tmp_path: Path, lab: Lab, how: str
+) -> None:
+    a = make_repo(tmp_path / "a", remote=_HOST + "a.git")
+    b = clone(a, tmp_path / "b", url=_HOST + "a.git")
+    other = make_repo(tmp_path / "other")
+    third = make_repo(tmp_path / "third")
+    for label in ("stays", "everywhere", "given"):
+        lab.write(label, a)
+    lab.write("b", b)
+    lab.write("other", other)
+    lab.write("third", third)
+    for label, target in (("everywhere", GLOBAL), ("given", lab.project_of("other"))):
+        lab._declaring().declare(
+            Declaration("move", "os:user", record=lab.records[label].id, target=target)
+        )
+    kw = {"name": "a2"} if how == "new" else {"target": lab.project_of("third")}
+    left = _declare(lab, a, how, **kw)
+    assert lab.project_of("stays") == left != lab.project_of("b")
+    assert lab.project_of("everywhere") == GLOBAL
+    assert lab.project_of("given") == lab.project_of("other")
+    assert _brief(lab, other) == ["given", "other"]
+
+
+def test_a_checkout_that_leaves_twice_takes_its_own_along_twice(
+    tmp_path: Path, lab: Lab
+) -> None:
+    a = make_repo(tmp_path / "a", remote=_HOST + "a.git")
+    b = clone(a, tmp_path / "b", url=_HOST + "a.git")
+    lab.write("mine", a)
+    lab.write("b", b)
+    first = _declare(lab, a, "new", name="a2")
+    assert lab.project_of("mine") == first
+    second = _declare(lab, a, "new", name="a3")
+    assert lab.project_of("mine") == second != first

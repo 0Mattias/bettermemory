@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from .location import NO_MACHINE, view_path
@@ -525,12 +525,29 @@ def _rehome_checkout(
     """A declared move of a checkout: the checkout row and its records'
     homes name the target, each a logged row naming the declaration.
     A record homed in one of `parts`, the parts the checkout takes
-    along (B10), stays in its part."""
+    along (B10), stays in its part; one that is not in the checkout's
+    project any more (`_moved_away`) stays where it is."""
+    mine = self._canon(k.project)
     self._put_checkout(dataclasses.replace(k, project=target))
     for row in self._store.membership_rows("homes", where={"checkout": k.id}):
-        if self._canon(str(row["project"])) in parts:
+        home = self._canon(str(row["project"]))
+        if home in parts or _moved_away(self, row, home, mine):
             continue
         self._put("home", {**row, "project": target, "rule": f"{row['rule']}|{by}"})
+
+
+def _moved_away(self: Membership, row: Mapping[str, Any], home: str, mine: str) -> bool:
+    """Whether the record of the home row `row` has left project `mine`,
+    whose checkout it was written in: `home` is `mine` for none that is
+    still there, and a part of it for one written in a part. Every other
+    home is one `memory move` gave it, global (a rule for every project)
+    or another project's, and so is a part it was moved to: the user's
+    word on that record, which a move of the checkout does not take back."""
+    if home == mine:
+        return False
+    if home == GLOBAL or mine not in self.chain_of(home):
+        return True
+    return str(row["rule"]).endswith(":move")
 
 
 def _move_checkout(self: Membership, k: Checkout, target: str, by: str) -> None:

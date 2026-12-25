@@ -72,7 +72,8 @@ impl<S: MembershipStore> Membership<S> {
     /// `_rehome_checkout(k, target, by, *, parts)` (517-529): the
     /// checkout row and its records' homes name the target, each home's
     /// rule extended with `|by`; a home whose project (merges followed)
-    /// is one of `parts` stays.
+    /// is one of `parts`, or that left the checkout's project
+    /// (`_moved_away`), stays.
     pub fn rehome_checkout(
         &mut self,
         k: &Checkout,
@@ -80,6 +81,7 @@ impl<S: MembershipStore> Membership<S> {
         by: &[u32],
         parts: &BTreeSet<PyStr>,
     ) -> Result2<(), S::Error> {
+        let mine = self.canon(&k.project)?;
         self.put_checkout(Checkout {
             project: target.to_vec(),
             ..k.clone()
@@ -93,13 +95,32 @@ impl<S: MembershipStore> Membership<S> {
         )?;
         for row in homes {
             let pid = str_of(column(&row, "project")?)?;
-            if parts.contains(&self.canon(&pid)?) {
+            let home = self.canon(&pid)?;
+            if parts.contains(&home) || self.moved_away(&row, &home, &mine)? {
                 continue;
             }
             let rule = rule(&row, by)?;
             self.put("home", &rehomed(&row, target, rule))?;
         }
         Ok(())
+    }
+
+    /// `_moved_away(row, home, mine)`: whether the record of the home
+    /// row has left project `mine`, whose checkout it was written in, for
+    /// no project, another one, or (by a move) a part.
+    fn moved_away(
+        &mut self,
+        row: &PyValue,
+        home: &[u32],
+        mine: &PyStr,
+    ) -> Result2<bool, S::Error> {
+        if home == mine.as_slice() {
+            return Ok(false);
+        }
+        if home == cps(GLOBAL).as_slice() || !self.chain_of(Some(home))?.contains(mine) {
+            return Ok(true);
+        }
+        Ok(str_of(column(row, "rule")?)?.ends_with(&lit(":move")))
     }
 
     /// `_reparent_parts(k, parts, new, by, command)` (638-663): each part
