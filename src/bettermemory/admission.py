@@ -40,6 +40,7 @@ from .membership import (
     admitted,
     relation,
 )
+from .membership_records import PROJECT_SCOPE
 
 if TYPE_CHECKING:
     from .location import Caller
@@ -324,6 +325,20 @@ class Admission:
             named = self.model.named(scopes)
             self._named[key] = named
         return named
+
+    def names_another(self, record_id: str, scopes: Sequence[str]) -> bool:
+        """Whether a ``projects:<name>`` scope of the record names a project
+        that is not the one it belongs to."""
+        home, model = self.home(record_id), self.model
+        return (
+            home is not None
+            and model is not None
+            and any(
+                scope.startswith(PROJECT_SCOPE)
+                and home.project not in model.named([scope])
+                for scope in scopes
+            )
+        )
 
     def row_relation(self, scopes: Sequence[str], recorded: str) -> str:
         """`relation` for a record with `scopes` whose ``homes`` row names

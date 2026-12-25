@@ -232,10 +232,7 @@ impl<S: ScopeReader + MembershipLog> Membership<S> {
         })?;
         let text = if is_global(&project) {
             let mut t = record_id.to_vec();
-            push(
-                &mut t,
-                ": global (written outside any repository and any project file); rule ",
-            );
+            push(&mut t, ": every project (it belongs to none); rule ");
             t.extend(&home.rule);
             t
         } else {

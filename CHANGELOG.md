@@ -109,6 +109,38 @@ at the default it had.
 
 #### Added
 
+- **A rule for all your work (`everywhere`).** "Always use British
+  spelling" or "never commit without asking, in any repo" was saved in
+  the project it was said in, and the next project did not know it.
+  `memory_write(everywhere=True)` saves a memory that holds in every
+  project, and `memory_update(id, everywhere=True)` or `False` moves a
+  stored one there or into the project you are in, keeping its id, text,
+  links and answers. The move of a rule needs your words, as any change
+  that loosens one does. The reply to a rule says where it holds
+  (`holds_in`), and a rule kept to one project whose text says it is for
+  all your work comes with the call that widens it. The agent is told to
+  use it only when you meant all your work, and otherwise to say that the
+  rule holds in this project only, or to ask. It is for rules and
+  preferences: a plain fact is refused, since no session would open with
+  it. Claims and a `projects:` scope tie a memory to a project, so
+  neither goes with it, and a text that names the project or a file in it
+  is sent back once. A rule another project keeps is no repeat; one your
+  own project keeps is widened rather than stored twice. A rule that
+  comes to hold everywhere, written or moved, is compared with the rules
+  that hold everywhere, also where your project made an exception to one,
+  and takes their place on your words. An exception stays when the rule
+  is changed or replaced, and when you drop it the rule holds in that
+  project again and the reply says so. A `key:` scope with `everywhere`
+  takes a slot of its own and leaves the project's. `memory_show` and
+  the commands say "every project" of such a memory. The served
+  descriptions paid for the new words within their ceiling: what a
+  staleness verdict means and what a key's next write does are said
+  once, not twice. (`handlers/everywhere.py`, `slots.py`, `write_settle.py`,
+  `write_gates.py`, `update.py`, `write.py`. `tests/test_everywhere.py`.)
+- **A session outside any project opens with the rules that hold in
+  every project.** It was shown nothing. It is shown no project's
+  memory, and no rule whose scopes name a project. (`brief_select.py`,
+  `recall.py`.)
 - **Lifetimes: a memory nobody uses stops coming up by itself.** The
   hooks showed a fact for as long as it was stored, so in an old store
   the prompt recall filled its three places with records no session had
@@ -559,6 +591,25 @@ at the default it had.
   does.
 - Forgetting a memory also clears the start of the prompts and searches
   that said it, and a refused first try to save it.
+- **A rule for every project stays guarded when one project makes an
+  exception.** Its replacement in one project made it read as replaced
+  everywhere, so in any other project it could be edited or removed
+  without your words, and its `key:` slot counted as empty. It is out of
+  force in that project alone. A refusal to change such a rule quotes it
+  now, where it gave `text: null`, and a memory moved to every project
+  stays there when the checkout it was written in joins another project.
+  (`standing.py`, `_guard.py`; natively `standing::reads`.
+  `tests/test_everywhere.py`.)
+- **Dropping a project's exception no longer hides the rule everywhere.**
+  The rule was held out of force in every project until an agent read it
+  again. It holds in that project again at once, and the reply says so
+  (`holds_again`). And no two memories replace each other any more: a
+  change of the rule from the project with the exception took both out of
+  force there. A project's rule that one of every project replaced no
+  longer prints under `Recent:` or comes up at a prompt.
+  (`standing.py`, `in_force.py`, `handlers/remove.py`,
+  `standing_review.py`, `brief_select.py`, `recall.py`.
+  `tests/test_everywhere.py`.)
 - **Agents that save at the same moment store one copy.** The checks for a
   duplicate, a slot and a conflict read the store before the write took
   its lock, so callers that arrived together each found nothing. Six

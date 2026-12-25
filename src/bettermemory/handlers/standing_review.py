@@ -35,6 +35,7 @@ from .. import review as _review
 from .. import standing as _standing
 from ..models import LinkType, Memory, MemoryLink
 from . import _guard
+from . import everywhere as _everywhere
 from . import write_settle as _settle
 from ._shared import caller_anchoring
 from .write import MAX_LINKS
@@ -86,6 +87,8 @@ def check_rules(
     review: Mapping[str, Any] | None = None,
     disabled: AbstractSet[str] = frozenset(),
     holds: bool = False,
+    scopes: Sequence[str] | None = None,
+    widens: bool = False,
 ) -> RuleCheck | None:
     """Take an update of `memory` that leaves `body`, `category` and the
     standing answer `probability`; return None when it makes no standing
@@ -94,17 +97,28 @@ def check_rules(
     names are not read again, nor the ones `review.relation` says it does
     not disagree with; a rule it says the change conflicts with or replaces
     is taken as one, and is the only kind the user's words replace
-    (`write_settle.settle`). A marked memory the change leaves not standing is
-    released when the change `holds`, says that the memory does
-    (`uncovered.says_it_holds`). Raises `review.ReviewAnswerError` for a
-    `review` it cannot read, or an answer about a memory that is not active."""
+    (`write_settle.settle`). The ones that replaced `memory` stand as they
+    are (`write_settle.apart_from`). A marked memory the change leaves not
+    standing is released when the change `holds`, says that the memory does
+    (`uncovered.says_it_holds`).
+
+    `widens` says the change has the rule hold in every project (it leaves
+    `scopes`): then it is read as a write for every project is, whether or
+    not its text is new, a rule it replaced in its own project alone is
+    named, since it would go everywhere, and one that says other things too
+    refuses the change. Raises `review.ReviewAnswerError` for a `review` it
+    cannot read, or an answer about a memory that is not active, and a
+    ValueError for one that names a memory that replaced this one."""
     answers = _review.parse_update_answers(review)
-    if _review.current_tau() is None or not _standing.makes_standing(
-        deps.store,
-        memory.id,
-        category=category,
-        probability=probability,
-        body_changed=body != memory.body,
+    if _review.current_tau() is None or not (
+        widens
+        or _standing.makes_standing(
+            deps.store,
+            memory.id,
+            category=category,
+            probability=probability,
+            body_changed=body != memory.body,
+        )
     ):
         # A fact that came back into force and stays a plain one has no rules
         # to be read against: a change that says it holds settles its mark
@@ -114,8 +128,16 @@ def check_rules(
         return RuleCheck(releases=True) if marked else None
     releases = bool(deps.store.returned_rows([memory.id]))
     _, caller = caller_anchoring(deps.store, deps.config)
-    view = _settle.in_sight(deps.store, caller)
-    excluded = [memory.id, *(link.target_id for link in links)]
+    everywhere = widens or _everywhere.recorded_everywhere(deps.store, memory.id)
+    views = _settle.views_of(deps.store, caller, everywhere=everywhere)
+    replaced = [link.target_id for link in links if link.type == LinkType.SUPERSEDES]
+    taken = (
+        _standing.replaced_here_alone(deps.store, memory.id, replaced) if widens else []
+    )
+    apart = _settle.apart_from(
+        deps.store, memory.id, scopes or memory.scopes, caller, everywhere=everywhere
+    )
+    excluded = [memory.id, *(link.target_id for link in links), *apart]
     named: list[str] = []
     if answers is not None:
         given = list(answers.relation)
@@ -124,43 +146,55 @@ def check_rules(
         for target, label in answers.relation.items():
             keeps = label in _settle.NO_DISAGREEMENT
             (excluded if keeps else named).append(target)
-    report = _settle.cue_report(deps, body, excluded, view)
-    quotes = _settle.rules_against(deps, body, [*excluded, *named], view, disabled)
-    whole = list(named)
+        _settle.check_no_circle(deps.store, memory.id, named)
+    report, quotes = _settle.bearing(
+        deps, body, views, replaced=excluded, settled=named, disabled=disabled
+    )
+    whole = [*taken, *named]
     if report is not None:
         named += [m.memory_id for m in report.supersedes]
     named = [i for i in dict.fromkeys(named) if i not in excluded]
+    named = [*taken, *named]
     rules = list(
         dict.fromkeys([*_standing.guarded_anywhere(deps.store, named), *quotes])
     )
     if not rules:
         return RuleCheck(releases=releases)
-    lines = _settle.rule_lines(deps.store, rules, quotes, view, body=body)
+    lines = _settle.rule_lines(deps.store, rules, quotes, views[0], body=body)
     unnamed = [
         line for line in lines if not line.get("more") and line["id"] not in whole
     ]
     # Words for a rule the call did not name are not read: the refusal asks
     # which rule they are for.
     words = None if unnamed else _guard.read_words(deps, caller, said)
+    # A rule that says other things too keeps its place: the words change
+    # one of them, which stands in it still. Only a ``supersedes`` link the
+    # call gives, or one this rule had in its own project, replaces it whole.
+    left = [line for line in lines if line.get("more") and line["id"] not in taken]
+    if words is not None and widens and left:
+        return RuleCheck(
+            refusal={
+                "status": _review.ACTION_STANDING,
+                "standing": left,
+                "hint": _settle.WIDEN_MORE_HINT,
+            },
+            releases=releases,
+        )
     if words is not None:
-        # A rule that says other things too keeps its place: the words change
-        # one of them, which stands in it still. Only a ``supersedes`` link
-        # the call gives replaces it whole.
-        left = [line for line in lines if line.get("more")]
         kept = {line["id"] for line in left}
         replaces = [i for i in rules if i not in kept]
         return RuleCheck(
             replaces=replaces,
             still=left,
             words=words,
-            texts=_settle.retired_texts(deps.store, replaces, view),
+            texts=_settle.retired_texts(deps.store, replaces, views[0]),
             releases=releases,
         )
     return RuleCheck(
         refusal={
             "status": _review.ACTION_STANDING,
             "standing": lines,
-            "hint": _settle.rule_hint(lines),
+            "hint": _settle.rule_hint(lines, widens=widens),
         },
         releases=releases,
     )
@@ -170,7 +204,8 @@ def rule_links(links: list[MemoryLink], check: RuleCheck | None) -> list[MemoryL
     """`links` with a ``supersedes`` link to each rule the change replaces
     (note `review.REVIEW_LINK_NOTE`). Raises a teaching ValueError, before
     anything is written, when they would take the memory past the cap."""
-    if check is None or not check.replaces:
+    held = {link.target_id for link in links if link.type == LinkType.SUPERSEDES}
+    if check is None or held.issuperset(check.replaces):
         return links
     out = [
         *links,
@@ -181,6 +216,7 @@ def rule_links(links: list[MemoryLink], check: RuleCheck | None) -> list[MemoryL
                 note=_review.REVIEW_LINK_NOTE,
             )
             for target in check.replaces
+            if target not in held
         ),
     ]
     if len(out) > MAX_LINKS:
@@ -207,7 +243,7 @@ def held_reply(deps: ToolHandlers, ids: list[str]) -> dict[str, Any]:
     the calls that settle each (`standing.held_calls`); {} when none is
     held."""
     from ..admission import Admission
-    from ..membership import REVIEW_STRATA
+    from ..membership import SEARCH_AUTO_SCOPE
 
     held = _standing.held_ids(deps.store, ids) if ids else set()
     ordered = [i for i in dict.fromkeys(ids) if i in held]
@@ -216,7 +252,7 @@ def held_reply(deps: ToolHandlers, ids: list[str]) -> dict[str, Any]:
     _, caller = caller_anchoring(deps.store, deps.config)
     return {
         "held": _standing.refusal_rows(
-            deps.store, ordered, Admission.of(REVIEW_STRATA, caller)
+            deps.store, ordered, Admission.of(SEARCH_AUTO_SCOPE, caller)
         ),
         "hint": _HELD_HINT + _standing.held_calls(ordered),
     }

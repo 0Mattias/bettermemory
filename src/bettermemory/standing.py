@@ -75,7 +75,8 @@ from datetime import timezone
 from typing import TYPE_CHECKING, Any
 
 from . import _caches, identity
-from .in_force import in_force
+from .in_force import EveryProject, HeldEverywhere, InForce, in_force
+from .membership_records import GLOBAL
 from .models import Category, LinkType, snippet_window
 from .review import RELATED_CAP, RELATED_TEXT_CHARS, STANDING_STATEMENT, current_tau
 from .store import NotFoundError, StandingAnswer, body_sha256
@@ -83,7 +84,7 @@ from .store_returned import replaced_by
 
 if TYPE_CHECKING:
     from .admission import RecordView
-    from .models import Memory
+    from .models import Memory, TombstonedMemory
     from .store import Store
 
 __all__ = [
@@ -114,12 +115,17 @@ __all__ = [
     "held_ids",
     "held_line",
     "held_lines",
+    "hold_again",
     "is_standing",
     "makes_standing",
     "out_of_force",
     "question",
     "record_text",
     "refusal_rows",
+    "removed_exceptions",
+    "replaced_everywhere",
+    "replaced_for_all",
+    "replaced_here_alone",
     "settling_calls",
     "standing_ids",
     "uncovered_ids",
@@ -284,12 +290,37 @@ def guarded_ids(store: Store, ids: Sequence[str]) -> list[str]:
     (`admission.EVERY_RECORD`), whatever the caller is admitted to, since
     admission decides what a surface delivers, not who may change a
     record. A held record is guarded: it is the user's rule as it was
-    before it was replaced, waiting only for its read."""
+    before it was replaced, waiting only for its read. One written outside
+    any project that a project's record replaced is replaced in that project
+    alone (`HeldEverywhere`), so it is guarded for the rest."""
     from .admission import EVERY_RECORD
 
     if not ids:
         return []
-    return standing_ids(store, EVERY_RECORD, ids, held=True)
+    known = standing_ids(store, EVERY_RECORD, ids, held=True)
+    left = [i for i in dict.fromkeys(ids) if i not in known]
+    wide = [
+        str(row["id"])
+        for row in (store.standing_rows(left) if left else ())
+        if row["recorded"] == GLOBAL
+    ]
+    if not wide:
+        return known
+    return [*known, *standing_ids(store, HeldEverywhere(store, wide), wide, held=True)]
+
+
+def replaced_everywhere(store: Store, ids: Sequence[str]) -> dict[str, InForce]:
+    """`in_force` for the records `ids`, written outside any project, read
+    under the records that hold in every project: one that a project
+    replaced for itself is not history."""
+    return in_force(store, ids, HeldEverywhere(store, ids))
+
+
+def replaced_for_all(store: Store, ids: Sequence[str]) -> set[str]:
+    """Of `ids`, the records that one of every project replaced: history
+    wherever they are, for a surface too that does not show that one."""
+    forced = in_force(store, ids, EveryProject(store)) if ids else {}
+    return {i for i, found in forced.items() if found.history}
 
 
 def guarded_anywhere(store: Store, ids: Sequence[str]) -> list[str]:
@@ -355,7 +386,7 @@ def makes_standing(
     """Whether a change leaves the active record `record_id` standing with
     a statement not yet read against the rules (ENG-112): standing after it
     (`category` and `probability`, the answer for the body it leaves),
-    in force under every record, as `guarded_ids` reads it, and either
+    in force as `guarded_ids` reads it, and either
     its body changed or it is not standing now (its category and its
     current answer). A record the change leaves standing as it already
     was is not a new statement; one out of force directs nothing. A held
@@ -367,7 +398,12 @@ def makes_standing(
         return False
     forced = in_force(store, [record_id], EVERY_RECORD)[record_id]
     if forced.history:
-        return False
+        rows = store.standing_rows([record_id])
+        if not rows or rows[0]["recorded"] != GLOBAL:
+            return False
+        forced = replaced_everywhere(store, [record_id])[record_id]
+        if forced.history:
+            return False
     if forced.held:
         return True
     if not body_changed:
@@ -569,7 +605,9 @@ def backlog_line(count: int) -> str:
     )
 
 
-def logged_answer(store: Store, memory: Memory) -> StandingAnswer | None:
+def logged_answer(
+    store: Store, memory: Memory | TombstonedMemory
+) -> StandingAnswer | None:
     """The last standing answer the log holds for the body of `memory`, for
     a store that puts an older body back: the answer in force names the body
     that stood in between. None when that body never had one."""
@@ -585,6 +623,58 @@ def logged_answer(store: Store, memory: Memory) -> StandingAnswer | None:
                 float(row["probability"]), str(row["source"]), str(row["answered_by"])
             )
     return None
+
+
+def replaced_here_alone(
+    store: Store, record_id: str, targets: Sequence[str]
+) -> list[str]:
+    """Of `targets`, which `record_id` supersedes, the active ones that hold
+    in every project where it does not: each was out of force in its
+    project alone. `record_id` may be a tombstone, but not forgotten, which
+    takes its home away."""
+    view = EveryProject(store)
+    view.prime(targets)
+    wide = [i for i in dict.fromkeys(targets) if view.admits_id(i)]
+    rows = store.membership_rows("homes", where={"record_id": record_id})
+    if not wide or not rows:
+        return []
+    if rows[0]["project"] == GLOBAL:
+        known = store.standing_rows([record_id])
+        scopes = known[0]["scopes"] if known else store.get_tombstone(record_id).scopes
+        if view.admits_row(scopes, GLOBAL):
+            return []
+    return wide
+
+
+def hold_again(store: Store, record_id: str, targets: Sequence[str]) -> list[str]:
+    """Put the rules of `targets` (`replaced_here_alone`) that the change to
+    `record_id` brought back in force again: each never stopped being the
+    rule everywhere else, so no mark of `record_id`'s holds it. Returns
+    them. Not where another record replaced `record_id` in turn: what came
+    before that one is not what counts there."""
+    if not targets or replaced_by(store, record_id):
+        return []
+    marks = store.returned_rows(targets)
+    back = [i for i in targets if i in marks and marks[i]["via"] == record_id]
+    back = [i for i in back if i in held_ids(store, back)]
+    for target in back:
+        store.release_returned(target)
+    return back
+
+
+def removed_exceptions(store: Store, removed: Sequence[str]) -> list[str]:
+    """`hold_again` for the records `removed`, set aside as tombstones, which
+    keep their links and homes: the rules of every project in force again."""
+    back: list[str] = []
+    for record_id in removed:
+        try:
+            links = store.tombstone_links(record_id)
+        except NotFoundError:
+            continue
+        targets = [i.target_id for i in links if i.type == LinkType.SUPERSEDES]
+        targets = replaced_here_alone(store, record_id, targets)
+        back.extend(hold_again(store, record_id, targets))
+    return back
 
 
 def held_by_removal(store: Store, removed: Sequence[str]) -> list[str]:

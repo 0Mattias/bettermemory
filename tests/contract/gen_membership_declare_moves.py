@@ -431,6 +431,7 @@ def _rehome_cases() -> list[dict[str, Any]]:
         {"record_id": "R8", "checkout": "K1", "project": None, "rule": "q"},
         {"record_id": "R8", "checkout": "K1", "project": 5, "rule": 1.5},
         {"record_id": "R8", "checkout": "K1", "project": "P8", "rule": "q"},
+        {"record_id": "R8", "checkout": "K1", "project": "global", "rule": "q"},
     ]:
         out.append(_w("rehome", k="K1", homes=[*homes, extra], a=["P2", by, ["P3"]]))
     # Records the checkout wrote that are not in its project any more

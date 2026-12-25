@@ -129,6 +129,8 @@ A proposal is opened once per checkout and question and named in every session's
 | search auto-scope, the hook's pool prefilter, links | same_project, sub_project, global | global |
 | search with auto_scope off (an explicit request) | every project except other_tenant | global, other_project |
 
+The brief's rules are read more widely since ENG-408: the ones written outside any project whose scopes name no other project are shown in every project, and are all that a session outside any project is shown.
+
 `unknown` is admitted nothing, with a row. Copies, clones, worktrees, containers and other machines of one project share its memories (D1).
 
 ### 3.6 Run-state and anchoring

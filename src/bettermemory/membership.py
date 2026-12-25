@@ -1821,10 +1821,7 @@ class Membership:
             if _decides(row.kind, payload, record_id, checkouts, proposals, projects):
                 rows.append(row)
         if home.project == GLOBAL:
-            text = (
-                f"{record_id}: global (written outside any repository and any project "
-                f"file); rule {home.rule}"
-            )
+            text = f"{record_id}: every project (it belongs to none); rule {home.rule}"
         else:
             said = [(r.kind, json.loads(r.payload)) for r in rows]
             registered = next(

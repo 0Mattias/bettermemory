@@ -300,9 +300,29 @@ def test_a_sub_project_has_its_own_rules_and_its_parents(session: Session) -> No
     }
 
 
-def test_no_brief_outside_a_project(session: Session) -> None:
-    session.put("Rule for all.", at="plain", rule=0.9)
+def test_outside_a_project_only_the_rules_for_every_project(session: Session) -> None:
+    """No project's memory, no fact, no value, and no rule for a project
+    its scopes name, wherever it was written."""
+    session.put("Release notes stay under ten lines.", rule=0.9)
+    session.put("The window is Tuesday.")
+    session.put("The status.", at="plain", scopes=("key:release",))
+    session.put("The office is in Oslo.", at="plain")
+    session.put(
+        "Never deploy it on Friday.", at="plain", rule=0.9, scopes=("projects:root",)
+    )
     assert session.start("plain").stdout == ""
+    session.put("Rule for all.", at="plain", rule=0.9)
+    assert session.shown("plain") == {bt.EVERYWHERE_LABEL: ["Rule for all."]}
+    row = session.row()
+    assert len(row["standing"]) == 1 and row["work"] == [] and row["checkout"] is None
+
+
+def test_outside_a_project_an_exception_of_one_changes_nothing(
+    session: Session,
+) -> None:
+    base = session.put("Rule for all: rebase.", at="plain", rule=0.9)
+    session.put("Here, merge instead.", rule=0.9, replaces=base)
+    assert session.shown("plain") == {bt.EVERYWHERE_LABEL: ["Rule for all: rebase."]}
 
 
 def test_a_replaced_rule_yields_to_the_one_that_replaced_it(session: Session) -> None:

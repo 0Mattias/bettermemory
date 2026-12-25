@@ -34,7 +34,12 @@ from typing import Any
 from . import capture as cap
 from .log import CAPTURE_UNDO
 from .models import Memory, utcnow
-from .standing import bring_back_undone, held_by_removal, held_lines
+from .standing import (
+    bring_back_undone,
+    held_by_removal,
+    held_lines,
+    removed_exceptions,
+)
 from .store import NotFoundError, Store, TombstonedError
 from .time_utils import isoformat_utc, parse_event_ts
 
@@ -307,6 +312,7 @@ def apply_undo(store: Store, report: UndoReport) -> UndoReport:
         cap.record_undo(store, report.batch, report.to_undo)
     report.committed = True
     bring_back_undone(store, report.to_undo)
+    removed_exceptions(store, report.to_undo)
     report.held = held_by_removal(store, report.to_undo)
     return report
 

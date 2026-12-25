@@ -68,6 +68,12 @@ CUT = ("memory_verify", "memory_record_use", "memory_admin", "episode")
 # 9.0.0 serves five tools: 1,636 characters of descriptions, 2,340 of
 # schemas and 767 of instructions, 4,743 in all, so the ceiling came down
 # with them. A tool no longer served cannot come back under it.
+# `everywhere` (ENG-408's crowd test: a rule for all the user's work stayed in
+# the project it was said in) added 89 characters of schema, 181 on
+# memory_write that say when to pass it and 56 on memory_update. The ceiling
+# paid for it with what two texts both said: the search and show descriptions
+# lost the staleness verdict and the instructions the key's replacement, which
+# the other of the two carries; memory_remove says its lead in half the words.
 SESSION_BUDGET_CHARS = 4_800
 
 # The parameters D1 removed with the groundedness gate. None may return.

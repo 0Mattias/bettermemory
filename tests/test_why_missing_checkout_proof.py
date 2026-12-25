@@ -43,5 +43,5 @@ def test_global_migration_keeps_its_existing_explanation(world: World) -> None:
     migrate(world.store, world.identity, now=_now)
     why = world.model().why(world.labels["void"])
     assert why.project == GLOBAL and why.checkout is None
-    assert "global (written outside any repository and any project file)" in why.text
+    assert "every project (it belongs to none)" in why.text
     assert "checkout None" not in why.text

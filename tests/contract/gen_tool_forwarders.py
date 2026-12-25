@@ -79,6 +79,7 @@ _VALUES: dict[str, Any] = {
     "claims": ["src/a.py::f"],
     "supersedes": ["m-0"],
     "review": {"unsafe": 0.1, "secret": 0.0},
+    "everywhere": True,
     "verified": True,
     "links": [{"type": "extends", "target": "m-2"}],
     "said": "the user said so",

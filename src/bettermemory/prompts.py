@@ -70,6 +70,13 @@ explicit-statement for what the user said, user-correction for their fix
 to a stored claim. Left out, a write is stored as inferred, your own
 reading, and a hit on it says so.
 
+A memory holds in the project you save it in. When the user means all
+their work ("always", "in every repo", a habit of theirs) and the text
+names nothing of this repository, pass everywhere=True. When it is not
+clear, save it here and say it holds in this project only, or ask.
+memory_update(id, everywhere=True, said=<their words>) widens a stored
+rule.
+
 A value that changes, work in progress above all, takes a key:<name>
 scope: the next write with that key replaces it. In a loop, write where
 it stands at each iteration's end and search for it at the next one's

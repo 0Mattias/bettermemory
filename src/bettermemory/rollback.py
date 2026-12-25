@@ -54,7 +54,10 @@ from .standing import (
     held_by_removal,
     held_ids,
     held_lines,
+    hold_again,
     logged_answer,
+    removed_exceptions,
+    replaced_here_alone,
 )
 from .time_utils import isoformat_utc
 
@@ -331,12 +334,12 @@ def apply_rollback(
     One failure never aborts the pass; each is collected so a partial
     run reports precisely which records did not move.
     """
-    dropped: list[str] = []
+    dropped: dict[str, list[str]] = {}
     for candidate in report.candidates:
         reason = tombstone_reason(report.client, report.since)
         if candidate.back_to is not None:
             try:
-                dropped += _put_back(store, candidate, session_id)
+                dropped[candidate.memory_id] = _put_back(store, candidate, session_id)
             except Exception as exc:  # noqa: BLE001 — never break the pass
                 report.failures.append(
                     RollbackFailure(memory_id=candidate.memory_id, reason=str(exc))
@@ -369,11 +372,15 @@ def apply_rollback(
     report.committed = True
     undone = [a.memory_id for a in report.actions_taken if a.kind == "tombstoned"]
     bring_back_undone(store, undone)
-    bring_back(store, dropped)
-    held = held_ids(store, dropped) if dropped else set()
+    removed_exceptions(store, undone)
+    for slot, targets in dropped.items():
+        bring_back(store, targets)
+        hold_again(store, slot, replaced_here_alone(store, slot, targets))
+    let_go = list(dict.fromkeys(i for targets in dropped.values() for i in targets))
+    held = held_ids(store, let_go) if let_go else set()
     report.held = [
         *held_by_removal(store, undone),
-        *(i for i in dict.fromkeys(dropped) if i in held),
+        *(i for i in let_go if i in held),
     ]
     return report
 

@@ -396,10 +396,10 @@ async def test_a_save_kept_apart_says_so_and_names_the_way_home(
     server, store = _server(tmp_path / "store")
     text = "The loader reads its settings once at startup."
 
-    async def save(folder: Path, content: str) -> dict[str, Any]:
+    async def save(folder: Path, content: str, **more: Any) -> dict[str, Any]:
         ctx = fake_ctx(headers={identity.HEADER_WORKSPACE: str(folder)})
         written: dict[str, Any] = await _call(
-            server, "memory_write", content=content, scopes=["tools"], ctx=ctx
+            server, "memory_write", content=content, scopes=["tools"], ctx=ctx, **more
         )
         return written
 
@@ -413,6 +413,9 @@ async def test_a_save_kept_apart_says_so_and_names_the_way_home(
         again = await save(gone, "Backups are written to the red disk.")
         assert again["status"] == "duplicate"
         assert f"bettermemory memory move {apart['id']} --project" in again["hint"]
+        rule = "Never commit without asking the user first."
+        wide = await save(gone, rule, category="ambient", everywhere=True)
+        assert wide["holds_in"] == "every project" and "hint" not in wide
     finally:
         store.close()
 

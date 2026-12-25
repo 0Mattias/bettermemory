@@ -253,7 +253,9 @@ def replaced_by(store: Store, record_id: str) -> list[str]:
     return linking_sources(store._conn, record_id, _SUPERSEDES)
 
 
-def link_past(store: Store, source_id: str, targets: Iterable[str]) -> bool:
+def link_past(
+    store: Store, source_id: str, targets: Iterable[str], *, note: str = PAST_NOTE
+) -> bool:
     """Give the active record `source_id` its own ``supersedes`` link to
     each of `targets` it has none to: they were replaced by a record it
     replaced, which is about to be removed. Nothing else in it changes, its
@@ -267,7 +269,7 @@ def link_past(store: Store, source_id: str, targets: Iterable[str]) -> bool:
         source = store.load_one(source_id)
         linked = {link.target_id for link in source.links if link.type == _SUPERSEDES}
         added = [
-            MemoryLink(type=LinkType.SUPERSEDES, target_id=i, note=PAST_NOTE)
+            MemoryLink(type=LinkType.SUPERSEDES, target_id=i, note=note)
             for i in dict.fromkeys(targets)
             if i not in linked and i != source_id
         ]

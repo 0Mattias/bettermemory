@@ -30,9 +30,10 @@ from collections.abc import Callable, Iterable, Sequence
 from collections.abc import Set as AbstractSet
 from typing import TYPE_CHECKING, Any
 
+from .. import standing as _standing
 from .. import supersession as _supersession
 from ..admission import Admission
-from ..in_force import in_force
+from ..in_force import EveryProject, in_force
 from ..membership import SEARCH_AUTO_SCOPE, SEARCH_UNSCOPED, SUB_PROJECT
 from ..models import Memory, SimilarHit
 from ..search import raw_content_tokens
@@ -50,6 +51,7 @@ __all__ = [
     "Matches",
     "Sight",
     "in_force_among",
+    "in_force_in_any",
     "replaces_memory",
     "states_another_value",
     "still_replaced",
@@ -294,6 +296,19 @@ def in_force_among(store: Store, ids: Sequence[str], view: RecordView) -> list[s
     return [i for i in ids if not forced[i].history and not forced[i].held]
 
 
+def in_force_in_any(
+    store: Store, ids: Sequence[str], views: Sequence[RecordView]
+) -> list[str]:
+    """`in_force_among` under the first of `views`, the caller's own, and of
+    the others those that one admits: a rule of every project may be replaced
+    where the caller stands alone (`write_settle.views_of`)."""
+    live = set(in_force_among(store, ids, views[0]))
+    for view in views[1:]:
+        left = [i for i in ids if i not in live and view.admits_id(i)]
+        live.update(in_force_among(store, left, view))
+    return [i for i in ids if i in live]
+
+
 def _head(store: Store, memory_id: str, view: RecordView) -> str | None:
     """The memory in force under `view` that took the place of `memory_id`,
     active or removed; None when none did."""
@@ -306,17 +321,29 @@ def _head(store: Store, memory_id: str, view: RecordView) -> str | None:
     return in_force(store, sources[-1:], view)[sources[-1]].id
 
 
+def _holds_elsewhere(store: Store, memory_id: str) -> bool:
+    """Whether the replaced `memory_id` is a rule of every project that none
+    of every project replaced: out of force where an exception was made."""
+    return (
+        EveryProject(store).admits_id(memory_id)
+        and bool(_standing.guarded_anywhere(store, [memory_id]))
+        and not _standing.replaced_for_all(store, [memory_id])
+    )
+
+
 def still_replaced(deps: ToolHandlers, response: dict[str, Any]) -> dict[str, Any]:
     """`response` of a change to an active memory, with the one that
     replaced it under ``superseded_by`` and what to do when what it says
-    holds again. Unchanged for a memory nothing the caller sees replaced;
-    the caller is read only for one that something did."""
+    holds again. Unchanged for a memory nothing the caller sees replaced, and
+    for a rule of every project that only some projects made an exception to,
+    which is in force (`write_settle.exception_hint` names the exception);
+    the caller is read only for one that something replaced."""
     memory_id = response["id"]
     if not replaced_by(deps.store, memory_id):
         return response
     _, caller = caller_anchoring(deps.store, deps.config)
     head = _head(deps.store, memory_id, Sight.of(caller))
-    if head is None:
+    if head is None or _holds_elsewhere(deps.store, memory_id):
         return response
     hint = _STILL_REPLACED.format(id=head)
     given = response.get("hint")
