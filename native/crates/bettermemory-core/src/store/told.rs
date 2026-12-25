@@ -42,11 +42,14 @@ fn content_words(text: &[u32]) -> Vec<String> {
 
 /// `_strings`: every text in `value`, at any depth.
 fn strings<'v>(value: &'v PyValue, out: &mut Vec<&'v PyStr>) {
-    match value {
-        PyValue::Str(text) => out.push(text),
-        PyValue::List(items) => items.iter().for_each(|item| strings(item, out)),
-        PyValue::Dict(items) => items.iter().for_each(|(_, item)| strings(item, out)),
-        _ => {}
+    let mut left = vec![value];
+    while let Some(value) = left.pop() {
+        match value {
+            PyValue::Str(text) => out.push(text),
+            PyValue::List(items) => left.extend(items.iter().rev()),
+            PyValue::Dict(items) => left.extend(items.iter().rev().map(|(_, item)| item)),
+            _ => {}
+        }
     }
 }
 
@@ -134,7 +137,9 @@ impl<'c> Told<'c> {
             .prepare("SELECT scopes_json FROM memories UNION SELECT scopes_json FROM tombstones")?;
         let mut rows = statement.query([])?;
         while let Some(row) = rows.next()? {
-            let held = json::loads(&cps(&row.get::<_, String>(0)?)).map_err(py_failed)?;
+            let Ok(held) = json::loads(&cps(&row.get::<_, String>(0)?)) else {
+                continue;
+            };
             for scope in strings_of(Some(&held)) {
                 self.scopes.remove(scope);
             }

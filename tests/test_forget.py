@@ -704,6 +704,24 @@ def test_only_a_store_that_forgot_something_keeps_earlier_builds_out(
 # -- pruning ------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    "raw", ["[", "[" * 100_000 + "]" * 100_000], ids=["cut", "deep"]
+)
+@pytest.mark.parametrize("prune", [False, True])
+def test_a_damaged_memory_keeps_no_other_from_being_forgotten(
+    store: Store, memory_dir: Path, raw: str, prune: bool
+) -> None:
+    old, new = _told_everywhere(store)
+    if prune:
+        store.tombstone(old.id, reason=f"{WORD} wrong")
+    _edit(store, "UPDATE memories SET scopes_json = ? WHERE id = ?", raw, new.id)
+    if prune:
+        assert store.prune_tombstones(timedelta(0)) == [old.id]
+    else:
+        assert store.forget([old.id]).rows > 0
+    assert _bytes_with(memory_dir) == {}
+
+
 def test_a_prune_forgets(store: Store, memory_dir: Path) -> None:
     old, _ = _told_everywhere(store)
     store.tombstone(old.id, reason=f"{WORD} wrong")

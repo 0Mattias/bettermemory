@@ -312,14 +312,22 @@ def _marks(ids: Sequence[str]) -> str:
 
 
 def _scopes_held(conn: sqlite3.Connection, ids: Sequence[str]) -> set[str]:
-    """Every scope a memory or a tombstone of the store carries, less `ids`."""
+    """Every scope a memory or a tombstone of the store carries, less `ids`.
+    A row whose scopes do not read holds none: damage to one memory must not
+    keep another from being forgotten."""
     others = f"WHERE id NOT IN ({_marks(ids)})"
     held: Iterable[tuple[str]] = conn.execute(
         f"SELECT scopes_json FROM memories {others} "
         f"UNION SELECT scopes_json FROM tombstones {others}",
         (*ids, *ids),
     )
-    return {scope for (raw,) in held for scope in _strings(json.loads(raw))}
+    scopes: set[str] = set()
+    for (raw,) in held:
+        try:
+            scopes.update(_strings(json.loads(raw)))
+        except (ValueError, RecursionError):
+            continue
+    return scopes
 
 
 __all__ = ["Told", "content_words", "last_prompt_was_told", "without_preview"]
