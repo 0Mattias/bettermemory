@@ -660,7 +660,13 @@ def _scan_candidates(body: str) -> list[tuple[str, bool, bool]]:
     # the relative-citation anchor scan).
     body = _bounded_scan_text(body)
 
-    route_segments = {m.group(1) for m in _DOMAIN_ROUTE_RE.finditer(body)}
+    # A dotted folder in a path (`/opt/node-v20.11/etc`) is no domain.
+    route_segments = {
+        m.group(1)
+        for m in _DOMAIN_ROUTE_RE.finditer(body)
+        if body[m.start() - 1 : m.start()] != "/"
+        or body[max(m.start() - 2, 0) : m.start()] == "//"
+    }
 
     def _is_route(candidate: str) -> bool:
         if not candidate.startswith("/") or not route_segments:

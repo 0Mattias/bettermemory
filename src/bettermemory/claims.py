@@ -74,9 +74,11 @@ symbol claim is about `ast.Module.body` — a method, a nested def, or a
 name bound under `if TYPE_CHECKING:` is NOT a top-level binding (claim
 the class, or the module path, instead); a literal claim reads plain
 `ast.Assign` with one `ast.Name` target — an annotated assignment
-(`X: Final = 3`) is invisible to it, and the first binding wins when a
-name is rebound. Loosening either half without re-running the bench
-would ship an unmeasured detector wearing measured numbers.
+(`X: Final = 3`) is invisible to it. Loosening either half without
+re-running the bench would ship an unmeasured detector wearing measured
+numbers. One thing the oracle read otherwise: a name bound twice holds its
+last value, as it does once the module is imported, where the bench took
+the first and refused the true claim.
 
 The read side
 -------------
@@ -94,6 +96,7 @@ alarm for that file, silence keeps the conservative default.
 from __future__ import annotations
 
 import ast
+import io
 import itertools
 import logging
 import math
@@ -101,6 +104,7 @@ import os
 import re
 import threading
 import time
+import tokenize
 import unicodedata
 from collections import OrderedDict
 from collections.abc import Callable, Iterable
@@ -314,6 +318,15 @@ def parse_claim(raw: str) -> Claim:
             f"claim value {value!r} is not a Python literal — quote "
             "strings (`path::NAME='foo'`), and claim the path alone for "
             "values that aren't literals"
+        ) from None
+    try:
+        ast.literal_eval(normalized)
+    except Exception:
+        # `1e999` reads as infinity and `...` as Ellipsis, which no literal
+        # spells: the stored claim could never be read back.
+        raise ValueError(
+            f"claim value {value!r} cannot be kept: Python writes it as "
+            f"{normalized}, which is no literal — claim the path alone"
         ) from None
     return Claim("literal", path_part, name, normalized)
 
@@ -625,6 +638,9 @@ def claim_reason_is_indeterminate(reason: str) -> bool:
     return INDETERMINATE_REASON_MARKER in reason
 
 
+#: What a byte that is no UTF-8 reads as (`module_text`).
+_UNDECODED = "\ufffd"
+
 #: The other reasons that say nothing of the claim itself: the file was not
 #: read for its names. `claims_gone_false` drops them, as an edit half done
 #: leaves a file that does not parse for a moment.
@@ -733,7 +749,7 @@ def check_claim(claim: Claim, root: Path, *, annotated: bool = False) -> str | N
     try:
         if target.stat().st_size > _MAX_MODULE_BYTES:
             return f"{claim.rel_path!r} {_TOO_LARGE} (> {_MAX_MODULE_BYTES} bytes)"
-        source = target.read_text(encoding="utf-8", errors="replace")
+        source = module_text(target.read_bytes())
     except (OSError, ValueError):
         return f"{claim.rel_path!r} {INDETERMINATE_REASON_MARKER}"
     try:
@@ -757,7 +773,7 @@ def claim_false_in(claim: Claim, source: bytes) -> bool:
     if len(source) > _MAX_MODULE_BYTES:
         return False
     try:
-        parsed = ast.parse(source.decode("utf-8", errors="replace"))
+        parsed = ast.parse(module_text(source))
     except (SyntaxError, ValueError, RecursionError):
         return False
     return _check_bindings(claim, parsed, annotated=True) is not None
@@ -790,9 +806,9 @@ def _check_bindings(
             f"{claim.rel_path!r} — methods and nested defs are not "
             "top-level bindings; claim the enclosing class or the path"
         )
-    # Literal claim. First binding wins on rebinding (`setdefault`), the
-    # same rule the bench oracle pinned — a name rebound at module level
-    # must keep resolving to its first binding.
+    # Literal claim. The last binding is what the module holds: `DEBUG = False`
+    # with `DEBUG = True` further down is on.
+    bound: ast.expr | None = None
     for node in parsed.body:
         targ: ast.expr | None = None
         value: ast.expr | None = None
@@ -800,22 +816,29 @@ def _check_bindings(
             targ, value = node.targets[0], node.value
         elif annotated and isinstance(node, ast.AnnAssign):
             targ, value = node.target, node.value
-        if value is not None:
-            if isinstance(targ, ast.Name) and targ.id == claim.name:
-                try:
-                    current = _canonical_repr(ast.literal_eval(value))
-                except Exception:
-                    return (
-                        f"`{claim.name}` in {claim.rel_path!r} is not a "
-                        "literal assignment — claim the path alone instead"
-                    )
-                if current == claim.value:
-                    return None
-                return (
-                    f"`{claim.name}` in {claim.rel_path!r} is currently "
-                    f"`{current}`, not `{claim.value}` — update the "
-                    "claim (and the body, if it states the old value)"
-                )
+        if value is not None and isinstance(targ, ast.Name) and targ.id == claim.name:
+            bound = value
+    if bound is not None:
+        try:
+            current = _canonical_repr(ast.literal_eval(bound))
+        except Exception:
+            return (
+                f"`{claim.name}` in {claim.rel_path!r} is not a "
+                "literal assignment — claim the path alone instead"
+            )
+        if current == claim.value:
+            return None
+        if _UNDECODED in current and _UNDECODED not in claim.value:
+            return (
+                f"`{claim.name}` in {claim.rel_path!r} "
+                f"{INDETERMINATE_REASON_MARKER}: the file is not UTF-8 and names "
+                "no encoding"
+            )
+        return (
+            f"`{claim.name}` in {claim.rel_path!r} is currently "
+            f"`{current}`, not `{claim.value}` — update the "
+            "claim (and the body, if it states the old value)"
+        )
     return _names_unread(claim.rel_path) or (
         f"`{claim.name}` is not assigned at module level in "
         f"{claim.rel_path!r} (annotated assignments like "
@@ -839,6 +862,19 @@ _SETTLED_NS = 2_000_000_000
 def _forget_checked() -> None:
     with _CHECKED_LOCK:
         _CHECKED.clear()
+
+
+def module_text(data: bytes) -> str:
+    """A module's bytes as the text Python reads: a byte order mark, which
+    editors on Windows write, taken off, and the coding line followed. What
+    is in no encoding it names reads as UTF-8, each byte that is none as
+    U+FFFD: the names around it are still there to be read."""
+    try:
+        encoding, _lines = tokenize.detect_encoding(io.BytesIO(data).readline)
+        text = data.decode(encoding)
+    except (SyntaxError, LookupError, UnicodeDecodeError):
+        text = data.decode("utf-8", errors="replace").removeprefix("\ufeff")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _checked(claim: Claim, root: Path, target: Path, st: os.stat_result) -> str | None:

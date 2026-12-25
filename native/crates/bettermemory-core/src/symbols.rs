@@ -335,9 +335,10 @@ pub(crate) fn is_relative_to(target: &[u8], root: &[u8]) -> bool {
     target.len() > root.len() && target.starts_with(root) && target[root.len()] == b'/'
 }
 
-/// `path.read_text(encoding="utf-8", errors="replace")`: the bytes
-/// decoded with each bad sequence a U+FFFD, and the universal newlines
-/// of text mode (`\r\n` and `\r` read as `\n`).
+/// `module_text(path.read_bytes())`: the bytes decoded with each bad
+/// sequence a U+FFFD and a byte order mark taken off, and `\r\n` and `\r`
+/// read as `\n`. A coding line is not followed: what such a file holds
+/// besides ASCII reads as U+FFFD, which a claim's check says nothing of.
 pub(crate) fn read_text<F: Fs + ?Sized>(path: &[u8], machine: &Machine<'_, F>) -> Option<Vec<u32>> {
     let mut file = machine.fs.open(path).ok()?;
     let mut data = Vec::new();
@@ -349,6 +350,7 @@ pub(crate) fn read_text<F: Fs + ?Sized>(path: &[u8], machine: &Machine<'_, F>) -
         data.extend_from_slice(&chunk);
     }
     let text = String::from_utf8_lossy(&data);
+    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
     let mut out = Vec::with_capacity(text.len());
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {

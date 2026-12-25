@@ -46,6 +46,8 @@ pub trait ModuleBindings {
 }
 
 const SLASH: u32 = '/' as u32;
+/// `_UNDECODED`: what a byte that is no UTF-8 reads as.
+const UNDECODED: u32 = 0xFFFD;
 
 /// `_resolve_claim_path(root, rel_path)`: the claimed path resolved under
 /// the resolved root, None where it escapes or a resolution raises.
@@ -270,8 +272,9 @@ pub fn check_claim<F: Fs + ?Sized, B: ModuleBindings + ?Sized>(
                 .done()
         }));
     }
-    // The first binding of the name decides.
-    if let Some((_, current)) = parsed.assigns.iter().find(|(bound, _)| bound == name) {
+    // The last binding of the name is what the module holds.
+    let bound = parsed.assigns.iter().rev().find(|(bound, _)| bound == name);
+    if let Some((_, current)) = bound {
         let Some(current) = current else {
             return Ok(Msg::new()
                 .s("`")
@@ -283,6 +286,17 @@ pub fn check_claim<F: Fs + ?Sized, B: ModuleBindings + ?Sized>(
         };
         if *current == claim.value {
             return Ok(None);
+        }
+        if current.contains(&UNDECODED) && !claim.value.contains(&UNDECODED) {
+            return Ok(Msg::new()
+                .s("`")
+                .t(name)
+                .s("` in ")
+                .r(path)
+                .s(&format!(
+                    " {INDETERMINATE_REASON_MARKER}: the file is not UTF-8 and names no encoding"
+                ))
+                .done());
         }
         return Ok(Msg::new()
             .s("`")

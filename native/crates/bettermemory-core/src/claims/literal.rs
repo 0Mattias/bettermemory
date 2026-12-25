@@ -45,6 +45,10 @@ impl Msg {
         self.0.extend(text.chars().map(u32::from));
         self
     }
+    fn t(mut self, text: &[u32]) -> Self {
+        self.0.extend_from_slice(text);
+        self
+    }
     fn r(mut self, text: &[u32]) -> Self {
         self.0.extend(repr_str(text));
         self
@@ -200,6 +204,15 @@ pub fn parse_claim(raw: &[u32]) -> Result<Claim, ClaimError> {
             .refuse();
     }
     match canon(value) {
+        // `1e999` reads as infinity and `...` as Ellipsis, which no literal
+        // spells: the stored claim could never be read back.
+        Ok(Some(normalized)) if canon(&normalized) == Ok(None) => Msg::new()
+            .s("claim value ")
+            .r(value)
+            .s(" cannot be kept: Python writes it as ")
+            .t(&normalized)
+            .s(", which is no literal \u{2014} claim the path alone")
+            .refuse(),
         Ok(Some(normalized)) => Ok(claim(Kind::Literal, path_part, name, normalized)),
         Ok(None) => Msg::new()
             .s("claim value ")

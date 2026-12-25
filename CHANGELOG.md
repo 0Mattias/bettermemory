@@ -1657,6 +1657,9 @@ Fixed:
   puts a claim about `a.py` on another folder's `a.py`.
 - A web address like `/api/v1/openapi.json`, or a path inside a container like
   `/app/config.yaml`, is no longer called a missing file.
+- A claim about a value reads the file as Python does: with a byte order mark,
+  in the encoding it names, and by the last of two assignments. A value such
+  as `1e999`, which could never be read back, is refused.
 
 Changed:
 

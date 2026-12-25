@@ -296,3 +296,13 @@ def test_a_folder_deleted_whole_is_still_noticed(shop: Shop, tmp_path: Path) -> 
     assert shop.verdict(id) == FRESH
     shutil.rmtree(folder.parent)
     assert shop.verdict(id) == RECOMMENDED
+
+
+def test_a_dotted_folder_is_no_domain(shop: Shop, tmp_path: Path) -> None:
+    """`/opt/node-v20.11/etc` made every path below `/etc` a web address."""
+    top = tmp_path.parts[1]
+    kept = tmp_path / "limits.conf"
+    kept.write_text("")
+    id = shop.write(f"Node lies in /opt/node-v20.11/{top}, its limits in {kept}.")
+    kept.unlink()
+    assert shop.verdict(id) == RECOMMENDED

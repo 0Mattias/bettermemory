@@ -227,8 +227,13 @@ pub fn scan_candidates(
         return Err(ScanError::NotPorted);
     }
     let body = bounded_scan_text(body);
+    // A dotted folder in a path (`/opt/node-v20.11/etc`) is no domain.
+    let folder = |start: usize| {
+        body[..start].ends_with(&[SLASH]) && !body[..start].ends_with(&[SLASH, SLASH])
+    };
     let routes: HashSet<&[u32]> = domain_route_iter(body)
         .iter()
+        .filter(|h| !folder(h.start))
         .map(|h| &body[h.group_start..h.group_end])
         .collect();
     let mut candidates: Vec<Candidate> = Vec::new();
