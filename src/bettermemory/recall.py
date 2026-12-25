@@ -141,6 +141,7 @@ from .recall_brief import (
     _session_went_on,
     _subagent_marker_near,
     _subagent_transcript,
+    keyless_notice as keyless_notice,
     orphan_notice as orphan_notice,
 )
 from .recall_prompt import (
@@ -650,7 +651,8 @@ def session_brief(
     was created fresh after a daemon saved the one it lost
     (`orphan_notice`): it is a data-loss alarm, so it shows with
     `session_brief` off, outside a project and on an empty store as
-    well, given a session id.
+    well, given a session id. So does the line of a store that is open
+    without its key and saves nothing (`keyless_notice`).
 
     The caller's membership is resolved first (`location.resolve_hook`
     over what the hook `posted`, or `resolution` when the caller already
@@ -838,13 +840,14 @@ def _lead_brief(
     store: Store,
     resolution: Resolution | None,
 ) -> HookResult:
-    """Take the brief's result; return it led by its lines and the orphan notice."""
+    """Take the brief's result; return it led by its lines and the store's notices."""
     lead = "\n".join(lines)
     if lead:
         stdout = f"{lead}\n{result.stdout}" if result.stdout else lead
         result = replace(result, stdout=stdout, chars=len(stdout))
-    notice = orphan_notice(store)
-    if notice:
+    for notice in (keyless_notice(store), orphan_notice(store)):
+        if not notice:
+            continue
         stdout = f"{notice}\n{result.stdout}" if result.stdout else notice
         result = replace(result, stdout=stdout, chars=len(stdout))
     if resolution is not None and resolution.remint_token:
@@ -1042,8 +1045,11 @@ def _note_brief_suppressed(
     resolution: Resolution | None,
     selection: BriefSelection,
 ) -> None:
-    """Take an empty selection; record `recall_suppressed` when it withheld records."""
-    if selection.suppressed and resolution is not None:
+    """Take an empty selection; record `recall_suppressed` when it withheld records.
+
+    Not on a store open without its key: the row would be refused, and the
+    hook would show nothing, `keyless_notice` included."""
+    if selection.suppressed and resolution is not None and store.has_key:
         store.record_membership(
             "recall_suppressed",
             {
