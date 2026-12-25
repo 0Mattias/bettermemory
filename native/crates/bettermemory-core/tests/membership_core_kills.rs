@@ -82,9 +82,9 @@ fn a_failed_call_leaves_no_partial_puts() {
     });
     assert!(got.is_err());
     assert_eq!(m.store().0.borrow().tables, before);
-    // The reference keeps the rows it collected and its read of the projects.
-    assert_eq!(m.rows(), &[1, 2, 3][..]);
-    assert!(m.project(&cps("P009")).is_ok());
+    // Neither do the rows it collected and its read of the projects.
+    assert!(m.rows().is_empty());
+    assert!(m.project(&cps("P009")).is_err());
 }
 
 #[test]

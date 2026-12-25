@@ -1038,11 +1038,7 @@ fn build(
     // `_connect`'s pragmas, in its order.
     conn.execute_batch(&format!("PRAGMA page_size = {PAGE_SIZE}"))?;
     conn.execute_batch("PRAGMA foreign_keys = ON")?;
-    conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
-    conn.query_row("PRAGMA schema_version", [], |_| Ok(()))?;
-    // FULL, not NORMAL: in WAL mode NORMAL does not sync the WAL at a
-    // COMMIT, and the head written after it is synced (ENG-328).
-    conn.execute_batch("PRAGMA synchronous = FULL")?;
+    super::open::synced_wal(&conn)?;
     conn.execute_batch("PRAGMA secure_delete = ON")?;
     hook(Boundary::Connected);
     for text in super::admission::schema_texts() {

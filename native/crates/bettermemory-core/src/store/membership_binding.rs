@@ -75,6 +75,8 @@ pub struct MembershipBinding {
     state: Rc<RefCell<State>>,
     /// The joined batches open inside the held transaction.
     joined: Rc<Cell<usize>>,
+    /// The batches rolled back, joined ones too (`Store.taken_back`).
+    taken_back: Rc<Cell<u64>>,
 }
 
 /// The most batches a held transaction joins one inside another. Each
@@ -127,22 +129,28 @@ impl MembershipBinding {
         MembershipBinding {
             state: Rc::new(RefCell::new(State::Idle(Parts { store, provider }))),
             joined: Rc::new(Cell::new(0)),
+            taken_back: Rc::default(),
         }
     }
 
     /// The store and the provider back, where this is the last handle
     /// and no transaction is held; else the binding.
     pub fn into_parts(self) -> Result<Parts, Self> {
-        let joined = self.joined;
+        let (joined, taken_back) = (self.joined, self.taken_back);
         match Rc::try_unwrap(self.state) {
             Ok(cell) => match cell.into_inner() {
                 State::Idle(parts) => Ok(parts),
                 other => Err(MembershipBinding {
                     state: Rc::new(RefCell::new(other)),
                     joined,
+                    taken_back,
                 }),
             },
-            Err(state) => Err(MembershipBinding { state, joined }),
+            Err(state) => Err(MembershipBinding {
+                state,
+                joined,
+                taken_back,
+            }),
         }
     }
 
@@ -177,6 +185,10 @@ impl MembershipBinding {
         *self.state.borrow_mut() = state;
     }
 
+    fn count_taken_back(&self) {
+        self.taken_back.set(self.taken_back.get() + 1);
+    }
+
     /// The batch inside a held transaction: `f` under a savepoint.
     fn joined<T, E: From<WriteError> + From<Raised>>(
         &self,
@@ -201,6 +213,9 @@ impl MembershipBinding {
             State::Open(tx) => tx.leave(entry, kept),
             _ => lost(),
         };
+        if !kept || left.is_err() {
+            self.count_taken_back();
+        }
         match out {
             Ok(Ok(v)) => left.map(|()| v).map_err(E::from),
             Ok(Err(e)) => Err(e),
@@ -242,13 +257,18 @@ impl MembershipBinding {
             Ok(Ok(v)) => {
                 let (committed, parts) = tx.commit();
                 self.put_back(State::Idle(parts));
+                if committed.is_err() {
+                    self.count_taken_back();
+                }
                 committed.map(|_| v).map_err(E::from)
             }
             Ok(Err(e)) => {
+                self.count_taken_back();
                 self.put_back(State::Idle(tx.roll_back()));
                 Err(e)
             }
             Err(interrupt) => {
+                self.count_taken_back();
                 self.put_back(State::Idle(tx.roll_back()));
                 resume_unwind(interrupt)
             }
@@ -364,6 +384,7 @@ impl RolledBack for MembershipBinding {
         self.with_connection(|c| c.execute_batch("PRAGMA query_only = OFF"))?;
         let previous = self.with_store(|s| std::mem::replace(&mut s.version_readback, true));
         let out = catch_unwind(AssertUnwindSafe(|| self.rolled_back_batch(body)));
+        self.count_taken_back();
         self.with_store(|s| s.version_readback = previous);
         let restored = self.with_connection(|c| c.execute_batch("PRAGMA query_only = ON"));
         match out {
@@ -388,6 +409,10 @@ impl MembershipStore for MembershipBinding {
         f: &mut dyn FnMut() -> Result<T, Error<WriteError>>,
     ) -> Result<T, Error<WriteError>> {
         self.batch_with(f)
+    }
+
+    fn taken_back(&self) -> u64 {
+        self.taken_back.get()
     }
 
     fn put_membership(

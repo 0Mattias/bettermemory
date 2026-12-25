@@ -23,7 +23,7 @@
 //! the memories with it do, and decides where a memory is shown, not what
 //! it says.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 
 use rusqlite::Connection;
@@ -116,7 +116,10 @@ type Failure = Error<WriteError>;
 struct Reading<'a>(&'a Connection);
 
 /// A store inside a transaction that is open.
-struct Writing<'a, 't>(RefCell<&'a mut Transaction<'t>>);
+struct Writing<'a, 't> {
+    tx: RefCell<&'a mut Transaction<'t>>,
+    taken_back: Cell<u64>,
+}
 
 fn read_rows(conn: &Connection, table: &str, query: &Query) -> Result<Vec<PyValue>, WriteError> {
     let within = query.column_in.as_ref();
@@ -201,9 +204,20 @@ impl MembershipStore for Writing<'_, '_> {
     fn in_batch(&self) -> bool {
         true
     }
-    /// The transaction is open: whoever opened it takes back what fails.
+    /// A part of the open transaction, which takes back what fails in it.
+    /// A panic goes on to whoever opened the transaction, and ends it.
     fn batch<T>(&self, f: &mut dyn FnMut() -> Result<T, Failure>) -> Result<T, Failure> {
-        f()
+        let entry = self.tx.borrow_mut().enter().map_err(Error::Store)?;
+        let out = f();
+        let left = self.tx.borrow_mut().leave(entry, out.is_ok());
+        if out.is_err() || left.is_err() {
+            self.taken_back.set(self.taken_back.get() + 1);
+        }
+        let value = out?;
+        left.map(|()| value).map_err(Error::Store)
+    }
+    fn taken_back(&self) -> u64 {
+        self.taken_back.get()
     }
     fn put_membership(
         &self,
@@ -212,7 +226,7 @@ impl MembershipStore for Writing<'_, '_> {
         session: Option<&[u32]>,
     ) -> Result<Written, WriteError> {
         let session = session_of(session);
-        let mut tx = self.0.borrow_mut();
+        let mut tx = self.tx.borrow_mut();
         let row = tx.put_membership(kind, fields(row), session.as_deref())?;
         Ok(Written { seq: row.seq })
     }
@@ -223,7 +237,7 @@ impl MembershipStore for Writing<'_, '_> {
         session: Option<&[u32]>,
     ) -> Result<Written, WriteError> {
         let session = session_of(session);
-        let mut tx = self.0.borrow_mut();
+        let mut tx = self.tx.borrow_mut();
         let row = tx.delete_membership(kind, fields(key), session.as_deref())?;
         Ok(Written { seq: row.seq })
     }
@@ -234,19 +248,19 @@ impl MembershipStore for Writing<'_, '_> {
         session: Option<&[u32]>,
     ) -> Result<Written, WriteError> {
         let session = session_of(session);
-        let mut tx = self.0.borrow_mut();
+        let mut tx = self.tx.borrow_mut();
         let row = tx.record_membership(kind, fields(payload), session.as_deref())?;
         Ok(Written { seq: row.seq })
     }
     fn membership_rows(&self, table: &str, query: &Query) -> Result<Vec<PyValue>, WriteError> {
-        read_rows(self.0.borrow().connection(), table, query)
+        read_rows(self.tx.borrow().connection(), table, query)
     }
     fn next_membership_id(&self, table: &str, prefix: &str) -> Result<PyStr, WriteError> {
-        let tx = self.0.borrow();
+        let tx = self.tx.borrow();
         rows::next_membership_id(tx.connection(), table, prefix).map(|id| cps(&id))
     }
     fn next_membership_number(&self, table: &str, column: &str) -> Result<i64, WriteError> {
-        let tx = self.0.borrow();
+        let tx = self.tx.borrow();
         let next = rows::next_membership_number(tx.connection(), table, &cps(column))?;
         i64::try_from(next)
             .map_err(|_| WriteError::NotPorted(WriteNotPorted::Value("an int past 64 bits")))
@@ -269,7 +283,7 @@ impl MembershipLog for Writing<'_, '_> {
         kinds: Option<&[&str]>,
         checkout: Option<&[u32]>,
     ) -> Result<Vec<LogRow>, WriteError> {
-        read_log(self.0.borrow().connection(), kinds, checkout)
+        read_log(self.tx.borrow().connection(), kinds, checkout)
     }
 }
 
@@ -607,7 +621,10 @@ impl<'a> Arriving<'a> {
         };
         let now: DateTime = tx.log_now()?;
         let mut model = Membership::new(
-            Writing(RefCell::new(tx)),
+            Writing {
+                tx: RefCell::new(tx),
+                taken_back: Cell::new(0),
+            },
             sent.here.machine.clone(),
             Options {
                 liveness: LivenessSeam::Given(Box::new(sent.here.liveness)),

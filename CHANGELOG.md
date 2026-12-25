@@ -546,6 +546,10 @@ at the default it had.
 
 #### Fixed
 
+- A step of a save that fails half way leaves nothing of itself in the store. A
+  project it had begun to record could stay behind and be answered.
+- A store file copied in from elsewhere waits for a program that is writing to
+  it, where the first start failed with "database is locked".
 - **The fixes of 8.0.4 are in version 9 too.** `git`, and the
   `bettermemory` that `init` writes into a client's config, are looked for
   only in the folders PATH names by an absolute path. The login in a git

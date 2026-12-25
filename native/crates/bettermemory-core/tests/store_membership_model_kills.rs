@@ -95,8 +95,9 @@ fn a_failed_call_commits_none_of_its_puts() {
     assert!(committed(&at).is_empty());
     assert_eq!(written::last_seq(&at.file), before);
     assert!(!b.in_batch());
-    // The model keeps what the call read (ENG-392), the store nothing.
-    assert_eq!(m.project(&cps("P002")).expect("kept").id, cps("P002"));
+    // The model answers no project the store took back.
+    assert_eq!(class(&m.project(&cps("P002")).expect_err("gone")), "KeyError");
+    assert!(m.rows().is_empty());
     assert!(m.call(|m| m.projects()).expect("projects").is_empty());
 }
 
@@ -160,20 +161,34 @@ fn a_joined_batch_that_fails_takes_back_only_its_own_writes() {
 }
 
 #[test]
-fn a_call_inside_an_outer_batch_keeps_its_writes_when_it_fails() {
-    // `_call` inside a batch yields with no savepoint of its own, so what
-    // a failed call wrote commits with the batch, as the reference's does.
+fn a_call_that_fails_inside_an_outer_batch_leaves_nothing_in_it() {
     let (at, b, mut m) = setup("kills-call-in-batch");
     b.batch(&mut || {
+        m.call(|m| mint(m, "before"))?;
         let failed = m.call(|m| {
             mint(m, "alpha")?;
             scripted::<()>()
         });
         assert!(failed.is_err());
+        assert!(m.project(&cps("P002")).is_err());
+        assert!(m.project(&cps("P001")).is_ok());
         Ok(())
     })
     .expect("outer");
     assert_eq!(committed(&at), ["P001"]);
+}
+
+#[test]
+fn a_project_of_a_batch_taken_back_later_is_not_answered() {
+    let (at, b, mut m) = setup("kills-outer-fails");
+    let failed = b.batch(&mut || {
+        m.call(|m| mint(m, "alpha"))?;
+        assert!(m.project(&cps("P001")).is_ok());
+        scripted::<()>()
+    });
+    assert!(failed.is_err());
+    assert!(m.project(&cps("P001")).is_err());
+    assert!(committed(&at).is_empty());
 }
 
 #[test]

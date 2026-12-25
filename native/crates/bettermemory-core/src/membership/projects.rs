@@ -19,9 +19,12 @@ fn is_global(id: &[u32]) -> bool {
 }
 
 impl<S: MembershipStore> Membership<S> {
-    /// `_all_projects()` (425-432): read once until the next call.
+    /// `_all_projects()`: read once until the next call, or until the store
+    /// takes a transaction back, whose projects the kept rows may name.
     pub fn all_projects(&mut self) -> Result2<&mut ProjectMap, S::Error> {
-        if self.projects.is_none() {
+        let taken_back = self.store.taken_back();
+        if self.projects.is_none() || self.taken_back != taken_back {
+            self.taken_back = taken_back;
             let mut map = ProjectMap::default();
             for r in self.read("projects", &Query::default())? {
                 let id = str_of(column(&r, "id")?)?;

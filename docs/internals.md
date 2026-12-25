@@ -2930,10 +2930,16 @@ could leave the head naming a row the log no longer held, read as
 plain `fsync`. On macOS that does not force the drive's own cache
 (neither `F_FULLFSYNC` nor `PRAGMA fullfsync` is used), so a drive that
 loses or reorders its cache on power loss is outside the promise, the
-same level the head file and the key ring already have. A store whose
-WAL switch failed and that runs a rollback journal is also outside it:
-there the commit point is the journal's removal, which SQLite syncs
-into its directory only at `synchronous = EXTRA`.
+same level the head file and the key ring already have. On a file system
+without WAL the store runs a rollback journal, where the commit point is
+the journal's removal: that SQLite syncs into its directory only at
+`synchronous = EXTRA`, so the connection is set to that there.
+
+A step that fails takes back all it wrote and nothing else. The outermost
+call owns the transaction and each call inside it is a savepoint, the
+membership model's too, so a caller that catches a failure and goes on
+commits no part of what failed. An error that made SQLite end the whole
+transaction ends the caller's as well: every later write in it is refused.
 
 The `meta` table also says which builds may read and write the store
 (ENG-107; CONTRIBUTING.md has the contract): `schema_version`, the major
