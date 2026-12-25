@@ -384,7 +384,7 @@ impl<S: MembershipStore> Run<S> {
                 Some(r) if !r.is_empty() => r.clone(),
                 _ => root.to_vec(),
             };
-            let live = Live::at(checkout.clone(), path, history.clone(), &cap);
+            let live = Live::at(checkout.clone(), path, history.clone(), cap);
             self.live.insert(checkout, live);
         }
         let mut recorded = BTreeSet::new();

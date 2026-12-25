@@ -20,7 +20,7 @@ use super::leaves::{
     Record,
 };
 use super::probe::{MigrationMachine, ProbeBoard};
-use super::run::Run;
+use super::run::{Away, Run};
 use super::{APART, LIVE, RULE_PREFIX};
 use crate::capture::paths::norm;
 use crate::fsdata::realpath::Unresolved;
@@ -359,7 +359,7 @@ impl<S: MembershipStore> Run<S> {
         for x in live {
             here.insert(self.live_project(x)?);
         }
-        let mut away: OrderedMap<PyStr, Vec<(PyStr, BTreeSet<PyStr>)>> = OrderedMap::default();
+        let mut away = Away::default();
         for k in self.model.checkouts(None)? {
             let project = self.canon(&k.project)?;
             if !k.legacy && !is(&k.kind, UNRESOLVED) && !here.contains(&project) {

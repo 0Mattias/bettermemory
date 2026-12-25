@@ -44,6 +44,8 @@ pub type Now = Rc<dyn Fn() -> DateTime>;
 pub type Counter = OrderedMap<PyStr, i64>;
 /// A `finer` key: the cwd, and the home D4 found for it.
 pub type FinerKey = (PyStr, PyStr, Option<PyStr>);
+/// The checkouts no probe finds of each project, with their remotes.
+pub type Away = OrderedMap<PyStr, Vec<(PyStr, BTreeSet<PyStr>)>>;
 
 /// `_Run`: one migration over one store, inside the caller's
 /// transaction. Every field of the reference's `__init__`.
@@ -62,7 +64,7 @@ pub struct Run<S: MembershipStore> {
     pub left: Option<BTreeMap<PyStr, PyStr>>,
     /// The checkouts no probe finds of each project that has none live, with
     /// the remotes each had (`_away`).
-    pub away: Option<OrderedMap<PyStr, Vec<(PyStr, BTreeSet<PyStr>)>>>,
+    pub away: Option<Away>,
     pub remint: Vec<PyStr>,
     pub rootless: Vec<RootlessHome>,
     pub questions: Vec<LegacyQuestion>,
