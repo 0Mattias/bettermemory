@@ -576,7 +576,6 @@ class ScopeMismatchGate(WriteGate):
         )
 
 
-#: The reply to a write that reads like a stored memory and states another
 #: The reply to the first write of a key whose value is stored without it.
 KEY_HINT = (
     "Not written. The first memory under `matches` says this already without "

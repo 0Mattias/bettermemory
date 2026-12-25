@@ -978,6 +978,17 @@ def changed_text(event: Mapping[str, Any]) -> bool:
     )
 
 
+def wrote_text(event: Mapping[str, Any]) -> bool:
+    """Whether `event` set a record's body: an update of it, or a committed
+    write, which rewrites the memory in place when that holds the write's
+    ``key:`` slot (`handlers.write._rewritten`)."""
+    return changed_text(event) or (
+        event.get("kind") == "write"
+        and event.get("status", "committed") == "committed"
+        and isinstance(event.get("id"), str)
+    )
+
+
 def _event_id_items(value: Any) -> list[tuple[int, str]]:
     """Normalize an event's id-list field (`returned` / `memory_ids` /
     `hit_ids` / `ids`) to `(original_index, id)` pairs before iteration.

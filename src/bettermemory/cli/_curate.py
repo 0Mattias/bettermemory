@@ -318,9 +318,10 @@ def merge(project: str, *, said: str | None, json_out: bool) -> None:
     """`bettermemory project merge`: another project's records come up in
     this checkout's project from now on."""
     from ..handlers import questions
-    from .project_cmd import principal
+    from .project_cmd import context, principal, project_or_refuse, read_model
 
     _words(said)
+    project = project_or_refuse(read_model(context()), project)
     reply = _run(
         "cli_project_merge",
         lambda deps: questions.join_project(

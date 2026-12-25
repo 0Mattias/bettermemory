@@ -39,7 +39,7 @@ Skip it for generic factual questions, self-contained technical questions and fu
 
 A search lists five hits. When more matched, the last one carries `more_matches_not_listed` with how many; `max_results` (50 at most) lists them.
 
-A session that sees no brief has no standing memory in force and nothing the conversation so far bears on stored for the repository, or stands outside one; `memory_search` still reaches what is stored.
+A session that sees no brief has no rule, current value or recent memory to be shown for the repository, or stands outside one; `memory_search` still reaches what is stored.
 
 ## Transparency
 
@@ -105,7 +105,7 @@ A half-formed thought, or a question you have not answered, is `memory_write(...
 - it is never standing, takes no `supersedes` or `contradicts` link, and is paired with nothing in `conflicts`;
 - it does not expire: a search returns it at any age.
 
-Read a hunch's hit as a lead to check, never as an answer. Once you have checked it, `memory_update(id, category="fact")` confirms it: rewrite the body in the same call when the answer is not the guess, and pass `links` when it replaces a stored fact. `memory_remove(id, reason)` drops one that proved wrong. A hunch about the user still meets the user-claim gate; pass `acknowledge_user_claim=True` to keep it a hunch, and file it as `user-inference` once it holds.
+Read a hunch's hit as a lead to check, never as an answer. Once you have checked it, `memory_update(id, category="fact")` confirms it: rewrite the body in the same call when the answer is not the guess, and pass `links` when it replaces a stored fact. `memory_remove(id)` drops one that proved wrong; with `restorable=True` and a reason, the same guess is refused when it is written again. A hunch about the user still meets the user-claim gate; pass `acknowledge_user_claim=True` to keep it a hunch, and file it as `user-inference` once it holds.
 
 ## Curation
 

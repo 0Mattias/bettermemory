@@ -10,7 +10,8 @@ spells out exactly what's stable.
 ## 9.0.0 - Unreleased
 
 Version 9 is a rebuild. Your memories move from a folder of notes into one
-signed file, the agent gets half as many tools, and forgetting is real.
+signed file, the agent gets five tools instead of eighteen, and forgetting is
+real.
 
 **Coming from 8? Your memories need importing once.** Close every session that
 uses bettermemory, update it, then run:
@@ -32,8 +33,8 @@ every step, and the way back.
 - **A guess is marked as a guess.** In a search, what the agent worked out itself
   no longer reads as your own words.
 - **Hunches have a place.** With the Claude Code plugin, the agent can keep an open
-  question without storing it as a fact. After 30 days it stops coming up by
-  itself, and a search still finds it.
+  question without storing it as a fact. It never comes up by itself; a search
+  finds it at any age.
 - **What came from outside waits for you.** With the plugin, anything saved in a
   session after the agent used the web or another MCP server isn't brought up by
   itself, even something you said. `bettermemory outside list` shows what's
@@ -101,9 +102,10 @@ Everything that changed, one release candidate at a time, is in
 
 ### 9.0.0rc20
 
-The twentieth candidate takes off the config file every setting no user
-or administrator decides, each fixed at the default it had, so no
-default behaviour moves.
+The twentieth candidate serves five tools instead of nine, saves a
+memory in one call and makes a removal final. It also takes off the
+config file every setting no user or administrator decides, each fixed
+at the default it had.
 
 #### Added
 
@@ -112,7 +114,7 @@ default behaviour moves.
   the prompt recall filled its three places with records no session had
   used for months, and the Stop's audit counted them as missed. A
   memory now comes up for a lifetime: a rule until it is replaced, a
-  fact 90 days, a hunch 30, the value of a `key:` scope 14. Opening it,
+  fact 90 days, the value of a `key:` scope 14. Opening it,
   a reply that uses it, an update, a verification and a write that
   repeats it each start the lifetime again; being shown by a hook,
   being returned by a search and the automatic `applied` of an
@@ -174,8 +176,7 @@ default behaviour moves.
   `"explicit-statement"` adds nothing to either, the rule `memory_show`
   already followed, so the label that is printed is the one that changes
   how far a record can be relied on. Until now the label was readable
-  only on `memory_show`, after the hit had been chosen. The session
-  brief's lines are unchanged. (`handlers/search.py`'s
+  only on `memory_show`, after the hit had been chosen. (`handlers/search.py`'s
   `_attach_sources`, `_response.py`'s `render_hit`, `recall.py`'s
   `RecallPointer`; the native build's `hits::attach_sources`,
   `response_render::render_hit` and `recall::render` follow, on the
@@ -194,7 +195,7 @@ default behaviour moves.
   record out, prompt recall holds it back with the reason
   `outside_input`, and the rule check restates only the rule lines the
   prompt hook saw the user type. The record stays stored and searchable,
-  and `memory_show` and `memory_list` read it as before. A rule the user
+  and `memory_show` reads it as before. A rule the user
   dictated after a web search is still restated; one the model
   paraphrased waits. `bettermemory outside list` names what waits.
   Nothing changes on the record or in the schema, so older candidates
@@ -342,8 +343,8 @@ default behaviour moves.
 - **A paired store can take what another of its owner's devices sends.**
   Each change is checked against the signature of the device that made it
   before anything is written. Of two edits made apart one stands, the
-  other is kept beside it as a memory of its own, and `memory_conflicts`
-  lists the pair. An edit that lost on another device is kept beside its
+  other is kept beside it as a memory of its own, and `bettermemory
+  review conflicts` lists the pair. An edit that lost on another device is kept beside its
   memory here too, whether or not the copy made there ever arrives. A
   removal or a restore stands on every device until somebody undoes it,
   also where the memory's text was kept as a copy meanwhile. A
@@ -892,8 +893,8 @@ default behaviour moves.
   `migrate v8` now names each folder that is gone and that no commit,
   and no repository still in its place with that remote, leads away
   from; `bettermemory doctor` goes on naming it. Both say what brings
-  them back: the agent's `join_project`, which merges the old project
-  into the one of the session there. A linked worktree whose repository
+  them back: `bettermemory project merge`, which merges the old project
+  into the one of the checkout there. A linked worktree whose repository
   was moved away is named too. The report also counts the memories 8.x
   verified against files without keeping the commit, which a search asks
   to check once more, and how many of them are from a folder that is no

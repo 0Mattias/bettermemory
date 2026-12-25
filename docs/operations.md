@@ -191,6 +191,14 @@ every other connection to the store has closed: stop the old daemon and
 its sessions first, and an open that finds one refuses, naming it,
 without running a step.
 
+9.0.0rc20 runs schema steps 7 and 8 at the owner's first open: the
+erased rows of forgotten memories, and the tables sync signs into, which
+stay empty until a device is paired. The revision is then 8 and the
+minimums stay 1 and 5, so 9.0.0rc19 still opens the store. The first
+`memory_remove` without `restorable=True`, or `tombstones prune`, raises
+both minimums to 7: 9.0.0rc19 and earlier then refuse the store, and the
+only way back is a backup taken before.
+
 ### Running it as a service
 
 `bettermemory service install` writes a launchd LaunchAgent on macOS
@@ -629,7 +637,9 @@ commands as the CLI. The readings are from one machine (Apple M3 Pro,
 average under 4; the result files under `bench/scale/results/` name the
 commit they measured. The tables below are the readings of 2026-11-14
 (`scale-2026-11-14-x1-measure-2.json`, `-x10-` and `-x100-`, with the
-`-contend.json` and `-profile.json` files of that date).
+`-contend.json` and `-profile.json` files of that date). They were taken
+when a write was answered with a review and sent again; since 9.0.0rc20
+a write is one call, which these tables do not measure.
 
 | Store | 1x | 10x | 100x |
 | --- | --- | --- | --- |

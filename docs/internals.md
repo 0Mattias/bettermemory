@@ -2016,7 +2016,7 @@ unaccounted.
 | `homes` | record id, kind, project, checkout, rule, decided at |
 | `proposals` | id, checkout, kind, candidates, evidence, reason, line, state, answer, answered by, signature |
 | `standing` | record id, probability, body sha256, source, answered by, answered at: a record's answer to the standing question for its current body (`standing.py`; `standing_put` rows, which a build before rc7 skips) |
-| `returned` | record id, via, returned at: a record a write brought back into force that no standing roster has read since (`store_returned.py`, ENG-200; `returned_put` and `returned_delete` rows, written by schema step 2's builds) |
+| `returned` | record id, via, returned at: a record a write brought back into force that no rules in force has read since (`store_returned.py`, ENG-200; `returned_put` and `returned_delete` rows, written by schema step 2's builds) |
 | `device_list` | admin, list, removed: the owner's devices as the device whose key is `admin` signed them, and every key a list of its ever removed |
 | `versions` | memory id, version id, parents, the memories a split came from, device, commitment, salt, signature: a version of a memory as a device signed it, with none of its text |
 | `forgets` | memory id, at, device, signature: a memory a device forgot, kept for good, which this store may never have held |
@@ -2567,7 +2567,7 @@ with its report model in `health_model.py`, the event-log arithmetic in
 `health_stats.py`, the recommendations it distills in
 `health_recommend.py` and its renderers in `health_render.py`.
 
-**Hooks.** `bettermemory hook session-start|stop|prompt` runs the
+**Hooks.** `bettermemory hook session-start|stop|prompt|pre-tool` runs the
 standard-library client in `_daemon_client.py`, which posts the hook's
 payload to the daemon, and `daemon.py` serves the three bodies at
 `/api/v1/hook/`. After authentication and the body-size cap, `_json_body`
@@ -3033,7 +3033,7 @@ The commands an operator runs (`log export` and `anchor`, `backup`,
 documents its exit codes in its `--help`. [api.md](api.md#cli) lists
 their flags, and [operations.md](operations.md) is the runbook.
 
-`bettermemory <command> --help` for flags. `hook session-start|stop|prompt`
+`bettermemory <command> --help` for flags. `hook session-start|stop|prompt|pre-tool`
 is the hook command the plugin wires; it posts the hook's payload to the
 local daemon (`bettermemory up`, `down`, `status`), which is also what
 `bettermemory` with no arguments serves stdio in front of.

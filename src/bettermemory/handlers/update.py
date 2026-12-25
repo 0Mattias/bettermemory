@@ -211,7 +211,15 @@ async def memory_update(
                 "verified=True says the memory holds as it stands, so it takes "
                 "no other change: send the change alone, or verified=True alone"
             )
-        return await memory_confirm(deps, id, ctx=ctx)
+        was_out = _uncovered.is_out(deps, id)
+        reply = await memory_confirm(deps, id, ctx=ctx)
+        if "verified" not in reply:
+            return reply
+        # A stamp puts nothing back in force, and the reply says so as any
+        # other change's does.
+        told = _uncovered.settled(deps, still_replaced(deps, {"id": id}), was_out)
+        told = _standing_review.with_held(told, _standing_review.held_reply(deps, [id]))
+        return {**reply, **{k: v for k, v in told.items() if k != "id"}}
     state = deps.sessions.for_request(ctx)
     _advance_turn(state, deps.recorder)
     disabled = frozenset(state.disabled_scopes)

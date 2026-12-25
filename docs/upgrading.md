@@ -53,8 +53,6 @@ file stays where it is.
   won't start.
 - **If a project has its own `.claude-memory` folder,** run the import inside that
   project too.
-- **If you import a second time later,** run `bettermemory down` first. Otherwise
-  the new ones don't show up in a search until version 9 restarts.
 
 ## 3. Check it
 

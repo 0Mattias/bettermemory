@@ -352,6 +352,17 @@ def test_a_rule_that_is_not_the_users_statement_names_its_source(
     }
 
 
+def test_the_users_own_statement_of_a_rule_is_the_one_shown(session: Session) -> None:
+    """An agent wrote the same rule down later, and more often: the line is
+    still the user's, and has no source mark."""
+    session.put("Squash the commits.", rule=0.9, days=3)
+    session.put(
+        "Squash the commits.", rule=0.9, source=Source.INFERRED, said=3, at="root"
+    )
+    [line] = session.shown()[bt.RULES_LABEL]
+    assert line.startswith("Squash the commits.") and "source" not in line
+
+
 def test_a_repeated_rule_comes_first_and_says_so(session: Session) -> None:
     session.put("Old, said four times.", rule=0.9, days=200, said=4)
     session.put("Said twice.", rule=0.9, days=300, said=2)

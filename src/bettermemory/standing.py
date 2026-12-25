@@ -14,7 +14,7 @@ asked of the agent, never of a human:
 - by memory_update, on an edit of the body (its `standing` argument);
 - for a record with no answer for its current body (written before this
   unit, imported, or edited by a build that does not ask): in
-  memory_show's response, and by `memory_admin(action="answer_standing")`,
+  memory_show's response, and by `bettermemory review standing`,
   which a session's first output names while any such record is admitted
   for the caller (`backlog_line`).
 
@@ -27,7 +27,7 @@ session's first output reads the backlog without reading every body.
 The question is asked while the write review is in force (`asking`, the
 review's own switch, `review.current_tau`): the review's fourth question,
 memory_update's, memory_show's and the first-output line go together.
-memory_admin answer_standing takes an answer whenever it is given, but
+`review standing` takes an answer whenever it is given, but
 one that makes a record standing while the review is in force
 (`makes_standing`): a standing statement is read against the rules in
 force before it is one (ENG-112), as memory_write settles it or by

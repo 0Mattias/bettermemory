@@ -754,6 +754,21 @@ def test_a_text_another_session_changed_comes_up_once_more(
     assert world.recall(state=RecallState()).ids == ()
 
 
+def test_a_slot_another_session_filled_anew_comes_up_once_more(
+    world: PromptWorld,
+) -> None:
+    """A write to a key rewrites the memory that holds it, and is logged as
+    a write."""
+    state = RecallState()
+    memory, _ = _shown_then(world, state, "search")
+    other = _server(world, "sess_other", "transcript-other")
+    other("write", id=memory.id, status="refused_standing")
+    assert world.recall(state=state).ids == ()
+    other("write", id=memory.id, status="committed")
+    assert world.recall(state=state).ids == (memory.id,)
+    assert world.recall(state=state).ids == ()
+
+
 def test_a_sessions_own_change_does_not_bring_a_memory_back(
     world: PromptWorld,
 ) -> None:

@@ -244,6 +244,33 @@ async def test_any_other_change_leaves_it_out_and_says_so(
     assert not _delivered(h, old)
 
 
+async def test_a_check_leaves_it_out_and_says_so(h: Harness) -> None:
+    """`verified=True` says that the memory holds, and puts nothing back."""
+    old = h.seed(OLD)
+    new = _replace(h, old, NEW)
+    res = await _tool(h, "memory_update", id=old, verified=True)
+    assert "verified" in res and res["superseded_by"] == [new]
+    await _remove(h, new, "forget")
+    res = await _tool(h, "memory_update", id=old, verified=True)
+    assert "verified" in res and [row["id"] for row in res["uncovered"]] == [old]
+    assert f'memory_update(id="{old}", content=' in res["hint"]
+    assert not _delivered(h, old)
+
+
+async def test_a_new_value_in_its_slot_is_in_force(h: Harness) -> None:
+    """A write to a key takes the place of the memory that holds it. When
+    that one was held, the value it had was, and not the one written now."""
+    key = ["tools", "key:billing-owner"]
+    old = (await h.write(OLD, scopes=key))["id"]
+    await _remove(h, _replace(h, old, NEW), "forget")
+    assert not _delivered(h, old)
+    done = await h.write(NEWER, scopes=key)
+    assert (done["status"], done["id"]) == ("committed", old)
+    assert _delivered(h, old) and _brief(h, "next") == (old,)
+    [hit] = await _tool(h, "memory_search", query="who owns billing")
+    assert hit["id"] == old and "held" not in hit
+
+
 async def test_a_restore_of_a_memory_in_force_is_still_refused(h: Harness) -> None:
     with pytest.raises(Exception, match=r"active|tombston"):
         await _tool(h, "memory_admin", action="restore", id=h.seed(OLD))

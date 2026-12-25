@@ -1193,8 +1193,10 @@ _CONFLICTS_FILED_HINT = (
     "Each pair under `conflicts_filed` disagrees with this write on a value "
     "and nothing in the body says which side is current. If this write is the "
     "newer value, say so and the old one stops coming up: memory_update(id=<this "
-    'write>, links=[{"type": "supersedes", "target_id": <the other>}]). If both '
-    "hold, dismiss the pair with `bettermemory review conflicts`."
+    'write>, links=[{"type": "supersedes", "target_id": <the other>}]). `links` '
+    "replaces them all, so send the links this memory already has with it "
+    "(memory_show lists them). If both hold, dismiss the pair with "
+    "`bettermemory review conflicts`."
 )
 
 
@@ -1479,6 +1481,10 @@ def _persist(
                 standing=standing_answer,
                 said_anew=changed,
             )
+            # The slot's value is this write's, read against the rules in
+            # `_settled_write`: whatever held the old one out of force
+            # (`standing.out_of_force`) says nothing of it.
+            deps.store.release_returned(holder.id)
             if caller is not None:
                 caller.add_head_witness("write")
             return taken

@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::control_tokens::named_tokens;
 use crate::datetime::{parse_event_ts, DateError, DateTime};
-use crate::events::{changed_text, event_id_items, truthy};
+use crate::events::{wrote_text, event_id_items, truthy};
 use crate::health_model::timestamp;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::response_objections::{ObjectionStore, ReadError};
@@ -236,11 +236,11 @@ pub fn recent_rejections(
     rejected.sort();
     rejected.dedup();
     let events = store
-        .events_of_kinds(&["use", "update"], &since, Some(&rejected))
+        .events_of_kinds(&["use", "update", "write"], &since, Some(&rejected))
         .map_err(RejectionFault::Read)?;
     let mut settled = records.clone();
     for event in &events {
-        let Some(at) = changed_text(event).and_then(|id| settled.get_mut(id)) else {
+        let Some(at) = wrote_text(event).and_then(|id| settled.get_mut(id)) else {
             continue;
         };
         if let Some(PyValue::Str(ts)) = get(event, "ts") {

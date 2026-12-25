@@ -216,10 +216,10 @@ fn member(value: &PyValue, sessions: &BTreeSet<PyStr>) -> Result<bool, ChooseErr
     Ok(matches!(value, PyValue::Str(s) if sessions.contains(s)))
 }
 
-/// `events.changed_text` of an event, which is a dict in every log read.
-fn changed_text(event: &PyValue) -> Option<&PyStr> {
+/// `events.wrote_text` of an event, which is a dict in every log read.
+fn wrote_text(event: &PyValue) -> Option<&PyStr> {
     match event {
-        PyValue::Dict(row) => crate::events::changed_text(row),
+        PyValue::Dict(row) => crate::events::wrote_text(row),
         _ => None,
     }
 }
@@ -281,7 +281,7 @@ pub fn seen_in_log(
             }
         };
         if !((own && at(&stamp) >= at(own_since)) || here) {
-            if let Some(id) = changed_text(event).filter(|_| !own) {
+            if let Some(id) = wrote_text(event).filter(|_| !own) {
                 seen.remove(id);
             }
             continue;

@@ -818,3 +818,30 @@ def test_a_malformed_document_is_refused(
         bm(monkeypatch, "membership", "import", str(file))
     assert refused.value.code == 2
     assert why in capsys.readouterr().err
+
+
+def test_a_store_brought_over_as_files_keeps_its_walls(
+    scene: Scene,
+    teammate: Side,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The whole way: `export --mirror`, `migrate v8 --from` it, `membership
+    import`. The second step gives no projects, or the third finds nothing
+    left to do, and every other project reads what was behind the wall."""
+    walled = _workspace(teammate.path.parent / "walled")
+    repo = make_repo(walled / "kiln", remote=URL1)
+    record = put_record(teammate.store, None, _see(teammate, repo, walled).home)
+    mirror, doc = scene.root / "mirror", scene.root / "theirs.json"
+    with monkeypatch.context() as theirs:
+        theirs.setenv("BETTERMEMORY_DIR", str(teammate.path))
+        bm(theirs, "export", "--mirror", str(mirror))
+        bm(theirs, "membership", "export", "-o", str(doc))
+    capsys.readouterr()
+    into = str(scene.root / "store")
+    bm(monkeypatch, "migrate", "v8", "--from", str(mirror), "--to", into)
+    assert "membership import FILE" in capsys.readouterr().err
+    assert scene.model.home(record) is None
+    bm(monkeypatch, "membership", "import", str(doc))
+    elsewhere = scene.see(make_repo(scene.root / "src" / "other", remote=URL4))
+    assert _reaches(scene, record, elsewhere) == (False, False)

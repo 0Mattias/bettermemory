@@ -2084,3 +2084,35 @@ def test_init_and_new_through_the_real_resolution(
         )
     finally:
         store.close()
+
+
+def test_merge_takes_a_projects_name_as_join_does(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from bettermemory.handlers import questions
+
+    kiln = str(scene.see(scene.repo("kiln")).project)
+    asked: list[str] = []
+
+    async def join_project(_deps: object, *, id: str, **_: object) -> dict[str, object]:
+        asked.append(id)
+        return {}
+
+    monkeypatch.setattr(questions, "join_project", join_project)
+    name = str(scene.model.project(kiln).name)
+    for spelled in (name, kiln):
+        bm(
+            monkeypatch,
+            "project",
+            "merge",
+            spelled,
+            "--said",
+            "the same work",
+            "--json",
+        )
+    assert name != kiln and asked == [kiln, kiln]
+    capsys.readouterr()
+    line = refused(
+        monkeypatch, capsys, "project", "merge", "no-such", "--said", "it is"
+    )
+    assert "no project no-such" in line

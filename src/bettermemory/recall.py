@@ -108,7 +108,7 @@ from .control_tokens import defang_control_tokens
 from .events import (
     HARNESS_SESSION_FIELD,
     Recorder,
-    changed_text,
+    wrote_text,
     hook_body,
     redact_query,
 )
@@ -1358,7 +1358,7 @@ def _seen_in_log(
                 and stamp >= since
             )
         if not ((own and stamp >= own_since) or here):
-            if not own and changed_text(event):
+            if not own and wrote_text(event):
                 seen.discard(event["id"])
             continue
         if kind in ("show", "write", "update"):
@@ -1381,9 +1381,7 @@ def _seen_in_log(
 def _wrote_text(event: Mapping[str, Any]) -> bool:
     """Whether `event` set a record's body: an update of it, or a write (a
     write of a memory that was there before rewrote it)."""
-    return changed_text(event) or (
-        event.get("kind") == "write" and event.get("status", "committed") == "committed"
-    )
+    return wrote_text(event)
 
 
 def _is_own(

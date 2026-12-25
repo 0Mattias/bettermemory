@@ -163,7 +163,7 @@ def _with_brought_back(
     deps: ToolHandlers, removal: _uncovered.Removal, reply: dict[str, Any]
 ) -> dict[str, Any]:
     """`reply` with the memories the removed one had replaced: ``held``, the
-    standing ones, until each is read against the standing roster (ENG-200),
+    standing ones, until each is read against the rules in force (ENG-200),
     and ``uncovered``, the plain facts, held until the user says one holds
     again or in force where the removed one did not cover them
     (`uncovered.after_removal`)."""

@@ -5,7 +5,7 @@ A rule is read against the other rules before it is in force.
 `memory_update` that leaves its memory standing and in force with a
 statement nothing has read (`standing.makes_standing`): its body edited
 while it stays standing, a `standing` answer that makes it standing, or its
-category made ambient. `memory_admin(action="answer_standing")` sends an
+category made ambient. `bettermemory review standing` sends an
 answer that would make a memory in force standing here, one memory at a
 time (`handlers.standing`).
 

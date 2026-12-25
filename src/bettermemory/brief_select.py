@@ -127,7 +127,12 @@ def _merged(
     varied: set[str] = set()
     for memory in sorted(
         sorted(rules, key=lambda m: (m.updated, m.id), reverse=True),
-        key=lambda m: (m.id in everywhere, m.id in guessed, -m.corroborations),
+        key=lambda m: (
+            m.source is not Source.EXPLICIT,
+            m.id in everywhere,
+            m.id in guessed,
+            -m.corroborations,
+        ),
     ):
         first = kept.setdefault(
             " ".join(_rules.rule_text(memory.body).split()).casefold(), memory

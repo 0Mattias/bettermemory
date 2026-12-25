@@ -35,7 +35,7 @@ from ._response_links import candidate_link_rows
 from .credentials import CredentialMatch
 from .durability import TransientMatch
 from .control_tokens import named_tokens
-from .events import _event_id_items, changed_text
+from .events import _event_id_items, wrote_text
 from .models import (
     Category,
     Memory,
@@ -2055,10 +2055,12 @@ def recent_rejections(
     if not rejected:
         return {}
     events = list(
-        store.events_of_kinds(("use", "update"), since=since, naming=sorted(rejected))
+        store.events_of_kinds(
+            ("use", "update", "write"), since=since, naming=sorted(rejected)
+        )
     )
     for event in events:
-        if not changed_text(event) or event["id"] not in settled:
+        if not wrote_text(event) or event["id"] not in settled:
             continue
         at = parse_event_ts(event.get("ts"))
         if at is not None and at > settled[event["id"]]:

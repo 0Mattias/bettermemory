@@ -10,7 +10,7 @@ store:
   another project states is no change to this one's.
   A disagreement with a rule in force is a conflict, which refuses the call
   and quotes the rule's sentence. Any other is filed for
-  `memory_admin(action="conflicts")`;
+  `bettermemory review conflicts`;
 - a ``key:<name>`` scope is a slot. The active record of the same project
   that carries it holds the slot, and a write with the key replaces it;
 - a body that reads like a stored memory and states another value is no
