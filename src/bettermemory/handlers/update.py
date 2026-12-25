@@ -643,14 +643,11 @@ def _check_slot_edit(deps: ToolHandlers, existing: Memory) -> None:
     """Raise a teaching ValueError when a session that read outside content
     edits the text of a slot's value: the edit would keep the memory back
     until the user confirms it, and with it the value sessions open with. A
-    `memory_write` into the slot is stored beside it (`write_settle.SlotTurn`).
-    A rule goes on the user's own words, whatever the session read."""
+    `memory_write` into the slot is stored beside it (`write_settle.SlotTurn`)."""
     key = _lifetimes.key_of(existing.scopes)
     if key is None or not _settle.read_outside(deps.store):
         return
     if existing.id in deps.store.outside_withheld([existing.id]):
-        return
-    if _standing.guarded_anywhere(deps.store, [existing.id]):
         return
     raise ValueError(
         f"{existing.id} is the value of key:{key}, and this session read outside "

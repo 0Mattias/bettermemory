@@ -756,16 +756,15 @@ def slot_turn(
     rule: bool = False,
 ) -> SlotTurn:
     """The `SlotTurn` of a write whose slot `holder` holds, asked for as
-    `slot_holder` is. A rule is replaced on the user's own words, whatever
-    the session read."""
+    `slot_holder` is. A rule stays beside a waiting value as a fact does,
+    the user's own words with it: they were quoted by a session that had read
+    outside content, and gone it would leave sessions with no rule."""
     if holder is None:
         return SlotTurn()
     foreign = caller is not None and holder.id not in _own_side(caller, [holder.id])
     outside = read_outside(store)
     if outside:
         anew = holder.id not in store.outside_withheld([holder.id])
-        if anew and _standing.guarded_anywhere(store, [holder.id]):
-            return SlotTurn(anew=foreign)
         return SlotTurn(anew=anew or foreign, beside=anew)
     others: list[str] = []
     if caller is not None:
@@ -774,7 +773,8 @@ def slot_turn(
         held.sort(key=lambda m: (m.updated, m.id), reverse=True)
         others = [memory.id for memory in held if memory.id != holder.id]
         rules = _standing.guarded_anywhere(store, others) if others else ()
-        others = [i for i in others if i not in rules]
+        waiting = store.outside_withheld(rules) if rules else ()
+        others = [i for i in others if i not in rules or i in waiting]
     waits = holder.id in store.outside_withheld([holder.id])
     if foreign:
         others.insert(0, holder.id)

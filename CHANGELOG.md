@@ -1484,6 +1484,9 @@ Fixed:
   projects'. A true memory no longer reads as disputed for one of those.
 - Two memories you ruled a contradiction stay marked as disputed at session
   start until one of them is changed, removed or replaced.
+- A rule under a `key:` that is changed after the web was read stays in force
+  until you confirm the new one. Changed before already, its first wording came
+  back.
 - What a session writes down about a memory forgotten meanwhile, such as the
   paths it checked, no longer stays in the log.
 - `bettermemory memory move` of a memory that a merge brought along keeps it in

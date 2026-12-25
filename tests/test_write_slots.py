@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
-from bettermemory import _handlers, cli, identity
+from bettermemory import _handlers, cli, identity, standing
 from bettermemory.brief_select import _live
 from bettermemory.admission import EVERY_RECORD
 from bettermemory.cli import outside_cmd
@@ -434,19 +434,50 @@ async def test_a_fact_that_waits_takes_nothing_out_of_the_sessions_start(
     assert shown() == []
 
 
-async def test_a_rule_in_a_slot_goes_on_the_users_words(
+async def test_a_rule_in_a_slot_stays_until_the_new_one_is_confirmed(
     h: Harness, web: Callable[[bool], None]
 ) -> None:
-    rule = "Always merge the ledger branch with a squash."
-    held = (await h.write(rule, scopes=KEY, review={"standing": 0.9}))["id"]
+    """Changed a second time after a web page, the rule before is the one
+    sessions go by: neither the first wording nor no rule at all."""
+
+    async def rule(way: str) -> dict[str, Any]:
+        text = f"Always merge the ledger branch {way}."
+        review: dict[str, Any] = {"standing": 0.9, "said": text}
+        rules = standing.guarded_ids(h.store, [m.id for m in h.store.load_all()])
+        review["relation"] = dict.fromkeys(rules, "update")
+        return await h.write(text, scopes=KEY, review=review)
+
+    def shown() -> list[str]:
+        live = _live(h.store, h.store.load_all(), EVERY_RECORD) or []
+        return [m.id for m in live]
+
+    text = "Always merge the ledger branch with a squash."
+    await h.write(text, review={"standing": 0.9})
+    second = await rule("with a rebase")
+    assert shown() == [second["id"]]
     web(True)
-    said = "never squash the ledger branch any more"
-    reply = await h.write(
-        "Never merge the ledger branch with a squash.",
-        scopes=KEY,
-        review={"standing": 0.9, "said": said},
-    )
-    assert reply["id"] == held
+    third = await rule("by hand")
+    assert third["status"] == "committed" and third["id"] != second["id"]
+    assert f"outside confirm {third['id']}" in third["hint"]
+    assert shown() == [second["id"]]
+    # Confirmed, it takes that one's place.
+    out = _Tty()
+    typed = _Tty(third["id"] + "\n")
+    assert outside_cmd.confirm(third["id"], stdin=typed, stdout=out) == 0
+    assert shown() == [third["id"]]
+
+
+async def test_a_clean_rule_replaces_the_one_that_waited(
+    h: Harness, web: Callable[[bool], None]
+) -> None:
+    texts = [f"Always merge the ledger branch {w}." for w in ("fast", "late", "soon")]
+    ids = []
+    for text, read in zip(texts, (False, True, False), strict=True):
+        web(read)
+        review = {"standing": 0.9, "said": text}
+        ids.append((await h.write(text, scopes=KEY, review=review))["id"])
+    assert ids[0] == ids[2] != ids[1]
+    assert _holders(h) == [ids[0]] and _shown(h) == [texts[2]]
 
 
 # ---------------------------------------------------------------------------
