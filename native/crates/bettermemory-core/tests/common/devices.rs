@@ -2,7 +2,6 @@
 //! place of `ssh` that runs `bettermemory sync answer` over the other store.
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -11,10 +10,29 @@ use super::paired::{unpaired, Paired};
 use super::stores::{scratch, Scratch};
 
 pub const BIN: &str = env!("CARGO_BIN_EXE_bettermemory");
+/// Plays `ssh`, and a person at a console (`tests/stand_in`).
+pub const STAND_IN: &str = env!("CARGO_BIN_EXE_bettermemory-stand-in");
+
+/// What chooses the store at `store`. The command that starts the program on
+/// Windows finds it and says so, and the settings count for that one.
+pub fn place(store: &Path) -> [(&'static str, std::path::PathBuf); 2] {
+    let keys = store.join("keys");
+    if cfg!(windows) {
+        let file = store.join("memory.sqlite");
+        [
+            ("BETTERMEMORY_SYNC_STORE", file),
+            ("BETTERMEMORY_SYNC_KEYS", keys),
+        ]
+    } else {
+        let dir = store.to_owned();
+        [("BETTERMEMORY_DIR", dir), ("BETTERMEMORY_KEYS_DIR", keys)]
+    }
+}
 
 /// Runs a command on a terminal and answers each question it asks there: with
 /// the next of the answers between `|`, and with the last from then on. `~` is
 /// a line end. `INT` is Ctrl-C while it waits.
+#[cfg(unix)]
 const TERMINAL: &str = r#"
 import os, pty, signal, sys
 answer, command = sys.argv[1], sys.argv[2:]
@@ -51,32 +69,85 @@ pub struct Home(pub Scratch);
 
 impl Home {
     pub fn new(name: &str, other: &Path) -> Home {
-        let home = scratch(name);
-        let ssh = home.0.join("ssh");
-        let script = format!(
-            "#!/bin/sh\nBETTERMEMORY_DIR='{0}' BETTERMEMORY_KEYS_DIR='{0}/keys' exec '{BIN}' \
-             sync answer\n",
+        let home = Home(scratch(name));
+        home.reaches(other);
+        home
+    }
+
+    /// From now on `ssh` there runs `sync answer` over the store `other`.
+    #[cfg(unix)]
+    pub fn reaches(&self, other: &Path) {
+        self.has_ssh(&format!(
+            "BETTERMEMORY_DIR='{0}' BETTERMEMORY_KEYS_DIR='{0}/keys' exec '{BIN}' sync answer",
             other.display()
-        );
-        fs::write(&ssh, script).expect("written");
+        ));
+    }
+
+    #[cfg(windows)]
+    pub fn reaches(&self, other: &Path) {
+        self.plays(other, &[&format!("run {BIN}|sync|answer")]);
+    }
+
+    /// From now on `ssh` there does these steps of the stand-in, where the
+    /// store is `other`.
+    pub fn plays(&self, other: &Path, steps: &[&str]) {
+        let store = place(other).map(|(name, is)| format!("env {name}={}", is.display()));
+        let all = store.iter().map(String::as_str);
+        let all: Vec<&str> = all.chain(steps.iter().copied()).collect();
+        if cfg!(windows) {
+            self.has_ssh(&all.join("\n"));
+        } else {
+            let all = all.join("' '");
+            self.has_ssh(&format!("exec '{STAND_IN}' --play '{all}' ssh \"$@\""));
+        }
+    }
+
+    /// From now on `ssh` there says `why` and does not get through.
+    #[cfg(unix)]
+    pub fn reaches_nobody(&self, why: &str) {
+        self.has_ssh(&format!("echo '{why}' >&2\nexit 255"));
+    }
+
+    #[cfg(windows)]
+    pub fn reaches_nobody(&self, why: &str) {
+        self.has_ssh(&format!("say {why}\\x0a\nexit 255"));
+    }
+
+    #[cfg(unix)]
+    fn has_ssh(&self, script: &str) {
+        use std::os::unix::fs::PermissionsExt;
+
+        let ssh = self.0 .0.join("ssh");
+        fs::write(&ssh, format!("#!/bin/sh\n{script}\n")).expect("written");
         fs::set_permissions(&ssh, fs::Permissions::from_mode(0o755)).expect("set");
-        Home(home)
+    }
+
+    #[cfg(windows)]
+    fn has_ssh(&self, steps: &str) {
+        let ssh = self.0 .0.join("ssh.exe");
+        if !ssh.exists() {
+            fs::copy(STAND_IN, &ssh).expect("copied");
+        }
+        fs::write(ssh.with_extension("play"), steps).expect("written");
     }
 
     pub fn command(&self, store: &Path, program: &[&str], words: &[&str]) -> Command {
         let home = &self.0 .0;
-        let path = std::env::var("PATH").unwrap_or_default();
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let path = [home.clone()]
+            .into_iter()
+            .chain(std::env::split_paths(&path));
         let mut command = Command::new(program[0]);
         command
             .args(&program[1..])
             .args(words)
             .current_dir(home)
             .env("HOME", home)
+            .env("USERPROFILE", home)
             .env("XDG_CONFIG_HOME", home)
-            .env("PATH", format!("{}:{path}", home.display()))
+            .env("PATH", std::env::join_paths(path).expect("a path"))
             .env("BETTERMEMORY_STATE_DIR", home.join("state"))
-            .env("BETTERMEMORY_DIR", store)
-            .env("BETTERMEMORY_KEYS_DIR", store.join("keys"))
+            .envs(place(store))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -89,6 +160,20 @@ impl Home {
     }
 
     /// On one, where every question gets `answer`.
+    #[cfg(windows)]
+    pub fn sits(&self, store: &Path, answer: &str, words: &[&str]) -> Child {
+        use std::os::windows::process::CommandExt;
+        // It gets a console of its own, that nobody sees.
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let program = [STAND_IN, "--sit", answer, BIN];
+        let mut command = self.command(store, &program, words);
+        command
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .expect("run")
+    }
+
+    #[cfg(unix)]
     pub fn sits(&self, store: &Path, answer: &str, words: &[&str]) -> Child {
         let program = ["python3", "-c", TERMINAL, answer, BIN];
         self.command(store, &program, words).spawn().expect("run")
@@ -109,8 +194,19 @@ pub fn waits(store: &Path) -> bool {
     let keys = fs::read_dir(store.join("keys")).expect("the keys");
     keys.flatten().any(|file| {
         let is_note = file.path().extension().is_some_and(|of| of == "join");
-        is_note && file.metadata().is_ok_and(|note| note.len() > 0)
+        is_note && file.metadata().is_ok_and(|note| note.len() > 0) && is_held(&file.path())
     })
+}
+
+/// Does the one that wrote `note` wait still? What one left who was killed
+/// says nothing.
+fn is_held(note: &Path) -> bool {
+    let locked = match cfg!(windows) {
+        true => note.with_extension("join.lock"),
+        false => note.to_owned(),
+    };
+    let file = fs::File::open(locked).expect("the note");
+    file.try_lock_shared().is_err()
 }
 
 pub struct Two {

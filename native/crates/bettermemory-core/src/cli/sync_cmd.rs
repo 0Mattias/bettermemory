@@ -18,6 +18,7 @@ use crate::pyvalue::PyStr;
 use crate::store::brake::{Loss, Shown, MOST_FORGOTTEN};
 use crate::store::exchange::{Allowed, Report, Stopped};
 use crate::store::over_ssh::{self, Opened};
+use crate::store::pair_over_ssh;
 use crate::store::received::Took;
 use crate::sync::ssh::{Ssh, Target};
 use crate::sync::timed::Patience;
@@ -141,7 +142,6 @@ pub(super) fn open(version: &str, logged: &mut String) -> Result<Opened, Unopene
 }
 
 /// The store at `path`, its keys in `keys`.
-#[cfg(unix)]
 pub(super) fn open_at(path: &Path, keys: &Path, version: &str) -> Result<Opened, Unopened> {
     use crate::store::open::{NotPorted, OpenError};
 
@@ -169,24 +169,37 @@ pub(super) fn open_at(path: &Path, keys: &Path, version: &str) -> Result<Opened,
 }
 
 /// What another device is told of a store that does not open.
-#[cfg(unix)]
 const UNOPENED_THERE: &str =
     "its store could not be opened; `bettermemory sync now` on that device says why";
 
+/// What the command that starts this program on Windows sets, each time: the
+/// store's file and the directory of its keys, as the owner's settings say
+/// (`native_program.py`), or why there is no store to open.
 #[cfg(not(unix))]
-pub(super) fn open_at(_: &Path, _: &Path, version: &str) -> Result<Opened, Unopened> {
-    open(version, &mut String::new())
-}
+const PLACE: [&str; 2] = ["BETTERMEMORY_SYNC_STORE", "BETTERMEMORY_SYNC_KEYS"];
+#[cfg(not(unix))]
+const NO_PLACE: &str = "BETTERMEMORY_SYNC_NO_STORE";
 
-/// Which store a setting chooses is not read on this system yet.
+/// The store the owner's settings choose, as the command found it that started
+/// this program. The settings are read on POSIX alone here.
 #[cfg(not(unix))]
-pub(super) fn open(_: &str, _: &mut String) -> Result<Opened, Unopened> {
-    let there = "sync is unavailable in this native build";
-    Err(Unopened {
-        code: NOT_SO,
-        why: there.to_owned(),
-        there,
-    })
+pub(super) fn open(version: &str, _: &mut String) -> Result<Opened, Unopened> {
+    let set = |name| std::env::var_os(name).filter(|is| !is.is_empty());
+    let no = |code, why: String| Unopened {
+        code,
+        why,
+        there: UNOPENED_THERE,
+    };
+    if let Some(why) = set(NO_PLACE) {
+        return Err(no(NO_STORE, why.to_string_lossy().into_owned()));
+    }
+    match PLACE.map(set) {
+        [Some(store), Some(keys)] => open_at(Path::new(&store), Path::new(&keys), version),
+        _ => {
+            let why = "this program is started by `bettermemory`, which finds the store";
+            Err(no(NOT_SO, why.to_owned()))
+        }
+    }
 }
 
 #[cfg(unix)]
@@ -226,18 +239,14 @@ fn answer(version: &str) -> Outcome {
         Err(no) => return failed(no.code, no.there),
     };
     let (from, to) = (io::stdin(), io::stdout());
-    #[cfg(unix)]
-    {
-        use crate::store::pair_over_ssh::{bridge, waiting};
-        let (keys, id) = store.place();
-        if let Some(waits) = waiting(&keys, &id) {
-            // Its own store is what the two pair.
-            drop(store);
-            return match bridge(waits, from, to) {
-                Ok(()) => ended(DONE, "", ""),
-                Err(_) => failed(BROKE_OFF, "the line to the one that waits there broke"),
-            };
-        }
+    let (keys, id) = store.place();
+    if let Some(waits) = pair_over_ssh::waiting(&keys, &id) {
+        // Its own store is what the two pair.
+        drop(store);
+        return match pair_over_ssh::bridge(waits, from, to) {
+            Ok(()) => ended(DONE, "", ""),
+            Err(_) => failed(BROKE_OFF, "the line to the one that waits there broke"),
+        };
     }
     let limits = over_ssh::limits();
     match over_ssh::answer(&mut store, from, to, Patience::default(), limits) {

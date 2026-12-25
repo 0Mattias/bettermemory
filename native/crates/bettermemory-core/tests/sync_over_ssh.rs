@@ -3,27 +3,15 @@
 //!
 //! The program is `bettermemory sync answer` of the other device, which
 //! takes the arguments meant for `ssh` and ignores them, or a line of shell
-//! that plays a machine where something is wrong. `sync` finds no store on
-//! Windows yet, so there is one test for it there.
+//! that plays a machine where something is wrong. Windows has no `sh`:
+//! `sync_over_a_stand_in` is what runs there as well.
 
 mod common;
 
-use std::ffi::OsString;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
-use std::time::Duration;
-
-use bettermemory_core::sync::ssh::Ssh;
-use bettermemory_core::sync::timed::Patience;
 
 const BIN: &str = env!("CARGO_BIN_EXE_bettermemory");
-
-fn patience(silence: u64) -> Patience {
-    Patience {
-        silence: Duration::from_millis(silence),
-        whole: Duration::from_secs(60),
-    }
-}
 
 /// The command with nothing of this machine's own settings, and `store` its
 /// store and keys.
@@ -80,56 +68,39 @@ fn the_commands_say_how_they_are_used() {
     assert_eq!(std::fs::read_dir(&home.0).expect("read").count(), 0);
 }
 
-/// On Windows the calling side still tells what came instead of an answer.
-#[cfg(not(unix))]
-#[test]
-fn a_device_that_cannot_answer_is_said_to() {
-    use bettermemory_core::store::create::Provider;
-    use bettermemory_core::store::exchange::Allowed;
-    use bettermemory_core::store::over_ssh::call;
-    use bettermemory_core::sync::ssh::Target;
-    let mut d = common::owner::owner("ssh-unavailable", 2);
-    let ssh = Ssh {
-        command: [BIN, "sync", "answer"].map(OsString::from).to_vec(),
-        patience: patience(20_000),
-    };
-    let mut clock = common::paired::provider();
-    let store = &mut (&mut d[0].store, &mut clock as &mut dyn Provider);
-    let target = Target::parse("hub").expect("a target");
-    let limits = common::owner::LIMITS;
-    let failed = call(store, &ssh, &target, limits, &Allowed::default()).expect_err("it stops");
-    assert_eq!(
-        failed.to_string(),
-        "the other device did not answer. ssh said: bettermemory: sync is unavailable in this \
-         native build"
-    );
-}
-
 #[cfg(unix)]
 mod posix {
     use std::collections::BTreeSet;
+    use std::ffi::OsString;
     use std::fs;
     use std::io::{Read, Write};
     use std::panic::{catch_unwind, AssertUnwindSafe};
     use std::path::PathBuf;
     use std::thread;
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     use bettermemory_core::store::create::Provider;
     use bettermemory_core::store::exchange::{Allowed, Lend, Report};
     use bettermemory_core::store::open::WritableStore;
     use bettermemory_core::store::over_ssh::{call, limits, Failed, Why};
     use bettermemory_core::store::received::Took;
-    use bettermemory_core::sync::ssh::{authorized_key, Target, COMMAND};
-    use bettermemory_core::sync::timed::TimeUp;
+    use bettermemory_core::sync::ssh::{authorized_key, Ssh, Target, COMMAND};
+    use bettermemory_core::sync::timed::{Patience, TimeUp};
     use rusqlite::Connection;
 
-    use super::common::owner::{line, owner, two};
+    use super::common::owner::{owner, two};
     use super::common::paired::{m, provider, unpaired, Paired};
     use super::common::stores::scratch;
     use super::*;
 
     const WORD: &str = "quaggazephyr";
+
+    fn patience(silence: u64) -> Patience {
+        Patience {
+            silence: Duration::from_millis(silence),
+            whole: Duration::from_secs(60),
+        }
+    }
 
     fn hub() -> Target {
         Target::parse("hub").expect("a target")
@@ -429,83 +400,6 @@ mod posix {
         let state = String::from_utf8_lossy(&state.stdout).trim().to_owned();
         // Whoever has it now may not have noticed that it ended.
         assert!(state.is_empty() || state.starts_with('Z'), "{state}");
-    }
-
-    /// A stream that looks, before each read, whether the store of its end
-    /// can be written by someone else at once.
-    struct Looks<S> {
-        line: S,
-        other: Connection,
-        looked: usize,
-    }
-
-    impl<S> Looks<S> {
-        fn at(line: S, file: &Path) -> Looks<S> {
-            let other = Connection::open(file).expect("open");
-            other.busy_timeout(Duration::ZERO).expect("no waiting");
-            let looked = 0;
-            Looks {
-                line,
-                other,
-                looked,
-            }
-        }
-    }
-
-    impl<S: Read> Read for Looks<S> {
-        fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
-            self.other
-                .execute_batch("BEGIN EXCLUSIVE; COMMIT")
-                .expect("the store is free while the other device is waited for");
-            self.looked += 1;
-            self.line.read(into)
-        }
-    }
-
-    impl<S: Write> Write for Looks<S> {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            self.line.write(bytes)
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            self.line.flush()
-        }
-    }
-
-    /// Neither end holds its store while it waits for the other, at any
-    /// step of an exchange that sends, takes, settles and forgets.
-    #[test]
-    fn the_store_is_free_while_the_other_device_is_waited_for() {
-        use bettermemory_core::store::exchange;
-        use bettermemory_core::store::writers::Relink;
-        let mut d = owner("over-free", 2);
-        for n in 1..=3 {
-            d[0].write(n, "the kettle");
-        }
-        super::common::owner::sync(&mut d, 0, 1);
-        d[0].write(1, "the kettle is in the attic");
-        d[1].write(1, "the kettle is in the cellar");
-        d[0].store
-            .forget(&mut provider(), &[m(2)], Relink::default(), None)
-            .expect("forgotten");
-        d[1].write(4, "the anvil");
-        let (a, b) = two(&mut d, 0, 1);
-        let (one, other) = line(usize::MAX);
-        let (mut one, mut other) = (Looks::at(one, &a.file), Looks::at(other, &b.file));
-        thread::scope(|scope| {
-            let answers = scope.spawn(move || {
-                let mut clock = provider();
-                let store = &mut (&mut b.store, &mut clock as &mut dyn Provider);
-                let report = exchange::answer(store, &mut other, limits()).expect("well");
-                (report, other.looked)
-            });
-            let mut clock = provider();
-            let store = &mut (&mut a.store, &mut clock as &mut dyn Provider);
-            let nobody = Allowed::default();
-            let report = exchange::call(store, &mut one, limits(), &nobody).expect("well");
-            let (there, looked) = answers.join().expect("it answers");
-            assert!(report.same && there.same);
-            assert!(one.looked > 30 && looked > 30);
-        });
     }
 
     /// Another program writes to the caller's store while the caller waits

@@ -26,7 +26,7 @@ use crate::config::{fixed_of, Fixed};
 use crate::membership_records::records::OPEN;
 use crate::sync::device::{self, PublicKey};
 use crate::sync::devices::Devices;
-use crate::sync::ssh::{Closed, Ssh, Target, NOT_FOUND};
+use crate::sync::ssh::{Closed, Link, Ssh, Target, COMMAND, PLAIN};
 use crate::sync::timed::{Patience, TimeUp, Timed};
 use crate::sync::wire::WireError;
 
@@ -265,16 +265,67 @@ pub fn call(
     allowed: &Allowed,
 ) -> Result<Report, Box<Failed>> {
     is_paired(store).map_err(|why| Why::Ended(why, String::new()))?;
-    let mut link = ssh.call(target).map_err(Why::NoSsh)?;
-    let ended = exchange::call(store, &mut link, limits, allowed);
-    let closed = link.end();
-    let done = ended.map_err(|broken| {
-        let Broken { why, report } = *broken;
-        let why = why_of(why, closed);
-        Box::new(Failed { why, report })
+    let done = talked(ssh, target, |link| {
+        exchange::call(store, link, limits, allowed).map_err(|broken| {
+            let Broken { why, report } = *broken;
+            Box::new((why, report))
+        })
     });
+    // Where `ssh` is not to be had nothing is known of the other device.
+    let done = match done.map_err(|ended| *ended) {
+        Err((why @ Why::NoSsh(_), _)) => return Err(why.into()),
+        Err((why, report)) => Err(Box::new(Failed { why, report })),
+        Ok(report) => Ok(report),
+    };
     let _ = store.lend(|store, provider| note(store, provider, target, &done));
     done
+}
+
+/// Have `ssh` call `target`, and `talk` over the line. `ssh` has ended when
+/// this returns.
+///
+/// Nobody can say beforehand what the other device is, and one with Windows
+/// does not know [`COMMAND`]. So where that came to nothing, and nothing there
+/// said that it is bettermemory, [`PLAIN`] is asked for as well. Nothing of
+/// it is kept: which one a device knows changes when its owner changes it.
+pub(super) fn talked<T, R: Default>(
+    ssh: &Ssh,
+    target: &Target,
+    mut talk: impl FnMut(&mut Link) -> Result<T, Box<(Stopped, R)>>,
+) -> Result<T, Box<(Why, R)>> {
+    let mut once = |command| {
+        let mut link = match ssh.call(target, command) {
+            Ok(link) => link,
+            Err(e) => {
+                let ended = (Why::NoSsh(e), R::default());
+                return Err(Box::new((ended, Closed::default())));
+            }
+        };
+        let ended = talk(&mut link);
+        let closed = link.end();
+        ended.map_err(|ended| {
+            let (why, rest) = *ended;
+            Box::new(((why_of(why, closed.clone()), rest), closed))
+        })
+    };
+    let ((why, rest), first) = match once(COMMAND) {
+        Ok(done) => return Ok(done),
+        Err(failed) => *failed,
+    };
+    if !matches!(why, Why::NoAnswer(_) | Why::NoProgram(_)) || !first.is_worth_another() {
+        return Err(Box::new((why, rest)));
+    }
+    once(PLAIN).map_err(|failed| {
+        let (ended, second) = *failed;
+        // What is wrong is not that this one is missing, where the first one
+        // was there and said something.
+        let is_missing = !second.heard && second.is_missing();
+        if is_missing && !first.is_missing() && !first.said.is_empty() {
+            Box::new((why, rest))
+        } else {
+            Box::new(ended)
+        }
+    })
 }
 
 /// Keep where the other device was found, and why it was not. What became of
@@ -305,7 +356,7 @@ fn note(
 }
 
 /// What `stopped` comes from, going by how `ssh` ended.
-pub(super) fn why_of(stopped: Stopped, closed: Closed) -> Why {
+fn why_of(stopped: Stopped, closed: Closed) -> Why {
     let Stopped::Wire(WireError::Lost(e)) = &stopped else {
         // The two talked: what `ssh` has to say is not about this.
         return Why::Ended(stopped, String::new());
@@ -314,7 +365,7 @@ pub(super) fn why_of(stopped: Stopped, closed: Closed) -> Why {
         Some(limit) => Why::TimeUp(limit, closed.said),
         None if closed.heard => Why::Ended(stopped, closed.said),
         None if closed.code == Some(255) => Why::Unreached(closed.said),
-        None if closed.code == Some(NOT_FOUND) => Why::NoProgram(closed.said),
+        None if closed.is_missing() => Why::NoProgram(closed.said),
         None => Why::NoAnswer(closed.said),
     }
 }

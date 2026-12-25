@@ -1,8 +1,6 @@
 //! `bettermemory sync forget` and `sync prune`: a forget and a prune that
 //! every paired device hears of, by hand and as the Python build asks for
 //! them.
-#![cfg(unix)]
-
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -13,7 +11,7 @@ use bettermemory_core::store::exchange::Allowed;
 use bettermemory_core::store::writers::Relink;
 use common::brake::meet;
 use common::created::{reference_command, reference_python};
-use common::devices::{said, Two, BIN};
+use common::devices::{said, Two, BIN, STAND_IN};
 use common::owner::owner;
 use common::paired::{m, provider, Paired, AT};
 use common::parity::record;
@@ -37,6 +35,7 @@ impl Paired {
 
     /// The files that have `word` in them. Another process reads them: this
     /// one has the store open, and would drop its locks with a file it closes.
+    #[cfg(unix)]
     fn files_with(&self, word: &str) -> String {
         let output = Command::new("grep")
             .args(["-rlF", word])
@@ -44,6 +43,37 @@ impl Paired {
             .output()
             .expect("run");
         String::from_utf8(output.stdout).expect("names")
+    }
+
+    /// Windows drops no lock with a file that is closed. It lets nobody read
+    /// what is locked, which is a part of the index of the log beside the
+    /// store and holds no text.
+    #[cfg(windows)]
+    fn files_with(&self, word: &str) -> String {
+        fn all(dir: &Path, word: &[u8], out: &mut String) {
+            for entry in std::fs::read_dir(dir).expect("a folder") {
+                let path = entry.expect("an entry").path();
+                if path.is_dir() {
+                    all(&path, word, out);
+                    continue;
+                }
+                let name = path.display().to_string();
+                let has = match std::fs::read(&path) {
+                    Ok(text) => text.windows(word.len()).any(|part| part == word),
+                    Err(e) => {
+                        assert!(name.ends_with("-shm"), "{name}: {e}");
+                        false
+                    }
+                };
+                if has {
+                    out.push_str(&name);
+                    out.push('\n');
+                }
+            }
+        }
+        let mut out = String::new();
+        all(&self.c, word.as_bytes(), &mut out);
+        out
     }
 }
 
@@ -199,36 +229,6 @@ fn a_prune_waits_until_every_device_has_heard() {
     two.d.iter().for_each(Paired::sound);
 }
 
-/// Stands in the place of `ssh` and holds the caller's first question about
-/// forgets back until a file is there.
-const HOLDS: &str = r#"
-import os, subprocess, sys, threading, time
-asked, go, store, program = sys.argv[1:5]
-env = dict(os.environ, BETTERMEMORY_DIR=store, BETTERMEMORY_KEYS_DIR=store + "/keys")
-there = subprocess.Popen(
-    [program, "sync", "answer"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env
-)
-def back():
-    while read := os.read(there.stdout.fileno(), 65536):
-        os.write(1, read)
-    os.close(1)
-thread = threading.Thread(target=back)
-thread.start()
-heard, held = b"", False
-while read := os.read(0, 65536):
-    heard += read
-    if not held and b'"forgets"' in heard:
-        held = True
-        open(asked, "w").close()
-        while not os.path.exists(go):
-            time.sleep(0.01)
-    there.stdin.write(read)
-    there.stdin.flush()
-there.stdin.close()
-thread.join()
-sys.exit(there.wait())
-"#;
-
 /// What another program removes while the two talk has no version yet, and is
 /// not heard of there, though both compare the same. A prune leaves it, on
 /// either end, and what the other device did to the memory since stands.
@@ -238,13 +238,14 @@ fn a_removal_in_the_middle_of_a_sync_is_not_taken_for_heard() {
         let mut two = synced(&format!("forget-middle-{at}"), 2);
         let home = two.homes[0].0 .0.clone();
         let (asked, go) = (home.join("asked"), home.join("go"));
-        let (holds, ssh) = (home.join("holds.py"), home.join("ssh"));
-        std::fs::write(&holds, HOLDS).expect("written");
-        let script = |path: &Path| format!("'{}'", path.display());
-        let words = [&holds, &asked, &go, &two.d[1].c].map(|path| script(path));
-        let plain = std::fs::read(&ssh).expect("the script");
-        let held = format!("#!/bin/sh\nexec python3 {} '{BIN}'\n", words.join(" "));
-        std::fs::write(&ssh, held).expect("written");
+        // It passes on what the caller says, but waits before the first
+        // message about forgets.
+        let steps = format!(
+            "hold \"forgets\"|{}|{}|{BIN}|sync|answer",
+            asked.display(),
+            go.display()
+        );
+        two.homes[0].plays(&two.d[1].c, &[&steps]);
         let sync = two.homes[0].command(&two.d[0].c, &[BIN], &NOW).spawn();
         let sync = sync.expect("run");
         let until = Instant::now() + Duration::from_secs(20);
@@ -256,7 +257,7 @@ fn a_removal_in_the_middle_of_a_sync_is_not_taken_for_heard() {
         std::fs::write(&go, "").expect("written");
         let (code, told) = said(sync);
         assert_eq!(code, Some(0), "{told}");
-        std::fs::write(&ssh, plain).expect("written");
+        two.homes[0].reaches(&two.d[1].c);
         let other = 1 - at;
         assert!(two.d[other].texts("SELECT id FROM tombstones").is_empty());
         two.d[other].write(1, "the owner's edit");
@@ -808,9 +809,9 @@ fn a_memory_that_was_put_again_is_not_forgotten_unread() {
 #[test]
 fn a_prune_clears_what_a_forget_could_not() {
     let two = synced("forget-owed", 2);
-    let mut reader = Command::new("python3")
-        .args(["-c", HOLDS_A_READ])
-        .arg(&two.d[0].file)
+    let reads = format!("reads {}", two.d[0].file.display());
+    let mut reader = Command::new(STAND_IN)
+        .args(["--play", &reads, "ssh"])
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .spawn()
@@ -827,12 +828,3 @@ fn a_prune_clears_what_a_forget_could_not() {
     assert_eq!(answered(&two, 0, 0, &prune)["cleared"], json!(true));
     assert_eq!(two.d[0].files_with(&format!("{WORD} 1")), "");
 }
-
-const HOLDS_A_READ: &str = r#"
-import sqlite3, sys
-conn = sqlite3.connect(sys.argv[1], isolation_level=None)
-conn.execute("BEGIN")
-conn.execute("SELECT count(*) FROM log").fetchone()
-print("in", flush=True)
-sys.stdin.read()
-"#;

@@ -146,6 +146,21 @@ fn the_authorized_keys_line_is_one_command() {
     );
     let spaced = authorized_key(KEY, "/opt/my tools/$x/bettermemory").expect("a line");
     assert!(spaced.starts_with("restrict,command=\"'/opt/my tools/$x/bettermemory' sync answer\""));
+    // `sshd` reads a backslash as itself, but before a quote.
+    let of_windows = [
+        (
+            r"C:\Users\me\.local\bin\bettermemory.exe",
+            r#""C:\Users\me\.local\bin\bettermemory.exe sync answer""#,
+        ),
+        (
+            r"D:\my tools\a&b\bettermemory.exe",
+            r#""\"D:\my tools\a&b\bettermemory.exe\" sync answer""#,
+        ),
+    ];
+    for (program, command) in of_windows {
+        let line = authorized_key(KEY, program).expect("a line");
+        assert_eq!(line, format!("restrict,command={command} {KEY}"));
+    }
 
     let other_kind = KEY.replace("ssh-ed25519", "ssh-rsa");
     let two = format!("{KEY}\n{KEY}");
@@ -181,6 +196,13 @@ fn the_authorized_keys_line_is_one_command() {
         "/a\\b",
         "/a\nb",
         "/a\rb",
+        "C:bettermemory.exe",
+        "C:/bettermemory.exe",
+        "\\\\host\\x\\bettermemory.exe",
+        "C:\\a\"b",
+        "C:\\%x%\\b",
+        "C:\\a\nb",
+        "é:\\b",
     ] {
         let line = authorized_key(KEY, program);
         assert_eq!(line, Err(NoLine::Program), "{program:?}");

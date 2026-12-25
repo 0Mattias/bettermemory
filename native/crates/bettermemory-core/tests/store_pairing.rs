@@ -808,16 +808,14 @@ fn how_long_a_yes_takes() {
 }
 
 /// The owner of a device that waits to be added, and what happens there.
-#[cfg(unix)]
 mod waits {
     use std::io::{Read, Write};
-    use std::os::unix::net::UnixStream;
     use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
     use std::path::PathBuf;
     use std::time::{Duration, Instant};
 
     use bettermemory_core::store::create::Provider;
-    use bettermemory_core::store::pair_over_ssh::{waiting, Waiting};
+    use bettermemory_core::store::pair_over_ssh::{waiting, Line, Waiting};
     use bettermemory_core::store::pairing::{Ask, Words};
     use bettermemory_core::store::tracked::Unchecked;
     use bettermemory_core::sync::timed::Patience;
@@ -856,7 +854,7 @@ mod waits {
         fn joined(
             &mut self,
             slow: u64,
-            calls: impl FnOnce(&(dyn Fn() -> UnixStream + Sync)),
+            calls: impl FnOnce(&(dyn Fn() -> Line + Sync)),
         ) -> (Ended, Vec<String>) {
             let (keys, id) = self.place.clone();
             let waits = Waiting::at(&keys, &id).expect("it waits");
@@ -1004,7 +1002,7 @@ mod waits {
         let mut hub = Hub::new("away-hub");
         let (joined, _) = hub.joined(0, |call| {
             let mut line = call();
-            let drips: Vec<UnixStream> = (0..7).map(|_| call()).collect();
+            let drips: Vec<Line> = (0..7).map(|_| call()).collect();
             for mut drip in drips {
                 std::thread::spawn(move || {
                     while drip.write_all(b"b").is_ok() {
@@ -1037,5 +1035,160 @@ mod waits {
             }
             done.store(true, std::sync::atomic::Ordering::Relaxed);
         });
+    }
+
+    /// Any user of a machine with Windows can call the port. Who does not know
+    /// what the note says gets nothing, is told to nobody and holds up nobody.
+    #[cfg(windows)]
+    mod strangers {
+        use std::net::{TcpListener, TcpStream};
+
+        use bettermemory_core::log::hmac_sha256;
+
+        use super::*;
+
+        /// The note, as whoever may read it does.
+        fn note((keys, id): &(PathBuf, String)) -> (u16, Vec<u8>) {
+            let note = std::fs::read_to_string(keys.join(format!("{id}.join"))).expect("a note");
+            let (port, secret) = note.trim_end().split_once(' ').expect("two words");
+            let byte = |at| u8::from_str_radix(&secret[at..at + 2], 16).expect("hex");
+            let secret = (0..secret.len()).step_by(2).map(byte).collect();
+            (port.parse().expect("a port"), secret)
+        }
+
+        fn proof(secret: &[u8], label: &str, number: [u8; 32]) -> Vec<u8> {
+            let label = format!("bettermemory join: the {label}\n");
+            let shown = hmac_sha256(secret, &[label.as_bytes(), &number]);
+            [number, shown].concat()
+        }
+
+        /// All that one who says this hears, until it is hung up on.
+        fn hears(port: u16, says: &[u8]) -> Vec<u8> {
+            let mut line = TcpStream::connect(("127.0.0.1", port)).expect("a line");
+            line.write_all(says).expect("said");
+            let mut heard = Vec::new();
+            let _ = line.read_to_end(&mut heard);
+            heard
+        }
+
+        #[test]
+        fn who_does_not_know_the_secret_gets_nothing() {
+            let mut mac = unpaired("secret-mac");
+            let mut hub = Hub::new("secret-hub");
+            let place = hub.place.clone();
+            let (joined, missed) = hub.joined(0, |call| {
+                let (port, secret) = note(&place);
+                let good = proof(&secret, "caller", [7; 32]);
+                let mut wrong = good.clone();
+                wrong[63] ^= 1;
+                let of_nobody = proof(&[0; 32], "caller", [7; 32]);
+                let as_the_other = proof(&secret, "listener", [7; 32]);
+                let shouts = vec![b'x'; 100_000];
+                for says in [&wrong, &of_nobody, &as_the_other, &shouts] {
+                    let began = Instant::now();
+                    assert_eq!(hears(port, says), b"");
+                    assert!(began.elapsed() < Duration::from_millis(1500));
+                }
+                // Those that say nothing, or no more than a part, are waited
+                // for no longer than two seconds, each by itself.
+                std::thread::scope(|scope| {
+                    for says in [&good[..0], &good[..63]] {
+                        scope.spawn(move || {
+                            let began = Instant::now();
+                            assert_eq!(hears(port, says), b"");
+                            let took = began.elapsed();
+                            assert!(took > Duration::from_millis(1500), "{took:?}");
+                            assert!(took < Duration::from_secs(6), "{took:?}");
+                        });
+                    }
+                });
+                // What one has said who knows it lets in nobody else.
+                let line = std::thread::spawn({
+                    let good = good.clone();
+                    move || hears(port, &good)
+                });
+                let first = line.join().expect("heard");
+                let answer = &proof(&secret, "listener", [7; 32])[32..];
+                assert!(first.starts_with(answer), "{first:?}");
+                assert_eq!(hears(port, &good), b"");
+
+                // However many there are, one who knows it is let in at once.
+                let many: Vec<TcpStream> = (0..100)
+                    .map(|_| TcpStream::connect(("127.0.0.1", port)).expect("a line"))
+                    .collect();
+                let began = Instant::now();
+                let mut line = call();
+                assert!(began.elapsed() < Duration::from_millis(1500));
+                adds(&mut mac, &mut line, NAMES, &mut Slow(0)).expect("added");
+                drop(many);
+            });
+            joined.expect("added");
+            // The one that was let in and said no more.
+            assert_eq!(missed.len(), 1, "{missed:?}");
+        }
+
+        /// What one says to another that has said this.
+        type Answer = fn(&[u8]) -> Vec<u8>;
+
+        /// Somebody listens on a port that the note names, and knows no more:
+        /// nobody talks to them.
+        #[test]
+        fn a_stranger_cannot_pose_as_the_one_that_waits() {
+            let hub = Hub::new("posed-hub");
+            let (keys, id) = &hub.place;
+            let waits = Waiting::at(keys, id).expect("it waits");
+            let (_, secret) = note(&hub.place);
+            let at = keys.join(format!("{id}.join"));
+            let kept = std::fs::read_to_string(&at).expect("a note");
+            let listener = TcpListener::bind("127.0.0.1:0").expect("bound");
+            let port = listener.local_addr().expect("a port").port();
+            let there = kept.replacen(
+                kept.split(' ').next().expect("a port"),
+                &port.to_string(),
+                1,
+            );
+            std::fs::write(&at, there).expect("written");
+            // What each says to one that has shown its own half.
+            let answers: [Answer; 4] = [
+                |_| Vec::new(),
+                |_| vec![0; 32],
+                // The caller's own words back, either half.
+                |heard| heard[..32].to_vec(),
+                |heard| heard[32..].to_vec(),
+            ];
+            for answer in answers {
+                std::thread::scope(|scope| {
+                    let listener = &listener;
+                    let poses = scope.spawn(move || {
+                        let mut line = listener.accept().expect("a call").0;
+                        let mut heard = [0; 64];
+                        line.read_exact(&mut heard).expect("a proof");
+                        line.write_all(&answer(&heard)).expect("said");
+                        let mut more = Vec::new();
+                        let _ = line.read_to_end(&mut more);
+                        (heard, more)
+                    });
+                    assert!(waiting(keys, id).is_none());
+                    let (heard, more) = poses.join().expect("heard");
+                    assert_eq!(more, b"");
+                    assert!(!heard.windows(8).any(|part| secret.starts_with(part)));
+                });
+            }
+            for odd in [
+                "",
+                "1",
+                "1 2\n",
+                &format!("70000 {}\n", "0".repeat(64)),
+                "x y",
+            ] {
+                std::fs::write(&at, odd).expect("written");
+                assert!(waiting(keys, id).is_none(), "{odd:?}");
+            }
+            std::fs::write(&at, kept).expect("written");
+            assert!(waiting(keys, id).is_some());
+            drop(waits);
+            assert!(waiting(keys, id).is_none());
+            assert_eq!(std::fs::read(&at).expect("the note"), b"");
+        }
     }
 }

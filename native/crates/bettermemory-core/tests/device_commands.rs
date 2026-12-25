@@ -1,20 +1,14 @@
 //! `bettermemory device` as two people at two terminals use it. Each command
 //! runs on a terminal of its own, and a program in the place of `ssh` runs
 //! `bettermemory sync answer` over the other store.
-//!
-//! `sync` finds no store on Windows yet.
-#![cfg(unix)]
 
 mod common;
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
 
 use common::devices::{said, waits, Two};
 use common::paired::{m, Paired};
 use common::pairing::{closed, without_keys};
-use common::stores::scratch;
 
 fn six(said: &str) -> Vec<&str> {
     let line = said
@@ -199,9 +193,14 @@ fn a_sync_does_not_end_the_wait() {
 
 /// One that was stopped while it waited holds up nobody after it, also where
 /// another user has taken the place that it had.
+#[cfg(unix)]
 #[test]
 fn a_wait_that_was_stopped_leaves_nothing_behind() {
+    use std::os::unix::fs::PermissionsExt;
     use std::os::unix::net::UnixListener;
+    use std::path::Path;
+
+    use common::stores::scratch;
 
     let two = Two::new("device-stopped");
     assert_eq!(two.pairs(["yes", "yes"])[0].0, Some(0));
@@ -227,6 +226,49 @@ fn a_wait_that_was_stopped_leaves_nothing_behind() {
     let held = fs::File::open(&note).expect("the note");
     held.lock().expect("locked");
     assert_eq!(two.runs(0, &sync).0, Some(0));
+}
+
+/// One that was stopped while it waited holds up nobody after it, also where
+/// another user has taken the port that it had.
+#[cfg(windows)]
+#[test]
+fn a_wait_that_was_stopped_leaves_nothing_behind() {
+    use std::io::Read;
+    use std::net::TcpListener;
+
+    let two = Two::new("device-stopped");
+    assert_eq!(two.pairs(["yes", "yes"])[0].0, Some(0));
+    let sync = ["sync", "now", "hub.local"];
+    let stopped = two.sits(1, "INT", &["device", "join"]);
+    assert_ne!(said(stopped).0, Some(0));
+    let keys = two.d[1].c.join("keys");
+    let note = keys.join(format!("{}.join", two.d[1].store.store_id()));
+    let left = fs::read_to_string(&note).expect("what it left");
+    assert_ne!(left, "");
+    assert_eq!(two.runs(0, &sync).0, Some(0));
+    let added = two.pairs(["yes", "yes"]);
+    assert!(added[1].1.contains("This device is added."), "{added:?}");
+    assert_eq!(fs::read(&note).expect("the note"), b"");
+
+    // Who listens there does not know what the note says, and is told no
+    // more than somebody who calls is.
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bound");
+    let port = listener.local_addr().expect("a port").port();
+    let secret = left.split_once(' ').expect("a secret").1;
+    fs::write(&note, format!("{port} {secret}")).expect("written");
+    let held = fs::File::open(note.with_extension("join.lock")).expect("the lock");
+    held.lock().expect("locked");
+    let stranger = std::thread::spawn(move || {
+        let mut line = listener.accept().expect("a call").0;
+        let mut heard = [0; 64];
+        line.read_exact(&mut heard).expect("a proof");
+        std::io::Write::write_all(&mut line, &heard[..32]).expect("written");
+        let mut more = Vec::new();
+        let _ = line.read_to_end(&mut more);
+        more
+    });
+    assert_eq!(two.runs(0, &sync).0, Some(0));
+    assert_eq!(stranger.join().expect("heard"), b"");
 }
 
 /// Memories from before a new key are asked about on their own, after the
@@ -334,11 +376,7 @@ fn a_list_says_when_each_last_synced_and_what_went_wrong() {
         known["devices"].as_array().expect("devices").clone()
     };
     // The one that added it knows where, so a first sync that fails is told.
-    let away = two.homes[0].0 .0.join("ssh");
-    let back = two.homes[0].0 .0.join("ssh-away");
-    fs::rename(&away, &back).expect("moved");
-    fs::write(&away, "#!/bin/sh\necho 'no route' >&2\nexit 255\n").expect("written");
-    fs::set_permissions(&away, fs::Permissions::from_mode(0o755)).expect("set");
+    two.homes[0].reaches_nobody("no route");
     assert_eq!(two.runs(0, &now).0, Some(1));
     let hub = &list(&two, 0)[1];
     assert_eq!(hub["synced_at"], serde_json::Value::Null);
@@ -353,7 +391,7 @@ fn a_list_says_when_each_last_synced_and_what_went_wrong() {
         "{told}"
     );
     // One that works takes the failure away, and both say when it was.
-    fs::rename(&back, &away).expect("moved");
+    two.homes[0].reaches(&two.d[1].c);
     assert_eq!(two.runs(0, &now).0, Some(0));
     let (mac, hub) = (&list(&two, 1)[0], &list(&two, 0)[1]);
     for met in [mac, hub] {

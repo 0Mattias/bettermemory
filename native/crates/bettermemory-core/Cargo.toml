@@ -7,6 +7,14 @@ license.workspace = true
 publish = false
 description = "bettermemory 9 native core: canonical JSON, datetime, Unicode, lexicon, signed log"
 
+# In no release, which builds the other program alone: it plays `ssh` and a
+# person at a console for the tests of the commands.
+[[bin]]
+name = "bettermemory-stand-in"
+path = "tests/stand_in/program.rs"
+test = false
+doc = false
+
 [dependencies]
 sha2 = { version = "=0.11.1", default-features = false }
 subtle = { version = "=2.6.1", default-features = false }

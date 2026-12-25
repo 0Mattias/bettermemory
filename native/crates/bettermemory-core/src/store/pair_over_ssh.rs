@@ -7,19 +7,25 @@
 //! answer` there passes the line on to the one that waits ([`waiting`],
 //! [`bridge`]). A key that may run that one command is enough, and it can
 //! pair nothing that nobody waits for.
+//!
+//! What the two of them share a line over is each system's own ([`place`]).
 
 use std::time::Duration;
 
 use super::exchange::Lend;
 use super::met;
-use super::over_ssh::{why_of, Why};
+use super::over_ssh::{talked, Why};
 use super::pairing::{self, Added, Ask, Names, Words};
 use super::tracked::Unchecked;
 use crate::sync::ssh::{Ssh, Target};
 use crate::sync::timed::{Patience, Waits};
 
-#[cfg(unix)]
-pub use socket::{bridge, waiting, Waiting};
+#[cfg_attr(windows, path = "pair_over_ssh/windows.rs")]
+#[cfg_attr(not(windows), path = "pair_over_ssh/posix.rs")]
+mod place;
+
+pub use place::{waiting, Line};
+pub use socket::{bridge, Waiting};
 
 /// How long the other device is waited for once a person there compares the
 /// words.
@@ -79,15 +85,15 @@ pub fn add(
 ) -> Result<Added, Box<Why>> {
     let ended = |why| Box::new(Why::Ended(why, String::new()));
     pairing::can_add(store, names).map_err(ended)?;
-    let mut link = ssh.call(target).map_err(Why::NoSsh)?;
-    let mut ask = Asked {
-        ask,
-        waits: link.waits(),
-        shown: false,
-        told: |_| {},
-    };
-    let ended = pairing::add(store, &mut link, names, &mut ask);
-    let closed = link.end();
+    let ended = talked(ssh, target, |link| {
+        let mut ask = Asked {
+            ask: &mut *ask,
+            waits: link.waits(),
+            shown: false,
+            told: |_| {},
+        };
+        pairing::add(store, link, names, &mut ask).map_err(|why| Box::new((why, ())))
+    });
     if let Ok(added) = &ended {
         if let Some(device) = added.devices.listed().find(|d| d.name == names.other) {
             let of = target.to_string();
@@ -95,28 +101,23 @@ pub fn add(
             let _ = store.lend(|store, _| met::found(store.connection(), device.key, &of));
         }
     }
-    ended.map_err(|why| Box::new(why_of(why, closed)))
+    ended.map_err(|ended| Box::new(ended.0))
 }
 
-#[cfg(unix)]
 mod socket {
     use std::collections::VecDeque;
-    use std::ffi::OsString;
-    use std::fs::{self, File, TryLockError};
-    use std::io::{self, Read, Seek, Write};
+    use std::fs::{File, TryLockError};
+    use std::io::{self, Read, Write};
     use std::net::Shutdown;
-    use std::os::unix::ffi::{OsStrExt, OsStringExt};
-    use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
-    use std::os::unix::net::{UnixListener, UnixStream};
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
     use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
     use std::thread::{self, JoinHandle};
     use std::time::{Duration, Instant};
 
     use super::super::exchange::{Lend, Stopped};
     use super::super::pairing::{self, Added, Ask};
+    use super::place::{Caller, Calls, Line as Stream, Place};
     use super::{Asked, Now};
-    use crate::lexicon::hex;
     use crate::pyvalue::PyValue;
     use crate::sync::timed::{Patience, Timed};
     use crate::sync::wire::{self, WireError};
@@ -125,25 +126,11 @@ mod socket {
         Stopped::Wire(WireError::Lost(e))
     }
 
-    /// The file that says where the store with `store_id` waits to be added.
-    /// The one that waits has it locked, so one that was killed waits no
-    /// more, and the file stays, empty, for the next. Nobody else gets into
-    /// the directory of the keys, so what it says is this owner's. The socket
-    /// itself is elsewhere, as its path can be about a hundred bytes long and
-    /// no longer.
-    fn note(keys_dir: &Path, store_id: &str) -> PathBuf {
-        keys_dir.join(format!("{store_id}.join"))
-    }
-
-    const SOCKET: &str = "s";
-
-    /// About the longest that the path of a socket can be before its name.
-    const LONGEST: usize = 100;
-
-    /// Lock the note. Whoever looks at it has it for a moment as well.
-    fn locked(note: &File) -> io::Result<()> {
+    /// Lock the file that one who waits has locked. Whoever looks at it has it
+    /// for a moment as well.
+    pub(super) fn locked(file: &File) -> io::Result<()> {
         for _ in 0..20 {
-            match note.try_lock() {
+            match file.try_lock() {
                 Ok(()) => return Ok(()),
                 Err(TryLockError::WouldBlock) => thread::sleep(Duration::from_millis(10)),
                 Err(TryLockError::Error(e)) => return Err(e),
@@ -153,14 +140,10 @@ mod socket {
         Err(io::Error::new(io::ErrorKind::AddrInUse, why))
     }
 
-    /// Is `place` a directory that nobody but the owner of `keys_dir` gets
-    /// into? Where such directories are, others can make some too.
-    fn is_own(place: &Path, keys_dir: &Path) -> bool {
-        let of = |path| fs::symlink_metadata(path).ok();
-        let (Some(place), Some(keys)) = (of(place), of(keys_dir)) else {
-            return false;
-        };
-        place.is_dir() && place.uid() == keys.uid() && place.mode() & 0o077 == 0
+    /// Has somebody who waits locked `file`? It is let go of when that is
+    /// closed.
+    pub(super) fn is_locked(file: &File) -> bool {
+        matches!(file.try_lock_shared(), Err(TryLockError::WouldBlock))
     }
 
     /// What those who call are told while the owner is asked about another, or
@@ -181,7 +164,7 @@ mod socket {
     /// Those who call, in the order they came.
     #[derive(Default)]
     struct Line {
-        callers: VecDeque<UnixStream>,
+        callers: VecDeque<Stream>,
         /// Is the owner asked about one of them? Then the others hear of it
         /// at once, and not when that is over.
         asking: bool,
@@ -199,7 +182,7 @@ mod socket {
             self.0.lock().unwrap_or_else(PoisonError::into_inner)
         }
 
-        fn next(&self) -> UnixStream {
+        fn next(&self) -> Stream {
             let mut line = self.line();
             loop {
                 if let Some(caller) = line.callers.pop_front() {
@@ -223,7 +206,7 @@ mod socket {
 
         /// Say `why` to `caller`. Nobody waits for that: a thread does it,
         /// and where many are at it already the line is only closed.
-        fn turn_away(self: &Arc<Self>, caller: UnixStream, why: &'static str) {
+        fn turn_away(self: &Arc<Self>, caller: Stream, why: &'static str) {
             let mut line = self.line();
             if line.leaving == LEAVING {
                 return;
@@ -240,20 +223,23 @@ mod socket {
             }
         }
 
-        fn mind(self: &Arc<Self>, listener: &UnixListener) {
+        fn mind(self: &Arc<Self>, mut calls: Calls) {
             loop {
-                let came = listener.accept();
+                let came = calls.next();
                 let mut line = self.line();
                 if line.closed {
                     return;
                 }
+                // Let in while nobody else can be, they stand as they came.
+                let came = came.and_then(|came| came.map(Caller::let_in).transpose());
                 match came {
-                    Ok((caller, _)) if line.asking || line.callers.len() == IN_LINE => {
+                    Ok(None) => {}
+                    Ok(Some(caller)) if line.asking || line.callers.len() == IN_LINE => {
                         let why = if line.asking { BUSY } else { FULL };
                         drop(line);
                         self.turn_away(caller, why);
                     }
-                    Ok((caller, _)) => {
+                    Ok(Some(caller)) => {
                         line.callers.push_back(caller);
                         self.1.notify_one();
                     }
@@ -268,7 +254,7 @@ mod socket {
     }
 
     /// Say `why` to `caller`, who gets a moment to hear it.
-    fn said_to(mut caller: UnixStream, why: &str) {
+    fn said_to(mut caller: Stream, why: &str) {
         let until = Instant::now() + A_MOMENT;
         let _ = caller.set_write_timeout(Some(A_MOMENT));
         let _ = caller.set_read_timeout(Some(A_MOMENT));
@@ -289,69 +275,33 @@ mod socket {
     pub struct Waiting {
         door: Arc<Door>,
         minds: Option<JoinHandle<()>>,
-        /// A directory of its own, with nothing but the socket in it.
-        place: PathBuf,
-        note: File,
+        place: Place,
     }
 
     impl Drop for Waiting {
         fn drop(&mut self) {
             self.door.line().closed = true;
             // Whoever minds the door hears one more, and sees that.
-            let woken = UnixStream::connect(self.place.join(SOCKET)).is_ok();
+            let woken = self.place.wakes();
             if let Some(minds) = self.minds.take().filter(|_| woken) {
                 let _ = minds.join();
             }
             self.door.line().callers.clear();
-            let _ = self.note.set_len(0);
-            cleared(&self.place);
         }
-    }
-
-    fn cleared(place: &Path) {
-        let _ = fs::remove_file(place.join(SOCKET));
-        let _ = fs::remove_dir(place);
     }
 
     impl Waiting {
         pub fn at(keys_dir: &Path, store_id: &str) -> io::Result<Waiting> {
-            let mut note = File::options()
-                .create(true)
-                .truncate(false)
-                .read(true)
-                .write(true)
-                .mode(0o600)
-                .open(note(keys_dir, store_id))?;
-            locked(&note)?;
-            // What one left that was killed.
-            let mut before = Vec::new();
-            note.read_to_end(&mut before)?;
-            let before = PathBuf::from(OsString::from_vec(before));
-            if let Some(place) = before.parent().filter(|place| is_own(place, keys_dir)) {
-                cleared(place);
-            }
-            let mut random = [0; 8];
-            getrandom::fill(&mut random).map_err(io::Error::other)?;
-            let name = format!("bm-{}", hex(&random));
-            let mut place = std::env::temp_dir().join(&name);
-            if place.as_os_str().len() + SOCKET.len() > LONGEST {
-                place = Path::new("/tmp").join(name);
-            }
-            fs::DirBuilder::new().mode(0o700).create(&place)?;
-            let socket = place.join(SOCKET);
-            let listener = UnixListener::bind(&socket).inspect_err(|_| cleared(&place))?;
+            let (place, calls) = Place::taken(keys_dir, store_id)?;
             let mut waiting = Waiting {
                 door: Arc::default(),
                 minds: None,
                 place,
-                note,
             };
             let door = Arc::clone(&waiting.door);
-            let minds = thread::Builder::new().spawn(move || door.mind(&listener))?;
+            let minds = thread::Builder::new().spawn(move || door.mind(calls))?;
             waiting.minds = Some(minds);
-            waiting.note.set_len(0)?;
-            waiting.note.rewind()?;
-            waiting.note.write_all(socket.as_os_str().as_bytes())?;
+            waiting.place.told()?;
             Ok(waiting)
         }
 
@@ -380,7 +330,7 @@ mod socket {
             };
             loop {
                 let stream = door.next();
-                let line = |stream: &UnixStream| {
+                let line = |stream: &Stream| {
                     Timed::over(stream.try_clone()?, stream.try_clone()?, patience)
                 };
                 let mut line = match line(&stream) {
@@ -411,25 +361,10 @@ mod socket {
         }
     }
 
-    /// The line to the one that waits for this store to be added, if one does.
-    pub fn waiting(keys_dir: &Path, store_id: &str) -> Option<UnixStream> {
-        let mut note = File::open(note(keys_dir, store_id)).ok()?;
-        // Whoever waits has it locked. It is let go of when this returns.
-        match note.try_lock_shared() {
-            Err(TryLockError::WouldBlock) => {}
-            _ => return None,
-        }
-        let mut socket = Vec::new();
-        note.read_to_end(&mut socket).ok()?;
-        let socket = PathBuf::from(OsString::from_vec(socket));
-        socket.parent().filter(|place| is_own(place, keys_dir))?;
-        UnixStream::connect(socket).ok()
-    }
-
     /// Pass on what comes `from` the caller to the one that `waits`, and what
     /// that one says `to` the caller, until it is done.
     pub fn bridge(
-        mut waits: UnixStream,
+        mut waits: Stream,
         from: impl Read + Send + 'static,
         to: impl Write,
     ) -> io::Result<()> {

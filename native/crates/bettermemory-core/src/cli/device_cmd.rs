@@ -7,8 +7,7 @@
 //! person at a terminal. So does what cannot be taken back.
 
 use std::io::{self, IsTerminal, Write};
-#[cfg(unix)]
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::sync_cmd::{counted, ended, failed, memories, open, words, BROKE_OFF, DONE, NOT_SO};
 use crate::argparse::Outcome;
@@ -20,9 +19,7 @@ use crate::store::pair_over_ssh;
 use crate::store::pairing::{self, Added, Ask, Names, Words};
 use crate::store::tracked::Unchecked;
 use crate::sync::devices::{Refused, MOST_NAME};
-#[cfg(unix)]
-use crate::sync::ssh::held_to;
-use crate::sync::ssh::{Ssh, Target};
+use crate::sync::ssh::{held_to, Ssh, Target};
 
 const USAGE: &str = "\
 usage: bettermemory device add NAME TARGET [--as OWN]
@@ -102,7 +99,6 @@ fn is_person() -> bool {
 /// that was typed after the question.
 pub(super) fn says_yes(what: &str) -> bool {
     let mut out = io::stdout().lock();
-    #[cfg(unix)]
     let _ = bettermemory_sys::drop_typed(&io::stdin());
     let asked = write!(out, "{what} Type yes: ").and_then(|()| out.flush());
     drop(out);
@@ -113,10 +109,27 @@ pub(super) fn says_yes(what: &str) -> bool {
 /// it would answer the next question.
 #[cfg(unix)]
 fn answered() -> io::Result<String> {
-    use std::io::Read;
     use std::os::fd::AsFd;
 
-    let mut typed = std::fs::File::from(io::stdin().as_fd().try_clone_to_owned()?);
+    line_of(io::stdin().as_fd().try_clone_to_owned()?.into())
+}
+
+/// The same on Windows, where a console gives one line at a time by itself.
+/// The terminal of Git for Windows is a pipe instead.
+#[cfg(windows)]
+fn answered() -> io::Result<String> {
+    use std::os::windows::io::AsHandle;
+
+    if !bettermemory_sys::console::is_console(&io::stdin()) {
+        return line_of(io::stdin().as_handle().try_clone_to_owned()?.into());
+    }
+    let mut line = String::new();
+    io::stdin().read_line(&mut line).map(|_| line)
+}
+
+fn line_of(mut typed: std::fs::File) -> io::Result<String> {
+    use std::io::Read;
+
     let (mut line, mut byte) = (Vec::new(), [0]);
     loop {
         match typed.read(&mut byte) {
@@ -129,12 +142,6 @@ fn answered() -> io::Result<String> {
         }
     }
     Ok(String::from_utf8_lossy(&line).into_owned())
-}
-
-#[cfg(not(unix))]
-fn answered() -> io::Result<String> {
-    let mut line = String::new();
-    io::stdin().read_line(&mut line).map(|_| line)
 }
 
 /// The owner at the terminal.
@@ -171,8 +178,18 @@ impl Ask for Owner {
 
 /// What this machine is called, as a device's name can be.
 fn own_name() -> String {
+    name_from(&host())
+}
+
+#[cfg(not(windows))]
+fn host() -> String {
     let host = bettermemory_sys::hostname().unwrap_or_default();
-    name_from(&String::from_utf8_lossy(&host))
+    String::from_utf8_lossy(&host).into_owned()
+}
+
+#[cfg(windows)]
+fn host() -> String {
+    bettermemory_sys::console::computer_name().unwrap_or_default()
 }
 
 fn name_from(host: &str) -> String {
@@ -234,55 +251,77 @@ fn told_of_old(added: &Added) -> String {
     }
 }
 
-#[cfg(not(unix))]
-fn join(_: &str) -> Outcome {
-    failed(NOT_SO, "sync is unavailable in this native build")
-}
-
 /// The command that was installed with `program`, where that is the one in a
 /// Python package: an update moves the package to another folder, and leaves
 /// the command where it is.
-#[cfg(unix)]
-fn command_of(program: &Path) -> std::path::PathBuf {
+#[cfg(not(windows))]
+fn command_of(program: &Path) -> Option<PathBuf> {
     let is_lib = |at: &&Path| at.file_name().is_some_and(|name| name == "lib");
     let command = program
         .parent()
         .filter(|bin| bin.ends_with("site-packages/bettermemory/_bin"))
         .and_then(|bin| bin.ancestors().find(is_lib)?.parent())
         .map(|install| install.join("bin/bettermemory"));
-    command
-        .filter(|command| command.is_file())
-        .unwrap_or_else(|| program.to_owned())
+    let command = command.filter(|command| command.is_file());
+    command.or_else(|| Some(program.to_owned()))
 }
 
+/// The same on Windows, whose installs have `Lib\\site-packages`, or only
+/// `site-packages` where pip put it for one user, and `Scripts` beside that.
+/// `program` alone finds no store there, so without a command there is none.
+#[cfg(windows)]
+fn command_of(program: &Path) -> Option<PathBuf> {
+    let is = |at: &Path, name: &str| {
+        at.file_name()
+            .is_some_and(|of| of.eq_ignore_ascii_case(name))
+    };
+    let mut above = program.ancestors().skip(1);
+    for name in ["_bin", "bettermemory", "site-packages"] {
+        above.next().filter(|at| is(at, name))?;
+    }
+    let mut install = above.next()?;
+    if is(install, "Lib") {
+        install = above.next()?;
+    }
+    let command = install.join("Scripts").join("bettermemory.exe");
+    command.is_file().then_some(command)
+}
+
+/// The file that a key's line goes into. What `sshd` reads for an
+/// administrator of Windows is another one.
+const KEYS: &str = if cfg!(windows) {
+    "in .ssh\\authorized_keys in your user folder\nhere, or in \
+     C:\\ProgramData\\ssh\\administrators_authorized_keys where your account is\nan \
+     administrator's"
+} else {
+    "in ~/.ssh/authorized_keys here"
+};
+
 /// What to do where the device that calls does not find `program`, this one.
-#[cfg(unix)]
 fn where_it_is(program: &Path) -> String {
     // What `uvx` runs is in uv's cache, wherever that is, and goes when it is
     // cleared.
     let is_cached = program
         .components()
         .any(|at| at.as_os_str().to_string_lossy().starts_with("archive-v"));
-    let program = &command_of(program);
     let missing = "\nIf that device then says that it found no bettermemory on this one, ";
     if is_cached {
         return format!("{missing}install it here for good:\n\n    uv tool install bettermemory\n");
     }
-    match held_to(&program.to_string_lossy()) {
-        Ok(held) => format!(
-            "{missing}write this and a space\nbefore that device's key in ~/.ssh/authorized_keys \
-             here:\n\n    {held}\n\nIt also lets that key do nothing else here.\n"
+    let held = command_of(program).map(|command| held_to(&command.to_string_lossy()));
+    match held {
+        Some(Ok(held)) => format!(
+            "{missing}write this and a space\nbefore that device's key {KEYS}:\n\n    \
+             {held}\n\nIt also lets that key do nothing else here.\n"
         ),
-        Err(_) => String::new(),
+        _ => String::new(),
     }
 }
 
 /// How many calls that came to nothing are told of, with the line that says
 /// so. One that the owner was asked about always is.
-#[cfg(unix)]
 const MOST_MISSED: usize = 20;
 
-#[cfg(unix)]
 fn join(version: &str) -> Outcome {
     use crate::store::exchange::Stopped;
     use pair_over_ssh::{Waiting, A_CALLER};
@@ -314,8 +353,7 @@ fn join(version: &str) -> Outcome {
         }
         let (keys, id) = store.place();
         let waiting = Waiting::at(&keys, &id).map_err(|e| format!("this cannot wait: {e}"))?;
-        let host = bettermemory_sys::hostname().unwrap_or_default();
-        let host = String::from_utf8_lossy(&host);
+        let host = host();
         println!(
             "Waiting to be added. On the device that keeps the list, or that is to keep it, \
              run:\n\n    bettermemory device add {} {}\n\nwith whatever name for it that ssh \
@@ -613,6 +651,45 @@ fn dict(fields: Vec<(&'static str, PyValue)>) -> PyValue {
 #[cfg(test)]
 mod tests {
     use super::name_from;
+
+    /// The line has the command that an update leaves where it is, and never
+    /// the program behind it, which finds no store when `sshd` starts it.
+    #[cfg(windows)]
+    #[test]
+    fn a_program_says_where_it_is() {
+        use super::where_it_is;
+
+        let at = std::env::temp_dir().join(format!("bm-command-{}", std::process::id()));
+        let installs = [
+            (r"uv\tools\bettermemory", r"uv\tools\bettermemory\Lib"),
+            ("Python312", "Python312"),
+            ("my tools", r"my tools\lib"),
+        ];
+        for (install, lib) in installs {
+            let packed = at
+                .join(lib)
+                .join(r"site-packages\bettermemory\_bin\bettermemory-native.exe");
+            assert_eq!(where_it_is(&packed), "");
+            let scripts = at.join(install).join("Scripts");
+            std::fs::create_dir_all(&scripts).expect("a folder");
+            let command = scripts.join("bettermemory.exe");
+            std::fs::write(&command, "").expect("a command");
+            let said = where_it_is(&packed);
+            let quote = if install.contains(' ') { "\\\"" } else { "" };
+            let line = format!(
+                "    restrict,command=\"{quote}{}{quote} sync answer\"\n",
+                command.display()
+            );
+            assert!(said.contains(&line), "{said}");
+            assert!(said.contains("administrators_authorized_keys"), "{said}");
+        }
+        std::fs::remove_dir_all(&at).expect("removed");
+        let cached = r"C:\Users\a\AppData\Local\uv\cache\archive-v0\x1\Lib\site-packages\bettermemory\_bin\bettermemory-native.exe";
+        assert!(where_it_is(cached.as_ref()).contains("uv tool install"));
+        for alone in ["", r"C:\x\bettermemory-native.exe"] {
+            assert_eq!(where_it_is(alone.as_ref()), "");
+        }
+    }
 
     #[cfg(unix)]
     #[test]

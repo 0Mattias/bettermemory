@@ -35,7 +35,13 @@ pub const COMMAND: &str =
     "sh -c 'PATH=\"$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin\"; \
      export PATH; exec bettermemory sync answer'";
 
-/// What a shell ends with that does not find the program it is to run.
+/// What is asked for where [`COMMAND`] came to nothing: a machine with Windows
+/// has no `sh`. Its `cmd` and its PowerShell run this alike, as does any other
+/// shell, and look for the program where the owner's settings say.
+pub const PLAIN: &str = "bettermemory sync answer";
+
+/// What a shell ends with that does not find the program it is to run. Those
+/// of Windows end with 1 ([`Closed::no_program`]).
 pub const NOT_FOUND: i32 = 127;
 
 /// What `ssh` is told before the owner's configuration is read. The first
@@ -168,6 +174,10 @@ impl Default for Ssh {
 impl Ssh {
     /// All that is started, in order.
     pub fn arguments(&self, target: &Target) -> Vec<OsString> {
+        self.arguments_for(target, COMMAND)
+    }
+
+    fn arguments_for(&self, target: &Target, command: &str) -> Vec<OsString> {
         let mut all = self.command.clone();
         // No terminal there.
         all.push("-T".into());
@@ -176,14 +186,14 @@ impl Ssh {
         }
         // What follows is no option.
         all.extend(["--".into(), OsString::from(&target.0)]);
-        all.push(COMMAND.into());
+        all.push(command.into());
         all
     }
 
-    /// Start calling `target`. Whether it can be reached shows when the
-    /// line is read.
-    pub fn call(&self, target: &Target) -> io::Result<Link> {
-        let all = self.arguments(target);
+    /// Start calling `target`, to run `command` there: [`COMMAND`] or
+    /// [`PLAIN`]. Whether it can be reached shows when the line is read.
+    pub fn call(&self, target: &Target, command: &'static str) -> io::Result<Link> {
+        let all = self.arguments_for(target, command);
         let (program, rest) = all.split_first().ok_or(io::ErrorKind::InvalidInput)?;
         let mut command = Command::new(program);
         command
@@ -196,9 +206,10 @@ impl Ssh {
             .env("SSH_ASKPASS_REQUIRE", "never")
             .env_remove("SSH_ASKPASS")
             .env_remove("DISPLAY");
-        apart(&mut command);
+        let (child, others) = started(&mut command)?;
         let mut link = Link {
-            child: command.spawn()?,
+            child,
+            others,
             line: None,
             said: Arc::default(),
             all_said: None,
@@ -221,25 +232,34 @@ impl Ssh {
     }
 }
 
+/// What holds all that `ssh` started, where that is not the session it leads.
+#[cfg(not(windows))]
+type Others = ();
+#[cfg(windows)]
+type Others = bettermemory_sys::job::Job;
+
 /// Have the program lead a session of its own. It then has no terminal to
 /// ask on, neither has one it starts itself, and all of them can be ended
 /// together. It gets no file this process has open.
 #[cfg(unix)]
-fn apart(command: &mut Command) {
+fn started(command: &mut Command) -> io::Result<(Child, Others)> {
     bettermemory_sys::start_new_session(command);
     bettermemory_sys::close_fds_above_stdio(command);
+    Ok((command.spawn()?, ()))
 }
 
-/// Have the program open no window, and so have no console to ask on.
+/// Have the program open no window, and so have no console to ask on. What it
+/// starts itself (the `ssh` that a jump host needs) is in one job with it.
 #[cfg(windows)]
-fn apart(command: &mut Command) {
-    use std::os::windows::process::CommandExt;
+fn started(command: &mut Command) -> io::Result<(Child, Others)> {
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    command.creation_flags(CREATE_NO_WINDOW);
+    bettermemory_sys::job::spawn_in_job(command, CREATE_NO_WINDOW)
 }
 
 #[cfg(not(any(unix, windows)))]
-fn apart(_: &mut Command) {}
+fn started(command: &mut Command) -> io::Result<(Child, Others)> {
+    Ok((command.spawn()?, ()))
+}
 
 /// Keep the last of what is written on `errors`, however much it is, until
 /// it closes. That `open` is dropped then tells so.
@@ -264,6 +284,9 @@ fn listen(mut errors: ChildStderr, said: &Mutex<Vec<u8>>, open: SyncSender<()>) 
 /// `ssh` while it runs. It is ended with this, however that comes about.
 pub struct Link {
     child: Child,
+    /// Whatever is left of it once `ssh` has ended goes with this.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    others: Others,
     line: Option<Timed>,
     said: Arc<Mutex<Vec<u8>>>,
     all_said: Option<Receiver<()>>,
@@ -280,6 +303,48 @@ pub struct Closed {
     pub said: String,
     /// Did anything come from the other device?
     pub heard: bool,
+    /// Did bettermemory there say why it does not answer?
+    pub is_answer: bool,
+    /// Did a shell there say that it found no program of a name that it was
+    /// asked for?
+    pub no_program: bool,
+}
+
+impl Closed {
+    /// Could another command be run there, where this one was not? `ssh` got
+    /// through, the command ended by itself, and there was no word of
+    /// bettermemory's.
+    pub fn is_worth_another(&self) -> bool {
+        let is_ended = self
+            .code
+            .is_some_and(|code| ![255, NOT_FOUND].contains(&code));
+        is_ended && !self.heard && !self.is_answer
+    }
+
+    /// Was the program not found there?
+    pub fn is_missing(&self) -> bool {
+        self.code == Some(NOT_FOUND) || self.no_program
+    }
+}
+
+/// What `sync answer` ends with where it does not answer
+/// ([`crate::cli::sync_cmd`]). It then says why in a line that starts with its
+/// name.
+const REFUSED: std::ops::RangeInclusive<i32> = 1..=3;
+
+/// Does a shell say in `said` that it found none of the programs in
+/// [`COMMAND`] or [`PLAIN`]? One of Windows says so in the owner's language,
+/// but puts the name in quotes in all of them.
+fn finds_none(said: &str) -> bool {
+    let is_quote = |c: Option<char>| c.is_some_and(|c| "'\"`‘’‚“”„«»".contains(c));
+    let is_quoted = |name: &str| {
+        said.match_indices(name).any(|(at, _)| {
+            let (before, after) = (&said[..at], &said[at + name.len()..]);
+            is_quote(before.chars().next_back()) && is_quote(after.chars().next())
+        })
+    };
+    // PowerShell's own word for it, where the rest was cut off.
+    said.contains("CommandNotFoundException") || is_quoted("sh") || is_quoted("bettermemory")
 }
 
 impl Link {
@@ -315,10 +380,16 @@ impl Link {
             let _ = all_said.recv_timeout(LAST_WORDS);
         }
         let said = self.said.lock().unwrap_or_else(PoisonError::into_inner);
+        let code = ended.and_then(|status| status.code());
+        let text = String::from_utf8_lossy(&said);
+        let mut lines = text.lines();
         Closed {
-            code: ended.and_then(|status| status.code()),
+            code,
             said: shown(&said),
             heard,
+            is_answer: code.is_some_and(|code| REFUSED.contains(&code))
+                && lines.any(|line| line.starts_with("bettermemory: ")),
+            no_program: finds_none(&text),
         }
     }
 
@@ -327,6 +398,8 @@ impl Link {
     fn kill(&mut self) {
         #[cfg(unix)]
         let _ = bettermemory_sys::kill_session(&mut self.child);
+        #[cfg(windows)]
+        let _ = self.others.end();
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
@@ -405,7 +478,8 @@ impl fmt::Display for NoLine {
             NoLine::Key => "that is not one public key, as a .pub file holds it",
             NoLine::Program => {
                 "the path of bettermemory has to start with / and can have no quotes, \
-                 backslashes or line breaks"
+                 backslashes or line breaks (on Windows with a drive, and no quotes, percent \
+                 signs or line breaks)"
             }
         })
     }
@@ -435,18 +509,36 @@ pub fn authorized_key(key: &str, program: &str) -> Result<String, NoLine> {
 /// What stands before a key in `authorized_keys` to hold it to the one
 /// command, `program` being the whole path of bettermemory there.
 pub fn held_to(program: &str) -> Result<String, NoLine> {
-    let odd = |c: char| unseen(c) || matches!(c, '"' | '\'' | '\\');
-    if !program.starts_with('/') || program.contains(odd) {
+    if program.contains(|c| unseen(c) || c == '"') {
         return Err(NoLine::Program);
     }
     // A shell runs it there.
-    let plain = |c: char| c.is_ascii_alphanumeric() || "/._-+".contains(c);
-    let program = if program.chars().all(plain) {
-        program.to_owned()
+    let is_plain = |also: &str| {
+        let plain = |c: char| c.is_ascii_alphanumeric() || also.contains(c);
+        program.chars().all(plain)
+    };
+    let program = if program.starts_with('/') && !program.contains(['\'', '\\']) {
+        match is_plain("/._-+") {
+            true => program.to_owned(),
+            false => format!("'{program}'"),
+        }
+    } else if has_drive(program) && !program.contains('%') {
+        // `sshd` takes a backslash for itself only before a quote. In quotes
+        // `cmd` runs it. PowerShell does not, and where the owner has set that
+        // for `sshd` such a path needs a `&` before it.
+        match is_plain("\\/:._-+") {
+            true => program.to_owned(),
+            false => format!("\\\"{program}\\\""),
+        }
     } else {
-        format!("'{program}'")
+        return Err(NoLine::Program);
     };
     Ok(format!("restrict,command=\"{program} sync answer\""))
+}
+
+/// Does `path` start as a whole path of Windows does, `C:\`?
+fn has_drive(path: &str) -> bool {
+    matches!(path.as_bytes(), [drive, b':', b'\\', ..] if drive.is_ascii_alphabetic())
 }
 
 /// Is `blob` base64 of a key that names `kind`?
