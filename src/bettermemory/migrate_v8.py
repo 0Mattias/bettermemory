@@ -45,7 +45,9 @@ A run is idempotent: records already in the store, by id, are skipped, and so
 is an event whose exact row is already there; a re-run after the directory
 grew imports only the new rows. A record a version 8 session changed after
 its import is not present as it is there: the report names it
-(``changed``, `migrate_v8_compare`), and neither copy is touched.
+(``changed``, `migrate_v8_compare`), and neither copy is touched. A new one
+it wrote to replace a memory this store has corrected since is brought in as
+contradicting it (``beside``).
 """
 
 from __future__ import annotations
@@ -77,11 +79,13 @@ from .migrate_v8_compare import (
     CONFLICT,
     GONE,
     MEMORY,
+    Beside,
     Changed,
     Held,
     Settled,
     active_version,
     answered,
+    beside_corrections,
     removed_version,
     settle,
 )
@@ -572,6 +576,8 @@ class MigrationReport:
     skipped: list[Skipped] = field(default_factory=list)
     settled: list[Settled] = field(default_factory=list)
     changed: list[Changed] = field(default_factory=list)
+    #: The new ones 8.x wrote to replace a memory corrected here since.
+    beside: list[Beside] = field(default_factory=list)
     #: The folders no longer there whose memories nothing leads to a
     #: repository somewhere else (`migrate_v8_moved`).
     unfollowed: list[Unfollowed] = field(default_factory=list)
@@ -618,6 +624,7 @@ class MigrationReport:
             "skipped": [item.to_dict() for item in self.skipped],
             "settled": [item.to_dict() for item in self.settled],
             "changed": [item.to_dict() for item in self.changed],
+            "beside": [item.to_dict() for item in self.beside],
             "unfollowed": [item.to_dict() for item in self.unfollowed],
             "scoped_global": self.scoped_global,
             "unused_settings": list(self.unused),
@@ -678,6 +685,12 @@ class MigrationReport:
                 + (f": {item.file}" if item.change != GONE else f": was {item.file}")
                 for item in told
             ],
+        )
+        listed(
+            f"  both kept   {len(self.beside)} written in 8.x to replace a memory that "
+            "was corrected here since; each is marked as contradicting the one here, "
+            "so say which holds and remove the other:",
+            [f"{item.id} and {item.other}: {item.file}" for item in self.beside],
         )
         if len(self.changed) > len(told):
             lines.append(
@@ -1158,10 +1171,15 @@ def _plan(
     new_events, kinds, report.events = _scan_new_events(
         inv, isoformat_utc(instant), present
     )
+    new = [m for m in memories if m[1].id not in present.records]
+    if store is not None:
+        new, report.beside = beside_corrections(
+            store, new, (m for _path, m in memories), inv.spelled
+        )
     plan = _Plan(
         inv=inv,
         present=present,
-        memories=[m for m in memories if m[1].id not in present.records],
+        memories=new,
         tombstones=[t for t in tombstones if t.dead.id not in present.records],
         episodes=[e for e in inv.episode_files if e[1].id not in present.episodes],
         conflicts=[

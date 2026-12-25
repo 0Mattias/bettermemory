@@ -16,6 +16,9 @@ state it has had since, all of them in the log. If it does, the record is
 present, however it was edited here. If it does not, 8.x changed it after the
 import. The run reports that and changes nothing: the two copies have both
 been in use, and only the person who wrote them knows which one is right.
+A new record of 8.x that replaced one this store has corrected since is
+brought in beside it (`beside_corrections`), for its link would take the
+correction out of force.
 A record in no file any more was removed there and then pruned, and one
 restored and removed again may have another reason. The order of a record's
 scopes says nothing, here or in 8.x, and is no change; nor is a source 8.x
@@ -32,7 +35,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
 from .erasure import without_links
-from .models import Memory, TombstonedMemory, record_payload
+from .models import (
+    LinkType,
+    Memory,
+    MemoryLink,
+    TombstonedMemory,
+    record_payload,
+)
 from .time_utils import parse_event_ts
 
 if TYPE_CHECKING:
@@ -70,6 +79,11 @@ _CHECKED = (
     "last_corroborated",
 )
 _TIMES = frozenset({"last_verified_at", "last_corroborated"})
+
+#: The note of a link `beside_corrections` writes, which tells it from 8.x's.
+_BESIDE_NOTE = (
+    "written in version 8 to replace a memory that was corrected in version 9 since"
+)
 
 # How a record changed in 8.x after its import (`Changed.change`).
 EDITED = "edited"
@@ -159,6 +173,27 @@ class Changed:
             and "origin" in self.fields
             and not (set(self.fields) & (set(_SAYS) - {"origin"}))
         )
+
+
+@dataclass(frozen=True)
+class Beside:
+    """A new record of 8.x, in ``file``, brought in as contradicting
+    ``other``, a memory this store corrected after the import, where 8.x had
+    it replace ``replaced``: the corrected memory itself, or the one that
+    memory replaced here."""
+
+    id: str
+    file: str
+    replaced: str
+    other: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "file": self.file,
+            "replaced": self.replaced,
+            "other": self.other,
+        }
 
 
 # ---------------------------------------------------------------------------
@@ -273,6 +308,25 @@ class _Version:
         written nobody edits: neither keeps a report from being answered."""
         beside = ("removed_reason", "origin") if ours else ()
         return all(self.says[n] == other.says[n] for n in _SAYS if n not in beside)
+
+    def as_8x_had_it(self, imported: _Version) -> _Version:
+        """The version as if `beside_corrections` had left its links alone:
+        without the ones it added, and, for the file they came from, without
+        the ones it took. `imported` is what the import wrote."""
+        added = [k for k in imported.says["links"] or () if _is_beside(k)]
+        if not added:
+            return self
+        kept = [k for k in self.says["links"] or () if not _is_beside(k)]
+        held = [k for k in imported.says["links"] or () if not _is_beside(k)]
+        beside = {k["target_id"] for k in added}
+        links = [
+            k
+            for k in kept
+            if k in held
+            or k.get("type") != LinkType.SUPERSEDES.value
+            or k.get("target_id") not in beside
+        ]
+        return replace(self, says={**self.says, "links": links or None})
 
     def same(self, other: _Version) -> bool:
         return (
@@ -391,7 +445,8 @@ class Held:
         versions = self.versions.get(record)
         if not versions:
             return None
-        now = now.without(self.forgotten)
+        now = now.without(self.forgotten).as_8x_had_it(versions[0])
+        versions = [v.as_8x_had_it(versions[0]) for v in versions]
         first, last = versions[0], versions[-1]
         if last.same(now) or any(
             v.same(now) and not (v.at and now.at and now.at > v.at) for v in versions
@@ -424,11 +479,84 @@ class Held:
         here = not last.same(first)
         return Changed(record, file, change, says + checked, changed_here=here)
 
+    def corrected(self, record: str, theirs: str | None) -> bool:
+        """Whether this store has the record active with another body than it
+        was imported with, and than `theirs`, the 8.x file's now."""
+        versions = self.versions.get(record) or []
+        if not versions or versions[-1].state != ACTIVE:
+            return False
+        body = versions[-1].says["body"]
+        return body not in (versions[0].says["body"], theirs)
+
     def gone(self, record: str, file: str) -> Changed:
         """A record this store has as active and 8.x in no file."""
         versions = self.versions.get(record) or []
         here = bool(versions) and not versions[-1].same(versions[0])
         return Changed(record, file, GONE, (), changed_here=here)
+
+
+def _is_beside(link: Mapping[str, Any]) -> bool:
+    return (
+        link.get("type") == LinkType.CONTRADICTS.value
+        and link.get("note") == _BESIDE_NOTE
+    )
+
+
+def beside_corrections(
+    store: Store,
+    memories: Sequence[tuple[Path, Memory]],
+    found: Iterable[Memory],
+    spelled: Callable[[Path], str],
+) -> tuple[list[tuple[Path, Memory]], list[Beside]]:
+    """`memories`, the new ones of a run, with no link that would settle by
+    itself which of two corrections holds.
+
+    A version 8 session left open knows nothing of what was corrected here,
+    so a memory it wrote to replace an imported one would take the newer words
+    out of force, or stand beside the memory that replaced it here with
+    nothing to say that the two disagree. It comes in as contradicting the
+    memory that holds the correction, which a search shows on both, and the
+    run names the pair. `found` is every active memory of the files."""
+    theirs = {memory.id: memory.body.strip() for memory in found}
+    replaced = {
+        link.target_id
+        for _path, memory in memories
+        for link in memory.links
+        if link.type == LinkType.SUPERSEDES and store.has_memory(link.target_id)
+    }
+    if not replaced:
+        return list(memories), []
+    held = Held.read(store, replaced, ())
+    corrected: dict[str, list[str]] = {
+        record: [record] if held.corrected(record, theirs.get(record)) else []
+        for record in replaced
+    }
+    for memory in store.records_linking_to(sorted(replaced)):
+        if memory.id not in theirs:
+            for link in memory.links:
+                if link.type == LinkType.SUPERSEDES and link.target_id in replaced:
+                    corrected[link.target_id].append(memory.id)
+    out: list[tuple[Path, Memory]] = []
+    beside: list[Beside] = []
+    for path, memory in memories:
+        links: list[MemoryLink] = []
+        for link in memory.links:
+            others = (
+                corrected.get(link.target_id, [])
+                if link.type == LinkType.SUPERSEDES
+                else []
+            )
+            if link.target_id not in others:
+                links.append(link)
+            for other in others:
+                beside.append(Beside(memory.id, spelled(path), link.target_id, other))
+                links.append(
+                    MemoryLink(
+                        type=LinkType.CONTRADICTS, target_id=other, note=_BESIDE_NOTE
+                    )
+                )
+        out.append((path, memory.model_copy(update={"links": links})))
+    return out, beside
 
 
 def answered(
@@ -490,11 +618,13 @@ __all__ = [
     "REMOVED",
     "REMOVED_AGAIN",
     "RESTORED",
+    "Beside",
     "Changed",
     "Held",
     "Settled",
     "active_version",
     "answered",
+    "beside_corrections",
     "removed_version",
     "settle",
 ]

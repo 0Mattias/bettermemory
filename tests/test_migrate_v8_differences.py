@@ -39,7 +39,13 @@ from bettermemory.mirror_format import (
     memory_filename,
     tombstone_filename,
 )
-from bettermemory.models import Memory, TombstonedMemory
+from bettermemory.models import (
+    LinkType,
+    Memory,
+    MemoryLink,
+    TombstonedMemory,
+    generate_ulid,
+)
 from bettermemory.origin import Origin
 from bettermemory.store import STORE_FILENAME, Store
 from bettermemory.v8 import parse_memory_file
@@ -768,3 +774,97 @@ def test_a_session_that_keeps_writing_is_named_and_does_not_hold_the_run(
 def test_every_run_says_to_restart_version_8_sessions(v8: Path) -> None:
     text = migrate(v8, v8 / STORE_FILENAME).render_text()
     assert "Restart every session that still runs version 8" in text
+
+
+def _replace_in_v8(root: Path, record: dict[str, str], body: str) -> Memory:
+    """What a version 8 session writes when a memory replaces another."""
+    old = parse_memory_file(root / record["filename"])
+    new = old.model_copy(
+        update={
+            "id": generate_ulid(),
+            "body": body,
+            "links": [
+                MemoryLink(type=LinkType.SUPERSEDES, target_id=old.id, note="cue"),
+                MemoryLink(type=LinkType.EXTENDS, target_id=FULL["id"]),
+            ],
+        }
+    )
+    (root / memory_filename(new)).write_bytes(render_memory(new))
+    return new
+
+
+def _links(root: Path, memory_id: str) -> list[tuple[str, str]]:
+    with Store.open(root / STORE_FILENAME) as store:
+        links = store.get_memory(memory_id).links
+        return [(link.type.value, link.target_id) for link in links]
+
+
+def test_a_late_8x_replacement_retires_no_memory_corrected_here(v8: Path) -> None:
+    """A version 8 session left open replaces an imported memory, which is
+    corrected here before the next run: the correction stays in force, the
+    two are marked as contradicting each other, and the pair is named, once."""
+    migrate(v8, v8 / STORE_FILENAME)
+    new = _replace_in_v8(v8, PLAIN, "The port is now 4200.\n")
+    with Store.open(v8 / STORE_FILENAME) as store:
+        _edit_here(store, "The port is 4300.\n")
+    report = _dry_and_real(v8)
+    assert [(b.id, b.replaced, b.other) for b in report.beside] == [
+        (new.id, PLAIN["id"], PLAIN["id"])
+    ]
+    assert f"{new.id} and {PLAIN['id']}: " in report.render_text()
+    assert report.memories["imported"] == 1 and report.changed == []
+    assert _links(v8, new.id) == [
+        ("contradicts", PLAIN["id"]),
+        ("extends", FULL["id"]),
+    ]
+    again = _dry_and_real(v8)
+    assert again.beside == [] and again.changed == [] and again.log_rows == 0
+    # Settled here by the user: still nothing 8.x changed.
+    with Store.open(v8 / STORE_FILENAME) as store:
+        store.update(store.get_memory(new.id).model_copy(update={"links": []}))
+    assert migrate(v8, v8 / STORE_FILENAME).changed == []
+    # And what 8.x changes about it later is.
+    path = v8 / memory_filename(new)
+    late = {"updated": new.updated + timedelta(days=3), "body": "It is 4201.\n"}
+    path.write_bytes(render_memory(new.model_copy(update=late)))
+    assert _changes(migrate(v8, v8 / STORE_FILENAME)) == {new.id: (EDITED, True)}
+
+
+def test_a_late_8x_replacement_disputes_the_memory_that_replaced_it_here(
+    v8: Path,
+) -> None:
+    migrate(v8, v8 / STORE_FILENAME)
+    new = _replace_in_v8(v8, PLAIN, "The port is now 4200.\n")
+    with Store.open(v8 / STORE_FILENAME) as store:
+        here = store.write(
+            content="The port is 4300.",
+            scopes=["tools"],
+            links=[MemoryLink(type=LinkType.SUPERSEDES, target_id=PLAIN["id"])],
+        )
+    report = _dry_and_real(v8)
+    assert [(b.id, b.replaced, b.other) for b in report.beside] == [
+        (new.id, PLAIN["id"], here.id)
+    ]
+    assert _links(v8, new.id) == [
+        ("supersedes", PLAIN["id"]),
+        ("contradicts", here.id),
+        ("extends", FULL["id"]),
+    ]
+    assert _dry_and_real(v8).changed == []
+
+
+@pytest.mark.parametrize("change", ["none", "a scope", "the same edit"])
+def test_a_late_8x_replacement_of_a_memory_not_corrected_here_replaces_it(
+    v8: Path, change: str
+) -> None:
+    migrate(v8, v8 / STORE_FILENAME)
+    new = _replace_in_v8(v8, PLAIN, "The port is now 4200.\n")
+    with Store.open(v8 / STORE_FILENAME) as store:
+        if change == "a scope":
+            was = store.get_memory(PLAIN["id"])
+            store.update(was.model_copy(update={"scopes": [*was.scopes, "more"]}))
+        elif change == "the same edit":
+            _edit_in_v8(v8, PLAIN, body="The port is 4300.\n")
+            _edit_here(store, "The port is 4300.\n")
+    assert migrate(v8, v8 / STORE_FILENAME).beside == []
+    assert _links(v8, new.id)[0] == ("supersedes", PLAIN["id"])
