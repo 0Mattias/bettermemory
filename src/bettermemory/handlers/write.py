@@ -1257,7 +1257,8 @@ class SupersessionOutcome:
     linked on its own; `conflicts` the `(pair id, match)` rows filed for
     `memory_conflicts`. The review's share: `reviewed` the targets a
     review `update` answer linked, `extended` the targets its `extends`
-    answers linked (unit RS-F7 part 5), `update_suggested` the update
+    answers linked (unit RS-F7 part 5), `partly` the matches that say
+    other things too and stay in force, `update_suggested` the update
     answers that did not link, `review_filed` the `(pair id, target,
     detector)` rows its conflict and disagreement answers filed, and
     `cue_dropped` the cue code's targets whose links the review's
@@ -1268,6 +1269,7 @@ class SupersessionOutcome:
     conflicts: list[tuple[str, SupersessionMatch]] = field(default_factory=list)
     reviewed: list[str] = field(default_factory=list)
     extended: list[str] = field(default_factory=list)
+    partly: list[SupersessionMatch] = field(default_factory=list)
     update_suggested: list[str] = field(default_factory=list)
     review_filed: list[tuple[str, str, str]] = field(default_factory=list)
     cue_dropped: list[str] = field(default_factory=list)
@@ -1289,6 +1291,8 @@ class SupersessionOutcome:
             out["supersedes_reviewed"] = list(self.reviewed)
         if self.extended:
             out["extends_reviewed"] = list(self.extended)
+        if self.partly:
+            out["extends_detected"] = [m.memory_id for m in self.partly]
         if self.update_suggested:
             out["update_suggested"] = list(self.update_suggested)
         if self.conflicts:
@@ -1309,9 +1313,10 @@ class SupersessionOutcome:
         out: dict[str, Any] = {}
         if rows:
             out["supersedes"] = rows
-        if self.extended:
+        if self.extended or self.partly:
             out["extends"] = [
-                {"id": target, "evidence": "review"} for target in self.extended
+                *({"id": target, "evidence": "review"} for target in self.extended),
+                *(_match_row(m) for m in self.partly),
             ]
         filed = [{"pair_id": pair_id, **_match_row(m)} for pair_id, m in self.conflicts]
         filed += [
@@ -1321,9 +1326,20 @@ class SupersessionOutcome:
         if filed:
             out["conflicts_filed"] = filed
             out["hint"] = _CONFLICTS_FILED_HINT
+        if self.partly:
+            out["hint"] = " ".join(filter(None, [out.get("hint"), _PARTLY_HINT]))
         if self.update_suggested:
             out["update_suggested"] = list(self.update_suggested)
         return out
+
+
+#: What a reply adds when a memory holds the old value beside other things.
+_PARTLY_HINT = (
+    "Each memory under `extends` with an `old_value` still holds that value "
+    "beside other things, so it stays in force and names this one as newer. "
+    "Bring it up to date: memory_update(id=<it>, content=<its whole text with "
+    "the new value>). If nothing else in it holds, remove it."
+)
 
 
 def _match_row(match: SupersessionMatch) -> dict[str, Any]:
@@ -1439,8 +1455,13 @@ def _persist(
     elif report is None and deps.config.behavior.write_supersession:
         excluded = [*declared_ids, *held]
         report = (
-            _supersession.detect_supersession_in(
-                deps.store, payload["content"], exclude_ids=excluded
+            _settle.clear_report(
+                deps.store,
+                payload["content"],
+                excluded,
+                lambda ids: _supersession.detect_supersession_in(
+                    deps.store, payload["content"], exclude_ids=ids
+                ),
             )
             if caller is None
             else _settle.cue_report(
@@ -1451,8 +1472,10 @@ def _persist(
                 keyed=_lifetimes.key_of(payload["scopes"]) is not None,
             )
         )
+    partly: list[SupersessionMatch] = []
     if report is not None:
         detected, disagreements = report.supersedes, report.conflicts
+        partly = report.partly
     dropped = set(decision.cue_dropped) if decision is not None else set()
     cue_dropped = [m.memory_id for m in detected if m.memory_id in dropped]
     detected = [m for m in detected if m.memory_id not in dropped]
@@ -1481,6 +1504,8 @@ def _persist(
         for target in (decision.extends if decision is not None else ())
         if target not in linked
     ]
+    taken = {*linked, *reviewed, *extended}
+    partly = [m for m in partly if m.memory_id not in taken]
     suggested = [
         target
         for target in (decision.update_suggested if decision is not None else ())
@@ -1520,6 +1545,10 @@ def _persist(
                 "note": _review.REVIEW_LINK_NOTE,
             }
             for target in extended
+        ]
+        + [
+            {"type": "extends", "target_id": m.memory_id, "note": m.note()}
+            for m in partly
         ]
     )
 
@@ -1592,6 +1621,7 @@ def _persist(
         conflicts=conflicts,
         reviewed=reviewed,
         extended=extended,
+        partly=partly,
         update_suggested=suggested,
         review_filed=review_filed,
         cue_dropped=cue_dropped,

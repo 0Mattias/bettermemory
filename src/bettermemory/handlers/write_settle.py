@@ -81,6 +81,7 @@ __all__ = [
     "Alike",
     "Overtaken",
     "check_repeats_stand",
+    "clear_report",
     "Reading",
     "Settlement",
     "check_not_overtaken",
@@ -601,7 +602,63 @@ def cue_report(
     if not deps.config.behavior.write_supersession:
         return None
     slots = _slots_near(deps.store, body) if keyed else []
-    return _seen_report(deps, body, [*exclude_ids, *slots], view)
+    return clear_report(
+        deps.store,
+        body,
+        [*exclude_ids, *slots],
+        lambda excluded: _seen_report(deps, body, excluded, view),
+    )
+
+
+#: Under this overlap two names in one place (evidence ``context``) are a
+#: guess: of 7 such links on 545 notes of four made-up projects none was right.
+SURE_CONTEXT = 0.20
+
+
+def clear_report(
+    store: Store,
+    body: str,
+    exclude_ids: Iterable[str],
+    detect: Callable[[list[str]], SupersessionReport],
+) -> SupersessionReport:
+    """What `detect` finds for the ids it is to leave out, less what is not
+    clear enough to take a memory out of sight by itself. A memory that says
+    other things beside the value that changed stays in force (`partly`): the
+    write extends it, so both are shown and the older one names the newer. A
+    guess (`SURE_CONTEXT`) sets nothing, nor does a value a write only
+    differs from in a memory that says more, since a dispute keeps both out
+    of the session's start. A missed change leaves two notes standing, and a
+    wrong one hides a true one. A rule is left to `settle`, which refuses."""
+    excluded = dict.fromkeys(exclude_ids)
+    while True:
+        report = detect(list(excluded))
+        found = [m.memory_id for m in (*report.supersedes, *report.conflicts)]
+        if not found:
+            return report
+        rules = set(_standing.guarded_anywhere(store, found))
+        given_up = {m.memory_id: m.old_value for m in report.supersedes}
+        more = {
+            memory.id
+            for memory in store.get_many([i for i in found if i not in rules])
+            if says_more(memory, body)
+            or _holds_a_figure(memory, body, given_up.get(memory.id))
+        }
+        unclear = [
+            m.memory_id
+            for m in report.supersedes
+            if m.evidence == "context"
+            and m.similarity < SURE_CONTEXT
+            and m.memory_id not in rules
+        ]
+        unclear += [m.memory_id for m in report.conflicts if m.memory_id in more]
+        if unclear:
+            excluded.update(dict.fromkeys(unclear))
+            continue
+        return replace(
+            report,
+            supersedes=[m for m in report.supersedes if m.memory_id not in more],
+            partly=[m for m in report.supersedes if m.memory_id in more],
+        )
 
 
 def _slots_near(store: Store, body: str) -> list[str]:
@@ -900,6 +957,7 @@ def settle(
                 for match in report.conflicts
                 if answers.relation.get(match.memory_id) not in NO_DISAGREEMENT
             ],
+            partly=[m for m in report.partly if m.memory_id not in answers.relation],
         )
     wanted = list(dict.fromkeys([*given, *rules, *held]))
     memories = {m.id: m for m in deps.store.get_many(wanted)} if wanted else {}
@@ -966,6 +1024,27 @@ def _untouched(sentence: str, body: str) -> bool:
     ]
     said = [words for words in parts if len(words) >= _PART_WORDS]
     return len(said) > 1 and any(changed.isdisjoint(words) for words in said)
+
+
+def _holds_a_figure(memory: Memory, body: str, given_up: str | None) -> bool:
+    """Whether `memory` states a figure beside the one `given_up` that `body`
+    has no word about: the price of the large box, where the small one's
+    changed."""
+    if given_up is None:
+        return False
+    return bool(_figures(memory.body) - _figures(body) - _figures(given_up))
+
+
+def _figures(text: str) -> set[str]:
+    """The tokens of `text` with a figure in them, "17th" as "17"."""
+    return {
+        token[:-2] if token[:-2].isdigit() and token.endswith(_ORDINALS) else token
+        for token in raw_content_tokens(text)
+        if any(c.isdigit() for c in token)
+    }
+
+
+_ORDINALS = ("st", "nd", "rd", "th")
 
 
 def says_more(memory: Memory, body: str) -> bool:

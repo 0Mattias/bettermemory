@@ -30,7 +30,7 @@ from . import rules as _rules
 from .admission import Admission
 from .brief_text import Item, Layout, lay_out, opening
 from .config import Config
-from .in_force import in_force
+from .in_force import changed_since, in_force
 from .membership import GLOBAL_RELATION, POOL_PREFILTER
 from .models import Category, Memory, Source
 from .recall_admission import _contradiction_open
@@ -75,6 +75,8 @@ class BriefSelection:
     #: search shows.
     varied: frozenset[str] = frozenset()
     values: frozenset[str] = frozenset()
+    #: The records a part of which a newer one says has changed.
+    changed: frozenset[str] = frozenset()
 
 
 def _live(
@@ -327,6 +329,12 @@ def _select_brief(
         said=said,
         varied=varied,
         values=frozenset(memory.id for memory in values),
+        changed=frozenset(
+            changed_since(
+                store,
+                in_force(store, [m.id for m in (*rules, *values, *top)], view).values(),
+            )
+        ),
     )
 
 
@@ -351,6 +359,7 @@ def brief_layout(
             more=memory.id in selection.varied,
             said=selection.said.get(memory.id, 1),
             disputed=memory.id in disputed,
+            changed=memory.id in selection.changed,
             source=source,
         )
 

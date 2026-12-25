@@ -41,7 +41,11 @@ if TYPE_CHECKING:
     from .admission import RecordView
     from .store import Store
 
-__all__ = ["InForce", "in_force"]
+__all__ = ["CHANGE_NOTE", "InForce", "changed_since", "in_force"]
+
+#: How the note of a link opens that the cue code set
+#: (`supersession.SupersessionMatch.note`).
+CHANGE_NOTE = "set at write time: "
 
 _WALKED = (LinkType.SUPERSEDES.value, LinkType.EXTENDS.value)
 
@@ -141,3 +145,34 @@ def in_force(
             held=target in held,
         )
     return out
+
+
+def changed_since(store: Store, forced: Iterable[InForce]) -> dict[str, str]:
+    """Of `forced`, the records in force that say other things beside a value
+    a newer one says has changed, each with the newer one's id. A write
+    extends such a record and does not replace it, since the rest of it still
+    holds (`write_settle.clear_report`). A record updated after the newer one
+    was brought up to date and is not among them."""
+    newer = {e.id: e.extended_by for e in forced if e.extended_by and not e.history}
+    if not newer:
+        return {}
+    links = store.links_for_many(newer)
+    said = {
+        target: source
+        for target, source in newer.items()
+        if any(
+            kind == LinkType.EXTENDS.value
+            and by == source
+            and (note or "").startswith(CHANGE_NOTE)
+            for kind, by, note in links[target][1]
+        )
+    }
+    if not said:
+        return {}
+    named = store.light_by_ids([*said, *said.values()])
+    updated = {memory.id: memory.updated for memory in named}
+    return {
+        target: source
+        for target, source in said.items()
+        if updated.keys() >= {target, source} and updated[target] <= updated[source]
+    }

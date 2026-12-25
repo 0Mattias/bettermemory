@@ -1083,6 +1083,82 @@ async def test_an_edit_of_what_became_a_rule_meanwhile_needs_the_words(
     assert h.store.load_one(record).body.strip() == SIGN
 
 
+# ---- a memory that says more than what changed --------------------------------
+
+
+CAPACITY = "Harborside takes 60 climbers. The desk opens at nine."
+CAPACITY_NOW = "Harborside went from 60 to 75 climbers after the inspection."
+
+
+async def test_a_change_to_part_of_a_memory_leaves_it_in_force(h: Harness) -> None:
+    held = (await h.write(CAPACITY))["id"]
+    reply = await h.write(CAPACITY_NOW)
+    assert reply["status"] == "committed" and "supersedes" not in reply
+    (row,) = reply["extends"]
+    assert (row["id"], row["old_value"], row["new_value"]) == (held, "60", "75")
+    assert "Bring it up to date" in reply["hint"]
+    assert _links(h, reply["id"]) == [(LinkType.EXTENDS, held)]
+    assert "conflicts_filed" not in reply
+    hits = await _hits(h, "Harborside desk")
+    assert hits[held]["partly_superseded_by"] == [reply["id"]]
+    assert "partly_superseded_by" not in hits.get(reply["id"], {})
+
+
+async def test_a_memory_brought_up_to_date_is_no_longer_marked(h: Harness) -> None:
+    held = (await h.write(CAPACITY))["id"]
+    await h.write(CAPACITY_NOW)
+    edit = {"id": held, "content": CAPACITY.replace("60", "75"), "standing": 0}
+    done = await call_tool(h.server, "memory_update", edit)
+    assert done["status"] == "committed"
+    assert "partly_superseded_by" not in (await _hits(h, "Harborside desk"))[held]
+
+
+async def test_a_figure_a_change_leaves_out_keeps_the_memory(h: Harness) -> None:
+    held = (
+        await h.write(
+            "The courier takes $7.40 for a box up to 5 kg and $11.20 up to 15 kg."
+        )
+    )["id"]
+    reply = await h.write(
+        "The courier's price for a box up to 5 kg went from $7.40 to $7.95, and "
+        "the one up to 15 kg stays."
+    )
+    assert "supersedes" not in reply
+    assert [row["id"] for row in reply["extends"]] == [held]
+
+
+async def test_a_change_to_all_of_a_memory_replaces_it(h: Harness) -> None:
+    held = (await h.write("Harborside takes 60 climbers."))["id"]
+    reply = await h.write(CAPACITY_NOW)
+    assert [row["id"] for row in reply["supersedes"]] == [held]
+    assert "extends" not in reply
+
+
+async def test_a_value_in_a_longer_memory_is_not_disputed(h: Harness) -> None:
+    await h.write("Harborside takes 60 climbers. The desk opens at nine.")
+    reply = await h.write("Harborside takes 75 climbers.")
+    assert "conflicts_filed" not in reply and "supersedes" not in reply
+
+
+async def test_two_names_with_little_else_in_common_set_nothing(h: Harness) -> None:
+    await h.write(
+        "The ntfy access token for the daemons is in the password manager as an "
+        "entry of its own and on the boxes as MOSSGATE_NTFY_TOKEN."
+    )
+    reply = await h.write(
+        "Broker password moved: the entry is now in the shared vault Farmhouse, "
+        "so that Marit can get at it as well."
+    )
+    assert "supersedes" not in reply and "extends" not in reply
+
+
+async def test_the_callers_word_still_replaces_a_longer_memory(h: Harness) -> None:
+    held = (await h.write(CAPACITY))["id"]
+    reply = await h.write(CAPACITY_NOW, supersedes=[held])
+    assert [row["id"] for row in reply["supersedes"]] == [held]
+    assert "extends" not in reply
+
+
 # ---- words that read as a rule ----------------------------------------------------
 
 

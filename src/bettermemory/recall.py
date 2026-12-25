@@ -183,7 +183,7 @@ from .store import LOCAL, Store, TrustRow
 from .time_utils import isoformat_utc, parse_event_ts
 from .transcript import owner_words
 from .admission import admitted_nothing
-from .in_force import in_force
+from .in_force import changed_since, in_force
 from .location import Exchange
 from .membership import (
     PROMPT_RECALL,
@@ -1188,6 +1188,7 @@ class RecallPointer:
     trust_unavailable: bool = False
     disputed: str | None = None
     source: str | None = None
+    changed: str | None = None
 
 
 def _annotation(pointer: RecallPointer) -> str:
@@ -1229,6 +1230,8 @@ def _recall_line(pointer: RecallPointer, snippet: str | None) -> str:
         parts.append(annotation)
     if pointer.disputed:
         parts.append(pointer.disputed)
+    if pointer.changed:
+        parts.append(f"[partly changed: {pointer.changed}]")
     if pointer.source:
         parts.append(f"[source: {pointer.source}]")
     line = " ".join(parts)
@@ -1892,6 +1895,7 @@ def _deliver_recall(
 ) -> HookResult:
     """Take the chosen hits; return the block claimed and recorded, or a hold."""
     marks = disputed_marks(turn.store.pending_conflict_pairs())
+    changed = changed_since(turn.store, [f for *_, f in chosen if f is not None])
     pointers = [
         RecallPointer(
             id=memory.id,
@@ -1901,6 +1905,7 @@ def _deliver_recall(
             snippet=hit.snippet if memory.id == hit.id else "",
             provenance=row.provenance,
             disputed=marks.get(memory.id),
+            changed=changed.get(memory.id),
             source=(None if memory.source is Source.EXPLICIT else memory.source.value),
         )
         for hit, memory, row, _forced in chosen
