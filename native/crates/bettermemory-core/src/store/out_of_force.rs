@@ -289,6 +289,14 @@ fn counts(conn: &Connection, id: &str, word: &Word) -> rusqlite::Result<bool> {
     Ok(updated.and_then(|at| at.instant_us()) <= Some(word.at))
 }
 
+/// Does `via` put the active memory `id` out of force, where that was `said`?
+pub(super) fn says(conn: &Connection, id: &str, via: &str, said: &str) -> rusqlite::Result<bool> {
+    match Word::of(said, Some(via.to_owned())) {
+        Some(word) => counts(conn, id, &word),
+        None => Ok(true),
+    }
+}
+
 /// Put each mark that the log speaks of and no row has, and take off each that
 /// counts no more, once a whole message is taken. A word is taken with its
 /// memory, and its mark dropped where another one replaces that: the project of

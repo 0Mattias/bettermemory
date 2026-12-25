@@ -31,7 +31,8 @@ marks it again.
 A mark and its release go to the owner's other devices, the later of two
 words standing on all of them (the native build's ``store::out_of_force``,
 which reads them from the log). So a word said knowing one from a clock that
-runs ahead is said a moment after that one (`_after`).
+runs ahead is said a moment after that one (`_after`), and none is earlier than
+the last change of the record, or of the one that brought it about.
 
 A restore also puts back the index rows of the links into the record:
 removing it dropped them (the ``memory_links_cleanup`` trigger deletes
@@ -286,7 +287,8 @@ def settle(
                 dropped = "superseded" if active else "removed"
                 deletes.append(({"record_id": record_id, "dropped": dropped}, session))
         elif not marked and (via == record_id or record_id not in _targets(conn, via)):
-            stamp = _latest(updated, _after(_last_word(conn, record_id), now))
+            stamp = _after(_last_word(conn, record_id), now)
+            stamp = _latest(_updated(conn, record_id), _latest(updated, stamp))
             puts.append(
                 (
                     {
@@ -310,8 +312,9 @@ def _after(known: object, now: datetime) -> datetime:
 
 
 def said_now(conn: sqlite3.Connection, record_id: str) -> datetime:
-    """The time of what is said now of whether the record holds."""
-    return _after(_last_word(conn, record_id), datetime.now(timezone.utc))
+    """The time of what is said now of whether the active record holds."""
+    now = _after(_last_word(conn, record_id), datetime.now(timezone.utc))
+    return _latest(_updated(conn, record_id), now)
 
 
 def _latest(updated: str | None, now: datetime) -> datetime:

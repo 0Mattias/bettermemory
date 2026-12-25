@@ -14972,7 +14972,7 @@ without it lets its agent change the rule unasked.
     given a moment after it (`out_of_force::after`, `released`, and
     `store_returned._after`), also where the memory was removed in between. A
     `returned_delete` then says so in `released`. A mark is no earlier than the
-    last change of the memory that brought it about.
+    last change of the memory, or of the one that brought it about.
   - "Replaced" is said of a memory that another active one replaces wherever it
     is shown (`tx::replaced_for_all`): one of its own project, or of none. One
     that a memory of another project alone replaces keeps its mark, and so does

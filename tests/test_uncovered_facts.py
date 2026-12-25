@@ -647,6 +647,17 @@ async def test_a_mark_is_no_earlier_than_what_it_is_about(h: Harness) -> None:
     assert kind == "returned_put" and payload["returned"]["returned"] == AHEAD
 
 
+async def test_a_mark_is_no_earlier_than_the_fact_itself(h: Harness) -> None:
+    """Or an earlier word than the fact's own last change says it holds."""
+    old = h.seed(OLD)
+    ahead = datetime(2090, 1, 1, tzinfo=timezone.utc)
+    fact = h.store.load_one(old).model_copy(update={"updated": ahead})
+    h.store.put_memory(fact, session="sync:hub")
+    await call_tool(h.server, "memory_remove", {"id": _replace(h, old, NEW)})
+    kind, payload = _returned(h.store)[-1]
+    assert kind == "returned_put" and payload["returned"]["returned"] == AHEAD
+
+
 async def test_the_second_text_of_a_replaced_fact_is_not_current(h: Harness) -> None:
     """Native ``received::split_off`` marks the copy by its version, which is
     no memory: the one that replaced the fact is still in force."""

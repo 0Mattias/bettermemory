@@ -309,14 +309,17 @@ fn settle(
             let (via, at) = match &named.at {
                 Some(then) if named.is_arriving => {
                     match out_of_force::since(conn, id, &named.via, then)? {
-                        Some(of) => of,
-                        None => continue,
+                        Some((via, at)) if out_of_force::says(conn, id, &via, &at)? => (via, at),
+                        _ => continue,
                     }
                 }
-                updated => {
-                    let at = out_of_force::after(conn, id, stamp)?;
-                    let is_later = |u: &&DateTime| u.instant_us() > at.instant_us();
-                    let at = updated.as_ref().filter(is_later).copied().unwrap_or(at);
+                theirs => {
+                    let mut at = out_of_force::after(conn, id, stamp)?;
+                    for known in [*theirs, updated(conn, id)?].into_iter().flatten() {
+                        if known.instant_us() > at.instant_us() {
+                            at = known;
+                        }
+                    }
                     (named.via.clone(), at.isoformat_utc())
                 }
             };
