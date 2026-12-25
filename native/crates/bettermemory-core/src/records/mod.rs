@@ -747,6 +747,9 @@ pub struct RecordFields {
     pub verified_absent_path_targets: Option<Targets>,
     pub claims: Vec<PyStr>,
     pub verified_head: Option<PyStr>,
+    /// The id of the text each checked file held, for those that differed
+    /// from `verified_head` (`Memory.verified_blobs`).
+    pub verified_blobs: Option<Targets>,
 }
 
 /// `models.Memory`.
@@ -809,6 +812,7 @@ fn shared(c: &mut Check<'_, '_>) -> Option<RecordFields> {
         c.field("verified_absent_path_targets", Some(|| None), path_targets);
     let claims = c.field("claims", Some(Vec::new), capped_list);
     let verified_head = c.field("verified_head", Some(|| None), verified_head);
+    let verified_blobs = c.field("verified_blobs", Some(|| None), path_targets);
     Some(RecordFields {
         id: id?,
         created: created?,
@@ -829,6 +833,7 @@ fn shared(c: &mut Check<'_, '_>) -> Option<RecordFields> {
         verified_absent_path_targets: verified_absent_path_targets?,
         claims: claims?,
         verified_head: verified_head?,
+        verified_blobs: verified_blobs?,
     })
 }
 
@@ -885,11 +890,11 @@ impl Memory {
         PyValue::Dict(items)
     }
 
-    /// `models.record_payload`: the dump with unset target maps left out;
+    /// `models.record_payload`: the dump less the unset [`SIGNED_ONLY_FIELDS`];
     /// ValueError where `validate_path_targets` refuses the record.
     pub fn record_payload(&self) -> Result<PyValue, PyError> {
         self.fields.check_path_targets()?;
-        Ok(drop_unset_targets(self.dump()))
+        Ok(drop_unset_fields(self.dump()))
     }
 
     /// `log.canonical_payload(record_payload(memory))`.
@@ -973,7 +978,7 @@ impl Tombstone {
     /// `models.record_payload`.
     pub fn record_payload(&self) -> Result<PyValue, PyError> {
         self.fields.check_path_targets()?;
-        Ok(drop_unset_targets(self.dump()))
+        Ok(drop_unset_fields(self.dump()))
     }
 
     /// `log.canonical_payload(record_payload(tombstone))`.
@@ -1042,7 +1047,15 @@ pub const EPISODE_ROW_COLUMNS: [&str; 9] = [
     "swarm_id",
 ];
 
-fn drop_unset_targets(dump: PyValue) -> PyValue {
+/// `models.SIGNED_ONLY_FIELDS`: the fields a signed record names only where
+/// they are set, and no column holds.
+pub const SIGNED_ONLY_FIELDS: [&str; 3] = [
+    "verified_path_targets",
+    "verified_absent_path_targets",
+    "verified_blobs",
+];
+
+fn drop_unset_fields(dump: PyValue) -> PyValue {
     let PyValue::Dict(items) = &dump else {
         return dump;
     };
@@ -1050,9 +1063,10 @@ fn drop_unset_targets(dump: PyValue) -> PyValue {
         items
             .iter()
             .filter(|(k, v)| {
-                let target = *k == PyValue::str("verified_path_targets")
-                    || *k == PyValue::str("verified_absent_path_targets");
-                !(target && *v == PyValue::None)
+                *v != PyValue::None
+                    || !SIGNED_ONLY_FIELDS
+                        .iter()
+                        .any(|name| *k == PyValue::str(name))
             })
             .cloned()
             .collect(),
@@ -1227,6 +1241,10 @@ impl RecordFields {
             (
                 PyValue::str("verified_head"),
                 opt_str_value(&self.verified_head),
+            ),
+            (
+                PyValue::str("verified_blobs"),
+                targets_value(&self.verified_blobs),
             ),
         ]
     }

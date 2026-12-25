@@ -840,6 +840,7 @@ def _candidate_drift(
         anchors=anchors,
         claims=parsed_claims,
         walked=walked,
+        blobs=stats.verified_blobs,
     )
     if counted is None or isinstance(counted, CommitDriftUnread):
         return counted

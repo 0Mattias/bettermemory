@@ -415,6 +415,8 @@ class MemoryStats:
     # dead weight.
     last_corroborated: datetime | None = None
     category: Category | None = None
+    # `Memory.verified_blobs`, for the commit count alone.
+    verified_blobs: dict[str, str | None] | None = None
     # Chronological list of resolution-relevant events for this memory:
     # each entry is `{kind: "update"|"verify"|"contradicted"|"corrected",
     # ts: "iso", note: str | None}`. Populated only for rows that land in

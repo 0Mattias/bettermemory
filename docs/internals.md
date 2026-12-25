@@ -37,7 +37,11 @@ after `last_verified_at` (`basis: "author-date"`). Beside either count
 `verify_trees.py` compares the cited files in the tree of `verified_head`
 with HEAD's, read from the object files: a file that differs without a
 counted commit is drift, and files that are the same in both are none
-(`basis: "content"`). The difference between the two counts is a
+(`basis: "content"`). A file that was not committed when it was checked is
+compared as it was then: the stamp keeps the id git gives its text
+(`verified_blobs`), so the usual order, edit, check, commit, leaves the
+memory fresh. A filter of the repository's own is not run for that id;
+such a file asks for one more check. The difference between the two counts is a
 merge: a branch authored before the stamp and merged after it is inside
 the range and outside the author-date window, so the author-date count
 reads zero on exactly the work that landed. `bench/rot`'s two basis

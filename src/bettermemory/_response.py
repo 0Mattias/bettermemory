@@ -164,7 +164,7 @@ _DriftKey: TypeAlias = tuple[
     tuple[str, ...],
     tuple[str, ...],
     datetime,
-    str | None,
+    tuple[object, ...],
     tuple[object, ...] | None,
     tuple[object, ...],
 ]
@@ -613,6 +613,7 @@ class _DriftPass:
                 anchors=anchors,
                 claims=parsed_claims,
                 walked=self._walked,
+                blobs=getattr(record, "verified_blobs", None),
             )
         if (
             key is not None
@@ -683,7 +684,10 @@ class _DriftPass:
             anchors,
             tuple(record.claims),
             since,
-            record.verified_head,
+            (
+                record.verified_head,
+                *sorted((getattr(record, "verified_blobs", None) or {}).items()),
+            ),
             attributes,
             self._walk_files,
         )

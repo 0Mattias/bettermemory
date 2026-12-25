@@ -110,7 +110,12 @@ SCHEMA_VERSION = 1
 # own like the rest. They are empty until a device is paired, so the
 # minimums stay where they are here too, and pairing raises them to 8: a
 # revision 7 build would bring back a memory another device forgot.
-SCHEMA_REVISION = 8
+#
+# Revision 9 adds what a record says in its signed row alone: the files a
+# check found uncommitted (`models.SIGNED_ONLY_FIELDS`). An earlier build
+# passes it over when it reads and refuses to change such a record, so the
+# minimums stay where they are.
+SCHEMA_REVISION = 9
 MIN_READER_REVISION = 1
 MIN_WRITER_REVISION = 5
 

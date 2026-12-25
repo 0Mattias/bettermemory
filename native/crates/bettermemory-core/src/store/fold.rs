@@ -663,7 +663,7 @@ fn scopes_inner(scopes_text: &str) -> &str {
 /// The fields `models.Memory` defines (`Memory.model_fields`); the
 /// write fixture records the reference's list and the golden test holds
 /// this one to it.
-pub const MEMORY_FIELDS: [&str; 22] = [
+pub const MEMORY_FIELDS: [&str; 23] = [
     "id",
     "created",
     "updated",
@@ -683,6 +683,7 @@ pub const MEMORY_FIELDS: [&str; 22] = [
     "verified_absent_path_targets",
     "claims",
     "verified_head",
+    "verified_blobs",
     "links",
     "corroborations",
     "last_corroborated",
@@ -692,7 +693,7 @@ pub const MEMORY_FIELDS: [&str; 22] = [
 /// (`TombstonedMemory.model_fields`): [`MEMORY_FIELDS`] less the links and
 /// the corroborations, which a tombstone's row keeps beside the record,
 /// and with the removal's three.
-pub const TOMBSTONE_FIELDS: [&str; 22] = [
+pub const TOMBSTONE_FIELDS: [&str; 23] = [
     "id",
     "created",
     "updated",
@@ -712,6 +713,7 @@ pub const TOMBSTONE_FIELDS: [&str; 22] = [
     "verified_absent_path_targets",
     "claims",
     "verified_head",
+    "verified_blobs",
     "removed",
     "removed_reason",
     "removed_session",

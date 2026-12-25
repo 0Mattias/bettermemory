@@ -184,6 +184,7 @@ def test_the_registry_is_numbered_and_names_this_builds_revision() -> None:
         (6, True, 1, 5, store_schema._add_session_index),
         (7, True, 1, 5, runner()._nothing_to_add),
         (8, True, 1, 5, store_schema._add_membership_tables),
+        (9, True, 1, 5, runner()._nothing_to_add),
     ]
     assert runner().SCHEMA_STEPS_KEY == SCHEMA_STEPS_KEY
 

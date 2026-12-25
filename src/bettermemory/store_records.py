@@ -916,6 +916,7 @@ def update(
                     **{field: getattr(current, field) for field in PATH_TARGET_FIELDS},
                     "claims": list(current.claims),
                     "verified_head": current.verified_head,
+                    "verified_blobs": current.verified_blobs,
                 }
             )
         # An edit made from what was read before a forget would bring the
@@ -942,6 +943,7 @@ def mark_verified(
     verified_absent_path_targets: dict[str, str | None] | None = None,
     claims: list[str] | None = None,
     verified_head: str | None = None,
+    verified_blobs: dict[str, str | None] | None = None,
     expected_last_verified_at: datetime | None = None,
     expected_updated: datetime | None = None,
     check_expected: bool = False,
@@ -949,7 +951,7 @@ def mark_verified(
 ) -> Memory:
     """Stamp `last_verified_at` now and replace whichever attestation
     lists the caller passed (None leaves a list as it is; `verified_head`
-    is always written). Writes the record and this host's verification
+    and its `verified_blobs` are always written). Writes the record and this host's verification
     row in one transaction, whose write lock is taken before the record
     is read: the stamp lands on the record as it stands, and a record
     removed meanwhile raises TombstonedError. With `check_expected`, a
@@ -992,6 +994,7 @@ def mark_verified(
         if claims is not None:
             changes["claims"] = list(claims)
         changes["verified_head"] = verified_head
+        changes["verified_blobs"] = verified_blobs or None
         new_memory = existing.model_copy(update=changes)
         Memory.model_validate(new_memory.model_dump())
         row = tx.execute(
@@ -1247,7 +1250,7 @@ def restore_trimmed(
         if clear_verification:
             fields["last_verified_at"] = None
         if drop_verified_head:
-            fields["verified_head"] = None
+            fields["verified_head"] = fields["verified_blobs"] = None
         memory = Memory(
             **fields,
             links=[

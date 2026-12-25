@@ -114,7 +114,7 @@ use versions::shown;
 
 /// `store_schema.SCHEMA_VERSION`, `SCHEMA_REVISION`.
 pub const SCHEMA_VERSION: i64 = 1;
-pub const SCHEMA_REVISION: i64 = 8;
+pub const SCHEMA_REVISION: i64 = 9;
 const SNAPSHOT_TRIES: usize = 3;
 
 /// Why a store could not be opened or read.

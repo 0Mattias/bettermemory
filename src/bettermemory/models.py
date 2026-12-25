@@ -411,6 +411,14 @@ class Memory(BaseModel):
     `Store.mark_verified`, whole on every stamp; cleared with
     `last_verified_at` on a body edit.
 
+    `verified_blobs` belongs to `verified_head`: the cited and claimed
+    files that differed from that commit when they were checked, by their
+    path from the repository's root, each with the id git gives the text
+    that was checked (null for a file that was gone). So the commit of what
+    was checked says nothing against the memory
+    (`verify_trees.settle`). None, and absent from the signed record, where
+    the files were as committed.
+
     `corroborations` / `last_corroborated` are the recurrence rollup:
     bumped by `Store.record_corroboration` when a `memory_write` is
     dedup-rejected against this memory — the stored claim re-entered a
@@ -445,6 +453,7 @@ class Memory(BaseModel):
     verified_absent_path_targets: dict[str, str | None] | None = None
     claims: list[str] = Field(default_factory=list)
     verified_head: str | None = None
+    verified_blobs: dict[str, str | None] | None = None
     links: list[MemoryLink] = Field(default_factory=list)
     corroborations: int = Field(default=0, ge=0)
     last_corroborated: datetime | None = None
@@ -461,7 +470,9 @@ class Memory(BaseModel):
             raise ValueError(f"invalid ULID: {v!r}")
         return v
 
-    @field_validator("verified_path_targets", "verified_absent_path_targets")
+    @field_validator(
+        "verified_path_targets", "verified_absent_path_targets", "verified_blobs"
+    )
     @classmethod
     def _cap_path_targets(
         cls, value: dict[str, str | None] | None
@@ -662,6 +673,7 @@ class TombstonedMemory(BaseModel):
     verified_absent_path_targets: dict[str, str | None] | None = None
     claims: list[str] = Field(default_factory=list)
     verified_head: str | None = None
+    verified_blobs: dict[str, str | None] | None = None
 
     # Removal metadata. `removed` and `removed_reason` are required —
     # a tombstone without them is malformed and won't load.
@@ -681,7 +693,9 @@ class TombstonedMemory(BaseModel):
             raise ValueError(f"invalid ULID: {v!r}")
         return v
 
-    @field_validator("verified_path_targets", "verified_absent_path_targets")
+    @field_validator(
+        "verified_path_targets", "verified_absent_path_targets", "verified_blobs"
+    )
     @classmethod
     def _cap_path_targets(
         cls, value: dict[str, str | None] | None
@@ -1164,6 +1178,10 @@ __all__ = [
 
 PATH_TARGET_FIELDS = ("verified_path_targets", "verified_absent_path_targets")
 
+#: The fields a signed record names only where they are set, and no column
+#: holds: readers take them from the record's log row.
+SIGNED_ONLY_FIELDS = (*PATH_TARGET_FIELDS, "verified_blobs")
+
 
 def validate_path_targets(record: Memory | TombstonedMemory) -> None:
     """A target map covers its legacy input subset; None means legacy.
@@ -1187,15 +1205,15 @@ def validate_path_targets(record: Memory | TombstonedMemory) -> None:
 
 
 def record_payload(record: Memory | TombstonedMemory) -> dict[str, Any]:
-    """The signed record, omitting optional target metadata while unset.
+    """The signed record, less the `SIGNED_ONLY_FIELDS` that are unset.
 
     Ordinary records remain writable by an older build. A record carrying
-    targets uses the existing unknown-field guard on that build instead
-    of allowing it to discard the stamp's interpretation on a later edit.
+    one of them uses the existing unknown-field guard on that build instead
+    of allowing it to discard what the field says on a later edit.
     """
     validate_path_targets(record)
     payload = record.model_dump(mode="json")
-    for field in PATH_TARGET_FIELDS:
+    for field in SIGNED_ONLY_FIELDS:
         if payload[field] is None:
             del payload[field]
     return payload

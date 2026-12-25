@@ -1985,6 +1985,7 @@ def _rewritten(
             "links": kept,
             "last_verified_at": None,
             "verified_head": None,
+            "verified_blobs": None,
             "verified_paths": [],
             "verified_commits": [],
             "verified_versions": [],

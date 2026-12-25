@@ -1862,6 +1862,7 @@ def _update_fields(
         # The stamp's commit anchor goes with the stamp: it named the
         # tree state the OLD prose was checked against.
         update_fields["verified_head"] = None
+        update_fields["verified_blobs"] = None
         update_fields["verified_paths"] = []
         update_fields["verified_commits"] = []
         update_fields["verified_versions"] = []

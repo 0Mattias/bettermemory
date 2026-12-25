@@ -70,7 +70,7 @@ const fn step(number: i64, name: &'static str, writer: i64, apply: Apply) -> Ste
 }
 
 /// `STEPS` (`store_steps.py`), in order, numbered from 1.
-pub const STEPS: [Step; 8] = [
+pub const STEPS: [Step; 9] = [
     step(
         1,
         "the membership tables and the additive indexes",
@@ -122,6 +122,14 @@ pub const STEPS: [Step; 8] = [
         "the devices, versions and forgets of sync",
         5,
         Apply::MembershipTables,
+    ),
+    // It numbers the fields no column holds (`records::SIGNED_ONLY_FIELDS`),
+    // which an earlier build passes over when it reads.
+    step(
+        9,
+        "what a record says in its signed row alone",
+        5,
+        Apply::Nothing,
     ),
 ];
 

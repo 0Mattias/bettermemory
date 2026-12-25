@@ -546,6 +546,8 @@ at the default it had.
 
 #### Fixed
 
+- Checking a memory before you commit the files it names no longer makes it
+  doubtful at the commit. The check now remembers what those files held.
 - A step of a save that fails half way leaves nothing of itself in the store. A
   project it had begun to record could stay behind and be answered.
 - A store file copied in from elsewhere waits for a program that is writing to
