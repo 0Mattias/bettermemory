@@ -214,9 +214,11 @@ only way back is a backup taken before.
 ### Running it as a service
 
 `bettermemory service install` writes a launchd LaunchAgent on macOS
-(`~/Library/LaunchAgents/io.github.0mattias.bettermemory.plist`) or a
+(`~/Library/LaunchAgents/io.github.0mattias.bettermemory.plist`), a
 systemd user unit on Linux (`~/.config/systemd/user/bettermemory.service`,
-under `$XDG_CONFIG_HOME` when that is set), stops a daemon of the same
+under `$XDG_CONFIG_HOME` when that is set) or a Task Scheduler task on
+Windows (`%LOCALAPPDATA%\bettermemory\service.xml`, registered as
+`bettermemory-<your SID>`), stops a daemon of the same
 store that runs outside the supervisor, and loads the unit. `service
 print` shows the unit and writes nothing; `service status` reports
 whether it is installed, current and loaded; `service uninstall` unloads
@@ -235,6 +237,18 @@ and `PATH` as the installing shell had them, and always `BETTERMEMORY_STATE_DIR`
 state directory: `[storage] directory`, else `~/.claude-memory`, never a
 project's `./.claude-memory`, whose daemon hooks still start on first use.
 
+On Windows the task belongs to the installing user, needs no
+administrator, starts at that user's logon in their own session and
+stores no password. The scheduler does not restart a program that ended,
+passes no environment and keeps no output, so the task runs a small
+process, `pythonw -m bettermemory.service_task`, that does: it reads the
+environment, the log and the store from `service.json` beside the task's
+XML, starts the daemon without a window and starts it again by the rule
+above. `service status` counts both files, shows the task's last result,
+and calls a task somebody disabled not loaded. `uninstall` and a new
+`install` ask the daemon to stop before they end the task; ending the
+task in the Task Scheduler ends the daemon at once.
+
 What to know before rolling it out:
 
 - One unit per user. Running `install` again from a shell with other
@@ -251,8 +265,10 @@ What to know before rolling it out:
   daemon would refuse that store at every start. Copy `memory.sqlite`
   out of the bundle first, as the message says.
 - After `bettermemory down` a supervised daemon stays down until the
-  next login or a reload: `launchctl kickstart gui/$(id -u)/io.github.0mattias.bettermemory`
-  or `systemctl --user start bettermemory.service`. Meanwhile the next
+  next login or a reload: `launchctl kickstart gui/$(id -u)/io.github.0mattias.bettermemory`,
+  `systemctl --user start bettermemory.service` or, on Windows,
+  `schtasks /Run /TN` with the `task_name` that `service status --json`
+  shows. Meanwhile the next
   hook starts an unsupervised one.
 - While a hook-started daemon holds the store, the supervised one exits
   75 and is retried every 30 s, one short process and one log line each
@@ -266,6 +282,16 @@ What to know before rolling it out:
   started inherits the terminal's grants.
 - `service install` run under `sudo` writes root-owned files into the
   user's home and targets the wrong launchd domain. Run it as the user.
+  On Windows, a task made from an administrator's prompt may be one your
+  own prompt cannot replace or remove: run it from a normal one.
+- A Windows task runs only while the user is logged on. Run from a
+  session with no desktop (`ssh`), `install` registers the task, and it
+  first runs at the next logon.
+- Windows keeps a running program's files open: before you upgrade or
+  move the install, run `bettermemory down`, which ends the task too.
+- To deploy the Windows task by other means takes both its files: `service
+  print` writes the XML, to be saved as UTF-16, and `service print --json`
+  has the text of `service.json` under `launch`.
 
 ## Supported git
 
@@ -462,7 +488,7 @@ What the daemon's log and the clients say when something is wrong:
   posts nothing to, and signals nothing behind, a port that answers
   without the proof). Stop the pid
   (`kill N`; `taskkill /PID N` on Windows), or, where a service
-  (launchd, systemd) runs the old daemon, run `bettermemory service
+  (launchd, systemd, a Windows task) runs the old daemon, run `bettermemory service
   install`, which reloads the unit with this install; the next call
   starts this version's daemon. Before 9.0.0rc14 a client took such a
   daemon for its own and replaced it by posting it the shutdown with the

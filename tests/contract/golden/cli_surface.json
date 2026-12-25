@@ -4167,8 +4167,8 @@
    "command": [
     "service"
    ],
-   "description": "Run the local daemon as a supervised service: a launchd LaunchAgent on macOS, a systemd user unit on Linux, started at login and again after a crash. `install` writes and loads the unit, `uninstall` unloads and removes it, `status` reports it, `print` writes it to stdout only. Exit 2 on other platforms, with the command to supervise yourself, and when the config (config.toml or the managed file) does not load, with the loader's message.",
-   "help": "Run the local daemon as a supervised service: a launchd LaunchAgent on macOS, a systemd user unit on Linux, started at login and again after a crash. `install` writes and loads the unit, `uninstall` unloads and removes it, `status` reports it, `print` writes it to stdout only. Exit 2 on other platforms, with the command to supervise yourself, and when the config (config.toml or the managed file) does not load, with the loader's message."
+   "description": "Run the local daemon as a supervised service: a launchd LaunchAgent on macOS, a systemd user unit on Linux, a Task Scheduler task on Windows, started at login and again after a crash. `install` writes and loads the unit, `uninstall` unloads and removes it, `status` reports it, `print` writes it to stdout only. Exit 2 on other platforms, with the command to supervise yourself, and when the config (config.toml or the managed file) does not load, with the loader's message.",
+   "help": "Run the local daemon as a supervised service: a launchd LaunchAgent on macOS, a systemd user unit on Linux, a Task Scheduler task on Windows, started at login and again after a crash. `install` writes and loads the unit, `uninstall` unloads and removes it, `status` reports it, `print` writes it to stdout only. Exit 2 on other platforms, with the command to supervise yourself, and when the config (config.toml or the managed file) does not load, with the loader's message."
   },
   {
    "arguments": [
@@ -4263,8 +4263,8 @@
     "service",
     "uninstall"
    ],
-   "description": "Unload the unit, which stops its daemon, and remove the file. Exit 0 when removed or not installed, 1 when the file could not be removed, 2 when the config does not load.",
-   "help": "Unload the unit, which stops its daemon, and remove the file. Exit 0 when removed or not installed, 1 when the file could not be removed, 2 when the config does not load."
+   "description": "Unload the unit, which stops its daemon, and remove the file. Exit 0 when removed or not installed, 1 when the file or the scheduled task could not be removed, 2 when the config does not load.",
+   "help": "Unload the unit, which stops its daemon, and remove the file. Exit 0 when removed or not installed, 1 when the file or the scheduled task could not be removed, 2 when the config does not load."
   },
   {
    "arguments": [

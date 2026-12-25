@@ -2434,7 +2434,8 @@ client, which still holds the first daemon's tools
 (`_session_version`);
 `cli/daemon_cmd.py` is `up`, `down` and `status`, and
 `cli/service_cmd.py` with `service_units.py` writes and loads the
-launchd or systemd unit that supervises the daemon. `cli/serve.py` is
+launchd or systemd unit or the Windows task that supervises the daemon
+(`service_task.py` is the process that task runs). `cli/serve.py` is
 the in-process server the shim falls back to when no daemon can be
 reached or started; both hand off to `build_server` in `builder.py`, which
 instantiates the MCP SDK server and binds the five tools. `server.py`
@@ -3148,7 +3149,7 @@ bettermemory project list          # projects; show, why, pending, answer, join,
 bettermemory memory move ID --project P  # re-home one record
 bettermemory membership migrate    # build the membership tables; export, import
 bettermemory up                    # the local daemon; down, status
-bettermemory service install       # a launchd or systemd unit; uninstall, status, print
+bettermemory service install       # a launchd or systemd unit or a Windows task; uninstall, status, print
 bettermemory serve                 # the MCP server over stdio, in this process
 ```
 

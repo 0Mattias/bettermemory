@@ -2,12 +2,13 @@
 
 The unit text, its path and the load commands are pure functions of the
 paths, the environment and the platform, so most of this file renders
-units for both supervisors on every OS in the CI matrix and reads them
+units for two of the supervisors on every OS in the CI matrix and reads them
 back. The CLI tests replace the platform, the home directory and
 `subprocess.run`: launchctl and systemctl are asserted as command lists
 and never run. One POSIX test runs the unit's own command line the way
 a supervisor would (its environment, working directory, umask and log),
-and stops it with the supervisor's signal.
+and stops it with the supervisor's signal. The Windows task has its own
+file, test_service_task.py.
 """
 
 from __future__ import annotations
@@ -75,7 +76,7 @@ def _spec(
 def test_the_supervisor_follows_the_platform() -> None:
     assert units.supervisor_for("darwin") == units.LAUNCHD
     assert units.supervisor_for("linux") == units.SYSTEMD
-    assert units.supervisor_for("win32") is None
+    assert units.supervisor_for("win32") == units.TASK_SCHEDULER
     assert units.supervisor_for("freebsd14") is None
 
 
@@ -345,13 +346,6 @@ def test_the_manual_instructions_name_the_command(tmp_path: Path) -> None:
 def test_the_manual_instructions_quote_an_interpreter_path_with_a_space(
     tmp_path: Path,
 ) -> None:
-    """An interpreter under ``C:\\Program Files`` is one word on the line
-    the user copies, quoted the way the platform's command line reads it."""
-    windows = units.daemon_command(r"C:\Program Files\Python313\python.exe")
-    text = units.manual_instructions(windows, state_dir=tmp_path, windows=True)
-    assert (
-        r'"C:\Program Files\Python313\python.exe" -m bettermemory up --foreground'
-    ) in text
     posix = units.daemon_command("/opt/my bm/bin/python")
     text = units.manual_instructions(posix, state_dir=tmp_path)
     assert "'/opt/my bm/bin/python' -m bettermemory up --foreground" in text
@@ -899,7 +893,7 @@ def test_other_platforms_get_the_command_to_supervise(
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
 ) -> None:
-    svc("win32")
+    svc("freebsd14")
     _no_subprocess(monkeypatch)
     assert _main(["service", command], monkeypatch) == service_cmd.EXIT_UNSUPPORTED
     out = capsys.readouterr().out
@@ -908,7 +902,7 @@ def test_other_platforms_get_the_command_to_supervise(
     assert _main(["service", command, "--json"], monkeypatch) == 2
     payload = json.loads(capsys.readouterr().out)
     assert payload["supported"] is False
-    assert payload["platform"] == "win32"
+    assert payload["platform"] == "freebsd14"
 
 
 def test_service_without_a_subcommand_prints_its_help(
