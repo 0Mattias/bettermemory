@@ -1279,7 +1279,9 @@ def refusal_hint(
     each way on is, and only the ones that lead on."""
     named = {str(line["id"]) for line in lines}
     more = [line for line in lines if "more" in line]
-    first = _MORE_ONLY_HINT if len(more) == len(lines) else STANDING_CONFLICT_HINT
+    first = (
+        _MORE_ONLY_HINT if more and len(more) == len(lines) else STANDING_CONFLICT_HINT
+    )
     parts = [STANDING_WRITE_HINT if standing_write else first]
     if not standing_write and more:
         parts.append(MORE_HINT)
