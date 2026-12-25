@@ -1643,6 +1643,9 @@ Fixed:
 - A memory with an odd run of backslashes in its text, or one marked absent
   under a name like `~$report.docx`, no longer makes every search that finds
   it fail. A file check that breaks is said on that memory alone.
+- A deleted file is noticed in a project that lies below a folder like `work
+  in progress` or `code - personal`, too. A full path below a folder such as
+  `my app` is no longer read up to the space and called missing.
 
 Changed:
 

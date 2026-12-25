@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 
 from bettermemory import verify_anchoring
+from bettermemory.store import Store
 
 from ._mcp import call_tool
 from .test_hunt_verify import FRESH, RECOMMENDED, Shop, shop
@@ -82,3 +83,31 @@ def test_a_check_that_breaks_is_that_memorys_alone(
     for row in (hit, shown):
         assert row["staleness_verdict"] == RECOMMENDED
         assert "could not be checked (RuntimeError)" in row["reason"]
+
+
+# ---------------------------------------------------------------------------
+# A project below a folder whose name has spaces
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "above", ["work in progress", "code - personal", "my app", "Work (old)", "a and b"]
+)
+def test_a_deleted_file_is_noticed_wherever_the_project_lies(
+    tmp_path: Path, store: Store, monkeypatch: pytest.MonkeyPatch, above: str
+) -> None:
+    (tmp_path / above).mkdir()
+    shop = Shop(tmp_path / above / "shop", store, monkeypatch.chdir)
+    shop.commit({"src/pool.py": "SIZE = 4\n", "src/keep.py": ""})
+    told = [
+        shop.write("The pool size is set in src/pool.py."),
+        shop.write(f"Workers share the pool of `{shop.root}/src/pool.py` alone."),
+        shop.write(f"Tests shrink the pool, see {shop.root}/src/pool.py, first."),
+        shop.checked("One pool serves every worker (src/pool.py)."),
+    ]
+    assert [shop.verdict(id) for id in told] == [FRESH] * 4
+    (shop.root / "src/pool.py").unlink()
+    for id in told:
+        shown = shop.call("memory_show", id=id)
+        assert shown["staleness_verdict"] != FRESH, id
+        assert "src/pool.py" in shown["reason"]

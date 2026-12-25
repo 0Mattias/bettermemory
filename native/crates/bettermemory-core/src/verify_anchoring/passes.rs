@@ -35,6 +35,11 @@ pub trait ReadAnchor {
     fn rule(&self) -> String;
     fn convicting(&self) -> bool;
     fn absolute(&self, path: &[u32]) -> (Option<PyStr>, String);
+    /// The places the record's checkout was at: `root`, `origin_root` and
+    /// `recorded_roots`.
+    fn roots(&self) -> Vec<PyStr> {
+        self.root().into_iter().collect()
+    }
 }
 
 /// The module functions the passes call.

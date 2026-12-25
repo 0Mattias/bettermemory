@@ -22,7 +22,7 @@ import logging
 import os
 import threading
 from collections import OrderedDict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
@@ -35,6 +35,7 @@ from .attestation_paths import (
     joined_path,
     path_mode,
     placeholder_spelling,
+    reference_path,
 )
 from . import _caches, gitconfig, gitfile_rule
 from .commit_anchors import expected_home, relative_under
@@ -48,6 +49,7 @@ from .verify_candidates import (
     _CITED_FILE_RE,
     _EXTENSIONLESS_FILES,
     _MAX_ANCHORED_CITATION_STATS,
+    _anchored_candidate,
     _bounded_scan_text,
     _claim_key,
     _ClaimKeys,
@@ -55,7 +57,6 @@ from .verify_candidates import (
     _extract_candidates,
     _is_multi_segment_routelike,
     _is_placeholder_path,
-    _normalize_candidate,
     _normalize_for_compare,
     _path_exists,
     _refused_spelling,
@@ -1053,6 +1054,67 @@ def _name_once_here(path: str) -> bool:
     return index.keeps(parts) or in_past_head(place[0], parts)
 
 
+#: What the scan reads in the place of a checkout's folder whose path holds a
+#: space: it cannot tell such a path from the words around it.
+_STAND_IN = "/__checkout__/"
+
+
+def _absolute_candidates(
+    body: str, roots: Iterable[str | None]
+) -> list[tuple[str, bool, bool]]:
+    """`_extract_candidates` of `body`, with a path below one of `roots`, the
+    places the record's checkout was at, read whole where the folder's name
+    has spaces. ``/home/me/my app/src/x.py`` was read as ``/home/me/my``, a
+    missing file, and below ``code - personal`` as a command line."""
+    home = os.path.expanduser("~").rstrip(os.sep)
+    spelled: dict[str, str] = {}
+    for root in roots:
+        if root and " " in root:
+            root = root.rstrip("/\\")
+            spelled[root] = root
+            if home and root.startswith(home + os.sep):
+                spelled["~" + root[len(home) :]] = root
+    stood: dict[str, str] = {}
+    for text in sorted(spelled, key=len, reverse=True):
+        mark = f"{_STAND_IN}{len(stood)}"
+        marked = _stood_in(body, text, mark)
+        if marked != body:
+            body, stood[mark] = marked, spelled[text]
+    out = _extract_candidates(body)
+    if not stood:
+        return out
+    return [(_put_back(path, stood), gone, spaced) for path, gone, spaced in out]
+
+
+def _stood_in(body: str, folder: str, mark: str) -> str:
+    """`body` with `mark` for each `folder` that ends where a name does."""
+    out: list[str] = []
+    at = 0
+    while (found := body.find(folder, at)) >= 0:
+        end = found + len(folder)
+        goes_on = body[end : end + 1]
+        if goes_on.isalnum() or goes_on in ("_", "-"):
+            out.append(body[at : found + 1])
+            at = found + 1
+        else:
+            out += (body[at:found], mark)
+            at = end
+    out.append(body[at:])
+    return "".join(out)
+
+
+def _put_back(path: str, stood: dict[str, str]) -> str:
+    """`path` with the folder its mark stood for."""
+    start = path.find(_STAND_IN)
+    if start < 0:
+        return path
+    end = start + len(_STAND_IN)
+    while path[end : end + 1].isdecimal():
+        end += 1
+    mark = path[start:end]
+    return path[:start] + stood.get(mark, mark) + path[end:]
+
+
 def _cited_files(body: str) -> list[str]:
     """The citations of `body` the two citation passes read, in order: the
     ones that name a folder first, then the file names alone, so that names
@@ -1149,7 +1211,8 @@ def detect_path_drift(
     """
     if anchor is not None:
         return _detect_anchored(body, verified_paths, absent_paths, anchor)
-    candidates = _extract_candidates(body)
+    recorded = str(worktree_root) if worktree_root is not None else None
+    candidates = _absolute_candidates(body, (recorded,))
     # Resolve the anchor ONCE, for both relative passes. A recorded
     # worktree that is not a live directory here disables them entirely —
     # see `_worktree_root_is_live` for why that direction is right.
@@ -1373,7 +1436,8 @@ def _detect_anchored(
         else set()
     )
 
-    for path, drop_if_missing, bare_spaced in _extract_candidates(body):
+    roots = (anchor.root, anchor.origin_root, *anchor.recorded_roots)
+    for path, drop_if_missing, bare_spaced in _absolute_candidates(body, roots):
         norm = out.keys(path)
         attested = norm in verified_set or norm in absent_set
         target, rule = anchor.absolute(path)
@@ -1724,19 +1788,23 @@ def _refused(path: str) -> bool:
 def _join_under(root: str | Path, rel: str) -> str | None:
     """The relative claim `rel` joined onto `root` and validated, or None
     when it names nothing in that tree: a spelling that climbs out of the
-    root or is rooted elsewhere (`_escapes_root`), or one the validator
-    refuses once joined (`_normalize_candidate`, the path gate included).
+    root or is rooted elsewhere (`_escapes_root`), one the validator refuses
+    (`reference_path`), or one the path gate does once joined.
 
     The one join every relative citation and attestation takes, on the
     read side and the write side alike (ENG-164): `src/../../../../x`
     joined and stat'd as it was spelled named a file outside the tree
     the claim is about, and nothing stopped a relative attestation from
-    climbing to a network or device path. Joined BEFORE validating, for
-    the reason `_check_anchored_attestations` gives: the validator is
-    itself the relative-path gate."""
-    if _escapes_root(rel):
+    climbing to a network or device path. The validator reads `rel` alone:
+    how the text spelled a claim says whether it is a path, and the folder
+    the project lies in says nothing of that (below ``code - personal`` or
+    ``work in progress`` every joined path looked like a command line, and
+    no file there was ever checked)."""
+    below = None if _escapes_root(rel) else reference_path(rel)
+    if below is None:
         return None
-    return _normalize_candidate(str(Path(root) / rel))
+    joined = str(Path(root) / below)
+    return None if _refused_spelling(joined) else _anchored_candidate(joined)
 
 
 def _resolves_under(path: str, root: Path) -> bool:

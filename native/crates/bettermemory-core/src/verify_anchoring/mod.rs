@@ -7,7 +7,7 @@
 //! verify_anchoring-attest), in [`attest`]; the attestation and citation
 //! read passes (unit verify_anchoring-passes), in [`passes`]; the drift
 //! readers and `holds_commit` (unit verify_anchoring-detect), in
-//! [`detect`]; and `path_history.py`, what HEAD's past commits held, in
+//! [`detect`], over the candidate scan of [`spaced`]; and `path_history.py`, what HEAD's past commits held, in
 //! [`history`].
 
 pub mod anchor;
@@ -17,4 +17,5 @@ pub mod history;
 pub mod passes;
 pub mod report;
 pub mod skip;
+pub mod spaced;
 pub mod sparse;

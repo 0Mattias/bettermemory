@@ -34,7 +34,8 @@ use crate::verify_anchoring::passes::{
     relative_attestation_keys, AnchoredRead, CitationMatches, ClaimReads, ReadAnchor,
 };
 use crate::verify_anchoring::report::PathDriftReport;
-use crate::verify_candidates::scan::{extract_candidates, Candidate, ScanError, UserLookup};
+use crate::verify_anchoring::spaced::absolute_candidates;
+use crate::verify_candidates::scan::{Candidate, ScanError, UserLookup};
 
 /// The module functions a drift read calls beyond the passes' own.
 pub trait DriftReads: ClaimReads {
@@ -141,7 +142,8 @@ pub fn detect_path_drift(
     if let Some(anchor) = anchor {
         return detect_anchored(fx, body, verified_paths, absent_paths, anchor);
     }
-    let candidates = extract_candidates(body, fx.home, fx.lookup)?;
+    let recorded: Vec<PyStr> = worktree_root.map(<[u32]>::to_vec).into_iter().collect();
+    let candidates = absolute_candidates(body, &recorded, fx.home, fx.lookup)?;
     let anchor_root = match worktree_root {
         Some(root) if fx.reads.root_is_live(root)? => Some(pure_text(flavour_of(fx.host), root)?),
         _ => None,
@@ -280,7 +282,8 @@ pub fn detect_anchored(
         None => HashSet::new(),
     };
     let reads = &mut *fx.reads;
-    for (path, drop_if_missing, bare_spaced) in extract_candidates(body, fx.home, fx.lookup)? {
+    let candidates = absolute_candidates(body, &anchor.roots(), fx.home, fx.lookup)?;
+    for (path, drop_if_missing, bare_spaced) in candidates {
         let norm = reads.key(&path);
         let attested = verified_set.contains(&norm) || absent_set.contains(&norm);
         let (target, rule) = anchor.absolute(&path);
