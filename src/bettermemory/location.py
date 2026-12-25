@@ -1629,16 +1629,23 @@ class Caller:
     resolution: Resolution
     model: Membership
 
+    @property
+    def unread(self) -> bool:
+        """Whether nothing could be read here, or the read was deferred:
+        what is written now is kept apart (`home`)."""
+        from .membership import DEFERRED, INDETERMINATE
+
+        res = self.resolution
+        return res.outcome in (INDETERMINATE, DEFERRED) or res.home is None
+
     def home(self) -> RecordHome:
         """The home of a record written now (design 2.1), inside the
         record's own transaction: the resolution's, or where nothing could
         be read or the read was deferred, the provisional project of the
         unresolved location (`Membership.unresolved_home`, decision B6),
         never global and never refused."""
-        from .membership import DEFERRED, INDETERMINATE
-
         res = self.resolution
-        if res.outcome in (INDETERMINATE, DEFERRED) or res.home is None:
+        if self.unread or res.home is None:
             return self.model.unresolved_home(
                 self.location, session=self.location.session
             )

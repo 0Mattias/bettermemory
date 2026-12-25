@@ -23,6 +23,8 @@ from bettermemory.membership import (
     Declaration,
 )
 
+from ._mcp import fake_ctx
+from .test_identity import _call, _server
 from .test_membership_resolution import (
     Lab,
     clone,
@@ -384,3 +386,28 @@ def test_a_merge_undone_under_another_merge_gives_back_as_well(
     _declare(lab, c, "unjoin", target="P001")
     assert _brief(lab, a) == ["a", "first", "second"]
     assert _brief(lab, b) == _brief(lab, c) == ["b", "c"]
+
+
+async def test_a_save_kept_apart_says_so_and_names_the_way_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    a = make_repo(tmp_path / "a")
+    gone = tmp_path / "gone"
+    server, store = _server(tmp_path / "store")
+    text = "The loader reads its settings once at startup."
+
+    async def save(folder: Path, content: str) -> dict[str, Any]:
+        ctx = fake_ctx(headers={identity.HEADER_WORKSPACE: str(folder)})
+        written: dict[str, Any] = await _call(
+            server, "memory_write", content=content, scopes=["tools"], ctx=ctx
+        )
+        return written
+
+    try:
+        there = await save(a, text)
+        assert there["status"] == "committed" and "hint" not in there
+        apart = await save(gone, "Backups are written to the red disk.")
+        assert apart["status"] == "committed"
+        assert f"bettermemory memory move {apart['id']} --project" in apart["hint"]
+    finally:
+        store.close()
