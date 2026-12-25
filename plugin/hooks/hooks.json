@@ -10,7 +10,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uvx bettermemory==9.0.0rc19 hook stop --quiet; exit $(((0+!(0+$?)+(10-010)/2)%2))",
+            "command": "uvx bettermemory==9.0.0rc20 hook stop --quiet; exit $(((0+!(0+$?)+(10-010)/2)%2))",
             "timeout": 30
           }
         ]
@@ -21,7 +21,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uvx bettermemory==9.0.0rc19 hook session-start; exit $(((0+!(0+$?)+(10-010)/2)%2))",
+            "command": "uvx bettermemory==9.0.0rc20 hook session-start; exit $(((0+!(0+$?)+(10-010)/2)%2))",
             "timeout": 20
           }
         ]
@@ -32,7 +32,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uvx bettermemory==9.0.0rc19 hook prompt; exit $(((0+!(0+$?)+(10-010)/2)%2))",
+            "command": "uvx bettermemory==9.0.0rc20 hook prompt; exit $(((0+!(0+$?)+(10-010)/2)%2))",
             "timeout": 10
           }
         ]
@@ -44,7 +44,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uvx bettermemory==9.0.0rc19 hook pre-tool; exit $(((0+!(0+$?)+(10-010)/2)%2))",
+            "command": "uvx bettermemory==9.0.0rc20 hook pre-tool; exit $(((0+!(0+$?)+(10-010)/2)%2))",
             "timeout": 10
           }
         ]
@@ -54,7 +54,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uvx bettermemory==9.0.0rc19 hook pre-tool; exit $(((0+!(0+$?)+(10-010)/2)%2))",
+            "command": "uvx bettermemory==9.0.0rc20 hook pre-tool; exit $(((0+!(0+$?)+(10-010)/2)%2))",
             "timeout": 10
           }
         ]
