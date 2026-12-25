@@ -622,8 +622,11 @@ at the default it had.
   two more projects, kept aside until then, one was replaced that said more
   (a price beside the one that changed, since fixed), against 8 before. What
   a change has no word about counts as more: another figure, the weekday
-  where the time moved, or two words such as an owner or a host. An edit
-  that ends a filed dispute closes its pair.
+  where the time moved, or two words such as an owner or a host. The mark
+  stays until the older memory states the new value or no longer the old
+  one; another scope or added words don't clear it, nor do they close a
+  filed dispute, which ends when one side drops its value or takes the
+  other's. A value set back to what it was is saved and is no repeat.
   `supersedes` and a `key:` scope replace a memory whole, as before.
   (`write_settle.clear_report`, `in_force.changed_since`;
   `tests/test_write_settlement.py`, `tests/test_recall_disputed.py`)
@@ -636,7 +639,8 @@ at the default it had.
   so. An edit of such a value after a web page is refused in favour of that,
   and a plain change saved then marks the old fact and does not replace it.
   A clean value replaces what waited, and what waits takes nothing out of a
-  session's start, whatever it says it replaces. A write with a key also no longer
+  session's start, whatever it says it replaces. Once a clean memory
+  replaces it, what it had replaced ends with it. A write with a key also no longer
   replaces or disputes a memory that holds another key.
   (`handlers/write_settle.py`; `tests/test_write_slots.py`)
 - **A slot has one holder at every door.** A restore, a dropped link, a held
