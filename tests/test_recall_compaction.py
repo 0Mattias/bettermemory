@@ -244,7 +244,9 @@ def test_a_later_read_confirms_a_marker_written_after_the_hook(
         session.stop()
     else:
         session.start("resume")
-    absent, confirmed = session.rows("segment_opened")
+    absent, confirmed = [
+        row for row in session.rows("segment_opened") if row["source"] != "resume"
+    ]
     assert absent["marker_absent"] is True
     assert (confirmed["source"], confirmed["segment"], confirmed["marker"]) == (
         "compact",
@@ -253,7 +255,7 @@ def test_a_later_read_confirms_a_marker_written_after_the_hook(
     )
     assert confirmed["opened_at"] == isoformat_utc(signal)
     assert confirmed["triggered_from"] == triggered_from
-    assert confirmed["rule"] == "rs-v8"
+    assert confirmed["rule"] == "rs-v9"
     view = session.segment()
     assert (view.segment, view.marker, view.started_at) == (1, "boundary-1", signal)
     if confirming != "prompt":

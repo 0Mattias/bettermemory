@@ -189,11 +189,12 @@ def _unfinished_check(path: Path, details: dict[str, Any]) -> list[Check] | None
             "store",
             FAIL,
             f"{path} is empty, and the bettermemory 8 store beside it is not "
-            "imported: the import did not finish, and no daemon starts there",
-            "run `bettermemory migrate v8` to finish it",
+            "imported: nobody ran the import, or it did not finish, and no daemon "
+            "starts there",
+            "run `bettermemory migrate v8` to bring it in",
             details,
         ),
-        _not_checked("key", "the import did not finish", "finish the import first"),
+        _not_checked("key", "the import is still to do", "run the import first"),
     ]
 
 

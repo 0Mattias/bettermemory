@@ -422,6 +422,24 @@ impl<S: MembershipStore> Membership<S> {
         }
     }
 
+    /// `_keep_folder(loc, files, project_id)`: the folder of the last of
+    /// `files`, those further out before it, is the project's checkout from
+    /// here on.
+    fn keep_folder(
+        &mut self,
+        loc: &Location,
+        files: &[&ProjectFileRef],
+        project_id: &[u32],
+    ) -> Result2<(), S::Error> {
+        let Some(f) = files.last().filter(|f| f.object_key.is_some()) else {
+            return Ok(());
+        };
+        let files = files.iter().rev().map(|g| (*g).clone()).collect();
+        let reason = cps("folder_file_first_sight");
+        self.register(&folder_location(loc, f, files), project_id, &reason)?;
+        Ok(())
+    }
+
     /// `_enclosing(loc)` (722-770): the folder projects above the
     /// repository, nearest first, each bound from its file at first
     /// sight; the nearest boundary among them; and the lines shown.
@@ -442,8 +460,19 @@ impl<S: MembershipStore> Membership<S> {
             if main.as_ref().is_some_and(|m| inside(&f.dir, m)) {
                 continue;
             }
-            let pid = match self.file_binding_read(&f.id)? {
-                Some(pid) => {
+            let pid = match self.bound_by(&f.id)? {
+                Some((pid, imported)) => {
+                    if imported && f.boundary && self.project(&pid)?.boundary {
+                        // An import made the boundary before its file was here:
+                        // what is in the folder goes inside now, as at a file's
+                        // first sight, and the binding says so from here on.
+                        self.take_inside(&pid, Some(&f.dir), tenant.as_deref())?;
+                        let evidence = [&cps("first sight of "), &f.path[..]].concat();
+                        self.bind_file(&f.id, &pid, &evidence, false, None, Some(&f.dir))?;
+                        if self.checkouts_of(&pid)?.is_empty() {
+                            self.keep_folder(loc, &outer[..=depth], &pid)?;
+                        }
+                    }
                     lines.extend(self.file_flag(f, &pid)?);
                     pid
                 }
@@ -466,11 +495,7 @@ impl<S: MembershipStore> Membership<S> {
                     let mut evidence = cps("first sight of ");
                     evidence.extend_from_slice(&f.path);
                     self.bind_file(&f.id, &p.id, &evidence, f.boundary, None, Some(&f.dir))?;
-                    if f.object_key.is_some() {
-                        let mut files = vec![(*f).clone()];
-                        files.extend(outer[..depth].iter().rev().map(|g| (*g).clone()));
-                        self.register(&folder_location(loc, f, files), &p.id, &reason)?;
-                    }
+                    self.keep_folder(loc, &outer[..=depth], &p.id)?;
                     lines.push(line_folder_project(&f.dir, &p.name, f.boundary));
                     p.id
                 }

@@ -159,7 +159,7 @@ async def test_join_needs_the_users_words_the_hook_saw(bench: Bench) -> None:
     assert out["answer"] == f"join:{bench.project}"
     assert out["tethered"] is True
     assert out["project"] == bench.project
-    assert out["reversal"] is not None and "unjoin_project" in out["reversal"]
+    assert out["reversal"] is not None and "project unjoin" in out["reversal"]
     (answered,) = [r for r in bench.rows("proposal_answered") if r["proposal"] == qid]
     assert answered["said"] == "the fork is the same project as app"
     assert answered["by"] == "declaration:agent:mcp"
@@ -289,7 +289,7 @@ async def test_join_project_merges_a_separate_project_on_the_users_words_and_unj
         theirs,
         True,
     )
-    assert out["reversal"] == f'memory_admin(action="unjoin_project", id="{theirs}")'
+    assert out["reversal"] == f"bettermemory project unjoin {theirs}"
     # The line names the project that was merged and the one it went into,
     # not the surviving project twice.
     merged, _, rest = out["line"].partition(" is merged into ")
@@ -356,7 +356,7 @@ async def test_a_join_holds_the_words_typed_after_the_session_moved_into_a_workt
 async def test_join_project_needs_an_id_and_a_checkout(
     bench: Bench, tmp_path: Path
 ) -> None:
-    with pytest.raises(Exception, match="needs `id`"):
+    with pytest.raises(Exception, match="name the project to merge"):
         await bench.admin(action="join_project")
     plain = tmp_path / "plain"
     plain.mkdir()

@@ -4,6 +4,8 @@
 //! features the detector and durability's anchored "the new" read
 //! (reference lines 145-518, in [`features`]). The detector itself
 //! (`_one_claim_replaced` to `_rule`, 520-797) is unit supersession-1b.
+//! [`reading`] is `change_reading.py`: the dates a body states, the values
+//! it gives up and what it is about.
 //!
 //! Texts are code points (`&[u32]`); tokens are the tokenizer's `String`s.
 //! Every pattern is the engine's [`Regex`](crate::pyre::regex::Regex)
@@ -13,6 +15,7 @@
 
 mod detect;
 mod features;
+pub mod reading;
 
 pub use detect::*;
 pub use features::*;
@@ -30,6 +33,8 @@ pub const MAX_CLAIM_TOKENS: usize = 80;
 pub const MAX_CLAIM_SENTENCES: usize = 5;
 /// `MIN_JACCARD`, `MIN_CONFLICT_JACCARD`, `MIN_CONFLICT_KIN_JACCARD`.
 pub const MIN_JACCARD: f64 = 0.10;
+/// `SURE_JACCARD`.
+pub const SURE_JACCARD: f64 = 0.20;
 pub const MIN_CONFLICT_JACCARD: f64 = 0.30;
 pub const MIN_CONFLICT_KIN_JACCARD: f64 = 0.15;
 /// `CONTEXT_WIDTH`, `MIN_CONTEXT_SHARED`, `MAX_LINKS_PER_WRITE`.
@@ -39,7 +44,7 @@ pub const MAX_LINKS_PER_WRITE: usize = 5;
 
 /// `CHANGE_CUES`, in the dict's insertion order: each cue, and whether
 /// the new value follows it directly (true) or after a preposition.
-pub const CHANGE_CUES: [(&str, bool); 44] = [
+pub const CHANGE_CUES: [(&str, bool); 107] = [
     ("no longer", false),
     ("cut over", false),
     ("cuts over", false),
@@ -84,11 +89,74 @@ pub const CHANGE_CUES: [(&str, bool); 44] = [
     ("reverted", false),
     ("previously", false),
     ("formerly", false),
+    ("postponed", false),
+    ("rescheduled", false),
+    ("delayed", false),
+    ("pushed back", false),
+    ("pushed out", false),
+    ("put off", false),
+    ("brought forward", false),
+    ("extended to", false),
+    ("extended until", false),
+    ("shifted", false),
+    ("increased", false),
+    ("decreased", false),
+    ("reduced", false),
+    ("went from", false),
+    ("slipped", false),
+    ("rebooked", false),
+    ("relocated", false),
+    ("repointed", false),
+    ("rebranded", false),
+    ("converted to", false),
+    ("updated to", false),
+    ("scaled to", false),
+    ("grown to", false),
+    ("grew to", false),
+    ("shrank to", false),
+    ("dropped to", false),
+    ("down to", false),
+    ("took over", false),
+    ("taken over", false),
+    ("takes over", false),
+    ("anymore", false),
+    ("any more", false),
+    ("from now on", false),
+    ("new date", false),
+    ("new time", false),
+    ("new deadline", false),
+    ("new due date", false),
+    ("extended the", false),
+    ("new day", false),
+    ("new address", false),
+    ("new number", false),
+    ("new price", false),
+    ("new rate", false),
+    ("new version", false),
+    ("cut to", false),
+    ("stopped", false),
+    ("any longer", false),
+    ("these days", false),
+    ("going forward", false),
+    ("from here on", false),
+    ("revised", false),
+    ("trimmed", false),
+    ("doubled", false),
+    ("halved", false),
+    ("rewritten", false),
+    ("goes up to", false),
+    ("gone up to", false),
+    ("went up to", false),
+    ("going up to", false),
+    ("goes down to", false),
+    ("gone down to", false),
+    ("went down to", false),
+    ("going down to", false),
 ];
 
 /// `_VALUE_PREPS`.
-pub const VALUE_PREPS: [&str; 10] = [
-    "to", "through", "on", "in", "at", "with", "by", "via", "into", "onto",
+pub const VALUE_PREPS: [&str; 11] = [
+    "to", "through", "on", "in", "at", "with", "by", "via", "into", "onto", "until",
 ];
 
 /// The words `_CUE_TOKENS` adds to the cue phrases' tokens.

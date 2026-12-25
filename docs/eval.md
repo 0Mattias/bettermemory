@@ -8,8 +8,8 @@ relevant stored fact? That leaves two questions unanswered:
    in and ignored?
 2. When the model didn't retrieve, should it have?
 
-bettermemory's telemetry (`memory_record_use`, the Stop hook's turn
-audit, the auto/explicit `applied` split, `claim_excerpts`) exists to make both
+bettermemory's telemetry (the Stop hook's settlement and turn audit, the
+auto/explicit `applied` split, `claim_excerpts`) exists to make both
 answerable. This document defines the three metrics it computes.
 
 ## The three rates
@@ -24,10 +24,14 @@ Of all retrievals, what fraction were attested as load-bearing?
   `memory_show` in the window, counted by memory id. A
   memory surfaced N times counts N; there is no per-turn dedup.
 
-Two attestation tiers feed the numerator:
+Two attestation tiers feed the numerator, and 9.0 writes only the
+second:
 
-- `attribution="model"`: the model called `memory_record_use` with the
-  load-bearing excerpt.
+- `attribution="model"`: the model named the load-bearing excerpt itself,
+  with `memory_record_use`, a tool 8.x and the release candidates through
+  9.0.0rc19 served. Rows on a log from one of them still count. On a log
+  without them the rate is the Stop hook's alone, so do not compare it
+  across that line where the model did call the tool.
 - `attribution="hook"`: the Stop hook matched a body sentence of a
   retrieved memory (≥6 tokens, ≥30 chars, stopword-filtered) against
   the reply: verbatim (case/whitespace-normalised), or by
@@ -140,7 +144,7 @@ trends toward zero for reasons unrelated to model behaviour; read
 `prompt_recall` events as the delivery lane beside it. The two series
 are not comparable across the 3.41.0 line, the same way the audited
 denominators are not comparable across a `silent_miss_cutoff`
-(`memory_admin(action="acknowledge_miss", before=...)`).
+(`bettermemory review misses --before`).
 
 **And again with the recall surface (9.0).** The prompt recall no longer
 has a miss lane: under the default `project` mode it delivers memories
@@ -191,11 +195,11 @@ independence can rank candidates but never confirm one.
 All rate surfaces (the health report and `bettermemory eval`) apply
 identical invalidation semantics:
 
-- **Bulk cutoff**: `memory_admin(action="acknowledge_miss",
-  before=<ISO_TS>)` writes a `silent_miss_cutoff` event; `turn_audited` and `search_miss` events before the cutoff drop
+- **Bulk cutoff**: `bettermemory review misses --before <ISO_TS>`
+  writes a `silent_miss_cutoff` event; `turn_audited` and `search_miss` events before the cutoff drop
   from both numerator and denominator. Latest cutoff wins.
-- **Per-event ack**: `memory_admin(action="acknowledge_miss",
-  id=<event_id>, reason=...)`
+- **Per-event ack**: `bettermemory review misses --acknowledge
+  <event_id> --reason <text>`
   retracts one false-positive miss from the numerator; the audited
   denominator keeps its turn (the audit wasn't wrong, the verdict was).
 - **Tombstoned top-hit**: a miss pointing at a since-removed memory is
@@ -211,8 +215,9 @@ when it *rises*, not when it sits near zero. Common failure signatures:
 
 - High retrieval count, low `memory_helped_rate`: ranker over-firing;
   prune the store or tune thresholds.
-- Many applies, low `endorsement_rate`: the model treats retrieval as a
-  no-op; revisit the system-prompt policy on explicit `record_use`.
+- Many applies, low `endorsement_rate`: replies seldom use the words of
+  what was retrieved, or the Stop hook is not wired, since only the hook
+  attests a use.
 - High `silent_miss_rate`: the threshold rule over-triggers, or the
   model genuinely misses memory. Spot-check ~10 flagged turns.
 
@@ -232,32 +237,25 @@ ISO-8601 UTC timestamp (`2026-10-01T00:00:00Z`); `--until` closes the
 window (exclusive) in the same forms and applies to the default mode
 only. A timestamp without a UTC offset is refused.
 
-The default report carries a `review` section: the write review's
-chains issued in the window (a root `review_issued` row with its
-follow-ups), answered, unanswered and pending, by client (with `none`)
-and by model; the pre-answered share and `pre_answered_zero`; the p50
-of review response sizes; calls per committed write (refused and
-unanswered chains reported apart); filings per 100 committed writes and
-per ISO week, by detector (`review`, `review-disagrees`); and the
-owner's grades from `review_grade` events. A chain is unanswered when no
-write carrying one of its review_ids arrives within 30 minutes of its
-latest review and no closing call arrives (a call from the same session
-and client without a review_id that commits within 30 minutes and names
-every related id of the open review). A chain whose latest page is a
+The default report carries a `review` section: the reviews issued in
+the window (a root `review_issued` row with its follow-ups), answered,
+unanswered and pending, by client (with `none`) and by model; the
+pre-answered share and `pre_answered_zero`; the p50 of review response
+sizes; calls per committed write (refused and unanswered chains reported
+apart); filings per 100 committed writes and per ISO week, by detector
+(`review`, `review-disagrees`); and the owner's grades from
+`review_grade` events. A write is decided by the call that sends it, so
+each is a pre-answered chain of one row with its decision in the write
+row that shares its `review_id`. Builds through 9.0.0rc19 asked over
+several calls, and their rows are still read as they were: a chain is
+unanswered when no write carrying one of its review_ids arrives within 30
+minutes of its latest review and no closing call arrives (a call from the
+same session and client without a review_id that commits within 30 minutes
+and names every related id of the open review); one whose latest page is a
 standing roster page is answered only by a write carrying one of its
-review_ids. A call carrying a review_id the
-log holds no open chain for (one no review returned, or one a write
-already answered) is recorded as pre-answered, with the sent id kept on
-its `review_issued` row as `sent_review_id`, so every reviewed write is
-in some chain; when such a call is a standing write with a roster due,
-the roster page follows that pre-answered row in its chain. A call
-whose subject (content, scopes, category, worktree, declared targets)
-differs from its chain's is recorded the same way. A write refused for a
-standing record leaves its chain open for the retry with the user's
-words: the chain is decided by its last write row, each refused call
-counts as a call of the chain, and a chain refused that way and dropped
-counts as refused, not unanswered. A gate refusal records no review, so
-its retry is a pre-answered chain of one call. The p50 of
+review_ids; and one refused for a standing record is decided by its last
+write row. A write refused for a rule, and re-sent with the user's words,
+is two chains now, each of one call. The p50 of
 review response sizes leaves roster pages out: a roster page's size
 follows the count of standing memories in force, and stays on its own
 row's `response_chars`. The rows of an update's standing roster
@@ -267,13 +265,15 @@ to 30 minutes after `--until`. `--scope` does not filter the section.
 `review_counters.py` holds the computation.
 
 `bettermemory review samples [--since] [--until] [--n 40] [--seed 0]`
-draws reviewed writes to grade (every refusal, link and filing up to
+draws decided writes to grade (every refusal, link and filing up to
 half the sample, then pre-answered writes up to 10, then random draws)
 and shows each one's related set, answers and action. A committed write
 shows its body from the store; a secret refusal shows its kinds only; any
 other refusal shows the body from the transcripts under
-`~/.claude/projects` (`--transcripts DIR`), found by review_id, and a
-refusal from any other host shows none. `bettermemory review grade
+`~/.claude/projects` (`--transcripts DIR`), found by the review_id
+its call carried. A refusal from any other host shows none, and so does one
+of a write that was decided in one call, since such a call carries no
+review_id. `bettermemory review grade
 <review_id> --answers right|wrong --action right|wrong` records a grade
 as a `review_grade` event; the latest grade of a write counts.
 
@@ -325,10 +325,10 @@ and carries an excerpt (the Stop's settlement included), an ignore a
 of it. A row belongs to the conversation by its `harness_session` stamp,
 by its own session for the hooks' rows, and otherwise by the worktree
 bridge: the conversation whose hook row was the latest in the row's
-worktree. A stamp naming an id whose hooks went quiet before that
-conversation's first hook row is the window's own server under the id
-it had before a /clear or /resume, and its row joins that conversation,
-as the hooks join it. Rows after a show are read up to the id's next
+worktree. When that conversation began with a /clear, a /resume or a
+fork, a stamp naming an id whose hooks went quiet before it is the
+window's own server under the id it had before, and its row joins that
+conversation, as the hooks join it. Rows after a show are read up to the id's next
 show in the same conversation, by either surface (a compact that opened
 a segment re-shows a brief's ids, a resume's brief, like that of a
 compact without its marker, shows only what its segment has not, a
@@ -532,12 +532,13 @@ Stage A
 audit keeps the floor: its miss rule reads the rank-1 coverage label,
 which a one-word prompt always scores high. The brief is unchanged.
 
-### Rule `rs-v8`: no brief at a resume or a compaction
+### Rule `rs-v8`: no brief at a resume, the rules alone at a compaction
 
 From rule `rs-v8` (ENG-115) the session brief is shown at a startup or a
-clear and never at a resume or a compaction, so `session_brief` rows
-carry only those two sources and a compaction leaves a
-`segment_opened` row. ENG-115 Stage 2 replayed 42 session starts over
+clear and never at a resume. As it was first built it was not shown at a
+compaction either, so `session_brief` rows carried only those two sources
+and a compaction left a `segment_opened` row; the last paragraph says what
+changed. ENG-115 Stage 2 replayed 42 session starts over
 up to three owner turns each, the brief against no brief, judged blind,
 with a 95% bootstrap by session. After a resume or a compaction (21
 cases, 19 sessions) the brief read -0.03 (-0.25 to +0.17), below the
@@ -547,6 +548,39 @@ from +0.38 at the first turn to -0.38 at the third, and it fell in both
 strata
 (`bench/recall/results/eng115-stage2-brief-turns-2026-11-01.json`). The
 prompt recall is unchanged.
+
+Decided on December 24, 2026: after a compaction the hook prints the rules
+again, the project's and the ones that apply everywhere, and nothing else.
+No replay measured this, and it is not a finding of Stage 2.
+Stage 2 judged the whole brief, every list together, by the replies to the
+prompts that followed, and most of those prompts had nothing to do with a
+rule. It did not ask whether a session still follows a rule once the text
+that stated it is compacted away. Two testers of 9.0.0 looked at that and
+found that it cannot. In the runs one of them counted, the rules came back
+at a clear in 5 of 5 and at a compaction in 0 of 6, and after the
+compaction the prompt recall brought a rule back when the prompt shared a
+word with it (9 of 9) and never when the rule applied and no useful word
+was shared (0 of 9). A rule is the one kind the owner asked to
+have in force throughout, so it is printed again, also where the segment
+has shown it. The current values and the recent memories stay out and a
+resume stays silent, as Stage 2 decided. It shipped together with rule
+`rs-v9` below, so no `rs-v8` row of `session_brief` has
+`source: "compact"`, and the rows that have it tell themselves apart:
+their `work` list is always empty. A compaction with no rule to print still
+leaves its `segment_opened` row.
+
+### Rule `rs-v9`: the rules whole, and lifetimes
+
+From rule `rs-v9` (ENG-408) the session brief prints the rules and the
+current values as whole text, and up to eight recent memories by their
+first sentences, where it printed an id and a summary of each
+(`brief_select`). The ids a `session_brief` row delivered are the records
+whose text it printed. The prompt recall leaves out a memory whose
+lifetime has run out (`lifetimes`). `bettermemory eval` counts the
+`rs-v9` rows as the current rule's and every older row, `rs-v8`'s
+included, in the `earlier` group. A memory whose text was printed needs
+no opening, so the brief's `shown_opened_rate` does not compare across
+the two groups.
 
 ## Integrity benchmark
 
@@ -675,8 +709,10 @@ carries the rot benchmark's pooled rows with that artifact's sha256.
 - The `v1_top1_high` rule is calibrated against the author's own usage.
   Whether it under- or over-fires on other distributions is the open
   question the eval measures first.
-- Models that never call `record_use` show artificially low
-  `endorsement_rate` regardless of retrieval quality; the metric
-  measures the retrieval-recording loop, not raw memory quality.
+- Only the Stop hook attests a use, by the words a reply shares with a
+  memory. A client without the hook shows an `endorsement_rate` of zero
+  and a reply that rewords a memory altogether is not counted, whatever
+  the quality of the retrieval: the metric measures the settlement, not
+  raw memory quality.
 - Bursty deployments have wide confidence intervals. Aim for 100+
   audited turns before drawing conclusions.

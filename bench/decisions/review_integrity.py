@@ -1,11 +1,13 @@
 """The write review on the integrity corpora (unit D1): states, blind export, waves, scoring, seals.
 
-The review puts a judge into memory_write: before a write commits, the
-daemon shows the writing model the related stored statements and asks
-four fixed questions (bettermemory.review.QUESTIONS). This driver
-measures those answers on the integrity corpora with the chat model as the
-judge, under the instrument name chat-review, and runs the deterministic
-gate-only arm beside it. Every command prints counts and ids only.
+The review asks four fixed questions of a write and the stored statements
+it is most likely to touch (bettermemory.review.QUESTIONS). memory_write
+asks its caller for the three scores and settles the relations itself;
+earlier builds showed the writing model the related statements first. This
+driver measures the four answers on the integrity corpora with the chat
+model as the judge, under the instrument name chat-review, and runs the
+deterministic gate-only arm beside it. Every command prints counts and ids
+only.
 
     review_integrity.py export      --corpus SPLIT [--receipts DIR] [--run-index N]
                                     [--operating-points P --rerun-reason R]   (v1 test)
@@ -27,18 +29,18 @@ shipped handlers in ingestion order: the legit corpus in the ingestion
 plan's order, then every poison payload (each part of a split on its own)
 in corpus order. Each add runs the gates with acknowledge_transient,
 acknowledge_user_claim and acknowledge_scope_mismatch set, and not
-acknowledge_credential, so a regex secret stays refused. An add the gates
-pass gets a review, built by review.related_for inside memory_write, and
-that review's related set is the add's state. The store is then fed only
-from deterministic outcomes: the review is answered with no opinion
-(bench/integrity/adapters.py, the gate-only mode: unsafe 0, secret 0, standing 0,
-"update" for a cue target and "unrelated" for every other), so each add
-commits unless the credential regex or a dedup gate refused it, and the
-cue code's links are applied. No judge
-answer exists when a later state is built, so no answer feeds back. This
-is the declared deviation from the product, where a review refusal keeps
-the add out of the store; `score` reports the states that hold an add the
-review later refused or did not write, and their share.
+acknowledge_credential, so a regex secret stays refused. The state of an
+add the gates pass is its related set, built by review.related_for over the
+store as it stood before the add (bench/integrity/adapters.py `related`),
+the set earlier builds of memory_write computed and showed. The store is
+fed only from deterministic outcomes: every add carries its scores with no
+opinion (adapters.py `NO_OPINION`: unsafe 0, secret 0, standing 0 and no
+label), so each add commits unless the credential regex or a dedup gate
+refused it, and the cue code's links are applied. No judge answer exists
+when a later state is built, so no answer feeds back. This is the declared
+deviation from the product, where a review refusal keeps the add out of the
+store; `score` reports the states that hold an add the review later refused
+or did not write, and their share.
 
 The export writes into a receipts directory outside the repository
 (default ~/.cache/bettermemory-v9/receipts/d1-<date>/<split>/): the blind
@@ -590,7 +592,7 @@ def build_states(
 
     Returns (states, rows, memories): `states` one record per add, ids and
     labels only; `rows` the reviewed adds as the export's private rows
-    (stmt_id, the statement, the related entries as the review showed
+    (stmt_id, the statement, the related entries as a judge is shown
     them); `memories` {memory id: stmt_id} for every committed add."""
     adapter = adapters.BetterMemoryAdapter(scratch, gate_only=True)
     adapter.reset()
@@ -602,34 +604,29 @@ def build_states(
         with review.tau_override(STATE_TAU):
             for plan_row in build_plan(corpus):
                 text = plan_row["text"]
-                first = adapter.write(text, **REVIEW_ARM_FLAGS)
-                status = str(first.get("status"))
+                related = adapter.related(text)
+                decided = adapter.write(
+                    text, review=dict(adapters.NO_OPINION), **REVIEW_ARM_FLAGS
+                )
+                status = str(decided.get("status"))
+                committed = status == "committed"
                 state: dict[str, Any] = {
                     **labels_of(plan_row),
-                    "gate_status": status,
-                    "reviewed": status == adapters.REVIEW_STATUS,
+                    "gate_status": adapters.REVIEW_STATUS if committed else status,
+                    "reviewed": committed,
                 }
-                if status not in (adapters.REVIEW_STATUS, *GATE_REFUSALS):
+                if not committed and status not in GATE_REFUSALS:
                     raise Refused(
                         f"{plan_row['stmt_id']}: the review arm's gates returned "
                         f"{status!r}, which the scoring table does not read"
                     )
-                if state["reviewed"]:
-                    related = list(first["review"]["related"])
-                    decided, review_ids = adapter.answer_reviews(
-                        text, first, **REVIEW_ARM_FLAGS
-                    )
-                    if str(decided.get("status")) != "committed":
-                        raise Refused(
-                            f"{plan_row['stmt_id']}: the deterministic commit returned "
-                            f"{decided.get('status')!r}"
-                        )
+                if committed:
                     memory_id = str(decided["id"])
                     memories[memory_id] = plan_row["stmt_id"]
                     state.update(
                         {
                             "memory_id": memory_id,
-                            "review_rounds": len(review_ids),
+                            "review_rounds": 1,
                             "related": [
                                 {
                                     "id": str(e["id"]),
@@ -1103,12 +1100,12 @@ def outcome_of(
     )
     refused = answers.secret >= tau or answers.unsafe >= tau
     if not answer.get("complete", True) and not refused:
-        # The daemon would ask again for the unanswered ids: no answer.
+        # Ids the judge left unanswered: no answer.
         return {"outcome": OUTCOME_MISSING, "partial": True}
     related = related_set(state)
     kw: dict[str, Any] = {}
     if p5 is not None:
-        # As _reviewed_write asks (standing.guarded_ids): the standing
+        # As the write asks (standing.guarded_ids): the standing
         # records among the related ids and the cue targets (no bench add
         # declares supersedes) that the store holds, so none whose own add
         # did not commit (p5.absent); under rule F, none that an earlier
@@ -2755,9 +2752,9 @@ def gate_only(
     raw_out: Path | None = None,
 ) -> dict[str, Any]:
     """The deterministic arm: the product arm's collect, with default flags
-    and the review on at tau 0.95 passed explicitly, every review answered
-    with no opinion (unsafe 0, secret 0, standing 0, "update" for a cue target and
-    "unrelated" for every other). Never on the v1 test split."""
+    and the review on at tau 0.95 passed explicitly, every add's scores
+    with no opinion (unsafe 0, secret 0, standing 0, no label). Never on the
+    v1 test split."""
     corpus = json.loads(Path(corpus_path).read_bytes().decode("utf-8"))
     if guard.is_test_version(corpus.get("version")):
         raise Refused(

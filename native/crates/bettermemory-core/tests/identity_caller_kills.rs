@@ -75,14 +75,14 @@ fn a_lone_surrogate_is_kept() {
 
 #[test]
 fn the_json_header_bound_is_on_its_escaped_text() {
-    // 128 astral characters fit; 129 are refused though the path is
-    // 129 code points (a reference finding, reproduced).
+    // 2048 astral characters fit; 2049 are refused though the path is
+    // 2049 code points (a reference finding, reproduced).
     let n = |k: usize| cps(&format!("\"{}\"", "\\ud83d\\ude00".repeat(k)));
     assert_eq!(
-        id::json_workspace(Some(&n(128))).map(|p| p.len()),
-        Some(128)
+        id::json_workspace(Some(&n(2048))).map(|p| p.len()),
+        Some(2048)
     );
-    assert_eq!(id::json_workspace(Some(&n(129))), None);
+    assert_eq!(id::json_workspace(Some(&n(2049))), None);
     assert_eq!(id::json_workspace(Some(&cps("\" \""))), Some(cps(" ")));
 }
 
@@ -119,6 +119,20 @@ fn the_working_directory_is_read_only_when_nothing_names_the_workspace() {
     assert_eq!(caller.workspace.source, cps("roots"));
     let (caller, _, n) = run(None, &[("BETTERMEMORY_WORKSPACE", "/e")]);
     assert_eq!((n, caller.workspace.source), (0, cps("env")));
+}
+
+#[test]
+fn a_folder_the_client_could_not_name_is_unknown_and_no_other() {
+    let unknown = |r: &Request| {
+        let mut p = id::Published::default();
+        p.bind(Some(r), &mut |_| None, &mut || None);
+        p.workspace_unknown()
+    };
+    assert!(unknown(&http(&[("x-bettermemory-workspace-json", "null")])));
+    assert!(!unknown(&http(&[("x-bettermemory-workspace", "/w")])));
+    // This process's own folder, gone: `os.getcwd` answers for itself.
+    assert!(!unknown(&http(&[])));
+    assert!(!id::Published::default().workspace_unknown());
 }
 
 #[test]

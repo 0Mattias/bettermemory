@@ -77,7 +77,8 @@ import difflib
 import json
 import sqlite3
 from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from datetime import datetime
 from typing import Any
 
 # The escaping every text report prints through, re-exported from the
@@ -94,6 +95,7 @@ from .log import (
     erasures_from,
     row_stands,
 )
+from .models import Memory
 from .store import IMPORTED, LOCAL, UNACCOUNTED, Store
 from .store_returned import RELINK_MARK
 
@@ -707,7 +709,7 @@ def _record_row(
         action = "returned"
         _set(detail, via=returned.get("via"))
     elif row.kind == "returned_delete":
-        # A roster read releases the mark; removing the record, or a
+        # A read against the rules releases the mark; removing the record, or a
         # record superseding it again, drops it (ENG-200).
         dropped = payload.get("dropped")
         action = "unmarked" if dropped is not None else "released"
@@ -928,6 +930,60 @@ def _read_history(store: Store, record_id: str) -> RecordHistory:
         key_present=store.can_verify,
         rows=tuple(rows),
     )
+
+
+@dataclass(frozen=True)
+class SlotValue:
+    """One value a memory held: when it was written, and the memory as it
+    stood with it, every later edit of that value included. The memory's
+    ``actor`` is the writer of the value."""
+
+    written: datetime
+    memory: Memory
+
+
+def slot_values(store: Store, record_id: str) -> list[SlotValue]:
+    """The values the active memory `record_id` has held, oldest first. A
+    write with a ``key:`` scope rewrites the memory that holds the slot in
+    place, so one memory can hold the words of several writers, each kept in
+    the log. A put is a new value when it is the first, when a committed
+    ``write`` event of the memory follows it, or, where the log holds no event
+    for it (telemetry off), when it names another writer; any other put is an
+    edit of the value it finds. A row that fails its MAC, or that this build
+    cannot read, is no value to go back to and is left out."""
+    values: list[SlotValue] = []
+    puts: list[tuple[Memory, set[str]]] = []
+    with read_snapshot(store.conn):
+        verifier = _RowVerifier(store)
+        for row in _rows_naming(
+            store, record_id, kinds=("memory_put", "write", "update")
+        ):
+            payload = _payload(row)
+            if payload is None:
+                continue
+            if row.kind != "memory_put":
+                refused = payload.get("status", "committed") != "committed"
+                if payload.get("id") == record_id and puts and not refused:
+                    puts[-1][1].add(row.kind)
+                continue
+            record = _mapping(payload.get("memory"))
+            if record is None or record.get("id") != record_id:
+                continue
+            if verifier.verified(row) is False:
+                continue
+            try:
+                puts.append((Memory.model_validate(record), set()))
+            except ValueError:
+                continue
+    for memory, events in puts:
+        anew = "write" in events or (
+            not events and bool(values) and memory.actor != values[-1].memory.actor
+        )
+        if not values or anew:
+            values.append(SlotValue(memory.updated, memory))
+        else:
+            values[-1] = replace(values[-1], memory=memory)
+    return values
 
 
 def _table_kind(store: Store, record_id: str) -> str | None:

@@ -8,8 +8,8 @@
 //! The store's reads come through [`UpdateReads`] (`standing.guarded_ids`,
 //! `standing.answers`, `Store.has_memory`); [`OnStore`] answers them from a
 //! [`StandingStore`]. The recorder and the guard's row go through
-//! [`GuardDeps`]. The config's values, the request's actor and the
-//! standing roster are arguments. `_owed_reply`, `_standing_question` and
+//! [`GuardDeps`]. The config's values, the request's actor and the rule
+//! check are arguments. `_owed_reply`, `_standing_question` and
 //! their constants are rebuilt to the ENG-408 design by unit h_update-4.
 
 use std::collections::{BTreeSet, HashSet};
@@ -209,25 +209,27 @@ pub fn dropped_supersedes(existing: &Memory, updated: &Memory) -> Vec<PyStr> {
         .collect()
 }
 
-/// What `_words_written` reads of the standing roster
-/// (`standing_review.StandingReview`, unit h_standing_review-1).
+/// What `_words_written` reads of the check of an edit against the rules
+/// in force (`standing_review.RuleCheck`).
 pub trait StandingRoster {
-    /// `roster.words`.
+    /// `check.words`.
     fn words(&self) -> Option<&Words>;
-    /// `roster.rests`.
+    /// Whether the change rests on them: always, for a check that holds
+    /// words.
     fn rests(&self) -> bool;
 }
 
 /// `_words_written`: the guard's row written for the committed change;
 /// `{"said_checked": False}` when any words the change rests on, the
-/// guard's or the roster's (read only when it rests), were unchecked.
+/// guard's or the check's (read only when it rests), were unchecked.
 pub fn words_written<D: GuardDeps + ?Sized, R: StandingRoster + ?Sized>(
     deps: &mut D,
     held: Option<&Held>,
     roster: Option<&R>,
+    by: Option<&[u32]>,
 ) -> PyValue {
     if let Some(held) = held {
-        held.write(deps);
+        held.write(deps, by);
     }
     let from_roster = roster.filter(|r| r.rests()).and_then(|r| r.words());
     let words = held.map(|h| &h.words).into_iter().chain(from_roster);
@@ -373,7 +375,7 @@ pub fn check_update_request(
     if metadata_only && request.standing.is_none() {
         return Err(UpdateError::value(cps(
             "memory_update needs at least one of content, scopes, confidence, category, \
-links, or standing",
+links, standing, or verified",
         )));
     }
     let answer = match request.standing {

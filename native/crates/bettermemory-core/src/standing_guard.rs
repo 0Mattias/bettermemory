@@ -122,19 +122,29 @@ pub fn read_words<D: GuardDeps + ?Sized>(
 }
 
 /// `record(deps, door, records, words)`: the `standing_guard` row.
-pub fn record<D: GuardDeps + ?Sized>(deps: &mut D, door: &[u32], records: &[PyStr], words: &Words) {
-    deps.record_row(
-        "standing_guard",
-        vec![
-            ("door", PyValue::Str(door.to_vec())),
-            (
-                "standing",
-                PyValue::List(records.iter().cloned().map(PyValue::Str).collect()),
-            ),
-            ("said", PyValue::Str(words.quote.clone())),
-            ("said_checked", PyValue::Bool(words.checked)),
-        ],
-    );
+///
+/// `by` is the memory the change comes from, named when it is none of
+/// `records`, so that forgetting it takes the words out of the row.
+pub fn record<D: GuardDeps + ?Sized>(
+    deps: &mut D,
+    door: &[u32],
+    records: &[PyStr],
+    words: &Words,
+    by: Option<&[u32]>,
+) {
+    let mut fields = vec![
+        ("door", PyValue::Str(door.to_vec())),
+        (
+            "standing",
+            PyValue::List(records.iter().cloned().map(PyValue::Str).collect()),
+        ),
+        ("said", PyValue::Str(words.quote.clone())),
+        ("said_checked", PyValue::Bool(words.checked)),
+    ];
+    if let Some(by) = by.filter(|by| !records.iter().any(|r| r.as_slice() == *by)) {
+        fields.push(("by", PyValue::Str(by.to_vec())));
+    }
+    deps.record_row("standing_guard", fields);
 }
 
 /// `Held`: a change let through on the user's words, its row written once
@@ -148,8 +158,8 @@ pub struct Held {
 
 impl Held {
     /// `Held.write`.
-    pub fn write<D: GuardDeps + ?Sized>(&self, deps: &mut D) {
-        record(deps, &self.door, &self.records, &self.words);
+    pub fn write<D: GuardDeps + ?Sized>(&self, deps: &mut D, by: Option<&[u32]>) {
+        record(deps, &self.door, &self.records, &self.words, by);
     }
 }
 
@@ -221,7 +231,7 @@ pub fn guard<D: GuardDeps + ?Sized>(
 ) -> Result<Option<PyValue>, GuardError<D::Error>> {
     let (refusal, held) = check(deps, door, records, said, None)?;
     if let Some(held) = held {
-        held.write(deps);
+        held.write(deps, None);
     }
     Ok(refusal)
 }

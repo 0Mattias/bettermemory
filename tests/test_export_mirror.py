@@ -24,6 +24,7 @@ from typing import Any
 import pytest
 
 from bettermemory import _frontmatter as frontmatter
+from bettermemory._fsutil import atomic_write_bytes
 from bettermemory.mirror import (
     MIRROR_MARKER,
     MirrorRefused,
@@ -367,3 +368,99 @@ def test_an_empty_or_absent_target_is_accepted(store: Store, tmp_path: Path) -> 
     absent = tmp_path / "deeper" / "absent"
     assert write_mirror(store, absent).written == 1
     assert absent.is_dir()
+
+
+def test_a_mirror_version_8_uses_as_its_store_is_refused(
+    store: Store, tmp_path: Path
+) -> None:
+    """`docs/upgrading.md`, "Going back to version 8": the mirror becomes
+    version 8's store. Step 1 run a second time leaves it alone."""
+    kept = _memory("The quartz build needs jdk 21.")
+    store.put_memory(kept, filename="2026-09-26-quartz.md")
+    target = tmp_path / "memory-for-8"
+    write_mirror(store, target)
+    # What 8.x wrote there since: its index, a memory of its own, an edit.
+    (target / ".index.sqlite").write_bytes(b"")
+    saved = render_memory(_memory("The marble deploy key lives in ops/marble."))
+    (target / "2026-09-27-marble.md").write_bytes(saved)
+    edited = render_memory(kept.model_copy(update={"body": "It needs jdk 25.\n"}))
+    (target / "2026-09-26-quartz.md").write_bytes(edited)
+
+    with pytest.raises(MirrorRefused, match="version 8 store"):
+        write_mirror(store, target)
+    (target / ".index.sqlite").unlink()
+    with pytest.raises(MirrorRefused, match="2026-09-26-quartz.md, 2026-09-27-marble"):
+        write_mirror(store, target)
+    assert (target / "2026-09-27-marble.md").read_bytes() == saved
+    assert (target / "2026-09-26-quartz.md").read_bytes() == edited
+
+
+@pytest.mark.parametrize("place", [TOMBSTONE_DIR, f"{EPISODES_DIR}/sess_a"])
+def test_a_file_another_program_left_in_a_mirror_refuses_the_run(
+    store: Store, tmp_path: Path, place: str
+) -> None:
+    store.put_memory(_memory("a record"))
+    target = tmp_path / "mirror"
+    write_mirror(store, target)
+    foreign = target / place / "foreign.md"
+    foreign.parent.mkdir(parents=True, exist_ok=True)
+    foreign.write_text("mine\n", encoding="utf-8")
+    with pytest.raises(MirrorRefused, match=f"{place}/foreign.md"):
+        write_mirror(store, target)
+    assert foreign.read_text(encoding="utf-8") == "mine\n"
+
+
+def test_a_run_stopped_half_way_is_finished_by_the_next(
+    store: Store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    records = [_memory(f"record {n}") for n in range(4)]
+    for n, record in enumerate(records):
+        store.put_memory(record, filename=f"2026-09-26-r{n}.md")
+    target = tmp_path / "mirror"
+    write_mirror(store, target)
+    for record in records[:3]:
+        store.put_memory(record.model_copy(update={"body": record.body + "more\n"}))
+    store.tombstone(records[3].id, "gone")
+
+    writes = 0
+
+    def stopping(path: Path, data: bytes, **kwargs: Any) -> None:
+        nonlocal writes
+        writes += 1
+        if writes == 4:
+            raise KeyboardInterrupt
+        atomic_write_bytes(path, data, **kwargs)
+
+    monkeypatch.setattr("bettermemory.mirror.atomic_write_bytes", stopping)
+    with pytest.raises(KeyboardInterrupt):
+        write_mirror(store, target)
+    monkeypatch.undo()
+    report = write_mirror(store, target)
+    assert (report.unchanged, report.written, report.removed) == (2, 2, 1)
+    assert write_mirror(store, target).unchanged == 4
+
+
+def test_a_mirror_from_before_the_file_list_is_taken_over(
+    store: Store, tmp_path: Path
+) -> None:
+    record = _memory("a record")
+    store.put_memory(record)
+    target = tmp_path / "mirror"
+    write_mirror(store, target)
+    marker = json.loads((target / MIRROR_MARKER).read_text(encoding="utf-8"))
+    del marker["files"]
+    (target / MIRROR_MARKER).write_text(json.dumps(marker), encoding="utf-8")
+    store.put_memory(record.model_copy(update={"body": "a record, edited\n"}))
+    assert write_mirror(store, target).written == 1
+
+
+def test_a_mirror_with_other_line_endings_is_still_a_mirror(
+    store: Store, tmp_path: Path
+) -> None:
+    """A git checkout on Windows gives the files CRLF."""
+    store.put_memory(_memory("a record"), filename="2026-09-26-a-record.md")
+    target = tmp_path / "mirror"
+    write_mirror(store, target)
+    path = target / "2026-09-26-a-record.md"
+    path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
+    assert write_mirror(store, target).written == 1

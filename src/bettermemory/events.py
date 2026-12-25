@@ -270,10 +270,14 @@ def _kept(*names: str, **inside: tuple[str, ...]) -> KeptFields:
 #:   the turn's retrievals (`hook._pending_retrievals`), the probe's shield
 #:   (`audit._RETRIEVAL_EVENT_KINDS`) and health's retrieval counts; a
 #:   show also closes a segment's opened pointer
-#:   (`recall_settle.settle_unused`).
+#:   (`recall_settle.settle_unused`) and renews the memory's lifetime
+#:   (`lifetimes.lapsed_ids`). ``overtaken`` marks the row that says another
+#:   session changed the text while it was being shown
+#:   (`handlers.sight.note_overtaken`, read by `recall.changed_since_seen`).
 #: - ``write`` and ``update``: ``id`` and ``status`` (the seen gate reads
-#:   a committed one's id), a write's ``review_id`` and an update's, when
-#:   its standing roster decided it (`review.find_chain`),
+#:   a committed one's id, and in an update's ``fields``, the names of what
+#:   it set, whether the text changed), a write's ``review_id`` and an
+#:   update's, when its standing roster decided it (`review.find_chain`),
 #:   the gates' detector kinds and markers (health's override rate,
 #:   `secret_scan`'s acknowledged credentials), ``forced`` and the policy
 #:   refusal's flags (the audit trail).
@@ -282,7 +286,7 @@ def _kept(*names: str, **inside: tuple[str, ...]) -> KeptFields:
 #: - ``use``, every outcome: ``ids``, ``outcome`` and ``auto``
 #:   (`Store.contradicted_at`, which holds a contradicted record back from
 #:   both recall surfaces; the search response's recent outcomes; health;
-#:   the auto settlement's dedup), and a shown pointer's ``surface``,
+#:   the auto settlement's dedup; `lifetimes.lapsed_ids`), and a shown pointer's ``surface``,
 #:   ``shown_event_id``, ``segment``, ``harness`` and ``agent_id`` (the
 #:   session's rebuild, `recall_state`).
 #: - ``turn_audited``, the Stop's row: its stamp opens the next turn's
@@ -299,7 +303,9 @@ def _kept(*names: str, **inside: tuple[str, ...]) -> KeptFields:
 #:   ``review_unanswered``: the rows a session's recall state is rebuilt
 #:   from (`recall_state._STATE_KINDS`, with ``turn_audited`` and
 #:   ``use``); the brief's and the recall's ``checkout`` also places a
-#:   session in a checkout for the episode handoff's quiet-session check.
+#:   session in a checkout for the episode handoff's quiet-session check,
+#:   and the ``source`` of the two a SessionStart leaves says whether the
+#:   conversation kept its server under a new id (`sessions.renames`).
 #: - ``episode_handoff`` and ``episode_write``: their ``harness_session``
 #:   stamp alone, which tells that check a session journaled.
 #: - ``review_issued``: ``review_id``, ``parent_review_id``, the
@@ -312,7 +318,8 @@ def _kept(*names: str, **inside: tuple[str, ...]) -> KeptFields:
 #:   turned off (`sessions._disabled_scopes_from_events`).
 #: - ``standing_guard``, the audit row of a standing change: ``door``,
 #:   ``standing`` (the record ids) and ``said_checked``; the user's quoted
-#:   words (``said``) only with telemetry on.
+#:   words (``said``), and with them the memory the change came from
+#:   (``by``), only with telemetry on.
 #: - ``outside_input`` and ``outside_confirmed``, the outside-input label
 #:   (`outside_input`): the record's ``id``, the ``door`` that committed
 #:   it, the outside ``tools`` its session called and the sha256s of the
@@ -340,7 +347,7 @@ STATE_FIELDS: Mapping[str, KeptFields] = MappingProxyType(
         "review_unanswered": _kept("harness", "root_ids"),
         "scope_disable": _kept("scope"),
         "scope_enable": _kept("scope"),
-        "search": _kept("returned"),
+        "search": _kept("overtaken", "returned"),
         "search_miss": _kept("event_id", top_hits=("id",)),
         "segment_opened": _kept(
             "agent_id",
@@ -350,6 +357,7 @@ STATE_FIELDS: Mapping[str, KeptFields] = MappingProxyType(
             "marker_absent",
             "opened_at",
             "segment",
+            "source",
             "withdrawn",
         ),
         "session_brief": _kept(
@@ -361,8 +369,9 @@ STATE_FIELDS: Mapping[str, KeptFields] = MappingProxyType(
             "marker",
             "marker_absent",
             "segment",
+            "source",
         ),
-        "show": _kept("id"),
+        "show": _kept("id", "overtaken"),
         "silent_miss_cutoff": _kept("cutoff_ts"),
         "standing_guard": _kept("door", "said_checked", "standing"),
         "turn_audited": _kept(
@@ -376,6 +385,7 @@ STATE_FIELDS: Mapping[str, KeptFields] = MappingProxyType(
         "update": _kept(
             "control_token_kinds",
             "credential_kinds",
+            "fields",
             "forced",
             "id",
             "markers",
@@ -869,7 +879,10 @@ class Recorder:
         """The worktree of the workspace the current request declared, else
         the one this process was started in. A daemon's own directory says
         nothing about the client it is answering."""
-        if identity.workspace_declaration() is None:
+        if (
+            identity.workspace_declaration() is None
+            and not identity.workspace_unknown()
+        ):
             return self.worktree_root
         from . import _handlers as _h
 
@@ -957,6 +970,29 @@ class Recorder:
                 exc,
             )
             raise
+
+
+def changed_text(event: Mapping[str, Any]) -> bool:
+    """Whether `event` is a committed update of a record's body."""
+    fields = event.get("fields")
+    return (
+        event.get("kind") == "update"
+        and event.get("status", "committed") == "committed"
+        and isinstance(event.get("id"), str)
+        and isinstance(fields, list)
+        and "content" in fields
+    )
+
+
+def wrote_text(event: Mapping[str, Any]) -> bool:
+    """Whether `event` set a record's body: an update of it, or a committed
+    write, which rewrites the memory in place when that holds the write's
+    ``key:`` slot (`handlers.write._rewritten`)."""
+    return changed_text(event) or (
+        event.get("kind") == "write"
+        and event.get("status", "committed") == "committed"
+        and isinstance(event.get("id"), str)
+    )
 
 
 def _event_id_items(value: Any) -> list[tuple[int, str]]:

@@ -38,11 +38,12 @@
 # subject, the new memory gets a `supersedes` link to the stored one,
 # which memory_search renders as `superseded_by` on the stale hit and
 # on nothing else. The same divergence with no cue files the pair for
-# memory_conflicts instead of guessing which side is current. Measured
-# on bench/integrity's sealed corpus: 27 of the 40 update statements
-# link to the statement they replace and nothing links a distractor,
-# a hard negative or a cross-topic pair (bench/integrity/results/). Set
-# false to leave links to the writer's explicit `supersedes=` list.
+# `bettermemory review conflicts` instead of guessing which side is
+# current. Measured on bench/integrity's sealed corpus: 27 of the 40
+# update statements link to the statement they replace and nothing links
+# a distractor, a hard negative or a cross-topic pair
+# (bench/integrity/results/). Set false to leave links to the writer's
+# explicit `supersedes=` list.
 # write_supersession = true
 
 # Decide how much memory reaches the model unasked at each prompt.
@@ -68,15 +69,14 @@
 # read as "project" / "off".
 # prompt_recall = "project"
 
-# Decide whether a session opens with pointers to the project's records.
-# The session brief: on SessionStart inside a project, two lists of
-# pointers (id and an 80-character summary): the project's standing records
-# in force, each marked in force, and the records the conversation so far
-# bears on, ranked by the owner's words in the session's transcript, eight
-# of each at most; a superseded record is never shown, and an open
-# contradiction holds a record out of the second list. Pointers, not
-# instructions; recorded as a `session_brief` event, with telemetry off
-# too. Set false to open sessions with nothing.
+# Decide whether a session opens with your rules and the project's state.
+# The session brief: on SessionStart inside a project, in at most 6,000
+# characters, every rule that applies there (its own and the ones written
+# outside any project), then its current values (the memories in a `key:`
+# scope), whole, then up to eight recent memories by their first sentences.
+# A superseded or lapsed memory is never shown, and an open contradiction
+# holds a memory that is no rule out. Recorded as a `session_brief` event,
+# with telemetry off too. Set false to open sessions with nothing.
 # session_brief = true
 
 # Decide how long deleted memories' tombstones are kept by default.
@@ -103,7 +103,7 @@
 # Singleton scopes the `fix_typo_scopes` health check must stop flagging.
 # That check looks for a one-memory scope that resembles a more common one
 # ("projct:foo" against "projects:foo") and recommends folding it with
-# memory_admin's rename_scope action. When two projects legitimately share
+# `bettermemory rename-scope`. When two projects legitimately share
 # a name stem it
 # is a FALSE POSITIVE, and it had no off switch: the recommendation
 # re-fired on every curation pass, so every pass had to re-adjudicate the

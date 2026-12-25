@@ -41,7 +41,7 @@ from .test_daemon_lifecycle import (
     _wait_running,
 )
 from .test_shim import (
-    NINE,
+    TOOLS,
     _FakeMcpDaemon,
     _search,
     _shim_params,
@@ -139,7 +139,7 @@ async def test_a_shim_serves_through_the_daemon_of_the_next_candidate(
                 init = await session.initialize()
                 assert init.server_info.version == THIS
                 listed = await session.list_tools()
-                assert {tool.name for tool in listed.tools} == NINE
+                assert {tool.name for tool in listed.tools} == TOOLS
                 written = await session.call_tool(
                     "memory_write",
                     {

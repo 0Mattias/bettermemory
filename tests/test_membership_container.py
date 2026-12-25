@@ -415,7 +415,7 @@ class Daemon:
         return asyncio.run(call())
 
     def write(self, content: str, *, workspace: str, harness: str) -> str:
-        """`memory_write` at `workspace`, then `memory_verify` there, since a
+        """`memory_write` at `workspace`, then its check there, since a
         brief shows only rows that read fresh: the new memory's id."""
         text = self.tool(
             "memory_write",
@@ -427,8 +427,8 @@ class Daemon:
         assert isinstance(written, dict) and isinstance(written.get("id"), str), text
         memory_id = str(written["id"])
         self.tool(
-            "memory_verify",
-            {"id": memory_id, "note": "checked when written"},
+            "memory_update",
+            {"id": memory_id, "verified": True},
             workspace=workspace,
             harness=harness,
         )

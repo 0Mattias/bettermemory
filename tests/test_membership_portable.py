@@ -208,10 +208,10 @@ def test_t16_e27_import_maps_by_file_history_and_remote_one_or_none(
     assert line == (
         'bettermemory: imported project "three" from "teammate.json" may be "three" '
         f"({b3.project}: H). Same project, when the user says so: "
-        f'memory_admin(action="answer_question", id="{asked[0].id}", answer="join", '
-        f'target="{b3.project}", said="<the user\'s words>") (in that checkout); '
-        f'keep apart: memory_admin(action="answer_question", id="{asked[0].id}", '
-        'answer="separate")'
+        f"bettermemory project answer {asked[0].id} join "
+        f"{b3.project} --said '<their words, quoted for your shell>' (in that checkout); "
+        f"keep apart: bettermemory project answer {asked[0].id} "
+        "separate"
     )
     assert line in b3.lines and line in out
     typed(monkeypatch, "three")

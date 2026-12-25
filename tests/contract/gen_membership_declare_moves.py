@@ -45,7 +45,7 @@ from bettermemory.log import LogRow
 from bettermemory.membership_rows import _project_row
 
 from ._common import jsonl
-from .gen_membership_core import _k, _now, _raised, _spelled
+from .gen_membership_core import _k, _now, _raised, _spelled, _v
 from .gen_membership_rows import _CHECKOUT, _PROJECT, enc
 from .gen_membership_shared_heal import _LogStub
 
@@ -187,6 +187,7 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
         stub,  # type: ignore[arg-type]
         "M1",
         token_writer=writer,
+        liveness=lambda k, v: "gone" if v.path.startswith("/gone") else "live",
         now=lambda: _now(["2026-03-04T05:06:07", 0]),
         session="S1",
     )
@@ -275,6 +276,10 @@ def _merge_cases() -> list[dict[str, Any]]:
         {"f": "merge", "tables": b, "a": ["Q2", "Q99", ev]},
         {"f": "merge", "tables": b, "a": ["Q3", "Q20", ev]},
         {"f": "merge", "tables": b, "a": ["Q10", "Q21", ev]},
+        # What was used in the folders of the one that becomes a boundary.
+        {"f": "merge", "tables": "used", "a": ["P1", "P2", ev]},
+        {"f": "merge", "tables": "used", "a": ["P1", "P3", ev]},
+        {"f": "merge", "tables": "used", "a": ["P2", "P3", ev]},
         {"f": "merge", "tables": "empty", "a": ["P1", "P2", ev]},
         {"f": "merge_in", "tables": t, "a": ["P2", "P20", ev]},
         {"f": "merge_in", "tables": b, "a": ["Q2", "Q20", ev]},
@@ -428,6 +433,17 @@ def _rehome_cases() -> list[dict[str, Any]]:
         {"record_id": "R8", "checkout": "K1", "project": "P8", "rule": "q"},
     ]:
         out.append(_w("rehome", k="K1", homes=[*homes, extra], a=["P2", by, ["P3"]]))
+    # Records the checkout wrote that are not in its project any more
+    # (`_moved_away`), and the parts it does not take along.
+    for extra in [
+        {"record_id": "R8", "checkout": "K1", "project": "global", "rule": "q"},
+        {"record_id": "R8", "checkout": "K1", "project": "P2", "rule": "q"},
+        {"record_id": "R8", "checkout": "K1", "project": "P3", "rule": "q"},
+        {"record_id": "R8", "checkout": "K1", "project": "P3", "rule": "q|d:u:move"},
+        {"record_id": "R8", "checkout": "K1", "project": "P1", "rule": "q|d:u:move"},
+        {"record_id": "R8", "checkout": "K1", "project": "P3"},
+    ]:
+        out.append(_w("rehome", k="K1", homes=[*homes, extra], a=["P9", by, []]))
     return out
 
 
@@ -473,6 +489,15 @@ def _absorb_cases() -> list[dict[str, Any]]:
         _w("unmerge", a=["P1", by]),
         _w("unmerge", a=["P99", by]),
         _w("unmerge", a=["P15", by]),
+        *(
+            {"f": "unmerge", "tables": "undo", "log": log, "a": [target, by]}
+            for target, log in [
+                ("P2", _UNDO_LOG),
+                ("P4", _UNDO_LOG),
+                ("P2", [*_UNDO_LOG, _merged("P2", "evidence:H+R, the alias k")]),
+                ("P2", _UNDO_LOG[:1]),
+            ]
+        ),
     ]
 
 
@@ -503,10 +528,97 @@ def _record_cases() -> list[dict[str, Any]]:
     ]
 
 
+#: A boundary P1, a folder P2 and a repository P3 with a clone in its folder,
+#: and what was used in and beside them, here and on another machine.
+_USED: dict[str, list[dict[str, Any]]] = {
+    "projects": [
+        _p("P1", boundary=1, tenant="P1"),
+        _p("P2", folder=1),
+        _p("P3"),
+        _p("P4"),
+        _p("P5"),
+        _p("P6", tenant="P1"),
+        _p("P7", boundary=1, tenant="P7"),
+        _p("P8"),
+    ],
+    "checkouts": [
+        _k("K1", "P2"),
+        _k("K2", "P3"),
+        _k("K3", "P4"),
+        _k("K4", "P5"),
+        _k("K5", "P7"),
+        _k("K6", "P2", retired=1),
+        _k("K7", "P8"),
+        _k("K8", "P2", machine="M2"),
+        _k("K9", "P2"),
+        _k("K10", "P8"),
+    ],
+    "checkout_views": [
+        _v("K1", "/w", 1),
+        _v("K2", "/w/r", 1),
+        _v("K3", "/w/r/in", 1),
+        _v("K4", "/x", 1),
+        _v("K5", "/w/walled", 1),
+        _v("K6", "/x", 1),
+        _v("K7", "/y", 1),
+        _v("K8", "/y", 1, machine="M2"),
+        _v("K9", "/gone", 1),
+        _v("K10", "/gone/r", 2),
+    ],
+}
+
+# A project merged by a declaration and used since: P4 into P2 into P1 into P0.
+_UNDO: dict[str, list[dict[str, Any]]] = {
+    "projects": [
+        _p("P0"),
+        _p("P1", merged_into="P0"),
+        _p("P2", merged_into="P1"),
+        _p("P3", parent="P0"),
+        _p("P4", merged_into="P2"),
+        _p("P5", parent="P2"),
+    ],
+    "checkouts": [
+        _k("K1", "P2"),
+        _k("K2", "P1"),
+        _k("K3", "P4"),
+        _k("K4", "P2", kind="unresolved"),
+        _k("K5", "P2"),
+    ],
+    "project_files": [
+        {"file_id": "F1", "project": "P3"},
+        {"file_id": "F2", "project": "P5"},
+    ],
+    "homes": [
+        {"record_id": "R1", "checkout": "K1", "project": "P2", "rule": "before"},
+        {"record_id": "R2", "checkout": "K1", "project": "P1", "rule": "then"},
+        {"record_id": "R3", "checkout": "K1", "project": "P0", "rule": "since"},
+        {"record_id": "R4", "checkout": "K1", "project": "P0", "rule": "x|d:u:move"},
+        {"record_id": "R5", "checkout": "K1", "project": "global", "rule": "x"},
+        {"record_id": "R6", "checkout": "K2", "project": "P0", "rule": "theirs"},
+        {"record_id": "R7", "checkout": "K3", "project": "P0", "rule": "further"},
+        {"record_id": "R8", "checkout": "K4", "project": "P0", "rule": "unread"},
+    ],
+}
+
+
+def _merged(pid: str, evidence: str) -> list[str]:
+    return ["project_merged", json.dumps({"project": pid, "evidence": evidence})]
+
+
+_UNDO_LOG = [
+    _bound({"checkout": "K1", "file_id": "F1", "dir": "/w/r/a"}),
+    _bound({"checkout": "K1", "file_id": "F2", "dir": "/w/r/b"}),
+    _merged("P4", "declaration:u"),
+    _merged("P2", "declaration:u"),
+    _merged("P1", "evidence:H+R"),
+]
+
 _SETS: dict[str, dict[str, Any]] = {
+    "used": _USED,
     "empty": {},
     "tenant": {"projects": _TENANT},
     "boundary": {"projects": _BOUNDARY},
+    "undo": _UNDO,
     "world": _WORLD,
 }
 

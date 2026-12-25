@@ -547,7 +547,7 @@ def generate() -> dict[str, bytes]:
 # The standing reads `StandingReads` binds (`StandingStore` and
 # `LinkReader`): `Store.body_of`, `standing_rows`, `digest_unanswered_ids`,
 # `returned_rows`, `standing_candidate_ids`, `get_many`,
-# `tombstone_links`, `inbound_links` and `standing.held_ids`, the
+# `tombstone_links`, `inbound_links` and `standing.out_of_force`, the
 # reference's own functions on a stand-in over the store above, with the
 # header's ``base_sql`` run on it first (standing rows current and stale,
 # ``returned`` marks). A case is ``{"case", "sql", "tau", "mark", "calls",
@@ -619,10 +619,17 @@ def _standing_base() -> list[str]:
             f"answered_by, answered) VALUES ('{u(n)}', {probability}, '{digest}', "
             f"'model', 'm', '{rr.STAMP}')"
         )
-    for n in (1, 2, 5, 6, 77):
+    # The record a mark names: an active one for 6, gone for the rest.
+    for n, via in (
+        (1, "restore"),
+        (2, "restore"),
+        (5, "restore"),
+        (6, u(1)),
+        (77, "restore"),
+    ):
         out.append(
             "INSERT INTO returned (record_id, via, returned) "
-            f"VALUES ('{u(n)}', 'restore', '{rr.STAMP}')"
+            f"VALUES ('{u(n)}', '{via}', '{rr.STAMP}')"
         )
     return out
 
@@ -668,7 +675,7 @@ def _standing_call(seat: _Standing, call: list[Any], tau: bool) -> Any:
         return [[k, [list(r) for r in v]] for k, v in sorted(found.items())]
     if fn == "held_ids":
         with mock.patch.object(standing, "current_tau", lambda: 0.5 if tau else None):
-            return sorted(standing.held_ids(store, args[0]))
+            return sorted(standing.out_of_force(store, args[0]))
     raise ValueError(fn)
 
 

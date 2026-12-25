@@ -1,10 +1,9 @@
-"""The health action's documentation names the fields the report carries.
+"""The health report's documentation names the fields the report carries.
 
 ENG-171 H1. `health.curation_counts` and its coverage twin fed
 `memory_scope_overview`'s `curation_pending`, and lost their last caller
 when 9.0 removed that tool. The standalone `memory_health` description
-outlived it too: never served (the tool is `memory_admin(action="health")`,
-described by `DESC_MEMORY_ADMIN`'s `health` clause), it still sent the
+outlived it too: never served, it still sent the
 reader to `curation_pending.dead`, a field no response carries. Both are
 gone. The fields are listed in docs/api.md, and this file holds that
 list to the report the action returns, in both directions, and keeps the
@@ -28,8 +27,8 @@ from ._mcp import call_tool as _mcp_call
 
 _ROOT = Path(__file__).resolve().parents[1]
 _API = _ROOT / "docs" / "api.md"
-_HEADING = '### `memory_admin(action="health", section?)`'
-_LEAD_IN = "the tool does not): "
+_HEADING = "### The health report (`bettermemory health`)"
+_LEAD_IN = "It writes nothing. Its fields: "
 
 # The surfaces 9.0 removed that the health family used to feed or cite.
 _REMOVED = (
@@ -130,8 +129,7 @@ def test_the_health_handler_keeps_no_description_of_its_own() -> None:
 
 
 def test_the_acknowledge_miss_handler_keeps_no_description_of_its_own() -> None:
-    """`memory_admin` serves both acknowledgement forms under
-    `DESC_MEMORY_ADMIN`'s `acknowledge_miss` clause; the standalone
+    """The standalone
     description was never served and still named 8.x's `consolidate`."""
     from bettermemory.handlers import acknowledge_miss as handler
 

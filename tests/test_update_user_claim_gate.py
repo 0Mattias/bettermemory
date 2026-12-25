@@ -33,10 +33,8 @@ What they pin beyond "the gate fires":
   `claim_phrases`, so a secret must be refused first.
 - The OVERRIDE, `acknowledge_user_claim`, which shipped one commit after
   the refusal did. Until it landed, the mirror was asymmetric in a way
-  that cost ordinary edits: `_find_user_claims` ORs in `_PREFERENCE_RE`,
-  whose `we (?:use|prefer|avoid|always|never)` branch is
-  case-insensitive, so "We use ruff for linting in this repo." — a
-  perfectly ordinary project memory — was refused here while
+  that cost ordinary edits: "Black prefers double quotes here." —
+  a perfectly ordinary project memory — was refused here while
   `memory_write(..., acknowledge_user_claim=True)` committed it. A body
   you could create and then could not edit into an existing record by
   any route. Worse, the flag passed to `memory_update` was dropped as an
@@ -68,12 +66,10 @@ from ._mcp import call_tool as _mcp_call, input_schema as _input_schema
 
 _CLAIM = "Mattias prefers tabs over spaces."
 _CLEAN = "the deploy script lives in bin/deploy.sh"
-# An ordinary project memory that the detector reads as a user claim, via
-# `_PREFERENCE_RE`'s case-insensitive `we (?:use|prefer|avoid|always|never)`
-# branch. Not a corner case — this is the shape most "how we do things here"
-# memories take, and it is the body that made the missing override a
-# functional regression rather than a nicety.
-_TEAM_PRACTICE = "We use ruff for linting in this repo."
+# An ordinary project memory that the detector reads as a user claim: a tool
+# with a name like a person's. The body that makes the override more than a
+# nicety.
+_TEAM_PRACTICE = "Black prefers double quotes here."
 
 
 @pytest.fixture
@@ -157,7 +153,7 @@ async def test_first_person_body_edit_is_gated_too(
     server_with_events: tuple[Any, Store],
 ) -> None:
     """`_find_user_claims` applies per sentence after apostrophe
-    normalization; handing it the raw body kills the `^(?:my|our)` branch.
+    normalization; handing it the raw body kills the `^my` branch.
     The update surface has to inherit that application, not re-do it."""
     server, _ = server_with_events
     memory_id = await _seed_fact(server)
@@ -292,7 +288,7 @@ async def test_the_override_commits_the_body_the_write_path_accepts(
 
     refused = await _call(server, "memory_update", id=memory_id, content=_TEAM_PRACTICE)
     assert refused["status"] == "user_claim_warning"
-    assert refused["markers"][0]["phrase"] == "We use"
+    assert refused["markers"][0]["phrase"] == "Black prefers"
 
     # The write surface first, on the SAME body, so the parity claim is
     # about one body rather than two similar ones. It has to run first:
@@ -407,7 +403,7 @@ async def test_the_override_records_the_phrase_it_waved_through(
         if e["kind"] == "update" and e.get("status") is None
     ]
     assert len(commits) == 2, f"expected two committed update events, got {commits}"
-    assert commits[0]["user_claims_acknowledged"] == ["We use"]
+    assert commits[0]["user_claims_acknowledged"] == ["Black prefers"]
     assert commits[1]["user_claims_acknowledged"] == []
     # The phrase, not the sentence — the acknowledged body is the caller's
     # to store, and the event log is a marker tally either way.

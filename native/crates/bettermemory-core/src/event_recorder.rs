@@ -229,7 +229,7 @@ impl<S: EventSink, C: FnMut(&Published) -> Result<Option<PyStr>, PyException>> R
         &mut self,
         published: &Published,
     ) -> Result<Option<PyStr>, PyException> {
-        if (self.declaration)(published)?.is_none() {
+        if (self.declaration)(published)?.is_none() && !published.workspace_unknown() {
             return Ok(self.worktree_root.clone());
         }
         (self.capture_worktree)(published)

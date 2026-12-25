@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any, overload
 from pydantic import ValidationError
 
 from .identity import Actor
-from .log import canonical_payload, is_forgotten
+from .log import canonical_payload, forgotten_at, is_forgotten
 from .models import (
     Category,
     record_payload,
@@ -74,7 +74,7 @@ from .store_rows import (
     body_sha256,
 )
 from . import store_returned as _returned
-from .store_forget import FORGET_BATCH, clear_residue
+from .store_forget import FORGET_BATCH, clear_residue, has_residue
 
 if TYPE_CHECKING:
     from .store import Store
@@ -323,6 +323,41 @@ def body_of(self: Store, record_id: str) -> str | None:
         "SELECT body FROM memories WHERE id = ?", (record_id,)
     ).fetchone()
     return None if row is None else str(row[0])
+
+
+def texts_of(
+    self: Store, ids: Sequence[str]
+) -> list[tuple[str, str | None, str | None, str]]:
+    """The id, category, source and body of each active record of `ids`, in
+    no order: what a reader of the words alone needs, without the record."""
+    wanted = list(dict.fromkeys(ids))
+    out: list[tuple[str, str | None, str | None, str]] = []
+    for start in range(0, len(wanted), _PROVENANCE_BATCH):
+        chunk = wanted[start : start + _PROVENANCE_BATCH]
+        for row in self._conn.execute(
+            "SELECT id, category, source, body FROM memories "
+            f"WHERE id IN ({','.join('?' * len(chunk))})",
+            chunk,
+        ):
+            category = None if row[1] is None else str(row[1])
+            source = None if row[2] is None else str(row[2])
+            out.append((str(row[0]), category, source, str(row[3])))
+    return out
+
+
+def ids_scoped(self: Store, prefix: str) -> list[str]:
+    """The active records with a scope that starts with `prefix`, newest
+    ``updated`` first."""
+    quoted = json.dumps(prefix, ensure_ascii=False)[:-1]
+    return [
+        str(row[0])
+        for row in self._conn.execute(
+            "SELECT id, scopes_json FROM memories WHERE instr(scopes_json, ?) > 0 "
+            "ORDER BY updated DESC, id DESC",
+            (quoted,),
+        )
+        if any(str(scope).startswith(prefix) for scope in _load_json(row[1], []))
+    ]
 
 
 def get_memory(self: Store, memory_id: str) -> Memory:
@@ -833,6 +868,7 @@ def update(
     preserve_verification: bool = False,
     session: str | None = None,
     standing: StandingAnswer | None = None,
+    said_anew: bool = False,
 ) -> Memory:
     """Replace an active record with the caller's edit. The caller's
     `memory.updated` is the snapshot it read; unless `force`, a stored
@@ -841,7 +877,8 @@ def update(
     verification fields over the snapshot's (a metadata edit must not
     undo a verify that landed in between); a content edit leaves it
     False and resets them on purpose. The corroboration rollup is
-    store-owned and always carried over. ``standing`` writes the
+    store-owned and carried over, but for `said_anew`, a new statement in
+    the record's place, which nobody has repeated. ``standing`` writes the
     edited body's standing answer in the same transaction.
 
     The stored record is read, compared and replaced under one write
@@ -855,8 +892,8 @@ def update(
             raise ConcurrentUpdateError(memory.id, current.updated)
         carried: dict[str, object] = {
             "updated": utcnow(),
-            "corroborations": current.corroborations,
-            "last_corroborated": current.last_corroborated,
+            "corroborations": 0 if said_anew else current.corroborations,
+            "last_corroborated": None if said_anew else current.last_corroborated,
         }
         if preserve_verification:
             carried.update(
@@ -1034,7 +1071,8 @@ def _corroborated(tx: sqlite3.Connection, memory_id: str, session: str) -> bool:
 
 def _active_or_raise(self: Store, memory_id: str) -> Memory:
     """The active record, or the v8 errors: TombstonedError for a
-    removed id, MemoryNotFoundError otherwise."""
+    removed id, MemoryNotFoundError otherwise, which says of a forgotten
+    one that it was removed for good and when."""
     if not is_valid_ulid(memory_id):
         raise MemoryNotFoundError(f"invalid id: {memory_id!r}")
     row = self._conn.execute(_MEMORY_SELECT + " WHERE id = ?", (memory_id,)).fetchone()
@@ -1046,6 +1084,13 @@ def _active_or_raise(self: Store, memory_id: str) -> Memory:
     if dead is not None:
         raise TombstonedError(
             f"memory {memory_id} was removed: {dead['removed_reason']}"
+        )
+    forgotten = forgotten_at(self._conn, memory_id)
+    if forgotten is not None:
+        at = forgotten[:16].replace("T", " ")
+        raise MemoryNotFoundError(
+            f"memory {memory_id} was removed for good at {at} UTC. Save what it "
+            "said again only if the user asks for it"
         )
     raise MemoryNotFoundError(f"no memory with id {memory_id}")
 
@@ -1349,6 +1394,8 @@ def prune_tombstones(
     self._in_chunks(
         [ids[i : i + FORGET_BATCH] for i in range(0, len(ids), FORGET_BATCH)], prune
     )
-    if pruned and not self._tx_depth:
+    # Also what an earlier forget was kept from clearing: a prune that finds
+    # nothing to prune is how its message says to try again.
+    if not self._tx_depth and has_residue(self):
         clear_residue(self)
     return pruned

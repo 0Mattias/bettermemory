@@ -20,12 +20,22 @@ consolidation: nothing is merged, deduplicated, or judged. It is
 operator-specified bulk removal with an undo, so it gets its own command.
 
 **What "contribution" means here, precisely.** `actor` is stamped at
-write time and is never restamped: `Store.update` takes no actor. So
+write time and an edit does not restamp it: `Store.update` takes no actor. So
 this selects on AUTHORSHIP OF THE ORIGINAL WRITE — a record this actor
 wrote and another client later rewrote IS selected; one another client
 wrote and this actor extensively edited is NOT. That is what the stamp
 means, but it is not what "roll back an agent's contributions" sounds
 like, so both the help text and the rendered header say so.
+
+**A slot.** A write with a ``key:`` scope rewrites the memory that holds
+the key in place, so that memory's `actor` is the writer of its present
+value and its `created` the first write of the key, which another client
+may have made. Read as one write, a slot this actor overwrote inside the
+window was reported as written before it, and without a window the removal
+took the other client's value too. So a slot is read by its values
+(`history.slot_values`), each with its writer and its time, and goes back
+to the last one the selection does not cover; only one with no such value
+is removed.
 """
 
 from __future__ import annotations
@@ -34,32 +44,54 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from .history import SlotValue, slot_values
 from .identity import actor_matches
-from .models import Memory, snippet_for
-from .standing import held_by_removal, held_lines
+from .lifetimes import key_of
+from .models import PATH_TARGET_FIELDS, LinkType, Memory, snippet_for
+from .standing import (
+    bring_back,
+    bring_back_undone,
+    held_by_removal,
+    held_ids,
+    held_lines,
+    logged_answer,
+)
+from .time_utils import isoformat_utc
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from .store import Store
 
 
 @dataclass
 class RollbackCandidate:
-    """One record the rollback would remove."""
+    """One record the rollback would remove, or, with `back_to`, the slot
+    it would put back to a value that stood before this client's.
+    `updated` is the record's time as planned, which the apply checks."""
 
     memory_id: str
     created: str
     scopes: list[str]
     model: str | None
     summary: str
+    back_to: Memory | None = None
+    updated: datetime | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "memory_id": self.memory_id,
             "created": self.created,
             "scopes": self.scopes,
             "model": self.model,
             "summary": self.summary,
         }
+        if self.back_to is not None:
+            out["back_to"] = {
+                "client": self.back_to.actor.client if self.back_to.actor else None,
+                "summary": snippet_for(self.back_to.body, max_chars=100),
+            }
+        return out
 
 
 @dataclass
@@ -67,7 +99,7 @@ class RollbackAction:
     """A removal actually committed — only populated when the apply
     path ran and was authorised."""
 
-    kind: str  # always "tombstoned"
+    kind: str  # "tombstoned", or "reverted" for a slot put back
     memory_id: str
     detail: str
 
@@ -129,7 +161,7 @@ class RollbackReport:
     actions_taken: list[RollbackAction] = field(default_factory=list)
     failures: list[RollbackFailure] = field(default_factory=list)
     # The standing memories the removed records replaced, back in force
-    # and held until a standing roster reads them (ENG-200).
+    # and held until a memory_update reads each (ENG-200).
     held: list[str] = field(default_factory=list)
 
     def assert_reconciles(self) -> None:
@@ -187,11 +219,24 @@ def tombstone_reason(client: str, since: str | None) -> str:
     return f"rollback --by-actor: written by client={client} ({window})"
 
 
+def store_slots(store: Store) -> Callable[[Memory], list[SlotValue]]:
+    """What `plan_rollback` reads a slot's values with. Only a memory with
+    a ``key:`` scope is one, and each costs a scan of the log."""
+
+    def values(memory: Memory) -> list[SlotValue]:
+        if key_of(memory.scopes) is None:
+            return []
+        return slot_values(store, memory.id)
+
+    return values
+
+
 def plan_rollback(
     memories: list[Memory],
     *,
     client: str,
     since: datetime | None = None,
+    slots: Callable[[Memory], list[SlotValue]] | None = None,
 ) -> RollbackReport:
     """Select the records `client` wrote, and account for every one it
     did not.
@@ -207,7 +252,8 @@ def plan_rollback(
     `since` filters `created`, never `updated`, because `actor` and
     `created` are stamped by the same write event. Filtering on
     `updated` would pair a write-time actor with an edit-time
-    timestamp.
+    timestamp. `slots` gives the values a memory has held (`store_slots`);
+    one that held several is judged by when each was written.
     """
     candidates: list[RollbackCandidate] = []
     declined_undeclared = 0
@@ -227,7 +273,18 @@ def plan_rollback(
         if not actor_matches(actor, client=client, model=None):
             other_actor += 1
             continue
-        if since is not None and memory.created < since:
+        values = slots(memory) if slots is not None else []
+        rewritten = len(values) > 1
+        if since is not None and not rewritten and memory.created < since:
+            out_of_window += 1
+            continue
+        kept = [
+            value
+            for value in values
+            if not actor_matches(value.memory.actor, client=client, model=None)
+            or (since is not None and value.written < since)
+        ]
+        if rewritten and kept and kept[-1] is values[-1]:
             out_of_window += 1
             continue
         candidates.append(
@@ -237,6 +294,8 @@ def plan_rollback(
                 scopes=list(memory.scopes),
                 model=actor.model,
                 summary=snippet_for(memory.body, max_chars=100),
+                back_to=kept[-1].memory if rewritten and kept else None,
+                updated=memory.updated,
             )
         )
 
@@ -272,8 +331,23 @@ def apply_rollback(
     One failure never aborts the pass; each is collected so a partial
     run reports precisely which records did not move.
     """
+    dropped: list[str] = []
     for candidate in report.candidates:
         reason = tombstone_reason(report.client, report.since)
+        if candidate.back_to is not None:
+            try:
+                dropped += _put_back(store, candidate, session_id)
+            except Exception as exc:  # noqa: BLE001 — never break the pass
+                report.failures.append(
+                    RollbackFailure(memory_id=candidate.memory_id, reason=str(exc))
+                )
+                continue
+            report.actions_taken.append(
+                RollbackAction(
+                    kind="reverted", memory_id=candidate.memory_id, detail=reason
+                )
+            )
+            continue
         try:
             store.tombstone(
                 candidate.memory_id,
@@ -293,8 +367,49 @@ def apply_rollback(
             )
         )
     report.committed = True
-    report.held = held_by_removal(store, [a.memory_id for a in report.actions_taken])
+    undone = [a.memory_id for a in report.actions_taken if a.kind == "tombstoned"]
+    bring_back_undone(store, undone)
+    bring_back(store, dropped)
+    held = held_ids(store, dropped) if dropped else set()
+    report.held = [
+        *held_by_removal(store, undone),
+        *(i for i in dict.fromkeys(dropped) if i in held),
+    ]
     return report
+
+
+def _put_back(
+    store: Store, candidate: RollbackCandidate, session_id: str | None
+) -> list[str]:
+    """Put a slot back to `candidate.back_to`, with the standing answer that
+    value had; return the memories only the value taken away replaced. What
+    was verified of the old value may have changed since, so its stamps are
+    not brought back. Raises when the memory changed after it was planned."""
+    old = candidate.back_to
+    assert old is not None and candidate.updated is not None
+    current = store.load_one(candidate.memory_id)
+    kept = {link.target_id for link in old.links if link.type == LinkType.SUPERSEDES}
+    store.update(
+        old.model_copy(
+            update={
+                "updated": candidate.updated,
+                "last_verified_at": None,
+                "verified_head": None,
+                "verified_paths": [],
+                "verified_commits": [],
+                "verified_versions": [],
+                "verified_absent_paths": [],
+                **dict.fromkeys(PATH_TARGET_FIELDS),
+            }
+        ),
+        session=session_id,
+        standing=logged_answer(store, old),
+    )
+    return [
+        link.target_id
+        for link in current.links
+        if link.type == LinkType.SUPERSEDES and link.target_id not in kept
+    ]
 
 
 def render_text(report: RollbackReport) -> str:
@@ -319,9 +434,10 @@ def render_text(report: RollbackReport) -> str:
     # when they rolled back its AUTHORSHIP.
     lines.append(
         "Selects records this client WROTE. The actor is stamped at "
-        "write time and never restamped, so a record it wrote and "
-        "another client later edited is included, and a record it only "
-        "edited is not."
+        "write time and an edit does not restamp it, so a record it wrote "
+        "and another client later edited is included, and a record it only "
+        "edited is not. The value of a key: scope goes back to the last one "
+        "that stands outside the selection, where there is one."
     )
     lines.append("")
 
@@ -332,6 +448,13 @@ def render_text(report: RollbackReport) -> str:
             lines.append(f"  {c.memory_id}  ({c.created}{model})")
             lines.append(f"    scopes: {', '.join(c.scopes)}")
             lines.append(f"    {c.summary}")
+            if c.back_to is not None:
+                writer = c.back_to.actor.client if c.back_to.actor else None
+                lines.append(
+                    f"    goes back to the value of {writer or 'an undeclared client'}, "
+                    f"{isoformat_utc(c.back_to.updated)}: "
+                    f"{snippet_for(c.back_to.body, max_chars=100)}"
+                )
     else:
         lines.append("  (none)")
     lines.append("")
@@ -352,10 +475,17 @@ def render_text(report: RollbackReport) -> str:
         lines.append("")
 
     if report.committed:
+        removed = [a for a in report.actions_taken if a.kind == "tombstoned"]
         lines.append(
-            f"Removed {len(report.actions_taken)} record(s). Restore any of "
+            f"Removed {len(removed)} record(s). Restore any of "
             f"them with `bettermemory tombstones restore <ID>`."
         )
+        back = len(report.actions_taken) - len(removed)
+        if back:
+            lines.append(
+                f"Put {back} value(s) back to the one before. `bettermemory "
+                f"memory history <ID> --diff` shows what was there."
+            )
     elif report.refusal_reason:
         lines.append(f"NOTHING WAS REMOVED: {report.refusal_reason}")
     else:

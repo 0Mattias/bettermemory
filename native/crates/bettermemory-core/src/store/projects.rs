@@ -27,7 +27,6 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use rusqlite::Connection;
-use sha2::{Digest, Sha256};
 
 use super::membership as rows;
 use super::tx::Transaction;
@@ -36,7 +35,7 @@ use super::writers::RecordWriteError;
 use crate::datetime::DateTime;
 use crate::erasure::with_field;
 use crate::log::LogRow;
-use crate::membership::portable::{Around, Source};
+use crate::membership::portable::{shows_nothing, tag, Around, Source, TAG};
 use crate::membership::shared_heal::MembershipLog;
 use crate::membership::{
     Error, LivenessSeam, Membership, MembershipStore, Options, Query, Written,
@@ -313,7 +312,7 @@ pub fn describe(
         },
     );
     let ids: Vec<PyStr> = ids.iter().map(|id| cps(id)).collect();
-    let out = model.exported_with_walls(&ids).map_err(failed)?;
+    let out = model.exported(Some(&ids)).map_err(failed)?;
     let mut projects = Vec::new();
     let is_whole = out.projects.len() <= MOST_PROJECTS;
     let tags = tags(&mut model).map_err(failed)?;
@@ -435,25 +434,6 @@ fn as_heard(name: &[u32]) -> PyStr {
     let rest = name.strip_prefix(cps(KNOWN).as_slice()).unwrap_or(name);
     [cps(HEARD).as_slice(), rest].concat()
 }
-
-/// What tells one project of this store from any other it had or will have.
-/// The id alone does not: a store put back from a backup gives the next
-/// project one that another project had.
-fn tag(id: &[u32], minted: &[u32]) -> PyStr {
-    let mut hash = Sha256::new();
-    hash.update("bettermemory project\0");
-    for part in [id, minted] {
-        for one in part {
-            hash.update(one.to_be_bytes());
-        }
-        hash.update([0xff; 4]);
-    }
-    let hex: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
-    cps(&hex[..TAG])
-}
-
-/// The length of a [`tag`].
-const TAG: usize = 32;
 
 /// The tag of each project of the store, by its id.
 fn tags<S: MembershipStore>(
@@ -657,6 +637,7 @@ impl<'a> Arriving<'a> {
                 parent: parent.as_deref(),
                 wall: wall.as_deref(),
                 is_split: one.is_split,
+                tags: &[],
                 skips_gone: true,
                 is_asked: false,
                 has_come: false,
@@ -736,11 +717,6 @@ impl Whose<'_> {
     fn made(&self, name: &[u32]) -> Option<&PyStr> {
         self.made?.get(name.strip_prefix(self.here.as_slice())?)
     }
-}
-
-/// Does `identity` show nothing that another project could show as well?
-fn shows_nothing(identity: &PortableIdentity) -> bool {
-    identity.file_ids.is_empty() && identity.witnesses.is_empty() && identity.remotes.is_empty()
 }
 
 /// Is the project `is` only known here by what the device that sends said of

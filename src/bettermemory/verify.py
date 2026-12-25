@@ -300,11 +300,11 @@ def _drift_recommendation(count: int) -> str:
     plural = "" if count == 1 else "s"
     return (
         f"{count} commit{plural} touching this memory's cited or attested "
-        "paths landed since the last memory_verify — calendar verification "
+        "paths landed since the last check — calendar verification "
         "looks fresh but the claims' ground truth has moved. Spot-check at "
         "least one verifiable claim against the current HEAD; call "
-        "memory_verify(id, note=...) if it still holds, or memory_update "
-        "first if it has drifted."
+        "memory_update(id, verified=True) if it still holds, or "
+        "memory_update its content if it has drifted."
     )
 
 
@@ -314,11 +314,11 @@ def _claim_drift_recommendation(count: int, drifted: Sequence[str]) -> str:
     head = ", ".join(drifted[:3]) + ("…" if len(drifted) > 3 else "")
     verb = "implicates" if count == 1 else "implicate"
     return (
-        f"{count} commit{plural} since the last memory_verify {verb} "
+        f"{count} commit{plural} since the last check {verb} "
         f"{len(drifted)} declared claim{cplural} ({head}) — the claimed "
         "binding itself was touched, not merely its file. Spot-check "
-        "those claims at HEAD; memory_verify if they hold, memory_update "
-        "(body and claims together) if not."
+        "those claims at HEAD; memory_update(id, verified=True) if they "
+        "hold, memory_update its content if not."
     )
 
 

@@ -316,8 +316,7 @@ fn causes_sort_by_code_point_not_utf16() {
 
 #[test]
 fn only_known_causes_are_remedied_and_the_stop_stays() {
-    let head =
-        "Spot-check a claim of each, then memory_verify(id, verified_paths=[...]) stamps HEAD";
+    let head = "Spot-check a claim of each, then memory_update(id, verified=True) stamps HEAD";
     let mut r = report();
     let c = [
         ("unconfirmed_cut", 1),
@@ -415,17 +414,18 @@ creation, nothing wrote them, nothing pulled them.",
         "1 singleton scopes look like typos of more common scopes.",
     ];
     let actions = [
-        "memory_remove(id) the unhelpful ones; memory_record_use(applied) clears the rest.",
-        "memory_update(id, content=...) the fact, then memory_verify(id) clears the flag.",
-        "memory_record_use(applied) the useful ones; memory_remove the rest.",
-        "memory_verify(id, verified_paths=[...]) where the claims hold; memory_update where the \
-body must track the code.",
-        "Spot-check a claim of each, then memory_verify(id, verified_paths=[...]) stamps HEAD; \
+        "memory_remove(id) the unhelpful ones; a reply that uses one clears it.",
+        "memory_update(id, content=...) the fact, or memory_update(id, verified=True) if it holds \
+after all, clears the flag.",
+        "memory_remove the ones that never help; keeping the rest needs nothing.",
+        "memory_update(id, verified=True) where the claims hold; memory_update(id, content=...) \
+where the body must track the code.",
+        "Spot-check a claim of each, then memory_update(id, verified=True) stamps HEAD; \
 timeout: run health again later.",
         "memory_show(id) each. Keep one you recognise with \
 memory_remove(id, restorable=True, reason=...) then \
-memory_admin(action=\"restore\", id=...); remove the rest.",
-        "memory_admin(action=\"rename_scope\", old_scope=..., new_scope=...) folds each into the \
+`bettermemory tombstones restore <id>`; remove the rest.",
+        "`bettermemory rename-scope OLD NEW` folds each into the \
 intended scope.",
     ];
     for (j, r) in got.iter().enumerate() {

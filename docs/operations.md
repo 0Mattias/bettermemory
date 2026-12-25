@@ -191,6 +191,14 @@ every other connection to the store has closed: stop the old daemon and
 its sessions first, and an open that finds one refuses, naming it,
 without running a step.
 
+9.0.0rc20 runs schema steps 7 and 8 at the owner's first open: the
+erased rows of forgotten memories, and the tables sync signs into, which
+stay empty until a device is paired. The revision is then 8 and the
+minimums stay 1 and 5, so 9.0.0rc19 still opens the store. The first
+`memory_remove` without `restorable=True`, or `tombstones prune`, raises
+both minimums to 7: 9.0.0rc19 and earlier then refuse the store, and the
+only way back is a backup taken before.
+
 ### Running it as a service
 
 `bettermemory service install` writes a launchd LaunchAgent on macOS
@@ -629,7 +637,9 @@ commands as the CLI. The readings are from one machine (Apple M3 Pro,
 average under 4; the result files under `bench/scale/results/` name the
 commit they measured. The tables below are the readings of 2026-11-14
 (`scale-2026-11-14-x1-measure-2.json`, `-x10-` and `-x100-`, with the
-`-contend.json` and `-profile.json` files of that date).
+`-contend.json` and `-profile.json` files of that date). They were taken
+when a write was answered with a review and sent again; since 9.0.0rc20
+a write is one call, which these tables do not measure.
 
 | Store | 1x | 10x | 100x |
 | --- | --- | --- | --- |
@@ -700,7 +710,8 @@ Beyond 10x, five things grow:
 - **A session start decides every record that can be standing.** The
   standing candidates' rows are read on every start (`standing_ids`),
   and the backlog line reads the records with no answer from the
-  digest. A first start's median grows 6.6 times from 10x to 100x. In
+  digest. Since ENG-408 the brief also reads those records' bodies, each
+  once per process, for the ones that read as rules (`rules.py`). A first start's median grows 6.6 times from 10x to 100x. In
   the profiled start at 100x the standing records took 1.0 s, the
   brief's pools 1.0 s and the backlog line 0.5 s.
 - **A write ranks every match of its body.** The related list of a
@@ -1081,8 +1092,8 @@ offset and a count, never the token; the JSON lists them under `control_tokens`,
 beside the credential `findings`, and the summary line counts the two
 apart. The scan exits 1 on either kind. A control token is no credential,
 so there is nothing to rotate: rewrite the field without it
-(`memory_update`, or `memory_verify` for claims and attestations) or
-remove the record, so recall, search and `memory_show` stop reading it to
+(`memory_update`, or `bettermemory memory verify` for claims and
+attestations) or remove the record, so recall, search and `memory_show` stop reading it to
 a model. The log keeps the earlier version, as it keeps a secret, and a
 log row that is no version of a record (an event, a membership row) has
 no record to rewrite: it is reported on every scan with `--log`. A path,
@@ -1113,23 +1124,23 @@ claim excerpt, note, reason or quoted word, and no transcript path.
 
 | Kind | Kept with telemetry off | Read by |
 | --- | --- | --- |
-| `show` | `id` | the recall's seen gate, the Stop's settlement, a segment's close, `health` |
-| `search` | `returned` | the seen gate, the Stop's settlement, the miss probe's shield, `health` |
+| `show` | `id`, `overtaken` | the recall's seen gate, the Stop's settlement, a segment's close, the lifetimes (`lifetimes.py`), an update's check for another session's change, `health` |
+| `search` | `returned`, `overtaken` | the seen gate, the Stop's settlement, the miss probe's shield, an update's check for another session's change, `health` |
 | `write` | `id`, `status`, `review_id`, `forced`, `markers`, `credential_kinds`, `control_token_kinds`, `mismatch_kinds`, `policy_flags`, `policy_keys`, `policy_managed`, every `*_acknowledged` | the seen gate, review chains, the override rate, the secret scan, the audit trail |
-| `update` | `id`, `status`, `review_id`, `forced`, `markers`, `credential_kinds`, `control_token_kinds`, `policy_flags`, `policy_keys`, `policy_managed`, every `*_acknowledged` | the seen gate, review chains, `health`, the secret scan, the audit trail |
+| `update` | `id`, `status`, `fields` (the names of what it set), `review_id`, `forced`, `markers`, `credential_kinds`, `control_token_kinds`, `policy_flags`, `policy_keys`, `policy_managed`, every `*_acknowledged` | the seen gate, review chains, `health`, the secret scan, the audit trail |
 | `verify` | `id`, `status`, `verified_head`, `verified_commits` | the membership migration, `health` |
-| `use` | `ids`, `outcome`, `auto`, `surface`, `shown_event_id`, `segment`, `harness`, `agent_id` | the contradiction hold-back, the search response's recent outcomes, the settlements, `health` |
+| `use` | `ids`, `outcome`, `auto`, `surface`, `shown_event_id`, `segment`, `harness`, `agent_id` | the contradiction hold-back, the search response's recent outcomes, the settlements, the lifetimes (`lifetimes.py`), `health` |
 | `turn_audited` | `verdict`, `repeat`, `no_signal_reason`, `prompt_id`, `settled_count`, `probe_query` (its `hash` and `len`) | the next turn's window, the interrupted-turn audit, the re-audit dedup, the miss rate |
-| `search_miss` | `event_id`, `top_hits` (each hit's `id`) | `health`'s silent misses, `memory_admin(action="acknowledge_miss")` |
+| `search_miss` | `event_id`, `top_hits` (each hit's `id`) | `health`'s silent misses, `bettermemory review misses` |
 | `miss_ack` | `event_id` | the same |
 | `silent_miss_cutoff` | `cutoff_ts` | the same |
-| `session_brief` | `event_id`, `ids`, `segment`, `harness`, `marker`, `marker_absent`, `checkout`, `agent_id` | a session's recall state, the episode handoff's quiet-session check |
+| `session_brief` | `event_id`, `ids`, `segment`, `source`, `harness`, `marker`, `marker_absent`, `checkout`, `agent_id` | a session's recall state, the join after a clear, a resume or a fork |
 | `prompt_recall` | `event_id`, `shown_ids`, `segment`, `harness`, `checkout`, `agent_id` | the same |
-| `segment_opened` | `segment`, `harness`, `marker`, `marker_absent`, `opened_at`, `brief_event_id`, `withdrawn`, `agent_id` | a session's recall state |
+| `segment_opened` | `segment`, `source`, `harness`, `marker`, `marker_absent`, `opened_at`, `brief_event_id`, `withdrawn`, `agent_id` | a session's recall state, the join after a clear, a resume or a fork |
 | `review_unanswered` | `root_ids`, `harness` | a session's recall state |
 | `review_issued` | `review_id`, `parent_review_id`, `related`, `roster`, `door`, `record`, `subject` | review chains |
-| `scope_disable`, `scope_enable` | `scope` | the scopes a session turned off |
-| `episode_handoff`, `episode_write` | the stamps alone | the episode handoff's quiet-session check |
+| `scope_disable`, `scope_enable` | `scope` | the hooks, for the scopes a session turned off; written by candidates through 9.0.0rc19, which had a tool for it |
+| `episode_handoff`, `episode_write` | the stamps alone | nothing since 9.0.0rc20; written by the `episode` tool of candidates through 9.0.0rc19 |
 | `standing_guard` | `door`, `standing`, `said_checked` | the audit trail |
 | `outside_input` | `id`, `door`, `tools`, `owner_lines` | the outside-input label's hold on the brief, prompt recall and the rule check (`outside_input.withheld`) |
 | `outside_confirmed` | `id` | the same |

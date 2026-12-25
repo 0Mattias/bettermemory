@@ -23,7 +23,8 @@ turn's user message, and looks for a high-relevance hit. Both
 production producers supply production's own search pool
 (`handlers.search.resolve_search_pool`) rather than the whole active
 store, so the probe ranks the same pool the model's retrieval would
-have; offline tooling that hands over every record ranks the whole
+have, less the memories that stopped coming up by themselves
+(`lifetimes`, `recall_settle._live_pool`); offline tooling that hands over every record ranks the whole
 store. When a hit exists AND no retrieval
 event (see `_RETRIEVAL_EVENT_KINDS`: `search`, `show`, `list`, or
 `prompt_recall`) fired in the same session within a configurable
@@ -812,12 +813,12 @@ def prompt_recall_fields(
     - ``shown_ids`` (the delivered ids, in block order),
       ``suppressed`` (``{"id", "reason"}`` per candidate held back:
       ``seen_in_segment``, ``other_project``, ``provenance``,
-      ``contradicted`` or ``superseded``; rows of rs-v5 and earlier also
-      ``low_relevance`` and ``segment_cap``), ``rule``
-      (the delivery rule's name), ``segment`` (the session segment the
-      cooldown counted it in), ``prompt_id`` (the harness's turn id
-      when its payload carries one), ``transcript_path`` and
-      ``harness``. Each is omitted when the caller passes None, so the
+      ``contradicted``, ``superseded`` or ``lapsed`` (the hit's head,
+      `lifetimes`); rows of rs-v5 and earlier also ``low_relevance``
+      and ``segment_cap``), ``rule`` (the delivery rule's name),
+      ``segment`` (the session segment the cooldown counted it in),
+      ``prompt_id`` (the harness's turn id when its payload carries one),
+      ``transcript_path`` and ``harness``. Each is omitted when the caller passes None, so the
       builder's older call shape keeps its exact output.
     """
     if triggered_from not in _VALID_TRIGGERED_FROM:

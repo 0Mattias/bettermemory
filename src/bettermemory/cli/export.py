@@ -72,7 +72,7 @@ def add_subparser(
             "silently. Under --no-tombstones the tombstone half is never "
             "read, so --strict cannot fire on it — the export records null "
             "there rather than a zero nobody checked. The store loads every "
-            "row it holds, so this fires only when a `memory_restore` lands "
+            "row it holds, so this fires only when a restored memory lands "
             "between the export's count of the tombstones and its read of "
             "them; run the export again."
         ),
@@ -88,8 +88,9 @@ def add_subparser(
             "episodes under episodes/<session>/, byte for byte what v8 wrote. "
             "DIR must be absent, empty, or a mirror this command made before; "
             "inside a mirror, unchanged files are left alone and files the "
-            "store no longer holds are removed. Not combined with the JSON "
-            "export's flags."
+            "store no longer holds are removed. A mirror that holds a file "
+            "added or changed by anything else, or that version 8 uses as its "
+            "store, is refused. Not combined with the JSON export's flags."
         ),
     )
     parser.add_argument(
@@ -393,7 +394,9 @@ def _cli_export(
     `membership` carries what an importer needs to home the exported
     records (design 8.7): this store's id, the portable identity of each
     exported record's project and of the parents on its chain (file ids,
-    witness commits, remote keys; no local id and no path), and each
+    witness commits, remote keys; no local id and no path) with the
+    boundary it is in, whether it was split off another and a hash that
+    every export of this store knows it by, and each
     record's home keyed by record id, naming its project by position
     (null for global). `bettermemory membership import` reads it. It is
     null for a store that carries no membership tables.

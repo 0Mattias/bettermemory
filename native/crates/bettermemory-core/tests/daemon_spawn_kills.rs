@@ -493,6 +493,9 @@ mod on_disk {
         fn set(&mut self, _: &[u32], _: &[u32]) -> Result<(), OsError> {
             unreachable!()
         }
+        fn unset(&mut self, _: &[u32]) -> Result<(), OsError> {
+            unreachable!()
+        }
         fn chdir(&mut self, _: &[u32]) -> Result<(), OsError> {
             unreachable!()
         }

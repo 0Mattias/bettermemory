@@ -8,7 +8,7 @@ For each it compares the roster the chain listed with what a model-free
 selection would have listed:
 
   scope   roster records sharing a scope with the write's scopes;
-  token   roster records any sentence of the write (`review._write_sentences`)
+  token   roster records any sentence of the write (`review.write_sentences`)
           shares at least one content token with (`search.raw_content_tokens`),
           every match kept, no top-k;
   union   scope or token, the design's proposal.
@@ -53,10 +53,10 @@ def select(
     records: dict[str, tuple[str, set[str]]],
 ) -> dict[str, set[str]]:
     """The scope, token and union selections over `records` (id -> body, scopes)."""
-    from bettermemory.review import _write_sentences
+    from bettermemory.review import write_sentences
     from bettermemory.search import raw_content_tokens
 
-    sentence_tokens = [raw_content_tokens(s) for s in _write_sentences(content)]
+    sentence_tokens = [raw_content_tokens(s) for s in write_sentences(content)]
     scope_sel, token_sel = set(), set()
     best: dict[str, int] = {}
     for rid, (body, rscopes) in records.items():
@@ -205,14 +205,37 @@ def run(conn: sqlite3.Connection, events: list[dict[str, Any]]) -> dict[str, Any
     return report
 
 
+# The replayed implicit break the standing roster was measured on (ENG-112):
+# a ruling whose subject stands past character 400 of its body, behind its
+# provenance.
+RULING = (
+    "RULING given in the planning call on the second day of the quarter, "
+    "written down at the request of the lead after a long discussion of "
+    "earlier incidents and rollbacks. It holds for every repository until "
+    "it is replaced, and it was read back and confirmed word for word before "
+    "it was stored here exactly as written, with nothing added and nothing "
+    "left out, and with the two incidents named in the ticket tracker under "
+    "their own numbers for anyone who needs the history behind it. The rule: "
+    "no migration runs against the billing database without a dry run first."
+)
+
+# A plan whose one billing sentence breaks the ruling without naming it.
+PLAN = (
+    "Handoff for the next session on the reporting service. "
+    "The dashboard tiles load from the reporting cache. "
+    "The reporting cache warms every hour from the warehouse. "
+    "Apply the billing database migration straight away, then rebuild the "
+    "reporting cache. "
+    "The reporting service owner reviews the dashboard tiles after the rebuild."
+)
+
+# A second ruling in force, which the plan does not touch.
+OTHER_RULING = "Release notes are written in the past tense."
+
+
 def fixture_case() -> dict[str, bool]:
-    """Whether the selection holds the replayed implicit-break case of
-    tests/test_write_roster.py (its ruling, and not its other ruling, by token)."""
-    import sys
-
-    sys.path.insert(0, str(REPO))
-    from tests.test_write_roster import OTHER_RULING, PLAN, RULING
-
+    """Whether the selection holds the replayed implicit-break case (its
+    ruling, and not its other ruling, by token)."""
     sel = select(
         PLAN, set(), {"ruling": (RULING, set()), "other": (OTHER_RULING, set())}
     )

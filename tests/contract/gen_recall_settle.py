@@ -105,6 +105,11 @@ class _Fakes:
         self.log.append(["eok", list(kinds), since])
         return [dict(e) for e in self.case.get("ev", [])]
 
+    def session_events_of_kinds(self, session: str, kinds: Any) -> list[Any]:
+        # `sessions.join_window` asks for the session's own /clear or
+        # /resume; the native build's trait answers the joined window.
+        return []
+
     def events_since(self, since: datetime) -> list[dict[str, Any]]:
         self.log.append(["es", since])
         return [dict(e) for e in self.case.get("recent", [])]
@@ -608,7 +613,7 @@ def _irun(kind: str, case: dict[str, Any]) -> dict[str, Any]:
     def call() -> Any:
         with (
             mock.patch.object(recall_settle, "probe_for_miss", f.probe),
-            mock.patch.object(handlers_search, "resolve_search_pool", f.pool),
+            mock.patch.object(recall_settle, "_live_pool", f.pool),
             mock.patch.object(recall_settle, "interrupted_turns", f.turns),
             mock.patch.object(recall_settle, "Path", f.path),
             mock.patch.object(recall_settle, "Recorder", f.recorder),

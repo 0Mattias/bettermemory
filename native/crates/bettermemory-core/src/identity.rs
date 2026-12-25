@@ -30,6 +30,8 @@ pub mod wire;
 
 /// `identity.MAX_DECLARED_LEN`.
 pub const MAX_DECLARED_LEN: usize = 256;
+/// `identity.MAX_PATH_LEN`.
+pub const MAX_PATH_LEN: usize = 4096;
 /// `identity._MAX_FORMAT_WALK_LEN`.
 pub const MAX_FORMAT_WALK_LEN: usize = 4 * MAX_DECLARED_LEN;
 
@@ -123,15 +125,26 @@ pub fn clean(value: Option<&[u32]>, strip_format: bool) -> Option<PyStr> {
     Some(text)
 }
 
+/// `_clean_path(value)`: [`clean`] with every code point kept and the
+/// path's own cap.
+pub fn clean_path(value: Option<&[u32]>) -> Option<PyStr> {
+    let text = py_strip(value?);
+    let bad = |c: u32| (is_space(c) && c != 0x20) || c < 32 || c == 127;
+    if text.is_empty() || text.len() > MAX_PATH_LEN || text.iter().any(|&c| bad(c)) {
+        return None;
+    }
+    Some(text.to_vec())
+}
+
 /// `_json_workspace(value)`: `value` None for a value that is not a `str`.
 pub fn json_workspace(value: Option<&[u32]>) -> Option<PyStr> {
     let value = value?;
-    if value.len() > 6 * MAX_DECLARED_LEN + 2 {
+    if value.len() > 6 * MAX_PATH_LEN + 2 {
         return None;
     }
     match json::loads(value) {
         Ok(PyValue::Str(ref path))
-            if !path.is_empty() && path.len() <= MAX_DECLARED_LEN && !path.contains(&0) =>
+            if !path.is_empty() && path.len() <= MAX_PATH_LEN && !path.contains(&0) =>
         {
             Some(path.clone())
         }
@@ -397,14 +410,23 @@ pub fn resolve(
     }
     actor.principal = request.and_then(|r| clean(r.principal.as_deref(), false));
 
-    let workspace = if let Some(p) = clean(header(headers, HEADER_WORKSPACE), false)
+    let workspace = if let Some(p) = clean_path(header(headers, HEADER_WORKSPACE))
         .or_else(|| json_workspace(header(headers, HEADER_WORKSPACE_JSON)))
     {
         Workspace::named(p, SOURCE_HEADER)
-    } else if let Some(p) = clean(env_get(ENV_WORKSPACE).as_deref(), false) {
+    } else if let Some(p) = clean_path(env_get(ENV_WORKSPACE).as_deref()) {
         Workspace::named(p, SOURCE_ENV)
     } else if let Some(root) = request.and_then(|r| r.root.clone()) {
         Workspace::named(root, SOURCE_ROOTS)
+    } else if [HEADER_WORKSPACE, HEADER_WORKSPACE_JSON]
+        .iter()
+        .any(|h| header(headers, h).is_some_and(|v| !py_strip(v).is_empty()))
+    {
+        // The client spoke of its folder and none can be read from it.
+        Workspace {
+            path: None,
+            source: cps(SOURCE_HEADER),
+        }
     } else {
         Workspace {
             path: cwd(),
@@ -510,6 +532,13 @@ impl Published {
             .as_ref()
             .map(|c| &c.actor)
             .filter(|a| !a.is_empty())
+    }
+
+    /// `workspace_unknown()`.
+    pub fn workspace_unknown(&self) -> bool {
+        self.current.as_ref().is_some_and(|c| {
+            c.workspace.path.is_none() && c.workspace.source != cps(SOURCE_PROCESS_CWD)
+        })
     }
 
     /// `current_harness_session()`.
@@ -685,7 +714,7 @@ pub fn first_file_root(roots: &[Option<PyStr>]) -> Result<Option<PyStr>, Raised>
             unc.extend_from_slice(&path);
             path = unc;
         }
-        if let Some(cleaned) = clean(Some(&path), false) {
+        if let Some(cleaned) = clean_path(Some(&path)) {
             return Ok(Some(cleaned));
         }
     }

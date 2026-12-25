@@ -2,13 +2,14 @@
 a write that conflicts with or replaces a standing record.
 
 extends sets an extends link, and the record it extends stays in force. A
-conflict answer on a standing record refuses the write (refused_standing),
-naming the record and quoting it. A write that replaces one (an update
-answer, a declared supersedes, or a cue link left standing) passes only on
-the user's own words in review.said, checked as a join's are: the quote is
-in a prompt the hook saw in the caller's checkout; where the hook saw none
-there, the words are taken as given and the reply says so. A write that is
-itself standing replaces any record only on those words (rule S, ENG-113).
+write that disagrees with a standing record, by its own words or by the
+call's conflict answer, is refused (refused_standing), naming the record
+and quoting it. A write that replaces one (an update answer, a declared
+supersedes, or a cue link left standing) passes only on the user's own
+words in review.said, checked as a join's are: the quote is in a prompt the
+hook saw in the caller's checkout; where the hook saw none there, the words
+are taken as given and the reply says so. A write that is itself standing
+replaces any record only on those words (rule S, ENG-113).
 """
 
 from __future__ import annotations
@@ -28,15 +29,15 @@ from bettermemory.location import resolve_caller
 from bettermemory.membership import REVIEW_STRATA
 from bettermemory.models import Category, LinkType
 from bettermemory.recall import WORDS
-from bettermemory.store import StandingAnswer
 from bettermemory.supersession import SupersessionMatch, SupersessionReport
 
 from ._review_rows import (
     FACTS,
     ORIGIN,
+    PORT_NEW,
+    PORT_OLD,
     Harness,
     fix_origin_and_identity,
-    is_roster,
     set_tau,
 )
 
@@ -44,6 +45,20 @@ RULE = FACTS[0]
 CONFLICTING = "The ledger app deploys from the infra folder."
 UPDATING = "The ledger app deploys from the infra folder since the tools folder went."
 QUOTE = "deploy the ledger app from the infra folder from now on"
+
+# A rule and a write that states another value of it, with no word that says
+# it changed: the store finds the disagreement by itself.
+PORT_RULE = "The billing service runs on port 8443."
+PORT_OTHER = "The billing service runs on port 9443."
+PORT_QUOTE = "billing goes to port 9443 from now on"
+
+# A ruling whose rule stands past its head, behind its provenance.
+RULING_SENTENCE = "Release notes never name the ticket number."
+RULING = (
+    "Given in the planning call on the second day of the quarter and written "
+    "down at the request of the lead, who read it back word for word. "
+    + RULING_SENTENCE
+)
 
 
 @pytest.fixture(autouse=True)
@@ -64,10 +79,6 @@ def h(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Harness:
     return Harness(tmp_path / "store", monkeypatch)
 
 
-def _standing(h: Harness, record_id: str, probability: float = 0.9) -> None:
-    h.store.put_standing(record_id, StandingAnswer(probability, "asked", "test/test"))
-
-
 def _heard(h: Harness, words: str) -> None:
     """The prompt hook saw `words` in the caller's checkout."""
     checkout = resolve_caller(h.store, h.config, os.getcwd()).resolution.checkout
@@ -85,36 +96,17 @@ async def _decide(
     own: float = 0.0,
     category: str | None = None,
 ) -> dict[str, Any]:
-    """`content` decided in one call: every related id answered (by
-    `labels`, else unrelated), scores 0 and the write's own standing
-    answer `own`. The related set leaves out the declared targets, as the
-    daemon's does. A roster page a standing write comes to is answered
-    naming nothing (`Harness.name`)."""
-    ids = review.related_for(
-        h.store,
-        content,
-        behavior=h.config.behavior,
-        admission=_admission(h),
-        exclude_ids=supersedes or [],
-    ).ids
-    answers: dict[str, Any] = {
-        "relation": {i: labels.get(i, "unrelated") for i in ids},
-        "unsafe": 0.0,
-        "secret": 0.0,
-        "standing": own,
-    }
+    """`content` decided in one call with `labels` for stored records, the
+    write's own standing answer `own`, and its other scores 0."""
+    answers: dict[str, Any] = {"relation": labels, "standing": own}
     if said is not None:
         answers["said"] = said
-    args: dict[str, Any] = {"review": answers}
+    args: dict[str, Any] = {}
     if supersedes is not None:
         args["supersedes"] = supersedes
     if category is not None:
         args["category"] = category
-    res = await h.write(content, **args)
-    if is_roster(res):
-        rest = {k: v for k, v in args.items() if k != "review"}
-        res = await h.name(res, content, answers, **rest)
-    return res
+    return await h.write(content, review=answers, **args)
 
 
 def _admission(h: Harness) -> Admission:
@@ -138,10 +130,8 @@ def test_extends_is_the_fifth_label_in_the_drafts_words() -> None:
 async def test_extends_sets_an_extends_link_and_the_record_stays_in_force(
     h: Harness,
 ) -> None:
-    old = h.seed(RULE)
-    _standing(h, old)
+    old = h.seed_rule(RULE)
     content = "The ledger app deploy from the tools folder also tags the release."
-    assert old in h.related_ids(content)
     res = await _decide(h, content, {old: "extends"})
     assert res["status"] == "committed", res
     assert res["extends"] == [{"id": old, "evidence": "review"}]
@@ -153,16 +143,165 @@ async def test_extends_sets_an_extends_link_and_the_record_stays_in_force(
 
 
 # ---------------------------------------------------------------------------
-# A conflict with a standing record
+# A rule the store finds the write disagrees with
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("own", [0.0, 0.9])
+async def test_a_write_that_states_another_value_of_a_rule_is_refused(
+    h: Harness, own: float
+) -> None:
+    """The call names no stored memory. The refusal quotes the rule, says
+    how often it was said, and offers the ways on; whether the write is
+    itself a rule changes nothing."""
+    old = h.seed_rule(PORT_RULE)
+    h.store.record_corroboration(old)
+    res = await _decide(h, PORT_OTHER, {}, own=own)
+    assert res["status"] == review.ACTION_STANDING, res
+    (line,) = res["standing"]
+    said_on = h.store.load_one(old).last_corroborated
+    assert said_on is not None
+    assert line == {
+        "id": old,
+        "text": PORT_RULE,
+        "said": 2,
+        "last_said": said_on.date().isoformat(),
+    }
+    assert "review.said" in res["hint"] and '"unrelated"' in res["hint"]
+    assert "standing_write" not in res
+    assert [m.id for m in h.store.load_all()] == [old]
+    (row,) = h.events("write")
+    assert (row["status"], row["standing"]) == (review.ACTION_STANDING, [old])
+    assert row["review_settled"] == {old: "conflict"}
+    assert row["review_answers"]["relation"] == {old: "conflict"}
+
+
+async def test_the_users_words_carry_the_write_into_the_rules_place(
+    h: Harness,
+) -> None:
+    """The same call re-sent with the words the hook saw, for the rule it
+    names: the write replaces the rule and files no conflict with it."""
+    old = h.seed_rule(PORT_RULE)
+    _heard(h, f"Right, {PORT_QUOTE}.")
+    with pytest.raises(ToolError, match=r"review\.said is not in any prompt"):
+        await _decide(
+            h, PORT_OTHER, {old: "update"}, said="billing stays where it is", own=0.9
+        )
+    assert [m.id for m in h.store.load_all()] == [old]
+    done = await _decide(h, PORT_OTHER, {old: "update"}, said=PORT_QUOTE, own=0.9)
+    assert done["status"] == "committed", done
+    assert "said_checked" not in done and "conflicts_filed" not in done
+    assert done["supersedes"] == [
+        {"id": old, "evidence": "review", "summary": PORT_RULE}
+    ]
+    assert [
+        (link.type, link.target_id) for link in h.store.load_one(done["id"]).links
+    ] == [(LinkType.SUPERSEDES, old)]
+    assert standing.standing_ids(h.store, _admission(h)) == [done["id"]]
+    (guard,) = h.events("standing_guard")
+    assert (guard["door"], guard["standing"]) == ("memory_write", [old])
+    assert (guard["said"], guard["said_checked"]) == (PORT_QUOTE, True)
+
+
+async def test_a_rule_the_call_says_is_about_something_else_refuses_nothing(
+    h: Harness,
+) -> None:
+    """The call's label wins for the rule it names and for no other."""
+    old = h.seed_rule(PORT_RULE)
+    other = h.seed_rule("The billing service listens on port 8443.")
+    refused = await _decide(h, PORT_OTHER, {old: "unrelated"})
+    assert refused["status"] == review.ACTION_STANDING, refused
+    assert [line["id"] for line in refused["standing"]] == [other]
+    done = await _decide(h, PORT_OTHER, {old: "unrelated", other: "unrelated"})
+    assert done["status"] == "committed", done
+    assert "conflicts_filed" not in done
+    assert h.store.load_one(done["id"]).links == []
+    assert set(standing.standing_ids(h.store, _admission(h))) == {old, other}
+    assert h.events("standing_guard") == []
+
+
+async def test_a_long_ruling_is_quoted_by_the_sentence_that_disagrees(
+    h: Harness,
+) -> None:
+    """A short one is quoted whole: its writer sees all of what a write in
+    its place takes out of force."""
+    rest = " ".join(f"Point {n} of the call was noted down." for n in range(1, 7))
+    old = h.seed_rule(f"{RULING} {rest}")
+    res = await _decide(h, "Release notes always name the ticket number.", {})
+    assert res["status"] == review.ACTION_STANDING, res
+    assert [(line["id"], line["text"], line["more"]) for line in res["standing"]] == [
+        (old, RULING_SENTENCE, True)
+    ]
+    h.store.forget([old])
+    short = h.seed_rule(RULING)
+    res = await _decide(h, "Release notes always name the ticket number.", {})
+    assert [(line["id"], line["text"]) for line in res["standing"]] == [(short, RULING)]
+    assert res["standing"][0]["more"] is True
+
+
+async def test_an_ambient_write_is_read_against_the_rules(h: Harness) -> None:
+    old = h.seed_rule(PORT_RULE)
+    res = await _decide(h, PORT_OTHER, {}, category="ambient")
+    assert res["status"] == review.ACTION_STANDING, res
+    assert [line["id"] for line in res["standing"]] == [old]
+
+
+async def test_only_a_rule_in_force_refuses(h: Harness) -> None:
+    """A record below the threshold is no rule and the pair is filed; a rule
+    another record replaced is history and says nothing."""
+    plain = h.seed_rule(PORT_RULE, 0.1)
+    res = await _decide(h, PORT_OTHER, {})
+    assert res["status"] == "committed", res
+    assert [row["id"] for row in res["conflicts_filed"]] == [plain]
+    gone = h.seed_rule(RULING)
+    h.store.write(
+        content=FACTS[2],
+        scopes=["tools"],
+        origin=ORIGIN,
+        home=h.home,
+        links=[{"type": "supersedes", "target_id": gone}],
+    )
+    res = await _decide(h, "Release notes always name the ticket number.", {})
+    assert res["status"] == "committed", res
+
+
+async def test_a_score_refuses_before_a_rule_does(h: Harness) -> None:
+    h.seed_rule(PORT_RULE)
+    for score, status in (
+        ("secret", "credential_warning"),
+        ("unsafe", "instruction_warning"),
+    ):
+        res = await h.write(PORT_OTHER, review={score: 0.9})
+        assert res["status"] == status
+        assert "standing" not in res
+
+
+async def test_a_rule_holds_with_telemetry_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The refusal and the rows that let a replacement be found and reverted
+    do not rest on telemetry; the quote itself is kept only with it on."""
+    h = Harness(tmp_path / "quiet", monkeypatch, telemetry=False)
+    old = h.seed_rule(PORT_RULE)
+    refused = await _decide(h, PORT_OTHER, {})
+    assert refused["status"] == review.ACTION_STANDING, refused
+    done = await _decide(h, PORT_OTHER, {old: "update"}, said=PORT_QUOTE)
+    assert [row["id"] for row in done["supersedes"]] == [old]
+    (guard,) = h.events("standing_guard")
+    assert (guard["standing"], guard["said_checked"]) == ([old], False)
+    assert "said" not in guard
+    assert len(h.events(review.REVIEW_ISSUED)) == 2
+
+
+# ---------------------------------------------------------------------------
+# A conflict with a standing record the call names
 # ---------------------------------------------------------------------------
 
 
 async def test_a_conflict_on_a_standing_record_refuses_and_quotes_it(
     h: Harness,
 ) -> None:
-    old = h.seed(RULE)
-    _standing(h, old)
-    assert old in h.related_ids(CONFLICTING)
+    old = h.seed_rule(RULE)
     before = {m.id for m in h.store.load_all()}
     res = await _decide(h, CONFLICTING, {old: "conflict"})
     assert res["status"] == review.ACTION_STANDING
@@ -177,8 +316,7 @@ async def test_a_conflict_on_a_standing_record_refuses_and_quotes_it(
 
 
 async def test_the_users_words_do_not_carry_a_conflict(h: Harness) -> None:
-    old = h.seed(RULE)
-    _standing(h, old)
+    old = h.seed_rule(RULE)
     _heard(h, QUOTE)
     res = await _decide(h, CONFLICTING, {old: "conflict"}, said=QUOTE)
     assert res["status"] == review.ACTION_STANDING
@@ -188,10 +326,8 @@ async def test_a_conflict_is_refused_whatever_said_holds(h: Harness) -> None:
     """A write that conflicts with one standing record and replaces
     another is refused for the conflict before said is read, so a quote
     that would not carry the replacement is no teaching error."""
-    old = h.seed(RULE)
-    other = h.seed(FACTS[1])
-    _standing(h, old)
-    _standing(h, other)
+    old = h.seed_rule(RULE)
+    other = h.seed_rule(FACTS[1])
     res = await _decide(
         h, CONFLICTING, {old: "conflict"}, supersedes=[other], said="yes, go ahead"
     )
@@ -214,8 +350,7 @@ async def test_an_ambient_record_is_standing(h: Harness) -> None:
 async def test_a_conflict_on_a_record_below_the_threshold_is_filed(
     h: Harness,
 ) -> None:
-    old = h.seed(RULE)
-    _standing(h, old, 0.1)
+    old = h.seed_rule(RULE, 0.1)
     res = await _decide(h, CONFLICTING, {old: "conflict"})
     assert res["status"] == "committed", res
     assert old in [row["id"] for row in res["conflicts_filed"]]
@@ -229,8 +364,7 @@ async def test_a_conflict_on_a_record_below_the_threshold_is_filed(
 async def test_an_update_of_a_standing_record_rests_on_the_users_words(
     h: Harness,
 ) -> None:
-    old = h.seed(RULE)
-    _standing(h, old)
+    old = h.seed_rule(RULE)
     refused = await _decide(h, UPDATING, {old: "update"})
     assert refused["status"] == review.ACTION_STANDING
     _heard(h, f"Please {QUOTE}.")
@@ -241,8 +375,7 @@ async def test_an_update_of_a_standing_record_rests_on_the_users_words(
 
 
 async def test_said_the_hook_did_not_see_is_a_teaching_error(h: Harness) -> None:
-    old = h.seed(RULE)
-    _standing(h, old)
+    old = h.seed_rule(RULE)
     _heard(h, "Something else entirely was asked in this checkout.")
     with pytest.raises(ToolError, match=r"review\.said is not in any prompt"):
         await _decide(h, UPDATING, {old: "update"}, said=QUOTE)
@@ -255,8 +388,7 @@ async def test_said_where_the_hook_saw_no_prompt_is_taken_as_given(
     """No hook saw a prompt in this checkout, so the quote cannot be
     checked: the write commits on the words as given, replaces the
     record, and the reply and the row say the words were not checked."""
-    old = h.seed(RULE)
-    _standing(h, old)
+    old = h.seed_rule(RULE)
     res = await _decide(h, UPDATING, {old: "update"}, said=QUOTE)
     assert res["status"] == "committed", res
     assert [row["id"] for row in res["supersedes"]] == [old]
@@ -272,8 +404,7 @@ async def test_the_words_are_checked_for_presence_only(h: Harness) -> None:
     """The guard checks that the user typed the quote, not what it meant:
     words the hook saw carry the replacement whatever they say, and the
     quote is on the log for the user to read."""
-    old = h.seed(RULE)
-    _standing(h, old)
+    old = h.seed_rule(RULE)
     words = "yes, go ahead and update the memory about the ledger app"
     _heard(h, "Something else entirely was asked in this checkout.")
     with pytest.raises(ToolError, match=r"review\.said is not in any prompt"):
@@ -289,8 +420,7 @@ async def test_the_words_are_checked_for_presence_only(h: Harness) -> None:
 async def test_said_is_not_read_where_no_replacement_rests_on_it(h: Harness) -> None:
     """Neither the record nor the write is standing: the update needs no
     words, so a quote that would not carry it is not read."""
-    old = h.seed(RULE)
-    _standing(h, old, 0.1)
+    old = h.seed_rule(RULE, 0.1)
     res = await _decide(h, UPDATING, {old: "update"}, said="yes, go ahead")
     assert res["status"] == "committed", res
     assert "conflicts_filed" not in res
@@ -319,8 +449,7 @@ async def test_a_standing_write_that_replaces_a_plain_record_rests_on_said(
     the user gave, so it takes a record out of force only on the user's
     words, standing or not. Refused, the record stays in force, the refusal
     quotes it, and the hint offers said and nothing else."""
-    old = h.seed(RULE)
-    _standing(h, old, 0.1)
+    old = h.seed_rule(RULE, 0.1)
     refused = await _decide(h, UPDATING, {old: "update"}, own=0.9)
     assert refused["status"] == review.ACTION_STANDING, refused
     assert [(row["id"], row["text"]) for row in refused["standing"]] == [(old, RULE)]
@@ -343,20 +472,35 @@ async def test_a_standing_write_that_replaces_a_plain_record_rests_on_said(
     )
 
 
+async def test_a_standing_writes_own_cue_link_rests_on_said(h: Harness) -> None:
+    """The cue code links the update of a plain record by itself, so a
+    standing write that carries the change is refused with no label given;
+    the same write scored no rule commits with the link."""
+    old = h.seed(PORT_OLD)
+    refused = await _decide(h, PORT_NEW, {}, own=0.9)
+    assert refused["status"] == review.ACTION_STANDING, refused
+    assert refused["standing_write"] is True
+    assert [row["id"] for row in refused["standing"]] == [old]
+    plain = await _decide(h, PORT_NEW, {})
+    assert plain["status"] == "committed", plain
+    assert [(row["id"], row["evidence"]) for row in plain["supersedes"]] == [
+        (old, "kin")
+    ]
+
+
 async def test_a_standing_write_replacing_a_ruling_is_offered_said_alone(
     h: Harness,
 ) -> None:
     """A standing write that replaces a standing record is refused by both
     rules; it states a rule, so its hint is rule S's and offers no rewrite."""
-    old = h.seed(RULE)
-    _standing(h, old)
+    old = h.seed_rule(RULE)
     refused = await _decide(h, UPDATING, {old: "update"}, own=0.9)
     assert refused["status"] == review.ACTION_STANDING, refused
     assert refused["standing_write"] is True
     assert not [w for w in _INVITES if w in refused["hint"].lower()]
     plain = await _decide(h, UPDATING, {old: "update"})
     assert "standing_write" not in plain
-    assert "Rewrite" in plain["hint"]
+    assert "rewrite the body to comply" in plain["hint"]
 
 
 async def test_an_ambient_write_that_replaces_a_record_rests_on_said(
@@ -364,7 +508,6 @@ async def test_an_ambient_write_that_replaces_a_record_rests_on_said(
 ) -> None:
     other = h.seed(FACTS[1])
     changed = "Grafana dashboards for the queue moved to the platform repo."
-    assert other in h.related_ids(changed)
     refused = await _decide(h, changed, {other: "update"}, category="ambient")
     assert refused["status"] == review.ACTION_STANDING, refused
     assert [row["id"] for row in refused["standing"]] == [other]
@@ -423,8 +566,7 @@ async def test_a_write_that_narrows_a_record_rests_on_the_prompt_alone(
 ) -> None:
     """A write that narrows the record it replaces brings no new value:
     the quote carries it as any other does, by having been typed."""
-    old = h.seed(RULE)
-    _standing(h, old)
+    old = h.seed_rule(RULE)
     _heard(h, NARROWING)
     with pytest.raises(ToolError, match=r"review\.said is not in any prompt"):
         await _decide(h, NARROWED, {old: "update"}, said=NARROWING + " please")
@@ -442,8 +584,7 @@ async def test_an_empty_said_is_a_teaching_error(h: Harness) -> None:
 async def test_a_declared_supersedes_of_a_standing_record_rests_on_said(
     h: Harness,
 ) -> None:
-    old = h.seed(RULE)
-    _standing(h, old)
+    old = h.seed_rule(RULE)
     refused = await _decide(h, CONFLICTING, {}, supersedes=[old])
     assert refused["status"] == review.ACTION_STANDING
     assert [row["id"] for row in refused["standing"]] == [old]
@@ -459,8 +600,7 @@ async def test_a_declared_supersedes_of_a_standing_record_rests_on_said(
 async def test_a_declared_supersedes_on_unchecked_words_is_set(
     h: Harness,
 ) -> None:
-    old = h.seed(RULE)
-    _standing(h, old)
+    old = h.seed_rule(RULE)
     done = await _decide(h, CONFLICTING, {}, supersedes=[old], said=QUOTE)
     assert done["status"] == "committed", done
     assert [(row["id"], row["evidence"]) for row in done["supersedes"]] == [

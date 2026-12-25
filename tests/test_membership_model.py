@@ -2529,10 +2529,10 @@ def test_b6_another_session_meets_one_legacy_question(
         'bettermemory: the records written at "/w/app" while it could not be '
         "read (1 memories, 1 episodes) may belong to project "
         f'"app" ({first.project}) here. Same project, when the user says so: '
-        f'memory_admin(action="answer_question", id="{res.proposal}", answer="join", '
-        f'target="{first.project}", said="<the user\'s words>"); a project of '
-        f'their own: memory_admin(action="answer_question", id="{res.proposal}", '
-        'answer="separate")'
+        f"bettermemory project answer {res.proposal} join "
+        f"{first.project} --said '<their words, quoted for your shell>'; a project of "
+        f"their own: bettermemory project answer {res.proposal} "
+        "separate"
     )
     assert res.lines[-1] == expected
     pending = world.model.pending()
@@ -2676,10 +2676,10 @@ def test_b16_a_write_without_a_machine_asks_another_session(
         'bettermemory: the records written at "/w/app" while it could not be '
         "read (1 memories, 0 episodes) may belong to project "
         f'"app" ({first.project}) here. Same project, when the user says so: '
-        f'memory_admin(action="answer_question", id="{res.proposal}", answer="join", '
-        f'target="{first.project}", said="<the user\'s words>"); a project of '
-        f'their own: memory_admin(action="answer_question", id="{res.proposal}", '
-        'answer="separate")'
+        f"bettermemory project answer {res.proposal} join "
+        f"{first.project} --said '<their words, quoted for your shell>'; a project of "
+        f"their own: bettermemory project answer {res.proposal} "
+        "separate"
     )
     assert res.lines[-1] == expected
     [pr] = world.model.pending()

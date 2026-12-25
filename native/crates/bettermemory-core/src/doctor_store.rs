@@ -594,19 +594,15 @@ fn unfinished_checks(path: &[u32], details: Vec<(PyValue, PyValue)>) -> Vec<Chec
             [
                 path,
                 &cps(
-                    " is empty, and the bettermemory 8 store beside it is not imported: the \
-                     import did not finish, and no daemon starts there",
+                    " is empty, and the bettermemory 8 store beside it is not imported: nobody \
+                     ran the import, or it did not finish, and no daemon starts there",
                 ),
             ]
             .concat(),
-            Some(cps("run `bettermemory migrate v8` to finish it")),
+            Some(cps("run `bettermemory migrate v8` to bring it in")),
             details,
         ),
-        not_checked(
-            "key",
-            "the import did not finish",
-            "finish the import first",
-        ),
+        not_checked("key", "the import is still to do", "run the import first"),
     ]
 }
 
@@ -753,7 +749,7 @@ pub fn check_store<O>(
         other => {
             return Ok(missing_store_checks(
                 &directory, &shown, other, holds_v8, details,
-            ))
+            ));
         }
     }
     if let Some(manifest) = bundle_manifest(&path) {
@@ -783,7 +779,7 @@ pub fn check_store<O>(
                     details,
                 ),
                 not_checked("key", "the store does not open", "fix the store first"),
-            ])
+            ]);
         }
     };
     let opened = read(store).map_err(Escaped::Read)?;

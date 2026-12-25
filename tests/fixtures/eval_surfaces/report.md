@@ -46,17 +46,14 @@ Wilson 95% confidence intervals in brackets.
 
 | tool | calls | share |
 |---|---|---|
-| `memory_search` | 32 | 84.2% |
-| `memory_record_use` | 5 | 13.2% |
-| `memory_show` | 1 | 2.6% |
-| `episode` | 0 | 0.0% |
-| `memory_admin` | 0 | 0.0% |
+| `memory_search` | 32 | 91.4% |
+| `memory_record_use` | 2 | 5.7% |
+| `memory_show` | 1 | 2.9% |
 | `memory_remove` | 0 | 0.0% |
 | `memory_update` | 0 | 0.0% |
-| `memory_verify` | 0 | 0.0% |
 | `memory_write` | 0 | 0.0% |
 
-38 tool calls total across 9 known tools.
+35 tool calls total across 6 known tools.
 
 ---
 

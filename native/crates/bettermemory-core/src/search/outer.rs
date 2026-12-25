@@ -23,7 +23,7 @@ use crate::datetime::DateTime;
 use crate::identity::{self, actor_matches};
 use crate::pyvalue::PyStr;
 use crate::records::summaries::MemoryHit;
-use crate::records::{Actor, Category, Memory};
+use crate::records::{Actor, Memory};
 use crate::unicode::{self, cps};
 use crate::verify_anchoring::anchor::{AnchorPaths, ClaimAnchor, UNANCHORED};
 use crate::verify_anchoring::detect::DriftError;
@@ -109,6 +109,10 @@ pub struct Effects<'a> {
     pub memo: &'a SnippetMemo,
     pub hydrate: Option<Hydrate<'a>>,
     pub path_drift: bool,
+    /// `unlisted_out`: how many more records matched than `max_results`
+    /// let through. [`search`] sets it when it is asked for the legs, and
+    /// on every browse.
+    pub unlisted: usize,
 }
 
 /// `matched_leg_out`: a dict in insertion order, id to leg.
@@ -287,29 +291,6 @@ fn hits(
     Ok(out)
 }
 
-/// `models.HUNCH_FADE_DAYS`: the days a hunch is returned by a search
-/// after its last change.
-pub const HUNCH_FADE_DAYS: i128 = 30;
-
-/// `models.hunch_faded(memory.category, memory.updated, now)`: whether
-/// the record is a hunch last changed more than [`HUNCH_FADE_DAYS`] before
-/// `now`. False for every other category, whose dates are not read. The
-/// reference's `now - updated` is the difference of two aware values'
-/// instants or of two naive values' wall clocks; one of each is the
-/// subtraction's TypeError.
-pub fn hunch_faded(memory: &Memory, now: &DateTime) -> Result<bool, SearchError> {
-    let f = &memory.fields;
-    if f.category != Some(Category::Hunch) {
-        return Ok(false);
-    }
-    let age = match (now.instant_us(), f.updated.instant_us()) {
-        (Some(n), Some(u)) => n - u,
-        (None, None) => now.wall_micros() - f.updated.wall_micros(),
-        _ => return Err(SearchError::TypeError),
-    };
-    Ok(age > HUNCH_FADE_DAYS * 86_400_000_000)
-}
-
 /// `updated`'s order as Python's: the instant of an aware value, the wall
 /// clock of a naive one.
 fn updated_key(m: &Memory) -> i128 {
@@ -339,6 +320,7 @@ fn browse_hits(
             .then_with(|| b.fields.id.cmp(&a.fields.id))
     });
     let n = slice_len(candidates.len(), max_results);
+    fx.unlisted = candidates.len() - n;
     let mut browsed: Vec<Memory> = candidates[..n].iter().map(|m| (*m).clone()).collect();
     if let Some(hydrate) = fx.hydrate.as_deref_mut() {
         if !browsed.is_empty() {
@@ -376,14 +358,6 @@ pub fn search(
         return Ok(Vec::new());
     }
     let candidates = filter_candidates(memories, opts.scopes, opts.excluded_scopes, sel)?;
-    // A hunch past its horizon is not ranked.
-    let mut unfaded = Vec::with_capacity(candidates.len());
-    for memory in candidates {
-        if !hunch_faded(memory, now)? {
-            unfaded.push(memory);
-        }
-    }
-    let candidates = unfaded;
     if tokens.is_empty() {
         return browse_hits(candidates, opts.max_results, fx);
     }
@@ -399,6 +373,7 @@ pub fn search(
     let mut legs = Legs::default();
     let tracked = legs_out.is_some().then_some(&mut legs);
     let ranked = corpus(&candidates)?.search_legs(query, now, &inner, tracked)?;
+    fx.unlisted = legs.unlisted;
     if let Some(out) = legs_out {
         let ids: Vec<&str> = ranked.iter().map(|h| h.id.as_str()).collect();
         record_matched_legs(&ids, &legs, out);

@@ -111,19 +111,20 @@ def _named(name: str, project_id: str) -> str:
 def _answer(
     question: str | None, answer: str, target: str | None = None, *, said: bool = False
 ) -> str:
-    """The agent's call that answers a question (design 8.8): the
-    ``answer_question`` action of ``memory_admin``, naming the question
-    when its id is known, the target project of a join, and for a join
-    the user's words it rests on."""
-    args = ['action="answer_question"']
-    if question:
-        args.append(f"id={quoted(question)}")
-    args.append(f"answer={quoted(answer)}")
+    """The command that answers a question (design 8.8): ``bettermemory
+    project answer``, naming the question, the target project of a join,
+    and for a join the user's words it rests on. The ids are the store's
+    own; one that does not read as an id is never offered as a shell word
+    (`_REFERENCE`), and ``bettermemory project pending`` names it."""
+    ids = [part for part in (question, target) if part]
+    if not question or not all(_REFERENCE.fullmatch(part) for part in ids):
+        return f"answer {answer} the question `bettermemory project pending` shows"
+    words = ["bettermemory project answer", question, answer]
     if target:
-        args.append(f"target={quoted(target)}")
+        words.append(target)
     if said:
-        args.append('said="<the user\'s words>"')
-    return "memory_admin(" + ", ".join(args) + ")"
+        words.append("--said '<their words, quoted for your shell>'")
+    return " ".join(words)
 
 
 def line_first_sight(
@@ -232,7 +233,7 @@ def line_alias_joined(
         f"({words}); its project {_named(merged, merged_id)}, the same "
         "repository under a remote alias, joined it with what was written "
         "there. Undo, when the user says so: "
-        f'memory_admin(action="unjoin_project", id={quoted(merged_id)}); '
+        f"bettermemory project unjoin {printable(merged_id)}; "
         f"what is written here until then stays with {_named(name, project_id)}"
     )
 
@@ -268,6 +269,24 @@ def line_alias_held(
         f"fetches from, while question {printable(question)} is open on "
         f"checkout {printable(checkout)}{on}{at}; answered here or there, it "
         f"is closed: {printable(said)}"
+    )
+
+
+def line_asked_there(
+    root: str, name: str, project_id: str, question: str, path: str, shown: str
+) -> str:
+    """L1 at another checkout of the same placeholder: a linked worktree of
+    an asked clone, or a copy of one. `path` is where the question's own
+    checkout was last seen, and `shown` the question restated for that
+    folder (`line_restated` with `at`), whose commands answer it from here
+    as from there."""
+    prefix = "bettermemory: "
+    said = shown[len(prefix) :] if shown.startswith(prefix) else shown
+    return (
+        f"bettermemory: {quoted(root)} is in project {_named(name, project_id)} "
+        f"with {quoted(path)}, whose question {printable(question)} is open: until "
+        "it is answered, nothing from other projects is shown here either, and "
+        f"its answer counts for both: {printable(said)}"
     )
 
 
@@ -439,7 +458,7 @@ REASON_SAID: dict[str, str] = {
         "its project file names another project than the checkout's own"
     ),
     REMOTE_DIVERGED: (
-        "its remote changed while the project elsewhere still names the old remote"
+        "its remote changed while the project elsewhere still names another"
     ),
     SUBPROJECT_CONTRADICTION: (
         "a project file below the checkout's root names a project that is not "

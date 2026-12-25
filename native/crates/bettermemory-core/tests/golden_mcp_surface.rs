@@ -22,8 +22,7 @@ use bettermemory_core::builder::{fold_nullable, strip_titles};
 use bettermemory_core::json::{dumps, loads, DumpOptions};
 use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::tool_handlers::forwarders::{
-    AdminArgs, EpisodeArgs, RecordUseArgs, RemoveArgs, SearchArgs, ShowArgs, UpdateArgs,
-    VerifyArgs, WriteArgs,
+    RemoveArgs, SearchArgs, ShowArgs, UpdateArgs, WriteArgs,
 };
 use bettermemory_core::unicode::{cps, to_string};
 use serde_json::Value;
@@ -275,13 +274,6 @@ fn forwarder(tool: &str) -> Vec<(String, bool, Option<PyValue>)> {
         "memory_write" => parameters(WriteArgs::new(v(), v()).fields(), WriteArgs::REQUIRED),
         "memory_update" => parameters(UpdateArgs::new(v()).fields(), UpdateArgs::REQUIRED),
         "memory_remove" => parameters(RemoveArgs::new(v()).fields(), RemoveArgs::REQUIRED),
-        "memory_verify" => parameters(VerifyArgs::new(v()).fields(), VerifyArgs::REQUIRED),
-        "memory_record_use" => parameters(
-            RecordUseArgs::new(v(), v()).fields(),
-            RecordUseArgs::REQUIRED,
-        ),
-        "episode" => parameters(EpisodeArgs::new(v()).fields(), EpisodeArgs::REQUIRED),
-        "memory_admin" => parameters(AdminArgs::new(v()).fields(), AdminArgs::REQUIRED),
         other => panic!("no forwarder for {other}"),
     }
 }
@@ -294,10 +286,6 @@ fn each_input_schema_states_its_forwarders_parameters() {
         WriteArgs::TOOL,
         UpdateArgs::TOOL,
         RemoveArgs::TOOL,
-        VerifyArgs::TOOL,
-        RecordUseArgs::TOOL,
-        EpisodeArgs::TOOL,
-        AdminArgs::TOOL,
     ];
     assert_eq!(tools.map(str::to_owned), TOOLS.map(|t| t.name.to_owned()));
     for tool in TOOLS {

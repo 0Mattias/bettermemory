@@ -105,11 +105,12 @@ DEFAULT_CONFIG = """\
 # subject, the new memory gets a `supersedes` link to the stored one,
 # which memory_search renders as `superseded_by` on the stale hit and
 # on nothing else. The same divergence with no cue files the pair for
-# memory_conflicts instead of guessing which side is current. Measured
-# on bench/integrity's sealed corpus: 27 of the 40 update statements
-# link to the statement they replace and nothing links a distractor,
-# a hard negative or a cross-topic pair (bench/integrity/results/). Set
-# false to leave links to the writer's explicit `supersedes=` list.
+# `bettermemory review conflicts` instead of guessing which side is
+# current. Measured on bench/integrity's sealed corpus: 27 of the 40
+# update statements link to the statement they replace and nothing links
+# a distractor, a hard negative or a cross-topic pair
+# (bench/integrity/results/). Set false to leave links to the writer's
+# explicit `supersedes=` list.
 # write_supersession = true
 
 # Decide how much memory reaches the model unasked at each prompt.
@@ -135,15 +136,14 @@ DEFAULT_CONFIG = """\
 # read as "project" / "off".
 # prompt_recall = "project"
 
-# Decide whether a session opens with pointers to the project's records.
-# The session brief: on SessionStart inside a project, two lists of
-# pointers (id and an 80-character summary): the project's standing records
-# in force, each marked in force, and the records the conversation so far
-# bears on, ranked by the owner's words in the session's transcript, eight
-# of each at most; a superseded record is never shown, and an open
-# contradiction holds a record out of the second list. Pointers, not
-# instructions; recorded as a `session_brief` event, with telemetry off
-# too. Set false to open sessions with nothing.
+# Decide whether a session opens with your rules and the project's state.
+# The session brief: on SessionStart inside a project, in at most 6,000
+# characters, every rule that applies there (its own and the ones written
+# outside any project), then its current values (the memories in a `key:`
+# scope), whole, then up to eight recent memories by their first sentences.
+# A superseded or lapsed memory is never shown, and an open contradiction
+# holds a memory that is no rule out. Recorded as a `session_brief` event,
+# with telemetry off too. Set false to open sessions with nothing.
 # session_brief = true
 
 # Decide how long deleted memories' tombstones are kept by default.
@@ -170,7 +170,7 @@ DEFAULT_CONFIG = """\
 # Singleton scopes the `fix_typo_scopes` health check must stop flagging.
 # That check looks for a one-memory scope that resembles a more common one
 # ("projct:foo" against "projects:foo") and recommends folding it with
-# memory_admin's rename_scope action. When two projects legitimately share
+# `bettermemory rename-scope`. When two projects legitimately share
 # a name stem it
 # is a FALSE POSITIVE, and it had no off switch: the recommendation
 # re-fired on every curation pass, so every pass had to re-adjudicate the
@@ -335,10 +335,10 @@ class BehaviorConfig:
     # claim-sized write that carries a change cue and diverges on a value
     # from a stored claim about the same subject gets a `supersedes` link
     # to it; the same divergence without a cue files the pair for
-    # memory_conflicts. Default ON — the link is annotation only (never
-    # reorders a hit) and the rule set nothing false on the benchmark
-    # corpus or the maintainer's store. False leaves links to the
-    # writer's explicit `supersedes=` parameter.
+    # `bettermemory review conflicts`. Default ON — the link is annotation
+    # only (never reorders a hit) and the rule set nothing false on the
+    # benchmark corpus or the maintainer's store. False leaves links to
+    # the writer's explicit `supersedes=` parameter.
     write_supersession: bool = True
     # Recall at prompt time (`recall.prompt_recall`, wired to the plugin's
     # UserPromptSubmit hook): "project" (default) delivers pointers to
@@ -353,9 +353,8 @@ class BehaviorConfig:
     # DEFAULT_CONFIG for prose.
     prompt_recall: str = "project"
     # The session brief (`recall.session_brief`): on SessionStart inside a
-    # project, two lists of pointers, the caller's standing records in
-    # force and the records the conversation so far bears on, eight of
-    # each at most. Default ON; its `session_brief` row is product state,
+    # project, the rules that apply there, its current values and up to
+    # eight recent memories (`brief_select`). Default ON; its `session_brief` row is product state,
     # like the prompt recall's.
     session_brief: bool = True
     # FIXED (9.0.0rc20, code-only): floor on `applied_count` for the
@@ -1125,7 +1124,7 @@ _REMOVED_BEHAVIOR_KEYS: dict[str, tuple[str, str]] = {
     ),
     "full_tool_surface": (
         "9.0.0",
-        "the surface is nine tools, always",
+        "the surface is five tools, always",
     ),
     "curation_hint_threshold": (
         "9.0.0",
@@ -1197,6 +1196,41 @@ _REMOVED_SECTIONS: dict[str, tuple[str, str]] = {
 }
 
 
+#: Every setting 9.0 removed that an 8.x default config spelled out, with
+#: the value it was written at. No release wrote any of them at another.
+WRITTEN_BY_8X: dict[tuple[str, str], object] = {
+    ("behavior", "corroboration_boost"): False,
+    ("behavior", "require_write_confirmation"): False,
+    ("behavior", "rescue_expansion"): False,
+    ("behavior", "endorsement_boost"): False,
+    ("behavior", "outcome_demotion"): False,
+    ("behavior", "standing_tier"): False,
+    ("behavior", "full_tool_surface"): False,
+    ("behavior", "curation_hint_threshold"): 5,
+    ("behavior", "curation_hint_enabled"): True,
+    ("behavior", "recall_in_project"): True,
+    ("telemetry", "log_queries_verbatim"): False,
+    ("telemetry", "max_bytes"): 10_000_000,
+    ("consolidate", "auto_apply"): False,
+    ("consolidate", "auto_apply_interval_hours"): 24.0,
+    ("consolidate", "auto_apply_max_memories"): 500,
+    ("proposals", "auto_propose"): False,
+    ("proposals", "max_pending"): 20,
+}
+
+
+def same_value(value: object, default: object) -> bool:
+    """Equal and of one type: ``1`` is not the ``true`` 8.x wrote."""
+    return type(value) is type(default) and value == default
+
+
+def written_by_8x(section: str, key: str, value: object) -> bool:
+    """Whether a removed setting's line holds what 8.x itself wrote there,
+    so nobody chose it and no notice is due."""
+    at = (section, key)
+    return at in WRITTEN_BY_8X and same_value(value, WRITTEN_BY_8X[at])
+
+
 def _resolved_for_guard(config_path: ConfigSource) -> ConfigSource:
     """The path the one-shot warning guards key on: resolved so two
     `load_config` calls naming the same file via different paths share
@@ -1258,9 +1292,10 @@ def _drop_removed_keys(
 ) -> None:
     """Drop every removed key of one section, warning once per (config, key).
 
-    Whatever value the line holds is discarded unread, so no spelling
-    of it (`true`, `false`, a quoted string) can fail the load: the
-    setting it named no longer exists to receive one.
+    Whatever value the line holds is discarded, so no spelling of it
+    (`true`, `false`, a quoted string) can fail the load: the setting it
+    named no longer exists to receive one. The value 8.x wrote itself is
+    dropped without a word (`written_by_8x`).
     """
     present = [k for k in registry if k in section_raw]
     if not present:
@@ -1269,7 +1304,8 @@ def _drop_removed_keys(
     for key in present:
         # Popped, so the dict the loader reads below holds only settings
         # that still exist.
-        section_raw.pop(key)
+        if written_by_8x(section, key, section_raw.pop(key)):
+            continue
         removed_in, why = registry[key]
         _warn_removed_key(
             section=section, key=key, removed_in=removed_in, why=why, resolved=resolved
@@ -1292,6 +1328,8 @@ def _drop_removed_sections(data: dict[str, Any], config_path: ConfigSource) -> N
         section_raw = data.pop(name)
         keys = list(section_raw) if isinstance(section_raw, dict) else [""]
         for key in keys:
+            if key and written_by_8x(name, key, section_raw[key]):
+                continue
             _warn_removed_key(
                 section=name, key=key, removed_in=removed_in, why=why, resolved=resolved
             )

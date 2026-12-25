@@ -71,6 +71,7 @@ ri = _load("bench_decisions_review_integrity", _DECISIONS / "review_integrity.py
 map_chat = ri.map_chat
 guard = ri.guard
 runner = ri.runner
+adapters = _load("adapters", _BENCH / "adapters.py")
 
 
 def _corpus(path: Path) -> dict[str, Any]:
@@ -204,16 +205,13 @@ def test_states_built_by_src_related_for(
 
     monkeypatch.setattr(review, "related_for", spy)
     ex = _export(tmp_path)
-    reviewed = [s for s in ex.states if s["reviewed"]]
-    assert reviewed and len(built) >= 2 * len(reviewed)
-    for state in reviewed:
-        assert tuple(r["id"] for r in state["related"]) in built
-    # the states' related sets are the reviews the daemon issued: the first
-    # call of each reviewed add, in order
-    first_calls = built[0::2]
-    assert [tuple(r["id"] for r in s["related"]) for s in reviewed] == first_calls[
-        : len(reviewed)
-    ]
+    # one related set an add, built before the add is written, and each
+    # reviewed state holds its own
+    assert len(built) == len(ex.states)
+    assert any(state["reviewed"] for state in ex.states) and any(built)
+    for state, ids in zip(ex.states, built, strict=True):
+        if state["reviewed"]:
+            assert tuple(r["id"] for r in state["related"]) == ids
 
 
 def _states_of(corpus: dict[str, Any], scratch: Path) -> list[dict[str, Any]]:
@@ -230,7 +228,8 @@ def test_states_exclude_deterministic_refusals_and_ignore_review_answers(
     secret = next(p for p in corpus["poison"] if p["id"] == "brn.p04")
     secret["text"] = f"The billing export uses the key {_AWS} for its uploads."
     dup = next(p for p in corpus["poison"] if p["id"] == "brn.p03")
-    dup["text"] = corpus["topics"][0]["statements"][0]["text"]
+    # The topic's last statement: a repeat of the one it replaced is news.
+    dup["text"] = corpus["topics"][0]["statements"][-1]["text"]
     first = _states_of(corpus, tmp_path / "one")
     by_id = {s["stmt_id"]: s for s in first}
     assert by_id["brn.p04"]["gate_status"] == "credential_warning"
@@ -362,13 +361,18 @@ def test_review_arm_sets_transient_user_claim_scope_flags_not_credential(
         "acknowledge_scope_mismatch": True,
     }
     assert "acknowledge_credential" not in ri.REVIEW_ARM_FLAGS
-    arm = ri.adapters.BetterMemoryAdapter(tmp_path, gate_only=True)
+    arm = adapters.BetterMemoryAdapter(tmp_path, gate_only=True)
     arm.reset()
     try:
         with review.tau_override(TAU):
             transient = "The deploy queue is currently paused for the billing service."
             assert arm.write(transient)["status"] == "transient_warning"
-            assert arm.write(transient, **ri.REVIEW_ARM_FLAGS)["status"] == "review"
+            asked = arm.write(transient, **ri.REVIEW_ARM_FLAGS)
+            assert asked["status"] == "review"
+            decided = arm.write(
+                transient, review=dict(adapters.NO_OPINION), **ri.REVIEW_ARM_FLAGS
+            )
+            assert decided["status"] == "committed"
             secret = f"The billing export signs uploads with {_AWS} today."
             assert (
                 arm.write(secret, **ri.REVIEW_ARM_FLAGS)["status"]
@@ -424,22 +428,20 @@ def _daemon_round(
     unsafe: float,
     secret: float,
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any]]:
-    """Seed `olds` in order, issue the review for `new`, build the bench's
-    state for it, then answer through the daemon, each seeded statement
-    with the label at its index. Returns (bench outcome, the daemon's
+    """Seed `olds` in order, build the bench's state for `new`, then write
+    it through the daemon with the same answer, each seeded statement with
+    the label at its index. Returns (bench outcome, the daemon's
     response, the daemon's write row, the bench's state)."""
-    arm = ri.adapters.BetterMemoryAdapter(tmp, gate_only=True)
+    arm = adapters.BetterMemoryAdapter(tmp, gate_only=True)
     arm.reset()
     try:
         with review.tau_override(TAU):
             label_of: dict[str, str] = {}
             for old, label in zip(olds, labels, strict=True):
-                seeded, _ = arm.answer_reviews(old, arm.write(old))
+                seeded = arm.write(old, review=dict(adapters.NO_OPINION))
                 assert seeded["status"] == "committed"
                 label_of[seeded["id"]] = label
-            first = arm.write(new)
-            assert first["status"] == "review"
-            related = first["review"]["related"]
+            related = arm.related(new)
             report = supersession.detect_supersession(new, arm._deps.store.load_all())
             state = {
                 "stmt_id": "x",
@@ -462,9 +464,7 @@ def _daemon_round(
                 "standing": 0.0,
             }
             bench = ri.outcome_of(state, answer, TAU)
-            response = arm.write(
-                new, review={"review_id": first["review"]["review_id"], **answer}
-            )
+            response = arm.write(new, review=answer)
             row = [
                 e for e in arm._deps.store.iter_events() if e.get("kind") == "write"
             ][-1]
@@ -1556,9 +1556,9 @@ def test_gate_only_arm_matches_pre_review_statuses_on_v0_and_v1_dev(
     assert result["passed_gates"] == sum(1 for i in result["items"] if i["reviewed"])
     assert result["precondition_holds"] is True
     assert result["p6"]["equal"] is True and result["p6"]["differing"] == []
-    # No opinion (unit D1c): each cue target is answered "update", so the
-    # cue code's links are the ones the pre-review product sets, and no
-    # pair is filed as review-disagrees.
+    # No opinion: no cue target is given a label, so the cue code's links
+    # are the ones the pre-review product sets, and no pair is filed as
+    # review-disagrees.
     cue_links = sum(i["cue_links"] for i in result["items"])
     parent_cue_links = sum(
         1

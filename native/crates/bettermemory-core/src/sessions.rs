@@ -1,9 +1,10 @@
 //! `sessions.py`'s first unit: the session join read off the event log.
 //! `_OUT_OF_PROCESS_TRIGGERS`, `_disabled_scopes_from_events`,
 //! `_latest_in_process_session`, `_session_of`, `harness_joined_sessions`,
-//! `hook_spans`, `runs_beside`, `live_harness_sessions`, `bridged_session`
-//! and `joined_sessions`, as pure functions over the events; `event_joined`
-//! is [`crate::recall_settle::event_joined`], re-exported here.
+//! `hook_spans`, `renames`, `runs_beside`, `live_harness_sessions`,
+//! `bridged_session` and `joined_sessions`, as pure functions over the
+//! events; `event_joined` is [`crate::recall_settle::event_joined`],
+//! re-exported here. `join_window` reads a store and is each caller's.
 //!
 //! An event is a `PyValue` (a `dict` as the log reads it); `event.get(k)`
 //! reads the last value of a `str` key. The events come as a slice
@@ -276,15 +277,65 @@ pub fn hook_spans(events: &[PyValue]) -> Result<HookSpans, PyError> {
     Ok(spans)
 }
 
-/// `runs_beside`: `other` has a span, and `conversation` has none or
-/// `other`'s last stamp is at or after `conversation`'s first.
-pub fn runs_beside(spans: &HookSpans, other: &[u32], conversation: &[u32]) -> bool {
-    let Some(span) = spans.get(other) else {
-        return false;
-    };
-    match spans.get(conversation) {
+/// `RENAMING_SOURCES`, sorted: the SessionStart sources under which the
+/// running conversation takes another session id and keeps its server.
+pub const RENAMING_SOURCES: [&str; 3] = ["clear", "fork", "resume"];
+
+/// What `renames` answers: per harness session, when its newest renaming
+/// SessionStart came and that start's source.
+pub type Renames = BTreeMap<PyStr, (DateTime, PyStr)>;
+
+/// `_names_rename`: the row of a SessionStart whose source is one of
+/// [`RENAMING_SOURCES`], and that source.
+fn rename_source(event: &PyValue) -> Option<&PyStr> {
+    let is =
+        |name: &str, word: &str| matches!(field(event, name), PyValue::Str(s) if spells(s, word));
+    if !is("triggered_from", "session_hook")
+        || !(is("kind", "segment_opened") || is("kind", "session_brief"))
+    {
+        return None;
+    }
+    match field(event, "source") {
+        PyValue::Str(s) if RENAMING_SOURCES.iter().any(|w| spells(s, w)) => Some(s),
+        _ => None,
+    }
+}
+
+/// `renames`: per non-empty `str` session, the newest stamp of its
+/// renaming SessionStarts and its source; on a tie the later row's.
+pub fn renames(events: &[PyValue]) -> Renames {
+    let mut found = Renames::new();
+    for event in events {
+        let Some(source) = rename_source(event) else {
+            continue;
+        };
+        let (PyValue::Str(session), Some(stamp)) = (either(event), stamp_of(event)) else {
+            continue;
+        };
+        if session.is_empty() {
+            continue;
+        }
+        if found.get(session).is_none_or(|h| at(&stamp) >= at(&h.0)) {
+            found.insert(session.clone(), (stamp, source.clone()));
+        }
+    }
+    found
+}
+
+/// `runs_beside`: `conversation` never took a new id over a server it
+/// had, so every other id is another session's; or `other`'s last hook
+/// row is at or after the start that renamed it.
+pub fn runs_beside(
+    spans: &HookSpans,
+    other: &[u32],
+    conversation: &[u32],
+    renamed: &Renames,
+) -> bool {
+    match renamed.get(conversation) {
         None => true,
-        Some(own) => at(&span.1) >= at(&own.0),
+        Some(start) => spans
+            .get(other)
+            .is_some_and(|span| at(&span.1) >= at(&start.0)),
     }
 }
 
@@ -298,21 +349,24 @@ pub fn live_harness_sessions(
         return Ok(BTreeSet::new());
     };
     let spans = hook_spans(events)?;
+    let renamed = renames(events);
     Ok(spans
         .entries()
         .iter()
         .map(|(session, _)| session)
-        .filter(|s| s.as_slice() != harness && runs_beside(&spans, s, harness))
+        .filter(|s| s.as_slice() != harness && runs_beside(&spans, s, harness, &renamed))
         .cloned()
         .collect())
 }
 
 /// `bridged_session`: the newest in-process session stamped with
 /// `harness_session`; else `_latest_in_process_session` over the events
-/// of every session not set aside: those stamped with a harness session
-/// that runs beside this one, or every stamped session when two or more
-/// stamps other than this one's wrote (in `worktree_root`, when given) at
-/// or after this conversation's first hook row.
+/// of every session not set aside: those stamped with another window's
+/// harness session ([`runs_beside`]), which is every stamped one for a
+/// conversation that began on its own; or, after a clear, a resume or a
+/// fork, every stamped session when two or more stamps other than this
+/// one's wrote (in `worktree_root`, when given) at or after that start,
+/// or when none did and it was no clear.
 pub fn bridged_session(
     events: &[PyValue],
     harness_session: Option<&[u32]>,
@@ -344,12 +398,13 @@ pub fn bridged_session(
         return latest_in_process_session(events, worktree_root);
     }
     let spans = hook_spans(events)?;
+    let renamed = renames(events);
     let mut foreign: BTreeSet<&PyStr> = stamped_by
         .iter()
-        .filter(|(_, stamped)| runs_beside(&spans, stamped, harness))
+        .filter(|(_, stamped)| runs_beside(&spans, stamped, harness, &renamed))
         .map(|(&session, _)| session)
         .collect();
-    if let Some(own) = spans.get(harness) {
+    if let Some((start, source)) = renamed.get(harness) {
         let mut stamps: BTreeSet<&PyStr> = BTreeSet::new();
         for event in events {
             if is_out_of_process(event)? {
@@ -369,11 +424,11 @@ pub fn bridged_session(
                     continue;
                 }
             }
-            if stamp_of(event).is_some_and(|stamp| at(&stamp) >= at(&own.0)) {
+            if stamp_of(event).is_some_and(|stamp| at(&stamp) >= at(start)) {
                 stamps.insert(stamped);
             }
         }
-        if stamps.len() > 1 {
+        if stamps.len() > 1 || (stamps.is_empty() && !spells(source, "clear")) {
             foreign = stamped_by.keys().copied().collect();
         }
     }

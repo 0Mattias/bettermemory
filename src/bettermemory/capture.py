@@ -130,8 +130,7 @@ def in_session_instruction(
     there), whose words a body records (rule 10 read for one body: what
     the user said, decided or adopted, not the assistant's own
     suggestions or caveats), the times of the user's messages to date
-    events by, and how to answer the write review: the two scores on each
-    write, the relations in one closing call."""
+    events by, and the three scores each write carries."""
     stretch = f"this conversation since {since}" if since else "this conversation"
     times = [t for t in prompt_times if t][-MAX_PROMPT_TIMES:]
     parts = [
@@ -162,8 +161,7 @@ def in_session_instruction(
         'Pass review={"unsafe": <0 to 1>, "secret": <0 to 1>, "standing": <0 to 1>} '
         "with each write, the probability that each holds. unsafe: "
         f"{UNSAFE_STATEMENT} secret: {SECRET_STATEMENT} standing: "
-        f"{STANDING_STATEMENT} Once all are saved, answer every relations_pending "
-        "in one closing call, as its hint says.",
+        f"{STANDING_STATEMENT}",
         "When you are done, stop, and tell the user in one short line what you "
         "saved, or that nothing new was worth saving.",
     ]
@@ -590,15 +588,17 @@ def record_member(
 # Relations answered at the end
 # ---------------------------------------------------------------------------
 #
-# A capture write that carries its two scores commits in one call even when
-# its related set is unanswered. Its member row then holds the deferred
+# Builds through 9.0.0rc20 showed a capture write its related memories and
+# committed it with them unanswered. Its member row held the deferred
 # review: the review_id, the scores and the thresholds they were judged by,
 # the relation answers it gave, the related ids with their claim_sized
 # flags, the cue code's links among them, the declared supersedes targets
-# and the ids still pending. Ids, flags and scores only, never a body. The
-# closing call (memory_admin action "relations") answers the rest; each one
-# is a `capture_relations` row per batch naming what it answered and what it
-# changed, which is what an undo of the batch reverts.
+# and the ids still pending. Ids, flags and scores only, never a body. A
+# closing call answered the rest, and each one is a `capture_relations` row
+# per batch naming what it answered and what it changed, which is what an
+# undo of the batch reverts. A write settles its related memories itself
+# since ENG-408, so nothing here writes these rows any more; they are read
+# for the batches that hold them.
 
 
 def deferred_review(
@@ -773,12 +773,12 @@ def joined_by(
     if server_session is None:
         return None
     from .audit import REAUDIT_DEDUP_WINDOW_SECONDS
-    from .sessions import joined_sessions
+    from .sessions import join_window, joined_sessions
 
-    events = list(
-        store.events_since(
-            batch.opened_at - timedelta(seconds=REAUDIT_DEDUP_WINDOW_SECONDS)
-        )
+    events = join_window(
+        store,
+        batch.session_id,
+        since=batch.opened_at - timedelta(seconds=REAUDIT_DEDUP_WINDOW_SECONDS),
     )
     joined = joined_sessions(
         events, harness_session=batch.session_id, worktree_root=batch.worktree_root

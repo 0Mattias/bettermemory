@@ -24,9 +24,9 @@ use bettermemory_core::unicode::cps;
 /// `_PROPER_NOUN_RE.match` steps per code point of the word, at most
 /// (70.3 measured on the hostile words below).
 const PROPER_NOUN_STEPS_PER_CHAR: u64 = 75;
-/// `_CUE_RE.finditer` steps per code point of the body, at most (98.3
-/// measured, on `no ` repeated).
-const CUE_STEPS_PER_CHAR: u64 = 100;
+/// `_CUE_RE.finditer` steps per code point of the body, at most (269.2
+/// measured, on `no ` repeated, with the 107 cues).
+const CUE_STEPS_PER_CHAR: u64 = 275;
 
 /// The cache is process-wide: the tests of this file take turns.
 static SERIAL: Mutex<()> = Mutex::new(());

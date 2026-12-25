@@ -223,18 +223,20 @@ def scan() -> list[Site]:
         p.relative_to(SOURCE).as_posix(): ast.parse(p.read_text(encoding="utf-8"))
         for p in paths
     }
+    imports: dict[str, list[tuple[str, str]]] = {
+        rel: [
+            (a.name, a.asname or a.name)
+            for node in ast.walk(tree)
+            if isinstance(node, ast.ImportFrom)
+            for a in node.names
+        ]
+        for rel, tree in trees.items()
+    }
     for site, binding in _MODULE_BINDINGS:
         for rel, tree in trees.items():
             if rel == site.file:
                 continue
-            imported = {
-                a.asname or a.name
-                for node in ast.walk(tree)
-                if isinstance(node, ast.ImportFrom)
-                for a in node.names
-                if a.name == binding
-            }
-            for name in imported:
+            for name in {used for named, used in imports[rel] if named == binding}:
                 site.methods = sorted({*site.methods, *_uses(tree, name)})
     return sites
 

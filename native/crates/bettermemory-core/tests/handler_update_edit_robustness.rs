@@ -39,7 +39,7 @@ fn a_megabyte_body_passes_every_gate_in_linear_time() {
         let content = cps(&body(n));
         let m = mem(&body(2 * n));
         move || {
-            let edit = gate_body_edit::<()>(&m, Some(&content), None, all).unwrap();
+            let edit = gate_body_edit::<()>(&m, Some(&content), &[], None, all).unwrap();
             assert_eq!(edit.refusal, None);
             edit.body.len()
         }
@@ -59,7 +59,7 @@ fn a_megabyte_body_passes_every_gate_in_linear_time() {
 fn a_megabyte_body_cut_off_is_refused_with_sixty_code_points() {
     let content = cps(&format!("{} and then", body(1_000_000)));
     let m = mem(&body(2_000_000));
-    let edit = gate_body_edit::<()>(&m, Some(&content), None, Acknowledge::default()).unwrap();
+    let edit = gate_body_edit::<()>(&m, Some(&content), &[], None, Acknowledge::default()).unwrap();
     let Some(PyValue::Str(tail)) = edit.refusal.as_ref().and_then(|r| r.get("ends_with")) else {
         panic!("refused")
     };

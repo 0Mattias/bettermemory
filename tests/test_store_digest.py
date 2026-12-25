@@ -149,12 +149,12 @@ def test_the_detector_scores_best_first_and_stops_with_its_lists(
 
     monkeypatch.setattr(Store, "digest_tokens_of", spy)
     stopped_early = 0
-    for _ in range(12):
+    for _ in range(80):
         body = _body(rng, 9)
         assert not supersession.change_cues(body)
         tokens = search_dedup.raw_content_tokens(body)
         could = store.digest_shares(
-            tokens, removed=False, floor=supersession._floor([]), claims=True
+            tokens, removed=False, floor=supersession._floor(body), claims=True
         )
         assert could is not None
         read.clear()

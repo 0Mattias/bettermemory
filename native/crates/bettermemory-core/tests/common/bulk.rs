@@ -8,7 +8,7 @@
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use bettermemory_core::datetime::DateTime;
@@ -17,7 +17,6 @@ use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::records::{Memory, Tombstone};
 use bettermemory_core::store::bulk::{put_plain, Renamed};
 use bettermemory_core::store::create::Provider;
-use bettermemory_core::store::forget::{RESIDUE_CUT_KEY, RESIDUE_REWRITTEN_KEY};
 use bettermemory_core::store::home::{put_home, put_standing_row};
 use bettermemory_core::store::open::WritableStore;
 use bettermemory_core::store::tx::Transaction;
@@ -330,36 +329,6 @@ pub fn renamed(r: &Renamed) -> Value {
 
 pub fn ids(v: &[PyStr]) -> Value {
     texts(v)
-}
-
-/// What `state` reads of the store `file` without what meta says of the
-/// rewrites of this build alone, which the reference does not have.
-pub fn less_rewrites<T>(file: &Path, state: impl FnOnce() -> T) -> T {
-    let conn = rusqlite::Connection::open(file).expect("open");
-    let mut said = Vec::new();
-    for key in [RESIDUE_REWRITTEN_KEY, RESIDUE_CUT_KEY] {
-        let of = conn.query_row("SELECT value FROM meta WHERE key = ?", [key], |r| r.get(0));
-        said.extend(of.ok().map(|value: String| [key.to_owned(), value]));
-        conn.execute("DELETE FROM meta WHERE key = ?", [key])
-            .expect("less");
-    }
-    let out = state();
-    for row in said {
-        conn.execute("INSERT INTO meta(key, value) VALUES (?, ?)", row)
-            .expect("put back");
-    }
-    out
-}
-
-/// `full` with the schema's version the reference has. It rewrites the file
-/// at a store's first forget, and this build at every one: a rewrite changes
-/// no table and adds one to that version. `kinds` are the log rows of the
-/// last call, `rewrites` how many of the store's calls forgot something.
-pub fn rewritten_once(mut full: Value, kinds: &[Value], rewrites: &mut i64) -> Value {
-    *rewrites += i64::from(kinds.contains(&json!("erased")));
-    let version = &mut full["pragmas"]["schema_version"];
-    *version = json!(version.as_i64().expect("a number") - (*rewrites - 1).max(0));
-    full
 }
 
 /// A call's failure: the store's, or the driver's own (`Injected`).

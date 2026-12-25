@@ -5,7 +5,7 @@
 //! A record an admitted record `supersedes` is history and its head takes
 //! its slot; the newest in-force record extending a record is named; a
 //! record held out of force is never named as an extender. The store's
-//! reads (`Store.inbound_links`, `standing.held_ids`) and the admission
+//! reads (`Store.inbound_links`, `standing.out_of_force`) and the admission
 //! (`RecordView.prime`, `admits_id`) are arguments, as traits, and are
 //! called in the reference's order with the reference's arguments.
 //!
@@ -37,7 +37,8 @@ pub trait LinkReader {
         targets: &[String],
         types: &[&str],
     ) -> HashMap<String, Vec<Inbound>>;
-    /// `standing.held_ids(store, ids)`: the held ones of `ids`.
+    /// `standing.out_of_force(store, ids)`: the ones of `ids` held out of
+    /// force.
     fn held_ids(&mut self, ids: &[String]) -> HashSet<String>;
 }
 

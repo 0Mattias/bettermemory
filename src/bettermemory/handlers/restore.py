@@ -1,11 +1,15 @@
-"""`memory_admin(action="restore")`: bring a tombstoned memory back to active."""
+"""`memory_admin(action="restore")`: bring a tombstoned memory back to active,
+or a fact whose replacement was removed back in force."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from .. import standing as _standing
 from ..attestation_paths import unverifiable_inputs
 from ..claims import check_claim, claim_reason_is_indeterminate, load_claims
 from ..models import LinkType, Memory, TombstonedMemory
@@ -18,8 +22,11 @@ from ..verify import (
     unverifiable_attestations,
 )
 from . import _guard
+from . import slots as _slots
 from . import standing_review as _standing_review
+from . import uncovered as _uncovered
 from ._shared import Context, _advance_turn, caller_anchoring, has_home
+from .write_matches import still_replaced
 
 if TYPE_CHECKING:
     from .._handlers import ToolHandlers
@@ -193,27 +200,37 @@ def _anchored_strip(tombstone: TombstonedMemory, anchor: ClaimAnchor) -> TrustSt
 
 
 def restore_with_trust_check(
-    store: Store, memory_id: str, anchoring: Anchoring | None = None
+    store: Store,
+    memory_id: str,
+    anchoring: Anchoring | None = None,
+    *,
+    check: Callable[[TombstonedMemory], None] | None = None,
 ) -> tuple[Memory, TrustStrip]:
     """The restore every surface runs: judge the tombstone's trust
     fields, then restore with the failures dropped and the stamp cleared
     when anything was. Raises what `Store.restore` raises; a tombstone
     that cannot be loaded here is handed to `restore` unjudged so the
     refusal it produces is the canonical one. `anchoring` reads a homed
-    record's fields where design 3.6 reads them (`trust_strip_for`)."""
+    record's fields where design 3.6 reads them (`trust_strip_for`). `check`
+    raises for a tombstone that must not come back, inside the restore's
+    transaction."""
+    tombstone: TombstonedMemory | None = None
     try:
         tombstone = store.load_tombstone(memory_id)
     except (MemoryNotFoundError, NotTombstonedError):
         strip = TrustStrip()
     else:
         strip = trust_strip_for(tombstone, anchoring)
-    memory = store.restore_trimmed(
-        memory_id,
-        drop_claims=strip.claims,
-        drop_verified_paths=strip.verified_paths,
-        clear_verification=strip.any,
-        drop_verified_head=strip.verified_head,
-    )
+    with store.batch():
+        if check is not None and tombstone is not None:
+            check(tombstone)
+        memory = store.restore_trimmed(
+            memory_id,
+            drop_claims=strip.claims,
+            drop_verified_paths=strip.verified_paths,
+            clear_verification=strip.any,
+            drop_verified_head=strip.verified_head,
+        )
     return memory, strip
 
 
@@ -221,8 +238,8 @@ _TRUST_STRIPPED_HINT = (
     "The record came back without the trust it could not prove: the "
     "listed claims the origin tree now contradicts and the attested paths "
     "that no longer exist were dropped, and the verification stamp cleared "
-    "with them. memory_update the body where it drifted, then memory_verify "
-    "with fresh claims and attestations."
+    "with them. memory_update the body where it drifted; where it holds, "
+    "memory_update(id, verified=True)."
 )
 
 
@@ -241,22 +258,34 @@ async def memory_restore(
         tombstone, links = None, []
     if tombstone is not None:
         targets = [link.target_id for link in links if link.type == LinkType.SUPERSEDES]
-        refusal = _guard.guard(deps, "restore", targets, said)
+        refusal = _guard.guard(deps, "restore", targets, said, by=id)
         if refusal is not None:
             deps.recorder.record("restore", id=id, status="refused_standing")
             return refusal
     # A record with no home row is read at its recorded tree as before
     # (design 8.6) and needs no caller; a homed one is read at its anchor.
-    anchoring = (
-        caller_anchoring(deps.store, deps.config)[0]
-        if has_home(deps.store, id)
-        else None
-    )
+    anchoring = None
+    check: Callable[[Memory | TombstonedMemory], None] | None = None
+    if has_home(deps.store, id):
+        anchoring, caller = caller_anchoring(deps.store, deps.config)
+        check = partial(_slots.check_restore, deps.store, caller.model)
     # An active id (NotTombstonedError) or one with no tombstone
     # (MemoryNotFoundError) goes to the tool boundary as the store raised
     # it, which refuses with its words (`_refusals_as_tool_errors`).
+    was_out = _uncovered.is_out(deps, id)
     try:
-        memory, strip = restore_with_trust_check(deps.store, id, anchoring)
+        if was_out:
+            # Active, and held because its replacement was removed: nothing
+            # to restore but its place in force (`uncovered`).
+            with deps.store.batch():
+                memory, strip = deps.store.load_one(id), TrustStrip()
+                if check is not None:
+                    check(memory)
+                _standing.bring_back(deps.store, [id])
+        else:
+            memory, strip = restore_with_trust_check(
+                deps.store, id, anchoring, check=check
+            )
     except OSError as exc:
         raise ValueError(f"failed to restore memory {id}: {exc}") from exc
     except ValueError:
@@ -272,8 +301,9 @@ async def memory_restore(
         response["trust_stripped"] = strip.to_dict()
     if strip.any:
         response["hint"] = _TRUST_STRIPPED_HINT
+    response = _uncovered.settled(deps, still_replaced(deps, response), was_out)
     # A standing memory restored with nothing replacing it is held until
-    # it is read against the standing roster (ENG-200).
+    # it is read against the rules in force (ENG-200).
     return _standing_review.with_held(
         response, _standing_review.held_reply(deps, [memory.id])
     )

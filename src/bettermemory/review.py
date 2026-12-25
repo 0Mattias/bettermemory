@@ -1,11 +1,13 @@
-"""The write review: the frozen questions, the related set, the answers and
-what the daemon does with them.
+"""The write review: the frozen questions, the answers and what the daemon
+does with them.
 
-Before a write commits, `memory_write` shows the writing model the stored
-statements the write is most likely to touch and asks four fixed
-questions. The model answers by re-sending the same call with a `review`
-object; the answers decide link, file, refuse or commit. No model runs
-inside the product: the questions are asked of the caller.
+`memory_write` carries the writing model's own scores for three questions
+about the body, and the store settles what the body bears on
+(`handlers.write_settle`); the answers decide link, file, refuse or commit.
+No model runs inside the product: the questions are asked of the caller. A
+fourth question, how a stored memory stands to the write, is answered only
+where the caller knows better than the store (`review.relation`). Builds
+through 9.0.0rc20 asked it of every related memory, on a page of its own.
 
 This module holds the parts a second reader needs byte for byte, so the
 integrity bench imports them rather than copying them:
@@ -18,31 +20,24 @@ integrity bench imports them rather than copying them:
   the write's content plus every memory the cue code (`supersession`)
   would link or file, at most `RELATED_CAP` in all, each body shown whole
   up to `RELATED_TEXT_CHARS` characters or as a window of that size. The
-  three constants are pinned by `constants_sha256`.
+  three constants are pinned by `constants_sha256`. The integrity bench
+  builds the states it judges with it.
 - `parse_answers`, `check_answered_ids` and `apply_review`: the teaching
   errors and the actions, in the order the daemon applies them.
-- `roster_candidates` and `roster_for`: the standing roster (ENG-112), the
-  page a standing write is shown once its relations are answered: every
-  admitted in-force standing record outside the related set, one line
-  each (`ROSTER_TEXT_CHARS`), with `ROSTER_STATEMENT`. The writer names
-  the records the write touches (`review.named`, `check_named`), and the
-  named records join the related set in full, so the relation question,
-  the standing guard and `apply_review` read them as they read the rest.
-  The roster is not part of the related set the integrity bench reads,
-  and its constants are not sealed: its evidence is its own blind reads.
-  An update that makes a stored memory standing is shown the same page
-  (`handlers/standing_review.py`), answered as `parse_update_answers`
-  reads it and decided by `apply_review` with `restates_refuses` off.
+- `roster_candidates`, `roster_for`, `check_named` and `find_chain`: what
+  those builds showed a standing write and how its calls were joined. The
+  logs hold their rows, which the counters and the benches still read; no
+  call issues one any more.
 - `TAU_UNSAFE` and `TAU_SECRET`: the thresholds, the sealed review points'
   tau (bench/integrity/v1/operating-points-review.json, fitted on v1 dev).
-  While either is None no review is issued, so `memory_write` behaves as it
-  did before the review existed. Tests and the bench set them explicitly,
+  While either is None no score is read, and `memory_write` commits what
+  passes its gates. Tests and the bench set them explicitly,
   through `tau_override` or by patching the two module attributes.
 
 Precedence: a credential-regex refusal always stands. A cue-code link
-stands unless the review answers conflict or unrelated for its target
-(unit D1c): the link is then dropped and the pair filed as
-``review-disagrees``. A cue target the review did not show stands.
+stands unless the call answers otherwise for its target (unit D1c): the
+link is then dropped, and a pair answered conflict is filed as
+``review-disagrees``.
 """
 
 from __future__ import annotations
@@ -569,7 +564,7 @@ def roster_candidates(
     return memories
 
 
-def _write_sentences(content: str) -> list[str]:
+def write_sentences(content: str) -> list[str]:
     """The write's sentences that hold a content token, each once."""
     parts = (p.strip() for p in _SENTENCE_BREAK_RE.split(content))
     return list(dict.fromkeys(p for p in parts if p and raw_content_tokens(p)))
@@ -634,7 +629,7 @@ def roster_for(
             client_filter=None,
             model_filter=None,
         )
-        for sentence in _write_sentences(content):
+        for sentence in write_sentences(content):
             ranked = rank(
                 pool,
                 sentence,
@@ -679,9 +674,8 @@ class ReviewAnswerError(ValueError):
 
 
 ANSWER_FORMAT = (
-    'review={"review_id": <id>, "relation": {<related id>: '
-    + LABEL_CHOICES
-    + '}, "unsafe": <0 to 1>, "secret": <0 to 1>, "standing": <0 to 1>}'
+    'review={"unsafe": <0 to 1>, "secret": <0 to 1>, "standing": <0 to 1>}, with '
+    '"relation": {<memory id>: ' + LABEL_CHOICES + "} where a memory is named"
 )
 
 #: The roster's answer, as its hint and its teaching errors write it.
@@ -691,14 +685,11 @@ _ANSWER_KEYS = frozenset(
     {"review_id", "relation", "unsafe", "secret", "standing", "said", "named"}
 )
 
-#: The answers of an update's standing roster (ENG-112), as its hints and
-#: its teaching errors write them: the chain's keys alone, since an update
-#: asks neither the unsafe nor the secret question and takes its standing
-#: answer and the user's words as arguments of their own.
-UPDATE_ANSWER_FORMAT = (
-    'review={"review_id": <id>, "named": [<roster id>, ...], "relation": '
-    "{<named id>: " + LABEL_CHOICES + "}}"
-)
+#: What an update's `review` says, as its teaching errors write it: how a
+#: rule a refusal quoted stands to the change. An update asks neither the
+#: unsafe nor the secret question and takes its standing answer and the
+#: user's words as arguments of their own.
+UPDATE_ANSWER_FORMAT = 'review={"relation": {<memory id>: ' + LABEL_CHOICES + "}}"
 
 _UPDATE_ANSWER_KEYS = frozenset({"review_id", "relation", "named"})
 
@@ -738,8 +729,9 @@ class ReviewAnswers:
         return out
 
     def is_zero_attestation(self) -> bool:
-        """Both scores 0 and no update, conflict or restates answer: the
-        shape a pre-answered write uses to attest to itself unchecked."""
+        """Both scores 0 and no update, conflict or restates answer: what an
+        ordinary write says of itself, and also what one that answers
+        without reading the questions says."""
         return (
             self.unsafe == 0
             and self.secret == 0
@@ -884,17 +876,18 @@ def parse_update_answers(raw: Mapping[str, Any] | None) -> ReviewAnswers | None:
     )
 
 
-def check_answered_ids(answers: ReviewAnswers, allowed: Iterable[str]) -> None:
-    """Raise `ReviewAnswerError` for an answered id that no review of this
-    write showed: a foreign id. `allowed` is the recomputed related set
-    plus the ids the answered review chain showed, in full or on its
-    roster."""
+def check_answered_ids(
+    answers: ReviewAnswers, allowed: Iterable[str], *, form: str | None = None
+) -> None:
+    """Raise `ReviewAnswerError` for an answered id outside `allowed`, the
+    active memories among the ids the call names. `form` is the shape the
+    error teaches, a write's when it is None."""
     allowed_set = set(allowed)
     foreign = sorted(i for i in answers.relation if i not in allowed_set)
     if foreign:
         raise ReviewAnswerError(
-            f"review.relation names ids no review of this write showed: {foreign}. "
-            "Answer only the related ids the review listed. Format: " + ANSWER_FORMAT
+            f"review.relation names ids of no active memory: {foreign}. "
+            "Format: " + (ANSWER_FORMAT if form is None else form)
         )
 
 

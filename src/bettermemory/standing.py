@@ -14,7 +14,7 @@ asked of the agent, never of a human:
 - by memory_update, on an edit of the body (its `standing` argument);
 - for a record with no answer for its current body (written before this
   unit, imported, or edited by a build that does not ask): in
-  memory_show's response, and by `memory_admin(action="answer_standing")`,
+  memory_show's response, and by `bettermemory review standing`,
   which a session's first output names while any such record is admitted
   for the caller (`backlog_line`).
 
@@ -27,23 +27,35 @@ session's first output reads the backlog without reading every body.
 The question is asked while the write review is in force (`asking`, the
 review's own switch, `review.current_tau`): the review's fourth question,
 memory_update's, memory_show's and the first-output line go together.
-memory_admin answer_standing takes an answer whenever it is given, but
+`review standing` takes an answer whenever it is given, but
 one that makes a record standing while the review is in force
-(`makes_standing`): a standing statement is read against the standing
-roster before it is in force (ENG-112), on the write review or on
-memory_update's (`handlers.standing_review`), so answer_standing sends
-that answer to memory_update.
+(`makes_standing`): a standing statement is read against the rules in
+force before it is one (ENG-112), as memory_write settles it or by
+memory_update (`handlers.standing_review`), so answer_standing sends that
+answer to memory_update.
 
 A standing record that came back into force (ENG-200: the record that
 replaced it removed or unlinked, or itself restored) is held while the
-review is in force: the store marked it (`store_returned`) and no
-standing roster has read it since, against the rulings written while it
+review is in force: the store marked it (`store_returned`) and nothing
+has read it since against the rules in force, the ones written while it
 was out of force among the rest (`held_ids`). A held record is out of
 force for every surface that delivers or lists one (`standing_ids`,
 `in_force`) and in force for the guard (`guarded_ids`), so it is changed
 only on the user's words, as it was before it was replaced. Its own
-memory_update reads it against the roster (`makes_standing`) and the
-commit releases it.
+memory_update reads it against them (`makes_standing`) and the commit
+releases it.
+
+A plain fact that came back because the memory that replaced it was
+removed is uncovered, and out of force too (`out_of_force`): the store
+was told that its value no longer held, and the removal does not say that
+it holds again. The marks and the switch are the same; the guard has no
+part in it. `memory_remove` names it. It is held only where the removed
+memory had replaced it for everyone it is shown to
+(`handlers.uncovered`), and it is back in force by its own restore or an
+edit of its text, not by a change of its scopes or its standing answer
+alone. A door that means the older value back (a dropped link, a capture
+undo, a rollback) puts it back itself (`bring_back`,
+`bring_back_undone`).
 
 `TAU_STANDING` is the tau round's (RS-F7 phase 2): the ENG-7 judges
 answered the question blind on a stratified seeded draw of stored
@@ -54,9 +66,10 @@ nothing is standing but ambient records.
 
 from __future__ import annotations
 
+import json
 import threading
 from collections import OrderedDict
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import timezone
 from typing import TYPE_CHECKING, Any
@@ -66,9 +79,11 @@ from .in_force import in_force
 from .models import Category, LinkType, snippet_window
 from .review import RELATED_CAP, RELATED_TEXT_CHARS, STANDING_STATEMENT, current_tau
 from .store import NotFoundError, StandingAnswer, body_sha256
+from .store_returned import replaced_by
 
 if TYPE_CHECKING:
     from .admission import RecordView
+    from .models import Memory
     from .store import Store
 
 __all__ = [
@@ -79,6 +94,7 @@ __all__ = [
     "SOURCE_UPDATE",
     "STANDING_STATEMENT",
     "TAU_STANDING",
+    "UNCOVERED_HINT",
     "Backlog",
     "answer_of",
     "answered_by",
@@ -87,7 +103,11 @@ __all__ = [
     "backlog",
     "backlog_line",
     "batch_hint",
+    "bring_back",
+    "bring_back_undone",
+    "brought_back",
     "check_probability",
+    "guarded_anywhere",
     "guarded_ids",
     "held_by_removal",
     "held_ids",
@@ -95,10 +115,13 @@ __all__ = [
     "held_lines",
     "is_standing",
     "makes_standing",
+    "out_of_force",
     "question",
     "record_text",
     "refusal_rows",
+    "settling_calls",
     "standing_ids",
+    "uncovered_ids",
 ]
 
 #: The standing threshold, inclusive, measured by the tau round on 100
@@ -110,7 +133,7 @@ __all__ = [
 TAU_STANDING: float | None = 0.3
 
 #: Where an answer came from: the write review's fourth question, the
-#: `standing` argument of memory_update, or memory_admin answer_standing.
+#: `standing` argument of memory_update, or `bettermemory review standing`.
 SOURCE_REVIEW = "review"
 SOURCE_UPDATE = "update"
 SOURCE_ASKED = "asked"
@@ -122,8 +145,8 @@ SOURCES = (SOURCE_REVIEW, SOURCE_UPDATE, SOURCE_ASKED)
 #: already answers per write.
 BATCH = RELATED_CAP
 
-_CALL = 'memory_admin(action="answer_standing")'
-_ANSWER_FORMAT = "standing={<id>: <0 to 1>, ...}"
+_CALL = "`bettermemory review standing`"
+_ANSWER_CALL = "`bettermemory review standing --answer <id>=<0 to 1> --answer ...`"
 
 # The body sha of each record version read, keyed by the record's id and
 # its row's MAC (which every put changes). Exact: an entry is the sha of
@@ -235,13 +258,18 @@ class Backlog:
         return len(self.ids)
 
 
-def backlog(store: Store, admission: RecordView) -> Backlog:
-    """The records `admission` admits that wait for a standing answer.
-    The rows read are those the digest says hold no answer for their body
+def backlog(
+    store: Store, admission: RecordView, among: Sequence[str] | None = None
+) -> Backlog:
+    """The records `admission` admits (of `among`, when given) that wait
+    for a standing answer. With no `among` the rows read are those the
+    digest says hold no answer for their body
     (`Store.digest_unanswered_ids`), each decided here as before; every
     record's row where the digest does not answer."""
+    if among is None:
+        among = store.digest_unanswered_ids()
     waiting: list[str] = []
-    for row in store.standing_rows(store.digest_unanswered_ids()):
+    for row in store.standing_rows(among):
         if not admission.admits_row(row["scopes"], row["recorded"]):
             continue
         if _current(store, row) is None:
@@ -263,6 +291,58 @@ def guarded_ids(store: Store, ids: Sequence[str]) -> list[str]:
     return standing_ids(store, EVERY_RECORD, ids, held=True)
 
 
+def guarded_anywhere(store: Store, ids: Sequence[str]) -> list[str]:
+    """`guarded_ids`, and after them the records of `ids` that only another
+    project's record replaced: such a rule is still in force in its own
+    project, and one written outside any project everywhere else
+    (`_AtHome`). What a change through the tools is guarded by."""
+    from .admission import EVERY_RECORD
+
+    found = guarded_ids(store, ids)
+    rest = [i for i in ids if i not in found]
+    replaced = in_force(store, rest, EVERY_RECORD) if rest else {}
+    rest = [i for i in replaced if replaced[i].history]
+    if rest:
+        view = _AtHome(store)
+        for record_id in rest:
+            view.stand_at(record_id)
+            found += standing_ids(store, view, [record_id], held=True)
+    return found
+
+
+class _AtHome:
+    """The records that count where one record is at home: the ones of its
+    own project, the ones written outside any, and the ones with no home."""
+
+    def __init__(self, store: Store) -> None:
+        from .membership import GLOBAL, Membership
+
+        # Its homes are read, with merges followed; no machine is asked for.
+        self._model = Membership(store, "")
+        self._global = GLOBAL
+        self._homes: dict[str, str | None] = {}
+        self._here: str | None = None
+
+    def stand_at(self, record_id: str) -> None:
+        self.prime([record_id])
+        self._here = self._homes[record_id]
+
+    def prime(self, record_ids: Iterable[str]) -> None:
+        wanted = [i for i in dict.fromkeys(record_ids) if i not in self._homes]
+        found = self._model.homes(wanted) if wanted else {}
+        for record_id in wanted:
+            home = found.get(record_id)
+            self._homes[record_id] = None if home is None else home.project
+
+    def admits_id(self, record_id: str) -> bool:
+        self.prime([record_id])
+        home = self._homes[record_id]
+        return self._here is None or home in (None, self._global, self._here)
+
+    def admits_row(self, scopes: Sequence[str], recorded: str | None) -> bool:
+        return True
+
+
 def makes_standing(
     store: Store,
     record_id: str,
@@ -272,13 +352,13 @@ def makes_standing(
     body_changed: bool,
 ) -> bool:
     """Whether a change leaves the active record `record_id` standing with
-    a statement no standing roster has read (ENG-112): standing after it
+    a statement not yet read against the rules (ENG-112): standing after it
     (`category` and `probability`, the answer for the body it leaves),
     in force under every record, as `guarded_ids` reads it, and either
     its body changed or it is not standing now (its category and its
     current answer). A record the change leaves standing as it already
     was is not a new statement; one out of force directs nothing. A held
-    record (`held_ids`) is one no roster has read since it came back, so
+    record (`held_ids`) is one nothing has read since it came back, so
     any change that leaves it standing reads it."""
     from .admission import EVERY_RECORD
 
@@ -300,7 +380,7 @@ def makes_standing(
 
 def held_ids(store: Store, ids: Sequence[str] | None = None) -> set[str]:
     """The records (of `ids`, when given) held out of force (ENG-200):
-    marked by the store as come back into force with no roster read
+    marked by the store as come back into force and not read
     since (`Store.returned_rows`), standing, and the review in force.
     Admission is not read: a surface reads it with its own."""
     if not asking():
@@ -313,6 +393,94 @@ def held_ids(store: Store, ids: Sequence[str] | None = None) -> set[str]:
         for row in store.standing_rows(list(marked))
         if is_standing(row["category"], _current(store, row))
     }
+
+
+def _marks(store: Store, ids: Sequence[str] | None) -> list[tuple[str, str, bool]]:
+    """The marked records (of `ids`, when given): each with the record
+    whose change brought it back, and whether it is standing."""
+    marks = store.returned_rows(ids)
+    if not marks:
+        return []
+    return [
+        (
+            row["id"],
+            marks[row["id"]]["via"],
+            is_standing(row["category"], _current(store, row)),
+        )
+        for row in store.standing_rows(list(marks))
+    ]
+
+
+def out_of_force(store: Store, ids: Sequence[str] | None = None) -> set[str]:
+    """The records (of `ids`, when given) that no active record supersedes
+    and no surface delivers as current: the held standing ones (`held_ids`)
+    and the uncovered facts, the plain ones that came back because the
+    memory that replaced them was removed. A record brought back by its own
+    restore names itself, and one brought back by a dropped link names a
+    record still active, so neither is uncovered. A restore of the removed
+    record supersedes them again, which drops their marks
+    (`store_returned.settle`). Nothing is with the review off."""
+    if not asking():
+        return set()
+    marks = _marks(store, ids)
+    held = {i for i, _, stands in marks if stands}
+    plain = {i: via for i, via, stands in marks if not stands and via != i}
+    if not plain:
+        return held
+    sources = store.standing_rows(list(dict.fromkeys(plain.values())))
+    active = {row["id"] for row in sources}
+    return held | {i for i, via in plain.items() if via not in active}
+
+
+#: What a reply says of an uncovered fact (`out_of_force`), after the words
+#: that say its replacement was removed and ahead of `settling_calls`.
+UNCOVERED_HINT = (
+    "That does not make it true again: it is out of force, so no brief "
+    "delivers it and a search marks it `held`. Do not state it as current. "
+)
+
+
+def settling_calls(ids: Sequence[str]) -> str:
+    """The calls that settle each uncovered fact of `ids`."""
+    drop = ", ".join(f'memory_remove(id="{i}")' for i in ids)
+    keep = ", ".join(
+        f'memory_update(id="{i}", content=<its text>, standing=<0 to 1>)' for i in ids
+    )
+    return (
+        f"If the user wants it forgotten too: {drop}. "
+        f"If the user says it holds again: {keep}."
+    )
+
+
+def uncovered_ids(store: Store, ids: Sequence[str] | None = None) -> set[str]:
+    """The uncovered facts (of `ids`, when given) of `out_of_force`."""
+    return out_of_force(store, ids) - held_ids(store, ids)
+
+
+def brought_back(store: Store, removed: Sequence[str]) -> list[str]:
+    """The records the removal of `removed` left with no active record
+    superseding them, by id. Read from the marks: a forgotten record leaves
+    no tombstone whose links could be read."""
+    gone = set(removed)
+    return sorted(i for i, row in store.returned_rows().items() if row["via"] in gone)
+
+
+def bring_back(store: Store, ids: Sequence[str]) -> None:
+    """Put the plain facts of `ids` back in force: drop their marks. A
+    standing one keeps its mark until a roster reads it."""
+    for record_id, _, stands in _marks(store, ids):
+        if not stands:
+            store.release_returned(record_id)
+
+
+def bring_back_undone(store: Store, removed: Sequence[str]) -> None:
+    """`bring_back` for an undo of the writes `removed`: what they replaced
+    holds as it did before them. Not where an active record replaced the
+    removed one in turn (the middle of a chain): what stood before the
+    removed one is older than the value now in force, so it stays out."""
+    back = store.returned_rows(brought_back(store, removed))
+    later = {i for i in {row["via"] for row in back.values()} if replaced_by(store, i)}
+    bring_back(store, [i for i, row in back.items() if row["via"] not in later])
 
 
 def standing_ids(
@@ -400,6 +568,24 @@ def backlog_line(count: int) -> str:
     )
 
 
+def logged_answer(store: Store, memory: Memory) -> StandingAnswer | None:
+    """The last standing answer the log holds for the body of `memory`, for
+    a store that puts an older body back: the answer in force names the body
+    that stood in between. None when that body never had one."""
+    wanted = body_sha256(memory.body)
+    for raw in store.conn.execute(
+        "SELECT payload FROM log WHERE kind = 'standing_put' "
+        "AND instr(payload, ?) > 0 ORDER BY seq DESC",
+        (memory.id,),
+    ):
+        row = json.loads(raw[0]).get("standing") or {}
+        if row.get("record_id") == memory.id and row.get("body_sha256") == wanted:
+            return StandingAnswer(
+                float(row["probability"]), str(row["source"]), str(row["answered_by"])
+            )
+    return None
+
+
 def held_by_removal(store: Store, removed: Sequence[str]) -> list[str]:
     """The records the removal of `removed` left held (`held_ids`): each
     ``supersedes`` target of a removed record's tombstone, in order. A
@@ -425,8 +611,8 @@ def held_lines(ids: Sequence[str]) -> list[str]:
     if not ids:
         return []
     return [
-        f"Held out of force until an agent reads it against the standing "
-        f"roster ({len(ids)}):",
+        f"Held out of force until an agent reads it against the rules in "
+        f"force ({len(ids)}):",
         *(f'  memory_update(id="{i}", standing=<0 to 1>)' for i in ids),
     ]
 
@@ -466,6 +652,6 @@ def batch_hint(remaining: int) -> str:
         return "No memory here waits for a standing answer."
     return (
         "Give each record the probability that the statement holds of its "
-        f"text, in one call: {_CALL[:-1]}, {_ANSWER_FORMAT}). The next "
-        "records come back with the reply."
+        f"text, in one call: {_ANSWER_CALL}. The next records come back with "
+        "the reply."
     )

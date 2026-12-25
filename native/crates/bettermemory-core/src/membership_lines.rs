@@ -102,18 +102,25 @@ impl Out {
         target: Option<&[u32]>,
         said: bool,
     ) -> &mut Out {
-        self.s("memory_admin(action=\"answer_question\"");
-        if let Some(q) = truthy(question) {
-            self.s(", id=").q(q);
-        }
-        self.s(", answer=").q(answer);
-        if let Some(t) = truthy(target) {
-            self.s(", target=").q(t);
+        let (question, target) = (truthy(question), truthy(target));
+        let Some(q) = question.filter(|q| is_reference(q) && target.is_none_or(is_reference))
+        else {
+            return self
+                .s("answer ")
+                .raw(answer)
+                .s(" the question `bettermemory project pending` shows");
+        };
+        self.s("bettermemory project answer ")
+            .raw(q)
+            .s(" ")
+            .raw(answer);
+        if let Some(t) = target {
+            self.s(" ").raw(t);
         }
         if said {
-            self.s(", said=\"<the user's words>\"");
+            self.s(" --said '<their words, quoted for your shell>'");
         }
-        self.s(")")
+        self
     }
     fn folder_said(&mut self, folder: Option<&[u32]>, reference: Option<&[u32]>) -> &mut Out {
         self.s("the stored folder (");
@@ -332,10 +339,10 @@ pub fn line_alias_joined(
         .named(merged, merged_id)
         .s(
             ", the same repository under a remote alias, joined it with what was written \
-            there. Undo, when the user says so: memory_admin(action=\"unjoin_project\", id=",
+            there. Undo, when the user says so: bettermemory project unjoin ",
         )
-        .q(merged_id)
-        .s("); what is written here until then stays with ")
+        .p(merged_id)
+        .s("; what is written here until then stays with ")
         .named(name, project_id)
         .done()
 }
@@ -376,6 +383,36 @@ pub fn line_alias_held(
         o.s(", last seen at ").q(p);
     }
     o.s("; answered here or there, it is closed: ")
+        .p(said)
+        .done()
+}
+
+/// L1 at another checkout of the same placeholder, `line_asked_there`:
+/// `shown` is the question restated for the folder `path`.
+pub fn line_asked_there(
+    root: &[u32],
+    name: &[u32],
+    project_id: &[u32],
+    question: &[u32],
+    path: &[u32],
+    shown: &[u32],
+) -> PyStr {
+    const PREFIX: &str = "bettermemory: ";
+    let prefix: Vec<u32> = PREFIX.chars().map(u32::from).collect();
+    let said = shown.strip_prefix(prefix.as_slice()).unwrap_or(shown);
+    Out::new()
+        .s("bettermemory: ")
+        .q(root)
+        .s(" is in project ")
+        .named(name, project_id)
+        .s(" with ")
+        .q(path)
+        .s(", whose question ")
+        .p(question)
+        .s(
+            " is open: until it is answered, nothing from other projects is \
+             shown here either, and its answer counts for both: ",
+        )
         .p(said)
         .done()
 }
@@ -673,7 +710,7 @@ pub const REASON_SAID: [(&str, &str); 16] = [
     ("file_names_other_history", "its project file names one project while it holds the commits of another and none of the named one's"),
     ("boundary", "its project file names a project of another boundary"),
     ("file_contradiction", "its project file names another project than the checkout's own"),
-    ("remote_diverged", "its remote changed while the project elsewhere still names the old remote"),
+    ("remote_diverged", "its remote changed while the project elsewhere still names another"),
     ("subproject_contradiction", "a project file below the checkout's root names a project that is not part of the project around that folder, and the folder is treated as the project around it until answered"),
     ("duplicate_checkout", "this checkout is a second record of a git directory another machine shares, registered by a sighting that did not read that machine's re-mint of the token as the first record's, while the first record is in the first project named; what was written here since stays in this checkout's project until answered"),
     ("legacy_no_live_checkout", "the records of a project whose folder is gone may belong to it: this repository holds some of their recorded commits"),

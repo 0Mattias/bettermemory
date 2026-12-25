@@ -455,7 +455,8 @@ def test_health_recommends_a_spot_check_of_every_unread_memory() -> None:
     (one,) = _compute_recommendations(_unread_report({"m": shallow}, []))
     assert (one.kind, one.count, one.memory_ids) == ("spot_check_unread", 1, ["m"])
     assert "(shallow 1)" in one.summary and "git fetch --unshallow" in one.action
-    assert "memory_verify" in one.action and "timeout" not in one.action
+    assert "memory_update(id, verified=True)" in one.action
+    assert "timeout" not in one.action
     caller = {f"c{n}": timeout for n in range(8)}
     groups = [{f"g{n}": shallow for n in range(4)}, {"e": CommitDriftUnread.ERROR}]
     (many,) = _compute_recommendations(_unread_report(caller, groups))

@@ -3,9 +3,10 @@ identities (design 8.7, E27), and the migration of design 8.6.
 
 `export` writes this store's id and the portable identity of every
 project (its file ids, else its oldest and newest witness commits and its
-remote keys; no local id and no path), with every record's home keyed by
-record id. `bettermemory export` carries the same for the memories it
-exports. `import FILE` reads either document and homes the records it
+remote keys; no local id and no path), the boundary it is in, whether it
+was split off another and a hash that every export of this store knows it
+by, with every record's home keyed by record id. `bettermemory export`
+carries the same for the memories it exports. `import FILE` reads either document and homes the records it
 names that are present in this store and homed nowhere: each project is
 mapped by `Membership.import_identity`, and each record first meets the
 fork rule (`machine.check_import_fork`, E26 e). `migrate [--dry-run]`
@@ -27,7 +28,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NoReturn
+from typing import TYPE_CHECKING, Any, NamedTuple, NoReturn
 
 from .._printable import printable, quoted
 
@@ -170,14 +171,69 @@ def _export(output: str | None) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _read_document(
-    file: str,
-) -> tuple[str | None, list[PortableIdentity], dict[str, tuple[str, int | None]]]:
-    """The source store id, the identities and the homes a document
-    carries: a membership export, or the ``membership`` part of a
-    `bettermemory export` document. Exits 2 naming what is malformed."""
+_HEX = frozenset("0123456789abcdef")
+
+# How many projects a document may put around one, parents and boundaries.
+_MOST_AROUND = 200
+
+
+class _Described(NamedTuple):
+    """A project of a document: its identity, the position of the boundary
+    it is in, whether it was split off another one, and what the source
+    store's exports know it by. A document an earlier build wrote says none
+    of the three."""
+
+    identity: PortableIdentity
+    wall: int | None
+    split: bool
+    tags: tuple[str, ...]
+
+
+def _described(raw: Any) -> _Described:
     from ..membership import PortableIdentity
 
+    identity = PortableIdentity.from_json(raw)
+    wall, split = raw.get("wall"), raw.get("split", False)
+    if wall is not None and (not isinstance(wall, int) or isinstance(wall, bool)):
+        raise ValueError("a project's 'wall' is a position or null")
+    if not isinstance(split, bool):
+        raise ValueError("a project's 'split' is true or false")
+    tags = raw.get("tags", [])
+    if not isinstance(tags, list) or not all(
+        isinstance(tag, str) and len(tag) == 32 and _HEX.issuperset(tag) for tag in tags
+    ):
+        raise ValueError("a project's 'tags' are 32 hex digits each")
+    return _Described(identity, wall, split, tuple(tags))
+
+
+def _around(described: list[_Described], at: int) -> set[int]:
+    """The projects around the one at `at`, up to one more than may be."""
+    found: set[int] = set()
+    todo = [at]
+    while todo and len(found) <= _MOST_AROUND:
+        one = described[todo.pop()]
+        for where in (one.identity.parent, one.wall):
+            if where is not None and where not in found:
+                found.add(where)
+                todo.append(where)
+    return found
+
+
+def _is_text(record_id: str) -> bool:
+    """Whether the store can hold the id: half a surrogate is no text."""
+    try:
+        record_id.encode()
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _read_document(
+    file: str,
+) -> tuple[str | None, list[_Described], dict[str, tuple[str, int | None]]]:
+    """The source store id, the projects and the homes a document
+    carries: a membership export, or the ``membership`` part of a
+    `bettermemory export` document. Exits 2 naming what is malformed."""
     named = quoted(file)
     try:
         doc = json.loads(Path(file).read_text(encoding="utf-8"))
@@ -185,6 +241,8 @@ def _read_document(
         _fail(f"cannot read {named}: {quoted(str(exc))}")
     except ValueError as exc:
         _fail(f"{named} is not JSON: {quoted(str(exc))}")
+    except RecursionError:
+        _fail(f"{named} is nested too deep")
     body = doc.get("membership", doc) if isinstance(doc, dict) else None
     if not isinstance(body, dict):
         _fail(f"{named} carries no membership identities")
@@ -198,30 +256,46 @@ def _read_document(
     ):
         _fail(f"{named} carries no membership identities (store_id, projects, homes)")
     try:
-        identities = [PortableIdentity.from_json(raw) for raw in projects]
+        described = [_described(raw) for raw in projects]
     except ValueError as exc:
         _fail(f"{named}: {quoted(str(exc))}")
-    for at, identity in enumerate(identities):
-        if identity.parent is not None and not 0 <= identity.parent < len(identities):
-            _fail(f"{named}: project {at} names a parent that is not in the document")
-        if identity.parent == at:
-            _fail(f"{named}: project {at} names itself as its parent")
+    for at, one in enumerate(described):
+        for what, where in (("parent", one.identity.parent), ("wall", one.wall)):
+            if where is not None and not 0 <= where < len(described):
+                _fail(
+                    f"{named}: project {at} names a {what} that is not in the document"
+                )
+            if where == at:
+                _fail(f"{named}: project {at} names itself as its {what}")
+    for at, one in enumerate(described):
+        if one.wall is not None and not described[one.wall].identity.boundary:
+            _fail(f"{named}: project {at} names a wall that is no boundary")
+        if one.wall is not None and at in _around(described, one.wall):
+            _fail(f"{named}: project {at} is around its own wall")
+        if len(_around(described, at)) > _MOST_AROUND:
+            _fail(f"{named}: a project is in more than {_MOST_AROUND} others")
     out: dict[str, tuple[str, int | None]] = {}
     for record_id, raw in homes.items():
-        if not isinstance(raw, dict) or raw.get("kind") not in ("memory", "episode"):
+        if (
+            not isinstance(raw, dict)
+            or raw.get("kind") not in ("memory", "episode")
+            # Left out it is no word for global, which every project sees.
+            or "project" not in raw
+            or not _is_text(record_id)
+        ):
             _fail(f"{named}: the home of {quoted(str(record_id))} is malformed")
         where = raw.get("project")
         if where is not None and (
             not isinstance(where, int)
             or isinstance(where, bool)
-            or not 0 <= where < len(identities)
+            or not 0 <= where < len(described)
         ):
             _fail(
                 f"{named}: the home of {quoted(str(record_id))} names no project "
                 "of the document"
             )
         out[str(record_id)] = (str(raw["kind"]), where)
-    return store_id, identities, out
+    return store_id, described, out
 
 
 def _present(store: Store, record_id: str, kind: str) -> bool:
@@ -248,7 +322,7 @@ def _import(file: str) -> None:
     from ..membership import Membership
     from ._common import cli_context, migrate_at_open
 
-    source_store, identities, homes = _read_document(file)
+    source_store, described, homes = _read_document(file)
     source = Path(file).name
     # The document homes the records it names first; the migration then
     # homes any record still without a home, as at any other open.
@@ -276,12 +350,21 @@ def _import(file: str) -> None:
     def mapping(at: int, seen: frozenset[int] = frozenset()) -> ImportedProject:
         if at in mapped:
             return mapped[at]
-        identity = identities[at]
-        parent: str | None = None
-        if identity.parent is not None and identity.parent not in seen:
-            parent = mapping(identity.parent, seen | {at}).project
+        identity, wall, split, tags = described[at]
+
+        def around(where: int | None) -> str | None:
+            if where is None or where in seen:
+                return None
+            return mapping(where, seen | {at}).project
+
         mapped[at] = model.import_identity(
-            identity, source=source, source_store=source_store, parent=parent
+            identity,
+            source=source,
+            source_store=source_store,
+            wall=around(wall),
+            parent=around(identity.parent),
+            split=split,
+            tags=tags,
         )
         return mapped[at]
 
@@ -295,7 +378,7 @@ def _import(file: str) -> None:
                 homed += 1
     print(f"bettermemory membership import: {quoted(file)}")
     for at in sorted(mapped):
-        _say_mapping(model, identities[at], mapped[at])
+        _say_mapping(model, described[at].identity, mapped[at])
     print(
         f"  homed {homed} records; {already} already homed; {absent} not in this store"
     )
@@ -325,7 +408,7 @@ def _say_mapping(
     elif rule == "import:new:no_live_checkout":
         print(
             f"  {name}: {label}, a project with no live checkout here; "
-            "a checkout with its evidence joins it"
+            "a checkout with its evidence joins it, or asks first"
         )
     elif rule == "import:earlier":
         print(f"  {name}: {label}, as an earlier import mapped it")

@@ -104,6 +104,6 @@ fn equal_keys_and_foreign_token_carriers_gate_path_rekey() {
             counts.insert(list(&list(&got)[2]).len());
         },
     );
-    assert_eq!(n, 5);
+    assert_eq!(n, 6);
     assert_eq!(counts, std::collections::BTreeSet::from([0, 1]));
 }

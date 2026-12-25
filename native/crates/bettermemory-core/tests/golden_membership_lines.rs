@@ -193,6 +193,7 @@ fn native(f: &str, a: &[PyValue]) -> PyStr {
             o(&q(8)),
             &t(9),
         ),
+        "line_asked_there" => ml::line_asked_there(&t(0), &t(1), &t(2), &t(3), &t(4), &t(5)),
         "line_remote_diverged" => {
             ml::line_remote_diverged(&t(0), &t(1), &t(2), &t(3), &t(4), o(&q(5)))
         }

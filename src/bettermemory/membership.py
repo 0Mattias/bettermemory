@@ -727,8 +727,16 @@ class Membership:
         return self._file_binding(file_id)
 
     def _file_binding(self, file_id: str) -> str | None:
+        return self._bound_by(file_id)[0]
+
+    def _bound_by(self, file_id: str) -> tuple[str | None, bool]:
+        """`_file_binding`, and whether an import bound the file, which
+        nobody saw here since."""
         rows = self._store.membership_rows("project_files", where={"file_id": file_id})
-        return self.canonical(str(rows[0]["project"])) if rows else None
+        if not rows:
+            return None, False
+        imported = str(rows[0].get("evidence")).startswith("import from ")
+        return self.canonical(str(rows[0]["project"])), imported
 
     def _bind_file(
         self,
@@ -810,8 +818,16 @@ class Membership:
         p = self.project(pid)
         if p.boundary:
             return
-        previous_tenant = p.tenant
         self._put_project(dataclasses.replace(p, boundary=True, tenant=pid))
+        self._take_inside(pid, around=around, outer=p.tenant)
+
+    def _take_inside(
+        self, project_id: str, *, around: str | None, outer: str | None
+    ) -> None:
+        """Put what sits in the boundary `project_id` inside it: its
+        sub-projects, and of the projects in the tenant `outer` those seen
+        here `around` its folder last (`_make_boundary`)."""
+        pid = project_id
         enclosed: set[str] = set()
         if around is not None:
             for checkout in self.checkouts():
@@ -837,7 +853,7 @@ class Membership:
                     (i for i, ancestor in enumerate(chain) if ancestor in enclosed),
                     None,
                 )
-                if at is None or q.tenant != previous_tenant:
+                if at is None or q.tenant != outer:
                     continue
                 inner = chain[: at + 1]
             if any(self.project(x).boundary for x in inner) or q.tenant == pid:

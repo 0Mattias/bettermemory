@@ -160,7 +160,7 @@ fn the_roster_words_count_only_when_the_change_rests_on_them() {
             rests,
         };
         let mut s = Stub::default();
-        let PyValue::Dict(ref d) = words_written(&mut s, None::<&Held>, Some(&roster)) else {
+        let PyValue::Dict(ref d) = words_written(&mut s, None::<&Held>, Some(&roster), None) else {
             panic!("a dict")
         };
         assert_eq!(d.len(), want);
@@ -180,7 +180,7 @@ fn a_held_change_writes_its_row_even_when_checked() {
     };
     let mut s = Stub::default();
     assert_eq!(
-        words_written(&mut s, Some(&held), None::<&Roster>),
+        words_written(&mut s, Some(&held), None::<&Roster>, None),
         PyValue::Dict(Vec::new())
     );
     assert_eq!(s.log.len(), 1);
@@ -415,7 +415,7 @@ impl StandingStore for Rows {
     fn digest_unanswered_ids(&mut self) -> Option<Vec<String>> {
         unreachable!("not read through OnStore")
     }
-    fn returned_rows(&mut self, _: Option<&[String]>) -> Vec<String> {
+    fn returned_rows(&mut self, _: Option<&[String]>) -> Vec<(String, String)> {
         unreachable!("not read through OnStore")
     }
     fn standing_candidate_ids(&mut self, _: Option<f64>) -> Option<Vec<String>> {

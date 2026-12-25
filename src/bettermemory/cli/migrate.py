@@ -5,7 +5,12 @@ from __future__ import annotations
 import argparse
 import sqlite3
 import sys
+import time
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ..migrate_v8 import MigrationReport
 
 
 def add_subparser(
@@ -112,16 +117,30 @@ def _cli_migrate_v8(
 
     from ..backup import bundle_refusal
     from ..config import default_config_path, load_config
-    from ..config_upgrade import plan
+    from ..config_upgrade import plan, unused
     from ..history import printable
     from ..log import KeyUnreadableError
     from ..migrate_v8 import migrate
-    from ..store import STORE_FILENAME, store_path as store_file_path
+    from ..mirror import mirrored_store
+    from ..store import STORE_FILENAME, Store, store_path as store_file_path
 
-    upgrade = None if source else plan(default_config_path())
-    if upgrade is not None:
-        upgrade.quiet()
-    root = Path(source).expanduser() if source else load_config().resolved_directory()
+    try:
+        upgrade = None if source else plan(default_config_path())
+        idle = [] if source else unused(default_config_path())
+        root = (
+            Path(source).expanduser() if source else load_config().resolved_directory()
+        )
+    except (OSError, ValueError, TypeError) as exc:
+        # Which folder to bring in is in there.
+        sys.stderr.write(
+            printable(
+                f"migrate v8: the settings in {default_config_path()} cannot be "
+                f"read: {exc}; mend or move that file, or name the folder with "
+                "--from and --to"
+            )
+            + "\n"
+        )
+        raise SystemExit(1) from None
     if not root.is_dir():
         parser.error(f"--from: no v8 store directory at {root}")
     # As the store reads the path: a name that is not a store file's is a
@@ -129,6 +148,15 @@ def _cli_migrate_v8(
     store_path = (
         store_file_path(Path(target).expanduser()) if target else root / STORE_FILENAME
     )
+    if store_path.is_dir():
+        sys.stderr.write(
+            printable(
+                f"migrate v8: {store_path} is a folder, where the store's file "
+                "goes; move it aside and run this again"
+            )
+            + "\n"
+        )
+        raise SystemExit(1)
     refusal = bundle_refusal(store_path, named=target is not None)
     if refusal is not None:
         sys.stderr.write(f"migrate v8: {refusal}\n")
@@ -160,7 +188,64 @@ def _cli_migrate_v8(
         if not dry_run:
             upgrade.write()
         report.config = upgrade
+    report.unused = idle
+    theirs = mirrored_store(root) if source and not dry_run else None
+    if theirs is not None:
+        with Store.open(store_path, allow_rekey=False) as store:
+            if store.store_id == theirs:
+                theirs = None
+    if theirs is not None:
+        # What `export --mirror` wrote of another store: its projects and
+        # their boundaries are in that store's membership export, and a
+        # record that has a project already gets none from there. A mirror of
+        # this very store, which version 8 saved into since
+        # (docs/upgrading.md), brings records this store has the projects for.
+        sys.stderr.write(
+            "migrate v8: the memories have no project yet. If the store they come "
+            "from wrote its own with `bettermemory membership export`, run "
+            "`bettermemory membership import FILE` now, before any session opens; "
+            "else the next session gives them theirs. Where the background process "
+            "runs, `bettermemory down` first: until it starts again no search "
+            "shows them\n"
+        )
+    elif not dry_run:
+        _give_projects(store_path, report)
     if json_out:
         sys.stdout.write(_json.dumps(report.to_dict(), indent=2) + "\n")
     else:
         sys.stdout.write(report.render_text())
+
+
+def _give_projects(store_path: Path, report: MigrationReport) -> None:
+    """Give the records brought in their projects now, as the next session
+    that opens the store would (`_common.run_migration_at_open`): a daemon
+    that has the store open runs that at its start alone, and no search shows
+    a record without one. What fails here is left to that session, and said
+    in one line: the import itself is through."""
+    from .. import location
+    from ..config import load_config
+    from ..migrate_v8 import placed
+    from ..store import Store
+    from ..membership_migrate import unhomed
+    from ._common import run_migration_at_open
+
+    started = time.perf_counter()
+    try:
+        with Store.open(store_path) as store:
+            before = store.status()["log_rows"]
+            run_migration_at_open(store, load_config())
+            if unhomed(store):
+                # Left without a word: no machine id, or no key.
+                location.process_machine()
+                raise ValueError("this machine cannot write to the store's log")
+            after = store.status()
+            report.log_rows = (report.log_rows or 0) + after["log_rows"] - before
+            placed(store, report)
+        report.size_bytes = store_path.stat().st_size
+        report.seconds += time.perf_counter() - started
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        sys.stderr.write(
+            f"migrate v8: the memories are imported, but not yet given their "
+            f"projects: {exc}; the next session does it, and `bettermemory down` "
+            "first where the background process runs\n"
+        )

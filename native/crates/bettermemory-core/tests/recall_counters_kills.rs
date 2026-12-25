@@ -91,12 +91,18 @@ fn runs_beside_reads_the_stamp_against_the_bridge() {
     // A /clear: h_old's hooks stopped before h_new's began, so the
     // server's stamp h_old joins the bridge h_new. Swapped, runs_beside
     // asks whether h_new runs beside h_old, which it does.
-    let s = section(&[
-        brief("h_old", 1, &["m1"], "/wt/a"),
-        brief("h_new", 5, &["m2"], "/wt/a"),
-        open(6, "m2", "h_old", "/wt/a"),
-    ]);
-    assert_eq!(int(&s, &["brief", "opened"]), "1");
+    let log = |source: &str| {
+        let mut begun = brief("h_new", 5, &["m2"], "/wt/a");
+        begun["source"] = json!(source);
+        section(&[
+            brief("h_old", 1, &["m1"], "/wt/a"),
+            begun,
+            open(6, "m2", "h_old", "/wt/a"),
+        ])
+    };
+    assert_eq!(int(&log("clear"), &["brief", "opened"]), "1");
+    // A session that began on its own has a server of its own.
+    assert_eq!(int(&log("startup"), &["brief", "opened"]), "0");
 }
 
 #[test]

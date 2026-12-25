@@ -45,7 +45,9 @@ A run is idempotent: records already in the store, by id, are skipped, and so
 is an event whose exact row is already there; a re-run after the directory
 grew imports only the new rows. A record a version 8 session changed after
 its import is not present as it is there: the report names it
-(``changed``, `migrate_v8_compare`), and neither copy is touched.
+(``changed``, `migrate_v8_compare`), and neither copy is touched. A new one
+it wrote to replace a memory this store has corrected since is brought in as
+contradicting it (``beside``).
 """
 
 from __future__ import annotations
@@ -60,34 +62,41 @@ from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, TypeVar
 
 from pydantic import ValidationError
 
 from . import _frontmatter
+from ._git import run_git
 from ._paths import norm
 from ._printable import printable
+from .claims import load_claims
 from .config_upgrade import ConfigUpgrade
+from .erasure import without_links
 from .log import canonical_payload, forgotten_ids
 from .migrate_v8_compare import (
     CHECKED,
     CONFLICT,
     GONE,
     MEMORY,
+    Beside,
     Changed,
     Held,
     Settled,
     active_version,
     answered,
+    beside_corrections,
     removed_version,
     settle,
 )
 from .migrate_v8_moved import (
     Unfollowed,
     Written,
+    carried,
     from_records,
     from_store,
+    no_repository,
     seen_at,
     way_back,
 )
@@ -98,11 +107,13 @@ from .mirror_format import (
     TOMBSTONE_DIR,
     active_filename_for_tombstone,
     is_legacy_tombstone_name,
+    memory_filename,
 )
 from .models import (
     Episode,
     Memory,
     TombstonedMemory,
+    build_filename,
     PATH_TARGET_FIELDS,
     validate_path_targets,
 )
@@ -114,6 +125,7 @@ from .store import (
     event_import_payload,
     store_path as store_file_path,
 )
+from .store_forget import erased_places, leftover_ids
 from .store_unfinished import half_made, imported_directories
 from .time_utils import isoformat_utc
 from .v8 import (
@@ -130,6 +142,7 @@ from .v8 import (
     SEGMENT_TEMPLATE,
     SHARD_COUNT,
     iter_active_memory_paths,
+    Unread,
     iter_all_events,
     iter_session_ids,
     iter_tombstone_paths,
@@ -141,8 +154,14 @@ from .v8 import (
     parse_tombstone_file,
     session_dir,
 )
+from .verify import commit_drift_anchor_paths
 
 CAPTURES_DIR = "captures"
+#: The scope that says a memory is for every project. 8.x stored it and read
+#: nothing by it, and neither does an import: a record homed in no project is
+#: found by a search anywhere, but leaves its repository's session brief, and
+#: no commit is counted against the files it cites.
+EVERYWHERE = "global"
 _REDACTED_FIELDS = ("query", "probe_query")
 #: What a store writer raises over one record it cannot hold: a value of the
 #: wrong shape, a number SQLite has no room for, text that is not Unicode, a
@@ -561,14 +580,28 @@ class MigrationReport:
     skipped: list[Skipped] = field(default_factory=list)
     settled: list[Settled] = field(default_factory=list)
     changed: list[Changed] = field(default_factory=list)
+    #: The new ones 8.x wrote to replace a memory corrected here since.
+    beside: list[Beside] = field(default_factory=list)
     #: The folders no longer there whose memories nothing leads to a
     #: repository somewhere else (`migrate_v8_moved`).
     unfollowed: list[Unfollowed] = field(default_factory=list)
+    #: How many of the memories brought in are scoped `EVERYWHERE` and belong
+    #: to the repository they were written in, as in 8.x.
+    scoped_global: int = 0
+    #: The settings of config.toml, as ``[section] key``, that somebody chose
+    #: a value for which 9.0 no longer uses (`config_upgrade.unused`).
+    unused: list[str] = field(default_factory=list)
+    #: Whether the store lies in a git repository that would take it up.
+    in_git: bool = False
     #: How many of the memories brought in 8.x verified against files without
     #: the commit they were checked at. A search asks for one more check of
     #: each: what came into the repository since cannot be counted
     #: (`verify_basis.date_count_uncertainty`).
     recheck: int = 0
+    #: How many of those were written in a folder that is no repository now.
+    #: Version 9 checks a memory in the checkout it was written in, and a check
+    #: made in another one records no commit, so none settles these.
+    recheck_moved: int = 0
     #: Whether the 8.x files changed while the run read them: a version 8
     #: session is open.
     in_use: bool = False
@@ -595,8 +628,13 @@ class MigrationReport:
             "skipped": [item.to_dict() for item in self.skipped],
             "settled": [item.to_dict() for item in self.settled],
             "changed": [item.to_dict() for item in self.changed],
+            "beside": [item.to_dict() for item in self.beside],
             "unfollowed": [item.to_dict() for item in self.unfollowed],
+            "scoped_global": self.scoped_global,
+            "unused_settings": list(self.unused),
+            "in_git": self.in_git,
             "recheck": self.recheck,
+            "recheck_moved": self.recheck_moved,
             "in_use": self.in_use,
         }
 
@@ -634,9 +672,15 @@ class MigrationReport:
         )
         listed(
             f"  settled     {len(self.settled)} held in two files by 8.x:",
-            [f"{item.id}: {item.why} ({item.kept})" for item in self.settled],
+            [
+                f"{item.id}: {item.why} ({item.kept}, not {item.file})"
+                for item in self.settled
+            ],
         )
         told = [item for item in self.changed if item.change != CHECKED]
+        # What a filled-in origin says of a memory is the least of these, and
+        # `migrate origin` fills in many at once.
+        told.sort(key=Changed.only_origin)
         listed(
             f"  changed     {len(told)} changed in 8.x after they were imported; "
             "this store keeps its own copy and was not changed:",
@@ -649,23 +693,41 @@ class MigrationReport:
                 for item in told
             ],
         )
+        listed(
+            f"  both kept   {len(self.beside)} written in 8.x to replace a memory that "
+            "was corrected here since; each is marked as contradicting the one here, "
+            "so say which holds and remove the other:",
+            [f"{item.id} and {item.other}: {item.file}" for item in self.beside],
+        )
         if len(self.changed) > len(told):
             lines.append(
                 f"  checked     {len(self.changed) - len(told)} only verified or "
                 "confirmed again in 8.x after they were imported"
             )
         listed(
-            f"  no folder   {len(self.unfollowed)} where 8.x wrote memories and no "
-            "repository is now, and nothing leads a session to them:",
+            f"  no folder   {len(self.unfollowed)} where 8.x wrote memories, with no "
+            "repository known to be theirs now, so a session can miss them:",
             [item.line() for item in self.unfollowed],
         )
         if self.unfollowed:
             lines.append(f"    {way_back(self.unfollowed)}")
+        if self.scoped_global:
+            lines.append(
+                f"  global      {self.scoped_global} scoped `{EVERYWHERE}`: a search in "
+                "another repository does not show them, as in 8.x; `bettermemory "
+                "memory move ID --project global` makes one found from everywhere"
+            )
         if self.recheck:
             lines.append(
                 f"  recheck     {self.recheck} verified against files by 8.x, which "
                 "did not keep the commit; each reads as needing a check until it is "
-                "verified once more"
+                "verified once more, unless git never kept the file"
+            )
+        if self.recheck_moved:
+            lines.append(
+                f"    {self.recheck_moved} of them from a folder that is no repository "
+                "now: a check made in another folder does not settle it, so these go "
+                "on asking"
             )
         return lines
 
@@ -727,10 +789,23 @@ class MigrationReport:
             + ", ".join(f"{n} {k.replace('_', ' ')}" for k, n in self.left.items())
         )
         if self.unknown:
-            lines.append("  unknown     " + ", ".join(self.unknown))
+            lines.append("  unknown     " + printable(", ".join(self.unknown)))
         if self.config is not None:
             lines.append("  config      " + self.config.render_text())
+        if self.unused:
+            n = len(self.unused)
+            lines.append(
+                f"  settings    {n} you set to a value of your own {'is' if n == 1 else 'are'} "
+                "no longer used, and `bettermemory config check` says why: "
+                + printable(", ".join(self.unused))
+            )
         lines.extend(self._notes())
+        if self.in_git:
+            lines.append(
+                "The store is in a git repository. Version 9 shares nothing through git, and "
+                f"{STORE_FILENAME} holds every memory whole, removed ones too: put "
+                f"`{STORE_FILENAME}*` in `.gitignore` before you push it again."
+            )
         if self.in_use:
             lines.append(
                 "The 8.x files changed while this ran: a version 8 session is open. "
@@ -757,6 +832,36 @@ class MigrationReport:
 # ---------------------------------------------------------------------------
 
 
+def _deleted(conn: sqlite3.Connection, kind: str) -> set[str]:
+    """The ids the log's rows of `kind` took out of the store."""
+    out: set[str] = set()
+    for (text,) in conn.execute("SELECT payload FROM log WHERE kind = ?", (kind,)):
+        with contextlib.suppress(ValueError, KeyError, TypeError):
+            out.add(str(json.loads(text)["id"]))
+    return out
+
+
+def _linked(memory: Memory, forgotten: Collection[str]) -> Memory:
+    """`memory` less its links to records this store was told to forget: the
+    note of one can hold the forgotten words, and a forget takes such links
+    out of the store."""
+    if not any(link.target_id in forgotten for link in memory.links):
+        return memory
+    links = [link for link in memory.links if link.target_id not in forgotten]
+    return memory.model_copy(update={"links": links})
+
+
+def _storable(name: str, otherwise: str) -> str:
+    """The name to keep a file's record under: its own, unless it is not
+    Unicode text, which no store can hold and which says nothing of the
+    record."""
+    try:
+        name.encode()
+    except UnicodeEncodeError:
+        return otherwise
+    return name
+
+
 @dataclass
 class _Present:
     """What the target store already holds, by key."""
@@ -764,14 +869,23 @@ class _Present:
     records: set[str] = field(default_factory=set)
     #: The 8.x directories whose import has committed into the store.
     migrated: frozenset[str] = frozenset()
+    # The journal entries and conflicts, with the ones this store let go of:
+    # what grew old or was settled here does not come back from 8.x's copy.
     episodes: set[str] = field(default_factory=set)
     conflicts: set[str] = field(default_factory=set)
     imports: set[str] = field(default_factory=set)
     events: set[tuple[str, str | None, str, str]] = field(default_factory=set)
-    # The records the store was told to forget (`Store.forget`). The 8.x
-    # directory still holds them, so they count as present: running the
+    # The records the store was told to forget (`Store.forget`), and the ones
+    # an earlier candidate pruned, which erased nothing (`leftover_ids`). The
+    # 8.x directory still holds them, so they count as present: running the
     # migration again must not bring one back.
     forgotten: frozenset[str] = frozenset()
+    #: The ones among them whose words the log no longer holds.
+    erased: frozenset[str] = frozenset()
+    #: Where the rows stand that a forget took words out of, by ts, session
+    #: and kind (`store_forget.erased_places`). Some name no memory: the start
+    #: of the prompt that stated one.
+    replaced: frozenset[tuple[str, str | None, str]] = frozenset()
 
     @classmethod
     def read(cls, store: Store | None) -> _Present:
@@ -780,21 +894,26 @@ class _Present:
         conn = store.conn
         records = {str(r["id"]) for r in conn.execute("SELECT id FROM memories")}
         records |= {str(r["id"]) for r in conn.execute("SELECT id FROM tombstones")}
-        forgotten = frozenset(forgotten_ids(conn))
+        erased = frozenset(forgotten_ids(conn))
+        forgotten = erased | set(leftover_ids(conn))
+        episodes = {str(r["id"]) for r in conn.execute("SELECT id FROM episodes")}
+        conflicts = {str(c["id"]) for c in store.list_conflicts()}
         return cls(
             records=records | forgotten,
             migrated=imported_directories(conn),
-            episodes={str(r["id"]) for r in conn.execute("SELECT id FROM episodes")},
-            conflicts={c["id"] for c in store.list_conflicts()},
+            episodes=episodes | _deleted(conn, "episode_delete"),
+            conflicts=conflicts | _deleted(conn, "conflict_delete"),
             imports={i["source"] for i in store.list_imports()},
             events=store.imported_event_keys(IMPORTED_FROM_V8),
             forgotten=forgotten,
+            erased=erased,
+            replaced=frozenset(erased_places(conn)),
         )
 
-    def names_forgotten(self, payload: str) -> bool:
-        """Does an event's payload name a forgotten record? Its row here
+    def names_erased(self, payload: str) -> bool:
+        """Does an event's payload name an erased record? Its row here
         no longer holds what the 8.x log does, so its key does not match."""
-        return any(memory_id in payload for memory_id in self.forgotten)
+        return any(memory_id in payload for memory_id in self.erased)
 
 
 def _has_query_text(event: dict[str, Any]) -> bool:
@@ -802,13 +921,22 @@ def _has_query_text(event: dict[str, Any]) -> bool:
 
 
 def _scan_new_events(
-    inv: Inventory, stamp: str, present: _Present
+    inv: Inventory, stamp: str, present: _Present, unread: Unread
 ) -> tuple[list[dict[str, Any]], Counter[str], dict[str, int]]:
-    """Read every v8 event and keep those the store lacks; returns them, the count of each kind read, and the events tally."""
+    """Read every v8 event and keep those the store lacks; returns them, the
+    count of each kind read, and the events tally. `unread` is told what of
+    the files could not be read.
+
+    A line without its time is given the time of the run that read it, so it
+    is known by what else it says: as one of the store's that no line with a
+    time accounts for."""
     kinds: Counter[str] = Counter()
     new_events: list[dict[str, Any]] = []
-    found = present_events = redacted = unstamped = malformed = 0
-    for event in iter_all_events(inv.root):
+    untimed: list[tuple[tuple[str | None, str, str], dict[str, Any]]] = []
+    timed: set[tuple[str, str | None, str, str]] = set()
+    cleared: set[tuple[str, str | None, str]] = set()
+    found = present_events = malformed = 0
+    for event in iter_all_events(inv.root, unread):
         found += 1
         kinds[str(event.get("kind"))] += 1
         try:
@@ -818,23 +946,39 @@ def _scan_new_events(
         except ValueError:
             malformed += 1
             continue
+        said = (session_id, kind, canonical_payload(payload))
         if ts is None:
-            unstamped += 1
-            ts = stamp
-            event = {**event, "ts": ts}
-        key = (ts, session_id, kind, canonical_payload(payload))
-        if key in present.events or present.names_forgotten(key[3]):
-            present_events += 1
+            untimed.append((said, {**event, "ts": stamp}))
             continue
-        if _has_query_text(event):
-            redacted += 1
-        new_events.append(event)
+        key = (ts, *said)
+        if key in present.events:
+            timed.add(key)
+            present_events += 1
+        elif key[:3] in present.replaced:
+            cleared.add(key[:3])
+            present_events += 1
+        elif present.names_erased(said[2]):
+            present_events += 1
+        else:
+            new_events.append(event)
+    if untimed:
+        held = {key[1:] for key in present.events - timed}
+        # What a forget cleared cannot be told from another line of its
+        # session and kind: neither comes in, so no forgotten word does.
+        gone = {place[1:] for place in present.replaced - cleared}
+        new = [
+            e
+            for said, e in untimed
+            if not (said in held or said[:2] in gone or present.names_erased(said[2]))
+        ]
+        present_events += len(untimed) - len(new)
+        new_events = [*new, *new_events]
     events = {
         "found": found,
         "imported": len(new_events),
         "present": present_events,
-        "redacted": redacted,
-        "unstamped": unstamped,
+        "redacted": sum(map(_has_query_text, new_events)),
+        "unstamped": len(untimed),
         "malformed": malformed,
     }
     return new_events, kinds, events
@@ -900,13 +1044,17 @@ def _missing(inv: Inventory, store: Store, present: _Present) -> dict[str, str]:
     files = {memory.id for _path, memory in inv.memories}
     files |= {source.dead.id for source in inv.tombstones}
     damaged = " ".join(item.file for item in inv.skipped).upper()
+    # A name from before 2.6.4 ends in six letters of the id, not in all.
+    names = {PurePosixPath(item.file).name for item in inv.skipped}
     return {
         str(r["id"]): str(r["filename"])
         for r in store.conn.execute(
             "SELECT id, filename FROM memories WHERE provenance = ? ORDER BY rowid",
             (IMPORTED,),
         )
-        if r["id"] not in files and str(r["id"]).upper() not in damaged
+        if r["id"] not in files
+        and str(r["id"]).upper() not in damaged
+        and str(r["filename"]) not in names
     }
 
 
@@ -969,11 +1117,13 @@ def _unfollowed(
     placed: set[str] = set()
     active: set[str] = set()
     known: frozenset[str] = frozenset()
+    remotes: frozenset[str] = frozenset()
     if store is not None:
         rows = store.conn.execute
         placed = {str(r[0]) for r in rows("SELECT record_id FROM homes")}
         active = {str(r[0]) for r in rows("SELECT id FROM memories")}
         known = seen_at(store)
+        remotes = carried(store)
         found = from_store(store, empty=True)
     gone = placed | present.forgotten | set(left_out)
     records = [
@@ -994,7 +1144,7 @@ def _unfollowed(
     ]
     fresh = {
         item.folder: item.memories
-        for item in from_records(r for r in records if r.id not in gone)
+        for item in from_records((r for r in records if r.id not in gone), remotes)
     }
     counted = [
         replace(item, memories=item.memories + fresh.pop(norm(item.folder), 0))
@@ -1006,16 +1156,59 @@ def _unfollowed(
     ]
 
 
-def _rechecked(memories: Iterable[Memory]) -> int:
-    """How many of `memories` attest files of a repository and carry no commit
-    they were checked at."""
-    return sum(
-        m.last_verified_at is not None
-        and bool(m.verified_paths)
-        and m.verified_head is None
-        and m.origin is not None
-        and bool(m.origin.worktree_root)
-        for m in memories
+def _doubted(memory: Memory, root: str, gone: bool) -> bool:
+    """Whether a search doubts 8.x's check of `memory`, written in the
+    repository at `root`: it kept no commit, and the memory says something of
+    a file there, one it attests, declares a claim about or cites. A cited
+    one counts where it is there to be read. Of a folder that is `gone` any
+    file does, for no check of it is read there."""
+    if memory.last_verified_at is None or memory.verified_head is not None:
+        return False
+    if load_claims(memory.claims):
+        return True
+    attested = commit_drift_anchor_paths("", memory.verified_paths)
+    cited = set(commit_drift_anchor_paths(memory.body)) - set(attested)
+    if gone:
+        return bool(attested or cited)
+
+    def within(path: str) -> str | None:
+        # A path spelled through a link names what the link leads to.
+        at = os.path.realpath(os.path.join(root, os.path.expanduser(path)))
+        return at if at.startswith(top.rstrip(os.sep) + os.sep) else None
+
+    top = os.path.realpath(root)
+    return any(within(path) for path in attested) or any(
+        (at := within(path)) is not None and os.path.lexists(at) for path in cited
+    )
+
+
+def _rechecked(memories: Iterable[Memory]) -> tuple[int, int]:
+    """How many of `memories` 8.x checked against a repository's files without
+    keeping the commit, and how many of those were written in a folder that is
+    no repository now."""
+    gone: dict[str, bool] = {}
+    found = moved = 0
+    for memory in memories:
+        root = None if memory.origin is None else memory.origin.worktree_root
+        if not root:
+            continue
+        root = norm(root)
+        if root not in gone:
+            gone[root] = no_repository(root)
+        if _doubted(memory, root, gone[root]):
+            found += 1
+            moved += gone[root]
+    return found, moved
+
+
+def _held_by_one(memory: Memory) -> bool:
+    """Whether a memory scoped `EVERYWHERE` goes to the repository it was
+    written in all the same: anything 8.x wrote in one."""
+    at = memory.origin
+    return (
+        EVERYWHERE in memory.scopes
+        and at is not None
+        and (at.worktree_root is not None or at.repo is not None)
     )
 
 
@@ -1024,9 +1217,9 @@ def _tell(plan: _Plan, store: Store | None, report: MigrationReport) -> None:
     is known which of them the store could not hold."""
     left_out = {item.id for item in report.skipped if item.id is not None}
     report.unfollowed = _unfollowed(plan, store, left_out)
-    report.recheck = _rechecked(
-        memory for _path, memory in plan.memories if memory.id not in left_out
-    )
+    brought = [m for _path, m in plan.memories if m.id not in left_out]
+    report.scoped_global = sum(_held_by_one(m) for m in brought)
+    report.recheck, report.recheck_moved = _rechecked(brought)
 
 
 def _plan(
@@ -1043,14 +1236,31 @@ def _plan(
     # Two spellings, each the one its table already uses: the log's `ts`
     # column ends in Z like every other row's, the imports table holds
     # what `datetime.isoformat` gives, like the created it usually copies.
+    unread = Unread()
     new_events, kinds, report.events = _scan_new_events(
-        inv, isoformat_utc(instant), present
+        inv, isoformat_utc(instant), present, unread
     )
+    report.skipped += [
+        Skipped("events", inv.spelled(path), None, why) for path, why in unread.said()
+    ]
+    new = [
+        (path, _linked(memory, present.forgotten))
+        for path, memory in memories
+        if memory.id not in present.records
+    ]
+    if store is not None:
+        new, report.beside = beside_corrections(
+            store, new, (m for _path, m in memories), inv.spelled
+        )
     plan = _Plan(
         inv=inv,
         present=present,
-        memories=[m for m in memories if m[1].id not in present.records],
-        tombstones=[t for t in tombstones if t.dead.id not in present.records],
+        memories=new,
+        tombstones=[
+            replace(t, links=without_links(t.links, present.forgotten))
+            for t in tombstones
+            if t.dead.id not in present.records
+        ],
         episodes=[e for e in inv.episode_files if e[1].id not in present.episodes],
         conflicts=[
             c
@@ -1076,13 +1286,13 @@ def _plan(
     }
     live = sum(1 for _path, m in memories if m.id in changed)
     report.memories = {
-        "found": len(inv.memories),
+        "found": len(inv.memories) + inv.unparseable_memories,
         "imported": len(plan.memories),
         "present": len(memories) - len(plan.memories) - live,
         "unparseable": inv.unparseable_memories,
     }
     report.tombstones = {
-        "found": len(inv.tombstones),
+        "found": len(inv.tombstones) + inv.unparseable_tombstones,
         "imported": len(plan.tombstones),
         "present": len(tombstones) - len(plan.tombstones) - (len(changed) - live),
         "unparseable": inv.unparseable_tombstones,
@@ -1161,7 +1371,7 @@ def _write(
             store.put_memory,
             memory,
             provenance=IMPORTED,
-            filename=path.name,
+            filename=_storable(path.name, memory_filename(memory)),
         )
     for source in plan.tombstones:
         put(
@@ -1172,7 +1382,10 @@ def _write(
             store.put_tombstone,
             source.dead,
             provenance=IMPORTED,
-            filename=source.filename,
+            filename=_storable(
+                source.filename,
+                build_filename(source.dead.created, source.dead.id.lower()),
+            ),
             links=source.links,
             corroborations=source.corroborations,
             last_corroborated=source.last_corroborated,
@@ -1345,6 +1558,24 @@ def _import_new_store(
     return report
 
 
+def _in_git(store_path: Path) -> bool:
+    """Whether a git repository around the store would take its files up: 8.x's
+    `sync` made the store's folder one."""
+    folder = store_path.parent
+    if not folder.is_dir():
+        return False
+    if not any(os.path.lexists(at / ".git") for at in (folder, *folder.parents)):
+        return False
+    # The write-ahead log holds what was written last.
+    names = [STORE_FILENAME, f"{STORE_FILENAME}-wal"]
+    done = run_git(["check-ignore", "--", *names], cwd=folder)
+    return (
+        done is not None
+        and done.returncode in (0, 1)
+        and len(done.stdout.splitlines()) < len(names)
+    )
+
+
 def _new_report(inv: Inventory, store: str | None, *, dry_run: bool) -> MigrationReport:
     return MigrationReport(
         source=str(inv.root),
@@ -1381,6 +1612,13 @@ def migrate(
         raise FileNotFoundError(f"no v8 store directory at {root}")
     store_path = store_file_path(store_path)
     instant = now or datetime.now(timezone.utc)
+    folder = store_path.parent
+    while not os.path.lexists(folder) and folder != folder.parent:
+        folder = folder.parent
+    if not folder.is_dir():
+        raise NotADirectoryError(
+            f"{folder} is no folder, and a store goes in one: {store_path}"
+        )
     there = store_path.is_file() and not half_made(store_path)
     if not there and not dry_run:
         report = _import_new_store(root, store_path, keys_dir, instant, session)
@@ -1407,10 +1645,17 @@ def migrate(
         finally:
             if store is not None:
                 store.close()
+    report.in_git = _in_git(store_path)
     if not dry_run:
         report.size_bytes = int(store_path.stat().st_size)
     report.seconds = time.perf_counter() - started
     return report
+
+
+def placed(store: Store, report: MigrationReport) -> None:
+    """Say of the folders in `report` what the store knows, once its records
+    have their projects."""
+    report.unfollowed = from_store(store)
 
 
 __all__ = [
@@ -1421,4 +1666,5 @@ __all__ = [
     "TombstoneSource",
     "inventory",
     "migrate",
+    "placed",
 ]

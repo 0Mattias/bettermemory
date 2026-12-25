@@ -1,10 +1,10 @@
 """Tests for server.py — tool registration and end-to-end behavior.
 
 We exercise the registered tools via the SDK's `call_tool` rather than
-spinning up the full stdio transport. The served surface is the nine
-tools of bettermemory 9: seven single-purpose tools plus the `episode`
-and `memory_admin` dispatchers, whose actions are exercised here the
-way their former stand-alone tools were.
+spinning up the full stdio transport. The served surface is the five
+tools of bettermemory 9. The bodies of `memory_verify`,
+`memory_record_use`, `episode` and `memory_admin`, which no client is
+served, are exercised here too, through `tests/_unserved.py`.
 """
 
 from __future__ import annotations
@@ -143,10 +143,6 @@ async def test_tools_registered(server: Any) -> None:
         "memory_write",
         "memory_update",
         "memory_remove",
-        "memory_verify",
-        "memory_record_use",
-        "episode",
-        "memory_admin",
     }
     assert names == expected
 
@@ -2897,7 +2893,9 @@ async def test_update_stale_snapshot_returns_structured_stale_response(
     # Normalized to the canonical `Z` suffix (the same serializer every other
     # handler timestamp uses), not the raw `+00:00` offset form.
     assert res["current_updated"] == current.isoformat().replace("+00:00", "Z")
-    assert "Re-fetch with memory_show" in res["hint"]
+    # The text that is there, to make the edit on.
+    assert res["body"] == "initial\n"
+    assert "send the update again" in res["hint"]
 
 
 # ---------------------------------------------------------------------------
@@ -2906,8 +2904,8 @@ async def test_update_stale_snapshot_returns_structured_stale_response(
 # `Store.mark_verified` raises `ConcurrentUpdateError` when the on-disk
 # `last_verified_at` differs from the handler's snapshot. The handler
 # converts that to a structured `status="stale"` payload that mirrors
-# the W2 `memory_update` stale shape exactly — same keys, same
-# semantics — so a programmatic caller can branch on the status with
+# the W2 `memory_update` stale shape — the same keys, less the `body` a
+# verify does not change — so a programmatic caller can branch on the status with
 # the same code path and rebase via the carried `current_updated`.
 # Direct deterministic store-level coverage lives in
 # tests/test_concurrency.py; the handler test below pins the
@@ -3960,18 +3958,6 @@ async def test_memory_search_surfaces_path_drift_without_expand_top(
     assert len(hits) >= 1
     assert hits[0]["staleness_verdict"] == "spot_check_recommended"
     assert str(missing) in hits[0]["reason"]
-
-
-# ---------------------------------------------------------------------------
-# Tools list — new tools registered
-# ---------------------------------------------------------------------------
-
-
-async def test_new_tools_registered(server: Any) -> None:
-    tools = await server.list_tools()
-    names = {t.name for t in tools}
-    assert "memory_verify" in names
-    assert "memory_admin" in names
 
 
 # ---------------------------------------------------------------------------

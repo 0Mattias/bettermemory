@@ -325,6 +325,8 @@ class _Target:
     record: bool
     taken: bool = False
     mine: bool = False
+    #: Nothing here can be locked, so that `taken` keeps nobody out.
+    nominal: bool = False
 
 
 def _open_record(store_file: Path, *, create: bool) -> _Target | None:
@@ -411,7 +413,7 @@ def _take(
         try:
             target.taken = _lock_within(target.fd, shared=shared, wait=wait)
         except _Unlockable:
-            target.taken = True
+            target.taken = target.nominal = True
         return target
     except BaseException:
         os.close(target.fd)
@@ -928,7 +930,9 @@ class RestoreLock:
     not finish left, which this one takes over; None when there was
     none. ``record``: the lock is the record file itself (Windows, or a
     directory ``flock`` cannot lock). ``thread``: the thread that took it,
-    the only one whose opens of the store `admit` lets through."""
+    the only one whose opens of the store `admit` lets through.
+    ``nominal``: nothing there can be locked, and the hold keeps no other
+    process out."""
 
     path: Path
     store_file: Path
@@ -939,6 +943,14 @@ class RestoreLock:
     _marker: dict[str, Any] = field(default_factory=dict)
     record: bool = False
     thread: int = field(default_factory=threading.get_ident)
+    nominal: bool = False
+
+    @property
+    def shuts_out_older_builds(self) -> bool:
+        """Whether a build that takes no lock to make a store is kept out as
+        well: its writing open holds the directory's, and on Windows nothing
+        moves a file it has open. A record file it never looks at."""
+        return not self.nominal and (not self.record or sys.platform == "win32")
 
     def mark(self, **fields: Any) -> None:
         """Write the marker, with `fields` over what it held, durably:
@@ -1036,6 +1048,7 @@ def acquire(
             target.fd,
             target.key,
             record=target.record,
+            nominal=target.nominal,
         )
     except BaseException:
         with contextlib.suppress(OSError):

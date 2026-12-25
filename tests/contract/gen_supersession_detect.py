@@ -1,5 +1,6 @@
 """Fixtures: the write-time supersession detector
-(``supersession_detect.jsonl``, ``supersession_detect_unicode.jsonl``).
+(``supersession_detect.jsonl``, ``supersession_detect_pairs.jsonl``,
+``supersession_detect_unicode.jsonl``).
 
 The native build reads them in
 ``native/crates/bettermemory-core/src/supersession/detect.rs``. This pins
@@ -28,8 +29,8 @@ Each line after the header is one case, by ``k``:
   ``["tokens", ids]``, ``["bodies", ids]``, ``["all"]``. ``r`` is each
   call's report.
 - ``one``: `_one_claim_replaced` of ``ms``; ``r`` the matches kept.
-- ``sweep`` (ASCII file only): `SWEEP_COUNT` stores drawn by `Lcg`
-  (`gen_pyre_tree`) from `SWEEP_SEED`: per store `SWEEP_BODIES + 1`
+- ``sweep`` (ASCII file only, one for each of `SWEEPS`): ``count`` stores
+  drawn by `Lcg` (`gen_pyre_tree`) from ``seed``: per store `SWEEP_BODIES + 1`
   bodies, each ``3 + draw % 10`` words of ``words`` joined by
   ``seps[draw % len]``, given the stamp ``stamp`` when ``draw % 9 == 0``.
   The first is the new body; the rest are the records ``r00`` on. Each
@@ -58,6 +59,7 @@ import hashlib
 import json
 import struct
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from bettermemory import search_dedup as sd
@@ -83,7 +85,32 @@ SWEEP_WORDS = [
     *("no longer the previous used to instead of".split()),
     *("to on through via at with is was runs listens".split()),
 ]
+#: What `change_reading` reads: dates, times, markers and the words round them.
+CHANGE_WORDS = [
+    *("March April Feb. May 3 17 17th 2027 2027-03-17 9:30 10:00 3pm pm noon".split()),
+    *("Monday Tuesday Fridays Tue /var/log/app /srv/app db.internal api.io".split()),
+    *("from from to to instead of rather than not isn't no longer was was".split()),
+    *("moved postponed now replaced renamed swapped stopped using off anymore".split()),
+    *("replaced deleted grew went cut -> - it they we and but the the on at".split()),
+    *("launch demo standup party review host server port run team meeting".split()),
+    *("product staff cache queue starts ends opens closes held signed sent".split()),
+    *("Dana Priya A B Stripe Adyen Atlas 9 12 $8 $11 5432 6543 seats people".split()),
+    *("two weeks until every for with by in is are been has has will".split()),
+    *("reads writes file directory sends stores arrives leaves morning".split()),
+    *("Dana's Ana's partners search development dev of of us it's".split()),
+    *("have swimming up doubled revised 20 mg pill blue white port-host".split()),
+]
 SWEEP_SEPS = [" ", " ", " ", " ", " ", ", ", "; ", ". ", " (", ") "]
+CHANGE_SEPS = [" "] * 14 + [", ", "; ", ": ", ". ", "\n"]
+#: Each sweep's seed, stores, words and separators.
+SWEEPS = [
+    (SWEEP_SEED, SWEEP_COUNT, SWEEP_WORDS, SWEEP_SEPS),
+    (20261224, 5_000, CHANGE_WORDS, CHANGE_SEPS),
+]
+#: Pairs of notes, an older and a newer, and what a reader says of them.
+CHANGE_PAIRS = (
+    Path(__file__).resolve().parents[1] / "fixtures" / "change_reading" / "pairs.jsonl"
+)
 
 _T = datetime(2024, 3, 1, 12, 0, 0, tzinfo=timezone.utc)
 
@@ -277,6 +304,8 @@ INVOICE_DISTRACTOR = (
     "policy, and the archive is read-only."
 )
 METRICS = "The metrics sidecar is scraped on port 8125 by the cluster agent."
+# Another claim about the auth service, weaker beside PORT_NEW than PORT_OLD.
+EXPOSED = "The auth service exposes metrics on port 8125 to the cluster agent."
 LONG = " ".join(f"The service moved to port {9000 + i}." for i in range(8))
 CLUSTERS = ("alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf")
 
@@ -325,25 +354,28 @@ def _both(t: str, recs: list[list[str]], **kw: Any) -> list[dict[str, Any]]:
 # Cue-less, over the conflict floor, no kin and no shared context: the
 # pair falls back to the first value of each side.
 SILENT_A = (
-    "The nightly billing export job writes parquet files for finance; "
-    "escalations page Ledger oncall directly."
+    "The nightly billing export job writes parquet files for finance and "
+    "escalates failures quickly toward human oncall staff such as Ledger."
 )
 SILENT_B = (
-    "The nightly billing export job writes parquet files for finance; "
-    "weekend runs use Jenkins agents exclusively."
+    "The nightly billing export job writes parquet files for finance and "
+    "weekend executions pin shared agents such as Jenkins."
 )
 SILENT_MANY_A = (
-    "The nightly billing export job writes parquet files for finance; "
-    "escalations page Ledger and Zephyr oncall directly via hlx-pager."
+    "The nightly billing export job writes parquet files for finance and "
+    "escalates failures quickly toward human oncall staff such as hlx-pager, "
+    "Ledger and Zephyr."
 )
 SILENT_MANY_B = (
-    "The nightly billing export job writes parquet files for finance; "
-    "weekend runs use Jenkins and Bamboo agents with ci-worker exclusively."
+    "The nightly billing export job writes parquet files for finance and "
+    "weekend executions pin shared agents such as Bamboo, Jenkins and "
+    "ci-worker."
 )
 # A cue over the same pair: no kin and no context, so nothing.
 CUE_NO_PAIR = (
-    "The nightly billing export job moved; it writes parquet files for "
-    "finance and escalations page Ledger oncall directly."
+    "The nightly billing export job moved and writes parquet files for "
+    "finance and escalates failures quickly toward human oncall staff such "
+    "as Ledger."
 )
 CUE_CONTEXT = (
     "The nightly billing export job moved; it writes parquet files for "
@@ -357,26 +389,24 @@ CONTEXT_NEW = (
     "The nightly billing export job writes parquet files for finance; "
     "contact Ledger about failures."
 )
-# Against METRICS: 0.125 and 0.1 (the floor) with a cue, 0.125 without,
-# 0.15 (the kin floor) and 0.1538 without.
+# Against METRICS: 0.1034 and 0.1 (the floor) with a cue, 0.1034 without,
+# 0.15 (the kin floor) and 0.25 without.
+FLOOR_LIST = (
+    "dashboards, alert routing, tracing, logs, audits, quotas, billing, "
+    "backups, exports, imports, reports, invoices, payments, refunds, "
+    "orders, carts, search, email and chat"
+)
 FLOOR_CUE = (
-    "The proxy sidecar moved to port 9125 for dashboards, alert routing, "
-    "tracing and logs in staging."
-)
-FLOOR_CUE_AT = (
-    "The proxy sidecar moved to port 9125 for dashboards, alert routing, "
-    "tracing, logs, audits, quotas, billing and backups in staging."
-)
-FLOOR_NONE = (
-    "The proxy sidecar listens on port 9125 for dashboards, alert routing, "
-    "tracing and logs in staging."
-)
+    f"The metrics sidecar moved to port 9125 for {FLOOR_LIST} in staging."
+).replace(", carts", "")
+FLOOR_CUE_AT = f"The metrics sidecar moved to port 9125 for {FLOOR_LIST} in staging."
+FLOOR_NONE = FLOOR_CUE.replace("moved to", "listens on")
 FLOOR_KIN_AT = (
-    "The proxy sidecar on port 9125 serves dashboards, alert routing, "
-    "tracing, logs, audits, quotas, billing and backups for the cluster in "
+    "The metrics sidecar on port 9125 serves dashboards, alert routing, "
+    "tracing, logs, audits, quotas, billing and backups for the fleet in "
     "staging."
 )
-FLOOR_KIN = "The proxy sidecar listens on port 9125 for dashboards and alert routing."
+FLOOR_KIN = "The metrics sidecar listens on port 9125 for dashboards and alert routing."
 # Twelve raw tokens, a cue and a value: the crafted digest cases' body.
 NEW12 = (
     "The auth service moved to port 9443 last week; the ingress now forwards "
@@ -388,12 +418,12 @@ PAGER_B = "Paging for the auth service is routed to PAGERDUTY today."
 PAGER_C = "Paging for the auth service goes to Pagerduty-Bridge."
 
 
-# Fifty-five raw tokens. Against `_padded(12, 58)` it scores 0.112069 and
-# against `_padded(11, 49)` 0.112150: both round to 0.1121, so the two are
+# Fifty-five raw tokens. Against `_padded(11, 59)` it scores 0.112069 and
+# against `_padded(10, 50)` 0.112150: both round to 0.1121, so the two are
 # read by id, not by score.
 NEW55 = (
-    "The auth service moved to port 9443 last week; "
-    + " ".join(f"w{i}" for i in range(48))
+    "The paging w0 moved to port 9443 last week; "
+    + " ".join(f"w{i}" for i in range(1, 49))
     + "."
 )
 
@@ -422,7 +452,7 @@ def _ascii_cases() -> list[dict[str, Any]]:
     cases += _both(CANARY_BACK, _recs(CANARY_OLD, CANARY_REPLACED))
     cases += _both(INVOICE_DISTRACTOR, _recs(INVOICE_OLD))
     # One claim replaced: the stronger, then only its old value (lowered).
-    cases += _both(PORT_NEW, _recs(METRICS, PORT_OLD))
+    cases += _both(PORT_NEW, _recs(EXPOSED, PORT_OLD))
     cases += _both(PAGER_NEW, _recs(PAGER_A, PAGER_B, PAGER_C))
     # The floors, with and without a cue.
     for t in (FLOOR_CUE, FLOOR_CUE_AT, FLOOR_NONE, FLOOR_KIN_AT, FLOOR_KIN):
@@ -433,7 +463,7 @@ def _ascii_cases() -> list[dict[str, Any]]:
     cases.append(_scan(PORT_NEW, []))
     cases += _both("the and of", _recs(PORT_OLD))
     # exclude_ids.
-    cases += _both(PORT_NEW, _recs(PORT_OLD, METRICS), ex=["m00"])
+    cases += _both(PORT_NEW, _recs(PORT_OLD, EXPOSED), ex=["m00"])
     cases += _both(PORT_NEW, _recs(PORT_OLD), ex=["m00", "m00", "zz"])
     # The caps, in each list.
     clusters = _recs(*(_cluster(n) for n in CLUSTERS))
@@ -444,27 +474,29 @@ def _ascii_cases() -> list[dict[str, Any]]:
     tied = [["m09", PORT_OLD], ["m03", PORT_OLD], ["m05", PORT_OLD]]
     cases += _both(PORT_NEW, tied)
     cases.append(_scan(PORT_NEW, [["m01", PORT_OLD], ["m01", PORT_OLD + " "]]))
-    cases += _both(NEW55, [["x1", _padded(11, 49)], ["x0", _padded(12, 58)]])
+    cases += _both(NEW55, [["x1", _padded(10, 50)], ["x0", _padded(11, 59)]])
     # Stamped bodies: the new one, a stored one, both.
     cases += _both(PORT_NEW + STAMP, _recs(PORT_OLD))
-    cases += _both(PORT_NEW, _recs(PORT_OLD + STAMP, METRICS))
+    cases += _both(PORT_NEW, _recs(PORT_OLD + STAMP, EXPOSED))
     cases += _both(PORT_NEW + STAMP, _recs(_cluster("alpha") + STAMP, PORT_OLD))
     cases += _both(PORT_NEW, _recs(LONG + STAMP, PORT_OLD))
     # Tokens or a body gone; a stamped record whose body is gone.
-    cases.append(_in(PORT_NEW, _recs(PORT_OLD, METRICS), gone=["m00"]))
-    cases.append(_in(PORT_NEW, _recs(PORT_OLD, METRICS), nobody=["m00"]))
-    cases.append(_in(PORT_NEW, _recs(PORT_OLD + STAMP, METRICS), nobody=["m00"]))
+    cases.append(_in(PORT_NEW, _recs(PORT_OLD, EXPOSED), gone=["m00"]))
+    cases.append(_in(PORT_NEW, _recs(PORT_OLD, EXPOSED), nobody=["m00"]))
+    cases.append(_in(PORT_NEW, _recs(PORT_OLD + STAMP, EXPOSED), nobody=["m00"]))
     # New values all in the old tokens: skipped before the body is read.
     cases.append(_in(PORT_NEW, _recs(PORT_OLD), tok={"m00": ["9443", "port", "auth"]}))
     # Old values all in the new tokens: skipped after the body is read.
     cases.append(_in(PORT_NEW, _recs(PORT_OLD), tok={"m00": ["8443", "port", "auth"]}))
     # No digest: the scan. The memo answering None: the scan, no shares.
-    cases.append(_in(PORT_NEW, _recs(PORT_OLD, METRICS), shares=None))
+    cases.append(_in(PORT_NEW, _recs(PORT_OLD, EXPOSED), shares=None))
     cases.append(_in(PORT_NEW, _recs(PORT_OLD), memo="none"))
+    # Two claims about two subjects: nothing, whatever the cue says.
+    cases += _both(PORT_NEW, _recs(METRICS))
     # The scan the fallback runs honours exclude_ids: m00 (8443) is left
     # out, so m01 (8125) is the replaced claim.
-    cases.append(_in(PORT_NEW, _recs(PORT_OLD, METRICS), shares=None, ex=["m00"]))
-    cases.append(_in(PORT_NEW, _recs(PORT_OLD, METRICS), memo="none", ex=["m00"]))
+    cases.append(_in(PORT_NEW, _recs(PORT_OLD, EXPOSED), shares=None, ex=["m00"]))
+    cases.append(_in(PORT_NEW, _recs(PORT_OLD, EXPOSED), memo="none", ex=["m00"]))
     # A memo hit: the second call reads nothing but the memo.
     cases.append(_in(PORT_NEW, _recs(PORT_OLD), n=2))
     cases.append(_in(PORT_NEW + STAMP, _recs(PORT_OLD), n=2, ex=["zz"]))
@@ -587,10 +619,10 @@ def _ascii_cases() -> list[dict[str, Any]]:
     # The same id at scores that round alike (0.112069 unstamped, 0.112150
     # stamped): the lower raw score pops first whichever was pushed first,
     # so 8443 is the replaced value and 7443 is dropped.
-    near = [f"w{i}" for i in range(11)] + [f"zz{i}" for i in range(48)]
+    near = [f"w{i}" for i in range(10)] + [f"zz{i}" for i in range(49)]
     near_body = "Paging uses port 8443 and 7443 for " + " ".join(near) + "." + STAMP
     near_tok = ["8443", "paging", "port", "use"]
-    near_tok += [f"w{i}" for i in range(12)] + [f"zz{i}" for i in range(58)]
+    near_tok += [f"w{i}" for i in range(11)] + [f"zz{i}" for i in range(59)]
     for order in ((False, True), (True, False)):
         cases.append(
             _in(
@@ -624,8 +656,19 @@ def _ascii_cases() -> list[dict[str, Any]]:
             ],
         }
     )
-    cases.append(_sweep())
+    cases += [_sweep(*sweep) for sweep in SWEEPS]
     return cases
+
+
+def _pair_cases() -> list[dict[str, Any]]:
+    """A write beside one stored record, for each pair of notes."""
+    rows = CHANGE_PAIRS.read_text(encoding="utf-8").splitlines()
+    pairs = [json.loads(row) for row in rows]
+    return [
+        _scan(pair["new"], _recs(pair["old"]))
+        for pair in pairs
+        if (pair["new"] + pair["old"]).isascii()
+    ]
 
 
 def _unicode_cases() -> list[dict[str, Any]]:
@@ -660,6 +703,23 @@ def _unicode_cases() -> list[dict[str, Any]]:
             "weekend runs use ünder-y and alpha-y agents exclusively."
         ),
     )
+    # Marks, arrows and capitals past ASCII round a date and a name.
+    launch = "The product launch is on March 3."
+    for body in (
+        "The product launch moved from \u201cMarch 3\u201d to \u2018March 17\u2019.",
+        "The product launch was moved: March 3\u2192March 17.",
+        "The product launch \u2014 now March 17 \u2013 is not March 3.",
+        "The\u00a0product launch moved\u2003to March\u00a017.",
+    ):
+        cases += _both(body, _recs(launch))
+    cases += _both(
+        "The site lead changed from \u00d6sten to \u00c9lodie.",
+        _recs("The site lead is \u00d6sten.", "The site cook is \u00d6sten."),
+    )
+    cases += _both(
+        "Dana\u2019s sister moved from Lisbon to Porto.",
+        _recs("Dana lives in Lisbon.", "Dana\u2019s sister lives in Lisbon."),
+    )
     # Whitespace and digits past ASCII.
     cases += _both(
         "The auth service moved to port ٩٤٤٣ last week.",
@@ -668,17 +728,19 @@ def _unicode_cases() -> list[dict[str, Any]]:
     return cases
 
 
-def sweep_stores() -> list[list[str]]:
-    lcg = Lcg(SWEEP_SEED)
+def sweep_stores(
+    seed: int, count: int, words: list[str], seps: list[str]
+) -> list[list[str]]:
+    lcg = Lcg(seed)
     stores = []
-    for _ in range(SWEEP_COUNT):
+    for _ in range(count):
         bodies = []
         for _ in range(SWEEP_BODIES + 1):
             n = 3 + lcg.draw() % 10
-            parts = [SWEEP_WORDS[lcg.draw() % len(SWEEP_WORDS)]]
+            parts = [words[lcg.draw() % len(words)]]
             for _ in range(n - 1):
-                parts.append(SWEEP_SEPS[lcg.draw() % len(SWEEP_SEPS)])
-                parts.append(SWEEP_WORDS[lcg.draw() % len(SWEEP_WORDS)])
+                parts.append(seps[lcg.draw() % len(seps)])
+                parts.append(words[lcg.draw() % len(words)])
             body = "".join(parts)
             if lcg.draw() % 9 == 0:
                 body += STAMP
@@ -687,9 +749,9 @@ def sweep_stores() -> list[list[str]]:
     return stores
 
 
-def _sweep() -> dict[str, Any]:
+def _sweep(seed: int, count: int, words: list[str], seps: list[str]) -> dict[str, Any]:
     digest = hashlib.sha256()
-    for bodies in sweep_stores():
+    for bodies in sweep_stores(seed, count, words, seps):
         t, olds = bodies[0], bodies[1:]
         recs = [[f"r{i:02d}", b] for i, b in enumerate(olds)]
         scan = _case(_scan(t, recs))["r"]
@@ -699,11 +761,11 @@ def _sweep() -> dict[str, Any]:
         digest.update(text.encode("ascii") + b"\n")
     return {
         "k": "sweep",
-        "seed": SWEEP_SEED,
-        "count": SWEEP_COUNT,
+        "seed": seed,
+        "count": count,
         "bodies": SWEEP_BODIES,
-        "words": SWEEP_WORDS,
-        "seps": SWEEP_SEPS,
+        "words": words,
+        "seps": seps,
         "stamp": STAMP,
         "sha256": digest.hexdigest(),
     }
@@ -733,6 +795,14 @@ def _file(name: str, cases: list[dict[str, Any]]) -> bytes:
 
 def generate() -> dict[str, bytes]:
     return {"supersession_detect.jsonl": _file("supersession_detect", _ascii_cases())}
+
+
+def generate_pairs() -> dict[str, bytes]:
+    return {
+        "supersession_detect_pairs.jsonl": _file(
+            "supersession_detect_pairs", _pair_cases()
+        )
+    }
 
 
 def generate_unicode() -> dict[str, bytes]:

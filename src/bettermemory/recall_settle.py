@@ -19,7 +19,7 @@ from __future__ import annotations
 from collections.abc import Collection, Iterable
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .admission import Admission
 from .audit import (
@@ -31,6 +31,7 @@ from .audit import (
 )
 from .config import Config
 from .events import Recorder
+from .lifetimes import lapsed_ids
 from .models import utcnow
 from .recall_state import (
     DEFAULT_HARNESS,
@@ -39,10 +40,55 @@ from .recall_state import (
     RecallState,
     _str_ids,
 )
-from .sessions import event_joined, joined_sessions
+from .sessions import event_joined, join_window, joined_sessions
 from .store import Store
 from .time_utils import parse_event_ts
 from .transcript import interrupted_turns
+
+if TYPE_CHECKING:
+    from .handlers.search import SearchPool
+
+
+#: The rows of the wider pool `_live_pool` draws once when lapsed records
+#: filled the first.
+_WIDE_POOL = 800
+
+
+def _live_pool(
+    store: Store,
+    query: str,
+    *,
+    excluded_scopes: set[str],
+    admission: Admission,
+    now: datetime,
+) -> SearchPool:
+    """Production's pool for `query` (`handlers.search.resolve_search_pool`)
+    without the memories whose lifetime has run out by `now`
+    (`lifetimes.lapsed_ids`). They leave before the ranking, so none takes
+    a hit's place.
+
+    A pool the lapsed ones filled can hold too few live ones while the
+    query matches more further down. When fewer than a search's widest
+    result are left, the pool is drawn once more, `_WIDE_POOL` rows wide,
+    and no wider: a hook does not read a whole store of old records for
+    each prompt."""
+    from .handlers.search import MAX_SEARCH_RESULTS, POOL_SIZE, resolve_search_pool
+
+    for size in (POOL_SIZE, _WIDE_POOL):
+        pool = resolve_search_pool(
+            store,
+            query,
+            excluded_scopes=excluded_scopes,
+            admission=admission,
+            size=size,
+        )
+        lapsed = lapsed_ids(store, pool.memories, now=now)
+        if not lapsed:
+            return pool
+        pool = pool._replace(memories=[m for m in pool.memories if m.id not in lapsed])
+        if not pool.more or len(pool.memories) >= MAX_SEARCH_RESULTS:
+            break
+    return pool
 
 
 def _probe_message(
@@ -59,8 +105,13 @@ def _probe_message(
     now: datetime,
     floor: bool = True,
 ) -> MissReport:
-    """The one probe both hooks run: production pool, production
-    ranking inputs, `probe_for_miss`, nothing else.
+    """The one probe both hooks run: production pool less the lapsed
+    memories (`_live_pool`), production ranking inputs, `probe_for_miss`,
+    nothing else.
+
+    A lapsed memory stopped coming up by itself, so the recall delivers
+    none and the audit counts none as missed; a search the model makes
+    still finds it.
 
     `admission` is the caller's admission for the pool, built once by the
     hook from the caller's resolution: the pool, the ranked set, the
@@ -90,8 +141,6 @@ def _probe_message(
     the same pool the same way; the Stop and the settlement keep the
     floor.
     """
-    from .handlers.search import resolve_search_pool
-
     # Candidate pool: production's, not every record of the store.
     # `resolve_search_pool` is the same helper `memory_search` builds its
     # pool with: the records the full-text index ranks best among those
@@ -106,11 +155,12 @@ def _probe_message(
     #
     # `probe_pool` is deliberately NOT named `memories`: it is a capped,
     # query-biased SEARCH pool, not the store.
-    probe_pool = resolve_search_pool(
+    probe_pool = _live_pool(
         store,
         user_message,
         excluded_scopes=excluded_scopes,
         admission=admission,
+        now=now,
     )
     # The ranker knobs production `memory_search` threads (the recency
     # half-life and the Lane L conversational repairs) are read straight
@@ -298,8 +348,8 @@ def settle_unused(
     ]
     if not pending:
         return []
-    recent = list(
-        store.events_since(now - timedelta(seconds=REAUDIT_DEDUP_WINDOW_SECONDS))
+    recent = join_window(
+        store, key[1], since=now - timedelta(seconds=REAUDIT_DEDUP_WINDOW_SECONDS)
     )
     sessions = {key[1]} | joined_sessions(
         recent, harness_session=key[1], worktree_root=worktree_root

@@ -249,6 +249,7 @@ pub fn tally_with_reads<M: TallyModel>(
         &mut tally,
         reads,
     )?;
+    without_placeholders(model, loc, &mut candidates)?;
     if let Some(pid) = bound.as_ref().filter(|pid| {
         candidates
             .get_borrowed(*pid)
@@ -279,6 +280,51 @@ pub fn tally_with_reads<M: TallyModel>(
         .map(|(p, c)| (Rc::unwrap_or_clone(p), c.into_iter().map(cps).collect()))
         .collect();
     Ok(tally)
+}
+
+/// Beside a settled project, a placeholder is no candidate but where its own
+/// checkout stood at this path (B) or, with no settled project of two
+/// witnesses, where this is a copy of it (T) or it has two itself.
+fn without_placeholders<M: TallyModel>(
+    model: &mut M,
+    loc: &Location,
+    candidates: &mut Candidates,
+) -> Result2<(), M::Error> {
+    let (mut asked, mut settled) = (Vec::new(), Vec::new());
+    for (pid, codes) in candidates.iter() {
+        if model.placeholder(pid)? {
+            asked.push(pid.clone());
+        } else {
+            settled.push((
+                pid.clone(),
+                codes.iter().copied().map(cps).collect::<Vec<_>>(),
+            ));
+        }
+    }
+    if asked.is_empty() || settled.is_empty() {
+        return Ok(());
+    }
+    let mut strong = false;
+    for (pid, codes) in &settled {
+        if strength(model, loc, pid, codes)? >= 2 {
+            strong = true;
+            break;
+        }
+    }
+    for pid in asked {
+        let codes: Vec<_> = candidates
+            .get(&pid)
+            .expect("asked project")
+            .iter()
+            .copied()
+            .map(cps)
+            .collect();
+        let same = codes.contains(&cps(T)) || strength(model, loc, &pid, &codes)? >= 2;
+        if !codes.contains(&cps(B)) && (strong || !same) {
+            candidates.remove(&pid);
+        }
+    }
+    Ok(())
 }
 
 fn at_the_path<M: TallyModel>(

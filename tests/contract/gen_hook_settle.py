@@ -101,6 +101,8 @@ class FakeStore(Label):
 
 
 class FakeRecorder(Label):
+    store: Any = None
+
     def __init__(self, world: World) -> None:
         super().__init__("Rec")
         self.world = world
@@ -165,6 +167,9 @@ def _fakes(world: World) -> contextlib.ExitStack:
 
     patches: list[tuple[Any, str, Any]] = [
         (hook, "joined_sessions", joined_sessions),
+        # No forget in these worlds: what it does to a prompt's rows is
+        # tests/test_hunt_forget.py's.
+        (hook, "last_prompt_was_told", lambda *_a: False),
         (hook, "_emit_hook_attributions", emit),
         (recall, "settle_shown", settle_shown),
         (recall, "RULE", "RULE-x"),

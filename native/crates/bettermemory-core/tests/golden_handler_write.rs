@@ -601,7 +601,6 @@ fn handler_write_every_case() {
 fn the_constants_are_the_reference_s() {
     let lines = common::jsonl("handler_write.jsonl");
     let c = &lines[0]["constants"];
-    assert_eq!(c["acknowledgeable"], json!(ACKNOWLEDGEABLE));
     assert_eq!(c["end_capture"], END_CAPTURE);
     assert_eq!(c["source_prefix"], SOURCE_PREFIX);
     assert_eq!(

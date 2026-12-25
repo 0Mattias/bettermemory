@@ -35,7 +35,7 @@ The manual path also skips the plugin's **hooks**, which carry real behavior on 
 
 - The Stop hook (`bettermemory hook stop`) settles retrievals at turn end and runs the silent-miss audit. With `[capture] stop_checkpoint = true` it also asks the chat model to save what the conversation established since its last capture.
 - The UserPromptSubmit hook (`bettermemory hook prompt`) prints up to three pointers to this project's memories that match the prompt.
-- The SessionStart hook (`bettermemory hook session-start`) prints the session brief: the project's standing memories in force and the memories the conversation so far bears on, eight pointers of each at most.
+- The SessionStart hook (`bettermemory hook session-start`) prints the session brief, in at most 6,000 characters: the rules that apply in the project, whole while they fit, the project's current values (the memories in a `key:` scope), and up to eight recent memories by their first sentences.
 
 Without the Stop hook, the health report suppresses its dead-weight and cold-endorsement verdicts rather than misread the silence. To wire the hooks on a manual install, copy the shapes in the plugin's `hooks/hooks.json`. Other hosts have no hook surface; the in-process settlement and the suppressed verdicts are the designed degradation.
 
@@ -130,7 +130,7 @@ mcp_servers:
 
 The patch is a splice, not a rewrite. Only the `bettermemory` entry is inserted or replaced; every other line of the file (your key order, your comments, the commented-out sections Hermes's installer leaves for you) stays exactly as it was. Keys you add to the entry (`idle_timeout_seconds`, `enabled`, a `tools` filter) survive a re-run, and a `BETTERMEMORY_CLIENT` you set yourself is kept. `bettermemory init --client hermes --print-only` prints the YAML entry without writing anything.
 
-Two things follow from Hermes's shape. One gateway process serves every chat platform from one directory and passes no `cwd` to a stdio server. A memory written from Hermes therefore records the gateway's own directory, which the stdio shim forwards as the workspace (`origin.source: header`), not a project. If your Hermes work is one project, add `BETTERMEMORY_WORKSPACE: /path/to/project` to the `env` block and writes record that project, its git remote and branch instead. And Hermes recycles idle stdio servers, so per-process session state (a scope disabled for the session, an unsettled use token) does not outlive a quiet gap between tool calls; the store itself is unaffected.
+Two things follow from Hermes's shape. One gateway process serves every chat platform from one directory and passes no `cwd` to a stdio server. A memory written from Hermes therefore records the gateway's own directory, which the stdio shim forwards as the workspace (`origin.source: header`), not a project. If your Hermes work is one project, add `BETTERMEMORY_WORKSPACE: /path/to/project` to the `env` block and writes record that project, its git remote and branch instead. And Hermes recycles idle stdio servers, so per-process session state (an unsettled use token) does not outlive a quiet gap between tool calls; the store itself is unaffected.
 
 A running interactive Hermes session reloads its MCP connections when the file changes; a gateway started before the patch reads the block at its next start.
 
@@ -148,9 +148,9 @@ bettermemory try
 
 The offline demo writes a memory citing a file into a throwaway store, deletes the file, and shows the next search flagging it; it needs no client and touches no real store.
 
-In the host itself, ask the model *"what memory tools do you have?"*. If the nine tools are not listed, the server failed to start. `bettermemory doctor` checks the install, the config, the store, the daemon and the client registrations `init` writes, and names a fix for each failure; `bettermemory status` names the store, and `bettermemory up --foreground` logs the store it opens and any config problem.
+In the host itself, ask the model *"what memory tools do you have?"*. If the five tools are not listed, the server failed to start. `bettermemory doctor` checks the install, the config, the store, the daemon and the client registrations `init` writes, and names a fix for each failure; `bettermemory status` names the store, and `bettermemory up --foreground` logs the store it opens and any config problem.
 
-After a few sessions, the health report (`bettermemory health`, or `memory_admin(action="health")`) says whether the Stop hook is wired: `telemetry_coverage.covered` is true when Stop-hook settlement telemetry is landing, and the dead-weight and cold-endorsement verdicts are suppressed, with the reason, when it is not.
+After a few sessions, the health report (`bettermemory health`) says whether the Stop hook is wired: `telemetry_coverage.covered` is true when Stop-hook settlement telemetry is landing, and the dead-weight and cold-endorsement verdicts are suppressed, with the reason, when it is not.
 
 ## Snippet shape
 
@@ -169,7 +169,7 @@ The MCP wire protocol is the same across hosts; the config shape and location va
 }
 ```
 
-The `bettermemory` server key is the default; override it with `--name` only if you have a strong reason (Claude Code prefixes its tool names with this key). When you run `bettermemory init`, the `command` is written as the *absolute* path of the `bettermemory` that `find_binary()` finds on your PATH, not the bare `bettermemory` shown here. A link on PATH is written as the link, not its target, so a Homebrew or Nix upgrade, which replaces the versioned directory the link points into, leaves the config working; a reinstall into another venv shows in the config file when PATH names that venv's own `bin`, and not when it only repoints a link. The bare-name form above also works if the binary stays on PATH; the plugin's `.mcp.json` instead uses `"command": "uvx"` with `"args": ["bettermemory"]`. The empty `env` is what plain `init` prints; `init --client` declares the client there ([below](#declaring-who-is-calling)).
+The `bettermemory` server key is the default; override it with `--name` only if you have a strong reason (Claude Code prefixes its tool names with this key). When you run `bettermemory init`, the `command` is written as the *absolute* path of the `bettermemory` that `find_binary()` finds on your PATH, not the bare `bettermemory` shown here. A link on PATH is written as the link, not its target, so a Homebrew or Nix upgrade, which replaces the versioned directory the link points into, leaves the config working; a reinstall into another venv shows in the config file when PATH names that venv's own `bin`, and not when it only repoints a link. The bare-name form above also works if the binary stays on PATH; the plugin's `.mcp.json` instead uses `"command": "uvx"` with `"args": ["bettermemory==<the plugin's version>"]`. The empty `env` is what plain `init` prints; `init --client` declares the client there ([below](#declaring-who-is-calling)).
 
 If you find a JSON client that does not take this shape, please file an issue.
 
@@ -215,7 +215,9 @@ Over HTTP the same declarations travel as request headers
 `x-bettermemory-model`, `x-bettermemory-workspace`) and take precedence
 over the environment. Under `bettermemory serve`, a client that offers
 `roots` is asked once per connection where it works, and again after it
-says its roots changed, ranking below both; through the shim, the
+says its roots changed (a client that does not declare `listChanged` is
+asked before every tool call until it fails to answer), ranking below
+both; through the shim, the
 client's working directory is forwarded as the workspace header instead. An OAuth token verifier on the transport
 fills `actor.principal`, the only attested field.
 Everything declared is client input and is stored as such; `SECURITY.md`

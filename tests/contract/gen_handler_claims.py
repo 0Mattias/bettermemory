@@ -46,7 +46,7 @@ def _case(
     claims: list[str],
     root: str | None = "/r",
     *,
-    surface: str = "memory_verify",
+    surface: str = "bettermemory memory verify",
     rule: str | None = None,
     refusal: str | None = None,
     isdir: bool = True,

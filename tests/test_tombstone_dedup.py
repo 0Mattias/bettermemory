@@ -134,7 +134,7 @@ async def test_write_blocks_when_high_tombstone_match(server: Any) -> None:
     assert duplicate["removed_matches"][0]["id"] == written["id"]
     assert duplicate["removed_matches"][0]["removed_reason"] == "bad fact"
     assert "hint" in duplicate
-    assert 'memory_admin(action="restore"' in duplicate["hint"]
+    assert "bettermemory tombstones restore" in duplicate["hint"]
 
 
 async def test_write_succeeds_when_only_medium_tombstone_match(

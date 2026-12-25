@@ -544,13 +544,16 @@ def keeps_digest(open_: Callable[_P, Store]) -> Callable[_P, Store]:
     records, 65 s at 150,000: bench/scale), as its schema steps are, so
     no search or hook waits for it. A reader's open leaves the digest as
     it is, and a store that cannot be written opens as it stands
-    (`digest_mark` answers None and says why once)."""
+    (`digest_mark` answers None and says why once). After it the file is
+    cleared of what a forget had to leave (`store_forget.clear_left_residue`)."""
+    from .store_forget import clear_left_residue
 
     @functools.wraps(open_)
     def opened(*args: _P.args, **kwargs: _P.kwargs) -> Store:
         store = open_(*args, **kwargs)
         if kwargs.get("allow_rekey") and _may_write(store):
             store.digest_mark()
+            clear_left_residue(store)
         return store
 
     return opened
@@ -857,6 +860,25 @@ def digest_unanswered_ids(self: Store) -> list[str] | None:
                 "AND (s.record_id IS NULL OR s.body_sha256 != d.sha)"
             )
         ]
+    except sqlite3.Error:
+        return None
+
+
+def digest_unanswered_shas(self: Store) -> dict[str, str] | None:
+    """The records of `digest_unanswered_ids`, each with the sha256 of its
+    body; None where that answers None."""
+    if self.digest_mark(build=False) is None:
+        return None
+    try:
+        return {
+            str(r[0]): str(r[1])
+            for r in self._conn.execute(
+                "SELECT d.id, d.sha FROM digest_records d "
+                "LEFT JOIN standing s ON s.record_id = d.id "
+                "WHERE d.removed = 0 "
+                "AND (s.record_id IS NULL OR s.body_sha256 != d.sha)"
+            )
+        }
     except sqlite3.Error:
         return None
 

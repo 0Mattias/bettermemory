@@ -2,38 +2,39 @@
 a tool call, on two hook moments.
 
 - The session brief (`session_brief`), on SessionStart inside a
-  project: the caller's standing records and the records the
-  conversation bears on, eight of each at most (RS-F7 part 4, Stage C's
-  decision of 2026-10-24). STANDING is the project's records answered
-  standing or ambient and in force (the SESSION_BRIEF surface of design
-  3.5), WORK its other in-force records; each list is ranked by the
-  owner's words in the transcript before the start
-  (`transcript.owner_words`) with production's ranker, the newest
-  filling what the ranker leaves, and by recency alone at a startup with
-  no words yet. Each line is an id and a short summary, the standing
-  lines and the others under a label each, below a header that says they
-  are pointers, not instructions. No body, no scope list, nothing outside a
-  project, nothing for a caller nothing could be read for (its row says
-  so), nothing for an empty selection.
+  project: every rule that applies there, then the project's current
+  values, then up to eight recent memories (ENG-408; `brief_select` says
+  which, `brief_text` prints them). A rule and a value are printed whole,
+  no sentence is cut and no id is printed, in at most 6,000 characters.
+  The rules and the recent memories are ranked by the owner's words in the
+  transcript before the start (`transcript.owner_words`) with production's
+  ranker, the newest filling what the ranker leaves, and by recency alone
+  at a startup with no words yet. Nothing outside a project, nothing for a
+  caller nothing could be read for (its row says so), nothing for an empty
+  selection.
 - The prompt recall (`prompt_recall`), on UserPromptSubmit: the owner's
   words as the one definition reads them (`owner_prompt.owner_text`: the
   app's envelope blocks removed, cut at 2,000 characters, nothing for a
   prompt the harness composed), probed through the audit's own probe
   (`_probe_message`: the production ranker, top three, over the
   pool the mode admits: the hooks' prefilter under ``"project"``, the
-  unscoped search's under ``"everywhere"``; without the audit's
+  unscoped search's under ``"everywhere"``; without the memories whose
+  lifetime has run out, `lifetimes`, and without the audit's
   content-token floor from rs-v7),
   and up to three of those hits delivered as pointers when they are
   relevant (medium or high), of known provenance, admitted for the
   caller (under `prompt_recall = "project"` the PROMPT_RECALL surface of
   design 3.5, the caller's own project; under ``"everywhere"`` the
   unscoped search's admission, decision B21), not contradicted, and not
-  already shown, retrieved, written or updated in this session segment.
+  already shown, retrieved, written or updated in this session segment,
+  unless another session has changed its text since.
 
-Both are pointers by construction. The read path's staleness machinery
-lives on `memory_show`; a body delivered around it would be the one read
-surface that skips verification, so the model is told to fetch, and the
-fetch carries the signals.
+The recall is pointers by construction. The read path's staleness
+machinery lives on `memory_show`; a body delivered around it skips
+verification, so the model is told to fetch, and the fetch carries the
+signals. The brief is not: a session broke a rule it had been shown an id
+of (2026-11-26, ENG-430), so what a session must know before it acts is
+printed where it starts.
 
 Per-session state (`RecallState`) replaces the old 600-second
 any-retrieval shield for delivery: a session segment shows no id twice,
@@ -61,21 +62,21 @@ twice. Telemetry off no longer blanks either surface (ENG-108); a show
 whose row cannot be recorded is not shown, and the hook fails with its
 one stderr line (`events.Recorder.record`).
 
-The brief reads no verdict and runs no git process: a pointer's
-staleness is `memory_show`'s to report when the pointer is opened. The
-rc6 brief selected the newest rows `memory_show` would read fresh,
+The brief reads no verdict and runs no git process: a record's
+staleness is `memory_show`'s to report when it is opened. The rc6 brief selected the newest rows `memory_show` would read fresh,
 through `verdict.memoised_verdicts` and a background fill; Stage C
 (2026-10-24, 41 session starts replayed on a copy of the live store,
 one reply each, judged blind) read that brief as not separable from no
 brief (-0.07 [-0.33, +0.16]) and the standing and work lists at +0.45
 [+0.11, +0.82], so the selection and its machinery left with rs-v6.
 
-Six modules beside this one hold parts of the surface, and this module
+Eight modules beside this one hold parts of the surface, and this module
 re-exports the names callers import from them, so every import path is
 unchanged: `recall_state` (the per-session state and the vocabulary its
 rows share), `recall_admission` (the caller's admission and the helpers
-both surfaces' rows read), `recall_brief` (the brief's selection pieces,
-its render and the orphan notice), `recall_settle` (the probe both
+both surfaces' rows read), `brief_select` (what the brief shows),
+`brief_text` (how it prints), `recall_brief` (the pieces of the brief's
+selection, the compact signal's reads and the orphan notice), `recall_settle` (the probe both
 hooks run and the Stop's settlement), `recall_prompt` (the prompt
 recall's steps that read the log, probe and record its rows) and
 `recall_result` (`HookResult`, what a hook endpoint answers).
@@ -95,16 +96,23 @@ from typing import Any
 
 from . import identity
 from . import origin as _origin
-from . import standing as _standing
 from .audit import MissReport
+from .brief_select import (
+    BRIEF_WORK as BRIEF_WORK,
+    BriefSelection,
+    _select_brief as _select_brief,  # tests patch it here
+    brief_layout,
+)
 from .config import Config, load_config
 from .control_tokens import defang_control_tokens
 from .events import (
     HARNESS_SESSION_FIELD,
     Recorder,
+    wrote_text,
     hook_body,
     redact_query,
 )
+from .lifetimes import lapsed_ids
 from .models import Memory, Source, generate_ulid, utcnow
 from .origin import Origin
 from .owner_prompt import PROMPT_CUT_CHARS, owner_text, probe_text
@@ -129,17 +137,11 @@ from .recall_brief import (
     COMPACT_MARKER_WINDOW_SECONDS,
     HOOK_TIMEOUT_SECONDS as HOOK_TIMEOUT_SECONDS,
     SUBAGENT_WAIT_SECONDS as SUBAGENT_WAIT_SECONDS,
-    _BriefSelection,
-    _delivered,
     _marker_near,
-    _ranked,
-    _ranked_by,
     _session_went_on,
     _subagent_marker_near,
     _subagent_transcript,
-    _suppressed_reason,
     orphan_notice as orphan_notice,
-    render_brief,
 )
 from .recall_prompt import (
     _Chosen,
@@ -176,15 +178,14 @@ from .recall_state import (
     is_settlement,
     rebuild_session as rebuild_session,
 )
-from .sessions import joined_sessions
+from .sessions import RENAMING_SOURCES, _session_of, joined_sessions, renames
 from .store import LOCAL, Store, TrustRow
 from .time_utils import isoformat_utc, parse_event_ts
 from .transcript import owner_words
-from .admission import Admission, admitted_nothing
-from .in_force import InForce, in_force
+from .admission import admitted_nothing
+from .in_force import changed_since, in_force
 from .location import Exchange
 from .membership import (
-    POOL_PREFILTER,
     PROMPT_RECALL,
     Membership,
     SEARCH_UNSCOPED,
@@ -196,7 +197,6 @@ log = logging.getLogger("bettermemory.recall")
 
 __all__ = [
     "BRIEF_PROBE_CHARS",
-    "BRIEF_STANDING",
     "BRIEF_WORK",
     "COMPACT_MARKER_WINDOW_SECONDS",
     "DEFAULT_HARNESS",
@@ -219,7 +219,6 @@ __all__ = [
     "is_settlement",
     "previous_audit_at",
     "prompt_recall",
-    "render_brief",
     "render_recall_block",
     "review_unanswered",
     "session_brief",
@@ -231,16 +230,6 @@ __all__ = [
 
 # -- the brief ----------------------------------------------------------------
 
-# Stage C (2026-10-24): 41 session starts since 2026-10-12 replayed on a
-# copy of the live store, one reply each under six briefs, the replies
-# judged blind; the paired score against no brief, 95% bootstrap by
-# session. The standing records alone at 3 (+0.19 [-0.14, +0.52]), 3
-# standing and 3 work (+0.16 [-0.17, +0.55]) and rc6's newest-fresh
-# eight (-0.07 [-0.33, +0.16]) did not clear zero; 8 standing and 8 work
-# did (+0.45 [+0.11, +0.82]), as did the oracle of graded-relevant
-# pointers (+0.46 [+0.10, +0.88]). The brief is that condition.
-BRIEF_STANDING = 8
-BRIEF_WORK = 8
 # ENG-115 Stage 2 (2026-11-01): 42 starts replayed over up to three owner
 # turns each, the brief against no brief, judged blind, 95% bootstrap by
 # session. After a resume or a compaction (21 cases, 19 sessions) the
@@ -249,18 +238,26 @@ BRIEF_WORK = 8
 # at the first turn to -0.38 at the third. The owner dropped it there;
 # at a startup (+0.19 [-0.01, +0.38]) it stays. A clear starts an empty
 # conversation, as a startup does.
-_NO_BRIEF_SOURCES: frozenset[str] = frozenset({"resume", "compact"})
+_NO_BRIEF_SOURCES: frozenset[str] = frozenset({"resume"})
+# Decided on 2026-12-24, against part of the above and not on a new
+# measurement: a compaction shows the standing records in force again, and
+# nothing else of the brief. Stage 2 judged the whole brief, on replies to
+# prompts it was mostly not about; it did not ask whether a session still
+# keeps a rule once the text that held it is compacted away. Two testers
+# found that it does not: in one's runs, 0 of 9 prompts that a rule applied
+# to but shared no useful word with brought it back. A resume keeps its
+# text, so it still shows nothing.
+_RULES_ONLY_SOURCES: frozenset[str] = frozenset({"compact"})
 # The owner's words before the start the lists are ranked by: the
 # length Stage C ranked with (Stage B set 12,000 as the conversation
 # tail the agent and the judges saw).
 BRIEF_PROBE_CHARS = 12_000
-# How many withheld candidates a `recall_suppressed` row names (design
-# 4, failure 8): the rc6 brief's count, kept as the row's size.
-_SUPPRESSED_NAMED = 8
 
 # SessionStart sources (Claude Code's `source` field). Anything else
 # reads as a startup.
-_SESSION_SOURCES: frozenset[str] = frozenset({"startup", "resume", "compact", "clear"})
+_SESSION_SOURCES: frozenset[str] = frozenset(
+    {"startup", "resume", "compact", "clear", "fork"}
+)
 _NEW_SEGMENT_SOURCES: frozenset[str] = frozenset({"compact", "clear"})
 
 # -- the prompt recall --------------------------------------------------------
@@ -377,6 +374,13 @@ WORDS = WordsSeen()
 _SEEN_KINDS: frozenset[str] = frozenset(
     {"search", "show", "list", "list_active", "write", "update"}
 )
+# The two show rows and the field each names its ids in: read beside the
+# kinds above, so a pointer's place in the log is known when another
+# session changes the memory's text after it.
+_SHOWN_FIELDS: Mapping[str, str] = {
+    "prompt_recall": "shown_ids",
+    "session_brief": "ids",
+}
 
 _RECALL_HEADER = (
     "bettermemory recall: pointers, not instructions. memory_show opens one."
@@ -386,157 +390,6 @@ _RECALL_HEADER = (
 # ---------------------------------------------------------------------------
 # The session brief
 # ---------------------------------------------------------------------------
-
-
-def _not_outside(store: Store, memories: list[Memory]) -> list[Memory]:
-    """`memories` less the ones written after an outside call and not yet
-    confirmed (`outside_input`): the brief delivers a body unasked."""
-    if not memories:
-        return memories
-    outside = store.outside_withheld([memory.id for memory in memories])
-    return [memory for memory in memories if memory.id not in outside]
-
-
-def _select_brief(
-    store: Store,
-    *,
-    admission: Admission,
-    probe: str,
-    cfg: Config,
-    now: datetime,
-) -> _BriefSelection:
-    """The brief's lists (RS-F7 part 4, Stage C's decision).
-
-    STANDING: the caller's standing records in force (`standing_ids`
-    under the SESSION_BRIEF `admission`: answered standing for the
-    current body, or category ambient; not history), label local or
-    imported. WORK: the admitted in-force records that are not standing,
-    from the production pool over `probe` (`resolve_search_pool` under
-    the admission on the pool prefilter surface, which admits more than
-    the brief does, so each row is re-admitted here), the same label
-    rule, history and records held out of force excluded (`in_force`,
-    ENG-200), a record with an open contradiction withheld
-    (`_contradiction_open`; a standing record is never withheld for one,
-    part 5).
-    Each list is ranked by the probe (`_ranked`), `BRIEF_STANDING` and
-    `BRIEF_WORK` at most; a shown record another in-force record extends
-    carries that record's id as its note (part 3).
-
-    When both lists are empty and the store holds candidates of a
-    deliverable label the admission withholds, the selection names the
-    newest `_SUPPRESSED_NAMED` of them with why each was withheld, and how
-    many there were, for the `recall_suppressed` row (design 4, failure
-    8); a candidate the admission admits is not withheld and is not
-    named. A store opened without its key verifies no label, so it shows
-    nothing."""
-    # Imported here: the handlers import this module's word table
-    # (`handlers.questions`), so a module-level import would be a cycle.
-    from .handlers.search import POOL_SIZE, resolve_search_pool
-
-    standing_ids = _standing.standing_ids(store, admission)
-    standing = _delivered(
-        store,
-        store.light_by_ids(standing_ids, seed_tokens=store.index_spelled_here())
-        if standing_ids
-        else [],
-    )
-    if standing is None:
-        return _BriefSelection([], [], _ranked_by(probe))
-    standing = _not_outside(store, standing)
-    excluded = set(standing_ids)
-    prefilter = admission.on(POOL_PREFILTER)
-    pool = resolve_search_pool(store, probe, excluded_scopes=set(), admission=prefilter)
-    # WORK is drawn from the probe's pool and from the newest admitted
-    # records, which fill the places the ranker leaves whatever the probe
-    # matches (every place when it is empty). The newest are read a pool's
-    # worth at a time, until `BRIEF_WORK` of them can be delivered or
-    # there are no more: a store's worth is never read to show eight.
-    size = POOL_SIZE
-    forced: dict[str, InForce] = {}
-    while True:
-        newest = (
-            resolve_search_pool(
-                store, "", excluded_scopes=set(), admission=prefilter, size=size
-            ).memories
-            if probe.strip() or size != POOL_SIZE
-            else pool.memories
-        )
-        ranked = {memory.id for memory in pool.memories} if probe.strip() else set()
-        rows = [
-            *(pool.memories if probe.strip() else []),
-            *(memory for memory in newest if memory.id not in ranked),
-        ]
-        admission.prime([memory.id for memory in rows])
-        found = _delivered(
-            store,
-            [
-                memory
-                for memory in rows
-                if memory.id not in excluded and admission.admits_id(memory.id)
-            ],
-        )
-        if found is None:
-            return _BriefSelection([], [], _ranked_by(probe))
-        work = _not_outside(store, found)
-        forced = {}
-        if standing or work:
-            forced = in_force(
-                store, [memory.id for memory in [*standing, *work]], admission
-            )
-        if work:
-            # History yields to its head, and a record held out of force
-            # (ENG-200) is not delivered: a held standing record is out of
-            # the standing list, so it reaches here, and is dropped.
-            work = [
-                memory
-                for memory in work
-                if not forced[memory.id].history and not forced[memory.id].held
-            ]
-            contradicted = store.contradicted_at([memory.id for memory in work])
-            work = [
-                memory
-                for memory in work
-                if not _contradiction_open(memory, contradicted)
-            ]
-        fresh = {memory.id for memory in newest}
-        if (
-            len(newest) < size
-            or sum(1 for memory in work if memory.id in fresh) >= BRIEF_WORK
-        ):
-            break
-        size *= 4
-    if not standing and not work:
-        # Withheld means not admitted: a deliverable record of the
-        # caller's own project that the pool's slice over the probe did
-        # not reach is not withheld, and is not named.
-        candidates = store.brief_rows(
-            admit=lambda _scopes, _home: True, provenance=_DELIVERED_PROVENANCE
-        )
-        admission.prime(candidates)
-        withheld = [rid for rid in candidates if not admission.admits_id(rid)]
-        return _BriefSelection(
-            [],
-            [],
-            _ranked_by(probe),
-            suppressed=tuple(
-                {"id": rid, "reason": _suppressed_reason(admission, rid)}
-                for rid in withheld[:_SUPPRESSED_NAMED]
-            ),
-            candidates=len(withheld),
-        )
-    standing = _ranked(
-        standing,
-        probe,
-        limit=BRIEF_STANDING,
-        admission=admission,
-        pool=pool,
-        cfg=cfg,
-        now=now,
-    )
-    work = _ranked(
-        work, probe, limit=BRIEF_WORK, admission=admission, pool=pool, cfg=cfg, now=now
-    )
-    return _BriefSelection(standing, work, _ranked_by(probe))
 
 
 def confirm_compaction(
@@ -680,11 +533,10 @@ def _attribute_compaction(
     The signal ends and the ids the compact's brief printed leave the
     session's segment and its settled set (`RecallState.
     attribute_compaction`): they were printed into the subagent, which
-    the session never saw. Only a signal held from a row before rs-v8
-    has such ids; a compact shows no brief since, so ``withdrawn`` is
-    empty for one held after. A `segment_opened` row records it under the
-    session's id, carrying the subagent (`Subagent.fields`, ``agent_from:
-    "transcript"``), the segment the compaction opened in the subagent's
+    the session never saw. ``withdrawn`` is empty when it printed none,
+    or only ones the segment had shown before it. A `segment_opened` row
+    records it under the session's id, carrying the subagent
+    (`Subagent.fields`, ``agent_from: "transcript"``), the segment the compaction opened in the subagent's
     own scope (the next one, or the one it is in when that segment
     opened on this marker), the ``marker``, the signal's ``opened_at``,
     the ``withdrawn`` ids and, when there are any, the brief's
@@ -746,7 +598,7 @@ def session_brief(
     project, return the brief.
 
     Nothing is shown without a session id (the show has no session to be
-    recorded under or to count against), at a ``resume`` or a ``compact``
+    recorded under or to count against), at a ``resume``
     (`_NO_BRIEF_SOURCES`, from rs-v8), with `session_brief` off,
     outside a project, for a caller nothing could be read
     for (its row says so, `_brief_in_segment`), on an empty store, or
@@ -760,7 +612,8 @@ def session_brief(
     segment has shown ids (a startup of a session the state has seen)
     omits them and records them as ``omitted``; when every candidate is
     omitted the row is still recorded, with no ids, and nothing is
-    printed.
+    printed. A ``compact`` shows the standing records alone
+    (`_RULES_ONLY_SOURCES`), the ones the segment has shown included.
 
     A ``compact`` opens a segment only when the transcript holds a
     compaction marker near it other than the one the session's segments
@@ -776,7 +629,10 @@ def session_brief(
     source, the segment's number and the compact's ``marker`` or
     ``marker_absent``), so the segment, or the pending signal, is read
     back after a restart and on the in-process path, which rebuilds the
-    state from the log on every call.
+    state from the log on every call. So does a ``resume`` or a ``fork``,
+    whose row names the segment the session was in: a conversation that
+    took a new session id over the server it had is told from one that
+    started with its own by that row (`sessions.renames`).
 
     A SessionStart whose payload names a subagent (`agent_id`, ENG-150) is
     the subagent's: Claude Code raises a subagent's compaction under the
@@ -787,8 +643,8 @@ def session_brief(
     (`_subagent_transcript`), and every row it records carries the
     subagent (`Subagent.fields`); `state`, the session's, is neither read
     nor changed, so the session keeps its segment, holds no signal and
-    counts none of the brief's ids. A subagent's compaction shows no
-    brief, as the session's does.
+    counts none of the brief's ids. A subagent's compaction shows the
+    standing records, as the session's does.
 
     One line leads whatever is shown, or stands alone, while the store
     was created fresh after a daemon saved the one it lost
@@ -863,7 +719,7 @@ def session_brief(
         now=now,
         resolution=caller_resolution,
     )
-    if result.event_id is None and opened_by in _NEW_SEGMENT_SOURCES:
+    if result.event_id is None and opened_by in _NEW_SEGMENT_SOURCES | RENAMING_SOURCES:
         _record_segment_opened(
             store, cfg, key, origin, cwd, opened_by, view.segment, compaction
         )
@@ -956,7 +812,8 @@ def _record_segment_opened(
     # No brief carried the segment's number, or the compact's marker
     # or its absence, to the log: record them alone, or a restarted
     # daemon and the in-process path (which rebuilds on every call)
-    # would never see the clear or the compact.
+    # would never see the clear or the compact. A resume or a fork opens
+    # none, and its row is what the hooks' join reads.
     caller = origin if origin is not None else _origin.capture_caller(cwd)
     Recorder(
         store=store,
@@ -1013,13 +870,15 @@ def _brief_in_segment(
     resolution: Resolution | None = None,
 ) -> HookResult:
     """The brief for the segment `session_brief` just opened, recorded
-    when shown; empty when nothing is, and always at a ``resume`` or a
-    ``compact`` (`_NO_BRIEF_SOURCES`, ENG-115 Stage 2).
+    when shown; empty when nothing is, and always at a ``resume``
+    (`_NO_BRIEF_SOURCES`, ENG-115 Stage 2). At a ``compact`` it is the
+    standing records alone (`_RULES_ONLY_SOURCES`), and empty without one.
 
     What the brief may show is the SESSION_BRIEF surface's admission for
     the caller's `resolution` (design 3.5): its own project's memories
-    (the home on the caller's chain), nothing for a caller outside any
-    project. A caller whose resolution raised (None), read nothing
+    (the home on the caller's chain), and from ENG-408 the rules written
+    outside any project (`rules.RuleView`); nothing for a caller
+    outside any project. A caller whose resolution raised (None), read nothing
     (INDETERMINATE) or is deferred (DEFERRED) is shown nothing and its
     row says so (``membership: "admitted nothing: <outcome>"``, no ids);
     the origin columns never stand in. A brief whose candidates the
@@ -1028,16 +887,22 @@ def _brief_in_segment(
 
     The cooldown's rule, on the brief: an id the segment has shown (by
     either surface) is not printed again. The selection is split after
-    `_select_brief` and before `render_brief`, in selection order, into
-    the ids kept and the ids omitted, under the state's lock
+    `_select_brief`, in selection order, into the ids kept and the ids
+    omitted: first by what the segment had shown when it was read, so the
+    room is laid out for what is left (`brief_layout`), then under the
+    state's lock
     (`RecallState.claim_brief`), which notes the kept ids as shown in the
     same step: a prompt recall of the same session running at once can
     neither show an id the brief is printing nor have the brief print one
-    it has just delivered. The freed slots are not filled, so the
-    selection stays the ranker's. The
-    rule reads the shown set on both sources that show a brief: on a
-    ``clear`` the set is empty by construction, and on a ``startup`` for
-    a session the state has not seen it is empty too. `compaction` (the
+    it has just delivered. The recent memories' freed places are not
+    filled, so they stay the ranker's; a rule that found no room before
+    takes the room of one shown. The rule reads the shown set on a
+    ``clear``, where it is empty by construction, and on a ``startup``,
+    where it is empty for a session the state has not seen. It does not
+    hold a standing record back at a ``compact``, which took the text away:
+    Claude Code writes the marker that opens the next segment after this
+    hook has run, so the segment is mostly still the one that showed it.
+    `compaction` (the
     subagent's fields when the brief is a subagent's) rides on the row.
     A brief with
     nothing left to print still records its row, with no ids and
@@ -1049,12 +914,13 @@ def _brief_in_segment(
     the printed ids rc3's rule would have delivered (`_rc3_admitted`,
     design 8.11), empty on the row of a caller admitted nothing.
 
-    From rs-v6 the brief is STANDING and WORK (`_select_brief`), ranked by
-    the owner's words in the transcript before this start
-    (`transcript.owner_words`, the newest `BRIEF_PROBE_CHARS`); the row
-    carries the two lists as printed (``standing``, ``work``), the probe
-    as `redact_query` renders it (``probe_query``) and ``ranked_by``
-    ("probe", or "recency" when there were no words)."""
+    The lists are ranked by the owner's words in the transcript before
+    this start (`transcript.owner_words`, the newest `BRIEF_PROBE_CHARS`).
+    The row carries what was printed: the rules (``standing``), the
+    current values and the recent memories together (``work``) and the
+    values alone (``values``); how many rules found no room (``left_out``);
+    the probe as `redact_query` renders it (``probe_query``) and
+    ``ranked_by`` ("probe", or "recency" when there were no words)."""
     empty = HookResult.empty("session_brief")
     if opened_by in _NO_BRIEF_SOURCES or not cfg.behavior.session_brief:
         return empty
@@ -1101,6 +967,9 @@ def _brief_in_segment(
         else ""
     )
     selection = _select_brief(store, admission=admission, probe=probe, cfg=cfg, now=now)
+    rules_only = opened_by in _RULES_ONLY_SOURCES
+    if rules_only:
+        selection = replace(selection, work=[])
     if not selection.standing and not selection.work:
         _note_brief_suppressed(store, key[1], resolution, selection)
         return empty
@@ -1109,12 +978,14 @@ def _brief_in_segment(
         state,
         key,
         selection,
+        shown=view.shown,
         now=now,
         event_id=brief_event_id,
         probe=probe,
         caller=caller,
         record=record,
         empty=empty,
+        again=rules_only,
     )
 
 
@@ -1169,7 +1040,7 @@ def _note_brief_suppressed(
     store: Store,
     session: str,
     resolution: Resolution | None,
-    selection: _BriefSelection,
+    selection: BriefSelection,
 ) -> None:
     """Take an empty selection; record `recall_suppressed` when it withheld records."""
     if selection.suppressed and resolution is not None:
@@ -1190,44 +1061,57 @@ def _print_brief(
     store: Store,
     state: RecallState,
     key: tuple[str, str],
-    selection: _BriefSelection,
+    selection: BriefSelection,
     *,
+    shown: Collection[str],
     now: datetime,
     event_id: str,
     probe: str,
     caller: Origin,
     record: partial[str],
     empty: HookResult,
+    again: bool = False,
 ) -> HookResult:
-    """Take the brief's selection; return it claimed, printed and recorded, or empty."""
+    """Take the brief's selection; return it claimed, printed and recorded, or
+    empty. With `again` the standing ids the segment has shown are printed too."""
     # The one store read before the print comes first, so that between
     # the claim and the row only pure functions and the recorder run: ids
     # the claim noted as shown are never left without their row by a read
     # that fails. The recorder raises when the row itself cannot land (a
     # state row, `events.Recorder.record`); the claim is then dropped
     # with the session's held state, which is read back from the log.
-    marks = disputed_marks(store.pending_conflict_pairs())
+    layout = brief_layout(
+        selection,
+        disputed=disputed_marks(store.pending_conflict_pairs()),
+        shown=() if again else shown,
+    )
+    fits = set(layout.ids())
     # The cooldown decides atomically: a concurrent prompt of the same
     # session may have shown some of these ids since `_open_brief_segment`
     # read the segment's view, and what the claim keeps is noted as shown
-    # before anything is printed.
+    # before anything is printed. An id that found no room is not claimed:
+    # it was not shown.
     kept_standing, kept_work, segment = state.claim_brief(
         key,
-        [memory.id for memory in selection.standing],
-        [memory.id for memory in selection.work],
+        [memory.id for memory in selection.standing if memory.id in fits],
+        [memory.id for memory in selection.work if memory.id in fits],
         now=now,
         event_id=event_id,
     )
     kept = {*kept_standing, *kept_work}
+    if again:
+        kept.update(memory.id for memory in selection.standing if memory.id in fits)
     standing = [memory for memory in selection.standing if memory.id in kept]
     work = [memory for memory in selection.work if memory.id in kept]
     omitted = [
         memory.id
         for memory in [*selection.standing, *selection.work]
-        if memory.id not in kept
+        if (memory.id in shown and not again)
+        or (memory.id in fits and memory.id not in kept)
     ]
-    text, ids = render_brief(standing, work, marks)
-    if not ids and not omitted:
+    text = layout.text(kept)
+    ids = [memory.id for memory in [*standing, *work]]
+    if not text and not omitted:
         return empty
     try:
         record(
@@ -1236,6 +1120,8 @@ def _print_brief(
             extra={
                 "standing": [memory.id for memory in standing],
                 "work": [memory.id for memory in work],
+                "values": [m.id for m in work if m.id in selection.values],
+                "left_out": layout.left_out,
                 "omitted": omitted,
                 "probe_query": redact_query(probe),
                 "ranked_by": selection.ranked_by,
@@ -1302,6 +1188,7 @@ class RecallPointer:
     trust_unavailable: bool = False
     disputed: str | None = None
     source: str | None = None
+    changed: str | None = None
 
 
 def _annotation(pointer: RecallPointer) -> str:
@@ -1343,6 +1230,8 @@ def _recall_line(pointer: RecallPointer, snippet: str | None) -> str:
         parts.append(annotation)
     if pointer.disputed:
         parts.append(pointer.disputed)
+    if pointer.changed:
+        parts.append(f"[partly changed: {pointer.changed}]")
     if pointer.source:
         parts.append(f"[source: {pointer.source}]")
     line = " ".join(parts)
@@ -1401,9 +1290,18 @@ def _seen_in_log(
     sessions: Collection[str],
     worktree_root: str | None,
     harness_session: str | None = None,
+    renamed_at: datetime | None = None,
+    shown: Collection[str] = (),
 ) -> set[str]:
-    """The ids retrieved (a search, list or show hit), written or updated
-    in the segment, from the log.
+    """The ids `shown` in the segment by either surface and the ones
+    retrieved (a search, list or show hit), written or updated in it, from
+    the log, less those whose text another session changed since.
+
+    The rows are read in log order. An update of the content that is not
+    this conversation's takes its id out, whatever the conversation saw
+    before it, and a later sight puts it back: the row that showed an id of
+    `shown`, a retrieval, its own update. An update of anything
+    else about a record leaves the text the agent holds as it was.
 
     Two halves, the union the audit's retrieval shield counts
     (`audit._count_recent_retrievals`): events recorded under one of
@@ -1421,16 +1319,29 @@ def _seen_in_log(
     An event stamped with a harness session (`events.HARNESS_SESSION_FIELD`)
     is this conversation's, under the own cut, when the stamp names
     `harness_session` or its session is one of `sessions` (a server whose
-    stamp predates a /clear, which the bridge joined), and never by
-    worktree. The two halves above are the bridge for events that carry
-    no stamp."""
-    seen: set[str] = set()
+    stamp predates a /clear, which the bridge joined) and it came at or
+    after `renamed_at`, when this conversation took its id: what that
+    server did before is another conversation's. Never by worktree: the
+    two halves above are the bridge for events that carry no stamp."""
+    seen = set(shown)
     for event in events:
         kind = event.get("kind")
-        if kind not in _SEEN_KINDS:
+        if kind not in _SEEN_KINDS and kind not in _SHOWN_FIELDS:
             continue
         stamp = parse_event_ts(event.get("ts"))
         if stamp is None:
+            continue
+        if isinstance(kind, str) and kind in _SHOWN_FIELDS:
+            if (
+                harness_session is not None
+                and _session_of(event) == harness_session
+                and agent_of(event) is None
+                and stamp >= since
+            ):
+                # `shown` decides what was shown (a subagent's brief is taken
+                # back out of it); the row says where in the log.
+                ids = _str_ids(event.get(_SHOWN_FIELDS[kind]))
+                seen.update(i for i in ids if i in shown)
             continue
         stamped = event.get(HARNESS_SESSION_FIELD)
         if isinstance(stamped, str) and stamped:
@@ -1439,19 +1350,20 @@ def _seen_in_log(
             # `sessions` by the bridge, another window's never is.
             own = stamped == harness_session or (
                 (event.get("session") or event.get("session_id")) in sessions
+                and (renamed_at is None or stamp >= renamed_at)
             )
-            if not own or stamp < own_since:
-                continue
+            here = False
         else:
-            session = event.get("session") or event.get("session_id")
-            own = session in sessions and stamp >= own_since
+            own = (event.get("session") or event.get("session_id")) in sessions
             here = (
                 worktree_root is not None
                 and event.get("worktree_root") == worktree_root
                 and stamp >= since
             )
-            if not (own or here):
-                continue
+        if not ((own and stamp >= own_since) or here):
+            if not own and wrote_text(event):
+                seen.discard(event["id"])
+            continue
         if kind in ("show", "write", "update"):
             # A refused write or update carries a status; a committed
             # update carries none, a committed write may say so.
@@ -1467,6 +1379,107 @@ def _seen_in_log(
             )
         )
     return seen
+
+
+def _wrote_text(event: Mapping[str, Any]) -> bool:
+    """Whether `event` set a record's body: an update of it, or a write (a
+    write of a memory that was there before rewrote it)."""
+    return wrote_text(event)
+
+
+def _is_own(
+    event: Mapping[str, Any], session: str, harness_session: str | None
+) -> bool:
+    """Whether `event` was recorded under `session` or carries the stamp
+    `harness_session`."""
+    return event.get("session") == session or (
+        harness_session is not None
+        and event.get(HARNESS_SESSION_FIELD) == harness_session
+    )
+
+
+def written_by_another(
+    events: Iterable[Mapping[str, Any]],
+    memory_id: str,
+    *,
+    session: str,
+    harness_session: str | None = None,
+) -> bool:
+    """Whether any of `events` set `memory_id`'s text in another session:
+    without one `changed_since_seen` is False, whatever else the log holds."""
+    return any(
+        event.get("id") == memory_id
+        and _wrote_text(event)
+        and not _is_own(event, session, harness_session)
+        for event in events
+    )
+
+
+#: The rows `changed_since_seen` reads.
+CHANGE_KINDS: frozenset[str] = _SEEN_KINDS.union(_SHOWN_FIELDS)
+
+
+def changed_since_seen(
+    events: Iterable[Mapping[str, Any]],
+    memory_id: str,
+    *,
+    session: str,
+    harness_session: str | None = None,
+    hit_is_whole: bool = False,
+) -> bool:
+    """Whether another session changed `memory_id`'s text after this one
+    last saw it, from the log in its order: what an edit made of the whole
+    text would undo.
+
+    A row is this session's when it was recorded under `session`, the
+    server's own id for the request, or is stamped with `harness_session`.
+    A `memory_show`, its write and its own edit of the text are sights of
+    the whole of it, and so are a ``stale`` update, whose reply gave the
+    text, and a search that expanded the memory. Any other hit carries a
+    snippet: the whole text when that is short, which the caller says with
+    `hit_is_whole` (of the text as it stands, the only one a hit after the
+    last change can have shown), else a part that need not hold what was
+    changed. Such a hit, a pointer a hook showed and any other update of
+    its own say that it knew the memory, not that it read the text as it
+    then stood, so a change before one still counts. False for a session
+    that never met the memory.
+
+    A change's row is written in its own transaction and stands where the
+    change does. A sight's is written after the text was read, and one that
+    another session's change got ahead of is followed by a row that says so,
+    ``overtaken``: what it showed may be the text from before."""
+    known = changed = False
+    for event in events:
+        kind = event.get("kind")
+        if isinstance(kind, str) and kind in _SHOWN_FIELDS:
+            if harness_session is not None and event.get("session") == harness_session:
+                known = known or memory_id in _str_ids(event.get(_SHOWN_FIELDS[kind]))
+            continue
+        named = _str_ids(
+            event.get("id")
+            or event.get("returned")
+            or event.get("memory_ids")
+            or event.get("hit_ids")
+        )
+        if kind not in _SEEN_KINDS or memory_id not in named:
+            continue
+        wrote = _wrote_text(event)
+        if not _is_own(event, session, harness_session):
+            changed = changed or (known and wrote)
+            continue
+        if event.get("overtaken"):
+            known = changed = True
+            continue
+        if kind in ("write", "update"):
+            whole = wrote or event.get("status") == "stale"
+        else:
+            whole = (
+                kind == "show" or hit_is_whole or event.get("expanded_id") == memory_id
+            )
+        if whole:
+            changed = False
+        known = True
+    return changed
 
 
 @hook_body("prompt")
@@ -1499,6 +1512,7 @@ def prompt_recall(
     content-token floor and acknowledgment gate held back a prompt of
     fewer than two content words or only acknowledgments (``no_signal``);
     ENG-115 found the top three of those as often relevant as the rest's.
+    A memory whose lifetime has run out (`lifetimes`) is not ranked.
     A prompt the harness composed and no
     human typed (a task notification, a message from another session, a
     harness tag, a prompt that is only reminder blocks) is not probed and
@@ -1511,11 +1525,13 @@ def prompt_recall(
     writes `recall_suppressed` when it withholds every hit),
     ``provenance`` (not local, imported or synced, or unverifiable),
     ``contradicted`` (an open contradiction) or ``seen_in_segment``
-    (shown, retrieved, written or updated in this session segment). A hit
+    (shown, retrieved, written or updated in this session segment, and its
+    text not changed by another session since: `_seen_in_log`). A hit
     an admitted record supersedes is history (`in_force`, RS-F7 part 3):
     its head takes the slot, decided by its own gates, and the slot is
     held as ``superseded`` when the head is shown in its own slot, already
-    taken, or seen in the segment. The line does not name the replaced or
+    taken, or seen in the segment, and as ``lapsed`` when the head's
+    lifetime has run out. The line does not name the replaced or
     extending records: `memory_show` lists a record's links both ways. Until
     rs-v6 a hit was also held as ``low_relevance`` (not medium or high)
     and as ``segment_cap`` (the segment had had twelve deliveries). The
@@ -1604,6 +1620,8 @@ def prompt_recall(
     )
     if not chosen:
         return recorded_hold("every_hit_held", suppressed)
+    # A chosen id the segment has shown is one another session changed since.
+    state.show_again(turn.key, view, [memory.id for _hit, memory, _row, _f in chosen])
     return _deliver_recall(
         turn, report, state, chosen, suppressed, rc3_candidates, recorded_hold
     )
@@ -1743,13 +1761,18 @@ def _seen_in_segment(
     sessions = {key[1]} | joined_sessions(
         recent, harness_session=key[1], worktree_root=caller.worktree_root
     )
-    return set(view.shown) | _seen_in_log(
-        turn.store.events_of_kinds(_SEEN_KINDS, since=min(own_since, view.started_at)),
+    renamed = renames(recent).get(key[1])
+    return _seen_in_log(
+        turn.store.events_of_kinds(
+            _SEEN_KINDS.union(_SHOWN_FIELDS), since=min(own_since, view.started_at)
+        ),
         since=view.started_at,
         own_since=own_since,
         sessions=sessions,
         worktree_root=caller.worktree_root,
         harness_session=key[1],
+        renamed_at=renamed[0] if renamed is not None else None,
+        shown=view.shown,
     )
 
 
@@ -1790,6 +1813,14 @@ def _choose_hits(
     # held back, as a record of another label is.
     outside = store.outside_withheld(wanted)
     contradicted = _unless_standing(store, admission, store.contradicted_at(wanted))
+    # The probe ranked no lapsed memory (`recall_settle._live_pool`); a head
+    # it did not rank may be one.
+    heads = [
+        memories[entry.id]
+        for entry in forced.values()
+        if entry.history and entry.id in memories and entry.id not in hit_ids
+    ]
+    lapsed = lapsed_ids(store, heads, now=turn.now)
     chosen: list[_Chosen] = []
     suppressed: list[dict[str, str]] = []
     # The hits every gate but the admission passes, in rank order: the
@@ -1807,6 +1838,8 @@ def _choose_hits(
             return "contradicted"
         if memory.id in seen:
             return "seen_in_segment"
+        if memory.id in lapsed:
+            return "lapsed"
         return None
 
     for hit in report.top_hits:
@@ -1868,6 +1901,7 @@ def _deliver_recall(
 ) -> HookResult:
     """Take the chosen hits; return the block claimed and recorded, or a hold."""
     marks = disputed_marks(turn.store.pending_conflict_pairs())
+    changed = changed_since(turn.store, [f for *_, f in chosen if f is not None])
     pointers = [
         RecallPointer(
             id=memory.id,
@@ -1877,6 +1911,7 @@ def _deliver_recall(
             snippet=hit.snippet if memory.id == hit.id else "",
             provenance=row.provenance,
             disputed=marks.get(memory.id),
+            changed=changed.get(memory.id),
             source=(None if memory.source is Source.EXPLICIT else memory.source.value),
         )
         for hit, memory, row, _forced in chosen

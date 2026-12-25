@@ -1446,6 +1446,45 @@ def test_a_project_settings_file_over_the_cap_is_refused_unread(env: Env) -> Non
     assert check.details["plugin_source"] == str(env.home / ".claude" / "settings.json")
 
 
+@pytest.mark.parametrize(
+    ("record", "behind"),
+    [
+        ([{"scope": "user", "version": "8.0.3"}], ["8.0.3"]),
+        ({"version": "8.0.3"}, ["8.0.3"]),
+        ([{"scope": "user", "version": "99.0.0"}], []),
+        ([{"scope": "user", "version": "unknown"}, "odd"], []),
+        ([{"scope": "user", "version": "8" * 5000}], []),
+        ([{"scope": "local", "projectPath": "/elsewhere", "version": "8.0.3"}], []),
+    ],
+)
+def test_a_plugin_of_an_earlier_major_release_is_named(
+    env: Env, record: Any, behind: list[str]
+) -> None:
+    """It reads and writes the 8.x files beside this store."""
+    env.put_on_path("uvx")
+    claude = env.home / ".claude"
+    env.write_json(
+        claude / "settings.json",
+        {"enabledPlugins": {"bettermemory@bettermemory": True}},
+    )
+    env.write_json(
+        claude / "plugins" / "installed_plugins.json",
+        {
+            "version": 2,
+            "plugins": {
+                "bettermemory@bettermemory": record,
+                "other@x": [{"version": "1.0.0"}],
+            },
+        },
+    )
+    check = doctor.check_claude_code(doctor._Context(cwd=env.tmp, directory=None))
+    assert check.details["plugins_behind"] == behind
+    assert ("the plugin is version 8.0.3" in check.summary) == bool(behind)
+    if behind:
+        assert check.status == "warn"
+        assert "claude plugin update" in (check.remedy or "")
+
+
 def test_a_project_mcp_json_over_the_cap_is_refused_unread(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1795,6 +1834,7 @@ def test_a_runnable_entry_is_ok(env: Env, monkeypatch: pytest.MonkeyPatch) -> No
 
 
 def test_a_stale_absolute_command_fails_with_the_init_command(env: Env) -> None:
+    env.put_on_path("bettermemory")
     gone = env.tmp / "old" / "bettermemory"
     env.write_json(
         _client_path("cursor"), {"mcpServers": {"bettermemory": {"command": str(gone)}}}
@@ -1803,6 +1843,31 @@ def test_a_stale_absolute_command_fails_with_the_init_command(env: Env) -> None:
     assert check.status == "fail"
     assert "does not exist" in check.summary
     assert check.remedy == "`bettermemory init --client cursor` rewrites it"
+
+
+def test_the_remedy_is_not_a_command_that_changes_nothing(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`init` leaves an entry that already runs what it would write, so the
+    remedy says what has to change first."""
+    path = _client_path("cursor")
+    env.write_json(path, {"mcpServers": {"bettermemory": {"command": "bettermemory"}}})
+    check = env.checks()["clients"]
+    assert check.status == "fail"
+    assert (check.remedy or "").startswith("put the folder that holds")
+    # Another install is the one on PATH, and the entry runs it.
+    mine = env.tmp / "venv" / "bettermemory"
+    mine.parent.mkdir()
+    mine.write_bytes(b"this install")
+    monkeypatch.setattr(doctor, "this_install_binary", lambda: mine)
+    env.put_on_path("bettermemory")
+    env.write_json(
+        path,
+        {"mcpServers": {"bettermemory": {"command": shutil.which("bettermemory")}}},
+    )
+    check = env.checks()["clients"]
+    assert check.status == "warn"
+    assert "first on PATH" in (check.remedy or "")
 
 
 def test_a_project_scope_entry_names_its_config_path(env: Env) -> None:

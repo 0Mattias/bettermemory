@@ -29,7 +29,7 @@ use bettermemory_core::attestation_paths::Paths;
 use bettermemory_core::datetime::DateTime;
 use bettermemory_core::pyvalue::PyStr;
 use bettermemory_core::records::summaries::MemoryHit;
-use bettermemory_core::records::Memory;
+use bettermemory_core::records::{Category, Memory};
 use bettermemory_core::search::hit::{Drift, RecordAnchors};
 use bettermemory_core::search::outer::{
     self, candidate_admitted, Admission, EffectError, Effects, LegsOut, OuterError, Selection,
@@ -149,6 +149,7 @@ fn run(
         memo: &memo,
         hydrate: hy.map(|h| -> outer::Hydrate<'_> { h }),
         path_drift: false,
+        unlisted: 0,
     };
     outer::search(ms, &cps(q), now, opts, sel, &mut fx, legs)
 }
@@ -157,6 +158,50 @@ fn ids(hits: &[MemoryHit]) -> Vec<String> {
     hits.iter()
         .map(|h| unicode::to_string(&h.id).unwrap())
         .collect()
+}
+
+#[test]
+fn what_the_width_leaves_out_is_counted() {
+    let (ms, now) = memories();
+    let run = |query: &str, max_results: i64, allow_empty_query: bool| {
+        let opts = Options {
+            max_results,
+            allow_empty_query,
+            ..Options::default()
+        };
+        let memo = SnippetMemo::default();
+        let mut drift = Quiet;
+        let mut fx = Effects {
+            anchoring: None,
+            paths: &NoPaths,
+            drift: &mut drift,
+            memo: &memo,
+            hydrate: None,
+            path_drift: false,
+            unlisted: 0,
+        };
+        let mut legs = LegsOut::new();
+        let mut sel = Selection::default();
+        let hits = outer::search(
+            &ms,
+            &cps(query),
+            &now,
+            &opts,
+            &mut sel,
+            &mut fx,
+            Some(&mut legs),
+        )
+        .unwrap();
+        (hits.len(), fx.unlisted)
+    };
+    // Ranked, and browsed (no query): one asked for, the rest counted.
+    for (query, browse) in [("removal", false), ("", true)] {
+        let (all, none) = run(query, 50, browse);
+        assert!(all > 1, "{query:?} matches {all}");
+        assert_eq!(none, 0);
+        assert_eq!(run(query, all as i64, browse), (all, 0));
+        assert_eq!(run(query, 1, browse), (1, all - 1));
+    }
 }
 
 #[test]
@@ -666,6 +711,7 @@ fn the_anchor_reaches_the_drift_read_with_its_translation_and_code_points() {
             memo: &memo,
             hydrate: None,
             path_drift: true,
+            unlisted: 0,
         };
         let mut sel = Selection::default();
         let hits = outer::search(&ms, &cps("removal"), &now, &o, &mut sel, &mut fx, None).unwrap();
@@ -687,5 +733,22 @@ fn the_anchor_reaches_the_drift_read_with_its_translation_and_code_points() {
         assert_eq!(asks.0[..3], want[..], "translate {translate}");
         assert_eq!(asks.0[3], (Some(cps("/live")), rule("home_checkout")));
         assert_eq!(asks.0[4], (None, rule("true")), "home_checkout convicts");
+    }
+}
+
+#[test]
+fn a_hunch_is_returned_at_any_age() {
+    let (mut ms, _) = memories();
+    ms[0].fields.category = Some(Category::Hunch);
+    let late = DateTime::from_isoformat(&cps("2046-01-02T03:04:05+00:00")).unwrap();
+    for (query, browse) in [("old cache removal", false), ("", true)] {
+        let o = Options {
+            allow_empty_query: browse,
+            max_results: 50,
+            ..opts(Mode::Hybrid)
+        };
+        let mut sel = Selection::default();
+        let hits = run(&ms, query, &late, &o, &mut sel, None, None).unwrap();
+        assert!(hits.iter().any(|h| h.id == cps(&id(106))), "{query:?}");
     }
 }

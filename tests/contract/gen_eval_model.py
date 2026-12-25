@@ -612,7 +612,7 @@ _SHOWS: list[Any] = [
     {"ts": "garbage"},
     {"ts": ["2026-01-15T00:00:00Z"]},
     {1: "2026-01-15T00:00:00Z", "kind": "show"},
-    {"ts": "2026-01-15T00:00:00Z", "rule": "rs-v8"},
+    {"ts": "2026-01-15T00:00:00Z", "rule": "rs-v9"},
     [],
     "2026-01-15T00:00:00Z",
     None,
@@ -1688,7 +1688,7 @@ def generate_rules() -> dict[str, bytes]:
 
 SPLIT_SEED = 20261127
 SPLIT_COUNT = 3000
-_R = "rs-v8"
+_R = "rs-v9"
 
 
 def _split_text(answer: Any) -> str:
@@ -1813,9 +1813,9 @@ def _split_rows() -> list[dict[str, Any]]:
             "the rule's spellings",
             [
                 _rec(1, ["m1"], ""),
-                _rec(2, ["m1"], "RS-V8"),
-                _rec(3, ["m1"], "rs-v8 "),
-                _rec(4, ["m1"], " rs-v8"),
+                _rec(2, ["m1"], "RS-V9"),
+                _rec(3, ["m1"], "rs-v9 "),
+                _rec(4, ["m1"], " rs-v9"),
                 _rec(5, ["m1"], "rs-v10"),
                 _rec(6, ["m1"], "rs-v2"),
                 _rec(7, ["m1"], "Z"),

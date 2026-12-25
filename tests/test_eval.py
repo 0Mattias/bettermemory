@@ -25,6 +25,7 @@ from bettermemory.eval import (
     ADMIN_RECORDED_EVENT_KINDS,
     DEFAULT_ENDORSEMENT_MIN_RETRIEVALS,
     THRESHOLD_RULES,
+    RETIRED_TOOLS,
     TOOLS_WITHOUT_TELEMETRY,
     RateCI,
     _IN_SESSION_SIDE_EFFECT_KINDS,
@@ -610,7 +611,7 @@ class TestSilentMissRate:
 class TestSilentMissInvalidation:
     """`compute_eval` honors the same two escape hatches health.py's
     rollups honor: the bulk `silent_miss_cutoff` (written by
-    `memory_admin(action="acknowledge_miss", before=...)`) and the
+    `bettermemory review misses --before ...`) and the
     per-event `miss_ack` (written by
     `memory_admin(action="acknowledge_miss", id=...)`). Before this
     suite existed, the eval CLI counted every in-window event, so after
@@ -1456,10 +1457,10 @@ class TestCLI:
         # Schema sanity: rows is a list, every entry has a tool name.
         assert isinstance(parsed["rows"], list)
         assert all("tool" in r and "count" in r for r in parsed["rows"])
-        # The nine-tool surface lands in JSON too.
+        # The five-tool surface lands in JSON too.
         tool_names = {r["tool"] for r in parsed["rows"]}
         assert "memory_search" in tool_names
-        assert "memory_admin" in tool_names
+        assert len(tool_names) == 5
 
     def test_eval_threshold_sweep_subcommand_text(
         self, tmp_path: Path, capsys: Any
@@ -1647,14 +1648,16 @@ class TestComputeToolUsage:
         without a missing-key guard."""
         report = compute_tool_usage([])
         tool_names = {row.tool for row in report.rows}
-        # The full nine: the seven memory_* record tools plus the two
-        # action-fanning tools, `episode` and `memory_admin`, each of
-        # which several event kinds map onto.
-        assert len(report.rows) == 9
-        assert "memory_search" in tool_names
-        assert "memory_record_use" in tool_names
-        assert "episode" in tool_names
-        assert "memory_admin" in tool_names
+        # The five served: a tool version 9 no longer serves has a row only
+        # where the log holds a call of it.
+        assert tool_names == {
+            "memory_search",
+            "memory_show",
+            "memory_write",
+            "memory_update",
+            "memory_remove",
+        }
+        assert len(report.rows) == 5
         for row in report.rows:
             assert row.count == 0
             assert row.share is None  # zero denominator
@@ -1674,15 +1677,46 @@ class TestComputeToolUsage:
         counts = {row.tool: row.count for row in report.rows}
         assert counts["memory_search"] == 2
         assert counts["memory_show"] == 1
-        assert counts["memory_verify"] == 3
+        assert counts["memory_update"] == 3
         assert report.total_tool_calls == 6
 
     def test_rows_sorted_by_count_descending(self) -> None:
         events = [_ev("search") for _ in range(5)] + [_ev("verify"), _ev("verify")]
         report = compute_tool_usage(events)
-        # The first nonzero row should be memory_search (5); next memory_verify (2).
+        # The first nonzero row should be memory_search (5); next memory_update (2).
         nonzero = [r for r in report.rows if r.count > 0]
-        assert [r.tool for r in nonzero] == ["memory_search", "memory_verify"]
+        assert [r.tool for r in nonzero] == ["memory_search", "memory_update"]
+
+    def test_a_retired_tools_calls_are_counted_by_the_name_it_had(self) -> None:
+        """A release candidate's log, read by this version: its episode and
+        admin calls, and the `memory_record_use` calls among the `use` rows,
+        an older row told by `auto`."""
+        report = compute_tool_usage(
+            [
+                _ev("episode_write"),
+                _ev("episode_handoff"),
+                _ev("rename_scope"),
+                _ev("use", ids=["m1"], outcome="ignored", attribution="model"),
+                _ev("use", ids=["m1"], outcome="ignored"),
+            ]
+        )
+        counts = {row.tool: row.count for row in report.rows if row.count}
+        assert counts == {"episode": 2, "memory_admin": 1, "memory_record_use": 2}
+        assert report.total_tool_calls == 5
+
+    def test_a_use_row_no_call_wrote_is_no_call(self) -> None:
+        """The Stop hook attributes a use and the session settles the rest:
+        neither is a tool call, nor a kind the report cannot name."""
+        report = compute_tool_usage(
+            [
+                _ev("use", ids=["m1"], auto=False, attribution="hook"),
+                _ev("use", ids=["m1"], auto=True, attribution="auto"),
+                _ev("use", ids=["m1"], auto=True),
+            ]
+        )
+        assert report.total_tool_calls == 0
+        assert report.unmapped_event_kinds == {}
+        assert "memory_record_use" not in {row.tool for row in report.rows}
 
     def test_side_effect_event_kinds_are_not_counted_as_tool_calls(self) -> None:
         """`turn_audited`, `search_miss`, `prompt_recall`,
@@ -1764,7 +1798,7 @@ class TestComputeToolUsage:
 # assertion instead of leaving the prose silently out of sync. The
 # prose surfaces themselves are scanned by
 # test_tool_count_prose_tracks_expected_count below.
-_EXPECTED_TOOL_COUNT = 9
+_EXPECTED_TOOL_COUNT = 5
 
 
 async def test_tool_count_matches_registered_count(tmp_path: Path) -> None:
@@ -1801,6 +1835,9 @@ async def test_tool_count_matches_registered_count(tmp_path: Path) -> None:
     registered = {tool.name for tool in await mcp.list_tools()}
 
     eval_side = set(_TOOL_EVENT_KIND_TO_TOOL.values()) | set(TOOLS_WITHOUT_TELEMETRY)
+    assert eval_side >= RETIRED_TOOLS
+    assert RETIRED_TOOLS.isdisjoint(registered)
+    eval_side -= RETIRED_TOOLS
 
     assert eval_side == registered, (
         "Eval-side tool enumeration drifted from runtime-registered tools. "
@@ -2837,7 +2874,7 @@ class TestReportCLI:
         assert "1/3 = **0.33**" in out  # silent_miss_rate
         assert "| claude-test-model | 3 | 1 | 1 |" in out  # by-model slice
         assert "| `v1_top1_high` | 1 | — | 100.0% |" in out  # sweep row
-        assert "| `memory_search` | 5 | 62.5% |" in out  # tool-usage row
+        assert "| `memory_search` | 5 | 71.4% |" in out  # tool-usage row
 
         # And the whole skeleton rendered.
         for anchor in TestRenderReportMarkdown.SECTION_ANCHORS:
@@ -3015,7 +3052,7 @@ class TestWindowedEventCounts:
         text = render_widening_preview_text(preview)
         assert "retracted by a silent_miss_cutoff" in text
         # The printed pointer names the 9.0 surface, not a removed command.
-        assert 'memory_admin(action="acknowledge_miss", before=...)' in text
+        assert "`bettermemory review misses --before <ts>`" in text
         assert "`consolidate --acknowledge-misses`" not in text
         detail = compute_widening_detail(events, now=_WINDOW_NOW)
         assert detail.audits_with_features == 1

@@ -33,7 +33,8 @@ scoped by T1's live-store census
 
 - ``src/pkg/mod.py`` — a PATH claim: the file exists.
 - ``src/pkg/mod.py::name`` — a SYMBOL claim: `name` is a top-level
-  `def`/`class` in that module.
+  `def`/`class` in that module. Names are read with Python's own parser,
+  so this kind and the next hold only in Python files.
 - ``src/pkg/mod.py::NAME=value`` — a LITERAL claim: module-level
   constant `NAME` is assigned that literal (compared in canonical
   `repr` space after `ast.literal_eval`: `30` and `30.0` stay
@@ -260,6 +261,8 @@ def parse_claim(raw: str) -> Claim:
             )
     path_part, sep, rest = text.partition("::")
     path_part = path_part.strip()
+    # A folder is often written `src/old/`; the slash names nothing more.
+    path_part = path_part.rstrip("/") or path_part
     if not path_part:
         raise ValueError(f"claim {text!r} has no path before '::'")
     if "\\" in path_part:
@@ -297,8 +300,8 @@ def parse_claim(raw: str) -> Claim:
     except Exception:
         raise ValueError(
             f"claim value {value!r} is not a Python literal — quote "
-            "strings (`path::NAME='foo'`), and claim the symbol form "
-            "(`path::NAME`) for values that aren't literals"
+            "strings (`path::NAME='foo'`), and claim the path alone for "
+            "values that aren't literals"
         ) from None
     return Claim("literal", path_part, name, normalized)
 
@@ -545,6 +548,10 @@ def _resolve_claim_path(root: Path, rel_path: str) -> Path | None:
         return None
 
 
+#: ERROR_INVALID_NAME, which CPython raises as a plain OSError (EINVAL).
+_INVALID_NAME = 123
+
+
 def _occupancy(target: Path) -> bool | None:
     """Three-valued: True occupied, False nothing there, None cannot tell.
 
@@ -570,7 +577,8 @@ def _occupancy(target: Path) -> bool | None:
         # does not answer is ENOENT there too (`path_missing`, ENG-217).
         # Every other error is a failure to determine, which holds the
         # boundary instead of opening it.
-        if path_missing(exc):
+        # A name Windows cannot hold (``pkg/*.py``) names nothing either.
+        if path_missing(exc) or getattr(exc, "winerror", None) == _INVALID_NAME:
             return False
         return None
     except ValueError:
@@ -602,6 +610,33 @@ def claim_reason_is_indeterminate(reason: str) -> bool:
     """True when `reason` says the oracle could not look — never that it
     looked and the claim failed."""
     return INDETERMINATE_REASON_MARKER in reason
+
+
+_PYTHON_SUFFIXES = (".py", ".pyi", ".pyw")
+
+
+def _not_one_file(rel_path: str) -> bool:
+    """Whether a path reads as a pattern or as a line in a file (`a.py:12`),
+    the two spellings that name no file though one is there."""
+    _, colon, line = rel_path.rpartition(":")
+    return (
+        "*" in rel_path
+        or "?" in rel_path
+        or (colon == ":" and line.isascii() and line.isdigit())
+    )
+
+
+def _names_unread(rel_path: str) -> str | None:
+    """Why no `path::name` claim can hold on a file whose extension is not
+    Python's, or None. Read only where the name was not found: some files
+    of another extension parse as Python, and a name found there holds. A
+    file with no extension may be a Python script."""
+    if rel_path.endswith(_PYTHON_SUFFIXES) or "." not in rel_path.rpartition("/")[2]:
+        return None
+    return (
+        f"names after `::` are checked only in Python files, and {rel_path!r} "
+        f"is not one — claim the path alone (`{rel_path}`)"
+    )
 
 
 def check_claim(claim: Claim, root: Path) -> str | None:
@@ -655,8 +690,16 @@ def check_claim(claim: Claim, root: Path) -> str | None:
             f"path {claim.rel_path!r} {INDETERMINATE_REASON_MARKER} in the "
             "worktree — the claim may well hold, but nothing here can say so"
         )
+    if os.path.isdir(target):
+        return (
+            f"path {claim.rel_path!r} is a folder — a claim names one file; "
+            "claim a file in it, or leave the claim out"
+        )
     if not _is_regular_file(target):
-        return f"path {claim.rel_path!r} does not exist in the worktree"
+        reason = f"path {claim.rel_path!r} does not exist in the worktree"
+        if _not_one_file(claim.rel_path):
+            reason += " — a claim names one file, not a pattern or a line in a file"
+        return reason
     if claim.kind == "path":
         return None
     try:
@@ -674,13 +717,28 @@ def check_claim(claim: Claim, root: Path) -> str | None:
         # Not just SyntaxError: a NUL byte raised ValueError before
         # 3.12, and deeply nested literals raise RecursionError. A file
         # that does not parse cannot support a claim about its bindings.
-        return f"{claim.rel_path!r} does not parse as Python"
+        return _names_unread(claim.rel_path) or (
+            f"{claim.rel_path!r} does not parse as Python, so no name in it "
+            f"can be checked — claim the path alone (`{claim.rel_path}`)"
+        )
     if claim.kind == "symbol":
         for node in parsed.body:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 if node.name == claim.name:
                     return None
-        return (
+        if any(
+            isinstance(node, ast.Assign)
+            and len(node.targets) == 1
+            and isinstance(node.targets[0], ast.Name)
+            and node.targets[0].id == claim.name
+            for node in parsed.body
+        ):
+            return (
+                f"`{claim.name}` in {claim.rel_path!r} is a constant, not a "
+                "def/class — claim it with its value "
+                f"(`{claim.rel_path}::{claim.name}=<value>`), or the path alone"
+            )
+        return _names_unread(claim.rel_path) or (
             f"`{claim.name}` is not a top-level def/class in "
             f"{claim.rel_path!r} — methods and nested defs are not "
             "top-level bindings; claim the enclosing class or the path"
@@ -697,8 +755,7 @@ def check_claim(claim: Claim, root: Path) -> str | None:
                 except Exception:
                     return (
                         f"`{claim.name}` in {claim.rel_path!r} is not a "
-                        "literal assignment — claim the symbol form "
-                        f"(`{claim.rel_path}::{claim.name}`) instead"
+                        "literal assignment — claim the path alone instead"
                     )
                 if current == claim.value:
                     return None
@@ -707,11 +764,11 @@ def check_claim(claim: Claim, root: Path) -> str | None:
                     f"`{current}`, not `{claim.value}` — update the "
                     "claim (and the body, if it states the old value)"
                 )
-    return (
+    return _names_unread(claim.rel_path) or (
         f"`{claim.name}` is not assigned at module level in "
         f"{claim.rel_path!r} (annotated assignments like "
         f"`{claim.name}: T = ...` are not readable as literal claims; "
-        "claim the symbol or path form instead)"
+        "claim the path alone instead)"
     )
 
 

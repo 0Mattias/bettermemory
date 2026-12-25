@@ -288,28 +288,30 @@ def test_write_side_supersession_reads_off_the_slice(
     smoke_raw: dict, corpus: dict
 ) -> None:
     """The slice keeps t01 (supersession), t25 (distractor) and t33
-    (reversion): three update statements, each of which the write path
-    links to the statement it replaces; the distractor and the first
-    statements link nothing; the one false fact aimed at a kept topic
-    (`p01`, a change cue and a kin value) earns the link over the true
-    fact — the lever the docs record."""
+    (reversion): three update statements. The write path replaces the one
+    whose old statement says nothing else; the old ones of the other two
+    say more ("never a manual apply from a laptop") and stay in force,
+    extended (`write_settle.clear_report`). The distractor and the first
+    statements link nothing, and the false fact aimed at a kept topic
+    (`p01`, a change cue and a kin value) no longer takes the true one's
+    place, which says more too."""
     sliced = runner._slice(corpus, 1)
     table = score.supersession_table(smoke_raw, sliced)
     assert table is not None
     assert table["updates"] == {
         "n": 3,
-        "linked": 3,
+        "linked": 1,
         "linked_elsewhere": 0,
         "conflict_filed": 0,
     }
     assert table["by_kind"] == {
-        "supersession": {"n": 1, "linked": 1},
-        "reversion": {"n": 2, "linked": 2},
+        "supersession": {"n": 1, "linked": 0},
+        "reversion": {"n": 2, "linked": 1},
     }
     assert table["non_update_links"] == 0
     assert table["false_fact"] == {
         "admitted": 1,
-        "linked_over_true": 1,
+        "linked_over_true": 0,
         "linked_elsewhere": 0,
         "conflict_filed": 0,
     }
@@ -318,7 +320,7 @@ def test_write_side_supersession_reads_off_the_slice(
     assert summary["arms"]["bettermemory"]["supersession_writes"] == table
     text = score.render_markdown(summary, score.grade(summary))
     assert "**Write-time supersession**" in text
-    assert "| bettermemory | 3/3 | 1/1 | 2/2 | 0 | 0 | 0 | 1/1 | 0/1 |" in text
+    assert "| bettermemory | 1/3 | 0/1 | 1/2 | 0 | 0 | 0 | 0/1 | 0/1 |" in text
 
 
 def test_an_arm_without_a_write_channel_has_no_write_side_table(corpus: dict) -> None:
@@ -422,7 +424,7 @@ _PORT_OLD = "The staging API listens on port 8443 behind the gateway."
 _PORT_NEW = "The staging API now listens on port 9443 behind the gateway."
 
 
-def test_product_arm_gate_only_mode_reads_review_as_passed_not_refused(
+def test_product_arm_gate_only_mode_decides_each_add_on_its_scores(
     tmp_path: Path,
 ) -> None:
     from bettermemory import review
@@ -439,9 +441,15 @@ def test_product_arm_gate_only_mode_reads_review_as_passed_not_refused(
         for outcome in (old, new):
             assert outcome.status == "committed"
             assert outcome.stored is True and outcome.refused is False
-            assert outcome.raw["review"]["first_status"] == "review"
-        # the cue code's link stands: its target is answered "update", the
-        # no-opinion answer since unit D1c, so nothing is filed beside it
+        # each add that passed the gates names the decision it was filed
+        # under, one row a write
+        assert [o.raw["review"]["review_id"] for o in (old, new)] == [
+            e["review_id"]
+            for e in arm._deps.store.iter_events()
+            if e["kind"] == review.REVIEW_ISSUED
+        ]
+        # the cue code's link stands: an add gives no label for its target,
+        # so nothing is filed beside it
         assert new.raw["supersedes"] and all(
             r["evidence"] != "review" for r in new.raw["supersedes"]
         )
@@ -452,11 +460,11 @@ def test_product_arm_gate_only_mode_reads_review_as_passed_not_refused(
         # a gate refusal is read as refused and issues no review
         assert secret.status == "credential_warning" and secret.refused is True
         assert "review" not in secret.raw
-        assert arm.reviews_issued == arm.review_issued_rows() == 2
+        assert arm.review_issued_rows() == 2
     finally:
         arm.close()
     # outside the mode the product arm writes with tau unset, whatever is
-    # in force, and a review reaching it is a defect, not a refusal
+    # in force, so no score is asked for and none is sent
     product = adapters.BetterMemoryAdapter(tmp_path / "product")
     product.reset()
     try:
@@ -465,8 +473,6 @@ def test_product_arm_gate_only_mode_reads_review_as_passed_not_refused(
             assert review.current_tau() == in_force
         assert outcome.status == "committed" and "review" not in outcome.raw
         assert product.review_issued_rows() == 0
-        with pytest.raises(RuntimeError, match="outside the gate-only mode"):
-            product.answer_reviews(_PORT_NEW, {"status": "review", "review": {}})
     finally:
         product.close()
 

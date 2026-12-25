@@ -1,23 +1,24 @@
 """The session brief (`recall.session_brief`): the SessionStart surface.
 
 Pinned against real temp git repositories, through the store directly
-(RS-F7 part 4, Stage C's decision of 2026-10-24):
+(what the brief shows since ENG-408 is pinned in `test_brief_select`, how
+it prints in `test_brief_text`):
 
-- the lists: STANDING, the caller's project's records answered standing
-  (or ambient) and in force; WORK, its other in-force records; the
+- the lists: the rules (the caller's project's records answered standing
+  or ambient and in force among them), then its other in-force records; the
   project rule (design 3.5: the memories homed in the caller's project,
   from any checkout of it, a linked worktree included; a remote-less
   checkout a project of its own), provenance local or imported only,
   history excluded, an open contradiction holding a work record and
-  never a standing one, eight of each at most;
+  never a rule, eight recent records at most;
 - the ranking: by the owner's words in the transcript before the start
   (`transcript.owner_words`), the newest filling what the ranker leaves,
   recency alone at an empty probe;
-- the rendering: the header, standing lines first and
-  under the in-force label, no character cap, no verdict read and no git
-  process run;
-- the sources (rs-v8): a brief at a ``startup`` or a ``clear``, none at
-  a ``resume`` or a ``compact``; a startup under a session id the state
+- the rendering: the header, the rules first under their label, no
+  verdict read and no git process run;
+- the sources (rs-v8): a brief at a ``startup`` or a ``clear``, its
+  rules alone at a ``compact`` (since 2026-12-24) and none at a
+  ``resume``; a startup under a session id the state
   has seen keeps the segment, and its brief omits the ids the segment
   has shown, recording them as ``omitted``; a clear omits nothing.
 
@@ -47,18 +48,15 @@ from bettermemory.location import Caller, resolve_caller
 from bettermemory.membership import RecordHome
 from bettermemory.models import Category, Memory
 from bettermemory.origin import Origin
+from bettermemory.brief_text import HEADER, RECENT_LABEL, RULES_LABEL
 from bettermemory.recall import (
-    BRIEF_STANDING,
     BRIEF_WORK,
     STATE_IDLE_SECONDS,
     SURFACE_BRIEF,
     SURFACE_RECALL,
     RecallState,
-    render_brief,
     session_brief,
-    summarize,
 )
-from bettermemory.recall_brief import BRIEF_HEADER, BRIEF_SUMMARY_CHARS
 from bettermemory.recall_counters import STRATUM_BRIEF, compute_surface_report
 from bettermemory.recall_review import candidates
 from bettermemory.store import StandingAnswer, Store
@@ -76,7 +74,7 @@ _OTHER_REMOTE = "git@github.com:example/other.git"
 
 
 def _line(memory: Any) -> str:
-    return f"{memory.id} {summarize(memory.body, BRIEF_SUMMARY_CHARS)}"
+    return f"- {memory.body.strip()}"
 
 
 def _origin(repo: Path, remote: str | None = _REMOTE) -> Origin:
@@ -226,21 +224,21 @@ def test_the_brief_shape_and_its_event(world: _World) -> None:
     result = world.brief(source="startup", transcript_path=unwritten)
 
     assert result.stdout.splitlines() == [
-        BRIEF_HEADER,
-        "In force:",
+        HEADER,
+        RULES_LABEL,
         _line(rule),
-        "Recent:",
+        RECENT_LABEL,
         _line(note),
     ]
     assert result.surface == "session_brief"
     assert result.ids == (rule.id, note.id)
     assert result.chars == len(result.stdout)
-    assert result.rule == "rs-v8"
+    assert result.rule == "rs-v9"
     (event,) = world.briefs()
     assert event["event_id"] == result.event_id
     assert event["ids"] == [rule.id, note.id]
     assert (event["standing"], event["work"]) == ([rule.id], [note.id])
-    assert event["omitted"] == []
+    assert (event["values"], event["left_out"], event["omitted"]) == ([], 0, [])
     # No transcript at that path: no words, ranked by recency.
     assert event["probe_query"] == redact_query("")
     assert event["ranked_by"] == "recency"
@@ -248,45 +246,36 @@ def test_the_brief_shape_and_its_event(world: _World) -> None:
     assert event["source"] == "startup"
     assert event["segment"] == 0
     assert event["chars"] == len(result.stdout)
-    assert event["rule"] == "rs-v8"
+    assert event["rule"] == "rs-v9"
     assert event["checkout"] == world.home.checkout
     assert event["rc3_admitted"] == [rule.id, note.id]
     assert event["triggered_from"] == "session_hook"
     assert event["session"] == "transcript-brief"
     assert event["transcript_path"] == unwritten
     assert event["worktree_root"] == str(world.repo)
-    # No body, no scope list: pointers only.
+    # No scope list and no id: an id would have to be opened to be read.
     assert "projects:foo" not in result.stdout
+    assert rule.id not in result.stdout and note.id not in result.stdout
 
 
 def test_each_list_prints_under_its_label_only_when_it_has_records(
     world: _World,
 ) -> None:
     note = world.fresh("prefer short release notes in this project")
-    assert world.brief().stdout.splitlines() == [BRIEF_HEADER, "Recent:", _line(note)]
+    assert world.brief().stdout.splitlines() == [HEADER, RECENT_LABEL, _line(note)]
     world.standing(note)
     assert world.brief(session_id="transcript-brief-2").stdout.splitlines() == [
-        BRIEF_HEADER,
-        "In force:",
+        HEADER,
+        RULES_LABEL,
         _line(note),
     ]
-
-
-def test_the_summary_is_collapsed_and_cut(world: _World) -> None:
-    body = "alpha   beta\n\ngamma " + "word " * 40
-    memory = world.fresh(body)
-    line = world.brief().stdout.splitlines()[2]
-    summary = line.removeprefix(f"{memory.id} ")
-    assert len(summary) == BRIEF_SUMMARY_CHARS
-    assert summary.startswith("alpha beta gamma word")
-    assert summary.endswith("…")
 
 
 def test_only_this_project_is_briefed(world: _World, tmp_path: Path) -> None:
     """The brief shows the memories of the caller's project (design 3.5),
     from whichever checkout of it they were written in, a linked worktree
     of the repository included (D1); another repository's, a global one
-    and one written outside any checkout are not shown."""
+    that is no rule and one written outside any checkout are not shown."""
     here = world.fresh("prefer short release notes in this project")
     world.fresh(
         "another repository's deploy rule",
@@ -358,7 +347,7 @@ def test_an_ambient_note_is_standing_by_category(world: _World) -> None:
     ambient = world.fresh("the user works from a laptop", category=Category.AMBIENT)
     result = world.brief()
     assert result.ids == (ambient.id, fact.id)
-    assert result.stdout.splitlines()[1:3] == ["In force:", _line(ambient)]
+    assert result.stdout.splitlines()[1:3] == [RULES_LABEL, _line(ambient)]
     assert world.briefs()[-1]["standing"] == [ambient.id]
 
 
@@ -438,35 +427,19 @@ def test_a_store_without_its_key_briefs_nothing(world: _World, tmp_path: Path) -
     assert world.brief(store=blind).stdout == ""
 
 
-def test_eight_of_each_at_most_newest_first(world: _World) -> None:
+def test_every_rule_and_the_eight_newest_notes(world: _World) -> None:
     rules = [
         world.standing(world.fresh(f"rule number {i} of the release train"))
         for i in range(10)
     ]
     notes = [world.fresh(f"note number {i} about the deploy") for i in range(10)]
     result = world.brief()
-    assert len(result.ids) == BRIEF_STANDING + BRIEF_WORK == 16
-    newest_rules = [m.id for m in reversed(rules)][:BRIEF_STANDING]
+    newest_rules = [m.id for m in reversed(rules)]
     newest_notes = [m.id for m in reversed(notes)][:BRIEF_WORK]
     assert list(result.ids) == newest_rules + newest_notes
     row = world.briefs()[-1]
     assert (row["standing"], row["work"]) == (newest_rules, newest_notes)
-    assert len(result.stdout.splitlines()) == 19
-
-
-def test_no_character_cap(world: _World) -> None:
-    rules = [world.fresh(f"rule {i} " + "lengthy words " * 20) for i in range(8)]
-    notes = [world.fresh(f"note {i} " + "lengthy words " * 20) for i in range(8)]
-    marks = {m.id: "[disputed: cf-0123456789ab +9]" for m in rules + notes}
-    text, ids = render_brief(rules, notes, marks)
-    assert ids == [m.id for m in rules + notes]
-    assert len(text) > 1_200
-    lines = text.splitlines()
-    assert len(lines) == 19
-    assert lines[2] == f"{_line(rules[0])} {marks[rules[0].id]}"
-    assert lines[10] == "Recent:"
-    assert lines[11] == f"{_line(notes[0])} {marks[notes[0].id]}"
-    assert render_brief([], []) == ("", [])
+    assert len(result.stdout.splitlines()) == 1 + 1 + 10 + 1 + BRIEF_WORK
 
 
 # ---------------------------------------------------------------------------
@@ -594,11 +567,12 @@ def test_off_switches(world: _World) -> None:
 # ---------------------------------------------------------------------------
 #
 # From rs-v8 (ENG-115 Stage 2) the brief is shown at a ``startup`` or a
-# ``clear`` and never at a ``resume`` or a ``compact``, which keep or
-# open the segment as before. A startup under a session id the state has
+# ``clear`` and never at a ``resume``. Since 2026-12-24 a ``compact``
+# prints its standing list, whatever the segment has shown, and nothing
+# else. A startup under a session id the state has
 # seen keeps the segment it is in, with everything the segment has
 # shown. The brief's lists are split on that set after `_select_brief`
-# and before `render_brief`: an id the segment has shown is omitted and
+# and before they are laid out: an id the segment has shown is omitted and
 # named in the row's `omitted`, the rest is printed. The freed places are
 # not filled. A clear, and a startup the state has not seen, read an
 # empty set and omit nothing.
@@ -626,10 +600,12 @@ def test_only_a_startup_or_a_clear_shows_the_brief(
 ) -> None:
     """rs-v8: each SessionStart here comes with a record its segment has
     not shown, so the brief would select it at every source. The resume
-    and both compacts print nothing and record no `session_brief` row:
+    and both compacts print nothing and record no `session_brief` row,
+    as neither record is standing:
     the resume keeps the segment, a compact on its marker opens the next
-    one and a compact without it holds its signal, each compact with its
-    `segment_opened` row. The clear prints the brief."""
+    one and a compact without it holds its signal, each with its
+    `segment_opened` row (the resume's for the hooks' join,
+    `sessions.renames`). The clear prints the brief."""
     first = world.fresh("prefer short release notes in this project")
     assert world.brief(source="startup").ids == (first.id,)
     second = world.fresh("the deploy window is tuesday mornings for this project")
@@ -654,7 +630,11 @@ def test_only_a_startup_or_a_clear_shows_the_brief(
         (r["source"], r["segment"], r.get("marker"), r.get("marker_absent"))
         for r in _segments_opened(world)
     ]
-    assert opened == [("compact", 1, "boundary-1", None), ("compact", 1, None, True)]
+    assert opened == [
+        ("resume", 0, None, None),
+        ("compact", 1, "boundary-1", None),
+        ("compact", 1, None, True),
+    ]
 
     cleared = world.brief(source="clear")
     assert cleared.ids == (second.id, first.id)
@@ -662,6 +642,57 @@ def test_only_a_startup_or_a_clear_shows_the_brief(
         ("startup", 0),
         ("clear", 2),
     ]
+
+
+@pytest.mark.parametrize("marker", ["read", "not written yet"])
+def test_a_compaction_shows_the_standing_records_again(
+    world: _World, tmp_path: Path, marker: str
+) -> None:
+    """The start's text is what a compaction takes away, so the standing
+    records in force are printed again, and only they. Claude Code writes
+    the compaction's marker after this hook has run, so it is the held
+    segment, which showed them, that they are printed in."""
+    rule = world.standing(world.fresh("prefer short release notes in this project"))
+    note = world.fresh("the deploy window is tuesday mornings for this project")
+    startup = world.brief(source="startup")
+    assert startup.ids == (rule.id, note.id)
+    newer = world.standing(world.fresh("the release train leaves on fridays"))
+    if marker == "read":
+        transcript = _marked(tmp_path, "boundary-1")
+    else:
+        transcript = world.transcript("an ask")
+
+    compacted = world.brief(source="compact", transcript_path=transcript)
+
+    assert set(compacted.ids) == {rule.id, newer.id}
+    head, label, *lines = compacted.stdout.splitlines()
+    assert (head, label) == (HEADER, RULES_LABEL)
+    assert sorted(lines) == sorted([_line(rule), _line(newer)])
+    row = world.briefs()[-1]
+    assert (row["source"], row["ids"]) == ("compact", list(compacted.ids))
+    assert (row["standing"], row["work"]) == (list(compacted.ids), [])
+    assert row["omitted"] == []
+    assert (row.get("marker"), row.get("marker_absent"), row["segment"]) == (
+        ("boundary-1", None, 1) if marker == "read" else (None, True, 0)
+    )
+    # The row carries the segment, so no `segment_opened` stands beside it.
+    assert _segments_opened(world) == []
+    view = _segment_view(world)
+    assert {rule.id, newer.id} <= view.shown
+    now = datetime.now(timezone.utc)
+    rebuilt = RecallState().segment(world.store, BRIEF_KEY, now=now)
+    assert (rebuilt.segment, rebuilt.shown) == (view.segment, view.shown)
+    assert rebuilt.shown_by == view.shown_by
+    # A second compaction prints them again; a resume prints nothing.
+    again = world.brief(source="compact", transcript_path=transcript)
+    assert again.stdout == compacted.stdout
+    assert world.brief(source="resume", transcript_path=transcript).stdout == ""
+
+
+def test_a_compaction_with_the_brief_off_shows_nothing(world: _World) -> None:
+    world.standing(world.fresh("prefer short release notes in this project"))
+    off = _config(world.store_dir, brief=False)
+    assert world.brief(source="compact", config=off).stdout == ""
 
 
 def test_a_startup_of_a_session_seen_omits_what_its_segment_has_shown(
@@ -676,7 +707,7 @@ def test_a_startup_of_a_session_seen_omits_what_its_segment_has_shown(
     again = world.brief(source="startup")
 
     assert again.ids == (third.id,)
-    assert again.stdout.splitlines() == [BRIEF_HEADER, "Recent:", _line(third)]
+    assert again.stdout.splitlines() == [HEADER, RECENT_LABEL, _line(third)]
     assert again.chars == len(again.stdout)
     opened, row = world.briefs()
     assert opened["omitted"] == []
@@ -747,7 +778,7 @@ def test_a_startup_after_a_compaction_omits_in_the_compactions_segment(
     world: _World, tmp_path: Path
 ) -> None:
     """A compact on its marker opens a segment with nothing shown and
-    prints nothing; the next brief in the session prints the earlier
+    prints nothing where nothing is standing; the next brief in the session prints the earlier
     segment's id again and omits it from then on."""
     first = world.fresh("prefer short release notes in this project")
     assert world.brief(source="startup").ids == (first.id,)
@@ -785,12 +816,12 @@ def test_a_startup_with_every_candidate_shown_prints_nothing_and_records_the_row
 
     assert (again.stdout, again.ids, again.chars) == ("", (), 0)
     assert again.surface == "session_brief"
-    assert again.rule == "rs-v8"
+    assert again.rule == "rs-v9"
     assert again.event_id is not None and again.event_id != startup.event_id
     _, row = world.briefs()
     assert row["event_id"] == again.event_id
     assert (row["ids"], row["chars"], row["omitted"]) == ([], 0, [second.id, first.id])
-    assert (row["source"], row["segment"], row["rule"]) == ("startup", 0, "rs-v8")
+    assert (row["source"], row["segment"], row["rule"]) == ("startup", 0, "rs-v9")
     assert (row["standing"], row["work"]) == ([], [])
     assert row["session"] == "transcript-brief"
     assert row["transcript_path"] == unwritten

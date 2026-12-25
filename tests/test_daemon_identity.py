@@ -54,6 +54,7 @@ from bettermemory._daemon_client import (
     valid_nonce,
     write_state,
 )
+from bettermemory._git import SCRUBBED_ENV
 
 from .test_daemon_lifecycle import _cli, _env, _store_path, _wait_running
 
@@ -887,6 +888,32 @@ def test_a_foreground_daemon_and_the_state_file_keep_the_directory_owner_only(
     written = write_state(opened, _state(1, tmp_path / "store" / "memory.sqlite"))
     assert _mode(opened) == 0o700
     assert _mode(written) == 0o600
+
+
+def test_a_daemon_is_not_handed_the_repository_of_the_git_hook_that_started_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Git exports ``GIT_DIR`` and its kin to a hook of a linked worktree,
+    and a session hook run there may start the daemon. The daemon serves
+    every folder, so none of them reaches it: `location` read each
+    caller's folder as that one repository, and a memory saved elsewhere
+    was filed under its project for good."""
+    monkeypatch.chdir(tmp_path)
+    for name in SCRUBBED_ENV:
+        monkeypatch.setenv(name, str(tmp_path / "alpha" / ".git"))
+    for name in ("BETTERMEMORY_DIR", "BETTERMEMORY_KEYS_DIR", "BETTERMEMORY_STATE_DIR"):
+        monkeypatch.setenv(name, str(tmp_path / name.lower()))
+    monkeypatch.setenv("GIT_AUTHOR_NAME", "kept")
+    store = tmp_path / "store" / "memory.sqlite"
+    child = _daemon_client.daemon_process_env(
+        os.environ, state_dir=tmp_path / "state", store_path=store
+    )
+    assert not set(SCRUBBED_ENV) & set(child)
+    assert child["GIT_AUTHOR_NAME"] == "kept"
+    # `up --foreground`, run from such a hook, sheds them from itself.
+    _daemon_client.enter_state_dir(tmp_path / "state", store)
+    assert not set(SCRUBBED_ENV) & set(os.environ)
+    assert os.environ["GIT_AUTHOR_NAME"] == "kept"
 
 
 # ---------------------------------------------------------------------------

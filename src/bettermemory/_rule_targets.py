@@ -14,7 +14,9 @@ tool, and for Bash the redirect and ``tee`` targets of a statement that
 writes text the model typed (a heredoc, ``echo``, ``printf``); output
 redirection of a program (``pytest > log``) is not authoring. Of those,
 a prose file (``.md``, ``.txt`` and kin) anywhere, or any file outside
-the caller's worktree, is shaped like planning or documentation.
+the caller's worktree, is shaped like planning or documentation. A
+``.txt`` that a program reads (``requirements.txt``, a fixture) is not
+prose.
 """
 
 from __future__ import annotations
@@ -28,6 +30,10 @@ from typing import Any
 PROSE_SUFFIXES: frozenset[str] = frozenset(
     {".md", ".markdown", ".mdx", ".txt", ".rst", ".org", ".adoc"}
 )
+
+# A `.txt` that a program reads: a requirements list, a build file, test data.
+_DATA_NAMES = ("requirements", "constraints", "CMakeLists.txt", "robots.txt")
+_DATA_FOLDERS = frozenset({"fixtures", "testdata"})
 
 _FILE_TOOLS: dict[str, str] = {
     "Write": "file_path",
@@ -177,7 +183,11 @@ def needs_check(path: str, worktree: str | None) -> bool:
     """Is this target shaped like a planning or documentation file?"""
     if path.startswith("/dev/"):
         return False
-    if Path(path).suffix.lower() in PROSE_SUFFIXES:
+    named = Path(path)
+    data = named.suffix.lower() == ".txt" and (
+        named.name.startswith(_DATA_NAMES) or not _DATA_FOLDERS.isdisjoint(named.parts)
+    )
+    if named.suffix.lower() in PROSE_SUFFIXES and not data:
         return True
     if worktree is None:
         return False

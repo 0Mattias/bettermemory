@@ -71,7 +71,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from .attestation_paths import record_paths
+from .attestation_paths import absent_paths, record_paths
 from .commit_legs import CommitLegs, CommitLegUnchecked, unchecked_verdict
 from .models import Memory
 from .origin import Origin
@@ -312,7 +312,7 @@ def _verdict(
     path_drift = detect_path_drift(
         memory.body,
         verified_paths=record_paths(memory),
-        absent_paths=record_paths(memory, absent=True),
+        absent_paths=absent_paths(memory),
         worktree_root=(
             memory.origin.worktree_root
             if anchor is None and memory.origin is not None

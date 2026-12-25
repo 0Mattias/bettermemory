@@ -116,7 +116,9 @@ fn the_attestation_legs_are_the_records_own() {
     let (_, log) = run(&ms[0], 1.0, &[], 1, None, true);
     assert_eq!(log[0][1], "ReferencePaths");
     assert_eq!(log[0][2], json!(["src/a.py"]));
-    assert_eq!(log[0][4], json!(["gone.py"]));
+    // The record's `!path` claim joins the attested absence, compiled.
+    assert_eq!(log[0][3], "LiteralPaths");
+    assert_eq!(log[0][4], json!(["gone.py", "src/old.py"]));
 }
 
 #[test]

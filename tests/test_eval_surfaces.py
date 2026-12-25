@@ -358,8 +358,10 @@ def test_a_log_without_the_surface_renders_every_body_as_before() -> None:
     """The text, JSON and markdown bodies of a log holding no row of the
     recall surface (the old one-hit `prompt_recall` rows included) are
     the files the code before the section wrote, plus the two keys the
-    cold-endorsement bucket's JSON took since (ENG-192): its
-    `ratio_threshold` and each row's `endorsement_ratio`."""
+    cold-endorsement bucket's JSON took since (ENG-192), its
+    `ratio_threshold` and each row's `endorsement_ratio`, and the tool
+    table of a server with five tools: a tool that is gone has a row where
+    the log holds its call, and a `use` the hook wrote is no call."""
     rendered = _render_all(legacy_memories(), legacy_log())
     for name, text in rendered.items():
         assert text == (FIXTURES / name).read_text(encoding="utf-8"), name
@@ -423,7 +425,7 @@ def test_the_surface_leaves_the_trio_as_it_was() -> None:
 def test_a_settlement_moves_no_rate_and_no_tool_call() -> None:
     """The slice 3 verifier's repro: one brief settlement used to move
     memory_helped_rate from 0/1 to 1/1, endorsement_rate from 0/1 to 1/2
-    and the tool-call count from 2 to 3."""
+    and the tool-call count by one. The base's `use` is the hook's, no call."""
     from bettermemory.eval import compute_report, compute_tool_usage
 
     base = [
@@ -442,7 +444,7 @@ def test_a_settlement_moves_no_rate_and_no_tool_call() -> None:
             alltime.endorsement_rate.denominator,
         ) == (0, 1)
         assert (alltime.applied_hook, alltime.applied_total) == (0, 1)
-        assert compute_tool_usage(events).total_tool_calls == 2
+        assert compute_tool_usage(events).total_tool_calls == 1
     report = compute_report([], with_settlement, version="t", now=NOW).alltime_eval
     assert report.surfaces is not None
     assert report.surfaces["settlements"] == {"brief": 1, "recall": 0}
@@ -450,9 +452,10 @@ def test_a_settlement_moves_no_rate_and_no_tool_call() -> None:
 
 def test_the_trio_drops_exactly_the_rows_the_section_counts() -> None:
     """One predicate names a settlement: a `use` whose `surface` is one
-    the recall surface settles under. The trio and the tool count used
-    to drop any `use` carrying a `surface` while the section counted only
-    the two names, so a row with another value was in neither."""
+    the recall surface settles under. The trio used to drop any `use`
+    carrying a `surface` while the section counted only the two names, so
+    a row with another value was in neither. The hook wrote the row either
+    way, so it is no tool call."""
     from bettermemory.eval import compute_report, compute_tool_usage
 
     base = [
@@ -466,7 +469,7 @@ def test_the_trio_drops_exactly_the_rows_the_section_counts() -> None:
         counted = sum(report.surfaces["settlements"].values())
         assert counted == settled, surface
         assert report.applied_total == 1 - settled, surface
-        assert compute_tool_usage(base + [row]).total_tool_calls == 2 - settled
+        assert compute_tool_usage(base + [row]).total_tool_calls == 1
 
 
 # ---------------------------------------------------------------------------
@@ -660,7 +663,7 @@ def test_a_stamp_from_before_a_clear_joins_the_conversation_after_it() -> None:
         },
     ]
     after = [
-        _brief(_ts(1, 10), [MEM_B]),
+        _brief(_ts(1, 10), [MEM_B]) | {"source": "clear"},
         _tool("show", _ts(1, 11), stamp="transcript-0", id=MEM_B),
     ]
     brief = _surfaces(before + after)["brief"]
@@ -675,6 +678,25 @@ def test_a_stamp_from_before_a_clear_joins_the_conversation_after_it() -> None:
         _brief(_ts(1, 12), [MEM_C], session="transcript-0", event_id="e3"),
     )
     assert _surfaces(again)["brief"]["opened"] == 0
+    # A conversation that started on its own has a server of its own: the
+    # stamp is the earlier one's.
+    fresh = [*before, after[0] | {"source": "startup"}, after[1]]
+    assert _surfaces(fresh)["brief"]["opened"] == 0
+
+
+def test_a_resumes_row_counts_no_segment() -> None:
+    """A resume leaves a `segment_opened` row for the join alone."""
+    resumed = {
+        "ts": _ts(1),
+        "session": "transcript-2",
+        "kind": "segment_opened",
+        "segment": 1,
+        "source": "resume",
+        "rule": "rs-v8",
+        "triggered_from": "session_hook",
+    }
+    surfaces = _surfaces([_brief(_ts(2), [MEM_A]), resumed])
+    assert surfaces["segments"] == {"sessions": 1, "opened": 0}
 
 
 def test_rows_after_the_window_do_not_count() -> None:
@@ -856,11 +878,11 @@ def test_the_section_renders_in_text_json_and_markdown() -> None:
 
 
 def _v5(row: dict[str, Any], rc3: list[str]) -> dict[str, Any]:
-    """`row` as rs-v8 writes it: the rule, the caller's checkout, the
+    """`row` as rs-v9 writes it: the rule, the caller's checkout, the
     membership rule and the rc3_admitted column."""
     return {
         **row,
-        "rule": "rs-v8",
+        "rule": "rs-v9",
         "checkout": "k_main",
         "membership_rule": "token",
         "rc3_admitted": rc3,
@@ -869,8 +891,8 @@ def _v5(row: dict[str, Any], rc3: list[str]) -> dict[str, Any]:
 
 def _mixed_rows() -> list[dict[str, Any]]:
     """One conversation across a reinstall: an rs-v4 brief and recall
-    without the rs-v8 keys, then an rs-v8 brief that delivers one id rc3
-    would not have and an rs-v8 recall that leaves out one id rc3 would
+    without the rs-v9 keys, then an rs-v9 brief that delivers one id rc3
+    would not have and an rs-v9 recall that leaves out one id rc3 would
     have delivered. Each surface re-shows an id the other rule showed."""
     return [
         {**_brief(_ts(3), [MEM_A], event_id="e1"), "rule": "rs-v4"},
@@ -883,20 +905,20 @@ def _mixed_rows() -> list[dict[str, Any]]:
 
 
 def test_the_reader_splits_mixed_rows_on_their_rule() -> None:
-    """Rows written before rs-v8 carry none of its keys and read as the
+    """Rows written before rs-v9 carry none of its keys and read as the
     earlier rules; a show's follow-ups end at the id's next show whatever
     its rule, so the groups add up to the section."""
     from bettermemory.eval import EARLIER_RULES
 
     surfaces = _surfaces(_mixed_rows())
     split = surfaces["by_rule"]
-    assert list(split) == ["rs-v8", EARLIER_RULES]
-    earlier, current = split[EARLIER_RULES], split["rs-v8"]
-    assert earlier["rules"] == ["rs-v4"] and current["rules"] == ["rs-v8"]
-    # The open before the rs-v8 brief re-showed MEM_A counts for rs-v4's.
+    assert list(split) == ["rs-v9", EARLIER_RULES]
+    earlier, current = split[EARLIER_RULES], split["rs-v9"]
+    assert earlier["rules"] == ["rs-v4"] and current["rules"] == ["rs-v9"]
+    # The open before the rs-v9 brief re-showed MEM_A counts for rs-v4's.
     assert (earlier["brief"]["shown"], earlier["brief"]["opened"]) == (1, 1)
     assert (current["brief"]["shown"], current["brief"]["opened"]) == (2, 0)
-    # The open after the rs-v8 recall re-showed MEM_B counts for it alone.
+    # The open after the rs-v9 recall re-showed MEM_B counts for it alone.
     assert (earlier["recall"]["shown"], earlier["recall"]["opened"]) == (1, 0)
     assert (current["recall"]["shown"], current["recall"]["opened"]) == (1, 1)
     assert current["recall"]["shown_opened_rate"]["rate"] == 1.0
@@ -907,7 +929,7 @@ def test_the_reader_splits_mixed_rows_on_their_rule() -> None:
                 earlier[surface][count] + current[surface][count]
                 == surfaces[surface][count]
             ), (surface, count)
-    # Only the rs-v8 rows are compared, each against its own column.
+    # Only the rs-v9 rows are compared, each against its own column.
     assert surfaces["membership_delta"] == {
         "rows": 2,
         "rows_differing": 2,
@@ -924,8 +946,8 @@ def test_a_log_of_earlier_rules_reports_an_empty_current_group() -> None:
         {**_brief(_ts(1, 5), [MEM_B], event_id="e2"), "rule": None},
     ]
     surfaces = _surfaces(events)
-    assert surfaces["by_rule"]["rs-v8"]["brief"]["deliveries"] == 0
-    assert surfaces["by_rule"]["rs-v8"]["brief"]["shown_opened_rate"]["rate"] is None
+    assert surfaces["by_rule"]["rs-v9"]["brief"]["deliveries"] == 0
+    assert surfaces["by_rule"]["rs-v9"]["brief"]["shown_opened_rate"]["rate"] is None
     # A show with no rule predates every rule.
     assert surfaces["by_rule"][EARLIER_RULES]["brief"]["deliveries"] == 2
     assert surfaces["by_rule"][EARLIER_RULES]["rules"] == ["rs-v1"]
@@ -943,10 +965,10 @@ def test_the_split_renders_in_text_json_and_markdown() -> None:
     events = legacy_log() + _mixed_rows()
     report = compute_eval(legacy_memories(), events, now=NOW, since=SINCE)
     text = render_text(report)
-    assert "Recall surfaces (rule rs-v4, rs-v8):" in text
+    assert "Recall surfaces (rule rs-v4, rs-v9):" in text
     assert "  By rule:" in text
     assert (
-        "    rs-v8 brief: deliveries=1 shown=2 opened=0 used=0 ignored=0 helped=0"
+        "    rs-v9 brief: deliveries=1 shown=2 opened=0 used=0 ignored=0 helped=0"
         in text
     )
     assert (
@@ -961,7 +983,7 @@ def test_the_split_renders_in_text_json_and_markdown() -> None:
     assert report.surfaces is not None
     assert text.index("  By rule:") < text.index(report.surfaces["note"])
     dumped = json.loads(json.dumps(report.to_dict()))["surfaces"]
-    assert dumped["by_rule"]["rs-v8"]["recall"]["opened"] == 1
+    assert dumped["by_rule"]["rs-v9"]["recall"]["opened"] == 1
     assert dumped["membership_delta"]["rc3_not_delivered"] == 1
 
     doc = compute_report(
@@ -970,7 +992,7 @@ def test_the_split_renders_in_text_json_and_markdown() -> None:
     markdown = render_report_markdown(doc)
     assert "### By rule" in markdown
     assert "| rule | surface | rate | last 30d | all time |" in markdown
-    assert "| rs-v8 | recall | `shown_opened_rate` | 1/1 = **1.00**" in markdown
+    assert "| rs-v9 | recall | `shown_opened_rate` | 1/1 = **1.00**" in markdown
     assert "| earlier | brief | `shown_opened_rate` | 1/1 = **1.00**" in markdown
     assert (
         "- membership_delta, last 30d: 2 rows compared · 2 rows differing · "

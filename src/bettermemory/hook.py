@@ -119,6 +119,7 @@ from .audit import (
     turn_audited_fields,
 )
 from .config import Config, load_config
+from .erasure_told import last_prompt_was_told, without_preview
 from .events import (
     HARNESS_STAMPED_KINDS,
     Recorder,
@@ -151,6 +152,7 @@ from .sessions import (
     event_joined as event_joined,
     harness_joined_sessions as harness_joined_sessions,
     hook_spans as hook_spans,
+    join_window as join_window,
     joined_sessions as joined_sessions,
     live_harness_sessions as live_harness_sessions,
     runs_beside as runs_beside,
@@ -477,7 +479,7 @@ def _audit_turn(
     if store is None:
         root = cfg.resolved_directory()
         store = Store.open_or_create(root / STORE_FILENAME)
-    recent = _stop_window(store)
+    recent = _stop_window(store, session_id)
     # The hook reads a transcript, not the wire: publish its caller so
     # the events below carry `actor` (client, transcript-derived model,
     # transcript id as the session — every value declared, the principal
@@ -585,7 +587,7 @@ def _audit_turn(
     return report.to_dict()
 
 
-def _stop_window(store: Store) -> list[dict[str, Any]]:
+def _stop_window(store: Store, session_id: str) -> list[dict[str, Any]]:
     """Take the store; return its events over the widest window the Stop reads."""
     # One read of the log rows stamped within the WIDEST window any
     # consumer of `recent` in the Stop needs (the retrieval shield, the
@@ -595,8 +597,12 @@ def _stop_window(store: Store) -> list[dict[str, Any]]:
     # time-scoped consumer applies its own narrower cutoff to the rows.
     # (8.x read a log that rotation archived whole, so its reader
     # prepended the newest rotated segment; the store keeps every row.)
-    return list(
-        store.events_since(_utcnow() - timedelta(seconds=REAUDIT_DEDUP_WINDOW_SECONDS))
+    # The row of the session's own /clear or /resume leads when it is
+    # older: the join reads it (`sessions.join_window`).
+    return join_window(
+        store,
+        session_id,
+        since=_utcnow() - timedelta(seconds=REAUDIT_DEDUP_WINDOW_SECONDS),
     )
 
 
@@ -831,31 +837,42 @@ def _record_stop_rows(
     # Nothing between the two reads it: the settlements read `recent` and
     # the live segment, and `_audit_turn` read the unanswered-review window
     # before them.
+    # A prompt that asked for a forget may say what is forgotten now: its two
+    # rows keep the hash and the length alone.
+    kept = (
+        without_preview
+        if last_prompt_was_told(recorder.store, session_id)
+        else dict[str, Any]
+    )
     recorder.record(
         "turn_audited",
-        **turn_audited_fields(
-            report,
-            session_id=session_id,
-            probe_mode=probe_mode,
-            assistant_present=assistant_present,
-            triggered_from="stop_hook",
-            repeat=repeat,
-            client_model=client_model,
-            prompt_id=prompt_id,
-            reply_source=reply_source,
-            rule=RULE,
-            settled_count=settled_count,
+        **kept(
+            turn_audited_fields(
+                report,
+                session_id=session_id,
+                probe_mode=probe_mode,
+                assistant_present=assistant_present,
+                triggered_from="stop_hook",
+                repeat=repeat,
+                client_model=client_model,
+                prompt_id=prompt_id,
+                reply_source=reply_source,
+                rule=RULE,
+                settled_count=settled_count,
+            )
         ),
     )
     if report.is_miss and not repeat:
         recorder.record(
             "search_miss",
-            **search_miss_fields(
-                report,
-                session_id=session_id,
-                triggered_from="stop_hook",
-                client_model=client_model,
-                rule=RULE,
+            **kept(
+                search_miss_fields(
+                    report,
+                    session_id=session_id,
+                    triggered_from="stop_hook",
+                    client_model=client_model,
+                    rule=RULE,
+                )
             ),
         )
 

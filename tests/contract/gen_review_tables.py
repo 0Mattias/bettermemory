@@ -10,7 +10,7 @@ The native build reads them in
 `constants_sha256` and `seal_shas`, `current_tau` under `tau_override` and
 `tau_unset`, `RelatedEntry.to_dict`, `RelatedSet` (`ids`,
 `cue_supersedes`, `cue_conflicts`, `only`, `plus`), `RosterLine.to_line`,
-`related_text`, `related_entry` and `_write_sentences`.
+`related_text`, `related_entry` and `write_sentences`.
 
 A row is ``{"k": <function>, ...inputs, "r": <answer>}``. A body is
 spelled ``[[piece, times], ...]``, joined. ``related_entry`` reads a
@@ -18,7 +18,7 @@ spelled ``[[piece, times], ...]``, joined. ``related_entry`` reads a
 exception is ``{"e": <class>}``. The sweep row ``k: "sweep"`` holds the
 rule (`_Lcg`, its seed and the vocabulary), the count and the SHA-256 of
 the answers in order: per case the UTF-8 of `related_text` and of each
-`_write_sentences` piece, each piece ended by 0x01, the case by 0x00.
+`write_sentences` piece, each piece ended by 0x01, the case by 0x00.
 
 The thresholds are read only inside a ``with`` block of `tau_override`
 or `tau_unset`, so `TAU_UNSAFE` and `TAU_SECRET` are left as found. The
@@ -206,7 +206,7 @@ def _text_rows(cases: list[tuple[str, list[list[Any]]]]) -> list[dict[str, Any]]
 
 
 def _sentence_rows(cases: list[str]) -> list[dict[str, Any]]:
-    return [{"k": "sent", "c": c, "r": review._write_sentences(c)} for c in cases]
+    return [{"k": "sent", "c": c, "r": review.write_sentences(c)} for c in cases]
 
 
 _ENTRY_CASES: list[tuple[str, list[str], list[list[Any]], str]] = [
@@ -271,7 +271,7 @@ def _sweep() -> dict[str, Any]:
             parts.append(_SEPS[rng.draw(len(_SEPS))])
         body = "".join(parts)
         h.update(review.related_text(content, body).encode("utf-8"))
-        for piece in review._write_sentences(body):
+        for piece in review.write_sentences(body):
             h.update(piece.encode("utf-8") + b"\x01")
         h.update(b"\x00")
     return {

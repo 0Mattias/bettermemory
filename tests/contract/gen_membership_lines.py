@@ -214,6 +214,7 @@ _CALLS: dict[str, Callable[..., str]] = {
     "line_alias_held": lambda r, n, p, t, ti, q, k, m, at, shown: ml.line_alias_held(
         r, n, p, t, ti, q, k, (m, at), shown
     ),
+    "line_asked_there": ml.line_asked_there,
     "line_remote_diverged": lambda r, nk, n, p, ok, q: ml.line_remote_diverged(
         r, nk, n, p, ok, question=q
     ),
@@ -619,6 +620,18 @@ def _lines() -> Iterator[dict[str, Any]]:
     yield _case(
         "line_first_sight",
         ["/work/alpha", [[f"n{i}", f"P{i}"] for i in range(60)], "e", None, False, "Q"],
+    )
+    yield from _varied(
+        "line_asked_there",
+        ["/work/tree", "alpha", "P001", "Q01", "/work/alpha", shown],
+        {
+            0: px(),
+            1: nx(),
+            2: _IDS_SHORT,
+            3: ["", "Q\n", 'Q"'],
+            4: px(),
+            5: ["", "bettermemory: ", "x bettermemory: y", next(names)],
+        },
     )
 
 

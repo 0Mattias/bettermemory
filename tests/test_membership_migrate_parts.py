@@ -56,6 +56,7 @@ from pathlib import Path
 import pytest
 
 from bettermemory import location, project_file
+from bettermemory import membership as mb
 from bettermemory import membership_migrate as mm
 from bettermemory.config import Config
 from bettermemory.location import resolve_caller
@@ -65,7 +66,7 @@ from bettermemory.origin import Origin
 from bettermemory.store import Store
 
 from .test_membership_hung_view import _NOW, _folder_with_a_part, lab
-from .test_membership_resolution import birth_reported, known_rule
+from .test_membership_resolution import birth_reported, known_rule, remove
 from .test_membership_security import _git, checkout
 
 __all__ = ["lab"]
@@ -730,7 +731,9 @@ def test_a_moved_copy_keeps_its_old_paths_records_with_its_question(
     ladder cannot tell the moved folder is that checkout's (its file names
     the part, not the asked project, and the open question confirms the
     checkout only at a path it was seen at, ENG-219), asks about it again
-    and registers a checkout of its own there, which has no other view."""
+    and registers a checkout of its own there, which has no other view. The
+    asked checkout is then live nowhere, and the record at `copyA` goes to
+    the enclosing project, whose folder is there (`_root_holds`)."""
     store, config = lab
     copy, known, _part = _copy_of_a_part(tmp_path, store, config)
     asked = _live(store, config, copy)
@@ -750,16 +753,16 @@ def test_a_moved_copy_keeps_its_old_paths_records_with_its_question(
     homes = _homes(report)
     d4 = (known.project, known.checkout, "migration:cwd_in_root")
     assert [homes[i] for i in ids] == [d4] * 3
-    assert homes[old] == (asked[0], homes[old][1], "migration:cwd_in_root")
-    model = Membership(store, location.process_machine().id)
-    k = model.checkout(str(homes[old][1]))
-    views = sorted(v.path for v in k.views_on(location.process_machine().id))
     t = report.totals
     if birth_reported(moved):
+        assert homes[old] == (asked[0], homes[old][1], "migration:cwd_in_root")
+        model = Membership(store, location.process_machine().id)
+        k = model.checkout(str(homes[old][1]))
+        views = sorted(v.path for v in k.views_on(location.process_machine().id))
         assert views == sorted([str(copy), str(moved)])
         assert (t.projects, t.checkouts, t.proposals) == (0, 0, 0)
     else:
-        assert views == [str(copy)]
+        assert homes[old] == d4
         assert (t.projects, t.checkouts, t.proposals) == (1, 1, 1)
 
 
@@ -966,3 +969,106 @@ def test_a_checkout_with_no_object_store_key_is_found_from_its_worktree(
     )
     assert run.model.checkout(res.checkout).common_object_key is None
     assert run._same_repository(loc, res.checkout)
+
+
+def _home_of(store: Store, record: str) -> tuple[str, str | None, str]:
+    """A record's project, checkout and rule, as the store holds them."""
+    row = store.conn.execute(
+        "SELECT project, checkout, rule FROM homes WHERE record_id = ?", (record,)
+    ).fetchone()
+    return row[0], row[1], row[2]
+
+
+OUTSIDE = (mb.GLOBAL, None, "migration:global:outside_repository")
+
+
+def test_a_git_init_undone_in_the_home_folder_takes_no_other_memory(
+    tmp_path: Path, lab: tuple[Store, Config]
+) -> None:
+    """One memory saved while the home folder was a repository, which it no
+    longer is: the ones written outside any repository below it stay every
+    project's, and one written in a repository there is that repository's."""
+    store, config = lab
+    home = checkout(tmp_path / "home")
+    (home / "notes").mkdir()
+    app = checkout(home / "code" / "app")
+    _rooted(store, home)
+    remove(home / ".git")
+    at_home = _rootless(store, home, "in the home folder")
+    in_notes = _rootless(store, home / "notes", "in a folder")
+    gone = _rootless(store, home / "old", "in a folder deleted since")
+    in_app = _rootless(store, app, "in a repository")
+
+    report = migrate(store, location.process_machine(), now=lambda: _NOW)
+
+    assert [r.state for r in report.roots] == [mm.REPLACED]
+    for record in (at_home, in_notes, gone):
+        assert _home_of(store, record) == OUTSIDE
+    assert _home_of(store, in_app)[0] == _live(store, config, app)[0] != mb.GLOBAL
+
+
+@pytest.mark.parametrize("known_by", ["an earlier run", "a session"])
+def test_a_later_run_reads_what_a_root_is_now(
+    tmp_path: Path, lab: tuple[Store, Config], known_by: str
+) -> None:
+    """A root an earlier run found live, or a session's checkout, holds the
+    records below it as long as the repository is there."""
+    store, config = lab
+    home = checkout(tmp_path / "home")
+    (home / "notes").mkdir()
+    if known_by == "a session":
+        project = _live(store, config, home)[0]
+    else:
+        _rooted(store, home)
+        first = migrate(store, location.process_machine(), now=lambda: _NOW)
+        project = first.roots[0].project
+    during = _rootless(store, home / "notes", "while it is a repository")
+    migrate(store, location.process_machine(), now=lambda: _NOW)
+    remove(home / ".git")
+    after = _rootless(store, home / "notes", "after it was one")
+    location.forget()
+    migrate(store, location.process_machine(), now=lambda: _NOW)
+
+    assert _home_of(store, during)[::2] == (project, "migration:cwd_in_root")
+    assert _home_of(store, after) == OUTSIDE
+
+
+def test_a_folder_that_is_gone_keeps_its_records_with_a_project_live_elsewhere(
+    tmp_path: Path, lab: tuple[Store, Config]
+) -> None:
+    """A repository that moved: a record written below its old path goes to
+    its project, where a session at the new path finds it. One below a
+    repository that is gone with its project would be found by nobody, so
+    it stays every project's."""
+    store, config = lab
+    old = checkout(tmp_path / "app")
+    lost = checkout(tmp_path / "lost")
+    project = _live(store, config, old)[0]
+    _rooted(store, old)
+    _rooted(store, lost)
+    in_old = _rootless(store, old / "src", "below the old path")
+    in_lost = _rootless(store, lost / "src", "below a repository that is gone")
+    old.rename(tmp_path / "moved")
+    remove(lost)
+    assert _live(store, config, tmp_path / "moved")[0] == project
+
+    migrate(store, location.process_machine(), now=lambda: _NOW)
+
+    assert _home_of(store, in_old)[::2] == (project, "migration:cwd_in_root")
+    assert _home_of(store, in_lost) == OUTSIDE
+
+
+def test_a_wall_keeps_what_was_written_behind_it_when_its_folder_is_gone(
+    tmp_path: Path, lab: tuple[Store, Config]
+) -> None:
+    """What "no project" holds is read by every project, so a gone folder gives nothing
+    to it out of a project that is a boundary."""
+    store, config = lab
+    client = checkout(tmp_path / "client")
+    project_file.write(client, name="client", boundary=True)
+    project, _ = _live(store, config, client)
+    record = _rootless(store, client / "src", "The contract is at four percent.")
+    remove(client)
+    location.forget()
+    migrate(store, location.process_machine(), now=lambda: _NOW)
+    assert _home_of(store, record)[0] == project

@@ -314,7 +314,7 @@ def _admit_row(
                 captured.harness_session,
                 captured.server_session,
                 captured.joined_by,
-                captured.review,
+                None,
             ]
         }
 
@@ -742,7 +742,6 @@ def generate() -> dict[str, bytes]:
         "limits": LIMITS,
         "hits": HITS,
         "constants": {
-            "acknowledgeable": sorted(w._ACKNOWLEDGEABLE),
             "end_capture": w._END_CAPTURE,
             "token_hints": [[k, x] for k, x in w._CAPTURE_TOKEN_HINTS.items()],
             "refusal_hints": [[k, x] for k, x in w._CAPTURE_REFUSAL_HINTS.items()],

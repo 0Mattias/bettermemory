@@ -299,6 +299,9 @@ impl<S: MembershipLog> Membership<S> {
             // That folder is the other project: read by `_nested_answer`.
         } else if is(&pr.kind, FILE_CONTRADICTION) {
             self.move_checkout(k, &target, by)?;
+        } else if is(&pr.kind, REMOTE_DIVERGED) {
+            // A project it was not asked about: this one checkout goes there.
+            self.join_checkout(k, &target, by)?;
         } else if is(&pr.kind, DUPLICATE_CHECKOUT) {
             if target != mine {
                 self.move_checkout(k, &target, by)?;

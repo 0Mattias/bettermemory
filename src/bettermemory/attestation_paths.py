@@ -14,6 +14,7 @@ from collections.abc import Callable, Sequence
 from typing import Any, Literal
 from pathlib import Path
 
+from .claims import load_claims
 from .verify_candidates import (
     _escapes_root,
     _normalize_candidate,
@@ -210,6 +211,25 @@ def record_paths(record: Any, *, absent: bool = False) -> tuple[str, ...]:
     )
 
 
+def _as_literal(paths: tuple[str, ...]) -> tuple[str, ...]:
+    """The targets a stored leg names, whichever grammar spelled them."""
+    if isinstance(paths, LiteralPaths):
+        return paths
+    return tuple(path for raw in paths if (path := reference_path(raw)) is not None)
+
+
+def absent_paths(record: Any) -> tuple[str, ...]:
+    """The paths a record says are absent: the ones a verify attested so,
+    and the ones its ``!path`` claims name, which declaration checked."""
+    attested = record_paths(record, absent=True)
+    claimed = [
+        claim.rel_path for claim in load_claims(record.claims) if claim.kind == "absent"
+    ]
+    if not claimed:
+        return attested
+    return LiteralPaths((*_as_literal(attested), *claimed))
+
+
 def commit_paths(record: Any) -> tuple[str, ...]:
     """Stored positive anchors and newly explicit negative targets.
 
@@ -221,14 +241,7 @@ def commit_paths(record: Any) -> tuple[str, ...]:
     if negative is None:
         return positive
     values = (target for target in negative.values() if target is not None)
-    normalized = (
-        positive
-        if isinstance(positive, LiteralPaths)
-        else tuple(
-            path for raw in positive if (path := reference_path(raw)) is not None
-        )
-    )
-    return LiteralPaths((*normalized, *values))
+    return LiteralPaths((*_as_literal(positive), *values))
 
 
 def compile_targets(

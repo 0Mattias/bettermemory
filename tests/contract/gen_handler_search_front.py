@@ -24,8 +24,9 @@ own copy of the store, rebuilt with those statements after the recipe.
 Each row pins the front's outputs (the session
 turn's recorder rows, the width and mode, the surface, the boundary, the
 side map's ids, the hits' dicts with the leg `_attach_hit_signals` sets,
-the legs) and the ``search`` event `_record_search` records for those
-dicts with the row's expansion. Python values are written compactly:
+the legs, the count the width left out) and the ``search`` event
+`_record_search` records for those dicts with the row's expansion. Python
+values are written compactly:
 a float as ``{"f": bits}``, a dict as ``{"d": [[key, value], ...]}``.
 """
 
@@ -672,7 +673,7 @@ def _front(
             client=client,
             model=model,
         )
-        hits, matched_leg = hs._rank_pool(
+        hits, matched_leg, unlisted = hs._rank_pool(
             deps,
             pool,
             query,
@@ -705,6 +706,7 @@ def _front(
             "boundary": None if prior_boundary is None else prior_boundary.isoformat(),
             "memories": [m.id for m in memories],
             "legs": [[k, v] for k, v in matched_leg.items()],
+            "unlisted": unlisted,
             "rows": compact(rows),
         }
     )

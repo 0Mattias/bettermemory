@@ -1,5 +1,6 @@
-"""`bettermemory review samples` and `bettermemory review grade`: draw
-reviewed writes for the owner to grade, and record the grades."""
+"""`bettermemory review`: `samples` and `grade` draw reviewed writes for the
+owner to grade and record the grades; `conflicts`, `misses` and `standing`
+are the store's own open questions (`_curate`)."""
 
 from __future__ import annotations
 
@@ -14,9 +15,12 @@ from typing import Any
 def add_subparser(
     sub: argparse._SubParsersAction[argparse.ArgumentParser],
 ) -> argparse.ArgumentParser:
-    """Register the ``review`` subparser and its two commands."""
+    """Register the ``review`` subparser and its commands."""
     help_text = (
-        "The write review's grading surface. `review samples` draws "
+        "What waits for a judgement. `review conflicts` lists the pairs of "
+        "memories that may contradict each other and takes a verdict; `review "
+        "misses` marks missed searches as false alarms; `review standing` "
+        "asks which memories are rules. `review samples` draws "
         "reviewed writes from a window and shows each one's related set, "
         "answers and action; `review grade` records the owner's grade of "
         "one as a review_grade event, which `bettermemory eval` counts."
@@ -74,7 +78,77 @@ def add_subparser(
     grade.add_argument("--answers", choices=["right", "wrong"], required=True)
     grade.add_argument("--action", choices=["right", "wrong"], required=True)
     grade.add_argument("--json", action="store_true", help="Emit JSON.")
+    _add_curation(review_sub)
     return parser
+
+
+def _add_curation(
+    review_sub: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    """`review conflicts`, `review misses` and `review standing`."""
+    text = (
+        "List the pairs of memories that may contradict each other. --scan "
+        "compares every memory first. --resolve ID with --verdict rules on one "
+        "pair: contradiction links the two, compatible sets the pair aside."
+    )
+    pairs = review_sub.add_parser("conflicts", help=text, description=text)
+    act = pairs.add_mutually_exclusive_group()
+    act.add_argument(
+        "--scan", action="store_true", help="Compare every memory, then list."
+    )
+    act.add_argument("--resolve", metavar="ID", help="The pair to rule on.")
+    pairs.add_argument(
+        "--verdict", choices=["contradiction", "compatible"], help="The ruling."
+    )
+    pairs.add_argument("--note", metavar="TEXT", help="Why, kept with the ruling.")
+    pairs.add_argument(
+        "--limit",
+        type=int,
+        default=10,
+        metavar="N",
+        help="How many pairs to list. Default: 10.",
+    )
+    pairs.add_argument("--json", action="store_true", help="Emit JSON.")
+
+    text = (
+        "Mark missed searches as false alarms, so `bettermemory health` and "
+        "`bettermemory eval` stop counting them: one by its event id (`health --json` "
+        "lists them under recent_silent_misses), or every one before a time."
+    )
+    misses = review_sub.add_parser("misses", help=text, description=text)
+    which = misses.add_mutually_exclusive_group(required=True)
+    which.add_argument("--acknowledge", metavar="EVENT_ID", help="One missed search.")
+    which.add_argument(
+        "--before",
+        metavar="TS",
+        help="Every one before this ISO-8601 time, its offset included "
+        "(2026-10-01T00:00:00Z).",
+    )
+    misses.add_argument(
+        "--reason", metavar="TEXT", help="Why. Required with --acknowledge."
+    )
+    misses.add_argument("--json", action="store_true", help="Emit JSON.")
+
+    text = (
+        "List this folder's memories that nobody has said are, or are not, rules "
+        "for later sessions, and record answers. An answer that makes a memory a "
+        "rule is given with the memory_update tool instead, which reads it "
+        "against the rules in force."
+    )
+    rules = review_sub.add_parser("standing", help=text, description=text)
+    rules.add_argument(
+        "--answer",
+        action="append",
+        default=[],
+        metavar="ID=P",
+        help="How likely it is, from 0 to 1, that the memory is a rule. Repeatable.",
+    )
+    rules.add_argument(
+        "--said",
+        metavar="WORDS",
+        help="The user's own words, for an answer that ends a rule.",
+    )
+    rules.add_argument("--json", action="store_true", help="Emit JSON.")
 
 
 def run(
@@ -92,7 +166,54 @@ def run(
     if args.review_cmd == "grade":
         _cli_grade(args, parser=sub_parser)
         return
+    if args.review_cmd == "conflicts":
+        from ._curate import conflicts
+
+        conflicts(
+            scan=args.scan,
+            resolve=args.resolve,
+            verdict=args.verdict,
+            note=args.note,
+            limit=args.limit,
+            json_out=args.json,
+        )
+        return
+    if args.review_cmd == "misses":
+        from ._curate import acknowledge
+
+        acknowledge(
+            event=args.acknowledge,
+            before=args.before,
+            reason=args.reason,
+            json_out=args.json,
+        )
+        return
+    if args.review_cmd == "standing":
+        from ._curate import standing
+
+        standing(
+            answers=_standing_answers(args.answer, parser=sub_parser),
+            said=args.said,
+            json_out=args.json,
+        )
+        return
     sub_parser.error(f"unknown review subcommand: {args.review_cmd!r}")
+
+
+def _standing_answers(
+    given: list[str], *, parser: argparse.ArgumentParser
+) -> dict[str, float]:
+    """``ID=P`` pairs as a mapping; the body checks the id and the range."""
+    answers: dict[str, float] = {}
+    for pair in given:
+        record, _, value = pair.partition("=")
+        if record in answers:
+            parser.error(f"--answer names {record} twice")
+        try:
+            answers[record] = float(value)
+        except ValueError:
+            parser.error(f"--answer takes ID=P, P from 0 to 1, got {pair!r}")
+    return answers
 
 
 def _cli_samples(args: argparse.Namespace, *, parser: argparse.ArgumentParser) -> None:

@@ -28,7 +28,7 @@ read-only: `location.capture` with the token write off and no cache.
   project holding its records' verified heads, remotes compatible
   (``lineage``); of the one holding their cited commits under the same
   folder name (``lineage_cited+same_name``); of the one carrying its remote
-  when no commit was recorded (``remote``); else a project of its own with
+  when no other live project holds a commit it recorded (``remote``); else a project of its own with
   no live checkout (``none``, or ``ambiguous`` when several live projects
   hold its verified heads), whose verified heads and remotes that no live
   project holds become its evidence. Such a project whose recorded commits
@@ -1222,12 +1222,15 @@ class _Run:
             chosen, rule = comp_s[0], "lineage"
         elif not comp_s and len(comp_w) == 1 and comp_w[0] in same_name:
             chosen, rule = comp_w[0], "lineage_cited+same_name"
-        elif not strong and not weak and keys:
+        elif not by_strong and keys:
+            # The recorded commits no live repository holds say nothing
+            # against its remote: a branch squashed on merge and deleted
+            # takes its own with it, and the worktree's records name them.
             carriers = sorted(
                 {self._live_project(x) for x in live.values()}
                 & {p for p, ks in remotes.items() if ks & keys}
             )
-            if len(carriers) == 1:
+            if len(carriers) == 1 and by_weak.keys() <= set(carriers):
                 chosen, rule = carriers[0], "remote"
         asks = False
         if chosen is None:
@@ -1630,14 +1633,15 @@ class _Run:
     ) -> tuple[str, str, str | None] | None:
         """The recorded root `cwd` lies in, longest first: a root decided
         here or by an earlier run, or a view of a checkout of this machine;
-        with its project and checkout. With `skip`, none of that checkout's
+        with its project and checkout. Only a root that still stands for its
+        project counts (`_root_holds`). With `skip`, none of that checkout's
         views: the next root outside them. Views are read only where no
         decided or prior root holds `cwd`; where one does, the lookup with
         `skip` finds that same root, and the gate against it repeats a
         check already made, so `skip` leaves decided roots as they are."""
         found: list[tuple[str, str, str | None]] = []
         for root, d in self.decided.items():
-            if _inside(cwd, root):
+            if _inside(cwd, root) and self._root_holds(root, d.state, d.project):
                 found.append((root, d.project, d.checkout))
         for root, earlier in prior.items():
             project = earlier.get("project")
@@ -1646,6 +1650,7 @@ class _Run:
                 _inside(cwd, root)
                 and isinstance(project, str)
                 and root not in self.decided
+                and self._root_holds(root, earlier.get("state"), project)
             ):
                 found.append(
                     (root, project, checkout if isinstance(checkout, str) else None)
@@ -1657,12 +1662,37 @@ class _Run:
                 path = str(v["path"])
                 if _inside(cwd, path) and str(v["checkout"]) != skip:
                     k = self.model.checkout(str(v["checkout"]))
-                    if k.kind != mb.UNRESOLVED:
+                    if k.kind != mb.UNRESOLVED and self._root_holds(
+                        path, LIVE, k.project, k
+                    ):
                         found.append((path, k.project, k.id))
         if not found:
             return None
         root, project, checkout = max(found, key=lambda t: len(_norm(t[0])))
         return root, self._canon(project), checkout
+
+    def _root_holds(
+        self, root: str, state: object, project: str, seen: mb.Checkout | None = None
+    ) -> bool:
+        """Whether a root an earlier look found in `state` still says whose
+        the folders below it are: it is live now or cannot be read, or it is
+        gone and its project, or the checkout `seen` there, is live elsewhere
+        (`_live_set` holds the repositories alone). A folder that
+        stands and is no longer that project's says nothing: a ``git init``
+        undone in the home folder would take every memory written outside a
+        repository to a project no session opens. 8.x showed those
+        everywhere, and so does no project."""
+        chain = self.model.chain_of(self._canon(project))
+        if any(self.model.project(p).boundary for p in chain):
+            return True  # behind a wall, which "no project" would lift
+        if state in (LIVE, UNREACHABLE):
+            state = self._probe(root, at_root=True).state
+        if state == GONE:
+            if seen is not None and self.model.live_view(seen) is not None:
+                return True
+            live = {self._live_project(x) for x in self._live_set().values()}
+            return self._canon(project) in live
+        return state in (LIVE, UNREACHABLE)
 
     def _d4_home(
         self, cwd: str, prior: Mapping[str, Mapping[str, Any]]

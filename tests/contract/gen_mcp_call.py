@@ -34,7 +34,8 @@ connection of their own: they pin pydantic-core's recursion bound, the
 CPython and 99 for CPython on Windows (CI run 48389309464 saw Windows
 refuse ``depth_255``), so the file is gated on the platform. A step or
 row whose params the SDK's params models refuse carries ``owner: mcp_params``; one whose
-arguments the tool's argument model refuses carries ``owner: mcp_args``
+arguments the tool's argument model, or the check of the names before it,
+refuses carries ``owner: mcp_args``
 (the error text quoting pydantic is those units'; this file pins the
 prefix and the defang around it).
 """
@@ -305,10 +306,6 @@ _ARGS = {
     "memory_write": {"content": "c", "scopes": ["s"]},
     "memory_update": {"id": "x"},
     "memory_remove": {"id": "x", "reason": "r"},
-    "memory_verify": {"id": "x"},
-    "memory_record_use": {"memory_ids": ["x"], "outcome": "used"},
-    "episode": {"action": "handoff"},
-    "memory_admin": {"action": "health"},
 }
 
 _OK = {"ok": True}
@@ -504,12 +501,12 @@ _CALLS: list[tuple[str, str, Any, Any, str | None]] = [
     ("not_found", "memory_show", {"id": "x"}, (NotFoundError, "k1"), None),
     (
         "runtime_error",
-        "memory_verify",
+        "memory_update",
         {"id": "x"},
         (RuntimeError, "secret detail at line 3"),
         None,
     ),
-    ("key_error", "episode", _ARGS["episode"], (KeyError, "detail"), None),
+    ("key_error", "memory_update", _ARGS["memory_update"], (KeyError, "detail"), None),
     ("arguments_omitted", "memory_show", None, ("return", _OK), "mcp_args"),
     ("arguments_null", "memory_show", "null", ("return", _OK), "mcp_args"),
     ("arguments_empty", "memory_show", {}, ("return", _OK), "mcp_args"),
@@ -527,7 +524,16 @@ _CALLS: list[tuple[str, str, Any, Any, str | None]] = [
         ("return", _OK),
         "mcp_args",
     ),
-    ("arguments_extra", "memory_show", {"id": "x", "extra": 1}, ("return", _OK), None),
+    # Served by the release candidates, by no 9.0.0 (`tests/_unserved.py`).
+    ("cut_verify", "memory_verify", {"id": "x"}, ("return", _OK), None),
+    ("cut_admin", "memory_admin", {"action": "health"}, ("return", _OK), None),
+    (
+        "arguments_extra",
+        "memory_remove",
+        {"id": "x", "reason": "r", "extra": 1},
+        ("return", _OK),
+        "mcp_args",
+    ),
 ]
 
 

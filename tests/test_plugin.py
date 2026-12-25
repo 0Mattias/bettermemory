@@ -19,6 +19,7 @@ config when working *in* the bettermemory repo itself.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -210,6 +211,10 @@ def test_every_command_runs_the_plugins_own_version() -> None:
     assert (entry["command"], entry["args"]) == ("uvx", [pin])
     for hook in _command_hooks():
         assert str(hook["command"]).split()[:3] == ["uvx", pin, "hook"], hook
+    # The skill names the command the way the plugin runs it, since the
+    # plugin puts no `bettermemory` on the PATH.
+    skill = PLUGIN_SKILL_PATH.read_text(encoding="utf-8")
+    assert re.findall(r"uvx (bettermemory\S*?)`", skill) == [pin]
 
 
 # ---------------------------------------------------------------------------
@@ -259,10 +264,8 @@ def test_skill_mentions_load_bearing_tools() -> None:
         "memory_search",
         "memory_write",
         "memory_show",
-        "memory_verify",
-        "memory_record_use",
-        "memory_admin",
-        "episode",
+        "memory_update",
+        "memory_remove",
     ):
         assert tool in body, (
             f"skill body should reference the {tool!r} tool — without it "
@@ -490,8 +493,8 @@ def test_each_hook_hands_on_a_failure_that_does_not_block(
 # The five documented SessionStart matcher values (Claude Code hooks
 # reference). Omitting the matcher — which this manifest does — is
 # equivalent to listing all five, and stays correct if a sixth is ever
-# added. A `startup` or a `clear` gets the brief; a `resume` or a
-# `compact` gets none (rule rs-v8) but still opens or keeps its segment.
+# added. A `startup` or a `clear` gets the brief, a `compact` its standing
+# list, and a `resume` none (rule rs-v8) but it still keeps its segment.
 _SESSION_START_MATCHERS = frozenset({"startup", "resume", "clear", "compact", "fork"})
 
 
