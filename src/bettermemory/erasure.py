@@ -29,7 +29,8 @@ records a row is about, are shared with the log export (`audit_export`).
 from __future__ import annotations
 
 import json
-from collections.abc import Collection, Mapping
+import sqlite3
+from collections.abc import Collection, Iterator, Mapping
 from typing import Any
 
 from .log import (
@@ -43,7 +44,9 @@ from .log import (
     REKEY,
     STORE_CREATED,
     canonical_payload,
+    is_forgotten,
 )
+from .models import is_valid_ulid
 from .store_schema import MUTATION_KINDS
 
 # The payload fields that hold free text: what a memory, a tombstone or
@@ -238,6 +241,49 @@ def _names(value: Any, ids: Collection[str]) -> bool:
     return False
 
 
+def without_forgotten(
+    conn: sqlite3.Connection, fields: dict[str, Any]
+) -> dict[str, Any]:
+    """What a new event of `fields` may hold: `fields`, less its free text
+    where it names a memory the store has forgotten. A session that was shown
+    the memory before can still quote it (a use, a Stop's settlement), and a
+    forget clears only the rows there are. Asked inside the event's own
+    transaction, so no forget comes between."""
+    if (
+        conn.execute(
+            "SELECT 1 FROM log WHERE kind = ? AND seq > 0 LIMIT 1", (ERASED,)
+        ).fetchone()
+        is None
+    ):
+        return fields
+    kept = _without_text(fields, ())
+    if kept == fields:
+        return fields
+    for named in set(_ids(fields)):
+        held = conn.execute(
+            "SELECT 1 FROM memories WHERE id = ? UNION ALL "
+            "SELECT 1 FROM tombstones WHERE id = ?",
+            (named, named),
+        ).fetchone()
+        if held is None and is_forgotten(conn, named):
+            return dict(kept)
+    return fields
+
+
+def _ids(value: Any) -> Iterator[str]:
+    """Every whole string in `value` that has an id's shape, keys too."""
+    if isinstance(value, str):
+        if is_valid_ulid(value):
+            yield value
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield from _ids(key)
+            yield from _ids(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _ids(item)
+
+
 def erased_payload(
     kind: str,
     payload: str,
@@ -285,5 +331,6 @@ __all__ = [
     "REDACTED_FIELDS",
     "erased_payload",
     "record_ids",
+    "without_forgotten",
     "without_links",
 ]

@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
+from .erasure import without_forgotten
 from .events import _redact_event_fields, named_event_fields
 from .identity import Actor
 from .log import (
@@ -126,7 +127,8 @@ def record_event(
 ) -> LogRow | None:
     """One telemetry row. ``query`` and ``probe_query`` are redacted to
     a hash, a short preview and a length before the row is signed, as
-    the v8 recorder redacted them. With ``best_effort`` a storage
+    the v8 recorder redacted them. One that names a memory the store has
+    forgotten keeps no free text (`erasure.without_forgotten`). With ``best_effort`` a storage
     failure is logged and swallowed, so a measurement never fails the
     tool call it describes; without it the failure is raised. A write
     another writer's lock refused (`_busy`) is tried up to ``attempts``
@@ -157,7 +159,8 @@ def record_event(
     for attempt in range(1, tries + 1):
         try:
             with _waiting_until(self, deadline), self._transaction() as tx:
-                return self._append(tx, kind, payload, session=session)
+                kept = without_forgotten(tx, payload)
+                return self._append(tx, kind, kept, session=session)
         except (sqlite3.Error, OSError, RuntimeError) as exc:
             if attempt < tries and _busy(exc) and _time_left(deadline):
                 log.info(

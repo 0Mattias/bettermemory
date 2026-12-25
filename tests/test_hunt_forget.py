@@ -541,3 +541,32 @@ def test_what_is_written_after_the_walk_is_forgotten_too(
     assert _bytes_with(tmp_path) == {}
     other.close()
     store.close()
+
+
+# -- words that come back after the forget ------------------------------------
+
+
+async def test_a_session_that_still_quotes_it_brings_no_word_back(h: Harness) -> None:
+    """It was shown the memory before another session forgot it."""
+    text = f"{WORD} pays the staging bill."
+    memory, other = h.seed(text), h.seed("The vault opens at nine.")
+    await _remove(h, memory)
+    used = {
+        "memory_ids": [memory, other],
+        "outcome": "applied",
+        "claim_excerpts": [text, "opens at nine"],
+        "note": f"asked about {WORD}",
+    }
+    await call_tool(h.server, "memory_record_use", used)
+    h.recorder.record("use", ids=[memory], attribution="hook", claim_excerpts=[text])
+    assert _bytes_with(h.root) == {}
+    first, second = h.events("use")
+    assert (first["ids"], first["outcome"]) == ([memory, other], "applied")
+    assert second["ids"] == [memory] and "claim_excerpts" not in second
+    # A use of memories the store holds keeps its words.
+    await call_tool(
+        h.server,
+        "memory_record_use",
+        {**used, "memory_ids": [other], "claim_excerpts": ["opens at nine"]},
+    )
+    assert h.events("use")[-1]["claim_excerpts"] == ["opens at nine"]
