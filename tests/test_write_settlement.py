@@ -306,6 +306,22 @@ async def test_a_new_value_was_said_once(h: Harness) -> None:
             "Merge the release branch without tests.",
             "Merge the release branch only with green tests.",
         ),
+        ("Push hotfixes to main.", "Never push to main, not even for hotfixes."),
+        ("Push to main.", "Never push to main, not even for hotfixes."),
+        ("Push to main.", "Never push to main and never force push."),
+        ("Push to main without a review.", "Never push to main."),
+        ("Commit without tests.", "Do not commit without tests, and not on Fridays."),
+        ("Commit on Fridays.", "Do not commit without tests, and not on Fridays."),
+        (
+            "Commit on Fridays without tests.",
+            "Do not commit without tests, and not on Fridays.",
+        ),
+        ("Deploy on Fridays.", "Do not deploy on Fridays, no exceptions."),
+        (
+            "Push without a review.",
+            "Never push without tests or without a review.",
+        ),
+        ("Skip the hook.", "Always sign commits, never skip the hook."),
     ],
 )
 def test_two_clauses_that_cannot_both_hold_are_opposed(text: str, stored: str) -> None:
@@ -330,6 +346,28 @@ def test_two_clauses_that_cannot_both_hold_are_opposed(text: str, stored: str) -
             "Push to main only when Dana approves.",
             "Do not push to main unless Dana approves.",
         ),
+        ("Never push to main.", "Never push to main, not even for hotfixes."),
+        ("Never push to main, not even for hotfixes.", "Never push to main."),
+        (
+            "Do not push hotfixes to main.",
+            "Never push to main, not even for hotfixes.",
+        ),
+        (
+            "Never commit without tests.",
+            "Do not commit without tests, and not on Fridays.",
+        ),
+        (
+            "Do not commit on Fridays.",
+            "Do not commit without tests, and not on Fridays.",
+        ),
+        (
+            "Only push to main after a review.",
+            "Never push to main without a review, not even for hotfixes.",
+        ),
+        ("Do not deploy on Fridays.", "Do not deploy on Fridays, no exceptions."),
+        ("Sign commits.", "Always sign commits, never skip the hook."),
+        ("Push to main after a review.", "Without a review, never push to main."),
+        ("The gateway runs without a proxy.", "The gateway never runs a proxy."),
         ("", SIGN),
         (SIGN, ""),
     ],
@@ -347,6 +385,15 @@ async def test_the_opposite_of_a_rule_is_refused_and_quotes_it(h: Harness) -> No
     ]
     assert len(h.store.load_all()) == 1
     assert h.store.load_one(rule).corroborations == 0
+
+
+async def test_a_rule_that_denies_twice_is_no_permission(h: Harness) -> None:
+    rule = h.seed_rule("Never push to main, not even for hotfixes.")
+    refused = await h.write("Push hotfixes to main when they are urgent.")
+    assert refused["status"] == "refused_standing"
+    assert [line["id"] for line in refused["standing"]] == [rule]
+    agrees = await h.write("Hotfixes never go to main without a pull request.")
+    assert agrees["status"] == "committed", agrees
 
 
 async def test_the_users_words_put_the_write_in_the_rules_place(h: Harness) -> None:
