@@ -30,9 +30,9 @@ from collections.abc import Callable, Iterable, Sequence
 from typing import TYPE_CHECKING, Any
 
 from .. import supersession as _supersession
-from ..admission import EVERY_RECORD, Admission
+from ..admission import Admission
 from ..in_force import in_force
-from ..membership import SEARCH_AUTO_SCOPE, SUB_PROJECT
+from ..membership import SEARCH_AUTO_SCOPE, SEARCH_UNSCOPED, SUB_PROJECT
 from ..models import Memory, SimilarHit
 from ..store_returned import replaced_by
 from ._shared import caller_anchoring
@@ -89,10 +89,11 @@ class Sight:
 
     @classmethod
     def of(cls, caller: Caller) -> RecordView:
-        """`caller`'s sight; every record for one whose place could not be
-        read, which nothing can be ruled out for."""
+        """`caller`'s sight; for one whose place could not be read, which
+        project a record is of rules none out, but a boundary does
+        (`_Unbounded`)."""
         admission = Admission.of(SEARCH_AUTO_SCOPE, caller)
-        return EVERY_RECORD if admission.nothing is not None else cls(admission)
+        return _Unbounded(admission) if admission.nothing else cls(admission)
 
     def prime(self, record_ids: Iterable[str]) -> None:
         self.admission.prime(record_ids)
@@ -110,6 +111,23 @@ class Sight:
             and self.admission.relation(self.admission.project_home(recorded))
             != SUB_PROJECT
         )
+
+
+class _Unbounded:
+    """Every record but the ones behind a project's boundary."""
+
+    def __init__(self, admission: Admission) -> None:
+        self.admission = admission
+
+    def prime(self, record_ids: Iterable[str]) -> None:
+        self.admission.prime(record_ids)
+
+    def admits_id(self, record_id: str) -> bool:
+        home = self.admission.home(record_id)
+        return home is None or home.tenant is None
+
+    def admits_row(self, scopes: Sequence[str], recorded: str | None) -> bool:
+        return recorded is None or self.admission.project_home(recorded).tenant is None
 
 
 #: Grouped digits, and the ``v`` before a version.
@@ -203,7 +221,7 @@ def replaces_memory(body: str, memory: Memory) -> bool:
 
 class Matches:
     """What the duplicate gate for removed memories asks of the ones it
-    found. The caller is read when a match is found, not before."""
+    found, and the scope gate of the scopes it would suggest. The caller is read when a match is found, not before."""
 
     def __init__(
         self,
@@ -226,6 +244,16 @@ class Matches:
         view = self._sight()
         view.prime([hit.id for hit in hits])
         return [hit for hit in hits if view.admits_id(hit.id)]
+
+    def names(self, scope: str) -> bool:
+        """Whether a memory the caller can search for, in any project,
+        carries `scope`."""
+        ids = self._store.ids_scoped(scope)
+        caller = self._caller()
+        search = Admission.of(SEARCH_UNSCOPED, caller)
+        view = Sight.of(caller) if search.nothing else search
+        view.prime(ids)
+        return not ids or any(search.home(i) is None or view.admits_id(i) for i in ids)
 
     def removed_hint(self, hit: SimilarHit) -> str:
         """What the refusal adds for the removed `hit`, when a memory the
