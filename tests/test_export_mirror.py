@@ -47,7 +47,9 @@ from bettermemory.mirror_format import (
 from bettermemory.models import (
     Confidence,
     Episode,
+    LinkType,
     Memory,
+    MemoryLink,
     Source,
     generate_ulid,
 )
@@ -464,3 +466,34 @@ def test_a_mirror_with_other_line_endings_is_still_a_mirror(
     path = target / "2026-09-26-a-record.md"
     path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
     assert write_mirror(store, target).written == 1
+
+
+def test_a_text_too_long_for_the_format_stops_no_mirror(
+    store: Store, tmp_path: Path
+) -> None:
+    """`memory_remove(restorable=true)` takes a reason of any length, and the
+    file format holds 64 KB of frontmatter. The mirror cuts it, as version 8
+    did, and what the store has forgotten since leaves the mirror."""
+    plain, linked, gone, big = (_memory(f"record {n}") for n in range(4))
+    for record in (plain, linked, gone, big):
+        store.put_memory(record)
+    target = tmp_path / "mirror"
+    write_mirror(store, target)
+    store.tombstone(gone.id, "it failed with this log: " + "error line 12; " * 5000)
+    note = MemoryLink(type=LinkType.EXTENDS, target_id=big.id, note="n" * 70_000)
+    store.put_memory(linked.model_copy(update={"links": [note]}))
+    claims = ["c" * 1500 + str(n) for n in range(60)]
+    store.put_memory(big.model_copy(update={"claims": claims}))
+    store.forget([plain.id])
+
+    report = write_mirror(store, target)
+    assert (report.active, report.tombstones) == (1, 1)
+    assert report.cut == [linked.id, gone.id] and report.left_out == [big.id]
+    assert _md_files(target) == {memory_filename(linked)}
+    (path,) = iter_tombstone_paths(target)
+    reason = parse_tombstone_file(path).removed_reason
+    assert reason.startswith("it failed with this log") and len(reason) == 800
+    text = report.render_text()
+    assert f"cut to 800 characters, too long for the format whole: {linked.id}" in text
+    assert f"1 not in the mirror, too large for the format: {big.id}." in text
+    assert write_mirror(store, target).unchanged == 2

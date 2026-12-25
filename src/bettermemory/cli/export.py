@@ -174,6 +174,10 @@ def _cli_export_mirror(
         except MirrorRefused as exc:
             parser.error(str(exc))
     sys.stdout.write(report.render_text())
+    if report.left_out:
+        raise SystemExit(1)
+    if report.left_out:
+        raise SystemExit(1)
 
 
 def _membership_part(store: Store, record_ids: list[str]) -> dict[str, Any] | None:
