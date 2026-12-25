@@ -68,6 +68,9 @@ fn the_windows_flavour_declines_the_lock_file_and_the_spawn() {
         fn set(&mut self, _: &[u32], _: &[u32]) -> Result<(), bettermemory_core::fsdata::OsError> {
             unreachable!()
         }
+        fn unset(&mut self, _: &[u32]) -> Result<(), bettermemory_core::fsdata::OsError> {
+            unreachable!()
+        }
         fn chdir(&mut self, _: &[u32]) -> Result<(), bettermemory_core::fsdata::OsError> {
             unreachable!()
         }

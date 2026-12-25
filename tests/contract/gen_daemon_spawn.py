@@ -175,6 +175,26 @@ ENVS: list[tuple[list[tuple[str, str]], str, str, str, str]] = [
     ([(STATE, "old"), ("X", "y")], S, M, "@", "@/h"),
     ([(KEYS, "@/keys-real"), (DIR, "@/st"), ("Z", "")], S, M, "@", "@/h"),
     ([("HOME", "@/st")], "~", M, "@", "@/h"),
+    # What git exports to a hook of a linked worktree names one repository;
+    # the daemon serves every one, so none of it is handed down.
+    (
+        [
+            ("A", "1"),
+            ("GIT_DIR", "@/r/.git/worktrees/w"),
+            ("GIT_WORK_TREE", "@/w"),
+            ("GIT_COMMON_DIR", "@/r/.git"),
+            ("GIT_OBJECT_DIRECTORY", "@/r/.git/objects"),
+            ("GIT_ALTERNATE_OBJECT_DIRECTORIES", ""),
+            ("GIT_SHALLOW_FILE", "@/r/.git/shallow"),
+            ("GIT_INDEX_FILE", "@/r/.git/worktrees/w/index"),
+            ("GIT_CEILING_DIRECTORIES", "@/h"),
+            ("GIT_AUTHOR_NAME", "x"),
+        ],
+        S,
+        M,
+        "@",
+        "@/h",
+    ),
 ]
 
 
@@ -241,6 +261,7 @@ ENTERS: list[tuple[list[tuple[str, str]], str, str, str]] = [
     ([("HOME", "@/h"), (KEYS, "keys-link")], "~/s", M, "@"),
     ([(STATE, "x"), ("HOME", "@/h")], "@/st-link", "memory.sqlite", "@/w"),
     ([("HOME", "@/h")], NOUSER, M, "@"),
+    ([("GIT_DIR", "@/r/.git"), ("HOME", "@/h"), ("Q", "r")], "@/state", M, "@"),
 ]
 
 
@@ -414,6 +435,13 @@ SPAWNS: list[tuple[list[tuple[str, str]], str, int | None, bytes | None, bool]] 
     ([("K\udcff", "\udcfe")], M, 65535, b"x" * 70, False),
     ([], M, None, b"kept\n", True),
     ([(DIR, NOUSER)], M, None, None, False),
+    (
+        [("GIT_DIR", "@/r/.git"), ("GIT_INDEX_FILE", "@/i"), ("A", "1")],
+        M,
+        None,
+        None,
+        False,
+    ),
 ]
 
 

@@ -240,6 +240,11 @@ impl ProcessEnv for Recorded {
         Ok(())
     }
 
+    fn unset(&mut self, name: &[u32]) -> Result<(), OsError> {
+        self.env.retain(|(k, _)| k != name);
+        Ok(())
+    }
+
     fn chdir(&mut self, path: &[u32]) -> Result<(), OsError> {
         self.cwd = Some(path.to_vec());
         Ok(())
