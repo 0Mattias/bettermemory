@@ -1,0 +1,149 @@
+"""What the features do to each other over months of use: a memory replaced
+in one project and then forgotten there, a rule that changes, a slot two
+projects share for a while."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from bettermemory import _handlers, standing
+from bettermemory.admission import Admission
+from bettermemory.in_force import in_force
+from bettermemory.location import resolve_caller
+from bettermemory.membership import SESSION_BRIEF
+from bettermemory.origin import Origin
+from bettermemory.project_file import PROJECT_FILE_NAME
+from bettermemory.store import StandingAnswer
+
+from ._mcp import call_tool
+from ._review_rows import Harness, set_tau
+from .test_membership_security import checkout, project_file
+
+SPACES = "Always indent with four spaces."
+TABS = "Always indent with tabs."
+
+
+class Places(Harness):
+    """A repository, a project of its own inside it, another repository and
+    a folder outside any, and one server that is called from each."""
+
+    def __init__(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        super().__init__(tmp_path / "store", monkeypatch)
+        part = {f"part/{PROJECT_FILE_NAME}": project_file("part")}
+        plain = tmp_path / "plain"
+        plain.mkdir()
+        self.at: dict[str, Path] = {
+            "root": checkout(tmp_path / "root", files=part),
+            "part": tmp_path / "root" / "part",
+            "other": checkout(tmp_path / "other"),
+            "plain": plain,
+        }
+
+    def caller(self, place: str) -> Any:
+        return resolve_caller(self.store, self.config, str(self.at[place]))
+
+    def go(self, place: str) -> None:
+        here = Origin(cwd=str(self.at[place]))
+        self.monkeypatch.chdir(self.at[place])
+        self.monkeypatch.setattr(_handlers, "capture_origin", lambda *a, **k: here)
+
+    def keep(self, place: str, text: str, *old: str, rule: bool = False) -> str:
+        """`text` written at `place`, replacing the memories `old`."""
+        record_id = self.store.write(
+            content=text,
+            scopes=["tools"],
+            home=self.caller(place).home(),
+            links=[{"type": "supersedes", "target_id": i} for i in old],
+        ).id
+        if rule:
+            self.store.put_standing(record_id, StandingAnswer(0.9, "asked", "t/t"))
+        return record_id
+
+    async def forget(self, place: str, record_id: str, **more: Any) -> dict[str, Any]:
+        self.go(place)
+        res: dict[str, Any] = await call_tool(
+            self.server, "memory_remove", {"id": record_id, **more}
+        )
+        assert res["removed"] == record_id, res
+        return res
+
+    def holds(self, place: str, record_id: str) -> bool:
+        """Whether a session at `place` is given `record_id` as current."""
+        view = Admission.of(SESSION_BRIEF, self.caller(place))
+        found = in_force(self.store, [record_id], view)[record_id]
+        return not found.history and not found.held
+
+
+@pytest.fixture
+def places(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Places:
+    set_tau(monkeypatch)
+    return Places(tmp_path, monkeypatch)
+
+
+# ---- what is left when one project forgets its own version -----------------
+
+
+@pytest.mark.parametrize(
+    ("general", "special", "elsewhere"),
+    [("plain", "root", "other"), ("root", "part", "root")],
+)
+async def test_forgetting_an_exception_leaves_the_general_rule_in_force(
+    places: Places, general: str, special: str, elsewhere: str
+) -> None:
+    rule = places.keep(general, SPACES, rule=True)
+    exception = places.keep(special, TABS, rule, rule=True)
+    assert places.holds(elsewhere, rule) and not places.holds(special, rule)
+    res = await places.forget(special, exception, said="forget the tabs rule")
+    assert places.holds(elsewhere, rule) and places.holds(special, rule)
+    assert "held" not in res and standing.held_ids(places.store) == set()
+    (row,) = res["uncovered"]
+    assert (row["id"], row["text"], row["in_force"]) == (rule, SPACES, True)
+
+
+async def test_an_exception_of_one_part_does_not_keep_the_old_owner_current(
+    places: Places,
+) -> None:
+    old = places.keep("root", "Shipping is owned by Dmitri.")
+    part = places.keep("part", "Shipping is owned by Farid.", old)
+    new = places.keep("root", "Shipping is owned by Elena.", old)
+    res = await places.forget("root", new)
+    (row,) = res["uncovered"]
+    assert row["id"] == old and "in_force" not in row
+    assert not places.holds("root", old) and places.holds("part", part)
+    assert standing.uncovered_ids(places.store) == {old}
+
+
+async def test_a_rule_replaced_for_everyone_is_read_before_it_comes_back(
+    places: Places,
+) -> None:
+    old = places.keep("root", SPACES, rule=True)
+    places.keep("part", "Always indent with two spaces.", old, rule=True)
+    new = places.keep("root", TABS, old, rule=True)
+    res = await places.forget("root", new, said="forget the tabs rule")
+    assert [row["id"] for row in res["held"]] == [old]
+    assert not places.holds("root", old)
+
+
+async def test_what_two_projects_replaced_is_named_where_it_holds_again(
+    places: Places,
+) -> None:
+    old = places.keep("plain", "The office printer is at 10.0.0.5.")
+    here = places.keep("root", "The office printer is at 10.0.0.9.", old)
+    there = places.keep("other", "The office printer is at 10.0.0.7.", old)
+    res = await places.forget("root", here)
+    assert [(r["id"], r["in_force"]) for r in res["uncovered"]] == [(old, True)]
+    assert places.holds("root", old) and places.holds("other", there)
+    assert not places.holds("other", old)
+
+
+async def test_one_of_two_replacements_in_a_project_uncovers_nothing(
+    places: Places,
+) -> None:
+    old = places.keep("plain", "The office printer is at 10.0.0.5.")
+    first = places.keep("root", "The office printer is at 10.0.0.9.", old)
+    places.keep("root", "The office printer is at 10.0.0.8.", old)
+    res = await places.forget("root", first)
+    assert "uncovered" not in res and not places.holds("root", old)

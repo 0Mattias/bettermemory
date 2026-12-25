@@ -1588,6 +1588,26 @@ class Store:
         for deletion, session in deletes:
             self._mutate(conn, "returned_delete", deletion, session=session)
 
+    def mark_returned(
+        self, record_id: str, *, via: str, session: str | None = None
+    ) -> bool:
+        """Mark the active record as come back into force through `via`
+        where `_flush_returns` did not: an active record supersedes it
+        still, but one its own project's sessions are not shown. Returns
+        whether a mark was put."""
+        with self._transaction() as tx:
+            if not self.has_memory(record_id) or _returned.returned_rows(
+                self, [record_id]
+            ):
+                return False
+            mark = {
+                "record_id": record_id,
+                "via": via,
+                "returned": isoformat_utc(datetime.now(timezone.utc)),
+            }
+            self._mutate(tx, "returned_put", {"returned": mark}, session=session)
+        return True
+
     def release_returned(self, record_id: str, *, session: str | None = None) -> bool:
         """Drop the record's ``returned`` mark (`store_returned`): a
         memory_update read it against the rules. Joins the caller's transaction, so the
