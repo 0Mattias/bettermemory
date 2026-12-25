@@ -561,16 +561,17 @@ async def test_an_exception_that_waits_stands_in_no_rules_place_yet(
     assert own["id"] not in done.get("hint", "")
 
 
-async def test_a_move_after_a_web_page_says_that_the_rule_waits(
+async def test_a_move_after_a_web_page_leaves_the_rule_in_sight(
     h: Desk, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """It brings in no text, and it rests on the user's words."""
     session = _after_the_web(h, monkeypatch)
     rule = await h.rule()
-    assert "hint" not in rule or "outside confirm" not in rule["hint"]
     session[0] = "web"
     done = await h.update(rule["id"], everywhere=True, said=SAID)
-    assert f"outside confirm {rule['id']}" in done["hint"]
-    assert h.shown("demo") == {}
+    assert done["holds_in"] == "every project" and "waits_for_user" not in done
+    for place in ("demo", "shop"):
+        assert h.shown(place) == {EVERYWHERE_LABEL: [ASK]}
 
 
 async def test_a_held_rule_is_not_said_to_hold_anywhere(h: Desk) -> None:

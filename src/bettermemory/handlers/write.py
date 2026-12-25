@@ -2219,9 +2219,6 @@ def _commit_write(
     if payload.get("everywhere"):
         hint = _settle.exception_hint(deps.store, memory, caller)
         response = _everywhere.with_hint(response, hint)
-    if holder is None and "holds_in" in response:
-        hint = _settle.rule_waits_hint(deps.store, memory.id)
-        response = _everywhere.with_hint(response, hint)
     if (
         standing_answer is not None
         and not _standing.is_standing(category_enum.value, standing_answer.probability)
