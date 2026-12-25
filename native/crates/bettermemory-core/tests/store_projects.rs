@@ -1121,7 +1121,10 @@ fn what_tells_two_apart_is_kept_up_and_names_no_path() {
     let said = |d: &Paired| -> Vec<String> {
         let all = d.texts(of).into_iter();
         let mut all: Vec<String> = all
-            .map(|name| name.splitn(2, ' ').nth(1).unwrap_or_default().to_owned())
+            .map(|name| {
+                name.split_once(' ')
+                    .map_or(String::new(), |(_, of)| of.to_owned())
+            })
             .collect();
         all.sort();
         all
