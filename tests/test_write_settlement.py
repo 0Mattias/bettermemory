@@ -306,6 +306,22 @@ async def test_a_new_value_was_said_once(h: Harness) -> None:
             "Merge the release branch without tests.",
             "Merge the release branch only with green tests.",
         ),
+        ("Push hotfixes to main.", "Never push to main, not even for hotfixes."),
+        ("Push to main.", "Never push to main, not even for hotfixes."),
+        ("Push to main.", "Never push to main and never force push."),
+        ("Push to main without a review.", "Never push to main."),
+        ("Commit without tests.", "Do not commit without tests, and not on Fridays."),
+        ("Commit on Fridays.", "Do not commit without tests, and not on Fridays."),
+        (
+            "Commit on Fridays without tests.",
+            "Do not commit without tests, and not on Fridays.",
+        ),
+        ("Deploy on Fridays.", "Do not deploy on Fridays, no exceptions."),
+        (
+            "Push without a review.",
+            "Never push without tests or without a review.",
+        ),
+        ("Skip the hook.", "Always sign commits, never skip the hook."),
     ],
 )
 def test_two_clauses_that_cannot_both_hold_are_opposed(text: str, stored: str) -> None:
@@ -330,6 +346,28 @@ def test_two_clauses_that_cannot_both_hold_are_opposed(text: str, stored: str) -
             "Push to main only when Dana approves.",
             "Do not push to main unless Dana approves.",
         ),
+        ("Never push to main.", "Never push to main, not even for hotfixes."),
+        ("Never push to main, not even for hotfixes.", "Never push to main."),
+        (
+            "Do not push hotfixes to main.",
+            "Never push to main, not even for hotfixes.",
+        ),
+        (
+            "Never commit without tests.",
+            "Do not commit without tests, and not on Fridays.",
+        ),
+        (
+            "Do not commit on Fridays.",
+            "Do not commit without tests, and not on Fridays.",
+        ),
+        (
+            "Only push to main after a review.",
+            "Never push to main without a review, not even for hotfixes.",
+        ),
+        ("Do not deploy on Fridays.", "Do not deploy on Fridays, no exceptions."),
+        ("Sign commits.", "Always sign commits, never skip the hook."),
+        ("Push to main after a review.", "Without a review, never push to main."),
+        ("The gateway runs without a proxy.", "The gateway never runs a proxy."),
         ("", SIGN),
         (SIGN, ""),
     ],
@@ -347,6 +385,15 @@ async def test_the_opposite_of_a_rule_is_refused_and_quotes_it(h: Harness) -> No
     ]
     assert len(h.store.load_all()) == 1
     assert h.store.load_one(rule).corroborations == 0
+
+
+async def test_a_rule_that_denies_twice_is_no_permission(h: Harness) -> None:
+    rule = h.seed_rule("Never push to main, not even for hotfixes.")
+    refused = await h.write("Push hotfixes to main when they are urgent.")
+    assert refused["status"] == "refused_standing"
+    assert [line["id"] for line in refused["standing"]] == [rule]
+    agrees = await h.write("Hotfixes never go to main without a pull request.")
+    assert agrees["status"] == "committed", agrees
 
 
 async def test_the_users_words_put_the_write_in_the_rules_place(h: Harness) -> None:
@@ -378,9 +425,21 @@ async def test_a_rule_that_says_more_is_never_replaced_whole(h: Harness) -> None
     assert standing.guarded_ids(h.store, [rule]) == [rule]
 
 
-async def test_the_caller_can_say_a_rule_is_about_something_else(h: Harness) -> None:
+async def test_a_rule_about_another_service_refuses_nothing(h: Harness) -> None:
     rule = h.seed_rule("Use port 8080 for the billing service.")
-    body = "Use port 9090 for the search service."
+    done = await h.write("Use port 9090 for the search service.")
+    assert done["status"] == "committed" and "conflicts_filed" not in done
+    assert standing.guarded_ids(h.store, [rule]) == [rule]
+
+
+#: Two ports of one thing, which the cue code takes for one.
+HOST_PORT = "Postgres in docker-compose is exposed on host port 5433."
+NETWORK_PORT = "Inside the compose network, Postgres is reached on port 5432."
+
+
+async def test_the_caller_can_say_a_rule_is_about_something_else(h: Harness) -> None:
+    rule = h.seed_rule(HOST_PORT)
+    body = NETWORK_PORT
     refused = await h.write(body)
     assert refused["status"] == "refused_standing"
     assert "unrelated" in refused["hint"]
@@ -392,11 +451,11 @@ async def test_the_caller_can_say_a_rule_is_about_something_else(h: Harness) -> 
 
 
 async def test_an_update_can_say_so_too(h: Harness) -> None:
-    rule = h.seed_rule("Use port 8080 for the billing service.")
-    record = h.seed("The search service is young.")
+    rule = h.seed_rule(HOST_PORT)
+    record = h.seed("The network is young.")
     edit = {
         "id": record,
-        "content": "Use port 9090 for the search service.",
+        "content": NETWORK_PORT,
         "standing": 0.9,
     }
     refused = await call_tool(h.server, "memory_update", edit)
@@ -493,6 +552,81 @@ async def test_plain_statements_count_as_more_too(
         assert res["status"] == "refused_standing", res
         assert res["standing"][0]["more"] is True
     assert standing.guarded_ids(h.store, [stored]) == [stored]
+
+
+TWO_IN_ONE = [
+    ("Sign commits and never push to main.", "Push to main when the tests pass."),
+    ("Use port 8080 for billing; always sign commits.", "Never sign commits."),
+    (
+        "Ledger releases go out on Tuesday, with a review by Dana.",
+        "Ledger releases go out on Thursday.",
+    ),
+    (
+        "Ledger releases go out on Tuesday and need a review by Dana.",
+        "Ledger releases moved from Tuesday to Thursday.",
+    ),
+]
+
+
+@pytest.mark.parametrize(("rule", "body"), TWO_IN_ONE)
+@pytest.mark.parametrize("door", ["words", "relation", "key"])
+async def test_a_sentence_that_says_two_things_is_not_replaced_for_one(
+    h: Harness, rule: str, body: str, door: str
+) -> None:
+    review: dict[str, Any] = {"standing": 0.9, "said": "change that one thing"}
+    scopes = ["key:one"] if door == "key" else ["tools"]
+    stored = (await h.write(rule, scopes=scopes, review={"standing": 0.9}))["id"]
+    if door == "relation":
+        review["relation"] = {stored: "update"}
+    res = await h.write(body, scopes=scopes, review=review)
+    assert res["status"] == "refused_standing", res
+    assert [line["id"] for line in res["standing"]] == [stored]
+    assert res["standing"][0]["more"] is True
+    assert write_settle.MORE_HINT in res["hint"]
+    assert h.store.load_one(stored).body.strip() == rule
+    assert standing.guarded_ids(h.store, [stored]) == [stored]
+
+
+@pytest.mark.parametrize(("rule", "body"), TWO_IN_ONE)
+@pytest.mark.parametrize("named", [False, True])
+async def test_an_update_leaves_a_rule_that_says_more_in_force(
+    h: Harness, rule: str, body: str, named: bool
+) -> None:
+    stored = h.seed_rule(rule)
+    edit = {"id": h.seed("Lunch is at noon."), "content": body, "standing": 0.9}
+    if named:
+        edit["review"] = {"relation": {stored: "update"}}
+    done = await call_tool(
+        h.server, "memory_update", {**edit, "said": "change that one thing"}
+    )
+    assert done["status"] == "committed"
+    assert [line["id"] for line in done["standing"]] == [stored]
+    assert standing.guarded_ids(h.store, [stored]) == [stored]
+
+
+@pytest.mark.parametrize(
+    ("rule", "body"),
+    [
+        (f"{SIGN[:-1]}, because the auditors ask for it.", "Never sign commits."),
+        (
+            "Never push to main, not even for urgent hotfixes.",
+            "Push to main when green.",
+        ),
+        ("When the tests fail, never push to main.", "Push to main."),
+        (
+            "Always sign commits in the ledger and billing repositories.",
+            "Never sign commits in the ledger and billing repositories.",
+        ),
+        ("Use tabs, not spaces, in Python files.", "Use spaces in Python files."),
+    ],
+)
+async def test_a_rule_that_says_one_thing_gives_its_place(
+    h: Harness, rule: str, body: str
+) -> None:
+    stored = h.seed_rule(rule)
+    done = await h.write(body, force=True, review=_changes(stored))
+    assert done["status"] == "committed", done
+    assert _links(h, done["id"]) == [(LinkType.SUPERSEDES, stored)]
 
 
 async def test_a_rule_with_its_reason_is_one_statement(h: Harness) -> None:
@@ -888,7 +1022,7 @@ async def test_a_write_overtaken_is_decided_again_and_leaves_one_row(
         found = settle(*args, **kwargs)
         calls.append(1)
         if len(calls) == 1:
-            h.seed("Another caller stores something else meanwhile.")
+            h.seed("The ledger export for the auditors runs on the reporting host.")
         return found
 
     monkeypatch.setattr(write_settle, "settle", overtaken)
@@ -952,6 +1086,82 @@ async def test_an_edit_of_what_became_a_rule_meanwhile_needs_the_words(
     )
     assert res["status"] == "refused_standing"
     assert h.store.load_one(record).body.strip() == SIGN
+
+
+# ---- a memory that says more than what changed --------------------------------
+
+
+CAPACITY = "Harborside takes 60 climbers. The desk opens at nine."
+CAPACITY_NOW = "Harborside went from 60 to 75 climbers after the inspection."
+
+
+async def test_a_change_to_part_of_a_memory_leaves_it_in_force(h: Harness) -> None:
+    held = (await h.write(CAPACITY))["id"]
+    reply = await h.write(CAPACITY_NOW)
+    assert reply["status"] == "committed" and "supersedes" not in reply
+    (row,) = reply["extends"]
+    assert (row["id"], row["old_value"], row["new_value"]) == (held, "60", "75")
+    assert "Bring it up to date" in reply["hint"]
+    assert _links(h, reply["id"]) == [(LinkType.EXTENDS, held)]
+    assert "conflicts_filed" not in reply
+    hits = await _hits(h, "Harborside desk")
+    assert hits[held]["partly_superseded_by"] == [reply["id"]]
+    assert "partly_superseded_by" not in hits.get(reply["id"], {})
+
+
+async def test_a_memory_brought_up_to_date_is_no_longer_marked(h: Harness) -> None:
+    held = (await h.write(CAPACITY))["id"]
+    await h.write(CAPACITY_NOW)
+    edit = {"id": held, "content": CAPACITY.replace("60", "75"), "standing": 0}
+    done = await call_tool(h.server, "memory_update", edit)
+    assert done["status"] == "committed"
+    assert "partly_superseded_by" not in (await _hits(h, "Harborside desk"))[held]
+
+
+async def test_a_figure_a_change_leaves_out_keeps_the_memory(h: Harness) -> None:
+    held = (
+        await h.write(
+            "The courier takes $7.40 for a box up to 5 kg and $11.20 up to 15 kg."
+        )
+    )["id"]
+    reply = await h.write(
+        "The courier's price for a box up to 5 kg went from $7.40 to $7.95, and "
+        "the one up to 15 kg stays."
+    )
+    assert "supersedes" not in reply
+    assert [row["id"] for row in reply["extends"]] == [held]
+
+
+async def test_a_change_to_all_of_a_memory_replaces_it(h: Harness) -> None:
+    held = (await h.write("Harborside takes 60 climbers."))["id"]
+    reply = await h.write(CAPACITY_NOW)
+    assert [row["id"] for row in reply["supersedes"]] == [held]
+    assert "extends" not in reply
+
+
+async def test_a_value_in_a_longer_memory_is_not_disputed(h: Harness) -> None:
+    await h.write("Harborside takes 60 climbers. The desk opens at nine.")
+    reply = await h.write("Harborside takes 75 climbers.")
+    assert "conflicts_filed" not in reply and "supersedes" not in reply
+
+
+async def test_two_names_with_little_else_in_common_set_nothing(h: Harness) -> None:
+    await h.write(
+        "The ntfy access token for the daemons is in the password manager as an "
+        "entry of its own and on the boxes as MOSSGATE_NTFY_TOKEN."
+    )
+    reply = await h.write(
+        "Broker password moved: the entry is now in the shared vault Farmhouse, "
+        "so that Marit can get at it as well."
+    )
+    assert "supersedes" not in reply and "extends" not in reply
+
+
+async def test_the_callers_word_still_replaces_a_longer_memory(h: Harness) -> None:
+    held = (await h.write(CAPACITY))["id"]
+    reply = await h.write(CAPACITY_NOW, supersedes=[held])
+    assert [row["id"] for row in reply["supersedes"]] == [held]
+    assert "extends" not in reply
 
 
 # ---- words that read as a rule ----------------------------------------------------

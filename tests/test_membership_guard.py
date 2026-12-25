@@ -228,12 +228,12 @@ def _callers(name: str) -> set[str]:
 def test_a_global_records_named_projects_are_read_in_one_place() -> None:
     """RS-F7 part 2: which projects a global record's scopes name is
     `Membership.named`'s answer, read by the homes reader, the request's
-    admission and whose slot a ``key:`` is (handlers/write_settle.py), which
+    admission and whose slot a ``key:`` is (handlers/slots.py), which
     admits nothing."""
     assert _callers("named") == {
         "membership.py",
         "admission.py",
-        "handlers/write_settle.py",
+        "handlers/slots.py",
     }
 
 
@@ -245,10 +245,12 @@ def test_what_is_in_force_is_decided_in_one_place() -> None:
     part 1: a superseded record stands no more) call it, as does the
     settlement of a write, which disputes nothing already replaced, and
     the write itself, for the records it can repeat
-    (handlers/write_matches.py)."""
+    (handlers/write_matches.py), and the doors that could give a ``key:``
+    slot a second holder (handlers/slots.py)."""
     assert _callers("inbound_links") == {"in_force.py"}
     assert _callers("in_force") == {
         "brief_select.py",
+        "handlers/slots.py",
         "handlers/write_matches.py",
         "handlers/write_settle.py",
         "recall.py",

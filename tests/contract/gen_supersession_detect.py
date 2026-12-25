@@ -418,12 +418,12 @@ PAGER_B = "Paging for the auth service is routed to PAGERDUTY today."
 PAGER_C = "Paging for the auth service goes to Pagerduty-Bridge."
 
 
-# Fifty-five raw tokens. Against `_padded(12, 58)` it scores 0.112069 and
-# against `_padded(11, 49)` 0.112150: both round to 0.1121, so the two are
+# Fifty-five raw tokens. Against `_padded(11, 59)` it scores 0.112069 and
+# against `_padded(10, 50)` 0.112150: both round to 0.1121, so the two are
 # read by id, not by score.
 NEW55 = (
-    "The auth service moved to port 9443 last week; "
-    + " ".join(f"w{i}" for i in range(48))
+    "The paging w0 moved to port 9443 last week; "
+    + " ".join(f"w{i}" for i in range(1, 49))
     + "."
 )
 
@@ -474,7 +474,7 @@ def _ascii_cases() -> list[dict[str, Any]]:
     tied = [["m09", PORT_OLD], ["m03", PORT_OLD], ["m05", PORT_OLD]]
     cases += _both(PORT_NEW, tied)
     cases.append(_scan(PORT_NEW, [["m01", PORT_OLD], ["m01", PORT_OLD + " "]]))
-    cases += _both(NEW55, [["x1", _padded(11, 49)], ["x0", _padded(12, 58)]])
+    cases += _both(NEW55, [["x1", _padded(10, 50)], ["x0", _padded(11, 59)]])
     # Stamped bodies: the new one, a stored one, both.
     cases += _both(PORT_NEW + STAMP, _recs(PORT_OLD))
     cases += _both(PORT_NEW, _recs(PORT_OLD + STAMP, EXPOSED))
@@ -619,10 +619,10 @@ def _ascii_cases() -> list[dict[str, Any]]:
     # The same id at scores that round alike (0.112069 unstamped, 0.112150
     # stamped): the lower raw score pops first whichever was pushed first,
     # so 8443 is the replaced value and 7443 is dropped.
-    near = [f"w{i}" for i in range(11)] + [f"zz{i}" for i in range(48)]
+    near = [f"w{i}" for i in range(10)] + [f"zz{i}" for i in range(49)]
     near_body = "Paging uses port 8443 and 7443 for " + " ".join(near) + "." + STAMP
     near_tok = ["8443", "paging", "port", "use"]
-    near_tok += [f"w{i}" for i in range(12)] + [f"zz{i}" for i in range(58)]
+    near_tok += [f"w{i}" for i in range(11)] + [f"zz{i}" for i in range(59)]
     for order in ((False, True), (True, False)):
         cases.append(
             _in(

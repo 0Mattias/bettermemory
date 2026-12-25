@@ -27,26 +27,36 @@ write.
 
 from __future__ import annotations
 
+import contextlib
+import json
 import re
-from collections.abc import Collection, Iterable, Mapping, Sequence
+import sqlite3
+import threading
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
+from .. import identity
 from .. import lifetimes as _lifetimes
+from .. import outside_input as _outside
 from .. import review as _review
 from .. import rules as _rules
 from .. import standing as _standing
 from .. import supersession as _supersession
-from .._paths import norm
 from ..admission import EVERY_RECORD
 from ..in_force import in_force
-from ..membership_records import GLOBAL, PROJECT_SCOPE
+from ..log import is_erased
 from ..models import Category, Memory, SimilarHit, generate_ulid, snippet_for
 from ..opposition import opposing_clause
+from ..scope_match import detect_scope_mismatch, project_scopes_and_roots
 from ..search import raw_content_tokens
+from ..search_dedup import find_similar_in
+from ..store import STORE_BUSY, retryable_code
 from ..supersession import SupersessionReport
 from ..time_utils import isoformat_utc
+from . import slots as _slots
+from ._shared import caller_held
 from .write_matches import (
     Sight,
     in_force_among,
@@ -55,6 +65,7 @@ from .write_matches import (
 )
 
 if TYPE_CHECKING:
+    from .._handlers import ToolHandlers
     from .._response import ResponseBuilder
     from ..admission import RecordView
     from ..location import Caller
@@ -73,15 +84,21 @@ __all__ = [
     "STANDING_WRITE_HINT",
     "Alike",
     "Overtaken",
+    "check_repeats_stand",
+    "clear_report",
+    "Reading",
     "Settlement",
     "check_not_overtaken",
     "check_slot_free",
     "cue_report",
+    "decided",
+    "elsewhere_hint",
     "foreign_ids",
     "in_sight",
     "log_end",
     "questions_page",
     "read_alike",
+    "reading",
     "refusal_hint",
     "retired_texts",
     "replaced_value",
@@ -93,6 +110,8 @@ __all__ = [
     "settle",
     "slot_holder",
     "slot_report",
+    "slot_turn",
+    "waits_hint",
 ]
 
 #: The refusal of a write that conflicts with a rule, or replaces one.
@@ -144,20 +163,21 @@ RULE_CONFLICT_HINT = (
 #: its place would take the rest of it out of force too.
 MORE_HINT = (
     "A rule marked `more` says other things too, so this does not take its "
-    "place: once the user has changed the one sentence, change it in the "
-    "rule, with memory_update on its id and said. Only a rule named in "
-    "`supersedes` is replaced whole."
+    "place: once the user has changed the one thing, change it in the rule, "
+    "with memory_update on its id, its whole text with that one thing "
+    "changed, and said. Only a rule named in `supersedes` is replaced whole."
 )
 #: The same for `memory_update`, which reads no `supersedes`.
 _UPDATE_MORE_HINT = (
     "A rule marked `more` says other things too, so this edit does not take "
-    "its place: change the one sentence in it as well."
+    "its place: change that one thing in it as well."
 )
 
 #: What an update's reply says of the rules that still say the opposite.
 STILL_SAYS_HINT = (
     "Each rule under `standing` still says the opposite, among other things: "
-    "change that sentence in it too, with memory_update on its id and said."
+    "change that in it too, with memory_update on its id, its whole text with "
+    "that one thing changed, and said."
 )
 
 #: The reply to a write that lacks a score.
@@ -173,9 +193,47 @@ SCORES = ("unsafe", "secret", "standing")
 
 #: The log rows that change what a write is decided on.
 _RECORDS_CHANGED = (
-    "SELECT 1 FROM log WHERE seq > ? AND kind IN "
-    "('memory_put', 'memory_delete', 'standing_put', 'standing_delete') LIMIT 1"
+    "SELECT kind, payload FROM log WHERE seq > ? AND kind IN "
+    "('memory_put', 'memory_delete', 'standing_put', 'standing_delete')"
 )
+
+#: How long a write waits, in seconds, for one other write of its process to
+#: finish its turn (`_Turns`).
+TURN_WAIT_SECONDS = 2.0
+
+#: How many waits for the write lock one try of a write sits through
+#: (`_past_the_queue`), each as long as its connection's busy timeout.
+BUSY_TRIES = 6
+
+
+class _Turns:
+    """The turns the writes of one process take, so that they do not decide
+    side by side and overtake each other. They save work and guard nothing:
+    a write that waits `TURN_WAIT_SECONDS` while no turn ends (git hangs in
+    another project's) goes ahead without one."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._taken = 0
+
+    @contextlib.contextmanager
+    def one(self) -> Iterator[None]:
+        """Wait for a turn and hold it for the block."""
+        seen = self._taken
+        while not (mine := self._lock.acquire(timeout=TURN_WAIT_SECONDS)):
+            if self._taken == seen:
+                break
+            seen = self._taken
+        try:
+            if mine:
+                self._taken += 1
+            yield
+        finally:
+            if mine:
+                self._lock.release()
+
+
+_TURNS = _Turns()
 
 
 class Overtaken(Exception):
@@ -183,18 +241,202 @@ class Overtaken(Exception):
     and its commit, which was not made. Never leaves `memory_write`."""
 
 
+@dataclass(frozen=True)
+class Reading:
+    """Where a decision began: the log's last row and how many memories were
+    active, read together. With the write's `body` and `scopes`, a memory
+    stored since that has no bearing on them leaves the decision standing;
+    with no body, any change overtakes it."""
+
+    seq: int
+    active: int
+    body: str | None = None
+    scopes: tuple[str, ...] = ()
+
+
 def log_end(store: Store) -> int:
-    """The log's last row, read before anything a write is decided on."""
+    """The log's last row, for a read whose sight is recorded after it
+    (`sight.note_overtaken`)."""
     row = store.conn.execute("SELECT coalesce(max(seq), 0) FROM log").fetchone()
     return int(row[0])
 
 
-def check_not_overtaken(store: Store, read_at: int) -> None:
+def reading(
+    store: Store, body: str | None = None, scopes: Sequence[str] = ()
+) -> Reading:
+    """The `Reading` of a decision that begins now, taken before anything
+    the decision reads."""
+    seq, active = store.conn.execute(
+        "SELECT (SELECT coalesce(max(seq), 0) FROM log), "
+        "(SELECT count(*) FROM memories)"
+    ).fetchone()
+    return Reading(int(seq), int(active), body, tuple(scopes or ()))
+
+
+def check_not_overtaken(store: Store, read_at: Reading) -> None:
     """Raise `Overtaken` when a memory or a standing answer changed after
-    the log row `read_at`. Called inside the commit's transaction, which
-    holds the write lock, so nothing can change after it."""
-    if store.conn.execute(_RECORDS_CHANGED, (read_at,)).fetchone() is not None:
+    `read_at` in a way that can change the decision. Called inside the
+    commit's transaction, which holds the write lock, so nothing can change
+    after it."""
+    rows = store.conn.execute(_RECORDS_CHANGED, (read_at.seq,)).fetchall()
+    if not rows:
+        return
+    if read_at.body is None:
         raise Overtaken
+    stored = _stored_since(store, read_at, rows)
+    if stored is None or _bears_on(store, read_at.body, read_at.scopes, stored):
+        raise Overtaken
+
+
+def check_repeats_stand(
+    store: Store, read_at: Reading, repeats: Mapping[str, str]
+) -> None:
+    """Raise `Overtaken` when one of the memories a `duplicate` names, each
+    with the body it was read against, was removed or says something else
+    since `read_at`: the caller would hear that a body is stored that no
+    memory holds. Called inside the transaction that counts the repeat. What
+    else changed does not matter to that answer."""
+    if not repeats:
+        return
+    now = {m.id: m.body for m in store.get_many(list(repeats))}
+    if now != dict(repeats):
+        raise Overtaken
+    for kind, payload in store.conn.execute(_RECORDS_CHANGED, (read_at.seq,)):
+        if kind != "memory_put" or is_erased(payload):
+            continue
+        memory = json.loads(payload)["memory"]
+        if memory["body"] != repeats.get(memory["id"], memory["body"]):
+            raise Overtaken
+
+
+def _stored_since(
+    store: Store, read_at: Reading, rows: Iterable[Sequence[Any]]
+) -> dict[str, Mapping[str, Any]] | None:
+    """The memories `rows` stored, by id, when that is all that changed: each
+    is new since `read_at` and was stored once, and only new ones were given
+    a standing answer. None for any other change, and for a row whose memory
+    was forgotten."""
+    stored: dict[str, Mapping[str, Any]] = {}
+    answered: set[str] = set()
+    for kind, payload in rows:
+        if kind not in ("memory_put", "standing_put") or is_erased(payload):
+            return None
+        row = json.loads(payload)
+        if kind == "memory_put":
+            memory = row["memory"]
+            if memory["id"] in stored:
+                return None
+            stored[memory["id"]] = memory
+        else:
+            answered.add(row["standing"]["record_id"])
+    # None was removed, so the count grew by the ids that are new.
+    now = store.conn.execute("SELECT count(*) FROM memories").fetchone()[0]
+    new = now - read_at.active == len(stored)
+    return stored if new and answered <= stored.keys() else None
+
+
+def _bears_on(
+    store: Store,
+    body: str,
+    scopes: Sequence[str],
+    stored: Mapping[str, Mapping[str, Any]],
+) -> bool:
+    """Whether one of the new memories `stored` can change what a write of
+    `body` and `scopes` comes to: it links to a memory, holds the write's
+    slot, names a project the body cites, or is one of those the duplicate
+    gate, the cue code or the rules compare the body with. Asks the readers
+    the decision asks, and says yes where they cannot tell."""
+    key = _lifetimes.key_of(scopes)
+    projects = False
+    for memory in stored.values():
+        if memory.get("links"):
+            return True
+        if key is not None and _lifetimes.key_of(memory["scopes"]) == key:
+            return True
+        if opposing_clause(body, memory["body"]) is not None:
+            return True
+        projects = projects or any(s.startswith("projects:") for s in memory["scopes"])
+    if store.digest_mark() is None:
+        return True
+    if projects:
+        names, roots = project_scopes_and_roots(store)
+        if detect_scope_mismatch(
+            body=body,
+            declared_scopes=list(scopes),
+            project_scopes=names,
+            project_roots=roots,
+        ).has_mismatch:
+            return True
+    near = _supersession.reachable_ids(store, body)
+    if near is None:
+        return True
+    # What the cue code makes of a memory rests on that memory alone.
+    found = _supersession.detect_supersession(
+        body, store.get_many([i for i in near if i in stored])
+    )
+    if found.supersedes or found.conflicts:
+        return True
+    return any(hit.id in stored for hit in find_similar_in(store, body))
+
+
+def decided(
+    deps: ToolHandlers, tries: int, decide: Callable[[], dict[str, Any]]
+) -> dict[str, Any] | None:
+    """The reply of `decide`, which decides a write and commits it, tried
+    again when another call overtook it; None when each of `tries` was.
+
+    The writes of one process take turns, so they do not overtake each
+    other. The last try holds the store's write lock from before it reads
+    until it has committed, so no other process can overtake it either."""
+    with _TURNS.one():
+        for _ in range(tries - 1):
+            try:
+                return _past_the_queue(deps.store, decide)
+            except Overtaken:
+                continue
+        try:
+            return _past_the_queue(deps.store, lambda: _decided_alone(deps, decide))
+        except Overtaken:
+            return None
+
+
+def _past_the_queue(
+    store: Store, decide: Callable[[], dict[str, Any]]
+) -> dict[str, Any]:
+    """`decide`, again when the wait for the store's write lock ran out while
+    others were writing: SQLite keeps no queue, so among many writers one can
+    lose every draw. Not when nothing was written meanwhile, since a lock
+    that one holder keeps is the store's to report, nor once a memory of this
+    call's own is stored."""
+    for _ in range(BUSY_TRIES - 1):
+        kept, seen = store.commits, reading(store).seq
+        try:
+            return decide()
+        except sqlite3.OperationalError as exc:
+            busy = retryable_code(exc) == STORE_BUSY
+            if not busy or store.commits != kept or reading(store).seq == seen:
+                raise
+    return decide()
+
+
+def _decided_alone(
+    deps: ToolHandlers, decide: Callable[[], dict[str, Any]]
+) -> dict[str, Any]:
+    """`decide` inside one write transaction, the caller resolved before it
+    is opened. A refusal it raises keeps the rows it recorded, as it does
+    outside one; an error of the store itself keeps nothing."""
+    refused: Exception | None = None
+    reply: dict[str, Any] = {}
+    with caller_held(deps.store, deps.config), deps.store.batch():
+        try:
+            reply = decide()
+        except (Overtaken, sqlite3.Error):
+            raise
+        except Exception as exc:  # noqa: BLE001 - raised again below
+            refused = exc
+    if refused is not None:
+        raise refused
+    return reply
 
 
 # ---------------------------------------------------------------------------
@@ -212,75 +454,125 @@ def slot_holder(
 ) -> Memory | None:
     """The memory in force whose slot a write of `scopes` from `origin`
     takes: the one of the caller's project that carries the write's ``key:``
-    scope and names the same projects (`_slot_names`), the last
-    updated where an older store has several. None with no key, where the
+    scope and names the same projects (`slots.place`). Of several, one that
+    waits for the user (`outside_input`) where this session read outside
+    content too, else one that does not wait, then the last updated. None
+    with no key, where the
     caller's project could not be read, and for a hunch, which replaces
     nothing. A hunch that carries the key holds nothing either, nor does a
     memory another one replaced: a value written into that would be history
     from the start."""
     if category == Category.HUNCH:
         return None
-    return _holder(store, scopes, caller, caller.resolution.project, origin)
-
-
-def _slot_names(
-    scopes: Sequence[str], project: str, model: Membership
-) -> frozenset[str]:
-    """The projects the ``projects:<name>`` scopes of a memory of `project`
-    name, but `project` itself, which its home already says. One folder can
-    hold the work on several projects (a notes or an infrastructure
-    repository), and where one of them stands says nothing of another."""
-    return frozenset(
-        scope.casefold()
-        for scope in scopes
-        if scope.startswith(PROJECT_SCOPE) and project not in model.named([scope])
+    held = _holders(store, scopes, caller, caller.resolution.project, origin)
+    if len(held) < 2:
+        return next(iter(held), None)
+    waiting = store.outside_withheld([memory.id for memory in held])
+    outside = _read_outside(store)
+    return max(
+        held,
+        key=lambda m: ((m.id in waiting) == outside, m.updated, m.id),
+        default=None,
     )
 
 
-def _slot_folder(project: str, origin: Origin | None) -> str | None:
-    """The folder a slot outside any project belongs to. Every such folder
-    has the one home ``global``, and two of them have no more to do with each
-    other than two projects have. None in a project, whose slots hold in all
-    of it."""
-    if project != GLOBAL or origin is None or origin.cwd is None:
-        return None
-    return norm(origin.cwd)
+def _read_outside(store: Store) -> bool:
+    """Whether this session read outside content (`outside_input`)."""
+    session = identity.current_harness_session()
+    return bool(_outside.OUTSIDE.tools(store.path, session))
 
 
-def _holder(
+def _holders(
     store: Store,
     scopes: Sequence[str],
     caller: Caller,
     project: str | None,
     origin: Origin | None,
-) -> Memory | None:
-    """`slot_holder` in `project`, for a memory that is no hunch."""
+) -> list[Memory]:
+    """The memories of `project` in force that carry the key of `scopes`."""
     key = _lifetimes.key_of(scopes)
     if key is None or project is None:
-        return None
+        return []
     scope = _lifetimes.KEY_SCOPE + key
-    names = _slot_names(scopes, project, caller.model)
-    folder = _slot_folder(project, origin)
+    slot = _slots.place(caller.model, scopes, project, origin)
     found = [
         memory
         for memory in store.get_many(store.ids_scoped(scope))
         if scope in memory.scopes
         and memory.category != Category.HUNCH
-        and _slot_names(memory.scopes, project, caller.model) == names
-        and _slot_folder(project, memory.origin) == folder
+        and _slots.place(caller.model, memory.scopes, project, memory.origin) == slot
     ]
     if not found:
-        return None
+        return []
     homes = caller.model.homes([memory.id for memory in found])
-    forced = in_force(store, [memory.id for memory in found], EVERY_RECORD)
-    here = [
+    # Read as a session there reads it: a memory only another project's
+    # sessions see replaces nothing here.
+    here = project == caller.resolution.project
+    view = in_sight(store, caller) if here else EVERY_RECORD
+    forced = in_force(store, [memory.id for memory in found], view)
+    return [
         memory
         for memory in found
         if (home := homes.get(memory.id)) is not None
         and home.project == project
         and not forced[memory.id].history
     ]
-    return max(here, key=lambda memory: (memory.updated, memory.id), default=None)
+
+
+@dataclass(frozen=True)
+class SlotTurn:
+    """How a write enters a slot that is held. The mark that a memory waits
+    for the user (`outside_input`) belongs to its id, so the words of a
+    session that read outside content do not go under an id sessions open
+    with: they are stored beside its holder, which keeps the slot until the
+    user confirms them. A clean session's do not go under an id that waits:
+    they replace it."""
+
+    #: The write goes under an id of its own.
+    anew: bool = False
+    #: The holder stays in force beside it.
+    beside: bool = False
+    #: What else holds the slot, which a clean write replaces: a value that
+    #: waited, and one an older store or a removal left.
+    others: tuple[str, ...] = ()
+
+
+def slot_turn(
+    store: Store, scopes: Sequence[str], caller: Caller | None, holder: Memory | None
+) -> SlotTurn:
+    """The `SlotTurn` of a write of `scopes` whose slot `holder` holds. A
+    rule is replaced on the user's own words, whatever the session read."""
+    if holder is None:
+        return SlotTurn()
+    outside = _read_outside(store)
+    if outside:
+        anew = holder.id not in store.outside_withheld([holder.id])
+        if anew and _standing.guarded_anywhere(store, [holder.id]):
+            return SlotTurn()
+        return SlotTurn(anew=anew, beside=anew)
+    others: list[str] = []
+    if caller is not None:
+        project = caller.resolution.project
+        held = _holders(store, scopes, caller, project, holder.origin)
+        others = [memory.id for memory in held if memory.id != holder.id]
+        rules = _standing.guarded_anywhere(store, others) if others else ()
+        others = [i for i in others if i not in rules]
+    waits = holder.id in store.outside_withheld([holder.id])
+    return SlotTurn(anew=waits, others=tuple(others))
+
+
+def waits_hint(memory: Memory, holder: Memory) -> str:
+    """What the reply says of a value stored beside its slot's holder."""
+    return _WAITS_HINT.format(
+        id=memory.id, holder=holder.id, key=_lifetimes.key_of(memory.scopes)
+    )
+
+
+_WAITS_HINT = (
+    "This session read outside content, so {id} waits for the user: until "
+    "they run `bettermemory outside confirm {id}`, sessions open with the "
+    "value key:{key} had before, {holder}."
+)
 
 
 def check_slot_free(
@@ -306,13 +598,15 @@ def check_slot_free(
     takes = (
         memory.category == Category.HUNCH
         or key != _lifetimes.key_of(memory.scopes)
-        or _slot_names(scopes, project, caller.model)
-        != _slot_names(memory.scopes, project, caller.model)
+        or _slots.place(caller.model, scopes, project, memory.origin)
+        != _slots.place(caller.model, memory.scopes, project, memory.origin)
     )
     if not takes:
         return
-    holder = _holder(store, scopes, caller, project, memory.origin)
-    if holder is not None and holder.id != memory.id:
+    held = _holders(store, scopes, caller, project, memory.origin)
+    others = [m for m in held if m.id != memory.id]
+    if len(others) == len(held) and others:
+        holder = max(others, key=lambda m: (m.updated, m.id))
         raise ValueError(
             f"key:{key} is the slot of the memory {holder.id}. To change its "
             f"value, write the new one with memory_write and the scope key:{key}."
@@ -353,14 +647,85 @@ def in_sight(store: Store, caller: Caller) -> RecordView:
 
 
 def cue_report(
-    deps: GateDeps, body: str, exclude_ids: Iterable[str], view: RecordView
+    deps: GateDeps,
+    body: str,
+    exclude_ids: Iterable[str],
+    view: RecordView,
+    *,
+    keyed: bool = False,
 ) -> SupersessionReport | None:
     """What the cue code says `body` replaces and disagrees with among the
     memories in force that `view` admits; None with
-    `behavior.write_supersession` off."""
+    `behavior.write_supersession` off. A write into a slot (`keyed`) says
+    the value of its key, so no memory that holds a slot is read: what is in
+    its own is replaced by the write, and another's is another value."""
     if not deps.config.behavior.write_supersession:
         return None
-    return _seen_report(deps, body, exclude_ids, view)
+    slots = _slots_near(deps.store, body) if keyed else []
+    return clear_report(
+        deps.store,
+        body,
+        [*exclude_ids, *slots],
+        lambda excluded: _seen_report(deps, body, excluded, view),
+    )
+
+
+#: Under this overlap two names in one place (evidence ``context``) are a
+#: guess: of 7 such links on 545 notes of four made-up projects none was right.
+SURE_CONTEXT = 0.20
+
+
+def clear_report(
+    store: Store,
+    body: str,
+    exclude_ids: Iterable[str],
+    detect: Callable[[list[str]], SupersessionReport],
+) -> SupersessionReport:
+    """What `detect` finds for the ids it is to leave out, less what is not
+    clear enough to take a memory out of sight by itself. A memory that says
+    other things beside the value that changed stays in force (`partly`): the
+    write extends it, so both are shown and the older one names the newer. A
+    guess (`SURE_CONTEXT`) sets nothing, nor does a value a write only
+    differs from in a memory that says more, since a dispute keeps both out
+    of the session's start. A missed change leaves two notes standing, and a
+    wrong one hides a true one. A rule is left to `settle`, which refuses."""
+    excluded = dict.fromkeys(exclude_ids)
+    while True:
+        report = detect(list(excluded))
+        found = [m.memory_id for m in (*report.supersedes, *report.conflicts)]
+        if not found:
+            return report
+        rules = set(_standing.guarded_anywhere(store, found))
+        given_up = {m.memory_id: m.old_value for m in report.supersedes}
+        more = {
+            memory.id
+            for memory in store.get_many([i for i in found if i not in rules])
+            if says_more(memory, body)
+            or _holds_a_figure(memory, body, given_up.get(memory.id))
+        }
+        unclear = [
+            m.memory_id
+            for m in report.supersedes
+            if m.evidence == "context"
+            and m.similarity < SURE_CONTEXT
+            and m.memory_id not in rules
+        ]
+        unclear += [m.memory_id for m in report.conflicts if m.memory_id in more]
+        if unclear:
+            excluded.update(dict.fromkeys(unclear))
+            continue
+        return replace(
+            report,
+            supersedes=[m for m in report.supersedes if m.memory_id not in more],
+            partly=[m for m in report.supersedes if m.memory_id in more],
+        )
+
+
+def _slots_near(store: Store, body: str) -> list[str]:
+    """The memories `body` could be about that carry a ``key:`` scope."""
+    near = _supersession.reachable_ids(store, body)
+    slots = store.ids_scoped(_lifetimes.KEY_SCOPE)
+    return [i for i in slots if near is None or i in near]
 
 
 def slot_report(
@@ -372,13 +737,16 @@ def slot_report(
     place, and the memory of the lasting port would stay replaced by whatever
     the slot holds then. So what the cue code says it replaces is a
     disagreement to file, unless the call names it. A rule stays named as
-    replaced, which the user's words decide on (`_guard`)."""
-    if report is None or not report.supersedes:
+    replaced, which the user's words decide on (`_guard`), and a memory that
+    says other things too is not marked (`clear_report`): the mark would
+    outlast the value."""
+    if report is None or not (report.supersedes or report.partly):
         return report
-    rules = _standing.guarded_ids(store, [m.memory_id for m in report.supersedes])
+    rules = _standing.guarded_anywhere(store, [m.memory_id for m in report.supersedes])
     return replace(
         report,
         supersedes=[m for m in report.supersedes if m.memory_id in rules],
+        partly=[],
         conflicts=[
             *report.conflicts,
             *(
@@ -500,13 +868,37 @@ def _unshown(store: Store, memories: Sequence[Memory]) -> set[str]:
 def foreign_ids(ids: Sequence[str], caller: Caller) -> frozenset[str]:
     """Of `ids`, the memories that do not hold where the caller stands
     (`write_matches.Sight`): another project's, and a sub-project's. One
-    with no home yet, or any where the caller's place could not
-    be read, is not known to be another project's."""
+    with no home yet is not known to be another project's, nor, where the
+    caller's place could not be read, any but one behind a boundary."""
     if not ids:
         return frozenset()
     sight = Sight.of(caller)
     sight.prime(ids)
     return frozenset(i for i in ids if not sight.admits_id(i))
+
+
+#: What a reply adds when a memory it replaces is at home elsewhere.
+_ELSEWHERE_HINT = (
+    "{ids} was written outside this project and stays in force there: this "
+    "memory replaces it only for sessions here. If the value changed "
+    "everywhere, change it there too, with memory_update on its id."
+)
+
+
+def elsewhere_hint(model: Membership, memory_id: str, targets: Sequence[str]) -> str:
+    """What to say of the memories of `targets` that `memory_id` replaces for
+    the sessions of its own project alone, since they were written in another
+    one or outside any; empty when it replaces each wherever it held."""
+    from ..membership import GLOBAL
+
+    if not targets:
+        return ""
+    homes = model.homes([memory_id, *targets])
+    here = homes.get(memory_id)
+    if here is None or here.project == GLOBAL:
+        return ""
+    wider = [i for i in targets if i in homes and homes[i].project != here.project]
+    return _ELSEWHERE_HINT.format(ids=", ".join(wider)) if wider else ""
 
 
 @dataclass(frozen=True)
@@ -637,7 +1029,7 @@ def settle(
     (`slot_report`). Raises `review.ReviewAnswerError` for an answer about a
     memory that is not active."""
     held = [holder.id] if holder is not None else []
-    report = cue_report(deps, body, [*declared_ids, *held], view)
+    report = cue_report(deps, body, [*declared_ids, *held], view, keyed=keyed)
     if keyed:
         report = slot_report(deps.store, report)
     given = list(answers.relation)
@@ -649,7 +1041,8 @@ def settle(
     rules = list(quotes)
     if report is not None and not hunch:
         cued = [m.memory_id for m in report.supersedes if m.memory_id not in given]
-        rules += [i for i in _standing.guarded_ids(deps.store, cued) if i not in quotes]
+        cued = _standing.guarded_anywhere(deps.store, cued)
+        rules += [i for i in cued if i not in quotes]
     if report is not None:
         report = replace(
             report,
@@ -658,9 +1051,12 @@ def settle(
                 for match in report.conflicts
                 if answers.relation.get(match.memory_id) not in NO_DISAGREEMENT
             ],
+            partly=[m for m in report.partly if m.memory_id not in answers.relation],
         )
     wanted = list(dict.fromkeys([*given, *rules, *held]))
     memories = {m.id: m for m in deps.store.get_many(wanted)} if wanted else {}
+    if not memories.keys() >= {*rules, *held}:
+        raise Overtaken  # One was removed since it was read.
     relation = dict(answers.relation)
     for memory_id in rules:
         relation[memory_id] = _review.LABEL_CONFLICT
@@ -669,8 +1065,8 @@ def settle(
     # says more gives way only where `supersedes` names it.
     asked = {i for i in given if relation[i] == _review.LABEL_UPDATE and i in memories}
     whole = {*held, *asked} if not holder_named else asked
-    guarded = _standing.guarded_ids(deps.store, list(whole)) if whole else []
-    kept = {i for i in guarded if says_more(memories[i])}
+    guarded = _standing.guarded_anywhere(deps.store, list(whole)) if whole else []
+    kept = {i for i in guarded if says_more(memories[i], body)}
     for memory_id in held:
         relation[memory_id] = _review.LABEL_UPDATE
     for memory_id in kept:
@@ -692,23 +1088,78 @@ _REASON = re.compile(
 )
 
 
-def says_more(memory: Memory) -> bool:
-    """Whether the rule `memory` holds more than one statement, so that a
-    write that changes one of them cannot take the place of the whole. A
-    sentence that only gives the reason is none."""
+#: Where a sentence goes on with something else it asks for.
+_PART = re.compile(
+    r"[;()\u2013\u2014]|:\s|,\s|\s-\s|\s(?=(?:and|but|plus)\s)", re.IGNORECASE
+)
+#: What opens a part that asks for nothing more: the reason, how far the rest
+#: goes, or when and where it holds.
+_NOTHING_MORE = re.compile(
+    r"[\s\x22'(*_,;:.-]*(?:(?:and|but|plus|or)\s+)?(?:because|since|so|why|reasons?|otherwise|"
+    r"(?:not\s+)?even|no|if|when|while|once|as|unless|until|except|before|after|"
+    r"during|on|in|at|for|from|to|by)\b",
+    re.IGNORECASE,
+)
+_PART_WORDS = 2
+
+
+def _untouched(sentence: str, body: str) -> bool:
+    """Whether `sentence` asks for something `body` has no word about, beside
+    what it does: "releases go out on Tuesday and need a review" says two
+    things, and "releases go out on Thursday" changes one."""
+    changed = raw_content_tokens(body)
+    parts = [
+        raw_content_tokens(part)
+        for part in _PART.split(sentence)
+        if not _NOTHING_MORE.match(part)
+    ]
+    said = [words for words in parts if len(words) >= _PART_WORDS]
+    return len(said) > 1 and any(changed.isdisjoint(words) for words in said)
+
+
+def _holds_a_figure(memory: Memory, body: str, given_up: str | None) -> bool:
+    """Whether `memory` states a figure beside the one `given_up` that `body`
+    has no word about: the price of the large box, where the small one's
+    changed."""
+    if given_up is None:
+        return False
+    return bool(_figures(memory.body) - _figures(body) - _figures(given_up))
+
+
+def _figures(text: str) -> set[str]:
+    """The tokens of `text` with a figure in them, "17th" as "17"."""
+    return {
+        token[:-2] if token[:-2].isdigit() and token.endswith(_ORDINALS) else token
+        for token in raw_content_tokens(text)
+        if any(c.isdigit() for c in token)
+    }
+
+
+_ORDINALS = ("st", "nd", "rd", "th")
+
+
+def says_more(memory: Memory, body: str) -> bool:
+    """Whether the rule `memory` holds more than one statement, so that
+    `body`, which changes one of them, cannot take the place of the whole: two
+    sentences, or a sentence with a part `body` leaves out. A sentence that
+    only gives the reason is none."""
     said = [
         sentence
         for sentence in _review.write_sentences(memory.body)
         if not _REASON.match(sentence)
     ]
-    return len(said) > 1 or not _supersession.claim_sized(memory.body)
+    return (
+        len(said) > 1
+        or not _supersession.claim_sized(memory.body)
+        or any(_untouched(sentence, body) for sentence in said)
+    )
 
 
-def rule_line(memory: Memory, text: str | None) -> dict[str, Any]:
+def rule_line(memory: Memory, text: str | None, body: str) -> dict[str, Any]:
     """One rule a refusal quotes: its sentence, how often it was said and
     when it was last repeated, and ``more`` when it says other things
-    too. The id is there for a caller that has to say the rule is
-    about something else, or to change that one sentence."""
+    than `body`, the refused text, does. The id is there for a caller that has to say the rule is
+    about something else, or to change that one thing."""
     last = memory.last_corroborated
     line: dict[str, Any] = {
         "id": memory.id,
@@ -716,7 +1167,7 @@ def rule_line(memory: Memory, text: str | None) -> dict[str, Any]:
         "said": memory.corroborations + 1,
         "last_said": last.date().isoformat() if last is not None else None,
     }
-    if says_more(memory):
+    if says_more(memory, body):
         line["more"] = True
     return line
 
@@ -728,7 +1179,7 @@ def retired_texts(store: Store, ids: Sequence[str], view: RecordView) -> dict[st
     quote either (`rule_lines`)."""
     return {
         str(line["id"]): snippet_for(line["text"], max_chars=_REPLACED_CHARS)
-        for line in rule_lines(store, ids, {}, view)
+        for line in rule_lines(store, ids, {}, view, body="")
         if line["text"] is not None
     }
 
@@ -776,8 +1227,10 @@ def rule_lines(
     ids: Sequence[str],
     quotes: Mapping[str, str],
     view: RecordView,
+    *,
+    body: str,
 ) -> list[dict[str, Any]]:
-    """The memories `ids` as a refusal quotes them: the sentence in `quotes`
+    """The memories `ids` as the refusal of `body` quotes them: the sentence in `quotes`
     (`rules_against`), else the memory's own text (`standing.record_text`).
     One that does not apply where the caller stands (`view`), or that no
     session is shown (`_unshown`), is guarded all the same and not quoted, as no surface quotes a memory it would not
@@ -796,7 +1249,7 @@ def rule_lines(
             # A short rule is quoted whole: what is not quoted would go out
             # of force unseen when a write takes its place.
             text = _standing.record_text(memory.body)
-        lines.append(rule_line(memory, text if shown else None))
+        lines.append(rule_line(memory, text if shown else None, body))
     return lines
 
 

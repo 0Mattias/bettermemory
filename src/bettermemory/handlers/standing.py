@@ -116,7 +116,7 @@ async def answer_standing(
         checked = _read(deps, standing)
         demoted = [
             record_id
-            for record_id in _standing.guarded_ids(deps.store, list(checked))
+            for record_id in _standing.guarded_anywhere(deps.store, list(checked))
             if not _standing.is_standing(
                 _category_of(deps, record_id), checked[record_id]
             )

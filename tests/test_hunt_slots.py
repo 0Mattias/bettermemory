@@ -68,6 +68,34 @@ async def test_one_key_in_two_plain_folders_is_two_slots(
     assert _bodies(h) == {"Novel: chapter 8 is drafted.", taxes}
 
 
+async def test_a_value_comes_back_beside_another_folders(
+    h: Harness, tmp_path: Path
+) -> None:
+    _stand(h, tmp_path / "novel")
+    novel = await h.write("Novel: chapter 7 is drafted.", scopes=["key:wip"])
+    gone = {"id": novel["id"], "reason": "a test", "restorable": True}
+    await call_tool(h.server, "memory_remove", gone)
+    _stand(h, tmp_path / "taxes")
+    taxes = await h.write("Tax return: forms collected.", scopes=["key:wip"])
+    asked = {"action": "restore", "id": novel["id"]}
+    restored = await call_tool(h.server, "memory_admin", asked)
+    assert restored["status"] == "committed"
+    assert _bodies(h) == {
+        "Novel: chapter 7 is drafted.",
+        "Tax return: forms collected.",
+    }
+    assert restored["id"] != taxes["id"]
+
+
+async def test_a_rename_gives_two_named_projects_a_slot_each(h: Harness) -> None:
+    await h.write(SHOP, scopes=["key:shop", "projects:shop"])
+    await h.write(BLOG, scopes=["key:blog", "projects:blog"])
+    for name in ("shop", "blog"):
+        renamed = {"old_scope": f"key:{name}", "new_scope": "key:status"}
+        await call_tool(h.server, "memory_admin", {"action": "rename_scope", **renamed})
+    assert len(h.store.ids_scoped("key:status")) == 2
+
+
 async def test_a_key_of_two_projects_named_by_their_scopes_is_two_slots(
     h: Harness,
 ) -> None:

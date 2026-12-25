@@ -13,8 +13,9 @@ from pathlib import Path
 
 import pytest
 
-from bettermemory.brief_text import DISPUTED_MARK
+from bettermemory.brief_text import CHANGED_MARK, DISPUTED_MARK
 from bettermemory.conflicts import ConflictCandidate, ConflictQueue, _pair_id
+from bettermemory.in_force import CHANGE_NOTE
 from bettermemory.models import Memory, utcnow
 from bettermemory.recall import disputed_marks
 
@@ -134,3 +135,32 @@ def test_the_store_query_reads_pending_rows_only(tmp_path: Path) -> None:
     second = _file(world.store, a, c, "review")
     ConflictQueue(world.store).resolve(second, status="confirmed")
     assert world.store.pending_conflict_pairs() == [(a.id, b.id, first)]
+
+
+def _extends(memory: Memory, note: str) -> list[dict[str, str]]:
+    return [{"type": "extends", "target_id": memory.id, "note": note}]
+
+
+@pytest.mark.parametrize("note", [f"{CHANGE_NOTE}'moved' in this memory", "by hand"])
+def test_a_memory_changed_in_part_is_marked_and_stays(
+    tmp_path: Path, note: str
+) -> None:
+    """Only the link the cue code set says that a value of it is old."""
+    world = PromptWorld(tmp_path)
+    memory = world.write()
+    newer = world.write("the part that changed", links=_extends(memory, note))
+    result = world.recall()
+    assert result.ids == (memory.id,)
+    marked = f"[partly changed: {newer.id}]" in result.stdout.splitlines()[1]
+    assert marked is note.startswith(CHANGE_NOTE)
+
+
+@pytest.mark.parametrize("note", [f"{CHANGE_NOTE}'moved' in this memory", "by hand"])
+def test_the_brief_marks_a_memory_changed_in_part(tmp_path: Path, note: str) -> None:
+    world = _World(tmp_path)
+    memory = world.fresh("prefer short release notes in this project")
+    newer = world.fresh("release notes got longer", links=_extends(memory, note))
+    text = world.brief().stdout
+    assert "- prefer short release notes" in text
+    assert (CHANGED_MARK in text) is note.startswith(CHANGE_NOTE)
+    assert newer.id not in text

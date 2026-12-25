@@ -65,7 +65,7 @@ const WENT: &str = "went grew grown shrank shrunk rose risen fell fallen dropped
      brought put rewrote rewritten sank sunk moved switched migrated changed \
      renamed swapped shifted relocated raised lowered bumped trimmed increased \
      decreased reduced upgraded downgraded updated extended shortened postponed \
-     rescheduled rebooked delayed advanced pushed slipped slid jumped climbed \
+     rescheduled rebooked delayed pushed slipped slid jumped climbed \
      rebranded renumbered repointed converted transferred ported transitioned \
      adjusted revised corrected amended doubled halved tripled expanded promoted \
      reassigned";
@@ -83,6 +83,8 @@ const BACK: &str = "it they them";
 pub const TITLES: &str = "mr mrs ms dr prof st";
 const JOINS: &str = "and but while";
 const ON: &str = "on to until till by every each next this from last but";
+/// `_THE`.
+const THE: &str = "the a an our my your his her their its this that";
 const HAS: &str = "has have had";
 const BE: &str = "is are was were been be being got gets";
 const DROPS: &str = "replaces replaced replacing renamed renames renaming swapped swaps \
@@ -631,7 +633,7 @@ fn numeral(c: u32) -> bool {
 }
 
 /// `shaped(word)`.
-fn shaped(word: &Word) -> bool {
+pub fn shaped(word: &Word) -> bool {
     word.text.iter().any(|&c| numeral(c) || c == u32::from('-')) || capital(&word.text)
 }
 
@@ -888,7 +890,8 @@ fn verb_formed(words: &[Word], i: usize) -> bool {
     if low.chars().count() < 5 || !(low.ends_with("ed") || low.ends_with("ing")) {
         return false;
     }
-    if i > 0 && low.ends_with("ing") && among(&words[i - 1].low, HAS) {
+    let held = if low.ends_with("ing") { HAS } else { THE };
+    if i > 0 && among(&words[i - 1].low, held) {
         return false;
     }
     if low.ends_with("ed") || words[i].closes != 0 || i + 1 >= words.len() {
@@ -938,6 +941,17 @@ fn unowned(low: &str) -> &str {
 /// `_STEM`.
 const STEM: usize = 3;
 
+/// `said_in(token, other)`.
+pub fn said_in(token: &str, other: &BTreeSet<String>) -> bool {
+    let long = |t: &str| t.chars().count() >= STEM;
+    other.contains(token)
+        || parts_in(token, other)
+        || (long(token)
+            && other
+                .iter()
+                .any(|o| long(o) && (token.starts_with(o.as_str()) || o.starts_with(token))))
+}
+
 /// `part_of(reading, at, other, skip)`.
 pub fn part_of(
     reading: &Reading,
@@ -947,14 +961,6 @@ pub fn part_of(
 ) -> bool {
     let words = &reading.words;
     let meets = |i: usize, set: &BTreeSet<String>| words[i].tokens.iter().any(|t| set.contains(t));
-    let long = |t: &str| t.chars().count() >= STEM;
-    let told = |t: &String| {
-        parts_in(t, other)
-            || (long(t)
-                && other
-                    .iter()
-                    .any(|o| long(o) && (t.starts_with(o.as_str()) || o.starts_with(t.as_str()))))
-    };
     let own = |i: usize| {
         let word = &words[i];
         let plain = unowned(&word.low);
@@ -966,7 +972,7 @@ pub fn part_of(
                 .any(|list| among(plain, list))
             && reading.given_up(i).is_none()
             && !verb_formed(words, i)
-            && !word.tokens.iter().any(told)
+            && !word.tokens.iter().any(|t| said_in(t, other))
     };
     let ours = |i: usize| {
         meets(i, other) && !among(&words[i].low, LIGHT_WORDS) && reading.given_up(i).is_none()
@@ -1111,6 +1117,16 @@ pub fn lead(reading: &Reading, at: usize, skip: &BTreeSet<String>) -> Vec<LeadWo
             whole.append(&mut out);
             return whole;
         }
+        let own = |w: &LeadWord| !w.light && !words[at - 1].tokens.contains(&w.token);
+        if start > 0 && !out.iter().any(own) {
+            let mut first = clause_start(words, start - 1);
+            while first > 0 && words[first - 1].closes == COMMA {
+                first = clause_start(words, first - 1);
+            }
+            let mut whole = read(first, start);
+            whole.append(&mut out);
+            return whole;
+        }
         return out;
     }
     if out.is_empty() && start > 0 && words[start - 1].closes == COMMA {
@@ -1135,6 +1151,10 @@ pub fn lead(reading: &Reading, at: usize, skip: &BTreeSet<String>) -> Vec<LeadWo
         let end = start;
         start = clause_start(words, start - 1);
         out = read(start, end);
+        while start > 0 && says(&out) && words[start - 1].closes == COMMA {
+            start = clause_start(words, start - 1);
+            out = read(start, end);
+        }
     }
     out
 }
@@ -1176,8 +1196,8 @@ fn gaps<'a>(tokens: &'a [LeadWord], shared: &BTreeSet<&str>) -> Vec<Gap<'a>> {
     out
 }
 
-/// `two_subjects(new, old, strict=strict)`.
-pub fn two_subjects(new: &[LeadWord], old: &[LeadWord], strict: bool) -> bool {
+/// `two_subjects(new, old, strict=strict, stated=stated)`.
+pub fn two_subjects(new: &[LeadWord], old: &[LeadWord], strict: bool, stated: bool) -> bool {
     let theirs: BTreeSet<&str> = old.iter().map(|w| w.token.as_str()).collect();
     let shared: BTreeSet<&str> = new
         .iter()
@@ -1187,6 +1207,9 @@ pub fn two_subjects(new: &[LeadWord], old: &[LeadWord], strict: bool) -> bool {
     let (mut ours, mut others) = (gaps(new, &shared), gaps(old, &shared));
     if shared.is_empty() {
         return ours[0].words > 0 && others[0].words > 0;
+    }
+    if !stated && ours[0].words > 0 && others[0].words > 0 {
+        return true;
     }
     let names = |gaps: &[Gap]| {
         let all: usize = gaps.iter().map(|g| g.words).sum();
@@ -1252,6 +1275,125 @@ fn of_what(reading: &Reading, at: usize) -> BTreeSet<&String> {
         }
     }
     out
+}
+
+/// `_ALIKE`.
+const ALIKE: &str = "such same other";
+
+/// `_described(reading, at, skip)`.
+fn described<'a>(
+    reading: &'a Reading,
+    at: usize,
+    skip: &BTreeSet<String>,
+) -> BTreeMap<&'a String, Vec<&'a String>> {
+    let words = &reading.words;
+    let skipped = |t: &String| skip.contains(t) || reading.unit_tokens.contains(t);
+    let mut end = at;
+    while end < words.len() && words[end].closes == 0 {
+        end += 1;
+    }
+    let mut out: BTreeMap<&String, Vec<&String>> = BTreeMap::new();
+    for i in clause_start(words, at) + 1..(end + 1).min(words.len()) {
+        let before = &words[i - 1];
+        if i == at
+            || i == at + 1
+            || before.tokens.is_empty()
+            || among(&words[i].low, ALIKE)
+            || [LIGHT_WORDS, DID].iter().any(|l| among(&before.low, l))
+            || before.text.iter().any(|&c| numeral(c))
+            || verb_formed(words, i - 1)
+            || before.tokens.iter().any(skipped)
+        {
+            continue;
+        }
+        for token in words[i].tokens.iter().filter(|t| !skipped(t)) {
+            out.entry(token).or_default().extend(before.tokens.iter());
+        }
+    }
+    out
+}
+
+/// `_whose(reading, at)`.
+fn whose(reading: &Reading, at: usize) -> Vec<&String> {
+    let words = &reading.words;
+    let mut out = Vec::new();
+    let mut held = false;
+    for word in &words[clause_start(words, at)..at] {
+        let low = word.low.as_str();
+        if low == "for" || low == "of" {
+            held = true;
+        } else if (among(low, SMALL) && !among(low, THE))
+            || [BE, WENT, LIGHT_WORDS].iter().any(|l| among(low, l))
+        {
+            held = false;
+        } else if held {
+            out.extend(
+                word.tokens
+                    .iter()
+                    .filter(|t| !reading.unit_tokens.contains(*t)),
+            );
+        }
+    }
+    out
+}
+
+/// `described_apart(new, at_new, old, at_old, raw, skip)`.
+pub fn described_apart(
+    new: &Reading,
+    at_new: usize,
+    old: &Reading,
+    at_old: usize,
+    raw: (&BTreeSet<String>, &BTreeSet<String>),
+    skip: &BTreeSet<String>,
+) -> bool {
+    let (ours, theirs) = (described(new, at_new, skip), described(old, at_old, skip));
+    let own = |said: &[&String], other: &BTreeSet<String>| !said.iter().any(|t| said_in(t, other));
+    if ours.iter().any(|(word, said)| {
+        theirs
+            .get(word)
+            .is_some_and(|held| own(said, raw.1) && own(held, raw.0))
+    }) {
+        return true;
+    }
+    let (ours, theirs) = (whose(new, at_new), whose(old, at_old));
+    !ours.is_empty() && !theirs.is_empty() && own(&ours, raw.1) && own(&theirs, raw.0)
+}
+
+/// `gives_up_another(new, other)`.
+pub fn gives_up_another(new: &Reading, other: &BTreeSet<String>) -> bool {
+    new.gone.iter().filter(|g| g.marker != "from").any(|gone| {
+        let mut said = new.words[gone.start..gone.end]
+            .iter()
+            .filter(|w| {
+                !w.tokens.is_empty() && (w.text.iter().any(|&c| numeral(c)) || capital(&w.text))
+            })
+            .peekable();
+        said.peek().is_some() && !said.any(|w| w.tokens.iter().any(|t| other.contains(t)))
+    })
+}
+
+/// `one_amount(new, at_new, old, at_old)`.
+pub fn one_amount(new: &Reading, at_new: usize, old: &Reading, at_old: usize) -> bool {
+    let ours = amount(new, at_new);
+    ours.is_some() && ours == amount(old, at_old)
+}
+
+/// `_amount(reading, at)`.
+fn amount(reading: &Reading, at: usize) -> Option<(String, Option<char>)> {
+    let word = &reading.words[at];
+    let low = word.low.replace([',', '_'], "");
+    let figure = low.trim_end_matches(|c: char| c.is_ascii_lowercase());
+    if figure.is_empty() || !figure.chars().all(|c| c.is_ascii_digit() || c == '.') {
+        return None;
+    }
+    let unit = match low[figure.len()..].chars().next() {
+        None if word.closes == 0 => reading
+            .words
+            .get(at + 1)
+            .and_then(|next| next.low.chars().next()),
+        unit => unit,
+    };
+    Some((figure.to_string(), unit))
 }
 
 /// `of_two_things(new, at_new, old, at_old)`.

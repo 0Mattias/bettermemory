@@ -45,6 +45,7 @@ from .models import (
     TombstonedSummary,
 )
 from .identity import SOURCE_PROCESS_CWD, Actor
+from .in_force import CHANGE_NOTE
 from .native_text import has_surrogates
 from .origin import (
     Origin,
@@ -931,6 +932,9 @@ class ResponseBuilder:
         superseded_by = [entry["id"] for entry in row.get("superseded_by") or ()]
         if superseded_by:
             out["superseded_by"] = superseded_by
+        changed_by = [entry["id"] for entry in row.get("partly_superseded_by") or ()]
+        if changed_by:
+            out["partly_superseded_by"] = changed_by
         if contradicts:
             out["contradicts"] = contradicts
         if row.get("held"):
@@ -1642,6 +1646,9 @@ class ResponseBuilder:
         - `superseded_by`: ACTIVE memories that supersede this hit (inbound
           `supersedes` edges). Per the LinkType contract the consumer should
           prefer the superseding memory; surfacing it lets the model do so.
+        - `partly_superseded_by`: ACTIVE memories that say a value in this hit
+          changed, where the hit says other things too (inbound `extends`
+          edges the cue code set).
         - `contradicts`: memories in unresolved contradiction with this hit,
           either direction (the relation is symmetric per the LinkType
           docstring — both surface, reconcile, typically via memory_verify).
@@ -1729,6 +1736,11 @@ class ResponseBuilder:
             superseded_by = [
                 (oid, note) for (t, oid, note) in inbound if t == "supersedes"
             ]
+            changed_by = [
+                (oid, note)
+                for (t, oid, note) in inbound
+                if t == "extends" and (note or "").startswith(CHANGE_NOTE)
+            ]
             # Contradiction is symmetric: collect both directions, dedup by
             # the other memory's id (a bidirectional pair links twice).
             contradicts: list[tuple[str, str | None]] = []
@@ -1741,6 +1753,7 @@ class ResponseBuilder:
             emitted = 0
             for key, pairs in (
                 ("superseded_by", superseded_by),
+                ("partly_superseded_by", changed_by),
                 ("contradicts", contradicts),
             ):
                 resolved: list[dict[str, Any]] = []
@@ -1748,6 +1761,14 @@ class ResponseBuilder:
                     if emitted >= max_per_hit or total >= max_total:
                         break
                     entry = _resolve(oid, note)
+                    held = memory_by_id.get(hit.id)
+                    if (
+                        entry is not None
+                        and key == "partly_superseded_by"
+                        and held is not None
+                        and held.updated > memory_by_id[oid].updated
+                    ):
+                        continue  # It was brought up to date since.
                     if entry is not None:
                         resolved.append(entry)
                         emitted += 1

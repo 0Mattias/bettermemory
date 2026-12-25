@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -67,9 +67,10 @@ from ._shared import (
     caller_anchoring,
 )
 from . import _guard
+from . import slots as _slots
 from . import standing_review as _standing_review
-from . import write_settle as _settle
 from . import uncovered as _uncovered
+from . import write_settle as _settle
 from .sight import note_overtaken
 from .verify import memory_confirm
 from .write import DECISIONS, HUNCH_REPLACES_NOTHING, _find_user_claims
@@ -144,7 +145,7 @@ def _guarded_change(
     standing_answer: StandingAnswer | None,
 ) -> tuple[list[str], list[str]]:
     """The memories on which this edit rests on the user's words: the
-    standing memories it changes (`standing.guarded_ids`, unit RS-F7 part
+    standing memories it changes (`standing.guarded_anywhere`, unit RS-F7 part
     5), and the ones rule S guards (ENG-113). The first are the record
     itself when its body is edited, a scope is dropped from it (a global
     record's scopes name the projects it is delivered in) or it is left
@@ -160,7 +161,7 @@ def _guarded_change(
     added = sorted(
         {link.target_id for link in new_links if link.type == supersedes} - kept
     )
-    guarded = set(_standing.guarded_ids(deps.store, [existing.id, *added]))
+    guarded = set(_standing.guarded_anywhere(deps.store, [existing.id, *added]))
     edited = new_body != existing.body
     # An edit still owing its answer is read on the record's current one,
     # as `check_rules` reads it, so the reply that asks for the answer names every
@@ -247,52 +248,57 @@ async def memory_update(
     # decided again, unless that call changed this memory, which the caller
     # has to read again.
     read_as: datetime | None = None
-    for _ in range(DECISIONS):
-        read_at = _settle.log_end(deps.store)
+
+    def decide() -> dict[str, Any]:
+        nonlocal read_as
+        read_at = _settle.reading(deps.store)
         # A removed or unknown id raises the store's own error, which the
         # tool boundary refuses with its words (`_refusals_as_tool_errors`).
         existing = deps.store.load_one(id)
         if read_as is not None and existing.updated != read_as:
-            return _stale_reply(deps, existing, existing.updated, read_at)
+            return _stale_reply(deps, existing, existing.updated, read_at.seq)
         if (
             content is not None
             and content.strip() + "\n" != existing.body
             and _changed_elsewhere(deps, existing)
         ):
-            return _stale_reply(deps, existing, existing.updated, read_at)
+            return _stale_reply(deps, existing, existing.updated, read_at.seq)
         read_as = existing.updated
-        try:
-            return _decide_update(
-                deps,
-                id,
-                existing,
-                read_at,
-                content=content,
-                scopes=scopes,
-                confidence=confidence,
-                category=category,
-                links=links,
-                acknowledge_credential=acknowledge_credential,
-                acknowledge_transient=acknowledge_transient,
-                acknowledge_user_claim=acknowledge_user_claim,
-                acknowledge_truncation=acknowledge_truncation,
-                standing=standing,
-                standing_answer=standing_answer,
-                metadata_only=metadata_only,
-                said=said,
-                review=review,
-                disabled=disabled,
-            )
-        except _settle.Overtaken:
-            continue
-    raise ValueError("the store changed under every try of this update; send it again")
+        return _decide_update(
+            deps,
+            id,
+            existing,
+            read_at,
+            content=content,
+            scopes=scopes,
+            confidence=confidence,
+            category=category,
+            links=links,
+            acknowledge_credential=acknowledge_credential,
+            acknowledge_transient=acknowledge_transient,
+            acknowledge_user_claim=acknowledge_user_claim,
+            acknowledge_truncation=acknowledge_truncation,
+            standing=standing,
+            standing_answer=standing_answer,
+            metadata_only=metadata_only,
+            said=said,
+            review=review,
+            disabled=disabled,
+        )
+
+    decided = _settle.decided(deps, DECISIONS, decide)
+    if decided is None:
+        raise ValueError(
+            "the store changed under every try of this update; send it again"
+        )
+    return decided
 
 
 def _decide_update(
     deps: ToolHandlers,
     id: str,
     existing: Memory,
-    read_at: int,
+    read_at: _settle.Reading,
     *,
     content: str | None,
     scopes: list[str] | None,
@@ -310,8 +316,8 @@ def _decide_update(
     review: dict[str, Any] | None,
     disabled: frozenset[str],
 ) -> dict[str, Any]:
-    """One decision over the memories as they stand after the log row
-    `read_at`, and its commit. Raises `write_settle.Overtaken`, nothing
+    """One decision over the memories as they stand at `read_at`, and its
+    commit. Raises `write_settle.Overtaken`, nothing
     written, when another call changed a memory in between."""
     if metadata_only and standing_answer is not None:
         return _answer_standing_only(
@@ -358,6 +364,14 @@ def _decide_update(
         # call leaves a fact, and its link is set.
         raise ValueError(HUNCH_REPLACES_NOTHING)
 
+    dropped = _dropped_supersedes(
+        existing, existing.model_copy(update={"links": new_links})
+    )
+    if dropped:
+        # Before the questions, since no answer to them passes it.
+        _, caller = caller_anchoring(deps.store, deps.config)
+        _slots.check_return(deps.store, caller.model, id, new_scopes, dropped=dropped)
+
     refusals = [] if refusal is None else [refusal]
     guard_refusal, held = _guard_change(
         deps,
@@ -391,6 +405,7 @@ def _decide_update(
     )
     if check is not None and check.refusal is not None:
         refusals.append(_rule_refusal(check.refusal))
+    _check_released(deps, existing, new_scopes, check)
     if refusals or asks_standing:
         return _owed_reply(deps, id, refusals, asks_standing)
 
@@ -405,37 +420,43 @@ def _decide_update(
     )
     merged = existing.model_copy(update=update_fields)
     was_out = _uncovered.is_out(deps, id)
-    # A held memory the check read is released with the commit (ENG-200), and
-    # the change's row is written with it: another session's edit asks the
-    # log for it (`_changed_elsewhere`), and between a commit and a later row
-    # it would find nothing and undo the change.
+    label = _outside_label(deps)
+    # The edit and every row about it are one transaction: its event, its
+    # outside-input label, the user's words it rests on, the pairs it
+    # settles, and the release of a held memory the check read (ENG-200).
     with deps.store.batch():
         _settle.check_not_overtaken(deps.store, read_at)
         commit = _commit_update(deps, id, merged, content, standing_answer)
-        if commit[0] is not None:
-            _standing_review.release(deps, id, check)
-            _record_update(
-                deps,
-                commit[0],
-                body_edit,
-                content=content,
-                scopes=scopes,
-                confidence=confidence,
-                category=category,
-                links=links,
-                standing=standing,
-                standing_answer=standing_answer,
-                rule_linked=settled_links != list(new_links),
-            )
-    if commit[1] is not None:
-        return commit[1]
-    updated = commit[0]
-    extras = _standing_review.after_commit(deps, check, by=id)
-    _label_outside(deps, updated)
-    _settle_disputes(deps, existing, updated)
+        if commit[1] is not None:
+            return commit[1]
+        updated = commit[0]
+        _standing_review.release(deps, id, check)
+        extras = _standing_review.after_commit(deps, check, by=id)
+        _record_update(
+            deps,
+            updated,
+            body_edit,
+            content=content,
+            scopes=scopes,
+            confidence=confidence,
+            category=category,
+            links=links,
+            standing=standing,
+            standing_answer=standing_answer,
+            rule_linked=settled_links != list(new_links),
+        )
+        label(updated)
+        _settle_disputes(deps, existing, updated)
+        unchecked = _words_written(deps, held, check, by=id)
     response = deps.responses.committed(updated)
     response.update(extras)
-    response.update(_words_written(deps, held, check, by=id))
+    response.update(unchecked)
+    replaced = _dropped_supersedes(updated, existing)
+    if replaced:
+        _, caller = caller_anchoring(deps.store, deps.config)
+        elsewhere = _settle.elsewhere_hint(caller.model, id, replaced)
+        if elsewhere:
+            response["hint"] = " ".join(filter(None, [response.get("hint"), elsewhere]))
     # A supersedes link this edit dropped may bring a standing memory back
     # into force, held until it is read (ENG-200). A plain fact is in force
     # again at once: dropping the link says that it holds.
@@ -445,6 +466,23 @@ def _decide_update(
     return _standing_review.with_held(
         response, _standing_review.held_reply(deps, dropped)
     )
+
+
+def _check_released(
+    deps: ToolHandlers,
+    existing: Memory,
+    scopes: list[str],
+    check: _standing_review.RuleCheck | None,
+) -> None:
+    """Raise a teaching ValueError when the edit, which leaves `scopes`, puts
+    a memory held out of force back into a ``key:`` slot another memory has
+    taken since (`slots.check_restore`)."""
+    if check is None or not check.releases or _lifetimes.key_of(scopes) is None:
+        return
+    if existing.id in _standing.out_of_force(deps.store, [existing.id]):
+        _, caller = caller_anchoring(deps.store, deps.config)
+        edited = existing.model_copy(update={"scopes": scopes})
+        _slots.check_restore(deps.store, caller.model, edited)
 
 
 def _changed_elsewhere(deps: ToolHandlers, existing: Memory) -> bool:
@@ -480,29 +518,34 @@ def _changed_elsewhere(deps: ToolHandlers, existing: Memory) -> bool:
     )
 
 
-def _label_outside(deps: ToolHandlers, updated: Memory) -> None:
-    """The outside-input label (`outside_input`) for a committed update in a
-    session that called an outside tool: any change counts, a body edit, a
-    category that makes the record ambient or a re-scope alike. The caller
-    is resolved only for such a session."""
+def _outside_label(deps: ToolHandlers) -> Callable[[Memory], None]:
+    """What writes the outside-input label (`outside_input`) of a committed
+    update, for a session that called an outside tool: any change counts, a
+    body edit, a category that makes the record ambient or a re-scope alike.
+    The caller is resolved here, only for such a session, so the label itself
+    can be written inside the update's transaction."""
     session = identity.current_harness_session()
     if not _outside.OUTSIDE.tools(deps.store.path, session):
-        return
+        return lambda _updated: None
     _, caller = caller_anchoring(deps.store, deps.config)
-    _outside.label_committed(
-        deps,
-        updated.id,
-        updated.body,
-        door="update",
-        checkout=caller.resolution.checkout,
-        session=session,
-    )
+
+    def label(updated: Memory) -> None:
+        _outside.label_committed(
+            deps,
+            updated.id,
+            updated.body,
+            door="update",
+            checkout=caller.resolution.checkout,
+            session=session,
+        )
+
+    return label
 
 
 def _settle_disputes(deps: ToolHandlers, existing: Memory, updated: Memory) -> None:
     """Close the filed pair of `updated` with each memory this edit says it
     replaces: which of the two holds is what the pair asked. Best-effort, as
-    the filing is: the edit is committed already."""
+    the filing is."""
     queue = ConflictQueue(deps.store)
     for target in _dropped_supersedes(updated, existing):
         try:
@@ -715,7 +758,7 @@ def _answer_standing_only(
     existing: Memory,
     standing_answer: StandingAnswer,
     *,
-    read_at: int,
+    read_at: _settle.Reading,
     said: str | None,
     review: dict[str, Any] | None,
     disabled: frozenset[str],
@@ -750,12 +793,14 @@ def _answer_standing_only(
     )
     if check is not None and check.refusal is not None:
         refusals.append(_rule_refusal(check.refusal))
+    _check_released(deps, existing, existing.scopes, check)
     if refusals:
         return _owed_reply(deps, id, refusals, False)
     links = _standing_review.rule_links(list(existing.links), check)
     updated = existing
     was_out = _uncovered.is_out(deps, id)
-    # A held memory the check read is released with the answer (ENG-200).
+    # A held memory the check read is released with the answer (ENG-200), and
+    # the rows about the change commit with it.
     with deps.store.batch():
         _settle.check_not_overtaken(deps.store, read_at)
         if links != list(existing.links):
@@ -767,16 +812,17 @@ def _answer_standing_only(
         else:
             deps.store.put_standing(id, standing_answer)
         _standing_review.release(deps, id, check)
-    extras = _standing_review.after_commit(deps, check, by=id)
-    deps.recorder.record(
-        "update",
-        id=id,
-        fields=["standing"] if updated is existing else ["standing", "links"],
-        standing=standing_answer.probability,
-    )
+        extras = _standing_review.after_commit(deps, check, by=id)
+        deps.recorder.record(
+            "update",
+            id=id,
+            fields=["standing"] if updated is existing else ["standing", "links"],
+            standing=standing_answer.probability,
+        )
+        unchecked = _words_written(deps, held, check, by=id)
     response = deps.responses.committed(updated)
     response.update(extras)
-    response.update(_words_written(deps, held, check, by=id))
+    response.update(unchecked)
     return _uncovered.settled(deps, still_replaced(deps, response), was_out)
 
 

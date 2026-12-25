@@ -40,7 +40,8 @@ from __future__ import annotations
 
 import logging
 import sqlite3
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
+from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
@@ -462,8 +463,34 @@ def _refuse_gated_write(
     captured: _CaptureWrite | None,
     *,
     another_value: bool,
+    compared: Mapping[str, str],
+    read_at: _settle.Reading,
 ) -> dict[str, Any]:
-    """Take a gate's refusal, amending its event and response in place; return the response."""
+    """Take a gate's refusal, amending its event and response in place; return
+    the response. Raises `write_settle.Overtaken` where a memory a
+    `duplicate` names changed since `read_at`; `compared` holds the bodies
+    the write was compared with, by id."""
+    repeats: dict[str, str] = {}
+    if decision.response.get("status") == "duplicate":
+        named = decision.event_kwargs["matches"]
+        repeats = {i: compared[i] for i in named if i in compared}
+    # Only a `duplicate` needs the write lock: any other refusal rests on the
+    # body and is given while the store is busy.
+    with deps.store.batch() if repeats else nullcontext():
+        _settle.check_repeats_stand(deps.store, read_at, repeats)
+        return _recorded_refusal(
+            deps, state, decision, captured, another_value=another_value
+        )
+
+
+def _recorded_refusal(
+    deps: ToolHandlers,
+    state: SessionState,
+    decision: Reject,
+    captured: _CaptureWrite | None,
+    *,
+    another_value: bool,
+) -> dict[str, Any]:
     # Recurrence-as-evidence: a duplicate rejection IS the stored
     # claim re-entering a conversation. Record the corroboration
     # on the matched memory (once per session per memory) before
@@ -543,19 +570,20 @@ def _commit_args(
     )
 
 
-#: How often a write that others overtook is decided again. Each time some
-#: other write was committed, so a caller only gets here among as many.
-DECISIONS = 100
+#: How often a write is decided at most. The writes of one process take turns,
+#: and nothing overtakes the last try (`write_settle.decided`).
+DECISIONS = 3
 
 
 @dataclass
 class _Deciding:
-    """One call's state across its decisions: the log row what it read
-    stands on, and the review_id its first decision was recorded under,
-    which a decision taken again keeps, so one call leaves one
+    """One call's state across its decisions: where the one under way began,
+    the caller the first one resolved, and the review_id it was recorded
+    under, which a decision taken again keeps, so one call leaves one
     ``review_issued`` row."""
 
-    read_at: int = 0
+    read_at: _settle.Reading | None = None
+    caller: Caller | None = None
     review_id: str | None = None
     holder_named: bool = False
 
@@ -588,29 +616,33 @@ async def memory_write(
     state = deps.sessions.for_request(ctx)
     _advance_turn(state, deps.recorder)
     deciding = _Deciding()
-    for _ in range(DECISIONS):
-        try:
-            return _decide_write(
-                deps,
-                state,
-                deciding,
-                content=content,
-                scopes=scopes,
-                confidence=confidence,
-                source=source,
-                force=force,
-                acknowledge_transient=acknowledge_transient,
-                acknowledge_scope_mismatch=acknowledge_scope_mismatch,
-                acknowledge_credential=acknowledge_credential,
-                acknowledge_user_claim=acknowledge_user_claim,
-                category=category,
-                claims=claims,
-                supersedes=supersedes,
-                review=review,
-            )
-        except _settle.Overtaken:
-            continue
-    raise ValueError("the store changed under every try of this write; send it again")
+    reply = _settle.decided(
+        deps,
+        DECISIONS,
+        lambda: _decide_write(
+            deps,
+            state,
+            deciding,
+            content=content,
+            scopes=scopes,
+            confidence=confidence,
+            source=source,
+            force=force,
+            acknowledge_transient=acknowledge_transient,
+            acknowledge_scope_mismatch=acknowledge_scope_mismatch,
+            acknowledge_credential=acknowledge_credential,
+            acknowledge_user_claim=acknowledge_user_claim,
+            category=category,
+            claims=claims,
+            supersedes=supersedes,
+            review=review,
+        ),
+    )
+    if reply is None:
+        raise ValueError(
+            "the store changed under every try of this write; send it again"
+        )
+    return reply
 
 
 def _decide_write(
@@ -634,8 +666,8 @@ def _decide_write(
 ) -> dict[str, Any]:
     """One decision over the memories as they stand, and its commit.
     Raises `write_settle.Overtaken`, nothing written, when another call
-    changed a memory in between."""
-    deciding.read_at = _settle.log_end(deps.store)
+    made a change in between that bears on it."""
+    deciding.read_at = _settle.reading(deps.store, content, scopes)
     # A capture write (`source="capture:<token>"`) joins the open batch its
     # token names, or is refused before anything else runs. On a capture
     # `force` and every acknowledge flag are ignored: no flag passes the
@@ -669,6 +701,8 @@ def _decide_write(
         claims=claims,
         supersedes=supersedes,
     )
+    if deciding.caller is not None:
+        payload["caller"] = deciding.caller
     holder: Memory | None = None
     if _lifetimes.key_of(payload["scopes"]) is not None:
         holder = _settle.slot_holder(
@@ -694,7 +728,11 @@ def _decide_write(
                 if link["target_id"] != holder.id
             ]
 
+    compared: dict[str, str] = {}
+
     def alike(hits: list[SimilarHit]) -> _settle.Alike:
+        near = [hit.id for hit in hits if hit.relevance == "high"]
+        compared.update({m.id: m.body for m in deps.store.light_by_ids(near)})
         found = _settle.read_alike(
             deps,
             payload["content"],
@@ -723,7 +761,13 @@ def _decide_write(
     decision = apply_write_gates(deps, gc)
     if decision is not None:
         return _refuse_gated_write(
-            deps, state, decision, captured, another_value=gc.top_disputed
+            deps,
+            state,
+            decision,
+            captured,
+            another_value=gc.top_disputed,
+            compared=compared,
+            read_at=deciding.read_at,
         )
 
     commit = _commit_args(
@@ -739,6 +783,7 @@ def _decide_write(
     # With the thresholds unset `review` is not read and the write commits.
     tau = _review.current_tau()
     if tau is None:
+        deciding.caller = _payload_caller(deps, payload)
         return _commit_write(
             deps,
             payload=payload,
@@ -901,7 +946,7 @@ def _standing_guard(
     )
     # And the ones `quoted` found in force where the caller stands: another
     # project's memory may have replaced one there and not here.
-    guarded = _standing.guarded_ids(deps.store, candidates)
+    guarded = _standing.guarded_anywhere(deps.store, candidates)
     standing_ids = list(dict.fromkeys([*guarded, *quoted]))
     # The standing records the write replaces rest on the user's words
     # (`_guard.read_words`), and so does every record a standing write
@@ -1047,7 +1092,7 @@ def _settled_write(
     answers = _review.parse_answers(review)
     assert answers is not None
     declared_ids = [str(link["target_id"]) for link in payload.get("links") or []]
-    caller = _payload_caller(deps, payload)
+    caller = deciding.caller = _payload_caller(deps, payload)
     view = _settle.in_sight(deps.store, caller)
     settled = _settle.settle(
         deps,
@@ -1138,7 +1183,13 @@ def _settled_write(
         review_fields["key"] = key
     if answers.relation:
         review_fields["review_settled"] = dict(answers.relation)
-    lines = _settle.rule_lines(deps.store, decision.standing, settled.quotes, view)
+    lines = _settle.rule_lines(
+        deps.store,
+        decision.standing,
+        settled.quotes,
+        view,
+        body=payload["content"],
+    )
     refusal = _review_refusal(
         deps,
         state,
@@ -1169,13 +1220,12 @@ def _settled_write(
         review_fields=review_fields,
         holder=holder,
         read_at=deciding.read_at,
-    )
-    if words is not None:
         # The memories the words were given for: the standing ones the
         # write replaces (every one, for a standing write).
-        _guard.record(deps, "memory_write", rests, words, by=response.get("id"))
-        if not words.checked:
-            response["said_checked"] = False
+        held=_guard.Held("memory_write", tuple(rests), words) if words else None,
+    )
+    if words is not None and not words.checked:
+        response["said_checked"] = False
     for row in response.get("supersedes", ()):
         if row["id"] in retired:
             row.setdefault("summary", retired[row["id"]])
@@ -1225,7 +1275,8 @@ class SupersessionOutcome:
     linked on its own; `conflicts` the `(pair id, match)` rows filed for
     `memory_conflicts`. The review's share: `reviewed` the targets a
     review `update` answer linked, `extended` the targets its `extends`
-    answers linked (unit RS-F7 part 5), `update_suggested` the update
+    answers linked (unit RS-F7 part 5), `partly` the matches that say
+    other things too and stay in force, `update_suggested` the update
     answers that did not link, `review_filed` the `(pair id, target,
     detector)` rows its conflict and disagreement answers filed, and
     `cue_dropped` the cue code's targets whose links the review's
@@ -1238,6 +1289,7 @@ class SupersessionOutcome:
     conflicts: list[tuple[str, SupersessionMatch]] = field(default_factory=list)
     reviewed: list[str] = field(default_factory=list)
     extended: list[str] = field(default_factory=list)
+    partly: list[SupersessionMatch] = field(default_factory=list)
     update_suggested: list[str] = field(default_factory=list)
     review_filed: list[tuple[str, str, str]] = field(default_factory=list)
     cue_dropped: list[str] = field(default_factory=list)
@@ -1261,6 +1313,8 @@ class SupersessionOutcome:
             out["supersedes_reviewed"] = list(self.reviewed)
         if self.extended:
             out["extends_reviewed"] = list(self.extended)
+        if self.partly:
+            out["extends_detected"] = [m.memory_id for m in self.partly]
         if self.update_suggested:
             out["update_suggested"] = list(self.update_suggested)
         if self.conflicts:
@@ -1281,9 +1335,10 @@ class SupersessionOutcome:
         out: dict[str, Any] = {}
         if rows:
             out["supersedes"] = rows
-        if self.extended:
+        if self.extended or self.partly:
             out["extends"] = [
-                {"id": target, "evidence": "review"} for target in self.extended
+                *({"id": target, "evidence": "review"} for target in self.extended),
+                *(_match_row(m) for m in self.partly),
             ]
         filed = [{"pair_id": pair_id, **_match_row(m)} for pair_id, m in self.conflicts]
         filed += [
@@ -1293,9 +1348,20 @@ class SupersessionOutcome:
         if filed:
             out["conflicts_filed"] = filed
             out["hint"] = _SLOT_CONFLICTS_HINT if self.keyed else _CONFLICTS_FILED_HINT
+        if self.partly:
+            out["hint"] = " ".join(filter(None, [out.get("hint"), _PARTLY_HINT]))
         if self.update_suggested:
             out["update_suggested"] = list(self.update_suggested)
         return out
+
+
+#: What a reply adds when a memory holds the old value beside other things.
+_PARTLY_HINT = (
+    "Each memory under `extends` with an `old_value` still holds that value "
+    "beside other things, so it stays in force and names this one as newer. "
+    "Bring it up to date: memory_update(id=<it>, content=<its whole text with "
+    "the new value>). If nothing else in it holds, remove it."
+)
 
 
 def _match_row(match: SupersessionMatch) -> dict[str, Any]:
@@ -1359,7 +1425,7 @@ def _persist(
     report: SupersessionReport | None = None,
     decision: _review.ReviewDecision | None = None,
     holder: Memory | None = None,
-    read_at: int | None = None,
+    read_at: _settle.Reading | None = None,
 ) -> tuple[Memory, SupersessionOutcome]:
     """Detect supersession, write the record with its links in one locked
     write, file the cue-less disagreements and the review's filings.
@@ -1374,9 +1440,11 @@ def _persist(
     disputed (`cue_dropped`, unit D1c). A target the writer declared is
     excluded from detection. `holder` is the memory whose slot this write
     takes: it is rewritten in place, or, by a capture, whose undo has to
-    bring it back, replaced by a new record that supersedes it. `read_at`
-    is the log row the write was decided on; a memory changed since raises
-    `write_settle.Overtaken` and nothing is written. `OSError` from the
+    bring it back, and where its id waits for the user and
+    this write does not, replaced by a new record that supersedes it. A
+    write that waits leaves the holder in force (`write_settle.SlotTurn`). `read_at`
+    is where the write's decision began; a change since that bears on it
+    raises `write_settle.Overtaken` and nothing is written. `OSError` from the
     write propagates so each caller can name its own remedy.
     """
     payload = dict(payload)
@@ -1409,18 +1477,29 @@ def _persist(
     elif report is None and deps.config.behavior.write_supersession:
         excluded = [*declared_ids, *held]
         report = (
-            _supersession.detect_supersession_in(
-                deps.store, payload["content"], exclude_ids=excluded
+            _settle.clear_report(
+                deps.store,
+                payload["content"],
+                excluded,
+                lambda ids: _supersession.detect_supersession_in(
+                    deps.store, payload["content"], exclude_ids=ids
+                ),
             )
             if caller is None
             else _settle.cue_report(
-                deps, payload["content"], excluded, _settle.in_sight(deps.store, caller)
+                deps,
+                payload["content"],
+                excluded,
+                _settle.in_sight(deps.store, caller),
+                keyed=_lifetimes.key_of(payload["scopes"]) is not None,
             )
         )
         if _lifetimes.key_of(payload["scopes"]) is not None:
             report = _settle.slot_report(deps.store, report)
+    partly: list[SupersessionMatch] = []
     if report is not None:
         detected, disagreements = report.supersedes, report.conflicts
+        partly = report.partly
     dropped = set(decision.cue_dropped) if decision is not None else set()
     cue_dropped = [m.memory_id for m in detected if m.memory_id in dropped]
     detected = [m for m in detected if m.memory_id not in dropped]
@@ -1430,8 +1509,14 @@ def _persist(
         for target in (decision.links if decision is not None else ())
         if target not in linked
     ]
-    if captured is not None:
-        reviewed += [i for i in held if i not in declared_ids]
+    turn = _settle.slot_turn(deps.store, payload["scopes"], caller, holder)
+    anew = captured is not None or turn.anew
+    if not turn.beside:
+        superseded = held if anew else []
+        named = {*declared_ids, *reviewed}
+        reviewed += [
+            i for i in dict.fromkeys([*superseded, *turn.others]) if i not in named
+        ]
     # A record the write replaces is not also disputed by it.
     disagreements = [
         m
@@ -1443,6 +1528,8 @@ def _persist(
         for target in (decision.extends if decision is not None else ())
         if target not in linked
     ]
+    taken = {*linked, *reviewed, *extended}
+    partly = [m for m in partly if m.memory_id not in taken]
     suggested = [
         target
         for target in (decision.update_suggested if decision is not None else ())
@@ -1483,6 +1570,10 @@ def _persist(
             }
             for target in extended
         ]
+        + [
+            {"type": "extends", "target_id": m.memory_id, "note": m.note()}
+            for m in partly
+        ]
     )
 
     if len(links) > MAX_LINKS:
@@ -1494,7 +1585,7 @@ def _persist(
 
     replaced = (
         _settle.replaced_value(deps.store, holder, payload["content"])
-        if holder is not None and captured is None
+        if holder is not None and captured is None and not turn.beside
         else None
     )
 
@@ -1503,7 +1594,7 @@ def _persist(
         # together (design 8.1): a home is written once, with the record.
         if read_at is not None:
             _settle.check_not_overtaken(deps.store, read_at)
-        if holder is not None and captured is None:
+        if holder is not None and not anew:
             changed = payload["content"].strip() != holder.body.strip()
             taken = deps.store.update(
                 _rewritten(holder, payload, links),
@@ -1564,6 +1655,7 @@ def _persist(
         conflicts=conflicts,
         reviewed=reviewed,
         extended=extended,
+        partly=partly,
         update_suggested=suggested,
         review_filed=review_filed,
         cue_dropped=cue_dropped,
@@ -1618,10 +1710,9 @@ def _file_conflicts(
     deps: GateDeps, memory: Memory, matches: list[SupersessionMatch]
 ) -> list[tuple[str, SupersessionMatch]]:
     """Queue each cue-less disagreement for `memory_conflicts`.
-    Best-effort by contract: the memory is already committed, and a filing
-    that fails, on the disk or in the store (busy, locked, full), never
-    turns a committed write into an error; it logs, and the response omits
-    the pair. A pair with a hunch on either side is not filed: a pending
+    Best-effort by contract: a filing that fails, on the disk or in the
+    store, never turns a write that was made into an error; it logs, and the
+    response omits the pair. A pair with a hunch on either side is not filed: a pending
     pair withholds its records from the hooks, and a hunch disputes
     nothing."""
     if not matches or memory.category == Category.HUNCH:
@@ -1776,13 +1867,17 @@ def _commit_write(
     decision: _review.ReviewDecision | None = None,
     review_fields: dict[str, Any] | None = None,
     holder: Memory | None = None,
-    read_at: int | None = None,
+    read_at: _settle.Reading | None = None,
+    held: _guard.Held | None = None,
 ) -> dict[str, Any]:
     """Persist the memory, record the commit event, return the
     committed response. Surfaces the ambient long-body warning as a
     non-blocking advisory when applicable. `review_fields` (the review id,
     the answers and the action, never a body) join the commit event of a
-    reviewed write. `holder` and `read_at` are `_persist`'s."""
+    reviewed write. `holder` and `read_at` are `_persist`'s, and `held` the
+    user's words the write rests on. The memory and every row about it (the
+    pairs it files, its event, its outside-input label, the user's words)
+    are one transaction: a process that stops in between leaves none."""
     category_enum: Category = payload["category"]
     captured: _CaptureWrite | None = payload.get("capture")
     # The caller's membership (design 3.2) at the write's own location,
@@ -1790,85 +1885,80 @@ def _commit_write(
     # then writes the home (`Caller.home`) and the HEAD witness.
     payload = dict(payload)
     caller = _payload_caller(deps, payload)
+    checkout = caller.resolution.checkout
     foreign = _settle.foreign_ids([h.id for h in commit.related], caller)
     commit = replace(commit, related=[h for h in commit.related if h.id not in foreign])
     warnings: list[str] = []
-
-    def persist() -> tuple[Memory, SupersessionOutcome]:
-        return _persist(
-            deps,
-            payload,
-            report=report,
-            decision=decision,
-            holder=holder,
-            read_at=read_at,
-        )
-
-    def record(memory: Memory, supersession: SupersessionOutcome) -> None:
-        if (
-            category_enum == Category.AMBIENT
-            and len(memory.body.split()) > _AMBIENT_LONG_BODY_WORDS
-        ):
-            warnings.append("ambient_body_long")
-        deps.recorder.record(
-            "write",
-            status="committed",
-            id=memory.id,
-            category=category_enum.value,
-            scopes=memory.scopes,
-            confidence=memory.confidence.value,
-            source=memory.source.value,
-            forced=commit.forced,
-            related=[h.id for h in commit.related],
-            removed_related=[h.id for h in commit.removed_related],
-            markers_acknowledged=commit.acknowledged,
-            credentials_acknowledged=commit.credentials_acknowledged,
-            user_claims_acknowledged=commit.user_claims_acknowledged,
-            scope_mismatches_acknowledged=commit.scope_mismatches_acknowledged,
-            warnings=warnings,
-            # Conditional so the default write event keeps its exact shape —
-            # a populated field in the log means claims were actually
-            # declared, which is the only telemetry the backfill pass and a
-            # future coverage measurement can be built from.
-            **({"claims": list(memory.claims)} if memory.claims else {}),
-            **({"capture_batch": captured.batch.batch} if captured is not None else {}),
-            **supersession.event_fields(),
-            **(review_fields or {}),
-        )
-
-    rewrites = holder is not None and captured is None
     try:
-        if not rewrites:
-            memory, supersession = persist()
-        else:
-            # The slot's memory is rewritten in place, and other sessions
-            # may hold its old text. An update they made from it asks the
-            # log for this write's row (`update._changed_elsewhere`), so the
-            # row is written with the change: between a commit and a later
-            # row the update would find nothing and undo it.
-            with deps.store.batch():
-                memory, supersession = persist()
-                record(memory, supersession)
+        with deps.store.batch():
+            memory, supersession = _persist(
+                deps,
+                payload,
+                report=report,
+                decision=decision,
+                holder=holder,
+                read_at=read_at,
+            )
+            if holder is not None and memory.id == holder.id:
+                # The slot has a value again: a mark that held the old one
+                # out of force says nothing of this one, which was read
+                # against the rules.
+                deps.store.release_returned(holder.id)
+            if (
+                category_enum == Category.AMBIENT
+                and len(memory.body.split()) > _AMBIENT_LONG_BODY_WORDS
+            ):
+                warnings.append("ambient_body_long")
+            deps.recorder.record(
+                "write",
+                status="committed",
+                id=memory.id,
+                category=category_enum.value,
+                scopes=memory.scopes,
+                confidence=memory.confidence.value,
+                source=memory.source.value,
+                forced=commit.forced,
+                related=[h.id for h in commit.related],
+                removed_related=[h.id for h in commit.removed_related],
+                markers_acknowledged=commit.acknowledged,
+                credentials_acknowledged=commit.credentials_acknowledged,
+                user_claims_acknowledged=commit.user_claims_acknowledged,
+                scope_mismatches_acknowledged=commit.scope_mismatches_acknowledged,
+                warnings=warnings,
+                # Conditional so the default write event keeps its exact
+                # shape: a populated field in the log means claims were
+                # actually declared, which is the only telemetry the
+                # backfill pass and a future coverage measurement can be
+                # built from.
+                **({"claims": list(memory.claims)} if memory.claims else {}),
+                **(
+                    {"capture_batch": captured.batch.batch}
+                    if captured is not None
+                    else {}
+                ),
+                **supersession.event_fields(),
+                **(review_fields or {}),
+            )
+            # The outside-input label (`outside_input`): this session called
+            # an outside tool, so the record waits for the owner before it is
+            # delivered unasked.
+            _outside.label_committed(
+                deps,
+                memory.id,
+                memory.body,
+                door="write",
+                checkout=checkout,
+                session=identity.current_harness_session(),
+            )
+            if held is not None:
+                held.write(deps, by=memory.id)
     except OSError as exc:
         # Disk-level failure (ENOSPC/EIO/EACCES) in the durable write.
         # Translate to ValueError so the MCP boundary returns a clean
         # structured error rather than leaking the bare OSError's absolute
-        # path to the client — matching the sibling lifecycle handlers
+        # path to the client, matching the sibling lifecycle handlers
         # (remove/restore/verify/rename_scope).
         raise ValueError(f"failed to write memory: {exc}") from exc
-    if not rewrites:
-        record(memory, supersession)
-    # The outside-input label (`outside_input`): this session called an
-    # outside tool, so the record waits for the owner before it is
-    # delivered unasked.
-    _outside.label_committed(
-        deps,
-        memory.id,
-        memory.body,
-        door="write",
-        checkout=_payload_caller(deps, payload).resolution.checkout,
-        session=identity.current_harness_session(),
-    )
     response = deps.responses.committed(
         memory,
         related=commit.related,
@@ -1878,6 +1968,13 @@ def _commit_write(
     )
     if supersession.replaced is not None:
         response["replaced"] = supersession.replaced
+    replaced = [str(row["id"]) for row in response.get("supersedes") or ()]
+    elsewhere = _settle.elsewhere_hint(caller.model, memory.id, replaced)
+    if holder is not None and memory.id != holder.id and holder.id not in replaced:
+        waits = _settle.waits_hint(memory, holder)
+        response["hint"] = " ".join(filter(None, [response.get("hint"), waits]))
+    if elsewhere:
+        response["hint"] = " ".join(filter(None, [response.get("hint"), elsewhere]))
     standing_answer: StandingAnswer | None = payload.get("standing")
     if (
         standing_answer is not None

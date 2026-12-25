@@ -817,3 +817,443 @@
 {"set": "blind-3", "want": "disputes", "kind": "place differs", "old": "Mr. Adeyemi's surgery is on the fourth floor.", "new": "Take the lift to the fifth floor for Mr. Adeyemi's surgery."}
 {"set": "blind-3", "want": "disputes", "kind": "limit differs", "old": "The shop's return window is 14 days.", "new": "Customers have 30 days to return anything to the shop."}
 {"set": "blind-3", "want": "disputes", "kind": "place differs", "old": "The violin was made in Mirecourt.", "new": "According to the dealer, the violin was made in Markneukirchen."}
+{"set": "night", "want": "nothing", "old": "Integration tests need Docker running because they start Postgres 15 in a container.", "new": "The staging Postgres is an RDS instance in eu-west-1 and only reachable over the VPN."}
+{"set": "night", "want": "nothing", "old": "The checkout service retries Stripe calls 3 times with exponential backoff.", "new": "The email worker gives up on a Sendgrid call after 10 seconds."}
+{"set": "night", "want": "nothing", "old": "CI runs on GitHub Actions; the workflow is .github/workflows/test.yml.", "new": "Deploys go out from Buildkite, pipeline shop-deploy, on every tag."}
+{"set": "night", "want": "nothing", "old": "The admin UI lives in apps/admin and uses React 18 with Vite.", "new": "The storefront in apps/web is a Next.js 14 app with the app router."}
+{"set": "night", "want": "nothing", "old": "Dana reviews anything that touches billing.", "new": "Tomas is the contact for the search index and its reindex job."}
+{"set": "night", "want": "nothing", "old": "Redis runs on port 6380 locally because 6379 is taken by the old stack.", "new": "The mock payment server listens on port 9090 when started with make mocks."}
+{"set": "night", "want": "nothing", "old": "Migrations are written by hand in db/migrations and applied with make migrate.", "new": "Seed data for local development comes from db/seeds/dev.sql."}
+{"set": "night", "want": "nothing", "old": "The nightly export job starts at 02:00 UTC and takes about 40 minutes.", "new": "Search reindexing runs every Sunday at 04:30 UTC."}
+{"set": "night", "want": "nothing", "old": "Feature flags are read from LaunchDarkly, project key shop-prod.", "new": "Staging reads its flags from the JSON file config/flags.staging.json."}
+{"set": "night", "want": "nothing", "old": "The mobile API is versioned in the path, for example /v3/orders.", "new": "The partner API is versioned with the header X-Api-Version: 2025-01."}
+{"set": "night", "want": "nothing", "old": "Prices are stored as integer cents in the orders table.", "new": "Weights in the shipping table are grams, stored as integers."}
+{"set": "night", "want": "nothing", "old": "Python code is formatted with ruff format, line length 100.", "new": "TypeScript is linted with eslint and the airbnb config; line length is 120."}
+{"set": "night", "want": "nothing", "old": "Logs from production go to Datadog under service:shop-api.", "new": "Frontend errors go to Sentry, project shop-web."}
+{"set": "night", "want": "nothing", "old": "Session tokens expire after 30 minutes of inactivity.", "new": "Password reset links are valid for 24 hours."}
+{"set": "night", "want": "nothing", "old": "The image resizer is a Lambda function written in Go.", "new": "The PDF invoice generator is a Python service that uses WeasyPrint."}
+{"set": "night", "want": "nothing", "old": "pytest -m slow runs the tests that hit the real sandbox of Adyen.", "new": "The Playwright suite needs APP_URL set and runs with pnpm e2e."}
+{"set": "night", "want": "nothing", "old": "Orders over 500 euros need a manual fraud review.", "new": "Refunds above 200 euros need approval from the finance team."}
+{"set": "night", "want": "nothing", "old": "The orders table is partitioned by month.", "new": "The events table keeps 90 days and is trimmed by a cron job."}
+{"set": "night", "want": "nothing", "old": "Rate limit for anonymous API clients is 60 requests per minute.", "new": "Webhook deliveries are capped at 20 per second per merchant."}
+{"set": "night", "want": "nothing", "old": "The release branch is cut on Tuesdays.", "new": "The team's planning call is on Thursdays at 10:00."}
+{"set": "night", "want": "nothing", "old": "The billing worker reads its jobs from the RabbitMQ queue billing.jobs.", "new": "The notification worker now reads from SQS instead of polling the database."}
+{"set": "night", "want": "nothing", "old": "The api container has a memory limit of 512 MB in production.", "new": "The worker container's memory was raised to 2 GB after the import crashed."}
+{"set": "night", "want": "nothing", "old": "Node 20 is required for the storefront; .nvmrc pins it.", "new": "The admin app moved to pnpm 9 and its lockfile is pnpm-lock.yaml."}
+{"set": "night", "want": "nothing", "old": "Terraform state for the network stack is in the S3 bucket acme-tf-network.", "new": "Database backups now go to the S3 bucket acme-db-backups-eu, kept for 35 days."}
+{"set": "night", "want": "nothing", "old": "Unit tests for pricing are in tests/pricing and take about 5 seconds.", "new": "The end-to-end tests were moved to tests/e2e and take about 12 minutes."}
+{"set": "night", "want": "nothing", "old": "Lena owns the catalog import.", "new": "Marcus took over the shipping integration when Joao left; ask Marcus about DHL labels."}
+{"set": "night", "want": "nothing", "old": "The staging site is https://staging.shop.example and is behind basic auth.", "new": "The docs site moved to https://docs.shop.example and is built with MkDocs."}
+{"set": "night", "want": "nothing", "old": "Elasticsearch 8.11 backs the product search.", "new": "Kafka was upgraded to 3.7 and the old ZooKeeper nodes are gone."}
+{"set": "night", "want": "nothing", "old": "The API reads its config from environment variables, see config/settings.py.", "new": "The worker's settings are now loaded from config/worker.toml."}
+{"set": "night", "want": "nothing", "old": "The payments service talks to Adyen, not Stripe, for EU cards.", "new": "The subscriptions service switched to Stripe Billing for US customers."}
+{"set": "night", "want": "nothing", "old": "Production runs in the Kubernetes namespace shop-prod on cluster eks-main.", "new": "The batch jobs were moved to the cluster eks-batch, namespace shop-jobs."}
+{"set": "night", "want": "nothing", "old": "Customer exports are CSV with a semicolon separator.", "new": "The inventory feed to the warehouse changed to JSON Lines, one product per line."}
+{"set": "night", "want": "nothing", "old": "API timeouts to the tax provider are 2 seconds.", "new": "The timeout for calls to the shipping provider was raised to 15 seconds."}
+{"set": "night", "want": "nothing", "old": "The auth service signs JWTs with RS256; the public key is at /.well-known/jwks.json.", "new": "Webhooks are now signed with HMAC-SHA256 and the header is X-Shop-Signature."}
+{"set": "night", "want": "nothing", "old": "The web app is deployed to Vercel, project acme-web.", "new": "The API no longer runs on Heroku; it is deployed to Fly.io as acme-api."}
+{"set": "night", "want": "nothing", "old": "Python 3.12 is the version for services/api.", "new": "services/ml was bumped to Python 3.11 because torch did not build on 3.10."}
+{"set": "night", "want": "nothing", "old": "The cart is kept in Redis with a TTL of 7 days.", "new": "Product pages are now cached in Cloudflare for 10 minutes."}
+{"set": "night", "want": "nothing", "old": "Grafana dashboards are in the folder Shop / API.", "new": "On-call alerts now go to the PagerDuty service shop-core."}
+{"set": "night", "want": "nothing", "old": "The users table has a soft delete column, deleted_at.", "new": "The column orders.state was renamed to orders.status in migration 0142."}
+{"set": "night", "want": "nothing", "old": "The import script expects a UTF-8 file with a header row.", "new": "The report script was replaced by the command shopctl report --month."}
+{"set": "night", "want": "replaces", "old": "The API listens on port 8000 in development.", "new": "The dev API port moved to 8080 since 8000 clashed with the docs server."}
+{"set": "night", "want": "replaces", "old": "Tests run with unittest: python -m unittest.", "new": "We switched the test runner to pytest; run pytest -q."}
+{"set": "night", "want": "replaces", "old": "The staging database is Postgres 14.", "new": "Staging was upgraded to Postgres 16 last week."}
+{"set": "night", "want": "replaces", "old": "Dana is the reviewer for billing changes.", "new": "Billing reviews now go to Priya, Dana left the team."}
+{"set": "night", "want": "replaces", "old": "Deploys to production go through Jenkins.", "new": "Production deploys were moved from Jenkins to GitHub Actions."}
+{"set": "night", "want": "replaces", "old": "The API request timeout is 10 seconds.", "new": "API request timeout was raised to 30 seconds."}
+{"set": "night", "want": "replaces", "old": "Logs are shipped to Papertrail.", "new": "Logs are no longer sent to Papertrail, they go to Datadog."}
+{"set": "night", "want": "replaces", "old": "The package manager is npm.", "new": "The repo uses pnpm now; do not run npm install."}
+{"set": "night", "want": "replaces", "old": "Sessions are stored in Postgres.", "new": "Sessions now live in Redis, not in Postgres."}
+{"set": "night", "want": "replaces", "old": "The nightly export starts at 02:00 UTC.", "new": "The nightly export was moved to 05:30 UTC."}
+{"set": "night", "want": "replaces", "old": "The main branch is called master.", "new": "The default branch was renamed from master to main."}
+{"set": "night", "want": "replaces", "old": "The search index is Elasticsearch 7.17.", "new": "Search was migrated to OpenSearch 2.11."}
+{"set": "night", "want": "replaces", "old": "Container images are pushed to Docker Hub under acme/shop.", "new": "Images now go to the registry ghcr.io/acme/shop."}
+{"set": "night", "want": "replaces", "old": "The free tier allows 100 API calls per day.", "new": "Free tier limit changed to 250 API calls per day."}
+{"set": "night", "want": "replaces", "old": "Python code is formatted with black.", "new": "Black was replaced by ruff format."}
+{"set": "night", "want": "replaces", "old": "The worker runs 4 processes.", "new": "The worker runs 8 processes."}
+{"set": "night", "want": "replaces", "old": "The staging URL is https://stage.shop.example.", "new": "Staging has a new address: https://staging.shop.example."}
+{"set": "night", "want": "replaces", "old": "Uploads are limited to 10 MB.", "new": "The upload limit is 25 MB."}
+{"set": "night", "want": "replaces", "old": "Feature flags come from a YAML file, config/flags.yml.", "new": "Feature flags moved to LaunchDarkly; config/flags.yml is gone."}
+{"set": "night", "want": "replaces", "old": "The on-call rotation changes on Mondays.", "new": "On-call handover happens on Wednesdays now."}
+{"set": "night", "want": "nothing", "old": "The billing API listens on port 8443 in staging.", "new": "The search API now listens on port 9200 in staging."}
+{"set": "night", "want": "nothing", "old": "Postgres for the orders service runs on port 5432.", "new": "Postgres for the audit service was moved to port 5433."}
+{"set": "night", "want": "nothing", "old": "The metrics exporter on the worker hosts uses port 9100.", "new": "The metrics exporter on the gateway hosts uses port 9101."}
+{"set": "night", "want": "nothing", "old": "Redis for sessions listens on port 6379 on cache-a.", "new": "Redis for rate limits listens on port 6380 on cache-a."}
+{"set": "night", "want": "nothing", "old": "The admin panel is served on port 3000 during development.", "new": "The docs site moved to port 3001 during development."}
+{"set": "night", "want": "nothing", "old": "The debug port of the importer is 5005.", "new": "The debug port of the exporter was changed to 5006."}
+{"set": "night", "want": "nothing", "old": "The frontend dev server runs on port 5173.", "new": "The Storybook dev server now runs on port 6006."}
+{"set": "night", "want": "nothing", "old": "The gRPC endpoint of the pricing service is on port 50051.", "new": "The gRPC endpoint of the inventory service is on port 50052."}
+{"set": "night", "want": "nothing", "old": "The load balancer health check of api-eu polls port 8081.", "new": "The load balancer health check of api-us was switched to port 8082."}
+{"set": "night", "want": "nothing", "old": "The billing service must always run on port 8443.", "new": "The ledger service runs on port 8444."}
+{"set": "night", "want": "nothing", "old": "Never expose port 5432 of the orders database to the internet.", "new": "Port 443 of the web gateway is exposed to the internet."}
+{"set": "night", "want": "nothing", "old": "The API is built with Python 3.12.", "new": "The data pipeline was upgraded to Python 3.13."}
+{"set": "night", "want": "nothing", "old": "The mobile app requires Node 20 to build.", "new": "The website now requires Node 22 to build."}
+{"set": "night", "want": "nothing", "old": "Staging runs Postgres 15.4.", "new": "Production was upgraded to Postgres 16.2."}
+{"set": "night", "want": "nothing", "old": "The iOS client pins protobuf 3.21.", "new": "The Android client pins protobuf 3.25."}
+{"set": "night", "want": "nothing", "old": "The billing service uses Django 4.2.", "new": "The support portal migrated to Django 5.1."}
+{"set": "night", "want": "nothing", "old": "Terraform 1.6 is pinned for the network stack.", "new": "Terraform 1.9 is pinned for the data stack."}
+{"set": "night", "want": "nothing", "old": "The Helm chart of the gateway is at version 2.3.1.", "new": "The Helm chart of the scheduler was bumped to version 2.4.0."}
+{"set": "night", "want": "nothing", "old": "Release 4.1 fixed the export timeout.", "new": "Release 4.2 fixed the import timeout."}
+{"set": "night", "want": "nothing", "old": "Always build the API with Go 1.22.", "new": "The command line tool is built with Go 1.23."}
+{"set": "night", "want": "nothing", "old": "The CI image for the backend ships cmake 3.27.", "new": "The CI image for the firmware now ships cmake 3.30."}
+{"set": "night", "want": "nothing", "old": "Migrations of the orders service live in services/orders/migrations.", "new": "Migrations of the users service live in services/users/migrations."}
+{"set": "night", "want": "nothing", "old": "The API logs go to /var/log/api/app.log.", "new": "The worker logs were moved to /var/log/worker/app.log."}
+{"set": "night", "want": "nothing", "old": "Unit tests are in tests/unit.", "new": "Integration tests moved to tests/integration."}
+{"set": "night", "want": "nothing", "old": "The English strings are in locales/en.json.", "new": "The German strings are in locales/de.json."}
+{"set": "night", "want": "nothing", "old": "Feature flags are read from config/flags.yaml.", "new": "Rate limits are now read from config/limits.yaml."}
+{"set": "night", "want": "nothing", "old": "The backup script is scripts/backup-db.sh.", "new": "The restore script was renamed to scripts/restore-db.sh."}
+{"set": "night", "want": "nothing", "old": "Generated files go in build/gen and are never edited by hand.", "new": "Handwritten SQL files go in db/sql and are edited by hand."}
+{"set": "night", "want": "nothing", "old": "Put new design notes in docs/design.", "new": "New release notes go in docs/releases."}
+{"set": "night", "want": "nothing", "old": "The staging secrets are mounted at /run/secrets/staging.", "new": "The production secrets are mounted at /run/secrets/production."}
+{"set": "night", "want": "nothing", "old": "Fixtures for the parser are in tests/fixtures/parser.", "new": "Fixtures for the lexer are now in tests/fixtures/lexer."}
+{"set": "night", "want": "nothing", "old": "Priya owns the checkout service.", "new": "Marcus now owns the shipping service."}
+{"set": "night", "want": "nothing", "old": "The payments on-call rotation is run by Dana.", "new": "The search on-call rotation is run by Tomasz."}
+{"set": "night", "want": "nothing", "old": "Questions about the ledger schema go to Ines.", "new": "Questions about the audit schema go to Farid."}
+{"set": "night", "want": "nothing", "old": "The design system is maintained by the Atlas team.", "new": "The icon set was moved to the Beacon team."}
+{"set": "night", "want": "nothing", "old": "Only Dana may approve changes to the payroll module.", "new": "Tomasz approves changes to the reporting module."}
+{"set": "night", "want": "nothing", "old": "Lena reviews pull requests for the billing module.", "new": "Omar reviews pull requests for the catalog module."}
+{"set": "night", "want": "nothing", "old": "Sam handles releases of the desktop app.", "new": "Kim now handles releases of the mobile app."}
+{"set": "night", "want": "nothing", "old": "The vendor contact for Stripe is Joanna Reyes.", "new": "The vendor contact for Twilio changed to Peter Lang."}
+{"set": "night", "want": "nothing", "old": "The backend team releases every Tuesday.", "new": "The mobile team now releases every Thursday."}
+{"set": "night", "want": "nothing", "old": "The database backup runs at 02:00 UTC.", "new": "The search reindex was moved to 03:00 UTC."}
+{"set": "night", "want": "nothing", "old": "The sprint review is on Friday at 14:00.", "new": "The sprint planning is on Monday at 10:00."}
+{"set": "night", "want": "nothing", "old": "The certificate of api.example.test expires on 2027-03-01.", "new": "The certificate of cdn.example.test expires on 2027-05-01."}
+{"set": "night", "want": "nothing", "old": "Never deploy the billing service on a Friday.", "new": "The marketing site is deployed on Fridays."}
+{"set": "night", "want": "nothing", "old": "Do not deploy on Friday.", "new": "The weekly metrics report is sent on Friday."}
+{"set": "night", "want": "nothing", "old": "Invoices are generated on the 1st of each month.", "new": "Payouts are generated on the 5th of each month."}
+{"set": "night", "want": "nothing", "old": "The staging cluster is rebuilt every Sunday night.", "new": "The preview cluster is now rebuilt every Wednesday night."}
+{"set": "night", "want": "nothing", "old": "The nightly ledger export runs at 04:30.", "new": "The nightly customer export was moved to 05:30."}
+{"set": "night", "want": "nothing", "old": "Log retention for the API is 30 days.", "new": "Log retention for the gateway was raised to 90 days."}
+{"set": "night", "want": "nothing", "old": "Run the unit tests with make test-unit.", "new": "Run the integration tests with make test-integration."}
+{"set": "night", "want": "nothing", "old": "Start the API locally with docker compose up api.", "new": "Start the worker locally with docker compose up worker."}
+{"set": "night", "want": "nothing", "old": "Lint Python code with ruff check src.", "new": "Lint shell scripts with shellcheck scripts."}
+{"set": "night", "want": "nothing", "old": "The frontend is built with pnpm build.", "new": "The docs site is now built with pnpm docs:build."}
+{"set": "night", "want": "nothing", "old": "Always run make lint before committing.", "new": "Run make docs before publishing the handbook."}
+{"set": "night", "want": "nothing", "old": "Never run terraform apply from a laptop.", "new": "You can run terraform plan from a laptop."}
+{"set": "night", "want": "nothing", "old": "Never run terraform apply from a laptop.", "new": "Always run terraform fmt from a laptop before pushing."}
+{"set": "night", "want": "nothing", "old": "Seed the dev database with bin/seed --small.", "new": "Seed the load test database with bin/seed --large."}
+{"set": "night", "want": "nothing", "old": "Use pnpm to install packages in the web app.", "new": "Use uv to install packages in the Python service."}
+{"set": "night", "want": "nothing", "old": "The snapshot tests are updated with npm run test -- -u.", "new": "The contract tests are now updated with npm run pact:update."}
+{"set": "night", "want": "nothing", "old": "Never push to main.", "new": "Always push to a feature branch."}
+{"set": "night", "want": "nothing", "old": "Never push directly to main.", "new": "CI pushes the version tag to main after a release."}
+{"set": "night", "want": "nothing", "old": "Always write tests for new endpoints.", "new": "Never write tests that call the real payment provider."}
+{"set": "night", "want": "nothing", "old": "Always sign commits in the backend repository.", "new": "Never sign commits with a shared key."}
+{"set": "night", "want": "nothing", "old": "Never commit generated files.", "new": "Always commit the lock files."}
+{"set": "night", "want": "nothing", "old": "Never store customer emails in the logs.", "new": "Always store request ids in the logs."}
+{"set": "night", "want": "nothing", "old": "Do not use force push on shared branches.", "new": "Use force push with lease on your own branches."}
+{"set": "night", "want": "nothing", "old": "Always ask before deleting a database table.", "new": "Never ask before deleting a temporary build folder."}
+{"set": "night", "want": "nothing", "old": "Never mock the database in integration tests.", "new": "The unit tests mock the database."}
+{"set": "night", "want": "nothing", "old": "Never mock the database in integration tests.", "new": "Mock the database in unit tests."}
+{"set": "night", "want": "nothing", "old": "Use tabs in Makefiles.", "new": "Do not use tabs in Python files."}
+{"set": "night", "want": "nothing", "old": "Never use print for logging in the API.", "new": "The command line tool uses print for its output."}
+{"set": "night", "want": "nothing", "old": "Always use UTC in the database.", "new": "Never use UTC in the customer emails; use the local time of the customer."}
+{"set": "night", "want": "nothing", "old": "Public functions must have docstrings.", "new": "Test functions must not have docstrings."}
+{"set": "night", "want": "nothing", "old": "Never log access tokens.", "new": "Always rotate access tokens after an incident."}
+{"set": "night", "want": "nothing", "old": "Do not add new dependencies without asking the user.", "new": "Update existing dependencies without asking the user."}
+{"set": "night", "want": "nothing", "old": "Keep pull requests under 400 lines.", "new": "Keep commit messages under 72 characters."}
+{"set": "night", "want": "nothing", "old": "Do not touch the legacy importer.", "new": "The new importer reads CSV files and the legacy importer reads XML files."}
+{"set": "night", "want": "nothing", "old": "All API responses must be JSON.", "new": "The export endpoint returns CSV files."}
+{"set": "night", "want": "nothing", "old": "Never use the production database for tests.", "new": "The read replica of the production database is used for reports."}
+{"set": "night", "want": "nothing", "old": "Never call the payment provider from the web app.", "new": "Call the payment provider from the billing service only."}
+{"set": "night", "want": "nothing", "old": "Never edit files under vendor.", "new": "Always run the formatter on files under src."}
+{"set": "night", "want": "nothing", "old": "Always squash commits when merging to main.", "new": "Never squash commits when merging to a release branch."}
+{"set": "night", "want": "nothing", "old": "Do not send emails from staging.", "new": "Send emails from production through the queue."}
+{"set": "night", "want": "nothing", "old": "Never deploy without a green pipeline.", "new": "Always deploy to staging first."}
+{"set": "night", "want": "nothing", "old": "Migrations must be reversible.", "new": "Data backfills do not need to be reversible."}
+{"set": "night", "want": "nothing", "old": "Never push to main without a review.", "new": "Main is protected and rejects a push without a review."}
+{"set": "night", "want": "nothing", "old": "Always sign commits.", "new": "Commits that are not signed are rejected by the server."}
+{"set": "night", "want": "nothing", "old": "Do not use yarn in this repository.", "new": "The yarn.lock file was removed from this repository."}
+{"set": "night", "want": "nothing", "old": "The payments service retries a failed call 3 times.", "new": "The payments service now logs each failed call to Sentry."}
+{"set": "night", "want": "nothing", "old": "The API uses Redis for sessions.", "new": "The API now also uses Redis for rate limits."}
+{"set": "night", "want": "nothing", "old": "The orders table is partitioned by month.", "new": "The orders table has 24 partitions."}
+{"set": "night", "want": "nothing", "old": "The gateway is written in Go.", "new": "The gateway was moved to its own repository, edge-gateway."}
+{"set": "night", "want": "nothing", "old": "Deploys go through Argo CD.", "new": "Deploys through Argo CD now need an approval from Dana."}
+{"set": "night", "want": "nothing", "old": "Use feature flags for every risky change.", "new": "Feature flags are now stored in LaunchDarkly."}
+{"set": "night", "want": "nothing", "old": "Never commit secrets.", "new": "A pre-commit hook called gitleaks blocks commits with secrets."}
+{"set": "night", "want": "nothing", "old": "The mobile app talks to the API over GraphQL.", "new": "The mobile app switched to Kotlin 2.0."}
+{"set": "night", "want": "nothing", "old": "The staging cluster is in Frankfurt.", "new": "The staging cluster was upgraded to Kubernetes 1.31."}
+{"set": "night", "want": "nothing", "old": "Customer Acme is on the enterprise plan with 500 seats.", "new": "Customer Globex moved to the enterprise plan with 200 seats."}
+{"set": "night", "want": "nothing", "old": "The EU bucket is named media-eu-prod.", "new": "The US bucket is named media-us-prod."}
+{"set": "night", "want": "nothing", "old": "The upload limit for images is 10 MB.", "new": "The upload limit for videos was raised to 200 MB."}
+{"set": "night", "want": "nothing", "old": "The timeout of the search endpoint is 5 seconds.", "new": "The timeout of the export endpoint was raised to 60 seconds."}
+{"set": "night", "want": "nothing", "old": "The worker pool in eu-west-1 has 12 nodes.", "new": "The worker pool in us-east-1 was raised to 20 nodes."}
+{"set": "night", "want": "nothing", "old": "The primary colour of the web app is #1A73E8.", "new": "The accent colour of the web app is now #E8711A."}
+{"set": "night", "want": "nothing", "old": "Bug 1412 was caused by a missing index on orders.", "new": "Bug 1520 was caused by a missing index on payments."}
+{"set": "night", "want": "nothing", "old": "The cache for product pages expires after 15 minutes.", "new": "The cache for category pages now expires after 60 minutes."}
+{"set": "night", "want": "nothing", "old": "The orders queue is called orders-incoming.", "new": "The refunds queue was renamed to refunds-incoming."}
+{"set": "night", "want": "nothing", "old": "The API key for the maps provider is kept in Vault under maps/key.", "new": "The API key for the weather provider was moved to Vault under weather/key."}
+{"set": "night", "want": "nothing", "old": "The team decided to use Kafka for events.", "new": "The team decided against Kafka for emails and adopted SQS."}
+{"set": "night", "want": "nothing", "old": "Unit tests take about 40 seconds.", "new": "Integration tests now take about 90 seconds."}
+{"set": "night", "want": "nothing", "old": "Never use sudo in the install script.", "new": "The install script must not use sudo."}
+{"set": "night", "want": "nothing", "old": "Always use parameterised queries.", "new": "Never build a query by joining strings."}
+{"set": "night", "want": "nothing", "old": "Avoid global state in the core package.", "new": "Do not use global state in the core package."}
+{"set": "night", "want": "nothing", "old": "Only merge after CI passes.", "new": "Never merge before CI passes."}
+{"set": "night", "want": "nothing", "old": "Always run migrations with a dry run first.", "new": "Never run migrations without a dry run first."}
+{"set": "night", "want": "nothing", "old": "Deploy to production only from the main branch.", "new": "Do not deploy to production from a feature branch."}
+{"set": "night", "want": "nothing", "old": "Answer the user in English.", "new": "Do not answer the user in German."}
+{"set": "night", "want": "nothing", "old": "Nobody but Dana may merge to release.", "new": "Dana may merge to release."}
+{"set": "night", "want": "nothing", "old": "No migration runs on a weekend.", "new": "Run migrations on weekdays only."}
+{"set": "night", "want": "nothing", "old": "The supported languages are English, German and French.", "new": "The supported currencies are EUR, USD and GBP."}
+{"set": "night", "want": "nothing", "old": "Services with a public endpoint: gateway, auth, media.", "new": "Services with a queue: billing, media, search."}
+{"set": "night", "want": "nothing", "old": "Allowed licences: MIT, BSD, Apache 2.0.", "new": "Licences of our own packages: MIT for the client, Apache 2.0 for the server."}
+{"set": "night", "want": "nothing", "old": "Name colour constants in American spelling, for example BACKGROUND_COLOR.", "new": "Write user-facing text in British spelling, for example colour."}
+{"set": "night", "want": "nothing", "old": "Write documentation in British English.", "new": "Write code comments in American English."}
+{"set": "night", "want": "replaces", "old": "The billing API listens on port 8443 in staging.", "new": "The billing API moved to port 9443 in staging."}
+{"set": "night", "want": "replaces", "old": "Postgres for the orders service runs on port 5432.", "new": "Postgres for the orders service now runs on port 6432."}
+{"set": "night", "want": "replaces", "old": "The API is built with Python 3.12.", "new": "The API was upgraded to Python 3.13."}
+{"set": "night", "want": "replaces", "old": "The mobile app requires Node 20 to build.", "new": "The mobile app now requires Node 22 to build."}
+{"set": "night", "want": "replaces", "old": "Staging runs Postgres 15.4.", "new": "Staging was upgraded to Postgres 16.2."}
+{"set": "night", "want": "replaces", "old": "The API logs go to /var/log/api/app.log.", "new": "The API logs were moved to /srv/logs/api.log."}
+{"set": "night", "want": "replaces", "old": "Feature flags are read from config/flags.yaml.", "new": "Feature flags are no longer in config/flags.yaml; they come from LaunchDarkly."}
+{"set": "night", "want": "replaces", "old": "The backup script is scripts/backup-db.sh.", "new": "The backup script was renamed to scripts/db-backup.sh."}
+{"set": "night", "want": "replaces", "old": "Priya owns the checkout service.", "new": "Marcus now owns the checkout service."}
+{"set": "night", "want": "replaces", "old": "The payments on-call rotation is run by Dana.", "new": "The payments on-call rotation is now run by Tomasz."}
+{"set": "night", "want": "replaces", "old": "The design system is maintained by the Atlas team.", "new": "The design system moved to the Beacon team."}
+{"set": "night", "want": "replaces", "old": "The backend team releases every Tuesday.", "new": "The backend team now releases every Thursday."}
+{"set": "night", "want": "replaces", "old": "The database backup runs at 02:00 UTC.", "new": "The database backup was moved to 04:00 UTC."}
+{"set": "night", "want": "replaces", "old": "Log retention for the API is 30 days.", "new": "Log retention for the API was raised to 90 days."}
+{"set": "night", "want": "replaces", "old": "The frontend is built with yarn build.", "new": "The frontend switched to pnpm build."}
+{"set": "night", "want": "replaces", "old": "Lint Python code with flake8.", "new": "Python code is now linted with ruff."}
+{"set": "night", "want": "replaces", "old": "The upload limit for images is 10 MB.", "new": "The upload limit for images was raised to 25 MB."}
+{"set": "night", "want": "replaces", "old": "The staging cluster is in Frankfurt.", "new": "The staging cluster moved to Dublin."}
+{"set": "night", "want": "replaces", "old": "Deploys go through Argo CD.", "new": "Deploys no longer go through Argo CD but through Flux."}
+{"set": "night", "want": "replaces", "old": "The orders queue is called orders-incoming.", "new": "The orders queue was renamed to orders-inbox."}
+{"set": "night", "want": "replaces", "old": "The API uses Redis for sessions.", "new": "The API switched from Redis to Postgres for sessions."}
+{"set": "night", "want": "replaces", "old": "The gateway is written in Go.", "new": "The gateway was rewritten in Rust."}
+{"set": "night", "want": "replaces", "old": "The primary colour of the web app is #1A73E8.", "new": "The primary color of the web app was changed to #0B57D0."}
+{"set": "night", "want": "replaces", "old": "The billing API listens on port 8443 in staging.", "new": "The billing API listens on port 9443 in staging."}
+{"set": "night", "want": "replaces", "old": "Priya owns the checkout service.", "new": "Marcus owns the checkout service."}
+{"set": "night", "want": "replaces", "old": "The staging cluster is in Frankfurt.", "new": "The staging cluster is in Dublin."}
+{"set": "night", "want": "replaces", "old": "The backend team releases every Tuesday.", "new": "The backend team releases every Thursday."}
+{"set": "night", "want": "replaces", "old": "The frontend is built with yarn build.", "new": "The frontend is built with pnpm build."}
+{"set": "night", "want": "replaces", "old": "Never push to main.", "new": "Push to main directly for small fixes."}
+{"set": "night", "want": "replaces", "old": "Always sign commits.", "new": "Do not sign commits."}
+{"set": "night", "want": "replaces", "old": "Never deploy on a Friday.", "new": "Deploying on a Friday is fine."}
+{"set": "night", "want": "replaces", "old": "Use pnpm to install packages in the web app.", "new": "Use npm to install packages in the web app."}
+{"set": "night", "want": "replaces", "old": "Keep pull requests under 400 lines.", "new": "Keep pull requests under 800 lines."}
+{"set": "night", "want": "replaces", "old": "Write documentation in British English.", "new": "Write documentation in American English."}
+{"set": "night", "want": "replaces", "old": "Never mock the database in integration tests.", "new": "Mock the database in integration tests."}
+{"set": "night", "want": "replaces", "old": "Do not use yarn in this repository.", "new": "Use yarn in this repository."}
+{"set": "night", "want": "replaces", "old": "Always ask before deleting a database table.", "new": "Delete database tables without asking."}
+{"set": "night", "want": "replaces", "old": "Answer the user in English.", "new": "Answer the user in German."}
+{"set": "night", "want": "replaces", "old": "Never commit generated files.", "new": "Commit the generated files."}
+{"set": "night", "want": "replaces", "old": "Put new design notes in docs/design.", "new": "Put new design notes in the wiki."}
+{"set": "night", "want": "replaces", "old": "Always squash commits when merging to main.", "new": "Use merge commits when merging to main; no squashing."}
+{"set": "night", "want": "replaces", "old": "Avoid global state in the core package.", "new": "Global state is allowed in the core package."}
+{"set": "night", "want": "replaces", "old": "Run migrations on weekdays only.", "new": "Run migrations on Saturdays."}
+{"set": "night", "want": "replaces", "old": "Only Dana may approve changes to the payroll module.", "new": "Tomasz may approve changes to the payroll module."}
+{"set": "night", "want": "replaces", "old": "Never run terraform apply from a laptop.", "new": "To change the network stack, run terraform apply from your laptop."}
+{"set": "blind-4", "want": "nothing", "old": "The billing API listens on port 8081 in local dev.", "new": "Notifications API got moved to 8085 in local dev because it kept clashing with Docker Desktop."}
+{"set": "blind-4", "want": "nothing", "old": "Staging Postgres runs version 14.", "new": "We upgraded the production Postgres to 16 last night; replication lag looks normal."}
+{"set": "blind-4", "want": "nothing", "old": "Priya owns the checkout module.", "new": "The search module now belongs to Tomasz, handed over at Tuesday's standup."}
+{"set": "blind-4", "want": "nothing", "old": "Nightly backups of the orders database start at 02:00 UTC.", "new": "Analytics database backups start at 04:30 UTC instead of 03:00, since the ETL was still writing."}
+{"set": "blind-4", "want": "nothing", "old": "Frontend unit tests run with Vitest.", "new": "End-to-end tests for the frontend switched from Cypress to Playwright."}
+{"set": "blind-4", "want": "nothing", "old": "API rate limit for free-tier customers is 60 requests per minute.", "new": "Enterprise customers' rate limit has been raised to 5000 requests per minute."}
+{"set": "blind-4", "want": "nothing", "old": "Terraform state for eu-west-1 lives in the bucket tf-state-eu.", "new": "State for us-east-1 no longer sits in tf-state-legacy, look in tf-state-us."}
+{"set": "blind-4", "want": "nothing", "old": "Deploys to production go through the deploy.yml workflow.", "new": "preview.yml was renamed to preview-env.yml, so links to the preview deploy badge are broken."}
+{"set": "blind-4", "want": "nothing", "old": "The auth service caches sessions in Redis for 15 minutes.", "new": "Product listings are cached for 5 minutes now, down from an hour."}
+{"set": "blind-4", "want": "nothing", "old": "packages/ui is published to npm as @lumen/ui.", "new": "packages/icons is now published as @lumen/icon-set rather than @lumen/icons."}
+{"set": "blind-4", "want": "nothing", "old": "Log retention in the dev account is 7 days.", "new": "Legal had us bump log retention in the prod account to 400 days."}
+{"set": "blind-4", "want": "nothing", "old": "The mobile app's minimum iOS version is 16.", "new": "Minimum Android version for the mobile app went up to API level 29."}
+{"set": "blind-4", "want": "nothing", "old": "Feature flags are read from LaunchDarkly.", "new": "Remote config strings (banner texts and so on) moved out of Firebase and into Contentful."}
+{"set": "blind-4", "want": "nothing", "old": "On the web repo, squash merging is the only allowed merge method.", "new": "In the infra repo we switched to rebase merging, squash is turned off there."}
+{"set": "blind-4", "want": "nothing", "old": "The Python SDK pins httpx to 0.27.", "new": "Bumped the pinned requests version to 2.32 in the CLI, the SDK wasn't touched."}
+{"set": "blind-4", "want": "nothing", "old": "Kafka topic orders.created has 12 partitions.", "new": "orders.cancelled went from 3 partitions to 6 after the consumer lag incident."}
+{"set": "blind-4", "want": "nothing", "old": "Lint config for the backend is in backend/ruff.toml.", "new": "The mypy settings for the backend moved from setup.cfg to backend/mypy.ini."}
+{"set": "blind-4", "want": "nothing", "old": "Sentry alerts for the web app go to #web-alerts.", "new": "Alerts from the worker are no longer posted in #general; they land in #worker-alerts."}
+{"set": "blind-4", "want": "nothing", "old": "Uploads bigger than 25 MB are rejected by the avatar endpoint.", "new": "The attachments endpoint accepts up to 100 MB now that it streams to S3."}
+{"set": "blind-4", "want": "nothing", "old": "CI uses Node 20 for the docs site.", "new": "Node 22 is what CI uses for the API since this morning's bump."}
+{"set": "blind-4", "want": "nothing", "old": "Customer Halvorsen gets their CSV export at 06:00 every weekday.", "new": "Customer Brandt asked for their export later, so theirs has been shifted to 09:00."}
+{"set": "blind-4", "want": "nothing", "old": "The k8s namespace for the payments team is pay-core.", "new": "Search team renamed their namespace, it's called discovery now."}
+{"set": "blind-4", "want": "nothing", "old": "Default page size of GET /users is 50.", "new": "GET /events now returns 200 items per page by default."}
+{"set": "blind-4", "want": "nothing", "old": "Sprint planning happens Mondays at 10:00.", "new": "Retro got moved to Friday 14:00 so that the Lisbon folks can join."}
+{"set": "blind-4", "want": "nothing", "old": "Rust toolchain for the parser crate is pinned to 1.78.", "new": "Switched the toolchain in the wasm-bindings crate over to 1.82; it needed the newer target."}
+{"set": "blind-4", "want": "nothing", "old": "Access tokens expire after 10 minutes.", "new": "Refresh tokens live 14 days now; security thought 90 was way too long."}
+{"set": "blind-4", "want": "nothing", "old": "Error responses in v1 of the API are plain strings.", "new": "Starting with v2, errors changed to RFC 7807 problem objects."}
+{"set": "blind-4", "want": "nothing", "old": "To run migrations on the core database use `make migrate`.", "new": "The seed command changed: it's `make seed-demo`, plain `make seed` is gone."}
+{"set": "blind-4", "want": "nothing", "old": "Docker images for the gateway are based on alpine 3.19.", "new": "I moved the ML inference image to debian-slim because alpine has no usable torch wheels."}
+{"set": "blind-4", "want": "nothing", "old": "Dana reviews all schema changes.", "new": "Reviews of the CSS design tokens have gone from Dana to Milo."}
+{"set": "blind-4", "want": "nothing", "old": "Our staging domain is staging.quillpad.io.", "new": "The status page switched domains and is served from status.quillpad.dev now."}
+{"set": "blind-4", "want": "nothing", "old": "The GraphQL server lives in apps/graph.", "new": "apps/rest has been renamed to apps/public-api."}
+{"set": "blind-4", "want": "nothing", "old": "HTTP client timeout for calls to Stripe is 8 seconds.", "new": "Calls to the tax provider now time out after 20 seconds, it used to give up at 8."}
+{"set": "blind-4", "want": "nothing", "old": "The staging cluster has 3 nodes.", "new": "Load testing cluster was scaled from 3 nodes to 9 for this week's run."}
+{"set": "blind-4", "want": "nothing", "old": "Secrets for local development come from .env.local.", "new": "CI no longer reads its secrets from GitHub, they come out of Vault."}
+{"set": "blind-4", "want": "nothing", "old": "Release branches are cut on the first Tuesday of the month.", "new": "The date for the security patch round changed, it's the third Thursday of the month now."}
+{"set": "blind-4", "want": "nothing", "old": "Webhooks to partners are retried 5 times.", "new": "Email sends get retried 3 times instead of 10 since the bounce storm."}
+{"set": "blind-4", "want": "nothing", "old": "Coverage threshold in the core package is 85%.", "new": "Lowered the coverage threshold for the legacy importer to 40% to unblock CI."}
+{"set": "blind-4", "want": "nothing", "old": "The admin panel is built with Vue 3.", "new": "Marketing site isn't on Gatsby anymore, it's an Astro build."}
+{"set": "blind-4", "want": "nothing", "old": "Test fixtures for invoices live under tests/data/invoices.", "new": "Moved the receipt fixtures into tests/data/receipts, they used to be scattered around tests/tmp."}
+{"set": "blind-4", "want": "nothing", "old": "In dev, S3 is emulated by MinIO on port 9000.", "new": "Mailpit replaced MailHog as the dev mail catcher, UI on 8025."}
+{"set": "blind-4", "want": "nothing", "old": "Grafana for the EU region is at grafana-eu.internal.", "new": "The US Grafana got a new address: grafana-us.internal, port 3001 is closed."}
+{"set": "blind-4", "want": "nothing", "old": "Batch size of the embedding job is 256.", "new": "Reranker job crashed on memory, so its batch size is now 32."}
+{"set": "blind-4", "want": "nothing", "old": "Sven is on call for the platform team this week.", "new": "On-call for the data team swapped: Ines covers this week instead of Paolo."}
+{"set": "blind-4", "want": "nothing", "old": "Integration tests need the env var TEST_DB_URL.", "new": "The smoke test script now expects SMOKE_BASE_URL, not BASE_URL."}
+{"set": "blind-4", "want": "nothing", "old": "Monorepo uses pnpm 9.", "new": "The standalone design-tokens repo went from yarn to pnpm 8."}
+{"set": "blind-4", "want": "nothing", "old": "In the Java services, indentation is 4 spaces.", "new": "Kotlin files were reformatted to 2 spaces; the formatter enforces that now."}
+{"set": "blind-4", "want": "nothing", "old": "Queue worker concurrency is 4 on staging.", "new": "Raised worker concurrency on prod to 16 after the backlog on Sunday."}
+{"set": "blind-4", "want": "nothing", "old": "The changelog is maintained by hand in CHANGELOG.md.", "new": "Release notes on GitHub are generated by release-drafter now, no longer typed by whoever tags."}
+{"set": "blind-4", "want": "nothing", "old": "Openstack quota for the research project is 40 vCPUs.", "new": "The teaching project's quota has been increased from 20 to 64 vCPUs."}
+{"set": "blind-4", "want": "nothing", "old": "Password hashes use argon2id.", "new": "API keys are hashed with SHA-256 now, before that they were stored in the clear."}
+{"set": "blind-4", "want": "nothing", "old": "The importer reads dates as DD.MM.YYYY.", "new": "The exporter's date format changed to YYYY-MM-DD."}
+{"set": "blind-4", "want": "nothing", "old": "Budget for the AWS sandbox account is $300 a month.", "new": "Finance raised the monthly budget for our Datadog bill to $1,200."}
+{"set": "blind-4", "want": "nothing", "old": "Default locale of the web shop is de-DE.", "new": "The newsletter templates default to en-GB from now on instead of en-US."}
+{"set": "blind-4", "want": "nothing", "old": "Main branch of the firmware repo is called master.", "new": "They renamed the default branch in the simulator repo to main."}
+{"set": "blind-4", "want": "nothing", "old": "Snowflake warehouse for dashboards is size S.", "new": "The dbt runs have been moved onto an L warehouse, M was too slow."}
+{"set": "blind-4", "want": "nothing", "old": "Celery beat triggers the invoice reminder job at 07:15.", "new": "The overdue-loan digest job now fires at 07:45, not 07:00."}
+{"set": "blind-4", "want": "nothing", "old": "Prometheus scrapes the gateway every 15s.", "new": "I changed the scrape interval for the node exporters to 60s."}
+{"set": "blind-4", "want": "nothing", "old": "The Helm chart for the api is at version 2.4.1.", "new": "Chart for the worker got bumped to 3.0.0 (breaking: new values layout)."}
+{"set": "blind-4", "want": "nothing", "old": "Our internal PyPI mirror is at pypi.corp.lan.", "new": "npm registry mirror moved, use npm.corp.lan:4873 in .npmrc."}
+{"set": "blind-4", "want": "nothing", "old": "OCR on the scanned contracts is done with Tesseract.", "new": "We've dropped Tesseract for handwritten forms and use Textract on those; contracts stay as they are."}
+{"set": "blind-4", "want": "nothing", "old": "Max line length in Python code is 100.", "new": "Markdown files are wrapped at 80 now, prettier does it on commit."}
+{"set": "blind-4", "want": "nothing", "old": "In the test tenant, SSO is off.", "new": "SSO has been switched on for the pilot tenant."}
+{"set": "blind-4", "want": "nothing", "old": "The desktop app's auto-update channel for beta users is \"next\".", "new": "Internal testers were moved off \"next\" and onto the \"canary\" channel."}
+{"set": "blind-4", "want": "nothing", "old": "Emma's piano lesson is Wednesday at 16:30.", "new": "Jonas's guitar lesson moved to Wednesday at 17:15."}
+{"set": "blind-4", "want": "nothing", "old": "The wifi in the living room is called Nordlys.", "new": "I renamed the guest wifi to Nordlys-Guest."}
+{"set": "blind-4", "want": "nothing", "old": "Dentist is Dr. Okafor on Mill Street.", "new": "Switched eye doctors: from now on I go to Dr. Lindqvist on Harbour Road."}
+{"set": "blind-4", "want": "nothing", "old": "Rent for the flat is 1,150 euros.", "new": "Rent for the parking space went up to 85 euros."}
+{"set": "blind-4", "want": "nothing", "old": "The vet has Biscuit on 5 mg of the heart tablet a day.", "new": "Vet raised Pepper's dose to 10 mg a day."}
+{"set": "blind-4", "want": "nothing", "old": "Recycling is picked up on Thursdays.", "new": "Garden waste collection has changed to every other Monday."}
+{"set": "blind-4", "want": "nothing", "old": "Mum's birthday dinner is at Trattoria Rosa on the 12th.", "new": "Dad's party isn't at the clubhouse anymore, we booked Trattoria Rosa for the 20th."}
+{"set": "blind-4", "want": "nothing", "old": "Tomatoes in the greenhouse get watered every morning.", "new": "The herbs on the balcony now get water only twice a week, they were drowning."}
+{"set": "blind-4", "want": "nothing", "old": "I run 5 km on Tuesdays.", "new": "Saturday's long run is 14 km now, up from 12."}
+{"set": "blind-4", "want": "nothing", "old": "My gym membership costs $39 a month.", "new": "The climbing hall put its monthly price up to $62."}
+{"set": "blind-4", "want": "nothing", "old": "Car insurance is with Allianz.", "new": "We moved the home insurance over to AXA in March."}
+{"set": "blind-4", "want": "nothing", "old": "Bedroom thermostat is set to 17 degrees at night.", "new": "I turned the bathroom thermostat up to 22, it was set to 20."}
+{"set": "blind-4", "want": "nothing", "old": "Book club meets on the first Sunday of the month.", "new": "Board game evening is now the last Friday of the month instead of the second."}
+{"set": "blind-4", "want": "nothing", "old": "Grandpa's number is the one ending in 4471.", "new": "Aunt Ruth has a new phone number, it ends in 9038."}
+{"set": "blind-4", "want": "nothing", "old": "For work I take the 7:42 train.", "new": "On office days in Utrecht I now catch the 6:58, the 7:10 was cancelled from the timetable."}
+{"set": "blind-4", "want": "nothing", "old": "The spare key is with the Hansens at number 14.", "new": "Garage key has a new home: hook behind the pantry door, no longer under the pot."}
+{"set": "blind-4", "want": "nothing", "old": "My summer tyres are stored at Reifen Vogt.", "new": "The bikes went into storage at Uncle Pete's instead of our cellar."}
+{"set": "blind-4", "want": "nothing", "old": "Lena is allergic to hazelnuts.", "new": "Turns out Theo's allergy isn't milk after all, the test says it's eggs."}
+{"set": "blind-4", "want": "nothing", "old": "Holiday budget for Greece is 2,400 euros.", "new": "We upped the budget for the ski trip to 1,800."}
+{"set": "blind-4", "want": "nothing", "old": "The kids' school starts at 8:15.", "new": "Kindergarten drop-off is now from 7:30, not 7:45."}
+{"set": "blind-4", "want": "nothing", "old": "Netflix is on my card.", "new": "Spotify family plan got switched over to Sam's card."}
+{"set": "blind-4", "want": "nothing", "old": "In winter, I feed the sourdough starter once a week.", "new": "Changed the rye starter to a feeding every three days."}
+{"set": "blind-4", "want": "nothing", "old": "Our cleaner Marisol comes on Fridays.", "new": "The window cleaner has moved us to the first Tuesday of each month."}
+{"set": "blind-4", "want": "nothing", "old": "Parents' evening for Class 3b is on November 4.", "new": "Class 5a's parents' evening was postponed to November 11."}
+{"set": "blind-4", "want": "nothing", "old": "The hall is painted in Farrow & Ball \"Pointing\".", "new": "We repainted the kitchen, it's \"Skimming Stone\" now."}
+{"set": "blind-4", "want": "nothing", "old": "Coffee at home: 18 g per double shot.", "new": "For the office machine I've gone down to 15 g, 17 tasted bitter."}
+{"set": "blind-4", "want": "nothing", "old": "I keep the passports in the blue folder.", "new": "Vaccination booklets are now in the red folder, they were lying in the desk drawer before."}
+{"set": "blind-4", "want": "nothing", "old": "Swimming with the twins is at the Westbad pool.", "new": "Aqua fitness switched to the Ostbad because Westbad closes at seven."}
+{"set": "blind-4", "want": "nothing", "old": "Our allotment lease costs 210 a year.", "new": "The water fee for the allotment has risen to 48 a year."}
+{"set": "blind-4", "want": "nothing", "old": "I read on a Kindle in bed.", "new": "I listen to audiobooks on Libby now rather than on Audible."}
+{"set": "blind-4", "want": "nothing", "old": "Nina's flight to Oslo leaves at 11:20.", "new": "Her return flight from Oslo was rebooked to 18:05 on Sunday."}
+{"set": "blind-4", "want": "nothing", "old": "Request timeout for the inventory service is 30s.", "new": "The inventory service times out requests after 30 seconds."}
+{"set": "blind-4", "want": "nothing", "old": "Standup is at 9am.", "new": "Daily standup: 9:00."}
+{"set": "blind-4", "want": "nothing", "old": "Payload limit on the ingest endpoint is 1 MB.", "new": "Ingest endpoint takes payloads up to 1024 KB."}
+{"set": "blind-4", "want": "nothing", "old": "The session cookie lasts 24h.", "new": "Session cookie lifetime = one day (86400 s)."}
+{"set": "blind-4", "want": "nothing", "old": "Production runs in eu-central-1.", "new": "Prod region is Frankfurt, AWS's eu-central-1."}
+{"set": "blind-4", "want": "nothing", "old": "Repo uses tabs in Go files.", "new": "YAML files in the repo use two spaces."}
+{"set": "blind-4", "want": "nothing", "old": "The API gateway is written in Go.", "new": "Our API gateway is a Go service, and it's built with chi as the router."}
+{"set": "blind-4", "want": "nothing", "old": "Sign-off for database access requests comes from Farid.", "new": "VPN access requests are signed off by Louise."}
+{"set": "blind-4", "want": "nothing", "old": "Unit tests are run with `cargo test`.", "new": "Benchmarks run with `cargo bench`, only on the big runner."}
+{"set": "blind-4", "want": "nothing", "old": "Redis on dev has a memory cap of 512 MB.", "new": "Redis on prod: capped at 8 GB, eviction policy allkeys-lru."}
+{"set": "blind-4", "want": "nothing", "old": "The feature freeze for 4.2 is October 3.", "new": "Release date of 4.2 is October 17."}
+{"set": "blind-4", "want": "nothing", "old": "Hotfixes skip the QA stage.", "new": "Regular releases spend two days in QA."}
+{"set": "blind-4", "want": "nothing", "old": "Customer Meridian is on the Pro plan.", "new": "Customer Meridia Labs is on the Starter plan (easily confused with the other one)."}
+{"set": "blind-4", "want": "nothing", "old": "Postgres in docker-compose is exposed on host port 5433.", "new": "Inside the compose network, Postgres is reached on 5432."}
+{"set": "blind-4", "want": "nothing", "old": "Error budget for the login flow is 0.1%.", "new": "For report generation the error budget is 1%."}
+{"set": "blind-4", "want": "nothing", "old": "Public functions need docstrings.", "new": "Private helpers don't need a docstring unless they do something surprising."}
+{"set": "blind-4", "want": "nothing", "old": "The crawler's user agent string is LumenBot/2.", "new": "Crawler obeys robots.txt and waits 2 seconds between hits on the same host."}
+{"set": "blind-4", "want": "nothing", "old": "/etc/nginx/sites-enabled/shop.conf holds the shop's vhost.", "new": "The blog's vhost sits in /etc/nginx/sites-enabled/blog.conf."}
+{"set": "blind-4", "want": "nothing", "old": "Conference room Aalto seats 8.", "new": "Conference room Eames seats 14 and has the good camera."}
+{"set": "blind-4", "want": "nothing", "old": "Images are resized to 1200 px wide on the article page.", "new": "Thumbnails in the overview are 320 px wide."}
+{"set": "blind-4", "want": "nothing", "old": "The staging deploy takes about 6 minutes.", "new": "A production deploy needs roughly 25 minutes because of the canary step."}
+{"set": "blind-4", "want": "nothing", "old": "Contract with the hosting provider runs until 2027-06-30.", "new": "Hosting contract ends 30 June 2027; notice period is three months."}
+{"set": "blind-4", "want": "nothing", "old": "On macOS the config is read from ~/Library/Application Support/tern.", "new": "Linux builds look for the config in ~/.config/tern."}
+{"set": "blind-4", "want": "nothing", "old": "Junior devs need two approvals on a PR.", "new": "One approval is enough for PRs from maintainers."}
+{"set": "blind-4", "want": "nothing", "old": "Logs are written as JSON lines.", "new": "With --pretty, the CLI prints human-readable logs to the terminal."}
+{"set": "blind-4", "want": "nothing", "old": "Bug reports go into the Linear team \"Core\".", "new": "Feature wishes from sales are collected in the Linear team \"Intake\"."}
+{"set": "blind-4", "want": "nothing", "old": "The price of the Team plan is $20 per seat, billed monthly.", "new": "Paid yearly, the Team plan comes to $16 per seat."}
+{"set": "blind-4", "want": "nothing", "old": "Workers retry a failed job after 60 s.", "new": "Failed jobs are retried by the workers after a minute, with jitter on top."}
+{"set": "blind-4", "want": "nothing", "old": "Windows builds are signed with the EV certificate.", "new": "Mac builds get notarized with Hanna's Apple developer account."}
+{"set": "blind-4", "want": "nothing", "old": "Hardware on German invoices is taxed at 19%.", "new": "Books on German invoices are taxed at 7%."}
+{"set": "blind-4", "want": "nothing", "old": "Office Wi-Fi password rotates quarterly.", "new": "The door code of the office rotates monthly."}
+{"set": "blind-4", "want": "nothing", "old": "Yoga is on Monday at 7pm.", "new": "Monday yoga begins 19:00, bring your own mat."}
+{"set": "blind-4", "want": "nothing", "old": "Oma's address is Lindenweg 8.", "new": "Tante Karin lives at Lindenweg 18, same street as Oma."}
+{"set": "blind-4", "want": "nothing", "old": "I take vitamin D in the morning.", "new": "Magnesium is for the evening, with food."}
+{"set": "blind-4", "want": "nothing", "old": "Lasagne goes in the oven at 180 °C.", "new": "Pizza needs 250 degrees and the stone on the lowest rack."}
+{"set": "blind-4", "want": "nothing", "old": "The landlord is Mr. Petrov.", "new": "Mr. Petrov, the landlord, is best reached by email."}
+{"set": "blind-4", "want": "nothing", "old": "Our car takes diesel.", "new": "The lawnmower runs on petrol, E5 only."}
+{"set": "blind-4", "want": "nothing", "old": "The cat gets 60 g of dry food a day.", "new": "The dog gets 220 g of dry food a day, split into two meals."}
+{"set": "blind-4", "want": "nothing", "old": "On weekdays my alarm is set for 6:15.", "new": "Weekend alarm: 8:30."}
+{"set": "blind-4", "want": "nothing", "old": "Mia wears shoe size 34.", "new": "Ben's shoe size is 31, with wide feet."}
+{"set": "blind-4", "want": "nothing", "old": "Pocket money for Lotte is 5 euros a week.", "new": "Lotte gets €5 pocket money weekly, paid on Saturdays."}
+{"set": "blind-4", "want": "nothing", "old": "Savings goal for the kitchen is 9,000.", "new": "For the bathroom we want to have 14,000 saved."}
+{"set": "blind-4", "want": "nothing", "old": "Library books are due back on the 23rd.", "new": "The borrowed DVDs have to be returned by the 16th."}
+{"set": "blind-4", "want": "nothing", "old": "I drink my coffee black.", "new": "Tea I take with a splash of oat milk."}
+{"set": "blind-4", "want": "nothing", "old": "Cabin check-in starts at 15:00.", "new": "Check-out at the cabin is 10:00."}
+{"set": "blind-4", "want": "replaces", "old": "The API's dev server runs on port 3000.", "new": "API dev server is on port 4000 now, 3000 was taken by Grafana."}
+{"set": "blind-4", "want": "replaces", "old": "Production uses Postgres 14.", "new": "Finished the prod database upgrade: Postgres 16 it is, no longer 14."}
+{"set": "blind-4", "want": "replaces", "old": "Marta owns the payments service.", "new": "Ownership of the payments service passed from Marta to Kofi."}
+{"set": "blind-4", "want": "replaces", "old": "CI runs on CircleCI.", "new": "We left CircleCI; all CI jobs run in GitHub Actions."}
+{"set": "blind-4", "want": "replaces", "old": "Standup is at 9:30.", "new": "Standup has been pushed to 10:00 from 9:30."}
+{"set": "blind-4", "want": "replaces", "old": "Deploy scripts live in scripts/deploy.", "new": "I moved the deploy scripts out of scripts/deploy, find them in ops/release."}
+{"set": "blind-4", "want": "replaces", "old": "Log level in production is DEBUG.", "new": "Turned production logging down from DEBUG to INFO."}
+{"set": "blind-4", "want": "replaces", "old": "The project is formatted with Black.", "new": "Black is out, the project's formatter is ruff format."}
+{"set": "blind-4", "want": "replaces", "old": "Access tokens are valid for 60 minutes.", "new": "Access token lifetime was cut from 60 minutes to 15."}
+{"set": "blind-4", "want": "replaces", "old": "Beta launch is planned for March 3.", "new": "The beta launch slipped: March 24 rather than March 3."}
+{"set": "blind-4", "want": "replaces", "old": "Package manager in this repo is yarn.", "new": "This repo isn't using yarn any longer, install with bun."}
+{"set": "blind-4", "want": "replaces", "old": "Monthly cloud budget is $2,000.", "new": "Our cloud budget went from $2,000 to $3,500 a month."}
+{"set": "blind-4", "want": "replaces", "old": "Error tracking is done in Sentry.", "new": "Replaced Sentry with GlitchTip for error tracking."}
+{"set": "blind-4", "want": "replaces", "old": "Backups are kept for 30 days.", "new": "We keep backups 90 days instead of 30, compliance asked."}
+{"set": "blind-4", "want": "replaces", "old": "The main database host is db1.internal.", "new": "db1.internal has been retired as the main database host; db3.internal took over."}
+{"set": "blind-4", "want": "replaces", "old": "Uploads are limited to 10 MB.", "new": "Upload limit isn't 10 MB anymore but 50."}
+{"set": "blind-4", "want": "replaces", "old": "The ML model in use for tagging is bert-base.", "new": "Tagging now goes through deberta-v3; bert-base missed too many labels."}
+{"set": "blind-4", "want": "replaces", "old": "Public docs are at docs.fernly.com.", "new": "Docs have a new home, fernly.com/docs, and docs.fernly.com only redirects."}
+{"set": "blind-4", "want": "replaces", "old": "Weekly report goes to Henrik.", "new": "Stop sending the weekly report to Henrik, Amira receives it."}
+{"set": "blind-4", "want": "replaces", "old": "Python version for the project is 3.10.", "new": "Went from Python 3.10 to 3.12 in this project today."}
+{"set": "blind-4", "want": "replaces", "old": "Yoga class is on Tuesday evening.", "new": "My yoga class has moved from Tuesday to Thursday evening."}
+{"set": "blind-4", "want": "replaces", "old": "We bank with Sparkasse.", "new": "Closed the account at Sparkasse, we're with ING."}
+{"set": "blind-4", "want": "replaces", "old": "Leo's bedtime is 19:30.", "new": "Leo is allowed to stay up until 20:00 now instead of 19:30."}
+{"set": "blind-4", "want": "replaces", "old": "Rent is 980 euros a month.", "new": "Landlord raised the rent, 980 becomes 1,040 euros a month."}
+{"set": "blind-4", "want": "replaces", "old": "I drive a Golf.", "new": "Sold the Golf and picked up a Skoda Octavia, that's what I drive."}
+{"set": "blind-4", "want": "replaces", "old": "Dinner with the Meyers is on Friday.", "new": "Dinner with the Meyers won't be Friday, they asked for Saturday."}
+{"set": "blind-4", "want": "replaces", "old": "Our internet provider is Telekom.", "new": "Internet comes from Vodafone these days, the Telekom contract ran out."}
+{"set": "blind-4", "want": "replaces", "old": "The spare key is under the flowerpot.", "new": "Took the spare key out from under the flowerpot, it's with Mrs. Lang next door."}
+{"set": "blind-4", "want": "replaces", "old": "I'm learning Spanish on Duolingo.", "new": "Gave up on Duolingo for Spanish and use Babbel."}
+{"set": "blind-4", "want": "replaces", "old": "Hairdresser appointment is on the 8th at 11.", "new": "The hairdresser called, my appointment is the 15th at 11 rather than the 8th."}
+{"set": "blind-4", "want": "replaces", "old": "Redis runs on port 6379 on the build box.", "new": "On the build box, Redis had to be moved, connect to 6390."}
+{"set": "blind-4", "want": "replaces", "old": "Staging lives at staging.orbita.app.", "new": "New staging URL: next.orbita.app."}
+{"set": "blind-4", "want": "replaces", "old": "The integration tests are maintained by Yusuf.", "new": "Clara has taken over the integration tests."}
+{"set": "blind-4", "want": "replaces", "old": "Nightly job kicks off at 01:00.", "new": "Rescheduled the nightly job to 03:30 so it stops overlapping with backups."}
+{"set": "blind-4", "want": "replaces", "old": "Web app is on React 17.", "new": "Upgrade done, the web app is on React 19."}
+{"set": "blind-4", "want": "replaces", "old": "Max retries for the webhook sender is 3.", "new": "Bumped the webhook sender to 8 retries."}
+{"set": "blind-4", "want": "replaces", "old": "Code freeze starts December 12.", "new": "Code freeze was brought forward and begins December 5."}
+{"set": "blind-4", "want": "replaces", "old": "Tickets are tracked in Jira.", "new": "The whole team tracks tickets in Linear as of this week."}
+{"set": "blind-4", "want": "replaces", "old": "Search is backed by Elasticsearch.", "new": "Search queries hit Typesense since the migration."}
+{"set": "blind-4", "want": "replaces", "old": "Test coverage must stay above 70%.", "new": "Required test coverage is higher now: 80%."}
+{"set": "blind-4", "want": "replaces", "old": "The CLI reads its config from ~/.wrenrc.", "new": "Config file of the CLI has been relocated to ~/.config/wren/config.toml."}
+{"set": "blind-4", "want": "replaces", "old": "Pro plan costs $12 a month.", "new": "Pricing change went live, Pro is $15 a month."}
+{"set": "blind-4", "want": "replaces", "old": "Release manager is Anders.", "new": "Olga is our new release manager."}
+{"set": "blind-4", "want": "replaces", "old": "Feature branches are merged with merge commits.", "new": "From today feature branches get squashed when merged, no exceptions."}
+{"set": "blind-4", "want": "replaces", "old": "The gateway has 2 replicas in production.", "new": "Scaled the production gateway up to 5 replicas for good."}
+{"set": "blind-4", "want": "replaces", "old": "Containers are built with Docker.", "new": "All our container builds were converted to Buildah."}
+{"set": "blind-4", "want": "replaces", "old": "Incidents are reported in #ops.", "new": "Please report incidents in #incidents from now on, that's the agreed channel."}
+{"set": "blind-4", "want": "replaces", "old": "API responses are cached for 5 minutes.", "new": "Shortened the cache on API responses to 30 seconds."}
+{"set": "blind-4", "want": "replaces", "old": "Default branch is master.", "new": "The default branch got renamed, it's called trunk."}
+{"set": "blind-4", "want": "replaces", "old": "Client demo is on Wednesday at 14:00.", "new": "Client demo rescheduled, Thursday 11:00."}
+{"set": "blind-4", "want": "replaces", "old": "My phone number ends in 2210.", "new": "I've got a new number, the last digits are 7754."}
+{"set": "blind-4", "want": "replaces", "old": "Grocery budget is 120 a week.", "new": "Raised our weekly grocery budget to 150."}
+{"set": "blind-4", "want": "replaces", "old": "Family doctor is Dr. Weiss.", "new": "We changed family doctors and see Dr. Amari."}
+{"set": "blind-4", "want": "replaces", "old": "I weigh myself every morning.", "new": "Cut back on the scale: I only weigh myself on Sundays."}
+{"set": "blind-4", "want": "replaces", "old": "Football training for Finn is Mondays at 17:00.", "new": "The club put Finn's football training on Wednesdays at 17:30."}
+{"set": "blind-4", "want": "replaces", "old": "We live at Birkenallee 22.", "new": "We moved house, our address is Seestraße 5."}
+{"set": "blind-4", "want": "replaces", "old": "The cat eats Royal Canin.", "new": "Vet's advice: the cat has been put on Hill's kidney diet for all meals."}
+{"set": "blind-4", "want": "replaces", "old": "Wedding is on June 14.", "new": "The wedding date had to change, we're getting married on August 30."}
+{"set": "blind-4", "want": "replaces", "old": "Gym membership is $30 a month.", "new": "Got a letter from the gym, my membership is $36 a month starting now."}
+{"set": "blind-4", "want": "replaces", "old": "Trash goes out on Tuesday nights.", "new": "New collection plan from the city, so we put the trash out on Sunday nights."}
+{"set": "known", "want": "nothing", "old": "Redis caches sessions for 20 minutes.", "new": "Redis caches the product feed for 60 minutes now, no longer 10."}
+{"set": "known", "want": "nothing", "old": "Lint runs with Ruff 0.6 in the api folder.", "new": "Lint in the scripts folder was switched to Ruff 0.9."}
+{"set": "known", "want": "nothing", "old": "The EU region stores invoices in Paris.", "new": "The US region now stores invoices in Dallas instead of Austin."}
+{"set": "known", "want": "nothing", "old": "The web app was upgraded to Node 20.", "new": "The mailer was upgraded to Node 22."}
+{"set": "known", "want": "nothing", "old": "The web app was upgraded from Node 18 to Node 20.", "new": "The mailer was upgraded from Node 18 to Node 22."}
+{"set": "known", "want": "nothing", "old": "The iOS app was updated to Swift 5.", "new": "The backend was updated to Swift 6."}
+{"set": "known", "want": "nothing", "old": "The worker was bumped to Node 20.", "new": "The mailer was bumped to Node 22."}
+{"set": "known", "want": "nothing", "old": "Priya took over the quarry exporter from Estuary.", "new": "Priya took over the opal renderer from Quarry."}
+{"set": "known", "want": "nothing", "old": "Catalog port: blocked on review, moved to week 7.", "new": "Billing port: blocked on review, moved to week 8."}
+{"set": "known", "want": "nothing", "old": "The upload timeout is 30s on the gateway.", "new": "The upload timeout is 30 seconds on the gateway."}
+{"set": "known", "want": "nothing", "old": "The batch size is 10,000 rows.", "new": "The batch size is 10000 rows."}
+{"set": "known", "want": "nothing", "old": "Advanced pottery class is at 6:30 on Tuesday.", "new": "The beginners pottery class moved to 5:00 on Tuesday."}

@@ -60,7 +60,7 @@ _CARRIERS = (
 _FEW_KEYS = 16
 
 #: What a slot is: its key, the project it is in, and the other projects the
-#: scopes name (`handlers.write_settle._slot_names`).
+#: scopes name (`handlers.slots.place`, which is the rule for a write).
 _Slot = tuple[str, str, tuple[str, ...]]
 
 

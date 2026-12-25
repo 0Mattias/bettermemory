@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import sqlite3
 import sys
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from ..models import utcnow, validate_scope
@@ -222,18 +223,23 @@ def _cli_tombstones_restore(
 
     from .. import standing as _standing
     from ..handlers.restore import TrustStrip, restore_with_trust_check
+    from ..handlers.slots import check_restore
+    from .project_cmd import read_model
 
     ctx = cli_context()
     store = ctx.store
+    check = partial(check_restore, store, read_model(ctx))
     try:
         if _standing.uncovered_ids(store, [memory_id]):
             # Active, and held because its replacement was removed: nothing
             # to restore but its place in force (`handlers.uncovered`).
-            _standing.bring_back(store, [memory_id])
-            memory, strip = store.load_one(memory_id), TrustStrip()
+            with store.batch():
+                memory, strip = store.load_one(memory_id), TrustStrip()
+                check(memory)
+                _standing.bring_back(store, [memory_id])
         else:
             # The same trust re-check the `memory_restore` MCP tool runs.
-            memory, strip = restore_with_trust_check(store, memory_id)
+            memory, strip = restore_with_trust_check(store, memory_id, check=check)
     except (MemoryNotFoundError, NotTombstonedError) as exc:
         # A KeyError's str() is its message quoted, as a key is printed.
         if parser is not None:

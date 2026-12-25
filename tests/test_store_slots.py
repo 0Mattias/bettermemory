@@ -11,12 +11,13 @@ import pytest
 
 from bettermemory import outside_input
 from bettermemory.admission import EVERY_RECORD
+from bettermemory.handlers.slots import Place, place
 from bettermemory.in_force import in_force
 from bettermemory.location import resolve_caller
 from bettermemory.models import Category, LinkType, MemoryLink, Source
 from bettermemory.standing import out_of_force
 from bettermemory.store import ConcurrentUpdateError, StandingAnswer
-from bettermemory.store_slots import LATER_VALUE
+from bettermemory.store_slots import LATER_VALUE, later_values
 
 from ._mcp import call_tool
 from ._review_rows import Harness, fix_origin_and_identity, set_tau
@@ -274,3 +275,27 @@ async def test_a_replaced_value_hides_none_that_is_written_after(h: Harness) -> 
         assert out_of_force(h.store) == {replaced}
         assert h.store.links_for_many([said["id"]])[said["id"]][1] == []
         h.store.forget([replaced, said["id"]])
+
+
+def test_a_slot_is_the_one_a_write_takes(h: Harness) -> None:
+    """The reads here and `handlers.slots.place` say of the same memories
+    that they hold one slot, in one project and in two that were joined."""
+    model = resolve_caller(h.store, h.config, h.root).model
+    named = h.store.membership_rows("projects")
+    names = [str(row["name"]).lower() for row in named] + ["shop", "blog"]
+    more = [[f"projects:{name}"] for name in names]
+    every = [KEY + one for one in [[], *more, more[-1] + more[-2], more[0] + more[-1]]]
+    ids = [_came(h, f"{LID} {n}", n, scopes=one) for n, one in enumerate(every)]
+    memories = {memory.id: memory for memory in h.store.get_many(ids)}
+    later = later_values(h.store, ids)
+    homes = model.homes(ids)
+
+    def at(memory_id: str) -> Place:
+        memory, home = memories[memory_id], homes[memory_id]
+        assert home is not None
+        return place(model, memory.scopes, home.project, memory.origin)
+
+    for n, one in enumerate(ids):
+        same = [other for other in ids[n + 1 :] if at(other) == at(one)]
+        assert [by for by, _ in later.get(one, [])] == same[-1:], every[n]
+    assert len({at(one) for one in ids}) < len(ids)

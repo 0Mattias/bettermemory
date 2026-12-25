@@ -68,7 +68,7 @@ async def test_the_words_a_rule_was_changed_with_go_with_the_new_rule(
         done = await h.write(OPPOSITE, review=named)
     else:
         plain = h.seed(OPPOSITE)
-        args = {"id": plain, "category": "ambient", "said": said}
+        args: dict[str, Any] = {"id": plain, "category": "ambient", "said": said}
         args["review"] = {"relation": {old: "update"}}
         done = await call_tool(h.server, door, args)
     assert done["status"] == "committed", done
@@ -104,7 +104,7 @@ async def test_the_words_a_restore_took_go_with_the_restored_memory(
 def _preview_rows(h: Harness) -> list[str | None]:
     """The preview of each prompt and search on the log, None where a row
     lost it; each keeps the hash and the length."""
-    stand_ins = [
+    stand_ins: list[Any] = [
         row.get("probe_query") or row.get("query")
         for kind in ("turn_audited", "recall_held", "search")
         for row in h.events(kind)
@@ -230,7 +230,7 @@ async def test_the_prompt_that_asks_for_a_forget_leaves_no_words_of_it(
     hook_rows.record("recall_held", cause="no_signal", probe_query=prompt)
     await _remove(h, memory)
     assert _bytes_with(h.root) == {}
-    audit = {
+    audit: dict[str, Any] = {
         "user_message": prompt,
         "assistant_response": "Gone.",
         "session_id": session,
