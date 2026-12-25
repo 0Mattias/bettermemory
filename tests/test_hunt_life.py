@@ -277,3 +277,21 @@ async def test_a_held_rule_that_is_no_rule_holds_as_a_fact(h: Harness) -> None:
     answer = {"id": old, "standing": 0.1, "said": said}
     assert (await call_tool(h.server, "memory_update", answer))["status"] == "committed"
     assert standing.out_of_force(h.store) == set() == set(h.store.returned_rows())
+
+
+async def test_a_changed_rule_starts_with_no_repeats(h: Harness) -> None:
+    rule, fact = h.seed_rule("Never deploy on Fridays."), h.seed("Lunch is at noon.")
+    for record_id in (rule, fact):
+        h.store.record_corroboration(record_id)
+    said = "fridays are fine now, just not on mondays"
+    change = {"id": rule, "content": "Never deploy on Mondays.", "said": said}
+    same = {"id": rule, "scopes": ["tools", "ops"]}
+    await call_tool(h.server, "memory_update", same)
+    assert h.store.load_one(rule).corroborations == 1
+    res = await call_tool(h.server, "memory_update", {**change, "standing": 0.9})
+    assert res["status"] == "committed", res
+    changed = h.store.load_one(rule)
+    assert changed.corroborations == 0 and changed.last_corroborated is None
+    edit = {"id": fact, "content": "Lunch is at noon sharp.", "standing": 0.0}
+    await call_tool(h.server, "memory_update", edit)
+    assert h.store.load_one(fact).corroborations == 1
