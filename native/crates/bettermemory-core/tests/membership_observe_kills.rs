@@ -192,8 +192,9 @@ fn a_file_bound_to_an_unknown_project_mints_then_raises() {
         *col(&o, "raised"),
         PyValue::List(vec![s("KeyError"), s("'Z'")])
     );
-    let last = list(calls.last().expect("calls"));
-    assert_eq!(last[0], s("next_id"));
+    // The id is minted, and the look at the questions still open, which
+    // comes after it, writes nothing either.
+    assert_eq!(named(&calls, "next_id"), 1);
     assert!(puts(&calls, "proposal").is_empty());
 }
 
