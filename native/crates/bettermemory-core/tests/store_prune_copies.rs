@@ -119,6 +119,55 @@ fn a_copy_that_arrives_after_the_prune_did() {
     );
 }
 
+/// The third device stands, under the memory's own id, at the text that the
+/// second knows as a copy: a call was cut before it heard back. That text goes
+/// from no device by the prune.
+fn stands_at_the_text_of_a_copy(n: usize) -> Option<bool> {
+    let no = Allowed::default();
+    let mut d = owner(&format!("prune-copy-text-{n}"), 4);
+    d[0].write(1, "the kettle is in the hall");
+    for b in [1, 2, 3] {
+        meet(&mut d, 0, b, AT, &no);
+    }
+    d[0].removes(&m(1));
+    for b in [1, 2, 3, 1, 2, 3] {
+        meet(&mut d, 0, b, AT, &no);
+    }
+    for (i, place) in [(1, "attic"), (2, "cellar"), (3, "loft")] {
+        d[i].restores(&m(1));
+        d[i].write(1, &format!("the kettle is in the {place} {n}"));
+    }
+    let (one, other) = two(&mut d, 1, 2);
+    send(other, one);
+    let copy = d[1].texts("SELECT id FROM memories WHERE body LIKE '%cellar%'");
+    if copy == [m(1)] {
+        return None;
+    }
+    d[1].removes(&m(1));
+    d[1].removes(&copy[0]);
+    let done = d[0]
+        .store
+        .prune_everywhere(&mut provider(), -1_000_000, false, None)
+        .expect("pruned");
+    assert_eq!(done.ids, [m(1)]);
+    meet(&mut d, 0, 1, AT, &no);
+    meet(&mut d, 1, 2, AT, &no);
+    assert!(d[2].texts(MEM).contains(&m(1)));
+    meet(&mut d, 2, 3, AT, &no);
+    let cellar = "SELECT body FROM memories WHERE body LIKE '%cellar%'";
+    Some(d[2..].iter().any(|one| !one.texts(cellar).is_empty()))
+}
+
+/// Which text becomes the copy is drawn.
+#[test]
+fn a_prune_asks_for_a_copys_text_that_stands_under_the_memory() {
+    let kept: Vec<bool> = (0..20)
+        .filter_map(stands_at_the_text_of_a_copy)
+        .take(2)
+        .collect();
+    assert_eq!(kept, [true, true]);
+}
+
 const TEXTS: &str = "SELECT id || '|' || body FROM memories ORDER BY id";
 
 struct Dice(u64);
@@ -191,7 +240,16 @@ fn history(seed: u64) -> Result<(), String> {
                     .into_iter()
                     .map(|i| (i, d[i].texts(TEXTS)))
                     .collect();
-                meet(&mut d, at, other, AT, &no);
+                if r.n(4) == 0 {
+                    // Cut before the one that was called says anything.
+                    let (left, right) = two(&mut d, at.min(other), at.max(other));
+                    match at < other {
+                        true => send(left, right),
+                        false => send(right, left),
+                    };
+                } else {
+                    meet(&mut d, at, other, AT, &no);
+                }
                 for (i, was) in before {
                     let now: BTreeSet<String> = d[i]
                         .texts(MEM)

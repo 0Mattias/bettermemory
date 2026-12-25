@@ -710,7 +710,9 @@ impl Brake {
             // It waits by itself, and is no reason to hold up another.
             if pruned.contains(id) {
                 let mut stands = false;
-                for (memory, _) in unasked.iter().filter(|(_, loss)| *loss == Loss::Whole) {
+                // A copy's text can stand here as the memory's own, where the
+                // device has not heard of the split.
+                for (memory, _) in unasked.iter().filter(|(_, loss)| *loss >= Loss::Current) {
                     stands |= is_active(conn, &reach.ids[*memory as usize])?;
                 }
                 if stands {

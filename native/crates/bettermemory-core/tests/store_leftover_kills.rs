@@ -292,10 +292,10 @@ fn a_conflict_found_in_a_text_forgotten_as_a_copy_says_what_stands() {
             .forget(&mut provider(), &copy, Relink::default(), None)
     };
     forget(one).expect("forgotten");
-    let found = json!({"id": "cf-1", "a_id": m(1), "b_id": m(2), "summary_a": text,
+    let words = json!({"id": "cf-1", "a_id": m(1), "b_id": m(2), "summary_a": text,
         "summary_b": "as it was read", "similarity": 0.5, "method": "lexical",
         "detector": "d", "created": "2001-01-01", "status": "pending"});
-    let found = payload(&found.to_string());
+    let found = payload(&words.to_string());
     one.store
         .put_conflict(&found, None, &mut provider())
         .expect("put");
@@ -305,10 +305,23 @@ fn a_conflict_found_in_a_text_forgotten_as_a_copy_says_what_stands() {
         one.texts(summaries),
         ["the kettle is in the attic, as it was read"]
     );
-    // The one it is about is removed by then: nothing to list.
+    // The one it is about is removed by then: what is listed takes a verdict,
+    // and nothing new is listed.
     one.store
         .tombstone(&mut provider(), &m(1), "stale", None, None)
         .expect("removed");
+    let mut settled = words;
+    settled["status"] = json!("dismissed");
+    let settled = payload(&settled.to_string());
+    one.store
+        .put_conflict(&settled, None, &mut provider())
+        .expect("put");
+    let status = "SELECT status || ', ' || summary_a FROM conflicts WHERE id = 'cf-1'";
+    assert_eq!(one.texts(status), ["dismissed, the kettle is in the attic"]);
+    assert_eq!(one.holds(WORD), 0);
+    one.store
+        .delete_conflict("cf-1", None, &mut provider())
+        .expect("deleted");
     let before = kinds(one);
     one.store
         .put_conflict(&found, None, &mut provider())

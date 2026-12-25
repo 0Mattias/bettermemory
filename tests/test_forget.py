@@ -1165,8 +1165,12 @@ def test_a_conflict_says_the_words_that_stand(store: Store) -> None:
     store.put_conflict({**pair, **said, **how})
     listed = store.list_conflicts()[0]
     assert (listed["summary_a"], listed["summary_b"]) == ("as read", kept.body.strip())
-    store.delete_conflict("cf-1")
+    # A verdict about it is taken also when that memory is removed by then.
     store.tombstone(kept.id, reason="stale")
+    store.put_conflict({**pair, **said, **how, "status": "dismissed"})
+    listed = store.list_conflicts()[0]
+    assert (listed["status"], listed["summary_b"]) == ("dismissed", kept.body.strip())
+    store.delete_conflict("cf-1")
     store.put_conflict({**pair, **said, **how})
     assert store.list_conflicts() == []
 

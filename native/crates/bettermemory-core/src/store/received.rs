@@ -530,10 +530,13 @@ fn read(
         // One that is here with that text can come for what stands beside
         // it, or as one that was removed, whatever the limits are now.
         let own = stands_here(tx.connection(), brake, &[id.to_owned()], content)?;
-        // Nor is a scope of one that is held here: two devices can have put
-        // theirs together, each within its limit.
+        // Nor is a scope of one that is held here, or was split off one: two
+        // devices can have put theirs together, each within its limit.
+        let origins = history.split_from().iter();
+        let is_split = origins.map(|of| is_held(tx.connection(), of));
         let has = match held(tx.connection(), id)? {
             Some(Ok(held)) => held.record.fields().scopes.len(),
+            _ if is_split.collect::<Result<Vec<_>, _>>()?.contains(&true) => 0,
             _ => return Err(why),
         };
         let has = i64::try_from(has).unwrap_or(i64::MAX);

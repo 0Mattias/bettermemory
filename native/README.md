@@ -14936,7 +14936,7 @@ without it lets its agent change the rule unasked.
   it and asks for the other's.
 - A memory whose text this store has is taken past a limit that was lowered
   since: it comes for its answer, or removed. One that the store holds, with
-  whatever text, may have as many scopes as the default allows, since two
+  whatever text, or that was split off one it holds, may have as many scopes as the default allows, since two
   devices can put theirs together.
 
 Not covered:
@@ -15100,7 +15100,7 @@ Not covered:
 | `store_filed_apart` | scopes, links and confidence changed on two devices: old words and a removed memory stay gone, one memory has what both did, repeated rulings on a pair make no copy, one slot, the limits, a removal over the limits of today, and no salt that a taken out link's note could be tested with | i |
 | `store_filed_kills` | what two reviews found there: a forget beside a filing, limits that differ, scopes that leave none, labels, a scope for a text that is a copy by now and one taken off that copy, three devices in twelve orders; what a session writes of what it read before a filing; a link from a page on confirmed words; and answers whose text became a copy, that were changed in the file or taken out of it, whose key is gone, or whose giver can't be sent | i |
 | `store_leftover_kills` | rows that quote a forgotten memory, from a build whose writers did not ask: forgotten again they go, and nothing else does; no reason to do it a second time; sent to no other device; and a check, an import, a rename or a conflict found in a text that was forgotten before it is written | i |
-| `store_prune_copies` | a prune, and a copy that a conflict made where the pruning device could not hear of it: it reaches a third device by way of one that removed both, that said yes, or that got the copy afterwards; and random devices that edit, remove, restore, prune and meet, where nothing that stands goes. `BM_PRUNE_HISTORIES` sets how many (12), `BM_PRUNE_FROM` the first | i |
+| `store_prune_copies` | a prune, and a copy that a conflict made where the pruning device could not hear of it: it reaches a third device by way of one that removed both, that said yes, or that got the copy afterwards, or one that has the copy's text under the memory's own id; and random devices that edit, remove, restore, prune and meet, where nothing that stands goes. `BM_PRUNE_HISTORIES` sets how many (12), `BM_PRUNE_FROM` the first | i |
 | `store_received_kills` | each rule above on its own, from both sides; every refusal, with the memory beside it taken; no byte of a forgotten text in any file of the store | i |
 | `store_beside_kills` | what a review found around a forget and a restore: a forget that would take the other of two edits refused, a removal no version says yet, links, marks and counts after a restore, salts, line hashes and events of earlier texts, a text erased with the salt that marks it, a text split off twice, a label and a standing answer kept, a stale edit's link, half a surrogate without a limit, and the lines of a body as the reference cuts them | i |
 | `store_restores` | a restore or a removal undone by a sync: with a link forgotten before or after it, over a third device, for a text that was kept as a copy meanwhile, from both sides, and where the last removal met an older one; what is left as it is; a conflict listed on a device that had the memory removed | i |
@@ -15623,7 +15623,8 @@ nothing itself and holds no transaction meanwhile.
   prune's on each device it comes to.
 - A copy that goes since only a prune forgot the memory it was split off goes by
   that prune (`paired::pruned_with`): the pruning device may never have heard
-  of it, and where it stands its owner is asked.
+  of it, and where it stands its owner is asked. So is one whose device has
+  that text under the memory's own id, not having heard of the split.
 - An `erased` row that a prune wrote says so (`"pruned": true`), so one from
   before the store was paired is signed as a prune's as well: the other device
   can have gone on from the same memory, as after an import of one 8.x folder

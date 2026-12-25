@@ -31,6 +31,7 @@ use super::write::WriteError;
 use super::{SqlValue, StoreError};
 use crate::datetime::DateTime;
 use crate::erasure::with_field;
+use crate::json;
 use crate::log::LogRow;
 use crate::models_text::snippet_for;
 use crate::pyvalue::{PyStr, PyValue};
@@ -364,8 +365,8 @@ fn names_a_gone(tx: &Transaction<'_>, kind: &str, payload: &PyValue) -> rusqlite
 
 /// `_as_it_stands`: the payload of a `conflict_put` with the words that stand,
 /// for a memory that a text was split off which is forgotten now: whoever wrote
-/// the summary may have read that one. None where such a memory is not in
-/// force.
+/// the summary may have read that one. Of one that is not in force the words
+/// stay as they are listed, and None where they are not: that is no conflict.
 fn as_it_stands(conn: &Connection, payload: PyValue) -> Result<Option<PyValue>, WriteError> {
     let mut lost = conn.prepare_cached(
         "SELECT 1 FROM versions WHERE memory_id = ? AND id IN (SELECT memory_id FROM forgets)",
@@ -385,8 +386,22 @@ fn as_it_stands(conn: &Connection, payload: PyValue) -> Result<Option<PyValue>, 
                 r.get(0)
             })
             .optional()?;
-        let Some(body) = body else { return Ok(None) };
-        let words = snippet_for(&unicode::cps(&body), crate::conflicts::SUMMARY_CHARS);
+        let words = match body {
+            Some(body) => snippet_for(&unicode::cps(&body), crate::conflicts::SUMMARY_CHARS),
+            None => {
+                let listed = format!("SELECT {summary} FROM conflicts WHERE id = ?");
+                let listed: Option<String> = match conflict.get("id") {
+                    Some(PyValue::Str(id)) => conn
+                        .query_row(&listed, [json::utf8_text(id)], |r| r.get(0))
+                        .optional()?,
+                    _ => None,
+                };
+                let Some(listed) = listed else {
+                    return Ok(None);
+                };
+                unicode::cps(&listed)
+            }
+        };
         conflict = with_field(&conflict, summary, PyValue::Str(words));
     }
     Ok(Some(dict(vec![("conflict", conflict)])))

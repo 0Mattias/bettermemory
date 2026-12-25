@@ -160,7 +160,8 @@ def put_conflict(
 def _as_it_stands(tx: sqlite3.Connection, conflict: dict[str, Any]) -> bool:
     """Give `conflict` the words that stand, for a memory that a text was
     split off which is forgotten now: whoever wrote the summary may have read
-    that one. False where such a memory is not in force."""
+    that one. Of one that is not in force the words stay as they are listed,
+    and False where they are not: that is no conflict."""
     for side, summary in (("a_id", "summary_a"), ("b_id", "summary_b")):
         lost = tx.execute(
             "SELECT 1 FROM versions WHERE memory_id = ? "
@@ -172,9 +173,15 @@ def _as_it_stands(tx: sqlite3.Connection, conflict: dict[str, Any]) -> bool:
         stands = tx.execute(
             "SELECT body FROM memories WHERE id = ?", (conflict[side],)
         ).fetchone()
-        if stands is None:
+        if stands is not None:
+            conflict[summary] = snippet_for(str(stands[0]), max_chars=100)
+            continue
+        listed = tx.execute(
+            f"SELECT {summary} FROM conflicts WHERE id = ?", (conflict["id"],)
+        ).fetchone()
+        if listed is None:
             return False
-        conflict[summary] = snippet_for(str(stands[0]), max_chars=100)
+        conflict[summary] = listed[0]
     return True
 
 
