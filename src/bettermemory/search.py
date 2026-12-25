@@ -1327,6 +1327,23 @@ def _hybrid_fuse(
     return [(by_id[mid], fused[mid], sorted(matched_by_id[mid])) for mid in ordered_ids]
 
 
+def _newest_first(memory: Memory) -> tuple[datetime, str]:
+    return memory.updated, memory.id
+
+
+def browse_order(
+    memories: Sequence[Memory], admission: Admission | None, *, mode: SearchMode
+) -> list[Memory]:
+    """`memories` as `search` lists them for an empty query under
+    `allow_empty_query`, without a hit built for each: the session brief
+    orders every rule of a project by it."""
+    _check_mode(mode)
+    found = _filter_candidates(
+        list(memories), scopes=None, excluded_scopes=None, admission=admission
+    )
+    return sorted(found, key=_newest_first, reverse=True)
+
+
 def _browse_hits(
     browse_candidates: list[Memory],
     max_results: int,
@@ -1339,7 +1356,7 @@ def _browse_hits(
     # path applies; sort by `updated` desc and emit zero-score
     # hits with no match terms. Mirrors the post-rank trim the
     # scored branches do at the end of `search()`.
-    browse_candidates.sort(key=lambda m: (m.updated, m.id), reverse=True)
+    browse_candidates.sort(key=_newest_first, reverse=True)
     browsed = browse_candidates[:max_results]
     if hydrate is not None and browsed:
         browsed = hydrate(browsed)

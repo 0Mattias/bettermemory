@@ -271,3 +271,69 @@ def test_a_turn_is_counted_from_when_the_opening_ahead_began(
     finally:
         hung.set()
         holder.join()
+
+
+async def test_sessions_that_open_together_read_the_store_once(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Twenty-four at once on a store of 15,000 memories took longer than the
+    hook's time, each reading the same rules again. Those that asked before a
+    read began are answered by it, each with its own row in the log."""
+    reads: list[Any] = []
+    ready = threading.Event()
+    real = recall._select_brief
+
+    def slow(*args: Any, **kw: Any) -> Any:
+        reads.append(kw["now"])
+        assert ready.wait(30)
+        return real(*args, **kw)
+
+    monkeypatch.setattr(recall, "_select_brief", slow)
+    async with running_app(world.config, world.store) as client:
+        starts = [
+            asyncio.create_task(
+                client.post(
+                    "/api/v1/hook/session-start",
+                    json={"cwd": str(world.repo), "session_id": f"s{n}"},
+                    headers=_auth(),
+                )
+            )
+            for n in range(12)
+        ]
+        while not reads:
+            await asyncio.sleep(0.01)
+        await asyncio.sleep(0.5)
+        ready.set()
+        replies = [await start for start in starts]
+    said = {reply.json()["stdout"] for reply in replies}
+    assert len(said) == 1 and RULE in said.pop()
+    # The first read, and one for all that asked while it ran.
+    assert len(reads) <= 2
+    assert _kinds(world) == ["session_brief"] * 12
+
+
+def test_an_opening_shares_no_read_that_began_before_it() -> None:
+    """What was saved between the read and the opening would be missing."""
+    state = RecallState()
+    reads: list[str] = []
+
+    def read(name: str, answer: str) -> str:
+        def fresh() -> str:
+            reads.append(answer)
+            return answer
+
+        return state.read_together(name, fresh)
+
+    before = time.monotonic()
+    with state.one_start(before):
+        assert read("app", "first") == "first"
+        after = time.monotonic()
+        with state.one_start(before):
+            assert read("app", "second") == "first"
+            assert read("lib", "other") == "other"
+        with state.one_start(after):
+            assert read("app", "third") == "third"
+    with state.one_start(before):
+        assert read("app", "fourth") == "fourth"
+    assert read("app", "outside") == "outside"
+    assert reads == ["first", "other", "third", "fourth", "outside"]

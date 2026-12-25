@@ -15,8 +15,9 @@ printed: a rule has to be readable where it stands, not fetched.
 
 from __future__ import annotations
 
+import functools
 import re
-from collections.abc import Container, Sequence
+from collections.abc import Container, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 
 __all__ = [
@@ -178,8 +179,14 @@ def _block(text: str) -> tuple[str, list[int]]:
     order. The spaces of a line fold to one, empty lines go, and every line
     after the first is indented. A sentence ends at its stops, at an empty
     line, before a line that starts an item, and at the end."""
+    block, breaks = _folded(text)
+    return block, _ends(block, breaks)
+
+
+def _folded(text: str) -> tuple[str, list[int]]:
+    """The first half of `_block`: the text, and the ends its lines give."""
     block = ""
-    ends: set[int] = set()
+    breaks: list[int] = []
     apart = False
     for raw in text.splitlines():
         line = " ".join(raw.split())
@@ -188,16 +195,21 @@ def _block(text: str) -> tuple[str, list[int]]:
             continue
         if block:
             if apart or _STARTS_ITEM.match(line):
-                ends.add(len(block))
+                breaks.append(len(block))
             block += _INDENT
         block += line
         apart = False
+    return block, breaks
+
+
+def _ends(block: str, breaks: Iterable[int]) -> list[int]:
+    ends = set(breaks)
     for stop in _STOP.finditer(block):
         if not _goes_on(block, stop.start()):
             ends.add(stop.end())
     if block:
         ends.add(len(block))
-    return block, sorted(ends)
+    return sorted(ends)
 
 
 def opening(text: str) -> str:
@@ -211,15 +223,20 @@ def opening(text: str) -> str:
     return block[: ends[0]]
 
 
-@dataclass(frozen=True)
 class _Block:
-    """An item with its text as printed, the ends of the text's sentences,
-    and whether the text is the short one."""
+    """An item with its text as printed, and whether the text is the short
+    one. The ends of its sentences are looked for when a share asks for them:
+    most texts are printed whole."""
 
-    item: Item
-    text: str
-    ends: list[int]
-    short: bool = False
+    def __init__(self, item: Item, text: str, breaks: list[int], short: bool) -> None:
+        self.item = item
+        self.text = text
+        self.short = short
+        self._breaks = breaks
+
+    @functools.cached_property
+    def ends(self) -> list[int]:
+        return _ends(self.text, self._breaks)
 
 
 def _printed(block: _Block, share: int | None) -> str:
@@ -245,34 +262,50 @@ def _printed(block: _Block, share: int | None) -> str:
     return " ".join([f"{_BULLET}{lead}{text}", *marks])
 
 
-def _blocks(items: Sequence[Item], *, short: bool = False) -> list[_Block]:
+class _Blocks:
     """The items that hold any text, each with its block; with `short`, the
-    block of what is printed of it when the brief is full."""
-    out = []
-    for item in items:
-        text, ends = _block(item.text)
-        cut = False
-        if short and text and item.short:
-            less, less_ends = _block(item.short)
-            if less and less != text:
-                text, ends, cut = less, less_ends, True
-        if text:
-            out.append(_Block(item, text, ends, cut))
-    return out
+    block of what is printed of it when the brief is full. A block is made
+    when it is first asked for and kept: a project may have thousands of
+    rules, of which a reader stops at the ones that fill the brief."""
+
+    def __init__(self, items: Sequence[Item], *, short: bool = False) -> None:
+        self._made: list[_Block] = []
+        self._left = (
+            block for item in items if (block := _item_block(item, short)) is not None
+        )
+
+    def __iter__(self) -> Iterator[_Block]:
+        yield from self._made
+        for block in self._left:
+            self._made.append(block)
+            yield block
 
 
-def _all_printed(blocks: Sequence[_Block], share: int | None) -> list[tuple[str, str]]:
+def _item_block(item: Item, short: bool) -> _Block | None:
+    if short and item.short and item.text.strip():
+        less, breaks = _folded(item.short)
+        if less:
+            cut = (
+                item.short.strip() != item.text.strip()
+                and less != _folded(item.text)[0]
+            )
+            return _Block(item, less, breaks, cut)
+    text, breaks = _folded(item.text)
+    return _Block(item, text, breaks, False) if text else None
+
+
+def _all_printed(blocks: Iterable[_Block], share: int | None) -> list[tuple[str, str]]:
     printed = [(block.item.id, _printed(block, share)) for block in blocks]
     return [(item_id, text) for item_id, text in printed if text]
 
 
-def _rules_printed(blocks: Sequence[_Block], share: int) -> list[tuple[str, str]]:
-    """The rules as printed at `share`. One whose first sentence is longer
+def _rule_printed(block: _Block, share: int | None) -> str:
+    """A rule as printed at `share`. One whose first sentence is longer
     than it keeps that sentence whole: a share shortens a rule and leaves
     none out."""
-    return [
-        (block.item.id, _printed(block, max(share, block.ends[0]))) for block in blocks
-    ]
+    if share is None or len(block.text) <= share:
+        return _printed(block, None)
+    return _printed(block, max(share, block.ends[0]))
 
 
 def _cost(label: str, printed: Sequence[tuple[str, str]]) -> int:
@@ -280,6 +313,24 @@ def _cost(label: str, printed: Sequence[tuple[str, str]]) -> int:
     if not printed:
         return 0
     return len(label) + 1 + sum(len(text) + 1 for _, text in printed)
+
+
+def _rules_within(
+    lists: Sequence[_Blocks], share: int | None, room: int
+) -> list[list[tuple[str, str]]] | None:
+    """Both lists of rules as printed at `share`, or None as soon as they
+    take more than `room`."""
+    out: list[list[tuple[str, str]]] = []
+    for label, blocks in zip((RULES_LABEL, EVERYWHERE_LABEL), lists, strict=True):
+        printed: list[tuple[str, str]] = []
+        for block in blocks:
+            text = _rule_printed(block, share)
+            room -= len(text) + 1 + (0 if printed else len(label) + 1)
+            if room < 0:
+                return None
+            printed.append((block.item.id, text))
+        out.append(printed)
+    return out
 
 
 def _fitting(
@@ -293,29 +344,32 @@ def _fitting(
     else the last. Everything whole; the rules whole and the values at their
     share; the rules without their reasons; the same, each at no more than a
     share (`RULE_SHARES`)."""
-    blocks = [_blocks(items) for items in (rules, everywhere)]
-    asked = sum(len(items) for items in blocks)
-    lists = [_all_printed(items, None) for items in blocks]
-    value_blocks = _blocks(values)
+    asked = sum(1 for item in (*rules, *everywhere) if item.text.strip())
+    value_blocks = _Blocks(values)
     printed_values = _all_printed(value_blocks, None)
-    if _costs(lists) + _cost(VALUES_LABEL, printed_values) <= room:
-        return [*lists, printed_values], asked, True
+    whole = _rules_within([_Blocks(rules), _Blocks(everywhere)], None, room)
+    if whole and _costs(whole) + _cost(VALUES_LABEL, printed_values) <= room:
+        return [*whole, printed_values], asked, True
     printed_values = _all_printed(value_blocks, VALUE_SHARE)
     room -= min(_cost(VALUES_LABEL, printed_values), KEPT)
-    if _costs(lists) <= room:
-        return [*lists, printed_values], asked, True
-    blocks = [_blocks(items, short=True) for items in (rules, everywhere)]
-    lists = [_all_printed(items, None) for items in blocks]
-    for share in RULE_SHARES:
-        if _costs(lists) <= room:
+    if whole and _costs(whole) <= room:
+        return [*whole, printed_values], asked, True
+    blocks = [_Blocks(items, short=True) for items in (rules, everywhere)]
+    for share in (None, *RULE_SHARES):
+        lists = _rules_within(blocks, share, room)
+        if lists is not None:
             return [*lists, printed_values], asked, True
-        lists = [_rules_printed(items, share) for items in blocks]
-    if _costs(lists) <= room:
-        return [*lists, printed_values], asked, True
     # Some find no room, so the ones over their share come after the rest.
     least = RULE_SHARES[-1]
+
+    def over(block: _Block) -> bool:
+        return len(block.text) > least and block.ends[0] > least
+
     lists = [
-        _rules_printed(sorted(items, key=lambda b: b.ends[0] > least), least)
+        [
+            (block.item.id, _rule_printed(block, least))
+            for block in sorted(items, key=over)
+        ]
         for items in blocks
     ]
     return [*lists, printed_values], asked, False
@@ -344,7 +398,7 @@ def lay_out(
     texts, asked, fit = _fitting(rules, everywhere, values, room)
     if not fit:
         room -= _COUNT_ROOM
-    texts.append(_all_printed(_blocks(recent), VALUE_SHARE))
+    texts.append(_all_printed(_Blocks(recent), VALUE_SHARE))
     lists = (
         (RULES_LABEL, 0),
         (EVERYWHERE_LABEL, KEPT),

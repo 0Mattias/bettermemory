@@ -23,16 +23,17 @@ import contextlib
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, TypeVar
 
 from .events import _event_id_items
 from .store import IMPORTED, LOCAL, SYNCED, Store
 from .time_utils import parse_event_ts
 from .transcript import CompactMarker
 
+_T = TypeVar("_T")
 
 # The delivery rule's name, recorded on both events so a later rule can
 # be told apart in the log. "rs-v2" (RS-F1, 2026-10-17) is "rs-v1" with
@@ -547,6 +548,9 @@ class RecallState:
         self._lock = threading.Lock()
         self._starting = threading.Lock()
         self._started_at: float | None = None
+        self._openings = 0
+        self._asked = threading.local()
+        self._reads: list[tuple[Any, float, Any]] = []
         self._sessions: OrderedDict[tuple[str, str], _SessionRecall] = OrderedDict()
         self._told: OrderedDict[tuple[str, str], str] = OrderedDict()
         self._max_sessions = max_sessions
@@ -573,8 +577,10 @@ class RecallState:
             return len(self._sessions)
 
     @contextlib.contextmanager
-    def one_start(self) -> Iterator[None]:
-        """Run the block while no other session's opening is made. An opening
+    def one_start(self, asked: float | None = None) -> Iterator[None]:
+        """Run the block while no other session's opening is made, one the
+        session asked for at `asked` (`time.monotonic`; now when None: a
+        daemon's opening may have waited for a worker first). An opening
         reads thousands of rows, and `sqlite3` gives the interpreter's lock up
         at every one: openings side by side on the hook workers spend nearly
         all their time handing it round. Twelve at once on a store of 4,400
@@ -583,6 +589,9 @@ class RecallState:
         the same. The time is that opening's, not the wait: several quick
         ones ahead of this one are no reason to run beside them, and one that
         hangs is waited for once and not again by each that comes after."""
+        self._asked.at = time.monotonic() if asked is None else asked
+        with self._lock:
+            self._openings += 1
         mine = False
         while not mine:
             held_from = self._started_at
@@ -597,9 +606,35 @@ class RecallState:
         try:
             yield
         finally:
+            self._asked.at = None
+            with self._lock:
+                self._openings -= 1
+                if not self._openings:
+                    self._reads = []
             if mine:
                 self._started_at = None
                 self._starting.release()
+
+    def read_together(self, key: Any, read: Callable[[], _T]) -> _T:
+        """What `read` answers for `key`, in an opening (`one_start`) the
+        answer an opening before it read, where that read began after this
+        one was asked for: it saw everything this one would have to. So of
+        many sessions that open together in one project the first few read
+        its rules and memories, and the others wait for no read of their own.
+        Nothing is kept once no opening is left."""
+        asked: float | None = getattr(self._asked, "at", None)
+        if asked is None:
+            return read()
+        for held, began, answer in self._reads:
+            if held == key and began >= asked:
+                found: _T = answer
+                return found
+        began = time.monotonic()
+        found = read()
+        with self._lock:
+            others = [entry for entry in self._reads if entry[0] != key]
+            self._reads = [*others, (key, began, found)]
+        return found
 
     def _sweep(self, now: datetime) -> None:
         """Drop sessions idle past the window (lock held). The table is in

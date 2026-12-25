@@ -985,7 +985,12 @@ def _brief_in_segment(
         if transcript_path
         else ""
     )
-    selection = _select_brief(store, admission=admission, probe=probe, cfg=cfg, now=now)
+    selection = state.read_together(
+        (store.path, resolution, probe),
+        lambda: _select_brief(
+            store, admission=admission, probe=probe, cfg=cfg, now=now
+        ),
+    )
     rules_only = opened_by in _RULES_ONLY_SOURCES
     if rules_only:
         selection = replace(selection, work=[])

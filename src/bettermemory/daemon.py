@@ -24,19 +24,20 @@ recall surface's (`recall.session_brief`, `recall.prompt_recall`) and the
 Stop audit's (`hook.audit_transcript`), so a hook is one HTTP round trip
 instead of a process that imports the SDK and opens the store.
 
-The four hook bodies run on the daemon's hook workers and the nine tool
-bodies on its tool workers (`_Workers`, two pools): a few long-lived
-threads each, so their store reads and their git work never block the
-event loop the MCP surface is served from, and a tool call waiting on
-git holds no hook up. SQLite binds a connection to the thread that
-opened it, so each worker opens its own connection to the store once
-(`Store.reopen`), keeps it for the daemon's life and closes it when the
-app shuts down; a tool body runs over a copy of the handler bundle bound
-to its worker's connection (`ToolHandlers.with_store`). The recall
-surface's per-session state (`recall_state.RecallState`) is the daemon's, one
-for its lifetime, lock-guarded, as is each MCP session's state
-(`session.SessionState.lock`): two tool calls of one session may run on
-two workers at once.
+The session starts run on the daemon's start workers, the other three
+hook bodies on its hook workers and the tool bodies on its tool workers
+(`_Workers`, three pools): a few long-lived threads each, so their store
+reads and their git work never block the event loop the MCP surface is
+served from, a tool call waiting on git holds no hook up, and many
+sessions opening at once take no worker from another session's prompt.
+SQLite binds a connection to the thread that opened it, so each worker
+opens its own connection to the store once (`Store.reopen`), keeps it for
+the daemon's life and closes it when the app shuts down; a tool body runs
+over a copy of the handler bundle bound to its worker's connection
+(`ToolHandlers.with_store`). The recall surface's per-session state
+(`recall_state.RecallState`) is the daemon's, one for its lifetime,
+lock-guarded, as is each MCP session's state (`session.SessionState.lock`):
+two tool calls of one session may run on two workers at once.
 
 Every hook endpoint answers ``stdout`` (the text the harness injects,
 unchanged) and beside it ``surface``, ``ids``, ``chars``, ``rule`` and
@@ -399,10 +400,15 @@ def _text(payload: dict[str, Any], name: str) -> str | None:
 
 _T = TypeVar("_T")
 
-#: How many hook workers the daemon runs: enough that a cold brief's git
-#: work does not hold up another session's prompt.
+#: How many hook workers the daemon runs, for the prompt, stop and
+#: pre-tool bodies.
 HOOK_WORKERS = 4
-#: The threads the MCP tool bodies run on (`_Workers`, the second pool):
+#: The threads the session starts run on (`_Workers`, the second pool):
+#: their reads take turns (`recall._brief_turn`), so more would only wait;
+#: these are for the git work ahead of the reads, which one checkout's
+#: slow disk can hold up.
+START_WORKERS = 4
+#: The threads the MCP tool bodies run on (`_Workers`, the third pool):
 #: a tool body's git calls and sqlite reads hold no event loop, so a hook
 #: of another session is answered while a tool call waits on git.
 TOOL_WORKERS = 4
@@ -416,8 +422,8 @@ TOOL_WORKERS = 4
 #: waits this plus `WORKERS_CLOSE_SECONDS` before its signal fallback;
 #: tests/test_daemon_lifecycle.py pins both relations.
 GRACEFUL_SHUTDOWN_SECONDS = 20
-#: How long the daemon's stop waits for the workers' current jobs, both
-#: pools under the one deadline (`_Workers.join`), before it interrupts the
+#: How long the daemon's stop waits for the workers' current jobs, every
+#: pool under the one deadline (`_Workers.join`), before it interrupts the
 #: jobs still running (`_finish_pools`). The interrupt ends a statement
 #: inside SQLite; it does not reach a job waiting for another writer's lock
 #: (that wait ends at the pool's busy timeout) or one outside SQLite (a git
@@ -446,8 +452,9 @@ async def _awaited(value: Awaitable[_T]) -> _T:
 
 
 class _Workers:
-    """The threads the hook bodies run on and, in a second pool, the tool
-    bodies, each thread with its own connection.
+    """The threads the hook bodies run on, in a second pool the session
+    starts and in a third the tool bodies, each thread with its own
+    connection.
 
     SQLite refuses a connection on any thread but the one that opened
     it, and a pool that retires idle threads (anyio's, after ten seconds)
@@ -471,10 +478,11 @@ class _Workers:
     the tools, handler coroutines (`run_coroutine`): the bodies await
     nothing real, so a worker runs one to completion on a private event
     loop of its own. One pool per kind, so a hook never queues behind a
-    tool and a tool never behind a hook; the daemon's stop stops both,
-    joins both under one deadline (`WORKERS_CLOSE_SECONDS`), then
-    interrupts what still runs in either and waits for every worker to end
-    (`_close_pools`), so no worker's connection is open once it returns."""
+    tool or a session start and a tool never behind a hook; the daemon's
+    stop stops them all, joins them under one deadline
+    (`WORKERS_CLOSE_SECONDS`), then interrupts what still runs in any and
+    waits for every worker to end (`_close_pools`), so no worker's
+    connection is open once it returns."""
 
     def __init__(
         self,
@@ -629,7 +637,7 @@ class _Workers:
 
     def close(self, timeout: float = WORKERS_CLOSE_SECONDS) -> None:
         """`stop`, `join` within `timeout`, then `finish`: one pool on its
-        own. The daemon's stop does the same for its two pools under one
+        own. The daemon's stop does the same for its three pools under one
         deadline (`_close_pools`), so a stop waits `WORKERS_CLOSE_SECONDS`
         once."""
         self.stop()
@@ -754,9 +762,10 @@ def _add_session_start_route(
     @_route(mcp, "/api/v1/hook/session-start", ["POST"])
     async def hook_session_start(request: Request) -> Response:
         payload = await _json_body(request)
+        asked = time.monotonic()
 
         def body(worker_store: Store) -> _recall.HookResult:
-            with recall_state.one_start():
+            with recall_state.one_start(asked):
                 return _recall.session_brief(
                     session_id=_text(payload, "session_id"),
                     source=_text(payload, "source"),
@@ -973,8 +982,7 @@ def _wire_app(
     mcp: MCPServer[Any],
     token: str,
     port: int | None,
-    workers: _Workers,
-    tool_workers: _Workers,
+    pools: Sequence[_Workers],
 ) -> Starlette:
     """Build the ASGI app behind its three checks and the pools' close; returns the app."""
     app = mcp.streamable_http_app(
@@ -992,20 +1000,20 @@ def _wire_app(
     served_lifespan = app.router.lifespan_context
 
     def close_workers() -> None:
-        # Both pools stopped, then joined under one deadline: the client's
+        # Every pool stopped, then joined under one deadline: the client's
         # wait, `_daemon_client.SHUTDOWN_TIMEOUT_SECONDS`, is the graceful
         # bound plus WORKERS_CLOSE_SECONDS once. Then what still runs is
         # interrupted and waited for: no worker's connection is open when
         # this returns.
-        _close_pools((workers, tool_workers))
+        _close_pools(pools)
 
     def finish_workers() -> None:
         # The wait alone, for a close something cut short: the pools are
         # stopped again (a no-op when the close got that far), so the
         # workers end once their jobs do.
-        for pool in (workers, tool_workers):
+        for pool in pools:
             pool.stop()
-        _finish_pools((workers, tool_workers))
+        _finish_pools(pools)
 
     @asynccontextmanager
     async def lifespan(served: Any) -> AsyncIterator[Any]:
@@ -1049,9 +1057,16 @@ def build_app(
     from . import recall as _recall
 
     served_version = version if version is not None else _version()
-    # Two pools over the daemon's store: the hook bodies' and the tool
-    # bodies' (design: a tool body waiting on git holds no hook up).
+    # Three pools over the daemon's store: the hook bodies', the session
+    # starts' and the tool bodies' (design: a tool body waiting on git holds
+    # no hook up, and neither do many sessions opening at once).
     workers = _Workers(store, busy_timeout=HOOK_BUSY_TIMEOUT_SECONDS)
+    start_workers = _Workers(
+        store,
+        count=START_WORKERS,
+        name="start",
+        busy_timeout=HOOK_BUSY_TIMEOUT_SECONDS,
+    )
     tool_workers = _Workers(
         store, count=TOOL_WORKERS, name="tool", busy_timeout=TOOL_BUSY_TIMEOUT_SECONDS
     )
@@ -1059,7 +1074,7 @@ def build_app(
     recall_state = _recall.RecallState()
 
     _add_health_route(mcp, store, token, served_version)
-    _add_session_start_route(mcp, config, workers, recall_state)
+    _add_session_start_route(mcp, config, start_workers, recall_state)
     _add_prompt_route(mcp, config, workers, recall_state)
     _add_stop_route(mcp, config, workers, recall_state)
     _add_pre_tool_route(mcp, config, workers)
@@ -1069,7 +1084,7 @@ def build_app(
         shutdown()
         return JSONResponse({"status": "stopping"})
 
-    return _wire_app(mcp, token, port, workers, tool_workers)
+    return _wire_app(mcp, token, port, (workers, start_workers, tool_workers))
 
 
 #: How often, in seconds, the daemon checks that its store path still

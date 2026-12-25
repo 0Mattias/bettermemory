@@ -258,14 +258,15 @@ def _select_brief(
     without its key verifies no label, so it shows nothing."""
     # Imported here: the handlers import `recall`'s word table
     # (`handlers.questions`), so a module-level import would be a cycle.
-    from .handlers.search import POOL_SIZE, resolve_search_pool
+    from .handlers.search import POOL_SIZE, newest_within, resolve_search_pool
 
     nothing = BriefSelection([], [], _ranked_by(probe))
     view = _rules.RuleView(admission, store)
     # As `_live` reads them: what waits for the user takes no rule away.
     answered, worded = _rules.rule_ids(store, _outside.Unconfirmed(store, view))
     known = [*answered, *worded]
-    seeded = store.index_spelled_here() if known else False
+    # A ranking reads their tokens, and without a probe there is none.
+    seeded = bool(known and probe.strip()) and store.index_spelled_here()
     rules = _live(store, store.light_by_ids(known, seed_tokens=seeded), view)
     excluded = set(known)
     here = admission.in_project
@@ -282,18 +283,17 @@ def _select_brief(
     pool = resolve_search_pool(store, probe, excluded_scopes=set(), admission=prefilter)
     # The newest are read a pool's worth at a time, until enough of them
     # can be shown or there are no more: a store's worth is never read to
-    # show eight.
+    # show eight. Of a read past the first pool only the rows the brief is
+    # admitted to are built (`newest_within`).
     size = POOL_SIZE
     recent: list[Memory] = []
     while here:
-        newest_pool = (
-            resolve_search_pool(
-                store, "", excluded_scopes=set(), admission=prefilter, size=size
+        if probe.strip() or size != POOL_SIZE:
+            newest, more = newest_within(
+                store, admission=prefilter, within=admission, size=size
             )
-            if probe.strip() or size != POOL_SIZE
-            else pool
-        )
-        newest = newest_pool.memories
+        else:
+            newest, more = pool.memories, pool.more
         ranked = {memory.id for memory in pool.memories} if probe.strip() else set()
         rows = [
             *(pool.memories if probe.strip() else []),
@@ -316,7 +316,7 @@ def _select_brief(
         recent = _coming_up(store, found, now)
         fresh = {memory.id for memory in newest}
         # A pool leaves its hunches out, so its length does not tell its end.
-        if not newest_pool.more or _enough(m for m in recent if m.id in fresh):
+        if not more or _enough(m for m in recent if m.id in fresh):
             break
         size *= 4
     if not rules and not values and not recent:

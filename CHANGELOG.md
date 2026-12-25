@@ -1613,9 +1613,10 @@ Fixed:
 - An answer about a memory that another session changed or replaced
   (`restates`, a `supersedes` link of an update) is refused until the new text
   is read.
-- A dozen sessions opening at once on a store of 15,000 memories all get their
-  brief. On a busy machine two dozen can still lose a few, and the first
-  prompt then brings the rules.
+- Two dozen sessions opening at once in one project of a store of 15,000
+  memories all get their brief, within seconds, and hold up no other
+  session's prompt. In two dozen different projects a busy machine can still
+  lose a few, and the first prompt then brings the rules.
 - On a full disk, searches, shows and the brief also answer in a folder the
   store has not recorded.
 - What a session saves after it deleted its scratch folder is still shown

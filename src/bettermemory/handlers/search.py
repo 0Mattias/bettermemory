@@ -316,13 +316,7 @@ def _admitted_candidates(
     )
     rows: list[int] = []
     if not query.strip():
-        offset = 0
-        while len(rows) < size:
-            newest = store.newest_rows(limit=_FIRST_READ, offset=offset)
-            rows.extend(store.admitted_rows(newest, admit))
-            if len(newest) < _FIRST_READ:
-                break
-            offset += len(newest)
+        rows = _newest_admitted(store, admit, size)
     else:
         # The index's best `_FIRST_READ` rows cost less than its whole
         # ranking, which sorts every match (62 ms against 85 ms for a
@@ -342,6 +336,52 @@ def _admitted_candidates(
                 query, admit, size=size, batch=_FIRST_READ
             )
     return store.light_many(rows[:size], seed_tokens=store.index_spelled_here())
+
+
+def _newest_admitted(
+    store: Store, admit: Callable[[list[str], str | None, Any], bool], size: int
+) -> list[int]:
+    """The row numbers of at least the newest `size` records `admit`
+    admits, newest first, or of all of them. Each read is twice the last
+    one: a read walks past the rows of those before it, so reads of one
+    length cost the square of the store."""
+    rows: list[int] = []
+    offset, limit = 0, _FIRST_READ
+    while len(rows) < size:
+        newest = store.newest_rows(limit=limit, offset=offset)
+        rows.extend(store.admitted_rows(newest, admit))
+        if len(newest) < limit:
+            break
+        offset += len(newest)
+        limit *= 2
+    return rows
+
+
+def newest_within(
+    store: Store, *, admission: Admission, within: Admission, size: int
+) -> tuple[list[Any], bool]:
+    """Of the pool an empty query has under `admission`
+    (`resolve_search_pool` at `size`), the records `within` admits too, and
+    whether more may follow that pool (`SearchPool.more`). The others are
+    not read: a caller that is shown a few of a large store's newest would
+    build thousands of records to drop them."""
+
+    def admits(under: Admission) -> Callable[[list[str], str | None, Any], bool]:
+        return _admit_predicate(
+            scopes=None,
+            excluded=set(),
+            admission=under,
+            client_filter=None,
+            model_filter=None,
+        )
+
+    rows = _newest_admitted(store, admits(admission), size)[:size]
+    memories = store.light_many(
+        store.admitted_rows(rows, admits(within)),
+        seed_tokens=store.index_spelled_here(),
+    )
+    kept = [m for m in memories if m.category != _models.Category.HUNCH]
+    return kept, len(rows) >= size
 
 
 def _admit_predicate(

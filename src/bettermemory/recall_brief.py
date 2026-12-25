@@ -33,7 +33,7 @@ from .config import Config
 from .membership import UNRESOLVED
 from .models import Memory
 from .recall_state import _DELIVERED_PROVENANCE, AGENT_FROM_TRANSCRIPT, Subagent
-from .search import SearchMode
+from .search import SearchMode, browse_order
 from .search import search as rank_search
 from .store import Store
 from .store_keys import KEY_BOUND_ELSEWHERE, KEY_UNCLAIMED
@@ -109,8 +109,8 @@ def _ranked(
     """The top `limit` of `memories` by `probe` under production's ranker
     (`search.search`, the configured mode and half-life, the pool's
     corpus statistics), the newest by ``updated`` filling the places the
-    ranker leaves (the ranker's browse order; every place when `probe` is
-    empty): Stage C's ranking. Only the hits' ids are read, so the
+    ranker leaves (the ranker's browse order, `search.browse_order`; every
+    place when `probe` is empty): Stage C's ranking. Only the hits' ids are read, so the
     ranker reads no path claims (`path_drift=False`): the browse fill
     alone would stat every delivered record's paths (ENG-169 G2)."""
     if not memories:
@@ -136,20 +136,8 @@ def _ranked(
             )
         ]
     if len(picked) < limit:
-        for hit in rank_search(
-            rows,
-            "",
-            admission=admission,
-            max_results=len(rows),
-            now=now,
-            half_life_days=cfg.behavior.recency_boost_half_life_days,
-            mode=mode,
-            allow_empty_query=True,
-            conversational=cfg.behavior.conversational,
-            path_drift=False,
-        ):
-            if hit.id not in picked:
-                picked.append(hit.id)
+        browsed = browse_order(rows, admission, mode=mode)
+        picked = list(dict.fromkeys([*picked, *(memory.id for memory in browsed)]))
     return [by_id[memory_id] for memory_id in picked[:limit]]
 
 

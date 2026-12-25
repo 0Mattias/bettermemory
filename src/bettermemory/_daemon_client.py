@@ -186,7 +186,7 @@ def hook_budget_seconds(event: str) -> float:
 #: signal, and how long it then waits again: the part of a stop the daemon
 #: bounds itself, `daemon.GRACEFUL_SHUTDOWN_SECONDS` (20 s for the
 #: requests in flight) plus `daemon.WORKERS_CLOSE_SECONDS` (10 s for the
-#: workers' join, both pools under one deadline), after which it
+#: workers' join, every pool under one deadline), after which it
 #: interrupts what still runs. A job in a step the interrupt does not
 #: reach (`UNINTERRUPTED_STEP_SECONDS`) holds the stop past that, and the
 #: daemon gives the lock back only once its workers have ended; the second
