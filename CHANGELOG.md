@@ -1626,6 +1626,9 @@ Fixed:
   confirmation.
 - The session brief shows one current value of a key after two projects are
   merged.
+- The pause before a planning or notes file is written shows every rule that
+  speaks to it before the call goes through. It showed six and left the rest
+  out.
 - On a full disk, searches, shows and the brief also answer in a folder the
   store has not recorded.
 - What a session saves after it deleted its scratch folder is still shown

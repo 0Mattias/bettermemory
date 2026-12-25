@@ -568,3 +568,41 @@ def test_a_repeat_goes_through_where_the_ledger_cannot_be_written(
     assert world.hook(readme) is None
     assert world.hook(notes) is not None
     assert world.hook(readme) is None
+
+
+@pytest.mark.parametrize("notes", [8, 40])
+def test_every_rule_line_is_restated_before_the_repeat_goes_through(
+    tmp_path: Path, home_dir: Path, notes: int
+) -> None:
+    """A line the pause leaves out is one the session never sees when the
+    repeated call goes through. The oldest is last, and is often the one."""
+    world = World(tmp_path)
+    lines = ["Plans never go in files; they live in bettermemory."]
+    lines += [
+        f"Notes on part {i} never go in a file, only in part {i}." for i in range(notes)
+    ]
+    for line in lines:
+        world.write(line, home=world.home, scopes=["workflow"])
+    call = world.payload(
+        "Write", {"file_path": str(world.worktree / "PLAN.md"), "content": "x"}
+    )
+    reasons = []
+    while (paused := world.hook(call)) is not None:
+        reasons.append(paused["hookSpecificOutput"]["permissionDecisionReason"])
+    assert len(reasons) == -(-len(lines) // rule_check._MAX_LINES)
+    assert [sum(line in reason for reason in reasons) for line in lines] == [1] * (
+        notes + 1
+    )
+    assert ["it will go through" in reason for reason in reasons] == [
+        *[False] * (len(reasons) - 1),
+        True,
+    ]
+
+
+def test_the_longest_pause_fits_what_the_harness_takes() -> None:
+    line = "Plans never go in files. ".ljust(rule_check._MAX_LINE_CHARS, "x")
+    rules = [
+        rule_check.RuleLine("0" * 26, line, provenance=provenance)
+        for provenance in ("imported", *["unclassified"] * 99)
+    ]
+    assert len(rule_check.render_reason(rules, ["/w/" + "a" * 200])) <= 10_000
