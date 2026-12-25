@@ -41,7 +41,7 @@ recorded all the same, and the memory is refused when it arrives.
 What was read before a forget and is written after it says nothing of the
 memory, because its writer asks (`log.is_gone`). A build that did not ask
 could write such a row, and no other forget looks for it. So an id already
-forgotten can be forgotten again where a row still quotes it (`_is_quoted`).
+forgotten can be forgotten again where a row still quotes it (`_quoted`).
 """
 
 from __future__ import annotations
@@ -50,7 +50,7 @@ import asyncio
 import json
 import logging
 import sqlite3
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -130,7 +130,7 @@ def forget(
     docstring): all of them, or none when one cannot be. NotFoundError for
     an id the store holds nothing of; an id whose tombstone an earlier
     build pruned is still on the log, and is forgotten there, as is one
-    forgotten before that a row still quotes (`_is_quoted`).
+    forgotten before that a row still quotes (`_quoted`).
 
     With `missing_ok` an id the store never held is recorded as forgotten
     too, and one already forgotten is passed over, so the same forget made
@@ -165,17 +165,19 @@ def forget(
                 "this store was just paired with another of your devices, and "
                 "nothing was forgotten. Forget it again."
             )
+        quoted = _quoted(self, tx, ids)
         if missing_ok:
             ids = tuple(
                 i
                 for i in ids
-                if _is_held(tx, i) or not is_forgotten(tx, i) or _is_quoted(tx, i)
+                if i in quoted or _is_held(tx, i) or not is_forgotten(tx, i)
             )
         for start in range(0, len(ids), FORGET_BATCH):
             count, relinked = _forget(
                 self,
                 tx,
                 ids[start : start + FORGET_BATCH],
+                quoted=quoted,
                 session=session,
                 missing_ok=missing_ok,
                 is_pruned=is_pruned,
@@ -306,8 +308,11 @@ def _refuse_no_ids(ids: tuple[str, ...]) -> None:
 
 def _done_anyway(self: Store, ids: tuple[str, ...]) -> Forgotten:
     """What a program that was stopped did, called while its GaveUpError is
-    handled: all of it or nothing, and then that error."""
+    handled: all of it or nothing, and then that error. One forgotten before
+    is not done while a row still quotes it (`_quoted`)."""
     if not all(is_forgotten(self._conn, memory_id) for memory_id in ids):
+        raise  # noqa: PLE0704
+    if _quoted(self, self._conn, ids):
         raise  # noqa: PLE0704
     return Forgotten(ids, 0, (), HELD)
 
@@ -326,6 +331,7 @@ def _forget(
     tx: sqlite3.Connection,
     ids: tuple[str, ...],
     *,
+    quoted: Set[str],
     session: str | None,
     missing_ok: bool,
     is_pruned: bool,
@@ -336,7 +342,7 @@ def _forget(
 
     for memory_id in ids:
         if not (missing_ok or _is_held(tx, memory_id)):
-            if memory_id not in leftover_ids(tx) and not _is_quoted(tx, memory_id):
+            if memory_id not in quoted and memory_id not in leftover_ids(tx):
                 raise NotFoundError(memory_id)
         _delete_rows(self, tx, memory_id, frozenset(ids), session=session)
     unlinked = _unlink(self, tx, frozenset(ids), session=session)
@@ -365,25 +371,53 @@ def _forget(
     return len(entries), unlinked
 
 
-def _is_quoted(tx: sqlite3.Connection, memory_id: str) -> bool:
-    """Was `memory_id` forgotten, and does a row of the log written since
-    say more of it than its writer may (`erasure.without_gone`)? A row that
-    a forget took the text from names it no more or says nothing."""
-    if not is_gone(tx, memory_id):
+def _quoted(self: Store, tx: sqlite3.Connection, ids: tuple[str, ...]) -> set[str]:
+    """Those of `ids` that were forgotten, and that a row of the log written
+    since says more of than its writer may (`erasure.without_gone`). A row
+    that a forget took the text from names them no more or says nothing. One
+    that a record stands on counts only where `_unlink` puts that again."""
+    out: set[str] = set()
+    for start in range(0, len(ids), FORGET_BATCH):
+        gone = tuple(i for i in ids[start : start + FORGET_BATCH] if is_gone(tx, i))
+        for row in _naming_rows(tx, gone) if gone else ():
+            stands = _is_live(tx, row)
+            for memory_id in gone:
+                if memory_id in out or memory_id not in row.payload:
+                    continue
+                if (
+                    _is_put_again(self, tx, row, memory_id)
+                    if stands
+                    else _says_more(row, memory_id)
+                ):
+                    out.add(memory_id)
+    return out
+
+
+def _is_put_again(
+    self: Store, tx: sqlite3.Connection, row: LogRow, memory_id: str
+) -> bool:
+    """Does `_unlink` put the record that stands on `row` again without its
+    links to `memory_id`?"""
+    table = "memories" if row.kind == "memory_put" else "tombstones"
+    linking = _linking(self, tx, table, row.kind, frozenset((memory_id,)))
+    return _record_id(row) in (source_id for source_id, _ in linking)
+
+
+def _says_more(row: LogRow, memory_id: str) -> bool:
+    """Does `row`, which names `memory_id` and which no record stands on, say
+    more of it than its writer may?"""
+    if erased_payload(row.kind, row.payload, {memory_id}) is None:
         return False
-    for row in _naming_rows(tx, (memory_id,)):
-        if erased_payload(row.kind, row.payload, {memory_id}) is None:
-            continue
-        if row.kind in MUTATION_KINDS:
-            return True
-        try:
-            fields = json.loads(row.payload)
-            left = without_gone(row.kind, fields, lambda named: named == memory_id)
-        except (ValueError, TypeError, RecursionError):
-            return True
-        if left != fields:
-            return True
-    return False
+    if row.kind in MUTATION_KINDS:
+        return True
+    try:
+        fields = json.loads(row.payload)
+    except (ValueError, RecursionError):
+        return True
+    if not isinstance(fields, dict):
+        return True
+    left = without_gone(row.kind, fields, lambda named: named == memory_id)
+    return left != fields
 
 
 def _is_live(tx: sqlite3.Connection, row: LogRow) -> bool:
@@ -512,40 +546,45 @@ def _unlink(
     the log, and so is one a later build wrote with fields this one does
     not know (`Store._put_relinked` leaves the same two)."""
     put: list[str] = []
-    for table, kind, key in (
-        ("memories", "memory_put", "memory"),
-        ("tombstones", "tombstone_put", "tombstone"),
-    ):
-        sources = [
-            (str(row[0]), str(row[1]))
-            for row in tx.execute(
-                f"SELECT id, log_mac FROM {table} WHERE links_json != '[]' AND ("
-                + " OR ".join(["instr(links_json, ?) > 0"] * len(ids))
-                + ") ORDER BY id",
-                sorted(ids),
-            ).fetchall()
-        ]
-        for source_id, log_mac in sources:
-            if _unknown_record_fields(tx, source_id):
-                continue
-            if self._pointer_verified(source_id, kind, log_mac) is False:
-                continue
-            signed = tx.execute(
-                "SELECT payload FROM log WHERE mac = ? AND kind = ?", (log_mac, kind)
-            ).fetchone()
-            if signed is None:
-                continue
-            payload = json.loads(signed[0])
-            holder = payload[key] if key == "memory" else payload
-            kept = without_links(holder.get("links"), ids)
-            if kept == holder.get("links"):
-                continue
-            holder["links"] = kept
-            for mark in _PUT_MARKS:
-                payload.pop(mark, None)
+    for table, kind in (("memories", "memory_put"), ("tombstones", "tombstone_put")):
+        for source_id, payload in _linking(self, tx, table, kind, ids):
             self._mutate(tx, kind, payload, session=session)
             put.append(source_id)
     return put
+
+
+def _linking(
+    self: Store, tx: sqlite3.Connection, table: str, kind: str, ids: frozenset[str]
+) -> list[tuple[str, dict[str, Any]]]:
+    """The records of `table` that `_unlink` puts again, each with the
+    payload it is put with."""
+    out: list[tuple[str, dict[str, Any]]] = []
+    for source in tx.execute(
+        f"SELECT id, log_mac FROM {table} WHERE links_json != '[]' AND ("
+        + " OR ".join(["instr(links_json, ?) > 0"] * len(ids))
+        + ") ORDER BY id",
+        sorted(ids),
+    ).fetchall():
+        source_id, log_mac = str(source[0]), str(source[1])
+        if _unknown_record_fields(tx, source_id):
+            continue
+        if self._pointer_verified(source_id, kind, log_mac) is False:
+            continue
+        signed = tx.execute(
+            "SELECT payload FROM log WHERE mac = ? AND kind = ?", (log_mac, kind)
+        ).fetchone()
+        if signed is None:
+            continue
+        payload = json.loads(signed[0])
+        holder = payload["memory"] if kind == "memory_put" else payload
+        kept = without_links(holder.get("links"), ids)
+        if kept == holder.get("links"):
+            continue
+        holder["links"] = kept
+        for mark in _PUT_MARKS:
+            payload.pop(mark, None)
+        out.append((source_id, payload))
+    return out
 
 
 #: The fields a put carries beside its record that say why that put was

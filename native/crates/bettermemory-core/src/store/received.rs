@@ -1280,11 +1280,11 @@ fn join(
             Whose::Ours => (ours.held.outside, theirs.outside),
             Whose::Theirs => (theirs.outside, ours.held.outside),
         };
-        let (filed, was_outside) = filed.map_or((None, false), |(filed, was)| (Some(filed), was));
+        let (filed, is_of_words) = filed.map_or((None, false), |(filed, of)| (Some(filed), of));
         let mut says = merged.restate;
         // A link's note can be from outside as well as a text. Where the
         // label is from before, it is about the text that went.
-        says.outside |= filed.is_some() && loser.is_some() && stands.is_none() && !was_outside;
+        says.outside |= filed.is_some() && loser.is_some() && stands.is_none() && !is_of_words;
         let said = (says, loser, filed);
         new.extend(restate(tx, key, id, said, session)?);
     }

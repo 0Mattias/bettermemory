@@ -175,6 +175,96 @@ fn a_memory_a_row_still_quotes_is_forgotten_again() {
     }
 }
 
+/// A record of a later build keeps a link that this one can't take out. That
+/// is left once, and no reason to forget again each time.
+#[test]
+fn a_link_that_stays_is_no_reason_to_forget_again() {
+    for mut d in [unpaired("leftover-newer"), paired("leftover-newer-p")] {
+        d.write(1, "the shed");
+        d.write(2, "the ladder");
+        let puts = format!(
+            "SELECT payload FROM log WHERE kind = 'memory_put' AND instr(payload, '{}') > 0",
+            m(2)
+        );
+        let mut newer: Value = serde_json::from_str(&d.texts(&puts)[0]).expect("json");
+        newer["memory"]["links"] = json!([{"type": "extends", "target_id": m(1), "note": WORD}]);
+        newer["memory"]["of_a_later_build"] = json!("x");
+        d.store
+            .mutate(
+                "memory_put",
+                &payload(&newer.to_string()),
+                None,
+                &mut provider(),
+            )
+            .expect("put");
+        assert_eq!(forgets(&mut d, false), Ok(vec![m(1)]));
+        let before = kinds(&d);
+        assert_eq!(forgets(&mut d, true), Ok(Vec::new()));
+        assert_eq!(forgets(&mut d, false), Err("NotFoundError".to_owned()));
+        assert_eq!(kinds(&d), before);
+        // One of this build that gets such a link later loses it.
+        d.write(3, "the hammer");
+        let mut late: Value =
+            serde_json::from_str(&d.texts(&puts.replace(&m(2), &m(3)))[0]).expect("json");
+        late["memory"]["links"] = json!([{"type": "extends", "target_id": m(1), "note": "late"}]);
+        d.store
+            .mutate(
+                "memory_put",
+                &payload(&late.to_string()),
+                None,
+                &mut provider(),
+            )
+            .expect("put");
+        assert_eq!(forgets(&mut d, false), Ok(vec![m(1)]));
+        let links = format!("SELECT links_json FROM memories WHERE id = '{}'", m(3));
+        assert_eq!(d.texts(&links), ["[]"]);
+        assert_eq!(forgets(&mut d, true), Ok(Vec::new()));
+    }
+}
+
+/// The copy of a conflict is forgotten, the memory goes on, and a row quotes
+/// the copy. Forgotten again, that row goes and nothing else.
+#[test]
+fn a_repeated_forget_leaves_what_others_said_since() {
+    let mut d = owner("leftover-history", 2);
+    d[0].write(1, "base");
+    sync(&mut d, 0, 1);
+    d[0].write(1, "port one");
+    d[1].write(1, "port two");
+    sync(&mut d, 0, 1);
+    let one = &mut d[0];
+    let copy = one.texts(&format!("SELECT id FROM memories WHERE id != '{}'", m(1)));
+    let forgets = |one: &mut Paired| {
+        let done = one
+            .store
+            .forget(&mut provider(), &copy, Relink::default(), None);
+        done.map(|(done, _)| done.ids).map_err(|e| e.class())
+    };
+    assert_eq!(forgets(one), Ok(copy.clone()));
+    one.write(1, "said since");
+    one.write(1, "as it stands");
+    let check = json!({"memory_id": m(1), "machine_id": null, "verified_at": AT,
+        "verified_head": null, "verified_paths": ["/srv/shed"], "verified_commits": [],
+        "verified_versions": [], "verified_absent_paths": []});
+    let late = json!({"source": format!("/notes/{WORD}.md"), "content_hash": "aa",
+        "imported_at": "t", "memory_id": copy[0]});
+    for (kind, row) in [("verification_put", check), ("import_put", late)] {
+        one.store
+            .mutate(kind, &payload(&row.to_string()), None, &mut provider())
+            .expect("put");
+    }
+    let salts = "SELECT id || salt FROM versions WHERE salt IS NOT NULL ORDER BY id";
+    let before = one.texts(salts);
+    assert_eq!(forgets(one), Ok(copy.clone()));
+    assert_eq!(one.holds(WORD), 0);
+    assert!(one.holds("said since") > 0);
+    assert_eq!(one.texts("SELECT memory_id FROM verifications"), [m(1)]);
+    assert_eq!(one.texts(salts), before);
+    one.sound();
+    sync(&mut d, 0, 1);
+    assert_eq!(d[0].all(), d[1].all());
+}
+
 /// Neither the log nor the conflicts, the checks or the imports travel: a
 /// store with a leftover sends no word of it, called or answering, to a
 /// device that has the other memory and to one that has nothing.

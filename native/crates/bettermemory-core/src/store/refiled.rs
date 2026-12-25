@@ -19,8 +19,9 @@ use crate::unicode;
 
 /// The memory `id`, whose `text` is to stand, as it is once it is filed as
 /// both devices did it ([`filing::both`]). None where that is how it stands,
-/// or where no device would take it so. With it, was what both came from under
-/// the label of outside input?
+/// or where no device would take it so. With it, is a label of outside input
+/// that one side has about that side's words alone: what both came from had one,
+/// and no link comes in from the other side?
 pub(super) fn filed_as_both(
     conn: &Connection,
     id: &str,
@@ -49,11 +50,21 @@ pub(super) fn filed_as_both(
         if let Ok((record, _)) = content::read(id, &filed) {
             if check_arrival(&record, None, limits, Own::Text).is_ok() {
                 let was = was.as_ref().and_then(|was| was.get("outside"));
-                return Ok(Some((record, was.is_some_and(|was| *was != PyValue::None))));
+                let was_outside = was.is_some_and(|was| *was != PyValue::None);
+                let had = links_of(stands);
+                let is_new = links_of(&filed).iter().any(|link| !had.contains(link));
+                return Ok(Some((record, was_outside && !is_new)));
             }
         }
     }
     Ok(None)
+}
+
+fn links_of(content: &PyValue) -> &[PyValue] {
+    match content.get("links") {
+        Some(PyValue::List(links)) => links,
+        _ => &[],
+    }
 }
 
 /// What `ours` of the memory `id` and `theirs` both came from, where one

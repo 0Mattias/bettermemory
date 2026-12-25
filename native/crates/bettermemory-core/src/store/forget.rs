@@ -27,7 +27,7 @@
 //! What was read before a forget and is written after it says nothing of the
 //! memory, because its writer asks ([`is_gone`]). A build that did not ask
 //! could write such a row, so an id already forgotten can be forgotten again
-//! where a row still quotes it ([`is_quoted`]).
+//! where a row still quotes it ([`quoted`]).
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::time::{Duration, Instant};
@@ -164,7 +164,7 @@ enum Missing {
     /// ([`forget_again`]).
     Again,
     /// Memories moved on from it, and what is left of it goes ([`forget_left`]).
-    /// Its copies went before.
+    /// Its copies went before. Or a row still quotes it ([`quoted`]).
     Left,
 }
 
@@ -172,6 +172,44 @@ enum Missing {
 /// none when one cannot be. With [`Missing::Recorded`] an id already
 /// forgotten, and not held again, is passed over. One that a prune forgot is
 /// forgotten by its owner from then on ([`paired::sign_by_name`]).
+///
+/// One already forgotten that a row still quotes ([`quoted`]) loses what that
+/// row says, and no other memory loses a text with it.
+fn forget_asked(
+    tx: &mut Transaction<'_>,
+    ids: &[String],
+    missing: Missing,
+    reads: Relink<'_>,
+    session: Option<&str>,
+) -> Result<Forgotten, RecordWriteError> {
+    let named = paired::sign_by_name(tx, ids, session)?;
+    let again = quoted(tx, ids, reads)?;
+    let mut asked = Vec::new();
+    for id in ids {
+        if again.contains(id) {
+            continue;
+        }
+        let passed = match missing {
+            Missing::Recorded => is_forgotten(tx.connection(), id)?,
+            _ => named.contains(id),
+        };
+        if !passed || is_held(tx.connection(), id)? {
+            asked.push(id.clone());
+        }
+    }
+    let mut out = forget_in(tx, &asked, None, missing, reads, session)?;
+    if !again.is_empty() {
+        let of_none = Some(&BTreeSet::new());
+        let more = forget_in(tx, &again, of_none, Missing::Left, reads, session)?;
+        out.rows += more.rows;
+        out.unlinked = unique(&[out.unlinked, more.unlinked].concat());
+        out.losses.extend(&more.losses);
+    }
+    out.ids = unique(&[out.ids, again, named].concat());
+    Ok(out)
+}
+
+/// The writes of [`forget_asked`] and of the forgets that come of another.
 ///
 /// The memories that `ids` came of lose their earlier texts too, or those
 /// of them that are among `only`.
@@ -183,25 +221,7 @@ fn forget_in(
     reads: Relink<'_>,
     session: Option<&str>,
 ) -> Result<Forgotten, RecordWriteError> {
-    let named = match missing {
-        Missing::Refused | Missing::Recorded => paired::sign_by_name(tx, ids, session)?,
-        _ => Vec::new(),
-    };
-    let mut asked = Vec::new();
-    for id in ids {
-        let quoted = matches!(missing, Missing::Refused | Missing::Recorded)
-            && is_quoted(tx.connection(), id)?;
-        if named.contains(id) && !quoted && !is_held(tx.connection(), id)? {
-            continue;
-        }
-        if missing != Missing::Recorded
-            || quoted
-            || is_held(tx.connection(), id)?
-            || !is_forgotten(tx.connection(), id)?
-        {
-            asked.push(id.clone());
-        }
-    }
+    let mut asked = ids.to_vec();
     // In a paired store a memory goes with the copies split off it.
     if missing != Missing::Left {
         let named = asked.len();
@@ -213,7 +233,6 @@ fn forget_in(
     let ids = asked.as_slice();
     if ids.is_empty() {
         return Ok(Forgotten {
-            ids: named,
             residue: Residue::Pending,
             ..nothing_forgotten()
         });
@@ -261,11 +280,8 @@ fn forget_in(
         rows += more.rows;
         losses.extend(&more.losses);
     }
-    let ids = ids
-        .iter()
-        .chain(named.iter().filter(|id| !ids.contains(id)));
     Ok(Forgotten {
-        ids: ids.cloned().collect(),
+        ids: ids.to_vec(),
         rows,
         unlinked: unique(&unlinked),
         losses,
@@ -364,7 +380,6 @@ fn forget_batch(
         if matches!(missing, Missing::Refused | Missing::Pruned)
             && !is_held(tx.connection(), id)?
             && !leftover_ids(tx.connection())?.iter().any(|left| left == id)
-            && !is_quoted(tx.connection(), id)?
         {
             return Err(RecordWriteError::Raised {
                 class: "NotFoundError",
@@ -673,31 +688,82 @@ pub fn is_gone(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
     Ok(!is_held(conn, id)? && is_forgotten(conn, id)?)
 }
 
-/// `_is_quoted`: was `id` forgotten, and does a row of the log written since
-/// say more of it than its writer may ([`without_gone`])? A row that a forget
-/// took the text from names it no more or says nothing.
-fn is_quoted(conn: &Connection, id: &str) -> Result<bool, RecordWriteError> {
-    if !is_gone(conn, id)? {
-        return Ok(false);
-    }
-    let ids = BTreeSet::from([unicode::cps(id)]);
-    for row in naming_rows(conn, &[id.to_owned()])? {
-        let less = erased_payload(&row.kind, &row.payload, &ids, &BTreeSet::new());
-        if less.map_err(py_failed)?.is_none() {
+/// `_quoted`: those of `ids` that were forgotten, and that a row of the log
+/// written since says more of than its writer may ([`without_gone`]). A row
+/// that a forget took the text from names them no more or says nothing. One
+/// that a record stands on counts only where [`unlink`] puts that again.
+fn quoted(
+    tx: &mut Transaction<'_>,
+    ids: &[String],
+    reads: Relink<'_>,
+) -> Result<Vec<String>, RecordWriteError> {
+    let mut out = BTreeSet::new();
+    for batch in ids.chunks(FORGET_BATCH) {
+        let mut gone = Vec::new();
+        for id in batch {
+            if is_gone(tx.connection(), id)? {
+                gone.push(id.clone());
+            }
+        }
+        if gone.is_empty() {
             continue;
         }
-        let fields = json::loads(&unicode::cps(&row.payload));
-        let (false, Ok(fields @ PyValue::Dict(_))) = (is_mutation(&row.kind), fields) else {
-            return Ok(true);
-        };
-        let left = without_gone(&row.kind, &fields, |named| {
-            Ok::<_, RecordWriteError>(named == id)
-        });
-        if left?.is_some_and(|left| left != fields) {
-            return Ok(true);
+        for row in naming_rows(tx.connection(), &gone)? {
+            let stands = is_live(tx.connection(), &row)?;
+            for id in &gone {
+                if out.contains(id) || !row.payload.contains(id.as_str()) {
+                    continue;
+                }
+                let is_more = match stands {
+                    true => is_put_again(tx, &row, id, reads)?,
+                    false => says_more(&row, id)?,
+                };
+                if is_more {
+                    out.insert(id.clone());
+                }
+            }
         }
     }
-    Ok(false)
+    Ok(ids.iter().filter(|id| out.contains(*id)).cloned().collect())
+}
+
+/// Does [`unlink`] put the record that stands on `row` again without its
+/// links to `id`?
+fn is_put_again(
+    tx: &mut Transaction<'_>,
+    row: &LogRow,
+    id: &str,
+    reads: Relink<'_>,
+) -> Result<bool, RecordWriteError> {
+    let table = match row.kind.as_str() {
+        "memory_put" => "memories",
+        _ => "tombstones",
+    };
+    let ids = BTreeSet::from([unicode::cps(id)]);
+    let reads = relinks(tx, reads)?;
+    let linking = linking(tx, table, &row.kind, &ids, reads)?;
+    let record = put_record(row).and_then(|record| record.get("id").cloned());
+    Ok(linking
+        .iter()
+        .any(|(id, _)| record == Some(PyValue::str(id))))
+}
+
+/// Does `row`, which names `id` and which no record stands on, say more of it
+/// than its writer may?
+fn says_more(row: &LogRow, id: &str) -> Result<bool, RecordWriteError> {
+    let ids = BTreeSet::from([unicode::cps(id)]);
+    let less = erased_payload(&row.kind, &row.payload, &ids, &BTreeSet::new());
+    if less.map_err(py_failed)?.is_none() {
+        return Ok(false);
+    }
+    let fields = json::loads(&unicode::cps(&row.payload));
+    let (false, Ok(fields @ PyValue::Dict(_))) = (is_mutation(&row.kind), fields) else {
+        return Ok(true);
+    };
+    let left = without_gone(&row.kind, &fields, |named| {
+        Ok::<_, RecordWriteError>(named == id)
+    });
+    Ok(left?.is_some_and(|left| left != fields))
 }
 
 /// The words of `_active_or_raise` for an id no table holds: removed for
@@ -907,12 +973,7 @@ fn unlink(
 ) -> Result<Unlinked, RecordWriteError> {
     let mut out = Unlinked::default();
     let mut key = None;
-    // One from before a new key loses its links as well there, and is signed
-    // for by nobody.
-    let reads = Relink {
-        strict: reads.strict && paired::devices(tx.connection())?.is_none(),
-        ..reads
-    };
+    let reads = relinks(tx, reads)?;
     let kinds = [("memories", "memory_put"), ("tombstones", "tombstone_put")];
     let mut restored = Vec::new();
     for (table, kind) in kinds {
@@ -973,6 +1034,15 @@ fn unlink(
     }
     list_restored(tx, &restored, session)?;
     Ok(out)
+}
+
+/// `reads` as [`unlink`] takes it. In a paired store a record from before a new
+/// key loses its links as well, and is signed for by nobody.
+fn relinks<'a>(tx: &Transaction<'_>, reads: Relink<'a>) -> Result<Relink<'a>, RecordWriteError> {
+    Ok(Relink {
+        strict: reads.strict && paired::devices(tx.connection())?.is_none(),
+        ..reads
+    })
 }
 
 /// The payload of a put, to put its record again: less [`PUT_MARKS`].
@@ -1228,7 +1298,7 @@ impl Transaction<'_> {
         if ids.is_empty() {
             return Ok(nothing_forgotten());
         }
-        self.scope(|tx| forget_in(tx, &ids, None, Missing::Refused, reads, session))
+        self.scope(|tx| forget_asked(tx, &ids, Missing::Refused, reads, session))
     }
 
     /// [`Transaction::forget`] of memories that were removed long ago, which
@@ -1256,7 +1326,7 @@ impl Transaction<'_> {
             return Ok(nothing_forgotten());
         }
         check_ids(&ids)?;
-        self.scope(|tx| forget_in(tx, &ids, None, Missing::Recorded, reads, session))
+        self.scope(|tx| forget_asked(tx, &ids, Missing::Recorded, reads, session))
     }
 }
 
@@ -1361,7 +1431,12 @@ impl WritableStore {
         hook: Hook<'_>,
     ) -> Result<(Forgotten, super::tx::Committed), RecordWriteError> {
         let mut tx = super::writers::start(self, provider, hook)?;
-        let forgotten = forget_in(&mut tx, ids, None, missing, reads, session)?;
+        let forgotten = match missing {
+            Missing::Refused | Missing::Recorded => {
+                forget_asked(&mut tx, ids, missing, reads, session)?
+            }
+            _ => forget_in(&mut tx, ids, None, missing, reads, session)?,
+        };
         Ok((forgotten, tx.commit()?))
     }
 
@@ -1395,7 +1470,7 @@ impl WritableStore {
             });
         }
         let ids = [id.to_owned()];
-        let mut forgotten = forget_in(&mut tx, &ids, None, Missing::Refused, reads, session)?;
+        let mut forgotten = forget_asked(&mut tx, &ids, Missing::Refused, reads, session)?;
         tx.commit()?;
         forgotten.residue = self.clear_residue();
         Ok(forgotten)

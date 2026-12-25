@@ -19,7 +19,15 @@ from typing import Any, cast
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
-from bettermemory import anchor, backup, store_events, store_schema, store_tables
+from bettermemory import (
+    anchor,
+    backup,
+    native_program,
+    store_events,
+    store_forget,
+    store_schema,
+    store_tables,
+)
 from bettermemory.audit_export import export_lines
 from bettermemory.capture import body_hash
 from bettermemory.cli import tombstones
@@ -1099,6 +1107,70 @@ def test_a_memory_a_row_still_quotes_is_forgotten_again(
     with pytest.raises(NotFoundError):
         store.forget([gone.id])
     assert max(_payloads(store)) == seq
+
+
+def test_a_repeated_forget_that_was_stopped_is_not_done(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The memory was forgotten before the call, so that says nothing of it."""
+    _, gone = _leaked(store, monkeypatch)
+
+    def gives_up(*_args: Any, **_named: Any) -> None:
+        raise native_program.GaveUpError("stopped")
+
+    monkeypatch.setattr(store_forget, "has_synced", lambda _: True)
+    monkeypatch.setattr(native_program, "forget", gives_up)
+    with pytest.raises(native_program.GaveUpError):
+        store.forget([gone.id])
+    # Where nothing quotes it, it was done.
+    other = store.write(content="The ladder is long", scopes=["work"])
+    monkeypatch.setattr(store_forget, "has_synced", lambda _: False)
+    store.forget([other.id])
+    monkeypatch.setattr(store_forget, "has_synced", lambda _: True)
+    assert store.forget([other.id]).ids == (other.id,)
+
+
+def test_many_forgotten_memories_are_looked_for_in_one_walk(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ids = [store.write(content=f"text {n}", scopes=["work"]).id for n in range(120)]
+    store.forget(ids)
+    walks: list[int] = []
+    naming_rows = store_forget._naming_rows
+
+    def counted(tx: Any, asked: tuple[str, ...]) -> Any:
+        walks.append(len(asked))
+        return naming_rows(tx, asked)
+
+    monkeypatch.setattr(store_forget, "_naming_rows", counted)
+    assert store.forget(ids, missing_ok=True).ids == ()
+    assert walks == [100, 20]
+
+
+def test_a_row_that_is_no_event_quotes_a_forgotten_memory(store: Store) -> None:
+    gone = store.write(content="The shed", scopes=["work"])
+    store.forget([gone.id])
+    with store._transaction() as tx:
+        row = append_row(tx, key=b"k", kind="use", payload={})
+        said = json.dumps([gone.id, WORD])
+        tx.execute("UPDATE log SET payload = ? WHERE seq = ?", (said, row.seq))
+        assert store_forget._quoted(store, tx, (gone.id,)) == {gone.id}
+
+
+def test_a_link_a_later_build_keeps_is_no_reason_to_forget_again(store: Store) -> None:
+    gone = store.write(content="The shed", scopes=["work"])
+    links = [MemoryLink(type=LinkType.EXTENDS, target_id=gone.id, note="near")]
+    kept = store.write(content="The ladder", scopes=["work"], links=links)
+    sql = "SELECT payload FROM log WHERE kind = 'memory_put' ORDER BY seq DESC"
+    payload = json.loads(store._conn.execute(sql).fetchone()[0])
+    payload["memory"]["of_a_later_build"] = "x"
+    with store._transaction() as tx:
+        store._mutate(tx, "memory_put", payload, session=None)
+    assert store.forget([gone.id]).ids == (gone.id,)
+    assert store.show(kept.id).links != []
+    assert store.forget([gone.id], missing_ok=True).ids == ()
+    with pytest.raises(NotFoundError):
+        store.forget([gone.id])
 
 
 async def test_memory_remove_takes_what_still_quotes_a_forgotten_memory(
