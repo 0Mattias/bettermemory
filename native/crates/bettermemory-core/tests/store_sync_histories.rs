@@ -237,9 +237,15 @@ fn line_of(body: &str) -> String {
 }
 
 fn write(device: &mut Paired, id: &str, body: &str, links: &Value) {
-    let record = json!({"id": id, "body": body, "scopes": ["global"], "confidence": "high",
+    file(device, id, body, links, ("global", 0));
+}
+
+/// The same under `scope`, in that hour.
+fn file(device: &mut Paired, id: &str, body: &str, links: &Value, (scope, hour): (&str, usize)) {
+    let record = json!({"id": id, "body": body, "scopes": [scope], "confidence": "high",
         "source": "explicit-statement", "links": links,
-        "created": "2001-01-01T00:00:00+00:00", "updated": "2001-01-01T00:00:00+00:00"});
+        "created": "2001-01-01T00:00:00+00:00",
+        "updated": format!("2001-01-01T{hour:02}:00:00+00:00")});
     device
         .store
         .put_memory(
@@ -283,7 +289,15 @@ fn act(device: &mut Paired, owner: &mut Owner, dice: &mut Dice, next: &mut u64, 
     let active = device.texts("SELECT id FROM memories ORDER BY id");
     let removed = device.texts("SELECT id FROM tombstones ORDER BY id");
     let any: Vec<String> = active.iter().chain(&removed).cloned().collect();
-    match dice.roll(23) {
+    match dice.roll(26) {
+        23..=25 if !active.is_empty() => {
+            let id = dice.one(&active).clone();
+            let body = device.texts(&format!("SELECT body FROM memories WHERE id = '{id}'"));
+            let l = links(device, owner, dice, &id);
+            let (scope, hour) = (*dice.one(&["shop", "billing", "ports"]), dice.roll(24));
+            say!("  {at} files {id} under {scope}: {l}");
+            file(device, &id, &body[0], &l, (scope, hour));
+        }
         21..=22 if !active.is_empty() => {
             // Whether it is a rule of its owner's, said by any of four
             // clocks, of which one is years ahead.

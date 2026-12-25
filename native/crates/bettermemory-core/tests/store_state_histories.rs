@@ -1,6 +1,6 @@
-//! Random histories in which an owner removes, restores and labels the same
-//! few memories on several devices, each a real store, edits them apart, and
-//! forgets what they link to. The devices exchange two at a time, some over
+//! Random histories in which an owner removes, restores, labels and files the
+//! same few memories on several devices, each a real store, edits them apart,
+//! and forgets what they link to. The devices exchange two at a time, some over
 //! a line that breaks first.
 //!
 //! The test keeps an account of its own, by the words of each text and not
@@ -131,9 +131,15 @@ impl Account {
 }
 
 fn write(device: &mut Paired, id: &str, body: &str, links: &Value) {
-    let record = json!({"id": id, "body": body, "scopes": ["global"], "confidence": "high",
+    file(device, id, body, links, ("global", 0));
+}
+
+/// The same under `scope`, in that hour.
+fn file(device: &mut Paired, id: &str, body: &str, links: &Value, (scope, hour): (&str, usize)) {
+    let record = json!({"id": id, "body": body, "scopes": [scope], "confidence": "high",
         "source": "explicit-statement", "links": links,
-        "created": "2001-01-01T00:00:00+00:00", "updated": "2001-01-01T00:00:00+00:00"});
+        "created": "2001-01-01T00:00:00+00:00",
+        "updated": format!("2001-01-01T{hour:02}:00:00+00:00")});
     let memory = common::bulk::memory(&record);
     device
         .store
@@ -157,7 +163,14 @@ fn act(d: &mut [Paired], at: usize, account: &mut Account, dice: &mut Dice) {
     let is_unknown = is_replaced && !account.replaced[at].contains(&one.text);
     let device = &mut d[at];
     let before = account.heard[at].get(&one.text).copied().unwrap_or(0);
-    match dice.roll(12) {
+    match dice.roll(15) {
+        12..=14 if !one.removed => {
+            // No edit of its words: nothing that is heard of them changes.
+            let (scope, hour) = (*dice.one(&["shop", "billing", "ports"]), dice.roll(24));
+            say!("  {at} files {} under {scope}", one.id);
+            file(device, &one.id, &one.text, &link(dice), (scope, hour));
+        }
+        12..=14 => {}
         0..=2 if !one.removed => {
             let text = account.text();
             say!("  {at} edits {}: {text}", one.id);

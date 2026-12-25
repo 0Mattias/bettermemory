@@ -57,7 +57,7 @@ use crate::pyvalue::{PyStr, PyValue};
 use crate::sync::content;
 use crate::sync::device::{self, DeviceKey, PublicKey};
 use crate::sync::devices::Devices;
-use crate::sync::rows::{Forget, Row};
+use crate::sync::rows::{Forget, Row, Salt};
 use crate::sync::words::Words;
 use crate::unicode;
 
@@ -502,6 +502,9 @@ pub(super) struct Sources {
     /// The versions whose text the store has no more, or is to lose, each
     /// with its memory: two memories can have one version id.
     earlier: BTreeSet<(String, String)>,
+    /// Those whose text stands and that said another state of it, with a link
+    /// to a forgotten memory perhaps. Their salts keep the text's half.
+    states: BTreeSet<(String, String)>,
     /// The open conflicts of the kept ones. Each quotes both sides, so it
     /// is written again from the texts that stand.
     conflicts: Vec<PyValue>,
@@ -560,6 +563,27 @@ fn earlier_texts(conn: &Connection, id: &str) -> Result<BTreeSet<String>, Record
         .filter(|(_, text)| Some(*text) != stands)
         .map(|(version, _)| version.to_owned())
         .collect())
+}
+
+/// The versions of `id` that say another state than the one it stands at.
+fn earlier_states(conn: &Connection, id: &str) -> Result<BTreeSet<String>, RecordWriteError> {
+    let Some(kept) = versions_kept(conn, id)? else {
+        return Ok(BTreeSet::new());
+    };
+    let history = kept.rows.history();
+    let head = history.said_by(history.head());
+    let as_said = match held(conn, id)? {
+        Some(Ok(held)) => kept.salt().is_some_and(|salt| {
+            let content = content::of(&held.record, held.outside.as_ref());
+            kept.rows.is_text(salt, &content)
+        }),
+        _ => false,
+    };
+    let mut out: BTreeSet<String> = kept.salts.into_keys().collect();
+    if as_said {
+        out.remove(head);
+    }
+    Ok(out)
 }
 
 fn points(ids: &BTreeSet<String>) -> BTreeSet<PyStr> {
@@ -698,7 +722,8 @@ impl Sources {
         };
         for id in &ids {
             let earlier = earlier_texts(tx.connection(), id)?;
-            if earlier.is_empty() {
+            let states = earlier_states(tx.connection(), id)?;
+            if earlier.is_empty() && states.is_empty() {
                 continue;
             }
             if let Some(kept) = versions_kept(tx.connection(), id)? {
@@ -710,6 +735,8 @@ impl Sources {
             }
             self.earlier
                 .extend(earlier.into_iter().map(|version| (id.clone(), version)));
+            self.states
+                .extend(states.into_iter().map(|version| (id.clone(), version)));
             self.unlinked.insert(id.clone());
             let of = versions_of(tx.connection(), id)?;
             self.unsalt(tx, &of, &logged, session)?;
@@ -766,14 +793,19 @@ impl Sources {
         logged: &BTreeSet<String>,
         session: Option<&str>,
     ) -> Result<(), RecordWriteError> {
-        for row in versions.iter().filter(|row| self.is_earlier(row)) {
+        for row in versions {
+            let Some(left) = self.salt_left(row) else {
+                continue;
+            };
             let id = text(row.get("id")).unwrap_or_default();
             if logged.contains(&id) {
-                let unsalted = with_field(row, "salt", PyValue::None);
-                put(tx, "version", &unsalted, session)?;
+                put(tx, "version", &with_field(row, "salt", left), session)?;
             } else {
-                let unsalt = "UPDATE versions SET salt = NULL WHERE id = ?";
-                tx.connection().prepare_cached(unsalt)?.execute([id])?;
+                let unsalt = "UPDATE versions SET salt = ? WHERE id = ?";
+                let left = text(Some(&left));
+                tx.connection()
+                    .prepare_cached(unsalt)?
+                    .execute(rusqlite::params![left, id])?;
             }
         }
         Ok(())
@@ -892,13 +924,21 @@ impl Sources {
         PyValue::List(lines.iter().filter(stay).cloned().collect())
     }
 
-    /// Is `version` a row with a salt it is to lose?
-    fn is_earlier(&self, version: &PyValue) -> bool {
+    /// The salt that `version`, a row, is to have left; None where it keeps
+    /// the one it has.
+    fn salt_left(&self, version: &PyValue) -> Option<PyValue> {
         let of = |name| text(version.get(name));
-        version.get("salt") != Some(&PyValue::None)
-            && of("memory_id")
-                .zip(of("id"))
-                .is_some_and(|version| self.earlier.contains(&version))
+        let has = of("salt")?;
+        let version = of("memory_id").zip(of("id"))?;
+        if self.earlier.contains(&version) {
+            return Some(PyValue::None);
+        }
+        if !self.states.contains(&version) {
+            return None;
+        }
+        let left = Salt::from_hex(&has).map(|salt| salt.of_text().to_hex());
+        (left.as_ref() != Some(&has))
+            .then(|| left.map_or(PyValue::None, |left| PyValue::str(&left)))
     }
 
     /// What the row of a memory that is not put again holds without the name
@@ -956,10 +996,10 @@ impl Sources {
                 let Some(version) = fields.get("version") else {
                     return Ok(None);
                 };
-                if !self.is_earlier(version) {
+                let Some(left) = self.salt_left(version) else {
                     return Ok(None);
-                }
-                let unsalted = with_field(version, "salt", PyValue::None);
+                };
+                let unsalted = with_field(version, "salt", left);
                 json::canonical_payload(&with_field(&fields, "version", unsalted)).map(Some)
             }
             kind if super::rows::is_mutation(kind) || is_kept(kind) => Ok(None),

@@ -311,7 +311,7 @@ fn what_was_put_in_the_file_is_not_signed_again() {
     );
     let held = bettermemory_core::store::record_reads::get_memory(d[1].store.connection(), &m(4));
     let content = content::of(&Record::Active(held.expect("read")), None);
-    let salt = Salt::from_hex(&hex(&[7; 32])).expect("a salt");
+    let salt = Salt::from_hex(&hex(&[7; 64])).expect("a salt");
     let id = edit_id([7; 16]);
     let version = History::started(&m(4), &id).expect("a history");
     let version = version.versions().next().expect("one").clone();

@@ -24,6 +24,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 
+use super::arrival::{check_arrival, Own};
 use super::beside;
 use super::brake::{stands, Brake, HeldBack, Losses, Past, Shown};
 use super::create::Provider;
@@ -33,24 +34,22 @@ use super::open::WritableStore;
 use super::paired::{self, forgotten_of};
 use super::projects::{Arriving, Sent};
 use super::tracked::{
-    erase, forgotten_at, is_newer, list_restored, moved_on, next, outside_labels, unlinked_version,
-    Said,
+    self, erase, forgotten_at, is_newer, list_restored, moved_on, next, outside_labels,
+    unlinked_version, Said,
 };
 use super::tx::{Committed, Transaction};
 use super::write::WriteError;
 use super::writers::{relink, Put, PutTombstone, RecordWriteError, Relink};
 use crate::conflicts::{pair_id, ConflictCandidate};
-use crate::control_tokens::find_control_tokens;
-use crate::credentials::spans::find_credential_markers;
 use crate::datetime::DateTime;
-use crate::erasure::{with_field, without_links};
-use crate::handler_checks::{utf8_len, validate_content_size, validate_scope_count};
+use crate::erasure::with_field;
 use crate::json;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::records::{Memory, Tombstone};
 use crate::sync::content::{self, Outside, Record};
 use crate::sync::device::{DeviceKey, PublicKey};
 use crate::sync::devices::Devices;
+use crate::sync::filing;
 use crate::sync::history::{Fault, History};
 use crate::sync::merge::{asked, is_taken, merge, Restate, Side, Split, Whose};
 use crate::sync::rows::{apart, Forget, Row, Rows, Salt};
@@ -66,9 +65,6 @@ const NEWER: &str = "a newer bettermemory wrote it on this device; update this d
 /// The reason of a removal that is known to have been made, and not why
 /// ([`Restate::removed`]).
 const REMOVED: &str = "removed on another device";
-
-/// What one link, scope, claim or line costs beside its text.
-const ENTRY_BYTES: usize = 8;
 
 /// The most versions of one memory that are read. A device makes one for all
 /// the edits between two exchanges, so this is years of a memory that changes
@@ -188,7 +184,7 @@ pub struct Received {
 }
 
 /// Why one memory was not taken, or why nothing more can be.
-enum Stop {
+pub(super) enum Stop {
     Refused(String),
     /// More would go than other devices may take.
     Held(Past),
@@ -247,7 +243,7 @@ impl From<RecordWriteError> for Stop {
     }
 }
 
-fn refused(why: impl ToString) -> Stop {
+pub(super) fn refused(why: impl ToString) -> Stop {
     Stop::Refused(why.to_string())
 }
 
@@ -275,88 +271,6 @@ struct Theirs {
     rows: Rows,
     salt: Salt,
     content: PyValue,
-}
-
-/// The checks a memory written here passes: its size, and no secret or
-/// control token in any text of it.
-///
-/// What is this store's `own` is not asked again ([`stands_here`]).
-fn check_arrival(
-    record: &Record,
-    outside: Option<&Outside>,
-    limits: Limits,
-    own: Own,
-) -> Result<(), Stop> {
-    if own == Own::All {
-        return Ok(());
-    }
-    let fields = record.fields();
-    let body = &fields.body;
-    let of = |e: crate::handler_checks::CheckError| {
-        refused(unicode::to_string(e.message()).unwrap_or_else(|| "its text is not valid".into()))
-    };
-    let mut others: Vec<&PyStr> = Vec::new();
-    if own == Own::Nothing {
-        if body
-            .iter()
-            .all(|c| char::from_u32(*c).is_some_and(char::is_whitespace))
-        {
-            return Err(refused("it says nothing"));
-        }
-        validate_scope_count(fields.scopes.len(), limits.max_scopes).map_err(of)?;
-        let what = unicode::cps("content");
-        validate_content_size(body, limits.max_content_bytes, &what).map_err(of)?;
-        utf8_len(body).map_err(of)?;
-        let links = match record {
-            Record::Active(memory) => &memory.links,
-            Record::Removed(_, links) => links,
-        };
-        others.extend(links.iter().filter_map(|l| l.note.as_ref()));
-        others.extend(fields.scopes.iter().chain(&fields.claims));
-        if let Some(actor) = &fields.actor {
-            others.extend(actor.client.iter().chain(&actor.model));
-        }
-    }
-    if let Some(outside) = outside {
-        others.extend(outside.tools.iter().chain(&outside.owner_lines));
-    }
-    if let Record::Removed(dead, _) = record {
-        others.push(&dead.removed_reason);
-    }
-    // Each is counted as an entry too, or empty ones would be free.
-    let mut size = 0;
-    for other in &others {
-        size += utf8_len(other).map_err(of)? + ENTRY_BYTES;
-    }
-    if limits.max_content_bytes > 0 && size as u64 > limits.max_content_bytes as u64 {
-        return Err(refused(format!(
-            "its links, scopes and claims are too long: {size} bytes"
-        )));
-    }
-    others.extend((own == Own::Nothing).then_some(body));
-    for part in others {
-        if let Some(hit) = find_credential_markers(part).first() {
-            return Err(refused(format!(
-                "it looks like it holds a secret ({})",
-                hit.kind
-            )));
-        }
-        if let Some(hit) = find_control_tokens(part).first() {
-            return Err(refused(format!("it holds a control token ({})", hit.kind)));
-        }
-    }
-    Ok(())
-}
-
-/// Whose words are in a copy that arrives.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Own {
-    /// All are this store's.
-    All,
-    /// The text is. That it was removed, or written after outside input, is
-    /// the other device's to say.
-    Text,
-    Nothing,
 }
 
 /// What it costs to read a memory, as that many versions.
@@ -393,14 +307,22 @@ fn stands_here(
             continue;
         };
         let own = content::of(&held.record, held.outside.as_ref());
-        if digest(conn, &own)? != digest(conn, content)? {
+        if digest(&own)? != digest(content)? {
             continue;
         }
-        let state = |of| json::canonical_payload(&apart(of).1).ok();
-        if state(&own) == state(content) {
+        let all = |of: &PyValue| json::canonical_payload(of).ok();
+        if all(&own) == all(content) {
             return Ok(Own::All);
         }
-        found = Own::Text;
+        let filed = |of: &PyValue| {
+            let less = with_field(&apart(of).1, "removed", PyValue::None);
+            all(&with_field(&less, "outside", PyValue::None))
+        };
+        if filed(&own) == filed(content) {
+            found = Own::Filed;
+        } else if found == Own::Nothing {
+            found = Own::Text;
+        }
     }
     Ok(found)
 }
@@ -592,10 +514,13 @@ fn read(
     let (record, outside) = content::read(id, content).map_err(refused)?;
     let own = stands_here(tx.connection(), brake, history.split_from(), content)?;
     if let Err(why) = check_arrival(&record, outside.as_ref(), terms.limits, own) {
-        // One that is here as it came can come for what stands beside it.
-        if stands_here(tx.connection(), brake, &[id.to_owned()], content)? != Own::All {
+        // One that is here with that text can come for what stands beside
+        // it, or as one that was removed, whatever the limits are now.
+        let own = stands_here(tx.connection(), brake, &[id.to_owned()], content)?;
+        if own == Own::Nothing {
             return Err(why);
         }
+        check_arrival(&record, outside.as_ref(), terms.limits, own)?;
     }
     Ok(Some(Theirs {
         record,
@@ -696,26 +621,11 @@ fn unsigned(
     Ok((held.kept.is_none() && is_same).then_some(held.record))
 }
 
-/// What two sides compare: the text apart from its state, from the time it
-/// was written, which two devices give one edit apart, and from its links to
-/// forgotten memories, which one side may have taken out already.
-fn digest(conn: &Connection, content: &PyValue) -> Result<[u8; 32], Stop> {
-    let (text, _) = apart(content);
-    let mut text = with_field(&text, "updated", PyValue::None);
-    let links = text.get("links");
-    let targets: Vec<String> = match links {
-        Some(PyValue::List(links)) => links
-            .iter()
-            .filter_map(|link| self::text(link.get("target_id")))
-            .collect(),
-        _ => Vec::new(),
-    };
-    let gone = forgotten_of(conn, targets.iter().map(String::as_str))?;
-    let gone = gone.iter().map(|id| unicode::cps(id)).collect();
-    if let Some(left) = without_links(links, &gone) {
-        text = with_field(&text, "links", left);
-    }
-    let text = json::canonical_payload(&text).map_err(|_| refused("its text is not JSON"))?;
+/// What two sides compare: the text apart from its state, which has all that
+/// two devices give one edit apart.
+fn digest(content: &PyValue) -> Result<[u8; 32], Stop> {
+    let text = json::canonical_payload(&apart(content).0);
+    let text = text.map_err(|_| refused("its text is not JSON"))?;
     Ok(Sha256::digest(text.as_bytes()).into())
 }
 
@@ -1119,7 +1029,7 @@ fn take(
     let session = terms.session;
     let sent = match came {
         Came::Sent(sent) => sent,
-        Came::Copy(now) => return take_copy(tx, key, id, *now, brake, session),
+        Came::Copy(now) => return take_copy(tx, key, id, *now, brake, terms),
     };
     let Some(theirs) = read(tx, devices, id, sent, terms, brake, losses)? else {
         return Ok(Taken {
@@ -1140,7 +1050,7 @@ fn take(
         ours => (ours?, None),
     };
     if let Some(ours) = ours {
-        return join(tx, key, id, (ours, theirs), brake, session);
+        return join(tx, key, id, (ours, theirs), brake, terms);
     }
     let new = history.versions().map(|v| v.id.clone()).collect();
     let (mut record, outside, old) = (theirs.record, theirs.outside, old.as_ref());
@@ -1169,8 +1079,9 @@ fn take_copy(
     id: &str,
     now: Now,
     brake: &mut Brake,
-    session: Option<&str>,
+    terms: Terms<'_>,
 ) -> Result<Taken, Stop> {
+    let session = terms.session;
     let Now { copy: now, last } = now;
     let Some(ours) = ours(tx, key, id, session)? else {
         return Err(refused("no copy of it is held"));
@@ -1191,7 +1102,7 @@ fn take_copy(
     if is_later(id, (made, last, &now.outside), is) {
         // The last change alone, where the copy knew all before it.
         if !history.holds(made.head()) {
-            taken = join(tx, key, id, (ours, now), brake, session)?;
+            taken = join(tx, key, id, (ours, now), brake, terms)?;
         }
         taken.new.extend(do_last(tx, key, id, last, session)?);
     }
@@ -1206,8 +1117,9 @@ fn join(
     id: &str,
     (ours, theirs): (Ours, Theirs),
     brake: &mut Brake,
-    session: Option<&str>,
+    terms: Terms<'_>,
 ) -> Result<Taken, Stop> {
+    let session = terms.session;
     let history = theirs.rows.history();
     let their_said = history.said_by(history.head()).to_owned();
     let versions = history.versions().map(|v| v.id.clone());
@@ -1238,7 +1150,7 @@ fn join(
     for (rows, content, record, outside) in sides {
         read.push(Side {
             history: rows.history(),
-            text: digest(tx.connection(), content)?,
+            text: digest(content)?,
             removed: record.is_removed(),
             outside: outside.is_some(),
         });
@@ -1311,12 +1223,24 @@ fn join(
     if !as_signed {
         unlinked_version(tx, key, id, None, session)?;
     }
-    if merged.restate != Restate::default() {
+    let filed = match merged.is_filed_apart {
+        true => filed_as_both(
+            tx.connection(),
+            id,
+            &ours,
+            &theirs,
+            merged.text,
+            terms.limits,
+        )?,
+        false => None,
+    };
+    if merged.restate != Restate::default() || filed.is_some() {
         let loser = match merged.text {
             Whose::Ours => theirs.outside,
             Whose::Theirs => ours.held.outside,
         };
-        new.extend(restate(tx, key, id, merged.restate, loser, session)?);
+        let said = (merged.restate, loser, filed);
+        new.extend(restate(tx, key, id, said, session)?);
     }
     for copy in &copies {
         home_with(tx, copy, id, session)?;
@@ -1383,21 +1307,57 @@ fn removed_now(tx: &mut Transaction<'_>, memory: Memory) -> Result<Record, Stop>
     Ok(Record::Removed(dead, memory.links))
 }
 
-/// Say of the memory `id` what neither device does ([`Restate`]). The
-/// version that says it.
+/// The memory `id`, whose `text` is to stand, as it is once it is filed as
+/// both devices did it ([`filing::both`]). None where that is how it stands,
+/// or where no device would take it so.
+fn filed_as_both(
+    conn: &Connection,
+    id: &str,
+    ours: &Ours,
+    theirs: &Theirs,
+    text: Whose,
+    limits: Limits,
+) -> Result<Option<Record>, Stop> {
+    // As this build writes both, whatever order the keys came in.
+    let came = content::of(&theirs.record, theirs.outside.as_ref());
+    let (stands, other) = match text {
+        Whose::Ours => (&ours.content, &came),
+        Whose::Theirs => (&came, &ours.content),
+    };
+    let labels = [None, ours.held.outside.as_ref(), theirs.outside.as_ref()];
+    let sides = (&ours.rows, &ours.salts, theirs.rows.history());
+    let was = tracked::came_from(conn, id, sides, &labels)?;
+    let filed = filing::both(was.as_ref(), stands, other, limits.max_scopes);
+    if filed == *stands {
+        return Ok(None);
+    }
+    let Ok((record, _)) = content::read(id, &filed) else {
+        return Ok(None);
+    };
+    Ok(match check_arrival(&record, None, limits, Own::Nothing) {
+        Ok(()) => Some(record),
+        Err(_) => None,
+    })
+}
+
+/// Say of the memory `id` what neither device does ([`Restate`]), and file it
+/// so where that is given. The version that says it.
 fn restate(
     tx: &mut Transaction<'_>,
     key: &DeviceKey,
     id: &str,
-    restate: Restate,
-    outside: Option<Outside>,
+    (restate, outside, filed): (Restate, Option<Outside>, Option<Record>),
     session: Option<&str>,
 ) -> Result<Option<String>, Stop> {
     let Some(old) = held(tx.connection(), id)? else {
         return Ok(None);
     };
     let old = old.map_err(|why| refused(format!("this device's own versions of it: {why}")))?;
-    let record = match old.record.clone() {
+    let record = match filed {
+        Some(filed) => with_local(filed, &old.record),
+        None => old.record.clone(),
+    };
+    let record = match record {
         Record::Active(memory) if restate.removed => removed_now(tx, memory)?,
         record => record,
     };

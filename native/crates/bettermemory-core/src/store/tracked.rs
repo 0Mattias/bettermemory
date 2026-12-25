@@ -295,17 +295,23 @@ pub(super) fn next(
         .find(|v| v.id == id)
         .cloned()
         .ok_or("no version was made")?;
-    // A removal or a restore keeps the salt, which shows that the text is
-    // the same.
+    // A removal, a restore or another scope keeps the salt of the text, which
+    // shows that it is the same.
     let restated = held.and_then(|h| h.salt().filter(|salt| h.rows.is_restated(*salt, content)));
     let salt = match restated {
-        Some(salt) => salt,
-        None => Salt::draw().map_err(|e| e.to_string())?,
-    };
+        Some(salt) => salt.restated(),
+        None => Salt::draw(),
+    }
+    .map_err(|e| e.to_string())?;
     let commitment = match held.filter(|_| restated.is_some()) {
         Some(held) => {
+            // Only who removes or restores it says that this comes after what
+            // was done to its copies.
+            let was = held.rows.history().changes();
+            let is_done = held.rows.changes_to(content, 0) != was;
             let known = match known {
                 Some(known) => known,
+                None if !is_done => 0,
                 None => known_elsewhere(conn, held.rows.history()).map_err(|e| e.to_string())?,
             };
             salt.commit_as(content, held.rows.changes_to(content, known))
@@ -762,6 +768,44 @@ fn record_in(payload: &PyValue, is_removed: bool) -> Option<Record> {
             .and_then(|memory| Memory::from_payload(memory).ok())
             .map(Record::Active)
     }
+}
+
+/// What this store's `rows` of the memory `id` and `theirs` both came from,
+/// where one version is the last that both have and the log still says it.
+/// `labels` are those that may have stood of it as outside input.
+pub(super) fn came_from(
+    conn: &Connection,
+    id: &str,
+    (rows, salts, theirs): (&Rows, &BTreeMap<String, Salt>, &History),
+    labels: &[Option<&Outside>],
+) -> rusqlite::Result<Option<PyValue>> {
+    let ours = rows.history();
+    let shared = || ours.versions().filter(|version| theirs.holds(&version.id));
+    let before: BTreeSet<&String> = shared().flat_map(|version| &version.parents).collect();
+    let mut last = shared().filter(|version| !before.contains(&version.id));
+    let (Some(last), None) = (last.next(), last.next()) else {
+        return Ok(None);
+    };
+    let said = ours.said_by(&last.id);
+    let Some(salt) = salts.get(said) else {
+        return Ok(None);
+    };
+    let mut read = conn.prepare_cached(
+        "SELECT payload, kind FROM log WHERE kind IN ('memory_put', 'tombstone_put') \
+         AND instr(payload, ?1) > 0 ORDER BY seq DESC",
+    )?;
+    let mut puts = read.query([id])?;
+    while let Some(put) = puts.next()? {
+        let is_removed = put.get_ref(1)?.as_str_or_null().ok().flatten() == Some("tombstone_put");
+        let payload = text_or_none(put)?.and_then(|text| json::loads(&unicode::cps(&text)).ok());
+        let record = payload.and_then(|payload| record_in(&payload, is_removed));
+        let Some(record) = record else { continue };
+        let mut contents = labels.iter().map(|label| content::of(&record, *label));
+        if let Some(was) = contents.find(|was| rows.says(said, *salt, was)) {
+            return Ok(Some(was));
+        }
+    }
+    Ok(None)
 }
 
 /// Does the row of the log that the memory `id` points to say `record`?

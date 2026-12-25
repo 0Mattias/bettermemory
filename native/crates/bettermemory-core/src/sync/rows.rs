@@ -5,15 +5,23 @@
 //! say which text it is, or a device that passes a version on could put
 //! another text under it. A plain hash would say too much: whoever keeps
 //! the row could test a guess at a text long gone. So the row holds a
-//! [`Commitment`]: an HMAC-SHA256 of the text and one of its state, which
-//! is whether it is removed and labelled, both under a [`Salt`] drawn for
-//! the text. The salt travels with the text and is kept and erased with it,
-//! and without it the commitment fits every text alike.
+//! [`Commitment`]: an HMAC-SHA256 of the text and one of its state, each
+//! under a half of a [`Salt`]. The salt travels with the text and is kept and
+//! erased with it, and without it the commitment fits every text alike.
 //!
-//! A version that changes only the state keeps the salt, so its commitment
-//! to the text is its parent's. That is how every device sees that a
-//! removal is no text of its own ([`Version::restates`]), without a word of
-//! the text and without having to believe the device that says so.
+//! The text is the words: what the memory says, its claims, where it is from
+//! and when it was first written. All else is its state: whether it is
+//! removed and labelled, and also its scopes, its links, how sure it is and
+//! its kind. So whoever files a memory elsewhere has not written its words
+//! again, and nobody else's new words or removal lose to that.
+//!
+//! A version that changes only the state keeps the half of the salt that is
+//! the text's, so its commitment to the text is its parent's. That is how
+//! every device sees that a removal is no text of its own
+//! ([`Version::restates`]), without a word of the text and without having to
+//! believe the device that says so. The other half is drawn anew: a link has
+//! a note, and once the link goes a guess at it must have nothing to be
+//! tested with ([`Salt::of_text`]).
 //!
 //! It holds in the clear how often the text was removed or restored, all in
 //! all: an even number for one that is active and an odd one for one that is
@@ -22,8 +30,9 @@
 //! is the later one ([`super::merge`]).
 //!
 //! One change to the text is no edit either: a device that forgets a memory
-//! takes the links to it out of the others ([`Rows::unlinked`]). The text is
-//! another and so is its salt, so the version's id says what it is. Here a
+//! takes the links to it out of the others ([`Rows::unlinked`]). No
+//! salt of what it said before may be left, so it gets another one and the
+//! version's id says what it is. Here a
 //! device is believed. One that says it of an edit only makes its own edit
 //! lose to every other.
 //!
@@ -85,9 +94,13 @@ impl fmt::Display for Unread {
 
 impl std::error::Error for Unread {}
 
-/// 32 random bytes that belong to one version's text.
+/// Random bytes: 32 that belong to a text, and 32 to the state that one
+/// version of it says, where that is to be told still.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub struct Salt([u8; 32]);
+pub struct Salt {
+    text: [u8; 32],
+    state: Option<[u8; 32]>,
+}
 
 impl fmt::Debug for Salt {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -95,19 +108,49 @@ impl fmt::Debug for Salt {
     }
 }
 
+fn drawn() -> io::Result<[u8; 32]> {
+    let mut bytes = [0; 32];
+    getrandom::fill(&mut bytes).map_err(|e| io::Error::other(e.to_string()))?;
+    Ok(bytes)
+}
+
 impl Salt {
     pub fn draw() -> io::Result<Salt> {
-        let mut bytes = [0; 32];
-        getrandom::fill(&mut bytes).map_err(|e| io::Error::other(e.to_string()))?;
-        Ok(Salt(bytes))
+        Ok(Salt {
+            text: drawn()?,
+            state: Some(drawn()?),
+        })
+    }
+
+    /// That of another state of the same text.
+    pub fn restated(self) -> io::Result<Salt> {
+        Ok(Salt {
+            state: Some(drawn()?),
+            ..self
+        })
+    }
+
+    /// What is left of it once nothing may be told of the state.
+    pub fn of_text(self) -> Salt {
+        Salt {
+            state: None,
+            ..self
+        }
     }
 
     pub fn from_hex(text: &str) -> Option<Salt> {
-        unhex(text).map(Salt)
+        let (text, state) = text.split_at_checked(64)?;
+        Some(Salt {
+            text: unhex(text)?,
+            state: match state {
+                "" => None,
+                state => Some(unhex(state)?),
+            },
+        })
     }
 
     pub fn to_hex(self) -> String {
-        hex(&self.0)
+        hex(&self.text) + &self.state.map(|state| hex(&state)).unwrap_or_default()
     }
 
     /// What a row says of `content`, all of the memory that travels, where
@@ -122,28 +165,47 @@ impl Salt {
         if (changes % 2 == 1) != is_removed(content) {
             return None;
         }
-        let mac = |value: &PyValue| {
-            let text = json::canonical_payload(value).ok()?;
-            Some(hmac_sha256(&self.0, &[text.as_bytes()]))
-        };
         let (text, state) = apart(content);
         Some(Commitment {
-            text: mac(&text)?,
-            state: mac(&state)?,
+            text: mac(&self.text, &text)?,
+            state: mac(&self.state?, &state)?,
             changes,
         })
     }
+
+    /// The hash of the text of `content` alone.
+    fn commit_text(self, content: &PyValue) -> Option<[u8; 32]> {
+        mac(&self.text, &apart(content).0)
+    }
+}
+
+fn mac(key: &[u8; 32], value: &PyValue) -> Option<[u8; 32]> {
+    let text = json::canonical_payload(value).ok()?;
+    Some(hmac_sha256(key, &[text.as_bytes()]))
 }
 
 fn is_removed(content: &PyValue) -> bool {
     matches!(content.get("removed"), Some(PyValue::Dict(_)))
 }
 
-/// `content` as its text, which only an edit changes, and its state.
+/// The fields that are the state of a memory and not its text.
+const STATE: [&str; 8] = [
+    "actor",
+    "category",
+    "confidence",
+    "links",
+    "outside",
+    "removed",
+    "scopes",
+    "updated",
+];
+
+/// `content` as its text, which only an edit of the words changes, and its
+/// state.
 pub fn apart(content: &PyValue) -> (PyValue, PyValue) {
     let mut text = content.clone();
     let mut state = Vec::new();
-    for name in ["outside", "removed"] {
+    for name in STATE {
         if let Some(value) = content.get(name) {
             state.push(field(name, value.clone()));
             text = with_field(&text, name, PyValue::None);
@@ -160,6 +222,13 @@ pub struct Commitment {
 }
 
 impl Commitment {
+    fn is_of(self, salt: Salt, content: &PyValue) -> bool {
+        salt.commit(content).is_some_and(|is| {
+            self.changes % 2 == is.changes
+                && bool::from(self.text.ct_eq(&is.text) & self.state.ct_eq(&is.state))
+        })
+    }
+
     fn to_hex(self) -> String {
         hex(&self.text) + &hex(&self.state) + &hex(&self.changes.to_be_bytes())
     }
@@ -543,22 +612,24 @@ impl Rows {
         self.history.changes_to(is_removed(content), known)
     }
 
-    /// Does `content` differ in its state alone from where the memory
-    /// stands, of which `salt` is the salt?
+    /// Does `content` have the text that the memory stands at, of which
+    /// `salt` is the salt?
     pub fn is_restated(&self, salt: Salt, content: &PyValue) -> bool {
         self.commitment()
-            .zip(salt.commit(content))
-            .is_some_and(|(said, is)| bool::from(said.text.ct_eq(&is.text)))
+            .zip(salt.commit_text(content))
+            .is_some_and(|(said, is)| bool::from(said.text.ct_eq(&is)))
     }
 
     /// Is `content`, sent with `salt`, the text the memory stands at?
     pub fn is_text(&self, salt: Salt, content: &PyValue) -> bool {
         self.commitment()
-            .zip(salt.commit(content))
-            .is_some_and(|(said, is)| {
-                said.changes % 2 == is.changes
-                    && bool::from(said.text.ct_eq(&is.text) & said.state.ct_eq(&is.state))
-            })
+            .is_some_and(|said| said.is_of(salt, content))
+    }
+
+    /// Is `content` what the `version` said, of which `salt` is the salt?
+    pub fn says(&self, version: &str, salt: Salt, content: &PyValue) -> bool {
+        let said = self.rows.get(version).and_then(|row| row.commitment);
+        said.is_some_and(|said| said.is_of(salt, content))
     }
 }
 

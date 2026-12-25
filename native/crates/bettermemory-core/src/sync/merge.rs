@@ -26,6 +26,9 @@
 //! makes that last: a third device that settled the same versions another
 //! way meets a version, and not two devices each sure the other is behind.
 //!
+//! How a memory is filed, by its scopes and links, is no text either: see
+//! [`super::filing`].
+//!
 //! A forget is no version. It wins over every one of them, for good, and
 //! takes what was split off the memory too ([`is_taken`]).
 
@@ -36,8 +39,8 @@ use sha2::{Digest, Sha256};
 use super::history::{agree_id, merge_id, Fault, History, Version, MOST_CHANGES, MOST_ORIGINS};
 use super::words::{Lost, Words};
 
-/// One device's side: its history, and its head's text by a hash of all of
-/// the memory that travels but its state. The hash stays on the two
+/// One device's side: its history, and its head's text by a hash of the
+/// words ([`super::rows::apart`]). The hash stays on the two
 /// devices: whoever has one could test a guess at the text.
 #[derive(Clone, Copy, Debug)]
 pub struct Side<'a> {
@@ -127,6 +130,10 @@ pub struct Merged {
     /// What neither side says of the text that stands, and both together do.
     /// The device that settles them says it in one more version.
     pub restate: Restate,
+    /// Neither side knew the other's version, and no copy keeps the one that
+    /// lost, so the memory is to be filed as both did it
+    /// ([`super::filing`]).
+    pub is_filed_apart: bool,
 }
 
 /// What a text has to become after a merge.
@@ -225,6 +232,7 @@ pub fn merge(
             text: Whose::Ours,
             split,
             restate: Restate::default(),
+            is_filed_apart: false,
         });
     }
     if theirs.history.holds(us) {
@@ -235,6 +243,7 @@ pub fn merge(
             text: Whose::Theirs,
             split,
             restate: Restate::default(),
+            is_filed_apart: false,
         });
     }
 
@@ -311,7 +320,10 @@ pub fn merge(
         let whose = if we_win { Whose::Theirs } else { Whose::Ours };
         kept_beside(&history, whose, Some(&made))
     };
+    let loser = if we_win { them } else { us };
+    let is_forgotten = !same && words.are_forgotten(loser, forgotten);
     Ok(Merged {
+        is_filed_apart: split.is_none() && !is_forgotten,
         history,
         text,
         split,

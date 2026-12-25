@@ -23,7 +23,7 @@ fn id(n: u8) -> String {
 }
 
 fn salt(n: u8) -> Salt {
-    Salt::from_hex(&format!("{n:02x}").repeat(32)).expect("a salt")
+    Salt::from_hex(&format!("{n:02x}").repeat(64)).expect("a salt")
 }
 
 fn content(body: &str) -> PyValue {
