@@ -13,6 +13,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from bettermemory import _handlers, standing
 from bettermemory.brief_select import _values
 from bettermemory.admission import EVERY_RECORD, Admission
+from bettermemory.conflicts import ConflictQueue
 from bettermemory.in_force import in_force
 from bettermemory.location import resolve_caller
 from bettermemory.membership import SESSION_BRIEF
@@ -226,3 +227,21 @@ async def test_an_update_names_the_rule_the_words_change_too(h: Harness) -> None
     assert done["supersedes"] == [
         {"id": rule, "evidence": "review", "summary": BILLING}
     ]
+
+
+async def test_a_filed_pair_of_a_slot_asks_for_no_link_and_a_dismissed_one_is_quiet(
+    h: Harness,
+) -> None:
+    await h.write("The staging API listens on port 8080.")
+    note = await h.write(
+        "Moved the staging API to port 9090 while measuring.", scopes=["key:wip"]
+    )
+    assert "supersedes" not in note["hint"]
+    queue = ConflictQueue(h.store)
+    queue.resolve(
+        note["conflicts_filed"][0]["pair_id"], status="dismissed", note="both hold"
+    )
+    again = await h.write(
+        "Moved the staging API to port 9091 while measuring.", scopes=["key:wip"]
+    )
+    assert again["status"] == "committed" and "conflicts_filed" not in again

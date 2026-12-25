@@ -164,7 +164,7 @@ def add_subparser(
 
     text = (
         "Undo a merge: project ID is a project of its own again. What was written "
-        "since stays with the project it was merged into."
+        "in its own folders since goes back with it; anything else stays."
     )
     unjoin = project_sub.add_parser("unjoin", help=text, description=text)
     unjoin.add_argument("id", metavar="ID", help="The merged project's id (P001).")

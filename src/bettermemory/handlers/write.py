@@ -1205,6 +1205,17 @@ _CONFLICTS_FILED_HINT = (
     "`bettermemory review conflicts`."
 )
 
+#: The same for a value under a ``key:``. The link the other hint names would
+#: keep the lasting memory out of force under every later value of the slot
+#: (`write_settle.slot_report`).
+_SLOT_CONFLICTS_HINT = (
+    "Each pair under `conflicts_filed` disagrees with this write on a value. "
+    "Both stay in force, since the next write with this key replaces what you "
+    "wrote now. If the other memory still holds and this is a passing state, "
+    "there is nothing to do. If it is out of date for good, correct it: "
+    "memory_update(id=<the other>, content=<the text as it is now>)."
+)
+
 
 @dataclass
 class SupersessionOutcome:
@@ -1219,7 +1230,8 @@ class SupersessionOutcome:
     detector)` rows its conflict and disagreement answers filed, and
     `cue_dropped` the cue code's targets whose links the review's
     disagreement dropped (unit D1c). `replaced` is the value the write took
-    the place of in its slot (`write_settle.replaced_value`)."""
+    the place of in its slot (`write_settle.replaced_value`), and `keyed`
+    says that the write has a slot."""
 
     declared: list[str] = field(default_factory=list)
     detected: list[SupersessionMatch] = field(default_factory=list)
@@ -1230,6 +1242,7 @@ class SupersessionOutcome:
     review_filed: list[tuple[str, str, str]] = field(default_factory=list)
     cue_dropped: list[str] = field(default_factory=list)
     replaced: dict[str, Any] | None = None
+    keyed: bool = False
 
     def event_fields(self) -> dict[str, Any]:
         """Conditional, so a write that set nothing keeps the event's
@@ -1279,7 +1292,7 @@ class SupersessionOutcome:
         ]
         if filed:
             out["conflicts_filed"] = filed
-            out["hint"] = _CONFLICTS_FILED_HINT
+            out["hint"] = _SLOT_CONFLICTS_HINT if self.keyed else _CONFLICTS_FILED_HINT
         if self.update_suggested:
             out["update_suggested"] = list(self.update_suggested)
         return out
@@ -1555,6 +1568,7 @@ def _persist(
         review_filed=review_filed,
         cue_dropped=cue_dropped,
         replaced=replaced,
+        keyed=_lifetimes.key_of(payload["scopes"]) is not None,
     )
 
 
@@ -1643,7 +1657,10 @@ def _file_conflicts(
             created=created,
         )
         try:
-            queue.file_pair(candidate)
+            # A slot keeps its id, so its pair may have been judged under an
+            # earlier value: one dismissed is not filed again.
+            if queue.file_pair(candidate) == "dismissed":
+                continue
         except (OSError, sqlite3.Error) as exc:
             log.warning(
                 "conflict filing for %s / %s failed (%s: %s)",

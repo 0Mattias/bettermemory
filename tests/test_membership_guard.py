@@ -227,9 +227,14 @@ def _callers(name: str) -> set[str]:
 
 def test_a_global_records_named_projects_are_read_in_one_place() -> None:
     """RS-F7 part 2: which projects a global record's scopes name is
-    `Membership.named`'s answer, read by the homes reader and the
-    request's admission alone."""
-    assert _callers("named") == {"membership.py", "admission.py"}
+    `Membership.named`'s answer, read by the homes reader, the request's
+    admission and whose slot a ``key:`` is (handlers/write_settle.py), which
+    admits nothing."""
+    assert _callers("named") == {
+        "membership.py",
+        "admission.py",
+        "handlers/write_settle.py",
+    }
 
 
 def test_what_is_in_force_is_decided_in_one_place() -> None:

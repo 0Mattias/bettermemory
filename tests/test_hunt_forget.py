@@ -64,10 +64,12 @@ async def test_the_words_a_rule_was_changed_with_go_with_the_new_rule(
     said = f"stop signing in the ledger repository, says {WORD}"
     old = h.seed_rule(RULE)
     if door == "memory_write":
-        done = await h.write(OPPOSITE, review={"standing": 0.9, "said": said})
+        named = {"standing": 0.9, "said": said, "relation": {old: "update"}}
+        done = await h.write(OPPOSITE, review=named)
     else:
         plain = h.seed(OPPOSITE)
         args = {"id": plain, "category": "ambient", "said": said}
+        args["review"] = {"relation": {old: "update"}}
         done = await call_tool(h.server, door, args)
     assert done["status"] == "committed", done
     (row,) = h.events("standing_guard")

@@ -165,7 +165,12 @@ async def test_the_users_words_put_a_held_memory_in_the_rulings_place(
 ) -> None:
     ruling, plan, _ = await _bring_back(h, "remove")
     done = await _tool(
-        h, "memory_update", id=plan, standing=0.9, said="skip the dry run after all"
+        h,
+        "memory_update",
+        id=plan,
+        standing=0.9,
+        said="skip the dry run after all",
+        review={"relation": {ruling: "update"}},
     )
     assert done["status"] == "committed", done
     assert [row["id"] for row in done["supersedes"]] == [ruling]

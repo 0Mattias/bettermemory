@@ -247,7 +247,12 @@ async def test_a_rule_refuses_a_capture_write_until_the_users_words_carry_it(
     for unusable in ("memory_update", "force", "acknowledge_"):
         assert unusable not in refused["hint"]
     assert world.member_ids(batch) == []
-    done = await world.save(batch, BILLING_NEW, said="billing goes to port 9443")
+    done = await world.save(
+        batch,
+        BILLING_NEW,
+        said="billing goes to port 9443",
+        relation={rule: "update"},
+    )
     assert done["status"] == "committed", done
     assert [row["id"] for row in done["supersedes"]] == [rule]
     assert done["said_checked"] is False

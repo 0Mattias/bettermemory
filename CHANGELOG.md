@@ -515,8 +515,6 @@ at the default it had.
   reply quotes what it took out of force.
 - `bettermemory rollback` puts a `key:` value another client wrote back,
   instead of leaving the bad one or removing both.
-- A worktree whose main folder was moved, or a repository with a damaged
-  HEAD, no longer saves into no project.
 - `project unjoin` gives a project back what was saved in its folders while
   it was merged.
 - `migrate v8` no longer brings back episodes that `episodes prune` deleted.
