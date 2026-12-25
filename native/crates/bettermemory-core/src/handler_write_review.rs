@@ -366,7 +366,7 @@ pub fn standing_reply(lines: &[PyValue], standing_write: bool) -> PyValue {
         items.push(("hint", text(STANDING_WRITE_HINT)));
     } else {
         let more = lines.iter().filter(|l| l.get("more").is_some()).count();
-        let first = if more == lines.len() {
+        let first = if more > 0 && more == lines.len() {
             MORE_ONLY_HINT
         } else {
             STANDING_CONFLICT_HINT
