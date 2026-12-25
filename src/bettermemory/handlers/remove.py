@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .. import standing as _standing
 from .._response import isoformat
 from ..control_tokens import refuse_control_tokens
 from ..credentials import find_credential_markers, secret_spans
+from ..mirror_format import TOMBSTONE_DIR, tombstone_filename
 from ..store_forget import HELD, clear_residue
+from ..store_unfinished import imported_directories
 from . import _guard
 from . import standing_review as _standing_review
 from . import uncovered as _uncovered
@@ -20,6 +23,7 @@ from .write_settle import log_end
 if TYPE_CHECKING:
     from .._handlers import ToolHandlers
     from ..models import Memory
+    from ..store import Store
 
 
 DESC_MEMORY_REMOVE = (
@@ -166,6 +170,7 @@ def _forget(
         deps.recorder.record("remove", id=id, status="refused_standing")
         return refusal
     removal = _uncovered.before_removal(deps, id)
+    old_files = _version_8_files(deps.store, id)
     try:
         with deps.store.batch():
             # As in `memory_remove`: under the lock nothing can change it.
@@ -183,6 +188,9 @@ def _forget(
         reply["pending"] = PENDING_CLEAR
     elif residue:
         reply["pending"] = PENDING_FAILED.format(why=residue)
+    if left := [str(path) for path in old_files if path.is_file()]:
+        reply["left_in_files"] = left
+        reply["hint"] = LEFT_IN_FILES
     return _with_brought_back(deps, removal, reply)
 
 
@@ -209,6 +217,27 @@ def _changed_reply(deps: ToolHandlers, id: str) -> dict[str, Any] | None:
         "body": existing.body,
         "hint": _STALE_HINT,
     }
+
+
+def _version_8_files(store: Store, id: str) -> list[Path]:
+    """Where version 8 kept the memory `id`, when it was imported: by its file
+    name, in each directory an import read and beside the store. Asked before
+    the forget, which takes the name with the rest."""
+    row = store.conn.execute(
+        "SELECT filename FROM memories WHERE id = ? UNION ALL "
+        "SELECT filename FROM tombstones WHERE id = ?",
+        (id, id),
+    ).fetchone()
+    if row is None or not row[0]:
+        return []
+    name = Path(str(row[0])).name
+    beside = store.path.parent
+    others = {Path(d) for d in imported_directories(store.conn)} - {beside}
+    return [
+        path
+        for root in (beside, *sorted(others))
+        for path in (root / name, root / TOMBSTONE_DIR / tombstone_filename(name, id))
+    ]
 
 
 def _with_brought_back(
@@ -241,6 +270,13 @@ FOR_GOOD = (
 )
 
 
+#: What a reply says when version 8's own file of the memory is still there.
+LEFT_IN_FILES = (
+    "Version 8's files under `left_in_files` still say it, in the text and in the "
+    "file name. They are the user's old store, which bettermemory never changes. "
+    "Tell the user, and delete them only when the user says so."
+)
+
 #: What a reply says when the memory is gone and the store's freed space
 #: could not be cleared yet (`store_forget.clear_residue`).
 PENDING_CLEAR = (
@@ -262,6 +298,7 @@ PENDING_FAILED = (
 __all__ = [
     "DESC_MEMORY_REMOVE",
     "FOR_GOOD",
+    "LEFT_IN_FILES",
     "PENDING_CLEAR",
     "PENDING_FAILED",
     "memory_remove",

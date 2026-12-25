@@ -28,6 +28,7 @@ from bettermemory.events import Recorder
 from bettermemory.hook import run_audit
 from bettermemory.identity import Actor
 from bettermemory.log import ERASED
+from bettermemory.mirror_format import memory_filename, tombstone_filename
 from bettermemory.models import LinkType, MemoryLink
 from bettermemory.recall import WORDS
 from bettermemory.rollback import apply_rollback, plan_rollback
@@ -656,3 +657,29 @@ def test_the_log_export_names_no_word_of_an_old_files_name(
 ) -> None:
     for field in ("filename", "source", "name"):
         assert redact_payload({"put": {field: name}}) == {"put": {field: exported}}
+
+
+async def test_a_forget_names_the_version_8_file_that_still_says_it(
+    h: Harness,
+) -> None:
+    """The user upgraded. Version 8's files stay beside the store, the first
+    words of the memory in the name, and no forget touches them."""
+    kept = h.store.write(content=f"{WORD} pays the staging bill.", scopes=["x"])
+    other = h.seed("The vault opens at nine.")
+    old = memory_filename(kept)
+    h.store.conn.execute(
+        "UPDATE memories SET filename = ? WHERE id = ?", (old, kept.id)
+    )
+    (h.root / old).write_text(kept.body)
+    aside = h.root / ".tombstones"
+    aside.mkdir()
+    (aside / tombstone_filename(old, kept.id)).write_text(kept.body)
+
+    done = await _remove(h, kept.id)
+    assert done["left_in_files"] == [
+        str(h.root / old),
+        str(aside / tombstone_filename(old, kept.id)),
+    ]
+    assert done["hint"].startswith("Version 8")
+    assert set(_bytes_with(h.root)) == {Path(p).name for p in done["left_in_files"]}
+    assert "left_in_files" not in await _remove(h, other)
