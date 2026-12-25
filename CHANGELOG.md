@@ -593,6 +593,12 @@ at the default it had.
 
 #### Fixed
 
+- **On Windows the daemon's git opens no console window.** The daemon was
+  started without a console (DETACHED_PROCESS), and Windows opens a
+  window for every console program such a process starts, so each git it
+  ran could flash one. It has a console without a window now
+  (CREATE_NO_WINDOW), which its git shares. (`_daemon_client.py`; natively
+  `daemon_spawn`.)
 - **The fixes of 8.0.4 are in version 9 too.** `git`, and the
   `bettermemory` that `init` writes into a client's config, are looked for
   only in the folders PATH names by an absolute path. The login in a git

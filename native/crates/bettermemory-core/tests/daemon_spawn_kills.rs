@@ -294,7 +294,7 @@ fn the_windows_flavour_declines_the_environment() {
     };
     let got = daemon_process_env(&mut paths, &[], &cps("C:\\s"), &cps("C:\\m\\memory.sqlite"));
     assert_eq!(got, Err(StateError::NotPorted));
-    assert_eq!(WINDOWS_DETACHED_FLAGS, 0x200 | 0x8);
+    assert_eq!(WINDOWS_DETACHED_FLAGS, 0x200 | 0x0800_0000);
 }
 
 #[cfg(unix)]

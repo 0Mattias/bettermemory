@@ -34,8 +34,8 @@ const DOT: u32 = b'.' as u32;
 pub const LOG_TAIL_BYTES: u64 = 1 << 16;
 /// The most code points of the log line `_last_log_line` answers.
 pub const LOG_LINE_CODE_POINTS: usize = 500;
-/// `subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS`.
-pub const WINDOWS_DETACHED_FLAGS: u32 = 0x0000_0200 | 0x0000_0008;
+/// `subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW`.
+pub const WINDOWS_DETACHED_FLAGS: u32 = 0x0000_0200 | 0x0800_0000;
 
 /// An environment: a `dict[str, str]`'s items in their order.
 pub type Environ = Vec<(PyStr, PyStr)>;
