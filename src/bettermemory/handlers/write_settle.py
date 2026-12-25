@@ -45,7 +45,7 @@ from .. import rules as _rules
 from .. import standing as _standing
 from .. import supersession as _supersession
 from ..admission import EVERY_RECORD
-from ..in_force import in_force
+from ..in_force import changed_since, in_force
 from ..log import is_erased
 from ..models import Category, Memory, SimilarHit, generate_ulid, snippet_for
 from ..opposition import denies_several, opposing_clause
@@ -934,7 +934,8 @@ class Alike:
     """What the memories a body reads like are to it: `apart`, the ones it
     cannot repeat, since they do not hold where the caller stands
     (`foreign_ids`), the write itself or another memory replaced them, the
-    cue code replaces them with it, or they are held out of force; `disputed`, the ones that state another value
+    cue code replaces them with it, a newer memory changed a value of theirs,
+    or they are held out of force; `disputed`, the ones that state another value
     or deny it; and `rules`, the rules in force among those; `takes_key`, the
     ones that a ``key:`` scope would make the slot's holder."""
 
@@ -971,6 +972,10 @@ def read_alike(
     near = [i for i in ids if i not in foreign and i not in set(replaces)]
     view = in_sight(deps.store, caller)
     live = in_force_among(deps.store, near, view)
+    if live:
+        # Nor one that a newer memory changed: the body may set it back.
+        overtaken = changed_since(deps.store, in_force(deps.store, live, view).values())
+        live = [i for i in live if i not in overtaken]
     memories = deps.store.get_many(live) if live else []
     if may_replace and deps.config.behavior.write_supersession:
         changed = {memory.id for memory in memories if replaces_memory(body, memory)}

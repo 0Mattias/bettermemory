@@ -156,26 +156,35 @@ def in_force(
 
 def brought_up(note: str | None, older: Memory, newer: Memory) -> bool:
     """Whether `older` was brought up to date with `newer`, which the link
-    `note` says changed a value of it: it was updated since, or it states the
-    new value that `newer` still does. Its time alone does not say: a scope
-    put on `newer` afterwards changes nothing in `older`."""
+    `note` says changed a value of it: it states the new value that `newer`
+    still does, or it was updated since and states the old one no more. Its
+    time alone does not say: another scope, or a word about another part,
+    changes nothing of a value."""
     from .search import raw_content_tokens
 
-    if older.updated > newer.updated:
+    states = raw_content_tokens(older.body)
+    new, old = _values_of(note)
+    if new and new <= (states & raw_content_tokens(newer.body)):
         return True
-    said = (note or "").partition(" in this memory, ")[2].partition(" against ")[0]
-    value = raw_content_tokens(said)
-    return bool(value) and value <= (
-        raw_content_tokens(older.body) & raw_content_tokens(newer.body)
-    )
+    return older.updated > newer.updated and not (old and old <= states)
+
+
+def _values_of(note: str | None) -> tuple[frozenset[str], frozenset[str]]:
+    """The words of the new and of the old value in the `note` of a link the
+    cue code set (`supersession.SupersessionMatch.note`)."""
+    from .search import raw_content_tokens
+
+    said = (note or "").partition(" in this memory, ")[2].rpartition(" (")[0]
+    new, _, old = said.partition(" against ")
+    return frozenset(raw_content_tokens(new)), frozenset(raw_content_tokens(old))
 
 
 def changed_since(store: Store, forced: Iterable[InForce]) -> dict[str, str]:
     """Of `forced`, the records in force that say other things beside a value
     a newer one says has changed, each with the newer one's id. A write
     extends such a record and does not replace it, since the rest of it still
-    holds (`write_settle.clear_report`). A record updated after the newer one
-    was brought up to date and is not among them."""
+    holds (`write_settle.clear_report`). A record brought up to date with the
+    newer one (`brought_up`) is not among them."""
     stands = {e.id: dict(e.extenders) for e in forced if e.extenders and not e.history}
     if not stands:
         return {}

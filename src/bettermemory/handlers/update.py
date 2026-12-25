@@ -58,6 +58,7 @@ from ..models import (
     validate_scope,
 )
 from ..recall import CHANGE_KINDS, changed_since_seen, written_by_another
+from ..search import raw_content_tokens
 from ..store import ConcurrentUpdateError, StandingAnswer, error_code_name
 from ._shared import (
     Context,
@@ -81,7 +82,7 @@ from .write import (
     _find_user_claims,
 )
 from .write_gates import slot_lifts
-from .write_matches import still_replaced, values_disagree
+from .write_matches import still_replaced, values_apart
 
 if TYPE_CHECKING:
     from .._handlers import ToolHandlers
@@ -611,17 +612,26 @@ def _brought_together(
     deps: ToolHandlers, existing: Memory, updated: Memory
 ) -> list[str]:
     """The memories a filed pair sets against `updated` over a value that
-    `existing` stated and `updated` does not."""
+    `existing` stated and `updated` does not, or states beside theirs, and
+    the ones it says all of. That the cue code finds nothing in a longer
+    text settles nothing."""
     others = [
         b if a == updated.id else a
         for a, b, _pair in deps.store.pending_conflict_pairs()
         if updated.id in (a, b)
     ]
-    return [
-        other.id
-        for other in (deps.store.get_many(others) if others else ())
-        if values_disagree(existing, other) and not values_disagree(updated, other)
-    ]
+    states = raw_content_tokens(updated.body)
+    out: list[str] = []
+    for other in deps.store.get_many(others) if others else ():
+        if values_apart(updated, other):
+            continue
+        apart = values_apart(existing, other)
+        settled = bool(apart) and all(
+            not mine <= states or theirs <= states for mine, theirs in apart
+        )
+        if settled or raw_content_tokens(other.body) <= states:
+            out.append(other.id)
+    return out
 
 
 def _dropped_supersedes(existing: Memory, updated: Memory) -> list[str]:

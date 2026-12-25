@@ -57,10 +57,12 @@ from __future__ import annotations
 import hashlib
 import threading
 from collections import OrderedDict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
+
+from .models import LinkType
 
 if TYPE_CHECKING:
     from .admission import RecordView
@@ -318,7 +320,9 @@ class Unconfirmed:
     """`view` less the records a session that called an outside tool wrote
     and the user has not confirmed: what waits takes nothing out of force, or
     a reader that leaves it out would show neither. One it only edited had
-    replaced what it replaces before."""
+    replaced what it replaces before. One that a later memory replaced, which
+    waits for nobody, is a step on the way to that one, and what it replaced
+    stays replaced."""
 
     def __init__(self, store: Store, view: RecordView) -> None:
         self._store = store
@@ -329,7 +333,35 @@ class Unconfirmed:
         ids = list(record_ids)
         self._view.prime(ids)
         labels = withheld(self._store, ids)
-        self._waits.update(rid for rid, label in labels.items() if label.born)
+        waits = {rid for rid, label in labels.items() if label.born}
+        self._waits.update(waits - self._passed(waits - self._waits))
+
+    def _passed(self, waits: Collection[str]) -> set[str]:
+        """Those of `waits` that a memory which waits for nobody replaced, by
+        itself or through others."""
+        above: dict[str, set[str]] = {}
+        frontier = set(waits)
+        clean: set[str] = set()
+        while frontier:
+            for rid, (_out, inbound) in self._store.links_for_many(frontier).items():
+                above[rid] = {
+                    by for kind, by, _n in inbound if kind == LinkType.SUPERSEDES.value
+                }
+            found = {by for rid in frontier for by in above.get(rid, ())}
+            found -= above.keys() | clean
+            self._view.prime(found)
+            found = {by for by in found if self._view.admits_id(by)}
+            labels = withheld(self._store, list(found)) if found else {}
+            frontier = {by for by in found if by in labels and labels[by].born}
+            clean |= found - frontier
+        passed: set[str] = set()
+        while more := {
+            rid
+            for rid, bys in above.items()
+            if rid not in passed and bys & (clean | passed)
+        }:
+            passed |= more
+        return passed & set(waits)
 
     def admits_id(self, record_id: str) -> bool:
         return record_id not in self._waits and self._view.admits_id(record_id)

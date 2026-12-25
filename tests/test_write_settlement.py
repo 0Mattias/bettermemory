@@ -9,15 +9,16 @@ from typing import Any
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
-from bettermemory import standing
+from bettermemory import identity, standing
 from bettermemory.admission import EVERY_RECORD
 from bettermemory.config import BehaviorConfig
 from bettermemory.handlers import write as write_handler
 from bettermemory.handlers import standing_review, write_settle
-from bettermemory.in_force import changed_since, in_force
+from bettermemory.in_force import InForce, changed_since, in_force
 from bettermemory.location import resolve_caller
 from bettermemory.models import LinkType, MemoryLink
 from bettermemory.opposition import opposing_clause
+from bettermemory.outside_input import OUTSIDE, Unconfirmed
 from bettermemory.store import StandingAnswer
 
 from ._mcp import call_tool
@@ -1472,3 +1473,99 @@ async def test_a_sentence_that_denies_two_things_says_more(
     res = await h.write(body, review=review)
     assert res["status"] == ("refused_standing" if more else "committed"), res
     assert (stored in standing.guarded_ids(h.store, [stored])) is more
+
+
+GATEWAY = "The gateway listens on port 8443."
+GATEWAY_NOW = "The gateway moved to port 9443 on May 3."
+
+
+async def _changed(h: Harness) -> tuple[str, str]:
+    held = (await h.write(GATEWAY))["id"]
+    newer = (await h.write(GATEWAY_NOW))["id"]
+    assert _marks(h, held) == {held: newer}
+    return held, newer
+
+
+def _marks(h: Harness, *ids: str) -> dict[str, str]:
+    forced = in_force(h.store, ids, EVERY_RECORD).values()
+    return changed_since(h.store, forced)
+
+
+@pytest.mark.parametrize("again", ["The gateway listens on port 8443 again.", GATEWAY])
+async def test_a_value_set_back_is_no_repeat_of_the_one_it_was(
+    h: Harness, again: str
+) -> None:
+    await _changed(h)
+    assert (await h.write(again))["status"] == "committed"
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        {"scopes": ["tools", "infra"]},
+        {"confidence": "high"},
+        {"content": "The gateway of the web shop listens on port 8443."},
+    ],
+)
+async def test_an_edit_that_leaves_the_old_value_leaves_the_mark(
+    h: Harness, edit: dict[str, Any]
+) -> None:
+    held, newer = await _changed(h)
+    done = await call_tool(
+        h.server, "memory_update", {"id": held, "standing": 0, **edit}
+    )
+    assert done["status"] == "committed"
+    assert _marks(h, held) == {held: newer}
+
+
+async def test_an_edit_that_brings_one_value_up_leaves_the_other_mark(
+    h: Harness,
+) -> None:
+    held = (await h.write("The gateway listens on port 8443. Maria Berg owns it."))[
+        "id"
+    ]
+    port = (await h.write(GATEWAY_NOW))["id"]
+    assert _marks(h, held) == {held: port}
+    now = "The gateway listens on port 9443. Maria Berg owns it."
+    edit = {"id": held, "content": now, "standing": 0}
+    await call_tool(h.server, "memory_update", edit)
+    assert _marks(h, held) == {}
+
+
+async def test_a_change_after_one_that_waits_ends_the_old_value_too(
+    h: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The second waits for the user, and the third, from a session that read
+    no web page, says it changed again: the first is not back."""
+    held = (await h.write(GATEWAY))["id"]
+    OUTSIDE.clear()
+    OUTSIDE.note(h.store.path, "after-the-web", "WebFetch")
+    monkeypatch.setattr(identity, "current_harness_session", lambda: "after-the-web")
+    waiting = await h.write("The gateway moved to port 9443.", supersedes=[held])
+
+    def shown() -> InForce:
+        view = Unconfirmed(h.store, EVERY_RECORD)
+        return in_force(h.store, [held], view)[held]
+
+    assert not shown().history
+    monkeypatch.setattr(identity, "current_harness_session", lambda: "a-clean-one")
+    last = await h.write("The gateway moved to port 9500.")
+    assert waiting["id"] in {m["id"] for m in last["supersedes"]}
+    assert shown().id == last["id"]
+
+
+async def test_words_added_to_one_side_leave_a_dispute_open(h: Harness) -> None:
+    jira = (await h.write("The bug tracker is Jira."))["id"]
+    linear = (await h.write("The bug tracker is Linear."))["id"]
+    pairs = [{a, b} for a, b, _ in h.store.pending_conflict_pairs()]
+    assert pairs == [{jira, linear}]
+    longer = (
+        "The bug tracker is Jira, at jira.example.com, and everyone signs in "
+        "with the company account."
+    )
+    edit = {"id": jira, "content": longer, "standing": 0}
+    await call_tool(h.server, "memory_update", edit)
+    assert len(h.store.pending_conflict_pairs()) == 1
+    edit = {"id": jira, "content": "The bug tracker is Linear now.", "standing": 0}
+    await call_tool(h.server, "memory_update", edit)
+    assert h.store.pending_conflict_pairs() == []
