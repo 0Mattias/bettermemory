@@ -142,6 +142,7 @@ from .v8 import (
     SEGMENT_TEMPLATE,
     SHARD_COUNT,
     iter_active_memory_paths,
+    Unread,
     iter_all_events,
     iter_session_ids,
     iter_tombstone_paths,
@@ -671,7 +672,10 @@ class MigrationReport:
         )
         listed(
             f"  settled     {len(self.settled)} held in two files by 8.x:",
-            [f"{item.id}: {item.why} ({item.kept})" for item in self.settled],
+            [
+                f"{item.id}: {item.why} ({item.kept}, not {item.file})"
+                for item in self.settled
+            ],
         )
         told = [item for item in self.changed if item.change != CHECKED]
         # What a filled-in origin says of a memory is the least of these, and
@@ -785,7 +789,7 @@ class MigrationReport:
             + ", ".join(f"{n} {k.replace('_', ' ')}" for k, n in self.left.items())
         )
         if self.unknown:
-            lines.append("  unknown     " + ", ".join(self.unknown))
+            lines.append("  unknown     " + printable(", ".join(self.unknown)))
         if self.config is not None:
             lines.append("  config      " + self.config.render_text())
         if self.unused:
@@ -912,14 +916,21 @@ def _has_query_text(event: dict[str, Any]) -> bool:
 
 
 def _scan_new_events(
-    inv: Inventory, stamp: str, present: _Present
+    inv: Inventory, stamp: str, present: _Present, unread: Unread
 ) -> tuple[list[dict[str, Any]], Counter[str], dict[str, int]]:
-    """Read every v8 event and keep those the store lacks; returns them, the count of each kind read, and the events tally."""
+    """Read every v8 event and keep those the store lacks; returns them, the
+    count of each kind read, and the events tally. `unread` is told what of
+    the files could not be read.
+
+    A line without its time is given the time of the run that read it, so it
+    is known by what else it says: as one of the store's that no line with a
+    time accounts for."""
     kinds: Counter[str] = Counter()
     new_events: list[dict[str, Any]] = []
-    found = present_events = redacted = unstamped = malformed = 0
-    untimed = {key[1:] for key in present.events}
-    for event in iter_all_events(inv.root):
+    untimed: list[tuple[tuple[str | None, str, str], dict[str, Any]]] = []
+    timed: set[tuple[str, str | None, str, str]] = set()
+    found = present_events = malformed = 0
+    for event in iter_all_events(inv.root, unread):
         found += 1
         kinds[str(event.get("kind"))] += 1
         try:
@@ -929,25 +940,33 @@ def _scan_new_events(
         except ValueError:
             malformed += 1
             continue
-        if no_time := ts is None:
-            unstamped += 1
-            ts = stamp
-            event = {**event, "ts": ts}
-        key = (ts, session_id, kind, canonical_payload(payload))
-        # A line without its time was given one of the run that read it.
-        known = key[1:] in untimed if no_time else key in present.events
-        if known or present.names_erased(key[3]):
-            present_events += 1
+        said = (session_id, kind, canonical_payload(payload))
+        if ts is None:
+            untimed.append((said, {**event, "ts": stamp}))
             continue
-        if _has_query_text(event):
-            redacted += 1
-        new_events.append(event)
+        key = (ts, *said)
+        if key in present.events:
+            timed.add(key)
+            present_events += 1
+        elif present.names_erased(said[2]):
+            present_events += 1
+        else:
+            new_events.append(event)
+    if untimed:
+        held = {key[1:] for key in present.events - timed}
+        new = [
+            e
+            for said, e in untimed
+            if not (said in held or present.names_erased(said[2]))
+        ]
+        present_events += len(untimed) - len(new)
+        new_events = [*new, *new_events]
     events = {
         "found": found,
         "imported": len(new_events),
         "present": present_events,
-        "redacted": redacted,
-        "unstamped": unstamped,
+        "redacted": sum(map(_has_query_text, new_events)),
+        "unstamped": len(untimed),
         "malformed": malformed,
     }
     return new_events, kinds, events
@@ -1205,9 +1224,13 @@ def _plan(
     # Two spellings, each the one its table already uses: the log's `ts`
     # column ends in Z like every other row's, the imports table holds
     # what `datetime.isoformat` gives, like the created it usually copies.
+    unread = Unread()
     new_events, kinds, report.events = _scan_new_events(
-        inv, isoformat_utc(instant), present
+        inv, isoformat_utc(instant), present, unread
     )
+    report.skipped += [
+        Skipped("events", inv.spelled(path), None, why) for path, why in unread.said()
+    ]
     new = [
         (path, _linked(memory, present.forgotten))
         for path, memory in memories

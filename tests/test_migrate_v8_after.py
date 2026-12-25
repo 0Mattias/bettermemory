@@ -28,7 +28,7 @@ from bettermemory.cli import main
 from bettermemory.config_upgrade import unused
 from bettermemory.membership_records import GLOBAL
 from bettermemory.migrate_v8 import MigrationReport, migrate
-from bettermemory.mirror import render_memory
+from bettermemory.mirror import MIRROR_MARKER, render_memory
 from bettermemory.mirror_format import TOMBSTONE_DIR, memory_filename
 from bettermemory.models import Confidence, Memory, Source, generate_ulid
 from bettermemory.origin import Origin
@@ -288,3 +288,69 @@ def test_a_store_git_would_take_up_is_said(v8: Path) -> None:
     assert migrate(v8, v8 / STORE_FILENAME).in_git is False
     elsewhere = v8.parent / "not" / "there" / STORE_FILENAME
     assert migrate(v8, elsewhere, dry_run=True).in_git is False
+
+
+def test_the_figures_hold_what_giving_the_projects_wrote(
+    v8: Path, tmp_path: Path, run: Run
+) -> None:
+    make_repo(tmp_path / "work")
+    _wrote(v8, tmp_path / "work", "tools")
+    report = run()
+    with Store.open(v8, read_only=True) as store:
+        rows = store.status()["log_rows"]
+    # The row the store's creation writes is no import's.
+    assert report["log_rows"] == rows - 1
+    assert report["size_bytes"] == (v8 / STORE_FILENAME).stat().st_size
+
+
+@pytest.mark.parametrize(
+    "text", [b"[behavior\n", b"\xff\xfe", b"[storage]\ndirectory = 5\n"]
+)
+def test_a_config_nobody_can_read_is_one_line(
+    v8: Path,
+    run: Run,
+    text: bytes,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.delenv("BETTERMEMORY_DIR")
+    path = config.default_config_path()
+    path.parent.mkdir()
+    path.write_bytes(text)
+    with pytest.raises(SystemExit) as stopped:
+        run()
+    said = capsys.readouterr().err
+    assert stopped.value.code == 1 and said.count("\n") == 1
+    assert str(path) in said and "cannot be read" in said
+
+
+def test_a_folder_in_the_stores_place_is_called_one(
+    v8: Path, run: Run, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (v8 / STORE_FILENAME).mkdir()
+    with pytest.raises(SystemExit) as stopped:
+        run()
+    said = capsys.readouterr().err
+    assert stopped.value.code == 1 and "is a folder" in said and "move it" in said
+
+
+def test_a_strange_name_beside_the_files_cannot_break_the_report(v8: Path) -> None:
+    report = replace(
+        MigrationReport("s", "t", False), unknown=["a\nb \x1b[2J", "caf\udce9.txt"]
+    )
+    text = report.render_text()
+    text.encode("utf-8")
+    assert "\x1b" not in text and "a\nb" not in text
+
+
+def test_a_mirror_of_another_store_waits_for_its_projects(
+    v8: Path, tmp_path: Path, run: Run
+) -> None:
+    """`membership import` gives them, and only to records that have none."""
+    make_repo(tmp_path / "work")
+    memory = _wrote(v8, tmp_path / "work", "tools")
+    (v8 / MIRROR_MARKER).write_text("{}")
+    target = tmp_path / "other" / STORE_FILENAME
+    run("--from", str(v8), "--to", str(target))
+    with Store.open(target, read_only=True) as store:
+        assert store.has_memory(memory.id) and not _homes(store.conn)

@@ -16,6 +16,7 @@ the migrated store is byte-identical to the fixture.
 
 from __future__ import annotations
 
+import gzip
 import json
 import os
 import shutil
@@ -818,3 +819,61 @@ def test_a_line_without_its_time_is_brought_in_once(
         v8.root, store_path, keys_dir=keys_dir, now=later + timedelta(days=1)
     )
     assert again.events["imported"] == 0
+
+
+def test_event_files_that_cannot_be_read_are_named(
+    v8: V8Fixture, store_path: Path, keys_dir: Path
+) -> None:
+    whole = b"".join(
+        json.dumps(
+            {"kind": "search", "session": f"s{n}", "ts": "2026-01-01T00:00:00Z"}
+        ).encode()
+        + b"\n"
+        for n in range(3000)
+    )
+    packed = gzip.compress(whole)
+    cut = v8.root / ".events-20260101T000000Z-s03.jsonl.gz"
+    cut.write_bytes(packed[: len(packed) // 2])
+    empty = v8.root / ".events-20260102T000000Z-s03.jsonl.gz"
+    empty.write_bytes(b"\x1f")
+    with (v8.root / EVENT_LOG_FILENAME).open("ab") as handle:
+        handle.write(b'{"kind": "sea')
+    report = migrate(v8.root, store_path, keys_dir=keys_dir)
+    said = {s.file: s.why for s in report.skipped if s.kind == "events"}
+    assert set(said) == {cut.name, empty.name, EVENT_LOG_FILENAME}
+    assert said[EVENT_LOG_FILENAME] == "1 line could not be read"
+    assert report.events["imported"] == report.events["found"] > len(v8.episodes)
+
+
+def test_of_two_files_with_one_date_8xs_own_is_kept(
+    v8: V8Fixture, store_path: Path, keys_dir: Path
+) -> None:
+    """A sync's conflict copy sorts before or after it."""
+    path = v8.root / MANIFEST["memories"]["plain"]["filename"]
+    own = path.rename(v8.root / memory_filename(v8.plain))
+    other = v8.plain.model_copy(update={"body": "Other words.\n"})
+    copies = [own.with_name(f"{own.stem} (conflicted copy).md"), v8.root / "0 copy.md"]
+    for copy in copies:
+        copy.write_bytes(render_memory(other))
+    report = migrate(v8.root, store_path, keys_dir=keys_dir)
+    aside = {s.file: s for s in report.settled if s.id == v8.plain.id}
+    assert set(aside) == {copy.name for copy in copies}
+    for item in aside.values():
+        assert item.kept == own.name and "different words" in item.why
+        assert f"({own.name}, not {item.file})" in report.render_text()
+    with Store.open(store_path, keys_dir=keys_dir) as store:
+        assert store.get_memory(v8.plain.id).body == v8.plain.body
+
+
+def test_an_untimed_line_like_a_timed_one_comes_in(
+    v8: V8Fixture, store_path: Path, keys_dir: Path
+) -> None:
+    line = {"kind": "search", "session": "s-twice"}
+    _append_event(v8.root, {**line, "ts": "2026-01-01T00:00:00Z"})
+    migrate(v8.root, store_path, keys_dir=keys_dir)
+    _append_event(v8.root, line)
+    counted = [
+        migrate(v8.root, store_path, keys_dir=keys_dir).events["imported"]
+        for _ in range(2)
+    ]
+    assert counted == [1, 0]
