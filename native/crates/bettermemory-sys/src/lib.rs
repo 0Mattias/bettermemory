@@ -11,6 +11,10 @@ use std::fs::File;
 use std::io;
 
 pub mod child;
+#[cfg(windows)]
+pub mod console;
+#[cfg(windows)]
+pub mod job;
 pub mod sqlite_status;
 mod terminal;
 pub use terminal::stdout_columns;
@@ -747,6 +751,9 @@ pub fn drop_typed(terminal: &impl std::os::fd::AsRawFd) -> io::Result<()> {
         _ => Err(io::Error::last_os_error()),
     }
 }
+
+#[cfg(windows)]
+pub use console::drop_typed;
 
 /// `subprocess.Popen(..., start_new_session=True)`: the child calls
 /// `setsid()` between fork and exec, so it leads a session (and a process
