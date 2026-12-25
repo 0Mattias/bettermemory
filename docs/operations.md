@@ -129,9 +129,11 @@ bettermemory down          # stop it; returns once the store is released
 `up --json`, `status --json` and `down --json` print one object each and
 never the token. `down` asks only a daemon that proved itself (SECURITY.md,
 "A local process that reaches the daemon"); a state file whose daemon
-does not answer is kept while its process holds the store's lock, so a
-starting or busy daemon is never hidden, and removed once that process
-is gone.
+does not answer is kept while a process holds the store's lock, so a
+starting or busy daemon is never hidden, and removed once nobody does.
+The lock counts and not the pid, since a container or a sandbox that
+shares the state directory does not see the pids outside it: `down` there
+says that it stopped nothing.
 
 The daemon keeps SQLite's query planner statistics current (ENG-100): it
 runs `PRAGMA optimize` as it starts serving and every hour after that, on
@@ -335,7 +337,7 @@ job, an MDM script or a CI step can run it as is.
 
 | Command | 0 | 1 | 2 | 3 |
 | --- | --- | --- | --- | --- |
-| `bettermemory status --check` | running and answering as this store's daemon | not running | a state file whose daemon does not answer but may be alive | the port answers, but not as this store's daemon |
+| `bettermemory status --check` | running and answering as this store's daemon | not running | a daemon that does not answer but may be alive | the port answers, but not as this store's daemon |
 | `bettermemory doctor` | every check ok | a check failed | warnings only | |
 | `bettermemory security audit` | nothing at warn or high | a high finding | warnings only | |
 | `bettermemory config check` | nothing above a note | an error | warnings only | |
@@ -483,8 +485,8 @@ What the daemon's log and the clients say when something is wrong:
   daemon is started beside one that holds it. A daemon still starting
   answers within moments. `bettermemory status` reports a state file
   whose daemon holds the lock but does not answer, and `bettermemory
-  down` stops it; `lsof` on `daemon-<hash>.lock` in the state directory
-  finds a holder with no state file. A hook in the same case starts
+  down` stops it. With no state file both say so, and `lsof` on
+  `daemon-<hash>.lock` in the state directory finds the holder. A hook in the same case starts
   none either and gives up after 8 s. `up` says the same
   after `bettermemory: no daemon could be started for <store>:`.
 - **"store ... was opened without its key; a new key ... was written and

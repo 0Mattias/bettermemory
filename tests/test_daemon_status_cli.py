@@ -390,6 +390,32 @@ def test_a_silent_daemon_that_holds_the_lock_keeps_its_state_file(
     assert report["state_file_removed"] is False
 
 
+def test_a_daemon_out_of_sight_is_neither_gone_nor_stopped(
+    where: tuple[Path, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """In a container or a sandbox that shares the state directory the
+    daemon's pid does not exist, and its lock is held all the same. `status`
+    removed the state file there and `down` said it had stopped the daemon,
+    which ran on with no hook, session or `up` able to find it."""
+    state_dir, store = where
+    path = _stage(state_dir, store, pid=_DEAD_PID, port=_closed_port())
+    before = path.read_bytes()
+    with _held(state_dir, store):
+        assert _main(["status", "--json"], monkeypatch) == 0
+        report = json.loads(capsys.readouterr().out)
+        assert _main(["down", "--json"], monkeypatch) == 1
+        outcome = json.loads(capsys.readouterr().out)
+    assert path.read_bytes() == before
+    assert report["state"] == "not_answering"
+    assert (report["pid_alive"], report["lock_held"]) == (False, True)
+    assert outcome["result"] == "did_not_stop"
+    assert outcome["state_file_kept"] is True
+    for message in (report["message"], outcome["message"]):
+        assert f"pid {_DEAD_PID} is not seen from here" in message
+
+
 def test_a_live_pid_whose_lock_cannot_be_checked_keeps_its_state_file(
     where: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -643,6 +669,56 @@ def test_down_without_a_state_file(
     outcome = json.loads(capsys.readouterr().out)
     assert outcome["result"] == "not_running"
     assert outcome["stopped"] is False
+
+
+def test_down_beside_a_held_lock_and_no_state_file_stops_nothing(
+    where: tuple[Path, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """ "not running" there sent a user off to copy a store that was open."""
+    state_dir, store = where
+    monkeypatch.setattr(_daemon_client, "SERVER_START_TIMEOUT_SECONDS", 0.1)
+    with _held(state_dir, store):
+        assert _main(["down"], monkeypatch) == 1
+        assert "nothing was stopped: no state file" in capsys.readouterr().err
+        assert _main(["status", "--check"], monkeypatch) == CHECK_NOT_ANSWERING
+        assert "holds the store's lock" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("lock_of", ["lock_file_for", "spawn_lock_file_for"])
+def test_down_waits_for_a_daemon_that_is_starting_and_stops_it(
+    where: tuple[Path, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    lock_of: str,
+) -> None:
+    """A daemon takes the lock before it writes its state file, and the
+    client that starts it holds the spawn lock from before that."""
+    state_dir, store = where
+    asked: list[int] = []
+
+    def stopped(state: dict[str, Any], *, state_dir: Path, **kw: Any) -> bool:
+        asked.append(int(state["pid"]))
+        return True
+
+    monkeypatch.setattr(_daemon_client, "shutdown_daemon", stopped)
+    port = _closed_port()
+    polls: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        polls.append(seconds)
+        _stage(state_dir, store, pid=os.getpid(), port=port)
+
+    monkeypatch.setattr("bettermemory.cli.daemon_cmd.time.sleep", sleep)
+    handle = try_lock(getattr(_daemon_client, lock_of)(state_dir, store))
+    assert handle is not None
+    try:
+        assert _main(["down", "--json"], monkeypatch) == 0
+    finally:
+        release_lock(handle)
+    assert len(polls) == 1 and asked == [os.getpid()]
+    assert json.loads(capsys.readouterr().out)["result"] == "stopped"
 
 
 def _no_stop(state: dict[str, Any], *, state_dir: Path, **kw: Any) -> bool:

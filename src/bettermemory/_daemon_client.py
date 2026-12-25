@@ -1289,6 +1289,7 @@ def shutdown_daemon(
     pid = int(state["pid"])
     port = int(state["port"])
     lock_path = lock_file_for(state_dir, state["store"])
+    seen = pid_alive(pid)
     ours = identify(state, timeout=within(1.0)).ours
     watched = port if ours else None
     if ours:
@@ -1296,10 +1297,14 @@ def shutdown_daemon(
             post(port, state["token"], SHUTDOWN_PATH, {}, timeout=within(2.0))
         except (OSError, ValueError, urllib.error.URLError):
             pass
-    if _wait_stopped(pid, watched, lock_path, within(timeout)):
+    if not ours and not seen:
+        # Nobody was asked to stop, and there is nobody here to signal: the
+        # lock says at once whether the daemon runs.
+        return _stopped(pid, watched, lock_path, seen=False)
+    if _wait_stopped(pid, watched, lock_path, within(timeout), seen=seen):
         return True
-    if not fall_back or (not ours and not _holds_lock(pid, lock_path)):
-        return _stopped(pid, watched, lock_path)
+    if not fall_back or not seen or (not ours and not _holds_lock(pid, lock_path)):
+        return _stopped(pid, watched, lock_path, seen=seen)
     try:
         os.kill(pid, signal.SIGTERM)
     except OSError:
@@ -1344,7 +1349,7 @@ def _lock_free(path: Path) -> bool:
     return True
 
 
-def _stopped(pid: int, port: int | None, lock_path: Path) -> bool:
+def _stopped(pid: int, port: int | None, lock_path: Path, *, seen: bool = True) -> bool:
     """A daemon is stopped when its process is gone, or when it holds
     neither its port nor the store's lock; with `port` None (what answers
     at the state file's port did not prove itself ours, `shutdown_daemon`),
@@ -1358,17 +1363,30 @@ def _stopped(pid: int, port: int | None, lock_path: Path) -> bool:
     open, so it is the signal only for a daemon that holds no lock: one
     from before the lock, or a zombie a parent has not reaped, which still
     answers `os.kill(pid, 0)` but whose socket and lock the OS dropped
-    with its handles."""
+    with its handles.
+
+    `seen` is whether the pid was alive when the stop began. One that never
+    was may belong to a daemon outside this process's own pid namespace (a
+    container or a sandbox that shares the state directory), which this
+    process cannot tell from a dead one; there the lock alone decides,
+    because it works across namespaces."""
     if not pid_alive(pid):
-        return True
+        return seen or _lock_free(lock_path)
     if port is not None and _port_open(port):
         return False
     return _lock_free(lock_path)
 
 
-def _wait_stopped(pid: int, port: int | None, lock_path: Path, timeout: float) -> bool:
+def _wait_stopped(
+    pid: int,
+    port: int | None,
+    lock_path: Path,
+    timeout: float,
+    *,
+    seen: bool = True,
+) -> bool:
     deadline = time.monotonic() + timeout
-    while not _stopped(pid, port, lock_path):
+    while not _stopped(pid, port, lock_path, seen=seen):
         if time.monotonic() >= deadline:
             return False
         time.sleep(_POLL_SECONDS)
