@@ -75,6 +75,8 @@ if TYPE_CHECKING:
     from .write_gates import GateDeps
 
 __all__ = [
+    "BESIDE_NOTE",
+    "MAX_BESIDE",
     "NO_DISAGREEMENT",
     "QUESTIONS_HINT",
     "STILL_SAYS_HINT",
@@ -93,6 +95,7 @@ __all__ = [
     "cue_report",
     "decided",
     "elsewhere_hint",
+    "first_words",
     "foreign_ids",
     "in_sight",
     "log_end",
@@ -532,9 +535,17 @@ class SlotTurn:
     anew: bool = False
     #: The holder stays in force beside it.
     beside: bool = False
-    #: What else holds the slot, which a clean write replaces: a value that
-    #: waited, and one an older store or a removal left.
+    #: What else holds the slot, the last updated first, which a clean write
+    #: replaces: a value that waited, and one a merge of two projects, a
+    #: second device, an older store or a removal left.
     others: tuple[str, ...] = ()
+
+
+#: The most other values of its slot one write takes out of force.
+MAX_BESIDE = 16
+
+#: The note of the link that does it.
+BESIDE_NOTE = "set at write time: another value of the same key"
 
 
 def slot_turn(
@@ -554,6 +565,7 @@ def slot_turn(
     if caller is not None:
         project = caller.resolution.project
         held = _holders(store, scopes, caller, project, holder.origin)
+        held.sort(key=lambda m: (m.updated, m.id), reverse=True)
         others = [memory.id for memory in held if memory.id != holder.id]
         rules = _standing.guarded_anywhere(store, others) if others else ()
         others = [i for i in others if i not in rules]
@@ -621,14 +633,27 @@ def replaced_value(store: Store, holder: Memory, body: str) -> dict[str, Any] | 
     """What the reply says of the value that `body` takes the place of: the
     call that writes a slot was shown nothing of it, so one that meant
     another thing under the same key learns here what it overwrote. None for
-    the same words. A value no session is shown (`_unshown`) is not quoted."""
+    the same words."""
     if body.strip() == holder.body.strip():
         return None
-    shown = holder.id not in _unshown(store, [holder])
     return {
-        "text": snippet_for(holder.body, max_chars=_REPLACED_CHARS) if shown else None,
+        "text": first_words(store, [holder.id])[holder.id],
         "updated": isoformat_utc(holder.updated),
     }
+
+
+def first_words(store: Store, ids: Sequence[str]) -> dict[str, str | None]:
+    """The first words of each active memory of `ids`, in that order, None
+    for one no session is shown (`_unshown`)."""
+    memories = store.get_many(ids) if ids else []
+    unshown = _unshown(store, memories)
+    words = {
+        memory.id: None
+        if memory.id in unshown
+        else snippet_for(memory.body, max_chars=_REPLACED_CHARS)
+        for memory in memories
+    }
+    return {i: words[i] for i in ids if i in words}
 
 
 # ---------------------------------------------------------------------------

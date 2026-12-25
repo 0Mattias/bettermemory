@@ -21,6 +21,7 @@ from bettermemory.origin import Origin
 
 from ._mcp import call_tool
 from ._review_rows import Harness, fix_origin_and_identity, set_tau
+from .test_membership_security import checkout
 
 SHOP = "Shop rollout: payments done, search still open."
 BLOG = "Blog rollout: theme done, comments still open."
@@ -273,3 +274,93 @@ async def test_a_filed_pair_of_a_slot_asks_for_no_link_and_a_dismissed_one_is_qu
         "Moved the staging API to port 9091 while measuring.", scopes=["key:wip"]
     )
     assert again["status"] == "committed" and "conflicts_filed" not in again
+
+
+# ---- a slot that came to hold several values --------------------------------
+
+PHASE_ONE = "Alpha rollout stands at phase one."
+PHASE_TWO = "Alpha rollout stands at phase two."
+OLDER = "Alpha rollout waits for the budget."
+
+
+def _current(h: Harness, ids: list[str]) -> list[str]:
+    forced = in_force(h.store, ids, EVERY_RECORD)
+    return [i for i in ids if not forced[i].history]
+
+
+async def test_a_write_leaves_a_slot_with_one_value(h: Harness) -> None:
+    older = await h.write(OLDER, scopes=["key:alpha"])
+    newer = await h.write(PHASE_ONE, scopes=["key:rollout"])
+    h.store.rename_scope("key:alpha", "key:rollout")
+    done = await h.write(PHASE_TWO, scopes=["key:rollout"])
+    ids = [older["id"], newer["id"]]
+    assert done["id"] in ids and _current(h, ids) == [done["id"]]
+    (row,) = done["supersedes"]
+    assert row["evidence"] == "key" and row["id"] != done["id"]
+    assert {row["summary"], done["replaced"]["text"]} == {OLDER, PHASE_ONE}
+
+
+async def test_a_restored_value_does_not_stand_beside_the_next(h: Harness) -> None:
+    old = await h.write(PHASE_ONE, scopes=["key:rollout"])
+    h.store.tombstone(old["id"], reason="over")
+    new = await h.write(OLDER, scopes=["key:rollout"])
+    assert new["id"] != old["id"]
+    h.store.restore(old["id"])
+    done = await h.write(PHASE_TWO, scopes=["key:rollout"])
+    assert _current(h, [old["id"], new["id"]]) == [done["id"]]
+
+
+async def test_a_rule_that_shares_a_slot_stays_in_force(h: Harness) -> None:
+    rule = await h.write(
+        "Alpha never ships without a review.",
+        scopes=["key:alpha"],
+        review={"standing": 0.9},
+    )
+    await h.write(PHASE_ONE, scopes=["key:rollout"])
+    memory = h.store.load_one(rule["id"])
+    h.store.put_memory(memory.model_copy(update={"scopes": ["key:rollout"]}))
+    done = await h.write(PHASE_TWO, scopes=["key:rollout"])
+    assert done["status"] == "committed" and "supersedes" not in done
+    assert standing.guarded_ids(h.store, [rule["id"]]) == [rule["id"]]
+
+
+async def test_another_projects_memory_takes_no_slots_value_away(
+    h: Harness, tmp_path: Path
+) -> None:
+    first = await h.write(PHASE_ONE, scopes=["key:rollout"])
+    there = resolve_caller(h.store, h.config, str(checkout(tmp_path / "other")))
+    h.store.write(
+        content="Beta follows alpha's rollout.",
+        scopes=["tools"],
+        home=there.home(),
+        links=[{"type": "supersedes", "target_id": first["id"]}],
+    )
+    second = await h.write(PHASE_TWO, scopes=["key:rollout"])
+    assert second["id"] == first["id"] and PHASE_ONE not in _bodies(h)
+
+
+async def test_a_slot_with_more_values_than_links_can_name_takes_the_next(
+    h: Harness,
+) -> None:
+    """A merge or an older store can leave any number; no write is refused."""
+    first = await h.write(PHASE_ONE, scopes=["key:rollout"])
+    memory = h.store.load_one(first["id"])
+    assert memory.origin is not None
+    home = resolve_caller(h.store, h.config, memory.origin.cwd)
+    ids = [
+        h.store.write(
+            content=f"Alpha rollout note {n}.",
+            scopes=["key:rollout"],
+            origin=memory.origin,
+            home=home.home(),
+        ).id
+        for n in range(70)
+    ]
+    done = await h.write(PHASE_TWO, scopes=["key:rollout"])
+    assert done["status"] == "committed"
+    # The newest is the slot's holder; the ones before it go sixteen a write.
+    assert done["id"] == ids[-1]
+    assert [row["id"] for row in done["supersedes"]] == ids[-2:-18:-1]
+    for n in range(4):
+        again = await h.write(f"{PHASE_TWO} Day {n}.", scopes=["key:rollout"])
+        assert again["status"] == "committed"
