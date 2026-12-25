@@ -82,6 +82,8 @@ class BriefSelection:
     values: frozenset[str] = frozenset()
     #: The records a part of which a newer one says has changed.
     changed: frozenset[str] = frozenset()
+    #: The values a newer one waits beside (`_newer_waits`).
+    waits: frozenset[str] = frozenset()
 
 
 def _live(
@@ -221,6 +223,44 @@ def _values(
 
 def _names_a_project(memory: Memory) -> bool:
     return any(scope.startswith(PROJECT_SCOPE) for scope in memory.scopes)
+
+
+def _newer_waits(
+    store: Store, admission: Admission, values: Sequence[Memory]
+) -> set[str]:
+    """The ids of `values` whose slot holds a newer value beside them, one
+    that waits for the user (`outside_input`) and replaces nothing until they
+    confirm it: the one shown is the last clean value, not the current one."""
+    from .handlers.slots import place
+
+    model, caller = admission.model, admission.caller
+    if not values or model is None or caller is None:
+        return set()
+    waiting = list(store.outside_withheld(store.ids_scoped(_lifetimes.KEY_SCOPE)))
+    here = str(caller.project)
+
+    def slot(memory: Memory) -> tuple[str | None, frozenset[str]]:
+        names = place(model, memory.scopes, here, memory.origin).names
+        return _lifetimes.key_of(memory.scopes), names
+
+    shown = {
+        slot(memory): memory
+        for memory in values
+        if (home := admission.home(memory.id)) is not None and home.project == here
+    }
+    out: set[str] = set()
+    for memory in store.light_by_ids([i for i in waiting if admission.admits_id(i)]):
+        home = admission.home(memory.id)
+        value = shown.get(slot(memory))
+        if (
+            value is not None
+            and home is not None
+            and home.project == here
+            and memory.category != Category.HUNCH
+            and memory.updated > value.updated
+        ):
+            out.add(value.id)
+    return out
 
 
 def _enough(memories: Iterable[Memory]) -> bool:
@@ -411,6 +451,7 @@ def _select_brief(
                 in_force(store, [m.id for m in (*rules, *values, *top)], view).values(),
             )
         ),
+        waits=frozenset(_newer_waits(store, admission, values)),
     )
 
 
@@ -436,6 +477,7 @@ def brief_layout(
             said=selection.said.get(memory.id, 1),
             disputed=memory.id in disputed,
             changed=memory.id in selection.changed,
+            waits=memory.id in selection.waits,
             source=source,
         )
 

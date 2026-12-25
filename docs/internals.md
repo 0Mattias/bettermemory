@@ -74,7 +74,8 @@ memory verify --claim`.
     where another record holds it with other reasons;
   - the current values: the project's records in a `key:` slot, the newest
     of each slot and the caller's own project's before any other's, by
-    their whole bodies under the slot's name;
+    their whole bodies under the slot's name, marked where a newer value
+    waits for the user after an outside call;
   - up to eight recent memories: the project's other records the
     conversation so far bears on, drawn from the hooks' pool over a probe
     of the newest 12,000 characters of owner words in the session's

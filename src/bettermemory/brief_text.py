@@ -71,6 +71,7 @@ _NAMES_ROOM = 300
 
 DISPUTED_MARK = "(disputed by another memory)"
 CHANGED_MARK = "(part of this changed since; memory_search finds the newer one)"
+WAITS_MARK = "(a newer value waits for the user to confirm it; memory_search finds it)"
 CUT_MARK = "(cut here; memory_search finds the rest)"
 
 _BULLET = "- "
@@ -100,8 +101,9 @@ class Item:
     another record says more of it (`more`), the name before it (a current
     value's key), how often the user said it, whether an open conflict names
     it, for a rule the ``source`` of one that is not the user's own
-    statement, since the header calls the rules the user's, and whether
-    a newer record says that a part of it changed."""
+    statement, since the header calls the rules the user's, whether a newer
+    record says that a part of it changed, and whether a newer value of its
+    slot waits for the user."""
 
     id: str
     text: str
@@ -112,6 +114,7 @@ class Item:
     disputed: bool = False
     source: str = ""
     changed: bool = False
+    waits: bool = False
 
 
 @dataclass(frozen=True)
@@ -280,6 +283,8 @@ def _printed(block: _Block, share: int | None) -> str:
         marks.append(DISPUTED_MARK)
     if item.changed:
         marks.append(CHANGED_MARK)
+    if item.waits:
+        marks.append(WAITS_MARK)
     if item.source:
         marks.append(f"[source: {item.source}]")
     name = " ".join(item.name.split())

@@ -393,7 +393,9 @@ def test_a_rule_that_waits_after_an_outside_call_is_not_shown(session: Session) 
         session.store.record_event(
             outside_input.LABEL_KIND, id=memory.id, tools=["WebFetch"], owner_lines=[]
         )
-    assert session.shown() == {bt.VALUES_LABEL: ["release: The confirmed status."]}
+    assert session.shown() == {
+        bt.VALUES_LABEL: [f"release: The confirmed status. {bt.WAITS_MARK}"]
+    }
 
 
 def test_a_rule_from_another_device_is_shown(session: Session) -> None:
@@ -536,6 +538,25 @@ def test_the_newest_holder_of_a_key_is_its_value(session: Session) -> None:
     ]
     row = session.row()
     assert row["values"] == row["work"] == list(result.ids)
+
+
+def test_a_value_a_newer_one_waits_beside_says_so(session: Session) -> None:
+    """A save after a web page is stored beside the slot's holder until the
+    user confirms it: the older value shown does not pass for current."""
+    old = session.put("Two of five.", scopes=("key:release",), days=2)
+    session.put("The runner is down.", scopes=("key:ci",), days=2)
+    assert session.shown()[bt.VALUES_LABEL][-1] == "release: Two of five."
+    new = session.put("Five of five.", scopes=("key:release",), days=1)
+    session.store.record_event(
+        "outside_input", id=new.id, door="write", tools=["WebFetch"], owner_lines=[]
+    )
+    assert session.shown()[bt.VALUES_LABEL] == [
+        "ci: The runner is down.",
+        f"release: Two of five. {bt.WAITS_MARK}",
+    ]
+    assert old.id in session.start().ids
+    session.store.record_event("outside_confirmed", id=new.id)
+    assert "release: Five of five." in session.shown()[bt.VALUES_LABEL]
 
 
 def test_a_rule_in_a_slot_is_a_rule(session: Session) -> None:
