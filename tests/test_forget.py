@@ -19,7 +19,7 @@ from typing import Any
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
-from bettermemory import anchor, backup, store_schema
+from bettermemory import anchor, backup, log, store_schema
 from bettermemory.audit_export import export_lines
 from bettermemory.capture import body_hash
 from bettermemory.cli import tombstones
@@ -49,6 +49,7 @@ from bettermemory.store import (
 from bettermemory.store_forget import _is_merged
 from bettermemory.store_schema import PairedStoreError
 from bettermemory.store_versions import StoreVersionError
+from bettermemory.time_utils import isoformat_utc
 
 from ._mcp import call_tool
 from .test_daemon import _auth, mcp_session, running_app
@@ -780,6 +781,30 @@ async def test_a_restorable_removal_keeps_its_tombstone_until_it_is_forgotten(
     said = await call_tool(server, "memory_remove", {"id": memory.id})
     assert said["forgotten"] is True
     assert _bytes_with(memory_dir) == {}
+
+
+async def test_a_session_under_a_wrong_clock_does_not_hide_what_came_after_it(
+    store: Store, memory_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The clock stood an hour ahead during one session, as before a
+    computer's first time sync. Every later session was told that nothing
+    had changed since, until that hour had passed."""
+    config = Config(storage=StorageConfig(directory=str(memory_dir)))
+    Recorder(store=store, session_id="sess_first").record("search", query="right")
+    ahead = isoformat_utc(utcnow() + timedelta(hours=1))
+    with monkeypatch.context() as wrong:
+        wrong.setattr(log, "_utcnow_iso", lambda: ahead)
+        Recorder(store=store, session_id="sess_ahead").record("search", query="wrong")
+    assert [row["ts"] for row in store.iter_events()][-1] == ahead
+    kept = store.write(content="Deploys go through the vault.", scopes=["x"])
+    async with running_app(config, store) as client:
+        async with mcp_session(
+            client, headers=_auth(**{HEADER_SESSION: "sess_second"})
+        ) as session:
+            said = await session.call_tool(
+                "memory_search", {"query": "", "since_prior_session": True}
+            )
+    assert kept.id in str(said.structured_content)
 
 
 async def test_a_forget_does_not_move_the_prior_sessions_end(
