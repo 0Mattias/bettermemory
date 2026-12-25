@@ -23,6 +23,7 @@ from typing import Any
 import pytest
 
 from bettermemory import standing, store_forget
+from bettermemory.audit_export import redact_payload
 from bettermemory.events import Recorder
 from bettermemory.hook import run_audit
 from bettermemory.identity import Actor
@@ -628,3 +629,30 @@ def test_a_second_rollback_puts_back_what_a_stopped_one_uncovered(
     assert standing.out_of_force(store) == {fact.id}
     assert store.has_memory(other.id)
     store.close()
+
+
+# -- the names of version 8's files -------------------------------------------
+
+ID = "01m5k000000000000000000009"
+
+
+@pytest.mark.parametrize(
+    "name, exported",
+    [
+        (f"2026-12-25-dana-has-the-key-{ID}.md", f"2026-12-25-[redacted]-{ID}.md"),
+        (
+            f"/home/u/.claude-memory/.tombstones/2026-12-25-dana-{ID}.{ID.upper()}"
+            ".tombstone.md",
+            f"/home/u/.claude-memory/.tombstones/2026-12-25-[redacted]-{ID}."
+            f"{ID.upper()}.tombstone.md",
+        ),
+        ("2024-01-02-an-older-name.md", "2024-01-02-[redacted].md"),
+        ("explicit-statement", "explicit-statement"),
+        ("README.md", "README.md"),
+    ],
+)
+def test_the_log_export_names_no_word_of_an_old_files_name(
+    name: str, exported: str
+) -> None:
+    for field in ("filename", "source", "name"):
+        assert redact_payload({"put": {field: name}}) == {"put": {field: exported}}
