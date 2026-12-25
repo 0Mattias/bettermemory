@@ -429,6 +429,25 @@ def _file_cases() -> list[dict[str, Any]]:
         ),
         # The project observed is not known.
         _case(k={"project": "Z"}),
+        # Bound to a placeholder: bound here where its clone is asked about
+        # this project, asked where it is asked about another or was answered.
+        *(
+            _case(
+                n=f"placeholder-{n}",
+                loc={"files": _FILES},
+                projects=_projects(
+                    _p("T", provisional="one_witness"), _p("P9", merged_into="P")
+                ),
+                project_files=[_file("T")],
+                checkouts=[_k("K2", "T")],
+                proposals=[_q("Q1", "first_sight", cands, checkout="K2", state=state)],
+            )
+            for n, cands, state in [
+                ("ours", ["S", "P9"], "open"),
+                ("another", ["S"], "open"),
+                ("answered", ["P"], "answered"),
+            ]
+        ),
     ]
 
 

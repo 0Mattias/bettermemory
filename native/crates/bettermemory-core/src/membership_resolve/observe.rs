@@ -190,8 +190,17 @@ impl<S: MembershipLog> Membership<S> {
                     }
                 }
                 Some(bound) if bound != pid && !provisional => {
-                    let open = self.open_proposals(Some(&k.id))?;
-                    if !open.iter().any(|x| x.kind == cps(FILE_CONTRADICTION)) {
+                    if self.held_by_placeholder(&bound, &pid)? {
+                        let mut evidence = with("checkout ", &k.id);
+                        evidence.extend(cps(" at "));
+                        evidence.extend(root_text(loc));
+                        evidence.extend(cps(", first seen at a clone still asked about"));
+                        self.bind_file(&f.id, &pid, &evidence, f.boundary, None, Some(&f.dir))?;
+                    } else if !self
+                        .open_proposals(Some(&k.id))?
+                        .iter()
+                        .any(|x| x.kind == cps(FILE_CONTRADICTION))
+                    {
                         self.observed_contradiction(&k, loc, &p.name, &pid, &bound, &f.id)?;
                     }
                 }
@@ -252,6 +261,31 @@ impl<S: MembershipLog> Membership<S> {
             updated = self.checkout(&k.id)?;
         }
         Ok((updated, lines))
+    }
+
+    /// `_held_by_placeholder(bound, pid)`: whether `bound` is a placeholder
+    /// with a first-sight question open that offers to join it to `pid`.
+    fn held_by_placeholder(&mut self, bound: &[u32], pid: &[u32]) -> Result2<bool, S::Error> {
+        if !self.project(bound)?.placeholder() {
+            return Ok(false);
+        }
+        let ids: BTreeSet<PyStr> = self
+            .checkouts_of(bound)?
+            .into_iter()
+            .map(|c| c.id)
+            .collect();
+        for pr in self.open_proposals(None)? {
+            if pr.kind != cps(FIRST_SIGHT) || !pr.checkout.as_ref().is_some_and(|c| ids.contains(c))
+            {
+                continue;
+            }
+            for c in &pr.candidates {
+                if self.canon(c)? == pid {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
     }
 
     /// The file-contradiction question (L3), as `_open_proposal` opens it

@@ -15,6 +15,7 @@ use crate::capture::{Manifest, Stamp};
 use crate::checkout_token::{self, Lineage, Raised};
 use crate::membership::Result2;
 use crate::pyvalue::{py_int, py_str, PyError, PyStr, PyValue};
+use crate::unicode::cps;
 
 /// `PRIMARY`, `LINKED`, `BARE`, `FOLDER`: the checkout kinds a capture
 /// names (`capture::Kind`), and `UNRESOLVED` (decision B6), a path
@@ -350,6 +351,27 @@ pub struct Project {
     pub folder: bool,
     pub boundary: bool,
     pub minted: PyStr,
+}
+
+/// `PLACEHOLDER`: the provisional reasons of the project a checkout keeps
+/// while its own first-sight question is open.
+pub const PLACEHOLDER: [&str; 7] = [
+    "one_witness",
+    "content_only",
+    "a3_history_join",
+    "several_projects",
+    "token_shared_no_commit",
+    "file_names_other_history",
+    "boundary",
+];
+
+impl Project {
+    /// Whether the project is a placeholder ([`PLACEHOLDER`]).
+    pub fn placeholder(&self) -> bool {
+        self.provisional
+            .as_ref()
+            .is_some_and(|p| PLACEHOLDER.iter().any(|r| cps(r) == *p))
+    }
 }
 
 /// `ProjectFile`: a project file id bound to a project.

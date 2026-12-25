@@ -71,6 +71,22 @@ UNRESOLVED = "unresolved"
 UNRESOLVED_LOCATION = "unresolved_location"
 UNRESOLVED_STATES = frozenset({INDETERMINATE, DEFERRED})
 
+#: The provisional reasons of a placeholder: the project a checkout keeps
+#: while its own first-sight question is open (`membership_resolve._ask`).
+#: An imported or a migrated project under a question is none, since it
+#: holds records of its own from before.
+PLACEHOLDER = frozenset(
+    {
+        "one_witness",
+        "content_only",
+        "a3_history_join",
+        "several_projects",
+        "token_shared_no_commit",
+        "file_names_other_history",
+        "boundary",
+    }
+)
+
 #: A checkout's token status while the token at its git directory is one
 #: its history supersedes (or a declaration replaced) and no token of its
 #: own is written yet (decision B15): its next sighting asks again

@@ -42,6 +42,7 @@ pub trait TallyModel {
     fn members(&mut self, p: &[u32]) -> Result2<Vec<PyStr>, Self::Error>;
     fn seen_in(&mut self, p: &[u32], folders: &[PyStr]) -> Result2<bool, Self::Error>;
     fn project_tenant(&mut self, p: &[u32]) -> Result2<Option<PyStr>, Self::Error>;
+    fn placeholder(&mut self, p: &[u32]) -> Result2<bool, Self::Error>;
     fn name(&mut self, p: &[u32]) -> Result2<PyStr, Self::Error>;
     fn has_witnesses(&mut self, p: &[u32]) -> Result2<bool, Self::Error>;
     fn view_state(&mut self, k: &Checkout) -> Result2<PyStr, Self::Error>;
@@ -102,6 +103,9 @@ impl<S: MembershipLog> TallyModel for Membership<S> {
     }
     fn project_tenant(&mut self, p: &[u32]) -> Result2<Option<PyStr>, Self::Error> {
         Ok(self.project(p)?.tenant)
+    }
+    fn placeholder(&mut self, p: &[u32]) -> Result2<bool, Self::Error> {
+        Ok(self.project(p)?.placeholder())
     }
     fn name(&mut self, p: &[u32]) -> Result2<PyStr, Self::Error> {
         Membership::name(self, p)

@@ -387,6 +387,36 @@ pub fn line_alias_held(
         .done()
 }
 
+/// L1 at another checkout of the same placeholder, `line_asked_there`:
+/// `shown` is the question restated for the folder `path`.
+pub fn line_asked_there(
+    root: &[u32],
+    name: &[u32],
+    project_id: &[u32],
+    question: &[u32],
+    path: &[u32],
+    shown: &[u32],
+) -> PyStr {
+    const PREFIX: &str = "bettermemory: ";
+    let prefix: Vec<u32> = PREFIX.chars().map(u32::from).collect();
+    let said = shown.strip_prefix(prefix.as_slice()).unwrap_or(shown);
+    Out::new()
+        .s("bettermemory: ")
+        .q(root)
+        .s(" is in project ")
+        .named(name, project_id)
+        .s(" with ")
+        .q(path)
+        .s(", whose question ")
+        .p(question)
+        .s(
+            " is open: until it is answered, nothing from other projects is \
+             shown here either, and its answer counts for both: ",
+        )
+        .p(said)
+        .done()
+}
+
 /// L5, `line_remote_diverged` (274-291).
 pub fn line_remote_diverged(
     root: &[u32],

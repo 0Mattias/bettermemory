@@ -1044,6 +1044,15 @@ remotes, file, token, shallow) changes and joins by itself when two
 witnesses now agree; the question is answered by evidence, with a
 `proposal_answered` row naming it.
 
+The provisional project of a checkout with a first-sight question open is a
+placeholder (`membership_records.PLACEHOLDER`), and says nothing about
+other checkouts: beside a settled project it is no candidate
+(`_without_placeholders`). It stays one where its own checkout stood at the
+caller's path (B) and, with no settled project of two witnesses, where the
+caller is a copy of that checkout (T). Another checkout in a placeholder, a
+linked worktree or such a copy, names the question too (`_asked_there`),
+and one answer settles both.
+
 **An alias clone and its full-URL clone** (ENG-207). Before 9.0.0rc14 a
 remote spelled with an `insteadOf` alias (`gh:acme/lib`) keyed as
 written, so a clone of the alias and a clone of the URL it stands for

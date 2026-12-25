@@ -42,6 +42,7 @@ from .location_witness import NeedWitnesses
 from .membership_alias import planned, rejoin
 from .membership_lines import (
     line_across_boundary,
+    line_asked_there,
     line_content_crowded,
     line_deferred,
     line_file_contradiction,
@@ -54,6 +55,7 @@ from .membership_lines import (
     line_subproject,
     line_unreadable,
 )
+from .membership_queries import _restatement
 from .membership_records import (
     ANSWERED,
     ASK,
@@ -94,7 +96,9 @@ from .membership_records import (
     NeedIndependent,
     O,
     ObjectKey,
+    PLACEHOLDER,
     ProjectFileRef,
+    Proposal,
     R,
     Resolution,
     S,
@@ -252,6 +256,7 @@ def _tally(
                     "checkout with no commit in common",
                 )
             )
+    _without_placeholders(self, loc, cands)
     # The project file's claim against the history.
     if bound_file is not None and bound_file in cands:
         if not (_HISTORY & cands[bound_file]):
@@ -268,6 +273,28 @@ def _tally(
                 )
     t.cands = {p: set(c) for p, c in cands.items()}
     return t
+
+
+def _without_placeholders(
+    self: Membership, loc: Location, cands: MutableMapping[str, set[str]]
+) -> None:
+    """Beside a settled project, a placeholder (`PLACEHOLDER`) is no
+    candidate: it is a clone nobody has placed yet, and what it holds was
+    read off that clone alone. Counted, it hid the project itself: it holds
+    the newest commit, or is the only one with a changed address, so every
+    later clone went into it with no word, and stayed there when the answer
+    was ``separate``. Kept is the one whose own checkout stood at this path
+    (B), which goes on as that checkout and has its question weighed again,
+    and, where no settled project has two witnesses, the one whose token
+    this is a copy of (T), so what was written before the copy is here."""
+    asked = [p for p in cands if self.project(p).provisional in PLACEHOLDER]
+    settled = [p for p in cands if p not in asked]
+    if not asked or not settled:
+        return
+    strong = any(self._strength(loc, p, cands[p]) >= 2 for p in settled)
+    for pid in asked:
+        if B not in cands[pid] and (strong or T not in cands[pid]):
+            del cands[pid]
 
 
 def _at_the_path(
@@ -1117,7 +1144,9 @@ def _caller(
     proposal of the checkout named (which turns SILENT into ASK), the
     questions about another project that offer to join it to `k`'s and
     that no sighting showed where they were moved to `k` first
-    (`membership_shared._asked_here`, ENG-215)."""
+    (`membership_shared._asked_here`, ENG-215). In a placeholder, the
+    question open at another of its checkouts is named too
+    (`_asked_there`)."""
     _asked_here(self, k)
     self._settle_part_questions(k)
     pid = self._canon(k.project)
@@ -1160,6 +1189,11 @@ def _caller(
         if outcome == SILENT:
             outcome = ASK
         proposal = proposal or pr.id
+    for pr, line in _asked_there(self, k, loc, pid):
+        out.append(line)
+        if outcome == SILENT:
+            outcome = ASK
+        proposal = proposal or pr.id
     return Resolution(
         outcome=outcome,
         project=caller,
@@ -1172,6 +1206,39 @@ def _caller(
         tenant=tenant,
         lines=tuple(out),
     )
+
+
+def _asked_there(
+    self: Membership, k: Checkout, loc: Location, pid: str
+) -> list[tuple[Proposal, str]]:
+    """The first-sight questions open on the other checkouts of `k`'s
+    placeholder `pid`, with the line that names each here. A linked worktree
+    of an asked clone joins its object store's project, the placeholder, and
+    so does a copy: what is hidden there is hidden here, and one answer
+    settles both, so both say so. Nothing is read where the project is
+    settled or `k` is its only checkout."""
+    p = self.project(pid)
+    if p.provisional not in PLACEHOLDER:
+        return []
+    others = {c.id: c for c in self._checkouts_of(pid) if c.id != k.id}
+    if not others:
+        return []
+    out: list[tuple[Proposal, str]] = []
+    for pr in self._open_proposals():
+        c = others.get(pr.checkout or "")
+        if c is None or pr.kind != FIRST_SIGHT:
+            continue
+        path = c.newest_view.path if c.newest_view is not None else c.id
+        line = line_asked_there(
+            loc.root or loc.cwd,
+            p.name,
+            pid,
+            pr.id,
+            path,
+            _restatement(self, pr, at=path),
+        )
+        out.append((pr, line))
+    return out
 
 
 def _resolve_repository(
@@ -1767,7 +1834,18 @@ def _observe(
                     directory=rf.dir,
                 )
         elif bound != pid and not p.provisional:
-            if not any(
+            if _held_by_placeholder(self, bound, pid):
+                # A clone still asked about this project showed the file
+                # first. Its claim lasts no longer than its question.
+                self._bind_file(
+                    rf.id,
+                    pid,
+                    evidence=f"checkout {k.id} at {loc.root}, first seen at a "
+                    "clone still asked about",
+                    boundary=rf.boundary,
+                    directory=rf.dir,
+                )
+            elif not any(
                 x.kind == FILE_CONTRADICTION for x in self._open_proposals(k.id)
             ):
                 self._open_proposal(
@@ -1832,6 +1910,20 @@ def _observe(
         self._give_token(updated)
         updated = self.checkout(k.id)
     return updated, lines
+
+
+def _held_by_placeholder(self: Membership, bound: str, pid: str) -> bool:
+    """Whether `bound`, the project a file is bound to, is a placeholder with
+    a first-sight question open that offers to join it to `pid`."""
+    if self.project(bound).provisional not in PLACEHOLDER:
+        return False
+    ids = {c.id for c in self._checkouts_of(bound)}
+    return any(
+        pr.kind == FIRST_SIGHT
+        and pr.checkout in ids
+        and pid in {self._canon(c) for c in pr.candidates}
+        for pr in self._open_proposals()
+    )
 
 
 # -- nested project files -------------------------------------------------------------------
