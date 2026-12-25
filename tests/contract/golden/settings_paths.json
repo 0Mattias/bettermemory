@@ -74,6 +74,167 @@
      "summary": "agents may pass force and every acknowledge flag ([policy] at its defaults)"
     }
    ],
+   "case": "directory_relative",
+   "check": {
+    "exit_code": 2,
+    "text": "{\n  \"status\": \"warning\",\n  \"exit_code\": 2,\n  \"loads\": true,\n  \"load_error\": null,\n  \"files\": [\n    {\n      \"role\": \"user\",\n      \"path\": \"<scratch>/user/config.toml\",\n      \"exists\": true,\n      \"parses\": true,\n      \"error\": null,\n      \"note\": null\n    },\n    {\n      \"role\": \"managed\",\n      \"path\": \"<scratch>/managed/managed.toml\",\n      \"exists\": false,\n      \"parses\": false,\n      \"error\": null,\n      \"note\": null\n    }\n  ],\n  \"counts\": {\n    \"error\": 0,\n    \"warning\": 1,\n    \"note\": 0\n  },\n  \"findings\": [\n    {\n      \"level\": \"warning\",\n      \"code\": \"relative_directory\",\n      \"file\": \"user\",\n      \"section\": \"storage\",\n      \"key\": \"directory\",\n      \"message\": \"[storage] directory = \\\"memories\\\" is not a whole path: it counts from the folder a session runs in, so every folder gets a store of its own.\",\n      \"suggestion\": \"write the whole path, or one that begins with ~\"\n    }\n  ]\n}\n"
+   },
+   "config_toml": "[storage]\ndirectory = \"memories\"\n",
+   "managed_toml": null,
+   "show": {
+    "exit_code": 0,
+    "text": "{\n  \"config\": {\n    \"role\": \"user\",\n    \"path\": \"<scratch>/user/config.toml\",\n    \"exists\": true,\n    \"parses\": true,\n    \"error\": null,\n    \"note\": null\n  },\n  \"managed\": {\n    \"role\": \"managed\",\n    \"path\": \"<scratch>/managed/managed.toml\",\n    \"exists\": false,\n    \"parses\": false,\n    \"error\": null,\n    \"note\": null\n  },\n  \"settings\": {\n    \"storage\": {\n      \"directory\": {\n        \"value\": \"memories\",\n        \"source\": \"user\"\n      },\n      \"cwd_store\": {\n        \"value\": true,\n        \"source\": \"default\"\n      }\n    },\n    \"behavior\": {\n      \"write_supersession\": {\n        \"value\": true,\n        \"source\": \"default\"\n      },\n      \"prompt_recall\": {\n        \"value\": \"project\",\n        \"source\": \"default\"\n      },\n      \"session_brief\": {\n        \"value\": true,\n        \"source\": \"default\"\n      },\n      \"tombstone_retention_days\": {\n        \"value\": 0,\n        \"source\": \"default\"\n      }\n    },\n    \"scopes\": {\n      \"allowed\": {\n        \"value\": [],\n        \"source\": \"default\"\n      },\n      \"typo_exceptions\": {\n        \"value\": [],\n        \"source\": \"default\"\n      }\n    },\n    \"policy\": {\n      \"forbid_force\": {\n        \"value\": false,\n        \"source\": \"default\"\n      },\n      \"forbid_acknowledge\": {\n        \"value\": [],\n        \"source\": \"default\"\n      }\n    },\n    \"telemetry\": {\n      \"enabled\": {\n        \"value\": true,\n        \"source\": \"default\"\n      }\n    },\n    \"daemon\": {\n      \"port\": {\n        \"value\": 7397,\n        \"source\": \"default\"\n      }\n    },\n    \"capture\": {\n      \"stop_checkpoint\": {\n        \"value\": false,\n        \"source\": \"default\"\n      },\n      \"checkpoint_tokens\": {\n        \"value\": 12000,\n        \"source\": \"default\"\n      },\n      \"daily_cap\": {\n        \"value\": 12,\n        \"source\": \"default\"\n      }\n    },\n    \"membership\": {\n      \"write_token\": {\n        \"value\": true,\n        \"source\": \"default\"\n      },\n      \"strict\": {\n        \"value\": false,\n        \"source\": \"default\"\n      }\n    },\n    \"security\": {\n      \"strict_provenance\": {\n        \"value\": false,\n        \"source\": \"default\"\n      }\n    }\n  },\n  \"notices\": []\n}\n"
+   }
+  },
+  {
+   "audit_config_findings": [
+    {
+     "details": {
+      "behavior.write_supersession": true,
+      "capture.stop_checkpoint": false,
+      "daemon.port": 7397,
+      "membership.strict": false,
+      "security.strict_provenance": false,
+      "storage.cwd_store": true,
+      "telemetry.enabled": true
+     },
+     "fix": null,
+     "id": "config.settings",
+     "path": "<scratch>/user/config.toml",
+     "status": "info",
+     "summary": "telemetry on, capture checkpoint off, write supersession on, membership strict off, strict provenance off, daemon port 7397"
+    },
+    {
+     "details": {
+      "managed_keys": [],
+      "policy.forbid_acknowledge": [],
+      "policy.forbid_force": false
+     },
+     "fix": null,
+     "id": "config.policy",
+     "path": null,
+     "status": "info",
+     "summary": "agents may pass force and every acknowledge flag ([policy] at its defaults)"
+    }
+   ],
+   "case": "directory_empty",
+   "check": {
+    "exit_code": 0,
+    "text": "{\n  \"status\": \"ok\",\n  \"exit_code\": 0,\n  \"loads\": true,\n  \"load_error\": null,\n  \"files\": [\n    {\n      \"role\": \"user\",\n      \"path\": \"<scratch>/user/config.toml\",\n      \"exists\": true,\n      \"parses\": true,\n      \"error\": null,\n      \"note\": null\n    },\n    {\n      \"role\": \"managed\",\n      \"path\": \"<scratch>/managed/managed.toml\",\n      \"exists\": false,\n      \"parses\": false,\n      \"error\": null,\n      \"note\": null\n    }\n  ],\n  \"counts\": {\n    \"error\": 0,\n    \"warning\": 0,\n    \"note\": 0\n  },\n  \"findings\": []\n}\n"
+   },
+   "config_toml": "[storage]\ndirectory = \"\"\n",
+   "managed_toml": null,
+   "show": {
+    "exit_code": 0,
+    "text": "{\n  \"config\": {\n    \"role\": \"user\",\n    \"path\": \"<scratch>/user/config.toml\",\n    \"exists\": true,\n    \"parses\": true,\n    \"error\": null,\n    \"note\": null\n  },\n  \"managed\": {\n    \"role\": \"managed\",\n    \"path\": \"<scratch>/managed/managed.toml\",\n    \"exists\": false,\n    \"parses\": false,\n    \"error\": null,\n    \"note\": null\n  },\n  \"settings\": {\n    \"storage\": {\n      \"directory\": {\n        \"value\": \"\",\n        \"source\": \"user\"\n      },\n      \"cwd_store\": {\n        \"value\": true,\n        \"source\": \"default\"\n      }\n    },\n    \"behavior\": {\n      \"write_supersession\": {\n        \"value\": true,\n        \"source\": \"default\"\n      },\n      \"prompt_recall\": {\n        \"value\": \"project\",\n        \"source\": \"default\"\n      },\n      \"session_brief\": {\n        \"value\": true,\n        \"source\": \"default\"\n      },\n      \"tombstone_retention_days\": {\n        \"value\": 0,\n        \"source\": \"default\"\n      }\n    },\n    \"scopes\": {\n      \"allowed\": {\n        \"value\": [],\n        \"source\": \"default\"\n      },\n      \"typo_exceptions\": {\n        \"value\": [],\n        \"source\": \"default\"\n      }\n    },\n    \"policy\": {\n      \"forbid_force\": {\n        \"value\": false,\n        \"source\": \"default\"\n      },\n      \"forbid_acknowledge\": {\n        \"value\": [],\n        \"source\": \"default\"\n      }\n    },\n    \"telemetry\": {\n      \"enabled\": {\n        \"value\": true,\n        \"source\": \"default\"\n      }\n    },\n    \"daemon\": {\n      \"port\": {\n        \"value\": 7397,\n        \"source\": \"default\"\n      }\n    },\n    \"capture\": {\n      \"stop_checkpoint\": {\n        \"value\": false,\n        \"source\": \"default\"\n      },\n      \"checkpoint_tokens\": {\n        \"value\": 12000,\n        \"source\": \"default\"\n      },\n      \"daily_cap\": {\n        \"value\": 12,\n        \"source\": \"default\"\n      }\n    },\n    \"membership\": {\n      \"write_token\": {\n        \"value\": true,\n        \"source\": \"default\"\n      },\n      \"strict\": {\n        \"value\": false,\n        \"source\": \"default\"\n      }\n    },\n    \"security\": {\n      \"strict_provenance\": {\n        \"value\": false,\n        \"source\": \"default\"\n      }\n    }\n  },\n  \"notices\": []\n}\n"
+   }
+  },
+  {
+   "audit_config_findings": {
+    "does_not_load": "malformed config in <scratch>/user/config.toml: [storage] directory = \"$HOME/store\" must be a whole path, or one that begins with ~ (nothing expands a variable here)"
+   },
+   "case": "directory_variable",
+   "check": {
+    "exit_code": 1,
+    "text": "{\n  \"status\": \"error\",\n  \"exit_code\": 1,\n  \"loads\": false,\n  \"load_error\": \"malformed config in <scratch>/user/config.toml: [storage] directory = \\\"$HOME/store\\\" must be a whole path, or one that begins with ~ (nothing expands a variable here)\",\n  \"files\": [\n    {\n      \"role\": \"user\",\n      \"path\": \"<scratch>/user/config.toml\",\n      \"exists\": true,\n      \"parses\": true,\n      \"error\": null,\n      \"note\": null\n    },\n    {\n      \"role\": \"managed\",\n      \"path\": \"<scratch>/managed/managed.toml\",\n      \"exists\": false,\n      \"parses\": false,\n      \"error\": null,\n      \"note\": null\n    }\n  ],\n  \"counts\": {\n    \"error\": 1,\n    \"warning\": 0,\n    \"note\": 0\n  },\n  \"findings\": [\n    {\n      \"level\": \"error\",\n      \"code\": \"invalid_value\",\n      \"file\": \"user\",\n      \"section\": \"storage\",\n      \"key\": \"directory\",\n      \"message\": \"[storage] directory = \\\"$HOME/store\\\" must be a whole path, or one that begins with ~ (nothing expands a variable here); the config does not load.\",\n      \"suggestion\": null\n    }\n  ]\n}\n"
+   },
+   "config_toml": "[storage]\ndirectory = \"$HOME/store\"\n",
+   "managed_toml": null,
+   "show": {
+    "exit_code": 1,
+    "text": "{\n  \"error\": \"malformed config in <scratch>/user/config.toml: [storage] directory = \\\"$HOME/store\\\" must be a whole path, or one that begins with ~ (nothing expands a variable here)\"\n}\n"
+   }
+  },
+  {
+   "audit_config_findings": {
+    "does_not_load": "malformed config in <scratch>/managed/managed.toml: [storage] directory = \"%APPDATA%/m\" must be a whole path, or one that begins with ~ (nothing expands a variable here)"
+   },
+   "case": "directory_variable_managed",
+   "check": {
+    "exit_code": 1,
+    "text": "{\n  \"status\": \"error\",\n  \"exit_code\": 1,\n  \"loads\": false,\n  \"load_error\": \"malformed config in <scratch>/managed/managed.toml: [storage] directory = \\\"%APPDATA%/m\\\" must be a whole path, or one that begins with ~ (nothing expands a variable here)\",\n  \"files\": [\n    {\n      \"role\": \"user\",\n      \"path\": \"<scratch>/user/config.toml\",\n      \"exists\": false,\n      \"parses\": false,\n      \"error\": null,\n      \"note\": null\n    },\n    {\n      \"role\": \"managed\",\n      \"path\": \"<scratch>/managed/managed.toml\",\n      \"exists\": true,\n      \"parses\": true,\n      \"error\": null,\n      \"note\": null\n    }\n  ],\n  \"counts\": {\n    \"error\": 1,\n    \"warning\": 0,\n    \"note\": 0\n  },\n  \"findings\": [\n    {\n      \"level\": \"error\",\n      \"code\": \"invalid_value\",\n      \"file\": \"managed\",\n      \"section\": \"storage\",\n      \"key\": \"directory\",\n      \"message\": \"[storage] directory = \\\"%APPDATA%/m\\\" must be a whole path, or one that begins with ~ (nothing expands a variable here); the config does not load.\",\n      \"suggestion\": null\n    }\n  ]\n}\n"
+   },
+   "config_toml": null,
+   "managed_toml": "[storage]\ndirectory = \"%APPDATA%/m\"\n",
+   "show": {
+    "exit_code": 1,
+    "text": "{\n  \"error\": \"malformed config in <scratch>/managed/managed.toml: [storage] directory = \\\"%APPDATA%/m\\\" must be a whole path, or one that begins with ~ (nothing expands a variable here)\"\n}\n"
+   }
+  },
+  {
+   "audit_config_findings": [
+    {
+     "details": {
+      "behavior.write_supersession": true,
+      "capture.stop_checkpoint": false,
+      "daemon.port": 7397,
+      "membership.strict": false,
+      "security.strict_provenance": false,
+      "storage.cwd_store": true,
+      "telemetry.enabled": true
+     },
+     "fix": null,
+     "id": "config.settings",
+     "path": "<scratch>/user/config.toml",
+     "status": "info",
+     "summary": "telemetry on, capture checkpoint off, write supersession on, membership strict off, strict provenance off, daemon port 7397"
+    },
+    {
+     "details": {
+      "managed_keys": [],
+      "policy.forbid_acknowledge": [],
+      "policy.forbid_force": false
+     },
+     "fix": null,
+     "id": "config.policy",
+     "path": null,
+     "status": "info",
+     "summary": "agents may pass force and every acknowledge flag ([policy] at its defaults)"
+    }
+   ],
+   "case": "directory_variable_inside",
+   "check": {
+    "exit_code": 0,
+    "text": "{\n  \"status\": \"ok\",\n  \"exit_code\": 0,\n  \"loads\": true,\n  \"load_error\": null,\n  \"files\": [\n    {\n      \"role\": \"user\",\n      \"path\": \"<scratch>/user/config.toml\",\n      \"exists\": true,\n      \"parses\": true,\n      \"error\": null,\n      \"note\": null\n    },\n    {\n      \"role\": \"managed\",\n      \"path\": \"<scratch>/managed/managed.toml\",\n      \"exists\": false,\n      \"parses\": false,\n      \"error\": null,\n      \"note\": null\n    }\n  ],\n  \"counts\": {\n    \"error\": 0,\n    \"warning\": 0,\n    \"note\": 0\n  },\n  \"findings\": []\n}\n"
+   },
+   "config_toml": "[storage]\ndirectory = \"~/$me/%x\"\n",
+   "managed_toml": null,
+   "show": {
+    "exit_code": 0,
+    "text": "{\n  \"config\": {\n    \"role\": \"user\",\n    \"path\": \"<scratch>/user/config.toml\",\n    \"exists\": true,\n    \"parses\": true,\n    \"error\": null,\n    \"note\": null\n  },\n  \"managed\": {\n    \"role\": \"managed\",\n    \"path\": \"<scratch>/managed/managed.toml\",\n    \"exists\": false,\n    \"parses\": false,\n    \"error\": null,\n    \"note\": null\n  },\n  \"settings\": {\n    \"storage\": {\n      \"directory\": {\n        \"value\": \"~/$me/%x\",\n        \"source\": \"user\"\n      },\n      \"cwd_store\": {\n        \"value\": true,\n        \"source\": \"default\"\n      }\n    },\n    \"behavior\": {\n      \"write_supersession\": {\n        \"value\": true,\n        \"source\": \"default\"\n      },\n      \"prompt_recall\": {\n        \"value\": \"project\",\n        \"source\": \"default\"\n      },\n      \"session_brief\": {\n        \"value\": true,\n        \"source\": \"default\"\n      },\n      \"tombstone_retention_days\": {\n        \"value\": 0,\n        \"source\": \"default\"\n      }\n    },\n    \"scopes\": {\n      \"allowed\": {\n        \"value\": [],\n        \"source\": \"default\"\n      },\n      \"typo_exceptions\": {\n        \"value\": [],\n        \"source\": \"default\"\n      }\n    },\n    \"policy\": {\n      \"forbid_force\": {\n        \"value\": false,\n        \"source\": \"default\"\n      },\n      \"forbid_acknowledge\": {\n        \"value\": [],\n        \"source\": \"default\"\n      }\n    },\n    \"telemetry\": {\n      \"enabled\": {\n        \"value\": true,\n        \"source\": \"default\"\n      }\n    },\n    \"daemon\": {\n      \"port\": {\n        \"value\": 7397,\n        \"source\": \"default\"\n      }\n    },\n    \"capture\": {\n      \"stop_checkpoint\": {\n        \"value\": false,\n        \"source\": \"default\"\n      },\n      \"checkpoint_tokens\": {\n        \"value\": 12000,\n        \"source\": \"default\"\n      },\n      \"daily_cap\": {\n        \"value\": 12,\n        \"source\": \"default\"\n      }\n    },\n    \"membership\": {\n      \"write_token\": {\n        \"value\": true,\n        \"source\": \"default\"\n      },\n      \"strict\": {\n        \"value\": false,\n        \"source\": \"default\"\n      }\n    },\n    \"security\": {\n      \"strict_provenance\": {\n        \"value\": false,\n        \"source\": \"default\"\n      }\n    }\n  },\n  \"notices\": []\n}\n"
+   }
+  },
+  {
+   "audit_config_findings": [
+    {
+     "details": {
+      "behavior.write_supersession": true,
+      "capture.stop_checkpoint": false,
+      "daemon.port": 7397,
+      "membership.strict": false,
+      "security.strict_provenance": false,
+      "storage.cwd_store": true,
+      "telemetry.enabled": true
+     },
+     "fix": null,
+     "id": "config.settings",
+     "path": "<scratch>/user/config.toml",
+     "status": "info",
+     "summary": "telemetry on, capture checkpoint off, write supersession on, membership strict off, strict provenance off, daemon port 7397"
+    },
+    {
+     "details": {
+      "managed_keys": [],
+      "policy.forbid_acknowledge": [],
+      "policy.forbid_force": false
+     },
+     "fix": null,
+     "id": "config.policy",
+     "path": null,
+     "status": "info",
+     "summary": "agents may pass force and every acknowledge flag ([policy] at its defaults)"
+    }
+   ],
    "case": "non_ascii",
    "check": {
     "exit_code": 1,
@@ -120,7 +281,7 @@
    "case": "control_in_string",
    "check": {
     "exit_code": 1,
-    "text": "{\n  \"status\": \"error\",\n  \"exit_code\": 1,\n  \"loads\": true,\n  \"load_error\": null,\n  \"files\": [\n    {\n      \"role\": \"user\",\n      \"path\": \"<scratch>/user/config.toml\",\n      \"exists\": true,\n      \"parses\": true,\n      \"error\": null,\n      \"note\": null\n    },\n    {\n      \"role\": \"managed\",\n      \"path\": \"<scratch>/managed/managed.toml\",\n      \"exists\": false,\n      \"parses\": false,\n      \"error\": null,\n      \"note\": null\n    }\n  ],\n  \"counts\": {\n    \"error\": 1,\n    \"warning\": 0,\n    \"note\": 0\n  },\n  \"findings\": [\n    {\n      \"level\": \"error\",\n      \"code\": \"invalid_scope\",\n      \"file\": \"user\",\n      \"section\": \"scopes\",\n      \"key\": \"allowed\",\n      \"message\": \"[scopes] allowed entry \\\"[2J\\\" is not a scope (lowercase letters and digits, joined by - or :); no write can carry it, so the allowlist admits nothing by it.\",\n      \"suggestion\": \"write the scope the way memory_write takes it\"\n    }\n  ]\n}\n"
+    "text": "{\n  \"status\": \"error\",\n  \"exit_code\": 1,\n  \"loads\": true,\n  \"load_error\": null,\n  \"files\": [\n    {\n      \"role\": \"user\",\n      \"path\": \"<scratch>/user/config.toml\",\n      \"exists\": true,\n      \"parses\": true,\n      \"error\": null,\n      \"note\": null\n    },\n    {\n      \"role\": \"managed\",\n      \"path\": \"<scratch>/managed/managed.toml\",\n      \"exists\": false,\n      \"parses\": false,\n      \"error\": null,\n      \"note\": null\n    }\n  ],\n  \"counts\": {\n    \"error\": 1,\n    \"warning\": 1,\n    \"note\": 0\n  },\n  \"findings\": [\n    {\n      \"level\": \"warning\",\n      \"code\": \"relative_directory\",\n      \"file\": \"user\",\n      \"section\": \"storage\",\n      \"key\": \"directory\",\n      \"message\": \"[storage] directory = \\\"a\\\\u0007b\\\" is not a whole path: it counts from the folder a session runs in, so every folder gets a store of its own.\",\n      \"suggestion\": \"write the whole path, or one that begins with ~\"\n    },\n    {\n      \"level\": \"error\",\n      \"code\": \"invalid_scope\",\n      \"file\": \"user\",\n      \"section\": \"scopes\",\n      \"key\": \"allowed\",\n      \"message\": \"[scopes] allowed entry \\\"[2J\\\" is not a scope (lowercase letters and digits, joined by - or :); no write can carry it, so the allowlist admits nothing by it.\",\n      \"suggestion\": \"write the scope the way memory_write takes it\"\n    }\n  ]\n}\n"
    },
    "config_toml": "[storage]\ndirectory = \"a\\u0007b\"\n[scopes]\nallowed = [\"[2J\"]\n",
    "managed_toml": null,
@@ -251,6 +412,28 @@
    "managed_toml": null,
    "mkdir": [],
    "text": "{\n  \"config\": {\n    \"path\": \"<scratch>/user/config.toml\",\n    \"exists\": false\n  },\n  \"managed\": {\n    \"path\": \"<scratch>/managed/managed.toml\",\n    \"exists\": false,\n    \"read\": true,\n    \"pinned\": [],\n    \"pins_nothing\": [],\n    \"note\": null\n  },\n  \"store\": {\n    \"path\": \"<scratch>/home/x\",\n    \"rule\": \"BETTERMEMORY_DIR\",\n    \"exists\": false,\n    \"notes\": []\n  },\n  \"keys\": {\n    \"path\": \"<scratch>/keys\",\n    \"source\": \"BETTERMEMORY_KEYS_DIR\",\n    \"exists\": true\n  },\n  \"state\": {\n    \"path\": \"<scratch>/state\",\n    \"source\": \"BETTERMEMORY_STATE_DIR\",\n    \"exists\": true\n  },\n  \"error\": null\n}\n"
+  },
+  {
+   "case": "dir_variable_unexpanded",
+   "config_toml": null,
+   "env": {
+    "BETTERMEMORY_DIR": "$HOME/x"
+   },
+   "exit_code": 0,
+   "managed_toml": null,
+   "mkdir": [],
+   "text": "{\n  \"config\": {\n    \"path\": \"<scratch>/user/config.toml\",\n    \"exists\": false\n  },\n  \"managed\": {\n    \"path\": \"<scratch>/managed/managed.toml\",\n    \"exists\": false,\n    \"read\": true,\n    \"pinned\": [],\n    \"pins_nothing\": [],\n    \"note\": null\n  },\n  \"store\": {\n    \"path\": null,\n    \"rule\": null,\n    \"exists\": false,\n    \"notes\": [\n      \"not resolved: BETTERMEMORY_DIR is set to $HOME/x, and nothing expands a variable there: write the whole path, or one that begins with ~\"\n    ]\n  },\n  \"keys\": {\n    \"path\": \"<scratch>/keys\",\n    \"source\": \"BETTERMEMORY_KEYS_DIR\",\n    \"exists\": true\n  },\n  \"state\": {\n    \"path\": \"<scratch>/state\",\n    \"source\": \"BETTERMEMORY_STATE_DIR\",\n    \"exists\": true\n  },\n  \"error\": null\n}\n"
+  },
+  {
+   "case": "dir_variable_unexpanded_and_no_config",
+   "config_toml": "[daemon]\nport = 'x'\n",
+   "env": {
+    "BETTERMEMORY_DIR": "${env:HOME}/x"
+   },
+   "exit_code": 1,
+   "managed_toml": null,
+   "mkdir": [],
+   "text": "{\n  \"config\": {\n    \"path\": \"<scratch>/user/config.toml\",\n    \"exists\": true\n  },\n  \"managed\": {\n    \"path\": \"<scratch>/managed/managed.toml\",\n    \"exists\": false,\n    \"read\": true,\n    \"pinned\": null,\n    \"pins_nothing\": null,\n    \"note\": null\n  },\n  \"store\": {\n    \"path\": null,\n    \"rule\": null,\n    \"exists\": false,\n    \"notes\": [\n      \"not resolved: BETTERMEMORY_DIR is set to ${env:HOME}/x, and nothing expands a variable there: write the whole path, or one that begins with ~\"\n    ]\n  },\n  \"keys\": {\n    \"path\": \"<scratch>/keys\",\n    \"source\": \"BETTERMEMORY_KEYS_DIR\",\n    \"exists\": true\n  },\n  \"state\": {\n    \"path\": \"<scratch>/state\",\n    \"source\": \"BETTERMEMORY_STATE_DIR\",\n    \"exists\": true\n  },\n  \"error\": \"malformed config in <scratch>/user/config.toml: [daemon] port = \\\"x\\\" must be an integer\"\n}\n"
   },
   {
    "case": "dir_variable_dotted",

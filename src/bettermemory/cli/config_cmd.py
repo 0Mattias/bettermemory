@@ -79,6 +79,7 @@ from typing import Any, TypeGuard
 
 from .. import config as _config
 from .. import managed as _managed
+from .._paths import refuse_a_variable
 
 #: The levels of a `check` finding, worst first. A note never moves the
 #: exit code.
@@ -312,8 +313,13 @@ def _store_entry(config: _config.Config | None, error: str | None) -> dict[str, 
     from ..sandbox_settings import store_rule
 
     entry: dict[str, Any] = {"path": None, "rule": None, "exists": False, "notes": []}
+    named = os.environ.get(_config.ENV_DIR_OVERRIDE)
+    try:
+        refuse_a_variable(_config.ENV_DIR_OVERRIDE, named or "")
+    except ValueError as exc:
+        entry["notes"] = [f"not resolved: {exc}"]
+        return entry
     if config is None:
-        named = os.environ.get(_config.ENV_DIR_OVERRIDE)
         if not named:
             entry["notes"] = [f"not resolved: the config does not load ({error})"]
             return entry
@@ -882,6 +888,7 @@ def _value_findings(
     elif section == "scopes" and isinstance(parsed, list):
         findings.extend(_scope_findings(role, key, parsed))
     elif (section, key) == ("storage", "directory") and isinstance(parsed, str):
+        findings.extend(_relative_dir_findings(role, parsed))
         findings.extend(_system_dir_findings(role, parsed))
     return findings
 
@@ -910,6 +917,29 @@ def _system_dir_findings(role: str, directory: str) -> list[Finding]:
             "under a system directory; bettermemory will try to use it, but it "
             "is almost always a misconfiguration.",
             "point it at a directory your account owns",
+        )
+    ]
+
+
+def _relative_dir_findings(role: str, directory: str) -> list[Finding]:
+    """`[storage] directory` that is no whole path: it counts from the
+    folder each session runs in, so each has a store of its own."""
+    try:
+        if not directory or Path(directory).expanduser().is_absolute():
+            return []
+    except RuntimeError:
+        return []
+    return [
+        Finding(
+            WARNING,
+            "relative_directory",
+            role,
+            "storage",
+            "directory",
+            f"[storage] directory = {_shown(directory)} is not a whole path: it "
+            "counts from the folder a session runs in, so every folder gets a "
+            "store of its own.",
+            "write the whole path, or one that begins with ~",
         )
     ]
 

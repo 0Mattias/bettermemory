@@ -13,7 +13,9 @@ import pytest
 
 from bettermemory import config, doctor
 from bettermemory import key_lifecycle as lifecycle
-from bettermemory.doctor_model import FAIL, Check, _Context
+from bettermemory._daemon_client import resolved_store_path
+from bettermemory.cli import config_cmd
+from bettermemory.doctor_model import FAIL, OK, WARN, Check, _Context
 from bettermemory.doctor_store import check_store
 from bettermemory.store import STORE_FILENAME, Store
 
@@ -115,3 +117,64 @@ def test_a_linked_config_whose_folder_is_away_stays_a_link(
     assert "symlink to a file that does not exist" in check.summary
     away.rename(dotfiles)
     assert config.load_config(path).telemetry.enabled is False
+
+
+@pytest.mark.parametrize("value", ["$HOME/memories", "${env:HOME}/m", "%APPDATA%/m"])
+def test_a_store_path_that_begins_with_a_variable_is_refused(
+    value: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nothing expands it, and as a folder's name it gave every folder a
+    session ran in a store of its own, inside the repository."""
+    path = tmp_path / "config.toml"
+    path.write_text(f"[storage]\ndirectory = '{value}'\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="nothing expands a variable"):
+        config.load_config(path)
+    monkeypatch.setenv(config.ENV_DIR_OVERRIDE, value)
+    for resolve in (config.Config().resolved_directory, resolved_store_path):
+        with pytest.raises(ValueError, match="nothing expands a variable"):
+            resolve()
+    check = doctor.check_store_location(
+        _Context(cwd=None, config=config.Config(), directory=None)
+    )
+    assert check.status == FAIL
+    assert f"BETTERMEMORY_DIR is set to {value}" in check.summary
+    [entry] = [config_cmd.path_report()["store"]]
+    assert entry["path"] is None and value in entry["notes"][0]
+
+
+def test_a_variable_further_in_or_a_tilde_is_a_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    whole = tmp_path / "$odd" / "%m%"
+    monkeypatch.setenv(config.ENV_DIR_OVERRIDE, str(whole))
+    assert config.Config().resolved_directory() == whole.resolve()
+    monkeypatch.setenv(config.ENV_DIR_OVERRIDE, "~/%x")
+    assert config.Config().resolved_directory().is_absolute()
+
+
+def test_a_relative_store_path_is_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv(config.ENV_DIR_OVERRIDE, raising=False)
+    monkeypatch.chdir(tmp_path)
+    path = tmp_path / "config.toml"
+    path.write_text("[storage]\ndirectory = 'memories'\n", encoding="utf-8")
+    monkeypatch.setattr(config, "default_config_path", lambda: path)
+    [finding] = config_cmd.check_report()["findings"]
+    assert (finding["level"], finding["code"]) == ("warning", "relative_directory")
+    loaded = config.load_config(path)
+
+    def location() -> Check:
+        context = _Context(cwd=tmp_path, config=loaded, directory=None)
+        return doctor.check_store_location(context)
+
+    check = location()
+    assert check.status == WARN
+    assert "[storage] directory is memories" in check.summary
+    # A keys folder that counts from the session's folder gives one store a
+    # new key in each.
+    loaded.storage.directory = str(tmp_path / "store")
+    assert location().status == OK
+    monkeypatch.setenv(config.KEYS_DIR_ENV, "keys")
+    check = location()
+    assert check.status == WARN and "BETTERMEMORY_KEYS_DIR is keys" in check.summary

@@ -617,7 +617,8 @@ def check_store_location(ctx: _Context) -> Check:
     cwd's `.claude-memory` is a warning whatever else is true: any
     repository can ship that directory, and every session started in the
     checkout then reads and writes the repository's store."""
-    from .config import ENV_DIR_OVERRIDE, PROJECT_DIR_NAME, Config
+    from ._daemon_client import STATE_DIR_ENV
+    from .config import ENV_DIR_OVERRIDE, KEYS_DIR_ENV, PROJECT_DIR_NAME, Config
 
     env_value = os.environ.get(ENV_DIR_OVERRIDE) or None
     if ctx.config is None and env_value is None:
@@ -627,8 +628,21 @@ def check_store_location(ctx: _Context) -> Check:
             "fix the config first",
         )
     config = ctx.config if ctx.config is not None else Config()
+    named = env_value or config.storage.directory
+    source = ENV_DIR_OVERRIDE if env_value else "[storage] directory"
     with _config_notices() as notices:
-        directory = config.resolved_directory(ctx.cwd)
+        try:
+            directory = config.resolved_directory(ctx.cwd)
+        except ValueError as exc:
+            # The variable's value (`_paths.refuse_a_variable`): the config
+            # file's own does not load.
+            return Check(
+                "store_location",
+                FAIL,
+                str(exc),
+                f"set {ENV_DIR_OVERRIDE} to the whole path where the client's "
+                "config sets it: no store opens until then",
+            )
     ctx.directory = directory
     rule = _store_rule(config, directory, ctx.cwd, env_value)
     details: dict[str, Any] = {
@@ -645,6 +659,22 @@ def check_store_location(ctx: _Context) -> Check:
     else:
         summary = f"the store's directory resolves to {directory}"
     findings: list[Finding] = []
+    for setting, value in (
+        (source, named),
+        (KEYS_DIR_ENV, os.environ.get(KEYS_DIR_ENV)),
+        (STATE_DIR_ENV, os.environ.get(STATE_DIR_ENV)),
+    ):
+        if value and not Path(value).expanduser().is_absolute():
+            what = "a store" if setting == source else "files"
+            findings.append(
+                Finding(
+                    WARN,
+                    f"{setting} is {value}, which is not a whole path: it counts "
+                    f"from the folder a session runs in, so every folder gets {what} "
+                    "of its own",
+                    "write the whole path, or one that begins with ~",
+                )
+            )
     if directory.exists() and not directory.is_dir():
         # The checks after this one would read a regular file here as "no
         # store yet", the first-run state; it is the state no store can

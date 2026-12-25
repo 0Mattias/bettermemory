@@ -1573,6 +1573,11 @@ def resolved_store_path() -> Path:
     (`DaemonExited`)."""
     named = os.environ.get("BETTERMEMORY_DIR")
     if named:
+        if named.startswith(("$", "%")):
+            # Loaded only here: a hook imports as few modules as it can.
+            from ._paths import refuse_a_variable
+
+            refuse_a_variable("BETTERMEMORY_DIR", named)
         return Path(named).expanduser().resolve() / STORE_FILENAME
     from .config import load_config
 

@@ -533,6 +533,11 @@ _CASES: list[tuple[str, str | bytes | None, str | bytes | None]] = [
     ),
     ("switch_refused", '[storage]\ncwd_store = "nope"\n', None),
     ("directory_set", '[storage]\ndirectory = "~/store"\n', None),
+    ("directory_relative", '[storage]\ndirectory = "memories"\n', None),
+    ("directory_empty", '[storage]\ndirectory = ""\n', None),
+    ("directory_variable", '[storage]\ndirectory = "$HOME/store"\n', None),
+    ("directory_variable_managed", None, '[storage]\ndirectory = "%APPDATA%/m"\n'),
+    ("directory_variable_inside", '[storage]\ndirectory = "~/$me/%x"\n', None),
     (
         "removed_keys_and_sections",
         "[behavior]\ncorroboration_boost = true\nrescue_expansion = 1\n[telemetry]\n"
@@ -649,6 +654,14 @@ _PATH_CASES: list[tuple[str, dict[str, str], str | None, str | None, list[str]]]
     ("dir_variable_empty", {"BETTERMEMORY_DIR": ""}, None, None, []),
     ("dir_variable_relative", {"BETTERMEMORY_DIR": "relative/dir"}, None, None, []),
     ("dir_variable_tilde", {"BETTERMEMORY_DIR": "~/x"}, None, None, []),
+    ("dir_variable_unexpanded", {"BETTERMEMORY_DIR": "$HOME/x"}, None, None, []),
+    (
+        "dir_variable_unexpanded_and_no_config",
+        {"BETTERMEMORY_DIR": "${env:HOME}/x"},
+        "[daemon]\nport = 'x'\n",
+        None,
+        [],
+    ),
     (
         "dir_variable_dotted",
         {"BETTERMEMORY_DIR": "<scratch>/mem/../keys"},
@@ -916,6 +929,11 @@ _PYTHON_WORDED = frozenset(
 _PATH_WORDED = frozenset(
     {
         "directory_set",
+        "directory_relative",
+        "directory_empty",
+        "directory_variable",
+        "directory_variable_managed",
+        "directory_variable_inside",
         "non_ascii",
         "control_in_string",
         "tilde_user_directory",

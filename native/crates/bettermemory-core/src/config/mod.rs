@@ -1015,6 +1015,46 @@ fn coerce_optional_str(
     }
 }
 
+/// `_paths.names_a_variable`: a configured path that begins with
+/// `$HOME`, `${HOME}` or `%USERPROFILE%`, which nothing expands.
+fn names_a_variable(path: &str) -> bool {
+    path.starts_with('$')
+        || path
+            .strip_prefix('%')
+            .is_some_and(|rest| rest.contains('%'))
+}
+
+/// `_paths.refuse_a_variable`: the ValueError for a path variable's value
+/// that [`names_a_variable`].
+fn refuse_a_variable(source: &str, path: &str) -> Result<(), Raised> {
+    if names_a_variable(path) {
+        return Err(Raised::value(format!(
+            "{source} is set to {path}, and nothing expands a variable there: write the whole \
+             path, or one that begins with ~"
+        )));
+    }
+    Ok(())
+}
+
+/// `_coerce_store_directory`: `[storage] directory`, refused where it
+/// [`names_a_variable`].
+fn coerce_store_directory(
+    value: Option<&Value>,
+    label: &str,
+    path: Option<&[u32]>,
+) -> Result<Option<String>, ConfigError> {
+    let directory = coerce_optional_str(value, label, path)?;
+    match (value, &directory) {
+        (Some(v), Some(d)) if names_a_variable(d) => refuse(
+            label,
+            v,
+            path,
+            "a whole path, or one that begins with ~ (nothing expands a variable here)",
+        ),
+        _ => Ok(directory),
+    }
+}
+
 fn coerce_switch(
     value: Option<&Value>,
     default: bool,
@@ -1243,7 +1283,7 @@ pub(crate) fn evaluate(
     let mut values: Vec<Setting> = Vec::new();
     let storage = section("storage");
     values.push(
-        match coerce_optional_str(storage.get("directory"), "[storage] directory", path)? {
+        match coerce_store_directory(storage.get("directory"), "[storage] directory", path)? {
             Some(s) => Setting::Str(s),
             None => Setting::None,
         },

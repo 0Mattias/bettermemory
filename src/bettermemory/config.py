@@ -46,6 +46,7 @@ if TYPE_CHECKING:
 
 from . import managed as _managed
 from ._fsutil import atomic_write_bytes
+from ._paths import names_a_variable, refuse_a_variable
 
 
 CONFIG_FILENAME = "config.toml"
@@ -539,6 +540,7 @@ class Config:
         """Apply the resolution rule and return an absolute directory path."""
         env_override = os.environ.get(ENV_DIR_OVERRIDE)
         if env_override:
+            refuse_a_variable(ENV_DIR_OVERRIDE, env_override)
             resolved = Path(env_override).expanduser().resolve()
             _warn_on_system_dir(ENV_DIR_OVERRIDE, resolved)
             return resolved
@@ -930,6 +932,29 @@ def _coerce_optional_str(
     if value is None or isinstance(value, str):
         return value
     raise ValueError(_malformed_config_msg(label, value, config_path, "a string path"))
+
+
+def _coerce_store_directory(
+    value: object, *, label: str, config_path: ConfigSource | None
+) -> str | None:
+    """`_coerce_optional_str` for ``[storage] directory``, which also
+    refuses a path that begins with a variable (`_paths.names_a_variable`):
+    ``~`` is expanded here and ``$HOME`` is not, so ``"$HOME/memories"``
+    made a store, and lost sight of every other, in each folder a session
+    ran in. Refused rather than expanded: expanding it would move everyone
+    who has it to one more store without a word."""
+    directory = _coerce_optional_str(value, label=label, config_path=config_path)
+    if directory is not None and names_a_variable(directory):
+        raise ValueError(
+            _malformed_config_msg(
+                label,
+                value,
+                config_path,
+                "a whole path, or one that begins with ~ (nothing expands a "
+                "variable here)",
+            )
+        )
+    return directory
 
 
 def _coerce_switch(
