@@ -286,14 +286,19 @@ def _without_placeholders(
     was ``separate``. Kept is the one whose own checkout stood at this path
     (B), which goes on as that checkout and has its question weighed again,
     and, where no settled project has two witnesses, the one whose token
-    this is a copy of (T), so what was written before the copy is here."""
+    this is a copy of (T), so what was written before the copy is here, or
+    that has two itself: another clone of the asked repository, whose notes
+    are its own and whose one question is asked here too (`_asked_there`).
+    Given a placeholder of its own, it was a second project for good once
+    both were answered ``separate``."""
     asked = [p for p in cands if self.project(p).provisional in PLACEHOLDER]
     settled = [p for p in cands if p not in asked]
     if not asked or not settled:
         return
     strong = any(self._strength(loc, p, cands[p]) >= 2 for p in settled)
     for pid in asked:
-        if B not in cands[pid] and (strong or T not in cands[pid]):
+        same = T in cands[pid] or self._strength(loc, pid, cands[pid]) >= 2
+        if B not in cands[pid] and (strong or not same):
             del cands[pid]
 
 

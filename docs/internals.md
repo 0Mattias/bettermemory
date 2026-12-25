@@ -1049,9 +1049,10 @@ placeholder (`membership_records.PLACEHOLDER`), and says nothing about
 other checkouts: beside a settled project it is no candidate
 (`_without_placeholders`). It stays one where its own checkout stood at the
 caller's path (B) and, with no settled project of two witnesses, where the
-caller is a copy of that checkout (T). Another checkout in a placeholder, a
-linked worktree or such a copy, names the question too (`_asked_there`),
-and one answer settles both.
+caller is a copy of that checkout (T) or two witnesses name the placeholder,
+another clone of an app or a fork that is still asked about. Another checkout
+in a placeholder, a linked worktree, such a copy or such a clone, names the
+question too (`_asked_there`), and one answer settles both.
 
 A known checkout whose remotes were all replaced asks (L5) where another
 repository of its project has an address and none of them has the new one,

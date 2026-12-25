@@ -1,14 +1,17 @@
 """What an open question does to other checkouts, and when it ends.
 
 A clone the ladder can't place keeps a placeholder of its own and asks. Until
-somebody answers, that is one clone's question: the next clone joins the
-project as if the first had never been seen, and a worktree or a copy of the
-asked clone, which is in the same placeholder, asks the same.
+somebody answers, that is one clone's question: the next clone the project
+takes in joins it as if the first had never been seen, and a worktree, a copy
+or another clone of the asked one, which is in the same placeholder, asks the
+same.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
+
+import pytest
 
 from bettermemory import membership
 from bettermemory.membership import ASK, SILENT, Resolution
@@ -64,21 +67,53 @@ def test_a_clone_joins_though_another_clone_is_still_asked(
     assert lab.view(tmp_path / "quick")[1] == []
 
 
-def test_each_clone_of_a_moved_repository_answers_for_itself(
+def test_one_answer_settles_every_clone_of_a_moved_repository(
     tmp_path: Path, lab: Lab
 ) -> None:
     shop = _shop(tmp_path, lab)
     trial = clone(shop, tmp_path / "trial", url=MOVED)
     laptop = clone(shop, tmp_path / "laptop", url=MOVED)
-    _asked(lab.view(trial)[0])
-    res, _ = lab.view(laptop)
-    assert res.candidates == ("P001",)
-    assert '"shop" (P001)' in _asked(res)
+    question = lab.view(trial)[0].proposal
+    lab.write("trial", trial)
+    res, brief = lab.view(laptop)
+    assert f"project answer {question} join P001" in _asked(res)
+    assert brief == ["trial"]
+    assert _open(lab) == [question]
 
-    lab.answer(trial, "new")
-    lab.answer(laptop, "join")
-    assert lab.view(laptop)[1] == ["shop"]
-    assert lab.view(trial)[1] == []
+    lab.answer(trial, "join")
+    for at in trial, laptop:
+        res, brief = lab.view(at)
+        assert (res.outcome, res.lines, brief) == (SILENT, (), ["shop", "trial"])
+
+
+@pytest.mark.parametrize("at", ["app", "app2"])
+def test_a_second_clone_of_an_asked_app_is_the_same_project(
+    tmp_path: Path, lab: Lab, at: str
+) -> None:
+    """An app begun from a starter kit, or a fork: asked about the kit, and
+    cloned again (beside itself, or where it was deleted) before the answer."""
+    kit = make_repo(tmp_path / "kit", commits=2, remote=URL)
+    lab.write("kit", kit)
+    app = clone(kit, tmp_path / "app", url=MOVED)
+    commit(app)
+    question = lab.write("app", app).proposal
+    host = clone(app, tmp_path / "host")
+    if at == "app":
+        remove(app)
+
+    again = clone(host, tmp_path / at, url=MOVED)
+    res, brief = lab.view(again)
+    assert (res.outcome, res.proposal, brief) == (ASK, question, ["app"])
+    lab.write("again", again)
+    assert _open(lab) == [question]
+    if at == "app":
+        return
+
+    lab.answer(app, "new")
+    third = clone(host, tmp_path / "third", url=MOVED)
+    for root in app, again, third:
+        res, brief = lab.view(root)
+        assert (res.outcome, res.lines, brief) == (SILENT, (), ["again", "app"])
 
 
 def test_a_worktree_of_an_asked_clone_asks_the_same(tmp_path: Path, lab: Lab) -> None:
