@@ -21,7 +21,7 @@ import sqlite3
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeAlias
@@ -929,7 +929,10 @@ class ResponseBuilder:
             # Set by the search for a record that is not the user's own
             # statement (`handlers.search._attach_sources`).
             out["source"] = row["source"]
-        superseded_by = [entry["id"] for entry in row.get("superseded_by") or ()]
+        if "_superseded_by" in row:
+            superseded_by = list(row["_superseded_by"])
+        else:
+            superseded_by = [entry["id"] for entry in row.get("superseded_by") or ()]
         if superseded_by:
             out["superseded_by"] = superseded_by
         changed_by = [entry["id"] for entry in row.get("partly_superseded_by") or ()]
@@ -1977,6 +1980,63 @@ def contradicting_ids(
     and in scope is read for all of them in one batched query
     (`Store.scopes_for`), after admission and without loading a record, so
     the cost does not grow with the number of links."""
+    return _linked_ids(
+        store,
+        ids,
+        _disagreeing,
+        admission=admission,
+        excluded_scopes=excluded_scopes,
+        links_map=links_map,
+    )
+
+
+def _disagreeing(outbound: list[Any], inbound: list[Any]) -> Iterator[str]:
+    """The other ends of a record's `contradicts` links, less the records it
+    replaced or was replaced by: that settled which of the two holds."""
+    rows = [*outbound, *inbound]
+    replaced = {other for kind, other, _note in rows if kind == "supersedes"}
+    for kind, other, _note in rows:
+        if kind == "contradicts" and other not in replaced:
+            yield other
+
+
+def superseding_ids(
+    store: Any,
+    ids: Sequence[str],
+    *,
+    admission: Admission | None = None,
+    excluded_scopes: frozenset[str] | set[str] = frozenset(),
+    links_map: dict[str, Any] | None = None,
+) -> dict[str, list[str]]:
+    """The records that supersede each of `ids` (inbound ``supersedes``
+    links), by id: uncapped, active, admitted and outside
+    `excluded_scopes`, read as `contradicting_ids` reads its own. A search
+    marks its hits from here: the annotation pass stops at ten entries in
+    all, and a replaced record listed past the tenth read as current."""
+    return _linked_ids(
+        store,
+        ids,
+        lambda _outbound, inbound: (
+            other for kind, other, _note in inbound if kind == "supersedes"
+        ),
+        admission=admission,
+        excluded_scopes=excluded_scopes,
+        links_map=links_map,
+    )
+
+
+def _linked_ids(
+    store: Any,
+    ids: Sequence[str],
+    pick: Callable[[list[Any], list[Any]], Iterable[str]],
+    *,
+    admission: Admission | None,
+    excluded_scopes: frozenset[str] | set[str],
+    links_map: dict[str, Any] | None,
+) -> dict[str, list[str]]:
+    """The active, admitted records outside `excluded_scopes` that `pick`
+    names from the outbound and inbound link rows of each of `ids`
+    (`contradicting_ids`, `superseding_ids`)."""
     from .store import MemoryNotFoundError, TombstonedError
 
     wanted = list(dict.fromkeys(ids))
@@ -2006,18 +2066,12 @@ def contradicting_ids(
     others = {
         record_id: list(
             dict.fromkeys(
-                other
-                for kind, other, _note in [*outbound, *inbound]
-                if kind == "contradicts" and other not in (record_id, *replaced)
+                other for other in pick(outbound, inbound) if other != record_id
             )
         )
         for record_id, (outbound, inbound) in (
             (rid, edges.get(rid, ([], []))) for rid in wanted
         )
-        # One that replaced the other settled which of the two holds.
-        for replaced in [
-            {o for kind, o, _note in [*outbound, *inbound] if kind == "supersedes"}
-        ]
     }
     candidates = list(dict.fromkeys(oid for found in others.values() for oid in found))
     if not candidates:

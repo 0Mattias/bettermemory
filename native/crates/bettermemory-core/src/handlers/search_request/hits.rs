@@ -36,7 +36,7 @@ use crate::records::summaries::MemoryHit;
 use crate::records::{Memory, Origin, Source};
 use crate::response_counts::{attach_commit_drift_counts, CountError, SearchLegs};
 use crate::response_objections::{
-    attach_link_annotations, contradicting_ids, AdmissionError, Fault, LinkBounds,
+    attach_link_annotations, contradicting_ids, superseding_ids, AdmissionError, Fault, LinkBounds,
     ObjectionAdmission, ObjectionStore,
 };
 use crate::response_reason::Raised;
@@ -236,8 +236,9 @@ pub struct Relations<'a, S: ?Sized> {
 /// `_attach_hit_relations(deps, out, hits, memories, links=, excluded=,
 /// disabled=, now=)`: nothing for no row; else the recent negative
 /// outcomes of the hits' ids, the link annotations (the scopes in
-/// `excluded` kept out of them), every row's `_contradicted_by` (only
-/// `disabled` keeps a contradicting record out) and the `held` flag.
+/// `excluded` kept out of them), every row's `_contradicted_by` and
+/// `_superseded_by` (only `disabled` keeps a record out of either) and the
+/// `held` flag.
 #[allow(clippy::too_many_arguments)]
 pub fn attach_hit_relations<S: StandingStore + ?Sized, P, T>(
     out: &mut [Row],
@@ -295,19 +296,31 @@ pub fn attach_hit_relations<S: StandingStore + ?Sized, P, T>(
     let contradicted = contradicting_ids(
         &mut *reads.objections,
         &ids,
+        Some(&mut *links),
+        disabled,
+        Some(&links_map),
+    )
+    .map_err(SearchError::Links)?;
+    let superseded = superseding_ids(
+        &mut *reads.objections,
+        &ids,
         Some(links),
         disabled,
         Some(&links_map),
     )
     .map_err(SearchError::Links)?;
-    let contradicted: HashMap<&PyStr, &Vec<PyStr>> =
-        contradicted.iter().map(|(k, v)| (k, v)).collect();
-    for row in out.iter_mut() {
-        let by = row_key(row)
-            .and_then(|id| contradicted.get(id))
-            .map(|v| v.iter().cloned().map(PyValue::Str).collect())
-            .unwrap_or_default();
-        set(row, "_contradicted_by", PyValue::List(by));
+    for (key, found) in [
+        ("_contradicted_by", contradicted),
+        ("_superseded_by", superseded),
+    ] {
+        let found: HashMap<&PyStr, &Vec<PyStr>> = found.iter().map(|(k, v)| (k, v)).collect();
+        for row in out.iter_mut() {
+            let by = row_key(row)
+                .and_then(|id| found.get(id))
+                .map(|v| v.iter().cloned().map(PyValue::Str).collect())
+                .unwrap_or_default();
+            set(row, key, PyValue::List(by));
+        }
     }
     let texts: Vec<String> = ids.iter().map(|i| id_text(i)).collect();
     let held: HashSet<String> = out_of_force(&mut *reads.standing, Some(&texts), reads.tau_set)
