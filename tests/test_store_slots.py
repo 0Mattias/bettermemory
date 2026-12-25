@@ -92,7 +92,13 @@ async def test_a_write_takes_the_place_of_all_of_them(h: Harness) -> None:
     done = await h.write("The kettle rewrite is at the handle.", scopes=KEY)
     assert done["status"] == "committed"
     assert _current(h) == {done["id"]}
-    assert "handle" in h.store.load_one(done["id"]).body
+    written = h.store.load_one(done["id"])
+    assert "handle" in written.body
+    # The other one is history by a link from here on.
+    assert [row["id"] for row in done["supersedes"]] == [
+        link.target_id for link in written.links if link.type == LinkType.SUPERSEDES
+    ]
+    assert len(done["supersedes"]) == 1
 
 
 def test_what_holds_no_slot_or_another_one_stands(h: Harness, tmp_path: Path) -> None:

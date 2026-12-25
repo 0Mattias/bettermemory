@@ -53,6 +53,7 @@ from ..scope_match import detect_scope_mismatch, project_scopes_and_roots
 from ..search import raw_content_tokens
 from ..search_dedup import find_similar_in
 from ..store import STORE_BUSY, retryable_code
+from ..store_slots import earlier_values
 from ..supersession import SupersessionReport
 from ..time_utils import isoformat_utc
 from . import slots as _slots
@@ -555,6 +556,9 @@ def slot_turn(
         project = caller.resolution.project
         held = _holders(store, scopes, caller, project, holder.origin)
         others = [memory.id for memory in held if memory.id != holder.id]
+        # What reads as history only since the holder is the later value gets
+        # a link too now, and stays history when the holder goes.
+        others += [i for i in earlier_values(store, holder.id) if i not in others]
         rules = _standing.guarded_anywhere(store, others) if others else ()
         others = [i for i in others if i not in rules]
     waits = holder.id in store.outside_withheld([holder.id])
