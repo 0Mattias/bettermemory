@@ -505,6 +505,31 @@ at the default it had.
 
 #### Fixed
 
+- A session whose folder is deleted, or deleted and cloned again, keeps
+  saving into its project instead of into no project, where every project
+  found it; so does one in a folder with a path over 256 characters.
+- `project new` and `project join` leave alone the memories you moved to
+  `global` or to another project.
+- `project join` in a clone whose remote was changed moves that clone, not
+  the whole project it came from.
+- A `bettermemory.toml` written in a folder above a session counts for its
+  next save, not ten minutes later.
+- `export --mirror` refuses a mirror that version 8 uses as its store, or
+  that holds a file added or changed by anything else, instead of removing
+  what was saved there.
+- A `git init` once made in the home folder and undone no longer hides the
+  memories saved outside repositories after an upgrade.
+- The row that keeps the user's words for a changed rule names the new rule
+  too, so a forget of it takes the words along.
+- Memories imported from another store's mirror keep that store's projects
+  and walls: `migrate v8 --from` a mirror leaves them for `membership
+  import` to give.
+- A new value written to a `key:` scope is in force although the value
+  before it had been put out of force, and other sessions are told of it.
+- `bettermemory project merge` takes a project's name, as `project join`
+  does.
+- Forgetting a memory also clears the start of the prompts and searches
+  that said it, and a refused first try to save it.
 - **Agents that save at the same moment store one copy.** The checks for a
   duplicate, a slot and a conflict read the store before the write took
   its lock, so callers that arrived together each found nothing. Six

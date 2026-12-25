@@ -473,6 +473,7 @@ def _walk_files(
     Without a repository the whole walk is read."""
     above: project_file.Above | None = None
     start = project_file.above_start(cwd, root) if root is not None else None
+    drops = _DROPS
     now, wall = time.monotonic(), time.time()
     if start is not None:
         with _ABOVE_LOCK:
@@ -482,7 +483,8 @@ def _walk_files(
     walk = project_file.find(cwd, root, above=above)
     if start is not None and above is None:
         with _ABOVE_LOCK:
-            _ABOVE[str(start)] = (now, wall, walk.above)
+            if drops == _DROPS:
+                _ABOVE[str(start)] = (now, wall, walk.above)
             while len(_ABOVE) > CACHE_CAP:
                 del _ABOVE[next(iter(_ABOVE))]
     files = tuple(
@@ -892,6 +894,9 @@ class _Entry:
 
 _CACHE_LOCK = threading.Lock()
 _CACHE: dict[tuple[str, bool, bool], _Entry] = {}
+#: How often everything kept was dropped (`forget`): a capture or a walk that
+#: began before a drop is not kept after it.
+_DROPS = 0
 
 
 #: The project file's stamp in each folder at or above a captured cwd, as
@@ -942,9 +947,11 @@ def _files_moved(cwd: str) -> bool:
 def forget(cwd: str | None = None) -> None:
     """Drop the kept captures (of `cwd` only, when given): after a token
     is re-minted, or `bettermemory project init` wrote a project file."""
+    global _DROPS
     with _CACHE_LOCK:
         if cwd is None:
             _CACHE.clear()
+            _DROPS += 1
         else:
             for key in [k for k in _CACHE if k[0] == cwd]:
                 del _CACHE[key]
@@ -1022,6 +1029,7 @@ def _capture_cached(
 ) -> Capture:
     """`capture` without the working tree's record."""
     key = (cwd, write_token, manifest)
+    drops = _DROPS
     before = signature(cwd) if use_cache else None
     now, wall = time.monotonic(), time.time()
     if before is not None:
@@ -1056,6 +1064,8 @@ def _capture_cached(
             got, token=got.token_written, token_written=None, token_status="present"
         )
     with _CACHE_LOCK:
+        if drops != _DROPS:
+            return got
         _CACHE.pop(key, None)
         _CACHE[key] = _Entry(kept, after, now, wall)
         while len(_CACHE) > CACHE_CAP:

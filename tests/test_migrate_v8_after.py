@@ -116,6 +116,26 @@ def test_a_store_that_is_open_has_the_projects_when_the_command_returns(
         assert homes[late.id] == homes[first.id]
 
 
+def test_what_version_8_saved_in_a_mirror_of_this_store_has_its_project_at_once(
+    v8: Path, tmp_path: Path, run: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Back to 8.x with `export --mirror` and forth again: the mirror is
+    this store's own, so no `membership import` follows."""
+    work = tmp_path / "work"
+    make_repo(work)
+    first = _wrote(v8, work, "tools")
+    run()
+    mirror = tmp_path / "mirror"
+    argv = ["bettermemory", "export", "--mirror", str(mirror)]
+    monkeypatch.setattr(sys, "argv", argv)
+    main()
+    late = _wrote(mirror, work, "tools")
+    run("--from", str(mirror), "--to", str(v8))
+    with Store.open(v8, read_only=True) as store:
+        homes = _homes(store.conn)
+        assert homes[late.id] == homes[first.id]
+
+
 def test_a_folder_that_moved_is_named_with_its_project_at_once(
     v8: Path, tmp_path: Path, run: Run
 ) -> None:

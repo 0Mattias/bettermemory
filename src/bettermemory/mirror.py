@@ -166,6 +166,12 @@ def _read_marker(target: Path) -> dict[str, Any] | None:
     return raw if isinstance(raw, dict) else None
 
 
+def mirrored_store(directory: Path) -> str | None:
+    """The id of the store `directory` is a mirror of, or None."""
+    marker = _read_marker(directory)
+    return None if marker is None else str(marker.get("store_id"))
+
+
 def _check_target(store: Store, target: Path) -> dict[str, Any]:
     """Refuse a target the module docstring rules out; returns the marker of
     a mirror made before, or an empty one."""
@@ -246,7 +252,13 @@ def _check_untouched(
     changed = []
     for path in _mirrored_files(target):
         name = path.relative_to(target).as_posix()
-        data = path.read_bytes()
+        try:
+            data = path.read_bytes()
+        except OSError as exc:
+            raise MirrorRefused(
+                f"{path} cannot be read ({exc.strerror}), so whether something "
+                "else wrote in it cannot be told; nothing changed"
+            ) from None
         if listed is None:
             known[name] = [_digest(data)]
         elif _digest(data) not in known.get(name, ()) and planned.get(path) != data:

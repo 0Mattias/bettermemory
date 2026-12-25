@@ -120,8 +120,8 @@ def _cli_migrate_v8(
     from ..history import printable
     from ..log import KeyUnreadableError
     from ..migrate_v8 import migrate
-    from ..mirror import MIRROR_MARKER
-    from ..store import STORE_FILENAME, store_path as store_file_path
+    from ..mirror import mirrored_store
+    from ..store import STORE_FILENAME, Store, store_path as store_file_path
 
     upgrade = None if source else plan(default_config_path())
     idle = [] if source else unused(default_config_path())
@@ -165,15 +165,24 @@ def _cli_migrate_v8(
             upgrade.write()
         report.config = upgrade
     report.unused = idle
-    if not dry_run and source and (root / MIRROR_MARKER).is_file():
+    theirs = mirrored_store(root) if source and not dry_run else None
+    if theirs is not None:
+        with Store.open(store_path, allow_rekey=False) as store:
+            if store.store_id == theirs:
+                theirs = None
+    if theirs is not None:
         # What `export --mirror` wrote of another store: its projects and
         # their boundaries are in that store's membership export, and a
-        # record that has a project already gets none from there.
+        # record that has a project already gets none from there. A mirror of
+        # this very store, which version 8 saved into since
+        # (docs/upgrading.md), brings records this store has the projects for.
         sys.stderr.write(
             "migrate v8: the memories have no project yet. If the store they come "
             "from wrote its own with `bettermemory membership export`, run "
             "`bettermemory membership import FILE` now, before any session opens; "
-            "else the next session gives them theirs\n"
+            "else the next session gives them theirs. Where the background process "
+            "runs, `bettermemory down` first: until it starts again no search "
+            "shows them\n"
         )
     elif not dry_run:
         _give_projects(store_path, report)
