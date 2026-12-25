@@ -505,6 +505,32 @@ at the default it had.
 
 #### Fixed
 
+- A `key:` scope no longer mixes up two plain folders, or two projects named
+  by `projects:` scopes in one folder, and the reply quotes the value a
+  write replaced.
+- A note under a `key:` scope no longer takes a lasting memory out of force;
+  it files a disagreement, unless the call names the memory in `supersedes`.
+- The user's words replace a rule only when the call says which one, so a
+  new rule never retires an older one about something else unasked. The
+  reply quotes what it took out of force.
+- `bettermemory rollback` puts a `key:` value another client wrote back,
+  instead of leaving the bad one or removing both.
+- A worktree whose main folder was moved, or a repository with a damaged
+  HEAD, no longer saves into no project.
+- `project unjoin` gives a project back what was saved in its folders while
+  it was merged.
+- `migrate v8` no longer brings back episodes that `episodes prune` deleted.
+- A memory a left-open version 8 session wrote no longer takes a correction
+  made in version 9 out of force; `migrate v8` keeps both, marks them as
+  contradicting and names them.
+- Two sessions that edit one memory at nearly the same moment no longer both
+  hear `committed` while one change is gone: the later one gets `stale` and
+  the text as it stands. A removal decided on an old read is answered the
+  same way, so it takes nothing with it that another session added.
+- Words of a forgotten memory no longer stay in unused parts of the store's
+  file. Each forget rewrites the file, and what a full disk or a stop kept
+  it from doing is done at the next forget or start. A reply says when it is
+  still owed.
 - A session whose folder is deleted, or deleted and cloned again, keeps
   saving into its project instead of into no project, where every project
   found it; so does one in a folder with a path over 256 characters.
