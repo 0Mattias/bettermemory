@@ -387,6 +387,36 @@ pub fn line_alias_held(
         .done()
 }
 
+/// L1 at another checkout of the same placeholder, `line_asked_there`:
+/// `shown` is the question restated for the folder `path`.
+pub fn line_asked_there(
+    root: &[u32],
+    name: &[u32],
+    project_id: &[u32],
+    question: &[u32],
+    path: &[u32],
+    shown: &[u32],
+) -> PyStr {
+    const PREFIX: &str = "bettermemory: ";
+    let prefix: Vec<u32> = PREFIX.chars().map(u32::from).collect();
+    let said = shown.strip_prefix(prefix.as_slice()).unwrap_or(shown);
+    Out::new()
+        .s("bettermemory: ")
+        .q(root)
+        .s(" is in project ")
+        .named(name, project_id)
+        .s(" with ")
+        .q(path)
+        .s(", whose question ")
+        .p(question)
+        .s(
+            " is open: until it is answered, nothing from other projects is \
+             shown here either, and its answer counts for both: ",
+        )
+        .p(said)
+        .done()
+}
+
 /// L5, `line_remote_diverged` (274-291).
 pub fn line_remote_diverged(
     root: &[u32],
@@ -680,7 +710,7 @@ pub const REASON_SAID: [(&str, &str); 16] = [
     ("file_names_other_history", "its project file names one project while it holds the commits of another and none of the named one's"),
     ("boundary", "its project file names a project of another boundary"),
     ("file_contradiction", "its project file names another project than the checkout's own"),
-    ("remote_diverged", "its remote changed while the project elsewhere still names the old remote"),
+    ("remote_diverged", "its remote changed while the project elsewhere still names another"),
     ("subproject_contradiction", "a project file below the checkout's root names a project that is not part of the project around that folder, and the folder is treated as the project around it until answered"),
     ("duplicate_checkout", "this checkout is a second record of a git directory another machine shares, registered by a sighting that did not read that machine's re-mint of the token as the first record's, while the first record is in the first project named; what was written here since stays in this checkout's project until answered"),
     ("legacy_no_live_checkout", "the records of a project whose folder is gone may belong to it: this repository holds some of their recorded commits"),

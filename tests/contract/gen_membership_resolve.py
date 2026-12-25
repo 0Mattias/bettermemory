@@ -635,6 +635,37 @@ def _caller_cases() -> list[dict[str, Any]]:
         ),
         *_main_file_cases(),
         *_split_cases(),
+        *_asked_there_cases(),
+    ]
+
+
+def _asked_there_cases() -> list[dict[str, Any]]:
+    """A placeholder's checkout with none of its own questions: the
+    first-sight one open on another of its checkouts is named here."""
+    here = [
+        _k("K1", "P1", object_birth=_BIRTH, token="tok", git_dir="/w/r/.git"),
+        _k("K2", "P1", object_inode="77"),
+        _k("K3", "P1", object_inode="78"),
+        _k("K4", "P2", object_inode="79"),
+    ]
+    asked = {"kind": "first_sight", "reason": "one_witness", "candidates_json": ["P2"]}
+    line = 'bettermemory: "/w/two" one line'
+    common = {
+        "loc": _HERE,
+        "checkout_views": [*_SEEN, _v("K2", "/w/two", 2)],
+        "proposals": [
+            _q("Q1", line, checkout="K2", **asked),
+            _q("Q2", line, checkout="K3", **asked),
+            _q("Q3", line, checkout="K4", **asked),
+            _q("Q4", line, checkout="K2"),
+            _q("Q5", line, checkout="K2", state="answered", **asked),
+        ],
+    }
+    waiting = _projects(_p("P1", provisional="one_witness"))
+    return [
+        _case("asked_there", projects=waiting, checkouts=here, **common),
+        _case("asked_there_alone", projects=waiting, checkouts=here[:1], **common),
+        _case("asked_there_settled", checkouts=here, **common),
     ]
 
 

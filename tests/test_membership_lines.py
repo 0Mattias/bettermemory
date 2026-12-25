@@ -231,6 +231,9 @@ _WRITERS: dict[str, Callable[[str], str]] = {
         (h, h),
         membership_lines.line_restated(h, "file_contradiction", h, [(h, h)], at=h),
     ),
+    "asked_there": lambda h: membership_lines.line_asked_there(
+        h, h, h, h, h, membership_lines.line_restated(h, "first_sight", h, [], at=h)
+    ),
     "remote_diverged": lambda h: membership_lines.line_remote_diverged(
         h, h, h, h, h, question=h
     ),
@@ -301,6 +304,16 @@ _VALUED: dict[str, Callable[[str], str]] = {
         (v, v),
         membership_lines.line_restated(
             "Q001", "first_sight", "several_projects", [(v, "P002")], at=v
+        ),
+    ),
+    "asked_there": lambda v: membership_lines.line_asked_there(
+        v,
+        v,
+        "P002",
+        "Q001",
+        v,
+        membership_lines.line_restated(
+            "Q001", "first_sight", "one_witness", [(v, "P003")], at=v
         ),
     ),
     "remote_diverged": lambda v: membership_lines.line_remote_diverged(

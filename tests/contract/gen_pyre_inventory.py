@@ -196,6 +196,7 @@ HAND = frozenset(
 #: Sites whose pattern is built per call from data.
 BUILDERS = frozenset(
     {
+        "erasure_told.py:Told._roots.-#2",
         "githead.py:packed_names.line",
         "scope_match.py:_declared_root_spans.pattern",
         "scope_match.py:_project_name_matches.pattern",
@@ -211,7 +212,7 @@ REPLACE_COUNTS = (0, 1)
 #: The methods of a site that make its pattern's row hold ``replace``.
 REPLACING = {"sub", "subn", "split"}
 #: The SHA-256 of the site lines (`_site_lines`), one per line.
-SITES_SHA256 = "8b11ec16e8614a3430c8ca06ce095e98385469e256eb6ccf4dda3c878f6e2053"
+SITES_SHA256 = "cb6b90d014ad448c4d57e045607246c9fa508ce379feda8a0008c4eecef59a8f"
 
 
 def _kind(site: Site) -> str:

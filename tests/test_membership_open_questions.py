@@ -1,0 +1,196 @@
+"""What an open question does to other checkouts, and when it ends.
+
+A clone the ladder can't place keeps a placeholder of its own and asks. Until
+somebody answers, that is one clone's question: the next clone the project
+takes in joins it as if the first had never been seen, and a worktree, a copy
+or another clone of the asked one, which is in the same placeholder, asks the
+same.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from bettermemory import membership
+from bettermemory.membership import ASK, SILENT, Resolution
+
+from .test_membership_resolution import (
+    Lab,
+    clone,
+    commit,
+    copy,
+    git,
+    lab,
+    lab_of,
+    make_repo,
+    neutral_git,
+    remove,
+)
+
+__all__ = ["lab", "lab_of", "neutral_git"]
+
+URL = "https://h.invalid/o/shop.git"
+MOVED = "https://h.invalid/new/shop.git"
+
+
+def _shop(tmp_path: Path, lab: Lab) -> Path:
+    """The main clone, with a memory and a commit nobody has seen yet."""
+    shop = make_repo(tmp_path / "shop", commits=2, remote=URL)
+    lab.write("shop", shop)
+    commit(shop)
+    return shop
+
+
+def _asked(res: Resolution) -> str:
+    assert (res.outcome, len(res.lines)) == (ASK, 1), res
+    return res.lines[0]
+
+
+def _open(lab: Lab) -> list[str]:
+    return [pr.id for pr in lab.model().pending()]
+
+
+def test_a_clone_joins_though_another_clone_is_still_asked(
+    tmp_path: Path, lab: Lab
+) -> None:
+    shop = _shop(tmp_path, lab)
+    quick, _ = lab.view(clone(shop, tmp_path / "quick", "--depth", "1", url=URL))
+    assert "names its remote" in _asked(quick)
+
+    full = clone(shop, tmp_path / "full", url=URL)
+    res, brief = lab.view(full)
+    assert (res.outcome, res.project, brief) == (SILENT, "P001", ["shop"])
+    lab.write("full", full)
+    assert lab.view(shop)[1] == ["full", "shop"]
+    assert lab.view(tmp_path / "quick")[1] == []
+
+
+def test_one_answer_settles_every_clone_of_a_moved_repository(
+    tmp_path: Path, lab: Lab
+) -> None:
+    shop = _shop(tmp_path, lab)
+    trial = clone(shop, tmp_path / "trial", url=MOVED)
+    laptop = clone(shop, tmp_path / "laptop", url=MOVED)
+    question = lab.view(trial)[0].proposal
+    lab.write("trial", trial)
+    res, brief = lab.view(laptop)
+    assert f"project answer {question} join P001" in _asked(res)
+    assert brief == ["trial"]
+    assert _open(lab) == [question]
+
+    lab.answer(trial, "join")
+    for at in trial, laptop:
+        res, brief = lab.view(at)
+        assert (res.outcome, res.lines, brief) == (SILENT, (), ["shop", "trial"])
+
+
+@pytest.mark.parametrize("at", ["app", "app2"])
+def test_a_second_clone_of_an_asked_app_is_the_same_project(
+    tmp_path: Path, lab: Lab, at: str
+) -> None:
+    """An app begun from a starter kit, or a fork: asked about the kit, and
+    cloned again (beside itself, or where it was deleted) before the answer."""
+    kit = make_repo(tmp_path / "kit", commits=2, remote=URL)
+    lab.write("kit", kit)
+    app = clone(kit, tmp_path / "app", url=MOVED)
+    commit(app)
+    question = lab.write("app", app).proposal
+    host = clone(app, tmp_path / "host")
+    if at == "app":
+        remove(app)
+
+    again = clone(host, tmp_path / at, url=MOVED)
+    res, brief = lab.view(again)
+    assert (res.outcome, res.proposal, brief) == (ASK, question, ["app"])
+    lab.write("again", again)
+    assert _open(lab) == [question]
+    if at == "app":
+        return
+
+    lab.answer(app, "new")
+    third = clone(host, tmp_path / "third", url=MOVED)
+    for root in app, again, third:
+        res, brief = lab.view(root)
+        assert (res.outcome, res.lines, brief) == (SILENT, (), ["again", "app"])
+
+
+def test_a_worktree_of_an_asked_clone_asks_the_same(tmp_path: Path, lab: Lab) -> None:
+    shop = _shop(tmp_path, lab)
+    quick = clone(shop, tmp_path / "quick", "--depth", "1", url=URL)
+    question = lab.view(quick)[0].proposal
+    tree = tmp_path / "tree"
+    git(quick, "worktree", "add", "-q", str(tree), "-b", "t")
+
+    for _ in "first", "later":
+        res, _ = lab.view(tree)
+        line = _asked(res)
+        assert str(quick) in line and str(tree) in line
+        assert f"bettermemory project answer {question} join P001" in line
+        assert res.proposal == question
+    lab.write("tree", tree)
+    assert _open(lab) == [question]
+
+    lab.answer(quick, "join")
+    res, brief = lab.view(tree)
+    assert (res.outcome, res.lines, brief) == (SILENT, (), ["shop", "tree"])
+
+
+def test_a_copy_of_an_asked_clone_keeps_its_notes_and_the_question(
+    tmp_path: Path, lab: Lab
+) -> None:
+    shop = _shop(tmp_path, lab)
+    quick = clone(shop, tmp_path / "quick", "--depth", "1", url=URL)
+    question = lab.write("quick", quick).proposal
+    moved = copy(quick, tmp_path / "moved")  # as a move to another disk does it
+    remove(quick)
+
+    res, brief = lab.view(moved)
+    assert brief == ["quick"]
+    assert f"project answer {question} join P001" in _asked(res)
+
+
+def test_the_second_app_begun_from_one_starter_kit_asks(
+    tmp_path: Path, lab: Lab
+) -> None:
+    starter = "https://h.invalid/o/kit.git"
+    kit = make_repo(tmp_path / "kit", commits=2)
+    apps = {}
+    for name in "shop", "blog":
+        app = apps[name] = clone(kit, tmp_path / name, url=starter)
+        lab.view(app)
+        git(app, "remote", "set-url", "origin", f"https://h.invalid/o/{name}.git")
+        commit(app)
+        if name == "shop":
+            lab.write(name, app)
+    res, _ = lab.view(apps["blog"])
+    line = _asked(res)
+    assert 'now names "h.invalid/o/blog"' in line
+    assert 'elsewhere still names "h.invalid/o/shop"' in line
+
+    lab.answer(apps["blog"], "new")
+    lab.write("blog", apps["blog"])
+    assert lab.view(apps["blog"])[1] == ["blog"]
+    assert lab.view(apps["shop"])[1] == ["shop"]
+    again = clone(apps["blog"], tmp_path / "again", url="https://h.invalid/o/blog.git")
+    assert lab.view(again)[1] == ["blog"]
+
+
+def test_a_file_an_asked_clone_showed_first_is_the_projects(
+    tmp_path: Path, lab: Lab
+) -> None:
+    shop = _shop(tmp_path, lab)
+    (shop / "bettermemory.toml").write_text(
+        '[project]\nid = "bmp_01J00000000000000000000000"\nname = "shop"\n'
+    )
+    git(shop, "add", "-A")
+    git(shop, "commit", "-q", "-m", "file")
+    _asked(lab.view(clone(shop, tmp_path / "quick", "--depth", "1", url=URL))[0])
+
+    res, brief = lab.view(clone(shop, tmp_path / "full", url=URL))
+    assert (res.outcome, res.lines, brief) == (SILENT, (), ["shop"])
+    assert lab.model().file_binding("bmp_01J00000000000000000000000") == "P001"
+    assert not [
+        pr for pr in lab.model().pending() if pr.kind == membership.FILE_CONTRADICTION
+    ]

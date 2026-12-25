@@ -533,6 +533,11 @@ at the default it had.
 
 #### Fixed
 
+- A clone with an unanswered "may be project X" question no longer takes in
+  the clones and worktrees made after it: they join the project, or name the
+  same question.
+- The second app begun from one starter kit is asked about when it gets its
+  own remote, instead of sharing the first app's memories.
 - A `key:` scope no longer mixes up two plain folders, or two projects named
   by `projects:` scopes in one folder, and the reply quotes the value a
   write replaced.

@@ -244,7 +244,7 @@ _PINNED: list[tuple[str, str, str, str]] = [
     (
         REMOTE_DIVERGED,
         REMOTE_DIVERGED,
-        "its remote changed while the project elsewhere still names the old remote",
+        "its remote changed while the project elsewhere still names another",
         f" Still the same project, when the user says so: {_JOIN}; a project of "
         f"its own: {_SEPARATE}",
     ),

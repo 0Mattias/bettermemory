@@ -272,6 +272,24 @@ def line_alias_held(
     )
 
 
+def line_asked_there(
+    root: str, name: str, project_id: str, question: str, path: str, shown: str
+) -> str:
+    """L1 at another checkout of the same placeholder: a linked worktree of
+    an asked clone, or a copy of one. `path` is where the question's own
+    checkout was last seen, and `shown` the question restated for that
+    folder (`line_restated` with `at`), whose commands answer it from here
+    as from there."""
+    prefix = "bettermemory: "
+    said = shown[len(prefix) :] if shown.startswith(prefix) else shown
+    return (
+        f"bettermemory: {quoted(root)} is in project {_named(name, project_id)} "
+        f"with {quoted(path)}, whose question {printable(question)} is open: until "
+        "it is answered, nothing from other projects is shown here either, and "
+        f"its answer counts for both: {printable(said)}"
+    )
+
+
 def line_remote_diverged(
     root: str,
     new_key: str,
@@ -440,7 +458,7 @@ REASON_SAID: dict[str, str] = {
         "its project file names another project than the checkout's own"
     ),
     REMOTE_DIVERGED: (
-        "its remote changed while the project elsewhere still names the old remote"
+        "its remote changed while the project elsewhere still names another"
     ),
     SUBPROJECT_CONTRADICTION: (
         "a project file below the checkout's root names a project that is not "
