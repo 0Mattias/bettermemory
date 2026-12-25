@@ -15,6 +15,7 @@ use std::rc::Rc;
 use super::sight::SightReads;
 use super::{Membership, Result2};
 use crate::capture::location::Location;
+use crate::capture::paths::{inside, norm};
 use crate::capture::{Capture, State};
 use crate::checkout_token::read::Fault;
 use crate::checkout_token::remint::remint;
@@ -126,12 +127,15 @@ impl<S: AliasLog, H: Machine<S::Error>> CallerModel for OnMachine<S, H> {
         if (self.halt)() {
             return Err(halted());
         }
-        if cap.state != State::Outside {
+        let root = cap.root.as_ref().filter(|r| !r.is_empty()).map(|r| norm(r));
+        // In a repository only the folders below its root: git walked past those.
+        let below = |root: &PyStr| cap.state == State::Repo && inside(&cap.cwd, root);
+        if cap.state != State::Outside && !root.as_ref().is_some_and(below) {
             return Ok(None);
         }
         let flavour = self.machine.dir_paths();
         let mut folder = cap.cwd.clone();
-        while cap.root.as_ref() != Some(&folder) {
+        while root.as_ref() != Some(&norm(&folder)) {
             for (name, what) in [
                 (".git", "repository"),
                 ("bettermemory.toml", "project file"),

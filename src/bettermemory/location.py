@@ -77,6 +77,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from . import _caches, checkout_token, githead, gitdir_pin, gitobjects, project_file
+from ._paths import inside
 from ._paths import norm as normalize_path
 from ._location_probe import (
     INDETERMINATE,
@@ -1866,13 +1867,18 @@ def _unreadable_checkout(model: Membership, cap: Capture) -> str | None:
     file names the place its main folder was moved from, HEAD is empty
     after a power cut, or merge marks stand in a folder project's file. Git
     walks past the first two, and a save there would count for every
-    project. None where no checkout was seen, or its ``.git`` or project
+    project, or, where the checkout stands inside another repository, for
+    that one's. None where no checkout was seen, or its ``.git`` or project
     file is gone or no longer one (`_is_damaged`): then the folder is what it
     looks like."""
-    if cap.state != OUTSIDE:
+    root = normalize_path(cap.root) if cap.root else None
+    # In a repository only the folders below its root: git walked past those.
+    if cap.state != OUTSIDE and (
+        cap.state != REPO or root is None or not inside(cap.cwd, root)
+    ):
         return None
     folder = cap.cwd
-    while folder != cap.root:
+    while normalize_path(folder) != root:
         for name in (".git", _PROJECT_FILE):
             entry, repository = os.path.join(folder, name), name == ".git"
             if (

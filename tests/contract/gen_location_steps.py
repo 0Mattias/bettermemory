@@ -293,6 +293,8 @@ def _cases() -> Iterator[dict[str, Any]]:
         ["t", "x/.git/HEAD", "garbage\n"],
     ]
     yield case("a HEAD git does not read", unread, "x")
+    walked_past = [[k, "r/" + at, *rest] for k, at, *rest in unread]
+    yield case("one inside another repository", [*repo, *walked_past], "r/x")
     kept = _repo("kg") + [
         ["t", "kg/refs/heads/main", commit + "\n"],
         ["t", "k/.git", "gitdir: @/kg\n"],

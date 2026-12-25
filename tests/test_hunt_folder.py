@@ -490,6 +490,29 @@ def test_a_folder_below_a_checkout_with_an_empty_head_is_not_outside(
     assert _brief(lab, a) == ["before", "meanwhile"]
 
 
+def test_an_unreadable_repository_inside_another_is_not_the_other_ones(
+    tmp_path: Path, lab: Lab
+) -> None:
+    """Git walks past the inner one's empty HEAD to the outer repository, and
+    a note saved there counted as the outer project's."""
+    outer = make_repo(tmp_path / "outer")
+    lab.write("outer", outer)
+    inner = make_repo(outer / "vendor" / "inner")
+    lab.write("inner", inner, session="t")
+    head = inner / ".git" / "HEAD"
+    was = head.read_text()
+    head.write_text("")
+    location.forget()
+    assert _brief(lab, inner / "src") == []
+    lab.write("meanwhile", inner / "src", session="t")
+    assert lab.project_of("meanwhile") != lab.project_of("outer")
+    assert _brief(lab, outer) == _brief(lab, outer / "vendor") == ["outer"]
+    head.write_text(was)
+    location.forget()
+    lab.view(inner / "src", session="t")
+    assert _brief(lab, inner) == ["inner", "meanwhile"]
+
+
 def test_merge_marks_in_a_folder_projects_file_do_not_open_it(
     tmp_path: Path, lab: Lab
 ) -> None:
