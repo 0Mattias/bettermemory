@@ -614,6 +614,10 @@ def _run_foreground(port: int | None) -> None:
         stream=sys.stderr,
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
     )
+    # The SDK says "Terminating session: None" at INFO for every request of a
+    # stateless server, which tells a reader nothing and was most of a log
+    # that nothing ever cuts: one line for each call and hook.
+    logging.getLogger("mcp.server.streamable_http").setLevel(logging.WARNING)
     # The daemon runs the migration under the store's lock
     # (`daemon._migrate_at_start`), not here before the lock is taken.
     ctx = cli_context(migrate=False)

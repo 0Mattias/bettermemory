@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import http.server
 import json
+import logging
 import os
 import socket
 import subprocess
@@ -1031,3 +1032,17 @@ def test_the_default_status_still_exits_zero_whatever_it_finds(
     _stage(state_dir, store, pid=os.getpid(), port=_closed_port())
     with _held(state_dir, store):
         assert _main(["status"], monkeypatch) == 0
+
+
+def test_the_daemons_log_does_not_grow_by_a_line_for_every_call(
+    where: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nothing cuts the log, and the SDK's "Terminating session: None" at INFO
+    went into it for each tool call and each hook."""
+    name = "mcp.server.streamable_http"
+    monkeypatch.setattr(logging.getLogger(name), "level", logging.NOTSET)
+    monkeypatch.setattr(logging, "basicConfig", lambda **_: None)
+    monkeypatch.setattr("bettermemory.daemon.serve", lambda **_: 0)
+    monkeypatch.setattr(_daemon_client, "enter_state_dir", lambda path, _: path)
+    assert _main(["up", "--foreground"], monkeypatch) == 0
+    assert logging.getLogger(name).level == logging.WARNING
