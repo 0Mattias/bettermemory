@@ -316,6 +316,26 @@ async def test_a_dropped_link_says_the_older_fact_holds(h: Harness) -> None:
     assert _delivered(h, old)
 
 
+async def test_two_memories_cannot_replace_each_other(h: Harness) -> None:
+    """Going back to an earlier value by linking it to what replaced it, or
+    to what replaced that, is refused with the write that does it; the
+    current value stays in force."""
+    old = h.seed(OLD)
+    new = _replace(h, old, NEW)
+    newer = _replace(h, new, NEWER)
+    for target in (new, newer):
+        link = {"type": "supersedes", "target_id": target}
+        with pytest.raises(Exception, match="neither of the two in force") as refused:
+            await _tool(h, "memory_update", id=old, links=[link], standing=0)
+        assert f'supersedes=["{target}"]' in str(refused.value)
+    assert h.store.load_one(old).links == [] and _brief(h, "after") == (newer,)
+    # Forwards is an ordinary link, and one it has already is no new one.
+    other = h.seed("Billing questions go to the finance channel.")
+    ahead = [{"type": "supersedes", "target_id": i} for i in (new, other)]
+    res = await _tool(h, "memory_update", id=newer, links=ahead, standing=0)
+    assert res["status"] == "committed"
+
+
 def test_a_fact_restored_itself_is_in_force(h: Harness) -> None:
     old = h.seed(OLD)
     h.store.tombstone(old, "set aside")

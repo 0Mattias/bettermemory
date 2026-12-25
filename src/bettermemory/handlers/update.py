@@ -59,6 +59,7 @@ from ..models import (
 )
 from ..recall import CHANGE_KINDS, changed_since_seen, written_by_another
 from ..store import ConcurrentUpdateError, StandingAnswer, error_code_name
+from ..store_returned import replaced_by
 from ._shared import (
     Context,
     _advance_turn,
@@ -357,6 +358,7 @@ def _decide_update(
         return _owed_reply(deps, id, [refusal], False)
     new_body = body_edit.body
     new_links = _new_links(id, existing, links)
+    _refuse_replacing_back(deps, existing, new_links)
     if new_category == Category.HUNCH and any(
         link.type in (LinkType.SUPERSEDES, LinkType.CONTRADICTS) for link in new_links
     ):
@@ -1359,6 +1361,38 @@ def _new_links(
             )
         new_links = parsed_links
     return new_links
+
+
+def _refuse_replacing_back(
+    deps: ToolHandlers, existing: Memory, new_links: list[MemoryLink]
+) -> None:
+    """Refuse a new ``supersedes`` link to a memory that replaced this one,
+    itself or through others. The older link stays, so each of the two would
+    be replaced by the other and neither delivered: "go back to tabs" would
+    leave no rule at all."""
+    kept = {link.target_id for link in _replacing(existing.links)}
+    added = {link.target_id for link in _replacing(new_links)} - kept
+    if not added:
+        return
+    seen: set[str] = {existing.id}
+    frontier = [existing.id]
+    while frontier:
+        newer = [by for at in frontier for by in replaced_by(deps.store, at)]
+        frontier = [by for by in dict.fromkeys(newer) if by not in seen]
+        seen.update(frontier)
+        back = sorted(added.intersection(frontier))
+        if back:
+            raise ValueError(
+                f"{back[0]} replaced this memory, so a `supersedes` link back to it "
+                "would leave neither of the two in force; nothing was changed. If "
+                "what this one says holds again, store it as a new memory: "
+                f'memory_write(content=<its text>, supersedes=["{back[0]}"], '
+                "review={...}), with the user's words in review.said for a rule."
+            )
+
+
+def _replacing(links: Sequence[MemoryLink]) -> list[MemoryLink]:
+    return [link for link in links if link.type == LinkType.SUPERSEDES]
 
 
 def _guard_change(

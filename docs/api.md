@@ -210,7 +210,7 @@ The user's words are not refused: `said` at every door that takes it and `memory
 - `target_id`: a valid ULID, the other memory.
 - `note`: optional free-form string. One carrying a chat-template control token is refused on `memory_update` ([control tokens beside the body](#control-tokens-beside-the-body)).
 
-Self-links are rejected. `memory_show` surfaces forward `links` on the source and `reverse_links` on the target. A link entry with an unknown type or invalid `target_id` is dropped on load, that entry only.
+Self-links are rejected, and so is a `supersedes` link that `memory_update` adds to a memory that replaced this one, itself or through others: neither of the two would be left in force. The refusal names the `memory_write` that puts the older value back. `memory_show` surfaces forward `links` on the source and `reverse_links` on the target. A link entry with an unknown type or invalid `target_id` is dropped on load, that entry only.
 
 Three producers set links without a `memory_update`, all described under `memory_write`: the `supersedes` parameter (note `declared at write time`), write-time supersession detection (note `set at write time: ...`), and the write's settlement: a rule the user's words replaced, and `update` and `extends` answers under `review.relation` (note `set by the write review`). The `contradicts` link's producer is the verdict of [`bettermemory review conflicts`](#bettermemory-review-conflicts).
 
