@@ -50,6 +50,7 @@ import os
 import secrets
 import sys
 from collections.abc import Callable, Iterable
+from types import TracebackType
 from typing import Any, cast
 
 import anyio
@@ -101,8 +102,13 @@ class MendedLines:
         await self._lines.__aenter__()
         return self
 
-    async def __aexit__(self, *exc: Any) -> None:
-        await self._lines.__aexit__(*exc)
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
+        await self._lines.__aexit__(exc_type, exc_val, exc_tb)
 
     def __aiter__(self) -> MendedLines:
         return self
