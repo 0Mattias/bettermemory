@@ -36836,7 +36836,7 @@ argument or a trait the caller implements.
 
 | Ambient thing | Where the reference reaches it | The port |
 |---|---|---|
-| The git executable | `_ask`: `shutil.which("git")` over PATH (PATHEXT on Windows), then `file_stamp` of it. `run_git` spawns `["git", *PINS, ...]` and lets the OS search PATH again. | INPUT. The PATH value comes from the environment map. The search itself (`which`: each PATH entry, an executable regular file, PATHEXT) reads through `Fs`. The command handed to the `Git` trait is `git`, as the reference's is: the OS searches again (see unit 4's findings). |
+| The git executable | `_ask`: `_programs.find` over PATH's absolute folders (`git.exe` on Windows), then `file_stamp` of it. `run_git` spawns `["git", *PINS, ...]`: on POSIX the OS searches the same folders again, on Windows it is handed the file found. | INPUT. The PATH value comes from the environment map. The search itself (`which`: each absolute PATH entry, an executable regular file) reads through `Fs`. The command handed to the `Git` trait is `git`, as the reference's is: the OS searches again (see unit 4's findings). |
 | Running git | `_git.run_git`. `subprocess.run` with `capture_output` (stdout and stderr unbounded), a timeout, the scrubbed environment (`GIT_OPTIONAL_LOCKS=0`; `SCRUBBED_ENV`, `RESHAPING_ENV` and the caller's `unset` removed; `NO_FETCH` set), and the `-c` pins. It is bounded by `git_read_budget`'s shared deadline, and `--git-dir=` is set where it is given. | A `Git` trait. The port builds the whole command: argv, working directory, the complete environment (from the environment map, as `run_git` builds it) and the timeout. The trait gives back one of three things: an exit status with output (bounded by a limit the command carries), not run, or timed out. `git_read_budget` is an input too: the allowance the caller grants. |
 | `git var GIT_CONFIG_SYSTEM` | `_ask`. The working directory is `git-ask`, with `GIT_CEILING_DIRECTORIES` set to its parent. `GIT_CONFIG_SYSTEM` and `GIT_CONFIG_NOSYSTEM` are unset. The timeout is `ASK_SECONDS` (0.3 s). Output is text. | A `Git` command. |
 | `git config --system --list --show-origin -z` | `_older_system`, when `var` exits non-zero (git before 2.42). `GIT_CONFIG_GLOBAL` is the null device, plus the ceiling; the overrides are unset. The timeout is what is left of the deadline. Output is bytes. | A `Git` command. |
@@ -37315,23 +37315,24 @@ Each statement is checked against random trees by
     and `time.time` (in the sweep, once, after the state directory is
     found a folder: `Place::probe_repository_at`). The fixture pins the
     number of reads of each.
-- **`which(fs, flavour, cwd, env, cs_path)`** is `shutil.which("git")` of
-  3.13:
+- **`which(fs, flavour, cwd, env, cs_path)`** is
+  `_programs.find(_git.PROGRAM)`:
   - PATH from the map, else `cs_path` (what `os.confstr("CS_PATH")`
     gives); an empty one finds nothing;
-  - each entry once by `normcase`; a candidate must stat, pass
-    `access(X_OK)` and be no folder, all through `Fs`;
-  - relative entries open against `cwd`; the answer is the joined name,
-    relative where the entry is;
-  - under Windows: `.` first unless `NoDefaultCurrentDirectoryInExePath`
-    is set, PATHEXT (empty or missing: the default list; empty entries
-    dropped, trailing dots stripped; the bare name first where it ends
-    in one of them), and the environment's names read without case (the
-    last of a name standing), as `os.environ` there reads them.
+  - `folders`: the absolute entries alone, in order. An empty entry, `.`
+    and every relative one stand for the folder the process is in, and
+    are passed over, as is an entry with no drive under Windows;
+  - a candidate must stat, pass `access(X_OK)` and be no folder, all
+    through `Fs`; the answer is the joined name;
+  - under Windows: `git.exe` alone, never the working directory, and the
+    environment's names read without case (the last of a name standing),
+    as `os.environ` there reads them.
 - **`environment(env, extra, unset)`** is `_git._environment`:
   `dict(os.environ)` in order, `unset` removed, `extra` set,
   `GIT_OPTIONAL_LOCKS=0` and `NO_FETCH` set, `SCRUBBED_ENV` and
-  `RESHAPING_ENV` removed. A name keeps the place it first had.
+  `RESHAPING_ENV` removed, and PATH left its absolute folders (this
+  host's rule), so git looks for what it starts in no other. A name keeps
+  the place it first had.
 - **`Asker { place, git, clock, env, cs_path, budget }.ask(key, now)`** is
   `_ask`, with `_older_system`, `_version`, `_reads_remotes` and
   `_probe_ask`. It uses units 1 to 3 as built: `ask_folder` for `_where`,
@@ -37381,43 +37382,19 @@ lock) is unit 5's (built: see unit 5).
 The ask answers `NotPorted` before asking anything. Its stamp, the ask
 folder and the probe are not ported there, and `os.environ` there is
 another map (names upper-cased). `which` is ported. Its fixture runs on
-any host over a stand-in for Windows: `sys.platform`, `ntpath`, `;`,
-`NeedCurrentDirectoryForExePath` (True unless
-`NoDefaultCurrentDirectoryInExePath` is set, for a name with no `\`),
-and a file system of the case's, matched as written (so a name's case
-matters there, as in `MemFs`). Names are ASCII,
-since `ntpath.normcase` off Windows lower-cases where Windows asks
-`LCMapStringEx`.
-
-Where the stand-in is not a Windows host:
-- names match case-sensitively, where NTFS finds `git.EXE` for `.exe`;
-- a variable set to the empty string does not exist in a real Windows
-  process, and the real `NeedCurrentDirectoryForExePath` reads the
-  process's own environment, not the case's: the
-  `NoDefaultCurrentDirectoryInExePath=""` case answers otherwise on a
-  real host;
-- `\bin` and `C:\bin` are different keys, and `..` is not resolved.
-
-`which` under the Windows flavour is therefore compared with
-`shutil.which`'s logic only, not with a Windows host.
-
-The stand-in's fake `os.path` is `ntpath` whole, with only `exists`,
-`isdir` and `isfile` the case's, so every version's `shutil.which` finds
-what it reads. Cases whose answer `shutil.which`'s version changes go in
-`gitsystem_which_windows_python.jsonl` (Python-gated), placed by input:
-a PATHEXT entry ending in a dot (3.11 keeps the dot) or
-`NoDefaultCurrentDirectoryInExePath` named (3.11 always searches the
-current folder and has no `NeedCurrentDirectoryForExePath`). The
-ungated file is byte-identical under 3.11.15 and 3.13.13.
+any host over a stand-in for Windows: `ntpath`, `;`, and a file system
+of the case's, matched as written (so a name's case matters there, as in
+`MemFs`). `\bin` and `C:\bin` are different keys, and `..` is not
+resolved. `which` under the Windows flavour is therefore compared with
+`_programs.find`'s logic only, not with a Windows host
+(`tests/test_programs.py` runs the lookup on one).
 
 #### Tests
 
-- `golden_gitsystem_ask` runs five fixtures:
-  - `gitsystem_which_windows.jsonl`: 23 cases, 2,039 bytes, every
+- `golden_gitsystem_ask` runs four fixtures:
+  - `gitsystem_which_windows.jsonl`: 25 cases, 2,284 bytes, every
     system;
-  - `gitsystem_which_windows_python.jsonl`: 5 cases, 595 bytes, every
-    system, Python-gated;
-  - `gitsystem_ask.jsonl`: 145 cases, 101,199 bytes, POSIX only;
+  - `gitsystem_ask.jsonl`: 145 cases, 90,435 bytes, POSIX only;
   - `gitsystem_ask_unicode.jsonl`: 4 cases, 5,068 bytes, Unicode-gated
     (git's text answer past ASCII, which `str.strip` and
     `gitversion.parse` read);
@@ -37469,11 +37446,12 @@ ungated file is byte-identical under 3.11.15 and 3.13.13.
 #### What the reference does that looks wrong (not changed)
 
 - **The git stamped is not the git run.** `_ask` finds `git` with
-  `shutil.which` and stamps it, then `run_git` spawns `"git"`. The OS
-  searches the child's PATH again: a binary put ahead of it in between
-  answers. On Windows, `CreateProcess` searches the application's
-  folder and the system folders before PATH, so it can run another git
-  than the one stamped, every time.
+  `_programs.find` and stamps it, then `run_git` spawns `"git"`. On POSIX
+  the OS searches the child's PATH again: a binary put ahead of it in
+  between answers. (On Windows `run_git` hands over the file it finds.
+  `git_process` there leaves the search to `std`, which looks in the
+  application's folder and the system folders before this process's PATH,
+  never in the working directory unless PATH names it.)
 - **`git var`'s answer is taken unchecked.** Where `git var` exits 0 its
   output, stripped, is the system file, even relative, longer than
   `_MAX_PATH`, or holding a newline (`/etc/a\n/etc/b`). `_older_system`
@@ -38340,8 +38318,8 @@ empty and 4 MB ignored, 3 MB on both streams at once, invalid UTF-8 and
 CR in both modes, no git, the skipped and kept candidates (a file not
 executable, a folder, a missing folder, a file as a folder, a text
 without `#!`, an empty file, another system's binary, a link loop, and
-EACCES and ENOEXEC each kept before the other), an empty PATH entry and
-the bare name it passes, a missing, a file and an unsearchable `cwd`, a
+EACCES and ENOEXEC each kept before the other), an empty PATH entry
+passed over alone and before a git, a missing, a file and an unsearchable `cwd`, a
 timeout, both streams closed before a timeout, a grandchild holding
 stdout, a grandchild holding stdin unread, and the refusals) is POSIX
 only and not otherwise gated: each script writes the same bytes under
@@ -38362,8 +38340,7 @@ descriptor above the soft limit, a negative one), run everywhere; on
 POSIX `communicate` stopped by the check after a `poll` that found the
 last end of file, and its OSError from a read of a folder; on POSIX a timed-out child gone
 by `kill(pid, 0)`, a sentinel `GIT_DIR` of this process unseen by the
-child, `argv[0]`, a relative candidate read in the child's directory,
-the bare name an empty PATH entry passes and the empty `argv[0]`, a
+child, `argv[0]`, a relative PATH entry passed over, a
 text without `#!` and an empty file skipped and never run, ENOEXEC
 alone, ELOOP and EACCES kept, the missing, file and unsearchable `cwd`,
 and the refusals), `git_process_fds` (its own binary: the child of a

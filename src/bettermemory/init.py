@@ -38,7 +38,6 @@ import hashlib
 import json
 import os
 import platform
-import shutil
 import stat
 import sys
 import time
@@ -49,7 +48,7 @@ from typing import Any, Callable
 
 import yaml
 
-from . import _fsutil, claude_paths
+from . import _fsutil, _programs, claude_paths
 from .identity import ENV_CLIENT
 from .prompts import SYSTEM_PROMPT_ADDENDUM
 
@@ -249,10 +248,12 @@ def find_binary() -> str:
     that repoints the link is not visible there.
 
     Lookup order:
-    1. The first `bettermemory` on the user's PATH that is no cached copy
-       (`cached_copy`): `uvx bettermemory` puts the environment it keeps in
-       uv's cache first there, ahead of an install that stays. With nothing
-       but such a copy, that one, which `cli_init` does not write.
+    1. The first `bettermemory` in the absolute folders of the user's PATH
+       (`_programs.find`: never the one in the folder `init` is run in)
+       that is no cached copy (`cached_copy`): `uvx bettermemory` puts the
+       environment it keeps in uv's cache first there, ahead of an install
+       that stays. With nothing but such a copy, that one, which `cli_init`
+       does not write.
     2. `sys.argv[0]` if it's already absolute and exists (covers
        `python -m bettermemory init` invocations from a venv).
     3. The script beside this interpreter (`doctor.this_install_binary`):
@@ -263,16 +264,15 @@ def find_binary() -> str:
     """
     from .doctor import this_install_binary
 
-    binary = shutil.which("bettermemory")
+    binary = _programs.find("bettermemory")
     if binary:
-        # `absolute()`, not `resolve()`: a relative PATH entry is anchored
-        # to the working directory, and a link is not followed.
-        first = Path(binary).absolute()
+        # Not `resolve()`: a link is not followed.
+        first = Path(binary)
         if cached_copy(first):
-            for entry in os.environ.get("PATH", "").split(os.pathsep):
-                found = shutil.which("bettermemory", path=entry) if entry else None
-                if found and not cached_copy(Path(found).absolute()):
-                    return str(Path(found).absolute())
+            for folder in _programs.folders(os.environ.get("PATH", "")):
+                found = _programs.find("bettermemory", folder)
+                if found and not cached_copy(Path(found)):
+                    return str(Path(found))
         return str(first)
 
     candidate = Path(sys.argv[0])

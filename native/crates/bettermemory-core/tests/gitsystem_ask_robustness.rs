@@ -110,8 +110,12 @@ fn check(env: &Env, extra: &[(Vec<u32>, Vec<u32>)], unset: &[&str], got: &Env) {
             || name == "GIT_OPTIONAL_LOCKS"
             || NO_FETCH.iter().any(|(n, _)| *n == name)
             || extra.iter().any(|(e, _)| e == k);
+        // No value here names two folders: PATH passes whole where it is
+        // absolute, and empty where it is not.
+        let kept = name != "PATH" || cfg!(unix) && v.first() == Some(&u32::from(b'/'));
+        let want = if kept { v.clone() } else { cps("") };
         if !fixed {
-            assert_eq!(get(&name), Some(v.clone()), "{name} changed");
+            assert_eq!(get(&name), Some(want), "{name} changed");
         }
     }
 }

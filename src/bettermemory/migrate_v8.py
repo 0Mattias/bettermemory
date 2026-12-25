@@ -348,7 +348,7 @@ def _mirror_targets(path: Path, record: _Record) -> _Record:
     if native is not None:
         if not isinstance(native, str):
             raise ValueError("native_origin must hold an encoded JSON object")
-        added["origin"] = Origin.model_validate(json.loads(native))
+        added["origin"] = Origin.read(json.loads(native))
     if not isinstance(record, Episode):
         body = store_body(record.category, record.body)
         if body != record.body:

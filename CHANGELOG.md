@@ -543,6 +543,16 @@ at the default it had.
 
 #### Fixed
 
+- **The fixes of 8.0.4 are in version 9 too.** `git`, and the
+  `bettermemory` that `init` writes into a client's config, are looked for
+  only in the folders PATH names by an absolute path. The login in a git
+  remote's address (`https://user:token@host/...`) is no longer saved with
+  your memories, shown or exported; a store written by an earlier
+  candidate keeps it in its signed log until the memory is forgotten, so
+  replace such a token. A release is built with the build backend and
+  every package it needs held to one version and its hashes, before
+  anything else is installed on the machine.
+
 - A background process started from a git hook no longer files every project's
   memories under that hook's repository.
 - A clone with an unanswered "may be project X" question no longer takes in
@@ -11105,6 +11115,48 @@ store back out as an 8.x directory at any time. A `config.toml` that
 sets a removed key keeps loading, with a warning naming it. Client
 registrations do not change: the server key, the binary and the
 `instructions` block are served as before.
+
+## 8.0.4 - 2026-12-25
+
+A security release. Update if you use version 8, above all on Windows or if
+a project you work in was cloned with a login in its address.
+
+### Security
+
+- `git`, and the `bettermemory` that `bettermemory init` writes into a
+  client's config, are looked for only in the absolute PATH folders. Before,
+  a program of that name that came with a project could be the one that
+  ran: on Windows in every session opened in the project's folder, on
+  macOS and Linux only where PATH has an empty or relative entry. Git
+  itself gets a PATH of those folders too. On Windows, check that the
+  `command` for bettermemory in your clients' configs is not a file inside
+  a project; `bettermemory init --client <name>` writes it again.
+- `bettermemory doctor` starts no program that a project's own config
+  (`.mcp.json`, `.cursor/mcp.json`) names. It reports the entry and says
+  that its version was not checked.
+- A login in a git remote's address (`https://user:token@host/...`) is no
+  longer kept with what a memory records about where it was written. It
+  was saved in memories, episodes and the event log, shown to the model,
+  exported, and pushed by `bettermemory sync`. Memories saved by an
+  earlier version are read without it, but the files keep it until they
+  are saved again, the event log keeps it, and a sync repository keeps it
+  in its history. If you use such an address, **replace that token or
+  password.** These two find the files that hold one:
+
+      grep -rlE '://[^/ ]*:[^/ ]*@|https?://[^/ ]*@' ~/.claude-memory
+      zgrep -lE '://[^/ ]*:[^/ ]*@|https?://[^/ ]*@' ~/.claude-memory/.events-*.gz
+- The git calls that check a memory against a project's history take that
+  history as stored: they fetch nothing and start no other program,
+  whatever the project's own git settings say. (`ffbec5ae`)
+- A release is built with the build backend and every package it needs
+  held to one version and its hashes, before the development packages are
+  installed on the machine. The files of 8.0.3 on PyPI were built again
+  from its tag and hold the same content.
+
+### Changed
+
+- A relative or empty entry on PATH no longer leads bettermemory to `git`.
+  If yours is found only that way, name its folder by an absolute path.
 
 ## 8.0.3 - 2026-12-09
 

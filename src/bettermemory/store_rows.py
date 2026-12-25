@@ -363,10 +363,10 @@ def _row_origin(row: sqlite3.Row) -> Origin | None:
             if isinstance(record, dict) and record.get("id") == row["id"]:
                 native = signed.get("native_origin")
                 if isinstance(native, str):
-                    return Origin.model_validate(json.loads(native))
+                    return Origin.read(json.loads(native))
         except (ValueError, TypeError, RecursionError):
             pass
-    return None if legacy is None else Origin.model_validate(legacy)
+    return None if legacy is None else Origin.read(legacy)
 
 
 def _row_to_memory(row: sqlite3.Row) -> Memory:
