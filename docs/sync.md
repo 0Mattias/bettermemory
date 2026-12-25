@@ -10,7 +10,7 @@ has a secret key of its own, which never leaves it.
 |---|---|
 | Mac with Apple silicon | yes |
 | Linux on x86-64 (Ubuntu, Debian, Fedora and most others) | yes |
-| Windows | planned for 9.1 |
+| Windows on x86-64 | yes, see [On Windows](#on-windows) |
 | Mac with an Intel chip, Linux on ARM, Alpine | not yet |
 
 Where it doesn't work, everything else in bettermemory does.
@@ -29,9 +29,10 @@ Where it doesn't work, everything else in bettermemory does.
   If it doesn't know the word `device`, that install has no sync.
 - **The first computer has to reach the new one with `ssh`,** without a password.
   Run `ssh desk.local` once, with the new one's name, and accept its key. Then
-  `ssh -o BatchMode=yes desk.local true` should print nothing. The new one has to let
+  `ssh -o BatchMode=yes desk.local exit` should print nothing. The new one has to let
   `ssh` in: on a Mac, turn on Remote Login in System Settings, under General,
-  Sharing. On Linux, an `ssh` server has to run.
+  Sharing. On Linux, an `ssh` server has to run. For Windows, see
+  [On Windows](#on-windows).
 
 ## Pair two computers
 
@@ -74,8 +75,8 @@ One run brings both up to date. Either computer can start it, if it can reach th
 other with `ssh`. If it breaks off, run it again: it goes on from there.
 
 **Nothing syncs by itself in 9.0.** Run this when you switch computers, or have
-`cron` or `launchd` run it, with the full path that `which bettermemory` shows. A
-scheduled run asks nothing, and what needs your yes waits.
+`cron`, `launchd` or the Task Scheduler of Windows run it, with the full path that
+`which bettermemory` shows (`where.exe bettermemory` on Windows). A scheduled run asks nothing, and what needs your yes waits.
 
 `bettermemory device list` shows when each device last synced, what waits and why the
 last try failed. `bettermemory doctor` says so too.
@@ -180,6 +181,32 @@ From Terminal, or over `ssh`, macOS asks nothing. When an app or a background jo
 runs the sync, macOS asks once whether it may find devices on your local network.
 Say yes, or the sync won't reach a computer in your own home or office. You can change it
 later in System Settings, under Privacy & Security, Local Network.
+
+## On Windows
+
+A computer with Windows can call the others as it is: `ssh` comes with Windows. For
+the others to reach it, turn on its `ssh` server, once:
+
+1. In Settings, under System, Optional features, add **OpenSSH Server**.
+2. In the Services app, start **OpenSSH SSH Server** (`sshd`) and set its startup type
+   to Automatic.
+3. The network has to be a private one in Settings, or the firewall may keep the others
+   out.
+
+To let another computer in without a password, its public key goes into
+`.ssh\authorized_keys` in your user folder. **If your account is an administrator's,
+Windows doesn't read that file.** The key goes into
+`C:\ProgramData\ssh\administrators_authorized_keys` instead, which only
+administrators and the system may have access to.
+
+The rest is as above, in a terminal: PowerShell, the Command Prompt or Git Bash.
+
+- **If `add` says it found no bettermemory on the Windows computer,** its `ssh` server
+  doesn't know the folder of the command yet. Run `uv tool update-shell`, restart the
+  `sshd` service and try again. Or use the line that `device join` shows.
+- That line works in the Command Prompt's shell, which the server uses unless you
+  changed it. If you made PowerShell its shell and the path has a space in it, put a
+  `&` and a space before the path.
 
 ## Take a computer off, or pair it again
 

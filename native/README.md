@@ -15312,6 +15312,18 @@ restrict,command="/usr/local/bin/bettermemory sync answer" ssh-ed25519 AAAA...
   the whole path of the program (`ssh::held_to`), or to install it for good
   where `uvx` ran it from its cache. The configuration can put it into a command a shell
   runs (`ProxyCommand`), which is why no other character gets through.
+- A machine with Windows has no `sh` for that command, and nobody can say
+  beforehand what the other device is. So where it came to nothing, a second
+  call asks for `ssh::PLAIN`, `bettermemory sync answer`, which `cmd`, PowerShell
+  and every other shell run alike (`over_ssh::talked`, for a sync and for
+  pairing). It is made only where `ssh` got through, the command ended by itself,
+  nothing at all was heard and there was no reason of bettermemory's own (a line
+  that starts with `bettermemory: `, and 1, 2 or 3 as its status), and not where a
+  shell looked for bettermemory (127). Of two calls that both came to nothing the
+  second one's reason is told, but where that is only that there is no program and
+  the first said something else, the first one's. The shells of Windows end with 1
+  where they find no program and say so in the owner's language. The name in quotes
+  tells it. Nothing of this is kept.
 - The owner's configuration holds but for `ssh::OPTIONS`, which are given
   first and so stand. `ssh` asks nothing (`BatchMode`), forwards nothing,
   runs no local command, shares no connection, and gives up on a machine
@@ -15321,7 +15333,10 @@ restrict,command="/usr/local/bin/bettermemory sync answer" ssh-ed25519 AAAA...
   connection to the other device: the `ssh` that a `ProxyJump` starts for the
   machine between goes by the configuration alone.
 - It gets a session of its own, and so no terminal to ask on, neither does
-  the `ssh` a jump host needs. It gets no file this process has open.
+  the `ssh` a jump host needs. It gets no file this process has open. On Windows
+  it gets no console, and is in a job object of its own before its first
+  instruction (`bettermemory_sys::job`), so all it starts is in there too and ends
+  with it, also where this process is killed.
 - It has ended when `call` returns: it is given 2 s once the line is closed,
   and is then killed with what it started and reaped. The same is so of
   every error and of a panic.
@@ -15347,7 +15362,12 @@ restrict,command="/usr/local/bin/bettermemory sync answer" ssh-ed25519 AAAA...
   none a new key: a program started by `sshd` has not the environment of a
   login shell, and `BETTERMEMORY_KEYS_DIR` missing there would else look like
   a lost key. A store that needs more than a plain open is to be opened by
-  bettermemory first.
+  bettermemory first. The settings are read on POSIX alone here. On Windows the
+  Python command that starts the program finds the store with the code of its own
+  `log verify`, and sets `BETTERMEMORY_SYNC_STORE` (the file) and
+  `BETTERMEMORY_SYNC_KEYS` (the directory), or `BETTERMEMORY_SYNC_NO_STORE` with the
+  reason why there is none (`native_program.run`). The program started by hand
+  says that it is not started so.
 - `sync answer` ignores `SSH_ORIGINAL_COMMAND` and all arguments, writes
   nothing on stdout but the exchange, and refuses to run on a terminal. What
   it says as an error goes to the other device, so it names no path. It ends
@@ -15377,10 +15397,12 @@ Assumed, for the audit:
 
 Not covered:
 
-- Windows. The calling half (`Ssh`, `Link`, `Timed`, `over_ssh`) is built
-  there. The commands are not yet: which store the settings choose is read on
-  POSIX alone, as for `log verify`. What `ssh` started itself is not killed
-  with it there.
+- Windows with PowerShell as the shell of its `sshd` (`DefaultShell`). It runs
+  the plain line, but whether it hands the program the bytes of the line as they
+  are was not tried. A path with a space in `authorized_keys` needs a `&` before
+  it there, and `ssh::held_to` writes it for `cmd`.
+- A Windows path with a `%` in it, or one that starts with no drive, gets no line
+  for `authorized_keys`.
 - `ForkAfterAuthentication`, `SessionType` and `StdinNull` in the owner's
   configuration cannot be undone for an `ssh` older than 8.7, which refuses
   options it does not know. A sync over such a host fails, with nothing or by
@@ -15392,7 +15414,7 @@ Not covered:
   that is here. The daemon knows its machine and can say.
 - A device whose store another program holds for more than 30 s ends the
   exchange with `database is locked`. The next one goes on from there.
-- Where `sync now` is killed, or ended with Ctrl-C, nobody kills `ssh`. It
+- Where `sync now` is killed, or ended with Ctrl-C, nobody kills `ssh` on POSIX. It
   sees its input close and ends by itself, after 15 s where it was still
   connecting. It waits for the command there to end first. `sync answer` does
   at once, but what a machine runs in its place may not.
@@ -15402,7 +15424,8 @@ Not covered:
 | test | what | class |
 | --- | --- | --- |
 | `sync_ssh_kills` | what is a target and what could be read as more than one, all that `ssh` is told, the `authorized_keys` line and what could add to it, a line that is silent, that is only slow, that never ends or that nobody reads, a caller that stops halfway, a store that is not paired | i |
-| `sync_over_ssh` | two stores over the real command: a whole sync with what a caller asked for ignored, a line that breaks at 14 places each way, a machine that refuses, greets, sends garbage or an answer of the wrong form, dies, is killed or floods; the program gone after silence, an end that does not come and a panic, and what it started; the store free before every read at both ends, written to by others while a sync waits, and waited for when in use; `sync answer` with arguments, on a terminal, with no store, no key and no pairing; what `sync now` prints. `two_devices_sync_over_openssh` (ignored in CI) is the whole over an `sshd` of its own on 127.0.0.1, with a key held to the command, and a configuration that would take any host key, forward, share the connection and run commands. `answer_ends_where_nobody_reads_it` (ignored in CI, it takes two minutes) is a caller whose machine falls asleep. Both: `cargo test --test sync_over_ssh -- --ignored` | i |
+| `sync_over_ssh` | two stores over the real command: a whole sync with what a caller asked for ignored, a line that breaks at 14 places each way, a machine that refuses, greets, sends garbage or an answer of the wrong form, dies, is killed or floods; the program gone after silence, an end that does not come and a panic, and what it started; the store free before every read at both ends, written to by others while a sync waits, and waited for when in use; `sync answer` with arguments, on a terminal, with no store, no key and no pairing; what `sync now` prints. `two_devices_sync_over_openssh` (ignored in CI) is the whole over an `sshd` of its own on 127.0.0.1, with a key held to the command, and a configuration that would take any host key, forward, share the connection and run commands. `answer_ends_where_nobody_reads_it` (ignored in CI, it takes two minutes) is a caller whose machine falls asleep. Both: `cargo test --test sync_over_ssh -- --ignored`. On Windows, which has no `sh`, only how the commands are used | i |
+| `sync_over_a_stand_in` | the same over a program of the tests' own in the place of `ssh` (`tests/stand_in`), on every system: a whole sync, a line that breaks, what is said instead of an answer, a flood, the program and what it started gone after silence, an end that does not come and a panic, the store free while either end waits, a device that cannot answer. A machine that has no `sh`, in two languages and two shells: the second call with the plain line, for a sync and to pair, none where the first gave a reason, and which of two reasons is told. On Windows how the program is told where its store is | i |
 
 ## Sync: adding, removing and resetting a device (`src/store/pairing.rs`)
 
@@ -15425,6 +15448,18 @@ and the questions go to the caller (`Ask`).
   where, and whoever waits has it locked. So one that was killed waits no
   more, and the next one clears its directory away. The file stays, empty. A
   directory that others get into is not taken for this owner's.
+- On Windows it listens on a port of 127.0.0.1, which every user of the machine
+  can call (`pair_over_ssh/windows.rs`). So the note holds 32 random bytes beside
+  the port, made anew for each wait. Who calls sends a random number and the
+  HMAC-SHA256 of a label and that number under those bytes. The one that waits
+  answers with the HMAC of another label and the same number, and either side goes
+  on only where it is right. The bytes themselves go over no line. A number that
+  let somebody in lets nobody in again. Whoever sends anything else, or has sent
+  too little after 2 s, is hung up on without a byte, takes no place among the
+  eight and is told to nobody. 32 can be at it at one time, and one more ends the
+  first of them. A locked file cannot be read there, so what is locked is a second
+  file, `<store id>.join.lock`. That the directory is the owner's alone is what the
+  keys in it rely on too.
 - It waits on after every call that did not add it: a sync, which is told so,
   one that says nothing, one that is gone when the owner has answered, or
   another program that has this device's store. A no on either side ends it,
@@ -15520,8 +15555,8 @@ Not covered:
 
 | test | what | class |
 | --- | --- | --- |
-| `store_pairing` | devices added, removed, reset and added again; a no on either screen; what is refused before the words; a lost and a damaged device key; a removed device that comes back to an admin with an old backup, from before the removal and from before any list, whether it says that it was removed or not; a new list after the admin is lost; a reset that stops half way; two stores with the same memories, one of them edited, removed and forgotten in part; a copy without its key, with a yes and a no; memories altered under the old key, the new one, or between question and answer, those a newer build wrote or an exchange signed before, one that loses a link after a no, and a log that was cut or lost a version the store keeps; the limit on forgets and the projects in two stores paired by nothing else | i |
-| `device_commands` | two people at two terminals, each with a store and a program in the place of `ssh`: devices paired, listed, synced, removed, reset and paired again; a no, or less than a whole yes, on either screen; a device nobody waits on, no terminal, what a killed one left; a mass forget kept back, then let go by a yes | i |
+| `store_pairing` | on Windows, who calls the port with a wrong secret, the other side's label, a proof that was used, a part of one or nothing: no byte, nobody told, and the right one let in past a hundred of them; who listens there in the place of the one that waits, with nothing, zeros or the caller's own words back. Everywhere: devices added, removed, reset and added again; a no on either screen; what is refused before the words; a lost and a damaged device key; a removed device that comes back to an admin with an old backup, from before the removal and from before any list, whether it says that it was removed or not; a new list after the admin is lost; a reset that stops half way; two stores with the same memories, one of them edited, removed and forgotten in part; a copy without its key, with a yes and a no; memories altered under the old key, the new one, or between question and answer, those a newer build wrote or an exchange signed before, one that loses a link after a no, and a log that was cut or lost a version the store keeps; the limit on forgets and the projects in two stores paired by nothing else | i |
+| `device_commands` | two people at two terminals, each with a store and a program in the place of `ssh`: devices paired, listed, synced, removed, reset and paired again; a no, or less than a whole yes, on either screen; a device nobody waits on, no terminal, what a killed one left; a mass forget kept back, then let go by a yes. On Windows each sits at a console of its own that nobody sees (`bettermemory_sys::console`) | i |
 | `store_pairing_kills` | every field of every message altered while both say yes; a yes forged, borrowed and replayed, on either side; someone in between with keys of their own; a list from another key, or without this device; a version, a forget and an `erased` row put in the store's file; a line that breaks at any byte (each third, or all with `BM_PAIRING_STEP=1`); either store failing at each row it writes; a process that dies at each message; a device removed, a store reset and one paired with another while the words are compared | i |
 
 ## Sync: which project a memory is in (`src/store/projects.rs`)
