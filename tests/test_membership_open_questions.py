@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from bettermemory import location, membership
+from bettermemory import membership
 from bettermemory.membership import ASK, SILENT, Resolution
 
 from .test_membership_resolution import (
