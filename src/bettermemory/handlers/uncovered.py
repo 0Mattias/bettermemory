@@ -40,6 +40,7 @@ from ._shared import caller_anchoring
 if TYPE_CHECKING:
     from .._handlers import ToolHandlers
     from ..membership import Home
+    from ..store import Store
 
 __all__ = [
     "Removal",
@@ -165,6 +166,10 @@ def settle_marks(
         return any(covers(admission, admission.home(head), where) for head in left[i])
 
     back = [i for i in old if not still(i)]
+    # Another memory replaces the rest wherever the removed one did, by the
+    # chain it was part of or from a project above: the store reads neither,
+    # and its mark would take them out of force where they hold.
+    _release(store, removal.id, [i for i in old if i not in back])
     for i in back:
         if i in removal.covered:
             store.mark_returned(i, via=removal.id)
@@ -173,6 +178,32 @@ def settle_marks(
         else:
             _standing.bring_back(store, [i])
     return back
+
+
+def release_covered(deps: ToolHandlers, by: str, ids: Sequence[str]) -> None:
+    """Drop the marks that an edit of the memory `by`, which no longer
+    replaces `ids`, left on the ones another memory still does replace for
+    every session that is shown them."""
+    store = deps.store
+    marked = [i for i, row in store.returned_rows(ids).items() if row["via"] == by]
+    heads = {i: replaced_by(store, i) for i in marked}
+    if not any(heads.values()):
+        return
+    _, caller = caller_anchoring(store, deps.config)
+    admission = Admission.of(SEARCH_AUTO_SCOPE, caller)
+    admission.prime([*marked, *(head for found in heads.values() for head in found)])
+    kept = [
+        i
+        for i, found in heads.items()
+        if any(covers(admission, admission.home(h), admission.home(i)) for h in found)
+    ]
+    _release(store, by, kept)
+
+
+def _release(store: Store, by: str, ids: Sequence[str]) -> None:
+    for i, row in (store.returned_rows(ids) if ids else {}).items():
+        if row["via"] == by:
+            store.release_returned(i)
 
 
 def after_removal(

@@ -797,7 +797,10 @@ def _decide_write(
                 if link["target_id"] != holder.id
             ]
             _settle.check_no_circle(
-                deps.store, holder.id, [i["target_id"] for i in payload["links"]]
+                deps.store,
+                holder.id,
+                [i["target_id"] for i in payload["links"]],
+                slot=True,
             )
 
     compared: dict[str, str] = {}
@@ -1782,6 +1785,15 @@ def _persist(
         for target in beside
     ]
 
+    # One of them that the call names is no other than the ones it does not: the
+    # checkout that wrote it takes its slot back by the note (`_set_aside`).
+    links = [
+        {**link, "note": _settle.BESIDE_NOTE}
+        if link["type"] == "supersedes" and link["target_id"] in turn.others
+        else link
+        for link in links
+    ]
+
     if len(links) > MAX_LINKS:
         raise ValueError(
             f"links list capped at {MAX_LINKS} entries: this write would carry "
@@ -1803,7 +1815,7 @@ def _persist(
             _settle.check_not_overtaken(deps.store, read_at)
         if holder is not None and not anew:
             changed = payload["content"].strip() != holder.body.strip()
-            _settle.give_back(deps.store, holder, beside)
+            _settle.give_back(deps.store, holder, [*beside, *linked, *reviewed])
             taken = deps.store.update(
                 _rewritten(holder, payload, links),
                 standing=standing_answer,

@@ -891,12 +891,23 @@ def _joined(one: SupersessionReport, other: SupersessionReport) -> SupersessionR
     )
 
 
-def check_no_circle(store: Store, memory_id: str, targets: Iterable[str]) -> None:
+def check_no_circle(
+    store: Store, memory_id: str, targets: Iterable[str], *, slot: bool = False
+) -> None:
     """Raise a teaching ValueError when `memory_id` would supersede one of
-    `targets` that supersedes it (`in_force.replacing`)."""
+    `targets` that supersedes it (`in_force.replacing`). With `slot` the
+    write goes into the slot `memory_id` holds, which takes it back from a
+    value that another checkout's write put beside it (`give_back`)."""
     above = replacing(store, memory_id)
+    named = above.intersection(targets) if slot else set()
+    gives = {
+        memory.id
+        for memory in (store.get_many(sorted(named)) if named else ())
+        if (LinkType.SUPERSEDES, memory_id, BESIDE_NOTE)
+        in {(link.type, link.target_id, link.note) for link in memory.links}
+    }
     for target in targets:
-        if target in above:
+        if target in above and target not in gives:
             raise ValueError(_IN_A_CIRCLE.format(newer=target, older=memory_id))
 
 
@@ -1381,7 +1392,7 @@ def settle(
     given = list(answers.relation)
     updated = [i for i in given if answers.relation[i] == _review.LABEL_UPDATE]
     if holder is not None and updated:
-        check_no_circle(deps.store, holder.id, updated)
+        check_no_circle(deps.store, holder.id, updated, slot=True)
     report, quotes = bearing(
         deps,
         body,
