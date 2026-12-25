@@ -57,6 +57,7 @@ from .standing import (
     logged_answer,
 )
 from .time_utils import isoformat_utc
+from .store_schema import MemoryNotFoundError, NotFoundError, NotTombstonedError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -216,7 +217,11 @@ def tombstone_reason(client: str, since: str | None) -> str:
     the same.
     """
     window = f"created since {since}" if since else "all time, no --since window"
-    return f"rollback --by-actor: written by client={client} ({window})"
+    return f"{_reason_start(client)}{window})"
+
+
+def _reason_start(client: str) -> str:
+    return f"rollback --by-actor: written by client={client} ("
 
 
 def store_slots(store: Store) -> Callable[[Memory], list[SlotValue]]:
@@ -368,7 +373,10 @@ def apply_rollback(
         )
     report.committed = True
     undone = [a.memory_id for a in report.actions_taken if a.kind == "tombstoned"]
-    bring_back_undone(store, undone)
+    # Each removal is committed by itself, and what it uncovered stays out
+    # of force until this call. A run that was stopped never made it, and
+    # its records are gone from this one's candidates.
+    bring_back_undone(store, [*_left_by_stopped_runs(store, report.client), *undone])
     bring_back(store, dropped)
     held = held_ids(store, dropped) if dropped else set()
     report.held = [
@@ -410,6 +418,22 @@ def _put_back(
         for link in current.links
         if link.type == LinkType.SUPERSEDES and link.target_id not in kept
     ]
+
+
+def _left_by_stopped_runs(store: Store, client: str) -> list[str]:
+    """The records earlier rollbacks of `client` removed whose uncovered
+    facts are still marked as returned. A finished run left some too, which
+    `bring_back_undone` decides as it did then."""
+    ours = _reason_start(client)
+    left: list[str] = []
+    for via in dict.fromkeys(row["via"] for row in store.returned_rows().values()):
+        try:
+            reason = store.get_tombstone(via).removed_reason
+        except (NotFoundError, MemoryNotFoundError, NotTombstonedError):
+            continue
+        if (reason or "").startswith(ours):
+            left.append(via)
+    return left
 
 
 def render_text(report: RollbackReport) -> str:

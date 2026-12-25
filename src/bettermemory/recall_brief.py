@@ -36,6 +36,7 @@ from .recall_state import _DELIVERED_PROVENANCE, AGENT_FROM_TRANSCRIPT, Subagent
 from .search import SearchMode
 from .search import search as rank_search
 from .store import Store
+from .store_keys import KEY_BOUND_ELSEWHERE, KEY_UNCLAIMED
 from .time_utils import parse_event_ts
 from .transcript import CompactMarker, ReverseLines, compact_marker
 
@@ -434,6 +435,24 @@ def _down_command(store: Store) -> str:
     directory = store.path.parent.resolve()
     return (
         f"BETTERMEMORY_DIR={shlex.quote(_home_as_tilde(directory))} bettermemory down"
+    )
+
+
+def keyless_notice(store: Store) -> str:
+    """The line the brief leads with while the store is open without a key
+    to sign with (`Store.key_state`), so that nothing this session saves is
+    kept: why, and what settles it, in the words doctor says it in. A copy
+    of a store beside its original is the usual way there; searches go on,
+    so without this line nobody notices. Empty otherwise, a key that is
+    missing or another store's included: the owner's open replaces it, and
+    only a reader meets that state."""
+    state = store.key_state
+    if state.state not in (KEY_BOUND_ELSEWHERE, KEY_UNCLAIMED):
+        return ""
+    remedy = f" To settle it: {state.remedy}." if state.remedy else ""
+    return (
+        f"bettermemory: {_notice_path(store.path)} is open for reading only and "
+        f"saves nothing: {state.summary}.{remedy}"
     )
 
 

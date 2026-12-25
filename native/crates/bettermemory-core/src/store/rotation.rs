@@ -19,7 +19,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use crate::fsutil::{REPLACE_ATTEMPTS, REPLACE_BACKOFF_S};
-use crate::log::ring::{KeyFiles, RingLock};
+use crate::log::ring::{is_cut_short, write_private, KeyFiles, RingLock};
 use crate::log::{fingerprint, row_verifies, Key, LogRow};
 use crate::pyvalue::{repr_str, PyError};
 use crate::store::create::KEY_BYTES;
@@ -156,9 +156,10 @@ pub fn pending_key_path<L: RingLock>(ring: &KeyFiles<L>) -> PathBuf {
         .join(format!("{}.key.pending", ring.store_id()))
 }
 
-/// `write_key_once` (888-905): `path` created holding `key`, mode 0600
-/// under the umask, only when nothing is there (false when something is,
-/// a dangling link included); the sync's failure is swallowed. The open's
+/// `write_key_once`: `path` created holding `key`, mode 0600 under the
+/// umask, only when no key is there (false when something is, a dangling
+/// link included, save a file cut short, which is replaced); a write that
+/// fails takes its own file away; the sync's failure is swallowed. The open's
 /// error and the write's are both returned as the open's (the reference's
 /// `os.write` error carries no file name).
 pub fn write_key_once(path: &Path, key: &[u8]) -> io::Result<bool> {
@@ -189,12 +190,28 @@ fn write_once(
     }
     let mut file = match options.open(path) {
         Ok(f) => f,
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Ok(false),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            if !cut_short_at(path) {
+                return Ok(false);
+            }
+            write_private(path, key).map_err(WriteFailure::Open)?;
+            return Ok(true);
+        }
         Err(e) => return Err(WriteFailure::Open(e)),
     };
-    file.write_all(key).map_err(WriteFailure::Write)?;
+    if let Err(e) = file.write_all(key) {
+        drop(file);
+        let _ = fs::remove_file(path);
+        return Err(WriteFailure::Write(e));
+    }
     let _ = sync(&file);
     Ok(true)
+}
+
+/// `_cut_short_at`: a file of its own (no link) that reads and is cut short.
+fn cut_short_at(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
+        && fs::read(path).is_ok_and(|held| is_cut_short(&held))
 }
 
 /// Which kind of call raised: one through the C runtime (`open`, `read`,

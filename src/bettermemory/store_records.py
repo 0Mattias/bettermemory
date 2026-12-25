@@ -16,6 +16,7 @@ It lives apart from `store.py` to keep each module under the package's
 
 from __future__ import annotations
 
+import functools
 import json
 import math
 import sqlite3
@@ -74,7 +75,7 @@ from .store_rows import (
     body_sha256,
 )
 from . import store_returned as _returned
-from .store_forget import FORGET_BATCH, clear_residue, has_residue
+from .store_forget import FORGET_BATCH, Found, clear_residue, has_residue, look
 
 if TYPE_CHECKING:
     from .store import Store
@@ -1354,10 +1355,10 @@ def prune_tombstones(
     """Forget the memories removed longer than `older_than` ago
     (`Store.forget`: the tombstone and what the log kept of the record).
     Returns the ids pruned, oldest removal first. They go in batches of
-    `store_forget.FORGET_BATCH`, since each batch walks the log once, and
-    the batches in chunks (`_in_chunks`), each tombstone's age read again
-    under its chunk's write lock, so one restored or replaced meanwhile is
-    left alone. The freed space is cleared once, at the end.
+    `store_forget.FORGET_BATCH`, since each batch walks the log once
+    (`store_forget.look`, before its write lock), and each batch in a chunk
+    of its own (`_in_chunks`), each tombstone's age read again under its
+    chunk's write lock, so one restored or replaced meanwhile is left alone. The freed space is cleared once, at the end.
 
     A tombstone a later build wrote with a field this build does not
     define (`UnknownFieldsError`) is left for that build, and the prune
@@ -1375,6 +1376,11 @@ def prune_tombstones(
     )
     pruned: list[str] = []
 
+    def prune(batch: list[str], *, found: Found | None) -> None:
+        due = [memory_id for memory_id in batch if still_due(memory_id)]
+        if due:
+            pruned.extend(self.forget(due, session=session, found=found).ids)
+
     def still_due(memory_id: str) -> bool:
         raw = self._conn.execute(
             _TOMBSTONE_SELECT + " WHERE id = ?", (memory_id,)
@@ -1385,15 +1391,17 @@ def prune_tombstones(
             and not _unknown_record_fields(self._conn, memory_id)
         )
 
-    def prune(batch: list[str]) -> None:
-        due = [memory_id for memory_id in batch if still_due(memory_id)]
-        if due:
-            pruned.extend(self.forget(due, session=session).ids)
-
     ids = [memory_id for _, memory_id in doomed]
-    self._in_chunks(
-        [ids[i : i + FORGET_BATCH] for i in range(0, len(ids), FORGET_BATCH)], prune
-    )
+    for start in range(0, len(ids), FORGET_BATCH):
+        batch = ids[start : start + FORGET_BATCH]
+        found = None
+        if not self._tx_depth:
+            if start:
+                self._yield_between_chunks()
+            # The walk over the log is most of the work. It is done before the
+            # lock is taken, so other writers don't wait for it.
+            found = look(self, batch)
+        self._in_chunks([batch], functools.partial(prune, found=found))
     # Also what an earlier forget was kept from clearing: a prune that finds
     # nothing to prune is how its message says to try again.
     if not self._tx_depth and has_residue(self):

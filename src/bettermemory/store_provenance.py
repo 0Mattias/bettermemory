@@ -17,7 +17,7 @@ import json
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
-from .log import Segment, chain_trust, compute_mac, same_mac
+from .log import REKEY, Segment, chain_trust, compute_mac, same_mac
 from .store_schema import LOCAL, UNACCOUNTED, _PROVENANCE_BATCH, TrustRow
 
 if TYPE_CHECKING:
@@ -67,12 +67,24 @@ def _segment_for(self: Store, seq: int) -> Segment | None:
     """The segment that holds the row at ``seq``, with its key when
     this machine holds it and whether it is foreign. The map is read
     off the rekey rows once per connection (`log.chain_segments`), so a
-    row costs this walk over a handful of segments and nothing more.
-    A connection that was open before a rekey row was appended keeps
-    its map, and verifies a later row under the last segment it knows,
-    which a row signed by another key fails. The origin anchor is
-    checked with it (`log.chain_trust`): one more row and one HMAC."""
+    row costs this walk over a handful of segments and nothing more. A row
+    past the end the log had then may stand behind a rekey row the map
+    does not know (`bettermemory key rotate` beside an open server), so
+    the map is read again when there is one: under the old map every
+    memory written after the rotation read as unaccounted for as long as
+    the server lived. The origin anchor is checked with it
+    (`log.chain_trust`): one more row and one HMAC."""
+    if self._segments is not None and seq > self._segments_end:
+        rekeyed = self._conn.execute(
+            "SELECT MAX(seq) FROM log WHERE kind = ?", (REKEY,)
+        ).fetchone()[0]
+        if rekeyed is not None and int(rekeyed) > self._segments_end:
+            self._forget_segments()
+        else:
+            self._segments_end = seq
     if self._segments is None:
+        end = self._conn.execute("SELECT MAX(seq) FROM log").fetchone()[0]
+        self._segments_end = 0 if end is None else int(end)
         trust = chain_trust(
             self._conn,
             keyring=self._keyring,

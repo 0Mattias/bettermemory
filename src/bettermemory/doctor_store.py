@@ -95,6 +95,21 @@ def _open_remedy(path: Path, exc: Exception) -> str:
     return "restore the store from a copy; doctor leaves the file as it is"
 
 
+#: The least size of the store's ``-wal`` file that doctor names, when it is
+#: also more than twice the store: a store nobody keeps from checkpointing
+#: stays near SQLite's 1,000 pages, 8 MB, and a forget's rewrite of the file
+#: leaves one about as large as the store.
+WAL_WARN_BYTES = 64 * 2**20
+
+
+def _file_size(path: Path) -> int:
+    """The size of the file at `path`, 0 for none that can be read."""
+    try:
+        return path.stat().st_size
+    except OSError:
+        return 0
+
+
 #: The remedy of a head checkpoint the log does not end at: the commands
 #: that read it, roll back to a backup, or accept an older copy on the
 #: record, never a key-ring file to place or delete.
@@ -241,6 +256,24 @@ def _missing_store_checks(
                 details,
             ),
             Check("key", OK, "no store yet; its key is written with it"),
+        ]
+    from .restore_aside import stopped_at
+    from .restore_lock import UNFINISHED, restore_state
+
+    state, marker = restore_state(path)
+    if state == UNFINISHED:
+        aside = stopped_at(path, marker)
+        where = "" if aside is None else f": the store is in {aside}"
+        return [
+            Check(
+                "store",
+                FAIL,
+                f"no store at {path}, and a restore did not finish{where}",
+                "run the restore again, or `bettermemory backup unlock --yes`, "
+                "which puts a store that restore moved aside back",
+                details,
+            ),
+            _not_checked("key", "there is no store file", "finish the restore first"),
         ]
     return [
         Check(
@@ -391,6 +424,19 @@ def check_store(ctx: _Context) -> list[Check]:
                 f"`bettermemory down`, delete {name}-wal and {name}-shm, then copy "
                 f"the saved file over {name}; delete the saved file to keep the "
                 "fresh store",
+            )
+        )
+    wal = _file_size(path.with_name(path.name + "-wal"))
+    if wal > max(WAL_WARN_BYTES, 2 * _file_size(path)):
+        findings.append(
+            Finding(
+                WARN,
+                f"{path.name}-wal is {wal // 2**20} MB beside a store of "
+                f"{_file_size(path) // 2**20} MB: most likely a program holds "
+                "the store open in a read, so that nothing written since can move "
+                "into the store file and the -wal file goes on growing",
+                f"find it with `lsof {path}` (a database browser, a script) and "
+                "close it, then run `bettermemory down`; delete neither file",
             )
         )
     store_check = _from_findings(

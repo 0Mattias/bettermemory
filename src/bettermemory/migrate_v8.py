@@ -68,6 +68,7 @@ from typing import Any, TypeVar
 from pydantic import ValidationError
 
 from . import _frontmatter
+from . import scratch as scratch_dirs
 from ._git import run_git
 from ._paths import norm
 from ._printable import printable
@@ -1478,7 +1479,7 @@ def refused(memories: Iterable[Memory]) -> set[str]:
 
 @contextlib.contextmanager
 def _throwaway() -> Iterator[Store]:
-    with tempfile.TemporaryDirectory(prefix="bettermemory-dry-run-") as scratch:
+    with tempfile.TemporaryDirectory(prefix=scratch_dirs.prefix("dry-run")) as scratch:
         with Store.create(
             Path(scratch) / STORE_FILENAME, keys_dir=Path(scratch) / "keys"
         ) as trial:

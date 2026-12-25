@@ -1540,6 +1540,10 @@ def _recorded(store: Store, model: Membership, identity: MachineIdentity) -> Non
         if key in _RECORDED:
             return
     model.record_machine(identity)
+    if store._version_readback:
+        # Rolled back with the read it is part of: the next one in this
+        # process finds no machine recorded.
+        return
     with _MACHINE_LOCK:
         _RECORDED.add(key)
 

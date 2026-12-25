@@ -30,7 +30,7 @@ from typing import Any
 import pytest
 
 import bettermemory
-from bettermemory import _daemon_client, claude_paths, doctor, gitversion
+from bettermemory import _daemon_client, claude_paths, doctor, doctor_store, gitversion
 from bettermemory import config as _config
 from bettermemory.cli import _build_parser
 from bettermemory.cli import main as cli_main
@@ -940,6 +940,22 @@ def test_a_store_created_after_an_orphan_warns(env: Env) -> None:
     assert check.details["orphans"] == [str(orphan)]
 
 
+def test_a_wal_file_that_goes_on_growing_warns(env: Env) -> None:
+    """A database browser left open in a read keeps SQLite from emptying the
+    file: 67 MB beside a store of 1 MB after a hundred saves, "ok"."""
+    path = env.make_store()
+    wal = path.with_name(path.name + "-wal")
+    size = path.stat().st_size
+    env.monkeypatch.setattr(doctor_store, "WAL_WARN_BYTES", size)
+    wal.write_bytes(bytes(2 * size))
+    assert env.checks()["store"].status == "ok"
+    wal.write_bytes(bytes(2 * size + 1))
+    check = env.checks()["store"]
+    assert check.status == "warn"
+    assert f"{wal.name} is" in check.summary
+    assert "lsof" in (check.remedy or "")
+
+
 def _log_rows(path: Path) -> int:
     conn = sqlite3.connect(path)
     try:
@@ -1185,6 +1201,22 @@ def test_a_daemon_that_holds_the_lock_but_does_not_answer_warns(
         check = env.checks()["daemon"]
     assert check.status == "warn"
     assert "daemon not answering (pid 4242 holds the lock)" in check.summary
+
+
+def test_a_daemon_out_of_sight_is_not_a_stale_file(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In a container that shares the state directory the pid is not there
+    and the lock is held; `up`, the stale file's remedy, starts nothing."""
+    monkeypatch.setattr(
+        _daemon_client, "health", lambda port, timeout=1.0, nonce=None: None
+    )
+    _state(env)
+    with _held_lock(env):
+        check = env.checks()["daemon"]
+    assert check.status == "warn"
+    assert "stale" not in check.summary
+    assert f"pid {_DEAD_PID} is not seen from here" in check.summary
 
 
 def test_the_daemon_proof_waits_as_long_as_status_does() -> None:

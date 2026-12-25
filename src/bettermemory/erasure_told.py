@@ -93,13 +93,13 @@ def _strings(value: Any) -> Iterator[str]:
 
 class Told:
     """What the forgotten memories `ids` said, read from the rows that name
-    them, and whether another text says it again. Asked inside the
-    transaction that forgets them, when no table holds them any more."""
+    them, and whether another text says it again."""
 
     def __init__(
-        self, tx: sqlite3.Connection, named: Sequence[LogRow], ids: Collection[str]
+        self, conn: sqlite3.Connection, named: Sequence[LogRow], ids: Collection[str]
     ) -> None:
-        self._tx = tx
+        self._conn = conn
+        self._ids = tuple(sorted(ids))
         self._about: dict[str, set[str]] = {}
         self._used: dict[str, bool] = {}
         self._said: dict[str, bool] = {}
@@ -120,15 +120,20 @@ class Told:
                 for word in content_words(text):
                     self._about.setdefault(word, set()).add(record["id"])
             scopes.update(_strings(record.get("scopes")))
-        self.scopes = frozenset(scopes - _scopes_held(tx)) if scopes else frozenset()
+        self.scopes = (
+            frozenset(scopes - _scopes_held(conn, self._ids)) if scopes else frozenset()
+        )
 
     def _is_used(self, word: str) -> bool:
-        """Does a memory left in the store use `word`?"""
+        """Does another memory of the store use `word`?"""
         if word not in self._used:
             self._used[word] = (
-                self._tx.execute(
-                    "SELECT 1 FROM memories_fts WHERE memories_fts MATCH ? LIMIT 1",
-                    (f"body_fts : {_fts_phrase(word)}",),
+                self._conn.execute(
+                    "SELECT 1 FROM memories_fts "
+                    "JOIN memories ON memories.rowid = memories_fts.rowid "
+                    "WHERE memories_fts MATCH ? "
+                    f"AND memories.id NOT IN ({_marks(self._ids)}) LIMIT 1",
+                    (f"body_fts : {_fts_phrase(word)}", *self._ids),
                 ).fetchone()
                 is not None
             )
@@ -176,22 +181,21 @@ class Told:
             return re.compile(r"\b\B")
         return re.compile(f"(?<![a-z0-9])(?:{'|'.join(sorted(map(re.escape, roots)))})")
 
-    def rows(self, skip: Collection[int]) -> Iterator[tuple[LogRow, str]]:
-        """Each row that repeats one of them, less those in `skip`, with
-        the payload it keeps."""
+    def rows(self, after: int = 0) -> Iterator[tuple[LogRow, str]]:
+        """Each row past `after` that repeats one of them, with the payload
+        it keeps. Most rows are a prompt or a search about something else.
+        Those are passed over by the first letters of their words, unparsed."""
         if not self._about and not self.scopes:
             return
-        # Most rows are a prompt or a search about something else. Those are
-        # passed over by the first letters of their words, unparsed.
         may_say = self._roots()
-        for raw in self._tx.execute(
+        for raw in self._conn.execute(
             "SELECT seq, ts, session, kind, payload, prev_mac, mac FROM log "
-            "WHERE seq > 0 AND ("
+            "WHERE seq > ? AND ("
             + " OR ".join(["instr(payload, ?) > 0"] * len(_MARKS))
             + " OR kind IN (?, ?)) ORDER BY seq",
-            (*_MARKS, _GUARD, _RENAME),
+            (after, *_MARKS, _GUARD, _RENAME),
         ).fetchall():
-            if raw[0] in skip or raw[3] in _NOT_TELEMETRY:
+            if raw[3] in _NOT_TELEMETRY:
                 continue
             if raw[3] not in _PARSED and self._is_elsewhere(may_say, raw[4]):
                 continue
@@ -302,10 +306,17 @@ def without_preview(fields: dict[str, Any]) -> dict[str, Any]:
     return {**fields, "probe_query": stand_in}
 
 
-def _scopes_held(tx: sqlite3.Connection) -> set[str]:
-    """Every scope a memory or a tombstone of the store carries."""
-    held: Iterable[tuple[str]] = tx.execute(
-        "SELECT scopes_json FROM memories UNION SELECT scopes_json FROM tombstones"
+def _marks(ids: Sequence[str]) -> str:
+    return ",".join("?" * len(ids))
+
+
+def _scopes_held(conn: sqlite3.Connection, ids: Sequence[str]) -> set[str]:
+    """Every scope a memory or a tombstone of the store carries, less `ids`."""
+    others = f"WHERE id NOT IN ({_marks(ids)})"
+    held: Iterable[tuple[str]] = conn.execute(
+        f"SELECT scopes_json FROM memories {others} "
+        f"UNION SELECT scopes_json FROM tombstones {others}",
+        (*ids, *ids),
     )
     return {scope for (raw,) in held for scope in _strings(json.loads(raw))}
 

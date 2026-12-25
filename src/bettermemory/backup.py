@@ -161,6 +161,7 @@ from ._fsutil import (
 )
 from . import restore_lock
 from . import restore_rows as _restore_rows
+from . import scratch as scratch_dirs
 from .config import STORE_FILENAME
 from .log import (
     REKEY,
@@ -251,8 +252,11 @@ MISMATCH_PROBLEMS = frozenset(
 # only the bundle carries, which anyone able to write the bundle could have
 # made. Verdict `unverifiable`.
 SELF_SIGNED = "self_signed"
+#: ``not_checked``: the check itself could not run here (no room for its
+#: copy, a deadline a busy machine missed), which says nothing of the bundle.
+NOT_CHECKED = "not_checked"
 UNVERIFIABLE_PROBLEMS = frozenset(
-    {"key_absent", "manifest_unsigned", "manifest_self_signed"}
+    {"key_absent", "manifest_unsigned", "manifest_self_signed", NOT_CHECKED}
 )
 # A segment under a key only the bundle carries that follows a segment
 # under a key the keys directory holds: the shape the live store reads as
@@ -564,7 +568,10 @@ def create_backup(
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Write a bundle of the store at `store_file` under `out_dir` (default
-    `default_backups_dir`) and return ``{"bundle", "manifest", "warnings"}``.
+    `default_backups_dir`) and return ``{"bundle", "manifest", "warnings",
+    "unchecked"}``. ``unchecked`` names the log's rows signed with a key
+    held nowhere here, which no check can read (`backup_create._ring_standing`,
+    which also warns when a restore would refuse the bundle for its keys).
 
     `out_dir` is created owner-only when it is missing and left as it is
     when it exists: a directory the caller names may be shared on purpose.
@@ -595,7 +602,8 @@ def create_backup(
     restored). Only a key that is not there gives an unsigned bundle,
     with a warning."""
     from . import store as _store
-    from .backup_create import _bundle_manifest, _write_bundle_keys
+    from .backup_create import _bundle_manifest, _ring_standing, _write_bundle_keys
+    from .store_keys import finish_rotation
 
     store_file = Path(store_file)
     if not store_file.is_file():
@@ -627,6 +635,11 @@ def create_backup(
         _snapshot(store_file, snapshot)
         facts = _snapshot_facts(snapshot)
         live = KeyRing(keys_root, facts.store_id)
+        if live.key_for_fingerprint(facts.key_fingerprint) is None:
+            # A `key rotate` stopped after its commit left the key beside the
+            # ring, and the store's next open would file it: a backup may be
+            # first, and its bundle would be unsigned.
+            finish_rotation(live, store_file, facts.key_fingerprint)
         held = {fp: live.key_for_fingerprint(fp) for fp in facts.key_fingerprints}
         current_key = held.get(facts.key_fingerprint)
         unreadable = _unreadable_key_files(
@@ -666,10 +679,18 @@ def create_backup(
             keys_root=keys_root,
             warnings=warnings,
         )
+        unchecked = _ring_standing(
+            snapshot, facts, live=live, current_key=current_key, warnings=warnings
+        )
         text = json.dumps(manifest, indent=2, sort_keys=True) + "\n"
         _write_private(bundle / MANIFEST_NAME, text.encode("utf-8"))
         fsync_dir(bundle)
-        return {"bundle": str(bundle), "manifest": manifest, "warnings": warnings}
+        return {
+            "bundle": str(bundle),
+            "manifest": manifest,
+            "warnings": warnings,
+            "unchecked": unchecked,
+        }
     except BaseException as exc:
         from .store_admission import StoreRefusedError
 
@@ -960,7 +981,9 @@ def _verdict(problems: Sequence[Mapping[str, Any]], log_status: str | None) -> s
     return OK
 
 
-def verify_bundle(bundle: Path, *, keys_dir: Path | None = None) -> dict[str, Any]:
+def verify_bundle(
+    bundle: Path, *, keys_dir: Path | None = None, key_files: Sequence[Path] = ()
+) -> dict[str, Any]:
     """Check the bundle at `bundle` and return the report; ``status`` is
     ``ok``, ``mismatched`` (a file or the manifest is not what was written),
     ``tampered`` (the snapshot's log or tables fail verification, or a
@@ -969,14 +992,23 @@ def verify_bundle(bundle: Path, *, keys_dir: Path | None = None) -> dict[str, An
     ``unverifiable`` (a segment's key is in neither `keys_dir`, default
     `store_schema.resolve_keys_dir`, nor the bundle, the manifest is unsigned,
     or it is signed with a key only the bundle carries: ``manifest_mac`` then
-    reads ``self_signed``). Reads the bundle and writes nothing to it: the
+    reads ``self_signed``). Also ``unverifiable``, with the problem
+    ``not_checked``, when the check cannot run here (no room for its copy in
+    the temporary directory). `key_files` are key files the user named beside
+    `keys_dir` (`backup_verify.given_keys`, which raises `BackupError` for
+    one it does not take). Reads the bundle and writes
+    nothing to it: the
     log verification runs on a copy in a private temporary directory."""
     from . import store as _store
     from .backup_verify import (
         _check_bundle_files,
         _check_keys_and_signature,
         _check_snapshot_claims,
+        _here_only,
+        _not_checked,
         _scratch_keys,
+        given_keys,
+        unchecked_rows,
     )
     from .store_index import drift_named, index_problems
 
@@ -998,6 +1030,7 @@ def verify_bundle(bundle: Path, *, keys_dir: Path | None = None) -> dict[str, An
         "log": None,
         "min_writer_revision": None,
         "engine_version": None,
+        "unchecked": None,
         "problems": problems,
     }
     try:
@@ -1038,63 +1071,76 @@ def verify_bundle(bundle: Path, *, keys_dir: Path | None = None) -> dict[str, An
                 "manifest's head",
             }
         )
-    with tempfile.TemporaryDirectory(
-        prefix="bettermemory-backup-", ignore_cleanup_errors=True
-    ) as scratch:
-        copy = Path(scratch) / "store" / STORE_FILENAME
-        ensure_owner_only_dir(copy.parent)
-        shutil.copyfile(snapshot, copy)
-        try:
-            facts = _snapshot_facts(copy)
-        except (sqlite3.Error, BackupError) as exc:
-            problems.append({"problem": "snapshot_unreadable", "detail": str(exc)})
-            report["status"] = _verdict(problems, None)
-            return report
-        report["min_writer_revision"] = facts.min_writer
-        report["engine_version"] = facts.engine
-        _check_snapshot_claims(manifest, facts, head, problems)
-        scratch_ring = KeyRing(Path(scratch) / "keys", store_id)
-        scratch_ring.ensure_dir()
-        keys = _scratch_keys(
-            manifest,
-            facts,
-            live_ring=live_ring,
-            bundle_ring=bundle_ring,
-            scratch_ring=scratch_ring,
-            report=report,
-            problems=problems,
-        )
-        _check_keys_and_signature(manifest, facts, keys, report, problems)
-        _write_private(scratch_ring.head_path(), _head_bytes(head))
-        # The anchor the signed manifest records, so `log_verify` checks the
-        # snapshot against where the host's history of the store begins.
-        if origin is not None:
-            scratch_ring.write_origin(
-                seq=origin.seq, mac=origin.mac, key_fingerprint=origin.key_fingerprint
+    try:
+        with tempfile.TemporaryDirectory(
+            prefix=scratch_dirs.prefix("backup"), ignore_cleanup_errors=True
+        ) as scratch:
+            copy = Path(scratch) / "store" / STORE_FILENAME
+            ensure_owner_only_dir(copy.parent)
+            shutil.copyfile(snapshot, copy)
+            try:
+                facts = _snapshot_facts(copy)
+            except (sqlite3.Error, BackupError) as exc:
+                if _here_only(exc):
+                    return _not_checked(report, exc)
+                problems.append({"problem": "snapshot_unreadable", "detail": str(exc)})
+                report["status"] = _verdict(problems, None)
+                return report
+            report["min_writer_revision"] = facts.min_writer
+            report["engine_version"] = facts.engine
+            _check_snapshot_claims(manifest, facts, head, problems)
+            scratch_ring = KeyRing(Path(scratch) / "keys", store_id)
+            scratch_ring.ensure_dir()
+            keys = _scratch_keys(
+                manifest,
+                facts,
+                live_ring=live_ring,
+                given=given_keys(key_files, bundle),
+                bundle_ring=bundle_ring,
+                scratch_ring=scratch_ring,
+                report=report,
+                problems=problems,
             )
-        try:
-            with drift_named(f"the store in bundle {bundle}"):
-                opened = _store.Store.open(
-                    copy, keys_dir=scratch_ring.keys_dir, allow_rekey=False
+            _check_keys_and_signature(manifest, facts, keys, report, problems)
+            _write_private(scratch_ring.head_path(), _head_bytes(head))
+            # The anchor the signed manifest records, so `log_verify` checks the
+            # snapshot against where the host's history of the store begins.
+            if origin is not None:
+                scratch_ring.write_origin(
+                    seq=origin.seq,
+                    mac=origin.mac,
+                    key_fingerprint=origin.key_fingerprint,
                 )
             try:
-                log_report = opened.log_verify()
-                problems.extend(index_problems(opened))
-            finally:
-                opened.close()
-        except (sqlite3.Error, ValueError, TypeError, OSError) as exc:
-            # A newer schema, or a page or a row the replay cannot read (a
-            # seq that is not a number): the bundle is not one this build
-            # can verify, whatever its hashes say. A MAC that is not a
-            # digest reads as one that does not verify (`log.same_mac`),
-            # and the log check below reports it.
-            problems.append({"problem": "snapshot_unreadable", "detail": str(exc)})
-            report["status"] = _verdict(problems, None)
-            return report
+                with drift_named(f"the store in bundle {bundle}"):
+                    opened = _store.Store.open(
+                        copy, keys_dir=scratch_ring.keys_dir, allow_rekey=False
+                    )
+                try:
+                    log_report = opened.log_verify()
+                    problems.extend(index_problems(opened))
+                finally:
+                    opened.close()
+            except (sqlite3.Error, ValueError, TypeError, OSError) as exc:
+                if _here_only(exc):
+                    return _not_checked(report, exc)
+                # A newer schema, or a page or a row the replay cannot read (a
+                # seq that is not a number): the bundle is not one this build
+                # can verify, whatever its hashes say. A MAC that is not a
+                # digest reads as one that does not verify (`log.same_mac`),
+                # and the log check below reports it.
+                problems.append({"problem": "snapshot_unreadable", "detail": str(exc)})
+                report["status"] = _verdict(problems, None)
+                return report
+    except OSError as exc:
+        # Only what the check writes itself raises here: its temporary
+        # directory, the copy of the snapshot, the keys beside it.
+        return _not_checked(report, exc)
     # The report names the bundle's file, not the scratch copy it was run on.
     log_report["path"] = str(snapshot)
     report["log"] = log_report
     report["status"] = _verdict(problems, str(log_report["status"]))
+    report["unchecked"] = unchecked_rows(report)
     return report
 
 
@@ -1217,7 +1263,11 @@ def _replaced_log_end(
 
 
 def _key_actions(
-    live: KeyRing, bundle: KeyRing, needed: Sequence[str], final: str
+    live: KeyRing,
+    bundle: KeyRing,
+    needed: Sequence[str],
+    final: str,
+    given: Mapping[str, bytes] = {},
 ) -> list[dict[str, Any]]:
     """What the keys directory needs so the restored store opens with its
     key and every segment verifies: the final key made current (retiring a
@@ -1229,7 +1279,9 @@ def _key_actions(
     current = live.load_current()
     current_fp = None if current is None else fingerprint(current)
     if current_fp != final:
-        source = "keys_dir" if live.key_for_fingerprint(final) is not None else "bundle"
+        source = "key_file" if final in given else "bundle"
+        if live.key_for_fingerprint(final) is not None:
+            source = "keys_dir"
         actions.append(
             {
                 "fingerprint": final,
@@ -1241,12 +1293,12 @@ def _key_actions(
     for fp in needed:
         if fp == final or live.key_for_fingerprint(fp) is not None:
             continue
-        if bundle.key_for_fingerprint(fp) is not None:
+        if fp in given or bundle.key_for_fingerprint(fp) is not None:
             actions.append(
                 {
                     "fingerprint": fp,
                     "action": "add_retired",
-                    "source": "bundle",
+                    "source": "key_file" if fp in given else "bundle",
                     "retires": None,
                 }
             )
@@ -1254,12 +1306,19 @@ def _key_actions(
 
 
 def _install_keys(
-    live: KeyRing, bundle: KeyRing, actions: Sequence[Mapping[str, Any]]
+    live: KeyRing,
+    bundle: KeyRing,
+    actions: Sequence[Mapping[str, Any]],
+    given: Mapping[str, bytes] = {},
 ) -> None:
     live.ensure_dir()
     for action in actions:
         fp = str(action["fingerprint"])
-        key = live.key_for_fingerprint(fp) or bundle.key_for_fingerprint(fp)
+        key = (
+            live.key_for_fingerprint(fp)
+            or given.get(fp)
+            or bundle.key_for_fingerprint(fp)
+        )
         if key is None:
             raise BackupError(
                 f"the key {fp[:16]} is in neither the bundle nor {live.keys_dir}"
@@ -1462,12 +1521,15 @@ def _self_signed_fingerprint(verification: Mapping[str, Any]) -> str | None:
 def _only_self_signed(verification: Mapping[str, Any]) -> bool:
     """True when the bundle verifies in every respect but one: its
     manifest is signed with a key only the bundle carries. Every file
-    matches the manifest and the log reads ``ok``; what is missing is any
-    sign that the store's key holder, not whoever could write the bundle,
-    made it."""
+    matches the manifest and the log reads ``ok``, or ``unverifiable``
+    for rows whose key is held nowhere (`backup_verify.unchecked_rows`);
+    what is missing is any sign that the store's key holder, not whoever
+    could write the bundle, made it."""
     names = {str(problem.get("problem")) for problem in verification["problems"]}
-    log = verification["log"]
-    return names == {"manifest_self_signed"} and log is not None and log["status"] == OK
+    return (
+        names - {"key_absent"} == {"manifest_self_signed"}
+        and verification["unchecked"] is not None
+    )
 
 
 def _self_signed_refusal(verification: Mapping[str, Any], keys_root: Path) -> str:
@@ -1487,20 +1549,25 @@ def _self_signed_refusal(verification: Mapping[str, Any], keys_root: Path) -> st
         f"the bundle is signed only by a key the bundle carries ({fp[:16]}), "
         f"not by one under {keys_root}, {holds}. The signature shows the "
         "bundle is whole, not who made it, and the restore would make that "
-        "key the store's current key. If the bundle comes from a place only "
-        "you can write, run the restore again with --trust-bundle-key"
+        "key the store's current key. If you have the store's key apart from "
+        "the bundle (a file `bettermemory key export` wrote, or a copy of its "
+        ".key file), run the restore again with `--key-file FILE`; if the bundle "
+        "comes from a place only you can write, with --trust-bundle-key"
     )
 
 
 def _daemon_locks(
-    state_dir: Path, store_file: Path
+    state_dir: Path, store_file: Path, *others: Path
 ) -> contextlib.AbstractContextManager[str | None]:
-    """The store's spawn lock and daemon lock for the block, or the reason
+    """The store's spawn lock and daemon lock for the block, and those of
+    `others` (the store a restore takes the key ring from), or the reason
     they could not be taken (`_daemon_client.daemon_locks`, which the `key`
     commands take too)."""
     from . import _daemon_client as client
 
-    return client.daemon_locks(state_dir, [store_file], command="backup restore")
+    return client.daemon_locks(
+        state_dir, [store_file, *others], command="backup restore"
+    )
 
 
 def _take_restore_lock(
@@ -1512,6 +1579,8 @@ def _take_restore_lock(
     holds it until it closes, `restore_lock.reading`), it cannot be made,
     or a process has the store open. Every writing open and every read
     is refused from here until the lock is released (`restore_lock`)."""
+    from .restore_aside import files_aside, put_store_back
+
     lock = restore_lock.lock_path(store_file)
     try:
         ensure_owner_only_dir(store_file.parent, parents=True)
@@ -1529,10 +1598,28 @@ def _take_restore_lock(
         return None
     report["lock"] = {"path": str(lock), "unfinished": held.previous, "kept": False}
     try:
+        # A restore stopped between its moves left no store file, and the
+        # user's under another name: put back first, so that this restore
+        # moves it aside again, under a name its report and record give.
+        put_store_back(store_file, held.previous)
+        report["earlier_aside"] = [
+            str(path) for path in files_aside(store_file, held.previous)
+        ]
         held.mark(
-            bundle=str(bundle), stage="checking that no process has the store open"
+            # Absolute: the command to finish this restore is read back from
+            # here, by the daemon's log or a session in another directory.
+            bundle=os.path.abspath(bundle),
+            stage="checking that no process has the store open",
+            aside=None,
+            earlier_aside=[Path(path).name for path in report["earlier_aside"]],
         )
         reason = restore_lock.probe(store_file)
+    except OSError as exc:
+        # A full disk takes no record, and without one nothing would say
+        # that a restore did not finish: nothing is changed.
+        held.release(clear=held.previous is None)
+        report["detail"] = f"the record {lock} cannot be written: {exc}"
+        return None
     except BaseException:
         held.release(clear=held.previous is None)
         raise
@@ -1573,7 +1660,10 @@ def _restore_report(bundle: Path, store_file: Path) -> dict[str, Any]:
         "store": str(store_file),
         "verify": None,
         "plan": None,
+        "unchecked": [],
+        "displaced": None,
         "moved_aside": [],
+        "earlier_aside": [],
         "keys_installed": [],
         "head": None,
         "origin": None,
@@ -1604,7 +1694,7 @@ def _apply_restore(
 
     ensure_owner_only_dir(store_file.parent, parents=True)
     handle, temp_name = tempfile.mkstemp(
-        prefix=f".{store_file.name}.restore-",
+        prefix=scratch_dirs.restore_prefix(store_file),
         suffix=".tmp",
         dir=store_file.parent,
     )
@@ -1621,7 +1711,12 @@ def _apply_restore(
         expected = next(f for f in verification["files"] if f["name"] == SNAPSHOT_NAME)
         if _file_digest(prepared) != (expected["sha256"], expected["size"]):
             raise BackupError(f"{bundle / SNAPSHOT_NAME} changed after it was verified")
-        held.mark(stage="moving the store aside")
+        # Named before the first move: should this process die between the
+        # moves, the user's store is under this name and nowhere else.
+        held.mark(
+            stage="moving the store aside",
+            aside=plan.aside.name if store_file.exists() else None,
+        )
         try:
             _swap_in(prepared, store_file, plan.aside, moved)
         finally:
@@ -1631,7 +1726,7 @@ def _apply_restore(
             if prepared.exists():
                 prepared.unlink()
     held.mark(stage="installing the keys and rewinding the head")
-    _install_keys(plan.live, plan.bundle_ring, plan.actions)
+    _install_keys(plan.live, plan.bundle_ring, plan.actions, plan.given)
     report["keys_installed"] = list(plan.actions)
     replaced = _rewind_head(plan.live, plan.head)
     report["head"] = {
@@ -1695,6 +1790,8 @@ def restore_bundle(
     state_dir: Path | None = None,
     now: datetime | None = None,
     trust_bundle_key: bool = False,
+    key_files: Sequence[Path] = (),
+    move_store: bool = True,
 ) -> dict[str, Any]:
     """Restore the bundle at `bundle` over the store at `store_file` and
     return the report; ``status`` is ``restored``, ``planned`` (`apply`
@@ -1715,10 +1812,37 @@ def restore_bundle(
     `trust_bundle_key`: restoring it makes that key the store's current
     key, retiring the one the keys directory holds, and installs its
     origin anchor, so the bundle's writer would hold the store's key from
-    then on. The record names the key so trusted."""
+    then on. The record names the key so trusted.
+
+    `key_files` are exports or key files the user kept apart from the bundle
+    (`backup_verify.given_keys`): a key in one counts as held, and the ones
+    the log names are filed in the keys directory. `key import` cannot do
+    that first on a new machine, since it files a key only for a store that
+    is there.
+
+    A restore into another directory takes the key ring from the store the
+    bundle was made of when that one is still there, and it opens for reading
+    only from then on. Unless `move_store` (the command's ``--move-store``) a
+    restore that would is refused; one that does holds that store's daemon
+    locks and openers off too, as `key adopt` does.
+
+    A bundle some of whose rows were signed with a key held nowhere (the
+    store was once opened without its key, which started a new segment
+    under a new one) is restored when nothing else is wrong with it: its
+    signature shows it is the store as it was saved, and the live store
+    reads the same way. The report's ``unchecked`` names those rows
+    (`backup_verify.unchecked_rows`); ``log`` then reads
+    ``unverifiable``, as the bundle's own did."""
     from . import _daemon_client as client
     from . import store as _store
-    from .backup_restore import _plan_restore
+    from .backup_restore import (
+        _displaced,
+        _displaced_detail,
+        _hold_displaced,
+        _plan_restore,
+        _unverified_detail,
+    )
+    from .backup_verify import given_keys
 
     bundle = Path(bundle)
     store_file = Path(store_file)
@@ -1740,26 +1864,36 @@ def restore_bundle(
             "into a store directory outside every bundle"
         )
         return report
+    displaced = _displaced(bundle, keys_root, store_file)
+    report["displaced"] = _path_str(displaced)
+    if displaced is not None and apply and not move_store:
+        report["detail"] = _displaced_detail(displaced, bundle)
+        return report
+    others = [displaced] if displaced is not None and apply else []
     with (
-        _daemon_locks(state_root, store_file) as reason,
+        _daemon_locks(state_root, store_file, *others) as reason,
         contextlib.ExitStack() as stack,
     ):
         if reason is not None:
             report["detail"] = reason
             return report
-        verification = verify_bundle(bundle, keys_dir=keys_root)
+        try:
+            given = given_keys(key_files, bundle)
+        except BackupError as exc:
+            report["detail"] = str(exc)
+            return report
+        verification = verify_bundle(bundle, keys_dir=keys_root, key_files=key_files)
         report["verify"] = verification
         self_signed = _only_self_signed(verification)
-        if verification["status"] != OK and not (self_signed and trust_bundle_key):
+        unchecked = verification["unchecked"]
+        if unchecked is None or (self_signed and not trust_bundle_key):
             report["detail"] = (
                 _self_signed_refusal(verification, keys_root)
                 if self_signed
-                else (
-                    f"the bundle does not verify ({verification['status']}); run "
-                    f"`bettermemory backup verify {bundle}` for the report"
-                )
+                else _unverified_detail(verification, bundle, keys_root, given)
             )
             return report
+        report["unchecked"] = unchecked
         later = _later_writer_refusal(verification)
         if later is not None:
             report["detail"] = later
@@ -1768,6 +1902,7 @@ def restore_bundle(
             verification,
             self_signed,
             bundle=bundle,
+            given=given,
             store_file=store_file,
             keys_root=keys_root,
             moment=moment,
@@ -1784,11 +1919,18 @@ def restore_bundle(
             return report
         swapped = [False]
         stack.callback(_release_restore_lock, held, report, swapped)
+        for other in others:
+            reason = _hold_displaced(other, stack)
+            if reason is not None:
+                report["detail"] = reason
+                return report
         # Read again now that no process has the store open: a writer that
         # closed after the plan was read may have moved the log on.
         log_end = _replaced_log_end(
             store_file, plan.store_id, _store_facts(store_file), plan.bound
         )
+        # Read again too: a store an earlier restore had moved aside is back.
+        report["plan"]["current_store_id"] = _current_store_id(store_file)
         report["status"] = FAILED
         moved: list[dict[str, str]] = report["moved_aside"]
         try:
@@ -1808,7 +1950,11 @@ def restore_bundle(
         except (OSError, sqlite3.Error, BackupError, ValueError, RuntimeError) as exc:
             report["detail"] = f"{exc.__class__.__name__}: {exc}"
             return report
-        if report["log"]["status"] == OK:
+        # Rows whose key is held nowhere read `unverifiable` in the store
+        # as they did in the bundle, which the plan said.
+        if report["log"]["status"] == OK or (
+            verification["log"]["status"] == report["log"]["status"] == UNVERIFIABLE
+        ):
             report["status"] = RESTORED
         else:
             report["detail"] = (

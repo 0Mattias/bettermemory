@@ -73,13 +73,13 @@ mod files {
         let r = ring(&root);
         fs::write(r.current_path(), [7u8; 32]).unwrap();
         let fp = log::fingerprint(&[7u8; 32]);
-        fs::write(r.retired_path(&fp), b"old").unwrap();
+        fs::write(r.retired_path(&fp), [8u8; 32]).unwrap();
         assert!(matches!(
             r.retire_current(),
             Err(RingError::Os(e)) if e.kind() == std::io::ErrorKind::AlreadyExists
         ));
         assert_eq!(fs::read(r.current_path()).unwrap(), [7u8; 32]);
-        assert_eq!(fs::read(r.retired_path(&fp)).unwrap(), b"old");
+        assert_eq!(fs::read(r.retired_path(&fp)).unwrap(), [8u8; 32]);
         // The name that already holds this key is no other key.
         fs::write(r.retired_path(&fp), [7u8; 32]).unwrap();
         assert_eq!(r.retire_current().unwrap(), Some(fp.clone()));

@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING
 
 from . import restore_rows
 from . import store as _store
-from .log import REKEY, KeyRing, KeyUnreadableError, fingerprint
+from .log import REKEY, KeyRing, KeyUnreadableError, fingerprint, is_cut_short
 from .store_admission import StoreRefusedError
 from .store_keys import (
     KeyState,
@@ -358,7 +358,7 @@ def _require_retirable(keyring: KeyRing, key: bytes, path: Path) -> None:
         return
     except OSError as exc:
         raise KeyUnreadableError(target, exc) from exc
-    if held != key:
+    if held != key and not is_cut_short(held):
         raise StoreRefusedError(
             path,
             f"its key cannot be replaced: {target}, where the key in hand would "

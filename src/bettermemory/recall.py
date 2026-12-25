@@ -141,6 +141,7 @@ from .recall_brief import (
     _session_went_on,
     _subagent_marker_near,
     _subagent_transcript,
+    keyless_notice as keyless_notice,
     orphan_notice as orphan_notice,
 )
 from .recall_prompt import (
@@ -280,15 +281,18 @@ SNIPPET_CHARS = 100
 # dozen characters of matched text tells the model nothing.
 _MIN_SNIPPET_CHARS = 12
 
-#: The words the prompt hook keeps per checkout, for a join to rest on.
+#: The words the prompt hook keeps per checkout and session, for a join and
+#: a change to a rule to rest on, and how many of these it keeps in all.
 WORDS_PER_CHECKOUT = 20
 WORDS_CHECKOUTS = 500
 
 
 class WordsSeen:
-    """The user's own words, as the prompt hook saw them, per store and
-    checkout: the last `WORDS_PER_CHECKOUT` prompts of each, in this
-    process only, never written anywhere. A join of two projects rests on
+    """The user's own words, as the prompt hook saw them, per store,
+    checkout and session: the last `WORDS_PER_CHECKOUT` prompts of each, in
+    this process only, never written anywhere. Per session, so that a busy
+    window does not push another one's words out before its agent quotes
+    them. A join of two projects rests on
     them (design 8.8, `handlers.questions`): the agent quotes the user,
     and the quote must be in a prompt the hook saw in that checkout or
     another checkout of its repository (`Membership.same_repository`,
@@ -299,10 +303,12 @@ class WordsSeen:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._words: OrderedDict[tuple[str, str], deque[str]] = OrderedDict()
+        self._words: OrderedDict[tuple[str, str, str], deque[str]] = OrderedDict()
 
-    def remember(self, store_path: object, checkout: str, words: str) -> None:
-        key = (str(store_path), checkout)
+    def remember(
+        self, store_path: object, checkout: str, words: str, session: str = ""
+    ) -> None:
+        key = (str(store_path), checkout, session)
         with self._lock:
             held = self._words.get(key)
             if held is None:
@@ -316,7 +322,7 @@ class WordsSeen:
 
     def seen(self, store_path: object, checkout: str) -> bool:
         with self._lock:
-            return (str(store_path), checkout) in self._words
+            return any(key[:2] == (str(store_path), checkout) for key in self._words)
 
     def holds(self, store_path: object, checkout: str, quote: str) -> bool:
         """Whether `quote` is in a prompt the hook saw in `checkout`:
@@ -332,7 +338,12 @@ class WordsSeen:
         if len(wanted) < MIN_QUOTE_CHARS:
             return False
         with self._lock:
-            held = list(self._words.get((str(store_path), checkout), ()))
+            held = [
+                text
+                for key, texts in self._words.items()
+                if key[:2] == (str(store_path), checkout)
+                for text in texts
+            ]
         return any(
             _bounded(wanted, _fold(text))
             or (
@@ -650,7 +661,8 @@ def session_brief(
     was created fresh after a daemon saved the one it lost
     (`orphan_notice`): it is a data-loss alarm, so it shows with
     `session_brief` off, outside a project and on an empty store as
-    well, given a session id.
+    well, given a session id. So does the line of a store that is open
+    without its key and saves nothing (`keyless_notice`).
 
     The caller's membership is resolved first (`location.resolve_hook`
     over what the hook `posted`, or `resolution` when the caller already
@@ -838,13 +850,14 @@ def _lead_brief(
     store: Store,
     resolution: Resolution | None,
 ) -> HookResult:
-    """Take the brief's result; return it led by its lines and the orphan notice."""
+    """Take the brief's result; return it led by its lines and the store's notices."""
     lead = "\n".join(lines)
     if lead:
         stdout = f"{lead}\n{result.stdout}" if result.stdout else lead
         result = replace(result, stdout=stdout, chars=len(stdout))
-    notice = orphan_notice(store)
-    if notice:
+    for notice in (keyless_notice(store), orphan_notice(store)):
+        if not notice:
+            continue
         stdout = f"{notice}\n{result.stdout}" if result.stdout else notice
         result = replace(result, stdout=stdout, chars=len(stdout))
     if resolution is not None and resolution.remint_token:
@@ -1042,7 +1055,13 @@ def _note_brief_suppressed(
     resolution: Resolution | None,
     selection: BriefSelection,
 ) -> None:
-    """Take an empty selection; record `recall_suppressed` when it withheld records."""
+    """Take an empty selection; record `recall_suppressed` when it withheld records.
+
+    Not on a store open for reading only (no key here, or its versions):
+    the row would be refused, and the hook would show nothing at all,
+    `keyless_notice` included."""
+    if not store.has_key or store.conn.execute("PRAGMA query_only").fetchone()[0]:
+        return
     if selection.suppressed and resolution is not None:
         store.record_membership(
             "recall_suppressed",
@@ -1704,7 +1723,9 @@ def _prompt_turn(
         # what a join of two projects must quote (design 8.8).
         whole = owner_text(prompt, cut=False)
         if whole:
-            WORDS.remember(store.path, caller_resolution.checkout, whole)
+            WORDS.remember(
+                store.path, caller_resolution.checkout, whole, str(session_id)
+            )
     # The admission the switch names (decision B21): the prompt recall's
     # own under "project", the unscoped search's under "everywhere".
     surface = PROMPT_RECALL if mode == "project" else SEARCH_UNSCOPED

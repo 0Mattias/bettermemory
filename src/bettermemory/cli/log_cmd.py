@@ -17,6 +17,7 @@ import argparse
 import contextlib
 import json
 import os
+import sqlite3
 import sys
 import tempfile
 from collections.abc import Iterator, Mapping, Sequence
@@ -410,6 +411,14 @@ def _cli_log_verify(
             merge_into_report(
                 report, check_anchors(store.conn, store.store_id, anchors)
             )
+    except sqlite3.DatabaseError as exc:
+        parser.exit(
+            1,
+            f"{parser.prog}: {store.path} cannot be read whole ({exc}), so its "
+            "log is not verified: the file is damaged, or its disk is failing. "
+            "`bettermemory backup restore BUNDLE --yes` puts a backup in its "
+            "place\n",
+        )
     finally:
         store.close()
     if json_out:

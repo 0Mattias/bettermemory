@@ -218,6 +218,7 @@ from .store_rows import (
 from .store_keys import (
     KEY_PRESENT as KEY_PRESENT,
     KeyState as KeyState,
+    StoreKeylessError as StoreKeylessError,
     _claim_key_ring,
     key_state as key_state,
     _signing_key,
@@ -516,6 +517,8 @@ class Store:
     # this machine holds it and whether it is foreign: read off the rekey
     # rows once per connection, on the first pointer that needs it.
     _segments: list[Segment] | None
+    # A seq up to which no rekey row lies outside `_segments`.
+    _segments_end: int
     # The check of the origin anchor the segment map was read under
     # (`log.chain_trust`); None while `_segments` is.
     _origin: OriginCheck | None
@@ -579,6 +582,7 @@ class Store:
         self._unaccounted_memory_ids = set()
         self._pointer_cache = {}
         self._segments = None
+        self._segments_end = 0
         self._origin = None
         self._strict_provenance = strict_provenance
 
@@ -1068,6 +1072,7 @@ class Store:
         read under, so the next pointer check reads both again: after a
         repair appended a ``rekey`` row, or an anchor was written."""
         self._segments = None
+        self._segments_end = 0
         self._origin = None
 
     def _record_origin(self, row: LogRow, key: bytes) -> None:
@@ -1523,8 +1528,15 @@ class Store:
         ts: str | None = None,
     ) -> LogRow:
         if self._key is None:
-            # In the words the open read the key's state in (`key_state`).
-            raise RuntimeError(self.key_state.refusal(self._path))
+            if not self._version_readback:
+                # In the words the open read the key's state in (`key_state`).
+                raise StoreKeylessError(self.key_state.refusal(self._path))
+            # A read that records as it goes, in a transaction that is
+            # rolled back at its end (`store_versions.writes_rolled_back`):
+            # no row it appends is ever kept, so it is signed with none.
+            return append_row(
+                conn, key=b"", kind=kind, payload=payload, session=session, ts=ts
+            )
         # Meta read again under the write lock: a rekey another connection
         # committed since this one opened names the key to sign with.
         key = _signing_key(conn, self._keyring, self._path, self._key)

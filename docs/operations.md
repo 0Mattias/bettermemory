@@ -129,9 +129,11 @@ bettermemory down          # stop it; returns once the store is released
 `up --json`, `status --json` and `down --json` print one object each and
 never the token. `down` asks only a daemon that proved itself (SECURITY.md,
 "A local process that reaches the daemon"); a state file whose daemon
-does not answer is kept while its process holds the store's lock, so a
-starting or busy daemon is never hidden, and removed once that process
-is gone.
+does not answer is kept while a process holds the store's lock, so a
+starting or busy daemon is never hidden, and removed once nobody does.
+The lock counts and not the pid, since a container or a sandbox that
+shares the state directory does not see the pids outside it: `down` there
+says that it stopped nothing.
 
 The daemon keeps SQLite's query planner statistics current (ENG-100): it
 runs `PRAGMA optimize` as it starts serving and every hour after that, on
@@ -335,7 +337,7 @@ job, an MDM script or a CI step can run it as is.
 
 | Command | 0 | 1 | 2 | 3 |
 | --- | --- | --- | --- | --- |
-| `bettermemory status --check` | running and answering as this store's daemon | not running | a state file whose daemon does not answer but may be alive | the port answers, but not as this store's daemon |
+| `bettermemory status --check` | running and answering as this store's daemon | not running | a daemon that does not answer but may be alive | the port answers, but not as this store's daemon |
 | `bettermemory doctor` | every check ok | a check failed | warnings only | |
 | `bettermemory security audit` | nothing at warn or high | a high finding | warnings only | |
 | `bettermemory config check` | nothing above a note | an error | warnings only | |
@@ -398,7 +400,8 @@ and 3.41 s for 250,000 (963 MB), quick_check 1.17 s and the index copy
 and check 1.91 s of the last; the copy is held in memory, and doctor's
 peak resident size went from 47 MB to 362 MB on the largest store (56 MB
 and 117 MB at the smaller two). A damaged page fails the check (exit 1) and names the
-repair: restore the newest bundle that `backup verify` reads ok, which
+repair: restore the newest bundle that `backup verify` reads ok (or
+`unverifiable` with a line that says a restore takes it, below), which
 keeps the damaged file aside. An index that does not match its rows (a
 memory it lost, which no search finds, or an entry for text no row
 carries) warns and names `bettermemory index rebuild`, as does an index
@@ -482,8 +485,8 @@ What the daemon's log and the clients say when something is wrong:
   daemon is started beside one that holds it. A daemon still starting
   answers within moments. `bettermemory status` reports a state file
   whose daemon holds the lock but does not answer, and `bettermemory
-  down` stops it; `lsof` on `daemon-<hash>.lock` in the state directory
-  finds a holder with no state file. A hook in the same case starts
+  down` stops it. With no state file both say so, and `lsof` on
+  `daemon-<hash>.lock` in the state directory finds the holder. A hook in the same case starts
   none either and gives up after 8 s. `up` says the same
   after `bettermemory: no daemon could be started for <store>:`.
 - **"store ... was opened without its key; a new key ... was written and
@@ -784,7 +787,10 @@ pass `--out` to put bundles somewhere else, outside every bundle (a
 does not verify the
 bundle, and it takes the bundle's head from the snapshot's own last row,
 so a store whose tail was already deleted backs up as a bundle that
-verifies: run `log verify` first, and `backup verify` after.
+verifies: run `log verify` first, and `backup verify` after. It does read
+the keys: a bundle that no restore would take for its keys (unsigned, or
+rows under a key not held here after rows under the store's own) is
+written with a warning that says so.
 
 `backup verify` checks every file's size and SHA-256, the manifest's
 signature and its claims, then runs the whole log check on a copy in a
@@ -806,7 +812,20 @@ under a key the keys directory holds). A bundle whose log goes on from a
 segment under a key the keys directory holds into one under a key only
 the bundle carries, which is this host's snapshot rekeyed by whoever
 wrote the bundle, reads `tampered` (`foreign_segment`), as the live store
-reads that shape, and nothing restores it. Every command that would open
+reads that shape, and nothing restores it.
+
+**A store that once lost its key** (its directory copied to another
+machine, a home restored without the keys directory) was given a new key
+by its next writing open, and the rows before that are signed with a key
+held nowhere. `log verify` reads such a store `unverifiable` from then
+on, and so does `backup verify` each of its bundles. When that is all
+that is missing and the bundle's signature holds, `backup restore` takes
+the bundle, and `backup create`, `verify` and `restore` each name those
+rows and what is no longer known of them: the signature shows that they
+are as the store held them when it was backed up, and nothing shows who
+wrote them. The restored store reads `unverifiable` as before.
+
+Every command that would open
 a bundle's `memory.sqlite` as a store refuses it, since a writing open
 switches its journal mode, which changes the file's bytes, and the
 bundle would then fail its hash (`security audit` reads it without
@@ -837,7 +856,16 @@ directory holds it. Back the keys directory up separately, to a place
 the bundles' readers cannot reach; `bettermemory key export --out FILE` writes
 one store's keys to one owner-only file for that (it warns when FILE
 is in a git working tree or a synced folder, from which the keys would
-travel), and `bettermemory key import FILE` files them back. A bundle made with `--include-key`
+travel), and `bettermemory key import FILE` files them back for a store
+that is there. **On a new machine there is no store yet**, so give the
+file to the restore: `bettermemory backup restore BUNDLE --key-file FILE
+--yes` (an export, or a copy of a `.key` file; once for each file) checks
+the bundle under those keys, files the ones its log names in the keys
+directory and restores it, no flag of trust needed: naming the file is
+your word for the key, as with `key import`. `backup verify` takes
+`--key-file` too. The same step mends a keys directory put back from
+before a `key rotate`, where a newer bundle reads `tampered`
+(`foreign_segment`) for the key the directory lacks. A bundle made with `--include-key`
 carries the store's key and any retired keys its log names, and anyone
 holding it can sign rows as the store. On a machine whose keys directory
 does not hold that key it verifies `unverifiable` (`self_signed`) and
@@ -853,8 +881,10 @@ To restore:
    while any other process has the store open (`serve`, the shim's
    in-process fallback, a hook, a CLI command); once it runs, every
    writing open is refused until it ends (the restore lock, below).
-2. `bettermemory backup restore BUNDLE` verifies the bundle (it refuses
-   one that does not verify, one signed only by a key it carries
+2. `bettermemory backup restore BUNDLE` (with `--key-file FILE` where the
+   keys directory lacks the store's key) verifies the bundle (it refuses
+   one that does not verify, save for old rows whose key is held nowhere,
+   which it names, one signed only by a key it carries
    unless `--trust-bundle-key` is given, and one whose store needs a
    later bettermemory to write it: upgrade, then restore) and prints
    the plan: the files
@@ -876,7 +906,8 @@ To restore:
    ring to the restored file, appends the rewind and the binding before
    and after to `<store_id>.backup_restore.json`, appends the same entry
    to the restored log as a signed `store_restored` row, and runs `log
-   verify` on the result. Exit 0 only when that verifies.
+   verify` on the result. Exit 0 only when that verifies, or reads
+   `unverifiable` for the rows the plan named.
 
 A restore that is killed, or fails after it swapped the store file in,
 leaves its record, `memory.sqlite.restore-lock`: every writing open then
@@ -884,7 +915,12 @@ refuses the store, which may be part restored, naming the bundle and the
 step it reached, and `bettermemory doctor` fails its `restore` check
 with the record and both ways out, exit 1. Run the same restore again
 to finish it, or `bettermemory backup unlock --yes` to keep the store as
-it stands (without `--yes` it shows the record); after an unlock, run
+it stands (without `--yes` it shows the record). A restore that stopped
+after it moved the store aside, with nothing in its place yet, leaves no
+store file: the unlock then puts the moved file back, as does the
+restore run again before it starts over. Where the restored file is in
+place already, the unlock and the restore run again name the file the
+store before it is kept in. After an unlock, run
 `bettermemory log verify` and `bettermemory doctor`, since the store
 kept may be part restored. An unlock while a read-only command reads
 the store waits for it, then exits 1 saying a command is reading or
@@ -916,9 +952,21 @@ file, so the file is not placed again; the restore record keeps the
 restore either way.
 
 A restore into another store directory, while the store the bundle was
-taken from is still there, moves the key ring's binding to the restored
-file: the old store then opens for reading only and says why, until it
-is moved or removed.
+taken from is still there, would move the key ring's binding to the
+restored file: the old store then opens for reading only, and every
+session that uses it stops saving. So `--yes` alone refuses it, with
+nothing changed, and names that store. `--move-store` says that the store
+is to live in the new directory from now on: with every session on the
+old one closed (its daemon and any process that has it open refuse the
+restore), the keys move, and the old store says why it no longer writes,
+until it is moved or removed. To take the keys back for the old store,
+run `bettermemory log accept-history --yes` with `BETTERMEMORY_DIR`
+naming its directory.
+
+To only look into a backup, don't restore it: copy `memory.sqlite` out of
+the bundle into an empty directory and name that directory in
+`BETTERMEMORY_DIR`. A copy opens for reading only, whatever sessions are
+open on the store, and takes nothing from it.
 
 The head checkpoint only moves forward in normal use, which is how a
 deleted tail is caught; restore is the one path that rewinds it, and it
@@ -959,9 +1007,11 @@ Which command follows which event:
 | The store comes from a backup taken on another machine | `backup restore BUNDLE --yes` (with `--trust-bundle-key` when only the bundle carries its key), never a copy of the file and `log accept-history`. |
 | A store file was put back or copied by hand, with no bundle | `log accept-history --yes`, once `log verify` has shown why its anchor or head no longer fits. |
 
-A schedule that holds up: `log verify && backup create --out <another
-disk>` daily from cron or the service manager, `backup verify` on the
-new bundle, and old bundles pruned by date. A bundle verifies against
+A schedule that holds up: `backup create --out <another disk>` daily
+from cron or the service manager, `backup verify` on the new bundle, and
+old bundles pruned by date once a newer one reads ok. Don't make the
+backup wait on `log verify`: it exits 1 for a store that reads
+`unverifiable`, which would then never be backed up. A bundle verifies against
 the key, so a key rotated since (a `rekey`) keeps verifying as long as
 the retired key file is kept.
 
@@ -1163,6 +1213,9 @@ timeout (5 seconds), and a failure that remains fails the call:
   not, which leaves its review chain reading as open. The `use` row a
   call's turn advance writes for a retrieval it settles on its own can
   fail that call, a call of another tool, the same way.
+  A disk that is full answers `store_full` in the same two ways, and one
+  that fails otherwise (an I/O error, a damaged file) `store_failed`,
+  each saying whether the call's write was kept.
 - A hook shows nothing, writes one line on its stderr and leaves a
   WARNING in the daemon's log, so nothing is shown that the log does not
   hold. A hook's body runs under its budget: the timeout `hooks.json`
@@ -1173,6 +1226,13 @@ timeout (5 seconds), and a failure that remains fails the call:
   the line reads `bettermemory hook prompt: StoreBusy: the store was
   busy, so the recall was not shown: another writer held it past this
   hook's time; run bettermemory doctor`.
+
+A reading is not failed by a disk that takes no write (full, over a
+quota, or failing with an I/O error). The row a search, a show, the brief
+or the prompt recall leaves is then skipped with a WARNING in the
+daemon's log, and the memories are given all the same. What it costs: a
+pointer can be shown again, and a hit is not counted. Every write still
+fails.
 
 **Measurement** is every kind no product module reads: `recall_held`,
 the grades (`recall_grade`, `review_grade`, `capture_grade`), the

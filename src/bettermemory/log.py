@@ -512,6 +512,15 @@ def _same_file(a: Path, b: Path) -> bool:
         return False
 
 
+def is_cut_short(held: bytes) -> bool:
+    """Whether what a key file holds is less than a key: a write that a full
+    disk or a kill stopped (`store_keys.write_key_once` made the name first
+    and wrote after). Such a file holds no key, so nothing is lost by
+    writing one over it; read as another key, it kept the one that belongs
+    there out for good."""
+    return len(held) < KEY_BYTES
+
+
 @dataclass
 class KeyRing:
     """One store's keys, head checkpoint and origin anchor under
@@ -605,27 +614,30 @@ class KeyRing:
         None when there was no current key; raises `KeyUnreadableError`
         when the key file cannot be read (`load_current`), or a file at the
         retired name cannot, and FileExistsError when that name holds
-        another key: the current key is then left where it is."""
+        another key: the current key is then left where it is. A file there
+        cut short by a write that failed is replaced (`is_cut_short`)."""
         key = self.load_current()
         if key is None:
             return None
         key_fingerprint = fingerprint(key)
         target = self.retired_path(key_fingerprint)
+        held = b""
         if target.exists():
             try:
                 held = target.read_bytes()
             except OSError as exc:
                 raise KeyUnreadableError(target, exc) from exc
-            if held != key:
-                raise FileExistsError(
-                    errno.EEXIST,
-                    f"cannot retire key {key_fingerprint[:16]}: its retired name "
-                    "holds another key",
-                    str(target),
-                )
+        if held == key:
             self.current_path().unlink()
-        else:
+        elif is_cut_short(held):
             replace_atomic(self.current_path(), target)
+        else:
+            raise FileExistsError(
+                errno.EEXIST,
+                f"cannot retire key {key_fingerprint[:16]}: its retired name "
+                "holds another key",
+                str(target),
+            )
         return key_fingerprint
 
     def retired_paths(self) -> list[Path]:
@@ -1761,6 +1773,7 @@ __all__ = [
     "is_forgotten",
     "history_replaced_kind",
     "history_replaced_row",
+    "is_cut_short",
     "is_erased",
     "iter_rows",
     "last_rekey_name",

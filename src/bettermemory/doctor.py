@@ -798,11 +798,16 @@ def check_daemon(ctx: _Context) -> Check:
     # daemon, however it reads, and `status --check` calls it not ours.
     answer, proven = _dc.identify(state, timeout=DAEMON_PROBE_TIMEOUT_SECONDS)
     if answer is None:
-        if _dc.pid_alive(pid) and _lock_held(lock_path):
+        if _lock_held(lock_path):
+            seen = _dc.pid_alive(pid)
             return Check(
                 "daemon",
                 WARN,
-                f"state present, daemon not answering (pid {pid} holds the lock)",
+                f"state present, daemon not answering (pid {pid} holds the lock)"
+                if seen
+                else "a process holds the store's lock and does not answer, and "
+                f"pid {pid} is not seen from here: the daemon runs outside this "
+                "container or sandbox, or another is starting",
                 "it may be starting or busy; if this persists, `bettermemory down` "
                 "and then `bettermemory up`",
                 details,

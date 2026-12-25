@@ -54,6 +54,7 @@ import bettermemory.store as store_module
 import bettermemory.store_records as store_records
 import bettermemory.store_rows as store_rows
 from bettermemory._handlers import KeptWriteRefusal, RefusedError, RetryableRefusal
+from bettermemory.cli import main as cli_main
 from bettermemory.config import BehaviorConfig, Config, StorageConfig
 from bettermemory.events import Recorder
 from bettermemory.models import Memory, generate_ulid, utcnow
@@ -1020,6 +1021,71 @@ async def test_a_busy_store_before_any_write_is_retryable(
     assert "store_busy (retryable): " in str(caught.value)
     assert _refusal(caught.value).retryable is True
     assert store.count_episodes() == 0
+
+
+def _io_error() -> sqlite3.OperationalError:
+    exc = sqlite3.OperationalError("disk I/O error")
+    exc.sqlite_errorcode = sqlite3.SQLITE_IOERR | (12 << 8)
+    exc.sqlite_errorname = "SQLITE_IOERR_WRITE"
+    return exc
+
+
+@pytest.mark.parametrize("kept", [True, False])
+async def test_a_failing_disk_says_what_happened_and_whether_the_write_landed(
+    store: Store, monkeypatch: pytest.MonkeyPatch, kept: bool
+) -> None:
+    """The client read only "Error executing tool memory_write", where the
+    memory was stored as where it was not."""
+
+    async def fails(deps: Any, *_: Any, **__: Any) -> dict[str, Any]:
+        if kept:
+            deps.store.write(content="Loop 3 of 9 is done.", scopes=["tools"])
+        raise _io_error()
+
+    monkeypatch.setattr(handlers_pkg, "memory_write", fails)
+    with pytest.raises(ToolError) as caught:
+        await call_tool(
+            _server(store), "memory_write", {"content": "x", "scopes": ["tools"]}
+        )
+    said = str(caught.value)
+    assert "store_failed" in said and "disk I/O error" in said
+    assert ("this call had committed its write" in said) is kept
+    assert ("Nothing this call was writing was kept" in said) is not kept
+
+
+def _damage(store: Store, table: str) -> None:
+    """Zero the first page of `table`, as a bad sector leaves it."""
+    conn = store.conn
+    page = conn.execute(
+        "SELECT rootpage FROM sqlite_master WHERE name = ?", (table,)
+    ).fetchone()[0]
+    size = conn.execute("PRAGMA page_size").fetchone()[0]
+    store.close()
+    with sqlite3.connect(store.path) as plain:
+        plain.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    plain.close()
+    with open(store.path, "r+b") as fh:
+        fh.seek((page - 1) * size)
+        fh.write(bytes(size))
+
+
+async def test_a_damaged_store_is_named_to_the_agent_and_by_log_verify(
+    store: Store, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store.write(content="Deploys go out on Tuesdays.", scopes=["tools"])
+    _damage(store, "memories")
+    with Store.open(store.path, keys_dir=store.keys_dir) as damaged:
+        with pytest.raises(ToolError, match="store_failed.*malformed") as caught:
+            await call_tool(
+                _server(damaged), "memory_search", {"query": "deploys tuesdays"}
+            )
+    assert "bettermemory doctor" in str(caught.value)
+    monkeypatch.setenv("BETTERMEMORY_DIR", str(store.path.parent))
+    monkeypatch.setattr(sys, "argv", ["bettermemory", "log", "verify"])
+    with pytest.raises(SystemExit) as ended:
+        cli_main()
+    assert ended.value.code == 1
+    assert "malformed" in capsys.readouterr().err
 
 
 async def test_an_episode_write_is_kept_when_its_prune_meets_a_busy_store(

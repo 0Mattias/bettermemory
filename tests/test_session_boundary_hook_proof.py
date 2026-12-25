@@ -62,7 +62,7 @@ async def test_same_conversation_hook_preserves_the_current_delta(
             }
             memory = store.load_one(memory_id)
             assert memory is not None
-            later = (memory.updated + timedelta(hours=1)).isoformat()
+            later = datetime.now(timezone.utc).isoformat()
             monkeypatch.setattr(log_module, "_utcnow_iso", lambda: later)
             hook_session = harness if same_conversation else "transcript_other"
             hook = await client.post(
@@ -112,7 +112,7 @@ async def test_in_process_search_joins_its_environment_to_hook_rows(
         server, "memory_search", {"query": "", "since_prior_session": True}
     )
     assert memory_id in {hit["id"] for hit in _unwrap(before)}
-    later = (store.load_one(memory_id).updated + timedelta(hours=1)).isoformat()
+    later = datetime.now(timezone.utc).isoformat()
     monkeypatch.setattr(log_module, "_utcnow_iso", lambda: later)
     hook_session = harness if same_conversation else "transcript_other"
     session_brief(

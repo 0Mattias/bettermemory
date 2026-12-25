@@ -429,7 +429,9 @@ its fix.
 - **A store "opens for reading only" because "the key ring ... belongs
   to the store at" another path**: two store files carry one store id (a
   copy of the store in another directory, say), and the key ring is
-  bound to the other one, whose key, head and anchor it keeps. Move or
+  bound to the other one, whose key, head and anchor it keeps. Searches
+  go on and nothing is saved: the session brief says so in its first
+  line, and a call that would write answers with the reason. Move or
   remove one of the two, or run `bettermemory key adopt --yes` with
   `BETTERMEMORY_DIR` naming the directory of the file to keep, which
   binds the key ring to it on the record; the other then opens for

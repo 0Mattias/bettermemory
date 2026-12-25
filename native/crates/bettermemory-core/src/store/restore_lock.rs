@@ -956,7 +956,9 @@ pub struct RestoreLock {
 
 impl RestoreLock {
     /// `mark(**fields)`: the marker, with `fields` over what it held,
-    /// written whole and synced. `now` is the clock's UTC time, read for
+    /// written whole over the old one, synced, and cut to its length only
+    /// then: a marker emptied first says, after a kill, that no restore is
+    /// unfinished. `now` is the clock's UTC time, read for
     /// `started_at` on the first mark only.
     pub fn mark(
         &mut self,
@@ -999,10 +1001,18 @@ impl RestoreLock {
         let Some(file) = self.marker_file.as_mut() else {
             return Err(HoldError::Os(io::ErrorKind::NotFound.into()));
         };
-        file.set_len(0)?;
+        let before = file.metadata()?.len();
+        let length = data.len() as u64;
+        data.extend(std::iter::repeat_n(
+            ' ',
+            before.saturating_sub(length) as usize,
+        ));
         file.seek(io::SeekFrom::Start(0))?;
         file.write_all(data.as_bytes())?;
         let _ = bettermemory_sys::fsync(file);
+        if before > length {
+            file.set_len(length)?;
+        }
         Ok(())
     }
 

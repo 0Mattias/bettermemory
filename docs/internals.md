@@ -2313,7 +2313,7 @@ question's line names the command that answers it, which the agent runs:
 `bettermemory project answer` with `separate` on the agent's own
 judgement (it moves nothing), or with `join` on the user's words, quoted
 in `--said`. The quote is logged with the join and not checked, since the
-prompts the hook saw (`recall.WORDS`, the last twenty per checkout) are
+prompts the hook saw (`recall.WORDS`, each session's last twenty per checkout) are
 in the daemon's memory alone; the daemon checks the words for a change to
 a rule, which comes through a tool. `bettermemory project unjoin` undoes
 a merge. Every declaration (`project answer`, `project join`, `project
@@ -2760,7 +2760,9 @@ restore reads before it changes anything.
 restore holds for its length, every writing open takes shared in
 `store._connect` and every read-only open takes shared until it closes
 (on Windows the store file held open instead), and the record a restore
-that did not finish leaves, which `backup unlock` removes.
+that did not finish leaves, which `backup unlock` removes;
+`restore_aside.py` is that command, and what such a restore moved aside,
+which it puts back when no store stands in its place.
 `restore_rows.py` is the restore record beside the head and the
 `store_restored` rows its entries still lack, which the restore and the
 owner's open append while no record row stands after the restore, and

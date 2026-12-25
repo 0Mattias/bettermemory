@@ -45,7 +45,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from . import _caches
-from ._fsutil import atomic_write_bytes, ensure_owner_only_dir
+from ._fsutil import atomic_write_bytes, ensure_owner_only_dir, flock_excl
 from .time_utils import isoformat_utc
 
 if TYPE_CHECKING:
@@ -321,7 +321,13 @@ def open_machine(
     kept there when its facts match this host's (`is_clone`), else a new
     id naming the old one as its predecessor; a first open mints one. A
     changed fact that is no clone is written back. `hardware` and
-    `hostname` read the two facts (the platform's own by default)."""
+    `hostname` read the two facts (the platform's own by default).
+
+    An id is minted under a lock on its file, and what is there read again
+    first: the hook, the daemon and the MCP server of a fresh install open
+    this at the same moment, and without it each minted one. The id and its
+    facts are two files, so what stayed could be the id of one and the facts
+    of another, which the next open took for a cloned machine."""
     if state_dir is None:
         from ._daemon_client import resolve_state_dir
 
@@ -331,7 +337,27 @@ def open_machine(
     facts_path = state_dir / MACHINE_FACTS_FILE
     seen_hardware = (hardware or read_hardware_id)()
     seen_hostname = (hostname or current_hostname)()
+    before = (_read_id(id_path), _read_record(facts_path))
+    known = _kept(id_path, facts_path, seen_hardware, seen_hostname)
+    if known is not None:
+        return known
+    with flock_excl(id_path):
+        if (_read_id(id_path), _read_record(facts_path)) != before:
+            # Another open minted one while this one waited.
+            known = _kept(id_path, facts_path, seen_hardware, seen_hostname)
+            if known is not None:
+                return known
+        return _mint(id_path, facts_path, seen_hardware, seen_hostname)
 
+
+def _kept(
+    id_path: Path,
+    facts_path: Path,
+    seen_hardware: str | None,
+    seen_hostname: str | None,
+) -> MachineIdentity | None:
+    """The id kept in the state directory when its facts are this host's, a
+    changed fact that is no clone written back; None when a new one is due."""
     current = _read_id(id_path)
     record = _read_record(facts_path)
     recorded = MachineFacts.from_dict(record.get("facts")) if record else None
@@ -364,6 +390,20 @@ def open_machine(
                 recorded=recorded,
             )
 
+    return None
+
+
+def _mint(
+    id_path: Path,
+    facts_path: Path,
+    seen_hardware: str | None,
+    seen_hostname: str | None,
+) -> MachineIdentity:
+    """A new id for this machine, naming the one it replaces. The caller
+    holds the id file's lock and has found nothing to keep (`_kept`)."""
+    current = _read_id(id_path)
+    record = _read_record(facts_path)
+    recorded = MachineFacts.from_dict(record.get("facts")) if record else None
     minted = new_machine_id()
     atomic_write_bytes(
         id_path,
