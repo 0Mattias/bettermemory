@@ -324,9 +324,9 @@ async def test_two_memories_cannot_replace_each_other(h: Harness) -> None:
     newer = _replace(h, new, NEWER)
     for target in (new, newer):
         link = {"type": "supersedes", "target_id": target}
-        with pytest.raises(Exception, match="neither of the two in force") as refused:
+        with pytest.raises(Exception, match="neither would be in force") as refused:
             await _tool(h, "memory_update", id=old, links=[link], standing=0)
-        assert f'supersedes=["{target}"]' in str(refused.value)
+        assert f'memory_remove(id="{target}"' in str(refused.value)
     assert h.store.load_one(old).links == [] and _brief(h, "after") == (newer,)
     # Forwards is an ordinary link, and one it has already is no new one.
     other = h.seed("Billing questions go to the finance channel.")

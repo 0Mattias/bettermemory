@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from .. import standing as _standing
 from .._response import isoformat
 from ..control_tokens import refuse_control_tokens
 from ..credentials import find_credential_markers, secret_spans
@@ -268,10 +269,11 @@ def _with_brought_back(
     one holds again, and whatever is in force where the removed one did not
     cover it (`uncovered.after_removal`)."""
     out = _everywhere.put_back(deps, excepted, reply)
+    rules = _standing.guarded_anywhere(deps.store, excepted.rules)
+    back = _uncovered.settle_marks(deps, removal, rules)
     # A rule held before the removed memory replaced it has an older mark.
-    back = _uncovered.settle_marks(deps, removal, excepted.rules)
-    back = [*back, *excepted.rules]
-    out = _standing_review.with_held(out, _standing_review.held_reply(deps, back))
+    held = _standing_review.held_reply(deps, [*back, *excepted.rules])
+    out = _standing_review.with_held(out, held)
     return _uncovered.after_removal(deps, removal, back, out)
 
 
