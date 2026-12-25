@@ -136,12 +136,12 @@ def _check_body_candidates(
                 # Two outcomes, split by the route rule above:
                 #
                 #   * Reaches this line and reads `missing` — a perpetual
-                #     drift signal — when the citation carries an extension
-                #     (`/data/compose/.env`) or its parent happens to exist
-                #     locally (`/opt/gophish`, on a host that has `/opt`).
-                #   * Never reaches this line at all, since 3.25.2: any
-                #     extensionless non-home citation whose parent is absent
-                #     locally (`/srv/docker/gitea`, `/mnt/tank/media`) reads
+                #     drift signal — when this host has the folder the
+                #     citation starts at (`/srv/app/.env`) or, without an
+                #     extension, its parent (`/opt/gophish`, on a host that
+                #     has `/opt`).
+                #   * Never reaches this line at all: any other non-home
+                #     citation (`/srv/docker/gitea`, `/mnt/tank/media`) reads
                 #     as an application route and is DROPPED — not reported
                 #     missing, not even `checked`. It IS recorded in
                 #     `dropped_as_route`, which an in-process caller can

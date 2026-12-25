@@ -325,11 +325,14 @@ fn a_root_or_unknown_home_disables_the_exemption() {
 }
 
 #[test]
-fn a_dot_in_the_last_part_is_a_file() {
-    let fs = MemFs::new(Flavour::Posix);
+fn a_dot_in_the_last_part_is_a_file_where_its_top_folder_is() {
+    let mut fs = MemFs::new(Flavour::Posix);
+    fs.insert(b"/srv", Node::Dir);
     let home = cps("/hd/u");
     for (s, want) in [
-        ("/api/v1/e.json", false),
+        ("/srv/v1/e.json", false),
+        ("/api/v1/e.json", true),
+        ("/e.json", true),
         ("/api/v1.0/e", true),
         ("/api/v1/", true),
         ("/a", false),

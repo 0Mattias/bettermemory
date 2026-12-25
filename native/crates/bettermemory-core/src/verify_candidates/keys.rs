@@ -41,6 +41,7 @@ use crate::unicode::{self, is_case_ignorable, is_cased};
 const SLASH: u32 = '/' as u32;
 const TILDE: u32 = '~' as u32;
 const DOT: u32 = '.' as u32;
+const COLON: u32 = ':' as u32;
 const SIGMA: u32 = 0x3A3;
 
 /// `sys.getrecursionlimit()`'s default, the bound `_ClaimKeys`' recursive
@@ -522,24 +523,33 @@ pub fn is_under_home<F: Fs + ?Sized>(
     home_ignores_case(fs, &h)
 }
 
-/// `_is_multi_segment_routelike(s)`: a leading `/` and at least two
-/// slashes; no `.` in the text after the last slash; not under the home;
-/// and the text before the last slash, `~`-expanded, not a directory.
+/// `_is_multi_segment_routelike(s)`: a drive path off Windows; else with a
+/// leading `/`, not under the home, and with a `.` in the text after the
+/// last slash no folder of the name it starts with (none at all for a name
+/// at the root), or without one the text before the last slash,
+/// `~`-expanded, not a directory.
 pub fn is_multi_segment_routelike<F: Fs + ?Sized>(
     fs: &F,
     s: &[u32],
     home: Option<&[u32]>,
     lookup: &mut UserLookup<'_>,
 ) -> Result<bool, Raised> {
-    if s.first() != Some(&SLASH) || s.iter().filter(|&&c| c == SLASH).count() < 2 {
+    if s.first() != Some(&SLASH) {
+        // `_DRIVE_PREFIX_RE`; the reference asks for no drives off Windows.
+        let letter = |&c: &u32| u8::try_from(c).is_ok_and(|b| b.is_ascii_alphabetic());
+        return Ok(cfg!(unix) && s.first().is_some_and(letter) && s.get(1) == Some(&COLON));
+    }
+    if is_under_home(fs, s, home, lookup)? {
         return Ok(false);
     }
     let i = s.iter().rposition(|&c| c == SLASH).unwrap_or(0);
     let (parent, last) = (&s[..i], &s[i + 1..]);
     if last.contains(&DOT) {
-        return Ok(false);
+        let top = parent.iter().skip(1).position(|&c| c == SLASH);
+        let top = &parent[..top.map_or(parent.len(), |at| at + 1)];
+        return Ok(top.len() < 2 || !isdir(fs, top));
     }
-    if is_under_home(fs, s, home, lookup)? {
+    if parent.is_empty() {
         return Ok(false);
     }
     Ok(!isdir(fs, &expanduser(parent, home, lookup)?))

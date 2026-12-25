@@ -1655,6 +1655,8 @@ Fixed:
   one with a space for a command and recorded it as present.
 - `memory_show` lists a file in a folder like `.github` once, and no longer
   puts a claim about `a.py` on another folder's `a.py`.
+- A web address like `/api/v1/openapi.json`, or a path inside a container like
+  `/app/config.yaml`, is no longer called a missing file.
 
 Changed:
 

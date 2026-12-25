@@ -261,3 +261,38 @@ def test_a_file_in_a_dot_folder_is_listed_once(shop: Shop) -> None:
     (shop.root / ci).unlink()
     paths = shop.call("memory_show", id=id)["paths"]
     assert paths == {f"{shop.root}/{ci}": "missing, attested or anchored"}
+
+
+# ---------------------------------------------------------------------------
+# Addresses and paths of another machine
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.skipif(os.name == "nt", reason="reads POSIX paths")
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/v1/openapi.json",
+        "/v2/files/report.csv",
+        "/static/js/app.js",
+        "/app/config.yaml",
+        "/wp-login.php",
+        "/docs/guide.html",
+        "C:\\Users\\sam\\app.ini",
+    ],
+)
+def test_an_address_is_no_missing_file(shop: Shop, path: str) -> None:
+    id = shop.write(f"The proxy answers `{path}` before the service does.")
+    shown = shop.call("memory_show", id=id)
+    assert shown["staleness_verdict"] == FRESH
+    assert shown["paths"] == {path: "read as a route, not checked"}
+
+
+def test_a_folder_deleted_whole_is_still_noticed(shop: Shop, tmp_path: Path) -> None:
+    folder = tmp_path / "srv" / "gitea"
+    folder.mkdir(parents=True)
+    (folder / "app.ini").write_text("")
+    id = shop.write(f"Gitea reads its settings from {folder}/app.ini at start.")
+    assert shop.verdict(id) == FRESH
+    shutil.rmtree(folder.parent)
+    assert shop.verdict(id) == RECOMMENDED

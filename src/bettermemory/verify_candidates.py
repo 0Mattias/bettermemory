@@ -1172,7 +1172,13 @@ def _is_multi_segment_routelike(s: str) -> bool:
     Three escapes keep real filesystem drift reportable:
 
     * **An extension on the terminal segment** (`/srv/app/config.yaml`)
-      reads as a file, not a route.
+      reads as a file, not a route, where this machine has the folder the
+      path starts at. `/api/v1/openapi.json`, `/static/js/app.js` and a
+      container's `/app/config.yaml` start at none, and every memory naming
+      one was told that a file is missing from the moment it was saved. So
+      was one naming a file at the root itself (`/wp-login.php`), where
+      nobody keeps files. A drive path read on a machine without drives is
+      another machine's in the same way.
     * **A home-rooted candidate** (`~/projects/old/src`, and its expanded
       twin `/Users/me/projects/old/src`) is never a route: application
       routes are not served out of a user's home directory. Without this
@@ -1199,7 +1205,7 @@ def _is_multi_segment_routelike(s: str) -> bool:
     `~`); everything below is the accepted remainder.
 
     THE ACCEPTED FALSE NEGATIVE, BY SHAPE (not by story). Every
-    candidate matching ALL FOUR of these is dropped as a route no matter
+    extensionless candidate matching ALL FOUR of these is dropped as a route no matter
     what it actually is:
 
       1. leading `/`, at least two segments;
@@ -1249,12 +1255,16 @@ def _is_multi_segment_routelike(s: str) -> bool:
     the host could never confirm. Tests that assert the unattested
     `missing` half must gate on the root existing.
     """
-    if not s.startswith("/") or s.count("/") < 2:
+    if not s.startswith("/"):
+        # A drive path, read where there are no drives.
+        return os.name != "nt" and _DRIVE_PREFIX_RE.match(s) is not None
+    if _is_under_home(s):
         return False
     parent, _, last = s.rpartition("/")
     if "." in last:
-        return False
-    if _is_under_home(s):
+        top = s.split("/", 2)[1] if parent else ""
+        return not top or not os.path.isdir(f"/{top}")
+    if not parent:
         return False
     # `os.path.isdir` rather than `Path(...).is_dir()`: it swallows OSError
     # and ValueError internally and simply returns False, so an unstattable
