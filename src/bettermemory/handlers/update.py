@@ -57,7 +57,12 @@ from ..models import (
     snippet_for,
     validate_scope,
 )
-from ..recall import CHANGE_KINDS, changed_since_seen, written_by_another
+from ..recall import (
+    CHANGE_KINDS,
+    changed_since_seen,
+    read_before_own_edits,
+    written_by_another,
+)
 from ..store import ConcurrentUpdateError, StandingAnswer, error_code_name
 from ._shared import (
     Context,
@@ -71,7 +76,7 @@ from . import slots as _slots
 from . import standing_review as _standing_review
 from . import uncovered as _uncovered
 from . import write_settle as _settle
-from .sight import note_overtaken
+from .sight import leaves_out_own_edit, note_overtaken
 from .verify import memory_confirm
 from .write import DECISIONS, HUNCH_REPLACES_NOTHING, _find_user_claims
 from .write_gates import slot_lifts
@@ -123,6 +128,14 @@ _STALE_HINT = (
     "Not updated: this memory was changed after you last saw it, and this "
     "edit could have undone that change. `body`, `scopes` and `links` are what "
     "it holds now. Put both changes together and send the update again."
+)
+
+#: The same for a change this conversation made itself (`_lacks_own_edit`).
+_STALE_OWN_HINT = (
+    "Not updated: this conversation changed this memory after it last read it, "
+    "and this text leaves that change out. If another agent in it made the "
+    "change, put both together and send the update again; if you mean to drop "
+    "it, send the same call again. `body` is what the memory says now."
 )
 
 #: The same for a call that says something of the text and leaves it as it is:
@@ -527,8 +540,11 @@ def _undoes_another(
     if content is None:
         if judged and _changed_elsewhere(deps, existing):
             return _STALE_TEXT_HINT
-    elif content.strip() + "\n" != existing.body and _changed_elsewhere(deps, existing):
-        return _STALE_HINT
+    elif content.strip() + "\n" != existing.body:
+        if _changed_elsewhere(deps, existing):
+            return _STALE_HINT
+        if _lacks_own_edit(deps, existing, content):
+            return _STALE_OWN_HINT
     if (
         scopes is not None
         and not {s.strip() for s in scopes}.issuperset(existing.scopes)
@@ -580,6 +596,34 @@ def _changed_elsewhere(deps: ToolHandlers, existing: Memory, part: str = "") -> 
         hit_is_whole=snippet_for(existing.body) == existing.body.strip(),
         part=part,
     )
+
+
+def _lacks_own_edit(deps: ToolHandlers, existing: Memory, content: str) -> bool:
+    """Whether `content` was made from what this session read before its own
+    last edits (`sight.leaves_out_own_edit`): the work of two agents that run
+    at once in one conversation, whose rows bear one session."""
+    if existing.updated == existing.created:
+        return False
+    session = deps.recorder.session_for_request()
+    harness_session = identity.current_harness_session()
+    read_at = read_before_own_edits(
+        deps.store.events_known_to(
+            CHANGE_KINDS,
+            naming=existing.id,
+            since=existing.created,
+            session=session,
+            harness_session=harness_session,
+            numbered=True,
+        ),
+        existing.id,
+        session=session,
+        harness_session=harness_session,
+        hit_is_whole=snippet_for(existing.body) == existing.body.strip(),
+    )
+    if read_at is None:
+        return False
+    read = deps.store.body_at(existing.id, read_at, since=existing.created)
+    return read is not None and leaves_out_own_edit(read, existing.body, content)
 
 
 def _outside_label(deps: ToolHandlers) -> Callable[[Memory], None]:

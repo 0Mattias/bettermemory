@@ -18,6 +18,7 @@ import pytest
 from bettermemory.config import Config, StorageConfig, TelemetryConfig
 from bettermemory.events import Recorder
 from bettermemory.handlers import _guard
+from bettermemory.handlers.sight import leaves_out_own_edit
 from bettermemory.identity import ENV_HARNESS_SESSION
 from bettermemory.server import build_server
 from bettermemory.session import SessionState
@@ -322,3 +323,84 @@ async def test_a_text_never_seen_is_not_judged(
 
     again = await _call(ours, "memory_update", id=id, **judges)
     assert "stale" not in str(again.get("status"))
+
+
+# -- two agents of one conversation -----------------------------------------
+
+SPOOL = "The print service keeps its spool in the folder spool."
+NOON = f"{SPOOL} It restarts at noon."
+OWNER = f"{SPOOL} Its owner is Ana."
+
+
+@pytest.mark.parametrize("telemetry", [True, False])
+async def test_an_edit_made_beside_one_of_the_same_conversation_is_told_once(
+    store: Store, opened: Open, telemetry: bool
+) -> None:
+    """Subagents share the session: both read, then each adds its sentence."""
+    session = opened("one", telemetry=telemetry)
+    id = (await _call(session, "memory_write", content=SPOOL, scopes=["shop"]))["id"]
+    for _agent in range(2):
+        await _call(session, "memory_show", id=id)
+    assert (await _call(session, "memory_update", id=id, content=NOON))["status"] == (
+        "committed"
+    )
+    reply = await _call(session, "memory_update", id=id, content=OWNER)
+    assert (reply["status"], reply["body"]) == ("stale", f"{NOON}\n")
+    assert "another agent in it" in reply["hint"]
+    assert store.load_one(id).body == f"{NOON}\n"
+    # One agent that means it sends the same again.
+    reply = await _call(session, "memory_update", id=id, content=OWNER)
+    assert reply["status"] == "committed"
+
+
+async def test_one_agent_edits_its_own_text_without_being_asked(opened: Open) -> None:
+    session = opened("one")
+    id = (await _call(session, "memory_write", content=SPOOL, scopes=["shop"]))["id"]
+    await _call(session, "memory_show", id=id)
+    for text in (
+        NOON,
+        f"{NOON} Its owner is Ana.",
+        f"{SPOOL} It restarts at midnight. Its owner is Ana.",
+        f"{SPOOL} It restarts at midnight.",
+        "The print service restarts at midnight; its spool is the folder spool.",
+        "Print jobs go straight to the device in the hall.",
+    ):
+        reply = await _call(session, "memory_update", id=id, content=text)
+        assert reply["status"] == "committed", text
+
+
+@pytest.mark.parametrize(
+    ("read", "stored", "content", "expected"),
+    [
+        (SPOOL, NOON, OWNER, True),
+        # A list, whatever its marks.
+        ("Steps:\n- build", "Steps:\n- build\n- test", "Steps:\n* build\n* tag", True),
+        # The new sentence names the subject again, as most do.
+        (SPOOL, f"{SPOOL} The print service restarts at noon.", OWNER, True),
+        # The change says one statement in other words and adds another, or
+        # goes on in the sentence that was there.
+        ("Port 1.", "Port 2. Disk c is full.", "Port 1 on host a.", True),
+        (
+            SPOOL,
+            "The print service keeps its spool in the folder spool until noon.",
+            "The print service keeps its spool in the folder spool on the NAS.",
+            True,
+        ),
+        # Its own statement rewritten, taken back, or kept beside another.
+        (SPOOL, NOON, f"{SPOOL} It restarts at one, no longer at noon.", False),
+        (SPOOL, NOON, SPOOL, False),
+        (SPOOL, NOON, f"{NOON} Its owner is Ana.", False),
+        # The change put one statement in another's place, and the text holds
+        # the old one beside something new, or neither.
+        ("Port 1. Host a.", "Port 2. Host a.", "Port 1. Host b.", True),
+        ("Port 1. Host a.", "Port 2. Host a.", "Port 3. Host a.", False),
+        ("Port 1. Host a.", "Port 2. Host a.", "Port 2, once 1. Host a.", False),
+        # It took one out.
+        ("Port 1. Host a.", "Port 1.", "Port 1. Host a. Disk c.", True),
+        ("Port 1. Host a.", "Port 1.", "Port 1. Disk c.", False),
+    ],
+)
+def test_what_reads_as_made_without_the_conversations_own_edit(
+    read: str, stored: str, content: str, expected: bool
+) -> None:
+    assert leaves_out_own_edit(read, stored, content) is expected

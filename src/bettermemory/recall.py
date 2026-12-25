@@ -1503,6 +1503,54 @@ def changed_since_seen(
     return changed
 
 
+def read_before_own_edits(
+    events: Iterable[Mapping[str, Any]],
+    memory_id: str,
+    *,
+    session: str,
+    harness_session: str | None = None,
+    hit_is_whole: bool = False,
+) -> int | None:
+    """The ``seq`` of the row at which this session last read `memory_id`
+    before it edited the text, when nothing gave it the text since; None
+    when it has read the text as it stands, never read it, or did not edit
+    it since. `events` are numbered (`Store.events_known_to`).
+
+    One agent knows what it wrote. Agents that run at once in one
+    conversation share its session, and what one of them wrote is here as
+    much the session's own: only the row they both read from tells that a
+    text may be made without it (`handlers.sight.leaves_out_own_edit`)."""
+    edited = False
+    for event in reversed(list(events)):
+        kind = event.get("kind")
+        if not _is_own(event, session, harness_session):
+            continue
+        returned = _str_ids(event.get("returned"))
+        read = (
+            (kind == "show" and event.get("id") == memory_id)
+            or (kind == "search" and memory_id in returned)
+            or (
+                kind == "update"
+                and event.get("status") == "stale"
+                and event.get("id") == memory_id
+            )
+        )
+        if read and edited:
+            seq = event.get("seq")
+            return seq if isinstance(seq, int) else None
+        if read:
+            # A hit with a part of the text is no sight of the edit.
+            if (
+                kind != "search"
+                or hit_is_whole
+                or event.get("expanded_id") == memory_id
+            ):
+                return None
+        elif event.get("id") == memory_id and _wrote_text(event):
+            edited = True
+    return None
+
+
 @hook_body("prompt")
 def prompt_recall(
     *,
