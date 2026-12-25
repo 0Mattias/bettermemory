@@ -607,6 +607,23 @@ pub fn is_forgotten(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
     Ok(forgotten_at(conn, id)?.is_some())
 }
 
+/// `log.forgets_any`: was anything ever forgotten here, or by another of the
+/// owner's devices?
+pub fn forgets_any(conn: &Connection) -> rusqlite::Result<bool> {
+    Ok(conn
+        .prepare_cached("SELECT 1 FROM log WHERE kind = ? LIMIT 1")?
+        .exists([ERASED])?
+        || !forgets(conn, "SELECT '1' FROM forgets LIMIT 1", &[])?.is_empty())
+}
+
+/// `Store.was_forgotten`: was `id` forgotten, so that a row about it written
+/// from an earlier read would put its text back on the log? Asked inside
+/// the transaction that writes the row. A record the store holds is
+/// answered without a look at the log.
+pub fn was_forgotten(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
+    Ok(!is_held(conn, id)? && is_forgotten(conn, id)?)
+}
+
 /// `log.forgotten_at`: when `id` was forgotten, as its row is stamped, or
 /// None when it was not. SQLite looks it up in `forgets`, then through the
 /// `erased` rows for the id as a whole JSON string, which among what such a

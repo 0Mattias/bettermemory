@@ -128,7 +128,8 @@ def record_event(
     """One telemetry row. ``query`` and ``probe_query`` are redacted to
     a hash, a short preview and a length before the row is signed, as
     the v8 recorder redacted them. One that names a memory the store has
-    forgotten keeps no free text (`erasure.without_forgotten`). With ``best_effort`` a storage
+    forgotten keeps no free text, and one about it nothing
+    (`erasure.without_forgotten`). With ``best_effort`` a storage
     failure is logged and swallowed, so a measurement never fails the
     tool call it describes; without it the failure is raised. A write
     another writer's lock refused (`_busy`) is tried up to ``attempts``
@@ -159,7 +160,7 @@ def record_event(
     for attempt in range(1, tries + 1):
         try:
             with _waiting_until(self, deadline), self._transaction() as tx:
-                kept = without_forgotten(tx, payload, self._forgotten_ids)
+                kept = without_forgotten(tx, kind, payload, self._forgotten_ids)
                 return self._append(tx, kind, kept, session=session)
         except (sqlite3.Error, OSError, RuntimeError) as exc:
             if attempt < tries and _busy(exc) and _time_left(deadline):

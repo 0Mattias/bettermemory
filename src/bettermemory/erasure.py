@@ -273,26 +273,36 @@ class ForgottenIds:
 
 
 def without_forgotten(
-    conn: sqlite3.Connection, fields: dict[str, Any], forgotten: ForgottenIds
+    conn: sqlite3.Connection,
+    kind: str,
+    fields: dict[str, Any],
+    forgotten: ForgottenIds,
 ) -> dict[str, Any]:
-    """What a new event of `fields` may hold: `fields`, less its free text
-    where it names a memory the store has forgotten. A session that was shown
-    the memory before can still quote it (a use, a Stop's settlement), and a
-    forget clears only the rows there are. Asked inside the event's own
-    transaction, so no forget comes between."""
+    """What a new event of `kind` and `fields` may hold: `fields`, less its
+    free text where it names a memory the store has forgotten, and nothing
+    where it is about that memory (`erased_payload`: a `verify` row's paths
+    and a `write` row's scopes say what it held), but for a ``remove`` row,
+    the word that it went. A session that was shown the memory before can
+    still quote it (a use, a Stop's settlement), and a forget clears only the
+    rows there are. Asked inside the event's own transaction, so no forget
+    comes between."""
     if not forgotten.any(conn):
         return fields
-    kept = _without_text(fields, ())
-    if kept == fields:
-        return fields
-    for named in set(_ids(fields)):
+
+    def gone(named: str) -> bool:
         held = conn.execute(
             "SELECT 1 FROM memories WHERE id = ? UNION ALL "
             "SELECT 1 FROM tombstones WHERE id = ?",
             (named, named),
         ).fetchone()
-        if held is None and forgotten.holds(conn, named):
-            return dict(kept)
+        return held is None and forgotten.holds(conn, named)
+
+    own = [i for i in record_ids(kind, fields) if is_valid_ulid(i)]
+    if kind != "remove" and any(gone(i) for i in own):
+        return dict(json.loads(ERASED_PAYLOAD))
+    kept = _without_text(fields, ())
+    if kept != fields and any(gone(i) for i in set(_ids(fields))):
+        return dict(kept)
     return fields
 
 

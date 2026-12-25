@@ -9,7 +9,8 @@
 //! of a memory never held that is lost, or that reads the log for a text
 //! that is no id; what another device signed as forgotten taken back, and a
 //! version sync signed that outlives its memory; a forgotten memory answered
-//! as an id nobody ever had.
+//! as an id nobody ever had, and an event read before the forget that writes
+//! its text again.
 
 mod common;
 
@@ -21,6 +22,7 @@ use bettermemory_core::store::bulk::put_plain;
 use bettermemory_core::store::create;
 use bettermemory_core::store::forget::{is_forgotten, Residue, ERASE_REVISION};
 use bettermemory_core::store::open::{open_for_writing, WritableStore};
+use bettermemory_core::store::record_event::{record_event, EventCall, EventTransaction, Logged};
 use bettermemory_core::store::record_reads::load_one;
 use bettermemory_core::store::writers::{Put, PutTombstone, Relink};
 use bettermemory_core::store::StoreFile;
@@ -125,6 +127,67 @@ fn erased_rows(f: &Fresh) -> (usize, &'static str) {
         .log_verify_loading(&mut loader(f.c.join("keys"), f.id.clone()))
         .expect("verify");
     (report.chain.erased, report.status)
+}
+
+/// An event written from what was read before the forget: it keeps its ids
+/// and scores and none of its free text, and one about records the store
+/// holds keeps it all.
+#[test]
+fn an_event_read_before_the_forget_brings_no_text_back() {
+    let (f, mut store) = fresh("event");
+    three(&mut store);
+    let record = |store: &mut WritableStore, kind: &str, fields: Value| -> String {
+        let PyValue::Dict(ref fields) = payload(&fields.to_string()) else {
+            panic!("fields that are no dict")
+        };
+        let call = EventCall {
+            kind: &cps(kind),
+            session: None,
+            best_effort: false,
+            attempts: 1,
+            deadline: None,
+        };
+        let mut at = provider();
+        let mut log: Vec<Logged> = Vec::new();
+        let target = Ok(EventTransaction::Store(store, &mut at));
+        let spans = &mut |_: &[u32]| Vec::new();
+        let row = record_event(target, &call, fields, None, spans, &mut log);
+        row.expect("a row").expect("a row").payload
+    };
+    let hits = |n: u64| {
+        json!({"top_hits": [{"id": ulid(n, "01M"), "score": 1.5, "snippet": WORD},
+                            {"id": ulid(2, "01M"), "snippet": "the ladder"}]})
+    };
+    assert!(record(&mut store, "prompt_recall", hits(1)).contains(WORD));
+    forget(&mut store, &both());
+    for n in [1, 3] {
+        let left = record(&mut store, "prompt_recall", hits(n));
+        let (gone, held) = (ulid(n, "01M"), ulid(2, "01M"));
+        let want = format!(r#"{{"top_hits":[{{"id":"{gone}","score":1.5}},{{"id":"{held}"}}]}}"#);
+        assert_eq!(left, want);
+    }
+    let used = json!({"claim_excerpts": [WORD], "used": {ulid(1, "01M"): 1}});
+    let left = record(&mut store, "use", used);
+    assert_eq!(left, format!(r#"{{"used":{{"{}":1}}}}"#, ulid(1, "01M")));
+    // Nothing of one under the forgotten record's own id, but for the word
+    // that it was removed.
+    let own = json!({"id": ulid(1, "01M"), "verified_paths": [WORD], "scopes": [WORD]});
+    assert_eq!(record(&mut store, "verify", own), r#"{"erased":true}"#);
+    let gone = json!({"id": ulid(1, "01M"), "forgotten": true, "reason": WORD});
+    let left = record(&mut store, "remove", gone);
+    assert_eq!(
+        left,
+        format!(r#"{{"forgotten":true,"id":"{}"}}"#, ulid(1, "01M"))
+    );
+    let other = json!({"id": ulid(2, "01M"), "note": "the ladder"});
+    assert!(record(&mut store, "verify", other).contains("the ladder"));
+    // One that names no forgotten record is written as given.
+    let held = json!({"claim_excerpts": ["the ladder"], "ids": [ulid(2, "01M")]});
+    assert!(record(&mut store, "use", held).contains("the ladder"));
+    let part = json!({"note": format!("about {}", ulid(1, "01M"))});
+    assert!(record(&mut store, "use", part).contains("about"));
+    drop(store);
+    assert!(!holds_the_word(&f.c));
 }
 
 /// The words are in the file before and in none of its bytes after, and
