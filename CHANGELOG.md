@@ -1588,7 +1588,9 @@ Fixed:
 - Every replaced memory a search lists names its replacement, also past the
   tenth and when `exclude_scopes` keeps the replacement out of the list.
 - A memory whose claim on a name or value has gone false asks for a check on a
-  search and a show, though nobody ever verified it.
+  search and a show, though nobody ever verified it. So does one whose claimed
+  file was deleted, also where its text doesn't name the file; a type added to
+  the claimed line (`TIMEOUT: int = 30`) makes no claim false.
 - "Since October", "between November and January" and "last December" are read
   as said.
 - A memory that claims a whole file now asks for a check after any commit to
@@ -1633,6 +1635,11 @@ Fixed:
   store has not recorded.
 - What a session saves after it deleted its scratch folder is still shown
   everywhere.
+- A save that says "API" or "app" is no longer refused because another
+  repository is called that, and the refusal over a real project name no
+  longer proposes that scope first.
+- `key import` with the key of another store names the restore that brings a
+  backup back on a new computer.
 
 Changed:
 
@@ -1661,6 +1668,17 @@ Added:
 - `bettermemory doctor` names a `-wal` file that keeps growing.
 - After an upgrade, forgetting a memory says which of version 8's files still
   hold it.
+- The first save in a folder that is no git repository says that every project
+  finds what is saved there, and how to keep it to the folder.
+- A save with the scope `global` says that the scope shares nothing, and
+  names what does.
+- Outside a project, the first value under a `key:` scope names the one another
+  folder holds.
+- A new rule that stands beside older ones like it names them, with the call
+  that puts it in the place of one.
+- The installation page says how to uninstall without the plugin. The upgrade
+  guide takes a project's own store back to version 8 too, says what stays
+  behind, and says what to do when you come back.
 
 ### 9.0.0rc19
 

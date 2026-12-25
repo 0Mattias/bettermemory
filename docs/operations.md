@@ -136,6 +136,13 @@ bettermemory status        # is it running, on which port, for which store
 bettermemory down          # stop it; returns once the store is released
 ```
 
+Run `down` before you delete or move a store's folder. A running daemon
+that finds its store gone takes that for an accident: within half a minute
+it writes the store it still has open to
+`memory.sqlite.orphaned-<stamp>.sqlite` in the same place, making the folder
+again when it is gone, and then stops. If that happened after you meant to
+delete everything, delete the folder once more; nothing writes it then.
+
 `up --json`, `status --json` and `down --json` print one object each and
 never the token. `down` asks only a daemon that proved itself (SECURITY.md,
 "A local process that reaches the daemon"); a state file whose daemon
@@ -178,6 +185,13 @@ release, stop the old daemon (`bettermemory down`; a supervised one is
 replaced by running `bettermemory service install` again). A version
 key that does not read as a whole number refuses the open naming the
 key: set it back, or restore a bundle taken before the edit.
+
+Version 8 refuses nothing, since it doesn't know the store file. On a
+version 9 folder it starts with an empty memory, without your rules, and
+saves its own files beside the store, where version 9 doesn't look. So
+move every app and computer that uses a folder at the same time. If one
+was missed, `bettermemory doctor` names what it saved and `bettermemory
+migrate v8` brings it in.
 
 9.0.0rc15 runs schema step 2 (ENG-200) at the owner's first open: the
 `returned` table, and the writer minimum raised to 2. Going back to
@@ -971,6 +985,48 @@ file under a clock set back after the restore. That row stays on the
 file, so the file is not placed again; the restore record keeps the
 restore either way.
 
+**What a restore left out.** Everything after the backup is missing from the
+restored store: what was saved and changed since is gone, and what was
+removed since is back. The plan and the result say only how many log rows that
+was (`head checkpoint: seq 1885 -> seq 1863`). The file set aside still holds
+it, and a damaged one mostly reads, one memory at a time. This prints the
+memories that differ and changes neither file; it needs Python alone:
+
+```sh
+cd ~/.claude-memory
+python3 - memory.sqlite.pre-restore-<stamp> memory.sqlite <<'EOF'
+import sqlite3, sys
+
+def memories(path):
+    db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    found, unread = {}, 0
+    top = db.execute("SELECT rowid FROM memories ORDER BY rowid DESC LIMIT 1").fetchone()
+    for rowid in range(1, (top[0] if top else 0) + 1):
+        try:
+            found.update(db.execute("SELECT id, body FROM memories WHERE rowid = ?", (rowid,)))
+        except sqlite3.DatabaseError:
+            unread += 1
+    return found, unread
+
+(aside, unread), (now, _) = memories(sys.argv[1]), memories(sys.argv[2])
+for i, body in aside.items():
+    if now.get(i) != body:
+        print("CHANGED SINCE" if i in now else "MISSING", i, body, sep="\n", end="\n\n")
+for i in now.keys() - aside.keys():
+    print("NOT IN THE FILE SET ASIDE", i, now[i], sep="\n", end="\n\n")
+print(unread, "rows of the file set aside could not be read")
+EOF
+```
+
+Have your agent save the missing ones again, in the project they belong to.
+One under `NOT IN THE FILE SET ASIDE` was removed since the backup, or, in a
+damaged file, is one the damage hides, even where the last line says 0: remove
+again only what you know you removed. The reading may leave two small files
+ending in `-wal` and `-shm` beside the one set aside; they hold nothing.
+Where even this ends in `malformed`, the start of the file is damaged, and
+`sqlite3 FILE .recover` (the `sqlite3` program, from your system's packages)
+may still get the text out.
+
 A restore into another store directory, while the store the bundle was
 taken from is still there, would move the key ring's binding to the
 restored file: the old store then opens for reading only, and every
@@ -998,6 +1054,26 @@ without one, and the next writing open anchors it again, trust on first
 use. The plan and the result print the origin anchor and the key ring's
 binding, before and after, as `--json` and the restore record carry
 them, and where the log the restore replaces ended.
+
+### Moving to a new computer
+
+A bundle needs its key, and a new computer has none yet. On the old one:
+
+```sh
+bettermemory backup create --out /media/usb
+bettermemory key export --out /media/usb-keys/store-key   # kept apart
+```
+
+On the new one, close every app, run `bettermemory down` if one was open
+before, and name the bundle `backup create` printed:
+
+```sh
+bettermemory backup restore /media/usb/<bundle> --key-file /media/usb-keys/store-key --yes
+```
+
+A store that an app made there already is moved aside, never deleted. A
+bundle does not hold `config.toml`: copy it yourself. To use both
+computers from then on, [pair them](sync.md) instead.
 
 ### When a store's history was replaced
 
@@ -1042,11 +1118,13 @@ incrementally, without the memories themselves; [api.md](api.md#the-audit-line-s
 has the line schema. A cron job keeps a cursor:
 
 ```sh
+set -e   # a failed export ends the script with its exit code, the cursor kept
 dir=/var/lib/bettermemory-siem
 cursor=$(cat "$dir/cursor" 2>/dev/null || echo 0)
 bettermemory log export --since-seq "$cursor" --out "$dir/batch.jsonl" --json \
-  | python3 -c 'import json, sys; print(json.load(sys.stdin)["through_seq"])' \
-  > "$dir/cursor.next"
+  > "$dir/summary.json"
+python3 -c 'import json, sys; print(json.load(sys.stdin)["through_seq"])' \
+  < "$dir/summary.json" > "$dir/cursor.next"
 # ship "$dir/batch.jsonl" here; advance the cursor only once it is shipped,
 # and only when the batch's first prev_mac is the last mac shipped (below)
 mv "$dir/cursor.next" "$dir/cursor"
@@ -1286,7 +1364,9 @@ row.
 An organisation pins settings with a managed config, which takes
 config.toml's sections and keys; every key it sets is pinned, so the
 user's own config cannot loosen it. `examples/managed.toml` is the
-starting point:
+starting point. It also turns telemetry off ([what that
+drops](#telemetry-and-product-state)); take that section out if you read
+the health report:
 
 ```toml
 [storage]

@@ -1017,7 +1017,9 @@ class ResponseBuilder:
             declared = {key: value for key, value in actor.items() if value is not None}
             if declared:
                 out["actor"] = declared
-        paths, claims = _path_states(memory, path_drift)
+        paths, claims = _path_states(
+            memory, path_drift, state.get("_claims_false") or ()
+        )
         if paths:
             out["paths"] = paths
             if path_drift.anchor is not None:
@@ -2260,8 +2262,8 @@ def check_reason(
             )
     if claims_false:
         parts.append(
-            f"No longer true in the code: {'; '.join(claims_false)}. Read the "
-            "file: when the memory is out of date, correct its text with "
+            f"No longer true in the code: {'; '.join(claims_false)}. Check the "
+            "code: when the memory is out of date, correct its text with "
             "memory_update(id, content=...); when the code is wrong, say so."
         )
     if leg_note:
@@ -2387,7 +2389,12 @@ def _row_reason(
         untrusted=untrusted,
         contradicted_by=contradicted_by,
         rejections=row.get("recent_negative_outcomes") or (),
-        claims_false=row.get("_claims_false") or (),
+        claims_false=[
+            said
+            for said in row.get("_claims_false") or ()
+            # A file the text names too is among the missing paths already.
+            if not any(_names_gone(said, path) for path in drift.get("missing") or ())
+        ],
     )
 
 
@@ -2402,13 +2409,23 @@ def _slashed(path: str) -> str:
     return path if _NATIVE_SEP is None else path.replace(_NATIVE_SEP, "/")
 
 
+def _names_gone(said: str, missing: str) -> bool:
+    """Whether `said`, one line of `claims.claims_gone_false`, is about the
+    file `missing` that is not there."""
+    from .claims import FILE_GONE
+
+    claim, _, why = said.rpartition(": ")
+    path = "/" + claim.partition("::")[0]
+    return why == FILE_GONE and f"/{_slashed(missing)}".endswith(path)
+
+
 def _path_states(
-    memory: Memory, drift: PathDriftReport
+    memory: Memory, drift: PathDriftReport, claims_false: Sequence[str] = ()
 ) -> tuple[dict[str, str], list[str]]:
     """Every path the read checked, the record attests or its claims name,
     once, with what the read found; and the claims that name more than a
     path (a symbol or a literal), which the map cannot carry."""
-    from .claims import parse_claim
+    from .claims import FILE_GONE, parse_claim
 
     states: dict[str, list[str]] = {}
 
@@ -2466,7 +2483,10 @@ def _path_states(
             claims.append(raw)
             continue
         if claim.kind == "path":
-            add(spelled(claim.rel_path), "claimed present")
+            key = spelled(claim.rel_path)
+            if key not in states and f"{claim.rel_path}: {FILE_GONE}" in claims_false:
+                add(key, "missing")
+            add(key, "claimed present")
         elif claim.kind == "absent":
             add(spelled(claim.rel_path), "claimed absent")
         else:

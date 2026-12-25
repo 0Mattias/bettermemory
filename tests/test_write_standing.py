@@ -14,6 +14,7 @@ replaces any record only on those words (rule S, ENG-113).
 
 from __future__ import annotations
 
+import json
 import os
 from collections.abc import Iterator
 from pathlib import Path
@@ -23,7 +24,7 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
 from bettermemory import review, standing
-from bettermemory.admission import Admission
+from bettermemory.admission import EVERY_RECORD, Admission
 from bettermemory.in_force import in_force
 from bettermemory.location import resolve_caller
 from bettermemory.membership import REVIEW_STRATA
@@ -31,6 +32,7 @@ from bettermemory.models import Category, LinkType
 from bettermemory.recall import WORDS
 from bettermemory.supersession import SupersessionMatch, SupersessionReport
 
+from ._mcp import call_tool
 from ._review_rows import (
     FACTS,
     ORIGIN,
@@ -805,3 +807,81 @@ def test_a_standing_conflict_refuses_before_rule_s_does() -> None:
 def test_a_declared_target_is_not_also_extended() -> None:
     decision = _apply({"a": "extends"}, _related(["a"]), declared_ids=["a"])
     assert decision.extends == ()
+
+
+# ---------------------------------------------------------------------------
+# A new rule beside one that is still in force
+# ---------------------------------------------------------------------------
+
+COMMA = "Always write prices with a comma, like 3,50 €."
+DOT = "Always write prices with a dot, like 3.50 €."
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        (COMMA, DOT),
+        (
+            "Deploys of shop-api go out on Tuesdays and Thursdays before noon; "
+            "never deploy on a Friday.",
+            "Deploys of shop-api can go out on any weekday before noon, Fridays too.",
+        ),
+    ],
+)
+async def test_a_rule_saved_beside_another_names_it(
+    h: Harness, before: str, after: str
+) -> None:
+    """The words don't show that the two contradict each other, so the save
+    goes through; the reply says that the older one still holds."""
+    older = (await h.write(before, review={"standing": 0.95}))["id"]
+    reply = await h.write(after, review={"standing": 0.95})
+    assert reply["status"] == "committed"
+    assert f"Still in force beside this rule: {older}" in reply["hint"]
+
+    # The call the hint gives settles it.
+    assert f'memory_update(id="{reply["id"]}"' in reply["hint"]
+    links = json.loads(reply["hint"].split("links=")[1].split(", said=")[0])
+    edit = await call_tool(
+        h.server,
+        "memory_update",
+        {"id": reply["id"], "links": links, "said": "forget the old one, do this"},
+    )
+    assert edit["status"] == "committed", edit
+    assert in_force(h.store, [older], EVERY_RECORD)[older].history
+
+
+async def test_a_save_that_is_no_rule_or_was_answered_names_none(h: Harness) -> None:
+    older = (await h.write(COMMA, review={"standing": 0.95}))["id"]
+    fact = await h.write("The shop writes prices with a dot, like 3.50 €.")
+    assert "Still in force" not in fact.get("hint", "")
+    told = await h.write(
+        DOT, review={"standing": 0.95, "relation": {older: "unrelated"}}
+    )
+    assert "Still in force" not in told.get("hint", "")
+
+
+async def test_the_call_replaces_the_nearest_rule(h: Harness) -> None:
+    async def rule(text: str) -> dict[str, Any]:
+        return dict(await h.write(text, review={"standing": 0.95}))
+
+    near = (await rule("Always run the linter before every release of the shop."))["id"]
+    far = (await rule("Always run the smoke tests before a release of the app."))["id"]
+    reply = await rule("Always run the unit tests before every release of the shop.")
+    assert [row["id"] for row in reply["related"]] == [near, far], reply
+    links = json.loads(reply["hint"].split("links=")[1].split(", said=")[0])
+    assert [link["target_id"] for link in links] == [near]
+
+
+async def test_a_rule_that_comes_back_names_the_one_in_force(h: Harness) -> None:
+    """From a dot to a comma and back. The first rule, replaced by now, reads
+    like the write, and that took the comma's out of the reply."""
+    dot = (await h.write(DOT, review={"standing": 0.95}))["id"]
+    comma = await h.write(
+        COMMA,
+        review={"standing": 0.95, "said": "a comma from now on"},
+        supersedes=[dot],
+    )
+    reply = await h.write(DOT, review={"standing": 0.95})
+    assert reply["status"] == "committed"
+    assert [row["id"] for row in reply["related"]] == [comma["id"]]
+    assert f"Still in force beside this rule: {comma['id']}" in reply["hint"]

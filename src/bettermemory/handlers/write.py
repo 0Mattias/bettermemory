@@ -81,6 +81,7 @@ from ..supersession import SupersessionMatch, SupersessionReport
 from . import _guard
 from . import everywhere as _everywhere
 from . import write_settle as _settle
+from .kept_where import kept_where_hint
 from ._shared import (
     Context,
     _AMBIENT_LONG_BODY_WORDS,
@@ -675,7 +676,45 @@ async def memory_write(
         # The refusal quotes the rules, which is a sight of them.
         quoted = [str(row["id"]) for row in reply["standing"]]
         note_overtaken(deps, quoted, deciding.read_at.seq)
+    if (
+        reply.get("status") == "committed"
+        and deciding.caller is not None
+        # `everywhere` was asked for, and nobody reads the reply to a capture.
+        and not everywhere
+        and _capture.token_of(source) is None
+    ):
+        rule = _everywhere.scored_a_rule(Category(category), review)
+        reply = _say_where(deps, state, deciding.caller, reply, rule=rule)
     return reply
+
+
+def _say_where(
+    deps: ToolHandlers,
+    state: SessionState,
+    caller: Caller,
+    reply: dict[str, Any],
+    *,
+    rule: bool,
+) -> dict[str, Any]:
+    """A committed write's reply with where the memory is kept
+    (`kept_where`). The memory is stored by now, so a read that fails leaves
+    the sentence out and never turns the reply into an error."""
+    try:
+        said = kept_where_hint(
+            deps.store,
+            state,
+            caller,
+            deps.store.load_one(reply["id"]),
+            session=deps.recorder.session_for_request(),
+            rule=rule,
+            said=reply.get("hint") or "",
+            replaced=[str(row["id"]) for row in reply.get("supersedes") or ()],
+            new_value="replaced" not in reply,
+        )
+    except (MemoryNotFoundError, TombstonedError, OSError, sqlite3.Error) as exc:
+        log.warning("where %s is kept was not read: %s", reply["id"], exc)
+        return reply
+    return _everywhere.with_hint(reply, said or None)
 
 
 #: The answers that say of a memory that the write is no repeat of it.
@@ -1355,6 +1394,21 @@ def _settled_write(
     )
     if words is not None and not words.checked:
         response["said_checked"] = False
+    if write_standing and payload["category"] != Category.AMBIENT:
+        # What the call answered for is settled, and a pair that was filed has
+        # a hint of its own; the rest it was not shown.
+        told = {row["id"] for row in response.get("conflicts_filed", ())}
+        told.update(answers.relation)
+        near = [
+            str(row["id"])
+            for row in response.get("related", ())
+            if row["id"] not in told
+        ]
+        if near:
+            response = _everywhere.with_hint(
+                response,
+                _settle.rules_beside_hint(deps.store, response["id"], near, views[0]),
+            )
     for row in response.get("supersedes", ()):
         if row["id"] in retired:
             row.setdefault("summary", retired[row["id"]])

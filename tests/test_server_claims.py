@@ -505,6 +505,81 @@ async def test_a_claim_gone_false_is_named_on_a_record_never_verified(
     assert (await _hit(server, memory_id))["staleness_verdict"] == "fresh"
 
 
+@pytest.mark.parametrize("claim", ["pkg/mod.py", "pkg/mod.py::TIMEOUT=30"])
+async def test_a_deleted_claimed_file_the_text_does_not_name_asks_for_a_check(
+    server_in_repo, claim: str
+) -> None:
+    server, repo = server_in_repo
+    written = await _call(
+        server,
+        "memory_write",
+        content="The drift gate waits half a minute.",
+        scopes=["tools"],
+        claims=[claim],
+    )
+    assert (await _hit(server, written["id"]))["staleness_verdict"] == "fresh"
+    (repo / "pkg" / "mod.py").unlink()
+    hit = await _hit(server, written["id"])
+    shown = await _call(server, "memory_show", id=written["id"])
+    for read in (hit, shown):
+        assert read["staleness_verdict"] == "spot_check_recommended"
+        assert f"{claim}: the file is gone" in read["reason"]
+    if "::" not in claim:
+        assert shown["paths"] == {"pkg/mod.py": "missing; claimed present"}
+
+
+async def test_a_deleted_claimed_file_the_text_names_is_told_once(
+    server_in_repo,
+) -> None:
+    server, repo = server_in_repo
+    memory_id = await _write_claimed(server, "pkg/mod.py")
+    (repo / "pkg" / "mod.py").unlink()
+    reason = (await _hit(server, memory_id))["reason"]
+    assert reason.count("pkg/mod.py") == 1 and "the file is gone" not in reason
+
+
+async def test_an_annotation_makes_no_claim_false(server_in_repo) -> None:
+    server, repo = server_in_repo
+    memory_id = await _write_claimed(server, "pkg/mod.py::TIMEOUT=30")
+    source = repo / "pkg" / "mod.py"
+    before = source.read_text()
+    source.write_text(before.replace("TIMEOUT = 30", "TIMEOUT: int = 30"))
+    assert (await _hit(server, memory_id))["staleness_verdict"] == "fresh"
+    source.write_text(before.replace("TIMEOUT = 30", "TIMEOUT: int = 60"))
+    assert "`60`, not `30`" in (await _hit(server, memory_id))["reason"]
+
+
+async def test_an_annotation_makes_no_claim_of_a_verified_memory_false(
+    server_in_repo,
+) -> None:
+    server, repo = server_in_repo
+    memory_id = await _write_claimed(server, "pkg/mod.py::TIMEOUT=30")
+    await _call(server, "memory_verify", id=memory_id)
+    _edit_and_commit(
+        repo, "pkg/mod.py", "TIMEOUT = 30", "TIMEOUT: int = 30", "type", when=_FUTURE
+    )
+    assert (await _hit(server, memory_id))["staleness_verdict"] == "fresh"
+
+
+async def test_the_reason_quotes_little_of_a_long_value_and_no_credential(
+    server_in_repo,
+) -> None:
+    server, repo = server_in_repo
+    memory_id = await _write_claimed(server, "pkg/mod.py::TIMEOUT=30")
+    source = repo / "pkg" / "mod.py"
+    before = source.read_text()
+    table = {f"key{i}": i for i in range(5000)}
+    source.write_text(before.replace("TIMEOUT = 30", f"TIMEOUT = {table}"))
+    reason = (await _hit(server, memory_id))["reason"]
+    assert "currently `{'key0': 0" in reason and len(reason) < 400
+
+    key = "sk_live_" + "4eC39HqLyjWDarjtT1zdp7dc"
+    source.write_text(before.replace("TIMEOUT = 30", f"TIMEOUT = '{key}'"))
+    hit = await _hit(server, memory_id)
+    assert hit["staleness_verdict"] == "spot_check_recommended"
+    assert "TIMEOUT" in hit["reason"] and key not in hit["reason"]
+
+
 async def test_a_file_that_does_not_parse_says_nothing_of_a_claim(
     server_in_repo,
 ) -> None:

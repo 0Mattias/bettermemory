@@ -40,6 +40,7 @@ __all__ = [
     "check_restore",
     "check_return",
     "forced_at_home",
+    "in_other_folders",
     "place",
     "places",
     "places_of",
@@ -169,6 +170,23 @@ def _holders(
         if memory.id in taken and not read.history and not read.held:
             out.update(dict.fromkeys(taken[memory.id], memory))
     return out
+
+
+def in_other_folders(store: Store, model: Membership, memory: Memory) -> list[str]:
+    """The memories in force that hold the key of `memory`, a memory kept
+    outside any project, for another folder outside any: the same key and the
+    same projects named, and each its own value (`Place.folder`)."""
+    key = _lifetimes.key_of(memory.scopes)
+    if key is None or memory.category == Category.HUNCH:
+        return []
+    mine = place(model, memory.scopes, GLOBAL, memory.origin)
+    held = _holders(store, model, _lifetimes.KEY_SCOPE + key, [memory.id])
+    return [
+        other.id
+        for slot, other in held.items()
+        if slot.folder not in (None, mine.folder)
+        and slot._replace(folder=mine.folder) == mine
+    ]
 
 
 def _taken(

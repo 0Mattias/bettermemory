@@ -75,9 +75,10 @@ where it goes.
   by itself is marked, so it doesn't pass for something you said.
 - **It forgets when you ask.** The text is erased from the store and its
   history, for good.
-- **It's yours.** Everything stays on your own computer. No account, no
-  cloud. [Pair your other computers](docs/sync.md) and they share it, on Mac
-  (Apple silicon) and Linux.
+- **It's yours.** Everything is kept on your own computer. No account, no
+  cloud. What your agent looks up goes to your app's model, like the rest of
+  the chat. [Pair your other computers](docs/sync.md) and they share it, on
+  Mac (Apple silicon) and Linux.
 
 ## Using it
 
@@ -85,11 +86,13 @@ Your agent decides what's worth keeping and brings it back when it
 matters. A few things you can say if you like:
 
 - *"Remember that deploys go out on Tuesdays."*
+- *"In all my projects, answer in British English."*
 - *"What do you remember about this project?"*
 - *"Forget what you saved about the old login flow."*
 
 What you say in one project stays with that project, in every copy of it on
-your computer.
+your computer, unless you say it's for all of them. A project is a git
+repository; what you say outside one, every project finds.
 
 Want to see it catch an out-of-date note? Run `uvx bettermemory try`. It
 uses a throwaway store and needs no setup.
@@ -151,7 +154,8 @@ The server tells you how to use the tools. The full contract is in
 
 ## More
 
-- [Setup for each app][clients] and [installation in detail][installation]
+- [Setup for each app][clients], [installation in detail][installation] and
+  [how to uninstall][uninstall]
 - [How it works][internals] and [every tool and command][api]
 - [What it protects against][security]
 - [Benchmarks, misses included][bench]
@@ -171,4 +175,5 @@ MIT licensed, see [LICENSE][license].
 [license]: https://github.com/0Mattias/bettermemory/blob/v9/LICENSE
 [operations]: https://github.com/0Mattias/bettermemory/blob/v9/docs/operations.md
 [security]: https://github.com/0Mattias/bettermemory/blob/v9/SECURITY.md
+[uninstall]: https://github.com/0Mattias/bettermemory/blob/v9/docs/installation.md#uninstall
 [upgrading]: https://github.com/0Mattias/bettermemory/blob/v9/docs/upgrading.md

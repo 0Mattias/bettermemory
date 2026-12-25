@@ -89,7 +89,7 @@ from .verify import (
     compute_verification_status,
     detect_path_drift,
 )
-from .verify_anchoring import _worktree_root_is_live
+from .verify_anchoring import _absent_by_sparsity, _worktree_root_is_live
 
 if TYPE_CHECKING:
     from .admission import DriftScope
@@ -122,8 +122,8 @@ def with_objection(verdict: str, objected: bool) -> str:
 def claims_gone_false(
     memories: Iterable[Memory], *, anchoring: Anchoring | None
 ) -> dict[str, list[str]]:
-    """The claims on a name or a value that no longer hold, by id, of the
-    records of `memories` no verify has stamped (`claims.claims_gone_false`).
+    """The claims that no longer hold, by id, of the records of `memories` no
+    verify has stamped (`claims.claims_gone_false`).
 
     The commit leg counts from a stamp and answers None without one, so a
     record saved with ``app/limits.py::MAX=45.0`` read ``fresh`` after the
@@ -147,7 +147,7 @@ def claims_gone_false(
             root = recorded
         if root is not None and _worktree_root_is_live(root):
             asked.append((memory.id, list(memory.claims), os.path.expanduser(root)))
-    return _claims.claims_gone_false(asked)
+    return _claims.claims_gone_false(asked, left_out=_absent_by_sparsity)
 
 
 @dataclass(frozen=True)

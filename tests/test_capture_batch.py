@@ -429,7 +429,7 @@ _CAPTURE_REFUSALS: list[tuple[str, str, str, str]] = [
         "scope_mismatch",
         "kettle, the tea timer, keeps its presets in a bettermemory store.",
         "project",
-        "67822625d4c97458",
+        "3d8b6abc036be916",
     ),
     ("duplicate", BODY, "active", "3ddaa9661a70b0f5"),
     ("previously_removed", BODY, "removed", "7ffca5b1309c85b3"),

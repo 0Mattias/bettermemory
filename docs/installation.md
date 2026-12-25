@@ -47,7 +47,8 @@ docs say where it goes:
 ```
 
 `init` writes the full path of `bettermemory`, so apps that don't read your
-`$PATH` find it too. `--print-only` shows the change without making it. Paths
+`$PATH` find it too. `--print-only` shows the change without making it. A file
+with comments or trailing commas isn't changed: add the entry by hand. Paths
 and quirks for each app are in [clients.md](clients.md).
 
 ## 3. Check it
@@ -73,7 +74,9 @@ Your app starts `bettermemory`, which passes everything on to one small process
 per store. That process starts on first use, listens only on this computer
 (`127.0.0.1`), and serves every app and hook. `bettermemory status` shows it, and
 `up` and `down` start and stop it. If it can't start, memory still works: the
-command serves the store by itself and says so on stderr.
+command serves the store by itself and says so on stderr. Only when your
+account can't write the store's folder is there no memory at all, and
+`bettermemory doctor` says so.
 
 Its state file and log, `daemon-<hash>.json` and `daemon-<hash>.log`, are in the
 state directory that `config path` prints. An app that speaks streamable HTTP
@@ -228,7 +231,8 @@ deploy. No environment variable moves it, and nothing under
 path and refuse it under a folder another account can write
 ([operations.md](operations.md#the-managed-config)). It takes `config.toml`'s sections and keys, and
 every key it sets is pinned. `examples/managed.toml` is the starting
-point, with the `reg add` command for Windows:
+point, with the `reg add` command for Windows. It also turns telemetry
+off; take that section out if you read the health report:
 
 ```toml
 [storage]
@@ -262,7 +266,9 @@ bettermemory==9.0.0rcN migrate v8`.
 8.x wrote `config.toml` with every setting spelled out, some of which
 9.0 no longer reads. The migration comments out the
 lines that still hold the value 8.x wrote and leaves a line you changed,
-which gets a warning on each command until you delete it. `--from DIR` reads another directory and leaves
+which gets a warning on each command until you delete it. A line for a setting
+whose value is fixed now, like `default_max_results`, stays too: it does nothing,
+and `bettermemory config check` says to delete it. `--from DIR` reads another directory and leaves
 `config.toml` alone. Add `--to` with the folder of your store to bring its
 memories in there: without it, a store is made in DIR itself.
 
@@ -402,6 +408,50 @@ eval "$(bettermemory completion zsh)"      # in ~/.zshrc, after compinit
 bettermemory completion fish > ~/.config/fish/completions/bettermemory.fish
 ```
 
+## Uninstall
+
+With the Claude Code plugin, follow [its own steps](../plugin/README.md#uninstall).
+
+**1. Close your apps, then stop the background process.** An open session starts
+it again. Note the folders that the second command prints: you may need them in
+step 4.
+
+```sh
+bettermemory service uninstall     # only if you ran `service install`
+bettermemory config path
+bettermemory down
+```
+
+Run `down` inside each project with its own `.claude-memory` folder too.
+
+**2. Take bettermemory out of your apps.**
+
+- Delete the `bettermemory` entry from each app's config file. [clients.md](clients.md)
+  says where the files are.
+- Claude Code: `claude mcp remove bettermemory -s user`. If you copied the hooks,
+  delete each one that names `bettermemory` under `"hooks"` in
+  `~/.claude/settings.json`. They run through `uvx`, so without the package they
+  go on running, and start the background process again.
+- If you pasted the long-form policy into a `CLAUDE.md`, delete it there. If you
+  set up [shell completion](#8-optional-shell-completion), take it out too, or every new
+  shell says that `bettermemory` isn't found.
+
+**3. Remove the package,** the way you installed it:
+
+```sh
+uv tool uninstall bettermemory     # or: pipx uninstall bettermemory, pip uninstall bettermemory
+```
+
+**4. Your memories are still there.** Leave them if you may come back. To delete
+them for good, delete the `store` folder that step 1 printed, a project's own
+`.claude-memory` folder, and the folders of the `config file` and the `state`. Do
+this only after `down`: a process that is still running saves its store back.
+
+Two small files stay in your projects: `.git/info/bettermemory` in each
+repository, and a `bettermemory.toml` where you ran `bettermemory project init`.
+Both are safe to delete, and so are the empty `*.bettermemory.lock` files beside
+your apps' config files.
+
 ## Troubleshooting
 
 Start with `bettermemory doctor`: each check it fails or warns on names
@@ -417,6 +467,11 @@ its fix.
   cwd_store = false`.
 - **The daemon does not start after a config change**: the config does
   not load. `bettermemory config check` names the file and the line.
+- **No memory tools in any app, and `up` says `attempt to write a readonly
+  database` or `unable to open database file`**: your account can't write the store's folder, after a restore
+  from an archive, a `sudo` or a volume mounted read-only. `bettermemory
+  doctor` names the folder; make it and its files yours and writable
+  (`0700` and `0600`). The memories in it are whole.
 - **The server refuses to start, naming `bettermemory migrate v8`**: the
   store directory holds an 8.x store (memory files, event shards or a
   tombstone directory) and no `memory.sqlite`, or one whose import did not
