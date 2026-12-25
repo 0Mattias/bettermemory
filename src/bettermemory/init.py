@@ -223,6 +223,16 @@ KNOWN_CLIENTS: dict[str, Callable[[], ClientPaths]] = {
 # ---------------------------------------------------------------------------
 
 
+def cached_copy(binary: Path) -> bool:
+    """Whether a `bettermemory` script lies in an environment a package
+    manager keeps in its cache for one run (`uvx`, `pipx run`) and deletes
+    on a clean-up (`service_units.ephemeral_interpreter`): the environment
+    is the folder above the script's ``bin`` or ``Scripts``."""
+    from .service_units import ephemeral_interpreter
+
+    return ephemeral_interpreter(str(binary.parent.parent), os.environ)
+
+
 def find_binary() -> str:
     """The absolute path to the `bettermemory` binary as a fresh shell
     would see it. The result is what we'd write into the MCP client's
@@ -239,7 +249,10 @@ def find_binary() -> str:
     that repoints the link is not visible there.
 
     Lookup order:
-    1. `shutil.which("bettermemory")` on the user's PATH.
+    1. The first `bettermemory` on the user's PATH that is no cached copy
+       (`cached_copy`): `uvx bettermemory` puts the environment it keeps in
+       uv's cache first there, ahead of an install that stays. With nothing
+       but such a copy, that one, which `cli_init` does not write.
     2. `sys.argv[0]` if it's already absolute and exists (covers
        `python -m bettermemory init` invocations from a venv).
     3. The script beside this interpreter (`doctor.this_install_binary`):
@@ -254,7 +267,13 @@ def find_binary() -> str:
     if binary:
         # `absolute()`, not `resolve()`: a relative PATH entry is anchored
         # to the working directory, and a link is not followed.
-        return str(Path(binary).absolute())
+        first = Path(binary).absolute()
+        if cached_copy(first):
+            for entry in os.environ.get("PATH", "").split(os.pathsep):
+                found = shutil.which("bettermemory", path=entry) if entry else None
+                if found and not cached_copy(Path(found).absolute()):
+                    return str(Path(found).absolute())
+        return str(first)
 
     candidate = Path(sys.argv[0])
     # Require the argv0 basename to actually be the bettermemory binary.
@@ -1701,6 +1720,13 @@ def cli_init(
             f"unknown client {client!r}; choose from {sorted(KNOWN_CLIENTS.keys())}"
         )
     binary = find_binary()
+    if cached_copy(Path(binary)):
+        raise ValueError(
+            f"this bettermemory runs from a package manager's cache ({binary}), "
+            "and a client's entry that names it stops working when the cache is "
+            "cleaned. Install it to stay (`uv tool install bettermemory` or `pipx "
+            "install bettermemory`), then run `bettermemory init` again."
+        )
     snippet = server_snippet(name=name, binary=binary, client=client)
     client_paths = KNOWN_CLIENTS[client]() if client is not None else None
     yaml_text: str | None = None

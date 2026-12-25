@@ -955,14 +955,28 @@ def launcher_problem(command: str, *, what: str, remedy: str) -> Finding | None:
     `uvx`) PATH does not find. An MCP entry that starts nothing shows at
     most a failed server, and a hook of an older plugin, which ended in
     `; exit 0`, nothing at all. An absolute `bettermemory` of
-    another install is a warning: it runs, at that install's version."""
+    another install is a warning: it runs, at that install's version. So is
+    one in a package manager's cache (`init.cached_copy`), which a clean-up
+    deletes; a doctor that runs from there itself (`uvx bettermemory
+    doctor`) is no install to compare with."""
+    from .init import cached_copy
+
     path = Path(command)
     if path.is_absolute():
         if not path.exists():
             return Finding(FAIL, f"{what} runs {command}, which does not exist", remedy)
+        if cached_copy(path):
+            return Finding(
+                WARN,
+                f"{what} runs {command}, in a package manager's cache that a "
+                "clean-up deletes",
+                "install bettermemory to stay (`uv tool install bettermemory` or "
+                f"`pipx install bettermemory`), then: {remedy}",
+            )
         mine = this_install_binary()
         if (
             mine is not None
+            and not cached_copy(mine)
             and path.stem.lower() == "bettermemory"
             and not _same_binary(path, mine)
         ):

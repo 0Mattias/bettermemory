@@ -5,13 +5,14 @@ not there just now stays that link."""
 
 from __future__ import annotations
 
+import os
 import shutil
 import sys
 from pathlib import Path
 
 import pytest
 
-from bettermemory import config, doctor
+from bettermemory import config, doctor, init
 from bettermemory import key_lifecycle as lifecycle
 from bettermemory._daemon_client import resolved_store_path
 from bettermemory.cli import config_cmd
@@ -178,3 +179,50 @@ def test_a_relative_store_path_is_named(
     monkeypatch.setenv(config.KEYS_DIR_ENV, "keys")
     check = location()
     assert check.status == WARN and "BETTERMEMORY_KEYS_DIR is keys" in check.summary
+
+
+def _script(folder: Path) -> Path:
+    """A `bettermemory` console script in ``folder``."""
+    folder.mkdir(parents=True)
+    script = folder / (
+        "bettermemory.exe" if sys.platform == "win32" else "bettermemory"
+    )
+    script.write_text("#!/bin/sh\n", encoding="utf-8")
+    script.chmod(0o755)
+    return script
+
+
+def test_init_writes_no_path_in_a_package_managers_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`uvx bettermemory` puts its cached environment first on PATH, and a
+    client entry that named it died with the next `uv cache clean`."""
+    cached = _script(tmp_path / "cache" / "uv" / "archive-v0" / "Qx3kZ1" / "bin")
+    kept = _script(tmp_path / "local" / "bin")
+    monkeypatch.setenv("PATH", os.pathsep.join(map(str, (cached.parent, kept.parent))))
+    assert init.find_binary() == str(kept)
+    monkeypatch.setenv("PATH", str(cached.parent))
+    target = tmp_path / "mcp.json"
+    with pytest.raises(ValueError, match="uv tool install bettermemory"):
+        init.cli_init(
+            client="cursor",
+            print_only=False,
+            json_out=False,
+            name=None,
+            with_addendum=False,
+            config_path=target,
+        )
+    assert not target.exists()
+
+
+def test_doctor_run_by_uvx_compares_no_entry_with_its_cached_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cached = _script(tmp_path / "cache" / "uv" / "archive-v0" / "Qx3kZ1" / "bin")
+    kept = _script(tmp_path / "local" / "bin")
+    kept.write_text("#!/bin/sh\n# another\n", encoding="utf-8")
+    monkeypatch.setattr(doctor, "this_install_binary", lambda: cached)
+    assert doctor.launcher_problem(str(kept), what="the entry", remedy="r") is None
+    found = doctor.launcher_problem(str(cached), what="the entry", remedy="r")
+    assert found is not None and found.status == WARN
+    assert "a clean-up deletes" in found.summary
