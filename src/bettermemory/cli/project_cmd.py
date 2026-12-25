@@ -861,11 +861,26 @@ def _question_for(
 
 def _along(model: Membership, k: Checkout, mine: str, target: str) -> str:
     """The checkouts a join takes along with `k`: its whole project's, where
-    only its own boundary kept the two apart (`_join_checkout`)."""
+    no other is left, or only its own boundary kept the two apart
+    (`_join_checkout`)."""
+    from ..membership_declare import _left_there
+
     others = [x for x in model._checkouts_of(mine) if x.id != k.id]
-    if not others or target not in model._apart_from(mine):
+    if _left_there(model, k) and target not in model._apart_from(mine):
         return ""
     return ", ".join(f"{x.id} at {_where(x)}" for x in others)
+
+
+def _worktrees_left(model: Membership, k: Checkout) -> str:
+    """The linked worktrees of `k` that a join of `k` leaves where they are."""
+    from ..membership_records import LINKED
+    from ..membership_declare import _left_there
+
+    return ", ".join(
+        f"{x.id} at {_where(x)}"
+        for x in _left_there(model, k)
+        if x.kind == LINKED and x.common_object_key == k.object_key
+    )
 
 
 def _join(project_id: str) -> None:
@@ -908,6 +923,11 @@ def _join(project_id: str) -> None:
         along = _along(model, k, mine, target)
         if along:
             print(f"  as do the project's other checkouts: {along}")
+        elif stay := _worktrees_left(model, k):
+            print(
+                f"  its worktrees stay in {named(model, mine)}: {stay}; the same "
+                "command run in one moves that one"
+            )
     if moves or (pr is not None and pr.kind == FILE_CONTRADICTION):
         parts = _parts_said(model, k)
         if parts:

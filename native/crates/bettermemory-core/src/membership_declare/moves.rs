@@ -21,7 +21,7 @@ use super::{joined, lit};
 use crate::events::truthy;
 use crate::json;
 use crate::membership::shared_heal::{log_each, MembershipLog};
-use crate::membership::vocab::GLOBAL;
+use crate::membership::vocab::{GLOBAL, GONE, REPLACED};
 use crate::membership::{
     column, key_error, raise, str_of, Error, Membership, MembershipStore, Query, Result2,
 };
@@ -468,8 +468,23 @@ impl<S: MembershipLog> Membership<S> {
         self.reparent_parts(k, &parts, &dst, by, "project join")
     }
 
+    /// `_left_there(k)`: whether a checkout of `k`'s project stays in it when
+    /// `k` leaves, every other but one that is gone from this machine.
+    fn left_there(&mut self, k: &Checkout) -> Result2<bool, S::Error> {
+        for x in self.checkouts_of(&k.project)? {
+            if x.id == k.id || x.retired {
+                continue;
+            }
+            let state = self.view_state(&x, None);
+            if state != cps(GONE) && state != cps(REPLACED) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// `_join_checkout(k, target, by)` (540-552): the checkout's project
-    /// merged into the target when every checkout of it is this one (none
+    /// merged into the target when no other checkout of it is left (none
     /// included), or when only the boundary its own file declares kept the
     /// two apart at first sight; else the checkout moved there.
     pub fn join_checkout(
@@ -483,8 +498,7 @@ impl<S: MembershipLog> Membership<S> {
         if mine == dst {
             return Ok(dst);
         }
-        let alone = self.checkouts_of(&mine)?.iter().all(|x| x.id == k.id);
-        if alone || self.apart_from(&mine)?.contains(&dst) {
+        if !self.left_there(k)? || self.apart_from(&mine)?.contains(&dst) {
             self.merge_in(&mine, &dst, by)?;
         } else {
             self.move_checkout(k, &dst, by)?;

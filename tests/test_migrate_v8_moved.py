@@ -363,13 +363,12 @@ def _place(v8: Upgrade, folder: Path) -> Location:
 def _seen_from(v8: Upgrade, folder: Path) -> set[str]:
     """The memories a session in `folder` is shown, or asked about."""
     with Store.open(v8.file) as store:
-        found = Membership(store, v8.identity.id).resolve(_place(v8, folder))
+        model = Membership(store, v8.identity.id)
+        found = model.resolve(_place(v8, folder))
         shown = {found.project, *found.chain, *found.candidates}
-        rows = store.conn.execute(
-            "SELECT h.record_id, coalesce(p.merged_into, p.id) FROM homes h"
-            " JOIN projects p ON p.id = h.project"
-        )
-        return {str(record) for record, project in rows if project in shown}
+        ids = [str(r) for (r,) in store.conn.execute("SELECT record_id FROM homes")]
+        homes = model.homes(ids)
+        return {i for i in ids if (home := homes.get(i)) and home.project in shown}
 
 
 @pytest.mark.parametrize("known_by", ["remote", "commit", "nothing"])
@@ -392,13 +391,12 @@ def test_only_what_leads_away_from_a_folder_leads_a_session_to_its_memories(
 
 
 def test_joining_one_folder_leaves_the_next_one_named(v8: Upgrade) -> None:
-    """Two removed worktrees of one repository are two projects, and a
-    checkout is in one: a second `project join` takes it from the first. The
-    report never calls that settled."""
+    """Two removed worktrees of one repository are two projects. The first
+    `project join` leaves the second named; the next one takes the first
+    project along, since no folder of it is left, and none is named."""
     make_repo(v8.work, commits=1, remote=None)
     first, second = v8.work.with_name("first"), v8.work.with_name("second")
-    v8.wrote(at=first)
-    v8.wrote(at=second)
+    ids = {v8.wrote(at=first).id, v8.wrote(at=second).id}
     main = v8.wrote()
     assert [item.memories for item in v8.migrate().unfollowed] == [1, 1]
     v8.open()
@@ -408,7 +406,8 @@ def test_joining_one_folder_leaves_the_next_one_named(v8: Upgrade) -> None:
     assert main.id in _seen_from(v8, v8.work)
     assert v8.left() == [two]
     _join(v8, v8.work, two.project)
-    assert v8.left() == [one]
+    assert v8.left() == []
+    assert {main.id, *ids} <= _seen_from(v8, v8.work)
 
 
 def test_the_merge_the_report_asks_for_takes_every_folder_and_leaves_none(
@@ -503,14 +502,14 @@ def test_a_name_another_device_synced_leads_no_session_here(v8: Upgrade) -> None
 
 
 @pytest.mark.parametrize("since", ["commit", "remote"])
-def test_what_a_checkout_left_behind_does_not_settle_a_folder(
+def test_what_a_checkout_learned_does_not_keep_a_project_behind(
     v8: Upgrade, since: str
 ) -> None:
     """The first folder's project learned a commit or a remote while the
-    repository was in it, and both went on with the repository."""
+    repository was in it. Both go on with the repository, and so do the
+    memories of a project no folder of which is left."""
     make_repo(v8.work, commits=1, remote=None)
-    v8.wrote(at=v8.work.with_name("first"))
-    v8.wrote(at=v8.work.with_name("second"))
+    ids = {v8.wrote(at=v8.work.with_name(name)).id for name in ("first", "second")}
     v8.migrate()
     v8.open()
     one, two = v8.left()
@@ -523,8 +522,8 @@ def test_what_a_checkout_left_behind_does_not_settle_a_folder(
     _seen_from(v8, v8.work)
     assert v8.left() == [two]
     _join(v8, v8.work, two.project)
-    _seen_from(v8, v8.work)
-    assert v8.left() == [one]
+    assert ids <= _seen_from(v8, v8.work)
+    assert v8.left() == []
 
 
 def test_a_late_memory_is_named_when_its_folders_others_are_gone(

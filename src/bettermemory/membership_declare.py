@@ -31,6 +31,7 @@ from .membership_records import (
     FIRST_SIGHT,
     FOLDER,
     GLOBAL,
+    GONE,
     HB,
     HF,
     IMPORT,
@@ -38,6 +39,7 @@ from .membership_records import (
     LEGACY,
     OPEN,
     REMOTE_DIVERGED,
+    REPLACED,
     SILENT,
     SUBPROJECT_CONTRADICTION,
     UNREADABLE,
@@ -569,17 +571,29 @@ def _move_checkout(self: Membership, k: Checkout, target: str, by: str) -> None:
     self._reparent_parts(k, parts, dst, by, "project join")
 
 
+def _left_there(self: Membership, k: Checkout) -> list[Checkout]:
+    """The checkouts of `k`'s project that stay in it when `k` leaves: every
+    other but one that is gone from this machine, a removed worktree or a
+    clone deleted, or put anew at its path. With none left, the project
+    would keep what was written in those and have no folder to read it in."""
+    return [
+        x
+        for x in self._checkouts_of(k.project)
+        if x.id != k.id and not x.retired and self.view_state(x) not in (GONE, REPLACED)
+    ]
+
+
 def _join_checkout(self: Membership, k: Checkout, target: str, by: str) -> str:
     """``project join`` with no question open: the checkout's project
-    merged into the target when the checkout is its only one, or when only
-    the boundary its own file declares kept the two apart at first sight
-    (`membership_resolve._new`): one checkout moved out of it would leave
-    the wall behind. Else the checkout moved there."""
+    merged into the target when the checkout is the only one left
+    (`_left_there`), or when only the boundary its own file declares kept
+    the two apart at first sight (`membership_resolve._new`): one checkout
+    moved out of it would leave the wall behind. Else the checkout moved
+    there."""
     mine, dst = self._canon(k.project), self._canon(target)
     if mine == dst:
         return dst
-    alone = all(x.id == k.id for x in self._checkouts_of(mine))
-    if alone or dst in self._apart_from(mine):
+    if not _left_there(self, k) or dst in self._apart_from(mine):
         self._merge(mine, dst, evidence=by)
     else:
         self._move_checkout(k, dst, by)
