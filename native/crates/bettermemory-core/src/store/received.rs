@@ -1802,10 +1802,9 @@ impl WritableStore {
             });
         }
         let copies_of = |id: &str| seen.copies_of(id);
-        match pairs::settle(&mut tx, &left, copies_of, terms.session) {
-            Err(Stop::Failed(e)) => return Err(e),
-            // A pair that cannot be listed is no reason to stop.
-            Err(_) | Ok(()) => {}
+        // A pair that cannot be listed is no reason to stop.
+        if let Err(Stop::Failed(e)) = pairs::settle(&mut tx, &left, copies_of, terms.session) {
+            return Err(e);
         }
         brake.keep(tx.connection())?;
         let held_back = held_back.shown(tx.connection())?;
