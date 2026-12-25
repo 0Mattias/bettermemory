@@ -448,8 +448,9 @@ fn put_in(
     if let Some(row) = &home_row {
         home::put_home(tx, row, session)?;
     }
-    if let Some(row) = &standing {
-        home::put_standing_row(tx, row, session)?;
+    if let Some(row) = standing {
+        let row = home::after_known(tx.connection(), row)?;
+        home::put_standing_row(tx, &row, session)?;
     }
     Ok(())
 }

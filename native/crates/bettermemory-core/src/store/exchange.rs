@@ -37,6 +37,7 @@ use std::io::{Read, Write};
 
 use sha2::{Digest, Sha256};
 
+use super::beside;
 use super::brake::{HeldBack, Loss, Shown};
 use super::create::Provider;
 use super::given;
@@ -379,6 +380,7 @@ fn digest_of_forgets(forgets: &BTreeMap<String, PyValue>) -> PyValue {
     }))
 }
 
+/// The same for what each memory stands at ([`beside::stands`]).
 fn digest_of_heads(heads: &BTreeMap<String, String>) -> PyValue {
     digest(
         heads
@@ -886,7 +888,8 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
         heads
     }
 
-    /// What each memory stands at.
+    /// What each memory stands at, with the short hash of what stands beside
+    /// it ([`beside::stands`]).
     fn heads(&mut self) -> Answer<BTreeMap<String, String>> {
         if let Some(e) = self.untracked.take() {
             return Err(e.into());
@@ -894,7 +897,7 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
         let (tracked, session) = (self.tracked, &self.session);
         let (seen, heads) = self.store.lend(|store, _| -> rusqlite::Result<_> {
             let conn = store.connection();
-            Ok((met::said_to(conn, tracked, session)?, given::heads(conn)?))
+            Ok((met::said_to(conn, tracked, session)?, beside::stands(conn)?))
         })?;
         self.seen = seen;
         Ok(self.but_waiting(heads))
@@ -1038,9 +1041,24 @@ struct Done {
     /// Those the other device named, and what they take was looked up.
     forgets_looked: BTreeSet<String>,
     forgets_asked: BTreeSet<String>,
-    /// Each memory at the version it was sent or asked for.
+    /// Each memory at what it stood at when it was sent or asked for: its
+    /// version, and what stands beside it.
     sent: BTreeSet<(String, String)>,
     asked: BTreeSet<(String, String)>,
+}
+
+/// Do both stand at one version, and only what stands beside it differs?
+///
+/// Which of two answers comes last is found where they meet. So who has one
+/// sends it, and asks for the other's, which the other says after it took
+/// this one.
+fn is_one_version(one: &str, other: &str) -> bool {
+    let version = |stands| beside::version_of(stands).map(|(version, _)| version);
+    version(one) == version(other)
+}
+
+fn has_beside(stands: &str) -> bool {
+    beside::version_of(stands).is_some_and(|(_, has)| has)
 }
 
 /// As many forgets of `rows` as one message carries.
@@ -1144,6 +1162,16 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
         Ok(held)
     }
 
+    /// Does this store know the version in `stands`, what the memory `id`
+    /// stands at there?
+    fn knows(&mut self, id: &str, stands: &str) -> Answer<bool> {
+        let (version, _) = beside::version_of(stands).ok_or_else(astray)?;
+        let known = |store: &mut WritableStore, _: &mut dyn Provider| {
+            given::knows(store.connection(), id, version)
+        };
+        Ok(self.store.lend(known)?)
+    }
+
     /// One round of memories. `None` when both hold the same, and otherwise
     /// whether anything was sent or asked for.
     fn call_memories(
@@ -1159,7 +1187,10 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
                 .iter()
                 .map(|(id, head)| {
                     let id = text(Some(id)).filter(|id| is_record_id(id))?;
-                    Some((id, text(Some(head)).filter(|id| is_record_id(id))?))
+                    let is_one = |head: &String| {
+                        beside::version_of(head).is_some_and(|(head, _)| is_record_id(head))
+                    };
+                    Some((id, text(Some(head)).filter(is_one)?))
                 })
                 .collect::<Option<BTreeMap<_, _>>>()
                 .ok_or_else(astray)?,
@@ -1170,15 +1201,13 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
             let they_are = match theirs.get(id) {
                 None => true,
                 Some(their) if their == head => false,
+                Some(their) if is_one_version(their, head) => has_beside(head),
                 // Where this side knows their version, they are behind.
                 // Where it does not, it asks for theirs first. It could have
                 // been refused here: then they have to settle the two.
                 Some(their) => {
                     let asked = done.asked.contains(&(id.clone(), their.clone()));
-                    asked
-                        || self
-                            .store
-                            .lend(|store, _| given::knows(store.connection(), id, their))?
+                    asked || self.knows(id, their)?
                 }
             };
             if they_are && !done.sent.contains(&(id.clone(), head.clone())) {
@@ -1195,9 +1224,8 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
             let ahead = match mine.get(id) {
                 None => true,
                 Some(own) if own == head => false,
-                Some(_) => !self
-                    .store
-                    .lend(|store, _| given::knows(store.connection(), id, head))?,
+                Some(own) if is_one_version(own, head) => has_beside(head),
+                Some(_) => !self.knows(id, head)?,
             };
             if ahead && !done.asked.contains(&(id.clone(), head.clone())) {
                 want.push(id.clone());

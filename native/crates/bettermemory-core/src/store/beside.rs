@@ -1,0 +1,288 @@
+//! What stands beside a memory and travels with it, outside of what its
+//! versions sign: its standing answer, which says whether it is a rule of
+//! its owner's (`standing.py`).
+//!
+//! An answer is about one text, by its sha256, and is given after the memory
+//! was written, also long after it went to the other devices. So it makes no
+//! version. It is sent only where it is about the text the memory stands at,
+//! and taken only where it is about the one it stands at here once what came
+//! with it is settled. What the two devices compare names it ([`stands`]).
+//!
+//! Of two answers about one text the one given later stands, of two given at
+//! one time the one with the higher probability, and then the one whose
+//! source and giver sort last. That is one order for all answers there are,
+//! so devices that heard of the same ones hold the same one, in whatever
+//! order they heard. This device's clock has no part in it: two devices ask
+//! at two times. What keeps an answer from a clock that runs ahead from
+//! standing for good is that whoever answers after hearing of it is given a
+//! later time ([`super::home::after_known`]).
+//!
+//! What is not sent is that a memory was put out of force (`returned`): a
+//! mark that is gone leaves nothing to tell it from one that never was.
+
+use std::cmp::Ordering;
+use std::collections::BTreeMap;
+
+use rusqlite::types::ValueRef;
+use rusqlite::{Connection, OptionalExtension, Row};
+use sha2::{Digest, Sha256};
+
+use super::given::heads;
+use super::paired::dict;
+use super::tx::Transaction;
+use super::write::WriteError;
+use crate::control_tokens::find_control_tokens;
+use crate::credentials::spans::find_credential_markers;
+use crate::datetime::DateTime;
+use crate::json;
+use crate::lexicon::hex;
+use crate::pyvalue::PyValue;
+use crate::standing::SOURCES;
+use crate::sync::ssh::unseen;
+use crate::unicode::{self, cps};
+
+/// The field of a memory that is sent, and the one in it.
+const BESIDE: &str = "beside";
+const STANDING: &str = "standing";
+
+/// The most characters of who gave an answer: a client and a model, each as
+/// long as `identity.MAX_DECLARED_LEN`, and what is between them.
+const MOST_GIVER: usize = 513;
+
+/// How many digits of the hash of what stands beside a memory are compared.
+const SHORT: usize = 16;
+
+/// A standing answer, as this build writes one.
+#[derive(Clone, Debug)]
+pub(super) struct Answer {
+    probability: f64,
+    body_sha256: String,
+    source: String,
+    answered_by: String,
+    answered: String,
+    /// `answered`, in microseconds.
+    at: i128,
+}
+
+impl Answer {
+    /// None for one that this build would not have written.
+    fn of(
+        probability: f64,
+        [body_sha256, source, answered_by, answered]: [String; 4],
+    ) -> Option<Answer> {
+        let is_share = (0.0..=1.0).contains(&probability) && probability.is_sign_positive();
+        let is_hash =
+            |c: char| c.is_ascii_digit() || ('a'..='f').contains(&c) && c.is_ascii_lowercase();
+        let time = DateTime::from_isoformat(&cps(&answered)).ok()?;
+        let giver = cps(&answered_by);
+        let is_name = (1..=MOST_GIVER).contains(&giver.len())
+            && !answered_by.chars().any(unseen)
+            && find_credential_markers(&giver).is_empty()
+            && find_control_tokens(&giver).is_empty();
+        let is_ours = is_share
+            && body_sha256.len() == 64
+            && body_sha256.chars().all(is_hash)
+            && SOURCES.contains(&source.as_str())
+            && is_name
+            && time.offset_us == Some(0)
+            && time.isoformat_utc() == answered;
+        is_ours.then_some(Answer {
+            probability,
+            body_sha256,
+            source,
+            answered_by,
+            at: time.instant_us()?,
+            answered,
+        })
+    }
+
+    /// The fields after the first column of [`READ`]. None where the row says
+    /// something else, or is about another text than `body`.
+    fn stored(row: &Row<'_>, body: &str) -> rusqlite::Result<Option<Answer>> {
+        let text = |i: usize| match row.get_ref(i)? {
+            ValueRef::Text(text) => Ok(std::str::from_utf8(text).ok().map(str::to_owned)),
+            _ => Ok::<_, rusqlite::Error>(None),
+        };
+        let ValueRef::Real(probability) = row.get_ref(1)? else {
+            return Ok(None);
+        };
+        let (Some(about), Some(source), Some(by), Some(at)) =
+            (text(2)?, text(3)?, text(4)?, text(5)?)
+        else {
+            return Ok(None);
+        };
+        if about != body {
+            return Ok(None);
+        }
+        Ok(Answer::of(probability, [about, source, by, at]))
+    }
+
+    fn sent(&self) -> PyValue {
+        dict(vec![
+            ("answered", PyValue::str(&self.answered)),
+            ("answered_by", PyValue::str(&self.answered_by)),
+            ("body_sha256", PyValue::str(&self.body_sha256)),
+            ("probability", PyValue::Float(self.probability)),
+            ("source", PyValue::str(&self.source)),
+        ])
+    }
+
+    /// The order all devices have them in: the last one stands.
+    fn order(&self, other: &Answer) -> Ordering {
+        self.at
+            .cmp(&other.at)
+            .then_with(|| self.probability.total_cmp(&other.probability))
+            .then_with(|| self.source.cmp(&other.source))
+            .then_with(|| self.answered_by.cmp(&other.answered_by))
+    }
+}
+
+/// An answer, with the text of its memory, active or removed.
+const READ: &str = "SELECT s.record_id, s.probability, s.body_sha256, s.source, s.answered_by, \
+                    s.answered, coalesce(m.body, t.body) FROM standing s \
+                    LEFT JOIN memories m ON m.id = s.record_id \
+                    LEFT JOIN tombstones t ON t.id = s.record_id";
+
+/// The answer in `row`, where it is about the text its memory stands at.
+fn current(row: &Row<'_>) -> rusqlite::Result<Option<Answer>> {
+    match row.get_ref(6)? {
+        ValueRef::Text(body) => Answer::stored(row, &hex(&Sha256::digest(body))),
+        _ => Ok(None),
+    }
+}
+
+/// The answer about the text that the memory `id` stands at.
+pub(super) fn answer(conn: &Connection, id: &str) -> rusqlite::Result<Option<Answer>> {
+    let found = conn
+        .prepare_cached(&format!("{READ} WHERE s.record_id = ?"))?
+        .query_row([id], current)
+        .optional()?;
+    Ok(found.flatten())
+}
+
+fn beside(answer: &Answer) -> PyValue {
+    dict(vec![(STANDING, answer.sent())])
+}
+
+/// What is sent beside the memory `id`: nothing, where nothing is.
+pub(super) fn sent(
+    conn: &Connection,
+    id: &str,
+) -> rusqlite::Result<Option<(&'static str, PyValue)>> {
+    Ok(answer(conn, id)?.map(|answer| (BESIDE, beside(&answer))))
+}
+
+/// What each memory stands at, as two devices compare it: its version, and
+/// after a space the short hash of what stands beside it, where something
+/// does. A version alone is [`version_of`] it.
+pub fn stands(conn: &Connection) -> rusqlite::Result<BTreeMap<String, String>> {
+    let mut out = heads(conn)?;
+    let mut statement = conn.prepare_cached(READ)?;
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        let Some(at) = out.get_mut(&row.get::<_, String>(0)?) else {
+            continue;
+        };
+        if let Some(answer) = current(row)? {
+            let text = json::canonical_payload(&beside(&answer)).unwrap_or_default();
+            at.push(' ');
+            at.push_str(&hex(&Sha256::digest(text.as_bytes()))[..SHORT]);
+        }
+    }
+    Ok(out)
+}
+
+/// The version in what [`stands`] says of a memory, and whether something
+/// stands beside it. None for what it does not say.
+pub(super) fn version_of(stands: &str) -> Option<(&str, bool)> {
+    let Some((version, short)) = stands.split_once(' ') else {
+        return Some((stands, false));
+    };
+    let is_hash = |c: u8| c.is_ascii_digit() || (b'a'..=b'f').contains(&c);
+    (short.len() == SHORT && short.bytes().all(is_hash)).then_some((version, true))
+}
+
+/// Why what stands beside a memory that came is not taken, and it with it.
+const UNREAD: &str = "what came beside it is nothing this version knows";
+
+/// The answer that came beside the memory `sent`, None where none did. It has
+/// to be spelled as [`sent`] does, and be about the text that came.
+pub(super) fn read(sent: &PyValue) -> Result<Option<Answer>, &'static str> {
+    let Some(beside) = sent.get(BESIDE) else {
+        return Ok(None);
+    };
+    let answer = read_answer(beside).ok_or(UNREAD)?;
+    let body = sent.get("content").and_then(|content| content.get("body"));
+    let body = match body {
+        Some(PyValue::Str(body)) => unicode::to_string(body),
+        _ => None,
+    };
+    if body.is_some_and(|body| hex(&Sha256::digest(body.as_bytes())) == answer.body_sha256) {
+        Ok(Some(answer))
+    } else {
+        Err("what came beside it is about another text")
+    }
+}
+
+fn read_answer(beside: &PyValue) -> Option<Answer> {
+    let answer = beside.get(STANDING)?;
+    let text = |name: &str| match answer.get(name)? {
+        PyValue::Str(text) => unicode::to_string(text),
+        _ => None,
+    };
+    let PyValue::Float(probability) = answer.get("probability")? else {
+        return None;
+    };
+    let read = Answer::of(
+        *probability,
+        [
+            text("body_sha256")?,
+            text("source")?,
+            text("answered_by")?,
+            text("answered")?,
+        ],
+    )?;
+    // No field more than there are, in either.
+    let text = |of: &PyValue| json::canonical_payload(of).ok();
+    (text(&self::beside(&read)) == text(beside)).then_some(read)
+}
+
+/// Give the memory `id`, and each of the `copies` split off it, the last of the answers `known` that is
+/// about the text it stands at now, where that is after its own.
+///
+/// So a memory that a conflict split keeps on both sides the answer of the
+/// side whose text it is.
+pub(super) fn settle(
+    tx: &mut Transaction<'_>,
+    (id, copies): (&str, &[String]),
+    known: &[Answer],
+    session: Option<&str>,
+) -> Result<(), WriteError> {
+    if known.is_empty() {
+        return Ok(());
+    }
+    for id in copies.iter().map(String::as_str).chain([id]) {
+        let Some(body) = super::paired::body_of(tx.connection(), id)? else {
+            continue;
+        };
+        let body = hex(&Sha256::digest(body.as_bytes()));
+        let about = known.iter().filter(|answer| answer.body_sha256 == body);
+        let Some(last) = about.max_by(|a, b| a.order(b)) else {
+            continue;
+        };
+        let own = answer(tx.connection(), id)?;
+        if own.is_some_and(|own| own.order(last) != Ordering::Less) {
+            continue;
+        }
+        let row = dict(vec![
+            ("record_id", PyValue::str(id)),
+            ("probability", PyValue::Float(last.probability)),
+            ("body_sha256", PyValue::str(&last.body_sha256)),
+            ("source", PyValue::str(&last.source)),
+            ("answered_by", PyValue::str(&last.answered_by)),
+            ("answered", PyValue::str(&last.answered)),
+        ]);
+        super::home::put_standing_row(tx, &row, session)?;
+    }
+    Ok(())
+}

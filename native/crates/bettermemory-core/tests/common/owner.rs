@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use bettermemory_core::json::{canonical_payload, loads};
 use bettermemory_core::pyvalue::PyValue;
+use bettermemory_core::store::beside;
 use bettermemory_core::store::create::Provider;
 use bettermemory_core::store::exchange::{run, Allowed, Broken, Part, Report};
 use bettermemory_core::store::given;
@@ -58,7 +59,7 @@ impl Paired {
             .track_versions(&mut provider(), None)
             .expect("tracked");
         let conn = self.store.connection();
-        let mine = given::heads(conn).expect("heads");
+        let mine = beside::stands(conn).expect("heads");
         Sent {
             forgets: given::forgets(conn)
                 .expect("forgets")
@@ -72,8 +73,10 @@ impl Paired {
         }
     }
 
+    /// The version each memory stands at, with the hash of what stands
+    /// beside it where something does.
     pub fn heads(&self) -> BTreeMap<String, String> {
-        given::heads(self.store.connection()).expect("heads")
+        beside::stands(self.store.connection()).expect("heads")
     }
 
     /// Take `sent`, as text went over a wire, and say what became of each

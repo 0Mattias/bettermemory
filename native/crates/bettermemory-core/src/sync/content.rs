@@ -6,6 +6,9 @@
 //! new version when, and only when, something in it changed. [`read`] takes
 //! it apart on the device it reaches.
 //!
+//! Its standing answer goes beside it, since an answer is no new version
+//! ([`crate::store::beside`]).
+//!
 //! What stays behind: the folders and the repository a memory was written
 //! in, every check of it against this device's files, how often it was
 //! corroborated here, and the session and the principal that wrote it.

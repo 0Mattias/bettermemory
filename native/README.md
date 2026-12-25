@@ -14804,7 +14804,11 @@ on the other side.
 - Of a label's line hashes only those of lines the body has travel
   (`content::line_hashes`, cut as `rule_check.rule_lines` cuts them).
 - What stays: `origin` (folders and repository), every `verified_*` field,
-  corroborations, and the session and principal of the writer.
+  corroborations, and the session and principal of the writer. So does that a
+  memory was put out of force (the `returned` table): "Sync: what stands
+  beside a memory" below says why.
+- The standing answer goes beside the content and not in it, so an answer
+  makes no version (the same section).
 - `read` refuses a content that this build would not write byte for byte,
   so a field it does not know is never dropped in silence.
 - A write makes no version. `WritableStore::track_versions` runs before an
@@ -14882,6 +14886,64 @@ Assumed, for the audit:
 | --- | --- | --- |
 | `store_altered_kills` | an earlier text put back in the file, with its row, and then a copy forgotten, a link of before forgotten, a later row damaged, or the log cut off and grown again: the other device keeps the later text; what nobody touched stays in a damaged log; what is from before a new key keeps its row, and gets no version when a link or a file name goes; edits beside a forget in several parts travel; a version that was changed is not signed again | i |
 | `store_tracked_kills` | one version for each kind of change and none for what is no change, on the last version; the rest tracked beside a memory that cannot be sent; versions signed again after another pairing; the one spelling of what travels, nothing of this device in it, and every other spelling refused; a memory whose text, scopes or log row was changed in the file, or that was put back to what it said before, which gets no version and takes none, also when a link goes out of it; a log with a row damaged or gone, or its end cut off; one from before a new key, which takes what another device says too | i |
+
+## Sync: what stands beside a memory (`src/store/beside.rs`)
+
+Whether a memory is a rule of its owner's is its standing answer, a row of
+the `standing` table about one text, by its sha256. It is often given long
+after the memory was written, by `bettermemory review standing`. A device
+without it lets its agent change the rule unasked.
+
+- `given::memory` sends it in the field `beside`, as `{"standing": {answered,
+  answered_by, body_sha256, probability, source}}`, and no field where there
+  is no answer. Nobody signs it, like the project a memory is in: a listed
+  device can edit every memory anyway.
+- It is sent only where it is about the text the memory stands at, active or
+  removed. An answer about an earlier text stays in its table, as before.
+- It is read as strictly as the rest: no field more or less, a float from 0 to
+  1, a time as `isoformat_utc` writes it, a source of `standing.SOURCES`, a
+  giver of at most 513 characters with nothing hidden, no secret and no control
+  token in it, and the sha256 of the text it came with. Otherwise the memory
+  is refused whole. The same check holds for what this store has: a row that
+  does not pass is not sent, and holds nothing up.
+- Once a memory is settled, it and each copy split off it get the last answer
+  among this store's own, the one that came and the one they have, of those
+  about the text they stand at now (`beside::settle`). So a copy keeps the
+  answer of the side whose text it is. It is written as a `standing_put`.
+- The last one is the one with the later `answered`, then the one with the
+  higher probability, then by source and giver. Every device orders any two
+  the same way and keeps the last it has heard of, so all end with one.
+- `answered` is not held against this device's clock: two devices ask at two
+  times, and could each keep another one. So an answer from a clock that is a
+  year ahead stands over one of a device that has not heard of it. Whoever
+  answers after hearing of it is given the moment after it (`home::after_known`
+  and `store_records._after_known`), and that stands everywhere.
+- `beside::stands` is what the exchange compares: the version of each memory,
+  and after a space the first 16 digits of the hash of what stands beside it.
+  `given::heads` and `given::knows` are of versions alone. Where the two stand
+  at one version and not at one answer, whoever has one sends the memory with
+  it and asks for the other's.
+- A memory that this store has just as it came is taken past a limit that was
+  lowered since: it comes for its answer.
+
+Not covered:
+
+- That a fact is out of force, since what replaced it was removed, does not
+  travel. A store holds a mark for it (`returned`) and drops the mark when the
+  owner says the fact holds again. A mark that was dropped leaves no row, so it
+  looks like one that never was. The device that hears of the removal makes a
+  mark of its own, with the time it heard of it, and by that time it would
+  stand over the owner's word from before. The log has the drop, with the time
+  this device wrote it and not when it was said, and nothing where the fact was
+  replaced again meanwhile. It takes a row that stays, with the state and the
+  time it was said, written wherever either build makes or drops a mark.
+- An answer that arrives makes a memory a rule here without its being read
+  against the rules of this device, as an answer given here would be.
+- An answer is taken back by nothing but a later one.
+
+| test | what | class |
+| --- | --- | --- |
+| `store_beside_memory` | an answer on a second device and through it on a third, given before or after they met; the last one whoever gave it and whoever calls, and nothing sent or written by the next exchange; one from the future answered after; one about an older text; the copy of a conflict, a removal, a forget, a lowered limit; 29 wrong spellings; and the reference on the second device, which refuses to change the rule unasked | i |
 
 ## Sync: applying what another device sends (`src/store/given.rs`, `src/store/received.rs`)
 
@@ -15006,7 +15068,7 @@ Not covered:
 | `store_restores_label` | other words that a listed device signs under a version that took a link out, or under a copy's first version, are labelled as that device's and not as this one's; so is what it confirmed, whole or a line of it, and not what it had not heard was from outside; a label that was changed in the file is not signed for; a pair the owner settled is not listed again; a restored copy is listed here whichever of three ways versions its restore | i |
 | `store_restores_altered` | what a listed device can do with the number of changes and with held copies: copies settled with their memory count for the day, the highest number stops no split, a forgotten text goes though its copy was edited meanwhile, a copy that cannot be settled or made holds up no memory, a small message settles few copies, copies that need nothing shield no other, a full message loses no removal, and what is held back with a copy is shown, undone and can be allowed | i |
 | `store_state_histories` | random histories of four real stores that remove, restore, label and edit two memories and forget what they link to: every text stands as the last change to it that a device has heard of says, after every exchange, and no label that another device had heard of is lost. `BM_STATE_HISTORIES` sets how many (3), `BM_STATE_FROM` the first, `BM_STATE_HISTORY` runs one with its steps printed | i |
-| `store_sync_histories` | random histories of four real stores that write, edit, link, label, check, remove, restore, prune and forget apart and exchange two at a time, with exchanges that break off, bring a part, arrive late or have writes in the middle, backups put back, new lists, and memories from before the pairing: each forget takes the memory and its copies and leaves every other as it was; equal after every full exchange; a word of what is forgotten, or the hash of its line, in no file, but where a kept memory still stands at it, and in none at the end; no memory gone that nobody forgot and no text that nobody replaced or forgot; an idle exchange writes nothing. `BM_STORE_HISTORIES` sets how many (2), `BM_STORE_FROM` the first, `BM_STORE_HISTORY` runs one with its steps printed | i |
+| `store_sync_histories` | random histories of four real stores that write, edit, link, label, answer, check, remove, restore, prune and forget apart and exchange two at a time, with exchanges that break off, bring a part, arrive late or have writes in the middle, backups put back, new lists, and memories from before the pairing: each forget takes the memory and its copies and leaves every other as it was; equal after every full exchange, with one answer about each text and none earlier than one that either had; a word of what is forgotten, or the hash of its line, in no file, but where a kept memory still stands at it, and in none at the end; no memory gone that nobody forgot and no text that nobody replaced or forgot; an idle exchange writes nothing. `BM_STORE_HISTORIES` sets how many (2), `BM_STORE_FROM` the first, `BM_STORE_HISTORY` runs one with its steps printed | i |
 
 ## Sync: the exchange (`src/store/exchange.rs`, `src/sync/wire.rs`)
 
@@ -15040,7 +15102,8 @@ below). The timer needs the daemon.
 - What the other devices' forgets take is limited (the next section). Each
   side names all it forgot before it sends any, so that a few can be told
   from many.
-- For memories the two compare one hash of all versions, and with nothing
+- For memories the two compare one hash of all versions and of what stands
+  beside them, and with nothing
   new that is all: about 2 KB and 0.8 s for 5,000 memories, both devices on
   one machine. The first exchange of 5,000 takes 9 s, and
   each more memory 2 ms.
@@ -15053,8 +15116,8 @@ below). The timer needs the daemon.
 - This repeats until neither side has anything new to say, for at most
   2,000 questions. What one side refuses is sent once in an exchange and is
   named with its reason on both.
-- `Report::same` is false where either has a memory or a forget that the
-  other lacks, or an edit it cannot send. It speaks of when the two compared
+- `Report::same` is false where either has a memory, a standing answer or a
+  forget that the other lacks, or an edit it cannot send. It speaks of when the two compared
   them: what another process writes meanwhile is for the next exchange.
 - `Report::cleared` is asked at the end of every exchange, also of one that
   broke off or brought nothing. A forget whose pages a reader still held is
@@ -49035,6 +49098,10 @@ verification), reproduced with the crate's `repr`.
   stored body's UTF-8, source, answered_by, answered}`, `answered` the
   wall clock read once, after the checks. `home::put_standing_row` appends
   `standing_put {"standing": row}`.
+- `_after_known(tx, row)` is `home::after_known`, asked just before each
+  `standing_put` of the two builds' own: where the answer that stands about
+  the same text says a later time, the row gets that time and a microsecond.
+  A time that cannot be read or compared, or a missing table, changes nothing.
 - `put_standing(record_id, answer, session=)` (225-239) is
   `WritableStore::put_standing(&str, &Answer, session, provider) ->
   (row, Committed)`: one transaction; `get_memory` under the lock

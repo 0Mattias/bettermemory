@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::{Connection, OptionalExtension};
 
+use super::beside;
 use super::paired;
 use super::record_reads::{get_memory, ReadError};
 use super::tombstone_reads::{get_tombstone, tombstone_links};
@@ -129,7 +130,8 @@ pub(super) fn held_with(
 }
 
 /// The memory `id` as it is sent: its signed versions, what it stands at,
-/// and the salt that shows the two belong together. None for one that is
+/// the salt that shows the two belong together, and what stands beside it
+/// ([`super::beside`]), which nobody signs. None for one that is
 /// gone, has no version yet, or changed since it got one.
 pub fn memory(conn: &Connection, id: &str) -> Result<Option<PyValue>, RecordWriteError> {
     let Some(Ok(held)) = held(conn, id)? else {
@@ -146,10 +148,12 @@ pub fn memory(conn: &Connection, id: &str) -> Result<Option<PyValue>, RecordWrit
         return Ok(None);
     };
     let versions = kept.rows.rows().map(|row| row.sent()).collect();
-    Ok(Some(paired::dict(vec![
+    let mut sent = vec![
         ("content", content),
         ("memory_id", PyValue::str(id)),
         ("salt", PyValue::str(&salt.to_hex())),
         ("versions", PyValue::List(versions)),
-    ])))
+    ];
+    sent.extend(beside::sent(conn, id)?);
+    Ok(Some(paired::dict(sent)))
 }

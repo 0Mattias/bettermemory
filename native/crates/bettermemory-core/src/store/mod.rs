@@ -37,6 +37,7 @@
 //! costs what its rows hold.
 
 pub mod admission;
+pub mod beside;
 pub mod brake;
 pub mod bulk;
 pub mod caller;

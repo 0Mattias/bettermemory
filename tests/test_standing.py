@@ -156,6 +156,31 @@ async def test_an_answer_alone_is_for_the_current_body_and_edits_nothing(
     assert standing.answers(h.store, [record]) == {record: 0.3}
 
 
+@pytest.mark.parametrize("ahead", ["2099-01-01T00:00:00Z", "not a time", "2099-01-01"])
+async def test_an_answer_comes_after_the_one_it_was_given_knowing(
+    h: Harness, ahead: str
+) -> None:
+    """The answer given last stands on every device, so one from a clock
+    that runs ahead would stand for good."""
+    record = h.seed(FACTS[0])
+    row = h.store.put_standing(record, standing.answer_of(0.1, standing.SOURCE_ASKED))
+    known = {**row, "answered": ahead}
+    after = "2099-01-01T00:00:00.000001Z"
+    for change in ({"standing": 0.2}, {"content": FACTS[0], "standing": 0.05}):
+        with h.store.batch(), h.store._transaction() as tx:
+            h.store._mutate(tx, "standing_put", {"standing": known}, session=None)
+        assert (await _update(h, id=record, **change))["status"] == "committed"
+        is_after = _rows(h)[record]["answered"] == after
+        assert is_after == ahead.endswith("Z")
+        assert _rows(h)[record]["probability"] == change["standing"]
+    # One about another text says nothing of when this one was given.
+    with h.store._transaction() as tx:
+        h.store._mutate(tx, "standing_put", {"standing": known}, session=None)
+    edited = await _update(h, id=record, content=FACTS[1], standing=0.2)
+    assert edited["status"] == "committed"
+    assert _rows(h)[record]["answered"] < "2099"
+
+
 async def test_a_metadata_edit_keeps_the_answer(h: Harness) -> None:
     res = await h.reviewed_commit(FACTS[0], standing=0.7)
     edited = await _update(h, id=res["id"], scopes=["tools", "ops"])

@@ -200,9 +200,8 @@ def _put_memory(
     if home_row is not None:
         self._mutate(tx, "home_put", {"home": home_row}, session=session)
     if standing_row is not None:
-        self._mutate(
-            tx, "standing_put", {"standing": dict(standing_row)}, session=session
-        )
+        standing_row = _after_known(tx, standing_row)
+        self._mutate(tx, "standing_put", {"standing": standing_row}, session=session)
 
 
 def _refuse_forgotten(tx: sqlite3.Connection, record_id: str) -> None:
@@ -237,6 +236,33 @@ def _standing_row(memory: Memory, answer: StandingAnswer) -> dict[str, Any]:
     }
 
 
+def _after_known(tx: sqlite3.Connection, row: Mapping[str, Any]) -> dict[str, Any]:
+    """The ``standing`` row `row`, given a moment after the answer that
+    stands about the same text where that one is from a clock that runs
+    ahead. Of two answers the later one stands on every device of the owner
+    (the native build's ``store::beside``), and this one was given knowing
+    the other. A store whose file lacks the table knows none."""
+    try:
+        known = tx.execute(
+            "SELECT answered FROM standing WHERE record_id = ? AND body_sha256 = ?",
+            (row["record_id"], row["body_sha256"]),
+        ).fetchone()
+    except sqlite3.OperationalError as exc:
+        if "no such table" not in str(exc):
+            raise
+        known = None
+    if known is None:
+        return dict(row)
+    try:
+        ahead = datetime.fromisoformat(str(known[0]))
+        if ahead > datetime.fromisoformat(row["answered"]):
+            after = isoformat_utc(ahead + timedelta(microseconds=1))
+            return {**row, "answered": after}
+        return dict(row)
+    except (ValueError, TypeError, OverflowError):
+        return dict(row)
+
+
 def put_standing(
     self: Store,
     record_id: str,
@@ -250,6 +276,7 @@ def put_standing(
     it is the body the record has when the row lands."""
     with self._transaction() as tx:
         row = self._standing_row(self.get_memory(record_id), answer)
+        row = _after_known(tx, row)
         self._mutate(tx, "standing_put", {"standing": row}, session=session)
     return row
 

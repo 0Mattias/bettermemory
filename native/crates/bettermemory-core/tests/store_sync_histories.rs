@@ -14,6 +14,10 @@
 //! forgot, unless a backup from before it was put back everywhere. Nor does
 //! a device lose such a text to another: whoever else has it may never come.
 //!
+//! Any of them answers whether a memory is a rule, by clocks that differ.
+//! After every full exchange the two have one answer about each text that
+//! stands, and none is earlier than one that either had.
+//!
 //! Each text, link's note and reason has a word of its own, which the test
 //! looks for in every file of a store, with the hash of its line.
 //! `BM_STORE_HISTORIES` sets how many histories, `BM_STORE_FROM` the first
@@ -24,13 +28,18 @@ mod common;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use bettermemory_core::datetime::DateTime;
 use bettermemory_core::pyvalue::PyValue;
+use bettermemory_core::standing::body_sha256;
+use bettermemory_core::store::home::Answer;
 use bettermemory_core::store::open::open_for_writing;
 use bettermemory_core::store::writers::{Put, Relink, Verify};
 use bettermemory_core::sync::content::line_hashes;
 use bettermemory_core::unicode::cps;
+use common::bulk::Replay;
 use common::owner::{exchange, in_batches, owner, sync, two, Sent};
 use common::paired::{m, provider, unpaired, Paired};
+use common::written::instant;
 use serde_json::{json, Value};
 
 const DEVICES: usize = 4;
@@ -274,7 +283,29 @@ fn act(device: &mut Paired, owner: &mut Owner, dice: &mut Dice, next: &mut u64, 
     let active = device.texts("SELECT id FROM memories ORDER BY id");
     let removed = device.texts("SELECT id FROM tombstones ORDER BY id");
     let any: Vec<String> = active.iter().chain(&removed).cloned().collect();
-    match dice.roll(21) {
+    match dice.roll(23) {
+        21..=22 if !active.is_empty() => {
+            // Whether it is a rule of its owner's, said by any of four
+            // clocks, of which one is years ahead.
+            let id = dice.one(&active).clone();
+            let answer = Answer {
+                probability: PyValue::Float(dice.roll(11) as f64 / 10.0),
+                source: PyValue::str("asked"),
+                answered_by: PyValue::str(&format!("d{at}/x")),
+            };
+            let hour = [
+                "2001-02-03T01",
+                "2001-02-03T02",
+                "2001-02-03T03",
+                "2031-02-03T01",
+            ];
+            let when = instant(&format!("{}:00:00+00:00", dice.one(&hour)));
+            let (row, _) = device
+                .store
+                .put_standing(&id, &answer, None, &mut Replay::setup(when))
+                .expect("answered");
+            say!("  {at} answers {id}: {row:?}");
+        }
         0..=1 => {
             *next += 1;
             let id = m(*next);
@@ -461,6 +492,50 @@ fn back_to(p: &mut Paired, backup: &Path, name: &str) {
     .expect("open");
 }
 
+/// The answer about the text each memory stands at: the text, and when and
+/// how sure it was given.
+fn answers(d: &Paired) -> BTreeMap<String, (String, DateTime, String)> {
+    let rows = d.texts(
+        "SELECT s.record_id || '|' || s.body_sha256 || '|' || s.answered || '|' || s.probability \
+         || '|' || r.body FROM standing s JOIN (SELECT id, body FROM memories UNION ALL \
+         SELECT id, body FROM tombstones) r ON r.id = s.record_id",
+    );
+    let mut out = BTreeMap::new();
+    for row in rows {
+        let parts: Vec<&str> = row.splitn(5, '|').collect();
+        if body_sha256(&cps(parts[4])).expect("a hash") == parts[1] {
+            let what = (parts[1].to_owned(), instant(parts[2]), parts[3].to_owned());
+            out.insert(parts[0].to_owned(), what);
+        }
+    }
+    out
+}
+
+/// No answer about a text that still stands gave way to an earlier one.
+fn check_answers(d: &Paired, before: &[BTreeMap<String, (String, DateTime, String)>], what: &str) {
+    let now = answers(d);
+    let bodies = d.texts(
+        "SELECT id || '|' || body FROM memories UNION ALL SELECT id || '|' || body FROM tombstones",
+    );
+    let bodies: BTreeMap<&str, String> = bodies
+        .iter()
+        .filter_map(|row| row.split_once('|'))
+        .map(|(id, body)| (id, body_sha256(&cps(body)).expect("a hash")))
+        .collect();
+    let mut was = before.iter().flatten();
+    let stays = was.all(|(id, (about, at, sure))| {
+        bodies.get(id.as_str()) != Some(about)
+            || now.get(id).is_some_and(|(_, now_at, now_sure)| {
+                let is = (
+                    now_at.instant_us(),
+                    now_sure.parse::<f64>().expect("a number"),
+                );
+                is >= (at.instant_us(), sure.parse::<f64>().expect("a number"))
+            })
+    });
+    assert!(stays, "{what}: {before:?} gave way to {now:?}");
+}
+
 fn only_forgets(sent: &Sent) -> Sent {
     Sent {
         forgets: sent.forgets.clone(),
@@ -511,6 +586,7 @@ fn meet(d: &mut [Paired], owner: &mut Owner, (a, b): (usize, usize), how: usize,
     }
     say!("{what}: {a} and {b} meet, {how}");
     let before = [a, b].map(|at| bodies(&d[at]));
+    let answered = [a, b].map(|at| answers(&d[at]));
     match how {
         0..=9 => exchange(d, a, b),
         10..=19 => {
@@ -555,7 +631,9 @@ fn meet(d: &mut [Paired], owner: &mut Owner, (a, b): (usize, usize), how: usize,
     assert_eq!(d[a].forgotten(), d[b].forgotten(), "{what}: forgets");
     let (x, y) = (d[a].all(), d[b].all());
     assert_eq!(x, y, "{what}: memories");
-    assert_eq!(d[a].heads(), d[b].heads(), "{what}: versions");
+    assert_eq!(d[a].heads(), d[b].heads(), "{what}: versions and answers");
+    assert_eq!(answers(&d[a]), answers(&d[b]), "{what}: answers");
+    check_answers(&d[a], &answered, what);
     for (at, before) in [a, b].into_iter().zip(&before) {
         owner.check_words(&mut d[at], what);
         owner.check_kept(&d[at], before, what);

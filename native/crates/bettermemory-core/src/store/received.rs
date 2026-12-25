@@ -24,6 +24,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 
+use super::beside;
 use super::brake::{stands, Brake, HeldBack, Losses, Past, Shown};
 use super::create::Provider;
 use super::forget::{forget_again, is_forgotten, is_held, reached, FORGET_BATCH};
@@ -139,6 +140,15 @@ pub enum Took {
     Forgotten,
     /// It is not taken, and why.
     Refused(String),
+}
+
+impl Took {
+    fn copies(&self) -> &[String] {
+        match self {
+            Took::Settled { copies } => copies,
+            _ => &[],
+        }
+    }
 }
 
 /// What [`WritableStore::take_forgets`] did.
@@ -581,7 +591,12 @@ fn read(
     }
     let (record, outside) = content::read(id, content).map_err(refused)?;
     let own = stands_here(tx.connection(), brake, history.split_from(), content)?;
-    check_arrival(&record, outside.as_ref(), terms.limits, own)?;
+    if let Err(why) = check_arrival(&record, outside.as_ref(), terms.limits, own) {
+        // One that is here as it came can come for what stands beside it.
+        if stands_here(tx.connection(), brake, &[id.to_owned()], content)? != Own::All {
+            return Err(why);
+        }
+    }
     Ok(Some(Theirs {
         record,
         outside,
@@ -1667,7 +1682,14 @@ fn take_all(
     }
     let mut losses = Losses::default();
     let came = (id, Came::Sent(sent));
+    // The one of the text that stands, before another takes its place.
+    let own = beside::answer(tx.connection(), id)?;
     let taken = take_one(tx, devices, key, came, terms, brake, (seen, &mut losses))?;
+    if taken.took != Took::Forgotten {
+        let theirs = beside::read(sent).map_err(refused)?;
+        let known: Vec<_> = own.into_iter().chain(theirs).collect();
+        beside::settle(tx, (id, taken.took.copies()), &known, terms.session)?;
+    }
     let mut news = vec![(id.to_owned(), taken.new)];
     let mut tried = 0;
     for copy in taken.copies {
@@ -1752,10 +1774,8 @@ fn take_one(
     // was forgotten: what is written later is not asked about.
     let mut around = BTreeSet::from([id.clone()]);
     let mut made = BTreeSet::new();
-    if let Took::Settled { copies } = done {
-        made.extend(copies.iter().cloned());
-        around.extend(copies.iter().cloned());
-    }
+    made.extend(done.copies().iter().cloned());
+    around.extend(done.copies().iter().cloned());
     if !had {
         made.insert(id.clone());
     }
@@ -1937,10 +1957,7 @@ impl WritableStore {
             });
             memories.push(match done {
                 Ok((done, news)) => {
-                    let copies = match &done {
-                        Took::Settled { copies } => copies.as_slice(),
-                        _ => &[],
-                    };
+                    let copies = done.copies();
                     for (one, new) in news {
                         let copies = if one == id { copies } else { &[] };
                         seen.add(tx.connection(), &one, new, copies)?;

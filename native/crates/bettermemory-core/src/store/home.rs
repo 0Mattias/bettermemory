@@ -17,6 +17,7 @@ use super::create::Provider;
 use super::tx::{Committed, Transaction};
 use super::write::WriteError;
 use super::{sql_value, SqlValue};
+use crate::datetime::DateTime;
 use crate::log::LogRow;
 use crate::pyvalue::{repr, PyValue};
 use crate::records::rows::{self, Row};
@@ -257,6 +258,44 @@ pub fn standing_row_at(
     ]))
 }
 
+/// `store_records._after_known`: the `standing` row `row`, given a moment
+/// after the answer that stands about the same text where that one is from a
+/// clock that runs ahead. Of two answers the later one stands on every device
+/// ([`super::beside`]), and this one was given knowing the other. A store
+/// whose file lacks the table knows none.
+pub(super) fn after_known(
+    conn: &rusqlite::Connection,
+    row: PyValue,
+) -> Result<PyValue, WriteError> {
+    let of = |name: &str| match row.get(name) {
+        Some(PyValue::Str(text)) => unicode::to_string(text),
+        _ => None,
+    };
+    let (Some(id), Some(body), Some(now)) = (of("record_id"), of("body_sha256"), of("answered"))
+    else {
+        return Ok(row);
+    };
+    let sql = "SELECT answered FROM standing WHERE record_id = ? AND body_sha256 = ?";
+    let known: Option<String> = match conn.prepare_cached(sql) {
+        Ok(mut statement) => statement.query_row([id, body], |r| r.get(0)).optional()?,
+        Err(e) if e.to_string().contains("no such table") => None,
+        Err(e) => return Err(e.into()),
+    };
+    let read = |text: &str| DateTime::from_isoformat(&unicode::cps(text)).ok();
+    let known = known.and_then(|known| read(&known));
+    let is_ahead = |known: &DateTime| known.instant_us() > read(&now).and_then(|t| t.instant_us());
+    let after = known
+        .filter(is_ahead)
+        .and_then(|known| known.minus_micros(-1).ok());
+    Ok(match after {
+        Some(after) => {
+            let after = PyValue::str(&after.isoformat_utc());
+            crate::erasure::with_field(&row, "answered", after)
+        }
+        None => row,
+    })
+}
+
 /// `_mutate(tx, "standing_put", {"standing": row}, session=)`.
 pub fn put_standing_row(
     tx: &mut Transaction<'_>,
@@ -344,6 +383,7 @@ fn put_standing_in(
 ) -> Result<PyValue, WriteError> {
     let memory = get_memory(tx, record_id)?;
     let row = standing_row(tx, &memory.fields.id, &memory.fields.body, answer)?;
+    let row = after_known(tx.connection(), row)?;
     put_standing_row(tx, &row, session)?;
     Ok(row)
 }
