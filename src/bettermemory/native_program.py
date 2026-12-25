@@ -1,5 +1,8 @@
 """The native program a platform wheel brings, and what this build has it do.
 
+It answers two commands whole, `bettermemory sync` and `bettermemory device`
+(`run`). An install without it says so and ends with 2.
+
 A store that syncs with the owner's other devices keeps a key this build does
 not use, and what the syncs made of its memories, also after it left them. A forget there is signed with it, or the other devices would not take
 it, so `Store.forget` and `tombstones prune` hand theirs to the program
@@ -13,10 +16,13 @@ it. Everything but a forget and a prune works there as before.
 from __future__ import annotations
 
 import json
+import os
+import platform
 import subprocess
+import sys
 from collections.abc import Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
 from .store_schema import NotFoundError, PairedStoreError
 
@@ -24,7 +30,18 @@ if TYPE_CHECKING:
     from .store import Store
 
 #: Beside this package, where a platform wheel puts it.
-PROGRAM = Path(__file__).parent / "_bin" / "bettermemory-native"
+PROGRAM = (
+    Path(__file__).parent
+    / "_bin"
+    / ("bettermemory-native.exe" if os.name == "nt" else "bettermemory-native")
+)
+
+#: Where the program is told on Windows which store the settings choose, as it
+#: reads them on POSIX alone (native `cli::sync_cmd`): the store's file and
+#: the directory of its keys, or why there is none to open.
+STORE_ENV = "BETTERMEMORY_SYNC_STORE"
+KEYS_ENV = "BETTERMEMORY_SYNC_KEYS"
+NO_STORE_ENV = "BETTERMEMORY_SYNC_NO_STORE"
 
 #: How long one call may take. It waits 30 seconds for another writer, and a
 #: forget reads the log and rewrites the file. A call that is stopped leaves
@@ -45,6 +62,79 @@ class ChangedError(ValueError):
 def path() -> Path | None:
     """The program, or None where this install has none."""
     return PROGRAM if PROGRAM.is_file() else None
+
+
+def run(argv: list[str]) -> NoReturn:
+    """`bettermemory sync ...` or `device ...`, its words handed to the native
+    program as they stand."""
+    program = path()
+    if program is None:
+        print(
+            "bettermemory: this install has no sync, which this release brings for "
+            "Macs with Apple silicon, for Windows on x86-64 and for Linux on x86-64 with "
+            f"glibc (this is {platform.system()} {platform.machine()}). Everything else "
+            "works.",
+            file=sys.stderr,
+        )
+        sys.exit(2)
+    if os.name == "nt":
+        _run_beside(program, argv)
+    os.execv(program, [str(program), *argv])
+
+
+def _run_beside(program: Path, argv: list[str]) -> NoReturn:
+    """Run the program on this process's own streams and end as it does.
+    Windows has no exec: there `os.execv` starts another process and ends this
+    one at once, and whoever waits for this one waits no more."""
+    import signal
+
+    # Set anew each time: what this process was given is not the settings' word.
+    told = (STORE_ENV, KEYS_ENV, NO_STORE_ENV)
+    env = {name: value for name, value in os.environ.items() if name not in told}
+    env.update(_place(quiet=argv[:2] == ["sync", "answer"]))
+    # Ctrl-C goes to both, and the program is the one that ends of it. That
+    # this one takes no notice is not passed on to it.
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        code = subprocess.call([str(program), *argv], env=env)
+    except OSError as exc:
+        # No path, since another device can hear it.
+        why = f"bettermemory: the native program does not start: {exc.strerror}"
+        print(why, file=sys.stderr)
+        sys.exit(2)
+    # What a program ends with when it is ended is past what `sys.exit` takes.
+    sys.exit(code - 2**32 if code >= 2**31 else code)
+
+
+def _place(*, quiet: bool) -> dict[str, str]:
+    """Where the store is that the settings choose, or why there is none. It
+    is found as `log verify` finds it, and neither made nor opened. With
+    `quiet` no warning is passed on, since stderr goes to another device."""
+    import argparse
+    import contextlib
+    import io
+
+    from .cli._common import read_only_store_path
+    from .store_schema import resolve_keys_dir
+
+    parser = argparse.ArgumentParser(prog="bettermemory sync")
+    said = io.StringIO()
+    why = ""
+    try:
+        with contextlib.redirect_stderr(said):
+            # With 2 the parser would add its usage.
+            store = read_only_store_path(parser, exit_code=3)
+            keys = resolve_keys_dir()
+    except SystemExit:
+        why = "the settings were not read"
+    except (ValueError, OSError, RuntimeError) as exc:
+        why = str(exc)
+    warned, refused, last = said.getvalue().rpartition(f"{parser.prog}: error: ")
+    if not quiet:
+        sys.stderr.write(warned if refused else last)
+    if why:
+        return {NO_STORE_ENV: last.strip() if refused else why}
+    return {STORE_ENV: str(store), KEYS_ENV: str(keys)}
 
 
 def forget(
@@ -135,4 +225,4 @@ def _refusal(refused: str, why: str, words: Sequence[str]) -> Exception:
     return ValueError(why)
 
 
-__all__ = ["PROGRAM", "ChangedError", "GaveUpError", "forget", "path", "prune"]
+__all__ = ["PROGRAM", "ChangedError", "GaveUpError", "forget", "path", "prune", "run"]
