@@ -74,17 +74,18 @@ async def test_a_new_memory_is_never_without_its_label(
     assert len(h.store.pending_conflict_pairs()) == 1
 
 
-async def test_a_rewritten_slot_is_never_without_its_label(
+async def test_a_slots_new_value_is_never_without_its_label(
     h: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     key = ["key:ledger-rewrite"]
     held = h.store.write(
         content="The ledger rewrite is at step one.", scopes=key, home=h.home
     ).id
-    _stop_at_commit(monkeypatch, lambda store: "two" in store.load_one(held).body)
+    _stop_at_commit(monkeypatch, lambda store: len(store.load_all()) == 2)
     with pytest.raises(_Stopped):
         await h.write("The ledger rewrite is at step two.", scopes=key)
-    assert set(h.store.outside_withheld([held])) == {held}
+    (new,) = [m.id for m in h.store.load_all() if m.id != held]
+    assert set(h.store.outside_withheld([held, new])) == {new}
 
 
 async def test_a_replaced_rule_is_never_without_the_users_words(

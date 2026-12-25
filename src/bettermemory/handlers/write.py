@@ -40,7 +40,8 @@ from __future__ import annotations
 
 import logging
 import sqlite3
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
+from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
@@ -462,8 +463,34 @@ def _refuse_gated_write(
     captured: _CaptureWrite | None,
     *,
     another_value: bool,
+    compared: Mapping[str, str],
+    read_at: _settle.Reading,
 ) -> dict[str, Any]:
-    """Take a gate's refusal, amending its event and response in place; return the response."""
+    """Take a gate's refusal, amending its event and response in place; return
+    the response. Raises `write_settle.Overtaken` where a memory a
+    `duplicate` names changed since `read_at`; `compared` holds the bodies
+    the write was compared with, by id."""
+    repeats: dict[str, str] = {}
+    if decision.response.get("status") == "duplicate":
+        named = decision.event_kwargs["matches"]
+        repeats = {i: compared[i] for i in named if i in compared}
+    # Only a `duplicate` needs the write lock: any other refusal rests on the
+    # body and is given while the store is busy.
+    with deps.store.batch() if repeats else nullcontext():
+        _settle.check_repeats_stand(deps.store, read_at, repeats)
+        return _recorded_refusal(
+            deps, state, decision, captured, another_value=another_value
+        )
+
+
+def _recorded_refusal(
+    deps: ToolHandlers,
+    state: SessionState,
+    decision: Reject,
+    captured: _CaptureWrite | None,
+    *,
+    another_value: bool,
+) -> dict[str, Any]:
     # Recurrence-as-evidence: a duplicate rejection IS the stored
     # claim re-entering a conversation. Record the corroboration
     # on the matched memory (once per session per memory) before
@@ -700,7 +727,11 @@ def _decide_write(
                 if link["target_id"] != holder.id
             ]
 
+    compared: dict[str, str] = {}
+
     def alike(hits: list[SimilarHit]) -> _settle.Alike:
+        near = [hit.id for hit in hits if hit.relevance == "high"]
+        compared.update({m.id: m.body for m in deps.store.light_by_ids(near)})
         found = _settle.read_alike(
             deps,
             payload["content"],
@@ -729,7 +760,13 @@ def _decide_write(
     decision = apply_write_gates(deps, gc)
     if decision is not None:
         return _refuse_gated_write(
-            deps, state, decision, captured, another_value=gc.top_disputed
+            deps,
+            state,
+            decision,
+            captured,
+            another_value=gc.top_disputed,
+            compared=compared,
+            read_at=deciding.read_at,
         )
 
     commit = _commit_args(
@@ -1066,6 +1103,7 @@ def _settled_write(
         holder_named=deciding.holder_named,
         disabled=frozenset(state.disabled_scopes),
         hunch=payload["category"] == Category.HUNCH,
+        keyed=_lifetimes.key_of(payload["scopes"]) is not None,
     )
     answers, related = settled.answers, settled.related
     # A write its own answer makes standing takes nothing out of force
@@ -1364,7 +1402,9 @@ def _persist(
     disputed (`cue_dropped`, unit D1c). A target the writer declared is
     excluded from detection. `holder` is the memory whose slot this write
     takes: it is rewritten in place, or, by a capture, whose undo has to
-    bring it back, replaced by a new record that supersedes it. `read_at`
+    bring it back, and where its id waits for the user and
+    this write does not, replaced by a new record that supersedes it. A
+    write that waits leaves the holder in force (`write_settle.SlotTurn`). `read_at`
     is where the write's decision began; a change since that bears on it
     raises `write_settle.Overtaken` and nothing is written. `OSError` from the
     write propagates so each caller can name its own remedy.
@@ -1404,7 +1444,11 @@ def _persist(
             )
             if caller is None
             else _settle.cue_report(
-                deps, payload["content"], excluded, _settle.in_sight(deps.store, caller)
+                deps,
+                payload["content"],
+                excluded,
+                _settle.in_sight(deps.store, caller),
+                keyed=_lifetimes.key_of(payload["scopes"]) is not None,
             )
         )
     if report is not None:
@@ -1418,8 +1462,14 @@ def _persist(
         for target in (decision.links if decision is not None else ())
         if target not in linked
     ]
-    if captured is not None:
-        reviewed += [i for i in held if i not in declared_ids]
+    turn = _settle.slot_turn(deps.store, payload["scopes"], caller, holder)
+    anew = captured is not None or turn.anew
+    if not turn.beside:
+        replaced = held if anew else []
+        named = {*declared_ids, *reviewed}
+        reviewed += [
+            i for i in dict.fromkeys([*replaced, *turn.others]) if i not in named
+        ]
     # A record the write replaces is not also disputed by it.
     disagreements = [
         m
@@ -1485,7 +1535,7 @@ def _persist(
         # together (design 8.1): a home is written once, with the record.
         if read_at is not None:
             _settle.check_not_overtaken(deps.store, read_at)
-        if holder is not None and captured is None:
+        if holder is not None and not anew:
             changed = payload["content"].strip() != holder.body.strip()
             taken = deps.store.update(
                 _rewritten(holder, payload, links),
@@ -1849,6 +1899,9 @@ def _commit_write(
     )
     replaced = [str(row["id"]) for row in response.get("supersedes") or ()]
     elsewhere = _settle.elsewhere_hint(caller.model, memory.id, replaced)
+    if holder is not None and memory.id != holder.id and holder.id not in replaced:
+        waits = _settle.waits_hint(memory, holder)
+        response["hint"] = " ".join(filter(None, [response.get("hint"), waits]))
     if elsewhere:
         response["hint"] = " ".join(filter(None, [response.get("hint"), elsewhere]))
     standing_answer: StandingAnswer | None = payload.get("standing")
