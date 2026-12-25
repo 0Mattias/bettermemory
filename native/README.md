@@ -15436,15 +15436,22 @@ makes one, by the rules of an import (`membership::portable`).
 - A device says of a project whether the owner told it apart from others that
   show the same (`apart`), as they do with `project new` for a fork that is to
   be apart: null, or the remotes it shows `alone` and those that only the others
-  show, which stand `beside` it. It can show the commits and the remote of what
-  it was forked from. So it is one with a project of another device only where
-  that one shows a remote of its own, if it has any, and none that stands
-  beside it. A clone of the fork is the fork, and one of the original is that,
-  whichever of the two the owner was asked about. The same is looked at for the
-  projects that were told apart here. Where nothing tells two apart, one that
-  was split off is no other's, and neither are two that an answer told apart: the
-  owner is asked, in a checkout that is there. What is made for one that is
-  apart keeps the remotes that tell it from the others.
+  show, which stand `beside` it. It is one with a project of another device
+  only where nothing else can be meant. A clone with the fork's remote and not
+  the original's is the fork, and one with only the original's is the original,
+  whichever of the two the owner was asked about. One with both can be either:
+  a fork often fetches from the original, and a clone of the original can get
+  the fork's remote. Then it is a project of its own and the owner is asked, in
+  a checkout that is there. So they are where nothing tells the two apart. What
+  the remotes rule out is not asked about. The same is looked at for the
+  projects that were told apart here.
+  Where a clone of a project is here, its remotes count: `project new` leaves
+  those of the fork with the project its clone was in before.
+- What a device said so is kept by its name for the project (`apart:`, with the
+  names of `project_files`) and told to the next device, also where only one of
+  the two came here. What it says later takes the place of that. Once the two
+  are joined again nothing is left of it. These names, and those of what waits,
+  are in no export. A remote that is a path on this machine is in none of them.
   The same goes for one that the owner told apart by an answer (at the first
   sight of a checkout, or of a project that came from elsewhere) or by
   `project unjoin`, once it shows a commit and a remote of the other one, as a
@@ -15564,7 +15571,8 @@ nothing itself and holds no transaction meanwhile.
   yes. To keep the text they write it as a new memory: the other device has
   forgotten the id and takes it from nobody. A forget that the owner asked
   for by the memory's id takes it there too, also once a prune forgot it:
-  it is signed again (`paired::sign_by_name`).
+  it is signed again (`paired::sign_by_name`), and takes the place of the
+  prune's on each device it comes to.
 - An `erased` row that a prune wrote says so (`"pruned": true`), so one from
   before the store was paired is signed as a prune's as well: the other device
   can have gone on from the same memory, as after an import of one 8.x folder

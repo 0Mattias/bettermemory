@@ -29,6 +29,7 @@ from .membership_records import (
     IMPORT_CONTRADICTION,
     IMPORT_ONE_WITNESS,
     IMPORT_SEVERAL,
+    SYNC_ONLY_NAMES,
     UNRESOLVED_STATES,
     Checkout,
     F,
@@ -62,6 +63,7 @@ def portable_identity(
             for r in self._store.membership_rows(
                 "project_files", column_in=("project", members)
             )
+            if not str(r["file_id"]).startswith(SYNC_ONLY_NAMES)
         }
     )
     order = list(dict.fromkeys(self.witness_commits(pid)))

@@ -9,10 +9,13 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
+use bettermemory_core::store::exchange::Allowed;
 use bettermemory_core::store::writers::Relink;
+use common::brake::meet;
 use common::created::{reference_command, reference_python};
 use common::devices::{said, Two, BIN};
-use common::paired::{m, provider, Paired};
+use common::owner::owner;
+use common::paired::{m, provider, Paired, AT};
 use common::parity::record;
 use serde_json::{json, Value};
 
@@ -672,5 +675,48 @@ fn a_pruned_memory_can_be_forgotten_by_its_id() {
     for d in &mut two.d {
         assert!(d.forgotten().contains(&m(1)));
         d.sound();
+    }
+}
+
+/// A forget by the memory's id goes on by way of a device where a prune forgot
+/// it before.
+#[test]
+fn a_forget_by_name_goes_past_one_that_a_prune_made() {
+    let mut d = owner("forget-past-prune", 3);
+    d[0].write(1, "the kettle");
+    d[0].write(2, "the ladder");
+    for (a, b) in [(0, 1), (0, 2)] {
+        meet(&mut d, a, b, AT, &Allowed::default());
+    }
+    d[0].removes(&m(1));
+    for (a, b) in [(0, 1), (0, 2), (0, 1)] {
+        meet(&mut d, a, b, AT, &Allowed::default());
+    }
+    d[2].restores(&m(1));
+    let done = d[0]
+        .store
+        .prune_everywhere(&mut provider(), -1_000_000, false, None);
+    assert_eq!(done.expect("pruned").ids, [m(1)]);
+    for (a, b) in [(0, 1), (0, 2)] {
+        meet(&mut d, a, b, AT, &Allowed::default());
+    }
+    assert_eq!(d[2].texts("SELECT id FROM memories"), [m(1), m(2)]);
+    let named = [m(1)];
+    let done = d[1]
+        .store
+        .forget(&mut provider(), &named, Relink::default(), None);
+    assert_eq!(done.expect("forgotten").0.ids, named);
+    // From either side, and nothing is left to tell after.
+    for (a, b) in [(0, 1), (2, 0)] {
+        meet(&mut d, a, b, AT, &Allowed::default());
+    }
+    assert_eq!(d[2].texts("SELECT id FROM memories"), [m(2)]);
+    for (a, b) in [(1, 0), (0, 2), (2, 1)] {
+        let ends = meet(&mut d, a, b, AT, &Allowed::default());
+        assert!(ends.iter().all(|end| end.same && end.forgotten.is_empty()));
+    }
+    for one in &mut d {
+        assert!(one.forgotten().contains(&m(1)));
+        one.sound();
     }
 }

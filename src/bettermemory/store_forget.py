@@ -293,8 +293,11 @@ def _forget(
             continue
         tx.execute("UPDATE log SET payload = ? WHERE seq = ?", (left, row.seq))
         entries.append([row.seq, row.mac, payload_sha256(left)])
-    said = {"ids": list(ids), "rows": entries, **({PRUNED: True} if is_pruned else {})}
-    self._append(tx, ERASED, said, session=session)
+    if is_pruned:
+        said = {"ids": list(ids), "rows": entries, PRUNED: True}
+        self._append(tx, ERASED, said, session=session)
+    else:
+        self._append(tx, ERASED, {"ids": list(ids), "rows": entries}, session=session)
     drop_records(tx, ids)
     return len(entries), unlinked
 

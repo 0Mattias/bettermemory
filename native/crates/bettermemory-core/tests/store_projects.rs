@@ -863,12 +863,10 @@ fn what_was_split_off_here_is_not_what_it_was_forked_from() {
             }
             writes_in(&mut d[0], 1, "P001");
             sync(&mut d, 0, 1);
-            if has_both {
-                assert_eq!(d[1].is_in(1), pair("P001", "kettle"));
-            } else {
-                assert_eq!(d[1].is_in(1).1, "kettle");
-                assert_ne!(d[1].is_in(1).0, "P005");
-            }
+            // Nor is it one with the other here, since nothing says which of
+            // the two it is. The owner is asked.
+            assert_eq!(d[1].is_in(1).1, "kettle");
+            assert!(!["P001", "P005"].contains(&d[1].is_in(1).0.as_str()));
         }
     }
 }
@@ -925,49 +923,244 @@ fn what_was_answered_is_still_one_with_its_own_clones() {
     }
 }
 
+const FORKED: &str = "example.test/b/kettle";
+
 /// A clone of a fork is the fork, and one of what it was forked from is that,
 /// whichever of the two the owner was asked about, and wherever they were told
-/// apart.
+/// apart. A clone with the remotes of both can be either, so it is none, and
+/// the owner is asked.
 #[test]
 fn a_clone_goes_to_the_one_of_two_that_it_is_of() {
-    const FORK: &[&str] = &["example.test/b/kettle", REMOTE];
+    let clones: [(&[&str], [bool; 2]); 3] = [
+        (&[FORKED], [false, true]),
+        (&[REMOTE], [true, false]),
+        (&[FORKED, REMOTE], [false, false]),
+    ];
     let ways = WAYS_APART.iter().copied().chain([SPLIT_OFF]);
     for ((way, answered), fork) in ways.flat_map(|way| [(way, "P001"), (way, "P002")]) {
-        let clones = [(FORK, true), (&FORK[1..], false)];
-        for ((shows, is_fork), both) in clones.map(|c| [(c, true), (c, false)]).concat() {
-            let of = format!("{way}, the fork is {fork}, {is_fork}, {both}");
-            let mut d = owner(&format!("sp-clone-{way}-{fork}-{is_fork}-{both}"), 3);
+        for ((shows, is_it), both) in clones.map(|c| [(c, true), (c, false)]).concat() {
+            let of = format!("{way}, the fork is {fork}, {shows:?}, {both}");
+            let mut d = owner("sp-clone", 3);
             let origin = if fork == "P001" { "P002" } else { "P001" };
             d[0].project(origin, "kettle", &json!({}));
             d[0].shows(origin, &[1], &[REMOTE]);
             d[0].project(fork, "fork", &json!({}));
             answered(&mut d[0], "P002", "P001");
-            d[0].shows(fork, &[1], FORK);
+            d[0].shows(fork, &[1], &[FORKED, REMOTE]);
             d[1].project("P007", "mine", &json!({}));
             d[1].shows("P007", &[1], shows);
             // What is in no memory is not spoken of.
-            let there = if both || is_fork { fork } else { origin };
-            writes_in(&mut d[0], 1, if both { origin } else { there });
-            writes_in(&mut d[0], 2, there);
+            if both || is_it[0] {
+                writes_in(&mut d[0], 1, origin);
+            }
+            if both || is_it[1] {
+                writes_in(&mut d[0], 2, fork);
+            }
             writes_in(&mut d[1], 3, "P007");
             sync(&mut d, 0, 1);
-            let it = if is_fork { fork } else { origin };
-            assert_eq!(d[0].is_in(3).0, it, "{of}");
+            let is = d[0].is_in(3).0;
+            assert_eq!([is == origin, is == fork], is_it, "{of}: {is}");
             let there = [1, 2].map(|n| d[1].is_in(n).0 == "P007");
-            assert_eq!(there, [!is_fork || !both, is_fork || !both], "{of}");
-            // One that was not told is not taken for the other.
-            let of_other = if is_fork { &FORK[1..] } else { FORK };
-            d[2].project("P009", "other", &json!({}));
-            d[2].shows("P009", &[1], of_other);
-            writes_in(&mut d[2], 4, "P009");
+            assert_eq!(there, is_it, "{of}");
+            if !both && is_it == [false, false] {
+                // Nobody was told of the two.
+                continue;
+            }
+            // One that hears of it from the second, and was not told of it by
+            // the first, takes none for the other.
+            for (clone, id) in [(REMOTE, "P008"), (FORKED, "P009")] {
+                d[2].project(id, "third", &json!({}));
+                d[2].shows(id, &[1], &[clone]);
+            }
+            writes_in(&mut d[2], 4, "P008");
+            writes_in(&mut d[2], 5, "P009");
             sync(&mut d, 1, 2);
-            assert_ne!(d[1].is_in(4).0, "P007", "{of}");
-            let there = [1, 2, 3].map(|n| d[2].is_in(n).0);
-            assert_ne!(there[usize::from(is_fork)], "P009", "{of}");
-            assert!(both || there[0] != "P009", "{of}");
-            assert_ne!(there[2], "P009", "{of}");
+            assert_ne!(d[2].is_in(1).0, "P009", "{of}");
+            assert_ne!(d[2].is_in(2).0, "P008", "{of}");
+            assert_ne!(d[1].is_in(4).0, d[1].is_in(5).0, "{of}");
+            let wrong = [
+                is_it[1] && d[1].is_in(4).0 == "P007",
+                is_it[0] && d[1].is_in(5).0 == "P007",
+            ];
+            assert_eq!(wrong, [false, false], "{of}");
         }
     }
+}
+
+/// The fork is told apart when the original is one project on both devices
+/// already, and the clone there has got the remote of the fork as well.
+#[test]
+fn a_fork_told_apart_later_joins_nothing_that_is_the_original() {
+    for is_heard in [false, true] {
+        let mut d = owner("sp-fork-later", 2);
+        for (at, id) in [(0, "P001"), (1, "P007")] {
+            d[at].project(id, "kettle", &json!({}));
+            d[at].shows(id, &[1], &[REMOTE]);
+        }
+        writes_in(&mut d[0], 1, "P001");
+        if is_heard {
+            writes_in(&mut d[1], 2, "P007");
+        }
+        sync(&mut d, 0, 1);
+        assert_eq!(d[1].is_in(1).0, "P007");
+        d[1].shows("P007", &[1], &[FORKED]);
+        d[0].project("P002", "fork", &json!({}));
+        d[0].splits_off("P002");
+        d[0].shows("P002", &[1], &[FORKED, REMOTE]);
+        writes_in(&mut d[0], 3, "P002");
+        writes_in(&mut d[1], 4, "P007");
+        sync(&mut d, 0, 1);
+        assert_ne!(d[1].is_in(3).0, "P007", "{is_heard}");
+        assert_eq!(d[0].is_in(4).0, "P001", "{is_heard}");
+        sync(&mut d, 0, 1);
+    }
+}
+
+/// `project new` leaves the remotes of the fork with the project that its
+/// checkout was in before. Then nothing tells the two apart, and one that
+/// comes is neither.
+#[test]
+fn two_that_were_split_and_show_the_same_take_nothing() {
+    // Where a clone of each is here, those tell the two apart.
+    for (shows, is_here) in [
+        (&[FORKED, REMOTE][..], false),
+        (&[REMOTE], false),
+        (&[FORKED], false),
+        (&[FORKED, REMOTE], true),
+        (&[REMOTE], true),
+        (&[FORKED], true),
+    ] {
+        let mut d = owner("sp-split-same", 2);
+        if is_here {
+            is_a_clone_of(&mut d[0], ["K001", "P001", "/w/kettle"], &[REMOTE]);
+            is_a_clone_of(&mut d[0], ["K002", "P002", "/w/fork"], &[FORKED, REMOTE]);
+        }
+        for id in ["P001", "P002"] {
+            d[0].project(id, "kettle", &json!({}));
+            d[0].shows(id, &[1], &[FORKED, REMOTE]);
+        }
+        d[0].splits_off("P002");
+        d[1].project("P007", "mine", &json!({}));
+        d[1].shows("P007", &[1], shows);
+        writes_in(&mut d[0], 1, "P001");
+        writes_in(&mut d[0], 2, "P002");
+        writes_in(&mut d[1], 3, "P007");
+        sync(&mut d, 0, 1);
+        let is_one = is_here && shows.len() == 1;
+        let it = [is_one && shows == [REMOTE], is_one && shows == [FORKED]];
+        let there = [1, 2].map(|n| d[1].is_in(n).0 == "P007");
+        assert_eq!(there, it, "{shows:?}, {is_here}");
+        let is = d[0].is_in(3).0;
+        assert_eq!(
+            [is == "P001", is == "P002"],
+            it,
+            "{shows:?}, {is_here}: {is}"
+        );
+    }
+}
+
+/// Two that the owner told apart and joined again are one like any other, on
+/// all devices, whichever of them stands and wherever they were told apart.
+#[test]
+fn two_that_were_joined_again_are_one_like_any_other() {
+    let ways = WAYS_APART.iter().copied().chain([SPLIT_OFF]);
+    for ((way, answered), stays) in ways.flat_map(|way| [(way, "P001"), (way, "P002")]) {
+        for was_told in [false, true] {
+            let of = format!("{way}, {stays}, {was_told}");
+            let mut d = owner("sp-joined-again", 3);
+            for (id, remotes) in [("P001", &[REMOTE][..]), ("P002", &[FORKED, REMOTE])] {
+                d[0].project(id, "kettle", &json!({}));
+                d[0].shows(id, &[1], remotes);
+            }
+            answered(&mut d[0], "P002", "P001");
+            writes_in(&mut d[0], 1, "P001");
+            writes_in(&mut d[0], 2, "P002");
+            if was_told {
+                sync(&mut d, 0, 1);
+                assert!(told_apart(&d[1]) > 0, "{of}");
+            }
+            let goes = if stays == "P001" { "P002" } else { "P001" };
+            d[0].project(goes, "kettle", &json!({"merged_into": stays}));
+            writes_in(&mut d[0], 3, stays);
+            sync(&mut d, 0, 1);
+            assert_eq!(told_apart(&d[1]), 0, "{of}");
+            for (at, n) in [(2, 5), (1, 6)] {
+                d[at].project("P009", "mine", &json!({}));
+                d[at].shows("P009", &[1], &[REMOTE]);
+                writes_in(&mut d[at], n, "P009");
+            }
+            sync(&mut d, 0, 2);
+            assert_eq!(d[0].is_in(5).0, stays, "{of}");
+            assert_eq!([1, 2, 3].map(|n| d[2].is_in(n).0), ["P009"; 3], "{of}");
+        }
+    }
+}
+
+/// How many names say here what tells two apart elsewhere.
+fn told_apart(d: &Paired) -> usize {
+    let of = "SELECT file_id FROM project_files WHERE file_id LIKE 'apart:%'";
+    d.texts(of).len()
+}
+
+/// A repository in a folder of this machine is told to nobody, also not as
+/// what tells two apart, and what a device says of a project takes the place
+/// of what it said before.
+#[test]
+fn what_tells_two_apart_is_kept_up_and_names_no_path() {
+    let mut d = owner("sp-apart-path", 2);
+    let path = "local:/home/me/clients/acme/kettle.git";
+    for (id, remotes) in [("P001", &[REMOTE, path][..]), ("P002", &[FORKED, REMOTE])] {
+        d[0].project(id, "kettle", &json!({}));
+        d[0].shows(id, &[1], remotes);
+    }
+    d[0].splits_off("P002");
+    writes_in(&mut d[0], 1, "P001");
+    writes_in(&mut d[0], 2, "P002");
+    sync(&mut d, 0, 1);
+    let of = "SELECT file_id FROM project_files WHERE file_id LIKE 'apart:%'";
+    let said = |d: &Paired| -> Vec<String> {
+        let all = d.texts(of).into_iter();
+        let mut all: Vec<String> = all
+            .map(|name| name.splitn(2, ' ').nth(1).unwrap_or_default().to_owned())
+            .collect();
+        all.sort();
+        all
+    };
+    let (alone, beside) = (format!("alone {FORKED}"), format!("beside {FORKED}"));
+    assert_eq!(said(&d[1]), ["", "", &alone, &beside]);
+    assert!(!d[1]
+        .texts("SELECT payload FROM log")
+        .concat()
+        .contains("clients"));
+    d[0].shows("P001", &[1], &[FORKED]);
+    d[0].shows("P002", &[1], &["example.test/c/kettle"]);
+    writes_in(&mut d[0], 3, "P001");
+    writes_in(&mut d[0], 4, "P002");
+    sync(&mut d, 0, 1);
+    let c = "example.test/c/kettle";
+    assert_eq!(
+        said(&d[1]),
+        ["", "", &format!("alone {c}"), &format!("beside {c}")]
+    );
+}
+
+/// Nobody is asked about two that what was said tells apart.
+#[test]
+fn what_is_told_apart_is_not_asked_about() {
+    let mut d = owner("sp-apart-asked", 2);
+    d[0].project("P001", "kettle", &json!({}));
+    d[0].shows("P001", &[1], &[REMOTE]);
+    d[0].project("P002", "fork", &json!({}));
+    d[0].splits_off("P002");
+    d[0].shows("P002", &[1], &[FORKED, REMOTE]);
+    d[1].project("P007", "mine", &json!({}));
+    d[1].shows("P007", &[1], &[REMOTE]);
+    is_open_at(&mut d[1], ["K001", "P007", "/w/there"]);
+    writes_in(&mut d[0], 1, "P001");
+    writes_in(&mut d[0], 2, "P002");
+    sync(&mut d, 0, 1);
+    assert_eq!(d[1].is_in(1).0, "P007");
+    assert_eq!(d[1].texts("SELECT id FROM proposals"), Vec::<String>::new());
 }
 
 /// Two that show the same and were told apart by an answer: nothing says which
@@ -1617,14 +1810,19 @@ fn is_there(_: &Checkout, view: &View) -> PyStr {
 }
 
 /// Somebody is in the project `id` here, in the folder `path`.
-fn is_open_at(d: &mut Paired, [checkout, id, path]: [&str; 3]) {
+fn is_open_at(d: &mut Paired, clone: [&str; 3]) {
+    is_a_clone_of(d, clone, &[]);
+}
+
+/// The same with the remotes that the clone has now.
+fn is_a_clone_of(d: &mut Paired, [checkout, id, path]: [&str; 3], remotes: &[&str]) {
     d.put(
         "checkout",
         &json!({"id": checkout, "project": id, "machine": "M1", "kind": "primary",
             "object_device": null, "object_inode": null, "object_birth": null,
             "common_device": null, "common_inode": null, "common_birth": null,
             "git_dir": null, "token": null, "token_status": "absent", "stamps_json": [],
-            "last_head": null, "branch": null, "remotes_json": [], "manifest_json": null,
+            "last_head": null, "branch": null, "remotes_json": remotes, "manifest_json": null,
             "legacy": 0, "retired": 0, "registered": AT, "unresolved_json": null}),
     );
     d.put(

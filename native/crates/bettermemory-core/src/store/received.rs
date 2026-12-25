@@ -1861,12 +1861,23 @@ impl WritableStore {
         let mut tx = self.begin(provider)?;
         let devices = paired_with(&tx, terms.from)?;
         let mut new: BTreeMap<String, Forget> = BTreeMap::new();
+        let mut kept: Option<BTreeSet<String>> = None;
         for row in sent {
             match Forget::read(&devices, row) {
                 Ok(forget) => {
                     let id = forget.memory_id();
                     if forgotten_of(tx.connection(), [id])?.is_empty() {
                         new.entry(id.to_owned()).or_insert(forget);
+                    } else if !forget.is_pruned() {
+                        // Its owner names one that a prune took here. That
+                        // takes nothing more here, and goes on to the others.
+                        let pruned = match &mut kept {
+                            Some(kept) => kept,
+                            None => kept.insert(super::given::pruned(tx.connection())?),
+                        };
+                        if pruned.remove(id) {
+                            paired::put(&mut tx, "forget", &forget.row(), terms.session)?;
+                        }
                     }
                 }
                 Err(why) => done.refused.push(why.to_string()),

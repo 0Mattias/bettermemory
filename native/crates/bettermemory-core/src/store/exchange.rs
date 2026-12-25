@@ -289,6 +289,12 @@ fn pruned_of<'a>(
     strings(ids.filter(is_pruned))
 }
 
+/// Does a prune's forget stand where `new` is one the owner asked for by the
+/// memory's id? That one takes its place, since it goes everywhere.
+fn goes_further(new: Option<&PyValue>, is_pruned: bool) -> bool {
+    is_pruned && new.is_some_and(|new| !Forget::says_pruned(new))
+}
+
 fn too_long() -> Stopped {
     refused("this exchange has gone on for too long; the next one goes on from here")
 }
@@ -354,6 +360,18 @@ fn digest<'a>(of: impl IntoIterator<Item = &'a str>) -> PyValue {
         hash.update(b"\n");
     }
     PyValue::str(&hex(&hash.finalize()))
+}
+
+/// The same for forgets, and which of them a prune made.
+fn digest_of_forgets(forgets: &BTreeMap<String, PyValue>) -> PyValue {
+    digest(forgets.iter().flat_map(|(id, forget)| {
+        let how = if Forget::says_pruned(forget) {
+            "prune"
+        } else {
+            ""
+        };
+        [id.as_str(), how]
+    }))
 }
 
 fn digest_of_heads(heads: &BTreeMap<String, String>) -> PyValue {
@@ -1032,16 +1050,22 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
         let mut moved = false;
         loop {
             let mine = self.forgets()?;
-            let digest = digest(mine.keys().map(String::as_str));
-            let answer = self.ask("forgets", vec![("digest", digest)])?;
+            let answer = self.ask("forgets", vec![("digest", digest_of_forgets(&mine))])?;
             done.forgets_same = answer.get("ids") == Some(&PyValue::None);
             if done.forgets_same {
                 return Ok(moved);
             }
             let theirs: BTreeSet<String> = ids(list(answer.get("ids"))?)?.into_iter().collect();
+            let pruned = match answer.get("pruned") {
+                Some(pruned) => ids(list(Some(pruned))?)?.into_iter().collect(),
+                None => BTreeSet::new(),
+            };
+            let is_lacking = |id: &&String| {
+                !theirs.contains(*id) || goes_further(mine.get(*id), pruned.contains(*id))
+            };
             let mut lacking: Vec<&String> = mine
                 .keys()
-                .filter(|id| !theirs.contains(*id) && !done.forgets_sent.contains(*id))
+                .filter(|id| is_lacking(id) && !done.forgets_sent.contains(*id))
                 .collect();
             // All of them at once, so that it can tell a few from many.
             if lacking.iter().any(|id| !done.forgets_told.contains(*id)) {
@@ -1053,7 +1077,12 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
             let rows = batch(lacking.into_iter().map(|id| mine[id].clone()), self.batch);
             let mut want: Vec<String> = theirs
                 .into_iter()
-                .filter(|id| !mine.contains_key(id) && !done.forgets_asked.contains(id))
+                .filter(|id| {
+                    let kept = mine.get(id);
+                    let is_new =
+                        kept.is_none_or(|kept| Forget::says_pruned(kept) && !pruned.contains(id));
+                    is_new && !done.forgets_asked.contains(id)
+                })
                 .collect();
             // Here as well: all of them, before it asks for the first.
             if want.iter().any(|id| !done.forgets_looked.contains(id)) {
@@ -1234,8 +1263,7 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
             let answer = match kind.as_str() {
                 "forgets" => {
                     let mine = self.forgets()?;
-                    let same =
-                        asked.get("digest") == Some(&digest(mine.keys().map(String::as_str)));
+                    let same = asked.get("digest") == Some(&digest_of_forgets(&mine));
                     match same {
                         true => vec![("ids", PyValue::None)],
                         false => vec![
