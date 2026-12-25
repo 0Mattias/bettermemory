@@ -335,3 +335,50 @@ def test_an_unchanged_folder_is_still_answered_from_the_kept_capture(
     monkeypatch.setattr(location, "_capture_uncached", counted)
     lab.view(a)
     assert read == []
+# ---------------------------------------------------------------------------
+# A merge undone gives back what was written meanwhile
+# ---------------------------------------------------------------------------
+
+
+def test_an_undone_merge_gives_back_what_its_checkouts_wrote_meanwhile(
+    tmp_path: Path, lab: Lab
+) -> None:
+    shop, blog = make_repo(tmp_path / "shop"), make_repo(tmp_path / "blog")
+    lab.write("shop", shop)
+    lab.write("blog", blog)
+    ours, theirs = lab.project_of("shop"), lab.project_of("blog")
+    _declare(lab, shop, "absorb", target=theirs)
+    (blog / "api").mkdir()
+    lab.init_file(blog / "api", "api")
+    for label, folder in (
+        ("feed", blog),
+        ("api", blog / "api"),
+        ("given", blog),
+        ("till", shop),
+    ):
+        lab.write(label, folder)
+    lab.write("note", blog, kind="episode")
+    lab._declaring().declare(
+        Declaration("move", "os:user", record=lab.records["given"].id, target=ours)
+    )
+    assert _brief(lab, blog) == ["blog", "feed", "given", "shop", "till"]
+    _declare(lab, shop, "unjoin", target=theirs)
+    assert _brief(lab, blog) == ["blog", "feed"]
+    assert _brief(lab, blog / "api") == ["api", "blog", "feed"]
+    assert _brief(lab, shop) == ["given", "shop", "till"]
+    assert lab.project_of("note") == theirs
+
+
+def test_a_merge_undone_under_another_merge_gives_back_as_well(
+    tmp_path: Path, lab: Lab
+) -> None:
+    a, b, c = (make_repo(tmp_path / n) for n in "abc")
+    for label, folder in (("a", a), ("b", b), ("c", c)):
+        lab.write(label, folder)
+    _declare(lab, b, "absorb", target=lab.project_of("a"))
+    lab.write("first", a)
+    _declare(lab, c, "absorb", target=lab.project_of("b"))
+    lab.write("second", a)
+    _declare(lab, c, "unjoin", target="P001")
+    assert _brief(lab, a) == ["a", "first", "second"]
+    assert _brief(lab, b) == _brief(lab, c) == ["b", "c"]

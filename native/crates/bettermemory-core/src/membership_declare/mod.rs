@@ -34,10 +34,10 @@ pub mod declare;
 pub mod moves;
 pub mod unresolved;
 
-use crate::membership::{raise, Membership, MembershipStore, Result2};
+use crate::membership::{Membership, MembershipStore, Result2};
 use crate::membership_records::records::Project;
 use crate::pyvalue::{PyStr, PyValue};
-use crate::unicode::{cps, to_string};
+use crate::unicode::cps;
 
 fn s(v: &[u32]) -> PyValue {
     PyValue::Str(v.to_vec())
@@ -185,33 +185,6 @@ impl<S: MembershipStore> Membership<S> {
             ],
         )?;
         Ok(mine)
-    }
-
-    /// `_unmerge(target, by)` (578-590): the merge of project `target`
-    /// undone; ValueError for a project not merged into another.
-    pub fn unmerge(&mut self, target: &[u32], by: &[u32]) -> Result2<PyStr, S::Error> {
-        let p = self.project(target)?;
-        let Some(was) = p.merged_into.clone() else {
-            let name = to_string(target).unwrap_or_default();
-            return raise(
-                "ValueError",
-                format!("project {name} is not merged into another"),
-            );
-        };
-        let id = p.id.clone();
-        self.put_project(Project {
-            merged_into: None,
-            ..p
-        })?;
-        self.event(
-            "project_unmerged",
-            vec![
-                ("project", s(&id)),
-                ("was_into", s(&was)),
-                ("evidence", s(by)),
-            ],
-        )?;
-        Ok(id)
     }
 }
 

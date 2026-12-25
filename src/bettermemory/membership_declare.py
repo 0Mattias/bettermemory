@@ -608,15 +608,69 @@ def _absorb(
 def _unmerge(self: Membership, target: str, by: str) -> str:
     """The agent's ``unjoin_project``: the merge of project `target`
     undone, its records its own again; one project row and one
-    ``project_unmerged`` row. A project not merged into another
-    raises ValueError."""
+    ``project_unmerged`` row. What was written meanwhile in the project's
+    own checkouts goes back with it (`_written_meanwhile`). A project not
+    merged into another raises ValueError."""
     p = self.project(target)
     if p.merged_into is None:
         raise ValueError(f"project {target} is not merged into another")
     was = p.merged_into
+    meanwhile = _written_meanwhile(self, p)
     self._put_project(dataclasses.replace(p, merged_into=None))
     self._event("project_unmerged", project=p.id, was_into=was, evidence=by)
+    for k, parts, homes in meanwhile:
+        for row in homes:
+            self._put(
+                "home", {**row, "project": p.id, "rule": f"{row['rule']}|{by}:unjoin"}
+            )
+        self._reparent_parts(k, parts, p.id, by, "project unjoin")
     return p.id
+
+
+def _written_meanwhile(
+    self: Membership, p: Project
+) -> list[tuple[Checkout, list[tuple[Project, str, str | None]], list[dict[str, Any]]]]:
+    """What a declared merge of `p` filed under the project it went into
+    though it was written in a checkout of `p`, by checkout: the parts
+    first seen there and the home rows. The merge left the checkouts on
+    `p`, so undone it takes them back, and without these their next session
+    would miss what the last ones saved. A record moved there by name stays.
+    Empty where evidence made the merge: an alias clone and the clone it
+    was joined to are one repository, and its line says that what is
+    written before an undo stays."""
+    merges = [
+        payload
+        for row in self._store.membership_log(["project_merged"])
+        if (payload := json.loads(row.payload)).get("project") == p.id
+    ]
+    if not merges or not str(merges[-1].get("evidence")).startswith("declaration:"):
+        return []
+    over: list[str] = []
+    into = p.merged_into
+    while into is not None and into not in over:
+        over.append(into)
+        into = self.project(into).merged_into
+    out = []
+    for k in self._checkouts():
+        if k.kind == UNRESOLVED or not _on_before_merges(self, k.project, p.id):
+            continue
+        parts = [x for x in self.parts_in(k.id) if x[0].parent in over]
+        homes = [
+            row
+            for row in self._store.membership_rows("homes", where={"checkout": k.id})
+            if str(row["project"]) in over and not str(row["rule"]).endswith(":move")
+        ]
+        if parts or homes:
+            out.append((k, parts, homes))
+    return out
+
+
+def _on_before_merges(self: Membership, project: str, pid: str) -> bool:
+    """Whether `project` is `pid`, or was merged into it."""
+    at: str | None = project
+    while at is not None and at != pid:
+        at = self.project(at).merged_into
+    return at == pid
 
 
 def _split(self: Membership, k: Checkout, name: str, by: str) -> str:
