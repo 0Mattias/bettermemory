@@ -91,21 +91,10 @@ class Mcp:
         return text
 
     def write(self, content: str) -> str:
-        call: dict[str, object] = {
-            "content": content,
-            "scopes": ["smoke"],
-            "user_requested": True,
-        }
-        answer = json.loads(self.tool("memory_write", **call))
-        if answer.get("status") == "review":
-            call["review"] = {
-                "review_id": answer["review"]["review_id"],
-                "relation": {r["id"]: "unrelated" for r in answer["review"]["related"]},
-                "unsafe": 0,
-                "secret": 0,
-                "standing": 0,
-            }
-            answer = json.loads(self.tool("memory_write", **call))
+        scores = {"unsafe": 0, "secret": 0, "standing": 0}
+        answer = json.loads(
+            self.tool("memory_write", content=content, scopes=["smoke"], review=scores)
+        )
         return str(answer["id"])
 
 
