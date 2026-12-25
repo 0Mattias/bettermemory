@@ -197,7 +197,7 @@
 {"set": "blind-1", "want": "replaces", "kind": "host", "old": "The primary Postgres server is db-main.internal.", "new": "Primary Postgres was failed over from db-main.internal to db-east.internal, permanently."}
 {"set": "blind-1", "want": "replaces", "kind": "host", "old": "The invoice templates are kept in /opt/billing/templates.", "new": "The invoice templates were relocated to /usr/share/billing/tpl."}
 {"set": "blind-1", "want": "replaces", "kind": "host", "old": "The media server's address is 192.168.1.40.", "new": "The media server got a new address, 192.168.1.77."}
-{"set": "blind-1", "want": "replaces", "kind": "host", "old": "Log files for the crawler go in /tmp/crawler/logs.", "new": "I've repointed the crawler's log files to /var/log/crawler."}
+{"set": "blind-1", "want": "replaces", "kind": "host", "old": "Log files for the crawler go in /srv/crawler/logs.", "new": "I've repointed the crawler's log files to /var/log/crawler."}
 {"set": "blind-1", "want": "replaces", "kind": "host", "old": "Our main repo is at github.com/hollowpine/core.", "new": "The main repo was transferred and is now at github.com/hollowpine-labs/core."}
 {"set": "blind-1", "want": "replaces", "kind": "host", "old": "The Minecraft server for the kids is play.mossgate.net.", "new": "The kids' Minecraft server changed address, connect to mc.mossgate.org now."}
 {"set": "blind-1", "want": "replaces", "kind": "host", "old": "The entry point of the CLI is src/main.py.", "new": "After the refactor the CLI's entry point is now src/cli/app.py."}
@@ -294,7 +294,7 @@
 {"set": "blind-1", "want": "nothing", "kind": "same-value", "old": "The pension transfer completes on 01 Dec 2026.", "new": "The pension transfer will be complete on December 1st, 2026."}
 {"set": "blind-1", "want": "nothing", "kind": "same-value", "old": "Ottilie is the treasurer of the allotment society.", "new": "The allotment society's treasurer is Ottilie."}
 {"set": "blind-1", "want": "nothing", "kind": "same-value", "old": "The cache entries live for 60 minutes.", "new": "Cache entries are kept for one hour."}
-{"set": "blind-1", "want": "nothing", "kind": "same-value", "old": "The scanner saves files to /home/scans/inbox.", "new": "Files from the scanner land in /home/scans/inbox/."}
+{"set": "blind-1", "want": "nothing", "kind": "same-value", "old": "The scanner saves files to /srv/scans/inbox.", "new": "Files from the scanner land in /srv/scans/inbox/."}
 {"set": "blind-1", "want": "nothing", "kind": "same-value", "old": "The race distance is 10 km.", "new": "It's going to be a ten-kilometre race."}
 {"set": "blind-1", "want": "nothing", "kind": "same-value", "old": "The default branch of the engine repo is trunk.", "new": "In the engine repo, trunk is the default branch."}
 {"set": "blind-1", "want": "nothing", "kind": "detail", "old": "The staging server is called juniper.", "new": "The staging server juniper has 32 GB of memory."}
@@ -1084,7 +1084,7 @@
 {"set": "blind-4", "want": "nothing", "old": "Webhooks to partners are retried 5 times.", "new": "Email sends get retried 3 times instead of 10 since the bounce storm."}
 {"set": "blind-4", "want": "nothing", "old": "Coverage threshold in the core package is 85%.", "new": "Lowered the coverage threshold for the legacy importer to 40% to unblock CI."}
 {"set": "blind-4", "want": "nothing", "old": "The admin panel is built with Vue 3.", "new": "Marketing site isn't on Gatsby anymore, it's an Astro build."}
-{"set": "blind-4", "want": "nothing", "old": "Test fixtures for invoices live under tests/data/invoices.", "new": "Moved the receipt fixtures into tests/data/receipts, they used to be scattered around tests/tmp."}
+{"set": "blind-4", "want": "nothing", "old": "Test fixtures for invoices live under tests/data/invoices.", "new": "Moved the receipt fixtures into tests/data/receipts, they used to be scattered around tests/misc."}
 {"set": "blind-4", "want": "nothing", "old": "In dev, S3 is emulated by MinIO on port 9000.", "new": "Mailpit replaced MailHog as the dev mail catcher, UI on 8025."}
 {"set": "blind-4", "want": "nothing", "old": "Grafana for the EU region is at grafana-eu.internal.", "new": "The US Grafana got a new address: grafana-us.internal, port 3001 is closed."}
 {"set": "blind-4", "want": "nothing", "old": "Batch size of the embedding job is 256.", "new": "Reranker job crashed on memory, so its batch size is now 32."}
