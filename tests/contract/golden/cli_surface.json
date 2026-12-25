@@ -438,7 +438,7 @@
      "flags": [
       "--mirror"
      ],
-     "help": "Write the bettermemory 9 store as a v8 directory under DIR: each active memory at its filename, tombstones under .tombstones/, episodes under episodes/<session>/, byte for byte what v8 wrote. DIR must be absent, empty, or a mirror this command made before; inside a mirror, unchanged files are left alone and files the store no longer holds are removed. Not combined with the JSON export's flags.",
+     "help": "Write the bettermemory 9 store as a v8 directory under DIR: each active memory at its filename, tombstones under .tombstones/, episodes under episodes/<session>/, byte for byte what v8 wrote. DIR must be absent, empty, or a mirror this command made before; inside a mirror, unchanged files are left alone and files the store no longer holds are removed. A mirror that holds a file added or changed by anything else, or that version 8 uses as its store, is refused. Not combined with the JSON export's flags.",
      "metavar": "DIR",
      "nargs": null,
      "required": false,
@@ -687,7 +687,7 @@
      "flags": [
       "--since"
      ],
-     "help": "Only records CREATED at or after this timestamp, e.g. '2026-09-01T00:00:00Z'. Filters `created` rather than `updated`, because the actor and the creation timestamp are stamped by the same write event. Requires an explicit UTC offset or trailing Z. Omit to select everything the actor ever wrote.",
+     "help": "Only records CREATED at or after this timestamp, e.g. '2026-09-01T00:00:00Z'. Filters `created` rather than `updated`, because the actor and the creation timestamp are stamped by the same write event; the value of a key: scope counts from when it was written. Requires an explicit UTC offset or trailing Z. Omit to select everything the actor ever wrote.",
      "metavar": "ISO_TS",
      "nargs": null,
      "required": false,
@@ -739,8 +739,8 @@
    "command": [
     "rollback"
    ],
-   "description": "Remove the memories one actor wrote, leaving every other actor's in place. Dry-run by default; --apply --yes commits. Every removal is a tombstone, so `tombstones restore` puts a record back.",
-   "help": "Remove the memories one actor wrote, leaving every other actor's in place. Dry-run by default; --apply --yes commits. Every removal is a tombstone, so `tombstones restore` puts a record back."
+   "description": "Remove the memories one actor wrote, leaving every other actor's in place. Dry-run by default; --apply --yes commits. Every removal is a tombstone, so `tombstones restore` puts a record back. The value of a key: scope the actor overwrote goes back to the one before.",
+   "help": "Remove the memories one actor wrote, leaving every other actor's in place. Dry-run by default; --apply --yes commits. Every removal is a tombstone, so `tombstones restore` puts a record back. The value of a key: scope the actor overwrote goes back to the one before."
   },
   {
    "arguments": [
@@ -1902,8 +1902,8 @@
     "project",
     "unjoin"
    ],
-   "description": "Undo a merge: project ID is a project of its own again. What was written since stays with the project it was merged into.",
-   "help": "Undo a merge: project ID is a project of its own again. What was written since stays with the project it was merged into."
+   "description": "Undo a merge: project ID is a project of its own again. What was written in its own folders since goes back with it; anything else stays.",
+   "help": "Undo a merge: project ID is a project of its own again. What was written in its own folders since goes back with it; anything else stays."
   },
   {
    "arguments": [
