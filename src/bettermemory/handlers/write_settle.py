@@ -273,15 +273,19 @@ def _holder(
     if not found:
         return None
     homes = caller.model.homes([memory.id for memory in found])
-    forced = in_force(store, [memory.id for memory in found], EVERY_RECORD)
-    here = [
+    # Read as a session there reads it: a memory only another project's
+    # sessions see replaces nothing here.
+    here = project == caller.resolution.project
+    view = in_sight(store, caller) if here else EVERY_RECORD
+    forced = in_force(store, [memory.id for memory in found], view)
+    held = [
         memory
         for memory in found
         if (home := homes.get(memory.id)) is not None
         and home.project == project
         and not forced[memory.id].history
     ]
-    return max(here, key=lambda memory: (memory.updated, memory.id), default=None)
+    return max(held, key=lambda memory: (memory.updated, memory.id), default=None)
 
 
 def check_slot_free(
