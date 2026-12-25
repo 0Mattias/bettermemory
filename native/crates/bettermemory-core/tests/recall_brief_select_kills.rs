@@ -363,6 +363,7 @@ fn item(id: &str, text: &str) -> Item {
         name: PyStr::new(),
         said: 1,
         disputed: false,
+        source: PyStr::new(),
     }
 }
 
@@ -388,6 +389,10 @@ fn an_item_s_name_and_marks_stand_around_its_text() {
         format!("  Next: docs. (said 2 times) {DISPUTED_MARK}")
     );
     assert_eq!(lines.len(), 4, "an empty list prints no label");
+    let mut rule = item("r", "Never push.");
+    rule.source = cps("inferred");
+    let (text, _) = printed([&[rule], &[], &[], &[]]);
+    assert!(text.ends_with("\n- Never push. [source: inferred]"));
 }
 
 #[test]

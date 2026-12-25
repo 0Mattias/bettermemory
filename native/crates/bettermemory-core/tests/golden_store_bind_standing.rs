@@ -83,7 +83,11 @@ fn answer(reads: &mut StandingReads<'_>, call: &[Value]) -> Value {
                 ]))
                 .collect::<Vec<_>>())
         }
-        "returned_rows" => json!(reads.returned_rows(ids_arg(&call[1]).as_deref())),
+        "returned_rows" => json!(reads
+            .returned_rows(ids_arg(&call[1]).as_deref())
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect::<Vec<_>>()),
         "digest_unanswered_ids" => json!(reads.digest_unanswered_ids()),
         "standing_candidate_ids" => json!(reads.standing_candidate_ids(call[1].as_f64())),
         "get_many" => json!(reads

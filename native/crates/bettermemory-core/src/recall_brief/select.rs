@@ -179,6 +179,7 @@ pub fn ranked(
             memo: &memo,
             hydrate: None,
             path_drift: false,
+            unlisted: 0,
         };
         outer::search(memories, query, now, &opts, &mut sel, &mut fx, None)
     };

@@ -424,7 +424,7 @@
      "flags": [
       "--strict"
      ],
-     "help": "Exit non-zero when a memory or tombstone row could not be loaded and was left out of the export. The document is still written; only the exit status changes. Use this in a scheduled export so a short document fails the job instead of passing silently. Under --no-tombstones the tombstone half is never read, so --strict cannot fire on it \u2014 the export records null there rather than a zero nobody checked. The store loads every row it holds, so this fires only when a `memory_restore` lands between the export's count of the tombstones and its read of them; run the export again.",
+     "help": "Exit non-zero when a memory or tombstone row could not be loaded and was left out of the export. The document is still written; only the exit status changes. Use this in a scheduled export so a short document fails the job instead of passing silently. Under --no-tombstones the tombstone half is never read, so --strict cannot fire on it \u2014 the export records null there rather than a zero nobody checked. The store loads every row it holds, so this fires only when a restored memory lands between the export's count of the tombstones and its read of them; run the export again.",
      "metavar": null,
      "nargs": 0,
      "required": false,
@@ -673,7 +673,7 @@
      "flags": [
       "--by-actor"
      ],
-     "help": "Select records whose writer declared this client (exact, case-sensitive \u2014 the same rule search and memory_list filter on). Required: there is no default, because a rollback with no selector would mean the whole store. Records that declared NO client are never selected \u2014 an absent actor is not evidence of some other writer \u2014 and the report says how many were passed over for that reason.",
+     "help": "Select records whose writer declared this client (exact, case-sensitive). Required: there is no default, because a rollback with no selector would mean the whole store. Records that declared NO client are never selected \u2014 an absent actor is not evidence of some other writer \u2014 and the report says how many were passed over for that reason.",
      "metavar": "CLIENT",
      "nargs": null,
      "required": true,
@@ -878,8 +878,8 @@
     "episodes",
     "prune"
    ],
-   "description": "Hard-delete episode session directories whose newest file is older than --ttl-days (default 30). Episodes are normally pruned on each `episode_write` call; this is the manual surface for an offline cleanup pass.",
-   "help": "Hard-delete episode session directories whose newest file is older than --ttl-days (default 30). Episodes are normally pruned on each `episode_write` call; this is the manual surface for an offline cleanup pass."
+   "description": "Hard-delete episode session directories whose newest file is older than --ttl-days (default 30). Episodes are normally pruned on each `episode(action='write')` call; this is the manual surface for an offline cleanup pass.",
+   "help": "Hard-delete episode session directories whose newest file is older than --ttl-days (default 30). Episodes are normally pruned on each `episode(action='write')` call; this is the manual surface for an offline cleanup pass."
   },
   {
    "arguments": [
@@ -1559,7 +1559,7 @@
      "default": null,
      "dest": "id",
      "flags": [],
-     "help": "The project id (P001).",
+     "help": "The project id (P001), or its name.",
      "metavar": "ID",
      "nargs": null,
      "required": true,
@@ -1675,7 +1675,7 @@
      "default": null,
      "dest": "id",
      "flags": [],
-     "help": "The project id (P001).",
+     "help": "The project id (P001), or its name.",
      "metavar": "ID",
      "nargs": null,
      "required": true,
@@ -1848,7 +1848,7 @@
      "flags": [
       "--project"
      ],
-     "help": "The project id (P001), or `global`.",
+     "help": "The project id (P001) or its name, or `global`.",
      "metavar": "ID",
      "nargs": null,
      "required": true,

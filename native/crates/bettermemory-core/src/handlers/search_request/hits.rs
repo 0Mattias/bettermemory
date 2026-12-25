@@ -40,12 +40,12 @@ use crate::response_objections::{
     ObjectionAdmission, ObjectionStore,
 };
 use crate::response_reason::Raised;
-use crate::response_rejections::{recent_rejections, RejectionFault};
+use crate::response_rejections::{recent_rejections, settled_at, RejectionFault, Settled};
 use crate::response_render::{render_hit, Fault as RenderFault};
 use crate::response_trust::{attach_provenance, get, hashable, set, AttachError, Row, TrustRows};
 use crate::search::hit::{Drift, RecordAnchors};
 use crate::search::outer::{self, LegsOut};
-use crate::standing::{held_ids, ReadError as HeldError, StandingStore};
+use crate::standing::{out_of_force, ReadError as HeldError, StandingStore};
 use crate::store::pool::Admission as PoolAdmission;
 use crate::store::record_reads::ReadError;
 use crate::unicode::{self, cps, to_string};
@@ -253,7 +253,16 @@ pub fn attach_hit_relations<S: StandingStore + ?Sized, P, T>(
         return Ok(());
     }
     let hit_ids: Vec<PyStr> = hits.iter().map(|h| h.id.clone()).collect();
-    let rejected = recent_rejections(&mut *reads.objections, &hit_ids, now)
+    let settled: Settled = hits
+        .iter()
+        .map(|h| {
+            (
+                h.id.clone(),
+                settled_at(&h.created, h.last_verified_at.as_ref()),
+            )
+        })
+        .collect();
+    let rejected = recent_rejections(&mut *reads.objections, &settled, now)
         .map_err(SearchError::Rejections)?;
     let rejected: HashMap<&PyStr, &Vec<PyValue>> = rejected.iter().map(|(k, v)| (k, v)).collect();
     for row in out.iter_mut() {
@@ -301,8 +310,8 @@ pub fn attach_hit_relations<S: StandingStore + ?Sized, P, T>(
         set(row, "_contradicted_by", PyValue::List(by));
     }
     let texts: Vec<String> = ids.iter().map(|i| id_text(i)).collect();
-    let held: HashSet<String> =
-        held_ids(&mut *reads.standing, Some(&texts), reads.tau_set).map_err(SearchError::Held)?;
+    let held: HashSet<String> = out_of_force(&mut *reads.standing, Some(&texts), reads.tau_set)
+        .map_err(SearchError::Held)?;
     for row in out.iter_mut() {
         if row_key(row).is_some_and(|id| held.contains(&id_text(id))) {
             set(row, "held", PyValue::Bool(true));
@@ -490,8 +499,17 @@ where
             prior_boundary: f.prior_boundary.as_ref(),
         };
         record_search(deps.recorder, &served, &f.hits, &event).map_err(SearchError::Event)?;
-        out.iter()
+        let mut rendered = out
+            .iter()
             .map(|row| render_hit(row).map_err(SearchError::Render))
-            .collect()
+            .collect::<Result<Vec<Row>, _>>()?;
+        if let Some(last) = rendered.last_mut().filter(|_| f.unlisted > 0) {
+            set(
+                last,
+                "more_matches_not_listed",
+                PyValue::int(f.unlisted as i128),
+            );
+        }
+        Ok(rendered)
     })
 }

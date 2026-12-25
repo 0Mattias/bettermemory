@@ -29,7 +29,9 @@ posted call:
 3. Each body is read for RULE LINES (`rule_lines`): one sentence that
    carries a normative word, a planning or documentation subject and a
    place.
-4. If any apply and this session has not been shown those lines for
+4. A line that says itself where such files may go ("docs only in docs/,
+   except README.md") is dropped for a target it allows (`_allows`).
+5. If any apply and this session has not been shown those lines for
    that target, the answer is a PreToolUse ``deny`` whose reason
    restates them whole. Claude Code shows a deny reason to the model
    BEFORE the call runs; ``additionalContext`` arrives with the tool
@@ -57,7 +59,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ._rule_targets import checked_targets
+from ._rule_targets import checked_targets, worktree_of
 from .config import Config, load_config
 from .events import hook_body
 from .location import Exchange
@@ -89,6 +91,34 @@ _PLACE = re.compile(
     r"memory|memories|markdown|cache)\b|\.(?:md|txt|json)\b",
     re.IGNORECASE,
 )
+# Two more places, each read only in the form that says where such files go
+# or may not go: a line that names a folder or the repository for any other
+# reason ("docs always go in docs/", "never let the docs in this repo go
+# stale") is no rule here, since a pause on a file it allows costs a turn.
+_FOLDER = re.compile(r"(?<![\w/.~-])(?:\./)?((?:[\w.-]+/)+)(?![\w*])")
+_REPOSITORY = re.compile(
+    r"\b(?:in|into|inside|to|at|under|within)\s+(?:[\w']+\s+){0,3}"
+    r"(?:repo|repository|checkout|worktree|codebase)\b",
+    re.IGNORECASE,
+)
+_FORBIDS = re.compile(
+    r"\b(?:no|not|never|nothing|forbidden|(?:do|must|should)n'?t)\b", re.IGNORECASE
+)
+_WRITTEN = (
+    r"(?:writ|put|sav|stor|commit|add|creat|keep|kept|plac|belong|go(?:es)?\b|"
+    r"live|allow|check)\w*"
+)
+_KEPT_OUT = re.compile(
+    r"(?<!is )(?<!are )\bno\b|\bnothing\b|"
+    rf"(?:\bnever|\bnot|n'?t)\s+(?:\w+\s+)?{_WRITTEN}",
+    re.IGNORECASE,
+)
+_ONLY_IN = re.compile(
+    rf"\bonly\s+(?:{_WRITTEN}\s+(?:\w+\s+)?)?(?:in|into|inside|to|under|below)\s+"
+    r"(?:the\s+)?(?:\./)?(?:[\w.-]+/)+(?![\w*])",
+    re.IGNORECASE,
+)
+_EXCEPT = re.compile(r"\b(?:except|other\s+than|apart\s+from)\b", re.IGNORECASE)
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+|\n+")
 
 _MAX_LINE_CHARS = 400
@@ -114,6 +144,34 @@ class RuleLine:
     provenance: str = "local"
 
 
+def _clauses(line: str) -> list[str]:
+    return line.replace(";", ",").split(", ")
+
+
+def _only_folders(line: str) -> list[str]:
+    """The clauses of `line` that name the one folder, or folders, such
+    files go in ("docs only go in docs/")."""
+    return [
+        clause
+        for clause in _clauses(line)
+        if _ONLY_IN.search(clause) and not _FORBIDS.search(clause)
+    ]
+
+
+def _keeps_out_of_the_repository(line: str) -> bool:
+    """Whether `line` says that planning or documentation is not written in
+    the repository. One that names a folder too draws a finer line than
+    this check reads."""
+    if _FOLDER.search(line):
+        return False
+    for clause in _clauses(line):
+        repository = _REPOSITORY.search(clause)
+        said = clause[: repository.start()] if repository else ""
+        if _KEPT_OUT.search(said) and _SUBJECT.search(said):
+            return True
+    return False
+
+
 def rule_lines(body: str) -> list[str]:
     """The sentences of `body` that state a rule about where planning or
     documentation is written. Each is returned whole (trimmed only past
@@ -126,7 +184,11 @@ def rule_lines(body: str) -> list[str]:
         if not (
             _NORMATIVE.search(sentence)
             and _SUBJECT.search(sentence)
-            and _PLACE.search(sentence)
+            and (
+                _PLACE.search(sentence)
+                or _only_folders(sentence)
+                or _keeps_out_of_the_repository(sentence)
+            )
         ):
             continue
         if len(sentence) > _MAX_LINE_CHARS:
@@ -134,6 +196,35 @@ def rule_lines(body: str) -> list[str]:
         if sentence not in out:
             out.append(sentence)
     return out
+
+
+def _allows(line: str, target: str, worktree: str | None) -> bool:
+    """Whether the rule `line` itself lets `target` be written: it is the
+    file or in the folder the line excepts, or in a folder the line says
+    such files only go in. A line whose places are all in the repository
+    says nothing about a file outside it, and one that forbids the root
+    alone nothing about a folder below."""
+    try:
+        rel = Path(target).relative_to(worktree or "").as_posix()
+    except ValueError:
+        return not _PLACE.search(line)
+    rule, *excepted = _EXCEPT.split(line, maxsplit=1)
+    for rest in excepted:
+        if Path(rel).name in _words(rest) or _in_a_folder(rel, rest):
+            return True
+    only = _only_folders(rule)
+    if only:
+        return any(_in_a_folder(rel, clause) for clause in only)
+    return "root" in _words(rule.lower()) and not _PLACE.search(rule) and "/" in rel
+
+
+def _words(text: str) -> set[str]:
+    return {word.strip(".,;:()`'\"") for word in text.split()}
+
+
+def _in_a_folder(rel: str, text: str) -> bool:
+    """Whether `rel` is below a folder `text` names."""
+    return any(rel.startswith(m.group(1)) for m in _FOLDER.finditer(text))
 
 
 def find_rules(
@@ -351,13 +442,18 @@ def pre_tool_check(
         return _answer()
     ledger_path = _ledger_path(store.path, str(session_id))
     ledger = _ledger_read(ledger_path)
-    rule_keys = sorted({r.text for r in rules})
-    unseen = [t for t in targets if not set(rule_keys) <= set(ledger.get(t, []))]
+    cwd_sent = payload.get("cwd")
+    worktree = worktree_of(cwd_sent if isinstance(cwd_sent, str) else None)
+    lines = {
+        t: {r.text for r in rules if not _allows(r.text, t, worktree)} for t in targets
+    }
+    unseen = [t for t in targets if not lines[t] <= set(ledger.get(t, []))]
     if not unseen:
         return _answer()
     for target in unseen:
-        ledger[target] = sorted(set(ledger.get(target, [])) | set(rule_keys))
+        ledger[target] = sorted(set(ledger.get(target, [])) | lines[target])
     _ledger_write(ledger_path, ledger)
+    rules = [r for r in rules if any(r.text in lines[t] for t in unseen)]
     shown = rules[:_MAX_LINES]
     return _answer(
         {

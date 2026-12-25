@@ -105,6 +105,11 @@ class _Fakes:
         self.log.append(["eok", list(kinds), since])
         return [dict(e) for e in self.case.get("ev", [])]
 
+    def session_events_of_kinds(self, session: str, kinds: Any) -> list[Any]:
+        # `sessions.join_window` asks for the session's own /clear or
+        # /resume; the native build's trait answers the joined window.
+        return []
+
     def events_since(self, since: datetime) -> list[dict[str, Any]]:
         self.log.append(["es", since])
         return [dict(e) for e in self.case.get("recent", [])]

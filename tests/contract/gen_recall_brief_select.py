@@ -46,7 +46,7 @@ other line is one of:
 - ``{"k": "lay_out", "lists": [[item...] of the rules here, the rules
   everywhere, the values, the recent], "sections": [[label, [id...]]...],
   "left_out": n, "o": text, "shown": null | [id...]}``: an item is ``{"id", "text", "short", "more",
-  "name", "said", "disputed"}``, and ``o`` is the text of the ids of ``shown`` (every one
+  "name", "said", "disputed", "source"}``, and ``o`` is the text of the ids of ``shown`` (every one
   when null).
 """
 
@@ -73,7 +73,12 @@ def _id(n: int) -> str:
 
 
 def _rec(
-    n: int, body: str, created: str, updated: str, scopes: list[str]
+    n: int,
+    body: str,
+    created: str,
+    updated: str,
+    scopes: list[str],
+    source: str = "inferred",
 ) -> dict[str, Any]:
     return {
         "id": _id(n),
@@ -81,7 +86,7 @@ def _rec(
         "updated": updated,
         "scopes": scopes,
         "confidence": "high",
-        "source": "inferred",
+        "source": source,
         "body": body,
     }
 
@@ -502,6 +507,7 @@ def _item(
     name: str = "",
     said: int = 1,
     disputed: bool = False,
+    source: str = "",
     short: str = "",
     more: bool = False,
 ) -> Item:
@@ -513,6 +519,7 @@ def _item(
         name=name,
         said=said,
         disputed=disputed,
+        source=source,
     )
 
 
@@ -531,6 +538,7 @@ def _lay_out(*lists: list[Item], shown: list[str] | None = None) -> dict[str, An
                     "more": item.more,
                     "said": item.said,
                     "disputed": item.disputed,
+                    "source": item.source,
                 }
                 for item in items
             ]
@@ -621,6 +629,7 @@ def _lay_out_rows() -> list[dict[str, Any]]:
                 _item("a", "Said.", said=2),
                 _item("b", "Both.", said=12, disputed=True),
                 _item("c", "Disputed.", disputed=True),
+                _item("d", "Guessed.", said=2, disputed=True, source="inferred"),
                 _item("d", "Never said?", said=0),
             ],
             [],

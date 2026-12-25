@@ -1795,6 +1795,7 @@ def test_a_runnable_entry_is_ok(env: Env, monkeypatch: pytest.MonkeyPatch) -> No
 
 
 def test_a_stale_absolute_command_fails_with_the_init_command(env: Env) -> None:
+    env.put_on_path("bettermemory")
     gone = env.tmp / "old" / "bettermemory"
     env.write_json(
         _client_path("cursor"), {"mcpServers": {"bettermemory": {"command": str(gone)}}}
@@ -1803,6 +1804,31 @@ def test_a_stale_absolute_command_fails_with_the_init_command(env: Env) -> None:
     assert check.status == "fail"
     assert "does not exist" in check.summary
     assert check.remedy == "`bettermemory init --client cursor` rewrites it"
+
+
+def test_the_remedy_is_not_a_command_that_changes_nothing(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`init` leaves an entry that already runs what it would write, so the
+    remedy says what has to change first."""
+    path = _client_path("cursor")
+    env.write_json(path, {"mcpServers": {"bettermemory": {"command": "bettermemory"}}})
+    check = env.checks()["clients"]
+    assert check.status == "fail"
+    assert (check.remedy or "").startswith("put the folder that holds")
+    # Another install is the one on PATH, and the entry runs it.
+    mine = env.tmp / "venv" / "bettermemory"
+    mine.parent.mkdir()
+    mine.write_bytes(b"this install")
+    monkeypatch.setattr(doctor, "this_install_binary", lambda: mine)
+    env.put_on_path("bettermemory")
+    env.write_json(
+        path,
+        {"mcpServers": {"bettermemory": {"command": shutil.which("bettermemory")}}},
+    )
+    check = env.checks()["clients"]
+    assert check.status == "warn"
+    assert "first on PATH" in (check.remedy or "")
 
 
 def test_a_project_scope_entry_names_its_config_path(env: Env) -> None:

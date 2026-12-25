@@ -210,6 +210,7 @@ fn random_searches_keep_the_reference_invariants() {
             memo: &memo,
             hydrate: Some(&mut hydrate),
             path_drift: false,
+            unlisted: 0,
         };
         let mut legs = LegsOut::new();
         let got = outer::search(&ms, &query, &now, &opts, &mut sel, &mut fx, Some(&mut legs));
@@ -282,6 +283,7 @@ fn max_results_at_the_integer_bounds() {
                 memo: &memo,
                 hydrate: None,
                 path_drift: false,
+                unlisted: 0,
             };
             let q = if allow { "" } else { "removal toggle" };
             let got = outer::search(
@@ -337,6 +339,7 @@ fn the_legs_record_grows_linearly() {
     let legs_of = |v: &[String]| Legs {
         lexical: v.iter().step_by(2).cloned().collect(),
         expansion: v.iter().cloned().collect(),
+        unlisted: 0,
     };
     let (ls, ll) = (legs_of(&small), legs_of(&large));
     let out_of =

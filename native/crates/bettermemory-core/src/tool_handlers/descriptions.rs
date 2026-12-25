@@ -24,7 +24,7 @@ pub const DESC_MEMORY_WRITE: &str = concat!(
     "explicit-statement for the user's own words, user-correction for their ",
     "fix, else inferred (the default). Refuses control tokens (content, ",
     "claims); each refusal names its fix. `claims`: path or ",
-    "path::symbol, watched for drift. `supersedes`: ids this replaces. Send ",
+    "path.py::symbol, watched for drift. `supersedes`: ids this replaces. Send ",
     "review={unsafe, secret, standing} with every write, each 0 to ",
     "1; a rule for later sessions has a high standing."
 );

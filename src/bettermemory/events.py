@@ -273,8 +273,9 @@ def _kept(*names: str, **inside: tuple[str, ...]) -> KeptFields:
 #:   (`recall_settle.settle_unused`) and renews the memory's lifetime
 #:   (`lifetimes.lapsed_ids`).
 #: - ``write`` and ``update``: ``id`` and ``status`` (the seen gate reads
-#:   a committed one's id), a write's ``review_id`` and an update's, when
-#:   its standing roster decided it (`review.find_chain`),
+#:   a committed one's id, and in an update's ``fields``, the names of what
+#:   it set, whether the text changed), a write's ``review_id`` and an
+#:   update's, when its standing roster decided it (`review.find_chain`),
 #:   the gates' detector kinds and markers (health's override rate,
 #:   `secret_scan`'s acknowledged credentials), ``forced`` and the policy
 #:   refusal's flags (the audit trail).
@@ -300,7 +301,9 @@ def _kept(*names: str, **inside: tuple[str, ...]) -> KeptFields:
 #:   ``review_unanswered``: the rows a session's recall state is rebuilt
 #:   from (`recall_state._STATE_KINDS`, with ``turn_audited`` and
 #:   ``use``); the brief's and the recall's ``checkout`` also places a
-#:   session in a checkout for the episode handoff's quiet-session check.
+#:   session in a checkout for the episode handoff's quiet-session check,
+#:   and the ``source`` of the two a SessionStart leaves says whether the
+#:   conversation kept its server under a new id (`sessions.renames`).
 #: - ``episode_handoff`` and ``episode_write``: their ``harness_session``
 #:   stamp alone, which tells that check a session journaled.
 #: - ``review_issued``: ``review_id``, ``parent_review_id``, the
@@ -351,6 +354,7 @@ STATE_FIELDS: Mapping[str, KeptFields] = MappingProxyType(
             "marker_absent",
             "opened_at",
             "segment",
+            "source",
             "withdrawn",
         ),
         "session_brief": _kept(
@@ -362,6 +366,7 @@ STATE_FIELDS: Mapping[str, KeptFields] = MappingProxyType(
             "marker",
             "marker_absent",
             "segment",
+            "source",
         ),
         "show": _kept("id"),
         "silent_miss_cutoff": _kept("cutoff_ts"),
@@ -377,6 +382,7 @@ STATE_FIELDS: Mapping[str, KeptFields] = MappingProxyType(
         "update": _kept(
             "control_token_kinds",
             "credential_kinds",
+            "fields",
             "forced",
             "id",
             "markers",
@@ -958,6 +964,18 @@ class Recorder:
                 exc,
             )
             raise
+
+
+def changed_text(event: Mapping[str, Any]) -> bool:
+    """Whether `event` is a committed update of a record's body."""
+    fields = event.get("fields")
+    return (
+        event.get("kind") == "update"
+        and event.get("status", "committed") == "committed"
+        and isinstance(event.get("id"), str)
+        and isinstance(fields, list)
+        and "content" in fields
+    )
 
 
 def _event_id_items(value: Any) -> list[tuple[int, str]]:

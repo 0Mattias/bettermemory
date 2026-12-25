@@ -27,9 +27,9 @@ write.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from .. import lifetimes as _lifetimes
@@ -43,6 +43,12 @@ from ..models import Category, Memory, SimilarHit, generate_ulid
 from ..opposition import opposing_clause
 from ..search import raw_content_tokens
 from ..supersession import SupersessionReport
+from .write_matches import (
+    Sight,
+    in_force_among,
+    replaces_memory,
+    states_another_value,
+)
 
 if TYPE_CHECKING:
     from .._response import ResponseBuilder
@@ -302,8 +308,9 @@ def _seen_report(
 
 
 def _unseen(store: Store, ids: Sequence[str], view: RecordView) -> list[str]:
-    """Of `ids`, the memories `view` does not admit and the ones another
-    memory replaced."""
+    """Of `ids`, the memories `view` does not admit, the ones another memory
+    replaced, and the facts whose replacement was removed, which claim
+    nothing now (`standing.uncovered_ids`)."""
     if not ids:
         return []
     view.prime(ids)
@@ -311,7 +318,8 @@ def _unseen(store: Store, ids: Sequence[str], view: RecordView) -> list[str]:
     # Read as the session's start reads it: a memory of another project
     # takes nothing out of force here.
     forced = in_force(store, seen, view) if seen else {}
-    return [i for i in ids if i not in forced or forced[i].history]
+    silent = _standing.uncovered_ids(store, seen) if seen else set()
+    return [i for i in ids if i not in forced or forced[i].history or i in silent]
 
 
 #: How many of its words a rule has in common with a body before their
@@ -385,57 +393,64 @@ def _unshown(store: Store, memories: Sequence[Memory]) -> set[str]:
 
 
 def foreign_ids(ids: Sequence[str], caller: Caller) -> frozenset[str]:
-    """Of `ids`, the memories of a project the caller's own search does not
-    reach. One with no home yet, or any where the caller's place could not
+    """Of `ids`, the memories that do not hold where the caller stands
+    (`write_matches.Sight`): another project's, and a sub-project's. One
+    with no home yet, or any where the caller's place could not
     be read, is not known to be another project's."""
-    from ..admission import Admission
-    from ..membership import SEARCH_AUTO_SCOPE
-
-    search = Admission.of(SEARCH_AUTO_SCOPE, caller)
-    if not ids or search.nothing is not None:
+    if not ids:
         return frozenset()
-    search.prime(ids)
-    return frozenset(
-        i for i in ids if search.home(i) is not None and not search.admits_id(i)
-    )
+    sight = Sight.of(caller)
+    sight.prime(ids)
+    return frozenset(i for i in ids if not sight.admits_id(i))
 
 
 @dataclass(frozen=True)
 class Alike:
-    """What the memories a body reads like are to it: `foreign`, the ones a
-    search from here does not find; `replaced`, the ones a newer memory
-    replaced, by that memory's id; `disputed`, the ones it contradicts; and
-    `rules`, the rules in force among those; `takes_key`, the ones that a
-    ``key:`` scope would make the slot's holder."""
+    """What the memories a body reads like are to it: `apart`, the ones it
+    cannot repeat, since they do not hold where the caller stands
+    (`foreign_ids`), the write itself or another memory replaced them, the
+    cue code replaces them with it, or they are held out of force; `disputed`, the ones that state another value
+    or deny it; and `rules`, the rules in force among those; `takes_key`, the
+    ones that a ``key:`` scope would make the slot's holder."""
 
-    foreign: AbstractSet[str] = frozenset()
-    replaced: Mapping[str, str] = field(default_factory=dict)
+    apart: AbstractSet[str] = frozenset()
     disputed: AbstractSet[str] = frozenset()
     rules: AbstractSet[str] = frozenset()
     takes_key: AbstractSet[str] = frozenset()
 
 
 def read_alike(
-    deps: GateDeps, body: str, hits: Sequence[SimilarHit], caller: Caller
+    deps: GateDeps,
+    body: str,
+    hits: Sequence[SimilarHit],
+    caller: Caller,
+    replaces: Collection[str] = (),
+    *,
+    may_replace: bool = True,
 ) -> Alike:
     """Read `hits` against `body` for the duplicate gate, which goes by how
     many words two texts share and no more. A memory of another project is
-    no repeat for a caller who would never be shown it. Two statements can
-    share every word but one, so one that states another value, or denies
-    what the body says, is contradicted and not repeated; a rule in force
-    among those is the settlement's, which refuses and quotes it."""
+    no repeat for a caller who would never be shown it, and a write that says
+    what a replaced memory said is news: a choice went from A to B and is A
+    again. `replaces` names the ones the write replaces itself; one the cue
+    code replaces with it ("... listens on port 6543 instead of 5432") is no
+    repeat either, unless the write is a hunch, which replaces nothing
+    (`may_replace`). Two statements can share every word but one, so one that
+    states another value, or denies what the body says, is contradicted and
+    not repeated; a rule in force among those is the settlement's, which
+    refuses and quotes it."""
     if not hits:
         return Alike()
     ids = [hit.id for hit in hits]
     foreign = foreign_ids(ids, caller)
-    near = [i for i in ids if i not in foreign]
+    near = [i for i in ids if i not in foreign and i not in set(replaces)]
     view = in_sight(deps.store, caller)
-    forced = in_force(deps.store, near, view) if near else {}
-    replaced = {i: forced[i].id for i in near if forced[i].history}
-    live = [i for i in near if i not in replaced]
-    report = _seen_report(deps, body, (), view)
-    valued = {m.memory_id for m in (*report.conflicts, *report.supersedes)}
-    memories = deps.store.get_many(live)
+    live = in_force_among(deps.store, near, view)
+    memories = deps.store.get_many(live) if live else []
+    if may_replace and deps.config.behavior.write_supersession:
+        changed = {memory.id for memory in memories if replaces_memory(body, memory)}
+        live = [i for i in live if i not in changed]
+        memories = [memory for memory in memories if memory.id not in changed]
     homes = caller.model.homes(live) if live else {}
     takes_key = [
         memory.id
@@ -448,7 +463,8 @@ def read_alike(
     disputed = [
         memory.id
         for memory in memories
-        if memory.id in valued or opposing_clause(body, memory.body) is not None
+        if states_another_value(body, memory)
+        or opposing_clause(body, memory.body) is not None
     ]
     rules: list[str] = []
     if disputed and _standing.asking():
@@ -456,8 +472,7 @@ def read_alike(
         unshown = _unshown(deps.store, deps.store.get_many(guarded))
         rules = [i for i in guarded if i not in unshown]
     return Alike(
-        foreign=foreign,
-        replaced=replaced,
+        apart=frozenset(ids) - frozenset(live),
         disputed=frozenset(disputed),
         rules=frozenset(rules),
         takes_key=frozenset(takes_key),

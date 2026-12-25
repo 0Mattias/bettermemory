@@ -89,6 +89,7 @@ class _Store:
 
 
 DOCS: Folder = {"docs": {"g.md": "g\n"}}
+OLD: Folder = {"docs": {"g.md": "g\n", "old.md": "o\n"}}
 SRC: Folder = {"src": {"a.py": "a\n", "deep": {"b.py": "b\n"}}}
 SUB: Folder = {"sub": {"deep": {"x.py": "x\n"}}}
 SWAP: Folder = {"swap": {"a.py": "a\n"}}
@@ -98,11 +99,13 @@ SIDE: Folder = {"side": {"s.py": "s\n"}}
 LESS: Folder = {"src": {"a.py": "new\n"}}
 OTHER: Folder = {"other": {"o.py": "o\n"}}
 LINKED: Folder = {"linked": {"l.py": "l\n"}}
+#: Files at the root, all but `a.py` in no folder too.
+NAMED: Folder = {"motor.py": "m\n", "Makefile": "all:\n", "a.py": "a\n"}
 
 #: Each commit's name, parents and tree, a parent before its child. HEAD is
 #: `last`.
 HISTORY: tuple[tuple[str, tuple[str, ...], Folder], ...] = (
-    ("first", (), DOCS | SRC | EARLY | FILE),
+    ("first", (), OLD | SRC | EARLY | FILE | NAMED),
     ("base", ("first",), DOCS | SRC | SUB | FILE),
     ("side", ("base",), DOCS | SRC | SUB | SIDE),
     ("back", ("side",), DOCS | SRC | SUB),
@@ -155,7 +158,7 @@ def _tree() -> tuple[tuple[str, str, str], ...]:
         for path, data in held.files.items():
             rows.append(("x", f"{at}/.git/{path}", data.hex()))
 
-    names = ("docs/g.md", "kept/k.py", "pkg/src/a.py", "sub")
+    names = ("docs/g.md", "kept/k.py", "late.py", "pkg/src/a.py", "sub")
     checkout("w", made["last"], _index(names), store)
     log = _log([made["base"], made["other"], made["last"]])
     rows.append(("d", "w/.git/logs", ""))
@@ -168,6 +171,10 @@ def _tree() -> tuple[tuple[str, str, str], ...]:
     checkout("bad", "cd" * 20, _index(("kept/k.py",)), _Store())
     checkout("cut", cut_head, _index(("docs/g.md",)), cut)
     checkout("new", None, _index(()), _Store())
+    checkout("odd", None, _index(("docs/g.md",)), _Store())
+    rows.append(("f", "odd/.git/HEAD", "ref: refs/heads/.invalid\n"))
+    for folder in ("bad/docs", "cut/docs", "new/docs", "odd/docs", "plain/docs"):
+        rows.append(("d", folder, ""))
     return tuple(rows)
 
 
@@ -196,6 +203,11 @@ BODY = (
     "other/o.py, linked/l.py, sub/deep/x.py, never/z.py, docs/h.md and "
     "docs/g.md."
 )
+#: Files whose folder is there: one no commit held, one that was deleted.
+STAYS = "See docs/h.md, docs/old.md and docs/g.md."
+#: File names alone: two deleted, one another file has, one deleted and not
+#: staged, one a folder's file has, one no commit held.
+ALONE = "See motor.py, Makefile, a.py, late.py, G.md and never.py."
 DRIFTS: tuple[tuple[str, str | None, tuple[str | None, str] | None], ...] = (
     (BODY, "@/w", None),
     (BODY, None, ("@/w", "home_checkout")),
@@ -205,6 +217,11 @@ DRIFTS: tuple[tuple[str, str | None, tuple[str | None, str] | None], ...] = (
     (BODY, "@/new", None),
     (BODY, "@/plain", None),
     (BODY, None, ("@/plain", "home_checkout")),
+    *((STAYS, f"@/{at}", None) for at in ("w", "bad", "cut", "new", "odd", "plain")),
+    (STAYS, None, ("@/w", "home_checkout")),
+    *((ALONE, f"@/{at}", None) for at in ("w", "bad", "cut", "new", "odd", "plain")),
+    (ALONE, None, ("@/w", "home_checkout")),
+    (ALONE, None, ("@/w", "project_checkout")),
 )
 
 

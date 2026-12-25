@@ -4,7 +4,7 @@
 //! of `recall_state_held.jsonl`, its calls and their forms, and the
 //! generator's call draws.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use bettermemory_core::datetime::DateTime;
 use bettermemory_core::json::loads;
@@ -485,6 +485,30 @@ pub fn held_call(state: &RecallState, store: &mut HeldStore<'_>, step: &Value) -
                 ev.as_deref(),
             );
             json!([texts(&kept), seg_text(&seg)])
+        }
+        "again" => {
+            let by: BTreeMap<PyStr, (PyValue, PyValue)> = step["by"]
+                .as_array()
+                .expect("the view's shows")
+                .iter()
+                .map(|b| {
+                    let b = ids_of(b);
+                    let by = (PyValue::Str(b[1].clone()), PyValue::Str(b[2].clone()));
+                    (b[0].clone(), by)
+                })
+                .collect();
+            let view = SegmentView {
+                segment: PyValue::Int(step["seg"].to_string()),
+                started_at: dt(NOW),
+                shown: by.keys().cloned().collect(),
+                deliveries: 0,
+                shown_by: by,
+                settled: Default::default(),
+                review_roots: Default::default(),
+                marker: None,
+            };
+            state.show_again(&key, &view, &ids_of(&step["ids"]));
+            Value::Null
         }
         "brief" => {
             let (ks, kw, seg) = state.claim_brief(

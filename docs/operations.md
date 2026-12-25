@@ -1117,16 +1117,16 @@ claim excerpt, note, reason or quoted word, and no transcript path.
 | `show` | `id` | the recall's seen gate, the Stop's settlement, a segment's close, the lifetimes (`lifetimes.py`), `health` |
 | `search` | `returned` | the seen gate, the Stop's settlement, the miss probe's shield, `health` |
 | `write` | `id`, `status`, `review_id`, `forced`, `markers`, `credential_kinds`, `control_token_kinds`, `mismatch_kinds`, `policy_flags`, `policy_keys`, `policy_managed`, every `*_acknowledged` | the seen gate, review chains, the override rate, the secret scan, the audit trail |
-| `update` | `id`, `status`, `review_id`, `forced`, `markers`, `credential_kinds`, `control_token_kinds`, `policy_flags`, `policy_keys`, `policy_managed`, every `*_acknowledged` | the seen gate, review chains, `health`, the secret scan, the audit trail |
+| `update` | `id`, `status`, `fields` (the names of what it set), `review_id`, `forced`, `markers`, `credential_kinds`, `control_token_kinds`, `policy_flags`, `policy_keys`, `policy_managed`, every `*_acknowledged` | the seen gate, review chains, `health`, the secret scan, the audit trail |
 | `verify` | `id`, `status`, `verified_head`, `verified_commits` | the membership migration, `health` |
 | `use` | `ids`, `outcome`, `auto`, `surface`, `shown_event_id`, `segment`, `harness`, `agent_id` | the contradiction hold-back, the search response's recent outcomes, the settlements, the lifetimes (`lifetimes.py`), `health` |
 | `turn_audited` | `verdict`, `repeat`, `no_signal_reason`, `prompt_id`, `settled_count`, `probe_query` (its `hash` and `len`) | the next turn's window, the interrupted-turn audit, the re-audit dedup, the miss rate |
 | `search_miss` | `event_id`, `top_hits` (each hit's `id`) | `health`'s silent misses, `memory_admin(action="acknowledge_miss")` |
 | `miss_ack` | `event_id` | the same |
 | `silent_miss_cutoff` | `cutoff_ts` | the same |
-| `session_brief` | `event_id`, `ids`, `segment`, `harness`, `marker`, `marker_absent`, `checkout`, `agent_id` | a session's recall state, the episode handoff's quiet-session check |
+| `session_brief` | `event_id`, `ids`, `segment`, `source`, `harness`, `marker`, `marker_absent`, `checkout`, `agent_id` | a session's recall state, the join after a clear, a resume or a fork, the episode handoff's quiet-session check |
 | `prompt_recall` | `event_id`, `shown_ids`, `segment`, `harness`, `checkout`, `agent_id` | the same |
-| `segment_opened` | `segment`, `harness`, `marker`, `marker_absent`, `opened_at`, `brief_event_id`, `withdrawn`, `agent_id` | a session's recall state |
+| `segment_opened` | `segment`, `source`, `harness`, `marker`, `marker_absent`, `opened_at`, `brief_event_id`, `withdrawn`, `agent_id` | a session's recall state, the join after a clear, a resume or a fork |
 | `review_unanswered` | `root_ids`, `harness` | a session's recall state |
 | `review_issued` | `review_id`, `parent_review_id`, `related`, `roster`, `door`, `record`, `subject` | review chains |
 | `scope_disable`, `scope_enable` | `scope` | the scopes a session turned off |

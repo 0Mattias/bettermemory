@@ -6,7 +6,8 @@
 //! is the review's), and `answered_by` takes the request's actor
 //! (`identity::Published::current_actor`). What reads the store (the body
 //! sha memo, `answers`, `backlog`, `guarded_ids`, `makes_standing`,
-//! `held_ids`, `standing_ids`, `refusal_rows`, `held_by_removal`) is
+//! `held_ids`, `out_of_force`, `standing_ids`, `refusal_rows`,
+//! `held_by_removal`) is
 //! unit standing-2's, in the submodule `reads`, re-exported here.
 
 use crate::float_repr;

@@ -151,6 +151,7 @@ from .sessions import (
     event_joined as event_joined,
     harness_joined_sessions as harness_joined_sessions,
     hook_spans as hook_spans,
+    join_window as join_window,
     joined_sessions as joined_sessions,
     live_harness_sessions as live_harness_sessions,
     runs_beside as runs_beside,
@@ -477,7 +478,7 @@ def _audit_turn(
     if store is None:
         root = cfg.resolved_directory()
         store = Store.open_or_create(root / STORE_FILENAME)
-    recent = _stop_window(store)
+    recent = _stop_window(store, session_id)
     # The hook reads a transcript, not the wire: publish its caller so
     # the events below carry `actor` (client, transcript-derived model,
     # transcript id as the session — every value declared, the principal
@@ -585,7 +586,7 @@ def _audit_turn(
     return report.to_dict()
 
 
-def _stop_window(store: Store) -> list[dict[str, Any]]:
+def _stop_window(store: Store, session_id: str) -> list[dict[str, Any]]:
     """Take the store; return its events over the widest window the Stop reads."""
     # One read of the log rows stamped within the WIDEST window any
     # consumer of `recent` in the Stop needs (the retrieval shield, the
@@ -595,8 +596,12 @@ def _stop_window(store: Store) -> list[dict[str, Any]]:
     # time-scoped consumer applies its own narrower cutoff to the rows.
     # (8.x read a log that rotation archived whole, so its reader
     # prepended the newest rotated segment; the store keeps every row.)
-    return list(
-        store.events_since(_utcnow() - timedelta(seconds=REAUDIT_DEDUP_WINDOW_SECONDS))
+    # The row of the session's own /clear or /resume leads when it is
+    # older: the join reads it (`sessions.join_window`).
+    return join_window(
+        store,
+        session_id,
+        since=_utcnow() - timedelta(seconds=REAUDIT_DEDUP_WINDOW_SECONDS),
     )
 
 

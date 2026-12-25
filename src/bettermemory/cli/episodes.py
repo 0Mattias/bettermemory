@@ -55,7 +55,7 @@ def add_subparser(
     eprune_help = (
         "Hard-delete episode session directories whose newest file is "
         f"older than --ttl-days (default {DEFAULT_EPISODE_TTL_DAYS}). "
-        "Episodes are normally pruned on each `episode_write` call; "
+        "Episodes are normally pruned on each `episode(action='write')` call; "
         "this is the manual surface for an offline cleanup pass."
     )
     eprune_parser = ep_sub.add_parser(

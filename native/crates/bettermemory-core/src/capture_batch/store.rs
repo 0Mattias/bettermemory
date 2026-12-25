@@ -147,7 +147,9 @@ pub trait CaptureStore: CaptureRows {
         ts: Option<&str>,
         guard: Option<&mut Guard<'_>>,
     ) -> Result<LogRow, StoreError>;
-    /// `list(Store.events_since(since))`.
+    /// `sessions.join_window(store, batch.session_id, since=)`:
+    /// `Store.events_since`, led by the row of that session's own older
+    /// /clear or /resume.
     fn events_since(&mut self, since: &DateTime) -> Result<Vec<PyValue>, StoreError>;
     /// Upcast for the guard's reads.
     fn as_rows(&mut self) -> &mut dyn CaptureRows;

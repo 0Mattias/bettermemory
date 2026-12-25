@@ -91,7 +91,7 @@ JOINED = 300
 HIDDEN = 4
 KILL_MARGIN = 20
 DEEP = 2000
-DEEP_ROUNDS = 10
+DEEP_ROUNDS = 40
 MORE = 40
 ALPHABET_CAP = 24
 BASE = "a0 \n_-.!Z"
@@ -211,7 +211,7 @@ REPLACE_COUNTS = (0, 1)
 #: The methods of a site that make its pattern's row hold ``replace``.
 REPLACING = {"sub", "subn", "split"}
 #: The SHA-256 of the site lines (`_site_lines`), one per line.
-SITES_SHA256 = "d0f1f7758d46a454ac42e775457c6d6ba5b82823cace116502eef42894f2593d"
+SITES_SHA256 = "8b11ec16e8614a3430c8ca06ce095e98385469e256eb6ccf4dda3c878f6e2053"
 
 
 def _kind(site: Site) -> str:

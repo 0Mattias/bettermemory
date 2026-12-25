@@ -69,3 +69,21 @@ pub const CHECKABLE_CITATION_EXTENSIONS: [&str; 51] = [
     "json", "ini", "cfg", "conf", "env", "lock", "xml", "csv", "proto", "tf", "nix", "gradle",
     "plist", "service", "mod", "md", "mdx", "rst", "txt", "html", "css", "scss", "log",
 ];
+/// `_EXTENSIONLESS_FILES`: file names without an extension that name a
+/// file wherever they stand.
+pub const EXTENSIONLESS_FILES: [&str; 14] = [
+    "Makefile",
+    "makefile",
+    "GNUmakefile",
+    "Dockerfile",
+    "Containerfile",
+    "Justfile",
+    "justfile",
+    "Jenkinsfile",
+    "Vagrantfile",
+    "Procfile",
+    "Gemfile",
+    "Rakefile",
+    "Brewfile",
+    "Caddyfile",
+];

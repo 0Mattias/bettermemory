@@ -102,6 +102,7 @@ def _memories() -> list[m.Memory]:
             "body": "Short body citing src/a.py.",
             "verified_paths": ["src/a.py"],
             "verified_absent_paths": ["gone.py"],
+            "claims": ["!src/old.py", "src/a.py"],
         },
         {
             "body": "Body with origin.",

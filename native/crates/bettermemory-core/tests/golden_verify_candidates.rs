@@ -191,4 +191,12 @@ fn verify_candidates_constants() {
         c["CHECKABLE_CITATION_EXTENSIONS"],
         sorted(&vc::CHECKABLE_CITATION_EXTENSIONS)
     );
+    assert_eq!(c["EXTENSIONLESS_FILES"], sorted(&vc::EXTENSIONLESS_FILES));
+    assert_eq!(
+        c["CITED_FILE_PATTERN"],
+        json!({"cps": bettermemory_core::verify::anchors::CITED_FILE_PATTERN
+            .chars()
+            .map(u32::from)
+            .collect::<Vec<_>>()})
+    );
 }

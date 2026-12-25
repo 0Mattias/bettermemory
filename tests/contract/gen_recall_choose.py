@@ -16,7 +16,7 @@ count of the lines after it). Every other line is one of:
 
 - ``{"k": "log", "c": case, "o": ids | {"err": name}}``: `_seen_in_log`
   over the case's events, ``since``, ``own``, ``ss`` (the sessions),
-  ``wt`` and ``hs``, the answer sorted;
+  ``wt``, ``hs``, ``ren`` (`renamed_at`) and ``shown``, the answer sorted;
 - ``{"k": "choose", "c": case, "log": calls, "o": answer}``:
   `_choose_hits` over scripted fakes, then `_deliver_recall` over its
   choice when the case says ``deliver``; every call the fakes saw in
@@ -27,7 +27,7 @@ A case's fakes: ``hits`` (``[id, snippet]`` in rank order), ``admit``
 ``at`` (the segment's view), ``own`` (the own cut), ``joined`` (what
 `joined_sessions` answers), ``ev`` (what `events_of_kinds` answers),
 ``wt`` (the caller's worktree root), ``links`` (``{target: [[type,
-source, updated]]}``), ``held`` (what `held_ids` finds held), ``deny``
+source, updated]]}``), ``held`` (what `out_of_force` finds), ``deny``
 (ids the admission refuses), ``mem`` (``{id: [body, updated,
 verified]}``), ``trust`` (``{id: provenance}``, or ``null`` for a store
 that answers None), ``contra`` (``[[id, stamp]]``), ``standing``, ``pairs``
@@ -79,7 +79,7 @@ class _Fakes:
 
     # the store
     def events_of_kinds(self, kinds: Any, *, since: datetime) -> list[Any]:
-        assert sorted(kinds) == sorted(recall._SEEN_KINDS)
+        assert set(kinds) == {*recall._SEEN_KINDS, *recall._SHOWN_FIELDS}
         self.log.append(["eok", since])
         return [dict(e) for e in self.case.get("ev", [])]
 
@@ -161,7 +161,7 @@ class _Fakes:
         return (list(ids) if keep is None else [i for i in ids if i in keep]), 4
 
     # the patched functions
-    def held_ids(self, store: Any, ids: Any) -> set[str]:
+    def out_of_force(self, store: Any, ids: Any) -> set[str]:
         self.log.append(["held", list(ids)])
         return {i for i in ids if i in self.case.get("held", [])}
 
@@ -223,7 +223,7 @@ def _choose(case: dict[str, Any]) -> dict[str, Any]:
     )
     out: Any
     with (
-        mock.patch.object(standing, "held_ids", f.held_ids),
+        mock.patch.object(standing, "out_of_force", f.out_of_force),
         mock.patch.object(standing, "standing_ids", f.standing_ids),
         mock.patch.object(recall, "lapsed_ids", f.lapsed_ids),
         mock.patch.object(recall, "joined_sessions", f.joined),
@@ -279,6 +279,8 @@ def _log(case: dict[str, Any]) -> dict[str, Any]:
             sessions=set(case.get("ss", ["S"])),
             worktree_root=case.get("wt"),
             harness_session=case.get("hs"),
+            renamed_at=_dt(case["ren"]) if "ren" in case else None,
+            shown=case.get("shown", []),
         )
         out: Any = sorted(seen)
     except TypeError as exc:
@@ -329,6 +331,18 @@ _LOG_CASES: list[dict[str, Any]] = [
     },
     {"hs": "H", "ev": [_e("search", 5, harness_session="X", session=["u"])]},
     {"ev": [_e("search", 5, harness_session="H", returned=["a"])]},
+    # a renamed conversation: another id's event of a joined session counts
+    # from the start that renamed it, its own id's from the own cut
+    {
+        "hs": "H",
+        "ren": _iso(5),
+        "ev": [
+            _e("search", 4, harness_session="X", session="S", returned=["before"]),
+            _e("search", 5, harness_session="X", session="S", returned=["at"]),
+            _e("search", 4, harness_session="H", session="S", returned=["own"]),
+            _e("search", 4, session="S", returned=["unstamped"]),
+        ],
+    },
     # a stamped event exactly at the own cut is the session's
     {
         "hs": "H",
@@ -381,6 +395,102 @@ _LOG_CASES: list[dict[str, Any]] = [
             _e("show", 5, session="S", returned=["r1"]),
         ]
     },
+    # another session's change of the text takes an id out; a later sight of
+    # the conversation's own puts it back
+    {
+        "hs": "H",
+        "ss": ["H", "S"],
+        "shown": ["shown", "recalled", "briefed", "meta", "refused", "kept", "bare"],
+        "ev": [
+            _e("search", 1, session="S", returned=["read", "reread", "mine"]),
+            *(
+                _e("update", 2, session="Q", id=i, fields=["content", "scopes"])
+                for i in ("shown", "recalled", "briefed", "read", "reread", "mine")
+            ),
+            _e("update", 2, session="Q", id="meta", fields=["scopes"]),
+            _e("update", 2, session="Q", id="refused", fields=["content"], status="x"),
+            _e("update", 2, session="Q", id="bare"),
+            _e("update", 2, session="Q", id="bare", fields="content"),
+            _e("update", 2, session="Q", id=["bare"], fields=["content"]),
+            _e("write", 2, session="Q", id="bare", fields=["content"]),
+            _e("prompt_recall", 3, session="H", shown_ids=["recalled"], ids=["no"]),
+            _e("session_brief", 3, session="H", ids=["briefed"], shown_ids=["no"]),
+            _e("show", 3, session="S", id="reread"),
+            _e("update", 3, session="S", id="mine", fields=["content"]),
+        ],
+    },
+    # whose show row counts: the conversation's, not a subagent's, from the
+    # segment's start
+    {
+        "hs": "H",
+        "ss": ["H", "S"],
+        "since": _iso(2),
+        "own": _iso(0),
+        "shown": ["before", "at", "servers", "subagents", "by-id"],
+        "ev": [
+            *(
+                _e("update", 0, session="Q", id=i, fields=["content"])
+                for i in ("before", "at", "servers", "subagents", "by-id")
+            ),
+            _e("prompt_recall", 3, session="H", shown_ids=["taken back"]),
+            _e("prompt_recall", 1, session="H", shown_ids=["before"]),
+            _e("prompt_recall", 2, session="H", shown_ids=["at"]),
+            _e("prompt_recall", 3, session="S", shown_ids=["servers"]),
+            _e("session_brief", 3, session="H", agent_id="a1", ids=["subagents"]),
+            _e("session_brief", 3, session="", session_id="H", ids=["by-id"]),
+        ],
+    },
+    {"ev": [_e("prompt_recall", 3, session="S", shown_ids=["no harness session"])]},
+    # this conversation's update before its cut is no other session's; one
+    # its server made under its old id is
+    {
+        "hs": "H",
+        "ren": _iso(0),
+        "own": _iso(0),
+        "shown": ["mine", "stamped", "older"],
+        "ev": [
+            _e("update", -1, session="S", id="mine", fields=["content"]),
+            _e(
+                "update",
+                -1,
+                session="S",
+                harness_session="H",
+                id="stamped",
+                fields=["content"],
+            ),
+            _e(
+                "update",
+                -1,
+                session="S",
+                harness_session="X",
+                id="older",
+                fields=["content"],
+            ),
+        ],
+    },
+    # an unstamped update in this checkout is held as seen
+    {
+        "wt": "/w",
+        "shown": ["here", "elsewhere"],
+        "ev": [
+            _e(
+                "update",
+                5,
+                session="Q",
+                worktree_root="/w",
+                id="here",
+                fields=["content"],
+            ),
+            _e(
+                "update",
+                5,
+                session="Q",
+                worktree_root="/v",
+                id="elsewhere",
+                fields=["content"],
+            ),
+        ],
+    },
     # the id lists
     {
         "ev": [
@@ -416,6 +526,14 @@ EXT = "extends"
 _CHOOSE_CASES: list[dict[str, Any]] = [
     _base("a", "b", deliver=True),
     _base("a", "b", "c", "d", "e", deliver=True),
+    # shown in the segment and changed by another session since
+    _base(
+        "a",
+        "b",
+        shown=["a", "b"],
+        ev=[_e("update", 5, session="Q", id="a", fields=["content"])],
+        deliver=True,
+    ),
     # no hits; nothing loaded; a hit not loaded is dropped before the admission
     {"hits": [], "deliver": True},
     _base("a", "b")
@@ -670,6 +788,7 @@ def generate() -> dict[str, bytes]:
         "summary_chars": recall_state.SUMMARY_CHARS,
         "delivered": sorted(recall_state._DELIVERED_PROVENANCE),
         "seen_kinds": sorted(recall._SEEN_KINDS),
+        "shown_fields": sorted(recall._SHOWN_FIELDS.items()),
         "n": len(rows),
     }
     return {"recall_choose.jsonl": jsonl([header, *rows])}

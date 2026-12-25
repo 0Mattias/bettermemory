@@ -320,10 +320,10 @@ and carries an excerpt (the Stop's settlement included), an ignore a
 of it. A row belongs to the conversation by its `harness_session` stamp,
 by its own session for the hooks' rows, and otherwise by the worktree
 bridge: the conversation whose hook row was the latest in the row's
-worktree. A stamp naming an id whose hooks went quiet before that
-conversation's first hook row is the window's own server under the id
-it had before a /clear or /resume, and its row joins that conversation,
-as the hooks join it. Rows after a show are read up to the id's next
+worktree. When that conversation began with a /clear, a /resume or a
+fork, a stamp naming an id whose hooks went quiet before it is the
+window's own server under the id it had before, and its row joins that
+conversation, as the hooks join it. Rows after a show are read up to the id's next
 show in the same conversation, by either surface (a compact that opened
 a segment re-shows a brief's ids, a resume's brief, like that of a
 compact without its marker, shows only what its segment has not, a
@@ -527,12 +527,13 @@ Stage A
 audit keeps the floor: its miss rule reads the rank-1 coverage label,
 which a one-word prompt always scores high. The brief is unchanged.
 
-### Rule `rs-v8`: no brief at a resume or a compaction
+### Rule `rs-v8`: no brief at a resume, the rules alone at a compaction
 
 From rule `rs-v8` (ENG-115) the session brief is shown at a startup or a
-clear and never at a resume or a compaction, so `session_brief` rows
-carry only those two sources and a compaction leaves a
-`segment_opened` row. ENG-115 Stage 2 replayed 42 session starts over
+clear and never at a resume. As it was first built it was not shown at a
+compaction either, so `session_brief` rows carried only those two sources
+and a compaction left a `segment_opened` row; the last paragraph says what
+changed. ENG-115 Stage 2 replayed 42 session starts over
 up to three owner turns each, the brief against no brief, judged blind,
 with a 95% bootstrap by session. After a resume or a compaction (21
 cases, 19 sessions) the brief read -0.03 (-0.25 to +0.17), below the
@@ -542,6 +543,26 @@ from +0.38 at the first turn to -0.38 at the third, and it fell in both
 strata
 (`bench/recall/results/eng115-stage2-brief-turns-2026-11-01.json`). The
 prompt recall is unchanged.
+
+Decided on December 24, 2026: after a compaction the hook prints the rules
+again, the project's and the ones that apply everywhere, and nothing else.
+No replay measured this, and it is not a finding of Stage 2.
+Stage 2 judged the whole brief, every list together, by the replies to the
+prompts that followed, and most of those prompts had nothing to do with a
+rule. It did not ask whether a session still follows a rule once the text
+that stated it is compacted away. Two testers of 9.0.0 looked at that and
+found that it cannot. In the runs one of them counted, the rules came back
+at a clear in 5 of 5 and at a compaction in 0 of 6, and after the
+compaction the prompt recall brought a rule back when the prompt shared a
+word with it (9 of 9) and never when the rule applied and no useful word
+was shared (0 of 9). A rule is the one kind the owner asked to
+have in force throughout, so it is printed again, also where the segment
+has shown it. The current values and the recent memories stay out and a
+resume stays silent, as Stage 2 decided. It shipped together with rule
+`rs-v9` below, so no `rs-v8` row of `session_brief` has
+`source: "compact"`, and the rows that have it tell themselves apart:
+their `work` list is always empty. A compaction with no rule to print still
+leaves its `segment_opened` row.
 
 ### Rule `rs-v9`: the rules whole, and lifetimes
 
