@@ -55,7 +55,7 @@ def _names(program: str) -> list[str]:
 def _default_path() -> str:
     """The PATH of an environment that sets none, as `shutil.which` has it."""
     try:
-        return os.confstr("CS_PATH") or ""
+        return os.confstr("CS_PATH") or ""  # type: ignore[attr-defined, unused-ignore]
     except (AttributeError, ValueError):
         return os.defpath
 
