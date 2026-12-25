@@ -226,7 +226,10 @@ pub(super) fn sign_by_name(
 /// Whoever can write its file can put rows in it. Signed here, one would be
 /// taken everywhere. Of those from before the store got a new key nobody can
 /// tell.
-fn written(tx: &mut Transaction<'_>, kind: &str) -> Result<Vec<LogRow>, RecordWriteError> {
+pub(super) fn written(
+    tx: &mut Transaction<'_>,
+    kind: &str,
+) -> Result<Vec<LogRow>, RecordWriteError> {
     let keys_dir = tx.store_mut().keys_dir().to_owned();
     let store_id = tx.store_mut().store_id().to_owned();
     let ring = load_key_ring(&keys_dir, &store_id)
@@ -696,6 +699,9 @@ impl Sources {
             let earlier = texts[id].iter();
             out.earlier
                 .extend(earlier.map(|version| (id.clone(), version.clone())));
+            let states = earlier_states(conn, id)?.into_iter();
+            out.states
+                .extend(states.map(|version| (id.clone(), version)));
         }
         Ok(out)
     }

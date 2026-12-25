@@ -173,9 +173,10 @@ pub fn exchange(devices: &mut [Paired], a: usize, b: usize) {
     };
     a.takes(&only(&from_b));
     b.takes(&only(&from_a));
-    // Twice where one of them had to keep a text of its own beside a memory,
-    // and the other had that copy already.
-    for _ in 0..2 {
+    // Again where one of them had to keep a text of its own beside a memory,
+    // and the other had that copy already, and where each said for itself how
+    // a memory is filed that both had filed.
+    for _ in 0..3 {
         let (from_a, from_b) = (a.gives(&b.heads()), b.gives(&a.heads()));
         a.takes(&from_b);
         b.takes(&from_a);

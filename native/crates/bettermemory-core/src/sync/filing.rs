@@ -46,6 +46,21 @@ fn one<'a>(was: Option<&'a PyValue>, later: &'a PyValue, earlier: &'a PyValue) -
     }
 }
 
+/// `items`, each with what names it: what `name` says, and which one of
+/// those with that name it is.
+fn named<'a, T: PartialEq>(
+    items: &'a [PyValue],
+    name: impl Fn(&PyValue) -> T,
+) -> Vec<((T, usize), &'a PyValue)> {
+    let mut out: Vec<((T, usize), &PyValue)> = Vec::new();
+    for item in items {
+        let is = name(item);
+        let before = out.iter().filter(|((name, _), _)| *name == is).count();
+        out.push(((is, before), item));
+    }
+    out
+}
+
 /// What both did to a list of which `name` names each: all that either has,
 /// less what one of them took out. What the later one has comes first.
 fn list<T: PartialEq>(
@@ -53,29 +68,46 @@ fn list<T: PartialEq>(
     (later, earlier): (&[PyValue], &[PyValue]),
     name: impl Fn(&PyValue) -> T,
 ) -> Vec<PyValue> {
-    let named = |items: &[PyValue], one: &T| items.iter().find(|item| name(item) == *one).cloned();
-    let mut out: Vec<PyValue> = Vec::new();
-    for item in later.iter().chain(earlier) {
-        let is = name(item);
-        if named(&out, &is).is_some() {
-            continue;
+    let was = named(was.unwrap_or_default(), &name);
+    let (later, earlier) = (named(later, &name), named(earlier, &name));
+    let find = |items: &[((T, usize), &PyValue)], is: &(T, usize)| {
+        items
+            .iter()
+            .find(|(name, _)| name == is)
+            .map(|(_, item)| (*item).clone())
+    };
+    let mut out = Vec::new();
+    for (is, item) in &later {
+        let before = find(&was, is);
+        match find(&earlier, is) {
+            Some(earlier) => out.push(one(before.as_ref(), item, &earlier).clone()),
+            None if before.is_none() => out.push((*item).clone()),
+            None => {}
         }
-        let before = was.and_then(|was| named(was, &is));
-        match (named(later, &is), named(earlier, &is)) {
-            (Some(later), Some(earlier)) => {
-                out.push(one(before.as_ref(), &later, &earlier).clone());
-            }
-            _ if before.is_none() => out.push(item.clone()),
-            _ => {}
+    }
+    for (is, item) in &earlier {
+        if find(&later, is).is_none() && find(&was, is).is_none() {
+            out.push((*item).clone());
         }
     }
     out
 }
 
+/// Whose scopes and links a memory gets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Of {
+    /// Those of both devices.
+    Both,
+    /// The scopes of both, and the links of the one that filed it later.
+    BothScopes,
+    /// Those of the later one.
+    Later,
+}
+
 /// `stands`, the content that stands of a memory, filed as both devices did
 /// it: this one and the one that says `other`. `was` is what both came from.
 /// The same whichever of the two devices asks.
-pub fn both(was: Option<&PyValue>, stands: &PyValue, other: &PyValue, most_scopes: i64) -> PyValue {
+pub fn both(was: Option<&PyValue>, stands: &PyValue, other: &PyValue, of_whom: Of) -> PyValue {
     let is_later = updated(stands).cmp(&updated(other)) != Ordering::Less;
     let (later, earlier) = if is_later {
         (stands, other)
@@ -103,14 +135,16 @@ pub fn both(was: Option<&PyValue>, stands: &PyValue, other: &PyValue, most_scope
         slots += usize::from(is_slot(scope));
         !is_slot(scope) || slots == 1
     });
-    // A memory with more than may be is taken by no device.
-    if most_scopes > 0 && i64::try_from(filed.len()).is_ok_and(|n| n > most_scopes) {
+    if of_whom == Of::Later {
         filed = scopes(later).to_vec();
     }
     out = with_field(&out, "scopes", PyValue::List(filed));
     let links = |of| items(of, "links");
     let ends = |link: &PyValue| (of(link, "type").clone(), of(link, "target_id").clone());
-    let linked = list(was.map(links), (links(later), links(earlier)), ends);
+    let linked = match of_whom {
+        Of::Both => list(was.map(links), (links(later), links(earlier)), ends),
+        _ => links(later).to_vec(),
+    };
     out = with_field(&out, "links", PyValue::List(linked));
     with_field(&out, "updated", of(later, "updated").clone())
 }

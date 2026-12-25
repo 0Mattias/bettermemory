@@ -49,7 +49,7 @@ use crate::records::{Memory, Tombstone};
 use crate::sync::content::{self, Outside, Record};
 use crate::sync::device::{DeviceKey, PublicKey};
 use crate::sync::devices::Devices;
-use crate::sync::filing;
+use crate::sync::filing::{self, Of};
 use crate::sync::history::{Fault, History};
 use crate::sync::merge::{asked, is_taken, merge, Restate, Side, Split, Whose};
 use crate::sync::rows::{apart, Forget, Row, Rows, Salt};
@@ -70,6 +70,9 @@ const REMOVED: &str = "removed on another device";
 /// the edits between two exchanges, so this is years of a memory that changes
 /// every time. Each is a signature to check, before anything else is.
 pub const MOST_VERSIONS: usize = 10_000;
+
+/// The most scopes that a memory gets by the default settings.
+const MOST_SCOPES: i64 = 64;
 
 /// How a conflict that sync found is named in the queue.
 const METHOD: &str = "sync";
@@ -283,6 +286,13 @@ const MOST_COPIES: usize = 8;
 /// How many of them are looked at for those.
 const MOST_LOOKED_AT: usize = 64;
 
+/// How `content` is filed: its state, whether or not it is removed or
+/// labelled as outside input.
+fn filed(content: &PyValue) -> Option<String> {
+    let less = with_field(&apart(content).1, "removed", PyValue::None);
+    json::canonical_payload(&with_field(&less, "outside", PyValue::None)).ok()
+}
+
 /// Does one of the memories `from`, which a copy with `content` was split
 /// off, stand at that text here? Then it is this store's own, whatever the
 /// limits are now: refused, it would be gone when the memory moves on.
@@ -314,10 +324,6 @@ fn stands_here(
         if all(&own) == all(content) {
             return Ok(Own::All);
         }
-        let filed = |of: &PyValue| {
-            let less = with_field(&apart(of).1, "removed", PyValue::None);
-            all(&with_field(&less, "outside", PyValue::None))
-        };
         if filed(&own) == filed(content) {
             found = Own::Filed;
         } else if found == Own::Nothing {
@@ -517,10 +523,23 @@ fn read(
         // One that is here with that text can come for what stands beside
         // it, or as one that was removed, whatever the limits are now.
         let own = stands_here(tx.connection(), brake, &[id.to_owned()], content)?;
-        if own == Own::Nothing {
-            return Err(why);
+        // Nor is a scope that it has here already, or that a device put to
+        // those which this one gave it.
+        let has = match held(tx.connection(), id)? {
+            Some(Ok(held)) => held.record.fields().scopes.len(),
+            _ => return Err(why),
+        };
+        let has = i64::try_from(has).unwrap_or(i64::MAX);
+        let mut limits = terms.limits;
+        if limits.max_scopes > 0 {
+            let most = if own == Own::Nothing {
+                has
+            } else {
+                MOST_SCOPES
+            };
+            limits.max_scopes = limits.max_scopes.max(most);
         }
-        check_arrival(&record, outside.as_ref(), terms.limits, own)?;
+        check_arrival(&record, outside.as_ref(), limits, own)?;
     }
     Ok(Some(Theirs {
         record,
@@ -533,10 +552,10 @@ fn read(
 
 /// This store's side: the memory as it stands, its versions with one for
 /// any edit that had none, and the salts of the texts it has.
-struct Ours {
+pub(super) struct Ours {
     held: Held,
-    rows: Rows,
-    salts: BTreeMap<String, Salt>,
+    pub(super) rows: Rows,
+    pub(super) salts: BTreeMap<String, Salt>,
     content: PyValue,
 }
 
@@ -1006,6 +1025,8 @@ struct Taken {
     new: BTreeSet<String>,
     /// The held copies of a text of it, as each would be made now.
     copies: Vec<Now>,
+    /// The memories held that keep a text of it, whoever made them.
+    keep: Vec<String>,
 }
 
 /// A copy as it would be made now ([`copies_now`]), and the last that is
@@ -1013,6 +1034,8 @@ struct Taken {
 struct Now {
     copy: Theirs,
     last: u32,
+    /// Was the text filed otherwise since, and not in the copy that is held?
+    is_refiled: bool,
 }
 
 /// What became of the memory `id`, which `came`. The salt of a text is kept
@@ -1036,6 +1059,7 @@ fn take(
             took: Took::Forgotten,
             new: BTreeSet::new(),
             copies: Vec::new(),
+            keep: Vec::new(),
         });
     };
     let history = theirs.rows.history();
@@ -1067,6 +1091,7 @@ fn take(
         took: Took::Stored,
         new,
         copies: Vec::new(),
+        keep: Vec::new(),
     })
 }
 
@@ -1082,7 +1107,11 @@ fn take_copy(
     terms: Terms<'_>,
 ) -> Result<Taken, Stop> {
     let session = terms.session;
-    let Now { copy: now, last } = now;
+    let Now {
+        copy: now,
+        last,
+        is_refiled,
+    } = now;
     let Some(ours) = ours(tx, key, id, session)? else {
         return Err(refused("no copy of it is held"));
     };
@@ -1094,12 +1123,13 @@ fn take_copy(
         took: Took::Known,
         new: BTreeSet::new(),
         copies: Vec::new(),
+        keep: Vec::new(),
     };
     if was != Some(history.head()) {
         taken.new.insert(history.head().to_owned());
     }
     let is = (history, &ours.held.outside);
-    if is_later(id, (made, last, &now.outside), is) {
+    if is_later(id, (made, last, &now.outside, is_refiled), is) {
         // The last change alone, where the copy knew all before it.
         if !history.holds(made.head()) {
             taken = join(tx, key, id, (ours, now), brake, terms)?;
@@ -1169,7 +1199,13 @@ fn join(
     // The copy is written from what stands now, so before it is replaced.
     let mut copies = Vec::new();
     let mut now = Vec::new();
+    let mut keep = Vec::new();
     if let Some(split) = &merged.split {
+        for id in split.kept_in().into_iter().take(MOST_LOOKED_AT) {
+            if is_held(tx.connection(), id)? {
+                keep.push(id.to_owned());
+            }
+        }
         let conn = tx.connection();
         let kept = |id: &str| Ok::<_, Stop>(is_held(conn, id)? || is_forgotten(conn, id)?);
         for copy in split.copies(kept)? {
@@ -1197,7 +1233,8 @@ fn join(
             // It had not heard of that where the label is put back.
             (Some(_), None) => !merged.restate.outside,
         };
-        let label = match read[0].text == read[1].text && !is_confirmed {
+        let is_filed = filed(&ours.content) == filed(&theirs.content);
+        let label = match read[0].text == read[1].text && is_filed && !is_confirmed {
             true => label_of(tx, id, old)?,
             false => SYNCED.to_owned(),
         };
@@ -1235,11 +1272,14 @@ fn join(
         false => None,
     };
     if merged.restate != Restate::default() || filed.is_some() {
-        let loser = match merged.text {
-            Whose::Ours => theirs.outside,
-            Whose::Theirs => ours.held.outside,
+        let (stands, loser) = match merged.text {
+            Whose::Ours => (ours.held.outside, theirs.outside),
+            Whose::Theirs => (theirs.outside, ours.held.outside),
         };
-        let said = (merged.restate, loser, filed);
+        let mut says = merged.restate;
+        // A link's note can be from outside as well as a text.
+        says.outside |= filed.is_some() && loser.is_some() && stands.is_none();
+        let said = (says, loser, filed);
         new.extend(restate(tx, key, id, said, session)?);
     }
     for copy in &copies {
@@ -1259,6 +1299,7 @@ fn join(
         took,
         new,
         copies: now,
+        keep,
     })
 }
 
@@ -1325,19 +1366,22 @@ fn filed_as_both(
         Whose::Theirs => (&came, &ours.content),
     };
     let labels = [None, ours.held.outside.as_ref(), theirs.outside.as_ref()];
-    let sides = (&ours.rows, &ours.salts, theirs.rows.history());
-    let was = tracked::came_from(conn, id, sides, &labels)?;
-    let filed = filing::both(was.as_ref(), stands, other, limits.max_scopes);
-    if filed == *stands {
-        return Ok(None);
+    let sides = [&ours.content, &came];
+    let was = tracked::came_from(conn, id, (ours, &theirs.rows, sides), &labels)?;
+    // What the two did together can be no memory: it has no scope left, or
+    // too much. Then the side that was filed later is right.
+    for of in [Of::Both, Of::BothScopes, Of::Later] {
+        let filed = filing::both(was.as_ref(), stands, other, of);
+        if filed == *stands {
+            return Ok(None);
+        }
+        if let Ok((record, _)) = content::read(id, &filed) {
+            if check_arrival(&record, None, limits, Own::Text).is_ok() {
+                return Ok(Some(record));
+            }
+        }
     }
-    let Ok((record, _)) = content::read(id, &filed) else {
-        return Ok(None);
-    };
-    Ok(match check_arrival(&record, None, limits, Own::Nothing) {
-        Ok(()) => Some(record),
-        Err(_) => None,
-    })
+    Ok(None)
 }
 
 /// Say of the memory `id` what neither device does ([`Restate`]), and file it
@@ -1353,6 +1397,7 @@ fn restate(
         return Ok(None);
     };
     let old = old.map_err(|why| refused(format!("this device's own versions of it: {why}")))?;
+    let is_filed = filed.is_some();
     let record = match filed {
         Some(filed) => with_local(filed, &old.record),
         None => old.record.clone(),
@@ -1365,7 +1410,10 @@ fn restate(
         true => outside,
         false => old.outside.clone(),
     };
-    let label = label_of(tx, id, &old.record)?;
+    let label = match is_filed {
+        true => SYNCED.to_owned(),
+        false => label_of(tx, id, &old.record)?,
+    };
     write(
         tx,
         id,
@@ -1383,11 +1431,12 @@ fn restate(
 /// text than the one that is held? Not where that says another text by now.
 fn is_later(
     id: &str,
-    (made, last, now): (&History, u32, &Option<Outside>),
+    (made, last, now, is_refiled): (&History, u32, &Option<Outside>, bool),
     (history, outside): (&History, &Option<Outside>),
 ) -> bool {
-    let is_labelled = now.is_some() && outside.is_none() && !history.holds(made.head());
-    let is_later = last > history.changes() || is_labelled;
+    let is_labelled = now.is_some() && outside.is_none();
+    let is_later =
+        last > history.changes() || (is_labelled || is_refiled) && !history.holds(made.head());
     is_later && history.text_id(history.head()) == id
 }
 
@@ -1421,6 +1470,11 @@ fn copies_now(
     let Some(salt) = salt else {
         return Ok(Vec::new());
     };
+    // Was it filed otherwise since its words were written? The copy may not
+    // have heard of that.
+    let history = rows.history();
+    let said = history.version(history.said_by(history.head()));
+    let is_filed_since = said.is_some_and(|said| said.restates);
     let (mut out, mut looked_at) = (Vec::new(), 0);
     for id in split.kept_in() {
         let is_new = id == rows.history().memory_id() || made.iter().any(|made| made == id);
@@ -1437,8 +1491,11 @@ fn copies_now(
             return Err(refused(TOO_MUCH));
         }
         read_versions(tx.connection(), brake, id, 0)?;
+        let mut is_refiled = false;
         if let Some(Ok(held)) = held(tx.connection(), id)? {
-            let now = (&copy, split.last(), outside);
+            let own = content::of(&held.record, held.outside.as_ref());
+            is_refiled = is_filed_since && filed(&own) != filed(content);
+            let now = (&copy, split.last(), outside, is_refiled);
             let kept = held.kept.as_ref().map(|kept| kept.rows.history());
             if kept.is_some_and(|kept| !is_later(id, now, (kept, &held.outside))) {
                 continue;
@@ -1455,7 +1512,11 @@ fn copies_now(
             content: content.clone(),
         };
         let last = split.last();
-        out.push(Now { copy, last });
+        out.push(Now {
+            copy,
+            last,
+            is_refiled,
+        });
     }
     Ok(out)
 }
@@ -1648,7 +1709,8 @@ fn take_all(
     if taken.took != Took::Forgotten {
         let theirs = beside::read(sent).map_err(refused)?;
         let known: Vec<_> = own.into_iter().chain(theirs).collect();
-        beside::settle(tx, (id, taken.took.copies()), &known, terms.session)?;
+        let copies = [taken.took.copies(), &taken.keep].concat();
+        beside::settle(tx, (id, &copies), &known, terms.session)?;
     }
     let mut news = vec![(id.to_owned(), taken.new)];
     let mut tried = 0;

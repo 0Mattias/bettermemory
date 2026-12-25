@@ -28,9 +28,10 @@ use rusqlite::{Connection, OptionalExtension, Row};
 use sha2::{Digest, Sha256};
 
 use super::given::heads;
-use super::paired::dict;
+use super::paired::{dict, written};
 use super::tx::Transaction;
 use super::write::WriteError;
+use super::writers::RecordWriteError;
 use crate::control_tokens::find_control_tokens;
 use crate::credentials::spans::find_credential_markers;
 use crate::datetime::DateTime;
@@ -48,6 +49,12 @@ const STANDING: &str = "standing";
 /// The most characters of who gave an answer: a client and a model, each as
 /// long as `identity.MAX_DECLARED_LEN`, and what is between them.
 const MOST_GIVER: usize = 513;
+
+/// Who gave an answer whose giver has no name to be sent.
+const UNNAMED: &str = "unknown";
+
+/// The last year there is. An answer from it could be followed by none.
+const END: &str = "9999";
 
 /// How many digits of the hash of what stands beside a memory are compared.
 const SHORT: usize = 16;
@@ -85,7 +92,8 @@ impl Answer {
             && SOURCES.contains(&source.as_str())
             && is_name
             && time.offset_us == Some(0)
-            && time.isoformat_utc() == answered;
+            && time.isoformat_utc() == answered
+            && !answered.starts_with(END);
         is_ours.then_some(Answer {
             probability,
             body_sha256,
@@ -114,7 +122,14 @@ impl Answer {
         if about != body {
             return Ok(None);
         }
-        Ok(Answer::of(probability, [about, source, by, at]))
+        // Who gave it is a name that a client made up. One that no other
+        // device takes must not cost the answer.
+        let by: String = by.chars().filter(|c| !unseen(*c)).collect();
+        let named = |by: String| {
+            let row = [about.clone(), source.clone(), by, at.clone()];
+            Answer::of(probability, row)
+        };
+        Ok(named(by).or_else(|| named(UNNAMED.to_owned())))
     }
 
     fn sent(&self) -> PyValue {
@@ -285,4 +300,101 @@ pub(super) fn settle(
         super::home::put_standing_row(tx, &row, session)?;
     }
     Ok(())
+}
+
+/// Put each answer that was changed around the store back to what the log
+/// says of it last, or take it out where the log has none. Nothing signs an
+/// answer, so whatever stands here is what every other device takes: a file
+/// that was written to must not say on all of them that a rule is none.
+pub(super) fn put_back(
+    tx: &mut Transaction<'_>,
+    session: Option<&str>,
+) -> Result<(), RecordWriteError> {
+    let held = {
+        let sql = "SELECT record_id, probability, body_sha256, source, answered_by, answered \
+                   FROM standing";
+        let mut statement = tx.connection().prepare_cached(sql)?;
+        let mut rows = statement.query([])?;
+        let mut held = BTreeMap::new();
+        while let Some(row) = rows.next()? {
+            let cells = (0..COLUMNS.len()).map(|i| row.get_ref(i).map(cell));
+            let cells: Vec<PyValue> = cells.collect::<rusqlite::Result<_>>()?;
+            let row = dict(COLUMNS.into_iter().zip(cells).collect());
+            held.insert(string(row.get("record_id")).unwrap_or_default(), row);
+        }
+        held
+    };
+    if held.is_empty() {
+        return Ok(());
+    }
+    // The last that this store wrote of each.
+    let mut last: BTreeMap<String, (i64, Option<PyValue>)> = BTreeMap::new();
+    for kind in ["standing_put", "standing_delete"] {
+        let is_put = kind == "standing_put";
+        for row in written(tx, kind)? {
+            let Ok(payload) = json::loads(&cps(&row.payload)) else {
+                continue;
+            };
+            let said = if is_put {
+                payload.get(STANDING)
+            } else {
+                Some(&payload)
+            };
+            let Some(id) = said.and_then(|said| string(said.get("record_id"))) else {
+                continue;
+            };
+            if last.get(&id).is_none_or(|(seq, _)| *seq < row.seq) {
+                last.insert(id, (row.seq, said.filter(|_| is_put).cloned()));
+            }
+        }
+    }
+    let spelled = |row: &PyValue| {
+        let of = |name: &&str| match row.get(name) {
+            // The reference writes a whole number so too.
+            Some(PyValue::Int(n)) if *name == "probability" => {
+                n.parse().map_or(PyValue::None, PyValue::Float)
+            }
+            value => value.cloned().unwrap_or(PyValue::None),
+        };
+        json::canonical_payload(&PyValue::List(COLUMNS.iter().map(of).collect())).ok()
+    };
+    for (id, row) in held {
+        let said = last.remove(&id).and_then(|(_, said)| said);
+        match said {
+            Some(said) if spelled(&said) == spelled(&row) => {}
+            Some(said) => {
+                super::home::put_standing_row(tx, &said, session)?;
+            }
+            None => {
+                let gone = dict(vec![("record_id", PyValue::str(&id))]);
+                tx.mutate_home_or_standing("standing_delete", &gone, session)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The columns of the table `standing`.
+const COLUMNS: [&str; 6] = [
+    "record_id",
+    "probability",
+    "body_sha256",
+    "source",
+    "answered_by",
+    "answered",
+];
+
+fn cell(value: ValueRef<'_>) -> PyValue {
+    match value {
+        ValueRef::Real(real) => PyValue::Float(real),
+        ValueRef::Text(text) => std::str::from_utf8(text).map_or(PyValue::None, PyValue::str),
+        _ => PyValue::None,
+    }
+}
+
+fn string(value: Option<&PyValue>) -> Option<String> {
+    match value {
+        Some(PyValue::Str(text)) => unicode::to_string(text),
+        _ => None,
+    }
 }

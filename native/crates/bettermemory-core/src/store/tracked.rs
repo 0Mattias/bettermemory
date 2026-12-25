@@ -18,6 +18,7 @@ use std::rc::Rc;
 use rusqlite::{Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
 
+use super::beside;
 use super::brake::Losses;
 use super::create::Provider;
 use super::event_reads::all_of_kinds;
@@ -28,7 +29,7 @@ use super::keys::load_key_ring;
 use super::open::WritableStore;
 use super::paired::{self, id_list, raised};
 use super::provenance::{ConnSource, Provenance, Source};
-use super::received;
+use super::received::{self, Ours};
 use super::record_reads::{load_all, ReadError};
 use super::tombstone_reads::{iter_tombstones, tombstone_links};
 use super::tx::{Committed, Transaction};
@@ -770,16 +771,27 @@ fn record_in(payload: &PyValue, is_removed: bool) -> Option<Record> {
     }
 }
 
-/// What this store's `rows` of the memory `id` and `theirs` both came from,
-/// where one version is the last that both have and the log still says it.
-/// `labels` are those that may have stood of it as outside input.
+/// What `ours` of the memory `id` and `theirs` both came from, where one
+/// version is the last that both have and the log still says it. The two say
+/// `contents` now, and one that did nothing since but take out links to
+/// forgotten memories says what they came from itself. `labels` are those
+/// that may have stood of it as outside input.
 pub(super) fn came_from(
     conn: &Connection,
     id: &str,
-    (rows, salts, theirs): (&Rows, &BTreeMap<String, Salt>, &History),
+    (ours, theirs, contents): (&Ours, &Rows, [&PyValue; 2]),
     labels: &[Option<&Outside>],
 ) -> rusqlite::Result<Option<PyValue>> {
-    let ours = rows.history();
+    let (rows, salts, theirs_rows) = (&ours.rows, &ours.salts, theirs);
+    let (ours, theirs) = (rows.history(), theirs_rows.history());
+    for (rows, other, content) in [
+        (rows, theirs, contents[0]),
+        (theirs_rows, ours, contents[1]),
+    ] {
+        if rows.is_only_unlinked_since(other) {
+            return Ok(Some(content.clone()));
+        }
+    }
     let shared = || ours.versions().filter(|version| theirs.holds(&version.id));
     let before: BTreeSet<&String> = shared().flat_map(|version| &version.parents).collect();
     let mut last = shared().filter(|version| !before.contains(&version.id));
@@ -1015,6 +1027,7 @@ pub(super) fn track(
     if paired::devices(tx.connection())?.is_none() {
         return Ok(done);
     }
+    beside::put_back(tx, session)?;
     let key = paired::device_key(tx)?;
     let labels = outside_labels(tx.connection(), None)?;
     let held = version_rows(tx.connection(), None)?;

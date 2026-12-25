@@ -620,6 +620,22 @@ impl Rows {
             .is_some_and(|(said, is)| bool::from(said.text.ct_eq(&is)))
     }
 
+    /// Did these do nothing since what `other` holds, but take links to
+    /// forgotten memories out?
+    pub fn is_only_unlinked_since(&self, other: &History) -> bool {
+        let mut since = self
+            .rows
+            .values()
+            .filter(|row| !other.holds(&row.version.id));
+        since.all(|row| match row.version.parents.as_slice() {
+            [parent] => {
+                let said = row.commitment.map(Commitment::to_hex).unwrap_or_default();
+                row.version.id == unlink_id(&row.memory_id, parent, &said)
+            }
+            _ => false,
+        })
+    }
+
     /// Is `content`, sent with `salt`, the text the memory stands at?
     pub fn is_text(&self, salt: Salt, content: &PyValue) -> bool {
         self.commitment()
