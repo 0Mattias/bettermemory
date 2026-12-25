@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn
 
 from . import restore_lock
+from ._fsutil import replace_atomic
 from .log import MIGRATE_V8, KeyRing
 from .mirror_format import EPISODES_DIR, TOMBSTONE_DIR
 from .store_schema import (
@@ -178,7 +179,7 @@ def set_half_made_aside(path: Path, keys_dir: Path) -> bool:
             left = path.with_name(path.name + tail)
             to = kept.with_name(kept.name + tail)
             if left.exists():
-                os.replace(left, to)
+                replace_atomic(left, to)
             else:
                 to.unlink(missing_ok=True)
         path.with_name(f"{path.name}-shm").unlink(missing_ok=True)
