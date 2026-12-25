@@ -44,7 +44,8 @@ from .log import (
     REKEY,
     STORE_CREATED,
     canonical_payload,
-    is_forgotten,
+    erased_ids,
+    is_told_forgotten,
 )
 from .models import is_valid_ulid
 from .store_schema import MUTATION_KINDS
@@ -241,20 +242,45 @@ def _names(value: Any, ids: Collection[str]) -> bool:
     return False
 
 
+class ForgottenIds:
+    """What `log.is_forgotten` answers, for one connection that asks at every
+    event. An ``erased`` row holds an entry for each row it cleared, megabytes
+    of them after a prune, and most events carry an id of their own that no
+    memory has: looked for in those rows each time, it cost every prompt and
+    search tens of milliseconds under the write lock. So the ids are read once
+    and again when there is a newer ``erased`` row."""
+
+    def __init__(self) -> None:
+        self._newest: tuple[int, str] | None = None
+        self._ids: frozenset[str] = frozenset()
+
+    def any(self, conn: sqlite3.Connection) -> bool:
+        """Read what is new; whether the store has ever forgotten a memory."""
+        row = conn.execute(
+            "SELECT seq, mac FROM log WHERE kind = ? AND seq > 0 "
+            "ORDER BY seq DESC LIMIT 1",
+            (ERASED,),
+        ).fetchone()
+        newest = None if row is None else (int(row[0]), str(row[1]))
+        if newest != self._newest:
+            self._ids = frozenset() if newest is None else erased_ids(conn)
+            self._newest = newest
+        return newest is not None
+
+    def holds(self, conn: sqlite3.Connection, record_id: str) -> bool:
+        """Whether `record_id` was forgotten, as of the last `any`."""
+        return record_id in self._ids or is_told_forgotten(conn, record_id)
+
+
 def without_forgotten(
-    conn: sqlite3.Connection, fields: dict[str, Any]
+    conn: sqlite3.Connection, fields: dict[str, Any], forgotten: ForgottenIds
 ) -> dict[str, Any]:
     """What a new event of `fields` may hold: `fields`, less its free text
     where it names a memory the store has forgotten. A session that was shown
     the memory before can still quote it (a use, a Stop's settlement), and a
     forget clears only the rows there are. Asked inside the event's own
     transaction, so no forget comes between."""
-    if (
-        conn.execute(
-            "SELECT 1 FROM log WHERE kind = ? AND seq > 0 LIMIT 1", (ERASED,)
-        ).fetchone()
-        is None
-    ):
+    if not forgotten.any(conn):
         return fields
     kept = _without_text(fields, ())
     if kept == fields:
@@ -265,7 +291,7 @@ def without_forgotten(
             "SELECT 1 FROM tombstones WHERE id = ?",
             (named, named),
         ).fetchone()
-        if held is None and is_forgotten(conn, named):
+        if held is None and forgotten.holds(conn, named):
             return dict(kept)
     return fields
 
@@ -328,6 +354,7 @@ def erased_payload(
 
 
 __all__ = [
+    "ForgottenIds",
     "REDACTED_FIELDS",
     "erased_payload",
     "record_ids",

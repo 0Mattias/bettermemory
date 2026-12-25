@@ -6,6 +6,7 @@ searched for its bytes, before the forget (it is there) and after it.
 
 from __future__ import annotations
 
+import json
 import os
 import random
 import re
@@ -29,7 +30,7 @@ from bettermemory.hook import run_audit
 from bettermemory.identity import Actor
 from bettermemory.log import ERASED
 from bettermemory.mirror_format import memory_filename, tombstone_filename
-from bettermemory.models import LinkType, MemoryLink
+from bettermemory.models import LinkType, MemoryLink, generate_ulid
 from bettermemory.recall import WORDS
 from bettermemory.rollback import apply_rollback, plan_rollback
 from bettermemory.store import Store, resolve_keys_dir
@@ -706,3 +707,33 @@ async def test_a_forget_names_the_version_8_file_that_still_says_it(
     assert done["hint"].startswith("Version 8")
     assert set(_bytes_with(h.root)) == {Path(p).name for p in done["left_in_files"]}
     assert "left_in_files" not in await _remove(h, other)
+
+
+def test_an_event_does_not_search_the_erased_rows_for_its_own_id(h: Harness) -> None:
+    """Most events carry an id of their own (``event_id``) that is no memory's.
+    Each was looked for in every ``erased`` row, under the write lock: 35 ms an
+    event where forgets had cleared 60,000 rows."""
+    gone = h.seed(f"{WORD} pays the staging bill.")
+    h.store.forget([gone])
+    ran: list[str] = []
+
+    def record(**fields: Any) -> dict[str, Any]:
+        ran.clear()
+        h.store.record_event("prompt_recall", session="s", **fields)
+        row = h.store.conn.execute(
+            "SELECT payload FROM log ORDER BY seq DESC LIMIT 1"
+        ).fetchone()
+        return dict(json.loads(row[0]))
+
+    record(event_id=generate_ulid(), query=WORD)
+    h.store.conn.set_trace_callback(ran.append)
+    assert WORD in str(record(event_id=generate_ulid(), query=WORD))
+    assert ran and not [sql for sql in ran if ERASED in sql and "payload" in sql]
+    # What was forgotten is still kept out, also by a later forget, here or on
+    # another connection.
+    h.store.conn.set_trace_callback(None)
+    assert WORD not in str(record(ids=[gone], query=WORD))
+    later = h.seed("The vault opens at nine.")
+    with Store.open(h.store.path) as other:
+        other.forget([later])
+    assert WORD not in str(record(ids=[later], query=WORD))

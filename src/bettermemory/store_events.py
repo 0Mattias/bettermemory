@@ -159,7 +159,7 @@ def record_event(
     for attempt in range(1, tries + 1):
         try:
             with _waiting_until(self, deadline), self._transaction() as tx:
-                kept = without_forgotten(tx, payload)
+                kept = without_forgotten(tx, payload, self._forgotten_ids)
                 return self._append(tx, kind, kept, session=session)
         except (sqlite3.Error, OSError, RuntimeError) as exc:
             if attempt < tries and _busy(exc) and _time_left(deadline):

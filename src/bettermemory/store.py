@@ -128,6 +128,7 @@ from typing import Any, Protocol, TypeVar
 
 
 from .store_keys import prepare_store_dir
+from .erasure import ForgottenIds
 from .identity import Actor
 from .config import STORE_FILENAME
 from .log import (
@@ -519,6 +520,8 @@ class Store:
     _segments: list[Segment] | None
     # A seq up to which no rekey row lies outside `_segments`.
     _segments_end: int
+    # What this store has forgotten, for the events this connection writes.
+    _forgotten_ids: ForgottenIds
     # The check of the origin anchor the segment map was read under
     # (`log.chain_trust`); None while `_segments` is.
     _origin: OriginCheck | None
@@ -583,6 +586,7 @@ class Store:
         self._pointer_cache = {}
         self._segments = None
         self._segments_end = 0
+        self._forgotten_ids = ForgottenIds()
         self._origin = None
         self._strict_provenance = strict_provenance
 
