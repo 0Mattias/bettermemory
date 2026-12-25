@@ -70,6 +70,7 @@ from .. import rules as _rules
 from .. import standing as _standing
 from .. import supersession as _supersession
 from ..session import SessionState
+from ..store_ends import has_ended
 from ..store import (
     MemoryNotFoundError,
     StandingAnswer,
@@ -152,15 +153,15 @@ DESC_MEMORY_WRITE = (
     "tools), never general; key:<name> for a value that changes: the next "
     "write replaces it. everywhere=True, with review.said, only when the "
     'user means all their work ("always", "in any repo", a habit) and the text '
-    "names nothing of this repo; if unclear, save it here and say it holds here "
-    "only, or ask. `category`: fact, user-inference "
+    "names nothing of this repo; if unclear, save it here and say so, "
+    "or ask. `category`: fact, user-inference "
     "(about the user) or ambient (context, never cited). `source`: "
     "explicit-statement for the user's own words, user-correction for their "
-    "fix, else inferred. Refuses control tokens (content, "
-    "claims); a refusal names its fix. `claims`: path or "
+    "fix, else inferred. Refuses control tokens (content, claims). `claims`: path or "
     "path.py::symbol, watched for drift. `supersedes`: ids this replaces. "
-    "Send review={unsafe, secret, standing}, each 0 to 1; a rule for "
-    "later work has a high standing."
+    "`until`: its last day, YYYY-MM-DD. "
+    "Send review={unsafe, secret, standing}, each 0 to 1; standing: a rule for "
+    "later work."
 )
 
 
@@ -626,6 +627,7 @@ async def memory_write(
     supersedes: list[str] | None = None,
     review: dict[str, Any] | None = None,
     everywhere: bool = False,
+    until: str | None = None,
     ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Validate the payload, run the gate chain and decide the write on its
@@ -638,12 +640,20 @@ async def memory_write(
     send at once is stored once and a slot has one holder.
 
     With `everywhere` the memory is homed outside any project from the
-    start (`handlers.everywhere`), wherever the caller stands."""
+    start (`handlers.everywhere`), wherever the caller stands. `until` is
+    the last day it holds (`store_ends`)."""
     state = deps.sessions.for_request(ctx)
     _advance_turn(state, deps.recorder)
     if everywhere:
         _everywhere.check_widened(scopes, claims=bool(claims))
         _everywhere.check_scored_rule(content, category, source, review)
+    now = utcnow()
+    ends = _lifetimes.read_until(until, stored=None, now=now)
+    if ends is not None and has_ended(ends, now):
+        raise ValueError(
+            f"until={ends!r} is over already, so the memory would never come up. "
+            "Save what holds now, or give a day to come."
+        )
     deciding = _Deciding()
     reply = _settle.decided(
         deps,
@@ -666,11 +676,18 @@ async def memory_write(
             supersedes=supersedes,
             review=review,
             everywhere=everywhere,
+            valid_until=ends,
         ),
     )
     if reply is None:
         raise ValueError(
             "the store changed under every try of this write; send it again"
+        )
+    if ends is not None and reply.get("status") == "duplicate":
+        reply = _everywhere.with_hint(
+            reply,
+            f'The end date was not saved: memory_update(id="{reply["matches"][0]["id"]}", '
+            f'until="{ends}") sets it.',
         )
     if reply.get("status") == _review.ACTION_STANDING and deciding.read_at is not None:
         # The refusal quotes the rules, which is a sight of them.
@@ -757,6 +774,7 @@ def _decide_write(
     supersedes: list[str] | None,
     review: dict[str, Any] | None,
     everywhere: bool,
+    valid_until: str | None,
 ) -> dict[str, Any]:
     """One decision over the memories as they stand, and its commit.
     Raises `write_settle.Overtaken`, nothing written, when another call
@@ -800,6 +818,7 @@ def _decide_write(
     _refuse_unseen_change(deps, payload, review)
     if everywhere:
         payload["everywhere"] = True
+    payload["valid_until"] = valid_until
     holder: Memory | None = None
     # What the write leaves as it is: the project's own slot of its key, and
     # the project's exception to the holder.
@@ -1986,6 +2005,7 @@ def _rewritten(
             "last_verified_at": None,
             "verified_head": None,
             "verified_blobs": None,
+            "valid_until": payload.get("valid_until"),
             "verified_paths": [],
             "verified_commits": [],
             "verified_versions": [],

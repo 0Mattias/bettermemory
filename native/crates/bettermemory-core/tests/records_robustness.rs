@@ -72,7 +72,7 @@ fn every_model(data: &PyValue) {
     let _ = MemoryLink::from_value(data);
 }
 
-const FIELDS: [&str; 30] = [
+const FIELDS: [&str; 32] = [
     "id",
     "created",
     "updated",
@@ -92,6 +92,8 @@ const FIELDS: [&str; 30] = [
     "verified_absent_path_targets",
     "claims",
     "verified_head",
+    "verified_blobs",
+    "valid_until",
     "links",
     "corroborations",
     "last_corroborated",
@@ -155,6 +157,38 @@ fn hostile_payloads_end_in_a_record_or_an_error() {
         .expect("thread")
         .join()
         .expect("no panic");
+}
+
+/// `Memory.valid_until`: one day of the calendar, in one spelling.
+#[test]
+fn a_last_day_is_a_day() {
+    let kept = |day: PyValue| {
+        let memory = Memory::from_payload(&with("valid_until", day)).ok()?;
+        Some(memory.record_payload().ok()?.get("valid_until").cloned())
+    };
+    assert_eq!(kept(PyValue::None), Some(None));
+    for day in ["2026-03-06", "2024-02-29", "0001-01-01", "9999-12-31"] {
+        assert_eq!(kept(PyValue::str(day)), Some(Some(PyValue::str(day))));
+    }
+    for day in [
+        "",
+        "2026-3-6",
+        "20260306",
+        "2026-02-29",
+        "2026-13-01",
+        "2026-00-10",
+        "2026-04-31",
+        "2026-03-00",
+        "0000-01-01",
+        " 2026-03-06",
+        "2026-03-06T00:00:00",
+        "2026/03/06",
+        "+026-03-06",
+        "٢٠٢٦-03-06",
+    ] {
+        assert_eq!(kept(PyValue::str(day)), None, "{day}");
+    }
+    assert_eq!(kept(PyValue::Int("20260306".to_owned())), None);
 }
 
 #[test]

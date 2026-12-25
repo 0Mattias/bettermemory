@@ -60,6 +60,7 @@ from .origin import (
 )
 from .origin_dates import commit_author_timestamps
 from .origin_history import Walked, note_unread
+from .store_ends import end_fields
 from .verify_basis import CommitDriftUnread, unread_recommendation
 from .verify_trees import Trees, settle
 from .time_utils import isoformat_utc as _isoformat_utc
@@ -918,6 +919,7 @@ class ResponseBuilder:
         supersede or contradict it, how it entered the store when not by a
         write on this host (`provenance`), who its claim is from when not
         the user's own statement (`source`), whether it is held out of force, the
+        day it ends or ended, the
         body when `expand_top` inlined it, and its use token. The path
         lists, the verification block, the stamps, the actor and the
         commit detail are `memory_show`'s.
@@ -963,6 +965,9 @@ class ResponseBuilder:
             out["contradicts"] = contradicts
         if row.get("held"):
             out["held"] = True
+        for key in ("until", "ended"):
+            if key in row:
+                out[key] = row[key]
         if row.get("category") == Category.HUNCH.value:
             # A hunch is not a claim, and a hit is acted on as it stands:
             # the one category a hit names.
@@ -1056,6 +1061,8 @@ class ResponseBuilder:
         for key, end in (("links", "target_id"), ("reverse_links", "source_id")):
             if state.get(key):
                 out[key] = _grouped_links(state[key], end)
+        if memory.valid_until is not None:
+            out.update(end_fields(memory.valid_until))
         for key in (
             "trust_unavailable",
             "held",
@@ -1202,6 +1209,8 @@ class ResponseBuilder:
             "updated": isoformat(memory.updated),
             "last_verified_at": isoformat_optional(memory.last_verified_at),
         }
+        if getattr(memory, "valid_until", None) is not None:
+            out.update(end_fields(memory.valid_until))
         actor = self.actor_to_dict(memory.actor)
         if actor is not None:
             out["actor"] = actor

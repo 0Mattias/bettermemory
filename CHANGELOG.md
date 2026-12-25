@@ -53,6 +53,9 @@ every step, and the way back.
     Network" permission. From Terminal it needs none.
 
   [How to pair](https://github.com/0Mattias/bettermemory/blob/main/docs/sync.md).
+- **A memory can end by itself.** "No merges until Friday" is saved with its last
+  day. After it nothing brings the memory up, and a search says that it ended. It
+  is never deleted.
 - **Rules about where plans go are shown in time.** With the plugin, a rule like
   "Plans live in Linear, never in a file" is shown to the agent once, before it
   writes a document. It only knows rules that name plans or notes and a file,
@@ -109,6 +112,13 @@ at the default it had.
 
 #### Added
 
+- **A last day (`until`).** "The staging cluster is frozen until Friday"
+  came up on Monday as if it still held, and a rule with an end had to be
+  taken back by hand. `memory_write(until="2026-03-06")` and
+  `memory_update(id, until=...)` keep the last day a memory holds. After
+  it no session and no prompt brings the memory up and it directs nothing,
+  while a search returns it with `ended`. Another day, or `until="none"`,
+  brings it back.
 - **A rule for all your work (`everywhere`).** "Always use British
   spelling" or "never commit without asking, in any repo" was saved in
   the project it was said in, and the next project did not know it.

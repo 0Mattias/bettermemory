@@ -841,6 +841,7 @@ def write(
     session: str | None = None,
     home: RecordHome | None = None,
     standing: StandingAnswer | None = None,
+    valid_until: str | None = None,
 ) -> Memory:
     """Create a new memory: mints the id, stamps created and updated,
     stores the body stripped with one trailing newline. `claims` are
@@ -864,6 +865,7 @@ def write(
             entry if isinstance(entry, MemoryLink) else MemoryLink.model_validate(entry)
             for entry in (links or [])
         ],
+        valid_until=valid_until,
     )
     return self.put_memory(
         memory, provenance=LOCAL, session=session, home=home, standing=standing

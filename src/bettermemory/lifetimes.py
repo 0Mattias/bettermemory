@@ -19,6 +19,9 @@ Nor does being returned by a search: the ``applied`` row the server writes
 by itself for a hit nobody settled (``auto``) says only that the hit was
 returned.
 
+A memory with an end date (`store_ends`) has the lifetime it names in place
+of all these: it lapses when its last day is over, a rule too, and not before.
+
 A lapsed memory stops coming up by itself: the session start and the
 prompt recall leave it out. Nothing is written, moved or erased, a search
 still finds it, and opening or using it brings it back. So a build without
@@ -34,7 +37,8 @@ from typing import TYPE_CHECKING
 
 from . import rules as _rules
 from . import standing as _standing
-from .models import Category, Memory
+from .models import Category, Memory, check_day
+from .store_ends import has_ended
 from .time_utils import ensure_utc
 
 if TYPE_CHECKING:
@@ -49,6 +53,7 @@ __all__ = [
     "key_of",
     "lapsed_ids",
     "lifetime_days",
+    "read_until",
 ]
 
 FACT_DAYS = 90
@@ -86,6 +91,31 @@ def check_one_key(scopes: Iterable[str]) -> None:
             f"scopes name {len(keys)} keys ({', '.join(keys)}): a memory "
             "is the value of one key: scope. Write one memory for each key."
         )
+
+
+#: What `until` takes beside a day: the word that clears one.
+NO_END = "none"
+
+
+def read_until(until: str | None, *, stored: str | None, now: datetime) -> str | None:
+    """The end date a save or an edit leaves, given its `until` and the date
+    `stored` before: `NO_END` clears it, and nothing (an empty text too, which
+    some clients send for every argument) leaves it as it is. A day that is
+    over is taken from an edit alone: a memory that no longer holds is not
+    worth saving."""
+    text = (until or "").strip()
+    if not text:
+        return stored
+    if text.lower() == NO_END:
+        return None
+    try:
+        return check_day(text)
+    except ValueError:
+        raise ValueError(
+            "until is the last day the memory holds, as YYYY-MM-DD (today is "
+            f"{now.astimezone().date().isoformat()}), or {NO_END!r} for no end; "
+            f"got {text[:40]!r}"
+        ) from None
 
 
 def lifetime_days(memory: Memory) -> int | None:
@@ -148,16 +178,22 @@ def lapsed_ids(store: Store, memories: Iterable[Memory], *, now: datetime) -> se
     """The ids of `memories` whose lifetime has run out by `now`
     (`has_lapsed`). The log and the standing answers are read only for
     records whose own dates are past it, and the log only for those no
-    answer makes a rule, so a store in daily use pays for neither."""
-    due = {m.id: m for m in memories if _due_since(m, now) is not None}
+    answer makes a rule, so a store in daily use pays for neither. One with
+    an end date lapses by that alone."""
+    memories = list(memories)
+    ends = store.ends_of(m.id for m in memories)
+    ended = {i for i, until in ends.items() if has_ended(until, now)}
+    due = {
+        m.id: m for m in memories if m.id not in ends and _due_since(m, now) is not None
+    }
     if not due:
-        return set()
+        return ended
     answers = _standing.answers(store, list(due))
     due = {i: m for i, m in due.items() if not _is_rule(m, answers.get(i))}
     if not due:
-        return set()
+        return ended
     used = store.renewed_at(list(due))
-    return {
+    return ended | {
         memory_id
         for memory_id, memory in due.items()
         if has_lapsed(

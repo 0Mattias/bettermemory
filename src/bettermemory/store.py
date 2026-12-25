@@ -241,6 +241,7 @@ from . import store_index as _index
 from . import store_returned as _returned
 from . import store_digest as _digest
 from . import store_forget as _forget
+from . import store_ends as _ends
 from .store_index import (
     _ADMISSION_INPUTS,
     _DOC_FREQS as _DOC_FREQS,
@@ -532,6 +533,9 @@ class Store:
     # has taken back. A reader that keeps rows it read inside one compares it
     # (`membership.Membership._all_projects`).
     taken_back: int
+    # The seq up to which `store_ends` read the log on this connection, and
+    # the ids it found.
+    _dated: tuple[int, set[str]]
     # The busy timeout this connection was opened or last set with, in
     # seconds (`set_busy_timeout`): kept beside the connection so `reopen`,
     # which runs on another thread, reads it without touching a connection
@@ -608,6 +612,7 @@ class Store:
         self._tx_returns = {}
         self.commits = 0
         self.taken_back = 0
+        self._dated = (0, set())
         # What `_connect` opened every connection with.
         self._busy_timeout = CLI_BUSY_TIMEOUT_SECONDS
         self._unaccounted_memory_ids = set()
@@ -1612,6 +1617,8 @@ class Store:
         _apply_mutation(conn, kind, payload, log_mac=row.mac)
         if kind in RECORD_MUTATION_KINDS:
             self._tx_records = True
+        if kind == "memory_put":
+            _ends.note_end(conn, payload, row.seq)
         if state is not None:
             for record_id in _returned.candidates(conn, kind, state):
                 self._tx_returns.setdefault(record_id, (state.record_id, session))
@@ -1872,6 +1879,9 @@ class Store:
     # The outside-input label's read (outside_input.py): the records of
     # `ids` whose ``outside_input`` row has no confirmation after it.
     outside_withheld = _outside.withheld
+    # The last day a memory holds (store_ends.py).
+    ends_of = _ends.ends_of
+    ended_ids = _ends.ended_ids
     session_events_of_kinds = _events.session_events_of_kinds
     events_known_to = _events.events_known_to
     events_after = _events.events_after

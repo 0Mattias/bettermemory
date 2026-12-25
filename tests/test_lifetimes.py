@@ -316,7 +316,12 @@ async def test_the_tools_that_renew(
 
 
 def test_nothing_is_read_where_nothing_is_due() -> None:
+    """But for the end dates, and one word of meta says that there are none."""
+
     class NoStore:
+        def ends_of(self, _ids: Any) -> dict[str, str]:
+            return {}
+
         def __getattr__(self, name: str) -> Any:
             raise AssertionError(f"the store was read: {name}")
 

@@ -309,6 +309,8 @@ def find_rules(
     pooled = [memory.id for memory in pool.memories]
     admission.prime(pooled)
     ids += [i for i in pooled if i not in ids and admission.admits_id(i)]
+    ended = store.ended_ids(ids)
+    ids = [i for i in ids if i not in ended]
     if not ids:
         return []
     forced = in_force(store, ids, admission)

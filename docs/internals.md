@@ -266,6 +266,13 @@ memory verify --claim`.
   synced, so two devices may differ on what has lapsed. When lapsed
   memories fill the pool, one wider draw of 800 rows is read for the live
   ones below them, and no more.
+- A memory can say the last day it holds (`Memory.valid_until`,
+  `store_ends.py`), which then stands in for its lifetime. After that
+  day, by this machine's clock, it has lapsed whatever used it, a rule
+  is no longer standing (`standing.standing_ids`, `rules.rule_ids`), and
+  a search says `ended`. The day is in the record's signed row and in no
+  column; meta's `valid_until_since` names the first row that holds one,
+  so a store without any reads nothing for it.
 - A record written or updated in a session that called an outside tool
   (WebFetch, WebSearch, an MCP resource or another server's MCP tool)
   carries the outside-input label: an `outside_input` state row on the

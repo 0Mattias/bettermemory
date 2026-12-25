@@ -153,10 +153,7 @@ async def test_memory_update_serves_review_and_does_not_describe_it(
     it."""
     mcp = await _server(tmp_path)
     update = {t.name: t for t in await mcp.list_tools()}["memory_update"]
-    assert update.input_schema["properties"]["review"] == {
-        "additionalProperties": True,
-        "type": "object",
-    }
+    assert update.input_schema["properties"]["review"] == {"type": "object"}
     assert "review" not in (update.description or "")
 
 
@@ -166,7 +163,7 @@ async def test_review_parameter_is_a_plain_object(tmp_path: Path) -> None:
     mcp = await _server(tmp_path)
     by_name = {t.name: t for t in await mcp.list_tools()}
     served = by_name["memory_write"].input_schema["properties"]["review"]
-    assert served == {"additionalProperties": True, "type": "object"}
+    assert served == {"type": "object"}
 
 
 def test_instructions_fit_claude_code() -> None:
