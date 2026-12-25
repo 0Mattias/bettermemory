@@ -45,7 +45,7 @@ from .models import (
     TombstonedSummary,
 )
 from .identity import SOURCE_PROCESS_CWD, Actor
-from .in_force import CHANGE_NOTE
+from .in_force import CHANGE_NOTE, brought_up
 from .native_text import has_surrogates
 from .origin import (
     Origin,
@@ -1786,7 +1786,7 @@ class ResponseBuilder:
                         entry is not None
                         and key == "partly_superseded_by"
                         and held is not None
-                        and held.updated > memory_by_id[oid].updated
+                        and brought_up(note, held, memory_by_id[oid])
                     ):
                         continue  # It was brought up to date since.
                     if entry is not None:

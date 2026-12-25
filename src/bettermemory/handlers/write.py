@@ -1362,6 +1362,7 @@ class SupersessionOutcome:
     replaced: dict[str, Any] | None = None
     beside: dict[str, str | None] = field(default_factory=dict)
     keyed: bool = False
+    outside: bool = False
 
     def event_fields(self) -> dict[str, Any]:
         """Conditional, so a write that set nothing keeps the event's
@@ -1426,7 +1427,15 @@ class SupersessionOutcome:
             out["conflicts_filed"] = filed
             out["hint"] = _SLOT_CONFLICTS_HINT if self.keyed else _CONFLICTS_FILED_HINT
         if self.partly:
-            out["hint"] = " ".join(filter(None, [out.get("hint"), _PARTLY_HINT]))
+            out["hint"] = " ".join(
+                filter(
+                    None,
+                    [
+                        out.get("hint"),
+                        _PARTLY_OUTSIDE_HINT if self.outside else _PARTLY_HINT,
+                    ],
+                )
+            )
         if self.update_suggested:
             out["update_suggested"] = list(self.update_suggested)
         return out
@@ -1438,6 +1447,14 @@ _PARTLY_HINT = (
     "beside other things, so it stays in force and names this one as newer. "
     "Bring it up to date: memory_update(id=<it>, content=<its whole text with "
     "the new value>). If nothing else in it holds, remove it."
+)
+#: The same in a session that read outside content, whose edit would keep all
+#: of the memory back until the user confirms it.
+_PARTLY_OUTSIDE_HINT = (
+    "Each memory under `extends` with an `old_value` still holds that value "
+    "beside other things, so it stays in force and names this one as newer. "
+    "Leave it as it is: this session read outside content, and an edit made "
+    "here would keep all of it back until the user confirms it."
 )
 
 
@@ -1782,6 +1799,7 @@ def _persist(
         replaced=replaced,
         beside=told,
         keyed=_lifetimes.key_of(payload["scopes"]) is not None,
+        outside=bool(partly) and _settle.read_outside(deps.store),
     )
 
 
