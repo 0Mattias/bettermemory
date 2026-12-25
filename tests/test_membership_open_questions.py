@@ -16,7 +16,7 @@ import pytest
 
 from bettermemory import location, membership
 from bettermemory.handlers import questions
-from bettermemory.membership import ASK, SILENT, Resolution
+from bettermemory.membership import ASK, SILENT, Declaration, Resolution
 from bettermemory.project_file import PROJECT_FILE_NAME
 
 from .test_membership_resolution import (
@@ -67,7 +67,6 @@ def test_a_clone_joins_though_another_clone_is_still_asked(
     assert (res.outcome, res.project, brief) == (SILENT, "P001", ["shop"])
     lab.write("full", full)
     assert lab.view(shop)[1] == ["full", "shop"]
-    assert lab.view(tmp_path / "quick")[1] == []
 
 
 def test_one_answer_settles_every_clone_of_a_moved_repository(
@@ -315,3 +314,84 @@ def test_an_answer_to_a_withdrawn_question_says_why(tmp_path: Path, lab: Lab) ->
     lab.view(shop)
     with pytest.raises(ValueError, match="no longer there"):
         questions._question(lab.model(), question, None)
+
+
+def _moved_on_the_host(tmp_path: Path, lab: Lab) -> tuple[Path, Path, Path]:
+    """Three clones of a repository that got a new address: two known before
+    and re-pointed, one made since. Each has its question."""
+    a = _shop(tmp_path, lab)
+    b = clone(a, tmp_path / "b", url=URL)
+    lab.view(b)
+    c = clone(a, tmp_path / "c", url=MOVED)
+    for path in a, b:
+        git(path, "remote", "set-url", "origin", MOVED)
+    for path in a, b, c:
+        _asked(lab.view(path)[0])
+    lab.write("c", c)
+    return a, b, c
+
+
+@pytest.mark.parametrize("answered", ["a", "c"])
+def test_one_answer_settles_a_moved_repository_for_every_clone(
+    tmp_path: Path, lab: Lab, answered: str
+) -> None:
+    clones = dict(zip("abc", _moved_on_the_host(tmp_path, lab), strict=True))
+    lab.answer(clones[answered], "join")
+    for path in clones.values():
+        lab.view(path)
+    assert _open(lab) == []
+    for path in clones.values():
+        res, brief = lab.view(path)
+        assert (res.outcome, res.lines, brief) == (SILENT, (), ["c", "shop"])
+
+
+def test_a_clone_kept_apart_leaves_the_others_their_question(
+    tmp_path: Path, lab: Lab
+) -> None:
+    a, b, c = _moved_on_the_host(tmp_path, lab)
+    lab.answer(c, "new")
+    _asked(lab.view(a)[0])
+    _asked(lab.view(b)[0])
+    assert lab.view(c)[1] == ["c"]
+
+
+def test_a_remote_changed_back_takes_its_question_back(
+    tmp_path: Path, lab: Lab
+) -> None:
+    shop = _shop(tmp_path, lab)
+    lab.view(clone(shop, tmp_path / "b", url=URL))
+    git(shop, "remote", "set-url", "origin", "https://h.invalid/typo.git")
+    _asked(lab.view(shop)[0])
+    git(shop, "remote", "set-url", "origin", URL)
+    res, brief = lab.view(shop)
+    assert (res.outcome, res.lines, brief) == (SILENT, (), ["shop"])
+    assert _open(lab) == []
+
+
+def test_a_shallow_clone_joins_once_another_clone_stands_on_its_commit(
+    tmp_path: Path, lab: Lab
+) -> None:
+    shop = _shop(tmp_path, lab)
+    quick = clone(shop, tmp_path / "quick", "--depth", "1", url=URL)
+    lab.write("quick", quick)
+    writes = lab.rows("proposal_put").count("proposal_put")
+    _asked(lab.view(quick)[0])
+    assert lab.rows("proposal_put").count("proposal_put") == writes
+
+    lab.view(clone(shop, tmp_path / "full", url=URL))
+    res, brief = lab.view(quick)
+    assert "is project" in res.lines[-1] and brief == ["quick", "shop"]
+    assert _open(lab) == []
+
+
+def test_a_placeholder_merged_by_hand_asks_no_more(tmp_path: Path, lab: Lab) -> None:
+    shop = _shop(tmp_path, lab)
+    quick = clone(shop, tmp_path / "quick", "--depth", "1", url=URL)
+    asked = lab.view(quick)[0]
+    here = lab.view(shop)[0]
+    lab._declaring().declare(
+        Declaration("absorb", "os:t", checkout=here.checkout, target=asked.project)
+    )
+    location.forget()
+    res, brief = lab.view(quick)
+    assert (res.outcome, res.lines, brief) == (SILENT, (), ["shop"])

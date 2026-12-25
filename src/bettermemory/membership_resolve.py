@@ -32,7 +32,7 @@ import os
 from collections import defaultdict
 from collections.abc import Callable, Collection, Mapping, MutableMapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from . import checkout_token, location
 from .history import quoted
@@ -1772,8 +1772,9 @@ def _observe(
     root file (design 3.2); a remote replaced on a known checkout while
     the project's other repositories name others asks (L5); a
     root file naming another project asks (L3); an open first-sight
-    proposal re-tallies when the evidence signature changed, or a merge
-    made two of its candidates one, and is answered by evidence when two
+    proposal re-tallies when the evidence signature changed, a merge
+    made two of its candidates one, or one of them learned of this checkout
+    (`_learned`), and is answered by evidence when two
     witnesses now agree (L4); a known alias clone's project joins the one
     its remotes, as git fetches them, name (`rejoin`, ENG-207)."""
     lines: list[str] = []
@@ -1825,7 +1826,13 @@ def _observe(
                 signature=_signature(loc),
             )
     asked = self._open_proposals(k.id)
-    diverged = any(x.kind == REMOTE_DIVERGED for x in asked)
+    diverged = [x for x in asked if x.kind == REMOTE_DIVERGED]
+    if diverged and not first and remotes and remotes & self._remotes_of(pid):
+        # Its address is the project's again: it was changed back, or another
+        # clone's answer or a merge brought the new one.
+        for x in diverged:
+            self._close(x, "join", "evidence:R")
+        diverged = []
     if remotes and not diverged:
         self._add_remotes(pid, remotes)
         if tuple(sorted(remotes)) != updated.remotes:
@@ -1891,11 +1898,25 @@ def _observe(
             # evidence, once, its candidates the projects they stand for.
             named = tuple(dict.fromkeys(self._canon(c) for c in pr.candidates))
             collapsed = len(named) < len(pr.candidates)
-            if pr.kind != FIRST_SIGHT or (pr.signature == sig and not collapsed):
+            if pr.kind != FIRST_SIGHT:
+                continue
+            if pid in named:
+                # Merged with a project it was asked about since.
+                self._close(pr, "join:" + pid, "rule:merged")
                 continue
             if not p.provisional:
                 continue  # `_asked_late`: its own project, which only an answer moves
-            self._put_proposal(dataclasses.replace(pr, signature=sig, candidates=named))
+            # The projects it names learned something of this checkout since:
+            # the new address of a moved repository, which another clone's
+            # answer declared, or the commit it stands on.
+            evidence = _learned(self, pr, named, loc)
+            if pr.signature == sig and not collapsed and evidence == pr.evidence:
+                continue
+            self._put_proposal(
+                dataclasses.replace(
+                    pr, signature=sig, candidates=named, evidence=evidence
+                )
+            )
             t = self._tally(loc, tenant, exclude={pid})
             strong = [q for q, c in t.cands.items() if self._strength(loc, q, c) >= 2]
             if len(strong) == 1 and not t.contradictions and not strict:
@@ -2036,6 +2057,36 @@ def _held_by_placeholder(self: Membership, bound: str, pid: str) -> bool:
         and pid in {self._canon(c) for c in pr.candidates}
         for pr in self._open_proposals()
     )
+
+
+def _learned(
+    self: Membership, pr: Proposal, named: Sequence[str], loc: Location
+) -> Mapping[str, Any]:
+    """The evidence of an open first-sight question with what the projects it
+    names (`named`, merges followed) hold of the checkout at `loc` by now: its
+    HEAD (H), a remote of its (R), its project file (F). The question's own
+    evidence, the same object, where that adds nothing. Codes are only added,
+    so a question is weighed once for each. A read of each project's remotes
+    at a sighting of an asked checkout, and of its witnesses where the question
+    holds no history of it."""
+    had: dict[str, set[str]] = {q: set() for q in named}
+    for c, codes in pr.evidence.items():
+        had.setdefault(self._canon(c), set()).update(codes)
+    remotes, rf = set(loc.remote_keys), loc.root_file
+    bound = self._file_binding(rf.id) if rf is not None else None
+    learned = False
+    for q in named:
+        codes = had[q]
+        now = {R} if R not in codes and remotes & self._remotes_of(q) else set()
+        if loc.head and not _HISTORY & codes and self._has_witness(q, loc.head):
+            now.add(H)
+        if bound == q and F not in codes:
+            now.add(F)
+        learned = learned or bool(now)
+        codes |= now
+    if not learned:
+        return pr.evidence
+    return {q: sorted(codes) for q, codes in had.items()}
 
 
 def _withdraw_file_question(

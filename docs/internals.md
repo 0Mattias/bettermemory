@@ -1040,8 +1040,9 @@ for it.
 
 Every sighting adds its HEAD as a witness, its remotes and its root file.
 A provisional project re-tallies when its evidence signature (HEAD,
-remotes, file, token, shallow) changes and joins by itself when two
-witnesses now agree; the question is answered by evidence, with a
+remotes, file, token, shallow) changes, or when a project its question
+names has learned its HEAD, a remote of its or its project file since
+(`_learned`), and joins by itself when two witnesses now agree; the question is answered by evidence, with a
 `proposal_answered` row naming it.
 
 The provisional project of a checkout with a first-sight question open is a
@@ -1056,7 +1057,9 @@ question too (`_asked_there`), and one answer settles both.
 
 A known checkout whose remotes were all replaced asks (L5) where another
 repository of its project has an address and none of them has the new one,
-whichever address it had before.
+whichever address it had before. The question closes when the checkout
+names a remote of its project again: changed back, or the new address
+brought to the project by another clone's answer.
 
 A repository opened before it was connected (`git init`, a session, then
 the remote and a pull) is a new project at first sight. From the sighting on

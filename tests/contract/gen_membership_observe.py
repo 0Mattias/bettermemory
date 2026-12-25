@@ -367,6 +367,24 @@ def _remote_cases() -> list[dict[str, Any]]:
             fail=["next_id", 1],
             **other,
         ),
+        # The question ends when its remote is the project's: changed back, or
+        # new to the project since; not when first.
+        *(
+            _case(
+                n=f"diverged-{n}",
+                keys=keys,
+                k=old,
+                project_remotes=_rem("P", key="old") + _rem("P", key="new"),
+                proposals=[_q("Q1", "remote_diverged", ["P"])],
+                first=first,
+            )
+            for n, keys, first in [
+                ("back", ["old"], False),
+                ("settled", ["new", "x"], False),
+                ("still", ["other"], False),
+                ("first", ["new"], True),
+            ]
+        ),
         # An empty root: the line quotes the cwd, as `loc.root or loc.cwd`.
         _case(
             n="empty-root-diverged",
@@ -505,7 +523,29 @@ def _first_sight_cases() -> list[dict[str, Any]]:
         "keys": ["up"],
         "k": {"remotes_json": ["up"]},
     }
-    ask = _q("Q1", "first_sight", ["P", "Q"], signature_json=sig)
+    known = {"Q": ["H", "R"], "S": ["R"]}
+    ask = _q("Q1", "first_sight", ["S", "Q"], signature_json=sig, evidence_json=known)
+    learned: list[tuple[str, dict[str, Any], dict[str, Any], dict[str, Any]]] = [
+        ("remote", {"Q": ["H"], "S": ["R"]}, {}, {}),
+        (
+            "head",
+            {"Q": ["R"]},
+            {"candidates_json": ["Q"]},
+            {"project_witnesses": [_w("Q", _A, 1)], "history": {"holds": [_A]}},
+        ),
+        (
+            "file",
+            {"S": ["H"], "Q": ["R"]},
+            {"signature_json": [_A, ["up"], "F1", "tok1", False]},
+            {
+                "project_files": [_file("Q")],
+                "loc": born | {"t": "tok1", "files": _FILES},
+            },
+        ),
+        ("merged", {"Q2": ["H", "R"]}, {"candidates_json": ["Q2"]}, {}),
+        ("strict", {"Q": ["H"]}, {}, {}),
+        ("ours", known, {"candidates_json": ["P"]}, {}),
+    ]
     return [
         # The signature unchanged: nothing asked again; changed: by history.
         _case(n="same-sig", proposals=[ask], **held),
@@ -524,10 +564,10 @@ def _first_sight_cases() -> list[dict[str, Any]]:
         # signature.
         _case(
             n="collapsed",
-            proposals=[ask | {"candidates_json": ["P", "Q", "Q2"]}],
+            proposals=[ask | {"candidates_json": ["S", "Q", "Q2"]}],
             **held,
         ),
-        _case(proposals=[ask | {"candidates_json": ["Q2", "P", "Q"]}], **held),
+        _case(proposals=[ask | {"candidates_json": ["Q2", "S", "Q"]}], **held),
         # By the project file.
         _case(n="by-file", proposals=[ask | {"signature_json": None}], **by_file),
         # Strict: asked again, not answered, no rejoin.
@@ -578,6 +618,18 @@ def _first_sight_cases() -> list[dict[str, Any]]:
             **held,
         ),
         _case(proposals=[ask | {"signature_json": None}], fail=["put", 2], **held),
+        # The signature is the same and a project it names learned of the
+        # checkout: its remote, its HEAD, its file; a merged one's evidence;
+        # what was known already; strict. Merged with the one it names.
+        *(
+            _case(
+                n=f"learned-{n}",
+                strict=n == "strict",
+                proposals=[ask | {"evidence_json": had} | more],
+                **(held | tables),
+            )
+            for n, had, more, tables in learned
+        ),
         # First: the questions are left.
         _case(proposals=[ask | {"signature_json": None}], first=True, **held),
     ]

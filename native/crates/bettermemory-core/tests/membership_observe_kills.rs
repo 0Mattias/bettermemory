@@ -211,7 +211,7 @@ fn collapsed_candidates_are_asked_again_canonical_and_once() {
     let (_, calls) = port(&case("collapsed"));
     let put = puts(&calls, "proposal");
     assert!(!put.is_empty());
-    assert_eq!(*col(&put[0], "candidates_json"), strs(&["P", "Q"]));
+    assert_eq!(*col(&put[0], "candidates_json"), strs(&["S", "Q"]));
 }
 
 #[test]

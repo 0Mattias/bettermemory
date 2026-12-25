@@ -106,7 +106,7 @@ The first rung that answers decides (`Registry._resolve`).
 5. **A contradiction, one witness, or content alone**: ASK ONCE (section 3.4).
 6. **No witness**: NEW, line L2.
 
-Every sighting adds its HEAD as a witness, its remotes and its root file. A provisional project re-tallies when its evidence signature changes (HEAD, remotes, file, token, shallow) and merges by itself when two witnesses now agree (`proposal_answered` by evidence; E32 b).
+Every sighting adds its HEAD as a witness, its remotes and its root file. A provisional project re-tallies when its evidence signature changes (HEAD, remotes, file, token, shallow), or a project its question names learns its HEAD, a remote or its file, and merges by itself when two witnesses now agree (`proposal_answered` by evidence; E32 b).
 
 ### 3.3 Contradictions
 
@@ -117,7 +117,7 @@ Every sighting adds its HEAD as a witness, its remotes and its root file. A prov
 
 ### 3.4 Proposals
 
-A proposal is opened once per checkout and question and named in every session's first output there until answered; `bettermemory project pending` lists all of them. A first-sight proposal re-tallies when the checkout's evidence changes, so a commit, a fetch or a committed project file answers it by evidence, on every machine whose checkout sees it. Answering `join` to a question that rested on the remote alone in a shallow clone declares that remote the project's for shallow clones (witness D), so a CI fleet is asked once per store (E32 e, f). The exact lines are in section 5.4 (L1 to L10).
+A proposal is opened once per checkout and question and named in every session's first output there until answered; `bettermemory project pending` lists all of them. A first-sight proposal re-tallies when the checkout's evidence changes, or a project it names learns of it, so a commit, a fetch or a committed project file answers it by evidence, on every machine whose checkout sees it. Answering `join` to a question that rested on the remote alone in a shallow clone declares that remote the project's for shallow clones (witness D), so a CI fleet is asked once per store (E32 e, f). The exact lines are in section 5.4 (L1 to L10).
 
 ### 3.5 One membership function
 
