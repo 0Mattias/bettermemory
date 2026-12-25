@@ -103,7 +103,7 @@ _WENT = frozenset(
         "taken brought put rewrote rewritten sank sunk moved switched migrated "
         "changed renamed swapped shifted relocated raised lowered bumped trimmed "
         "increased decreased reduced upgraded downgraded updated extended shortened "
-        "postponed rescheduled rebooked delayed advanced pushed slipped slid jumped "
+        "postponed rescheduled rebooked delayed pushed slipped slid jumped "
         "climbed rebranded renumbered repointed converted transferred ported "
         "transitioned adjusted revised corrected amended doubled halved tripled "
         "expanded promoted reassigned"
@@ -154,6 +154,8 @@ _WEEKDAYS: dict[str, int] = {
 }
 #: Before a weekday that says when, and is no part of a name.
 _ON = frozenset("on to until till by every each next this from last but".split())
+#: Before a noun or what describes one, and never before a verb.
+_THE = frozenset("the a an our my your his her their its this that".split())
 _HAS = frozenset("has have had".split())
 _BE = frozenset("is are was were been be being got gets".split())
 #: Verbs whose object is what goes.
@@ -739,8 +741,9 @@ def _verb_formed(words: Sequence[Word], i: int) -> bool:
     low = words[i].low
     if len(low) < 5 or not low.endswith(("ed", "ing")):
         return False
-    if i and low.endswith("ing") and words[i - 1].low in _HAS:
-        return False  # "The kids have swimming on Tuesday."
+    before = words[i - 1].low if i else ""
+    if before in (_HAS if low.endswith("ing") else _THE):
+        return False  # "The kids have swimming on Tuesday", "the advanced class"
     if low.endswith("ed") or words[i].closes or i + 1 >= len(words):
         return True
     after = words[i + 1].low
@@ -760,6 +763,20 @@ def _unowned(low: str) -> str:
 
 #: Two words that share their first letters, this many, are one word here.
 _STEM = 3
+
+
+def said_in(token: str, other: AbstractSet[str]) -> bool:
+    """Whether `other` holds `token`, its parts, or a word that starts as it
+    does ("merges" beside "merged", "dev" beside "development")."""
+    return (
+        token in other
+        or _parts_in(token, other)
+        or any(
+            min(len(token), len(o)) >= _STEM
+            and (token.startswith(o) or o.startswith(token))
+            for o in other
+        )
+    )
 
 
 def part_of(
@@ -784,15 +801,7 @@ def part_of(
             and plain not in LIGHT_WORDS
             and reading.given_up(i) is None
             and not _verb_formed(words, i)
-            and not any(
-                _parts_in(t, other)
-                or any(
-                    min(len(t), len(o)) >= _STEM
-                    and (t.startswith(o) or o.startswith(t))
-                    for o in other
-                )
-                for t in word.tokens
-            )
+            and not any(said_in(t, other) for t in word.tokens)
         )
 
     def ours(i: int) -> bool:
@@ -949,6 +958,13 @@ def lead(reading: Reading, at: int, skip: AbstractSet[str]) -> list[LeadWord]:
         if start and any(w.low.split("'")[0] in _BACK for w in words[start:at]):
             # "..., the new timetable has it at 7:36"
             return [*tokens_in(_clause_start(words, start - 1), start), *out]
+        if start and {w.token for w in out if not w.light} <= set(words[at - 1].tokens):
+            # "Physics midterm: 11/03, room 204", "Billing port: blocked on
+            # review, moved to week 8"
+            first = _clause_start(words, start - 1)
+            while first and words[first - 1].closes == _COMMA:
+                first = _clause_start(words, first - 1)
+            return [*tokens_in(first, start), *out]
         return out
     if not out and start and words[start - 1].closes == _COMMA:
         # "Club demo: May 9 in the gym."
@@ -964,6 +980,9 @@ def lead(reading: Reading, at: int, skip: AbstractSet[str]) -> list[LeadWord]:
     while not says(out) and start:
         start, end = _clause_start(words, start - 1), start
         out = tokens_in(start, end)
+        while start and says(out) and words[start - 1].closes == _COMMA:
+            start = _clause_start(words, start - 1)
+            out = tokens_in(start, end)
     return out
 
 
@@ -981,18 +1000,22 @@ class _Gap(NamedTuple):
 
 
 def two_subjects(
-    new: Sequence[LeadWord], old: Sequence[LeadWord], *, strict: bool
+    new: Sequence[LeadWord], old: Sequence[LeadWord], *, strict: bool, stated: bool
 ) -> bool:
     """Whether two leads (`lead`) name two things: they share no word, or at
     one place between the words they share each has a name the other lacks,
     as many words long ("cache host boreas" and "queue host cygnus") or
     written as one ("client Ferro Tiles" and "client Ashby"). Two sentences
     that say one thing in other words differ by more than that. With
-    `strict`, wherever the two names stand."""
+    `strict`, wherever the two names stand. Unless the new body names the old
+    value (`stated`), they are two as well where each opens with words of its
+    own, however many ("the batch jobs" and "production")."""
     shared = {w.token for w in new} & {w.token for w in old}
     new_gaps, old_gaps = _gaps(new, shared), _gaps(old, shared)
     if not shared:
         return bool(new_gaps[0].words and old_gaps[0].words)
+    if not stated and new_gaps[0].words and old_gaps[0].words:
+        return True
     if strict and all(
         1 <= sum(gap.words for gap in gaps) <= _NAME_WORDS
         for gaps in (new_gaps, old_gaps)
@@ -1048,6 +1071,121 @@ def of_two_things(new: Reading, at_new: int, old: Reading, at_old: int) -> bool:
     pill" and "10 mg of the white pill"."""
     ours, theirs = _of_what(new, at_new), _of_what(old, at_old)
     return bool(ours - theirs and theirs - ours)
+
+
+_ALIKE = frozenset("such same other".split())
+
+
+def _described(
+    reading: Reading, at: int, skip: AbstractSet[str]
+) -> dict[str, set[tuple[str, ...]]]:
+    """What stands before each word in the clauses around word `at`, by the
+    word: "scripts" of "folder" in "the scripts folder"."""
+    words, skip = reading.words, skip | reading.unit_tokens
+    start = _clause_start(words, at)
+    end = at
+    while end < len(words) and not words[end].closes:
+        end += 1
+    out: dict[str, set[tuple[str, ...]]] = {}
+    for i in range(start + 1, min(end + 1, len(words))):
+        before, word = words[i - 1], words[i]
+        if i in (at, at + 1) or not before.tokens or not word.tokens:
+            continue
+        if before.low in LIGHT_WORDS or before.low in _DID or _figured(before):
+            continue
+        if word.low in _ALIKE:
+            continue  # "staff such as"
+        if _verb_formed(words, i - 1) or not skip.isdisjoint(before.tokens):
+            continue
+        for token in word.tokens:
+            if token not in skip:
+                out.setdefault(token, set()).add(before.tokens)
+    return out
+
+
+def described_apart(
+    new: Reading,
+    at_new: int,
+    old: Reading,
+    at_old: int,
+    raw: tuple[AbstractSet[str], AbstractSet[str]],
+    skip: AbstractSet[str],
+) -> bool:
+    """Whether a word both clauses hold is two things by the word before it,
+    each of which the other body (`raw`, the new one's tokens first) lacks:
+    "in the api folder" and "in the scripts folder"."""
+    ours, theirs = _described(new, at_new, skip), _described(old, at_old, skip)
+
+    def own(said: set[tuple[str, ...]], other: AbstractSet[str]) -> bool:
+        return not any(said_in(token, other) for tokens in said for token in tokens)
+
+    if any(
+        own(ours[word], raw[1]) and own(theirs[word], raw[0])
+        for word in ours.keys() & theirs.keys()
+    ):
+        return True
+    # "Rent for the flat", "rent for the parking space".
+    whose = _whose(new, at_new), _whose(old, at_old)
+    return all(
+        said and own({said}, other)
+        for said, other in zip(whose, raw[::-1], strict=True)
+    )
+
+
+def _whose(reading: Reading, at: int) -> tuple[str, ...]:
+    """The tokens after a "for" or an "of" that leads to word `at`."""
+    words = reading.words
+    out: list[str] = []
+    held = False
+    for word in words[_clause_start(words, at) : at]:
+        if word.low in ("for", "of"):
+            held = True
+        elif word.low in _SMALL and word.low not in _THE:
+            held = False
+        elif word.low in _BE or word.low in _WENT or word.low in LIGHT_WORDS:
+            held = False
+        elif held:
+            out += [t for t in word.tokens if t not in reading.unit_tokens]
+    return tuple(out)
+
+
+def gives_up_another(new: Reading, other: AbstractSet[str]) -> bool:
+    """Whether `new` names a value it gives up that a body of the tokens
+    `other` does not hold: "in Dallas instead of Austin" says nothing of a
+    region in Paris. "From" alone names a sender as often as a value."""
+    return any(
+        gone.marker != "from"
+        and (said := [w for w in new.words[gone.start : gone.end] if _valued(w)])
+        and other.isdisjoint(token for word in said for token in word.tokens)
+        for gone in new.gone
+    )
+
+
+def _figured(word: Word) -> bool:
+    return any(c in _NUMERALS for c in word.text)
+
+
+def _valued(word: Word) -> bool:
+    return bool(word.tokens) and (_figured(word) or _capital(word.text))
+
+
+def one_amount(new: Reading, at_new: int, old: Reading, at_old: int) -> bool:
+    """Whether the two values are one, spelled two ways: "30s" and "30
+    seconds", "10,000" and "10000"."""
+    ours, theirs = _amount(new, at_new), _amount(old, at_old)
+    return ours is not None and ours == theirs
+
+
+def _amount(reading: Reading, at: int) -> tuple[str, str] | None:
+    """The figure at word `at`, and the first letter of its unit."""
+    low = reading.words[at].low.replace(",", "").replace("_", "")
+    figure = low.rstrip("abcdefghijklmnopqrstuvwxyz")
+    if not figure or not all(c in _NUMERALS or c == "." for c in figure):
+        return None
+    unit = low[len(figure) :]
+    if not unit and not reading.words[at].closes and at + 1 < len(reading.words):
+        unit = reading.words[at + 1].low
+    return figure, unit[:1]
 
 
 def _gaps(tokens: Sequence[LeadWord], shared: AbstractSet[str]) -> list[_Gap]:

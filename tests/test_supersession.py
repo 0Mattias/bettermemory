@@ -317,14 +317,29 @@ def test_the_blind_pairs_are_pinned() -> None:
         if p["set"].startswith("blind")
     )
     assert counts == {
-        ("replaces", "replaces"): 184,
-        ("replaces", "disputes"): 6,
-        ("replaces", "nothing"): 100,
+        ("replaces", "replaces"): 202,
+        ("replaces", "disputes"): 12,
+        ("replaces", "nothing"): 136,
         ("disputes", "disputes"): 50,
         ("disputes", "nothing"): 30,
-        ("nothing", "nothing"): 297,
-        ("nothing", "disputes"): 8,
-        ("nothing", "replaces"): 5,
+        ("nothing", "nothing"): 427,
+        ("nothing", "disputes"): 13,
+        ("nothing", "replaces"): 10,
+    }
+
+
+def test_the_pairs_of_a_night_check_are_pinned() -> None:
+    """Pairs made to look alike by a hand that knew what went wrong."""
+    counts = Counter(
+        (p["want"], _outcome(p["old"], p["new"])) for p in _PAIRS if p["set"] == "night"
+    )
+    assert counts == {
+        ("replaces", "replaces"): 25,
+        ("replaces", "disputes"): 8,
+        ("replaces", "nothing"): 32,
+        ("nothing", "nothing"): 155,
+        ("nothing", "disputes"): 4,
+        ("nothing", "replaces"): 4,
     }
 
 
@@ -420,14 +435,14 @@ def test_the_corpus_counts_are_pinned(replay: dict[str, Any]) -> None:
         if label == "replaced":
             linked.add(f"{row['topic']}:{row['role']}:{match.outcome}")
     # Every edge lands on the statement it replaces; nothing else fires.
-    assert dict(counts) == {("supersedes", "replaced"): 27, ("conflict", "replaced"): 1}
+    assert dict(counts) == {("supersedes", "replaced"): 26, ("conflict", "replaced"): 1}
     supersession = [
         t for t, v in replay["topics"].items() if v["kind"] == "supersession"
     ]
     reversion = [t for t, v in replay["topics"].items() if v["kind"] == "reversion"]
     assert sum(f"{t}:f2:supersedes" in linked for t in supersession) == 16
     assert sum(f"{t}:f2:supersedes" in linked for t in reversion) == 6
-    assert sum(f"{t}:f3:supersedes" in linked for t in reversion) == 5
+    assert sum(f"{t}:f3:supersedes" in linked for t in reversion) == 4
     assert sum(f"{t}:f3:conflict" in linked for t in reversion) == 1
 
 

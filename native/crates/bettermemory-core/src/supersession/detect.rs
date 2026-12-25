@@ -21,7 +21,7 @@ use super::{
     anchored_values, change_cues, claim_sized, content_stream, context, cue_tokens, numeric_shape,
     strip_provenance, surface_form, surface_forms, value_tokens, values_are_kin, whole_number,
     word_tokens, SupersessionError, SupersessionMatch, SupersessionReport, MAX_LINKS_PER_WRITE,
-    MIN_CONFLICT_JACCARD, MIN_CONFLICT_KIN_JACCARD, MIN_CONTEXT_SHARED, MIN_JACCARD,
+    MIN_CONFLICT_JACCARD, MIN_CONFLICT_KIN_JACCARD, MIN_CONTEXT_SHARED, MIN_JACCARD, SURE_JACCARD,
 };
 use crate::lexicon::kebab_parts;
 use crate::models_text;
@@ -593,6 +593,12 @@ fn stated(new: &Claim, old: &Claim) -> Paired {
         }
     }
     for gone in &new.reading.gone {
+        let mut given = words[gone.start..gone.end]
+            .iter()
+            .flat_map(|w| w.tokens.iter());
+        if gone.loose && !given.all(|t| cue_tokens().contains(t) || reading::said_in(t, &old.raw)) {
+            continue;
+        }
         let mut spelled: Vec<(&String, &PyStr)> = Vec::new();
         for (i, word) in words.iter().enumerate().take(gone.end).skip(gone.start) {
             if !new.reading.units.iter().any(|u| u.start <= i && i < u.end) {
@@ -617,16 +623,25 @@ fn stated(new: &Claim, old: &Claim) -> Paired {
         let mut near_by = fresh.clone();
         near_by.sort_by_key(|(i, _)| gone.distance(*i));
         for (value, surface) in values {
+            let mut near = near_by.clone();
+            if reading::capital(surface)
+                && old
+                    .reading
+                    .words
+                    .iter()
+                    .any(|w| !reading::capital(&w.text) && w.tokens.contains(value))
+            {
+                near.retain(|(i, _)| reading::shaped(&words[*i]));
+            }
             let mut found = None;
-            for (i, token) in &near_by {
+            for (i, token) in &near {
                 if values_are_kin(token, value)? || counts_alike(new, old, token, value)? {
                     found = Some(*i);
                     break;
                 }
             }
             let found = found.or_else(|| {
-                near_by
-                    .iter()
+                near.iter()
                     .map(|(i, _)| *i)
                     .find(|&i| shaped.is_empty() || reading::names_value(words, i, gone))
             });
@@ -691,7 +706,7 @@ fn place_of(claim: &Claim, surface: &[u32]) -> Option<usize> {
         .find(|w| !w.is_empty())?;
     let end = first.iter().rposition(|&c| c != u32::from(','))?;
     let first = &first[..=end];
-    let token = unicode::to_string(first);
+    let token = unicode::to_string(&unicode::lower(first));
     claim.reading.words.iter().position(|w| {
         w.text == first
             || token
@@ -734,27 +749,27 @@ fn one_subject(
     pair: &Pair,
     strict: bool,
 ) -> Result<bool, SupersessionError> {
-    if pair.evidence == "kin" && !pair.dated && one_family(&pair.new, &pair.old) {
-        return Ok(true);
-    }
     let at = pair.at.or_else(|| {
         place_of(new, &pair.new).and_then(|a| place_of(old, &pair.old).map(|b| (a, b)))
     });
     let Some((at_new, at_old)) = at else {
         return Ok(true);
     };
+    if pair.evidence == "kin" && !pair.dated && one_family(&pair.new, &pair.old) {
+        return Ok(!described_apart(new, old, at_new, at_old));
+    }
     let gone = pair
         .given_up_at
         .filter(|&at| at < at_new && !reading::one_clause(&new.reading, at, at_new));
     if let Some(gone) = gone {
-        if !one_subject_at(new, old, gone, at_old, strict)? {
+        if !one_subject_at(new, old, gone, at_old, strict, pair.marker.is_some())? {
             return Ok(false);
         }
         if reading::speaks_back(&new.reading, at_new) {
             return Ok(true);
         }
     }
-    one_subject_at(new, old, at_new, at_old, strict)
+    one_subject_at(new, old, at_new, at_old, strict, pair.marker.is_some())
 }
 
 /// `_one_subject_at(new, old, pair, at_new, at_old, strict=strict)`.
@@ -764,6 +779,7 @@ fn one_subject_at(
     at_new: usize,
     at_old: usize,
     strict: bool,
+    stated: bool,
 ) -> Result<bool, SupersessionError> {
     let (words, theirs) = (&new.reading.words, &old.reading.words);
     let mut label: BTreeSet<&String> = BTreeSet::new();
@@ -793,11 +809,61 @@ fn one_subject_at(
                 !reading::opposed(&new.reading, at_new, &old.reading, at_old)
                     && !reading::of_two_things(&new.reading, at_new, &old.reading, at_old)
                     && !reading::part_of(&new.reading, at_new, &old.raw, cue_tokens())
-                    && !reading::two_subjects(&ours, &others, strict),
+                    && !described_apart(new, old, at_new, at_old)
+                    && (stated || !reading::gives_up_another(&new.reading, &old.raw))
+                    && !reading::two_subjects(&ours, &others, strict, stated),
             );
         }
     }
     Ok(false)
+}
+
+/// `_described_apart(new, old, at_new, at_old)`.
+fn described_apart(new: &Claim, old: &Claim, at_new: usize, at_old: usize) -> bool {
+    reading::described_apart(
+        &new.reading,
+        at_new,
+        &old.reading,
+        at_old,
+        (&new.raw, &old.raw),
+        cue_tokens(),
+    )
+}
+
+/// `_one_amount(new, old, pair)`.
+fn one_amount(new: &Claim, old: &Claim, pair: &Pair) -> bool {
+    let at = pair.at.or_else(|| {
+        place_of(new, &pair.new).and_then(|a| place_of(old, &pair.old).map(|b| (a, b)))
+    });
+    at.is_some_and(|(at_new, at_old)| {
+        reading::one_amount(&new.reading, at_new, &old.reading, at_old)
+    })
+}
+
+/// `_names_it(new, old, pair)`.
+fn names_it(new: &Claim, old: &Claim, pair: &Pair) -> Result<bool, SupersessionError> {
+    if !pair.dated && numeric_shape(&pair.new)?.is_none() && numeric_shape(&pair.old)?.is_none() {
+        return Ok(true);
+    }
+    let at = pair
+        .at
+        .map(|(at, _)| at)
+        .or_else(|| place_of(new, &pair.new));
+    let Some(at) = at else {
+        return Ok(false);
+    };
+    Ok(lead_of(new, at)
+        .iter()
+        .all(|w| w.light || reading::said_in(&w.token, &old.raw)))
+}
+
+/// `_dates_apart(new, old)`.
+fn dates_apart(new: &Claim, old: &Claim) -> bool {
+    let theirs = old.reading.kept_units();
+    new.reading.kept_units().iter().any(|a| {
+        matches!(a.kind, reading::Kind::Date | reading::Kind::Time)
+            && theirs.iter().any(|b| a.kind == b.kind && !a.same(b))
+    })
 }
 
 /// `_numbered(new, old, pair)`.
@@ -889,6 +955,9 @@ fn slotted(new: &Claim, old: &Claim, forms: &Forms) -> Paired {
             }
         }
     }
+    if dates_apart(new, old) {
+        return Ok(None);
+    }
     for b in &theirs {
         if context(&old.stream, b).intersection(&new.raw).count() < MIN_CONTEXT_SHARED {
             continue;
@@ -958,6 +1027,12 @@ fn rule(
         };
         let changes = !cues.is_empty() || pair.marker.is_some();
         if !one_subject(&new, &old, &pair, pair.dated || !changes)? {
+            continue;
+        }
+        if similarity < SURE_JACCARD && !names_it(&new, &old, &pair)? {
+            continue;
+        }
+        if pair.marker.is_none() && one_amount(&new, &old, &pair) {
             continue;
         }
         if numbered(&new, &old, &pair)? && (cues.is_empty() || has_own_words(&old, &new)) {
