@@ -1,7 +1,7 @@
 """One holder for each ``key:`` slot, whatever door a memory comes in by.
 
 A memory in force that carries a ``key:`` scope holds that slot in its
-project, and `memory_write` replaces it (`write_settle.slot_holder`). Four
+project (`place`), and `memory_write` replaces it (`write_settle.slot_holder`). Four
 other changes can put a second one beside it: a removed memory restored, a
 ``supersedes`` link dropped, a scope renamed and a memory moved to another
 project. Each asks here first and is refused in words that name the holder,
@@ -13,27 +13,58 @@ start read it.
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from .. import lifetimes as _lifetimes
+from .._paths import norm
 from ..admission import EVERY_RECORD
 from ..in_force import in_force
+from ..membership_records import GLOBAL, PROJECT_SCOPE
 from ..models import Category, LinkType, Memory, TombstonedMemory
 from ..store_returned import replaced_by
 
 if TYPE_CHECKING:
     from ..membership import Membership
+    from ..origin_model import Origin
     from ..store import Store
 
-__all__ = ["check_move", "check_rename", "check_restore", "check_return"]
+__all__ = ["check_move", "check_rename", "check_restore", "check_return", "place"]
 
 _HELD = "key:{key} is the slot of the memory {holder}, and a slot has one value: "
 
 
+class Place(NamedTuple):
+    """Whose slot of a key a memory takes: two memories with the same key and
+    one place are two values of one thing."""
+
+    project: str
+    #: The other projects its ``projects:<name>`` scopes name. One folder can
+    #: hold the work on several (a notes or an infrastructure repository),
+    #: and where one of them stands says nothing of another.
+    names: frozenset[str]
+    #: Outside any project, the folder. Every such folder has the one home
+    #: ``global``, and two of them have no more to do with each other than two
+    #: projects have. None in a project, whose slots hold in all of it.
+    folder: str | None
+
+
+def place(
+    model: Membership, scopes: Iterable[str], project: str, origin: Origin | None
+) -> Place:
+    """The `Place` of a memory of `project` with `scopes`, from `origin`."""
+    names = frozenset(
+        scope.casefold()
+        for scope in scopes
+        if scope.startswith(PROJECT_SCOPE) and project not in model.named([scope])
+    )
+    cwd = origin.cwd if origin is not None and project == GLOBAL else None
+    return Place(project, names, None if cwd is None else norm(cwd))
+
+
 def _holders(
     store: Store, model: Membership, scope: str, without: Collection[str]
-) -> dict[str, Memory]:
-    """The newest memory in force that carries `scope`, by project, leaving
+) -> dict[Place, Memory]:
+    """The newest memory in force that carries `scope`, by place, leaving
     out the ids of `without`."""
     found = [
         memory
@@ -45,28 +76,29 @@ def _holders(
     ids = [memory.id for memory in found]
     forced = in_force(store, ids, EVERY_RECORD) if ids else {}
     homes = model.homes(ids) if ids else {}
-    out: dict[str, Memory] = {}
+    out: dict[Place, Memory] = {}
     for memory in sorted(found, key=lambda m: (m.updated, m.id)):
         home = homes.get(memory.id)
         read = forced[memory.id]
         if home is not None and not read.history and not read.held:
-            out[home.project] = memory
+            out[place(model, memory.scopes, home.project, memory.origin)] = memory
     return out
 
 
 def _taken(
     store: Store,
     model: Membership,
-    scopes: Iterable[str],
+    memory: Memory | TombstonedMemory,
     project: str | None,
     without: Collection[str],
 ) -> tuple[str, str] | None:
-    """The key `scopes` name and the memory that holds it in `project`; None
-    with no key, or where no memory but those of `without` does."""
-    key = _lifetimes.key_of(scopes)
+    """The key of `memory` and the one that holds its place in `project`;
+    None with no key, or where no memory but those of `without` does."""
+    key = _lifetimes.key_of(memory.scopes)
     if key is None or project is None:
         return None
-    holder = _holders(store, model, _lifetimes.KEY_SCOPE + key, without).get(project)
+    slot = place(model, memory.scopes, project, memory.origin)
+    holder = _holders(store, model, _lifetimes.KEY_SCOPE + key, without).get(slot)
     return None if holder is None else (key, holder.id)
 
 
@@ -93,7 +125,7 @@ def check_restore(
     taken = _taken(
         store,
         model,
-        memory.scopes,
+        memory,
         _project(model, memory.id),
         [memory.id, *replaces],
     )
@@ -126,7 +158,7 @@ def check_return(
             continue
         without = [memory.id] if keeps else [memory.id, memory_id]
         project = _project(model, memory.id)
-        taken = _taken(store, model, memory.scopes, project, without)
+        taken = _taken(store, model, memory, project, without)
         if taken is not None:
             key, holder = taken
             raise ValueError(
@@ -150,18 +182,20 @@ def check_rename(store: Store, model: Membership, old: str, new: str) -> None:
     ]
     for memory in renamed:
         _lifetimes.check_one_key([new if s == old else s for s in memory.scopes])
-    ids = [memory.id for memory in renamed if memory.category != Category.HUNCH]
+    held = {m.id: m for m in renamed if m.category != Category.HUNCH}
+    ids = list(held)
     forced = in_force(store, ids, EVERY_RECORD) if ids else {}
     homes = model.homes(ids) if ids else {}
     holders = {
-        project: memory.id
-        for project, memory in _holders(store, model, new, ids).items()
+        slot: memory.id for slot, memory in _holders(store, model, new, ids).items()
     }
     for memory_id in ids:
         home = homes.get(memory_id)
         if home is None or forced[memory_id].history or forced[memory_id].held:
             continue
-        holder = holders.setdefault(home.project, memory_id)
+        memory = held[memory_id]
+        slot = place(model, memory.scopes, home.project, memory.origin)
+        holder = holders.setdefault(slot, memory_id)
         if holder != memory_id:
             raise ValueError(
                 _HELD.format(key=key, holder=holder)
@@ -179,7 +213,7 @@ def check_move(store: Store, model: Membership, record_id: str, project: str) ->
             continue
         if in_force(store, [memory.id], EVERY_RECORD)[memory.id].history:
             continue
-        taken = _taken(store, model, memory.scopes, project, [memory.id])
+        taken = _taken(store, model, memory, project, [memory.id])
         if taken is not None:
             key, holder = taken
             raise ValueError(
