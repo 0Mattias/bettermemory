@@ -301,7 +301,7 @@ pub fn run(r: &Value) -> (Value, Vec<Value>) {
                     rests: get(&r["roster"], "rests").as_bool().unwrap(),
                 }
             });
-            w(&words_written(&mut s, held.as_ref(), roster.as_ref()))
+            w(&words_written(&mut s, held.as_ref(), roster.as_ref(), None))
         }
         "answer_for" => {
             let ex = mem(&json!({"$d": [["id", "01M8A000000000000000000000"],

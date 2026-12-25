@@ -316,7 +316,8 @@ def _kept(*names: str, **inside: tuple[str, ...]) -> KeptFields:
 #:   turned off (`sessions._disabled_scopes_from_events`).
 #: - ``standing_guard``, the audit row of a standing change: ``door``,
 #:   ``standing`` (the record ids) and ``said_checked``; the user's quoted
-#:   words (``said``) only with telemetry on.
+#:   words (``said``), and with them the memory the change came from
+#:   (``by``), only with telemetry on.
 #: - ``outside_input`` and ``outside_confirmed``, the outside-input label
 #:   (`outside_input`): the record's ``id``, the ``door`` that committed
 #:   it, the outside ``tools`` its session called and the sha256s of the

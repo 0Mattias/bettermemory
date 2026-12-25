@@ -409,7 +409,7 @@ def _decide_update(
     if commit[1] is not None:
         return commit[1]
     updated = commit[0]
-    extras = _standing_review.after_commit(deps, check)
+    extras = _standing_review.after_commit(deps, check, by=id)
     _record_update(
         deps,
         updated,
@@ -427,7 +427,7 @@ def _decide_update(
     _settle_disputes(deps, existing, updated)
     response = deps.responses.committed(updated)
     response.update(extras)
-    response.update(_words_written(deps, held, check))
+    response.update(_words_written(deps, held, check, by=id))
     # A supersedes link this edit dropped may bring a standing memory back
     # into force, held until it is read (ENG-200). A plain fact is in force
     # again at once: dropping the link says that it holds.
@@ -533,12 +533,14 @@ def _words_written(
     deps: ToolHandlers,
     held: _guard.Held | None,
     check: _standing_review.RuleCheck | None,
+    *,
+    by: str | None = None,
 ) -> dict[str, Any]:
-    """Write the guard's row for the committed change (`_guard.Held`);
+    """Write the guard's row for the committed change of `by` (`_guard.Held`);
     return the reply's ``said_checked: false`` when any words the change
     rests on, the guard's or the rule check's, were taken unchecked."""
     if held is not None:
-        held.write(deps)
+        held.write(deps, by=by)
     words = [
         w
         for w in (
@@ -761,7 +763,7 @@ def _answer_standing_only(
         else:
             deps.store.put_standing(id, standing_answer)
         _standing_review.release(deps, id, check)
-    extras = _standing_review.after_commit(deps, check)
+    extras = _standing_review.after_commit(deps, check, by=id)
     deps.recorder.record(
         "update",
         id=id,
@@ -770,7 +772,7 @@ def _answer_standing_only(
     )
     response = deps.responses.committed(updated)
     response.update(extras)
-    response.update(_words_written(deps, held, check))
+    response.update(_words_written(deps, held, check, by=id))
     return _uncovered.settled(deps, still_replaced(deps, response), was_out)
 
 

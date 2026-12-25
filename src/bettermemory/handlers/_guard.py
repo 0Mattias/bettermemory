@@ -121,17 +121,31 @@ def read_words(
     raise ValueError(_UNSEEN.format(name=name))
 
 
-def record(deps: ToolHandlers, door: str, records: list[str], words: Words) -> None:
+def record(
+    deps: ToolHandlers,
+    door: str,
+    records: list[str],
+    words: Words,
+    *,
+    by: str | None = None,
+) -> None:
     """The ``standing_guard`` row: the change to `records` through `door`
     that `words` carried. An audit row, not telemetry: the recorder writes
     it with ``[telemetry] enabled = false`` too (`events.is_audit_row`),
-    since the trail is what lets a wrong change be found and reverted."""
+    since the trail is what lets a wrong change be found and reverted.
+
+    `by` is the memory the change comes from, when it is none of
+    `records`: the one that replaces them. The words usually state it, so
+    the row names it too, and forgetting that memory takes the words out
+    of the row (`erasure.erased_payload`)."""
+    named = {} if by is None or by in records else {"by": by}
     deps.recorder.record(
         "standing_guard",
         door=door,
         standing=list(records),
         said=words.quote,
         said_checked=words.checked,
+        **named,
     )
 
 
@@ -144,9 +158,9 @@ class Held:
     records: tuple[str, ...]
     words: Words
 
-    def write(self, deps: ToolHandlers) -> None:
-        """The row for the committed change."""
-        record(deps, self.door, list(self.records), self.words)
+    def write(self, deps: ToolHandlers, *, by: str | None = None) -> None:
+        """The row for the committed change, made by the memory `by`."""
+        record(deps, self.door, list(self.records), self.words, by=by)
 
 
 def check(
@@ -192,12 +206,17 @@ def check(
 
 
 def guard(
-    deps: ToolHandlers, door: str, records: list[str], said: str | None
+    deps: ToolHandlers,
+    door: str,
+    records: list[str],
+    said: str | None,
+    *,
+    by: str | None = None,
 ) -> dict[str, Any] | None:
     """None when the change to `records` may go ahead (`check`), the row
     written when it rests on the user's words; else the refused_standing
     response. For a door whose change follows the guard at once."""
     refusal, held = check(deps, door, records, said)
     if held is not None:
-        held.write(deps)
+        held.write(deps, by=by)
     return refusal

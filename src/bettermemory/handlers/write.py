@@ -1170,7 +1170,7 @@ def _settled_write(
     if words is not None:
         # The memories the words were given for: the standing ones the
         # write replaces (every one, for a standing write).
-        _guard.record(deps, "memory_write", rests, words)
+        _guard.record(deps, "memory_write", rests, words, by=response.get("id"))
         if not words.checked:
             response["said_checked"] = False
     return response

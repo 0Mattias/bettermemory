@@ -245,7 +245,7 @@ async def memory_restore(
         tombstone, links = None, []
     if tombstone is not None:
         targets = [link.target_id for link in links if link.type == LinkType.SUPERSEDES]
-        refusal = _guard.guard(deps, "restore", targets, said)
+        refusal = _guard.guard(deps, "restore", targets, said, by=id)
         if refusal is not None:
             deps.recorder.record("restore", id=id, status="refused_standing")
             return refusal

@@ -223,8 +223,10 @@ def with_held(response: dict[str, Any], reply: dict[str, Any]) -> dict[str, Any]
     return out
 
 
-def after_commit(deps: ToolHandlers, check: RuleCheck | None) -> dict[str, Any]:
-    """After the update committed: write the `standing_guard` row for the
+def after_commit(
+    deps: ToolHandlers, check: RuleCheck | None, *, by: str
+) -> dict[str, Any]:
+    """After the update of the memory `by` committed: write the `standing_guard` row for the
     rules the user's words were given for, and return the committed
     response's ``supersedes`` and, for the rules that still say the
     opposite, ``standing`` with its ``hint``."""
@@ -233,7 +235,7 @@ def after_commit(deps: ToolHandlers, check: RuleCheck | None) -> dict[str, Any]:
     touched = [*check.replaces, *(str(line["id"]) for line in check.still)]
     if not touched:
         return {}
-    _guard.record(deps, "memory_update", touched, check.words)
+    _guard.record(deps, "memory_update", touched, check.words, by=by)
     out: dict[str, Any] = {}
     if check.replaces:
         out["supersedes"] = [{"id": t, "evidence": "review"} for t in check.replaces]

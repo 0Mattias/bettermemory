@@ -226,9 +226,10 @@ pub fn words_written<D: GuardDeps + ?Sized, R: StandingRoster + ?Sized>(
     deps: &mut D,
     held: Option<&Held>,
     roster: Option<&R>,
+    by: Option<&[u32]>,
 ) -> PyValue {
     if let Some(held) = held {
-        held.write(deps);
+        held.write(deps, by);
     }
     let from_roster = roster.filter(|r| r.rests()).and_then(|r| r.words());
     let words = held.map(|h| &h.words).into_iter().chain(from_roster);

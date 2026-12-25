@@ -160,7 +160,7 @@ fn the_roster_words_count_only_when_the_change_rests_on_them() {
             rests,
         };
         let mut s = Stub::default();
-        let PyValue::Dict(ref d) = words_written(&mut s, None::<&Held>, Some(&roster)) else {
+        let PyValue::Dict(ref d) = words_written(&mut s, None::<&Held>, Some(&roster), None) else {
             panic!("a dict")
         };
         assert_eq!(d.len(), want);
@@ -180,7 +180,7 @@ fn a_held_change_writes_its_row_even_when_checked() {
     };
     let mut s = Stub::default();
     assert_eq!(
-        words_written(&mut s, Some(&held), None::<&Roster>),
+        words_written(&mut s, Some(&held), None::<&Roster>, None),
         PyValue::Dict(Vec::new())
     );
     assert_eq!(s.log.len(), 1);
