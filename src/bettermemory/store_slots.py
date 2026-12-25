@@ -30,6 +30,7 @@ It lives apart from `store_index.py` to keep each module under the package's
 from __future__ import annotations
 
 import json
+import sqlite3
 from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
@@ -149,7 +150,13 @@ def _shared(self: Store, asked: set[str]) -> dict[_Slot, list[Any]]:
     if not keys:
         return {}
     where = " OR ".join(["instr(m.scopes_json, ?) > 0"] * len(keys))
-    rows = self._conn.execute(_CARRIERS + where, keys).fetchall()
+    try:
+        rows = self._conn.execute(_CARRIERS + where, keys).fetchall()
+    except sqlite3.OperationalError as exc:
+        if "no such table" not in str(exc):
+            raise
+        # A store whose file lacks the homes knows no slot.
+        return {}
     if len(rows) < 2 or asked.isdisjoint(str(row["id"]) for row in rows):
         return {}
     projects = _projects(self)

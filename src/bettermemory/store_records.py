@@ -882,11 +882,20 @@ def write(
             for entry in (links or [])
         ],
     )
-    with self._transaction():
+    # An answer that is none is refused before the store is asked for its lock.
+    standing_row = None if standing is None else self._standing_row(memory, standing)
+    with self._transaction() as tx:
         memory = memory.model_copy(update={"links": _held_links(self, memory)})
-        return self.put_memory(
-            memory, provenance=LOCAL, session=session, home=home, standing=standing
+        self._put_memory(
+            tx,
+            memory,
+            provenance=LOCAL,
+            filename=None,
+            session=session,
+            home=home,
+            standing_row=standing_row,
         )
+    return memory
 
 
 def _held_links(self: Store, memory: Memory) -> list[MemoryLink]:

@@ -660,8 +660,7 @@ fn three_settle() {
             let e = sync(&mut d, a, b);
             assert!(e[0].same && e[1].same, "{e:?}");
         }
-        for i in 0..6 {
-            let [a, b] = order[i];
+        for [a, b] in order {
             let e = sync(&mut d, a, b);
             assert!(
                 e[0].same && e[0].sent.is_empty() && e[0].took.is_empty(),
@@ -883,7 +882,7 @@ fn a_write_from_before_a_filing_is_refused() {
         };
         let done = d[0].store.update(&mut provider(), &read, update);
         assert!(done.is_err(), "{case}: written over what the sync brought");
-        let updated = PyValue::DateTime(read.fields.updated.clone());
+        let updated = PyValue::DateTime(read.fields.updated);
         let check = Verify {
             expected_last_verified_at: Some(&PyValue::None),
             expected_updated: Some(&updated),

@@ -106,7 +106,9 @@ def test_a_store_that_did_sync_needs_the_program_too(
     program.answer = _forgot([kept])
     assert store.forget([kept]).cleared
     assert len(program.asked) == 1
-    left = dict.fromkeys(["beside", "unheard", "waits_for", "apart"], [])
+    left: dict[str, list[str]] = dict.fromkeys(
+        ["beside", "unheard", "waits_for", "apart"], []
+    )
     said = {**left, "forgotten": [kept], "stopped": None, "cleared": False}
     program.answer = (0, json.dumps({**said, "failed": "disk full"}).encode())
     _prunes(store, monkeypatch, dry_run=False, json_out=False)
