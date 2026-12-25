@@ -171,7 +171,8 @@ async def test_only_a_change_of_the_text_stops_only_a_change_of_the_text(
     assert (await _update(ours, id, content=BOTH))["status"] == "committed"
     assert (await _update(theirs, id, content=THEIRS))["status"] == "stale"
     assert (await _update(theirs, id, content=THEIRS))["status"] == "committed"
-    assert (await _update(ours, id, scopes=["shop"]))["status"] == "committed"
+    both = ["shop", "returns"]
+    assert (await _update(ours, id, scopes=both))["status"] == "committed"
     # An edit of the scopes shows no text, so the change still counts.
     assert (await _update(ours, id, content=MINE))["status"] == "stale"
     assert store.load_one(id).body == f"{THEIRS}\n"

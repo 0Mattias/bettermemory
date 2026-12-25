@@ -247,3 +247,78 @@ async def test_a_removal_of_what_was_seen_goes_through(
     await _call(theirs, "memory_update", id=ids[2], content="Parcels leave at six.")
     for id, server in zip(ids, (ours, ours, third), strict=True):
         assert (await _call(server, "memory_remove", id=id))["removed"] == id
+
+
+# -- lists, stamps and answers made from an old read ------------------------
+
+
+async def test_a_list_made_from_an_old_read_does_not_undo_another(
+    store: Store, opened: Open
+) -> None:
+    ours, theirs = opened("ours"), opened("theirs")
+    ids = [
+        (await _call(theirs, "memory_write", content=text, scopes=["shop"]))["id"]
+        for text in (
+            "The label printer is at 10.0.0.5.",
+            "Shipping labels are A6 size.",
+            "The warehouse has a new Zebra device.",
+        )
+    ]
+    old, size, new = ids
+    replaces = {"type": "supersedes", "target_id": old}
+    extends = {"type": "extends", "target_id": size}
+    await _call(ours, "memory_show", id=new)
+    await _call(theirs, "memory_update", id=new, links=[replaces])
+    await _call(theirs, "memory_update", id=new, scopes=["shop", "warehouse"])
+
+    reply = await _call(ours, "memory_update", id=new, links=[extends])
+    assert reply["status"] == "stale"
+    assert reply["links"] == [replaces]
+    assert reply["scopes"] == ["shop", "warehouse"]
+    # The reply gave both lists, so either can now be sent.
+    both = [replaces, extends]
+    for change in ({"links": both}, {"scopes": ["shop", "hardware"]}):
+        assert (await _call(ours, "memory_update", id=new, **change))["status"] == (
+            "committed"
+        )
+    kept = store.load_one(new)
+    assert [link.target_id for link in kept.links] == [old, size]
+    assert kept.scopes == ["shop", "hardware"]
+    # Theirs is the old read now. A list with all there is takes nothing.
+    more = ["shop", "hardware", "warehouse"]
+    for scopes, status in ((["shop"], "stale"), (more, "committed")):
+        reply = await _call(theirs, "memory_update", id=new, scopes=scopes)
+        assert reply["status"] == status
+
+
+async def test_a_list_that_drops_only_what_was_seen_goes_through(opened: Open) -> None:
+    ours, theirs = opened("ours"), opened("theirs")
+    written = await _call(
+        theirs, "memory_write", content=READ, scopes=["shop", "returns"]
+    )
+    id = written["id"]
+    await _call(ours, "memory_show", id=id)
+    await _call(theirs, "memory_update", id=id, content=THEIRS)
+    reply = await _call(ours, "memory_update", id=id, scopes=["shop"])
+    assert reply["status"] == "committed"
+
+
+@pytest.mark.parametrize(
+    "judges", [{"verified": True}, {"standing": 0.1}, {"category": "ambient"}]
+)
+async def test_a_text_never_seen_is_not_judged(
+    store: Store, opened: Open, judges: dict[str, Any]
+) -> None:
+    ours, theirs = opened("ours"), opened("theirs")
+    id = (await _call(theirs, "memory_write", content=READ, scopes=["shop"]))["id"]
+    await _call(ours, "memory_show", id=id)
+    await _call(theirs, "memory_update", id=id, content=THEIRS)
+    before = store.load_one(id)
+
+    reply = await _call(ours, "memory_update", id=id, **judges)
+    assert (reply["status"], reply["body"]) == ("stale", f"{THEIRS}\n")
+    assert "send the same call again" in reply["hint"]
+    assert store.load_one(id) == before
+
+    again = await _call(ours, "memory_update", id=id, **judges)
+    assert "stale" not in str(again.get("status"))

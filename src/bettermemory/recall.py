@@ -1387,6 +1387,20 @@ def _wrote_text(event: Mapping[str, Any]) -> bool:
     return wrote_text(event)
 
 
+def _set_part(event: Mapping[str, Any], part: str) -> bool:
+    """Whether `event` set `part` of a record: its ``scopes`` or its
+    ``links``, or, with none named, its text. A write that rewrote a memory set all."""
+    if not part or event.get("kind") == "write":
+        return _wrote_text(event)
+    fields = event.get("fields")
+    return (
+        event.get("kind") == "update"
+        and event.get("status", "committed") == "committed"
+        and isinstance(fields, list)
+        and part in fields
+    )
+
+
 def _is_own(
     event: Mapping[str, Any], session: str, harness_session: str | None
 ) -> bool:
@@ -1404,12 +1418,14 @@ def written_by_another(
     *,
     session: str,
     harness_session: str | None = None,
+    part: str = "",
 ) -> bool:
-    """Whether any of `events` set `memory_id`'s text in another session:
-    without one `changed_since_seen` is False, whatever else the log holds."""
+    """Whether any of `events` set `part` of `memory_id` (`_set_part`) in
+    another session: without one `changed_since_seen` is False, whatever else
+    the log holds."""
     return any(
         event.get("id") == memory_id
-        and _wrote_text(event)
+        and _set_part(event, part)
         and not _is_own(event, session, harness_session)
         for event in events
     )
@@ -1426,6 +1442,7 @@ def changed_since_seen(
     session: str,
     harness_session: str | None = None,
     hit_is_whole: bool = False,
+    part: str = "",
 ) -> bool:
     """Whether another session changed `memory_id`'s text after this one
     last saw it, from the log in its order: what an edit made of the whole
@@ -1447,7 +1464,11 @@ def changed_since_seen(
     A change's row is written in its own transaction and stands where the
     change does. A sight's is written after the text was read, and one that
     another session's change got ahead of is followed by a row that says so,
-    ``overtaken``: what it showed may be the text from before."""
+    ``overtaken``: what it showed may be the text from before.
+
+    With `part` ``scopes`` or ``links`` the same is asked of that list, which
+    an update replaces as it does the text. A `memory_show` and a ``stale``
+    reply give both; no hit gives either."""
     known = changed = False
     for event in events:
         kind = event.get("kind")
@@ -1463,7 +1484,7 @@ def changed_since_seen(
         )
         if kind not in _SEEN_KINDS or memory_id not in named:
             continue
-        wrote = _wrote_text(event)
+        wrote = _set_part(event, part)
         if not _is_own(event, session, harness_session):
             changed = changed or (known and wrote)
             continue
@@ -1473,8 +1494,8 @@ def changed_since_seen(
         if kind in ("write", "update"):
             whole = wrote or event.get("status") == "stale"
         else:
-            whole = (
-                kind == "show" or hit_is_whole or event.get("expanded_id") == memory_id
+            whole = kind == "show" or (
+                not part and (hit_is_whole or event.get("expanded_id") == memory_id)
             )
         if whole:
             changed = False
