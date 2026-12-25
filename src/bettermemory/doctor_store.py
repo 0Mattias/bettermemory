@@ -234,8 +234,10 @@ def _missing_store_checks(
     """Check a store directory with no store file in it; returns the store and key checks.
 
     A saved copy of a lost store beside the path (`store_schema.orphans_beside`)
-    comes first, ahead of a first run and of 8.x files too: it holds every
-    memory up to the loss, which neither an empty store nor a second import does."""
+    comes ahead of a first run and of 8.x files too: it holds every memory up
+    to the loss, which neither an empty store nor a second import does. Only a
+    restore that did not finish comes before it, since the newest store is then
+    in the folder that restore moved it to."""
     from .store import STORE_FILENAME, holds_v8_files, orphans_beside
 
     if path.exists():
@@ -248,6 +250,24 @@ def _missing_store_checks(
                 details,
             ),
             _not_checked("key", "the store does not open", "fix the store first"),
+        ]
+    from .restore_aside import stopped_at
+    from .restore_lock import UNFINISHED, restore_state
+
+    state, marker = restore_state(path)
+    if state == UNFINISHED:
+        aside = stopped_at(path, marker)
+        where = "" if aside is None else f": the store is in {aside}"
+        return [
+            Check(
+                "store",
+                FAIL,
+                f"no store at {path}, and a restore did not finish{where}",
+                "run the restore again, or `bettermemory backup unlock --yes`, "
+                "which puts a store that restore moved aside back",
+                details,
+            ),
+            _not_checked("key", "there is no store file", "finish the restore first"),
         ]
     orphans = orphans_beside(path)
     if orphans:
@@ -277,24 +297,6 @@ def _missing_store_checks(
                 details,
             ),
             Check("key", OK, "no store yet; its key is written with it"),
-        ]
-    from .restore_aside import stopped_at
-    from .restore_lock import UNFINISHED, restore_state
-
-    state, marker = restore_state(path)
-    if state == UNFINISHED:
-        aside = stopped_at(path, marker)
-        where = "" if aside is None else f": the store is in {aside}"
-        return [
-            Check(
-                "store",
-                FAIL,
-                f"no store at {path}, and a restore did not finish{where}",
-                "run the restore again, or `bettermemory backup unlock --yes`, "
-                "which puts a store that restore moved aside back",
-                details,
-            ),
-            _not_checked("key", "there is no store file", "finish the restore first"),
         ]
     return [
         Check(

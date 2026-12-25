@@ -886,8 +886,6 @@ def _attach_hit_relations(
             admission=links,
             excluded_scopes=excluded,
         )
-        for row in out:
-            _leave_out_exceptions(row, links)
         # Every contradiction of each hit, uncapped, active and admitted:
         # what the verdict, the reason and the hit's `contradicts` list read
         # (`verdict_and_reason`, `render_hit`), the same read memory_show
@@ -915,6 +913,7 @@ def _attach_hit_relations(
         for row in out:
             row["_contradicted_by"] = contradicted.get(row["id"], [])
             row["_superseded_by"] = superseded.get(row["id"], [])
+            _leave_out_exceptions(row, links)
         # A hit held out of force (a standing record no roster has read,
         # ENG-200, or a fact whose replacement was removed) is flagged, so
         # a search is not read as putting it back in force.
@@ -931,25 +930,29 @@ def _leave_out_exceptions(row: dict[str, Any], links: Admission | None) -> None:
     caller's project alone. A search in a repository lists the memories of
     its sub-projects too, but a rule of one part replaces the repository's
     only there (`uncovered`): at the root "write tests with pytest" is in
-    force, whatever ``legacy/`` says."""
-    keys = [key for key in ("superseded_by", "partly_superseded_by") if key in row]
-    if not keys or links is None or links.caller is None:
+    force, whatever ``legacy/`` says. The annotated entries and the whole
+    list of ids (`_superseded_by`) alike."""
+    if links is None or links.caller is None:
         return
     found = links.home(row["id"])
     if found is None:
         return
     here = links.caller.project
-    for key in keys:
-        entries = row.pop(key)
-        kept = [
-            entry
-            for entry in entries
-            if (home := links.home(entry["id"])) is None
+
+    def holds(other: str) -> bool:
+        home = links.home(other)
+        return (
+            home is None
             or home.project in (here, *found.chain)
             or here not in home.chain
-        ]
+        )
+
+    for key in ("superseded_by", "partly_superseded_by"):
+        kept = [entry for entry in row.pop(key, ()) if holds(entry["id"])]
         if kept:
             row[key] = kept
+    if "_superseded_by" in row:
+        row["_superseded_by"] = [i for i in row["_superseded_by"] if holds(i)]
 
 
 def _expand_unread(
