@@ -683,6 +683,9 @@ def generate() -> dict[str, bytes]:
     return {"doctor_store.jsonl": jsonl([header, *rows])}
 
 
+#: What a daemon names a store it saved after it was lost, less ``.sqlite``.
+SAVED = f"{STORE_FILENAME}.orphaned-20260101T000000Z"
+
 #: (name, what the directory holds: [kind, name] each; "missing" for a
 #: directory that is not there).
 MISSING_CASES: list[tuple[str, list[list[str]] | str]] = [
@@ -700,6 +703,19 @@ MISSING_CASES: list[tuple[str, list[list[str]] | str]] = [
     ),
     ("folder_and_v8", [["dir", STORE_FILENAME], ["file", ".events.jsonl"]]),
     ("missing_directory", "missing"),
+    # The store was lost and a daemon saved what it had open: named ahead
+    # of a first run and of the 8.x files an import left, the newest named.
+    ("saved_orphan", [["file", f"{SAVED}.sqlite"]]),
+    (
+        "saved_orphans_and_v8",
+        [
+            ["file", f"{SAVED}-10.sqlite"],
+            ["file", f"{SAVED}-2.sqlite"],
+            ["file", f"{SAVED}.sqlite"],
+            ["file", ".events.jsonl"],
+        ],
+    ),
+    ("orphan_folder", [["dir", f"{SAVED}.sqlite"]]),
 ]
 
 

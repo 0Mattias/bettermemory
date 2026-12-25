@@ -446,7 +446,8 @@ def orphan_notice(store: Store) -> str:
 
     The steps are all needed: an open session's shim starts a daemon
     again on its next call, and a WAL left beside the store is read over
-    the copied file, which then reads as the fresh store."""
+    the copied file, which then reads as the fresh store. The fresh store
+    is moved, not written over: what was saved since the loss is only there."""
     orphans = store.store_orphans()
     if not orphans:
         return ""
@@ -456,6 +457,7 @@ def orphan_notice(store: Store) -> str:
         f"bettermemory: {_notice_path(store.path)} was created fresh after the "
         f"previous store was lost; that store is saved beside it as "
         f"{orphans[-1].name}. To restore it: close every session using "
-        f"bettermemory (Claude Code, Codex, ...), run `{down}`, delete "
-        f"{name}-wal and {name}-shm there, then copy the saved file over {name}."
+        f"bettermemory (Claude Code, Codex, ...), run `{down}`, move {name}, "
+        f"{name}-wal and {name}-shm there aside (only they hold what was saved "
+        f"since), then copy the saved file to {name}."
     )
