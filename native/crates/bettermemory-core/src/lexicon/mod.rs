@@ -668,13 +668,21 @@ pub const QUERY_FILLER: [&str; 9] = [
 ];
 
 /// `query_words.without_filler`: `tokens` less [`QUERY_FILLER`], or all of
-/// them when nothing else is there.
-pub fn without_filler(tokens: Vec<String>) -> Vec<String> {
+/// them when nothing else is there. `spoken` is the query with its stopwords
+/// in place: a "one" right after a word that stays names that thing, and
+/// stays too.
+pub fn without_filler(tokens: Vec<String>, spoken: &[String]) -> Vec<String> {
     let filler = |t: &String| QUERY_FILLER.contains(&t.as_str());
     if tokens.iter().all(filler) {
         return tokens;
     }
-    tokens.into_iter().filter(|t| !filler(t)).collect()
+    let counted = spoken
+        .windows(2)
+        .any(|pair| pair[1] == "one" && !filler(&pair[0]) && tokens.contains(&pair[0]));
+    tokens
+        .into_iter()
+        .filter(|t| !filler(t) || (counted && t == "one"))
+        .collect()
 }
 
 /// `fts_match_query`: the stopwords and the everyday words of
@@ -684,7 +692,7 @@ pub fn fts_match_query(query: &[u32]) -> String {
     let mut seen = HashSet::new();
     let mut groups = Vec::new();
     let raw = tokenize(query);
-    let content = without_filler(strip_stopwords(&raw));
+    let content = without_filler(strip_stopwords(&raw), &raw);
     for tok in if content.is_empty() { raw } else { content } {
         if !seen.insert(tok.clone()) {
             continue;

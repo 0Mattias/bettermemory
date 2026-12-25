@@ -106,7 +106,7 @@ def _query_tokens(
     # `search`'s `allow_empty_query`.
     query_tokens = _search._strip_stopwords(raw_tokens)
     if not keep_filler:
-        query_tokens = without_filler(query_tokens)
+        query_tokens = without_filler(query_tokens, raw_tokens)
     stopword_fallback = False
     if not query_tokens and raw_tokens and not allow_empty_query:
         query_tokens = raw_tokens

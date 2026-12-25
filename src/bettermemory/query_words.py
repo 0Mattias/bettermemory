@@ -32,8 +32,19 @@ QUERY_FILLER = frozenset(
 )
 
 
-def without_filler(tokens: list[str]) -> list[str]:
+def without_filler(tokens: list[str], spoken: list[str]) -> list[str]:
     """`tokens` less `QUERY_FILLER`, or all of them when nothing else is
-    there: "what do we use" is still asked by "use"."""
-    kept = [token for token in tokens if token not in QUERY_FILLER]
+    there: "what do we use" is still asked by "use". `spoken` is the query
+    with its stopwords in place. A "one" right after a word that stays is
+    the name of that thing and stays too: without it "when is phase one
+    due" is answered by phase two as well."""
+    named = set(tokens) - QUERY_FILLER
+    counted = any(
+        word == "one" and before in named for before, word in zip(spoken, spoken[1:])
+    )
+    kept = [
+        token
+        for token in tokens
+        if token not in QUERY_FILLER or (counted and token == "one")
+    ]
     return kept or tokens

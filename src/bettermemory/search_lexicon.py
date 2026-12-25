@@ -928,7 +928,9 @@ def fts_match_query(query: str) -> str:
     "nothing to match"."""
     groups: list[str] = []
     tokens = tokenize(query)
-    for tok in dict.fromkeys(without_filler(_strip_stopwords(tokens)) or tokens):
+    for tok in dict.fromkeys(
+        without_filler(_strip_stopwords(tokens), tokens) or tokens
+    ):
         variants = [_fts_phrase(tok)]
         parts = _kebab_parts(tok)
         if parts:

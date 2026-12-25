@@ -242,6 +242,28 @@ async def test_an_everyday_word_does_not_outrank_the_subject(
     assert _unwrap(await _call(server, "memory_search", query="what should we use"))
 
 
+@pytest.mark.parametrize(
+    "stored, query",
+    [
+        ("Phase {} of the warehouse move ends in spring.", "when does phase one end"),
+        ("The database on host {} holds the invoices.", "what is on host one"),
+    ],
+)
+async def test_a_one_that_names_the_thing_is_asked_for(
+    memory_dir: Path, store: Store, stored: str, query: str
+) -> None:
+    """ "Phase one" is not phase two, though "which one" asks for nothing."""
+    first, _second = (
+        store.write(
+            content=stored.format(number), scopes=["tools"], home=GLOBAL_HOME
+        ).id
+        for number in ("one", "two")
+    )
+    server = _build_server(memory_dir)
+    hits = _unwrap(await _call(server, "memory_search", query=query))
+    assert hits[0]["id"] == first
+
+
 def test_the_filler_is_spelled_as_the_tokenizer_spells_it() -> None:
     """The list is compared with tokens, and it is no part of the index's
     spelling: a word of it is indexed and counted like any other."""

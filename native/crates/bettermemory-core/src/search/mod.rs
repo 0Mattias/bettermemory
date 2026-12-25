@@ -172,7 +172,7 @@ fn lane_tokens(query: &[u32], allow_empty_query: bool, keep_filler: bool) -> (Ve
     let raw = lexicon::tokenize(query);
     let mut tokens = lexicon::strip_stopwords(&raw);
     if !keep_filler {
-        tokens = lexicon::without_filler(tokens);
+        tokens = lexicon::without_filler(tokens, &raw);
     }
     if tokens.is_empty() && !raw.is_empty() && !allow_empty_query {
         return (raw, true);
