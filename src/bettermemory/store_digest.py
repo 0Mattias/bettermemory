@@ -45,14 +45,16 @@ import functools
 import hashlib
 import json
 import logging
+import math
 import secrets
 import sqlite3
-from collections import OrderedDict
-from collections.abc import Callable, Iterable, Set as AbstractSet
+from collections import Counter, OrderedDict, defaultdict
+from collections.abc import Callable, Iterable, Iterator, Sequence, Set as AbstractSet
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, NamedTuple, ParamSpec
 
 from .search_dedup import (
+    _CONTAINMENT_CEILING,
     _CONTAINMENT_MIN_TOKENS,
     MEDIUM_SIMILARITY,
     raw_content_tokens,
@@ -172,6 +174,43 @@ def expanded(tokens: AbstractSet[str]) -> set[str]:
     for token in tokens:
         out.update(p for p in _kebab_parts(token) if p not in _STOPWORDS)
     return out
+
+
+def near_pairs(
+    token_sets: Sequence[AbstractSet[str]], threshold: float
+) -> Iterator[tuple[int, int]]:
+    """Every pair of indexes, in order, whose sets can score `threshold` or
+    more; the rest is left out unscored, since a store of 15,000 memories
+    has a hundred million pairs.
+
+    Above `_CONTAINMENT_CEILING` a score is a pure Jaccard, so two sets that
+    reach `threshold` share at least that part of either one's tokens. Each
+    set is read rarest token first: the first one they share then stands
+    before the last ``threshold * len(raw)`` of both, and only sets that
+    share such a token, and that many in all, are paired. Any other
+    threshold takes every pair."""
+    if not _CONTAINMENT_CEILING < threshold <= 1.0:
+        for i, one in enumerate(token_sets):
+            if one:
+                yield from (
+                    (i, j) for j in range(i + 1, len(token_sets)) if token_sets[j]
+                )
+        return
+    full = [expanded(raw) for raw in token_sets]
+    held_by = Counter(token for tokens in full for token in tokens)
+    least = [max(1, math.ceil(threshold * len(raw) - 1e-9)) for raw in token_sets]
+    holders: defaultdict[str, list[int]] = defaultdict(list)
+    near: list[tuple[int, int]] = []
+    for i, tokens in enumerate(full):
+        found: set[int] = set()
+        by_rarity = sorted(tokens, key=lambda token: (held_by[token], token))
+        for token in by_rarity[: max(0, len(tokens) - least[i] + 1)]:
+            found.update(holders[token])
+            holders[token].append(i)
+        near += [
+            (j, i) for j in found if len(tokens & full[j]) >= max(least[i], least[j])
+        ]
+    yield from sorted(near)
 
 
 _FINGERPRINT: str | None = None

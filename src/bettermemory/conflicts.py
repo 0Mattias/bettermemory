@@ -102,6 +102,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 from .models import Category, Memory, snippet_for, utcnow
 from .search import _pairwise_content_jaccard, _raw_content_token_set
+from .store_digest import near_pairs
 from .supersession import _numeric_token_set, _strip_provenance
 from .time_utils import parse_event_ts
 
@@ -651,44 +652,37 @@ def _find_dedup_jaccard(
         )
     out: list[DedupCandidate] = []
     skipped: list[PolaritySkippedPair] = []
-    for i in range(len(token_sets)):
+    for i, j in near_pairs([tokens for _, tokens, _ in token_sets], threshold):
         m_i, t_i, sig_i = token_sets[i]
-        if not t_i:
+        m_j, t_j, sig_j = token_sets[j]
+        sim = _pairwise_content_jaccard(t_i, t_j)
+        if sim < threshold:
             continue
-        for j in range(i + 1, len(token_sets)):
-            m_j, t_j, sig_j = token_sets[j]
-            if not t_j:
-                continue
-            sim = _pairwise_content_jaccard(t_i, t_j)
-            if sim < threshold:
-                continue
-            try:
-                keeper, duplicate = _pick_keeper(
-                    m_i, m_j, signals_a=sig_i, signals_b=sig_j
-                )
-            except ConflictingPair as conflict:
-                # A contradiction signal, not a duplicate — `_pick_keeper`
-                # refuses to crown a keeper, so no candidate exists to
-                # tombstone. Surface the pair rather than dropping it: the
-                # guards also catch genuine duplicates (an incidental
-                # negator, an added-detail number) that a reviewer should
-                # be able to wave through, and a bare `continue` hid those
-                # from the report forever. Threshold filtering above keeps
-                # the list small.
-                skipped.append(
-                    _polarity_skip(m_i, m_j, sim, "jaccard", detector=conflict.detector)
-                )
-                continue
-            out.append(
-                DedupCandidate(
-                    keeper_id=keeper.id,
-                    keeper_summary=snippet_for(keeper.body, max_chars=100),
-                    duplicate_id=duplicate.id,
-                    duplicate_summary=snippet_for(duplicate.body, max_chars=100),
-                    similarity=sim,
-                    method="jaccard",
-                )
+        try:
+            keeper, duplicate = _pick_keeper(m_i, m_j, signals_a=sig_i, signals_b=sig_j)
+        except ConflictingPair as conflict:
+            # A contradiction signal, not a duplicate — `_pick_keeper`
+            # refuses to crown a keeper, so no candidate exists to
+            # tombstone. Surface the pair rather than dropping it: the
+            # guards also catch genuine duplicates (an incidental
+            # negator, an added-detail number) that a reviewer should
+            # be able to wave through, and a bare `continue` hid those
+            # from the report forever. Threshold filtering above keeps
+            # the list small.
+            skipped.append(
+                _polarity_skip(m_i, m_j, sim, "jaccard", detector=conflict.detector)
             )
+            continue
+        out.append(
+            DedupCandidate(
+                keeper_id=keeper.id,
+                keeper_summary=snippet_for(keeper.body, max_chars=100),
+                duplicate_id=duplicate.id,
+                duplicate_summary=snippet_for(duplicate.body, max_chars=100),
+                similarity=sim,
+                method="jaccard",
+            )
+        )
     return out, skipped
 
 
