@@ -40,7 +40,7 @@ and judge its words by `owner_text`, as a submitted row's are judged.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from typing import Any
 
 #: The most characters of a prompt the probe reads.
@@ -104,13 +104,79 @@ _ENVELOPES: tuple[re.Pattern[str], ...] = tuple(
 )
 
 
+#: The most openings of a tag a text may hold for the tag's pattern to be
+#: used. For an opening that never closes the pattern reads on to the end of
+#: the text, so with many of them (a paste of what `grep "<system-reminder>"`
+#: prints) its time grows with the square of the size: 5 s for 400 KB, with
+#: the interpreter held and every session of the daemon waiting.
+_FEW_OPENINGS = 20
+
+#: The letters `re` reads as an ASCII one without regard to case and
+#: `str.lower` does not turn into that one letter.
+_LIKE_ASCII = str.maketrans({"\u017f": "s", "\u0131": "i", "\u0130": "i"})
+
+
+def _closings(low: str, tag: str) -> Iterator[tuple[int, int]]:
+    """The spans of the closing `tag` tags of `low`, a lower-case text."""
+    closing = f"</{tag}"
+    at = 0
+    while (start := low.find(closing, at)) >= 0:
+        at = end = start + len(closing)
+        while low[end : end + 1].isspace():
+            end += 1
+        if low.startswith(">", end):
+            yield start, end + 1
+
+
+def _blocks(low: str, tag: str) -> Iterator[tuple[int, int]]:
+    """The spans of the complete `tag` blocks of `low`, a lower-case text:
+    what the tag's pattern in `_ENVELOPES` matches, in one reading of the
+    text."""
+    opening = f"<{tag}"
+    closings = _closings(low, tag)
+    close = next(closings, None)
+    at = 0
+    shut = -1
+    while (start := low.find(opening, at)) >= 0:
+        at = after = start + len(opening)
+        if low[after : after + 1].isalnum() or low.startswith("_", after):
+            continue  # a longer name
+        if shut < after:
+            shut = low.find(">", after)
+            if shut < 0:
+                return
+        if shut > after and low[shut - 1] == "/":
+            at = shut + 1
+        else:
+            while close is not None and close[0] <= shut:
+                close = next(closings, None)
+            if close is None:
+                continue
+            at = close[1]
+        yield start, at
+
+
+def _without_blocks(text: str, tag: str, envelope: re.Pattern[str]) -> str:
+    """`text` with each complete `tag` block replaced by a space."""
+    low = text.translate(_LIKE_ASCII).lower()
+    if low.count(f"<{tag}") <= _FEW_OPENINGS:
+        return envelope.sub(" ", text)
+    kept: list[str] = []
+    at = 0
+    for start, end in _blocks(low, tag):
+        kept.append(text[at:start])
+        at = end
+    kept.append(text[at:])
+    return " ".join(kept)
+
+
 def probe_text(text: str, *, cut: bool = True) -> str:
     """`text` as the probe reads it: every complete envelope block
     (`ENVELOPE_TAGS`) replaced by a space, then cut at
     `PROMPT_CUT_CHARS`. With `cut` False the words are kept whole, for a
     reader that counts them rather than probes them (capture)."""
-    for envelope in _ENVELOPES:
-        text = envelope.sub(" ", text)
+    for tag, envelope in zip(ENVELOPE_TAGS, _ENVELOPES, strict=True):
+        text = _without_blocks(text, tag, envelope)
     return text[:PROMPT_CUT_CHARS] if cut else text
 
 
