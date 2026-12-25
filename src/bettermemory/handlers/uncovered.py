@@ -34,7 +34,7 @@ from .. import standing as _standing
 from ..admission import Admission, covers
 from ..membership import SEARCH_AUTO_SCOPE
 from ..models import LinkType, Memory, MemoryLink
-from ..store_returned import link_past, replaced_by
+from ..store_returned import link_past, overtaken, replaced_by
 from ..store_slots import earlier_values, later_values
 from ._shared import caller_anchoring
 
@@ -117,10 +117,12 @@ def before_removal(deps: ToolHandlers, record_id: str) -> Removal:
         return Removal(record_id)
     # The older values of its key are history without a link (`store_slots`).
     earlier = tuple(earlier_values(store, record_id))
+    # One that replaced it in turn, later, holds and is not uncovered.
     targets = [
         link.target_id
         for link in store.load_one(record_id).links
         if link.type == LinkType.SUPERSEDES
+        and not overtaken(store, record_id, link.target_id)
     ]
     marks = store.returned_rows()
     _standing.bring_back(
@@ -180,7 +182,16 @@ def settle_marks(
         where = admission.home(i) if i in removal.covered else removal.home
         return any(covers(admission, admission.home(head), where) for head in left[i])
 
-    back = [i for i in old if not still(i)]
+    marks = store.returned_rows(old)
+
+    def was_out(i: str) -> bool:
+        """Whether another record had put it out before, wherever it is."""
+        return i in removal.wider and marks.get(i, {}).get("via", removal.id) not in (
+            removal.id,
+            i,
+        )
+
+    back = [i for i in old if not still(i) and not was_out(i)]
     # Another memory replaces the rest wherever the removed one did, by the
     # chain it was part of or from a project above: the store reads neither,
     # and its mark would take them out of force where they hold.

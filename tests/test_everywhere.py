@@ -5,6 +5,7 @@ rule holds."""
 from __future__ import annotations
 
 import itertools
+import json
 import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -1641,8 +1642,28 @@ async def test_a_rule_leaves_a_value_that_a_sync_brought(h: Desk) -> None:
     )
     h.stand("demo")
     rule = "Always tell the status in one line."
-    done = await h.write(
-        rule, scopes=["key:status"], everywhere=True, review={**RULE}
-    )
+    done = await h.write(rule, scopes=["key:status"], everywhere=True, review={**RULE})
     assert done["status"] == "committed" and done["id"] != fact.id
     assert h.store.load_one(fact.id).body.strip() == text
+
+
+async def test_a_replaced_rule_that_is_widened_is_said_to_hold(h: Desk) -> None:
+    """Its last word was that it is out. The one that replaces it is of its old
+    project alone, so an exchange would have put that word's mark on it."""
+    h.stand("demo")
+    rule = (await h.rule(ASK))["id"]
+    (row,) = h.store.membership_rows("homes", where={"record_id": rule})
+    home = RecordHome(row["project"], row["checkout"], "caller")
+
+    def replaced_by(text: str) -> str:
+        link = {"type": "supersedes", "target_id": rule}
+        return h.store.write(content=text, scopes=["tools"], home=home, links=[link]).id
+
+    h.store.tombstone(replaced_by("Commit whenever a step is done."), "wrong")
+    replaced_by("Commit when the tests pass.")
+    await h.update(rule, everywhere=True, said=SAID)
+    last = h.store._conn.execute(
+        "SELECT payload FROM log WHERE kind LIKE 'returned%' ORDER BY seq DESC"
+    ).fetchone()
+    assert json.loads(last["payload"]) == {"record_id": rule}
+    assert ASK in str(h.shown("shop"))

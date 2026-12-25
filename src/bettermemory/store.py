@@ -1635,16 +1635,19 @@ class Store:
                 self._flush_returns(tx)
 
     def release_returned(self, record_id: str, *, session: str | None = None) -> bool:
-        """Drop the record's ``returned`` mark (`store_returned`): a
-        memory_update read it against the rules. Joins the caller's transaction, so the
-        release commits with the change that read it. Returns whether a
-        mark was there."""
+        """Say that the active record holds: drop its ``returned`` mark
+        (`store_returned`), as a memory_update read it against the rules. Where
+        it has none, another record replaces it, and the last word is that it
+        is out, that is said too: the other one can stop. Joins the caller's
+        transaction, so the release commits with the change that read it.
+        Returns whether a mark was there."""
         with self._transaction() as tx:
-            if not _returned.returned_rows(self, [record_id]):
+            marked = bool(_returned.returned_rows(self, [record_id]))
+            if not marked and not _returned.said_out(tx, record_id):
                 return False
             released = _returned.release_row(tx, record_id)
             self._mutate(tx, "returned_delete", released, session=session)
-        return True
+        return marked
 
     def returned_rows(
         self, ids: Iterable[str] | None = None

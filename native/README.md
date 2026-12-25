@@ -14971,8 +14971,11 @@ without it lets its agent change the rule unasked.
   - A mark or a release made here after one from a clock that runs ahead is
     given a moment after it (`out_of_force::after`, `released`, and
     `store_returned._after`), also where the memory was removed in between. A
-    `returned_delete` then says so in `released`. A mark is no earlier than the
-    last change of the memory, or of the one that brought it about.
+    `returned_delete` then says so in `released`. A mark that a removal leaves
+    is no earlier than the last change of what was removed.
+  - Whoever changes a memory's text, or what it replaces, says that it holds,
+    also where it has no mark, if the last word is that it is out
+    (`is_said_out`): what replaces it now can stop.
   - "Replaced" is said of a memory that another active one replaces wherever it
     is shown (`tx::replaced_for_all`): one of its own project, or of none. One
     that a memory of another project alone replaces keeps its mark, and so does
@@ -14980,11 +14983,13 @@ without it lets its agent change the rule unasked.
   - A word that comes for a memory which is removed or replaced here is written
     and its mark dropped, both in one transaction. At the end of a message each
     mark that such a word speaks of and that is lacking is put
-    (`out_of_force::put_right`): the project of a memory comes after its word,
-    and the removal of what replaced it can too. Before that later one was
-    changed last, a word puts it out no more: it says itself what it replaced. Where the removal of what
-    replaced it comes after it, the mark is that word again
-    (`out_of_force::since`).
+    (`out_of_force::put_lacking`): the project of a memory comes after its
+    word, and the removal of what replaced it can too. Where that removal comes
+    after the word, the mark is the word again (`out_of_force::since`). What is
+    removed on another device and was not shown wherever the memory is puts no
+    mark on it here: the word on that comes with the memory.
+  - Of two that replaced each other the earlier one names nothing when it is
+    changed or removed (`tx::OVERTAKEN`).
   - A memory that was removed here and comes back, by a restore elsewhere or by
     an edit there that had not heard of the removal, is out of force again where
     it was before, or where what replaced it was removed after it and can still be

@@ -826,12 +826,95 @@ fn a_fact_that_takes_its_place_back_holds_everywhere() {
     d[0].says(3, "Mara owns billing for the quagga shop.", &[1], &hour(4));
     meets(&mut d, 0, 1);
     d[0].says(1, OLD, &[3], &hour(5));
+    // It has no mark, and the owner says it all the same.
+    assert!(!d[0].holds_again(1, &hour(5)));
     assert_eq!((d[0].in_force(), d[0].marks()), (vec![OLD.into()], vec![]));
     meets(&mut d, 0, 1);
     meets(&mut d, 1, 2);
     for one in &d {
         assert_eq!((one.in_force(), one.marks()), (vec![OLD.into()], vec![]));
     }
+    // And still does when the outdated one is removed.
+    d[0].removes(3, &hour(6));
+    assert_eq!((d[0].in_force(), d[0].marks()), (vec![OLD.into()], vec![]));
+    meets(&mut d, 0, 1);
+    meets(&mut d, 1, 2);
+    for one in &d {
+        assert_eq!((one.in_force(), one.marks()), (vec![OLD.into()], vec![]));
+    }
+}
+
+/// The later of two that replaced each other is out of force by a third, and
+/// then only its scopes change: that says nothing of whether it holds.
+#[test]
+fn a_change_of_scopes_brings_nothing_back() {
+    let mut d = owner("out-scope", 2);
+    d[0].says(1, OLD, &[], &hour(1));
+    d[0].says(2, NEW, &[1], &hour(2));
+    d[0].says(4, "Mara owns billing for the quagga shop.", &[1], &hour(2));
+    d[0].says(1, OLD, &[2], &hour(3));
+    d[0].removes(4, &hour(4));
+    meets(&mut d, 0, 1);
+    assert_eq!(d[0].out(), [OLD]);
+    let link = json!({"type": "supersedes", "target_id": m(2), "note": null});
+    let record = json!({"id": m(1), "body": OLD, "scopes": ["global", "ops"],
+        "confidence": "high", "source": "explicit-statement", "links": [link],
+        "created": "2001-01-01T00:00:00+00:00", "updated": hour(5)});
+    d[0].store
+        .put_memory(&mut clock(&hour(5)), &memory(&record), Put::default())
+        .expect("put");
+    meets(&mut d, 0, 1);
+    for one in &d {
+        assert_eq!(one.out(), [OLD]);
+    }
+}
+
+/// Two projects are one for a while, and a sync comes in between. A memory of
+/// the one replaced a fact of the other that was out of force already.
+#[test]
+fn a_merge_undone_brings_nothing_back() {
+    let mut d = owner("out-merge", 2);
+    d.iter_mut().for_each(Paired::has_projects);
+    for (n, project) in [(1, "P902"), (2, "P902"), (3, "P901")] {
+        d[0].is_of(n, project);
+    }
+    d[0].says(1, OLD, &[], &hour(1));
+    d[0].says(2, NEW, &[1], &hour(2));
+    d[0].removes(2, &hour(3));
+    d[0].says(3, "Elena bills for the quarry.", &[1], &hour(4));
+    meets(&mut d, 0, 1);
+    let merged = |d: &mut Paired, into: Value| {
+        d.put(
+            "project",
+            &json!({"id": "P901", "name": "quarry", "merged_into": into, "provisional": null,
+                "parent": null, "tenant": null, "folder": 0, "boundary": 0, "minted": AT}),
+        );
+    };
+    merged(&mut d[0], json!("P902"));
+    meet(&mut d, 0, 1, AT, &Allowed::default());
+    merged(&mut d[0], Value::Null);
+    assert_eq!(d[0].marks(), [format!("{} via {}", m(1), m(2))]);
+}
+
+/// A fact was out of force, then replaced again, and its owner says that it
+/// holds: that stands when the other one no longer replaces it.
+#[test]
+fn what_the_owner_says_of_a_replaced_fact_stands() {
+    let mut d = owner("out-wide", 2);
+    d.iter_mut().for_each(Paired::has_projects);
+    for n in 1..=3 {
+        d[0].is_of(n, "P902");
+    }
+    d[0].says(1, OLD, &[], &hour(1));
+    d[0].says(2, NEW, &[1], &hour(2));
+    d[0].removes(2, &hour(3));
+    d[0].says(3, "Elena bills for the quarry.", &[1], &hour(4));
+    assert!(!d[0].holds_again(1, &hour(5)));
+    // What `memory_update(everywhere=True)` does.
+    d[0].is_of(1, "global");
+    meet(&mut d, 0, 1, AT, &Allowed::default());
+    assert_eq!(d[0].marks(), [""; 0]);
+    assert_eq!(d[0].in_force(), [OLD, "Elena bills for the quarry."]);
 }
 
 /// SplitMix64.
@@ -941,6 +1024,8 @@ impl Paired {
                     );
                 }
                 self.says(*n, &format!("fact {n} of the quagga"), replaces, at);
+                // As `memory_update` does: who writes a text says that it holds.
+                self.holds_again(*n, at);
             }
             Does::Removes(n) => self.removes(*n, at),
             Does::Restores(n) => self.restores(*n, at),

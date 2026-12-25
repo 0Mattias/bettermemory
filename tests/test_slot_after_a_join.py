@@ -13,6 +13,7 @@ from bettermemory import cli, location
 from bettermemory.config import ENV_DIR_OVERRIDE, Config, StorageConfig
 from bettermemory.recall import session_brief
 from bettermemory.recall_state import RecallState
+from bettermemory.store import RecordHome
 
 from .test_identity import _call, _server
 from .test_membership_resolution import make_repo, neutral_git
@@ -27,8 +28,9 @@ BLOG = "The blog work is at step four."
 BOTH = "The joined work is at step five."
 
 
+@pytest.mark.parametrize("synced", [False, True])
 async def test_sessions_open_with_the_newest_and_the_next_save_leaves_one(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, synced: bool
 ) -> None:
     root = tmp_path / "store"
     server, store = _server(root)
@@ -67,6 +69,13 @@ async def test_sessions_open_with_the_newest_and_the_next_save_leaves_one(
     try:
         shop = (await save(folders[0], SHOP))["id"]
         blog = (await save(folders[1], BLOG))["id"]
+        if synced:  # From another device, which says no checkout.
+            (row,) = store.membership_rows("homes", where={"record_id": blog})
+            home = RecordHome(row["project"], None, "import:commits")
+            store.tombstone(blog, "x")
+            blog = store.write(
+                content=BLOG, scopes=["key:status"], home=home, session="sync:hub"
+            ).id
         assert [shown(f) for f in folders] == [
             [f"- status: {SHOP}"],
             [f"- status: {BLOG}"],

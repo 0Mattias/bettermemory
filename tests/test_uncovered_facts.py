@@ -36,7 +36,7 @@ from bettermemory.in_force import in_force
 from bettermemory.location import resolve_caller
 from bettermemory.recall import RecallState, session_brief
 from bettermemory.rollback import apply_rollback, plan_rollback
-from bettermemory.models import generate_ulid
+from bettermemory.models import LinkType, MemoryLink, generate_ulid
 from bettermemory.store import StandingAnswer, Store
 
 from ._mcp import call_tool
@@ -361,6 +361,37 @@ def test_a_rollback_puts_back_what_its_writes_replaced(h: Harness) -> None:
     assert not _delivered(h, older)
 
 
+async def test_a_rollback_leaves_out_what_was_out_before_its_writes(
+    h: Harness,
+) -> None:
+    old = h.seed(OLD)
+    await _remove(h, _replace(h, old, NEW), "restorable")
+    _replace(h, old, NEWER, "hermes")
+    apply_rollback(h.store, plan_rollback(h.store.load_all(), client="hermes"))
+    assert not _delivered(h, old)
+    # Said to hold in between, it does so again.
+    await _tool(h, "memory_update", id=old, content=OLD, standing=0)
+    assert _delivered(h, old)
+    _replace(h, old, NEWER, "hermes")
+    apply_rollback(h.store, plan_rollback(h.store.load_all(), client="hermes"))
+    assert _delivered(h, old)
+
+
+@pytest.mark.parametrize("how", REMOVALS)
+async def test_the_later_of_two_that_replaced_each_other_holds_without_the_other(
+    h: Harness, how: str
+) -> None:
+    """Two devices each linked their own over the other's."""
+    old = h.seed(OLD)
+    new = _replace(h, old, NEW)
+    link = MemoryLink(type=LinkType.SUPERSEDES, target_id=new)
+    fact = h.store.load_one(old)
+    h.store.update(fact.model_copy(update={"links": [link]}))
+    assert _delivered(h, old) and not _delivered(h, new)
+    assert "uncovered" not in await _remove(h, new, how)
+    assert _delivered(h, old)
+
+
 # ---------------------------------------------------------------------------
 # What a held fact refuses
 # ---------------------------------------------------------------------------
@@ -454,6 +485,22 @@ async def test_a_fact_shown_where_the_removed_one_was_not_stays_in_force(
     # Another project's fact is not this session's to remove.
     assert (f'memory_remove(id="{old}")' in res["hint"]) == (place == "outside")
     assert _delivered(h, old) and h.store.returned_rows() == {}
+
+
+@pytest.mark.parametrize("how", REMOVALS)
+@pytest.mark.parametrize("place", ["other", "outside"])
+async def test_a_removal_elsewhere_brings_back_nothing_that_was_out(
+    h: Harness, tmp_path: Path, place: str, how: str
+) -> None:
+    home = (_at if place == "other" else _outside)(h, tmp_path / place)
+    old = h.store.write(content=OLD, scopes=["tools"], home=home).id
+    link = {"type": "supersedes", "target_id": old}
+    own = h.store.write(content=NEW, scopes=["tools"], home=home, links=[link]).id
+    h.store.tombstone(own, "gone")
+    elsewhere = _replace(h, old, NEWER)
+    await _remove(h, elsewhere, how)
+    assert not _delivered(h, old)
+    assert h.store.returned_rows()[old]["via"] == own
 
 
 @pytest.mark.parametrize(
@@ -647,15 +694,21 @@ async def test_a_mark_is_no_earlier_than_what_it_is_about(h: Harness) -> None:
     assert kind == "returned_put" and payload["returned"]["returned"] == AHEAD
 
 
-async def test_a_mark_is_no_earlier_than_the_fact_itself(h: Harness) -> None:
-    """Or an earlier word than the fact's own last change says it holds."""
+async def test_an_edit_says_that_a_replaced_fact_holds(h: Harness) -> None:
+    """It has no mark, as another one replaces it: that one can stop, here or
+    on another device, and the last word would be that the fact is out."""
     old = h.seed(OLD)
-    ahead = datetime(2090, 1, 1, tzinfo=timezone.utc)
-    fact = h.store.load_one(old).model_copy(update={"updated": ahead})
-    h.store.put_memory(fact, session="sync:hub")
-    await call_tool(h.server, "memory_remove", {"id": _replace(h, old, NEW)})
-    kind, payload = _returned(h.store)[-1]
-    assert kind == "returned_put" and payload["returned"]["returned"] == AHEAD
+    await _remove(h, _replace(h, old, NEW), "restorable")
+    _replace(h, old, NEWER)
+    said = len(_returned(h.store))
+    # What changes neither text nor links says nothing of it.
+    await _tool(h, "memory_update", id=old, confidence="low")
+    assert len(_returned(h.store)) == said
+    text = "Dmitri owns all billing."
+    done = await _tool(h, "memory_update", id=old, content=text, standing=0)
+    assert done["status"] == "committed", done
+    assert _returned(h.store)[-1] == ("returned_delete", {"record_id": old})
+    assert not h.store.returned_rows()
 
 
 async def test_the_second_text_of_a_replaced_fact_is_not_current(h: Harness) -> None:

@@ -309,17 +309,14 @@ fn settle(
             let (via, at) = match &named.at {
                 Some(then) if named.is_arriving => {
                     match out_of_force::since(conn, id, &named.via, then)? {
-                        Some((via, at)) if out_of_force::says(conn, id, &via, &at)? => (via, at),
-                        _ => continue,
+                        Some(of) => of,
+                        None => continue,
                     }
                 }
-                theirs => {
-                    let mut at = out_of_force::after(conn, id, stamp)?;
-                    for known in [*theirs, updated(conn, id)?].into_iter().flatten() {
-                        if known.instant_us() > at.instant_us() {
-                            at = known;
-                        }
-                    }
+                updated => {
+                    let at = out_of_force::after(conn, id, stamp)?;
+                    let is_later = |u: &&DateTime| u.instant_us() > at.instant_us();
+                    let at = updated.as_ref().filter(is_later).copied().unwrap_or(at);
                     (named.via.clone(), at.isoformat_utc())
                 }
             };
@@ -374,7 +371,7 @@ fn for_all_sql() -> String {
 
 /// `store_slots.OVERTAKEN`: is the link `l` from the earlier of two memories
 /// that each say they replaced the other?
-const OVERTAKEN: &str = "EXISTS (SELECT 1 FROM memory_links back \
+pub(super) const OVERTAKEN: &str = "EXISTS (SELECT 1 FROM memory_links back \
                          JOIN memories one ON one.id = back.target_id \
                          JOIN memories other ON other.id = back.source_id \
                          WHERE back.source_id = l.target_id AND back.type = 'supersedes' \
@@ -389,6 +386,16 @@ pub(super) fn everywhere_sql(newer: &str) -> String {
         "(s.project IS NULL OR t.project IS NULL OR CASE s.project WHEN 'global' \
          THEN {newer}.scopes_json NOT LIKE '%\"projects:%' ELSE {its} = {older} END)"
     )
+}
+
+/// Was the removed record `gone` shown in other projects alone than `id`?
+pub(super) fn was_elsewhere(conn: &Connection, gone: &str, id: &str) -> rusqlite::Result<bool> {
+    conn.prepare_cached(&format!(
+        "SELECT 1 FROM tombstones gone LEFT JOIN homes s ON s.record_id = gone.id \
+         LEFT JOIN homes t ON t.record_id = ?2 WHERE gone.id = ?1 AND ?1 != ?2 AND NOT {}",
+        everywhere_sql("gone")
+    ))?
+    .exists([gone, id])
 }
 
 /// `store_returned._CANONICAL_SQL`: the project a `homes` row stands for now.
@@ -1209,7 +1216,8 @@ impl Transaction<'_> {
                 Err(e) if e.to_string().contains("no such table") => false,
                 Err(e) => return Err(WriteError::Sqlite(e)),
             };
-            if !marked {
+            // `store_returned.said_out`, asked where there is no mark.
+            if !marked && !out_of_force::is_said_out(tx.connection(), record_id)? {
                 return Ok(false);
             }
             let mut items = vec![("record_id", PyValue::str(record_id))];
@@ -1218,7 +1226,7 @@ impl Transaction<'_> {
                 items.push(("released", PyValue::str(&at)));
             }
             tx.step(|tx| tx.write_row("returned_delete", &dict(&items), session))?;
-            Ok(true)
+            Ok(marked)
         })
     }
 

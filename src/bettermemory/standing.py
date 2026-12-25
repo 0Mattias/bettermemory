@@ -80,7 +80,7 @@ from .membership_records import GLOBAL
 from .models import Category, LinkType, snippet_window
 from .review import RELATED_CAP, RELATED_TEXT_CHARS, STANDING_STATEMENT, current_tau
 from .store import NotFoundError, StandingAnswer, body_sha256
-from .store_returned import link_past, replaced_by
+from .store_returned import link_past, out_before, replaced_by
 
 if TYPE_CHECKING:
     from .admission import RecordView
@@ -518,10 +518,12 @@ def bring_back_undone(store: Store, removed: Sequence[str]) -> None:
     """`bring_back` for an undo of the writes `removed`: what they replaced
     holds as it did before them. Not where an active record replaced the
     removed one in turn (the middle of a chain): what stood before the
-    removed one is older than the value now in force, so it stays out."""
+    removed one is older than the value now in force, so it stays out. Nor
+    one that was out before those writes (`store_returned.out_before`)."""
     back = store.returned_rows(brought_back(store, removed))
     later = {i for i in {row["via"] for row in back.values()} if replaced_by(store, i)}
-    bring_back(store, [i for i, row in back.items() if row["via"] not in later])
+    back = {i: row for i, row in back.items() if row["via"] not in later}
+    bring_back(store, [i for i in back if not out_before(store, i)])
 
 
 def made_rules(store: Store, ids: Sequence[str]) -> set[str]:

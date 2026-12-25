@@ -30,6 +30,7 @@ use zeroize::Zeroizing;
 
 use super::create::{with_suffix, Provider};
 use super::open::{replace_atomic, WritableStore};
+use super::tx::OVERTAKEN;
 use super::{log_row, sqlite_text_error, StoreError, LOG_SELECT};
 use crate::log::{fingerprint, head_file_text, Key, KeyRing, LogRow};
 use crate::pyvalue::{PyError, PyValue};
@@ -276,9 +277,12 @@ pub(super) struct Before {
     superseded: Vec<String>,
 }
 
-pub(super) fn targets(conn: &Connection, source: &str) -> rusqlite::Result<Vec<String>> {
-    let mut statement =
-        conn.prepare("SELECT target_id FROM memory_links WHERE source_id = ? AND type = ?")?;
+/// `store_returned._replaced`: the records that `source` replaces.
+fn replaced(conn: &Connection, source: &str) -> rusqlite::Result<Vec<String>> {
+    let mut statement = conn.prepare(&format!(
+        "SELECT l.target_id FROM memory_links l WHERE l.source_id = ? AND l.type = ? \
+         AND NOT {OVERTAKEN}"
+    ))?;
     let mut out: Vec<String> = statement
         .query_map([source, SUPERSEDES], |r| r.get::<_, String>(0))?
         .collect::<rusqlite::Result<_>>()?;
@@ -319,7 +323,7 @@ pub(super) fn before(
     };
     let active = is_active(conn, &id)?;
     let superseded = if active {
-        targets(conn, &id)?
+        replaced(conn, &id)?
     } else {
         Vec::new()
     };
@@ -344,7 +348,7 @@ pub(super) fn candidates(
         out.push(state.record_id.clone());
         return Ok(out);
     }
-    let after = targets(conn, &state.record_id)?;
+    let after = replaced(conn, &state.record_id)?;
     let mut out: Vec<String> = state
         .superseded
         .iter()

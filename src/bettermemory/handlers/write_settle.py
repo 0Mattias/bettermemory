@@ -81,7 +81,7 @@ if TYPE_CHECKING:
     from .._response import ResponseBuilder
     from ..admission import RecordView
     from ..location import Caller
-    from ..membership import Membership
+    from ..membership import Home, Membership
     from ..origin_model import Origin
     from ..store import Store
     from .write_gates import GateDeps
@@ -555,17 +555,25 @@ def slot_holder(
     waiting = store.outside_withheld([memory.id for memory in held])
     outside = read_outside(store)
     homes = caller.model.homes([memory.id for memory in held])
-    # What a sync brought names no checkout, and none is a merge's.
-    here = {
-        i
-        for i, home in homes.items()
-        if home.checkout in (None, caller.resolution.checkout)
-    }
+    here = _from_here(homes.values(), caller.resolution.checkout)
     return max(
         held,
         key=lambda m: ((m.id in waiting) == outside, m.id in here, m.updated, m.id),
         default=None,
     )
+
+
+def _from_here(homes: Iterable[Home], checkout: str | None) -> set[str]:
+    """The memories of `homes` that `checkout` wrote, and those a sync brought
+    into the project that they were written in: it says no checkout."""
+    homes = list(homes)
+    own = {home.recorded_project for home in homes if home.checkout == checkout}
+    return {
+        home.record_id
+        for home in homes
+        if home.checkout == checkout
+        or (home.checkout is None and home.recorded_project in own)
+    }
 
 
 def _set_aside(
@@ -589,7 +597,7 @@ def _set_aside(
     }
     homes = caller.model.homes([*by, *aside])
     mine = [i for i in aside if i in homes and homes[i].checkout == here]
-    if not mine or any(i in homes and homes[i].checkout in (None, here) for i in by):
+    if not mine or not by.isdisjoint(_from_here(homes.values(), here)):
         return None
     if _standing.guarded_anywhere(store, [*by, *mine]) or store.outside_withheld(
         [*by, *mine]

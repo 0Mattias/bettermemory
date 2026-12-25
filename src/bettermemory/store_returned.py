@@ -31,8 +31,9 @@ marks it again.
 A mark and its release go to the owner's other devices, the later of two
 words standing on all of them (the native build's ``store::out_of_force``,
 which reads them from the log). So a word said knowing one from a clock that
-runs ahead is said a moment after that one (`_after`), and none is earlier than
-the last change of the record, or of the one that brought it about.
+runs ahead is said a moment after that one (`_after`). And whoever says that a
+record holds says so also where it has no mark, as another one replaces it, if
+the last word is that it is out (`said_out`): that one can stop replacing it.
 
 A restore also puts back the index rows of the links into the record:
 removing it dropped them (the ``memory_links_cleanup`` trigger deletes
@@ -84,11 +85,14 @@ __all__ = [
     "link_past",
     "linking_sources",
     "missing_links",
+    "out_before",
+    "overtaken",
     "release_row",
     "replaced_by",
     "release_rewritten",
     "returned_rows",
     "said_now",
+    "said_out",
     "settle",
 ]
 
@@ -135,6 +139,18 @@ def _targets(conn: sqlite3.Connection, source_id: str) -> frozenset[str]:
         for row in conn.execute(
             "SELECT target_id FROM memory_links WHERE source_id = ? AND type = ?",
             (source_id, _SUPERSEDES),
+        )
+    )
+
+
+def _replaced(conn: sqlite3.Connection, source_id: str) -> frozenset[str]:
+    """The records that `source_id` replaces: not one that replaced it in turn,
+    later (`store_slots.OVERTAKEN`), whatever becomes of the link."""
+    return _targets(conn, source_id) - frozenset(
+        str(row[0])
+        for row in conn.execute(
+            f"SELECT l.target_id FROM memory_links l WHERE l.source_id = ? AND {OVERTAKEN}",
+            (source_id,),
         )
     )
 
@@ -232,7 +248,7 @@ def before(
     return Before(
         record_id=record_id,
         active=active,
-        superseded=_targets(conn, record_id) if active else frozenset(),
+        superseded=_replaced(conn, record_id) if active else frozenset(),
         updated=_updated(conn, record_id),
     )
 
@@ -250,7 +266,7 @@ def candidates(conn: sqlite3.Connection, kind: str, state: Before) -> list[str]:
         if not state.active:
             return []
         return [*sorted(state.superseded), state.record_id]
-    return sorted(state.superseded ^ _targets(conn, state.record_id))
+    return sorted(state.superseded ^ _replaced(conn, state.record_id))
 
 
 def settle(
@@ -287,8 +303,7 @@ def settle(
                 dropped = "superseded" if active else "removed"
                 deletes.append(({"record_id": record_id, "dropped": dropped}, session))
         elif not marked and (via == record_id or record_id not in _targets(conn, via)):
-            stamp = _after(_last_word(conn, record_id), now)
-            stamp = _latest(_updated(conn, record_id), _latest(updated, stamp))
+            stamp = _latest(updated, _after(_last_word(conn, record_id), now))
             puts.append(
                 (
                     {
@@ -311,10 +326,15 @@ def _after(known: object, now: datetime) -> datetime:
         return now
 
 
+def said_out(conn: sqlite3.Connection, record_id: str) -> bool:
+    """Whether the last word on the record is that it is out of force."""
+    row = _last_word_row(conn, record_id)
+    return row is not None and row[0] == "returned_put"
+
+
 def said_now(conn: sqlite3.Connection, record_id: str) -> datetime:
-    """The time of what is said now of whether the active record holds."""
-    now = _after(_last_word(conn, record_id), datetime.now(timezone.utc))
-    return _latest(_updated(conn, record_id), now)
+    """The time of what is said now of whether the record holds."""
+    return _after(_last_word(conn, record_id), datetime.now(timezone.utc))
 
 
 def _latest(updated: str | None, now: datetime) -> datetime:
@@ -325,12 +345,8 @@ def _latest(updated: str | None, now: datetime) -> datetime:
         return now
 
 
-def _last_word(conn: sqlite3.Connection, record_id: str) -> str | None:
-    """When the log's last mark of the record was put, or released
-    (``released``, and the row's own time where that says none); None where
-    there is none. A mark that was dropped since, with the record or because
-    it was replaced again, was the last word all the same."""
-    row = conn.execute(
+def _last_word_row(conn: sqlite3.Connection, record_id: str) -> Any:
+    return conn.execute(
         "SELECT kind, ts, payload FROM log "
         "WHERE kind IN ('returned_put', 'returned_delete') AND instr(payload, ?) "
         "AND coalesce(json_extract(payload, '$.returned.record_id'), "
@@ -339,6 +355,14 @@ def _last_word(conn: sqlite3.Connection, record_id: str) -> str | None:
         "ORDER BY seq DESC LIMIT 1",
         (record_id, record_id),
     ).fetchone()
+
+
+def _last_word(conn: sqlite3.Connection, record_id: str) -> str | None:
+    """When the log's last mark of the record was put, or released
+    (``released``, and the row's own time where that says none); None where
+    there is none. A mark that was dropped since, with the record or because
+    it was replaced again, was the last word all the same."""
+    row = _last_word_row(conn, record_id)
     if row is None:
         return None
     payload = json.loads(row[2])
@@ -349,13 +373,10 @@ def _last_word(conn: sqlite3.Connection, record_id: str) -> str | None:
 
 def release_row(conn: sqlite3.Connection, record_id: str) -> dict[str, str]:
     """The ``returned_delete`` row that releases the record's mark. It says
-    when only where that is not the time of the row: the mark is from a clock
-    that runs ahead."""
-    marked = conn.execute(
-        "SELECT returned FROM returned WHERE record_id = ?", (record_id,)
-    ).fetchone()
+    when only where that is not the time of the row: the last word is from a
+    clock that runs ahead."""
     now = datetime.now(timezone.utc)
-    after = _after(marked and marked[0], now)
+    after = _after(_last_word(conn, record_id), now)
     row = {"record_id": record_id}
     return row if after == now else {**row, "released": isoformat_utc(after)}
 
@@ -397,6 +418,37 @@ def replaced_by(store: Store, record_id: str) -> list[str]:
     left = {str(row[0]) for row in overtaken}
     found = linking_sources(store._conn, record_id, _SUPERSEDES)
     return [source for source in found if source not in left]
+
+
+def overtaken(store: Store, source_id: str, target_id: str) -> bool:
+    """Whether `source_id` is the earlier of two active records that each say
+    they replaced the other (`store_slots.OVERTAKEN`), and `target_id` holds."""
+    row = store._conn.execute(
+        "SELECT 1 FROM memory_links l "
+        f"WHERE l.source_id = ? AND l.target_id = ? AND {OVERTAKEN}",
+        (source_id, target_id),
+    ).fetchone()
+    return row is not None
+
+
+def out_before(store: Store, record_id: str) -> bool:
+    """Whether the marked record was out of force already before what put the
+    mark on it: the word before the last one says so, if it was not removed
+    since."""
+    rows = store._conn.execute(
+        "SELECT json_extract(payload, '$.returned.via') AS via, "
+        "json_extract(payload, '$.dropped') AS dropped FROM log "
+        "WHERE kind IN ('returned_put', 'returned_delete') AND instr(payload, ?) "
+        "AND coalesce(json_extract(payload, '$.returned.record_id'), "
+        "json_extract(payload, '$.record_id')) = ? ORDER BY seq DESC",
+        (record_id, record_id),
+    ).fetchall()
+    for row in rows[1:]:
+        if row["dropped"] is None:
+            return row["via"] not in (None, record_id)
+        if row["dropped"] != "superseded":
+            return False
+    return False
 
 
 def link_past(

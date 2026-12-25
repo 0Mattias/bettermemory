@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -99,6 +99,7 @@ from .write_matches import still_replaced, values_apart
 
 if TYPE_CHECKING:
     from .._handlers import ToolHandlers
+    from ..store import Store
 
 
 _STANDING_HINT = (
@@ -580,6 +581,8 @@ def _decide_update(
                 return commit[1]
             updated = commit[0]
         _standing_review.release(deps, id, check)
+        if move is not None or _uncovered.says_it_holds(existing, content, new_links):
+            _say_it_holds(deps.store, [id])
         _everywhere.apply(updated, move)
         _everywhere.carry_exceptions(deps.store, updated)
         extras = _standing_review.after_commit(deps, check, by=id)
@@ -630,6 +633,7 @@ def _decide_update(
         response = _everywhere.with_hint(
             response, place or _place_hint(deps, updated, None, None)
         )
+    _say_it_holds(deps.store, uncovers)
     response = _everywhere.holds_again(deps, response, uncovers)
     # A supersedes link this edit dropped may bring a standing memory back
     # into force: held until it is read (ENG-200), but for a rule that was
@@ -647,6 +651,17 @@ def _decide_update(
     if updated.category != Category.HUNCH:
         _outside.say_waiting(deps.store, response, [id])
     return response
+
+
+def _say_it_holds(store: Store, ids: Iterable[str]) -> None:
+    """Say that each of `ids` that has no mark holds, where an earlier word is
+    that it is out: the user was told that it does, or said so. One with a mark
+    is held until it is read against the rules (`standing_review.release`)."""
+    ids = list(ids)
+    marked = store.returned_rows(ids) if ids else {}
+    for memory_id in ids:
+        if memory_id not in marked:
+            store.release_returned(memory_id)
 
 
 def _check_slot_edit(deps: ToolHandlers, existing: Memory) -> None:
