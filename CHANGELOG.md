@@ -507,6 +507,8 @@ at the default it had.
 
 #### Fixed
 
+- A background process started from a git hook no longer files every project's
+  memories under that hook's repository.
 - A clone with an unanswered "may be project X" question no longer takes in
   the clones and worktrees made after it: they join the project, or name the
   same question.
