@@ -305,7 +305,7 @@ fn a_target_merged_into_global_is_global() {
 fn a_split_gives_the_token_to_the_checkout_read_anew() {
     let (mut m, writes) = model("world");
     let k = m.checkout(&c("K3")).expect("K3");
-    let new = m.split(&k, &c("n"), &c("by")).expect("split");
+    let new = m.split(&k, &c("n"), &c("by"), &[]).expect("split");
     let w = writes.borrow();
     assert_eq!(w.len(), 1);
     assert_eq!(
@@ -328,7 +328,7 @@ fn a_split_gives_the_token_to_the_checkout_read_anew() {
 fn a_split_of_a_shared_placeholder_keeps_it() {
     let (mut m, _) = model("world");
     let k = m.checkout(&c("K4")).expect("K4");
-    m.split(&k, &c("n"), &c("by")).expect("split");
+    m.split(&k, &c("n"), &c("by"), &[]).expect("split");
     assert_eq!(m.project(&c("P14")).expect("P14").merged_into, None);
 }
 

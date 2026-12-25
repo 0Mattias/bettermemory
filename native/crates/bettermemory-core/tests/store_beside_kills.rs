@@ -966,7 +966,7 @@ fn what_repeats_a_copy_goes_where_the_split_is_not_known() {
         }
         met += 1;
         assert_eq!(d[1].that_say(&typed), [m(1)]);
-        d[0].forgets(&[copy.clone()]).expect("forgotten");
+        d[0].forgets(std::slice::from_ref(copy)).expect("forgotten");
         let [_, there] = meet(&mut d, 0, 1, AT, &nobody);
         assert!(there.same && there.cleared, "{there:?}");
         let previews = "SELECT json_extract(payload, '$.query.preview') FROM log \
