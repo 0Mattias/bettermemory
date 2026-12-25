@@ -334,3 +334,97 @@ def test_a_record_cannot_name_a_file_elsewhere_to_put_back(
     )
     assert _run_cli(["backup", "unlock", "--yes"], monkeypatch) == 0
     assert planted.is_file() and not store_file.exists()
+
+
+# ---------------------------------------------------------------------------
+# A key kept apart from the bundle
+# ---------------------------------------------------------------------------
+
+
+def _new_machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
+    """Another machine's store file, not there yet, and its empty keys folder."""
+    home = tmp_path / "new-machine"
+    monkeypatch.setenv("BETTERMEMORY_DIR", str(home / "store"))
+    monkeypatch.setenv(KEYS_DIR_ENV, str(home / "keys"))
+    return home / "store" / STORE_FILENAME, home / "keys"
+
+
+def test_a_key_export_brings_a_backup_back_on_a_new_machine(
+    store_file: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    exported = str(tmp_path / "keys.json")
+    assert _run_cli(["key", "rotate", "--yes"], monkeypatch) == 0
+    _put(store_file, "gamma")
+    assert _run_cli(["key", "export", "--out", exported], monkeypatch) == 0
+    made = create_backup(store_file)["bundle"]
+    target, keys = _new_machine(tmp_path, monkeypatch)
+    capsys.readouterr()
+
+    # Each step the documentation names says which one works here.
+    assert _run_cli(["key", "import", exported], monkeypatch) == 2
+    assert "--key-file FILE" in capsys.readouterr().err
+    assert _run_cli(["backup", "restore", made, "--yes"], monkeypatch) == 1
+    assert "`--key-file FILE`" in capsys.readouterr().out
+
+    given = ["--key-file", exported]
+    assert _run_cli(["backup", "verify", made, *given], monkeypatch) == 0
+    assert _run_cli(["backup", "restore", made, *given, "--yes"], monkeypatch) == 0
+    assert "from the key file" in capsys.readouterr().out
+    assert _bodies(target) == {"alpha", "beta", "gamma"}
+    assert len(list(keys.glob("*.key"))) == 2
+    assert _run_cli(["log", "verify"], monkeypatch) == 0
+
+
+def test_a_keys_folder_from_before_a_rotation_takes_the_newer_key_from_a_file(
+    store_file: Path,
+    keys_dir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    older = tmp_path / "keys-copy"
+    shutil.copytree(keys_dir, older)
+    assert _run_cli(["key", "rotate", "--yes"], monkeypatch) == 0
+    exported = tmp_path / "keys.json"
+    assert _run_cli(["key", "export", "--out", str(exported)], monkeypatch) == 0
+    _put(store_file, "gamma")
+    made = Path(create_backup(store_file, include_key=True)["bundle"])
+    target, keys = _new_machine(tmp_path, monkeypatch)
+    shutil.copytree(older, keys)
+
+    report = restore_bundle(made, target, apply=True, trust_bundle_key=True)
+    assert report["status"] == "refused"
+    assert "before a `key rotate`" in report["detail"]
+    # The bundle's own copy of the key is the bundle's word for itself.
+    inside = made / f"{_manifest_id(made)}.key"
+    report = restore_bundle(made, target, apply=True, key_files=[inside])
+    assert report["status"] == "refused" and "is in the bundle" in report["detail"]
+    report = restore_bundle(made, target, apply=True, key_files=[exported])
+    assert report["status"] == "restored", report["detail"]
+    assert report["log"]["status"] == "ok"
+    assert _bodies(target) == {"alpha", "beta", "gamma"}
+
+
+def _manifest_id(bundle: Path) -> str:
+    return str(backup.read_manifest(bundle)["store_id"])
+
+
+def test_a_key_file_of_another_store_or_of_none_restores_nothing(
+    store_file: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made = Path(create_backup(store_file)["bundle"])
+    target, _keys = _new_machine(tmp_path, monkeypatch)
+    foreign = tmp_path / f"{'0' * 32}.key"
+    foreign.write_bytes(b"k" * 32)
+    unnamed = tmp_path / "some.key"
+    unnamed.write_bytes(b"k" * 32)
+    for file, why in (
+        (foreign, "holds a key of store 0000"),
+        (unnamed, "No key in the file"),
+        (tmp_path / "missing", "cannot take a key"),
+    ):
+        report = restore_bundle(made, target, apply=True, key_files=[file])
+        assert report["status"] == "refused" and why in report["detail"]
+    assert not target.exists()

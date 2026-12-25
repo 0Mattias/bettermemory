@@ -854,7 +854,16 @@ directory holds it. Back the keys directory up separately, to a place
 the bundles' readers cannot reach; `bettermemory key export --out FILE` writes
 one store's keys to one owner-only file for that (it warns when FILE
 is in a git working tree or a synced folder, from which the keys would
-travel), and `bettermemory key import FILE` files them back. A bundle made with `--include-key`
+travel), and `bettermemory key import FILE` files them back for a store
+that is there. **On a new machine there is no store yet**, so give the
+file to the restore: `bettermemory backup restore BUNDLE --key-file FILE
+--yes` (an export, or a copy of a `.key` file; once for each file) checks
+the bundle under those keys, files the ones its log names in the keys
+directory and restores it, no flag of trust needed: naming the file is
+your word for the key, as with `key import`. `backup verify` takes
+`--key-file` too. The same step mends a keys directory put back from
+before a `key rotate`, where a newer bundle reads `tampered`
+(`foreign_segment`) for the key the directory lacks. A bundle made with `--include-key`
 carries the store's key and any retired keys its log names, and anyone
 holding it can sign rows as the store. On a machine whose keys directory
 does not hold that key it verifies `unverifiable` (`self_signed`) and
@@ -870,7 +879,8 @@ To restore:
    while any other process has the store open (`serve`, the shim's
    in-process fallback, a hook, a CLI command); once it runs, every
    writing open is refused until it ends (the restore lock, below).
-2. `bettermemory backup restore BUNDLE` verifies the bundle (it refuses
+2. `bettermemory backup restore BUNDLE` (with `--key-file FILE` where the
+   keys directory lacks the store's key) verifies the bundle (it refuses
    one that does not verify, save for old rows whose key is held nowhere,
    which it names, one signed only by a key it carries
    unless `--trust-bundle-key` is given, and one whose store needs a

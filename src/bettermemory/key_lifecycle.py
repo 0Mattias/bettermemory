@@ -1607,7 +1607,10 @@ def _quarantine_ring(
             f"--yes` moved the key ring of store {store_id} here: it was bound to "
             f"{standing.bound_to}, and {standing.reason}. To take it back, run "
             "`bettermemory key import FILE` for each .key file here with "
-            "BETTERMEMORY_DIR naming the store's directory.\n"
+            "BETTERMEMORY_DIR naming the store's directory. When the store is to "
+            "come back from a backup, give them to the restore instead: "
+            "`bettermemory backup restore BUNDLE --key-file FILE`, once for each "
+            ".key file.\n"
         )
         with open(target / QUARANTINE_NOTE, "a", encoding="utf-8") as handle:
             handle.write(note)

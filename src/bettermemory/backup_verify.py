@@ -19,12 +19,14 @@ These checks are apart from ``backup`` so that splitting
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import contextlib
+import os
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from . import backup as _backup
-from .log import Head, KeyRing, same_mac
+from .log import Head, KeyRing, fingerprint, same_mac
 
 if TYPE_CHECKING:
     from .backup import SnapshotFacts
@@ -100,11 +102,56 @@ def _check_snapshot_claims(
         )
 
 
+def given_keys(files: Sequence[Path], bundle: Path) -> dict[str, bytes]:
+    """The keys in the files a user named with ``--key-file``, by
+    fingerprint: exports of `key export` and key files, read as `key import`
+    reads them (`key_lifecycle.read_key_file`). Raises `BackupError` for one
+    that cannot be read, names another store than the bundle, or is the
+    bundle's own.
+
+    Such a key counts as one the keys directory holds: the user vouches for
+    it by naming it, as `key import` takes it, and a restore files it there.
+    A key out of the bundle itself vouches for nothing the bundle does not
+    say already, and has its own flag (``--trust-bundle-key``)."""
+    from .key_lifecycle import _ImportFileError, read_key_file
+
+    keys: dict[str, bytes] = {}
+    if not files:
+        return keys
+    try:
+        store_id = str(_backup.read_manifest(bundle)["store_id"])
+    except _backup._ManifestProblem:
+        return keys
+    for file in files:
+        with contextlib.suppress(OSError):
+            if any(
+                os.path.samefile(place, bundle)
+                for place in Path(file).resolve().parents
+            ):
+                raise _backup.BackupError(
+                    f"{file} is in the bundle, so it shows nothing the bundle does "
+                    "not say itself: a bundle kept where only you can write is "
+                    "restored with --trust-bundle-key"
+                )
+        try:
+            claimed, found = read_key_file(Path(file))
+        except (OSError, _ImportFileError) as exc:
+            raise _backup.BackupError(f"cannot take a key from {file}: {exc}") from exc
+        if claimed is not None and claimed != store_id:
+            raise _backup.BackupError(
+                f"{file} holds a key of store {claimed}, and the bundle is of store "
+                f"{store_id}"
+            )
+        keys.update({fingerprint(key): key for key in found})
+    return keys
+
+
 def _scratch_keys(
     manifest: dict[str, Any],
     facts: SnapshotFacts,
     *,
     live_ring: KeyRing,
+    given: Mapping[str, bytes],
     bundle_ring: KeyRing,
     scratch_ring: KeyRing,
     report: dict[str, Any],
@@ -112,7 +159,8 @@ def _scratch_keys(
 ) -> dict[str, tuple[bytes, str]]:
     """Find each key the snapshot names and file it in the scratch ring, adding to ``report["keys"]`` and ``problems``; returns the keys found, by fingerprint, with where."""
     # The keys directory first: a key it holds is one this host already
-    # trusts, and the report says so. A key found only in the bundle
+    # trusts, and the report says so; then a key the user named (`given_keys`).
+    # A key found only in the bundle
     # comes with the bundle and is worth what the bundle is.
     keys: dict[str, tuple[bytes, str]] = {}
     wanted = dict.fromkeys((*facts.key_fingerprints, str(manifest["key_fingerprint"])))
@@ -121,6 +169,8 @@ def _scratch_keys(
         key = live_ring.key_for_fingerprint(fp)
         if key is not None:
             source = "keys_dir"
+        elif fp in given:
+            key, source = given[fp], "key_file"
         else:
             key = bundle_ring.key_for_fingerprint(fp)
             source = "bundle" if key is not None else None
@@ -158,7 +208,7 @@ def _check_keys_and_signature(
         found_key = keys.get(fp)
         if found_key is None:
             continue
-        if found_key[1] == "keys_dir":
+        if found_key[1] != "bundle":
             held_seen = True
         elif held_seen:
             problems.append({"problem": "foreign_segment", "fingerprint": fp})

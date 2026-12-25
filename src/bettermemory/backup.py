@@ -972,7 +972,9 @@ def _verdict(problems: Sequence[Mapping[str, Any]], log_status: str | None) -> s
     return OK
 
 
-def verify_bundle(bundle: Path, *, keys_dir: Path | None = None) -> dict[str, Any]:
+def verify_bundle(
+    bundle: Path, *, keys_dir: Path | None = None, key_files: Sequence[Path] = ()
+) -> dict[str, Any]:
     """Check the bundle at `bundle` and return the report; ``status`` is
     ``ok``, ``mismatched`` (a file or the manifest is not what was written),
     ``tampered`` (the snapshot's log or tables fail verification, or a
@@ -981,7 +983,10 @@ def verify_bundle(bundle: Path, *, keys_dir: Path | None = None) -> dict[str, An
     ``unverifiable`` (a segment's key is in neither `keys_dir`, default
     `store_schema.resolve_keys_dir`, nor the bundle, the manifest is unsigned,
     or it is signed with a key only the bundle carries: ``manifest_mac`` then
-    reads ``self_signed``). Reads the bundle and writes nothing to it: the
+    reads ``self_signed``). `key_files` are key files the user named beside
+    `keys_dir` (`backup_verify.given_keys`, which raises `BackupError` for
+    one it does not take). Reads the bundle and writes
+    nothing to it: the
     log verification runs on a copy in a private temporary directory."""
     from . import store as _store
     from .backup_verify import (
@@ -989,6 +994,7 @@ def verify_bundle(bundle: Path, *, keys_dir: Path | None = None) -> dict[str, An
         _check_keys_and_signature,
         _check_snapshot_claims,
         _scratch_keys,
+        given_keys,
         unchecked_rows,
     )
     from .store_index import drift_named, index_problems
@@ -1073,6 +1079,7 @@ def verify_bundle(bundle: Path, *, keys_dir: Path | None = None) -> dict[str, An
             manifest,
             facts,
             live_ring=live_ring,
+            given=given_keys(key_files, bundle),
             bundle_ring=bundle_ring,
             scratch_ring=scratch_ring,
             report=report,
@@ -1232,7 +1239,11 @@ def _replaced_log_end(
 
 
 def _key_actions(
-    live: KeyRing, bundle: KeyRing, needed: Sequence[str], final: str
+    live: KeyRing,
+    bundle: KeyRing,
+    needed: Sequence[str],
+    final: str,
+    given: Mapping[str, bytes] = {},
 ) -> list[dict[str, Any]]:
     """What the keys directory needs so the restored store opens with its
     key and every segment verifies: the final key made current (retiring a
@@ -1244,7 +1255,9 @@ def _key_actions(
     current = live.load_current()
     current_fp = None if current is None else fingerprint(current)
     if current_fp != final:
-        source = "keys_dir" if live.key_for_fingerprint(final) is not None else "bundle"
+        source = "key_file" if final in given else "bundle"
+        if live.key_for_fingerprint(final) is not None:
+            source = "keys_dir"
         actions.append(
             {
                 "fingerprint": final,
@@ -1256,12 +1269,12 @@ def _key_actions(
     for fp in needed:
         if fp == final or live.key_for_fingerprint(fp) is not None:
             continue
-        if bundle.key_for_fingerprint(fp) is not None:
+        if fp in given or bundle.key_for_fingerprint(fp) is not None:
             actions.append(
                 {
                     "fingerprint": fp,
                     "action": "add_retired",
-                    "source": "bundle",
+                    "source": "key_file" if fp in given else "bundle",
                     "retires": None,
                 }
             )
@@ -1269,12 +1282,19 @@ def _key_actions(
 
 
 def _install_keys(
-    live: KeyRing, bundle: KeyRing, actions: Sequence[Mapping[str, Any]]
+    live: KeyRing,
+    bundle: KeyRing,
+    actions: Sequence[Mapping[str, Any]],
+    given: Mapping[str, bytes] = {},
 ) -> None:
     live.ensure_dir()
     for action in actions:
         fp = str(action["fingerprint"])
-        key = live.key_for_fingerprint(fp) or bundle.key_for_fingerprint(fp)
+        key = (
+            live.key_for_fingerprint(fp)
+            or given.get(fp)
+            or bundle.key_for_fingerprint(fp)
+        )
         if key is None:
             raise BackupError(
                 f"the key {fp[:16]} is in neither the bundle nor {live.keys_dir}"
@@ -1505,8 +1525,10 @@ def _self_signed_refusal(verification: Mapping[str, Any], keys_root: Path) -> st
         f"the bundle is signed only by a key the bundle carries ({fp[:16]}), "
         f"not by one under {keys_root}, {holds}. The signature shows the "
         "bundle is whole, not who made it, and the restore would make that "
-        "key the store's current key. If the bundle comes from a place only "
-        "you can write, run the restore again with --trust-bundle-key"
+        "key the store's current key. If you have the store's key apart from "
+        "the bundle (a file `bettermemory key export` wrote, or a copy of its "
+        ".key file), run the restore again with `--key-file FILE`; if the bundle "
+        "comes from a place only you can write, with --trust-bundle-key"
     )
 
 
@@ -1668,7 +1690,7 @@ def _apply_restore(
             if prepared.exists():
                 prepared.unlink()
     held.mark(stage="installing the keys and rewinding the head")
-    _install_keys(plan.live, plan.bundle_ring, plan.actions)
+    _install_keys(plan.live, plan.bundle_ring, plan.actions, plan.given)
     report["keys_installed"] = list(plan.actions)
     replaced = _rewind_head(plan.live, plan.head)
     report["head"] = {
@@ -1732,6 +1754,7 @@ def restore_bundle(
     state_dir: Path | None = None,
     now: datetime | None = None,
     trust_bundle_key: bool = False,
+    key_files: Sequence[Path] = (),
 ) -> dict[str, Any]:
     """Restore the bundle at `bundle` over the store at `store_file` and
     return the report; ``status`` is ``restored``, ``planned`` (`apply`
@@ -1754,6 +1777,12 @@ def restore_bundle(
     origin anchor, so the bundle's writer would hold the store's key from
     then on. The record names the key so trusted.
 
+    `key_files` are exports or key files the user kept apart from the bundle
+    (`backup_verify.given_keys`): a key in one counts as held, and the ones
+    the log names are filed in the keys directory. `key import` cannot do
+    that first on a new machine, since it files a key only for a store that
+    is there.
+
     A bundle some of whose rows were signed with a key held nowhere (the
     store was once opened without its key, which started a new segment
     under a new one) is restored when nothing else is wrong with it: its
@@ -1763,7 +1792,8 @@ def restore_bundle(
     ``unverifiable``, as the bundle's own did."""
     from . import _daemon_client as client
     from . import store as _store
-    from .backup_restore import _plan_restore
+    from .backup_restore import _plan_restore, _unverified_detail
+    from .backup_verify import given_keys
 
     bundle = Path(bundle)
     store_file = Path(store_file)
@@ -1792,7 +1822,12 @@ def restore_bundle(
         if reason is not None:
             report["detail"] = reason
             return report
-        verification = verify_bundle(bundle, keys_dir=keys_root)
+        try:
+            given = given_keys(key_files, bundle)
+        except BackupError as exc:
+            report["detail"] = str(exc)
+            return report
+        verification = verify_bundle(bundle, keys_dir=keys_root, key_files=key_files)
         report["verify"] = verification
         self_signed = _only_self_signed(verification)
         unchecked = verification["unchecked"]
@@ -1800,10 +1835,7 @@ def restore_bundle(
             report["detail"] = (
                 _self_signed_refusal(verification, keys_root)
                 if self_signed
-                else (
-                    f"the bundle does not verify ({verification['status']}); run "
-                    f"`bettermemory backup verify {bundle}` for the report"
-                )
+                else _unverified_detail(verification, bundle, keys_root, given)
             )
             return report
         report["unchecked"] = unchecked
@@ -1815,6 +1847,7 @@ def restore_bundle(
             verification,
             self_signed,
             bundle=bundle,
+            given=given,
             store_file=store_file,
             keys_root=keys_root,
             moment=moment,

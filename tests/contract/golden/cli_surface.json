@@ -3952,6 +3952,20 @@
      "type": "str"
     },
     {
+     "action": "append",
+     "choices": null,
+     "default": [],
+     "dest": "key_file",
+     "flags": [
+      "--key-file"
+     ],
+     "help": "Check the bundle under the keys in FILE too (what `key export` wrote, or a .key file), kept apart from the bundle. May be given more than once.",
+     "metavar": "FILE",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
      "action": "store_true",
      "choices": null,
      "default": false,
@@ -4022,6 +4036,20 @@
      "help": "Restore a bundle whose manifest is signed only by a key it carries (an --include-key bundle on a machine whose keys directory does not hold that key). The bundle's key becomes the store's current key, retiring any other, so use it only for a bundle kept where no one else can write. A bundle whose log goes on from a key the keys directory holds under a key only the bundle carries reads tampered and is refused even so.",
      "metavar": null,
      "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "append",
+     "choices": null,
+     "default": [],
+     "dest": "key_file",
+     "flags": [
+      "--key-file"
+     ],
+     "help": "Take the store's keys from FILE (what `key export` wrote, or a .key file), kept apart from the bundle: on a new machine, where `key import` has no store to file them for yet. A key in it counts as one the keys directory holds, and the ones the bundle's log names are filed there. May be given more than once.",
+     "metavar": "FILE",
+     "nargs": null,
      "required": false,
      "type": null
     },

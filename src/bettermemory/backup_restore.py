@@ -18,7 +18,7 @@ restore writes (``backup.restore_record_path``).
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -44,6 +44,56 @@ class _RestorePlan:
     binding_after: str
     record: Path
     trusted_key: str | None
+    #: Keys the user named (`backup_verify.given_keys`), never printed.
+    given: Mapping[str, bytes] = field(default_factory=dict, repr=False)
+
+
+def _unverified_detail(
+    verification: Mapping[str, Any],
+    bundle: Path,
+    keys_root: Path,
+    given: Mapping[str, bytes],
+) -> str:
+    """Why `backup restore` refuses a bundle that does not verify and, when
+    what is missing is a key, which one and how to give it: `key import`
+    files a key only for a store that is there, and on the machine a backup
+    is brought to there is none yet."""
+    said = (
+        f"the bundle does not verify ({verification['status']}); run "
+        f"`bettermemory backup verify {bundle}` for the report"
+    )
+    if verification["status"] == _backup.MISMATCHED:
+        return said
+    if given and not any(k["fingerprint"] in given for k in verification["keys"]):
+        return f"{said}. No key in the file named with --key-file signed this bundle"
+    give = (
+        "run the restore again with `--key-file FILE`, a file `bettermemory key "
+        "export` wrote or a copy of the store's .key file, kept apart from the "
+        "bundle"
+    )
+    foreign = [
+        str(p["fingerprint"])[:16]
+        for p in verification["problems"]
+        if p["problem"] == "foreign_segment"
+    ]
+    if foreign:
+        # A keys directory put back from before a `key rotate` and a bundle
+        # someone rekeyed look the same from here.
+        return (
+            f"{said}. {keys_root} holds an earlier key of this store, and the "
+            f"bundle goes on under {', '.join(foreign)}, which only the bundle "
+            "carries: either the keys directory is from before a `key rotate`, or "
+            "someone without the store's key added to the bundle. If you have that "
+            f"key, {give}. Without it no flag restores this bundle, since nothing "
+            "here can tell the two apart"
+        )
+    if verification["manifest_mac"] == _backup.UNVERIFIABLE:
+        signer = str(verification["log"]["key_fingerprint"])[:16]
+        return (
+            f"{said}. The key {signer} it is signed with is not in {keys_root}, so "
+            f"nothing shows that this store's key holder made it: {give}"
+        )
+    return said
 
 
 def _plan_restore(
@@ -51,6 +101,7 @@ def _plan_restore(
     self_signed: bool,
     *,
     bundle: Path,
+    given: Mapping[str, bytes],
     store_file: Path,
     keys_root: Path,
     moment: datetime,
@@ -72,7 +123,7 @@ def _plan_restore(
     needed = [str(k["fingerprint"]) for k in verification["keys"]]
     final = str(verification["log"]["key_fingerprint"])
     try:
-        actions = _backup._key_actions(live, bundle_ring, needed, final)
+        actions = _backup._key_actions(live, bundle_ring, needed, final, given)
     except KeyUnreadableError as exc:
         # Read as missing, the store's current key would be written over
         # by the bundle's. Refused before anything changes.
@@ -132,4 +183,5 @@ def _plan_restore(
         binding_after=binding_after,
         record=record,
         trusted_key=trusted_key,
+        given=given,
     )

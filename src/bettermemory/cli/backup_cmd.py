@@ -104,6 +104,17 @@ def add_subparser(
         ),
     )
     verify.add_argument(
+        "--key-file",
+        action="append",
+        default=[],
+        metavar="FILE",
+        help=(
+            "Check the bundle under the keys in FILE too (what `key export` "
+            "wrote, or a .key file), kept apart from the bundle. May be given "
+            "more than once."
+        ),
+    )
+    verify.add_argument(
         "--json", action="store_true", help="Emit the report as JSON instead of text."
     )
 
@@ -141,6 +152,19 @@ def add_subparser(
             "bundle kept where no one else can write. A bundle whose log "
             "goes on from a key the keys directory holds under a key only "
             "the bundle carries reads tampered and is refused even so."
+        ),
+    )
+    restore.add_argument(
+        "--key-file",
+        action="append",
+        default=[],
+        metavar="FILE",
+        help=(
+            "Take the store's keys from FILE (what `key export` wrote, or a "
+            ".key file), kept apart from the bundle: on a new machine, where "
+            "`key import` has no store to file them for yet. A key in it counts "
+            "as one the keys directory holds, and the ones the bundle's log "
+            "names are filed there. May be given more than once."
         ),
     )
     restore.add_argument(
@@ -201,6 +225,10 @@ def _bundle_dir(value: str, parser: argparse.ArgumentParser) -> Path:
     if not bundle.is_dir():
         parser.error(f"no bundle directory at {bundle}")
     return bundle
+
+
+def _key_files(args: argparse.Namespace) -> list[Path]:
+    return [Path(name).expanduser() for name in args.key_file]
 
 
 def _emit_json(document: dict[str, Any]) -> None:
@@ -283,7 +311,9 @@ def render_create(result: dict[str, Any]) -> str:
     else:
         lines.append(
             f"  key {fingerprint[:16]} not included: verifying or restoring "
-            "needs it from the keys directory; back that up apart from the bundles"
+            "needs it from the keys directory; back that up apart from the "
+            "bundles (`bettermemory key export --out FILE`, given back with "
+            "`backup restore BUNDLE --key-file FILE`)"
         )
     if "mac" not in manifest:
         lines.append(
@@ -302,11 +332,14 @@ def render_create(result: dict[str, Any]) -> str:
 
 
 def _verify(args: argparse.Namespace, *, parser: argparse.ArgumentParser) -> None:
-    from ..backup import VERIFY_EXIT, verify_bundle
+    from ..backup import VERIFY_EXIT, BackupError, verify_bundle
 
     bundle = _bundle_dir(args.bundle, parser)
     keys_dir = Path(args.keys_dir).expanduser() if args.keys_dir else None
-    report = verify_bundle(bundle, keys_dir=keys_dir)
+    try:
+        report = verify_bundle(bundle, keys_dir=keys_dir, key_files=_key_files(args))
+    except BackupError as exc:
+        parser.error(str(exc))
     if args.json:
         _emit_json(report)
     else:
@@ -350,7 +383,11 @@ def render_verify(report: dict[str, Any], *, title: str = "backup verify") -> st
         lines.append(f"  manifest signature {report['manifest_mac']}")
     for key in report["keys"]:
         source = key["source"] or "held nowhere"
-        where = {"bundle": "from the bundle", "keys_dir": "from the keys directory"}
+        where = {
+            "bundle": "from the bundle",
+            "keys_dir": "from the keys directory",
+            "key_file": "from the key file",
+        }
         lines.append(f"  key {key['fingerprint'][:16]} {where.get(source, source)}")
     log = report["log"]
     if log is not None:
@@ -385,6 +422,7 @@ def _restore(args: argparse.Namespace, *, parser: argparse.ArgumentParser) -> No
         _store_file(parser),
         apply=args.yes,
         trust_bundle_key=args.trust_bundle_key,
+        key_files=_key_files(args),
     )
     if args.json:
         _emit_json(report)
