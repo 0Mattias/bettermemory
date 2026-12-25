@@ -257,8 +257,9 @@ What to know before rolling it out:
 
 ## Supported git
 
-bettermemory reads repositories through the `git` first on `PATH`, and
-reads some of their files itself as that git would. It supports git
+bettermemory reads repositories through the `git` first on `PATH`, looked
+for in the folders `PATH` names by an absolute path alone, and reads some
+of their files itself as that git would. It supports git
 **2.34** and later; Ubuntu 22.04 LTS ships 2.34.1. `bettermemory doctor`
 fails its `git` check on an older git, naming both versions, and warns
 where there is none on `PATH` or its version cannot be read. The check

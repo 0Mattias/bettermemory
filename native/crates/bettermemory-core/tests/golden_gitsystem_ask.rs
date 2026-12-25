@@ -1,11 +1,10 @@
 //! Every case of `gitsystem_which_windows.jsonl` (any host) and, on POSIX,
 //! of `gitsystem_ask.jsonl`, `gitsystem_ask_unicode.jsonl` and
-//! `gitsystem_ask_python.jsonl` against `gitsystem::ask`: `shutil.which`
+//! `gitsystem_ask_python.jsonl` against `gitsystem::ask`: `_programs.find`
 //! under Windows, and the whole ask driven by a scripted git and scripted
 //! clocks, each command compared whole (argv, working directory,
 //! environment, timeout), with the answer and how often each clock was
-//! read. `gitsystem_which_windows_python.jsonl` holds the Windows cases
-//! whose answer `shutil.which`'s version changes.
+//! read.
 
 mod common;
 
@@ -60,14 +59,6 @@ fn gitsystem_which_windows_every_case() {
     which_file(
         "golden_gitsystem_which_windows",
         "gitsystem_which_windows.jsonl",
-    );
-}
-
-#[test]
-fn gitsystem_which_windows_python_every_case() {
-    which_file(
-        "golden_gitsystem_which_windows_python",
-        "gitsystem_which_windows_python.jsonl",
     );
 }
 

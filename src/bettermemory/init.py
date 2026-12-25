@@ -38,7 +38,6 @@ import hashlib
 import json
 import os
 import platform
-import shutil
 import stat
 import sys
 import time
@@ -49,7 +48,7 @@ from typing import Any, Callable
 
 import yaml
 
-from . import _fsutil, claude_paths
+from . import _fsutil, _programs, claude_paths
 from .identity import ENV_CLIENT
 from .prompts import SYSTEM_PROMPT_ADDENDUM
 
@@ -239,7 +238,8 @@ def find_binary() -> str:
     that repoints the link is not visible there.
 
     Lookup order:
-    1. `shutil.which("bettermemory")` on the user's PATH.
+    1. `bettermemory` in the absolute folders of the user's PATH
+       (`_programs.find`): never the one in the folder `init` is run in.
     2. `sys.argv[0]` if it's already absolute and exists (covers
        `python -m bettermemory init` invocations from a venv).
     3. The script beside this interpreter (`doctor.this_install_binary`):
@@ -250,11 +250,10 @@ def find_binary() -> str:
     """
     from .doctor import this_install_binary
 
-    binary = shutil.which("bettermemory")
+    binary = _programs.find("bettermemory")
     if binary:
-        # `absolute()`, not `resolve()`: a relative PATH entry is anchored
-        # to the working directory, and a link is not followed.
-        return str(Path(binary).absolute())
+        # Not `resolve()`: a link is not followed.
+        return str(Path(binary))
 
     candidate = Path(sys.argv[0])
     # Require the argv0 basename to actually be the bettermemory binary.

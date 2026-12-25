@@ -87,18 +87,21 @@ pub fn exception_text(
 
 /// The programs CPython's `_execute_child` tries for `argv0`: `argv0`
 /// itself where it holds a slash, else `os.path.join(dir, argv0)` for
-/// each entry of `os.get_exec_path(env)` (the env's PATH, `os.defpath`
-/// `/bin:/usr/bin` where it has none), in order. An empty entry gives
-/// `argv0` itself, which `execve` reads in the child's working directory.
+/// each absolute entry of `os.get_exec_path(env)` (the env's PATH,
+/// `os.defpath` `/bin:/usr/bin` where it has none), in order. `run_git`
+/// leaves no other on the PATH it gives, and where that leaves none it
+/// starts nothing, as an empty list here does: `execve` would read a
+/// relative entry in the child's working directory.
 pub fn candidates(argv0: &[u8], path: Option<&[u8]>) -> Vec<Vec<u8>> {
     if argv0.contains(&b'/') {
         return vec![argv0.to_vec()];
     }
     let path = path.unwrap_or(b"/bin:/usr/bin");
     path.split(|&b| b == b':')
+        .filter(|dir| dir.first() == Some(&b'/'))
         .map(|dir| {
             let mut c = dir.to_vec();
-            if !c.is_empty() && c.last() != Some(&b'/') {
+            if c.last() != Some(&b'/') {
                 c.push(b'/');
             }
             c.extend_from_slice(argv0);

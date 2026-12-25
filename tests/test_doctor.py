@@ -135,6 +135,7 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Env]:
         return None if found is None else str(found)
 
     monkeypatch.setattr(shutil, "which", which)
+    monkeypatch.setattr("bettermemory._programs.find", which)
     monkeypatch.setattr(doctor, "this_install_binary", lambda: None)
     # The faked PATH holds no git: the git check reads a supported one
     # (tests/test_doctor_git.py asks the real `installed`).

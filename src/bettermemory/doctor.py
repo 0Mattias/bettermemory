@@ -74,7 +74,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import _install_hints, claude_paths
+from . import _install_hints, _programs, claude_paths
 
 # The checks' model lives in `doctor_model` and the store and key checks
 # in `doctor_store`; neither imports anything from here. The model's
@@ -306,7 +306,7 @@ def check_install() -> Check:
         Path(sys.prefix), Path(sys.base_prefix), direct_url, installed=installed
     )
     python = ".".join(str(part) for part in sys.version_info[:3])
-    on_path = shutil.which("bettermemory")
+    on_path = _programs.find("bettermemory")
     mine = this_install_binary()
     details: dict[str, Any] = {
         "version": __version__,
@@ -1131,7 +1131,7 @@ def check_claude_code(ctx: _Context) -> Check:
         "hook_sources": hook_sources,
         "mcp_registrations": registrations,
     }
-    if plugin and shutil.which("uvx") is None:
+    if plugin and _programs.find("uvx") is None:
         findings.append(
             Finding(
                 FAIL,
