@@ -30,7 +30,13 @@ from bettermemory.conflicts import (
 )
 from bettermemory.events import Recorder
 from bettermemory.handlers.conflicts import memory_conflicts
-from bettermemory.models import Confidence, Memory, Source, generate_ulid
+from bettermemory.models import (
+    Category,
+    Confidence,
+    Memory,
+    Source,
+    generate_ulid,
+)
 from bettermemory.server import build_server
 from bettermemory.session import SessionState
 from bettermemory.store import Store
@@ -1076,3 +1082,20 @@ def test_a_pair_that_opens_alike_reads_from_where_it_parts() -> None:
         "a": {"id": "a", "summary": "x one"},
         "b": {"id": "b", "summary": "y two"},
     }
+
+
+def test_a_hunch_is_paired_with_nothing_and_holds_up_no_clean_up(
+    store: Store,
+) -> None:
+    """The scan left the hunches out of the snapshot it counts, so with one
+    in the store no pass ever collected a dead row."""
+    say = "The export job retries {} times before it gives up on the upload."
+    a, b = (store.write(content=say.format(n), scopes=["ops"]) for n in (3, 5))
+    store.write(content=say.format(9), scopes=["ops"], category=Category.HUNCH)
+    first = scan_conflicts(store, store.load_all())
+    assert (first["added"], first["gc_deferred"]) == (1, 0)
+    store.tombstone(b.id, reason="wrong")
+    assert store.has_memory(a.id)
+    second = scan_conflicts(store, store.load_all())
+    assert (second["dropped"], second["gc_deferred"]) == (1, 0)
+    assert second["pending_rows_on_disk"] == 0
