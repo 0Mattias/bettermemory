@@ -116,7 +116,8 @@ bettermemory review conflicts --resolve ID --verdict compatible
 ```
 
 Here `ID` is the pair's, which starts with `cf-`. Your other devices have the answer
-after the next sync, as long as neither text changed since.
+after the next sync, as long as neither text changed since. Up to 100 answers go
+with one memory.
 
 ## Forgetting
 

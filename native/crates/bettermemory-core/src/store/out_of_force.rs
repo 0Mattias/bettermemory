@@ -271,11 +271,42 @@ pub(super) fn settle(
         _ => theirs,
     };
     // One that came back from a removal has no mark, whatever was said before.
-    let said = if is_active { &own.word } else { &own.ever };
-    if said.as_ref() == Some(stands) {
+    if own.ever.as_ref() == Some(stands) && !(is_active && lacks_mark(tx.connection(), id, stands)?)
+    {
         return Ok(());
     }
     say(tx, id, stands, session)
+}
+
+/// Is the active memory `id` without the mark that `word` says it has?
+fn lacks_mark(conn: &Connection, id: &str, word: &Word) -> rusqlite::Result<bool> {
+    Ok(word.via.is_some() && marked(conn, id)?.is_none() && !is_replaced(conn, id)?)
+}
+
+/// What put the memory `id` out of force, by its mark.
+fn marked(conn: &Connection, id: &str) -> rusqlite::Result<Option<String>> {
+    conn.prepare_cached("SELECT via FROM returned WHERE record_id = ?")?
+        .query_row([id], |row| row.get(0))
+        .optional()
+}
+
+/// The last word that a memory removed here leaves on the memory `id`, which it
+/// replaced. None was said where the one was removed after the other.
+fn left_by_removed(conn: &Connection, id: &str) -> rusqlite::Result<Option<Word>> {
+    let mut statement = conn.prepare_cached(
+        "SELECT t.id, t.removed FROM tombstones t WHERE t.id != ?1 \
+         AND instr(t.links_json, ?1) AND json_valid(t.links_json) \
+         AND EXISTS (SELECT 1 FROM json_each(t.links_json) l \
+         WHERE json_extract(l.value, '$.type') = ?2 \
+         AND json_extract(l.value, '$.target_id') = ?1)",
+    )?;
+    let words = statement.query_map([id, SUPERSEDES], |row| {
+        let (via, removed): (String, String) = (row.get(0)?, row.get(1)?);
+        let removed = DateTime::from_isoformat(&cps(&removed)).ok();
+        Ok(removed.and_then(|removed| Word::out(&removed, &via)))
+    })?;
+    let words: Vec<Option<Word>> = words.collect::<rusqlite::Result<_>>()?;
+    Ok(words.into_iter().flatten().max_by(Word::order))
 }
 
 /// Write `word` as the last one on the memory `id`, with a mark only where it
@@ -299,8 +330,8 @@ fn say(
 /// The memory `id` was removed here, and is active now: restored on another
 /// device, or edited there before that one heard of the removal.
 ///
-/// What put it out of force before the removal still does. Otherwise, where it
-/// is a rule, nobody has read it here against the rules of the time in which it
+/// What put it out of force before the removal still does, and so does what
+/// replaced it and was removed after it. Otherwise, where it is a rule, nobody has read it here against the rules of the time in which it
 /// was gone, and it is held until somebody does, like one that is restored here.
 pub(super) fn came_back(
     tx: &mut Transaction<'_>,
@@ -309,11 +340,12 @@ pub(super) fn came_back(
     updated: DateTime,
     session: Option<&str>,
 ) -> Result<(), WriteError> {
-    let known = known(tx.connection(), id)?;
-    if known.word.is_some() {
+    let conn = tx.connection();
+    if marked(conn, id)?.is_some() || is_replaced(conn, id)? {
         return Ok(());
     }
-    match known.ever {
+    let words = [known(conn, id)?.ever, left_by_removed(conn, id)?];
+    match words.into_iter().flatten().max_by(Word::order) {
         Some(word) if word.via.as_ref().is_some_and(|via| via != id) => say(tx, id, &word, session),
         _ if is_rule => {
             tx.arriving(Some(updated));
@@ -357,11 +389,10 @@ pub(super) fn is_out(tx: &Transaction<'_>, id: &str) -> rusqlite::Result<bool> {
     if is_replaced(conn, id)? {
         return Ok(false);
     }
-    let known = known(conn, id)?.word;
     let via = match tx.named(id) {
         Some((via, Some(then))) => since(conn, id, via, then)?.map(|(via, _)| via),
         Some((via, None)) => Some(via.to_owned()),
-        None => known.and_then(|word| word.via),
+        None => marked(conn, id)?,
     };
     Ok(match via {
         Some(via) => via != id && !is_active(conn, &via)?,

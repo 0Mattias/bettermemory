@@ -77,6 +77,28 @@ impl Paired {
         released.expect("released").0
     }
 
+    /// An active memory that nothing replaces has a mark exactly where the last
+    /// word that is sent with it says that it is out of force.
+    fn is_marked_as_said(&mut self) {
+        let sent = self.gives(&Default::default());
+        let marked = self.texts("SELECT record_id || ' ' || via FROM returned");
+        let replaced = "SELECT l.target_id FROM memory_links l JOIN memories m ON m.id = \
+                        l.source_id WHERE l.type = 'supersedes' AND l.target_id != m.id";
+        let replaced = self.texts(replaced);
+        let active = self.texts("SELECT id FROM memories");
+        for sent in sent.memories.iter().map(value) {
+            let id = sent["memory_id"].as_str().expect("an id").to_owned();
+            if !active.contains(&id) || replaced.contains(&id) {
+                continue;
+            }
+            let via = sent["beside"]["holds"]["via"].as_str();
+            let mark = marked
+                .iter()
+                .find_map(|mark| mark.strip_prefix(&format!("{id} ")));
+            assert_eq!(mark, via, "{id}: {:?}", self.log_rows());
+        }
+    }
+
     /// The memories that `standing.out_of_force` leaves out, by their text.
     fn out(&self) -> Vec<String> {
         self.texts(
@@ -117,6 +139,7 @@ fn meets(d: &mut [Paired], caller: usize, other: usize) -> [Report; 2] {
     assert_eq!(logs, [caller, other].map(|at| d[at].log_rows()));
     for at in [caller, other] {
         d[at].sound();
+        d[at].is_marked_as_said();
     }
     ends
 }
@@ -584,6 +607,62 @@ fn a_rule_that_comes_back_is_read_again() {
     d[1].says(1, "Dmitri of the quagga shop bills.", &[], &hour(5));
     meets(&mut d, 0, 1);
     assert_eq!(d[0].out(), ["Dmitri of the quagga shop bills."]);
+}
+
+/// The same where the log has a word on the memory from before, and no mark was
+/// on it when it was removed; and where what replaced it was removed after it.
+#[test]
+fn what_was_said_before_a_removal_stands_after_it() {
+    let text = "Dmitri has the quagga bills.";
+    for [caller, other] in [[0, 1], [1, 0]] {
+        for is_news in [false, true] {
+            let mut d = replaced(&format!("out-before-{caller}-{is_news}"), 2);
+            d[0].removes(2, &hour(3));
+            meets(&mut d, 0, 1);
+            d[0].says(3, "Mara owns billing for the quagga shop.", &[1], &hour(4));
+            if !is_news {
+                meets(&mut d, 0, 1);
+            }
+            d[0].removes(1, &hour(5));
+            d[0].removes(3, &hour(6));
+            d[1].says(1, text, &[], &hour(7));
+            meets(&mut d, caller, other);
+            assert_eq!(d[0].out(), [text], "replaced again: {caller} {is_news}");
+
+            // Both removed, in either order.
+            for order in [[1, 2], [2, 1]] {
+                let name = format!("out-both-{caller}-{is_news}-{}", order[0]);
+                let mut d = owner(&name, 2);
+                d[0].says(1, OLD, &[], &hour(1));
+                if is_news {
+                    meets(&mut d, 0, 1);
+                }
+                d[0].says(2, NEW, &[1], &hour(2));
+                if !is_news {
+                    meets(&mut d, 0, 1);
+                }
+                d[0].removes(order[0], &hour(3));
+                d[0].removes(order[1], &hour(4));
+                d[1].says(1, text, &[], &hour(5));
+                meets(&mut d, caller, other);
+                assert_eq!(d[0].out(), [text], "both removed: {name}");
+            }
+        }
+        // A rule that was read before is read again.
+        let mut d = owner(&format!("out-before-rule-{caller}"), 2);
+        let rule = Some("ambient");
+        d[0].says_as(rule, 1, OLD, &[], &hour(1));
+        d[0].removes(1, &hour(2));
+        d[0].restores(1, &hour(3));
+        assert!(d[0].holds_again(1, &hour(4)));
+        meets(&mut d, 0, 1);
+        d[0].removes(1, &hour(5));
+        d[1].says_as(rule, 1, NEW, &[], &hour(6));
+        meets(&mut d, caller, other);
+        for one in &d {
+            assert_eq!(one.texts("SELECT via FROM returned"), [m(1)]);
+        }
+    }
 }
 
 /// The clock of the second device is six hours ahead. There the fact was said

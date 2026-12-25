@@ -14979,7 +14979,8 @@ without it lets its agent change the rule unasked.
     (`out_of_force::since`).
   - A memory that was removed here and comes back, by a restore elsewhere or by
     an edit there that had not heard of the removal, is out of force again where
-    it was before. Otherwise a rule is held until somebody has read it, as after
+    it was before, or where what replaced it was removed after it and can still be
+    restored. Otherwise a rule is held until somebody has read it, as after
     a restore here (`out_of_force::came_back`).
   - The copy that a conflict split makes of a memory that is out of force is put
     out of force as well, by the copy's first version, and the two are not
@@ -15019,6 +15020,9 @@ Not covered:
 - In a sync of many messages the memory that replaces another can come in a later
   one than the two texts of that. Their pair is listed then, and the copy holds
   until it is ruled on.
+- Where a memory was removed, then what replaced it forgotten, and another device
+  had edited the first meanwhile, that edit holds: nothing is left that says that
+  it was replaced.
 - An answer that arrives makes a memory a rule here without its being read
   against the rules of this device, as an answer given here would be.
 - An answer is taken back by nothing but a later one.

@@ -22,8 +22,9 @@ use crate::unicode;
 /// What the memories of a message leave to settle.
 #[derive(Default)]
 pub(super) struct Left {
-    /// Every memory that was taken.
-    pub taken: Vec<String>,
+    /// The memories that can be one of a pair now and could not before. A pair
+    /// that was settled is not listed again for a later edit.
+    pub to_list: Vec<String>,
     /// Each copy that was made, with the memory it was split off before it, and
     /// what puts it out of force.
     pub made: Vec<(String, String, Option<Word>)>,
@@ -33,7 +34,7 @@ pub(super) struct Left {
 
 impl Left {
     pub(super) fn add(&mut self, more: Left) {
-        self.taken.extend(more.taken);
+        self.to_list.extend(more.to_list);
         self.made.extend(more.made);
         self.came_back.extend(more.came_back);
     }
@@ -64,7 +65,7 @@ pub(super) fn settle<'a>(
         }
     }
     let made = left.made.iter().map(|(_, copy, _)| copy);
-    for id in left.taken.iter().chain(made) {
+    for id in left.to_list.iter().chain(made) {
         list_all(tx, id, copies_of(id), session)?;
     }
     Ok(())

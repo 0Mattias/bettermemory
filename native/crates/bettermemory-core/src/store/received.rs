@@ -31,7 +31,7 @@ use super::create::Provider;
 use super::forget::{forget_again, is_forgotten, is_held, reached, FORGET_BATCH};
 use super::given::{held, pruned, Held};
 use super::open::WritableStore;
-use super::out_of_force::Word;
+use super::out_of_force::{self, Word};
 use super::paired::{self, forgotten_of};
 use super::pairs::{self, home_too, home_with, Left};
 use super::projects::{Arriving, Sent};
@@ -817,6 +817,9 @@ struct Taken {
     made: Vec<(String, Option<Word>)>,
     /// It was removed here, and is active now.
     came_back: bool,
+    /// It could be one of a pair that nobody was asked about: it was not active,
+    /// or out of force, or this settled it with a copy.
+    is_to_list: bool,
 }
 
 /// A copy as it would be made now ([`copies_now`]), and the last that is
@@ -852,6 +855,7 @@ fn take(
             keep: Vec::new(),
             made: Vec::new(),
             came_back: false,
+            is_to_list: false,
         });
     };
     let history = theirs.rows.history();
@@ -886,6 +890,7 @@ fn take(
         keep: Vec::new(),
         made: Vec::new(),
         came_back: false,
+        is_to_list: false,
     })
 }
 
@@ -920,6 +925,7 @@ fn take_copy(
         keep: Vec::new(),
         made: Vec::new(),
         came_back: false,
+        is_to_list: false,
     };
     if was != Some(history.head()) {
         taken.new.insert(history.head().to_owned());
@@ -1100,6 +1106,7 @@ fn join(
         keep,
         made,
         came_back: false,
+        is_to_list: false,
     })
 }
 
@@ -1488,6 +1495,7 @@ fn take_all(
         beside::settle(tx, (id, &copies), [ours, theirs], &body, terms.session)?;
     }
     let mut left = Left::default();
+    left.to_list.extend(taken.is_to_list.then(|| id.to_owned()));
     left.came_back
         .extend(taken.came_back.then(|| id.to_owned()));
     let made = taken.made.into_iter();
@@ -1517,6 +1525,7 @@ fn take_all(
             Ok(taken) => {
                 losses.extend(&more);
                 left.came_back.extend(taken.came_back.then(|| id.clone()));
+                left.to_list.extend(taken.is_to_list.then(|| id.clone()));
                 news.push((id, taken.new));
             }
             // Where only this message has no more room, nothing would ask
@@ -1526,7 +1535,6 @@ fn take_all(
         }
     }
     brake.charge(&losses).map_err(Stop::Held)?;
-    left.taken.extend(news.iter().map(|(id, _)| id.clone()));
     Ok((taken.took, news, left))
 }
 
@@ -1556,9 +1564,11 @@ fn take_one(
     let before = pending(tx.connection(), brake, &[&id], &stood)?;
     let row = stands(tx.connection(), &id)?;
     let was_active = paired::is_active(tx.connection(), &id)?;
+    let was_out = out_of_force::is_out(tx, &id)?;
     let mut taken = take(tx, devices, key, (&id, came), terms, brake, losses)?;
     let is_active = paired::is_active(tx.connection(), &id)?;
     taken.came_back = had && !was_active && is_active;
+    taken.is_to_list = !was_active || was_out || !taken.took.copies().is_empty();
     let (done, new) = (&taken.took, &taken.new);
     // What it said when it came is an earlier text by now.
     let is_written = had && stands(tx.connection(), &id)? != row;
