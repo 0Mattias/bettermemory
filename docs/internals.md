@@ -1230,6 +1230,10 @@ The session brief reads its rules through `search_auto_scope` less
 reaches a session in one, unless its `projects:` scopes name only other
 projects; its other lists keep to its own row.
 
+A search lists a sub-project's memories, and names one under `superseded_by`
+only for a hit of that sub-project: elsewhere in the project the hit is in
+force (`handlers.search._leave_out_exceptions`).
+
 `unknown` and `other_tenant` are admitted nowhere. A record with no home
 row is admitted nowhere. A record written where nothing could be read
 (below) is admitted only to a caller resolved to its provisional project,

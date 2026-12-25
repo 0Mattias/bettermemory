@@ -205,6 +205,25 @@ async def test_a_memory_the_call_does_not_answer_for_still_refuses(
         assert res["status"] == "duplicate", relation
 
 
+async def test_a_search_above_a_part_reads_its_exception_as_the_parts(
+    places: Places,
+) -> None:
+    async def replaced(place: str) -> dict[str, list[str]]:
+        places.go(place)
+        query = {"query": "write tests with"}
+        found = await call_tool(places.server, "memory_search", query)
+        return {hit["id"]: hit.get("superseded_by", []) for hit in found["result"]}
+
+    rule = places.keep("root", "Always write tests with pytest.", rule=True)
+    part = places.keep("part", "Always write tests with unittest.", rule, rule=True)
+    assert await replaced("root") == {rule: [], part: []}
+    assert await replaced("part") == {rule: [part], part: []}
+    later = places.keep("part", "Always write tests with nose.", part, rule=True)
+    assert await replaced("root") == {rule: [], part: [later], later: []}
+    new = places.keep("root", "Always write tests with ward.", rule, rule=True)
+    assert (await replaced("root"))[rule] == [new]
+
+
 # ---- a slot two projects share for a while ---------------------------------
 
 
