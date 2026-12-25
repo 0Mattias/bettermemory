@@ -1481,6 +1481,8 @@ Fixed:
   value from coming back to its slot.
 - `bettermemory memory move` of a memory that a merge brought along keeps it in
   the project when the merge is undone.
+- `project answer ... separate` says when what was written in the folder leaves
+  the project, and how to put it back, where it said that nothing moved.
 - `bettermemory health` no longer calls `key:` scopes typos of each other, no
   longer advises removing standing rules, and lists no memory as never
   retrieved that replies have used.

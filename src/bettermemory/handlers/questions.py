@@ -211,6 +211,7 @@ async def answer_question(
                 "another project; a project of its own writes a fresh file: "
                 f"bettermemory project init --new ({where})"
             )
+        was = model.canonical(model.checkout(pr.checkout).project)
         done, values = _slots.declare(
             deps.store,
             model,
@@ -221,12 +222,19 @@ async def answer_question(
         if pr.kind == LEGACY:
             # About records kept elsewhere: the checkout's project stands.
             which = f"{_named(model, done.project)} is a project of its own"
+        moved = "nothing moved"
+        if model.canonical(model.checkout(pr.checkout).project) != was:
+            # Asked of a checkout that was in the project: it leaves it.
+            moved = (
+                f"what was written there left {_named(model, was)} with it; to put "
+                f"it back, run bettermemory project join {was} there"
+            )
         return {
             "question": pr.id,
             "answer": "separate",
             "project": done.project,
             "line": _with_values(
-                f"question {pr.id} answered: separate; {which}; nothing moved", values
+                f"question {pr.id} answered: separate; {which}; {moved}", values
             ),
             "tethered": None,
         }
