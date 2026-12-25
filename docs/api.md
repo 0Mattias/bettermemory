@@ -624,7 +624,7 @@ The words given with `--said` are kept on the join's row and in its reply, and n
 
 ### `bettermemory memory move RECORD_ID --project ID`
 
-A declaration like the ones above (`global` for global): re-homes one memory or episode to project `ID`. Prints `bettermemory memory move: <kind> <id> (written in checkout <id>) leaves "<a>" (P001) for "<b>" (P002)` before the question and `bettermemory: <id> is in "<b>" (P002)` after; `bettermemory: <id> is already in ...` when it is.
+A declaration like the ones above (`global` for global): re-homes one memory or episode to project `ID`. Prints `bettermemory memory move: <kind> <id> (written in checkout <id>) leaves "<a>" (P001) for "<b>" (P002)` first and `bettermemory: <id> is in "<b>" (P002)` after; `bettermemory: <id> is already in ...` when it is. Lines under it say what the move leaves: for `global`, which sessions are shown the memory (a rule when any session opens, any other memory only by a search, and one with a `projects:<name>` scope in that project alone until the scope is taken off); and each older memory the moved one had replaced that counts again in the project it left.
 
 ### `bettermemory membership migrate [--dry-run]`, `export [-o FILE]`, `import FILE`
 

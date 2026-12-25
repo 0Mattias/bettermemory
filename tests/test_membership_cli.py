@@ -63,7 +63,7 @@ from bettermemory.membership import (
 from bettermemory.models import Confidence, Memory, Source, generate_ulid
 from bettermemory.origin import Origin
 from bettermemory.server import main as cli_main
-from bettermemory.store import RecordHome, Store
+from bettermemory.store import RecordHome, StandingAnswer, Store
 from bettermemory.location_git import reachable_among
 
 _NOW = datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
@@ -1623,6 +1623,70 @@ def test_memory_move_rehomes_one_record(
         monkeypatch, capsys, "memory", "move", generate_ulid(), "--project", "global"
     )
     assert "has no home recorded" in err
+
+
+def _moved(
+    scene: Scene,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    rid: str,
+    to: str,
+) -> list[str]:
+    """What `memory move` prints after the line that says where it is now."""
+    typed(monkeypatch, to)
+    bm(monkeypatch, "memory", "move", rid, "--project", to)
+    out = capsys.readouterr().out.splitlines()
+    return out[[f"{rid} is in " in line for line in out].index(True) + 1 :]
+
+
+def test_a_move_to_global_says_who_is_shown_the_memory(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    shop = scene.see(scene.repo("shop")).home
+
+    def put(body: str, *scopes: str) -> str:
+        return scene.store.write(content=body, scopes=list(scopes), home=shop).id
+
+    rule = put("Never use emojis in commit messages.", "git")
+    scene.store.put_standing(rule, StandingAnswer(0.9, "asked", "t/t"))
+    (line,) = _moved(scene, monkeypatch, capsys, rule, "global")
+    assert "every session in every project is shown it when it opens" in line
+    fact = put("The printer is at 10.0.0.9.", "tools")
+    (line,) = _moved(scene, monkeypatch, capsys, fact, "global")
+    assert "no session is shown it when it opens; a search in any project" in line
+    named = put("Never push on Fridays.", "projects:shop", "git")
+    (line,) = _moved(scene, monkeypatch, capsys, named, "global")
+    assert "Not shown in every project: its scope projects:shop keeps it" in line
+    assert f'memory_update(id="{named}", scopes=["git"])' in line
+
+
+def test_a_move_names_the_older_memory_that_counts_again(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The replacement goes to another project, so what it replaced is what
+    the first project has left. Out of every project it still replaces it."""
+    shop, blog = scene.see(scene.repo("shop")), scene.see(scene.repo("blog"))
+
+    def put(body: str, *replaces: str) -> str:
+        links = [{"type": "supersedes", "target_id": i} for i in replaces]
+        return scene.store.write(
+            content=body, scopes=["tools"], home=shop.home, links=links
+        ).id
+
+    old = put("The shop deploys on Fly.io.")
+    new = put("The shop deploys on Render.", old)
+    (line,) = _moved(scene, monkeypatch, capsys, new, str(blog.project))
+    assert line.startswith(
+        f'  {old} counts again in "shop" ({shop.project}): "The shop'
+    )
+    assert f'memory_remove(id="{old}")' in line
+    # Back, and then out of every project: nothing counts again.
+    assert _moved(scene, monkeypatch, capsys, new, str(shop.project)) == []
+    (line,) = _moved(scene, monkeypatch, capsys, new, "global")
+    assert old not in line
+    # Nor when another memory of the project replaces the old one too.
+    put("The shop deploys on Hetzner.", old)
+    assert _moved(scene, monkeypatch, capsys, new, str(blog.project)) == []
 
 
 # ---------------------------------------------------------------------------
