@@ -39,12 +39,14 @@ every step, and the way back.
   itself, even something you said. `bettermemory outside list` shows what's
   waiting, and `bettermemory outside confirm ID` clears it. A search still finds
   it.
-- **Your computers can share their memories,** <!-- reread: sync --> over `ssh`,
+- **Your computers can share their memories** over `ssh`,
   with no cloud in between. Pair them once with `bettermemory device`, then run
   `bettermemory sync now`. In this release:
   - It works on Macs with Apple silicon and on Linux on x86-64. Windows is planned
     for 9.1. Everywhere else the rest of bettermemory works as usual.
   - Nothing syncs by itself: you run the command, or have a scheduler run it.
+    `bettermemory device list` says when each computer last synced.
+  - Forgetting a memory erases it on the others too, at their next sync.
   - Once a store is paired, no earlier version can open it again.
   - On a Mac, a sync started by an app or a background job needs the "Local
     Network" permission. From Terminal it needs none.
@@ -61,19 +63,21 @@ every step, and the way back.
 
 **What changed or went**
 
-- **What you saved in a project shows only there,** <!-- reread: crowd fixes -->
+- **What you saved in a project shows only there,**
   even a memory with the scope `global`. The upgrade guide says how to share one
   with every project.
 - **Saving takes one call,** with three scores the agent gives itself. A script
   that calls `memory_write` has to send them in `review`. A fact nobody uses
   stops coming up by itself after 90 days. Nothing is erased, and a search still
   finds it.
-- **Tools: five instead of eighteen.** <!-- reread: five tools -->
+- **The first session after an upgrade tidies up.** With the plugin, your agent is
+  asked once which old memories are standing rules, eleven at a time.
+- **Tools: five instead of eighteen.**
   `memory_search`, `memory_show`, `memory_write`, `memory_update` and
   `memory_remove` stay. Upkeep, like restoring a memory, is now a command.
   [The table](https://github.com/0Mattias/bettermemory/blob/main/docs/upgrading.md#tools-that-moved) says
   where each one went.
-- **Sharing through git is gone.** <!-- reread: sync --> `bettermemory sync` now
+- **Sharing through git is gone.** `bettermemory sync` now
   goes from computer to computer over `ssh` (see above), so pair them anew. On
   Windows or an Intel Mac, stay on version 8 if you need to share.
 - **`ingest`, `consolidate`, `proposals` and `reindex` are gone.**
