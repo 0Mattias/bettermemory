@@ -409,6 +409,10 @@ async def test_a_save_kept_apart_says_so_and_names_the_way_home(
         apart = await save(gone, "Backups are written to the red disk.")
         assert apart["status"] == "committed"
         assert f"bettermemory memory move {apart['id']} --project" in apart["hint"]
+        # Its reply may be lost, and the same save sent again.
+        again = await save(gone, "Backups are written to the red disk.")
+        assert again["status"] == "duplicate"
+        assert f"bettermemory memory move {apart['id']} --project" in again["hint"]
     finally:
         store.close()
 

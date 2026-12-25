@@ -168,6 +168,15 @@ MORE_HINT = (
     "with memory_update on its id, its whole text with that one thing "
     "changed, and said. Only a rule named in `supersedes` is replaced whole."
 )
+#: How the refusal opens where each rule is one of those: naming it as
+#: updated in `review.relation` would only be refused again.
+_MORE_ONLY_HINT = (
+    "Not written. Each rule under `standing` directs work in its scope until "
+    "the user changes it, and this write reads as breaking or replacing it. "
+    "For a rule about something else, answer review.relation={\"<that rule's "
+    'id>": "unrelated"}, and it stays. Otherwise rewrite the body to comply '
+    "with it."
+)
 #: The same for `memory_update`, which reads no `supersedes`.
 _UPDATE_MORE_HINT = (
     "A rule marked `more` says other things too, so this edit does not take "
@@ -702,7 +711,7 @@ def clear_report(
             memory.id
             for memory in store.get_many([i for i in found if i not in rules])
             if says_more(memory, body)
-            or _holds_a_figure(memory, body, given_up.get(memory.id))
+            or _leaves_out(memory, body, given_up.get(memory.id))
         }
         unclear = [
             m.memory_id
@@ -1118,18 +1127,56 @@ def _untouched(sentence: str, body: str) -> bool:
     return len(said) > 1 and any(changed.isdisjoint(words) for words in said)
 
 
-def _holds_a_figure(memory: Memory, body: str, given_up: str | None) -> bool:
-    """Whether `memory` states a figure beside the one `given_up` that `body`
-    has no word about: the price of the large box, where the small one's
-    changed. A figure it gives up itself ("now 45 instead of 30") is none."""
+def _leaves_out(memory: Memory, body: str, given_up: str | None) -> bool:
+    """Whether the fact `memory` says something beside the value `given_up`
+    that `body` has no word about: a figure, as the price of the large box
+    where the small one's changed, the weekday where the time did, or
+    `_LEFT_WORDS` words, as who owns the lexer where the parser's owner
+    changed. A value it gives up itself ("now 45 instead of 30") is none. The
+    words say it where no comma or "and" does,
+    and cost little when they are wrong: the memory stays, marked."""
     if given_up is None:
         return False
-    return bool(
-        _figures(memory.body)
-        - _figures(body)
-        - _figures(given_up)
-        - _supersession.given_up_tokens(memory.body)
-    )
+    gone = _supersession.given_up_tokens(memory.body)
+    if _figures(memory.body) - _figures(body) - _figures(given_up) - gone:
+        return True
+    said = raw_content_tokens(body)
+    left = raw_content_tokens(memory.body) - said - raw_content_tokens(given_up)
+    if left & _WEEKDAYS and not said & _WEEKDAYS:
+        return True
+    words = [
+        word
+        for word in left - gone - _LIGHT
+        if not any(map(str.isdigit, word)) and not _spelled_in(word, said)
+    ]
+    return len(words) >= _LEFT_WORDS
+
+
+_WEEKDAYS = raw_content_tokens(
+    "monday tuesday wednesday thursday friday saturday sunday"
+)
+#: From how many words left out a fact says something beside its value.
+_LEFT_WORDS = 2
+#: Words that say no more than that something is so, which a change says in
+#: its own way: "payments go through Stripe", "the exam is held on May 3".
+_LIGHT = raw_content_tokens(
+    "behind beside between within during before after above below "
+    "go goes going come comes run runs running through out via over under per every our "
+    "use uses used using take takes takes place held hold holds happen happens meet meets "
+    "schedule scheduled plan planned due set call called name named keep kept store stores "
+    "must stay stays still current currently serve served serves listen listens live lives "
+    "host hosted hosts point points version default leave leaves close closes start starts "
+    "end ends begin begins target targets pin pinned page job title working one each"
+)
+
+
+def _spelled_in(word: str, said: AbstractSet[str]) -> bool:
+    """Whether `said` holds another form of `word` ("migrate", "migration")."""
+    stem = word[: max(_STEM, len(word) - 3)]
+    return len(word) >= _STEM and any(other.startswith(stem) for other in said)
+
+
+_STEM = 4
 
 
 def _figures(text: str) -> set[str]:
@@ -1207,8 +1254,10 @@ def refusal_hint(
     """The hint of a write's refusal over the memories of `lines`: what
     each way on is, and only the ones that lead on."""
     named = {str(line["id"]) for line in lines}
-    parts = [STANDING_WRITE_HINT if standing_write else STANDING_CONFLICT_HINT]
-    if not standing_write and any("more" in line for line in lines):
+    more = [line for line in lines if "more" in line]
+    first = _MORE_ONLY_HINT if len(more) == len(lines) else STANDING_CONFLICT_HINT
+    parts = [STANDING_WRITE_HINT if standing_write else first]
+    if not standing_write and more:
         parts.append(MORE_HINT)
     if holder_id in named:
         parts.append(_HOLDER_HINT.format(id=holder_id))

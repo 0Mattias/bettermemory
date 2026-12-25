@@ -75,7 +75,7 @@ from .sight import note_overtaken
 from .verify import memory_confirm
 from .write import DECISIONS, HUNCH_REPLACES_NOTHING, _find_user_claims
 from .write_gates import slot_lifts
-from .write_matches import still_replaced
+from .write_matches import still_replaced, values_disagree
 
 if TYPE_CHECKING:
     from .._handlers import ToolHandlers
@@ -334,6 +334,8 @@ def _decide_update(
     new_scopes = _new_scopes(deps, existing, scopes)
     new_confidence = _new_confidence(existing, confidence)
     new_category = _new_category(existing, category)
+    if content is not None and content.strip() != existing.body.strip():
+        _check_slot_edit(deps, existing)
     if _lifetimes.key_of(new_scopes) is not None:
         _, caller = caller_anchoring(deps.store, deps.config)
         _settle.check_slot_free(
@@ -468,6 +470,27 @@ def _decide_update(
     )
 
 
+def _check_slot_edit(deps: ToolHandlers, existing: Memory) -> None:
+    """Raise a teaching ValueError when a session that read outside content
+    edits the text of a slot's value: the edit would keep the memory back
+    until the user confirms it, and with it the value sessions open with. A
+    `memory_write` into the slot is stored beside it (`write_settle.SlotTurn`).
+    A rule goes on the user's own words, whatever the session read."""
+    key = _lifetimes.key_of(existing.scopes)
+    if key is None or not _settle.read_outside(deps.store):
+        return
+    if existing.id in deps.store.outside_withheld([existing.id]):
+        return
+    if _standing.guarded_anywhere(deps.store, [existing.id]):
+        return
+    raise ValueError(
+        f"{existing.id} is the value of key:{key}, and this session read outside "
+        "content, so an edit made here would keep it from every session until the "
+        f"user confirms it. Write the new value with memory_write and the scope "
+        f"key:{key}: it waits beside this one."
+    )
+
+
 def _check_released(
     deps: ToolHandlers,
     existing: Memory,
@@ -544,15 +567,21 @@ def _outside_label(deps: ToolHandlers) -> Callable[[Memory], None]:
 
 def _settle_disputes(deps: ToolHandlers, existing: Memory, updated: Memory) -> None:
     """Close the filed pair of `updated` with each memory this edit says it
-    replaces: which of the two holds is what the pair asked. Best-effort, as
-    the filing is."""
+    replaces, which is what the pair asked, and with each it no longer
+    disagrees with on a value. Best-effort, as the filing is."""
     queue = ConflictQueue(deps.store)
-    for target in _dropped_supersedes(updated, existing):
+    settled = dict.fromkeys(
+        _dropped_supersedes(updated, existing), "one of the two replaced the other"
+    )
+    if updated.body != existing.body:
+        for target in _brought_together(deps, existing, updated):
+            settled.setdefault(target, "an edit gave both the same value")
+    for target, note in settled.items():
         try:
             queue.resolve(
                 _pair_id(updated.id, target),
                 status="dismissed",
-                note="one of the two replaced the other",
+                note=note,
             )
         except (OSError, sqlite3.Error) as exc:
             log.warning(
@@ -562,6 +591,23 @@ def _settle_disputes(deps: ToolHandlers, existing: Memory, updated: Memory) -> N
                 error_code_name(exc),
                 exc,
             )
+
+
+def _brought_together(
+    deps: ToolHandlers, existing: Memory, updated: Memory
+) -> list[str]:
+    """The memories a filed pair sets against `updated` over a value that
+    `existing` stated and `updated` does not."""
+    others = [
+        b if a == updated.id else a
+        for a, b, _pair in deps.store.pending_conflict_pairs()
+        if updated.id in (a, b)
+    ]
+    return [
+        other.id
+        for other in (deps.store.get_many(others) if others else ())
+        if values_disagree(existing, other) and not values_disagree(updated, other)
+    ]
 
 
 def _dropped_supersedes(existing: Memory, updated: Memory) -> list[str]:

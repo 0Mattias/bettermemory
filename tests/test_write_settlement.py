@@ -1150,6 +1150,62 @@ async def test_a_value_changed_twice_leaves_only_the_last(h: Harness) -> None:
     assert [row["id"] for row in third["supersedes"]] == [second["id"]]
 
 
+@pytest.mark.parametrize(
+    ("stored", "change"),
+    [
+        (
+            "Mira owns the parser and Joost owns the lexer.",
+            "Ana now owns the parser instead of Mira.",
+        ),
+        (
+            "The backup job runs at 02:00 as user root on host finch.",
+            "The backup job now runs at 03:30 instead of 02:00.",
+        ),
+        (
+            "The uploader retries a job 3 times with a backoff of one minute.",
+            "The uploader now retries a job 5 times instead of 3.",
+        ),
+        (
+            "Dinner with Ana is on Friday at 19:00.",
+            "Dinner with Ana moved from 19:00 to 20:30.",
+        ),
+    ],
+)
+async def test_what_a_change_has_no_word_about_keeps_the_memory(
+    h: Harness, stored: str, change: str
+) -> None:
+    held = (await h.write(stored))["id"]
+    done = await h.write(change)
+    assert done["status"] == "committed" and "supersedes" not in done
+    assert [row["id"] for row in done["extends"]] == [held]
+    assert in_force(h.store, [held], EVERY_RECORD)[held].id == held
+
+
+async def test_an_edit_that_ends_a_dispute_closes_its_pair(h: Harness) -> None:
+    held = (await h.write("The gateway listens on port 8443."))["id"]
+    done = await h.write("The gateway listens on port 9443.", force=True)
+    assert len(done["conflicts_filed"]) == 1
+    edit = {"id": held, "content": "The gateway answers on port 9443.", "standing": 0}
+    assert (await call_tool(h.server, "memory_update", edit))["status"] == "committed"
+    assert h.store.pending_conflict_pairs() == []
+
+
+async def test_an_edit_that_leaves_the_dispute_leaves_its_pair(h: Harness) -> None:
+    held = (await h.write("The gateway listens on port 8443."))["id"]
+    await h.write("The gateway listens on port 9443.", force=True)
+    edit = {"id": held, "content": "The gateway listens on port 7443.", "standing": 0}
+    assert (await call_tool(h.server, "memory_update", edit))["status"] == "committed"
+    assert len(h.store.pending_conflict_pairs()) == 1
+
+
+async def test_a_refusal_over_a_rule_that_says_more_leads_on(h: Harness) -> None:
+    rule = h.seed_rule("CI builds with Node 20. Never publish from a laptop.")
+    again = {"standing": 0.0, "said": "use Node 22 in CI", "relation": {rule: "update"}}
+    res = await h.write("CI builds with Node 22 instead of Node 20.", review=again)
+    assert res["status"] == "refused_standing" and res["standing"][0]["more"] is True
+    assert '"update"' not in res["hint"] and "memory_update on its id" in res["hint"]
+
+
 async def test_a_figure_a_change_leaves_out_keeps_the_memory(h: Harness) -> None:
     held = (
         await h.write(

@@ -264,6 +264,30 @@ async def test_a_confirmed_value_is_the_slots(
     assert (await h.write(NEW, scopes=KEY))["id"] == waited
 
 
+async def test_an_edit_after_a_web_page_leaves_the_slots_value(
+    h: Harness, web: Callable[[bool], None]
+) -> None:
+    web(False)
+    held = (await h.write("Release train: step one.", scopes=[KEY]))["id"]
+    web(True)
+    with pytest.raises(ToolError, match=f"memory_write and the scope {KEY}"):
+        await _update(h, held, content="Release train: step two.", standing=0)
+    assert _shown(h) == ["Release train: step one."]
+
+
+async def test_a_change_after_a_web_page_leaves_the_old_fact(
+    h: Harness, web: Callable[[bool], None]
+) -> None:
+    web(False)
+    held = (await h.write("Billing listens on port 7001."))["id"]
+    web(True)
+    done = await h.write("Billing listens on port 7002 instead of 7001.")
+    assert done["status"] == "committed" and "supersedes" not in done
+    assert [row["id"] for row in done["extends"]] == [held]
+    assert "waits for the user" in done["hint"]
+    assert in_force(h.store, [held], EVERY_RECORD)[held].id == held
+
+
 async def test_a_rule_in_a_slot_goes_on_the_users_words(
     h: Harness, web: Callable[[bool], None]
 ) -> None:

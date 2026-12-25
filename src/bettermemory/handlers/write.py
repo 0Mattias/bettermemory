@@ -40,7 +40,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
@@ -760,7 +760,7 @@ def _decide_write(
     )
     decision = apply_write_gates(deps, gc)
     if decision is not None:
-        return _refuse_gated_write(
+        refused = _refuse_gated_write(
             deps,
             state,
             decision,
@@ -768,6 +768,10 @@ def _decide_write(
             another_value=gc.top_disputed,
             compared=compared,
             read_at=deciding.read_at,
+        )
+        caller = _payload_caller(deps, payload)
+        return _say_kept_apart(
+            caller, refused, decision.event_kwargs.get("matches", ())
         )
 
     commit = _commit_args(
@@ -1386,10 +1390,10 @@ _PARTLY_HINT = (
 #: The same in a session that read outside content, whose edit would keep all
 #: of the memory back until the user confirms it.
 _PARTLY_OUTSIDE_HINT = (
-    "Each memory under `extends` with an `old_value` still holds that value "
-    "beside other things, so it stays in force and names this one as newer. "
-    "Leave it as it is: this session read outside content, and an edit made "
-    "here would keep all of it back until the user confirms it."
+    "This session read outside content, so this memory waits for the user, "
+    "and each one under `extends` with an `old_value` stays in force and names "
+    "it as newer. Leave those as they are: an edit made here would keep them "
+    "back until the user confirms it too."
 )
 
 
@@ -1532,6 +1536,17 @@ def _persist(
     dropped = set(decision.cue_dropped) if decision is not None else set()
     cue_dropped = [m.memory_id for m in detected if m.memory_id in dropped]
     detected = [m for m in detected if m.memory_id not in dropped]
+    outside = bool(detected or partly) and _settle.read_outside(deps.store)
+    if outside:
+        # This write waits for the user, so what it finds outdated by itself
+        # stays, marked: with neither, sessions would open with no value.
+        ids = [m.memory_id for m in detected]
+        goes = {
+            *_standing.guarded_anywhere(deps.store, ids),
+            *(deps.store.outside_withheld(ids) if ids else ()),
+        }
+        partly = [*partly, *(m for m in detected if m.memory_id not in goes)]
+        detected = [m for m in detected if m.memory_id in goes]
     linked = {*declared_ids, *held, *(m.memory_id for m in detected)}
     reviewed = [
         target
@@ -1690,7 +1705,7 @@ def _persist(
         cue_dropped=cue_dropped,
         replaced=replaced,
         keyed=_lifetimes.key_of(payload["scopes"]) is not None,
-        outside=bool(partly) and _settle.read_outside(deps.store),
+        outside=outside,
     )
 
 
@@ -2020,6 +2035,22 @@ def _commit_write(
     if caller.unread:
         response["hint"] = " ".join(
             filter(None, [response.get("hint"), _KEPT_APART_HINT.format(id=memory.id)])
+        )
+    return response
+
+
+def _say_kept_apart(
+    caller: Caller, response: dict[str, Any], ids: Sequence[str]
+) -> dict[str, Any]:
+    """`response`, a ``duplicate`` of `ids`, with what a save says where nothing
+    could be read (`_KEPT_APART_HINT`) when the first of them is kept apart: a
+    save sent again after its reply was lost learns here where it went."""
+    if not ids or response.get("status") != "duplicate" or not caller.unread:
+        return response
+    home = caller.model.homes([ids[0]]).get(ids[0])
+    if home is not None and home.unresolved:
+        response["hint"] = " ".join(
+            filter(None, [response.get("hint"), _KEPT_APART_HINT.format(id=ids[0])])
         )
     return response
 

@@ -214,6 +214,17 @@ def states_another_value(body: str, memory: Memory) -> bool:
     return bool(report.supersedes or report.conflicts)
 
 
+def values_disagree(memory: Memory, other: Memory) -> bool:
+    """Whether the cue code finds two values of one thing in the two."""
+    return any(
+        report.supersedes or report.conflicts
+        for report in (
+            _supersession.detect_supersession(memory.body, [other]),
+            _supersession.detect_supersession(other.body, [memory]),
+        )
+    )
+
+
 def replaces_memory(body: str, memory: Memory) -> bool:
     """Whether `body` says that what `memory` states has changed."""
     return bool(_supersession.detect_supersession(body, [memory]).supersedes)
