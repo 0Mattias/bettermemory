@@ -1,0 +1,81 @@
+name: Release trial
+# Builds the two platform wheels as release.yml does and uses each on the machine
+# it is for. It uploads nothing.
+on:
+  push:
+    branches: [claude/project-thread-uxjnit-release-trial]
+permissions:
+  contents: read
+jobs:
+  trial:
+    name: Trial (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, platform: manylinux_2_17_x86_64, target: x86_64-unknown-linux-gnu}
+          - {os: macos-15, platform: macosx_11_0_arm64, target: aarch64-apple-darwin}
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          enable-cache: false
+      - name: Rust toolchain
+        working-directory: native
+        run: rustup toolchain install --no-self-update && rustup target add ${{ matrix.target }}
+      - name: Build (Linux, glibc 2.17)
+        if: runner.os == 'Linux'
+        working-directory: native
+        run: |
+          uv venv "$RUNNER_TEMP/zig" && uv pip install --python "$RUNNER_TEMP/zig" --require-hashes -r ../tools/native-build-requirements.txt
+          export PATH="$RUNNER_TEMP/zig/bin:$PATH"
+          export RUSTFLAGS="--remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$GITHUB_WORKSPACE=/src"
+          cargo zigbuild --release --locked --bin bettermemory --target ${{ matrix.target }}.2.17
+      - name: Build (macOS)
+        if: runner.os == 'macOS'
+        working-directory: native
+        run: |
+          export RUSTFLAGS="--remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$GITHUB_WORKSPACE=/src"
+          cargo build --release --locked --bin bettermemory --target ${{ matrix.target }}
+      - name: Check what was built
+        run: |
+          bin=native/target/${{ matrix.target }}/release/bettermemory
+          "$bin" --version
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            codesign --verify --strict --verbose=2 "$bin"
+            vtool -show-build "$bin" | tee /dev/stderr | grep -q 'minos 11.0'
+          else
+            max=$(objdump -T "$bin" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
+            echo "$max"; [[ "$(printf '%s\nGLIBC_2.17\n' "$max" | sort -V | tail -1)" == GLIBC_2.17 ]]
+          fi
+      - name: Build the wheels
+        run: |
+          uv build
+          BETTERMEMORY_NATIVE_BINARY="$PWD/native/target/${{ matrix.target }}/release/bettermemory" \
+          BETTERMEMORY_NATIVE_PLATFORM=${{ matrix.platform }} uv build --wheel
+          ls -l dist
+          uvx twine==7.0.0 check --strict dist/*
+      - name: Install and use it
+        env:
+          UV_FIND_LINKS: dist
+        run: |
+          uv tool install "bettermemory==9.0.0rc20"
+          export PATH="$(uv tool dir --bin):$PATH"
+          bettermemory --version
+          python3 tools/sync_smoke.py
+          bettermemory try
+          bettermemory doctor
+      - name: Pair over a real ssh, as a second user
+        run: sudo -E "$(which python3)" tools/trial_ssh.py 9.0.0rc20 "$(which uv)"
