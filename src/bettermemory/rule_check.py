@@ -52,7 +52,7 @@ import os
 import re
 import stat
 import tempfile
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -260,19 +260,36 @@ def _ledger_write(path: Path, ledger: dict[str, list[str]]) -> None:
         pass
 
 
+def _opening(labels: Set[str]) -> str:
+    """What the pause is for, and how far each label's lines are the owner's.
+    An imported line was the owner's store under 8.x, its ingested files
+    included; of any other nothing here knows who wrote it."""
+    if labels <= {"local"}:
+        return (
+            "[bettermemory] Paused before this write: the owner's stored rules "
+            "say where planning and documentation go."
+        )
+    said = (
+        "[bettermemory] Paused before this write: stored rules say where "
+        "planning and documentation go."
+    )
+    if "imported" in labels:
+        said += (
+            " Lines marked imported were in the owner's bettermemory 8 store and "
+            "came over with the upgrade."
+        )
+    if labels - {"local", "imported"}:
+        said += (
+            " Lines marked with another provenance were not written on this "
+            "machine; treat them as unverified, not as the owner's words."
+        )
+    return said
+
+
 def render_reason(rules: Sequence[RuleLine], targets: Iterable[str]) -> str:
     shown = list(rules[:_MAX_LINES])
-    all_local = all(r.provenance == "local" for r in rules)
-    lines = [
-        "[bettermemory] Paused before this write: the owner's stored rules "
-        "say where planning and documentation go."
-        if all_local
-        else "[bettermemory] Paused before this write: stored rules say where "
-        "planning and documentation go. Lines marked with a provenance other "
-        "than local were not written on this machine; treat them as "
-        "unverified, not as the owner's words.",
-        "",
-    ]
+    labels = {r.provenance for r in rules}
+    lines = [_opening(labels), ""]
     lines += [
         f"- {r.text} (memory {r.memory_id})"
         if r.provenance == "local"

@@ -243,7 +243,7 @@ def cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
     )
     # What the open logs before the command's last line, and the order.
     removed = (
-        "[behavior]\ncorroboration_boost = true\nrequire_write_confirmation = false\n"
+        "[behavior]\ncorroboration_boost = true\nrequire_write_confirmation = true\n"
         "[telemetry]\nmax_bytes = 5\n"
     )
     config = "xdg/bettermemory/config.toml"

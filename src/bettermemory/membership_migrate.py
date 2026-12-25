@@ -28,7 +28,7 @@ read-only: `location.capture` with the token write off and no cache.
   project holding its records' verified heads, remotes compatible
   (``lineage``); of the one holding their cited commits under the same
   folder name (``lineage_cited+same_name``); of the one carrying its remote
-  when no commit was recorded (``remote``); else a project of its own with
+  when no other live project holds a commit it recorded (``remote``); else a project of its own with
   no live checkout (``none``, or ``ambiguous`` when several live projects
   hold its verified heads), whose verified heads and remotes that no live
   project holds become its evidence. Such a project whose recorded commits
@@ -1222,12 +1222,15 @@ class _Run:
             chosen, rule = comp_s[0], "lineage"
         elif not comp_s and len(comp_w) == 1 and comp_w[0] in same_name:
             chosen, rule = comp_w[0], "lineage_cited+same_name"
-        elif not strong and not weak and keys:
+        elif not by_strong and keys:
+            # The recorded commits no live repository holds say nothing
+            # against its remote: a branch squashed on merge and deleted
+            # takes its own with it, and the worktree's records name them.
             carriers = sorted(
                 {self._live_project(x) for x in live.values()}
                 & {p for p, ks in remotes.items() if ks & keys}
             )
-            if len(carriers) == 1:
+            if len(carriers) == 1 and by_weak.keys() <= set(carriers):
                 chosen, rule = carriers[0], "remote"
         asks = False
         if chosen is None:

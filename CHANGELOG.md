@@ -487,7 +487,8 @@ default behaviour moves.
   others go where the records of a missing root go, each repository's
   apart, and an old repository opened at its new place joins them. Not
   told apart: the records of a repository in whose place one was moved
-  that is older than all of them. Split though they are one: those from
+  that is older than all of them, and those that recorded neither a remote
+  nor a commit. Split though they are one: those from
   before a repository was both renamed and cloned again, where it holds
   none of their commits; `bettermemory project join` joins the two. A
   store an earlier candidate already migrated keeps the homes it has;
@@ -495,24 +496,67 @@ default behaviour moves.
   `membership_migrate_leaves.py`, natively `membership_migrate::apart`;
   `tests/test_membership_migrate_apart.py`)
 - **What an upgrade cannot follow is said.** 8.x found a memory by its
-  folder and recorded nothing else in a repository with no remote, so one
-  moved before the upgrade lost sight of its memories without a word. The
-  report of `migrate v8` now names each folder that is gone and that no
-  remote or commit leads away from, and `bettermemory doctor` goes on
-  naming it, with the `bettermemory project join` that brings them back.
-  The report also counts the memories 8.x verified against files without
-  keeping the commit, which a search asks to check once more.
-  (`migrate_v8_moved.py`; `tests/test_migrate_v8_moved.py`)
+  folder or its remote. A session here knows a repository that moved by
+  a commit and asks at a remote, so one that moved before the upgrade
+  could lose sight of its memories without a word. The report of
+  `migrate v8` now names each folder that is gone and that no commit,
+  and no repository still in its place with that remote, leads away
+  from; `bettermemory doctor` goes on naming it. Both say what brings
+  them back: the agent's `join_project`, which merges the old project
+  into the one of the session there. A linked worktree whose repository
+  was moved away is named too. The report also counts the memories 8.x
+  verified against files without keeping the commit, which a search asks
+  to check once more, and how many of them are from a folder that is no
+  repository now, which goes on asking. (`migrate_v8_moved.py`;
+  `tests/test_migrate_v8_moved.py`)
+- **A removed worktree's memories go with its repository when its branch
+  is gone.** Squashed on merge and deleted, the branch takes the commit
+  those memories were checked at along, and the membership migration
+  kept them apart for a commit no repository held, where 8.x found them
+  by the remote. A commit nobody holds no longer counts against the
+  remote; one another live repository holds does.
+  (`membership_migrate.py`, natively `membership_migrate::roots`)
 - **Memories left in the 8.x files are named.** An empty store that a
   stopped import of an earlier candidate left was refused only until
   something was written to it, and what a version 8 session wrote after
   the import went unmentioned. Doctor's new `upgrade` check warns of every
   8.x memory beside the store that waits to be imported, and names without
-  a warning the ones the import left out. (`doctor_upgrade.py`)
+  a warning the ones no store can hold and the files nobody can open. A
+  memory that was removed and pruned here is not waiting, and `migrate v8`
+  does not bring it back: earlier candidates pruned one without a trace in
+  any table, and a second import took it for new. (`doctor_upgrade.py`)
 - **A second `migrate v8` names the rest of what 8.x changed:** a memory
   removed and then pruned, one removed again for another reason, an origin
   filled in by 8.x's `migrate origin`, and a conflict it answered. Each was
   "already present". (`migrate_v8_compare.py`)
+- **What `migrate v8` brings in is found when it returns.** The records got
+  their projects when the next process opened the store, and a background
+  process that had it open did that at its start alone, so a second
+  import showed in no search until `bettermemory down`. The command now
+  gives them itself, and its report names each moved folder's project.
+  (`cli/migrate.py`; `tests/test_migrate_v8_after.py`)
+- **The upgrade says what a search shows after it.** A memory 8.x scoped
+  `global` belongs to the repository it was written in, as it did there.
+  The report counts those and names the command that moves one to every
+  project, and the installation guide says what a session outside a
+  repository no longer sees by itself. (`migrate_v8.py`)
+- **The upgrade report says three things more:** the settings somebody
+  chose a value for that are no longer used, which only `config check`
+  named; that the store lies in a git repository, as 8.x's `sync` left it,
+  where one `git add` would take up `memory.sqlite`; and a damaged file
+  among the ones it found, where "32 found" of 33 files left it out.
+  Doctor's `upgrade` check names that file as well.
+- **A session before the import is told why it has no memory.** The hooks
+  said it on stderr alone, which nobody is shown when a hook ends with 0.
+  Session start now prints one line that names `bettermemory migrate v8`.
+  (`_daemon_client.py`)
+- **Doctor notices a plugin still on version 8.** It read only whether the
+  plugin is enabled, so one that was never updated, and went on writing
+  the 8.x files, was `ok`. (`doctor.py`)
+- **An imported rule is not doubted.** The check before a planning file is
+  written said of a rule that came over from 8.x that it was "not written
+  on this machine" and not to take it as the owner's words.
+  (`rule_check.py`)
 - **An 8.x folder copied without its hidden files is not taken for an empty
   one.** 8.x spells the id in a memory's file name in lower case and the
   check read upper case alone, so where only the memory files were copied a
@@ -549,12 +593,13 @@ default behaviour moves.
   ENG-185; `tests/test_plugin.py`)
 - **An upgraded machine is not warned about settings nobody chose.** 8.x
   wrote `config.toml` with every setting at its default, and 9.0 warned
-  about sixteen of those lines on each command. `bettermemory migrate v8`
-  now comments out the lines that still hold the value 8.x wrote, once
-  the import is through, and names them in its report (`config` in
-  `--json`); a line somebody changed stays and keeps its warning.
-  `--dry-run` says what it would do, and `--from` leaves the file alone.
-  (ENG-140; `config_upgrade.py`)
+  about sixteen of those lines on each command, ahead of the message that
+  names the import. A line that holds the value 8.x wrote gets no warning
+  now, `bettermemory migrate v8` comments it out once the import is
+  through, and the report names it (`config` in `--json`); a line
+  somebody changed stays and keeps its warning. `--dry-run` says what it
+  would do, and `--from` leaves the file alone. (ENG-140;
+  `config_upgrade.py`, natively `config`)
 - **The steps from 8.x start with the update.** The README, the plugin's
   README and the installation guide told an 8.x user to run `migrate v8`,
   which 8.x does not have, and the server's refusal told a plugin user

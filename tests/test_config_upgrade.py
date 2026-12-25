@@ -17,7 +17,8 @@ import pytest
 
 from bettermemory import config, config_upgrade
 from bettermemory.config import load_config
-from bettermemory.config_upgrade import WRITTEN_BY_8X, plan
+from bettermemory.config import WRITTEN_BY_8X
+from bettermemory.config_upgrade import plan
 from bettermemory.server import main
 
 SHIPPED = Path(__file__).parent / "fixtures" / "config-8.0.3.toml"
@@ -48,15 +49,13 @@ def _warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [r.getMessage() for r in caplog.records if "was removed" in r.getMessage()]
 
 
-def test_the_shipped_config_warned_and_no_longer_does(
+def test_the_shipped_config_is_read_without_a_warning(
     path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    load_config(path)
-    assert len(_warnings(caplog)) == 16
+    """Before the upgrade edits it too: its sixteen lines hid the message
+    that names the command to run."""
     before = load_config(path)
     _edited(path)
-    config._DEPRECATED_KEY_WARNED_PATHS.clear()
-    caplog.clear()
     assert load_config(path) == before
     assert _warnings(caplog) == []
 

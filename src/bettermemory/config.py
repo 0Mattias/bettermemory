@@ -1196,6 +1196,41 @@ _REMOVED_SECTIONS: dict[str, tuple[str, str]] = {
 }
 
 
+#: Every setting 9.0 removed that an 8.x default config spelled out, with
+#: the value it was written at. No release wrote any of them at another.
+WRITTEN_BY_8X: dict[tuple[str, str], object] = {
+    ("behavior", "corroboration_boost"): False,
+    ("behavior", "require_write_confirmation"): False,
+    ("behavior", "rescue_expansion"): False,
+    ("behavior", "endorsement_boost"): False,
+    ("behavior", "outcome_demotion"): False,
+    ("behavior", "standing_tier"): False,
+    ("behavior", "full_tool_surface"): False,
+    ("behavior", "curation_hint_threshold"): 5,
+    ("behavior", "curation_hint_enabled"): True,
+    ("behavior", "recall_in_project"): True,
+    ("telemetry", "log_queries_verbatim"): False,
+    ("telemetry", "max_bytes"): 10_000_000,
+    ("consolidate", "auto_apply"): False,
+    ("consolidate", "auto_apply_interval_hours"): 24.0,
+    ("consolidate", "auto_apply_max_memories"): 500,
+    ("proposals", "auto_propose"): False,
+    ("proposals", "max_pending"): 20,
+}
+
+
+def same_value(value: object, default: object) -> bool:
+    """Equal and of one type: ``1`` is not the ``true`` 8.x wrote."""
+    return type(value) is type(default) and value == default
+
+
+def written_by_8x(section: str, key: str, value: object) -> bool:
+    """Whether a removed setting's line holds what 8.x itself wrote there,
+    so nobody chose it and no notice is due."""
+    at = (section, key)
+    return at in WRITTEN_BY_8X and same_value(value, WRITTEN_BY_8X[at])
+
+
 def _resolved_for_guard(config_path: ConfigSource) -> ConfigSource:
     """The path the one-shot warning guards key on: resolved so two
     `load_config` calls naming the same file via different paths share
@@ -1257,9 +1292,10 @@ def _drop_removed_keys(
 ) -> None:
     """Drop every removed key of one section, warning once per (config, key).
 
-    Whatever value the line holds is discarded unread, so no spelling
-    of it (`true`, `false`, a quoted string) can fail the load: the
-    setting it named no longer exists to receive one.
+    Whatever value the line holds is discarded, so no spelling of it
+    (`true`, `false`, a quoted string) can fail the load: the setting it
+    named no longer exists to receive one. The value 8.x wrote itself is
+    dropped without a word (`written_by_8x`).
     """
     present = [k for k in registry if k in section_raw]
     if not present:
@@ -1268,7 +1304,8 @@ def _drop_removed_keys(
     for key in present:
         # Popped, so the dict the loader reads below holds only settings
         # that still exist.
-        section_raw.pop(key)
+        if written_by_8x(section, key, section_raw.pop(key)):
+            continue
         removed_in, why = registry[key]
         _warn_removed_key(
             section=section, key=key, removed_in=removed_in, why=why, resolved=resolved
@@ -1291,6 +1328,8 @@ def _drop_removed_sections(data: dict[str, Any], config_path: ConfigSource) -> N
         section_raw = data.pop(name)
         keys = list(section_raw) if isinstance(section_raw, dict) else [""]
         for key in keys:
+            if key and written_by_8x(name, key, section_raw[key]):
+                continue
             _warn_removed_key(
                 section=name, key=key, removed_in=removed_in, why=why, resolved=resolved
             )
