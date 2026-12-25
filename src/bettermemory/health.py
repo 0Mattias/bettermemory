@@ -128,6 +128,7 @@ from .health_stats import (
 )
 from .health_recommend import _compute_recommendations
 from .health_render import render_json, render_text
+from .lifetimes import key_of
 
 if TYPE_CHECKING:
     from .admission import DriftScope
@@ -432,8 +433,11 @@ def _scope_buckets(
     # way (`dead_weight_suppressed`, `cold_endorsement_suppressed`).
     # One pass over the scopes (`_rare_scopes`), not one per singleton:
     # the pairwise form took 42 s on a store of 2,000 scopes.
+    # A ``key:`` scope is on one memory by nature, a slot, and its name is
+    # close to its neighbour's as often as not (api-port, app-port).
+    slots = {scope for scope in scope_distribution if key_of([scope]) is not None}
     rare_scopes = _rare_scopes(
-        scope_distribution, exempt=set(typo_scope_exceptions or ())
+        scope_distribution, exempt=slots.union(typo_scope_exceptions or ())
     )
     return scope_health, rare_scopes
 

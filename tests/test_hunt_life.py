@@ -4,6 +4,7 @@ projects share for a while."""
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,7 @@ import pytest
 
 from bettermemory import _handlers, standing
 from bettermemory.admission import Admission
+from bettermemory.health import report_for_store
 from bettermemory.in_force import in_force
 from bettermemory.location import resolve_caller
 from bettermemory.membership import SESSION_BRIEF
@@ -200,3 +202,22 @@ async def test_a_memory_the_call_does_not_answer_for_still_refuses(
     for relation in answers:
         res = await h.write(BUF, review={"relation": relation})
         assert res["status"] == "duplicate", relation
+
+
+# ---- what the health report advises ----------------------------------------
+
+
+def _months_on(h: Harness) -> Any:
+    now = datetime.now(timezone.utc) + timedelta(days=60)
+    return report_for_store(h.store, now=now)
+
+
+async def test_two_slots_with_near_names_are_no_typo(h: Harness) -> None:
+    await h.write("The api listens on port 4100.", scopes=["key:api-port"])
+    await h.write("The app listens on port 5200.", scopes=["key:app-port"])
+    await h.write("Lunch is at noon.", scopes=["tool"])
+    await h.write("The oven is on the ground floor.", scopes=["tools"])
+    report = _months_on(h)
+    assert set(report.rare_scopes) == {"tool", "tools"}
+    (advice,) = [r for r in report.recommendations if r.kind == "fix_typo_scopes"]
+    assert "key:" not in (advice.scope or "")
