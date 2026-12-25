@@ -266,18 +266,21 @@ fn lacks_mark(conn: &Connection, id: &str, word: &Word) -> rusqlite::Result<bool
 
 /// Does `word` put the active memory `id` out of force? Not where another one
 /// replaces it, whose link says so, nor where it was changed later and says
-/// itself that it replaced the one that had replaced it.
+/// itself that it replaced the one that had replaced it wherever it is shown.
 fn counts(conn: &Connection, id: &str, word: &Word) -> rusqlite::Result<bool> {
     if word.via.is_none() || replaced_for_all(conn, id)? {
         return Ok(false);
     }
     let answers = conn
-        .prepare_cached(
+        .prepare_cached(&format!(
             "SELECT 1 FROM memory_links l JOIN memories m ON m.id = l.source_id \
              JOIN memory_links back ON back.source_id = l.target_id \
              AND back.target_id = l.source_id AND back.type = l.type \
-             WHERE l.type = ? AND l.target_id = ? AND l.source_id != l.target_id",
-        )?
+             LEFT JOIN homes s ON s.record_id = l.source_id \
+             LEFT JOIN homes t ON t.record_id = l.target_id \
+             WHERE l.type = ? AND l.target_id = ? AND l.source_id != l.target_id AND {}",
+            everywhere_sql("m")
+        ))?
         .exists([SUPERSEDES, id])?;
     if !answers {
         return Ok(true);
