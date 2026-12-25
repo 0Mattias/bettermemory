@@ -22,14 +22,19 @@ listing of its directory.
 
 from __future__ import annotations
 
+import contextlib
 import json
+import logging
+import os
 import shutil
 import sqlite3
+import time
 from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn
 
-from .log import MIGRATE_V8
+from . import restore_lock
+from .log import MIGRATE_V8, KeyRing
 from .mirror_format import EPISODES_DIR, TOMBSTONE_DIR
 from .store_schema import (
     ADDITIVE_SCHEMA,
@@ -44,11 +49,16 @@ from .store_schema import (
 if TYPE_CHECKING:
     from .store import Store
 
+log = logging.getLogger(__name__)
+
 #: The tables a store's creation or an import writes a row into. A file
 #: with no row in any of them holds nothing anyone wrote.
 _ROW_TABLES = ("meta", "log", "memories", "tombstones", "episodes")
 #: How long a look at the file waits for a writer that holds it.
 _READ_TIMEOUT_SECONDS = 5.0
+#: How long a half-made store has to lie still before it is taken for one
+#: that was left (`_left_alone`): making one takes well under 0.1 s.
+_STILL_SECONDS = 1.5
 #: How much of a file `_names_an_id` reads.
 _FRONTMATTER_READ = 4096
 #: The characters of an id 8.x gave a memory (a ULID).
@@ -99,16 +109,72 @@ def half_made(path: Path) -> bool:
             shutil.rmtree(scratch, ignore_errors=True)
 
 
-def clear_half_made(path: Path) -> bool:
+def _stamps(path: Path) -> list[tuple[int, int] | None]:
+    """When the file at `path` and its journals were last written, and how
+    long each is."""
+    out: list[tuple[int, int] | None] = []
+    for tail in ("", "-wal", "-journal"):
+        try:
+            at = os.stat(path.with_name(path.name + tail))
+            out.append((at.st_mtime_ns, at.st_size))
+        except OSError:
+            out.append(None)
+    return out
+
+
+def _left_alone(path: Path) -> bool:
+    """Whether nobody is making the store at `path`: nothing is written there
+    for `_STILL_SECONDS`, and no process has it open. A release candidate
+    before rc20 takes no lock while it makes one."""
+    before = _stamps(path)
+    until = time.monotonic() + _STILL_SECONDS
+    while time.monotonic() < until:
+        time.sleep(_STILL_SECONDS / 20)
+        if _stamps(path) != before:
+            return False
+    return restore_lock.probe(path) is None
+
+
+def _was_a_store(path: Path, keys_dir: Path) -> bool:
+    """Whether a key ring is bound to `path`, which is done once a store is
+    made: the file held one and was emptied, and is nobody's to replace."""
+    try:
+        for binding in keys_dir.glob("*.path"):
+            with contextlib.suppress(ValueError):
+                if KeyRing(keys_dir, binding.stem).read_binding() == path:
+                    return True
+    except OSError:
+        return True
+    return False
+
+
+def clear_half_made(path: Path, keys_dir: Path) -> bool:
     """Remove the half-made store at `path`, for its caller to make a new one
-    in its place; False when the file is not one, so that nothing is removed.
-    The caller holds the lock a store is made under (`Store._create_alone`),
-    so nobody is making it now. The database file goes last: stopped before
-    that, what is left is still half made."""
-    if not half_made(path):
+    in its place; False, with nothing removed that holds anything, when the
+    file is not one, when a store was there before (`_was_a_store`), when
+    somebody may be making it now (`_left_alone`), or when it cannot be
+    removed. The caller holds the lock a store is made under
+    (`Store._create_alone`). The database file goes last: stopped before that,
+    what is left is still half made. A link to it stays, and the new store is
+    made where it leads."""
+    path = path.resolve()
+    if (
+        not half_made(path)
+        or _was_a_store(path, keys_dir)
+        or not _left_alone(path)
+        or not half_made(path)
+    ):
         return False
-    for tail in ("-journal", "-wal", "-shm", ""):
-        path.with_name(path.name + tail).unlink(missing_ok=True)
+    try:
+        for tail in ("-journal", "-wal", "-shm", ""):
+            path.with_name(path.name + tail).unlink(missing_ok=True)
+    except OSError:
+        return False
+    log.warning(
+        "store %s: a first start was stopped before it had made the store; the "
+        "empty file it left is removed and the store is made again",
+        path,
+    )
     return True
 
 
