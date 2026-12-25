@@ -53,6 +53,10 @@ file stays where it is.
   won't start.
 - **If a project has its own `.claude-memory` folder,** run the import inside that
   project too.
+- **If your settings name the folder with a variable,** as in
+  `directory = "$HOME/memories"`, nothing opens until you write the whole path.
+  Earlier versions made a folder named `$HOME` in each project instead, and your
+  memories are in those. Move the one to keep to the new path first.
 
 ## 3. Check it
 

@@ -17,7 +17,11 @@ nothing. `bettermemory security audit` grades the modes and owners.
 
 Write each of these paths whole, or beginning with `~`. Nothing expands a
 variable in them: a `BETTERMEMORY_DIR` or `[storage] directory` that
-begins with one (`$HOME/memories`) is refused. A relative path counts
+begins with one (`$HOME/memories`) is refused. Earlier versions took it
+for a folder of that very name, one in each folder a session ran in, and
+what they saved is still there (`find ~ -path '*$HOME/memories'` lists
+them): close every session, move the one to keep to the path you write,
+and only then open a session. A relative path counts
 from the folder a session runs in, so each folder gets a store of its
 own; `config check` and `doctor` warn about it.
 

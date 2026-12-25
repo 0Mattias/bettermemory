@@ -25,6 +25,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn
 
+from .._paths import PathRefusedError
 from ..config import Config, load_config
 from ..log import KeyUnreadableError
 from ..store import (
@@ -74,7 +75,10 @@ def read_only_store_path(
         config = load_config(create=False)
     except (ValueError, OSError) as exc:
         _refuse(parser, f"the config does not load: {exc}", exit_code)
-    return config.resolved_directory() / STORE_FILENAME
+    try:
+        return config.resolved_directory() / STORE_FILENAME
+    except PathRefusedError as exc:
+        _refuse(parser, str(exc), exit_code)
 
 
 def open_read_only(

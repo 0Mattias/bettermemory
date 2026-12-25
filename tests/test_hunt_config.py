@@ -10,6 +10,7 @@ import json
 import os
 import shlex
 import shutil
+import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -24,6 +25,8 @@ from bettermemory.cli import config_cmd
 from bettermemory.doctor_model import FAIL, OK, WARN, Check, _Context
 from bettermemory.doctor_store import check_store
 from bettermemory.store import STORE_FILENAME, Store
+
+from .conftest import shielded_child_env
 
 STAMP = "20261225T021301Z"
 
@@ -146,6 +149,53 @@ def test_a_store_path_that_begins_with_a_variable_is_refused(
     assert f"BETTERMEMORY_DIR is set to {value}" in check.summary
     [entry] = [config_cmd.path_report()["store"]]
     assert entry["path"] is None and value in entry["notes"][0]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a folder named by the variable")
+@pytest.mark.parametrize("by_env", [False, True])
+def test_a_refused_store_path_says_where_its_memories_are(
+    by_env: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An earlier version saved into the folder of that very name. Whoever
+    only wrote the whole path, as they were told, opened an empty store."""
+    keys, home = tmp_path / "keys", tmp_path / "home"
+    old = tmp_path / "project" / "$HOME" / "memories"
+    with Store.create(old / STORE_FILENAME, keys_dir=keys) as made:
+        store_id = made.store_id
+    env = {
+        **shielded_child_env(),
+        "HOME": str(home),
+        "XDG_CONFIG_HOME": str(home / ".config"),
+        "BETTERMEMORY_KEYS_DIR": str(keys),
+        "BETTERMEMORY_STATE_DIR": str(tmp_path / "state"),
+    }
+    env.pop("BETTERMEMORY_DIR", None)
+    file = home / ".config" / "bettermemory" / "config.toml"
+    file.parent.mkdir(parents=True)
+    if by_env:
+        env["BETTERMEMORY_DIR"] = "$HOME/memories"
+    else:
+        file.write_text("[storage]\ndirectory = '$HOME/memories'\n", encoding="utf-8")
+    for argv in (["log", "verify"], ["up"], ["export"], []):
+        done = subprocess.run(
+            [sys.executable, "-m", "bettermemory", *argv],
+            env=env,
+            cwd=tmp_path / "project",
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert done.returncode == 1, argv
+        assert "Traceback" not in done.stderr, argv
+        assert "a folder of this very name in each folder a session ran in" in (
+            done.stderr
+        )
+    # What it says to do brings them back.
+    shutil.move(old, home / "memories")
+    monkeypatch.setenv("BETTERMEMORY_KEYS_DIR", str(keys))
+    with Store.open_or_create(home / "memories" / STORE_FILENAME) as moved:
+        assert (moved.store_id, moved.key_state.state) == (store_id, "present")
 
 
 def test_a_variable_further_in_or_a_tilde_is_a_path(

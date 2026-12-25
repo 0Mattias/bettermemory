@@ -47,7 +47,12 @@ if TYPE_CHECKING:
 
 from . import managed as _managed
 from ._fsutil import atomic_write_bytes
-from ._paths import names_a_variable, refuse_a_variable
+from ._paths import (
+    KEPT_THERE,
+    PathRefusedError,
+    names_a_variable,
+    refuse_a_variable,
+)
 
 
 CONFIG_FILENAME = "config.toml"
@@ -946,13 +951,13 @@ def _coerce_store_directory(
     who has it to one more store without a word."""
     directory = _coerce_optional_str(value, label=label, config_path=config_path)
     if directory is not None and names_a_variable(directory):
-        raise ValueError(
+        raise PathRefusedError(
             _malformed_config_msg(
                 label,
                 value,
                 config_path,
                 "a whole path, or one that begins with ~ (nothing expands a "
-                "variable here)",
+                f"variable here; {KEPT_THERE})",
             )
         )
     return directory
@@ -1420,7 +1425,7 @@ def load_config(path: Path | None = None, *, create: bool = True) -> Config:
     (`managed.read_managed`)."""
     config_path = path or default_config_path()
     if config_path.is_symlink() and not config_path.exists():
-        raise ValueError(_dangling_link_msg(config_path))
+        raise PathRefusedError(_dangling_link_msg(config_path))
     if not create:
         # Missing means FileNotFoundError and nothing else. `Path.exists`
         # answers False on 3.14 for a file in a directory this account

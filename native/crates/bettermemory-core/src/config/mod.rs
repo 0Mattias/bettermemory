@@ -1024,13 +1024,18 @@ fn names_a_variable(path: &str) -> bool {
             .is_some_and(|rest| rest.contains('%'))
 }
 
+/// `_paths.KEPT_THERE`: where the memories saved under such a path are.
+const KEPT_THERE: &str = "an earlier version made a folder of this very name in each folder a \
+                          session ran in, and what it saved is still there: move the one to keep \
+                          to the path you write";
+
 /// `_paths.refuse_a_variable`: the ValueError for a path variable's value
 /// that [`names_a_variable`].
 fn refuse_a_variable(source: &str, path: &str) -> Result<(), Raised> {
     if names_a_variable(path) {
         return Err(Raised::value(format!(
             "{source} is set to {path}, and nothing expands a variable there: write the whole \
-             path, or one that begins with ~"
+             path, or one that begins with ~ ({KEPT_THERE})"
         )));
     }
     Ok(())
@@ -1049,7 +1054,10 @@ fn coerce_store_directory(
             label,
             v,
             path,
-            "a whole path, or one that begins with ~ (nothing expands a variable here)",
+            &format!(
+                "a whole path, or one that begins with ~ (nothing expands a variable here; \
+                 {KEPT_THERE})"
+            ),
         ),
         _ => Ok(directory),
     }

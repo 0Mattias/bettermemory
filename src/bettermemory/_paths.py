@@ -29,12 +29,26 @@ def names_a_variable(path: str) -> bool:
     return path.startswith("$") or (path.startswith("%") and "%" in path[1:])
 
 
+#: Where the memories are that were saved under such a path: whoever only
+#: mends the line opens an empty store and takes them for lost.
+KEPT_THERE = (
+    "an earlier version made a folder of this very name in each folder a session "
+    "ran in, and what it saved is still there: move the one to keep to the path "
+    "you write"
+)
+
+
+class PathRefusedError(ValueError):
+    """A configured path no store is opened on. Its text says what to write
+    instead, so `_entry.main` ends a command with it and no traceback."""
+
+
 def refuse_a_variable(source: str, path: str) -> None:
-    """ValueError for a path variable's value `names_a_variable`."""
+    """`PathRefusedError` for a path variable's value `names_a_variable`."""
     if names_a_variable(path):
-        raise ValueError(
+        raise PathRefusedError(
             f"{source} is set to {path}, and nothing expands a variable there: "
-            "write the whole path, or one that begins with ~"
+            f"write the whole path, or one that begins with ~ ({KEPT_THERE})"
         )
 
 
