@@ -574,6 +574,30 @@ def _rotated_segment_shard(path: Path) -> int | None:
     return _parse_rotated_name(path.name)[1]
 
 
+class Unread:
+    """What of the event files a reader could not read, by file."""
+
+    def __init__(self) -> None:
+        self._lines: dict[Path, int] = {}
+        self._cut: dict[Path, str] = {}
+
+    def line(self, path: Path) -> None:
+        self._lines[path] = self._lines.get(path, 0) + 1
+
+    def cut(self, path: Path, why: str) -> None:
+        self._cut[path] = why
+
+    def said(self) -> list[tuple[Path, str]]:
+        """Each file, and what is missing of it."""
+        out = []
+        for path in sorted({*self._lines, *self._cut}):
+            words = [self._cut[path]] if path in self._cut else []
+            if n := self._lines.get(path, 0):
+                words.append(f"{n} line{'' if n == 1 else 's'} could not be read")
+            out.append((path, "; ".join(words)))
+        return out
+
+
 def _parse_event_line(raw: bytes) -> dict[str, Any] | None:
     """Decode and parse one event-log line; None for anything that is not
     a JSON object: a blank line, an invalid-UTF-8 byte (decoded with
@@ -593,7 +617,9 @@ def _parse_event_line(raw: bytes) -> dict[str, Any] | None:
     return parsed
 
 
-def _iter_json_lines(f: Any) -> Iterator[dict[str, Any]]:
+def _iter_json_lines(
+    f: Any, path: Path, unread: Unread | None
+) -> Iterator[dict[str, Any]]:
     """Yield the JSON objects of a binary line stream, degrading per
     record: a truncated gzip archive (`EOFError`) or a CRC-corrupt one
     (`zlib.error`) still yields its readable prefix."""
@@ -601,11 +627,15 @@ def _iter_json_lines(f: Any) -> Iterator[dict[str, Any]]:
         try:
             raw = f.readline()
         except (OSError, EOFError, zlib.error):
+            if unread is not None:
+                unread.cut(path, "damaged; what comes before the damage was read")
             return
         if not raw:
             return
         event = _parse_event_line(raw)
         if event is None:
+            if unread is not None and raw.strip():
+                unread.line(path)
             continue
         yield event
 
@@ -636,7 +666,9 @@ def _active_segment_paths(root: Path) -> list[Path]:
     return paths
 
 
-def _merge_active_segments(paths: list[Path]) -> Iterator[dict[str, Any]]:
+def _merge_active_segments(
+    paths: list[Path], unread: Unread | None
+) -> Iterator[dict[str, Any]]:
     """heapq-merge the active segments by event `ts`. A segment that
     cannot be opened is skipped."""
     if not paths:
@@ -647,10 +679,12 @@ def _merge_active_segments(paths: list[Path]) -> Iterator[dict[str, Any]]:
         for path in paths:
             try:
                 f = path.open("rb")
-            except OSError:
+            except OSError as exc:
+                if unread is not None:
+                    unread.cut(path, f"it cannot be opened ({exc.strerror})")
                 continue
             handles.append(f)
-            streams.append(_iter_json_lines(f))
+            streams.append(_iter_json_lines(f, path, unread))
         yield from heapq.merge(*streams, key=_event_ts_key)
     finally:
         for handle in handles:
@@ -715,32 +749,40 @@ def _rotated_segments(root: Path) -> list[Path]:
     ]
 
 
-def _iter_segment(path: Path) -> Iterator[dict[str, Any]]:
+def _iter_segment(path: Path, unread: Unread | None) -> Iterator[dict[str, Any]]:
     """Yield the events of one rotated segment (`.jsonl.gz` or
     `.rotating`); an unreadable one contributes nothing."""
     if path.name.endswith(ARCHIVE_SUFFIX):
         try:
             with gzip.open(path, "rb") as gz:
-                yield from _iter_json_lines(gz)
-        except (OSError, EOFError, zlib.error):
+                yield from _iter_json_lines(gz, path, unread)
+        except (OSError, EOFError, zlib.error) as exc:
             log.warning("events: skipping unreadable archive %s", path.name)
+            if unread is not None:
+                unread.cut(path, f"it cannot be read ({exc})")
         return
     try:
         rf = path.open("rb")
-    except OSError:  # pragma: no cover
+    except OSError as exc:
+        if unread is not None:
+            unread.cut(path, f"it cannot be opened ({exc.strerror})")
         return
     with rf:
-        yield from _iter_json_lines(rf)
+        yield from _iter_json_lines(rf, path, unread)
 
 
-def _iter_segment_chain(paths: list[Path]) -> Iterator[dict[str, Any]]:
+def _iter_segment_chain(
+    paths: list[Path], unread: Unread | None
+) -> Iterator[dict[str, Any]]:
     """Yield the events of an ordered run of rotated segments, opening
     one at a time."""
     for path in paths:
-        yield from _iter_segment(path)
+        yield from _iter_segment(path, unread)
 
 
-def iter_all_events(root: Path) -> Iterator[dict[str, Any]]:
+def iter_all_events(
+    root: Path, unread: Unread | None = None
+) -> Iterator[dict[str, Any]]:
     """Every event in the directory, in chronological order, as the v8
     `iter_all_events` yielded them.
 
@@ -752,7 +794,8 @@ def iter_all_events(root: Path) -> Iterator[dict[str, Any]]:
     the active segments. Equal timestamps resolve toward the earlier
     stream, so a rotated segment precedes the active tail it was cut
     from. The active segments are listed first so a concurrent rotation
-    cannot hide events from both listings."""
+    cannot hide events from both listings. `unread` is told of every file
+    and line that could not be read, which are passed over."""
     if not root.exists():
         return
     active_paths = _active_segment_paths(root)
@@ -770,12 +813,14 @@ def iter_all_events(root: Path) -> Iterator[dict[str, Any]]:
             by_shard.setdefault(shard, []).append(path)
     streams: list[Iterator[dict[str, Any]]] = []
     for shard in sorted(by_shard):
-        streams.append(_iter_segment_chain(_segments_in_write_order(by_shard[shard])))
+        streams.append(
+            _iter_segment_chain(_segments_in_write_order(by_shard[shard]), unread)
+        )
     if untagged:
-        streams.append(_iter_segment_chain(_segments_in_write_order(untagged)))
+        streams.append(_iter_segment_chain(_segments_in_write_order(untagged), unread))
     for orphan in _segments_in_write_order(orphans):
-        streams.append(_iter_segment(orphan))
-    streams.append(_merge_active_segments(active_paths))
+        streams.append(_iter_segment(orphan, unread))
+    streams.append(_merge_active_segments(active_paths, unread))
     yield from heapq.merge(*streams, key=_event_ts_key)
 
 
@@ -924,6 +969,7 @@ __all__ = [
     "SHARD_COUNT",
     "iter_active",
     "iter_active_memory_paths",
+    "Unread",
     "iter_all_events",
     "iter_session_ids",
     "iter_tombstone_paths",

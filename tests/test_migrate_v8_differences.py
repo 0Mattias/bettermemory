@@ -305,7 +305,7 @@ def test_a_damaged_sidecar_is_named_and_the_rest_comes_over(
         with (v8 / other).open("ab") as handle:
             handle.write(damage + b"\n")
     report = _dry_and_real(v8)
-    assert [s.file for s in report.skipped] == [name]
+    assert [s.file for s in report.skipped] == [name, ".events.jsonl"]
     assert _ids(v8) == whole
 
 

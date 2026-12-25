@@ -430,6 +430,7 @@ default behaviour moves.
   process that had it open did that at its start alone, so a second
   import showed in no search until `bettermemory down`. The command now
   gives them itself, and its report names each moved folder's project.
+  A mirror of another store is left to `membership import`, which it says.
   (`cli/migrate.py`; `tests/test_migrate_v8_after.py`)
 - **The upgrade says what a search shows after it.** A memory 8.x scoped
   `global` belongs to the repository it was written in, as it did there.
@@ -450,7 +451,9 @@ default behaviour moves.
   room on the disk, or was killed at once, could leave a store with no
   identity, and every later start refused it ("no such table: meta"), with
   room on the disk again. A file that holds only a store's own empty tables
-  is now replaced, by one process at a time; one with a row in it never is.
+  is now replaced once it has lain still for 1.5 seconds and no process has
+  it open, under a lock that keeps other makers out. One with a row in it,
+  or one a key ring is bound to, which held a store before, never is.
   (`Store.open_or_create`, `store_unfinished.clear_half_made`;
   `tests/test_store_open_or_create.py`)
 - **A second `migrate v8` leaves alone what this store let go of:** a
@@ -463,6 +466,16 @@ default behaviour moves.
   before 2.6.4 is no longer reported as removed as well, and a store
   nobody ever ran the import for is no longer said to have an unfinished
   one. (`migrate_v8.py`; `tests/test_migrate_v8.py`)
+- **The upgrade report names more of what it met.** A damaged or cut-off
+  event file, and one that cannot be opened, is listed with the skipped
+  files, where it was passed over without a word. Of two files that hold
+  one memory with one date, such as a sync's conflict copy, the one with
+  8.x's own name is kept, not the first in the folder, and the report says
+  which was left and whether their words differ. The log rows, bytes and
+  seconds count what giving the projects takes. A config.toml that cannot
+  be read, and a folder where the store's file goes, end in one line that
+  says so, and a file name that is no text no longer ends the report in a
+  traceback. (`migrate_v8.py`, `v8.py`, `cli/migrate.py`)
 - **Doctor notices a plugin still on version 8.** It read only whether the
   plugin is enabled, so one that was never updated, and went on writing
   the 8.x files, was `ok`. (`doctor.py`)

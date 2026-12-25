@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
 from .erasure import without_links
 from .models import Memory, TombstonedMemory, record_payload
+from .store_schema import is_v8_memory_name
 from .time_utils import parse_event_ts
 
 if TYPE_CHECKING:
@@ -167,7 +168,7 @@ class Changed:
 
 
 def _newest(
-    items: Iterable[_T], key: Callable[[_T], str], when: Callable[[_T], datetime]
+    items: Iterable[_T], key: Callable[[_T], str], when: Callable[[_T], Any]
 ) -> dict[str, _T]:
     """The newest item of each key, the first of equals."""
     best: dict[str, _T] = {}
@@ -183,6 +184,13 @@ def _written(path: Path) -> float:
         return path.stat().st_mtime_ns
     except OSError:
         return float("inf")
+
+
+def _named_by_8x(path: Path) -> tuple[bool, int]:
+    """Which of two files with one date is 8.x's own: the one under the name
+    it gives, or the shorter name. What a sync adds for a conflict, or a file
+    manager for a copy, makes a name longer."""
+    return is_v8_memory_name(path.name), -len(path.name)
 
 
 def _as_utc(at: datetime) -> datetime:
@@ -212,7 +220,9 @@ def settle(
 ) -> tuple[list[tuple[Path, Memory]], list[_Dead], list[Settled]]:
     """The files each record comes from, in the order given, and what stood
     aside for them. `spelled` spells a path for the report."""
-    active = _newest(memories, lambda m: m[1].id, lambda m: m[1].updated)
+    active = _newest(
+        memories, lambda m: m[1].id, lambda m: (m[1].updated, _named_by_8x(m[0]))
+    )
     dead = _newest(tombstones, lambda t: t.dead.id, lambda t: t.dead.removed)
     aside: list[Settled] = []
 
@@ -220,9 +230,16 @@ def settle(
         aside.append(Settled(record, spelled(file), spelled(kept), state, why))
 
     for path, memory in memories:
-        kept = active[memory.id][0]
+        kept, chosen = active[memory.id]
         if path != kept:
-            why = "two files hold this memory; the one updated last is kept"
+            why = (
+                "two files hold this memory; the one updated last is kept"
+                if chosen.updated != memory.updated
+                else "two files hold this memory with one date, and say the same"
+                if chosen.body == memory.body
+                else "two files hold this memory with one date and different words; "
+                "the one with 8.x's own name is kept"
+            )
             stand_aside(memory.id, path, kept, ACTIVE, why)
     for source in tombstones:
         kept = dead[source.dead.id].path

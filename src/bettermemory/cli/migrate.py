@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import sqlite3
 import sys
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -120,11 +121,26 @@ def _cli_migrate_v8(
     from ..history import printable
     from ..log import KeyUnreadableError
     from ..migrate_v8 import migrate
+    from ..mirror import MIRROR_MARKER
     from ..store import STORE_FILENAME, store_path as store_file_path
 
-    upgrade = None if source else plan(default_config_path())
-    idle = [] if source else unused(default_config_path())
-    root = Path(source).expanduser() if source else load_config().resolved_directory()
+    try:
+        upgrade = None if source else plan(default_config_path())
+        idle = [] if source else unused(default_config_path())
+        root = (
+            Path(source).expanduser() if source else load_config().resolved_directory()
+        )
+    except (OSError, ValueError, TypeError) as exc:
+        # Which folder to bring in is in there.
+        sys.stderr.write(
+            printable(
+                f"migrate v8: the settings in {default_config_path()} cannot be "
+                f"read: {exc}; mend or move that file, or name the folder with "
+                "--from and --to"
+            )
+            + "\n"
+        )
+        raise SystemExit(1) from None
     if not root.is_dir():
         parser.error(f"--from: no v8 store directory at {root}")
     # As the store reads the path: a name that is not a store file's is a
@@ -132,6 +148,15 @@ def _cli_migrate_v8(
     store_path = (
         store_file_path(Path(target).expanduser()) if target else root / STORE_FILENAME
     )
+    if store_path.is_dir():
+        sys.stderr.write(
+            printable(
+                f"migrate v8: {store_path} is a folder, where the store's file "
+                "goes; move it aside and run this again"
+            )
+            + "\n"
+        )
+        raise SystemExit(1)
     refusal = bundle_refusal(store_path, named=target is not None)
     if refusal is not None:
         sys.stderr.write(f"migrate v8: {refusal}\n")
@@ -164,7 +189,17 @@ def _cli_migrate_v8(
             upgrade.write()
         report.config = upgrade
     report.unused = idle
-    if not dry_run:
+    if not dry_run and source and (root / MIRROR_MARKER).is_file():
+        # What `export --mirror` wrote of another store: its projects and
+        # their boundaries are in that store's membership export, whose import
+        # gives none to a record that has one already.
+        sys.stderr.write(
+            "migrate v8: the memories have no project yet. If the store they come "
+            "from wrote its own with `bettermemory membership export`, run "
+            "`bettermemory membership import FILE` now, before any session opens; "
+            "otherwise the next session gives them theirs\n"
+        )
+    elif not dry_run:
         _give_projects(store_path, report)
     if json_out:
         sys.stdout.write(_json.dumps(report.to_dict(), indent=2) + "\n")
@@ -185,14 +220,20 @@ def _give_projects(store_path: Path, report: MigrationReport) -> None:
     from ..membership_migrate import unhomed
     from ._common import run_migration_at_open
 
+    started = time.perf_counter()
     try:
         with Store.open(store_path) as store:
+            before = store.status()["log_rows"]
             run_migration_at_open(store, load_config())
             if unhomed(store):
                 # Left without a word: no machine id, or no key.
                 location.process_machine()
                 raise ValueError("this machine cannot write to the store's log")
+            after = store.status()
+            report.log_rows = (report.log_rows or 0) + after["log_rows"] - before
             placed(store, report)
+        report.size_bytes = store_path.stat().st_size
+        report.seconds += time.perf_counter() - started
     except (OSError, ValueError, sqlite3.Error) as exc:
         sys.stderr.write(
             f"migrate v8: the memories are imported, but not yet given their "
