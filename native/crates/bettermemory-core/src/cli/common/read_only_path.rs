@@ -2,6 +2,7 @@
 //! operation creates a configuration, opens a store or acquires a lock.
 use super::{path_text, refuse};
 use crate::cli::{Exit, UsageError};
+use crate::config::create::ignored_code;
 use crate::config::posix::{bytes, error_text, expanded, failure, os_error, path, user_config_dir};
 use crate::config::{self, Config, ConfigError, Labels, Notices, OsFailure};
 use crate::fsdata::{realpath::realpath, Flavour, StdFs};
@@ -103,7 +104,19 @@ fn load(user: &Path, managed: &Path, ctx: &mut dyn Notices) -> Result<Config<PyS
     if bytes(user).contains(&0) {
         return Err(error_text("ValueError", "embedded null byte"));
     }
-    let mut data = match read_file(user) {
+    let raw = read_file(user);
+    // `config::dangling_link`, for a path that need not be UTF-8.
+    let gone = match &raw {
+        Ok(_) => false,
+        Err(None) => true,
+        Err(Some(error)) => ignored_code(error.errno),
+    };
+    if gone && user.is_symlink() {
+        let mut raised = error_text("ValueError", "");
+        raised.message = [cps("config "), path_text(user), cps(config::DANGLING_LINK)].concat();
+        return Err(raised);
+    }
+    let mut data = match raw {
         Ok(bytes) => config::user_bytes(&bytes, &path_text(user))?,
         Err(None) => Table::new(),
         Err(Some(error)) => return Err(os_error(error, Some(user))),

@@ -1652,6 +1652,11 @@ pub(crate) fn user_bytes(raw: &[u8], path: &[u32]) -> Result<Table, ConfigError>
     parsed(&text, path, "malformed config in ")
 }
 
+/// What follows the path in the message of `dangling_link`.
+pub(crate) const DANGLING_LINK: &str =
+    " is a symlink to a file that does not exist; bettermemory will not start on the defaults in \
+     place of the settings it holds. Restore its target, or remove the link.";
+
 /// What `config.load_config` raises for a config.toml that is a symlink to
 /// a file that does not exist: the settings are kept elsewhere, so neither
 /// the defaults nor the first-run write may stand in for them.
@@ -1665,10 +1670,7 @@ pub(crate) fn dangling_link(fs: &dyn Fs, path: &str) -> Option<Raised> {
     if !gone || !fs.is_symlink(path) {
         return None;
     }
-    Some(Raised::value(format!(
-        "config {path} is a symlink to a file that does not exist; bettermemory will not start on \
-         the defaults in place of the settings it holds. Restore its target, or remove the link."
-    )))
+    Some(Raised::value(format!("config {path}{DANGLING_LINK}")))
 }
 
 /// `config.load_config(path, create=False)`.
