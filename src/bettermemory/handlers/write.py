@@ -1394,6 +1394,21 @@ def _settled_write(
     )
     if words is not None and not words.checked:
         response["said_checked"] = False
+    if write_standing and payload["category"] != Category.AMBIENT:
+        # What the call answered for is settled, and a pair that was filed has
+        # a hint of its own; the rest it was not shown.
+        told = {row["id"] for row in response.get("conflicts_filed", ())}
+        told.update(answers.relation)
+        near = [
+            str(row["id"])
+            for row in response.get("related", ())
+            if row["id"] not in told
+        ]
+        if near:
+            response = _everywhere.with_hint(
+                response,
+                _settle.rules_beside_hint(deps.store, response["id"], near, views[0]),
+            )
     for row in response.get("supersedes", ()):
         if row["id"] in retired:
             row.setdefault("summary", retired[row["id"]])

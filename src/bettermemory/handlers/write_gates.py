@@ -735,17 +735,22 @@ class DedupActiveGate(WriteGate):
         # as related is read as it commits (`write._commit_write`).
         reads = gc.alike is not None and any(h.relevance == "high" for h in similar)
         alike = gc.alike(similar) if gc.alike is not None and reads else Alike()
-        similar = [
-            hit
-            for hit in similar
-            if hit.id not in alike.apart and hit.id not in alike.rules
-        ]
+        # A rule that states another value is no repeat of the body. It is
+        # listed as related all the same: the settlement refuses the write
+        # for some of them, not for all.
+        similar = [hit for hit in similar if hit.id not in alike.apart]
         # The memories that say the same lead the ones that differ, and a
         # write that changes a slot's value is no repeat, whatever else holds
         # the value. One that holds everywhere already comes before a
         # project's.
         high = sorted(
-            (h for h in similar if h.relevance == "high" and gc.holder_id is None),
+            (
+                h
+                for h in similar
+                if h.relevance == "high"
+                and h.id not in alike.rules
+                and gc.holder_id is None
+            ),
             key=lambda h: (h.id in alike.disputed, h.id in alike.widens),
         )
         keyed = _lifetimes.key_of(gc.payload["scopes"]) is not None

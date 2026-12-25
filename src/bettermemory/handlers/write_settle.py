@@ -745,6 +745,44 @@ _WAITS_HINT = (
 )
 
 
+def rules_beside_hint(
+    store: Store, memory_id: str, near: Sequence[str], view: RecordView
+) -> str | None:
+    """What the reply to a new rule says of the rules in force among the
+    memories `near` it, the nearest first: the opposition check (`opposition`)
+    reads words, so a rule that contradicts another in other words is stored
+    beside it, and every session opens with both. None where there is none."""
+    rules = [
+        memory.id
+        for memory in store.get_many(_standing.standing_ids(store, view, near))
+        if memory.category != Category.AMBIENT
+    ]
+    if not rules:
+        return None
+    rules.sort(key=list(near).index)
+    links = [
+        link.model_dump(mode="json", exclude_none=True)
+        for link in store.load_one(memory_id).links
+    ]
+    links.append({"type": "supersedes", "target_id": rules[0]})
+    return _RULES_BESIDE_HINT.format(
+        rules=", ".join(rules[:_RULES_NAMED]),
+        nearest=rules[0],
+        id=memory_id,
+        links=json.dumps(links),
+    )
+
+
+#: The most rules `rules_beside_hint` names.
+_RULES_NAMED = 3
+
+_RULES_BESIDE_HINT = (
+    "Still in force beside this rule: {rules}, quoted under `related`. Where "
+    "the two agree, leave both. If the user gave up {nearest} for this one, call "
+    'memory_update(id="{id}", links={links}, said=<the user\'s words>).'
+)
+
+
 def check_slot_free(
     store: Store,
     memory: Memory,

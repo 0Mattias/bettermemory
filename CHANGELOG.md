@@ -1659,6 +1659,8 @@ Added:
   names what does.
 - Outside a project, the first value under a `key:` scope names the one another
   folder holds.
+- A new rule that stands beside older ones like it names them, with the call
+  that puts it in the place of one.
 
 ### 9.0.0rc19
 

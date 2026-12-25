@@ -45,6 +45,7 @@ WHAT THIS MODULE HAS TO PROVE, and why each proof is shaped the way it is:
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -473,6 +474,9 @@ def _stable(obj: Any) -> Any:
         }
     if isinstance(obj, (list, tuple)):
         return [_stable(v) for v in obj]
+    if isinstance(obj, str):
+        # A hint can name the memory in the command it gives.
+        return re.sub(r"\b[0-9A-HJKMNP-TV-Z]{26}\b", "<id>", obj)
     return obj
 
 
