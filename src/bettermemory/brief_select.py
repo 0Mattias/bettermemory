@@ -23,7 +23,7 @@ in neither of the last two.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING
@@ -316,7 +316,7 @@ def _select_brief(
         recent = _coming_up(store, found, now)
         fresh = {memory.id for memory in newest}
         # A pool leaves its hunches out, so its length does not tell its end.
-        if not more or _enough(m for m in recent if m.id in fresh):
+        if not more or _enough(m for m in recent if m.id in fresh and m.updated <= now):
             break
         size *= 4
     if not rules and not values and not recent:
@@ -384,9 +384,19 @@ def _select_brief(
 
     own = rank([m for m in rules if m.id not in outside], len(rules), view.admission)
     rest = rank([m for m in rules if m.id in outside], len(rules), view.admission)
-    top = rank(recent, BRIEF_WORK, admission)
+    # A date to come was saved while the clock was wrong. By it the memory
+    # would stand before each one saved since, so it takes a place they leave.
+    on_time = [m for m in recent if m.updated <= now]
+    ahead = [m for m in recent if m.updated > now]
+
+    def newest_work(shows: Callable[[Memory], object]) -> list[Memory]:
+        picked = rank([m for m in on_time if shows(m)], BRIEF_WORK, admission)
+        left = BRIEF_WORK - len(picked)
+        return [*picked, *rank([m for m in ahead if shows(m)], left, admission)]
+
+    top = newest_work(lambda _memory: True)
     if not all(opening(memory.body) for memory in top):
-        top = rank([m for m in recent if opening(m.body)], BRIEF_WORK, admission)
+        top = newest_work(lambda memory: opening(memory.body))
     return BriefSelection(
         [*repeated_first(own), *repeated_first(rest)],
         [*values, *top],

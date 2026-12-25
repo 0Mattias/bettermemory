@@ -597,6 +597,26 @@ def test_a_memory_that_cannot_be_opened_whole_gives_its_place(session: Session) 
     ]
 
 
+def test_memories_saved_ahead_of_time_do_not_hide_the_later_ones(
+    session: Session,
+) -> None:
+    """A session ran with the clock 40 days ahead. What was saved once it was
+    set right comes first, and what that session saved takes the places left."""
+    session.put("An old note.", days=3)
+    for index in range(8):
+        session.put(f"Ahead {index}.", days=-40)
+    for index in range(3):
+        session.put(f"Saved since {index}.")
+    shown = session.shown()[bt.RECENT_LABEL]
+    assert shown[:4] == [
+        "Saved since 2.",
+        "Saved since 1.",
+        "Saved since 0.",
+        "An old note.",
+    ]
+    assert shown[4:] == [f"Ahead {index}." for index in (7, 6, 5, 4)]
+
+
 def test_an_open_contradiction_holds_a_value_and_not_a_rule(session: Session) -> None:
     value = session.put("Two of five.", scopes=("key:release",))
     rule = session.put("Ruling: ship on Friday.")

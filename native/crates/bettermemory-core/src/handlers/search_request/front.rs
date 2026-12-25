@@ -17,7 +17,7 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use super::prior::find_prior_session_boundary;
+use super::prior::find_prior_session_boundary_at;
 use super::width::{request_width_and_mode, RequestError, Width};
 use super::Hydrator;
 use crate::datetime::DateTime;
@@ -83,7 +83,8 @@ pub struct Behavior<'a> {
 /// session source with the request's registry key, the session's clock and
 /// random source, the recorder, the declared harness session
 /// (`identity.current_harness_session()`), the config, the response builder
-/// and the wall clock in UTC (read once by the ranking, once for the dicts).
+/// and the wall clock in UTC (read by a search since the prior session for
+/// its boundary, then once by the ranking and once for the dicts).
 pub struct Deps<'a> {
     pub store: &'a StoreFile,
     pub pools: &'a PoolReader<'a>,
@@ -195,12 +196,14 @@ pub fn prior_session_boundary(
     }
     let session = deps.recorder.session_for_request();
     let conn = deps.store.connection();
+    let now = (deps.clock)();
     // The log walked one event at a time, as the reference's generator
     // is: none is kept past the visit.
-    find_prior_session_boundary(
+    find_prior_session_boundary_at(
         |visit| visit_events(conn, 0, &mut |ev| visit(&ev)),
         Some(&session),
         deps.harness_session,
+        Some(now),
     )
 }
 

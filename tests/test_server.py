@@ -12,12 +12,14 @@ from ._mcp import call_tool as _mcp_call
 from ._mcp import crash_text as _crash_text
 
 import json
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from bettermemory.config import Config, StorageConfig
+from bettermemory.models import utcnow
 from bettermemory.search import fts_index_text
 from bettermemory.server import build_server
 from bettermemory.session import SessionState
@@ -725,6 +727,27 @@ async def test_search_since_prior_session_excludes_boundary_memory(
         "memory whose `updated` equals `prior_boundary` belongs to the prior "
         "session and must not appear in the since_prior_session delta"
     )
+
+
+@pytest.mark.parametrize("ahead", [timedelta(hours=8), timedelta(days=40)])
+async def test_search_since_prior_session_reads_past_a_wrong_clock(
+    memory_dir: Path, monkeypatch: pytest.MonkeyPatch, ahead: timedelta
+) -> None:
+    """The session before ran with the clock ahead: its rows' dates are to
+    come, and the memory just saved is still this session's change."""
+    from bettermemory import log as log_module
+
+    cfg = Config(storage=StorageConfig(directory=str(memory_dir)))
+    with monkeypatch.context() as wrong:
+        wrong.setattr(log_module, "_utcnow_iso", lambda: (utcnow() + ahead).isoformat())
+        before = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
+        await _call(before, "memory_search", query="anything")
+    server = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
+    saved = await _call(
+        server, "memory_write", content="saved with the clock right", scopes=["tools"]
+    )
+    hits = await _call(server, "memory_search", query="", since_prior_session=True)
+    assert [hit["id"] for hit in _unwrap(hits)] == [saved["id"]]
 
 
 async def test_search_since_prior_session_records_boundary_on_event(

@@ -1559,7 +1559,8 @@ Fixed:
 - A server left open through `bettermemory key rotate` trusts what is written
   after it.
 - A clock that ran ahead for one session no longer empties
-  `since_prior_session` searches.
+  `since_prior_session` searches, nor the session brief's recent memories of
+  what was saved once it was right.
 - A memory moved to global with `memory move` no longer brings back the older
   one it had replaced.
 - When the hook at a session's start gets no answer, because the background

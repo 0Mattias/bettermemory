@@ -70,7 +70,6 @@ from ..search import (
     top_hit_leads_runner_up,
 )
 from ..store import MemoryNotFoundError, Store, TombstonedError
-from ..time_utils import parse_event_ts
 from ..verdict import claims_gone_false, memory_verdict
 from ..commit_legs import UNCHECKED_RECOMMENDATIONS
 from ..verify_basis import UNREAD_RECOMMENDATIONS
@@ -683,20 +682,12 @@ def _prior_session_boundary(
     if since_prior_session:
         from ..health import find_prior_session_boundary
 
-        # A row stamped ahead of the clock was recorded while the clock was
-        # wrong. As the boundary it hid everything saved since it was set
-        # right, until its date came; without it the boundary falls on the
-        # last row before it.
-        now = utcnow()
         prior_boundary = find_prior_session_boundary(
-            (
-                event
-                for event in deps.store.iter_events_by_stamp_backward()
-                if (at := parse_event_ts(event.get("ts"))) is None or at <= now
-            ),
+            deps.store.iter_events_by_stamp_backward(),
             deps.recorder.session_for_request(),
             current_harness_session_id=identity.current_harness_session(),
             latest_first=True,
+            now=utcnow(),
         )
     return prior_boundary
 

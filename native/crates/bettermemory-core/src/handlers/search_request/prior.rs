@@ -28,12 +28,29 @@ pub fn find_prior_session_boundary<E>(
     current_session_id: Option<&[u32]>,
     current_harness_session_id: Option<&[u32]>,
 ) -> Result<Option<DateTime>, E> {
+    find_prior_session_boundary_at(events, current_session_id, current_harness_session_id, None)
+}
+
+/// [`find_prior_session_boundary`] with `now=`: a row dated after it was
+/// written while the clock was ahead and is no boundary; when no other
+/// session's row is left, the boundary is the epoch.
+pub fn find_prior_session_boundary_at<E>(
+    events: impl FnOnce(&mut dyn FnMut(&PyValue)) -> Option<E>,
+    current_session_id: Option<&[u32]>,
+    current_harness_session_id: Option<&[u32]>,
+    now: Option<DateTime>,
+) -> Result<Option<DateTime>, E> {
     let Some(current) = current_session_id.filter(|s| !s.is_empty()) else {
         return Ok(None);
     };
     let mut latest: Option<DateTime> = None;
+    let mut ahead = false;
     let error = events(&mut |ev| {
         if let Some(ts) = other_session_ts(ev, current, current_harness_session_id) {
+            if now.as_ref().is_some_and(|now| instant(&ts) > instant(now)) {
+                ahead = true;
+                return;
+            }
             if latest.as_ref().is_none_or(|l| instant(&ts) > instant(l)) {
                 latest = Some(ts);
             }
@@ -41,6 +58,7 @@ pub fn find_prior_session_boundary<E>(
     });
     match error {
         Some(e) => Err(e),
+        None if latest.is_none() && ahead => Ok(DateTime::from_unix_micros_utc(0).ok()),
         None => Ok(latest),
     }
 }

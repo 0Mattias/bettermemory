@@ -825,6 +825,24 @@ def test_the_prior_session_is_found_without_reading_the_log(tmp_path: Path) -> N
         assert stamps == sorted(stamps, reverse=True) and len(stamps) == 3
 
 
+def test_no_boundary_is_read_from_a_date_to_come() -> None:
+    """A row another session left while the clock was ahead sets none. With
+    nothing else left the answer is everything, not nothing."""
+    ahead = _event("search", ts=_utc(2026, 5, 20), session="sess_ahead")
+    own = _event("search", ts=_utc(2026, 4, 10), session="sess_current")
+    old = _event("search", ts=_utc(2026, 4, 5), session="sess_old")
+    now = _utc(2026, 4, 10)
+
+    def boundary(*events: dict[str, Any]) -> datetime | None:
+        return find_prior_session_boundary(events, "sess_current", now=now)
+
+    assert boundary(old, ahead, own) == _utc(2026, 4, 5)
+    assert boundary(ahead, own) == _utc(1970, 1, 1)
+    assert boundary(own) is None
+    at_now = _event("search", ts=now, session="sess_old")
+    assert boundary(at_now, ahead) == now
+
+
 # ---------------------------------------------------------------------------
 # Heavily used — top-k by applied count
 # ---------------------------------------------------------------------------
