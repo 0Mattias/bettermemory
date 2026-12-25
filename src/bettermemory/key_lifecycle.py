@@ -523,7 +523,9 @@ def import_keys(
         return _refused(
             report,
             f"{source} holds a key of store {claimed}, and the store at "
-            f"{store_file} is store {store_id}: import it into that store",
+            f"{store_file} is store {store_id}: import it into that store. To "
+            "bring a backup of that store back here, give the file to the restore: "
+            "`bettermemory backup restore BUNDLE --key-file FILE`",
         )
     if state.state in (KEY_UNREADABLE, KEY_BOUND_ELSEWHERE, KEY_UNCLAIMED):
         return _refused(report, _state_refusal(state))

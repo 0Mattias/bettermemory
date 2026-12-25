@@ -1625,6 +1625,8 @@ Fixed:
 - A save that says "API" or "app" is no longer refused because another
   repository is called that, and the refusal over a real project name no
   longer proposes that scope first.
+- `key import` with the key of another store names the restore that brings a
+  backup back on a new computer.
 
 Changed:
 

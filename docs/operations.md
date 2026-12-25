@@ -996,6 +996,26 @@ use. The plan and the result print the origin anchor and the key ring's
 binding, before and after, as `--json` and the restore record carry
 them, and where the log the restore replaces ended.
 
+### Moving to a new computer
+
+A bundle needs its key, and a new computer has none yet. On the old one:
+
+```sh
+bettermemory backup create --out /media/usb
+bettermemory key export --out /media/usb-keys/store-key   # kept apart
+```
+
+On the new one, close every app, run `bettermemory down` if one was open
+before, and name the bundle `backup create` printed:
+
+```sh
+bettermemory backup restore /media/usb/<bundle> --key-file /media/usb-keys/store-key --yes
+```
+
+A store that an app made there already is moved aside, never deleted. A
+bundle does not hold `config.toml`: copy it yourself. To use both
+computers from then on, [pair them](sync.md) instead.
+
 ### When a store's history was replaced
 
 Two signed control rows say a store's history was replaced, and
