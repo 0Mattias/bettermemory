@@ -204,6 +204,28 @@ async def test_a_memory_the_call_does_not_answer_for_still_refuses(
         assert res["status"] == "duplicate", relation
 
 
+# ---- a slot two projects share for a while ---------------------------------
+
+
+async def test_a_write_after_a_merge_takes_the_slot_of_its_own_checkout(
+    places: Places,
+) -> None:
+    async def note(place: str, text: str) -> str:
+        places.go(place)
+        res = await places.write(text, scopes=["key:wip"])
+        assert res["status"] == "committed", res
+        return str(res["id"])
+
+    blog = await note("other", "Theme work: step 1 of 3.")
+    shop = await note("root", "Checkout rewrite: step 5 of 6, invoices left.")
+    ids = {name: places.caller(name).resolution.project for name in ("other", "root")}
+    model = places.caller("root").model
+    model.merge(ids["other"], ids["root"], evidence="a test")
+    assert await note("other", "Theme work: step 2 of 3.") == blog
+    kept = places.store.load_one(shop).body.strip()
+    assert kept == "Checkout rewrite: step 5 of 6, invoices left."
+
+
 # ---- what the health report advises ----------------------------------------
 
 
