@@ -24,9 +24,12 @@ anchor. Nothing here compares a recorded worktree with the caller's directory.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import os
 import time
+from collections.abc import Iterator
+from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, TypeAlias
 
 from mcp.server.mcpserver import Context as _SDKContext
@@ -457,10 +460,15 @@ def caller_anchoring(store: Store, config: Config) -> tuple[Anchoring, Caller]:
     in a transaction that is rolled back (`store_versions.writes_rolled_back`),
     with the checkout token's write off, so a read answers as on a store
     this build may write and leaves the store and the checkout as they
-    were."""
+    were.
+
+    Inside `caller_held` it is the caller read there."""
     from .. import location
     from ..store_schema import writes_rolled_back
 
+    held = _CALLER_HELD.get()
+    if held is not None:
+        return held
     with writes_rolled_back(store) as rolled_back:
         if rolled_back:
             config = dataclasses.replace(
@@ -471,6 +479,25 @@ def caller_anchoring(store: Store, config: Config) -> tuple[Anchoring, Caller]:
             store, config, request_cwd(), session=identity.current_harness_session()
         )
     return Anchoring(caller.model, caller.resolution), caller
+
+
+#: The caller read ahead of a write transaction that a whole call runs in.
+_CALLER_HELD: ContextVar[tuple[Anchoring, Caller] | None] = ContextVar(
+    "bettermemory_caller_held", default=None
+)
+
+
+@contextlib.contextmanager
+def caller_held(store: Store, config: Config) -> Iterator[None]:
+    """`caller_anchoring` read now, and its answer to every ask inside the
+    block: a caller resolved inside a write transaction would hold the
+    store's lock while git and the folders are read, and is asked less of
+    (`membership_resolve.resolve`)."""
+    token = _CALLER_HELD.set(caller_anchoring(store, config))
+    try:
+        yield
+    finally:
+        _CALLER_HELD.reset(token)
 
 
 def _drain_expired_use_tokens(

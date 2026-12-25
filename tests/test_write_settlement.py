@@ -1010,7 +1010,7 @@ async def test_a_write_overtaken_is_decided_again_and_leaves_one_row(
         found = settle(*args, **kwargs)
         calls.append(1)
         if len(calls) == 1:
-            h.seed("Another caller stores something else meanwhile.")
+            h.seed("The ledger export for the auditors runs on the reporting host.")
         return found
 
     monkeypatch.setattr(write_settle, "settle", overtaken)

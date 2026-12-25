@@ -543,19 +543,20 @@ def _commit_args(
     )
 
 
-#: How often a write that others overtook is decided again. Each time some
-#: other write was committed, so a caller only gets here among as many.
-DECISIONS = 100
+#: How often a write is decided at most. The writes of one process take turns,
+#: and nothing overtakes the last try (`write_settle.decided`).
+DECISIONS = 3
 
 
 @dataclass
 class _Deciding:
-    """One call's state across its decisions: the log row what it read
-    stands on, and the review_id its first decision was recorded under,
-    which a decision taken again keeps, so one call leaves one
+    """One call's state across its decisions: where the one under way began,
+    the caller the first one resolved, and the review_id it was recorded
+    under, which a decision taken again keeps, so one call leaves one
     ``review_issued`` row."""
 
-    read_at: int = 0
+    read_at: _settle.Reading | None = None
+    caller: Caller | None = None
     review_id: str | None = None
     holder_named: bool = False
 
@@ -588,29 +589,33 @@ async def memory_write(
     state = deps.sessions.for_request(ctx)
     _advance_turn(state, deps.recorder)
     deciding = _Deciding()
-    for _ in range(DECISIONS):
-        try:
-            return _decide_write(
-                deps,
-                state,
-                deciding,
-                content=content,
-                scopes=scopes,
-                confidence=confidence,
-                source=source,
-                force=force,
-                acknowledge_transient=acknowledge_transient,
-                acknowledge_scope_mismatch=acknowledge_scope_mismatch,
-                acknowledge_credential=acknowledge_credential,
-                acknowledge_user_claim=acknowledge_user_claim,
-                category=category,
-                claims=claims,
-                supersedes=supersedes,
-                review=review,
-            )
-        except _settle.Overtaken:
-            continue
-    raise ValueError("the store changed under every try of this write; send it again")
+    reply = _settle.decided(
+        deps,
+        DECISIONS,
+        lambda: _decide_write(
+            deps,
+            state,
+            deciding,
+            content=content,
+            scopes=scopes,
+            confidence=confidence,
+            source=source,
+            force=force,
+            acknowledge_transient=acknowledge_transient,
+            acknowledge_scope_mismatch=acknowledge_scope_mismatch,
+            acknowledge_credential=acknowledge_credential,
+            acknowledge_user_claim=acknowledge_user_claim,
+            category=category,
+            claims=claims,
+            supersedes=supersedes,
+            review=review,
+        ),
+    )
+    if reply is None:
+        raise ValueError(
+            "the store changed under every try of this write; send it again"
+        )
+    return reply
 
 
 def _decide_write(
@@ -634,8 +639,8 @@ def _decide_write(
 ) -> dict[str, Any]:
     """One decision over the memories as they stand, and its commit.
     Raises `write_settle.Overtaken`, nothing written, when another call
-    changed a memory in between."""
-    deciding.read_at = _settle.log_end(deps.store)
+    made a change in between that bears on it."""
+    deciding.read_at = _settle.reading(deps.store, content, scopes)
     # A capture write (`source="capture:<token>"`) joins the open batch its
     # token names, or is refused before anything else runs. On a capture
     # `force` and every acknowledge flag are ignored: no flag passes the
@@ -669,6 +674,8 @@ def _decide_write(
         claims=claims,
         supersedes=supersedes,
     )
+    if deciding.caller is not None:
+        payload["caller"] = deciding.caller
     holder: Memory | None = None
     if _lifetimes.key_of(payload["scopes"]) is not None:
         holder = _settle.slot_holder(
@@ -739,6 +746,7 @@ def _decide_write(
     # With the thresholds unset `review` is not read and the write commits.
     tau = _review.current_tau()
     if tau is None:
+        deciding.caller = _payload_caller(deps, payload)
         return _commit_write(
             deps,
             payload=payload,
@@ -1047,7 +1055,7 @@ def _settled_write(
     answers = _review.parse_answers(review)
     assert answers is not None
     declared_ids = [str(link["target_id"]) for link in payload.get("links") or []]
-    caller = _payload_caller(deps, payload)
+    caller = deciding.caller = _payload_caller(deps, payload)
     view = _settle.in_sight(deps.store, caller)
     settled = _settle.settle(
         deps,
@@ -1364,7 +1372,7 @@ def _persist(
     report: SupersessionReport | None = None,
     decision: _review.ReviewDecision | None = None,
     holder: Memory | None = None,
-    read_at: int | None = None,
+    read_at: _settle.Reading | None = None,
 ) -> tuple[Memory, SupersessionOutcome]:
     """Detect supersession, write the record with its links in one locked
     write, file the cue-less disagreements and the review's filings.
@@ -1380,8 +1388,8 @@ def _persist(
     excluded from detection. `holder` is the memory whose slot this write
     takes: it is rewritten in place, or, by a capture, whose undo has to
     bring it back, replaced by a new record that supersedes it. `read_at`
-    is the log row the write was decided on; a memory changed since raises
-    `write_settle.Overtaken` and nothing is written. `OSError` from the
+    is where the write's decision began; a change since that bears on it
+    raises `write_settle.Overtaken` and nothing is written. `OSError` from the
     write propagates so each caller can name its own remedy.
     """
     payload = dict(payload)
@@ -1780,7 +1788,7 @@ def _commit_write(
     decision: _review.ReviewDecision | None = None,
     review_fields: dict[str, Any] | None = None,
     holder: Memory | None = None,
-    read_at: int | None = None,
+    read_at: _settle.Reading | None = None,
     held: _guard.Held | None = None,
 ) -> dict[str, Any]:
     """Persist the memory, record the commit event, return the

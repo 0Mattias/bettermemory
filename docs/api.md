@@ -91,7 +91,7 @@ A slot is where work in progress goes. A body with a `key:` scope passes the dur
 
 #### Writes at the same moment
 
-A write is decided on the memories as they stand when it commits. When another call stores, changes or removes one in between, nothing is written and the write is decided again, so the same body sent by several agents at once is stored once, the others answer `duplicate`, and a slot has one holder. The check is made under the store's write lock, so it holds across threads and across processes that share a store. `memory_update` is decided again the same way, except that an edit of the memory itself in between answers `stale`.
+A write is decided on the memories as they stand when it commits. When another call changes or removes one in between, or stores one that bears on the write, nothing is written and the write is decided again, so the same body sent by several agents at once is stored once, the others answer `duplicate`, and a slot has one holder. The check is made under the store's write lock, so it holds across threads and across processes that share a store, and the last try holds that lock from its first read, so a write is not overtaken without end. `memory_update` is decided again the same way, except that an edit of the memory itself in between answers `stale`.
 
 Result statuses:
 
