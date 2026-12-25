@@ -16,6 +16,7 @@ use bettermemory_core::githead::discovery::Env;
 use bettermemory_core::verify_anchoring::detect::DriftReads;
 use bettermemory_core::verify_anchoring::passes::ClaimReads;
 use bettermemory_core::verify_anchoring::skip::SkipMemo;
+use bettermemory_core::verify_candidates::{MAX_ANCHORED_CITATION_STATS, MAX_PATHS_PER_BODY};
 use common::anchor_host::{cps, detect, nobody, world, World, GIT};
 
 fn tree() -> World {
@@ -44,7 +45,7 @@ fn a_body_citing_100000_paths() {
     )
     .unwrap();
     assert!(!got.checked.is_empty());
-    assert!(got.checked.len() <= 16);
+    assert!(got.checked.len() <= MAX_PATHS_PER_BODY + MAX_ANCHORED_CITATION_STATS);
 }
 
 #[test]
