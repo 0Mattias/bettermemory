@@ -7,6 +7,48 @@ breaking changes, minor for additive features, patch for fixes. The
 [compatibility contract](CONTRIBUTING.md#versioning-and-the-compatibility-contract)
 spells out exactly what's stable.
 
+## 8.0.4 - 2026-12-25
+
+A security release. Update if you use version 8, above all on Windows or if
+a project you work in was cloned with a login in its address.
+
+### Security
+
+- `git`, and the `bettermemory` that `bettermemory init` writes into a
+  client's config, are looked for only in the absolute PATH folders. Before,
+  a program of that name that came with a project could be the one that
+  ran: on Windows in every session opened in the project's folder, on
+  macOS and Linux only where PATH has an empty or relative entry. Git
+  itself gets a PATH of those folders too. On Windows, check that the
+  `command` for bettermemory in your clients' configs is not a file inside
+  a project; `bettermemory init --client <name>` writes it again.
+- `bettermemory doctor` starts no program that a project's own config
+  (`.mcp.json`, `.cursor/mcp.json`) names. It reports the entry and says
+  that its version was not checked.
+- A login in a git remote's address (`https://user:token@host/...`) is no
+  longer kept with what a memory records about where it was written. It
+  was saved in memories, episodes and the event log, shown to the model,
+  exported, and pushed by `bettermemory sync`. Memories saved by an
+  earlier version are read without it, but the files keep it until they
+  are saved again, the event log keeps it, and a sync repository keeps it
+  in its history. If you use such an address, **replace that token or
+  password.** These two find the files that hold one:
+
+      grep -rlE '://[^/ ]*:[^/ ]*@|https?://[^/ ]*@' ~/.claude-memory
+      zgrep -lE '://[^/ ]*:[^/ ]*@|https?://[^/ ]*@' ~/.claude-memory/.events-*.gz
+- The git calls that check a memory against a project's history take that
+  history as stored: they fetch nothing and start no other program,
+  whatever the project's own git settings say. (`ffbec5ae`)
+- A release is built with the build backend and every package it needs
+  held to one version and its hashes, before the development packages are
+  installed on the machine. The files of 8.0.3 on PyPI were built again
+  from its tag and hold the same content.
+
+### Changed
+
+- A relative or empty entry on PATH no longer leads bettermemory to `git`.
+  If yours is found only that way, name its folder by an absolute path.
+
 ## 8.0.3 - 2026-12-09
 
 ### Fixed
