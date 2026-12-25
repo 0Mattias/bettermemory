@@ -1,11 +1,13 @@
-"""What an update that makes a rule is checked against (ENG-112, ENG-408).
+"""What an update is checked against: the rules in force (ENG-112, ENG-408).
 
-A rule is read against the other rules before it is in force.
+What a memory says is read against the rules before it is in force.
 `memory_write` does that as it settles a write; this module does it for a
 `memory_update` that leaves its memory standing and in force with a
 statement nothing has read (`standing.makes_standing`): its body edited
 while it stays standing, a `standing` answer that makes it standing, or its
-category made ambient. `bettermemory review standing` sends an
+category made ambient. An edit of a fact, and one that makes a hunch a fact,
+is read as well (`_claims_anew`): it would otherwise be the way round a write
+the rules refuse. `bettermemory review standing` sends an
 answer that would make a memory in force standing here, one memory at a
 time (`handlers.standing`).
 
@@ -28,12 +30,13 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from .. import review as _review
 from .. import standing as _standing
-from ..models import LinkType, Memory, MemoryLink
+from ..in_force import in_force
+from ..models import Category, LinkType, Memory, MemoryLink
 from . import _guard
 from . import everywhere as _everywhere
 from . import write_settle as _settle
@@ -42,6 +45,7 @@ from .write import MAX_LINKS
 
 if TYPE_CHECKING:
     from .._handlers import ToolHandlers
+    from ..location import Caller
 
 __all__ = [
     "RuleCheck",
@@ -92,8 +96,10 @@ def check_rules(
 ) -> RuleCheck | None:
     """Take an update of `memory` that leaves `body`, `category` and the
     standing answer `probability`; return None when it makes no standing
-    statement (`standing.makes_standing`) or the write's questions are off,
-    else what the rules in force say of it. The memories `links` already
+    statement (`standing.makes_standing`) and no new claim (`_claims_anew`),
+    or the write's questions are off, else what the rules in force say of it.
+    A rule the memory already spoke against refuses no edit that leaves it a
+    fact. The memories `links` already
     names are not read again, nor the ones `review.relation` says it does
     not disagree with; a rule it says the change conflicts with or replaces
     is taken as one, and is the only kind the user's words replace
@@ -110,24 +116,30 @@ def check_rules(
     cannot read, or an answer about a memory that is not active, and a
     ValueError for one that names a memory that replaced this one."""
     answers = _review.parse_update_answers(review)
-    if _review.current_tau() is None or not (
-        widens
-        or _standing.makes_standing(
-            deps.store,
-            memory.id,
-            category=category,
-            probability=probability,
-            body_changed=body != memory.body,
-        )
-    ):
-        # A fact that came back into force and stays a plain one has no rules
-        # to be read against: a change that says it holds settles its mark
-        # (`standing.out_of_force`), and no other one does.
-        plain = holds and not _standing.is_standing(category, probability)
-        marked = plain and bool(deps.store.returned_rows([memory.id]))
-        return RuleCheck(releases=True) if marked else None
-    releases = bool(deps.store.returned_rows([memory.id]))
+    if _review.current_tau() is None:
+        return None
+    states = _standing.makes_standing(
+        deps.store,
+        memory.id,
+        category=category,
+        probability=probability,
+        body_changed=body != memory.body,
+    )
+    # A fact that came back into force and stays a plain one: a change that
+    # says it holds settles its mark (`standing.out_of_force`), and no other
+    # one does.
+    plain = not _standing.is_standing(category, probability)
+    marked = bool(deps.store.returned_rows([memory.id]))
+    settles = holds and plain and marked
     _, caller = caller_anchoring(deps.store, deps.config)
+    if not (
+        widens
+        or states
+        or settles
+        or _claims_anew(deps, memory, caller, body, category)
+    ):
+        return None
+    releases = marked and (settles or not plain)
     everywhere = widens or _everywhere.recorded_everywhere(deps.store, memory.id)
     views = _settle.views_of(deps.store, caller, everywhere=everywhere)
     replaced = [link.target_id for link in links if link.type == LinkType.SUPERSEDES]
@@ -150,6 +162,16 @@ def check_rules(
     report, quotes = _settle.bearing(
         deps, body, views, replaced=excluded, settled=named, disabled=disabled
     )
+    if not (widens or states or settles) and memory.category != Category.HUNCH:
+        # What the memory said of a rule before this edit is no news of it.
+        before, stood = _settle.bearing(
+            deps, memory.body, views, replaced=excluded, settled=named
+        )
+        known = {*stood, *(m.memory_id for m in (before.supersedes if before else ()))}
+        quotes = {rule: text for rule, text in quotes.items() if rule not in known}
+        if report is not None:
+            kept = [m for m in report.supersedes if m.memory_id not in known]
+            report = replace(report, supersedes=kept)
     whole = [*taken, *named]
     if report is not None:
         named += [m.memory_id for m in report.supersedes]
@@ -198,6 +220,26 @@ def check_rules(
         },
         releases=releases,
     )
+
+
+def _claims_anew(
+    deps: ToolHandlers, memory: Memory, caller: Caller, body: str, category: str | None
+) -> bool:
+    """Whether an update leaves `memory` in force as a claim it did not make
+    before: another text, or a guess that is one no more. A write that makes
+    the claim is read against the rules, and so is this. A hunch claims
+    nothing, nor does a memory another one replaced. One that does not hold
+    where the caller stands is under other rules."""
+    if category == Category.HUNCH:
+        return False
+    if body.strip() == memory.body.strip() and memory.category != Category.HUNCH:
+        return False
+    view = _settle.in_sight(deps.store, caller)
+    view.prime([memory.id])
+    if not view.admits_id(memory.id):
+        return False
+    forced = in_force(deps.store, [memory.id], view)[memory.id]
+    return not forced.history and not forced.held
 
 
 def rule_links(links: list[MemoryLink], check: RuleCheck | None) -> list[MemoryLink]:

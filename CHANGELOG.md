@@ -571,6 +571,8 @@ at the default it had.
 - The user's words replace a rule only when the call says which one, so a
   new rule never retires an older one about something else unasked. The
   reply quotes what it took out of force.
+- Changing a memory's text to something a rule forbids is refused, with the
+  rule quoted, as saving it is, and so is making a guess a fact.
 - A change of something in a thing, like "the office kitchen moved from the
   second to the first floor", no longer replaces a memory of the thing itself,
   and a second value named more closely ("the debug port is 9100") is no longer
