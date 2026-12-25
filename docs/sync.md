@@ -1,7 +1,5 @@
 # Share your memories between computers
 
-<!-- reread: sync -->
-
 Your computers can hold the same memories. They talk to each other over `ssh`,
 with nothing in between: no account, no server of ours, no cloud folder.
 
@@ -24,9 +22,9 @@ Where it doesn't work, everything else in bettermemory does.
 - **bettermemory has to be installed as a command on both,** with
   `uv tool install bettermemory`. The Claude Code plugin alone doesn't add one.
 - **`ssh` has to get from one to the other without asking for a password.** Try
-  `ssh NAME bettermemory --version`. If it says "command not found", `ssh` doesn't
-  look where bettermemory is: on the other computer, put its folder (`which
-  bettermemory` names it) on the `PATH` in `~/.zshenv` or at the top of `~/.bashrc`.
+  `ssh NAME true`: it should end without a word. A sync finds bettermemory by itself
+  where `uv`, `pipx` and Homebrew put it. If it's somewhere else, `device join` shows
+  the line that tells `ssh` where.
 
 ## Pair two computers
 
@@ -58,9 +56,12 @@ starts it.
 If you changed the same memory on both, one version stands and the other is kept as
 a copy. Nothing is lost.
 
-Forgetting reaches the other computer too. More than 20 forgotten memories a day
-from another computer wait, and `sync now` asks you before they go, so a mistake
-there can't empty this one.
+Forgetting reaches the other computer too: the text is erased there at its next
+sync. More than 20 forgotten memories a day from another computer wait, and
+`sync now` asks you before they go, so a mistake there can't empty this one.
+
+`bettermemory device list` says when each computer last synced, what waits for your
+yes and why the last try failed. `bettermemory doctor` warns about it too.
 
 ## On a Mac: "Local Network"
 

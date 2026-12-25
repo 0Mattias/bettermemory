@@ -39,12 +39,14 @@ every step, and the way back.
   itself, even something you said. `bettermemory outside list` shows what's
   waiting, and `bettermemory outside confirm ID` clears it. A search still finds
   it.
-- **Your computers can share their memories,** <!-- reread: sync --> over `ssh`,
+- **Your computers can share their memories** over `ssh`,
   with no cloud in between. Pair them once with `bettermemory device`, then run
   `bettermemory sync now`. In this release:
   - It works on Macs with Apple silicon and on Linux on x86-64. Windows is planned
     for 9.1. Everywhere else the rest of bettermemory works as usual.
   - Nothing syncs by itself: you run the command, or have a scheduler run it.
+    `bettermemory device list` says when each computer last synced.
+  - Forgetting a memory erases it on the others too, at their next sync.
   - Once a store is paired, no earlier version can open it again.
   - On a Mac, a sync started by an app or a background job needs the "Local
     Network" permission. From Terminal it needs none.
@@ -61,19 +63,21 @@ every step, and the way back.
 
 **What changed or went**
 
-- **What you saved in a project shows only there,** <!-- reread: crowd fixes -->
+- **What you saved in a project shows only there,**
   even a memory with the scope `global`. The upgrade guide says how to share one
   with every project.
 - **Saving takes one call,** with three scores the agent gives itself. A script
   that calls `memory_write` has to send them in `review`. A fact nobody uses
   stops coming up by itself after 90 days. Nothing is erased, and a search still
   finds it.
-- **Tools: five instead of eighteen.** <!-- reread: five tools -->
+- **The first session after an upgrade tidies up.** With the plugin, your agent is
+  asked once which old memories are standing rules, eleven at a time.
+- **Tools: five instead of eighteen.**
   `memory_search`, `memory_show`, `memory_write`, `memory_update` and
   `memory_remove` stay. Upkeep, like restoring a memory, is now a command.
   [The table](https://github.com/0Mattias/bettermemory/blob/main/docs/upgrading.md#tools-that-moved) says
   where each one went.
-- **Sharing through git is gone.** <!-- reread: sync --> `bettermemory sync` now
+- **Sharing through git is gone.** `bettermemory sync` now
   goes from computer to computer over `ssh` (see above), so pair them anew. On
   Windows or an Intel Mac, stay on version 8 if you need to share.
 - **`ingest`, `consolidate`, `proposals` and `reindex` are gone.**
@@ -537,26 +541,6 @@ default behaviour moves.
   user asks for it. The store keeps nothing new for this.
   (`store_records.py`, `log.py`; natively `store::forget`;
   `tests/test_refusal_text.py`)
-- **A fact that moved replaces the old one.** After "The product launch is
-  on March 3", a write that the launch "moved from March 3 to March 17", or
-  "is on March 17 instead of March 3", left both dates standing: the new
-  sentence holds the old value too, so nothing in it seemed to differ. A
-  date, a time, a number, a name or a path that a write gives up by name is
-  now read as given up, "postponed" and other words of change are read as
-  such, and such a write commits in one call. Facts that only look alike are
-  left alone: two hosts and their ports, a limit and the one for partners,
-  run 17 and run 18, or two events with a date each neither replace nor
-  dispute one another. On 240 pairs of notes it had not seen, the rule
-  replaced 62 of 100 changed facts (23 before) and left 98 of 110 pairs of
-  true facts alone (77 before); on 200 more in freer words, 20 of 80 (7
-  before) and 92 of 100 (78 before). It was adjusted after each. A change
-  told in words that name no value is still missed, and both notes stand.
-  Where a write states another value and does not say that it changed, the
-  pair is filed as before; the reply now names the call that says which one
-  is newer, and that call closes the pair. (`supersession.py`,
-  `change_reading.py`, `handlers/write_settle.py`, `handlers/update.py`;
-  natively `supersession::reading`. `tests/test_supersession.py`,
-  `tests/test_write_settlement.py`)
 - **"Keep this, but forget that part" now forgets it.** Asked to take one
   private detail out of a memory and keep the rest, an agent reworded it
   with `memory_update`, as the skill told it to, and said the detail was

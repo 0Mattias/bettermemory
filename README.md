@@ -71,14 +71,13 @@ where it goes.
   they need them.
 - **It notices old notes.** When the agent looks up a memory that points to
   a file like `src/login.py`, and the file is gone, it's told so.
-  <!-- reread: five tools -->
 - **It knows a guess from a fact.** In a search, what the agent worked out
   by itself is marked, so it doesn't pass for something you said.
 - **It forgets when you ask.** The text is erased from the store and its
   history, for good.
 - **It's yours.** Everything stays on your own computer. No account, no
   cloud. [Pair your other computers](docs/sync.md) and they share it, on Mac
-  (Apple silicon) and Linux. <!-- reread: sync -->
+  (Apple silicon) and Linux.
 
 ## Using it
 
@@ -90,7 +89,7 @@ matters. A few things you can say if you like:
 - *"Forget what you saved about the old login flow."*
 
 What you say in one project stays with that project, in every copy of it on
-your computer. <!-- reread: crowd fixes -->
+your computer.
 
 Want to see it catch an out-of-date note? Run `uvx bettermemory try`. It
 uses a throwaway store and needs no setup.
@@ -146,7 +145,6 @@ The user asked you to set this up. Every step is safe to run again.
 
 6. **Ask the user to restart the client.** You should then have tools
    named `memory_search`, `memory_write` and so on.
-   <!-- reread: five tools -->
 
 The server tells you how to use the tools. The full contract is in
 [docs/api.md][api].
