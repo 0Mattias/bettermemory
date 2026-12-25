@@ -599,6 +599,25 @@ def _read_config(path: Path) -> tuple[str, str] | None:
     return text, _config_signature(raw)
 
 
+def _load_json(text: str) -> Any:
+    """A client's JSON file parsed, an empty one as no settings. The byte
+    order mark some Windows editors put first is dropped, as the clients
+    that read the file drop it."""
+    text = text.removeprefix("\ufeff")
+    return json.loads(text) if text.strip() else {}
+
+
+def _json_bytes(data: Mapping[str, Any]) -> bytes:
+    """A client's JSON file as it is written back: the letters of folder and
+    server names as they stand, not as ``\\uXXXX``, unless one is half of a
+    pair, which no UTF-8 file can hold."""
+    try:
+        text = json.dumps(data, indent=2, ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError:
+        text = json.dumps(data, indent=2).encode("utf-8")
+    return text + b"\n"
+
+
 def _heal_stale_sidecar_lockfile(target_path: Path) -> Path | None:
     """Remove the 0-byte ``<target>.lock`` REGULAR FILE bettermemory 3.15.0
     left next to client configs.
@@ -851,7 +870,7 @@ def _read_existing_config(
         # the read moves the pre-write re-check and aborts loudly.
         text, baseline_sig = read
         try:
-            existing = json.loads(text) if text.strip() else {}
+            existing = _load_json(text)
         except json.JSONDecodeError as exc:
             raise ValueError(
                 f"existing config at {target_path} is not valid JSON: {exc.msg} "
@@ -999,7 +1018,7 @@ def _write_patched_config(
     # and fsyncs the parent directory; `_write_config` keeps the mode.
     _write_config(
         real_path,
-        (json.dumps(existing, indent=2) + "\n").encode("utf-8"),
+        _json_bytes(existing),
         named=target_path,
     )
 
@@ -1221,7 +1240,7 @@ def remove_claude_code_deny_rules(settings_path: Path) -> dict[str, Any]:
             return {"action": "noop", "path": str(settings_path), "removed": []}
         text, baseline_sig = read
         try:
-            existing = json.loads(text) if text.strip() else {}
+            existing = _load_json(text)
         except json.JSONDecodeError as exc:
             raise ValueError(
                 f"existing settings at {settings_path} are not valid JSON: "
@@ -1250,7 +1269,7 @@ def remove_claude_code_deny_rules(settings_path: Path) -> dict[str, Any]:
         _refuse_if_moved(real_path, baseline_sig)
         _write_config(
             real_path,
-            (json.dumps(existing, indent=2) + "\n").encode("utf-8"),
+            _json_bytes(existing),
             named=settings_path,
         )
         return {"action": "removed", "path": str(settings_path), "removed": removed}
@@ -1591,7 +1610,7 @@ def read_server_entries(
         key = HERMES_SERVERS_KEY
     else:
         try:
-            data = json.loads(text) if text.strip() else {}
+            data = _load_json(text)
         except json.JSONDecodeError as exc:
             raise ValueError(
                 f"not valid JSON: {exc.msg} (line {exc.lineno}, col {exc.colno})"
@@ -1734,6 +1753,11 @@ def cli_init(
     so when it did."""
     if name is None:
         name = DEFAULT_SERVER_NAME
+    if not name.strip():
+        raise ValueError("--name is empty; leave it out for the default")
+    if config_path is not None:
+        # A shell expands `~` only where it is not quoted.
+        config_path = config_path.expanduser()
     if client is not None and client not in KNOWN_CLIENTS:
         # argparse choices= should catch this, but stay defensive.
         raise ValueError(

@@ -381,3 +381,38 @@ def test_the_plugin_beside_an_entry_of_its_own_is_named(
     )
     assert "twice" not in add_the_entry()
     assert "twice" not in claude_code().summary
+
+
+def test_init_changes_nothing_else_in_a_clients_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every letter outside ASCII in the file came back as ``\\uXXXX``, a
+    file with a byte order mark was refused, and a quoted ``~`` made a
+    folder of that name."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setenv("PATH", str(_script(tmp_path / "bin").parent))
+    target = tmp_path / "mcp.json"
+    target.write_bytes(
+        b"\xef\xbb\xbf" + '{"projects": {"/Zoë/日本": {}}, "mcpServers": {}}'.encode()
+    )
+
+    def run(name: str | None, path: str) -> None:
+        init.cli_init(
+            client="cursor",
+            print_only=False,
+            json_out=False,
+            name=name,
+            with_addendum=False,
+            config_path=Path(path),
+        )
+
+    run(None, "~/mcp.json")
+    assert '"/Zoë/日本"' in target.read_text(encoding="utf-8")
+    assert "bettermemory" in init.read_server_entries(target)
+    with pytest.raises(ValueError, match="--name is empty"):
+        run("", str(target))
+    # Half of a pair fits no UTF-8 file; it stays the escape it was.
+    target.write_text('{"a": "\\ud83d é", "mcpServers": {}}', encoding="utf-8")
+    run(None, str(target))
+    assert json.loads(target.read_text(encoding="utf-8"))["a"] == "\ud83d é"
