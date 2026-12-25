@@ -545,9 +545,23 @@ class RecallState:
         self._lock = threading.Lock()
         self._starting = threading.Lock()
         self._sessions: OrderedDict[tuple[str, str], _SessionRecall] = OrderedDict()
+        self._told: OrderedDict[tuple[str, str], str] = OrderedDict()
         self._max_sessions = max_sessions
         self._idle_seconds = idle_seconds
         self._agent_id = agent_id
+
+    def tell_once(self, key: tuple[str, str], line: str) -> bool:
+        """Whether `line`, on why nothing is shown where the session stands, is
+        news to it: one that every prompt repeated would fill the context of a
+        session whose folder is gone."""
+        with self._lock:
+            if self._told.get(key) == line:
+                return False
+            self._told[key] = line
+            self._told.move_to_end(key)
+            while len(self._told) > self._max_sessions:
+                self._told.popitem(last=False)
+            return True
 
     # -- sessions -------------------------------------------------------------
 

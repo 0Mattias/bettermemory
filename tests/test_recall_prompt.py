@@ -816,6 +816,19 @@ def test_git_indeterminate_delivers_nothing(world: PromptWorld) -> None:
     assert world.recalls() == []
 
 
+def test_a_folder_that_is_gone_is_said_once_a_session(world: PromptWorld) -> None:
+    """A session whose folder was deleted got the same line at every prompt."""
+    unknown = world.resolve(None).resolution
+    state = RecallState()
+
+    def said(session: str) -> str:
+        return world.recall(resolution=unknown, state=state, session_id=session).stdout
+
+    assert "nothing from any project is shown here" in said("s1")
+    assert said("s1") == ""
+    assert "nothing from any project is shown here" in said("s2")
+
+
 def test_the_state_is_shared_across_calls(world: PromptWorld) -> None:
     """With a daemon's state the second prompt is held from memory, not
     from the log: the same answer either way."""

@@ -1592,6 +1592,10 @@ def prompt_recall(
         resolution=resolution,
     )
     if isinstance(resolved, HookResult):
+        told = resolved.stdout
+        key = (harness or DEFAULT_HARNESS, str(session_id))
+        if told and state is not None and not state.tell_once(key, told):
+            return HookResult.empty("prompt_recall")
         return resolved
     turn, empty = resolved
     state = state if state is not None else RecallState()
