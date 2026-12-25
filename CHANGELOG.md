@@ -413,7 +413,9 @@ default behaviour moves.
   dispute one another. On 240 pairs of notes it had not seen, the rule
   replaced 62 of 100 changed facts (23 before) and left 98 of 110 pairs of
   true facts alone (77 before); on 200 more in freer words, 20 of 80 (7
-  before) and 92 of 100 (78 before). It was adjusted after each. A change
+  before) and 92 of 100 (78 before); on 200 made to look alike, 20 of 60 and
+  128 of 140. It was adjusted after each. In a store of 679 memories, 680
+  saves about other things took one or two true ones out of force. A change
   told in words that name no value is still missed, and both notes stand.
   Where a write states another value and does not say that it changed, the
   pair is filed as before; the reply now names the call that says which one
@@ -421,6 +423,49 @@ default behaviour moves.
   `change_reading.py`, `handlers/write_settle.py`, `handlers/update.py`;
   natively `supersession::reading`. `tests/test_supersession.py`,
   `tests/test_write_settlement.py`)
+- **A memory that says more than what changed stays in sight.** A write that
+  changed one value took the whole stored memory out of force, with whatever
+  else it said. On 545 notes of four made-up projects the store set 55 such
+  marks, 7 of them fully right. A memory is now replaced by itself only when
+  the change covers all it says. One that says other things too stays in
+  force: the write extends it, the reply says how to bring it up to date, a
+  search hit names the newer memory under `partly_superseded_by`, and the
+  session's start and the prompt recall mark it. Two names in one place with
+  little else in common set nothing. On the same notes no true memory is out
+  of force, 12 are marked, and 11 of those marks are right. On 280 notes of
+  two more projects, kept aside until then, one was replaced that said more
+  (a price beside the one that changed, since fixed), against 8 before. `supersedes` and a
+  `key:` scope replace a memory whole, as before.
+  (`write_settle.clear_report`, `in_force.changed_since`;
+  `tests/test_write_settlement.py`, `tests/test_recall_disputed.py`)
+- **A value saved after a web search no longer hides its slot.** A memory
+  written in a session that read outside content waits for the user, and the
+  mark belongs to its id. A write into a `key:` slot kept the id, so one such
+  save took the slot out of every later session start, whatever clean
+  sessions saved there. It is now stored beside the holder, which sessions
+  keep opening with until the user confirms the new one, and the reply says
+  so. A clean value replaces what waited. A write with a key also no longer
+  replaces or disputes a memory that holds another key.
+  (`handlers/write_settle.py`; `tests/test_write_slots.py`)
+- **A slot has one holder at every door.** A restore, a dropped link, a held
+  memory put back, a renamed scope and a move to another project could each
+  give a `key:` slot a second one. Each now refuses and names the holder, or
+  keeps the memory out of force. (`handlers/slots.py`;
+  `tests/test_write_slots.py`)
+- **A rule that says two things is not replaced whole when one changes.**
+  "CI builds with Node 20. Never publish from a laptop." went out of force
+  when a write moved the first half. The write is refused, and the reply
+  says how to change the one sentence. A second denial in a rule ("not even
+  for a hotfix") no longer turns the rule round. (`handlers/write_settle.py`,
+  `opposition.py`)
+- **A process stopped during a save leaves no half of it.** The memory, the
+  pairs it files, its event, the mark that it waits for the user and the
+  user's words for replacing a rule are one transaction.
+  (`handlers/write.py`; `tests/test_write_stop.py`)
+- **A refusal names nothing from behind a boundary.** The gate for scopes
+  suggested names from every project, and a value that is general in one
+  project and replaced in another stays in force where it was. The reply
+  says so. (`handlers/write_gates.py`; `tests/test_write_projects.py`)
 - **A repeat that says something else is no longer counted as one.** A body
   that shared every word but the value with a stored memory was refused as
   a duplicate and counted as one more time the old value was said. The
