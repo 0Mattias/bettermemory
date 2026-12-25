@@ -438,3 +438,40 @@ def test_a_citation_ends_where_the_sentence_goes_on(
     text: str, cited: list[str]
 ) -> None:
     assert [m.group(1) for m in _RELATIVE_CITATION_RE.finditer(text)] == cited
+
+
+# ---------------------------------------------------------------------------
+# A memory written in a package folder (verify-3)
+# ---------------------------------------------------------------------------
+
+
+def test_a_path_written_in_a_package_folder_is_read_there(shop: Shop) -> None:
+    package = shop.root / "packages/api"
+    files = {"packages/api/src/pool.ts": "5\n", "packages/api/src/app.py": "A = 1\n"}
+    shop.commit({**files, "src/app.py": "ROOT = 1\n", "docs/plan.md": "x\n"})
+    shop.stand(package)
+    only = shop.write("The pool size is set in src/pool.ts.")
+    both = shop.write("The port of the api is set in src/app.py.")
+    top = shop.write("The plan is in docs/plan.md.")
+    assert shop.check(only)["verified_paths"] == ["packages/api/src/pool.ts"]
+    assert shop.check(both)["verified_paths"] == ["packages/api/src/app.py"]
+    assert shop.check(top)["verified_paths"] == ["docs/plan.md"]
+    never = shop.write("Again, the pool size is in src/pool.ts.")
+    shop.commit({"src/app.py": "ROOT = 2\n"})
+    assert {shop.verdict(id) for id in (only, both, top, never)} == {FRESH}
+    shop.commit({"packages/api/src/app.py": "A = 2\n", "docs/plan.md": "y\n"})
+    assert [shop.verdict(id) for id in (only, both, top)] == [
+        FRESH,
+        RECOMMENDED,
+        RECOMMENDED,
+    ]
+    (package / "src/pool.ts").unlink()
+    shop.commit(says="gone")
+    assert FRESH not in (shop.verdict(only), shop.verdict(never))
+
+
+def test_a_refused_claim_says_where_paths_count_from(shop: Shop) -> None:
+    shop.commit({"packages/api/config.toml": "x = 1\n"})
+    shop.stand(shop.root / "packages/api")
+    with pytest.raises(Exception, match="say `packages/api/config.toml`"):
+        shop.write("The api has a config.", "config.toml")

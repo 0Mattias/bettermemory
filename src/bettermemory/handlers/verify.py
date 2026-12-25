@@ -48,6 +48,7 @@ from ..verify import (
     unverifiable_attestations,
 )
 from ._shared import (
+    from_the_top,
     Context,
     _NOTE_MAX_LEN,
     _advance_turn,
@@ -485,6 +486,7 @@ def _verify_read_site(
         anchoring.for_record(
             memory_id,
             origin_root=snapshot.origin.worktree_root if snapshot.origin else None,
+            origin_cwd=snapshot.origin.cwd if snapshot.origin else None,
         )
         if anchoring is not None
         else None
@@ -555,7 +557,8 @@ def _refuse_unseen_attestations(
         if unseen:
             raise ValueError(
                 f"cannot attest {len(unseen)} path(s) that do not exist on this "
-                f"machine: {', '.join(unseen)}. Attest only paths you actually "
+                f"machine: {', '.join(unseen)}. "
+                f"{from_the_top(live_root, unseen)}Attest only paths you actually "
                 "checked here; if a path is missing on purpose, name it with "
                 "--absent instead."
             )

@@ -687,7 +687,7 @@ def _gate_lines(root: str, gated: bool) -> list[dict[str, Any]]:
             run = lambda: hv._is_callers_tree(at(case["a"]), at(case["b"]))  # noqa: E731
         else:
             origin = (
-                types.SimpleNamespace(worktree_root=at(case["wt"]))
+                types.SimpleNamespace(worktree_root=at(case["wt"]), cwd=None)
                 if case["origin"]
                 else None
             )
@@ -958,7 +958,7 @@ def _check_lines(root: str) -> list[dict[str, Any]]:
         patches: list[Any] = [mock.patch("os.getcwd", lambda: root + "/tree")]
         if f == "site":
             origin = (
-                types.SimpleNamespace(worktree_root=at(case["wt"]))
+                types.SimpleNamespace(worktree_root=at(case["wt"]), cwd=None)
                 if case["origin"]
                 else None
             )

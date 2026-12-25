@@ -1313,7 +1313,7 @@ def compute_commit_drift(
     # governed: the declaration is the anchor.
     anchors = commit_drift_anchor_paths(body, verified_paths)
     parsed_claims = load_claims(list(claims)) if claims else []
-    projected = project_commit_anchors(anchors, anchor)
+    projected = project_commit_anchors(anchors, anchor, attested=tuple(verified_paths))
     if projected.unmapped:
         return None
     anchors = projected.paths

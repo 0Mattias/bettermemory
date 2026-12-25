@@ -337,7 +337,9 @@ class ClaimAnchor:
     caller's checkout, preferred over a project stand-in when the home
     checkout has no live view here (`commit_root`). `holds` answers
     whether a root's object store holds a commit: the request's memo
-    (`Anchoring.holds`), or `holds_commit` itself when None."""
+    (`Anchoring.holds`), or `holds_commit` itself when None. `written_in`
+    is the folder below the root the record was written in, "" for the root
+    itself (`placed`)."""
 
     root: str | None
     rule: str
@@ -347,6 +349,7 @@ class ClaimAnchor:
     origin_root: str | None = None
     recorded_roots: tuple[str, ...] = ()
     commit_standin: bool = False
+    written_in: str = ""
 
     @property
     def convicting(self) -> bool:
@@ -382,6 +385,25 @@ class ClaimAnchor:
         ):
             return None, UNANCHORED
         return target, rule
+
+    def placed(self, cited: str) -> str:
+        """The body's relative citation `cited` as a path from the root.
+
+        A session that stands in `packages/api` writes `src/pool.ts` as its
+        shell shows it. Read from the root, that named nothing, or another
+        package's file. The file below the folder the record was written in is
+        meant where there is one; else the root's where there is one; and of
+        two that are both gone, the folder's where the checkout once held it
+        (`_once_here`)."""
+        if not self.written_in or self.root is None:
+            return cited
+        below = f"{self.written_in}/{cited}"
+        inner, outer = _join_under(self.root, below), _join_under(self.root, cited)
+        if inner is None or _path_exists(inner):
+            return cited if inner is None else below
+        if outer is not None and _path_exists(outer):
+            return cited
+        return below if _once_here(inner) else cited
 
     def commit_root(self, commit: str | None) -> tuple[str | None, str]:
         """Where a cited commit is resolved (design 3.6): the home
@@ -437,7 +459,7 @@ class Anchoring:
         self.model = model
         self.caller = caller
         self._homes: dict[str, Home | None] = {}
-        self._anchors: dict[tuple[str, str | None, str | None], ClaimAnchor] = {}
+        self._anchors: dict[tuple[str, str | None, str | None, str], ClaimAnchor] = {}
         self._checkout_roots: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {}
         self._translated: dict[str, tuple[str, str]] = {}
         self._views: tuple[str, ...] | None = None
@@ -475,13 +497,21 @@ class Anchoring:
         return self._caller_root
 
     def for_record(
-        self, record_id: str, *, origin_root: str | None = None
+        self,
+        record_id: str,
+        *,
+        origin_root: str | None = None,
+        origin_cwd: str | None = None,
     ) -> ClaimAnchor | None:
-        """The record's anchor, or None when it has no home row."""
+        """The record's anchor, or None when it has no home row. `origin_root`
+        and `origin_cwd` are the working tree and the folder its origin
+        recorded."""
         home = self.home(record_id)
         if home is None:
             return None
-        key = (home.project, home.checkout, origin_root)
+        folder = relative_under(origin_cwd, origin_root) if origin_cwd else None
+        written_in = folder if folder and folder != "." else ""
+        key = (home.project, home.checkout, origin_root, written_in)
         found = self._anchors.get(key)
         if found is None:
             root, rule = self.model.anchor(record_id, self.caller)
@@ -495,6 +525,7 @@ class Anchoring:
                 origin_root=origin_root,
                 recorded_roots=roots,
                 commit_standin=self._commit_standin(root, rule, home.project, remotes),
+                written_in=written_in,
             )
             self._anchors[key] = found
         return found
@@ -1497,7 +1528,7 @@ def _read_citations(anchor: ClaimAnchor, body: str, out: _AnchoredRead) -> None:
     for cited in _cited_files(body):
         if stats >= _MAX_ANCHORED_CITATION_STATS:
             break
-        resolved = _join_under(root, cited)
+        resolved = _join_under(root, anchor.placed(cited))
         if resolved is None or not out.first(resolved):
             continue
         stats += 1

@@ -301,7 +301,11 @@ class _ScriptedAnchoring:
         self.log.append(["anc_prime", list(ids)])
 
     def for_record(
-        self, record_id: str, *, origin_root: str | None = None
+        self,
+        record_id: str,
+        *,
+        origin_root: str | None = None,
+        origin_cwd: str | None = None,
     ) -> va.ClaimAnchor | None:
         self.log.append(["for_record", record_id, origin_root])
         a = self.table.get(record_id)
@@ -333,7 +337,9 @@ def _record(rid: str, r: dict[str, Any]) -> Any:
         claims=r.get("claims", []),
         origin=None
         if origin is None
-        else SimpleNamespace(repo=origin.get("repo"), worktree_root=origin.get("wr")),
+        else SimpleNamespace(
+            repo=origin.get("repo"), worktree_root=origin.get("wr"), cwd=None
+        ),
         verified_head=r.get("vh"),
         verified_paths=r.get("vp", []),
         verified_absent_paths=[],

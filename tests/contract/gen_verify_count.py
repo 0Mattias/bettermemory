@@ -130,7 +130,9 @@ def _script(s: dict[str, Any], calls: list[list[Any]]) -> Iterator[None]:
         got = s.get("rt")
         return None if got is None else Path(got)
 
-    def project(paths: tuple[str, ...], anchor: Any) -> _Projected:
+    def project(
+        paths: tuple[str, ...], anchor: Any, *, attested: Any = ()
+    ) -> _Projected:
         return _Projected(tuple(paths), bool(s.get("unmapped", False)))
 
     def th(cwd: Any) -> Any:

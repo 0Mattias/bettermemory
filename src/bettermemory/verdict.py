@@ -305,6 +305,7 @@ def _verdict(
         anchoring.for_record(
             memory.id,
             origin_root=memory.origin.worktree_root if memory.origin else None,
+            origin_cwd=memory.origin.cwd if memory.origin else None,
         )
         if anchoring is not None
         else None
