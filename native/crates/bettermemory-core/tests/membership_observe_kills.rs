@@ -186,15 +186,14 @@ fn a_root_file_is_bound_with_its_evidence() {
 }
 
 #[test]
-fn a_file_bound_to_an_unknown_project_mints_then_raises() {
+fn a_file_bound_to_an_unknown_project_raises_before_an_id() {
     let (o, calls) = port(&case("unknown-bound"));
     assert_eq!(
         *col(&o, "raised"),
         PyValue::List(vec![s("KeyError"), s("'Z'")])
     );
-    // The id is minted, and the look at the questions still open, which
-    // comes after it, writes nothing either.
-    assert_eq!(named(&calls, "next_id"), 1);
+    // Read while the questions still open are weighed, before any id.
+    assert_eq!(named(&calls, "next_id"), 0);
     assert!(puts(&calls, "proposal").is_empty());
 }
 
