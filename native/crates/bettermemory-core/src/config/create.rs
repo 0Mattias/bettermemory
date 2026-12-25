@@ -14,7 +14,8 @@ use std::io;
 use std::path::Path;
 
 use super::{
-    dangling_link, overlay_managed, read_config_file, Config, Ctx, FileError, OsFailure, Raised, World,
+    dangling_link, load_config, overlay_managed, read_config_file, Config, Ctx, FileError,
+    OsFailure, Raised, World,
 };
 use crate::toml::Table;
 
@@ -55,14 +56,14 @@ pub fn load_config_creating(
         return (false, Err(raised));
     }
     if let Err(raised) = create.mkdir_parent(path) {
-        return (false, Err(raised));
+        return (false, defaults_unwritten(world, path, ctx, raised));
     }
     let made = match create.exists(path) {
         Err(raised) => return (false, Err(raised)),
         Ok(true) => false,
         Ok(false) => {
             if let Err(raised) = create.write_atomic(path, DEFAULT_CONFIG.as_bytes()) {
-                return (false, Err(raised));
+                return (false, defaults_unwritten(world, path, ctx, raised));
             }
             true
         }
@@ -81,6 +82,22 @@ pub fn load_config_creating(
         Err(FileError::Raised(raised)) => return (made, Err(raised)),
     };
     (made, overlay_managed(world, data, path, ctx))
+}
+
+/// `config._defaults_unwritten`: the defaults where the folder is not this
+/// account's to write or lies on a read-only disk, any other error raised.
+fn defaults_unwritten(
+    world: &World,
+    path: &str,
+    ctx: &mut Ctx,
+    raised: Raised,
+) -> Result<Config, Raised> {
+    // EROFS has no class of its own in Python.
+    let read_only = raised.class == "OSError" && raised.message.starts_with("[Errno 30] ");
+    if raised.class != "PermissionError" && !read_only {
+        return Err(raised);
+    }
+    load_config(world, path, ctx)
 }
 
 /// The real file system. A relative path is read against the process's

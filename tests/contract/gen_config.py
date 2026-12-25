@@ -1299,6 +1299,17 @@ def generate_create_posix() -> dict[str, bytes]:
             _create_case(
                 w,
                 scrub,
+                "unwritable_parent",
+                "locked/config.toml",
+                None,
+                ("locked",),
+                parent_mode=0o500,
+            )
+        )
+        rows.append(
+            _create_case(
+                w,
+                scrub,
                 "nul_in_the_name_over_a_file_parent",
                 "f/config.toml\0",
                 None,

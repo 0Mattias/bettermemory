@@ -271,3 +271,70 @@ def test_a_1_0_entry_of_another_install_that_is_there_is_named_in_place(
     other = _script(tmp_path / "other")
     entry = {"command": str(other), "args": []}
     assert not init.takes_over_legacy(entry, str(_script(tmp_path / "bin")))
+
+
+def test_doctor_says_what_config_check_says(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "config.toml"
+    monkeypatch.setattr(config, "default_config_path", lambda: path)
+
+    def config_line(text: str) -> Check:
+        path.write_text(text, encoding="utf-8")
+        return doctor.check_config(_Context(cwd=None, config=None, directory=None))
+
+    check = config_line("[daemon]\nport = 70000\n")
+    assert check.status == FAIL and "does not start" in check.summary
+    assert config_line("[telemetry]\nenabled = 'flase'\n").status == WARN
+    assert config_line("[behaviour]\nsession_brief = false\n").status == WARN
+    assert config_line("[telemetry]\nenabled = false\n").status == OK
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX modes")
+@pytest.mark.skipif(
+    getattr(os, "geteuid", lambda: 1)() == 0, reason="root writes any file"
+)
+def test_a_store_this_account_cannot_write_is_a_failure(
+    tmp_path: Path, keys_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory = tmp_path / "store"
+    with Store.create(directory / STORE_FILENAME) as store:
+        store.write(content="the deploy host is orion-7", scopes=["infra"])
+    monkeypatch.setenv(config.ENV_DIR_OVERRIDE, str(directory))
+    (directory / STORE_FILENAME).chmod(0o400)
+    [check] = [c for c in doctor.run_checks(cwd=tmp_path) if c.id == "store"]
+    assert check.status == FAIL and "cannot be written" in check.summary
+    (directory / STORE_FILENAME).chmod(0o600)
+    [check] = [c for c in doctor.run_checks(cwd=tmp_path) if c.id == "store"]
+    assert check.status == OK
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX modes")
+@pytest.mark.skipif(
+    getattr(os, "geteuid", lambda: 1)() == 0, reason="root writes any folder"
+)
+def test_a_config_folder_that_cannot_be_written_reads_the_defaults(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A container with a read-only home: the first-run file, which sets
+    nothing, kept every command from starting."""
+    home = tmp_path / "home"
+    home.mkdir(mode=0o500)
+    for path in (home / "bettermemory" / "config.toml", home / "config.toml"):
+        assert config.load_config(path) == config.load_config(path, create=False)
+    assert capsys.readouterr().err == ""
+    # A file that may be there and cannot be reached is no missing file.
+    home.chmod(0o000)
+    with pytest.raises(PermissionError):
+        config.load_config(home / "config.toml")
+    home.chmod(0o700)
+
+
+def test_a_home_folder_nobody_has_is_no_bug_in_doctor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(config.ENV_DIR_OVERRIDE, "~nosuchuser9/mem")
+    check = doctor.check_store_location(
+        _Context(cwd=None, config=config.Config(), directory=None)
+    )
+    assert check.status == FAIL and "no such home folder" in check.summary

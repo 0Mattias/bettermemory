@@ -29,6 +29,7 @@ through it when it runs, so a patch here reaches it.
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import sys
@@ -1432,7 +1433,10 @@ def load_config(path: Path | None = None, *, create: bool = True) -> Config:
         except FileNotFoundError:
             data = {}
         return _overlay_managed(data, config_path)
-    config_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        config_path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        return _defaults_unwritten(config_path, exc)
     if not config_path.exists():
         # Atomic + durable write via `_fsutil.atomic_write_bytes`: a plain
         # `config_path.write_text(...)` here would leave a truncated TOML
@@ -1440,7 +1444,10 @@ def load_config(path: Path | None = None, *, create: bool = True) -> Config:
         # see a malformed config and crash at `tomllib.load`. The helper
         # writes to a tmp sibling, fsyncs, atomic-renames into place, and
         # fsyncs the parent directory.
-        atomic_write_bytes(config_path, DEFAULT_CONFIG.encode("utf-8"))
+        try:
+            atomic_write_bytes(config_path, DEFAULT_CONFIG.encode("utf-8"))
+        except OSError as exc:
+            return _defaults_unwritten(config_path, exc)
         # First-run notice on stderr so consumers see what happened.
         print(
             f"[bettermemory] created default config at {config_path}",
@@ -1448,6 +1455,17 @@ def load_config(path: Path | None = None, *, create: bool = True) -> Config:
         )
 
     return _overlay_managed(read_config_file(config_path), config_path)
+
+
+def _defaults_unwritten(config_path: Path, exc: OSError) -> Config:
+    """The config where the first-run file cannot be written because the
+    folder is not this account's to write, or is on a read-only disk (a
+    container's home): what ``create=False`` reads, since the file would
+    have set nothing. A file that is there and cannot be reached still
+    fails that read. Any other error is raised."""
+    if not isinstance(exc, PermissionError) and exc.errno != errno.EROFS:
+        raise exc
+    return load_config(config_path, create=False)
 
 
 def _overlay_managed(data: dict[str, Any], config_path: Path) -> Config:

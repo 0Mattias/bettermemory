@@ -480,6 +480,33 @@ def removed_keys(data: Mapping[str, Any]) -> list[str]:
     return found
 
 
+#: What `config check` finds that another line of doctor's report says.
+_SAID_ELSEWHERE = frozenset({"removed", "relative_directory", "system_directory"})
+
+
+def _config_check_findings(said: Sequence[str]) -> list[Finding]:
+    """The errors and warnings of `bettermemory config check` in words of
+    this report: a line that loads can still stop the daemon (a port no
+    socket binds) or not do what it says (``enabled = 0``). A setting one of
+    the loader's own notices in ``said`` names is left to that notice."""
+    from .cli.config_cmd import ERROR, WARNING, check_report
+
+    findings: list[Finding] = []
+    for found in check_report()["findings"]:
+        status = {ERROR: FAIL, WARNING: WARN}.get(found["level"])
+        label = f"[{found['section']}] {found['key']}"
+        if (
+            status is None
+            or found["code"] in _SAID_ELSEWHERE
+            or any(label in notice for notice in said)
+        ):
+            continue
+        fix = found["suggestion"] or "correct the line"
+        remedy = f"{fix}; `bettermemory config check` names the file"
+        findings.append(Finding(status, found["message"], remedy))
+    return findings
+
+
 def check_config(ctx: _Context) -> Check:
     """The config file: where it is, whether it exists (never created
     here), whether it parses and loads, and the keys a release removed."""
@@ -503,13 +530,12 @@ def check_config(ctx: _Context) -> Check:
                 "fix the file the error names: no daemon starts until it loads",
                 details,
             )
-        return Check(
+        return _from_findings(
             "config",
-            OK,
-            f"no config file at {path}; the defaults apply (the first daemon "
-            "start writes one)",
-            None,
-            details,
+            _config_check_findings(()),
+            ok_summary=f"no config file at {path}; the defaults apply (the first "
+            "daemon start writes one)",
+            details=details,
         )
     try:
         raw = path.read_bytes()
@@ -575,6 +601,7 @@ def check_config(ctx: _Context) -> Check:
         )
     for message in others:
         findings.append(Finding(WARN, message, f"correct the value in {path}"))
+    findings += _config_check_findings(others)
     return _from_findings(
         "config", findings, ok_summary=f"{path} loads", details=details
     )
@@ -642,6 +669,13 @@ def check_store_location(ctx: _Context) -> Check:
                 str(exc),
                 f"set {ENV_DIR_OVERRIDE} to the whole path where the client's "
                 "config sets it: no store opens until then",
+            )
+        except RuntimeError:
+            return Check(
+                "store_location",
+                FAIL,
+                f"{source} is {named}, and there is no such home folder",
+                "write the whole path, or ~ alone for your own home folder",
             )
     ctx.directory = directory
     rule = _store_rule(config, directory, ctx.cwd, env_value)
@@ -1587,6 +1621,39 @@ def _safe_cwd() -> Path | None:
         return None
 
 
+def _check_writable(ctx: _Context, checks: list[Check]) -> list[Check]:
+    """`check_store`'s checks, the store's a failure where this account may
+    not write the file or its folder: one command run with ``sudo`` leaves
+    a file of root's, on which no daemon starts, while the read-only open
+    above finds nothing wrong."""
+    from .store import STORE_FILENAME
+
+    if ctx.directory is None:
+        return checks
+    path = ctx.directory / STORE_FILENAME
+    closed = [
+        str(place)
+        for place in (path, path.with_name(f"{path.name}-wal"), ctx.directory)
+        if os.path.exists(place) and not os.access(place, os.W_OK)
+    ]
+    if not closed:
+        return checks
+    return [
+        Check(
+            "store",
+            FAIL,
+            f"{' and '.join(closed)} cannot be written by this account: no daemon "
+            "starts, and nothing is saved",
+            "give the folder and its files back to this account, as with `sudo "
+            f"chown -R USER {shlex.quote(str(ctx.directory))}`",
+            check.details,
+        )
+        if check.id == "store" and check.status != FAIL
+        else check
+        for check in checks
+    ]
+
+
 def run_checks(
     *, cwd: Path | None = None, clear_orphan_keys: bool = False, yes: bool = False
 ) -> list[Check]:
@@ -1605,7 +1672,7 @@ def run_checks(
     checks += _guarded(("config",), lambda: [check_config(ctx)])
     checks += _guarded(("store_location",), lambda: [check_store_location(ctx)])
     checks += _guarded(("restore",), lambda: [check_restore(ctx)])
-    checks += _guarded(("store", "key"), lambda: check_store(ctx))
+    checks += _guarded(("store", "key"), lambda: _check_writable(ctx, check_store(ctx)))
     checks += _guarded(("index",), lambda: [check_index(ctx)])
     checks += _guarded(("upgrade",), lambda: [check_upgrade(ctx)])
     checks += _guarded(("daemon",), lambda: [check_daemon(ctx)])

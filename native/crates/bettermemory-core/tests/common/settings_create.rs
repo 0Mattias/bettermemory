@@ -88,14 +88,20 @@ pub fn run_case(row: &Value) -> Vec<String> {
         .unwrap();
         // An account that searches the folder anyway (root) is not the
         // account the row was made by: the generator refuses to run as root.
-        let probe = std::fs::metadata(target.parent().unwrap().join("probe"));
+        // The same for a folder it may search and not write.
+        let probe = target.parent().unwrap().join("probe");
+        let probe = if bits & 0o100 == 0 {
+            std::fs::metadata(probe).map(drop)
+        } else {
+            std::fs::write(probe, b"")
+        };
         if !matches!(&probe, Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied) {
             let _ = std::fs::set_permissions(
                 target.parent().unwrap(),
                 std::fs::Permissions::from_mode(0o700),
             );
             eprintln!(
-                "{}: skipped, this account searches a mode {mode} folder",
+                "{}: skipped, this account is not held to a mode {mode} folder",
                 row["case"]
             );
             return Vec::new();
