@@ -3,7 +3,9 @@ got no answer in its time is made up for at the session's first prompt."""
 
 from __future__ import annotations
 
+import asyncio
 import sqlite3
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -169,3 +171,42 @@ async def test_a_brief_whose_wait_for_a_worker_took_its_time_is_not_shown(
         )
     assert late.status_code == 500 and "so the brief was not shown" in late.text
     assert RULE in first.json()["stdout"]
+
+
+@pytest.mark.parametrize(("turn", "together"), [(30.0, 1), (0.01, 4)])
+async def test_openings_are_made_one_at_a_time(
+    world: _World, monkeypatch: pytest.MonkeyPatch, turn: float, together: int
+) -> None:
+    """Side by side they take ten times as long (`RecallState.one_start`).
+    One that hangs holds the others up for a moment only."""
+    from bettermemory import recall_state
+
+    at_once: list[int] = []
+    running = 0
+    lock = threading.Lock()
+
+    def brief(**_kw: Any) -> HookResult:
+        nonlocal running
+        with lock:
+            running += 1
+            at_once.append(running)
+        time.sleep(0.1 if together == 1 else 1.0)
+        with lock:
+            running -= 1
+        return HookResult.empty("session_brief")
+
+    monkeypatch.setattr(recall_state, "START_TURN_SECONDS", turn)
+    monkeypatch.setattr(recall, "session_brief", brief)
+    async with running_app(world.config, world.store) as client:
+        replies = await asyncio.gather(
+            *(
+                client.post(
+                    "/api/v1/hook/session-start",
+                    json={"cwd": str(world.repo), "session_id": f"s{n}"},
+                    headers=_auth(),
+                )
+                for n in range(4)
+            )
+        )
+    assert [reply.status_code for reply in replies] == [200] * 4
+    assert max(at_once) == together

@@ -53,17 +53,18 @@ def missed_opening(
     try:
         if state.was_opened(store, key, now=utcnow()):
             return None
-        return _recall.session_brief(
-            session_id=session_id,
-            source="startup",
-            harness=harness,
-            transcript_path=transcript_path,
-            cwd=cwd,
-            config=config,
-            store=store,
-            state=state,
-            posted=posted,
-        )
+        with state.one_start():
+            return _recall.session_brief(
+                session_id=session_id,
+                source="startup",
+                harness=harness,
+                transcript_path=transcript_path,
+                cwd=cwd,
+                config=config,
+                store=store,
+                state=state,
+                posted=posted,
+            )
     except Exception as exc:  # noqa: BLE001 - the prompt's own answer still counts
         log.warning(
             "the opening this session missed was not shown: %s: %s",

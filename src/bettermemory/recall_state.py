@@ -19,9 +19,10 @@ every name here a caller imports from it. This module lives apart from
 
 from __future__ import annotations
 
+import contextlib
 import threading
 from collections import OrderedDict
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any
@@ -67,6 +68,11 @@ SUMMARY_CHARS = 80
 # -- the session cooldown -----------------------------------------------------
 
 STATE_IDLE_SECONDS = 24 * 3600
+#: How long a session's opening waits for another one in this process to end
+#: (`RecallState.one_start`) before it goes on beside it: far over what one
+#: takes (0.1 s of CPU at 4,400 memories), far under a hook's time, so one
+#: that waits on a slow git costs the others this much and no more.
+START_TURN_SECONDS = 2.0
 STATE_MAX_SESSIONS = 1_000
 
 # The event kinds a session's state is rebuilt from: the two show
@@ -537,6 +543,7 @@ class RecallState:
         agent_id: str | None = None,
     ) -> None:
         self._lock = threading.Lock()
+        self._starting = threading.Lock()
         self._sessions: OrderedDict[tuple[str, str], _SessionRecall] = OrderedDict()
         self._max_sessions = max_sessions
         self._idle_seconds = idle_seconds
@@ -547,6 +554,21 @@ class RecallState:
     def __len__(self) -> int:
         with self._lock:
             return len(self._sessions)
+
+    @contextlib.contextmanager
+    def one_start(self) -> Iterator[None]:
+        """Run the block while no other session's opening is made. An opening
+        reads thousands of rows, and `sqlite3` gives the interpreter's lock up
+        at every one: openings side by side on the hook workers spend nearly
+        all their time handing it round. Twelve at once on a store of 4,400
+        memories took 12 s so, and take 1.1 s one after the other. After
+        `START_TURN_SECONDS` the block runs all the same."""
+        mine = self._starting.acquire(timeout=START_TURN_SECONDS)
+        try:
+            yield
+        finally:
+            if mine:
+                self._starting.release()
 
     def _sweep(self, now: datetime) -> None:
         """Drop sessions idle past the window (lock held). The table is in
