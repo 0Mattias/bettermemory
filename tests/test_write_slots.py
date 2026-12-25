@@ -12,11 +12,12 @@ from typing import Any
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
-from bettermemory import _handlers, cli
+from bettermemory import _handlers, cli, identity
 from bettermemory.admission import EVERY_RECORD
 from bettermemory.in_force import in_force
 from bettermemory.location import resolve_caller
 from bettermemory.origin import Origin
+from bettermemory.outside_input import OUTSIDE
 from bettermemory.project_file import PROJECT_FILE_NAME
 
 from ._mcp import call_tool
@@ -182,3 +183,126 @@ async def test_a_slot_replaced_in_a_sub_project_is_still_held_above_it(
     assert (await h.write(MOVED))["id"] != old
     at(root)
     assert (await h.write(NEW, scopes=KEY, force=True))["id"] == old
+
+
+# ---------------------------------------------------------------------------
+# A session that read outside content
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def web(h: Harness, monkeypatch: pytest.MonkeyPatch) -> Callable[[bool], None]:
+    """Takes whether the session writing now has read a web page."""
+    OUTSIDE.clear()
+    OUTSIDE.note(h.store.path, "after-the-web", "WebFetch")
+
+    def session(read: bool) -> None:
+        name = "after-the-web" if read else "clean"
+        monkeypatch.setattr(identity, "current_harness_session", lambda: name)
+
+    session(False)
+    return session
+
+
+def _shown(h: Harness) -> list[str]:
+    """What a session's start has of the slot."""
+    waiting = h.store.outside_withheld(_holders(h))
+    return [h.store.load_one(i).body.strip() for i in _holders(h) if i not in waiting]
+
+
+async def test_a_value_that_waits_leaves_the_slots_holder(
+    h: Harness, web: Callable[[bool], None]
+) -> None:
+    held = (await h.write(OLD, scopes=KEY))["id"]
+    web(True)
+    reply = await h.write(MOVED, scopes=KEY)
+    assert reply["id"] != held
+    assert "supersedes" not in reply
+    assert f"outside confirm {reply['id']}" in reply["hint"]
+    assert held in reply["hint"]
+    assert _shown(h) == [OLD]
+    # The next one that waits takes the place of the one that waited.
+    assert (await h.write(NEW, scopes=KEY))["id"] == reply["id"]
+    assert _shown(h) == [OLD]
+    assert not h.store.pending_conflict_pairs()
+
+
+async def test_a_clean_value_replaces_what_waited(
+    h: Harness, web: Callable[[bool], None]
+) -> None:
+    held = (await h.write(OLD, scopes=KEY))["id"]
+    web(True)
+    waited = (await h.write(MOVED, scopes=KEY))["id"]
+    web(False)
+    reply = await h.write(NEW, scopes=KEY)
+    assert reply["id"] == held
+    assert [row["id"] for row in reply["supersedes"]] == [waited]
+    assert _holders(h) == [held]
+    assert _shown(h) == [NEW]
+
+
+async def test_a_clean_value_does_not_go_under_an_id_that_waits(
+    h: Harness, web: Callable[[bool], None]
+) -> None:
+    web(True)
+    waited = (await h.write(OLD, scopes=KEY))["id"]
+    web(False)
+    reply = await h.write(MOVED, scopes=KEY)
+    assert reply["id"] != waited
+    assert _holders(h) == [reply["id"]]
+    assert _shown(h) == [MOVED]
+
+
+async def test_a_confirmed_value_is_the_slots(
+    h: Harness, web: Callable[[bool], None]
+) -> None:
+    await h.write(OLD, scopes=KEY)
+    web(True)
+    waited = (await h.write(MOVED, scopes=KEY))["id"]
+    h.recorder.record("outside_confirmed", id=waited)
+    web(False)
+    assert (await h.write(NEW, scopes=KEY))["id"] == waited
+
+
+async def test_a_rule_in_a_slot_goes_on_the_users_words(
+    h: Harness, web: Callable[[bool], None]
+) -> None:
+    rule = "Always merge the ledger branch with a squash."
+    held = (await h.write(rule, scopes=KEY, review={"standing": 0.9}))["id"]
+    web(True)
+    said = "never squash the ledger branch any more"
+    reply = await h.write(
+        "Never merge the ledger branch with a squash.",
+        scopes=KEY,
+        review={"standing": 0.9, "said": said},
+    )
+    assert reply["id"] == held
+
+
+# ---------------------------------------------------------------------------
+# Two keys
+# ---------------------------------------------------------------------------
+
+
+async def test_a_write_into_one_slot_leaves_another(h: Harness) -> None:
+    held = (await h.write(OLD, scopes=["key:blue-port"]))["id"]
+    reply = await h.write(MOVED, scopes=["key:green-port"])
+    assert reply["status"] == "committed"
+    assert "supersedes" not in reply
+    assert not in_force(h.store, [held], EVERY_RECORD)[held].history
+    assert not h.store.pending_conflict_pairs()
+
+
+async def test_a_write_with_no_key_still_moves_a_slots_value(h: Harness) -> None:
+    held = (await h.write(OLD, scopes=KEY))["id"]
+    reply = await h.write(MOVED)
+    assert [row["id"] for row in reply["supersedes"]] == [held]
+
+
+async def test_a_write_leaves_a_slot_one_holder(h: Harness) -> None:
+    held = [
+        h.store.write(content=body, scopes=KEY, home=h.home).id for body in (OLD, NEW)
+    ]
+    reply = await h.write(MOVED, scopes=KEY)
+    assert reply["id"] in held
+    assert _holders(h) == [reply["id"]]

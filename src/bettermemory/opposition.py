@@ -71,7 +71,7 @@ _SHORT = re.compile(
 )
 #: A clause that opens with its condition states nothing before the comma.
 _CONDITION = re.compile(
-    r"\W*(?:if|when|while|once|as|unless|until|without|except|before|after|"
+    r"[\s\x22'(*_,;:.-]*(?:if|when|while|once|as|unless|until|without|except|before|after|"
     r"during|on|in|at|for|from|with)\b",
     re.IGNORECASE,
 )

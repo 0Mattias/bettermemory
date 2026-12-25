@@ -297,6 +297,31 @@ async def test_a_duplicate_that_arrives_in_between_is_seen(
     assert len(h.store.load_all()) == 1
 
 
+@pytest.mark.parametrize("change", ["rewritten", "forgotten"])
+async def test_a_duplicate_of_a_memory_that_changed_in_between_is_stored(
+    h: Harness, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    held = h.seed(BODY)
+    real = write_handler._refuse_gated_write
+
+    def late(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        monkeypatch.setattr(write_handler, "_refuse_gated_write", real)
+        if change == "forgotten":
+            h.store.tombstone(held, reason="wrong")
+        else:
+            memory = h.store.load_one(held)
+            h.store.update(memory.model_copy(update={"body": "The archive is cold."}))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(write_handler, "_refuse_gated_write", late)
+    reply = await h.write(BODY)
+    if change == "forgotten":
+        assert reply["status"] == "previously_removed"
+        return
+    assert reply["status"] == "committed" and reply["id"] != held
+    assert h.store.load_one(held).corroborations == 0
+
+
 async def test_a_related_memory_that_arrives_in_between_is_named(
     h: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
