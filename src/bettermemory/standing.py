@@ -698,18 +698,25 @@ def stand_past(store: Store, record_id: str, rules: Sequence[str]) -> None:
             link_past(store, newer, [i for i in rules if i not in above])
 
 
-def hold_again(store: Store, record_id: str, targets: Sequence[str]) -> list[str]:
+def hold_again(
+    store: Store, record_id: str, targets: Sequence[str], *, facts: bool = False
+) -> list[str]:
     """Put the rules of `targets` (`replaced_here_alone`) that the change to
     `record_id` brought back in force again: each never stopped being the
     rule elsewhere, so no mark of `record_id`'s holds it. A memory of its
     project that replaced `record_id` in turn stands in their place there
-    (`stand_past`). Returns them."""
+    (`stand_past`). With `facts` the plain facts among them too, unless a
+    memory of another project replaced `record_id`: that one stands in no
+    place of theirs, and the oldest value would come back. Returns them."""
     marks = store.returned_rows(targets)
     back = [i for i in targets if i in marks and marks[i]["via"] == record_id]
     # Whether or not the review is on now: once it is, the mark would hold
     # the rule out of force everywhere.
     rules = {i for i, _via, rule in _marks(store, back) if rule} if back else set()
-    back = [i for i in back if i in rules]
+    if facts:
+        home = home_of(store, record_id)
+        facts = all(home_of(store, i) == home for i in replaced_by(store, record_id))
+    back = [i for i in back if facts or i in rules]
     stand_past(store, record_id, back)
     for target in back:
         store.release_returned(target)
@@ -727,7 +734,7 @@ def removed_exceptions(store: Store, removed: Sequence[str]) -> list[str]:
             continue
         targets = [i.target_id for i in links if i.type == LinkType.SUPERSEDES]
         targets = replaced_here_alone(store, record_id, targets)
-        back.extend(hold_again(store, record_id, targets))
+        back.extend(hold_again(store, record_id, targets, facts=True))
     return back
 
 
