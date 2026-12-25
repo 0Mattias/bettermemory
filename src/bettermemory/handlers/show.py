@@ -236,10 +236,9 @@ def _apply_show_trust_and_standing(
         response["held"] = True
         if _standing.held_ids(deps.store, [memory.id]):
             response["held_hint"] = (
-                "This standing memory came back into force and is held out of "
-                "force, and not delivered, until it is read against the rules "
-                f'in force: memory_update(id="{memory.id}", '
-                "standing=<0 to 1>) does that."
+                "This standing memory came back when what replaced it was "
+                "removed or unlinked, or by a restore. "
+                + _standing.held_calls([memory.id])
             )
         else:
             response["held_hint"] = (

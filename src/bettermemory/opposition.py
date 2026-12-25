@@ -8,9 +8,10 @@ in the middle of a long ruling. This reads clauses:
 - two that share their content words and differ in polarity, one affirming
   what the other denies, are opposed. The polarity of a clause is the
   parity of the words that negate in it, so "no migration runs without a
-  dry run" affirms the dry run. A denial added to a clause ("never push to
-  main, not even for hotfixes") does not undo the first one
-  (`_statements`);
+  dry run" affirms the dry run. A denial in a further piece of the clause
+  is not counted with the first one: "never push to main, not even for a
+  hotfix" and "no deploys on Fridays, nobody is around to fix them" each
+  deny once (`_read_clause`);
 - two of one polarity that differ in one word each ("deploys from the tools
   folder", "deploys from the infra folder") are opposed as well: that word
   is the value.
@@ -24,12 +25,12 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
+from dataclasses import dataclass
 from functools import lru_cache
-from typing import NamedTuple
 
 from .search import raw_content_tokens
 
-__all__ = ["opposing_clause"]
+__all__ = ["denies_several", "opposing_clause"]
 
 #: The words that negate a clause, once each time they occur.
 _NEGATES = re.compile(
@@ -41,11 +42,13 @@ _NEGATES = re.compile(
 )
 #: "no longer" denies, once; "not only" and "no matter" deny nothing.
 _NEUTRAL = re.compile(r"\b(?:not only|no matter|not just)\b", re.IGNORECASE)
+#: An auxiliary with its "not", whose letters are no content word.
+_CONTRACTED = re.compile(r"\b\w+n't\b", re.IGNORECASE)
 #: Content words that say how strongly or when a clause holds, not what
 #: about: sharing them is no shared subject.
 _FORCE = raw_content_tokens(
-    "never always not no none without cannot must should shall may will only "
-    "ever longer stop stops stopped avoid avoids avoided forbid forbids "
+    "never always not no none nobody nothing without cannot must should shall "
+    "may will only ever longer stop stops stopped avoid avoids avoided forbid forbids "
     "forbidden ban bans banned blocked refuse refuses refused "
     "reject rejects rejected prohibited disallowed disable disabled allowed "
     "allow required require now again first rule ruling"
@@ -54,27 +57,42 @@ _FORCE = raw_content_tokens(
 #: unless Dana approves" agree, though one affirms and the other denies.
 _ONLY = re.compile(r"\bonly\b", re.IGNORECASE)
 _UNLESS = re.compile(r"\b(?:unless|until|except|without)\b", re.IGNORECASE)
-#: Where a clause goes on with a denial of its own, "always" or "even".
-_ADDED = re.compile(
-    r"(?:\s*,\s*(?:(?:and|or|but)\s+)?|\s+(?:and|but)\s+)"
-    r"(?=(?:not|never|no|none|nobody|nothing|always|even|(?:do|does|must|should|may|can|is|are)\s+not|"
-    r"cannot|\w+n't)\b)",
+#: An exception and what it holds: the denial in "unless nobody needs it" is
+#: not one of the clause.
+_EXCEPTION = re.compile(r"\b(?:unless|until|except)\b[^,]*", re.IGNORECASE)
+#: Where a further piece of a clause can begin, and the openings of a clause
+#: whose first comma ends none ("if the build is red, do not merge").
+_PIECE = re.compile(
+    r", | (?=(?:because|since|not even)\b|without exceptions?$"
+    r"|(?:and|but|or) (?:never|not?|nobody|do not|don't)\b)",
     re.IGNORECASE,
 )
-#: An addition that only says how far the clause goes, and one with no
-#: subject of its own, which it takes from the clause.
-_STRESS = re.compile(r"(?:not\s+)?even\b", re.IGNORECASE)
-_SHORT = re.compile(
-    r"(?:not|never)\s+(?:on|in|at|for|to|from|with|by|via|over|when|while|if|"
-    r"during|before|after)\b",
+_LEAD = re.compile(
+    r"(?:if|when|while|once|unless|until|before|after|in|on|at|for|with|"
+    r"without|during|from)\b",
     re.IGNORECASE,
 )
-#: A clause that opens with its condition states nothing before the comma.
-_CONDITION = re.compile(
-    r"[\s\x22'(*_,;:.-]*(?:if|when|while|once|as|unless|until|without|except|before|after|"
-    r"during|on|in|at|for|from|with)\b",
+#: A piece that only says the denial before it again.
+_AGAIN = re.compile(
+    r"not even\b|(?:(?:with )?no|without) exceptions?$|"
+    r"(?:under|in) no (?:circumstances?|case)$",
     re.IGNORECASE,
 )
+#: How a piece opens that denies something further, and one that gives a
+#: reason whatever stands before it.
+_FURTHER = re.compile(
+    r"(?:and|but|or|nor|never|not|no(?! one)|do not|don't)\b", re.IGNORECASE
+)
+#: A further piece that is a whole statement, and one that only names the other
+#: of two ("tabs, not spaces, in Python files").
+_ALONE = re.compile(
+    r"(?:(?:and|but|or) )?(?:never|nobody|do not|don't) (?!(?:on|in|at|for|to|from|"
+    r"with|by|via|over|when|while|if|during|before|after)\b)",
+    re.IGNORECASE,
+)
+_ASIDE = re.compile(r"not\b", re.IGNORECASE)
+_REASON = re.compile(r"(?:because|since)\b", re.IGNORECASE)
+_WITHOUT = re.compile(r"\bwithout\b", re.IGNORECASE)
 #: "without tests or without a review" lacks one or the other, once.
 _WITHOUT_AGAIN = re.compile(
     r"(\bwithout\b[^,]*?(?:,|\band|\bor)(?:\s+(?:and|or))?\s+)without\b",
@@ -90,132 +108,161 @@ _SHARED_WORDS = 2
 #: How many words two clauses share before one other word in each reads as
 #: two values of one thing.
 _VALUE_WORDS = 3
-
-
-class _Clause(NamedTuple):
-    """One clause: what it states, each the words, less the ones that carry
-    only force, and whether it denies; its text and its sentence."""
-
-    says: tuple[tuple[frozenset[str], bool], ...]
-    text: str
-    sentence: str
-
-
-def _only_without(clause: str) -> bool:
-    """Whether nothing in `clause` negates but "without": it tells to do a
-    thing in a way, and does not forbid it."""
-    return {word.lower() for word in _NEGATES.findall(clause)} <= {"without"}
-
-
-def _apart(
-    clause: str, words: frozenset[str], other: str, others: frozenset[str]
-) -> bool:
-    """Whether of two clauses that deny, one lacks a thing the other does
-    not name: "commit on Fridays without tests" does not say "do not commit
-    on Fridays"."""
-    if _only_without(clause) == _only_without(other):
-        return False
-    lacking, held = (clause, others) if _only_without(clause) else (other, words)
-    limit = _UNLESS.search(lacking)
-    return limit is not None and held.isdisjoint(_words(lacking[limit.start() :]))
+#: How long the first piece of a clause may be for its further ones to carry
+#: its words: a body is up to a megabyte, and each would hold a copy.
+_LEANS_ON = 500
 
 
 def _limits(clause: str, other: str) -> bool:
-    """Whether the two clauses state one exception in the two ways. The one
-    with "unless" has to deny besides: "without a review" alone is what
-    "only after a review" rules out."""
+    """Whether the two clauses state one exception, in the two ways or both
+    with "unless" or its like, which "without" is ("never without a review",
+    "not unless reviewed"). The one with "unless" has to deny besides:
+    "without a review" alone is what "only after a review" rules out. Two
+    that share an exception still have to agree on the rest: "never disable
+    a test without an issue" and "disable a test without an issue" do not."""
 
     def denied(text: str) -> bool:
-        return _UNLESS.search(text) is not None and not _only_without(text)
+        words = [word.lower() for word in _NEGATES.findall(_NEUTRAL.sub(" ", text))]
+        return _UNLESS.search(text) is not None and words != ["without"] * len(words)
+
+    def rest(text: str) -> int:
+        return (_denials(text) - len(_WITHOUT.findall(_EXCEPTION.sub(" ", text)))) % 2
 
     return bool(
         (_ONLY.search(clause) and denied(other))
         or (_ONLY.search(other) and denied(clause))
+        or (denied(clause) and denied(other) and rest(clause) == rest(other))
     )
 
 
+@dataclass(frozen=True)
+class _Statement:
+    """One statement of a text: its content words, less the ones that carry
+    only force; those of them a statement about the same thing shares one of;
+    whether it denies; its own text, and the sentence it stands in; and what
+    it goes "without", so that a statement about that is not compared."""
+
+    words: frozenset[str]
+    key: frozenset[str]
+    denies: bool
+    text: str
+    sentence: str
+    lacks: frozenset[str] = frozenset()
+
+
 @lru_cache(maxsize=64)
-def _clauses(text: str) -> tuple[_Clause, ...]:
-    """The clauses of `text` that state anything about two content words or
-    more. Kept, since one body is compared with every rule."""
-    return tuple(_read_clauses(text))
-
-
-def _read_clauses(text: str) -> Iterator[_Clause]:
-    for sentence in _SENTENCE.split(text.replace("\u2019", "'")):
-        for clause in _CLAUSE.split(sentence):
-            clause = _WITHOUT_AGAIN.sub(r"\1", _NEUTRAL.sub(" ", clause))
-            says = tuple(
-                (words, denies)
-                for words, denies in _statements(clause)
-                if len(words) >= _SHARED_WORDS
-            )
-            if says:
-                yield _Clause(says, clause, sentence.strip())
+def _statements(text: str) -> tuple[_Statement, ...]:
+    """Each statement of `text` with two content words or more. Kept, since
+    one body is compared with every rule."""
+    return tuple(
+        statement
+        for sentence in _SENTENCE.split(text.replace("\u2019", "'"))
+        for clause in _CLAUSE.split(sentence)
+        for statement in _read_clause(clause, sentence.strip())
+        if len(statement.words) >= _SHARED_WORDS
+    )
 
 
 def _words(text: str) -> frozenset[str]:
-    return frozenset(raw_content_tokens(text)) - _FORCE
+    return frozenset(raw_content_tokens(_CONTRACTED.sub(" ", text))) - _FORCE
 
 
-def _denies(text: str) -> bool:
-    return len(_NEGATES.findall(text)) % 2 == 1
+def _denials(text: str) -> int:
+    """How many words of `text` negate, those of an exception aside."""
+    return len(_NEGATES.findall(_NEUTRAL.sub(" ", _EXCEPTION.sub(" ", text))))
 
 
-def _statements(clause: str) -> Iterator[tuple[frozenset[str], bool]]:
-    """What `clause` states: its words, and whether it denies them. A
-    denial it goes on with ("do not commit without tests, and not on
-    Fridays") is a statement of its own, about what the clause is about
-    where it names nothing itself; one that only stresses it ("not even for
-    hotfixes", "no exceptions") adds its words and no denial. "Push to main
-    without a review" says to push to main besides."""
-    head, *added = [clause] if _CONDITION.match(clause) else _ADDED.split(clause)
-    words = about = _words(head)
-    denies = _denies(head)
-    if (limit := _UNLESS.search(head)) is not None:
-        about = _words(head[: limit.start()])
-    own: list[tuple[frozenset[str], bool]] = []
-    if about != words and denies and _only_without(head):
-        own.append((about, False))
-    for text in added:
-        said = _words(text)
-        bare = len(said) < _SHARED_WORDS
-        if _STRESS.match(text) or (bare and text[:3].lower() == "no "):
-            own.append((words, denies))
-            words |= said
+def _read_clause(clause: str, sentence: str) -> Iterator[_Statement]:
+    """The statements of one clause: the first, and one for each further
+    piece that denies something besides it ("and never to a release
+    branch"), which may lean on the first for its verb and so carries its
+    words. After a denial, a piece that denies in any other way gives the
+    reason, and says nothing here."""
+    clause = _WITHOUT_AGAIN.sub(r"\1", " ".join(clause.split()))
+    first, *rest = _PIECE.split(clause)
+    if rest and _LEAD.match(first):
+        first = f"{first}, {rest.pop(0)}"
+    words, count = _words(first), _denials(first)
+    further: list[str] = []
+    reason = False
+    for piece in rest:
+        denials = _denials(piece)
+        opens = _FURTHER.match(piece) is not None
+        # "without a review" ends a list the first denial began.
+        goes_on = denials == len(_WITHOUT.findall(piece))
+        if len(words) < _SHARED_WORDS:
+            # "No npm, no yarn in CI": the first says too little alone.
+            count += 0 if opens and count % 2 else denials
+            words |= _words(piece)
+            first = f"{first}, {piece}"
+        elif count and _AGAIN.match(piece):
+            continue
+        elif denials and _REASON.match(piece):
+            reason = True
+        elif goes_on or not (count or opens):
+            aside = further and _ASIDE.match(further[-1]) and _LEAD.match(piece)
+            if further and not reason and not aside:
+                further[-1] = f"{further[-1]}, {piece}"
+            elif not reason:
+                count += denials
+                words |= _words(piece)
+                first = f"{first}, {piece}"
+        elif opens:
+            further.append(piece)
+            reason = False
         else:
-            own.append((said, _denies(text)))
-            if bare or _SHORT.match(text) or not _NEGATES.search(head):
-                own.append((about | said, _denies(text)))
-    yield words, denies
-    yield from own
+            reason = True
+    if (at := _WITHOUT.search(first)) and not _denials(_WITHOUT.sub(" ", first)):
+        # "Push to main without a review" says to push to main besides.
+        does, lacks = _words(first[: at.start()]), _words(first[at.start() :])
+        yield _Statement(does, does, False, first[: at.start()], sentence, lacks)
+    yield _Statement(words, words, count % 2 == 1, first, sentence)
+    if len(first) > _LEANS_ON:
+        words, first = frozenset(), ""
+    for piece in further:
+        own = _words(piece)
+        text = f"{first}, {piece}"
+        denies = _denials(piece) % 2 == 1
+        yield _Statement(words | own, own - words, denies, text, sentence)
+        if len(own) >= _SHARED_WORDS and _ALONE.match(piece):
+            # "Sign commits and never push to main" leans on nothing.
+            yield _Statement(own, own, denies, piece, sentence)
 
 
-def _opposed(ours: _Clause, theirs: _Clause) -> bool | None:
-    """Whether the two clauses cannot both hold: read off the two statements
-    that share the most words, as "the port is 6543, not 5432" says one
-    thing of each port. None when no two are about one thing."""
-    best: tuple[int, int, bool] | None = None
-    for words, denies in ours.says:
-        for other, other_denies in theirs.says:
-            shared = len(words & other)
-            if shared < _SHARED_WORDS or shared < _SHARED * min(len(words), len(other)):
-                continue
-            if denies != other_denies:
-                if _limits(ours.text, theirs.text):
-                    continue
-                opposed = True
-            elif denies and _apart(ours.text, words, theirs.text, other):
-                continue
-            else:
-                opposed = (
-                    shared >= _VALUE_WORDS
-                    and len(words - other) == 1
-                    and len(other - words) == 1
-                )
-            found = (shared, -len(words | other), opposed)
-            best = found if best is None else max(best, found)
-    return None if best is None else best[2]
+def denies_several(text: str) -> bool:
+    """Whether one clause of `text` denies something besides what it says
+    first: "never commit secrets, never commit build output", "CI builds with
+    Node 20, and never publish packages from a laptop". One that says what
+    holds and what does not ("the infra folder, not the tools folder") says
+    one: its denial has a single word of its own."""
+    denied = False
+    for statement in _statements(text):
+        if statement.key == statement.words:
+            denied = statement.denies
+        elif statement.denies and len(statement.key) >= (1 if denied else 2):
+            return True
+    return False
+
+
+def _opposed(one: _Statement, other: _Statement) -> bool | None:
+    """Whether the two cannot both hold; None where they are not about one
+    thing, or state one exception in the two ways."""
+    both = one.words & other.words
+    if one.key.isdisjoint(both) or other.key.isdisjoint(both):
+        return None
+    if one.lacks & other.key or other.lacks & one.key:
+        return None
+    shared = len(both)
+    fewer = min(len(one.words), len(other.words))
+    if shared < _SHARED_WORDS or shared < _SHARED * fewer:
+        return None
+    if one.denies == other.denies:
+        return (
+            shared >= _VALUE_WORDS
+            and len(one.words - both) == 1
+            and len(other.words - both) == 1
+        )
+    return None if _limits(one.text, other.text) else True
 
 
 def opposing_clause(text: str, stored: str) -> str | None:
@@ -223,17 +270,18 @@ def opposing_clause(text: str, stored: str) -> str | None:
     hold beside: it denies what the other affirms, or says the same with one
     other word. None when no two are opposed. A clause both texts hold with
     one polarity settles that subject: a text that repeats a rule and adds
-    an exception is not its opposite."""
-    theirs = _clauses(stored)
-    for clause in _clauses(text):
-        found: str | None = None
-        for other in theirs:
-            opposed = _opposed(clause, other)
-            if opposed is False:
-                found = None
-                break
-            if opposed and found is None:
-                found = other.sentence
-        if found is not None:
-            return found
+    an exception is not its opposite, nor is one that repeats what the rule
+    says of a second value."""
+    ours = _statements(text)
+    theirs = _statements(stored) if ours else ()
+    for one in ours:
+        read = [(other, _opposed(one, other)) for other in theirs]
+        if any(opposed is False for _other, opposed in read):
+            continue
+        for other, opposed in read:
+            if opposed and not (
+                one.denies == other.denies
+                and any(_opposed(also, other) is False for also in ours)
+            ):
+                return other.sentence
     return None

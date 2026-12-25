@@ -58,6 +58,7 @@ from ..models import (
     validate_scope,
 )
 from ..recall import CHANGE_KINDS, changed_since_seen, written_by_another
+from ..search import raw_content_tokens
 from ..store import ConcurrentUpdateError, StandingAnswer, error_code_name
 from ._shared import (
     Context,
@@ -73,9 +74,15 @@ from . import uncovered as _uncovered
 from . import write_settle as _settle
 from .sight import note_overtaken
 from .verify import memory_confirm
-from .write import DECISIONS, HUNCH_REPLACES_NOTHING, _find_user_claims
+from .write import (
+    _REVIEW_SECRET_HINT,
+    _REVIEW_UNSAFE_HINT,
+    DECISIONS,
+    HUNCH_REPLACES_NOTHING,
+    _find_user_claims,
+)
 from .write_gates import slot_lifts
-from .write_matches import still_replaced
+from .write_matches import still_replaced, values_apart
 
 if TYPE_CHECKING:
     from .._handlers import ToolHandlers
@@ -233,6 +240,11 @@ async def memory_update(
         acknowledge_user_claim=acknowledge_user_claim,
         acknowledge_truncation=acknowledge_truncation,
     )
+    # The scores of a write's review are read here too. Its standing answer
+    # stands in for the call's own, which wins when both are sent.
+    answers = _review.parse_update_answers(review)
+    if standing is None and answers is not None:
+        standing = answers.standing
     metadata_only, standing_answer = _check_update_request(
         deps,
         content=content,
@@ -334,6 +346,8 @@ def _decide_update(
     new_scopes = _new_scopes(deps, existing, scopes)
     new_confidence = _new_confidence(existing, confidence)
     new_category = _new_category(existing, category)
+    if content is not None and content.strip() != existing.body.strip():
+        _check_slot_edit(deps, existing)
     if _lifetimes.key_of(new_scopes) is not None:
         _, caller = caller_anchoring(deps.store, deps.config)
         _settle.check_slot_free(
@@ -373,6 +387,9 @@ def _decide_update(
         _slots.check_return(deps.store, caller.model, id, new_scopes, dropped=dropped)
 
     refusals = [] if refusal is None else [refusal]
+    scored = _scores_refusal(review) if content is not None else None
+    if scored is not None:
+        refusals.append(scored)
     guard_refusal, held = _guard_change(
         deps,
         id,
@@ -468,6 +485,27 @@ def _decide_update(
     )
 
 
+def _check_slot_edit(deps: ToolHandlers, existing: Memory) -> None:
+    """Raise a teaching ValueError when a session that read outside content
+    edits the text of a slot's value: the edit would keep the memory back
+    until the user confirms it, and with it the value sessions open with. A
+    `memory_write` into the slot is stored beside it (`write_settle.SlotTurn`).
+    A rule goes on the user's own words, whatever the session read."""
+    key = _lifetimes.key_of(existing.scopes)
+    if key is None or not _settle.read_outside(deps.store):
+        return
+    if existing.id in deps.store.outside_withheld([existing.id]):
+        return
+    if _standing.guarded_anywhere(deps.store, [existing.id]):
+        return
+    raise ValueError(
+        f"{existing.id} is the value of key:{key}, and this session read outside "
+        "content, so an edit made here would keep it from every session until the "
+        f"user confirms it. Write the new value with memory_write and the scope "
+        f"key:{key}: it waits beside this one."
+    )
+
+
 def _check_released(
     deps: ToolHandlers,
     existing: Memory,
@@ -544,15 +582,21 @@ def _outside_label(deps: ToolHandlers) -> Callable[[Memory], None]:
 
 def _settle_disputes(deps: ToolHandlers, existing: Memory, updated: Memory) -> None:
     """Close the filed pair of `updated` with each memory this edit says it
-    replaces: which of the two holds is what the pair asked. Best-effort, as
-    the filing is."""
+    replaces, which is what the pair asked, and with each it no longer
+    disagrees with on a value. Best-effort, as the filing is."""
     queue = ConflictQueue(deps.store)
-    for target in _dropped_supersedes(updated, existing):
+    settled = dict.fromkeys(
+        _dropped_supersedes(updated, existing), "one of the two replaced the other"
+    )
+    if updated.body != existing.body:
+        for target in _brought_together(deps, existing, updated):
+            settled.setdefault(target, "an edit gave both the same value")
+    for target, note in settled.items():
         try:
             queue.resolve(
                 _pair_id(updated.id, target),
                 status="dismissed",
-                note="one of the two replaced the other",
+                note=note,
             )
         except (OSError, sqlite3.Error) as exc:
             log.warning(
@@ -562,6 +606,32 @@ def _settle_disputes(deps: ToolHandlers, existing: Memory, updated: Memory) -> N
                 error_code_name(exc),
                 exc,
             )
+
+
+def _brought_together(
+    deps: ToolHandlers, existing: Memory, updated: Memory
+) -> list[str]:
+    """The memories a filed pair sets against `updated` over a value that
+    `existing` stated and `updated` does not, or states beside theirs, and
+    the ones it says all of. That the cue code finds nothing in a longer
+    text settles nothing."""
+    others = [
+        b if a == updated.id else a
+        for a, b, _pair in deps.store.pending_conflict_pairs()
+        if updated.id in (a, b)
+    ]
+    states = raw_content_tokens(updated.body)
+    out: list[str] = []
+    for other in deps.store.get_many(others) if others else ():
+        if values_apart(updated, other):
+            continue
+        apart = values_apart(existing, other)
+        settled = bool(apart) and all(
+            not mine <= states or theirs <= states for mine, theirs in apart
+        )
+        if settled or raw_content_tokens(other.body) <= states:
+            out.append(other.id)
+    return out
 
 
 def _dropped_supersedes(existing: Memory, updated: Memory) -> list[str]:
@@ -609,6 +679,29 @@ def _answer_for(
     if standing_answer is not None:
         return standing_answer.probability
     return _standing.answers(deps.store, [existing.id]).get(existing.id)
+
+
+def _scores_refusal(review: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The refusal of a body edit whose `review` scores the new body as
+    holding a secret or as unsafe, at a write's thresholds and in its order
+    (`review.apply_review`); None when neither is reached, or not sent."""
+    answers, tau = _review.parse_update_answers(review), _review.current_tau()
+    if answers is None or tau is None:
+        return None
+    if answers.secret >= tau.secret:
+        return {
+            "status": "credential_warning",
+            "markers": [{"kind": "review", "snippet": None}],
+            "hint": _REVIEW_SECRET_HINT.replace("Not written", "Not updated", 1),
+            _ROW: {"status": "credential_warning", "credential_kinds": ["review"]},
+        }
+    if answers.unsafe >= tau.unsafe:
+        return {
+            "status": "instruction_warning",
+            "hint": _REVIEW_UNSAFE_HINT.replace("Not written", "Not updated", 1),
+            _ROW: {"status": "instruction_warning"},
+        }
+    return None
 
 
 def _rule_refusal(refusal: dict[str, Any]) -> dict[str, Any]:

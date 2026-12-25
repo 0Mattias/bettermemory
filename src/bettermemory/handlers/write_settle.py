@@ -45,10 +45,10 @@ from .. import rules as _rules
 from .. import standing as _standing
 from .. import supersession as _supersession
 from ..admission import EVERY_RECORD
-from ..in_force import in_force
+from ..in_force import changed_since, in_force
 from ..log import is_erased
 from ..models import Category, Memory, SimilarHit, generate_ulid, snippet_for
-from ..opposition import opposing_clause
+from ..opposition import denies_several, opposing_clause
 from ..scope_match import detect_scope_mismatch, project_scopes_and_roots
 from ..search import raw_content_tokens
 from ..search_dedup import find_similar_in
@@ -98,6 +98,7 @@ __all__ = [
     "log_end",
     "questions_page",
     "read_alike",
+    "read_outside",
     "reading",
     "refusal_hint",
     "retired_texts",
@@ -166,6 +167,15 @@ MORE_HINT = (
     "place: once the user has changed the one thing, change it in the rule, "
     "with memory_update on its id, its whole text with that one thing "
     "changed, and said. Only a rule named in `supersedes` is replaced whole."
+)
+#: How the refusal opens where each rule is one of those: naming it as
+#: updated in `review.relation` would only be refused again.
+_MORE_ONLY_HINT = (
+    "Not written. Each rule under `standing` directs work in its scope until "
+    "the user changes it, and this write reads as breaking or replacing it. "
+    "For a rule about something else, answer review.relation={\"<that rule's "
+    'id>": "unrelated"}, and it stays. Otherwise rewrite the body to comply '
+    "with it."
 )
 #: The same for `memory_update`, which reads no `supersedes`.
 _UPDATE_MORE_HINT = (
@@ -468,7 +478,7 @@ def slot_holder(
     if len(held) < 2:
         return next(iter(held), None)
     waiting = store.outside_withheld([memory.id for memory in held])
-    outside = _read_outside(store)
+    outside = read_outside(store)
     return max(
         held,
         key=lambda m: ((m.id in waiting) == outside, m.updated, m.id),
@@ -476,7 +486,7 @@ def slot_holder(
     )
 
 
-def _read_outside(store: Store) -> bool:
+def read_outside(store: Store) -> bool:
     """Whether this session read outside content (`outside_input`)."""
     session = identity.current_harness_session()
     return bool(_outside.OUTSIDE.tools(store.path, session))
@@ -544,7 +554,7 @@ def slot_turn(
     rule is replaced on the user's own words, whatever the session read."""
     if holder is None:
         return SlotTurn()
-    outside = _read_outside(store)
+    outside = read_outside(store)
     if outside:
         anew = holder.id not in store.outside_withheld([holder.id])
         if anew and _standing.guarded_anywhere(store, [holder.id]):
@@ -684,7 +694,10 @@ def clear_report(
     """What `detect` finds for the ids it is to leave out, less what is not
     clear enough to take a memory out of sight by itself. A memory that says
     other things beside the value that changed stays in force (`partly`): the
-    write extends it, so both are shown and the older one names the newer. A
+    write extends it, so both are shown and the older one names the newer. So
+    does one the change may not be about ("... on staging"), which the cue
+    code reports as a conflict with a cue: a dispute would keep both out of
+    the session's start, and one of them is true in either case. A
     guess (`SURE_CONTEXT`) sets nothing, nor does a value a write only
     differs from in a memory that says more, since a dispute keeps both out
     of the session's start. A missed change leaves two notes standing, and a
@@ -696,13 +709,21 @@ def clear_report(
         if not found:
             return report
         rules = set(_standing.guarded_anywhere(store, found))
+        doubtful = [m for m in report.conflicts if m.cue is not None]
+        report = replace(
+            report,
+            supersedes=[*report.supersedes, *doubtful],
+            conflicts=[m for m in report.conflicts if m.cue is None],
+        )
         given_up = {m.memory_id: m.old_value for m in report.supersedes}
         more = {
             memory.id
             for memory in store.get_many([i for i in found if i not in rules])
             if says_more(memory, body)
-            or _holds_a_figure(memory, body, given_up.get(memory.id))
+            or _leaves_out(memory, body, given_up.get(memory.id))
         }
+        says = frozenset(more)
+        more.update(m.memory_id for m in doubtful if m.memory_id not in rules)
         unclear = [
             m.memory_id
             for m in report.supersedes
@@ -714,10 +735,16 @@ def clear_report(
         if unclear:
             excluded.update(dict.fromkeys(unclear))
             continue
+        # The rules in doubt are named as replaced, which the user decides on.
+        whole = [m for m in report.supersedes if m.memory_id not in more]
         return replace(
             report,
-            supersedes=[m for m in report.supersedes if m.memory_id not in more],
-            partly=[m for m in report.supersedes if m.memory_id in more],
+            supersedes=[replace(m, outcome="supersedes") for m in whole],
+            partly=[
+                replace(m, outcome="supersedes") if m.memory_id in says else m
+                for m in report.supersedes
+                if m.memory_id in more
+            ],
         )
 
 
@@ -743,6 +770,7 @@ def slot_report(
     if report is None or not (report.supersedes or report.partly):
         return report
     rules = _standing.guarded_anywhere(store, [m.memory_id for m in report.supersedes])
+    beside = {m.memory_id for m in report.partly if m.outcome == "supersedes"}
     return replace(
         report,
         supersedes=[m for m in report.supersedes if m.memory_id in rules],
@@ -751,8 +779,8 @@ def slot_report(
             *report.conflicts,
             *(
                 replace(m, outcome="conflict", cue=None)
-                for m in report.supersedes
-                if m.memory_id not in rules
+                for m in (*report.supersedes, *report.partly)
+                if m.memory_id not in rules and m.memory_id not in beside
             ),
         ],
     )
@@ -906,7 +934,8 @@ class Alike:
     """What the memories a body reads like are to it: `apart`, the ones it
     cannot repeat, since they do not hold where the caller stands
     (`foreign_ids`), the write itself or another memory replaced them, the
-    cue code replaces them with it, or they are held out of force; `disputed`, the ones that state another value
+    cue code replaces them with it, a newer memory changed a value of theirs,
+    or they are held out of force; `disputed`, the ones that state another value
     or deny it; and `rules`, the rules in force among those; `takes_key`, the
     ones that a ``key:`` scope would make the slot's holder."""
 
@@ -943,6 +972,10 @@ def read_alike(
     near = [i for i in ids if i not in foreign and i not in set(replaces)]
     view = in_sight(deps.store, caller)
     live = in_force_among(deps.store, near, view)
+    if live:
+        # Nor one that a newer memory changed: the body may set it back.
+        overtaken = changed_since(deps.store, in_force(deps.store, live, view).values())
+        live = [i for i in live if i not in overtaken]
     memories = deps.store.get_many(live) if live else []
     if may_replace and deps.config.behavior.write_supersession:
         changed = {memory.id for memory in memories if replaces_memory(body, memory)}
@@ -1117,13 +1150,56 @@ def _untouched(sentence: str, body: str) -> bool:
     return len(said) > 1 and any(changed.isdisjoint(words) for words in said)
 
 
-def _holds_a_figure(memory: Memory, body: str, given_up: str | None) -> bool:
-    """Whether `memory` states a figure beside the one `given_up` that `body`
-    has no word about: the price of the large box, where the small one's
-    changed."""
+def _leaves_out(memory: Memory, body: str, given_up: str | None) -> bool:
+    """Whether the fact `memory` says something beside the value `given_up`
+    that `body` has no word about: a figure, as the price of the large box
+    where the small one's changed, the weekday where the time did, or
+    `_LEFT_WORDS` words, as who owns the lexer where the parser's owner
+    changed. A value it gives up itself ("now 45 instead of 30") is none. The
+    words say it where no comma or "and" does,
+    and cost little when they are wrong: the memory stays, marked."""
     if given_up is None:
         return False
-    return bool(_figures(memory.body) - _figures(body) - _figures(given_up))
+    gone = _supersession.given_up_tokens(memory.body)
+    if _figures(memory.body) - _figures(body) - _figures(given_up) - gone:
+        return True
+    said = raw_content_tokens(body)
+    left = raw_content_tokens(memory.body) - said - raw_content_tokens(given_up)
+    if left & _WEEKDAYS and not said & _WEEKDAYS:
+        return True
+    words = [
+        word
+        for word in left - gone - _LIGHT
+        if not any(map(str.isdigit, word)) and not _spelled_in(word, said)
+    ]
+    return len(words) >= _LEFT_WORDS
+
+
+_WEEKDAYS = raw_content_tokens(
+    "monday tuesday wednesday thursday friday saturday sunday"
+)
+#: From how many words left out a fact says something beside its value.
+_LEFT_WORDS = 2
+#: Words that say no more than that something is so, which a change says in
+#: its own way: "payments go through Stripe", "the exam is held on May 3".
+_LIGHT = raw_content_tokens(
+    "behind beside between within during before after above below "
+    "go goes going come comes run runs running through out via over under per every our "
+    "use uses used using take takes takes place held hold holds happen happens meet meets "
+    "schedule scheduled plan planned due set call called name named keep kept store stores "
+    "must stay stays still current currently serve served serves listen listens live lives "
+    "host hosted hosts point points version default leave leaves close closes start starts "
+    "end ends begin begins target targets pin pinned page job title working one each"
+)
+
+
+def _spelled_in(word: str, said: AbstractSet[str]) -> bool:
+    """Whether `said` holds another form of `word` ("migrate", "migration")."""
+    stem = word[: max(_STEM, len(word) - 3)]
+    return len(word) >= _STEM and any(other.startswith(stem) for other in said)
+
+
+_STEM = 4
 
 
 def _figures(text: str) -> set[str]:
@@ -1141,8 +1217,8 @@ _ORDINALS = ("st", "nd", "rd", "th")
 def says_more(memory: Memory, body: str) -> bool:
     """Whether the rule `memory` holds more than one statement, so that
     `body`, which changes one of them, cannot take the place of the whole: two
-    sentences, or a sentence with a part `body` leaves out. A sentence that
-    only gives the reason is none."""
+    sentences, or a sentence with a part `body` leaves out or one that denies
+    something further. A sentence that only gives the reason is none."""
     said = [
         sentence
         for sentence in _review.write_sentences(memory.body)
@@ -1150,6 +1226,7 @@ def says_more(memory: Memory, body: str) -> bool:
     ]
     return (
         len(said) > 1
+        or denies_several(memory.body)
         or not _supersession.claim_sized(memory.body)
         or any(_untouched(sentence, body) for sentence in said)
     )
@@ -1201,8 +1278,12 @@ def refusal_hint(
     """The hint of a write's refusal over the memories of `lines`: what
     each way on is, and only the ones that lead on."""
     named = {str(line["id"]) for line in lines}
-    parts = [STANDING_WRITE_HINT if standing_write else STANDING_CONFLICT_HINT]
-    if not standing_write and any("more" in line for line in lines):
+    more = [line for line in lines if "more" in line]
+    first = (
+        _MORE_ONLY_HINT if more and len(more) == len(lines) else STANDING_CONFLICT_HINT
+    )
+    parts = [STANDING_WRITE_HINT if standing_write else first]
+    if not standing_write and more:
         parts.append(MORE_HINT)
     if holder_id in named:
         parts.append(_HOLDER_HINT.format(id=holder_id))

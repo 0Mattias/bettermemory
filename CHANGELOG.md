@@ -592,10 +592,27 @@ at the default it had.
   `change_reading.py`, `handlers/write_settle.py`, `handlers/update.py`;
   natively `supersession::reading`. `tests/test_supersession.py`,
   `tests/test_write_settlement.py`)
+- **A change that may be about another thing hides nothing.** "The gateway
+  moved to port 9443 on staging" took the port of the other gateway out of
+  force: a word of change and two values of one shape were enough. A write
+  now replaces a memory by itself only when both say the same but for the
+  value, or when it also names the value it gives up and says no more than
+  who made the change. "The API was upgraded from Node 20 to Node 22" leaves
+  "the staging API runs on Node 20" in force, and "Node 20 and pnpm" too. So
+  does what is extended to something new ("to read Parquet"), but for a date
+  or a number. Any such change leaves both in force: the write extends the
+  older memory, which names the newer one. Of 874 made-up pairs of true
+  memories, 303 of them read only once the rule was written, 62 were replaced
+  before and none is now. The cost: of 591 changed ones 154 are replaced
+  unasked, from 298, and more are marked instead. A value with the one before
+  in a bracket, "9443 (was 8443)", is a change and no longer refused as a
+  repeat. (`supersession.py`,
+  `change_reading.py`, `handlers/write_settle.py`; natively `supersession`.
+  `tests/test_supersession.py`)
 - **A memory that says more than what changed stays in sight.** A write that
   changed one value took the whole stored memory out of force, with whatever
   else it said. On 545 notes of four made-up projects the store set 55 such
-  marks, 7 of them fully right. A memory is now replaced by itself only when
+  marks, 9 of them fully right. A memory is now replaced by itself only when
   the change covers all it says. One that says other things too stays in
   force: the write extends it, the reply says how to bring it up to date, a
   search hit names the newer memory under `partly_superseded_by`, and the
@@ -603,7 +620,13 @@ at the default it had.
   little else in common set nothing. On the same notes no true memory is out
   of force, 12 are marked, and 11 of those marks are right. On 280 notes of
   two more projects, kept aside until then, one was replaced that said more
-  (a price beside the one that changed, since fixed), against 8 before.
+  (a price beside the one that changed, since fixed), against 8 before. What
+  a change has no word about counts as more: another figure, the weekday
+  where the time moved, or two words such as an owner or a host. The mark
+  stays until the older memory states the new value or no longer the old
+  one; another scope or added words don't clear it, nor do they close a
+  filed dispute, which ends when one side drops its value or takes the
+  other's. A value set back to what it was is saved and is no repeat.
   `supersedes` and a `key:` scope replace a memory whole, as before.
   (`write_settle.clear_report`, `in_force.changed_since`;
   `tests/test_write_settlement.py`, `tests/test_recall_disputed.py`)
@@ -613,7 +636,11 @@ at the default it had.
   save took the slot out of every later session start, whatever clean
   sessions saved there. It is now stored beside the holder, which sessions
   keep opening with until the user confirms the new one, and the reply says
-  so. A clean value replaces what waited. A write with a key also no longer
+  so. An edit of such a value after a web page is refused in favour of that,
+  and a plain change saved then marks the old fact and does not replace it.
+  A clean value replaces what waited, and what waits takes nothing out of a
+  session's start, whatever it says it replaces. Once a clean memory
+  replaces it, what it had replaced ends with it. A write with a key also no longer
   replaces or disputes a memory that holds another key.
   (`handlers/write_settle.py`; `tests/test_write_slots.py`)
 - **A slot has one holder at every door.** A restore, a dropped link, a held
@@ -625,8 +652,9 @@ at the default it had.
   "CI builds with Node 20. Never publish from a laptop." went out of force
   when a write moved the first half. The write is refused, and the reply
   says how to change the one sentence. A second denial in a rule ("not even
-  for a hotfix") no longer turns the rule round. (`handlers/write_settle.py`,
-  `opposition.py`)
+  for a hotfix"), or a reason that denies ("nobody is around to fix it"), no
+  longer turns the rule round, and a sentence that denies two things counts
+  as two. (`handlers/write_settle.py`, `opposition.py`)
 - **A process stopped during a save leaves no half of it.** The memory, the
   pairs it files, its event, the mark that it waits for the user and the
   user's words for replacing a rule are one transaction.
@@ -640,6 +668,12 @@ at the default it had.
   a duplicate and counted as one more time the old value was said. The
   reply now says that the stored memory states another value, and counts
   nothing. (`handlers/write_gates.py`)
+- **An update takes the answers a save does.** `memory_update` refused a
+  `review` with the three scores that `memory_write` asks for, and in a test
+  54 of 57 corrections refused that way were never sent again. It reads them
+  now: `standing` counts as the call's own, and a new text scored as a secret
+  or as unsafe is refused as a save is. (`review.py`, `handlers/update.py`;
+  natively `review::answers`. `tests/test_update_protocol.py`)
 - **An update made from an old read no longer undoes another session's.**
   `memory_update` takes the whole new text. When two sessions had read one
   memory and each changed a fact in it, the second one's text won, the
@@ -840,7 +874,9 @@ at the default it had.
   and `rollback` still bring the older fact back in force. Nothing new is
   stored: the store already marked every memory that comes back. A standing
   memory was held in this place but, when the newer one was forgotten and
-  not kept restorable, not named in the reply; it is now.
+  not kept restorable, not named in the reply; it is now. The reply, the
+  session brief's lead and `memory_show` offered only the call that puts such
+  a rule back; they name the removal too, and say that the rule does not hold.
   If you used an earlier 9.0 candidate: a fact it put back in force after a
   removal cannot be told from one that should be held, so it is held from
   this version on. A search marks it `held`; restore the ones that hold. One it put back because a link
@@ -970,7 +1006,9 @@ at the default it had.
   been synced, so a run stopped anywhere is finished by running it again.
   An empty or half-made store that an earlier candidate left beside 8.x
   files is refused by every owner's open, named by `bettermemory doctor`
-  and taken over by the migration. (ENG-442 for the 8.x case;
+  and taken over by the migration. Doctor also says when imported memories
+  have no project yet, which a daemon that was already running can't find.
+  (ENG-442 for the 8.x case;
   `migrate_v8_staging.py`, `store_unfinished.py`, `doctor_store.py`,
   natively `doctor_store`; `tests/test_migrate_v8_stops.py`)
 - **One damaged 8.x record no longer stops the import.** A memory 8.x was

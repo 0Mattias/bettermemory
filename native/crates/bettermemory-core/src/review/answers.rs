@@ -37,7 +37,14 @@ const ANSWER_KEYS: [&str; 7] = [
     "said",
     "named",
 ];
-const UPDATE_ANSWER_KEYS: [&str; 3] = ["review_id", "relation", "named"];
+const UPDATE_ANSWER_KEYS: [&str; 6] = [
+    "review_id",
+    "relation",
+    "unsafe",
+    "secret",
+    "standing",
+    "named",
+];
 
 /// What a reader or a check raises: `ReviewAnswerError` with its text, or
 /// another exception of the reference (`float` of an int past the float
@@ -359,18 +366,19 @@ pub fn parse_update_answers(raw: Option<&PyValue>) -> R<Option<ReviewAnswers>> {
             .s("review carries keys an update does not read: ")
             .p(&pyvalue::repr(&PyValue::List(unknown))?)
             .s(&format!(
-                ". The standing answer and the user's words are the call's own standing and said. \
-                 Format: {fmt}"
+                ". The user's words are the call's own said. Format: {fmt}"
             ))
             .err();
     }
     let (review_id, relation, named) = chain_keys(raw, &fmt)?;
+    // `"unsafe" in raw`: an answer sent as None is read, and refused.
+    let sent = |key: &str| raw.get(key).map(|_| score(raw, key)).transpose();
     Ok(Some(ReviewAnswers {
         relation,
-        r#unsafe: 0.0,
-        secret: 0.0,
+        r#unsafe: sent("unsafe")?.unwrap_or(0.0),
+        secret: sent("secret")?.unwrap_or(0.0),
         review_id,
-        standing: None,
+        standing: sent("standing")?,
         said: None,
         named,
     }))

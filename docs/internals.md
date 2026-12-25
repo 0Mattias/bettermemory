@@ -261,9 +261,11 @@ memory verify --claim`.
   claim-sized write that carries a change cue, or names the value it
   gives up, and diverges on a value from a stored claim about the same
   subject gets a `supersedes` link to it, so the stale hit renders
-  `superseded_by`; the same divergence with no cue is filed for the
-  conflicts queue. Lexical and deterministic, measured on the integrity
-  benchmark's sealed corpus before it shipped.
+  `superseded_by`. Where the two may be about two things, both stay in
+  force, joined by an `extends` link; where nothing says which value is
+  current, the pair is filed for the conflicts queue. Lexical and
+  deterministic, measured on the integrity benchmark's sealed corpus
+  before it shipped.
 - Usage telemetry: the Stop hook logs which retrieved memory shaped a
   reply, and the sentence that did; a turn-end probe flags retrievals the
   model should have made but did not; `bettermemory health` reports the

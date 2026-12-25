@@ -9,15 +9,16 @@ from typing import Any
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
-from bettermemory import standing
+from bettermemory import identity, standing
 from bettermemory.admission import EVERY_RECORD
 from bettermemory.config import BehaviorConfig
 from bettermemory.handlers import write as write_handler
 from bettermemory.handlers import standing_review, write_settle
-from bettermemory.in_force import in_force
+from bettermemory.in_force import InForce, changed_since, in_force
 from bettermemory.location import resolve_caller
 from bettermemory.models import LinkType, MemoryLink
 from bettermemory.opposition import opposing_clause
+from bettermemory.outside_input import OUTSIDE, Unconfirmed
 from bettermemory.store import StandingAnswer
 
 from ._mcp import call_tool
@@ -322,6 +323,64 @@ async def test_a_new_value_was_said_once(h: Harness) -> None:
             "Never push without tests or without a review.",
         ),
         ("Skip the hook.", "Always sign commits, never skip the hook."),
+        # A denial said again, or a reason that denies, is no second one.
+        ("Push hotfixes to main.", "Never push to main, not even for a hotfix."),
+        ("Merge to release.", "Nobody may merge to release not even on a Friday."),
+        ("Not even admins push to main.", "Admins push to main."),
+        ("Push to main in the ledger.", "Never push to main, no exceptions."),
+        (
+            "Deploy on Fridays.",
+            "Do not deploy on Fridays, nobody is around on the weekend to fix it.",
+        ),
+        (
+            "Retry payment calls automatically.",
+            "Never retry payment calls automatically because the provider does "
+            "not deduplicate them.",
+        ),
+        (
+            "Raise the memory limit.",
+            "Do not raise the memory limit unless nobody needs it.",
+        ),
+        # Two statements in one clause.
+        ("Commit build output.", "Never commit secrets, never commit build output."),
+        (
+            "Push to release branches.",
+            "Never push to main and never to release branches.",
+        ),
+        (
+            "Deploy from the tools folder.",
+            "Deploy from the infra folder, not the tools folder.",
+        ),
+        ("Push to main.", "Push to a feature branch, never to main."),
+        # Two words of one denial still turn it round, wherever they stand.
+        ("Merge without a green build.", "Never merge without a green build."),
+        ("Merge without a review.", "Never commit, push or merge without a review."),
+        (
+            "Push branches without a review.",
+            "Never commit code, push branches, or merge requests without a review.",
+        ),
+        ("Stop the nightly backup.", "Do not stop the nightly backup."),
+        # An exception both state does not make up for the denial one lacks.
+        (
+            "Disable a test without an issue number.",
+            "Never disable a test without an issue number.",
+        ),
+        (
+            "Disable the cache unless the test needs it.",
+            "Do not disable the cache unless the test needs it.",
+        ),
+        (
+            "Write try/except blocks that don't log the error.",
+            "Avoid try/except blocks that don't log the error.",
+        ),
+        (
+            "A new endpoint ships without a feature flag.",
+            "Without a feature flag, no new endpoint ships.",
+        ),
+        (
+            "Merge the branch if the tests are not green.",
+            "If the tests are not green, do not merge the branch.",
+        ),
     ],
 )
 def test_two_clauses_that_cannot_both_hold_are_opposed(text: str, stored: str) -> None:
@@ -370,10 +429,51 @@ def test_two_clauses_that_cannot_both_hold_are_opposed(text: str, stored: str) -
         ("The gateway runs without a proxy.", "The gateway never runs a proxy."),
         ("", SIGN),
         (SIGN, ""),
+        ("Never push to main.", "Never push to main, not even for a hotfix."),
+        ("Nobody pushes to main.", "Not even admins push to main, no exceptions."),
+        (
+            "No deploys on Fridays.",
+            "Do not deploy on Fridays, nobody is around on the weekend to fix it.",
+        ),
+        (
+            "Fix it on the weekend.",
+            "Do not deploy on Fridays, nobody is around on the weekend to fix it.",
+        ),
+        (
+            "Ask before deleting.",
+            "Never run the seed script because it does not ask before deleting.",
+        ),
+        (
+            "Never push to release branches.",
+            "Never push to main and never to release branches.",
+        ),
+        (
+            "Deploy from the infra folder.",
+            "Deploy from the infra folder, not the tools folder.",
+        ),
+        (
+            "The tools folder holds an icon.",
+            "Deploy from the infra folder, not the tools folder.",
+        ),
+        ("Push to a feature branch.", "Push to a feature branch, never to main."),
+        (
+            "Do not deploy to production unless Dana approves.",
+            "Nobody deploys to production without an approval from Dana.",
+        ),
+        ("Always merge with a green build.", "Never merge without a green build."),
+        (
+            "No new endpoint ships without a feature flag.",
+            "Without a feature flag, no new endpoint ships.",
+        ),
+        (
+            "The feature flag service is LaunchDarkly.",
+            "Without a feature flag, no new endpoint ships.",
+        ),
     ],
 )
 def test_two_that_can_are_not(text: str, stored: str) -> None:
     assert opposing_clause(text, stored) is None
+    assert opposing_clause(stored, text) is None
 
 
 async def test_the_opposite_of_a_rule_is_refused_and_quotes_it(h: Harness) -> None:
@@ -783,6 +883,19 @@ async def test_a_repeat_that_denies_it_is_not_counted_either(h: Harness) -> None
     assert h.store.load_one(stored).corroborations == 0
 
 
+async def test_a_value_with_the_one_before_in_a_bracket_is_no_repeat(
+    h: Harness,
+) -> None:
+    for old, new in (
+        ("Gateway port: 8443", "Gateway port: 9443 (was 8443)"),
+        ("The API runs on Node 20.", "The API runs on Node 22 (was Node 20)."),
+    ):
+        stored = (await h.write(old))["id"]
+        res = await h.write(new)
+        assert res["status"] == "committed", res
+        assert [row["id"] for row in res["supersedes"]] == [stored]
+
+
 async def test_a_true_repeat_is_counted(h: Harness) -> None:
     stored = h.seed("The ledger gateway listens on port 8443 behind the proxy.")
     res = await h.write("The ledger gateway listens on port 8443 behind the proxy.")
@@ -910,8 +1023,8 @@ _MOVES = {
     "number": (
         "The staging ledger database listens on port 5432 behind the proxy.",
         [
-            "The staging ledger database moved from port 5432 to port 6543.",
-            "The staging ledger database listens on port 6543 instead of 5432.",
+            "The staging ledger database behind the proxy moved from port 5432 to port 6543.",
+            "The staging ledger database listens on port 6543 instead of 5432 behind the proxy.",
             "The staging ledger database now listens on port 6543 behind the proxy.",
         ],
     ),
@@ -1101,7 +1214,7 @@ async def test_a_change_to_part_of_a_memory_leaves_it_in_force(h: Harness) -> No
     assert reply["status"] == "committed" and "supersedes" not in reply
     (row,) = reply["extends"]
     assert (row["id"], row["old_value"], row["new_value"]) == (held, "60", "75")
-    assert "Bring it up to date" in reply["hint"]
+    assert "bring it up to date" in reply["hint"]
     assert _links(h, reply["id"]) == [(LinkType.EXTENDS, held)]
     assert "conflicts_filed" not in reply
     hits = await _hits(h, "Harborside desk")
@@ -1116,6 +1229,114 @@ async def test_a_memory_brought_up_to_date_is_no_longer_marked(h: Harness) -> No
     done = await call_tool(h.server, "memory_update", edit)
     assert done["status"] == "committed"
     assert "partly_superseded_by" not in (await _hits(h, "Harborside desk"))[held]
+
+
+async def test_a_later_edit_of_the_newer_memory_brings_no_mark_back(
+    h: Harness,
+) -> None:
+    held = (await h.write(CAPACITY))["id"]
+    newer = (await h.write(CAPACITY_NOW))["id"]
+    edit = {"id": held, "content": CAPACITY.replace("60", "75"), "standing": 0}
+    await call_tool(h.server, "memory_update", edit)
+    scoped = {"id": newer, "scopes": ["tools", "climbing"]}
+    done = await call_tool(h.server, "memory_update", scoped)
+    assert done["status"] == "committed"
+    assert "partly_superseded_by" not in (await _hits(h, "Harborside desk"))[held]
+
+
+async def test_the_mark_follows_the_newest_value_past_other_links(h: Harness) -> None:
+    held = (await h.write("CI runs on Jenkins. Its agents live on host marmot."))["id"]
+    await h.write("CI switched from Jenkins to Buildkite.")
+    last = (await h.write("CI switched from Buildkite to Forgejo."))["id"]
+    extra = "The CI agents on host marmot restart each night."
+    await h.write(extra, review={"standing": 0, "relation": {held: "extends"}})
+    forced = in_force(h.store, [held], EVERY_RECORD).values()
+    assert changed_since(h.store, forced) == {held: last}
+
+
+async def test_a_value_changed_twice_leaves_only_the_last(h: Harness) -> None:
+    await h.write("The worker timeout is 30 seconds.")
+    second = await h.write("The worker timeout is now 45 seconds instead of 30.")
+    third = await h.write(
+        "The worker timeout is now 90 seconds instead of 45.", force=True
+    )
+    assert [row["id"] for row in third["supersedes"]] == [second["id"]]
+
+
+@pytest.mark.parametrize(
+    ("stored", "change"),
+    [
+        (
+            "Mira owns the parser and Joost owns the lexer.",
+            "Ana now owns the parser instead of Mira.",
+        ),
+        (
+            "The backup job runs at 02:00 as user root on host finch.",
+            "The backup job now runs at 03:30 instead of 02:00.",
+        ),
+        (
+            "The uploader retries a job 3 times with a backoff of one minute.",
+            "The uploader now retries a job 5 times instead of 3.",
+        ),
+        (
+            "Dinner with Ana is on Friday at 19:00.",
+            "Dinner with Ana moved from 19:00 to 20:30.",
+        ),
+        (
+            "The staging API runs on Node 20.",
+            "The API was upgraded from Node 20 to Node 22.",
+        ),
+        (
+            "The staging ledger database listens on port 5432 behind the proxy.",
+            "The staging ledger database moved from port 5432 to port 6543.",
+        ),
+        (
+            "The API runs on Node 20 in Docker.",
+            "The API was upgraded from Node 20 to Node 22.",
+        ),
+        (
+            "The standup is at 9:00 and the retro at 15:00.",
+            "The standup moved from 9:00 to 15:00.",
+        ),
+        (
+            "The importer reads CSV files.",
+            "The importer was extended to read Parquet files.",
+        ),
+    ],
+)
+async def test_what_a_change_has_no_word_about_keeps_the_memory(
+    h: Harness, stored: str, change: str
+) -> None:
+    held = (await h.write(stored))["id"]
+    done = await h.write(change)
+    assert done["status"] == "committed" and "supersedes" not in done
+    assert [row["id"] for row in done["extends"]] == [held]
+    assert in_force(h.store, [held], EVERY_RECORD)[held].id == held
+
+
+async def test_an_edit_that_ends_a_dispute_closes_its_pair(h: Harness) -> None:
+    held = (await h.write("The gateway listens on port 8443."))["id"]
+    done = await h.write("The gateway listens on port 9443.", force=True)
+    assert len(done["conflicts_filed"]) == 1
+    edit = {"id": held, "content": "The gateway answers on port 9443.", "standing": 0}
+    assert (await call_tool(h.server, "memory_update", edit))["status"] == "committed"
+    assert h.store.pending_conflict_pairs() == []
+
+
+async def test_an_edit_that_leaves_the_dispute_leaves_its_pair(h: Harness) -> None:
+    held = (await h.write("The gateway listens on port 8443."))["id"]
+    await h.write("The gateway listens on port 9443.", force=True)
+    edit = {"id": held, "content": "The gateway listens on port 7443.", "standing": 0}
+    assert (await call_tool(h.server, "memory_update", edit))["status"] == "committed"
+    assert len(h.store.pending_conflict_pairs()) == 1
+
+
+async def test_a_refusal_over_a_rule_that_says_more_leads_on(h: Harness) -> None:
+    rule = h.seed_rule("CI builds with Node 20. Never publish from a laptop.")
+    again = {"standing": 0.0, "said": "use Node 22 in CI", "relation": {rule: "update"}}
+    res = await h.write("CI builds with Node 22 instead of Node 20.", review=again)
+    assert res["status"] == "refused_standing" and res["standing"][0]["more"] is True
+    assert '"update"' not in res["hint"] and "memory_update on its id" in res["hint"]
 
 
 async def test_a_figure_a_change_leaves_out_keeps_the_memory(h: Harness) -> None:
@@ -1134,7 +1355,7 @@ async def test_a_figure_a_change_leaves_out_keeps_the_memory(h: Harness) -> None
 
 async def test_a_change_to_all_of_a_memory_replaces_it(h: Harness) -> None:
     held = (await h.write("Harborside takes 60 climbers."))["id"]
-    reply = await h.write(CAPACITY_NOW)
+    reply = await h.write("Harborside went from 60 to 75 climbers.")
     assert [row["id"] for row in reply["supersedes"]] == [held]
     assert "extends" not in reply
 
@@ -1176,3 +1397,175 @@ async def test_a_rule_scored_as_none_is_named_in_the_reply(h: Harness) -> None:
         review={"standing": 0.9},
     )
     assert "hint" not in scored
+
+
+async def test_a_rule_refuses_though_a_plain_note_holds_its_value_too(
+    h: Harness,
+) -> None:
+    """The write replaces the plain note alone; the rule is about more, and
+    still stands against it."""
+    rule = await h.write(
+        "The gateway listens on port 8443 for all mobile clients.",
+        review={"standing": 0.9},
+    )
+    note = await h.write("The gateway listens on port 8443.", force=True)
+    assert note["status"] == "committed", note
+    res = await h.write("The gateway moved to port 9443.")
+    assert res["status"] == "refused_standing", res
+    assert [line["id"] for line in res["standing"]] == [rule["id"]]
+
+
+@pytest.mark.parametrize(
+    ("rule", "opposite", "agrees"),
+    [
+        (
+            "Never push to main, not even for a hotfix.",
+            "Push hotfixes to main.",
+            "Never push to main.",
+        ),
+        (
+            "Do not deploy on Fridays, nobody is around on the weekend to fix it.",
+            "Deploy on Fridays.",
+            "No deploys on Fridays.",
+        ),
+    ],
+)
+async def test_a_rule_that_denies_twice_refuses_its_opposite_and_no_restatement(
+    h: Harness, rule: str, opposite: str, agrees: str
+) -> None:
+    stored = h.seed_rule(rule)
+    refused = await h.write(opposite, review={"standing": 0.9})
+    assert refused["status"] == "refused_standing"
+    assert [line["id"] for line in refused["standing"]] == [stored]
+    assert (await h.write(agrees))["status"] != "refused_standing"
+
+
+@pytest.mark.parametrize(
+    ("rule", "body", "more"),
+    [
+        (
+            "Never commit secrets, never commit build output.",
+            "Commit build output.",
+            True,
+        ),
+        (
+            "Never push to main and never to release branches.",
+            "Push to release branches.",
+            True,
+        ),
+        ("Never push to main, not even for a hotfix.", "Push to main.", False),
+        (
+            "Deploy from the infra folder, not the tools folder.",
+            "Deploy from the tools folder.",
+            False,
+        ),
+    ],
+)
+async def test_a_sentence_that_denies_two_things_says_more(
+    h: Harness, rule: str, body: str, more: bool
+) -> None:
+    stored = h.seed_rule(rule)
+    review = {
+        "standing": 0.9,
+        "said": "allow that one from now on",
+        "relation": {stored: "update"},
+    }
+    res = await h.write(body, review=review)
+    assert res["status"] == ("refused_standing" if more else "committed"), res
+    assert (stored in standing.guarded_ids(h.store, [stored])) is more
+
+
+GATEWAY = "The gateway listens on port 8443."
+GATEWAY_NOW = "The gateway moved to port 9443 on May 3."
+
+
+async def _changed(h: Harness) -> tuple[str, str]:
+    held = (await h.write(GATEWAY))["id"]
+    newer = (await h.write(GATEWAY_NOW))["id"]
+    assert _marks(h, held) == {held: newer}
+    return held, newer
+
+
+def _marks(h: Harness, *ids: str) -> dict[str, str]:
+    forced = in_force(h.store, ids, EVERY_RECORD).values()
+    return changed_since(h.store, forced)
+
+
+@pytest.mark.parametrize("again", ["The gateway listens on port 8443 again.", GATEWAY])
+async def test_a_value_set_back_is_no_repeat_of_the_one_it_was(
+    h: Harness, again: str
+) -> None:
+    await _changed(h)
+    assert (await h.write(again))["status"] == "committed"
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        {"scopes": ["tools", "infra"]},
+        {"confidence": "high"},
+        {"content": "The gateway of the web shop listens on port 8443."},
+    ],
+)
+async def test_an_edit_that_leaves_the_old_value_leaves_the_mark(
+    h: Harness, edit: dict[str, Any]
+) -> None:
+    held, newer = await _changed(h)
+    done = await call_tool(
+        h.server, "memory_update", {"id": held, "standing": 0, **edit}
+    )
+    assert done["status"] == "committed"
+    assert _marks(h, held) == {held: newer}
+
+
+async def test_an_edit_that_brings_one_value_up_leaves_the_other_mark(
+    h: Harness,
+) -> None:
+    held = (await h.write("The gateway listens on port 8443. Maria Berg owns it."))[
+        "id"
+    ]
+    port = (await h.write(GATEWAY_NOW))["id"]
+    assert _marks(h, held) == {held: port}
+    now = "The gateway listens on port 9443. Maria Berg owns it."
+    edit = {"id": held, "content": now, "standing": 0}
+    await call_tool(h.server, "memory_update", edit)
+    assert _marks(h, held) == {}
+
+
+async def test_a_change_after_one_that_waits_ends_the_old_value_too(
+    h: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The second waits for the user, and the third, from a session that read
+    no web page, says it changed again: the first is not back."""
+    held = (await h.write(GATEWAY))["id"]
+    OUTSIDE.clear()
+    OUTSIDE.note(h.store.path, "after-the-web", "WebFetch")
+    monkeypatch.setattr(identity, "current_harness_session", lambda: "after-the-web")
+    waiting = await h.write("The gateway moved to port 9443.", supersedes=[held])
+
+    def shown() -> InForce:
+        view = Unconfirmed(h.store, EVERY_RECORD)
+        return in_force(h.store, [held], view)[held]
+
+    assert not shown().history
+    monkeypatch.setattr(identity, "current_harness_session", lambda: "a-clean-one")
+    last = await h.write("The gateway moved to port 9500.")
+    assert waiting["id"] in {m["id"] for m in last["supersedes"]}
+    assert shown().id == last["id"]
+
+
+async def test_words_added_to_one_side_leave_a_dispute_open(h: Harness) -> None:
+    jira = (await h.write("The bug tracker is Jira."))["id"]
+    linear = (await h.write("The bug tracker is Linear."))["id"]
+    pairs = [{a, b} for a, b, _ in h.store.pending_conflict_pairs()]
+    assert pairs == [{jira, linear}]
+    longer = (
+        "The bug tracker is Jira, at jira.example.com, and everyone signs in "
+        "with the company account."
+    )
+    edit = {"id": jira, "content": longer, "standing": 0}
+    await call_tool(h.server, "memory_update", edit)
+    assert len(h.store.pending_conflict_pairs()) == 1
+    edit = {"id": jira, "content": "The bug tracker is Linear now.", "standing": 0}
+    await call_tool(h.server, "memory_update", edit)
+    assert h.store.pending_conflict_pairs() == []

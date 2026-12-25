@@ -18,25 +18,19 @@ use serde_json::{json, Value};
 
 const PORT_OLD: &str = "The auth service listens on port 8443 inside the cluster; the ingress \
                         terminates TLS and forwards to that port.";
-const PORT_NEW: &str = "The auth service moved to port 9443 when the sidecar was introduced; \
-                        the ingress forwards to 9443 and the old port is closed.";
-
-fn cluster(name: &str) -> String {
-    format!("The auth service listens on port 8443 inside cluster {name}.")
-}
+const PORT_NEW: &str = "The auth service moved to port 9443 inside the cluster; the ingress \
+                        terminates TLS and forwards to that port.";
 
 fn digest(store: &mut Fake) -> Result<SupersessionReport, DetectError> {
     let t = store.t.clone();
     detect_supersession_in(&RawTokenCache::default(), store, &t, &[])
 }
 
-/// Six restatements, then `extra` shares whose bound is under every
+/// Six records of one claim, then `extra` shares whose bound is under every
 /// score and whose tokens are gone.
 fn wide_store(extra: usize) -> Fake {
-    let recs: Vec<(String, String)> = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot"]
-        .iter()
-        .enumerate()
-        .map(|(i, n)| (format!("m{i:02}"), cluster(n)))
+    let recs: Vec<(String, String)> = (0..6)
+        .map(|i| (format!("m{i:02}"), PORT_OLD.to_string()))
         .collect();
     let mut shares = derived_shares(PORT_NEW, &recs);
     shares.extend((0..extra).map(|i| share(&format!("f{i:05}"), 12, false, 3)));
@@ -91,8 +85,10 @@ fn bodies_of_a_hundred_thousand_words() {
     };
     let r = run(100_000);
     assert!(r.eligible);
-    assert_eq!(r.supersedes.len(), 1);
-    assert_eq!(text(&r.supersedes[0].old_value), "8443");
+    // Too long to be read (`MAX_WORDS`), so never surely of one thing.
+    assert!(r.supersedes.is_empty());
+    assert_eq!(r.conflicts.len(), 1);
+    assert_eq!(text(&r.conflicts[0].old_value), "8443");
     timing::grows_within(
         "100,000 words against 10,000",
         timing::TENFOLD,
