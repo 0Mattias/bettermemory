@@ -1485,7 +1485,8 @@ def changed_since_seen(
     snippet: the whole text when that is short, which the caller says with
     `hit_is_whole` (of the text as it stands, the only one a hit after the
     last change can have shown), else a part that need not hold what was
-    changed. Such a hit, a pointer a hook showed and any other update of
+    changed. A write refused for a rule quotes the rule and counts as such
+    a hit: its hint has the call sent again to replace it. Such a hit, a pointer a hook showed and any other update of
     its own say that it knew the memory, not that it read the text as it
     then stood, so a change before one still counts. False for a session
     that never met the memory.
@@ -1511,7 +1512,10 @@ def changed_since_seen(
             or event.get("memory_ids")
             or event.get("hit_ids")
         )
-        if kind not in _SEEN_KINDS or memory_id not in named:
+        quoted = event.get("status") == "refused_standing" and memory_id in _str_ids(
+            event.get("standing")
+        )
+        if kind not in _SEEN_KINDS or not (quoted or memory_id in named):
             continue
         wrote = _set_part(event, part)
         if not _is_own(event, session, harness_session):
@@ -1521,7 +1525,11 @@ def changed_since_seen(
             known = changed = True
             continue
         if kind in ("write", "update"):
-            whole = wrote or event.get("status") == "stale"
+            whole = (
+                wrote
+                or event.get("status") == "stale"
+                or (quoted and hit_is_whole and not part)
+            )
         else:
             whole = kind == "show" or (
                 not part and (hit_is_whole or event.get("expanded_id") == memory_id)

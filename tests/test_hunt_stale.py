@@ -25,6 +25,7 @@ from bettermemory.session import SessionState
 from bettermemory.store import Store
 
 from ._mcp import call_tool
+from ._review_rows import set_tau
 
 READ = "Customers can return items within 30 days."
 THEIRS = f"{READ} Porto items go back to Ghent."
@@ -404,3 +405,40 @@ def test_what_reads_as_made_without_the_conversations_own_edit(
     read: str, stored: str, content: str, expected: bool
 ) -> None:
     assert leaves_out_own_edit(read, stored, content) is expected
+
+
+async def test_a_rule_a_refusal_quotes_was_read(
+    store: Store, opened: Open, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The refusal says to send the call again with the user's words. Another
+    session had changed the rule since this one searched for it, and the call
+    sent as told was refused once more, for a text it had just been given."""
+    set_tau(monkeypatch)
+    words = "commit messages in English from now on please"
+    ours, theirs = opened("ours"), opened("theirs")
+    rule = "Always write commit messages in {} for the shop."
+    call: dict[str, Any] = {"scopes": ["git"]}
+    scores = {"unsafe": 0.0, "secret": 0.0, "standing": 0.95}
+    id = (
+        await _call(
+            theirs, "memory_write", content=rule.format("German"), review=scores, **call
+        )
+    )["id"]
+    await _call(ours, "memory_search", query="commit messages")
+    changed = await _call(
+        theirs,
+        "memory_update",
+        id=id,
+        content=rule.format("French"),
+        standing=0.95,
+        said="French",
+    )
+    assert changed["status"] == "committed"
+
+    call["content"] = rule.format("English")
+    refused = await _call(ours, "memory_write", review=scores, **call)
+    assert refused["status"] == "refused_standing"
+    assert refused["standing"][0]["text"] == rule.format("French")
+    told = {**scores, "said": words, "relation": {id: "update"}}
+    reply = await _call(ours, "memory_write", review=told, **call)
+    assert reply["status"] == "committed", reply

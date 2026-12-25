@@ -95,6 +95,7 @@ from ._shared import (
 # this module (a public name `__all__` omits, or a private name another
 # module or a test reads), which the type checkers would otherwise see as
 # not exported.
+from .sight import note_overtaken
 from .write_gates import GateDeps, Reject
 from .write_gates import (
     _WRITE_GATES as _WRITE_GATES,
@@ -658,6 +659,10 @@ async def memory_write(
         raise ValueError(
             "the store changed under every try of this write; send it again"
         )
+    if reply.get("status") == _review.ACTION_STANDING and deciding.read_at is not None:
+        # The refusal quotes the rules, which is a sight of them.
+        quoted = [str(row["id"]) for row in reply["standing"]]
+        note_overtaken(deps, quoted, deciding.read_at.seq)
     return reply
 
 
