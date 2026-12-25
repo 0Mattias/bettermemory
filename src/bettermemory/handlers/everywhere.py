@@ -165,7 +165,9 @@ _WOULD_HOLD_HINT = (
     "Each rule under `holds_again`, which this one had replaced, would then be "
     "in force again where its `holds_in` says."
 )
-_EXCEPTIONS_HINT = "{count} other {noun} an exception to this rule, as before."
+_EXCEPTIONS_HINT = "{count} other {noun} an exception to this rule{own}, as before."
+#: What that hint adds where another project's own rule says otherwise.
+_OWN_AGAINST = " or a rule of its own that says otherwise"
 #: The note of the link that keeps a project's exception one.
 _CARRIED = "an exception to the rule this one replaced"
 
@@ -656,13 +658,15 @@ def reply_fields(
         return
     response["holds_in"] = where
     hint = None
-    if home.project == GLOBAL:
-        projects = set(_exceptions(deps.store, memory.id).values())
-        count = len(projects - {caller.resolution.project})
-        if count and (asked or new_words):
+    if home.project == GLOBAL and (asked or new_words):
+        kept = _exceptions(deps.store, memory.id)
+        against = _against(deps, caller, memory, kept) if rule else set()
+        count = len({*kept.values(), *against} - {caller.resolution.project})
+        if count:
             noun = "project keeps" if count == 1 else "projects keep"
-            hint = _EXCEPTIONS_HINT.format(count=count, noun=noun)
-    elif rule:
+            own = _OWN_AGAINST if against else ""
+            hint = _EXCEPTIONS_HINT.format(count=count, noun=noun, own=own)
+    elif home.project != GLOBAL and rule:
         _name_exceptions(deps, caller, response)
         if (
             new_words
@@ -674,6 +678,23 @@ def reply_fields(
         ):
             hint = _ALL_WORK_HINT.format(call=widen_call(memory, rule=True))
     response.update(with_hint(response, hint))
+
+
+def _against(
+    deps: ToolHandlers, caller: Caller, memory: Memory, kept: Iterable[str]
+) -> set[str]:
+    """The other projects with a rule of their own that `memory`, which holds
+    in every project, cannot hold beside, less the exceptions `kept` to it.
+    The check of the write read what the caller is shown and what holds in
+    every project (`write_settle.views_of`), so none of them refused it."""
+    from .write_settle import rules_against
+
+    known = [memory.id, *_superseded(memory), *kept]
+    found = list(rules_against(deps, memory.body, known, EVERY_RECORD))
+    held = _standing.held_ids(deps.store, found) if found else set()
+    homes = caller.model.homes([i for i in found if i not in held]) if found else {}
+    here = {GLOBAL, caller.resolution.project}
+    return {h.project for h in homes.values() if h.project not in here}
 
 
 def _name_exceptions(

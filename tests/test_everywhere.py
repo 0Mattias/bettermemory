@@ -1276,6 +1276,19 @@ async def test_a_restored_rule_with_an_exception_left_is_held(
     assert BRITISH not in str(h.shown("shop"))
 
 
+async def test_a_new_rule_counts_the_projects_that_say_otherwise(h: Desk) -> None:
+    own = await h.rule(AMERICAN)
+    h.stand("shop")
+    wide = await h.rule(BRITISH, everywhere=True)
+    assert (
+        "1 other project keeps an exception to this rule or a rule of its"
+        in (wide["hint"])
+    )
+    assert own["id"] not in wide["hint"] and AMERICAN not in wide["hint"]
+    # One that says nothing against it is not counted.
+    assert "hint" not in await h.rule("Never push to main.", everywhere=True)
+
+
 # ---- a widening, and a narrowing ----------------------------------------------------
 
 
