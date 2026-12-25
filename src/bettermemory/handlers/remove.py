@@ -10,7 +10,7 @@ from .._response import isoformat
 from ..control_tokens import refuse_control_tokens
 from ..credentials import find_credential_markers, secret_spans
 from ..mirror_format import TOMBSTONE_DIR, tombstone_filename
-from ..store_forget import HELD, clear_residue
+from ..store_forget import HELD, clear_residue, look
 from ..store_unfinished import imported_directories
 from . import _guard
 from . import standing_review as _standing_review
@@ -172,12 +172,13 @@ def _forget(
     removal = _uncovered.before_removal(deps, id)
     old_files = _version_8_files(deps.store, id)
     try:
+        found = look(deps.store, [id])
         with deps.store.batch():
             # As in `memory_remove`: under the lock nothing can change it.
             changed = _changed_reply(deps, id)
             if changed is not None:
                 return changed
-            done = deps.store.forget([id], session=session)
+            done = deps.store.forget([id], session=session, found=found)
         # A forget inside another transaction leaves this to its caller.
         residue = done.residue and clear_residue(deps.store)
     except OSError as exc:

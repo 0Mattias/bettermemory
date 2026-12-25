@@ -522,6 +522,29 @@ def test_the_log_is_walked_before_the_lock_is_taken(tmp_path: Path, many: bool) 
     store.close()
 
 
+async def test_memory_remove_walks_the_log_before_it_takes_the_lock(
+    h: Harness,
+) -> None:
+    """The tool opens the transaction itself, to ask again under the lock
+    whether the memory changed."""
+    memory = h.seed(f"The rack key is with {WORD}.")
+    last = max(row.seq for row in h.store.log_rows())
+    said: list[str] = []
+    h.store.conn.set_trace_callback(said.append)
+    await _remove(h, memory)
+    h.store.conn.set_trace_callback(None)
+    done = next(i for i, sql in enumerate(said) if "UPDATE log" in sql)
+    begin = max(i for i, sql in enumerate(said[:done]) if sql.startswith("BEGIN"))
+    walks = [
+        int(walk[1])
+        for sql in said[begin:]
+        if "instr(payload" in sql
+        and (walk := re.search(r"FROM log WHERE seq > (\d+)", sql))
+    ]
+    assert walks and all(seq >= last for seq in walks)
+    assert _bytes_with(h.root) == {}
+
+
 def test_what_is_written_after_the_walk_is_forgotten_too(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

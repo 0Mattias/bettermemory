@@ -192,7 +192,10 @@ class Found:
 
 def look(self: Store, ids: Sequence[str]) -> Found:
     """The walk over the log that a forget of `ids` needs, before its
-    transaction."""
+    transaction. Nothing is looked for where a text is no memory id: a
+    short one would match rows that name none, and `forget` refuses it."""
+    if not all(map(is_valid_ulid, ids)):
+        return Found()
     conn = self._conn
     upto = int(conn.execute("SELECT COALESCE(MAX(seq), 0) FROM log").fetchone()[0])
     named = _naming_rows(conn, tuple(ids))
