@@ -27,13 +27,13 @@ fn rebase(
 
 #[test]
 fn the_legacy_rule_reads_two_words_exactly() {
-    assert!(mr::legacy_asks(&cps("ambiguous"), false, false));
-    assert!(mr::legacy_asks(&cps("none"), true, true));
-    assert!(!mr::legacy_asks(&cps("none"), true, false));
-    assert!(!mr::legacy_asks(&cps("none"), false, true));
-    assert!(!mr::legacy_asks(&cps("Ambiguous"), true, true));
-    assert!(!mr::legacy_asks(&cps("none "), true, true));
-    assert!(!mr::legacy_asks(&cps("\u{212a}one"), true, true));
+    assert!(mr::legacy_asks(&cps("ambiguous"), false, false, false));
+    assert!(mr::legacy_asks(&cps("none"), true, true, false));
+    assert!(!mr::legacy_asks(&cps("none"), true, false, false));
+    assert!(!mr::legacy_asks(&cps("none"), false, true, false));
+    assert!(!mr::legacy_asks(&cps("Ambiguous"), true, true, false));
+    assert!(!mr::legacy_asks(&cps("none "), true, true, false));
+    assert!(!mr::legacy_asks(&cps("\u{212a}one"), true, true, false));
 }
 
 #[test]

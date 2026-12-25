@@ -102,6 +102,7 @@ from .membership_lines import (
     _named,
 )
 from .membership_records import (
+    A,
     ANSWERED as ANSWERED,
     ASK,
     BARE as BARE,
@@ -129,6 +130,8 @@ from .membership_records import (
     KEEP_OLDEST as KEEP_OLDEST,
     LEGACY as LEGACY,
     LEGACY_NO_LIVE_CHECKOUT,
+    FOLDERLESS_RULE,
+    LEGACY_FOUND,
     LEGACY_SEPARATE,
     LINKED as LINKED,
     LINKS,
@@ -900,6 +903,135 @@ class Membership:
             if k.kind != UNRESOLVED
         ]
 
+    def left_at(self, keys: Collection[str]) -> list[str]:
+        """The projects 8.x left at one of the addresses `keys`
+        (`left_addresses`)."""
+        return sorted(self.left_addresses(keys)) if keys else []
+
+    def left_addresses(
+        self, keys: Collection[str] | None = None
+    ) -> dict[str, set[str]]:
+        """The projects 8.x left, each with the addresses its records name
+        as their repository, those at one of `keys` where given: every
+        checkout of one is a folder a migration found gone, or it has none,
+        its records naming no folder."""
+        out: dict[str, set[str]] = defaultdict(set)
+        for k in self._checkouts(where={"legacy": 1}):
+            if keys is None or not set(keys).isdisjoint(k.remotes):
+                out[self._canon(k.project)].update(k.remotes)
+        found = {p: out[p] for p in sorted(out) if self._left(p)}
+        rows = self._store.membership_rows(
+            "project_remotes",
+            column_in=None if keys is None else ("remote_key", sorted(keys)),
+        )
+        folderless: dict[str, set[str]] = defaultdict(set)
+        for r in rows:
+            folderless[self._canon(str(r["project"]))].add(str(r["remote_key"]))
+        for p, named in sorted(folderless.items()):
+            if p not in out and self._left_folderless(p):
+                found[p] = named
+        return found
+
+    def _left(self, project_id: str) -> bool:
+        """Whether every checkout of the project is a folder a migration
+        found gone."""
+        found = self._checkouts_of(project_id)
+        return bool(found) and all(k.legacy for k in found)
+
+    def _left_elsewhere(self, project_id: str, loc: Location) -> bool:
+        """Whether a project holds what 8.x left at an address that isn't the
+        main one of `loc`, and none of its live checkouts shows that the two
+        are one repository: at the caller's address too, or with the very same
+        remotes."""
+        found = self._checkouts_of(project_id)
+        keys = loc.main_keys
+        return any(k.legacy and k.remotes for k in found) and not any(
+            not keys.isdisjoint(k.remotes)
+            if k.legacy
+            else set(k.remotes) in (keys, loc.remote_keys)
+            for k in found
+            if k.remotes
+        )
+
+    def at_address(self, project_id: str, keys: Collection[str]) -> bool:
+        """Whether one of the project's own repositories is at one of the
+        addresses `keys`: as last read, it names one and no other remote.
+        One that names another beside it may be a fork, by its ``upstream``.
+        A folder a migration found gone is none of them."""
+        return any(
+            not k.legacy and k.remotes and set(k.remotes) <= set(keys)
+            for k in self._checkouts_of(project_id)
+        )
+
+    def _away_from(self, project_id: str, keys: Collection[str]) -> bool:
+        """Whether a project is known to have other addresses than `keys`:
+        its checkouts name remotes, and none of those."""
+        named = [k.remotes for k in self._checkouts_of(project_id) if k.remotes]
+        return bool(named) and all(set(keys).isdisjoint(r) for r in named)
+
+    def _asked_between(self, project_id: str, left: str) -> list[Proposal]:
+        """The questions, open or answered, between a project and one 8.x
+        left: the ``legacy`` ones, and the first sight of one of the
+        project's checkouts. One the rules closed when the records had a live
+        project (`_close_found`) is none: they may be apart again."""
+        found = []
+        for row in self._store.membership_rows("proposals"):
+            pr = _proposal_from(row)
+            if pr.kind == LEGACY and pr.reason == LEGACY_NO_LIVE_CHECKOUT:
+                if pr.answered_by == LEGACY_FOUND:
+                    continue
+                about = [pr.evidence.get("unresolved_project")]
+                theirs = pr.candidates
+            elif pr.kind == FIRST_SIGHT and pr.checkout is not None:
+                about = list(pr.candidates)
+                theirs = (self.checkout(pr.checkout).project,)
+            else:
+                continue
+            if any(isinstance(a, str) and self._canon(a) == left for a in about) and (
+                project_id in {self._canon(c) for c in theirs}
+            ):
+                found.append(pr)
+        return found
+
+    def _told_apart_from(self, project_id: str, left: str) -> bool:
+        """Whether a question between a project and one 8.x left was asked of
+        a repository read at another address than that one's: the migration's
+        ``beside``, or a first sight whose witnesses for it have no A. An
+        answer that they are separate doesn't say which of them is at the
+        address."""
+        for pr in self._asked_between(project_id, left):
+            if pr.kind == LEGACY:
+                if pr.evidence.get("beside") is True:
+                    return True
+                continue
+            seen = [c for p, c in pr.evidence.items() if self._canon(p) == left]
+            if seen and not any(A in c for c in seen):
+                return True
+        return False
+
+    def _left_folderless(self, project_id: str) -> bool:
+        """Whether the project is one a migration minted for records that
+        name a repository and no folder, still with no checkout."""
+        return not self._checkouts_of(project_id) and bool(
+            self._store.membership_rows(
+                "homes", where={"project": project_id, "rule": FOLDERLESS_RULE}
+            )
+        )
+
+    def _close_found(self, project_id: str) -> None:
+        """Close the migration's ``legacy`` questions about records that are
+        in a live project now: joined elsewhere, or their repository has come
+        back. A later yes would merge that project into the asking one.
+        Nothing where the project has no live checkout yet."""
+        if all(k.legacy for k in self._checkouts_of(project_id)):
+            return
+        for pr in self._open_proposals():
+            if pr.kind != LEGACY or pr.reason != LEGACY_NO_LIVE_CHECKOUT:
+                continue
+            legacy = pr.evidence.get("unresolved_project")
+            if isinstance(legacy, str) and self._canon(legacy) == project_id:
+                self._close(pr, "new", LEGACY_FOUND)
+
     def _put_checkout(self, k: Checkout) -> Checkout:
         self._put("checkout", _checkout_row(k))
         return k
@@ -1523,12 +1655,13 @@ class Membership:
             return restated
 
     def settle_legacy_questions(self) -> list[Proposal]:
-        """Close, as separate, every open ``legacy`` question of the
-        migration whose evidence decides nothing (`legacy_asks`): the
+        """Close every open ``legacy`` question of the migration about records
+        that are in a live project since (`_close_found`), and, as separate,
+        every one whose evidence decides nothing (`legacy_asks`): the
         records' commits are held here by citation only under another
         name, or through a remote the candidate does not carry. The
         records stay a project of their own with no live checkout, as they
-        were; the question is answered by the rule, not by anyone, in one
+        were. The question is answered by the rule, not by anyone, in one
         ``proposal_answered`` row each. Returns the questions closed. Runs
         at every open of the store (design 8.6) and is idempotent."""
         with self._call():
@@ -1544,6 +1677,10 @@ class Membership:
                     lp, cp = self.project(self._canon(legacy)), self.project(candidate)
                 except KeyError:
                     continue
+                if any(not k.legacy for k in self._checkouts_of(lp.id)):
+                    self._close(pr, "new", LEGACY_FOUND)
+                    closed.append(pr)
+                    continue
                 mine = self._remotes_of(lp.id) | {
                     remote
                     for checkout in self._checkouts_of(lp.id)
@@ -1556,6 +1693,7 @@ class Membership:
                     rule=str(pr.evidence.get("rule") or ""),
                     same_name=lp.name == cp.name,
                     compatible=compatible,
+                    apart=pr.evidence.get("apart") is True,
                 ):
                     continue
                 self._close(pr, "new", LEGACY_SEPARATE)
@@ -1769,6 +1907,7 @@ class Membership:
     homes = membership_queries.homes
     admit_recall = membership_queries.admit_recall
     first_output = membership_queries.first_output
+    questions_here = membership_queries.questions_here
     restated = membership_queries.restated
     filed_elsewhere = membership_queries.filed_elsewhere
     handoff = membership_queries.handoff
@@ -1964,6 +2103,7 @@ __all__ = [
     "PRIMARY",
     "PROJECT_SCOPE",
     "PROMPT_RECALL",
+    "A",
     "R",
     "REMOTE_DIVERGED",
     "REPO",

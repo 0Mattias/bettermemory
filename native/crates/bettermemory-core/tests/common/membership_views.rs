@@ -233,6 +233,7 @@ pub fn location(change: &PyValue) -> Location {
         ref_tips: texts(Some(&get("ref_tips"))),
         remote_keys: BTreeSet::new(),
         alias_keys: BTreeSet::new(),
+        other_keys: BTreeSet::new(),
         shallow: false,
         token: text(&get("token")),
         token_written: text(&get("token_written")),

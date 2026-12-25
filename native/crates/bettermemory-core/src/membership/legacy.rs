@@ -13,12 +13,16 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use super::proposals::{Line, Opening};
 use super::queries::{ProjectFileId, LEGACY_NO_LIVE_CHECKOUT};
+use super::shared_heal::MembershipLog;
 use super::{column, raise, str_of, Error, Membership, MembershipStore, Query, Result2};
+use crate::capture::location::Location;
 use crate::events::truthy;
 use crate::fsdata::Flavour;
+use crate::membership_lines::line_legacy;
 use crate::membership_records::legacy_asks;
-use crate::membership_records::paths::{dir_below, dir_key};
+use crate::membership_records::paths::{basename, dir_below, dir_key};
 use crate::membership_records::records::{Checkout, Proposal, LEGACY};
 use crate::pyvalue::{PyStr, PyValue};
 use crate::store::caller::Resolution;
@@ -27,6 +31,13 @@ use crate::unicode::{cps, to_string};
 /// `membership_records.LEGACY_SEPARATE`: who answers a legacy question
 /// the rule settles.
 pub const LEGACY_SEPARATE: &str = "rule:legacy_separate";
+/// `membership_records.FOLDERLESS_RULE`: the home rule of the records the
+/// migration found naming a repository no live project has, and no folder.
+pub const FOLDERLESS_RULE: &str = "migration:remote_no_live_checkout";
+
+/// `membership_records.LEGACY_FOUND`: who closes one whose records are in a
+/// live project now.
+pub const LEGACY_FOUND: &str = "rule:legacy_found";
 
 /// `_INITS`: the declarations that write a project file.
 pub const INITS: [&str; 3] = ["init", "init_new", "init_rebind"];
@@ -114,6 +125,11 @@ impl<S: MembershipStore> Membership<S> {
                     Err(Error::Raised(r)) if r.class == "KeyError" => continue,
                     Err(e) => return Err(e),
                 };
+                if m.checkouts_of(&lp.id)?.iter().any(|k| !k.legacy) {
+                    m.close(&pr, &cps("new"), &cps(LEGACY_FOUND), None)?;
+                    closed.push(pr);
+                    continue;
+                }
                 let mut mine = m.remotes_of(&lp.id)?;
                 for k in m.checkouts_of(&lp.id)? {
                     if k.legacy {
@@ -126,7 +142,8 @@ impl<S: MembershipStore> Membership<S> {
                     Some(v) if truthy(v) => str_of(v)?,
                     _ => Vec::new(),
                 };
-                if legacy_asks(&rule, lp.name == cp.name, compatible) {
+                let apart = matches!(ev_get(&pr.evidence, "apart")?, Some(PyValue::Bool(true)));
+                if legacy_asks(&rule, lp.name == cp.name, compatible, apart) {
                     continue;
                 }
                 m.close(&pr, &cps("new"), &cps(LEGACY_SEPARATE), None)?;
@@ -134,6 +151,26 @@ impl<S: MembershipStore> Membership<S> {
             }
             Ok(closed)
         })
+    }
+
+    /// `_close_found(project_id)`: the migration's questions about records
+    /// that are in the live project now closed, joined elsewhere or their
+    /// repository back. Nothing where it has no live checkout yet.
+    pub fn close_found(&mut self, project_id: &[u32]) -> Result2<(), S::Error> {
+        if self.checkouts_of(project_id)?.iter().all(|k| k.legacy) {
+            return Ok(());
+        }
+        for pr in self.open_proposals(None)? {
+            if !is(&pr.kind, LEGACY) || !is(&pr.reason, LEGACY_NO_LIVE_CHECKOUT) {
+                continue;
+            }
+            if let Some(PyValue::Str(legacy)) = ev_get(&pr.evidence, "unresolved_project")? {
+                if self.canon(legacy)? == project_id {
+                    self.close(&pr, &cps("new"), &cps(LEGACY_FOUND), None)?;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// `below_root(k, directory, canonical=)` (1559-1583) with the host's
@@ -217,6 +254,91 @@ impl<S: MembershipStore> Membership<S> {
                 )
             }
         }
+    }
+
+    /// `_tell_left(k, loc)`: the migration's `legacy` question (L6) in a
+    /// checkout about each project 8.x left whose address is one of its
+    /// remotes, where it is in another and nothing has been asked between
+    /// the two.
+    pub fn tell_left(&mut self, k: &Checkout, loc: &Location) -> Result2<(), S::Error>
+    where
+        S: MembershipLog,
+    {
+        let pid = self.canon(&k.project)?;
+        for left in self.left_at(&loc.remote_keys)? {
+            if left == pid
+                || self.project(&left)?.tenant != self.project(&pid)?.tenant
+                || !self.asked_between(&pid, &left)?.is_empty()
+            {
+                continue;
+            }
+            let (memories, episodes) = self.record_counts(&left)?;
+            if memories + episodes == 0 {
+                continue;
+            }
+            let shared = |had: &PyStr| loc.remote_keys.contains(had);
+            let gone = self
+                .checkouts_of(&left)?
+                .into_iter()
+                .find(|o| o.remotes.iter().any(shared));
+            let (path, near) = match &gone {
+                Some(o) => (
+                    o.newest_view().map_or_else(Vec::new, |v| v.path.clone()),
+                    o.remotes.iter().filter(|r| shared(r)).min().cloned(),
+                ),
+                None => (Vec::new(), self.remotes_of(&left)?.into_iter().find(shared)),
+            };
+            let near = near.expect("an address `left_at` found");
+            let name = match basename(&path) {
+                name if name.is_empty() => self.project(&left)?.name,
+                name => name,
+            };
+            let own = self.project(&pid)?.name;
+            let line = |q: &[u32]| {
+                line_legacy(
+                    &name,
+                    memories,
+                    episodes,
+                    &path,
+                    0,
+                    &own,
+                    &pid,
+                    Some(0),
+                    Some(&near),
+                    Some(q),
+                )
+            };
+            let evidence = vec![
+                ("unresolved_project", PyValue::Str(left.clone())),
+                (
+                    "unresolved_checkout",
+                    gone.map_or(PyValue::None, |o| PyValue::Str(o.id)),
+                ),
+                ("path", PyValue::Str(path.clone())),
+                ("memories", PyValue::Int(memories.to_string())),
+                ("episodes", PyValue::Int(episodes.to_string())),
+                ("held", PyValue::Int("0".to_owned())),
+                ("recorded", PyValue::Int("0".to_owned())),
+                ("rule", PyValue::str("none")),
+                ("near", PyValue::Str(near.clone())),
+                ("apart", PyValue::Bool(true)),
+                ("beside", PyValue::Bool(!loc.main_keys().contains(&near))),
+            ];
+            let opening = Opening {
+                checkout: Some(k.id.clone()),
+                kind: cps(LEGACY),
+                candidates: vec![pid.clone()],
+                evidence: evidence
+                    .into_iter()
+                    .map(|(name, v)| (PyValue::str(name), v))
+                    .collect(),
+                reason: cps(LEGACY_NO_LIVE_CHECKOUT),
+                line: Line::Of(&line),
+                distinct: Some(cps("unresolved_project")),
+            };
+            self.open_proposal_with(&opening, None)?;
+        }
+        Ok(())
     }
 
     /// `_record_counts(project_id)` (1675-1680).

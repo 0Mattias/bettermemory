@@ -153,6 +153,7 @@ pub(crate) fn answer(f: &str, a: &[PyValue]) -> Answer {
             &text(&a[0]),
             boolean(&a[1]),
             boolean(&a[2]),
+            boolean(&a[3]),
         )),
         "same_number" => Answer::Bool(mr::same_number(key(&a[0]).as_ref(), key(&a[1]).as_ref())),
         "same_path" => Answer::Bool(paths::same_path(&text(&a[0]), &text(&a[1]))),

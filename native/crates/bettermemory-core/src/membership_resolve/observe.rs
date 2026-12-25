@@ -261,6 +261,9 @@ impl<S: MembershipLog> Membership<S> {
         if updated != k {
             updated = self.put_checkout(updated)?;
         }
+        if !first && updated.remotes != k.remotes {
+            self.tell_left(&updated, loc)?;
+        }
         if remint {
             self.give_token(&updated)?;
             updated = self.checkout(&k.id)?;

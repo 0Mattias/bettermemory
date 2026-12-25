@@ -1065,6 +1065,21 @@ at the default it had.
   by the remote. A commit nobody holds no longer counts against the
   remote; one another live repository holds does.
   (`membership_migrate.py`, natively `membership_migrate::roots`)
+- **A deleted folder's memories go to the repository at the same
+  address, and to no other.** The migration joined them to any
+  repository that named their address among its remotes, so a fork had
+  the original's by its `upstream`, and an app those of the starter it
+  was begun from; 8.x kept them apart. Now the main remote decides
+  alone, as in 8.x, whatever way the address is written, and a
+  repository opened after the upgrade has them by it at once, where it
+  was asked. One that names the address beside its own, or holds their
+  commits under another, now or later, is told how many are kept apart
+  and how to bring them over: at a session's start, or, in a client that
+  runs no hooks, beside its first search, which is where any open
+  question now shows. The folders of one address are one project.
+  (`membership_migrate.py`, `membership_resolve.py`, `location_git.py`,
+  `handlers/search.py`, natively `membership_migrate::roots`,
+  `membership_resolve::tally`; `tests/test_membership_main_address.py`)
 - **Memories left in the 8.x files are named.** An empty store that a
   stopped import of an earlier candidate left was refused only until
   something was written to it, and what a version 8 session wrote after

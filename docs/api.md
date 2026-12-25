@@ -13,6 +13,8 @@ What 9.0 removed from the MCP surface, and where the work went: `memory_list` an
 
 An argument a call has no use for is never dropped in silence. `memory_write`, `memory_update` and `memory_remove` refuse a call with a name they do not have, since the call without what was meant could change or remove the wrong thing. `memory_search` and `memory_show` do the call and end the reply's text with a block `{"note"}` that names the argument (the structured result is as without it), so a client that puts an argument of its own on every call can still read. The note and the refusal list the arguments the call takes, and a refused call does nothing. An empty value (`null`, `false`, an empty text or list) sets nothing and passes, since some clients send every argument of the schema.
 
+In a client that runs no hooks, the first `memory_search` of a session in a checkout with open [questions](#cli) ends the same way: a block `{"note"}` that starts `Tell the user:` and holds their lines, once a session. Where a hook has said them it is left out. The search is as without it.
+
 ## Retrieval
 
 ### `memory_search(query, scopes?, exclude_scopes?, max_results?, expand_top?, auto_scope?, since_prior_session?, mode?, client?, model?)`

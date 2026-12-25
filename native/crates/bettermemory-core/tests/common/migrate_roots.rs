@@ -52,6 +52,11 @@ pub fn record(i: usize, spec: &Value) -> Record {
 /// `_decision(d)`.
 pub fn decision_spec(d: &Decision) -> Value {
     let held: Vec<Value> = d.held.iter().map(|(k, n)| json!([t(k), n])).collect();
+    let near: Vec<Value> = d
+        .near
+        .iter()
+        .map(|(k, keys)| json!([t(k), keys.iter().map(|x| t(x)).collect::<Vec<_>>()]))
+        .collect();
     json!([
         t(&d.path),
         t(&d.state),
@@ -61,6 +66,8 @@ pub fn decision_spec(d: &Decision) -> Value {
         d.recorded,
         held,
         d.asks,
+        near,
+        d.apart,
     ])
 }
 

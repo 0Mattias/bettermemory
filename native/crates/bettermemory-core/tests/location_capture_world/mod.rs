@@ -257,6 +257,7 @@ impl Steps for S<'_> {
         Ok(Remotes {
             keys: strs(&r["keys"]),
             aliases: strs(&r["aliases"]),
+            others: strs(&r["others"]),
             sources: strs(&r["sources"]),
             files: Vec::new(),
             declined: opt(&r["declined"]),
@@ -426,6 +427,7 @@ pub fn capture_json(c: &Capture) -> Value {
         "root_object_key": kv(&c.root_object_key), "cwd_key": kv(&c.cwd_key),
         "head": sv(&c.head), "branch": sv(&c.branch), "ref_tips": list(&c.ref_tips),
         "remote_keys": list(&c.remote_keys), "alias_keys": list(&c.alias_keys),
+        "other_keys": list(&c.other_keys),
         "config_sources": list(&c.config_sources), "shallow": c.shallow,
         "token": sv(&c.token), "token_written": sv(&c.token_written),
         "token_status": st(&c.token_status),

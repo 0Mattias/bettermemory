@@ -494,13 +494,15 @@ Spelling = tuple[str, str | None, bool]
 class _Remotes:
     """What `_rewrites` reads of a repository's remotes: each URL keyed
     (`Spelling`), the config files read for them, stamped, the machine's
-    config files named, and why the files do not settle what git reads,
-    where they do not (`declined`)."""
+    config files named, why the files do not settle what git reads,
+    where they do not (`declined`), and the URLs, as written, of the
+    repository's main remote (`_main_urls`)."""
 
     spellings: list[Spelling]
     files: list[ConfigFile]
     named: tuple[str, ...] = ()
     declined: str | None = None
+    main: frozenset[str] = frozenset()
 
 
 def _url_text(raw: bytes) -> str:
@@ -630,7 +632,7 @@ def _rewrites(common_dir: str, git_dir: str) -> _Remotes:
         return _Remotes([], files, named, str(exc))
     if isinstance(spellings, str):
         return _Remotes([], files, named, spellings)
-    return _Remotes(spellings, files, named)
+    return _Remotes(spellings[0], files, named, main=spellings[1])
 
 
 #: Each insteadOf base, in the order git met it, with its prefixes, each
@@ -647,7 +649,7 @@ def _spellings(
     legacy: Sequence[str],
     legacy_remote: Callable[[str, _Legacy], list[bytes] | str | None],
     sources: SourcesOf,
-) -> list[Spelling] | str:
+) -> tuple[list[Spelling], frozenset[str]] | str:
     """`_rewrites`' keyed URLs (`Spelling`) of the config `reads` read,
     each with whether it is the repository's own, and of the legacy
     remotes `legacy` names (`legacy_remote`), as `_rewrites` says; why
@@ -699,7 +701,12 @@ def _spellings(
                     return got
                 if got is not None:
                     remotes[name] = [(url, True) for url in got]
-    keyed = [url for found in remotes.values() for url, mine in found if mine and url]
+    own = {
+        name: urls
+        for name, found in remotes.items()
+        if (urls := [url for url, mine in found if mine and url])
+    }
+    keyed = [url for urls in own.values() for url in urls]
     best = {url: _best_rule(url, rewrites) for url in keyed}
     why = _undecided_matters([r for r, _m in reads], best, bool(pending), rewrites)
     if why is not None:
@@ -712,7 +719,16 @@ def _spellings(
             base, prefix, by_machine = rule
             rewritten = subsection_bytes(base) + url[len(prefix) :]
             out.append((_url_text(url), _url_text(rewritten), by_machine))
-    return out
+    return out, frozenset(map(_url_text, _main_urls(own)))
+
+
+def _main_urls(remotes: Mapping[str, Sequence[bytes]]) -> Sequence[bytes]:
+    """The URLs of a repository's main remote, the one a memory names as its
+    repository (`origin._git_remote_url_and_alternates`, and 8.x before it):
+    ``origin``, or where there is none the first by name."""
+    if not remotes:
+        return ()
+    return remotes["origin" if "origin" in remotes else min(remotes)]
 
 
 def _best_rule(url: bytes, rewrites: _Rewrites) -> tuple[str, bytes, bool] | None:
@@ -784,7 +800,8 @@ def remote_urls(common_dir: str, git_dir: str) -> list[str]:
 @dataclass(frozen=True)
 class RemoteKeys:
     """A repository's remotes as a capture keys them (`read_remotes`):
-    every key, the alias keys among them, the config files read for them,
+    every key, the alias keys among them, the keys of no URL of the main
+    remote (`_main_urls`) among them, the config files read for them,
     the machine's config files named, and why the files do not settle
     them, where they do not (`_rewrites`), where the capture declines."""
 
@@ -793,6 +810,7 @@ class RemoteKeys:
     files: tuple[ConfigFile, ...]
     sources: tuple[str, ...] = ()
     declined: str | None = None
+    others: tuple[str, ...] = ()
 
 
 def read_remotes(
@@ -815,10 +833,13 @@ def read_remotes(
     keys: set[str] = set()
     fetched: set[str] = set()
     aliased: set[str] = set()
+    main: set[str] = set()
     for url, rewritten, machine in found.spellings:
         written = key(url)
         as_fetched = written if rewritten is None else key(rewritten)
         keys.update(k for k in (written, as_fetched) if k)
+        if url in found.main:
+            main.update(k for k in (written, as_fetched) if k)
         fetched.update([as_fetched] if as_fetched else [])
         if written and as_fetched and machine and as_fetched != written:
             aliased.add(written)
@@ -828,6 +849,7 @@ def read_remotes(
         files=tuple(found.files),
         sources=found.named,
         declined=found.declined,
+        others=tuple(sorted(keys - main)),
     )
 
 
@@ -1212,7 +1234,9 @@ class Capture:
     ``detail`` then names the file. ``cwd_key`` and ``hostname`` let the
     daemon tell whether it reads the same object at ``cwd``.
     ``alias_keys`` are the remote keys spelled with an ``insteadOf``
-    prefix of the system or the global config (`read_remotes`, ENG-207).
+    prefix of the system or the global config (`read_remotes`, ENG-207),
+    ``other_keys`` those of its remotes beside the main one (``upstream``,
+    `_main_urls`); a client from before the field names none.
     ``ticks`` is whether the git directory's file system keeps its times
     in FILETIME's 100 ns ticks, as this capture's reads decide it
     (`location._ticks`, ENG-235), or None where it was not decided (no
@@ -1259,6 +1283,7 @@ class Capture:
     manifest: tuple[str, tuple[tuple[str, int], ...]] | None = None
     hostname: str | None = None
     alias_keys: tuple[str, ...] = ()
+    other_keys: tuple[str, ...] = ()
     main_tree: bool = False
     kept_apart: bool = False
     tree_recorded: bool = False
@@ -1327,6 +1352,8 @@ class Capture:
         }
         if self.main_tree:
             token["main_tree"] = True
+        if self.other_keys:
+            token["others"] = list(self.other_keys)
         return token
 
     @classmethod
@@ -1356,6 +1383,7 @@ class Capture:
                 ),
                 remote_keys=tuple(_text(x) for x in _bounded(raw.get("remotes"), 256)),
                 alias_keys=tuple(_text(x) for x in _bounded(raw.get("aliases"), 256)),
+                other_keys=tuple(_text(x) for x in _bounded(raw.get("others"), 256)),
                 shallow=bool(raw.get("shallow")),
                 token=_opt_text(raw.get("token")),
                 token_written=_opt_text(raw.get("token_written")),

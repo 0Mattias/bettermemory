@@ -42,7 +42,7 @@ pub struct ImportCandidate {
 }
 
 /// `membership_records.WORDS`: how a line names each witness code.
-pub const WORDS: [(&str, &str); 11] = [
+pub const WORDS: [(&str, &str); 12] = [
     ("O", "is its git directory"),
     ("S", "shares its object store"),
     ("H", "holds its commits"),
@@ -52,6 +52,7 @@ pub const WORDS: [(&str, &str); 11] = [
     ),
     ("Hb", "holds the file contents of its commits"),
     ("R", "names its remote"),
+    ("A", "is at its address"),
     ("D", "names a remote you declared for it"),
     ("F", "carries its project file"),
     ("T", "carries its checkout token"),
@@ -453,8 +454,44 @@ pub fn line_legacy(
     candidate_name: &[u32],
     candidate_id: &[u32],
     recorded: Option<i64>,
+    near: Option<&[u32]>,
     question: Option<&[u32]>,
 ) -> PyStr {
+    if let Some(near) = near {
+        let mut out = Out::new();
+        out.s("bettermemory: kept apart from project ")
+            .q(candidate_name)
+            .s(" here: ")
+            .n(memories)
+            .s(if memories == 1 {
+                " memory"
+            } else {
+                " memories"
+            });
+        if episodes != 0 {
+            let what = if episodes == 1 {
+                " episode"
+            } else {
+                " episodes"
+            };
+            out.s(" and ").n(episodes).s(what);
+        }
+        out.s(" of ").q(name).s(", which no search here shows. ");
+        if path.is_empty() {
+            out.s("They name no folder");
+        } else {
+            out.s("The folder ").q(path).s(" is gone");
+        }
+        return out
+            .s(", and their address, ")
+            .q(near)
+            .s(", is or was one of this repository's remotes. ")
+            .s("Bring them over, when the user says so: ")
+            .answer(question, JOIN, Some(candidate_id), true)
+            .s("; leave them apart: ")
+            .answer(question, SEPARATE, None, false)
+            .done();
+    }
     Out::new()
         .s("bettermemory: the records of ")
         .q(name)
@@ -713,7 +750,7 @@ pub const REASON_SAID: [(&str, &str); 16] = [
     ("remote_diverged", "its remote changed while the project elsewhere still names another"),
     ("subproject_contradiction", "a project file below the checkout's root names a project that is not part of the project around that folder, and the folder is treated as the project around it until answered"),
     ("duplicate_checkout", "this checkout is a second record of a git directory another machine shares, registered by a sighting that did not read that machine's re-mint of the token as the first record's, while the first record is in the first project named; what was written here since stays in this checkout's project until answered"),
-    ("legacy_no_live_checkout", "the records of a project whose folder is gone may belong to it: this repository holds some of their recorded commits"),
+    ("legacy_no_live_checkout", "the records of a project whose folder is gone may belong to it: this repository holds some of their recorded commits, or names their address as a remote"),
     ("unresolved_location", "records written at a folder that could not be read may belong to it"),
     ("import_one_witness", "an imported project has one witness here, and one alone does not join"),
     ("import_contradiction", "an imported project's file names one project here while another holds its commits"),

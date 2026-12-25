@@ -138,6 +138,7 @@ pub fn location(spec: &PyValue) -> Location {
             })
             .unwrap_or_default(),
         alias_keys: Default::default(),
+        other_keys: Default::default(),
         shallow: false,
         token: text(spec.get("t")),
         token_written: text(spec.get("w")),

@@ -47,6 +47,7 @@ fn a_cached_capture_is_the_uncached_one_over_the_live_steps() {
     let remotes = Remotes {
         keys: Vec::new(),
         aliases: Vec::new(),
+        others: Vec::new(),
         sources: Vec::new(),
         files: Vec::new(),
         declined: None,
@@ -155,6 +156,7 @@ fn a_capture_over_one_host_is_the_steps_capture_cached() {
     let empty = || Remotes {
         keys: Vec::new(),
         aliases: Vec::new(),
+        others: Vec::new(),
         sources: Vec::new(),
         files: Vec::new(),
         declined: None,

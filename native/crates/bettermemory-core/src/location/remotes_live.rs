@@ -249,6 +249,7 @@ pub fn remotes_live<F: Fs>(
     let remotes = Remotes {
         keys: keyed.keys,
         aliases: keyed.aliases,
+        others: keyed.others,
         sources: keyed.sources.iter().map(|p| code_points(p)).collect(),
         files: keyed.files.clone(),
         declined: keyed.declined.as_deref().map(code_points),

@@ -45,6 +45,7 @@ pub fn loc(
         ref_tips: Vec::new(),
         remote_keys: Default::default(),
         alias_keys: Default::default(),
+        other_keys: Default::default(),
         shallow: false,
         token: None,
         token_written: None,

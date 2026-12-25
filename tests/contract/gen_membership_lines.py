@@ -218,8 +218,8 @@ _CALLS: dict[str, Callable[..., str]] = {
     "line_remote_diverged": lambda r, nk, n, p, ok, q: ml.line_remote_diverged(
         r, nk, n, p, ok, question=q
     ),
-    "line_legacy": lambda n, m, e, path, h, cn, ci, rec, q: ml.line_legacy(
-        n, m, e, path, h, cn, ci, recorded=rec, question=q
+    "line_legacy": lambda n, m, e, path, h, cn, ci, rec, near, q: ml.line_legacy(
+        n, m, e, path, h, cn, ci, recorded=rec, near=near, question=q
     ),
     "line_subproject": lambda fp, n, p, rn, pn, folder, q: ml.line_subproject(
         fp, n, p, rn, pn, folder=folder, question=q
@@ -531,7 +531,7 @@ def _lines() -> Iterator[dict[str, Any]]:
     )
     yield from _varied(
         "line_legacy",
-        ["alpha", 3, 4, "/work/gone", 2, "beta", "P002", None, "Q01"],
+        ["alpha", 3, 4, "/work/gone", 2, "beta", "P002", None, None, "Q01"],
         {
             0: nx(),
             1: _INTS_SHORT,
@@ -541,7 +541,22 @@ def _lines() -> Iterator[dict[str, Any]]:
             5: nx(),
             6: _IDS_SHORT,
             7: [None, 0, -(2**63)],
-            8: Q,
+            8: ["", "github.com/acme/starter", "local:/work/up", "h/\u00e9\n`x`"],
+            9: Q,
+        },
+    )
+    near = "github.com/acme/starter"
+    yield from _varied(
+        "line_legacy",
+        ["alpha", 3, 4, "/work/gone", 0, "beta", "P002", 2, near, "Q01"],
+        {
+            0: nx(),
+            1: _INTS_SHORT,
+            2: _INTS_SHORT,
+            3: px(),
+            5: nx(),
+            6: _IDS_SHORT,
+            9: Q,
         },
     )
     yield from _varied(

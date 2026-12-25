@@ -174,6 +174,7 @@ fn aliases_are_linear_in_the_urls_aliased() {
             .collect();
         Remotes {
             spellings,
+            main: Default::default(),
             files: Vec::new(),
             named: Vec::new(),
             declined: None,

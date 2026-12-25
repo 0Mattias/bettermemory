@@ -125,7 +125,10 @@ def _call(f: str, args: list[Any]) -> Any:
     """The reference's answer, or what it raised."""
     try:
         if f == "legacy_asks":
-            return mr.legacy_asks(rule=args[0], same_name=args[1], compatible=args[2])
+            rule, same_name, compatible, apart = args
+            return mr.legacy_asks(
+                rule=rule, same_name=same_name, compatible=compatible, apart=apart
+            )
         if f == "same_path":
             return mr._same_path(args[0], args[1])
         if f == "flavour":
@@ -288,7 +291,8 @@ def _cases() -> Iterator[tuple[str, list[Any]]]:
     for rule in _RULES:
         for same_name in (False, True):
             for compatible in (False, True):
-                yield "legacy_asks", [rule, same_name, compatible]
+                for apart in (False, True):
+                    yield "legacy_asks", [rule, same_name, compatible, apart]
     for a in _KEYS:
         for b in _KEYS:
             yield "same_number", [a, b]

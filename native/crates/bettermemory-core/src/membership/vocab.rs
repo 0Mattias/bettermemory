@@ -24,6 +24,7 @@ pub const H: &str = "H";
 pub const HF: &str = "Hf";
 pub const HB: &str = "Hb";
 pub const R: &str = "R";
+pub const A: &str = "A";
 pub const D: &str = "D";
 pub const F: &str = "F";
 pub const T: &str = "T";

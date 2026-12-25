@@ -52,8 +52,9 @@ struct Fx {
 }
 
 /// A run over the case's live checkouts `(kid, project, path, holds)`,
-/// each a repository whose history holds `holds`, with the projects
-/// `(id, merged_into)` and the `extra` statements written first.
+/// each a repository whose history holds `holds` and whose one remote is
+/// the one `extra` gives its project, with the projects `projects` and the
+/// `extra` statements written first.
 fn fx(name: &str, live: &[(&str, &str, &str, &[&str])], projects: &[&str], extra: &[Value]) -> Fx {
     let mut case = json!({"liveness": {}, "capture": {}, "histories": {}});
     let mut statements: Vec<Value> = projects
@@ -70,6 +71,10 @@ fn fx(name: &str, live: &[(&str, &str, &str, &[&str])], projects: &[&str], extra
         case["liveness"][path] = json!("live");
         case["capture"][path] = json!({"s": "repo", "kind": "primary", "root": path,
             "common": format!("{path}/.git"), "ts": "skipped:policy"});
+        let named = extra.iter().find(|e| e[1][0] == **pid);
+        if let Some(key) = named.and_then(|e| e[1][1].as_str()) {
+            case["capture"][path]["remotes"] = json!([key]);
+        }
         case["histories"][format!("{path}/.git")] = json!({"holds": holds});
         statements.push(checkout(kid, pid));
         statements.push(view(kid, "M1", path, 10 + n as i64));

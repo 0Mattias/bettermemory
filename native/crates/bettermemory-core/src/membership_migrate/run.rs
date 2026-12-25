@@ -10,7 +10,7 @@
 //! `store.conn` goes through [`RunReads`], its text unchanged.
 
 use std::cmp::Ordering;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::ControlFlow;
 use std::rc::Rc;
 
@@ -58,6 +58,11 @@ pub struct Run<S: MembershipStore> {
     pub decided: OrderedMap<PyStr, Decision>,
     pub live: OrderedMap<PyStr, Live<S::Error>>,
     pub live_complete: bool,
+    /// The project with no live checkout at each address (`_left`).
+    pub left: Option<BTreeMap<PyStr, PyStr>>,
+    /// The checkouts no probe finds of each project that has none live, with
+    /// the remotes each had (`_away`).
+    pub away: Option<OrderedMap<PyStr, Vec<(PyStr, BTreeSet<PyStr>)>>>,
     pub remint: Vec<PyStr>,
     pub rootless: Vec<RootlessHome>,
     pub questions: Vec<LegacyQuestion>,
@@ -225,6 +230,8 @@ impl<S: MembershipStore> Run<S> {
             stamp,
             decided: OrderedMap::default(),
             live: OrderedMap::default(),
+            left: None,
+            away: None,
             live_complete: false,
             remint: Vec::new(),
             rootless: Vec::new(),
@@ -261,11 +268,15 @@ impl<S: MembershipStore> Run<S> {
     }
 
     /// `_put(kind, row)`: the store's own write, with no session.
-    pub fn put(&self, kind: &str, row: &PyValue) -> Result2<(), S::Error> {
+    pub fn put(&mut self, kind: &str, row: &PyValue) -> Result2<(), S::Error> {
         let store = self.model.store();
         store
             .put_membership(&cps(kind), row, None)
             .map_err(Error::Store)?;
+        if kind == "project" {
+            // The model reads the projects once; this write is not its own.
+            self.model.forget_projects();
+        }
         Ok(())
     }
 

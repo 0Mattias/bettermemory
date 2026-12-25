@@ -41,6 +41,7 @@ from .location_git import PROBE_BUDGET, UNANSWERED, bounded_read, bounded_reads
 from .location_witness import NeedWitnesses
 from .membership_alias import planned, rejoin
 from .membership_lines import (
+    line_legacy,
     line_across_boundary,
     line_asked_there,
     line_content_crowded,
@@ -57,6 +58,7 @@ from .membership_lines import (
 )
 from .membership_queries import _restatement
 from .membership_records import (
+    A,
     ANSWERED,
     ASK,
     CONTENT_MATCH,
@@ -115,6 +117,8 @@ from .membership_records import (
     _norm,
     _same_number,
     _same_path,
+    LEGACY,
+    LEGACY_NO_LIVE_CHECKOUT,
 )
 from .membership_rows import _Tally, _proposal_from, _signature, _unwritten
 from .membership_shared import (
@@ -170,6 +174,11 @@ def _tally(
                 pid = self._canon(seen.project)
                 if pid not in exclude:
                     cands[pid].add(R)
+    # A: a project 8.x left at its main address, with no checkout but gone
+    # ones. 8.x showed its records to whatever repository was there.
+    for pid in self.left_at(loc.main_keys):
+        if pid not in exclude:
+            cands[pid].add(A)
     # D: a declared remote stands in for history in a shallow clone only.
     if loc.shallow:
         for row in self._store.membership_rows(
@@ -195,7 +204,7 @@ def _tally(
         _at_the_path(self, loc, t, cands, exclude)
     # Hb: the file contents of the witness commits, for a project the
     # file or the remote names where the history did not speak.
-    named = [p for p, c in cands.items() if ({F, R} & c) and not ({H, HF} & c)]
+    named = [p for p, c in cands.items() if ({F, R} & c) and not ({H, HF, A} & c)]
     if named and loc.born and loc.history is not None:
         index: dict[str, set[str]] = defaultdict(set)
         per_witness: dict[str, dict[str, set[str]]] = {}
@@ -351,7 +360,11 @@ def _strength(
     """How many independent witnesses the codes count as (design 2.2):
     H, Hf and Hb are one history witness, Hb counts only beside H, Hf
     or R, F with R counts as two only where history cannot speak, and
-    T alone counts as two only for a commit-less caller and project."""
+    T alone counts as two only for a commit-less caller and project. A counts
+    as two: what 8.x left at the address goes to the repository there, and to
+    no other, so beside another witness R says nothing of a project that holds
+    what 8.x left at another address (`_left_elsewhere`): a fork that names it
+    as its ``upstream`` holds its commits too."""
     c = set(codes) - {C}
     if HB in c and not ({H, HF, R} & c):
         c.discard(HB)
@@ -362,6 +375,10 @@ def _strength(
         n -= 1
     if c == {T}:
         n = 2 if (not loc.born and not self._has_witnesses(project_id)) else 1
+    if A in c:
+        return max(n, 2)
+    if n > 1 and R in c and D not in c and self._left_elsewhere(project_id, loc):
+        n -= 1
     return n
 
 
@@ -1438,12 +1455,32 @@ def _first_sight(
     strong = [p for p, n in strength.items() if n >= 2]
     if strict:
         strong = [
+            p for p in strong if not (_HISTORY & cands[p]) or {F, B, A} & cands[p]
+        ]
+    # What 8.x left at the caller's own address against a project seen here
+    # since. One at that address too goes first: it is the repository's. One
+    # that is known to have another address, a fork, shares its history and
+    # names its remote, and does not count. Of one that may be either nothing
+    # says which of the two the caller is.
+    at = [p for p in strong if A in cands[p]]
+    others = [p for p in cands if p not in at]
+    unsure = False
+    if at and any(self.at_address(p, loc.main_keys) for p in others):
+        strong = [p for p in strong if p not in at]
+    elif at:
+        strong = [
             p
             for p in strong
-            if not (_HISTORY & cands[p]) or F in cands[p] or B in cands[p]
+            if p in at
+            or not cands[p] <= {*_HISTORY, R, C}
+            or not (
+                self._away_from(p, loc.main_keys)
+                or all(self._told_apart_from(p, left) for left in at)
+            )
         ]
+        unsure = len(strong) > 1
     unordered: Specific | None = None
-    if len(strong) > 1:
+    if len(strong) > 1 and not unsure:
         top = max(strength[p] for p in strong)
         best = [p for p in strong if strength[p] == top]
         if len(best) > 1:
@@ -1534,6 +1571,7 @@ def _join(
             # on (`view_state` reads another birth time as replaced).
             k = self._refresh_object(k, loc)
             k, more = self._observe(k, loc, tenant)
+            _tell_left(self, k, loc)
             return self._caller(
                 k,
                 loc,
@@ -1564,6 +1602,7 @@ def _join(
             )
         )
         k, more = self._observe(k, loc, tenant)
+        _tell_left(self, k, loc)
         return self._caller(
             k,
             loc,
@@ -1577,6 +1616,8 @@ def _join(
     k = self._register(loc, pid, rule)
     k, more = self._observe(k, loc, tenant)
     self._event("resolution_joined", checkout=k.id, project=pid, witnesses=codes)
+    self._close_found(pid)
+    _tell_left(self, k, loc)
     return self._caller(
         k,
         loc,
@@ -1588,6 +1629,70 @@ def _join(
         witnesses=witnesses,
         candidates=sorted(t.cands),
     )
+
+
+def _tell_left(self: Membership, k: Checkout, loc: Location) -> None:
+    """Ask the ``legacy`` question of the migration (L6) in a checkout about
+    each project 8.x left whose address is one of its remotes, where it is in
+    another and nothing has been asked between the two: a repository first
+    seen after the migration, or one that names the address since, is told of
+    what is kept apart as the ones it read were."""
+    pid = self._canon(k.project)
+    for left in self.left_at(loc.remote_keys):
+        if (
+            left == pid
+            or self.project(left).tenant != self.project(pid).tenant
+            or self._asked_between(pid, left)
+        ):
+            continue
+        memories, episodes = self._record_counts(left)
+        if not memories + episodes:
+            continue
+        gone = next(
+            (
+                o
+                for o in self._checkouts_of(left)
+                if not loc.remote_keys.isdisjoint(o.remotes)
+            ),
+            None,
+        )
+        view = None if gone is None else gone.newest_view
+        path = "" if view is None else view.path
+        keys = self._remotes_of(left) if gone is None else gone.remotes
+        near = sorted(loc.remote_keys.intersection(keys))[0]
+        self._open_proposal(
+            checkout=k.id,
+            kind=LEGACY,
+            candidates=[pid],
+            evidence={
+                "unresolved_project": left,
+                "unresolved_checkout": None if gone is None else gone.id,
+                "path": path,
+                "memories": memories,
+                "episodes": episodes,
+                "held": 0,
+                "recorded": 0,
+                "rule": "none",
+                "near": near,
+                "apart": True,
+                "beside": near not in loc.main_keys,
+            },
+            reason=LEGACY_NO_LIVE_CHECKOUT,
+            line=lambda q: line_legacy(
+                _basename(path) or self.project(left).name,
+                memories,
+                episodes,
+                path,
+                0,
+                self.project(pid).name,
+                pid,
+                recorded=0,
+                near=near,
+                question=q,
+            ),
+            signature=None,
+            distinct="unresolved_project",
+        )
 
 
 def _content_candidates(
@@ -1674,6 +1779,7 @@ def _ask(
         ),
         signature=_signature(loc),
     )
+    _tell_left(self, k, loc)
     return self._caller(
         k,
         loc,
@@ -1914,6 +2020,8 @@ def _observe(
             updated = dataclasses.replace(updated, manifest=loc.manifest)
     if updated != k:
         self._put_checkout(updated)
+    if not first and updated.remotes != k.remotes:
+        _tell_left(self, updated, loc)
     if remint:
         self._give_token(updated)
         updated = self.checkout(k.id)

@@ -331,6 +331,7 @@ pub struct Remotes {
     /// The config files read, with their stamps (`RemoteKeys.files`).
     pub files: Files,
     pub declined: Option<PyStr>,
+    pub others: Vec<PyStr>,
 }
 
 /// The calls `_capture_uncached` makes, each answering as the reference's
@@ -552,6 +553,7 @@ pub fn capture_uncached<S: Steps, P: ProjectFiles>(
     c.ticks = steps.capture_ticks(own_st.as_ref(), own_key.as_ref(), &read, &stamps)?;
     (c.head, c.branch, c.ref_tips) = (head, branch, tips);
     (c.remote_keys, c.alias_keys) = (remotes.keys, remotes.aliases);
+    c.other_keys = remotes.others;
     (c.config_sources, c.config_files) = (remotes.sources, remotes.files);
     (c.token, c.token_written, c.token_status) = (token, written, status);
     (c.stamps, c.files, c.file_errors) = (stamps, seen, errors);

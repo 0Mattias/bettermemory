@@ -27,17 +27,21 @@ read-only: `location.capture` with the token write off and no cache.
   its records re-homed there (``rehome``); a checkout of the one live
   project holding its records' verified heads, remotes compatible
   (``lineage``); of the one holding their cited commits under the same
-  folder name (``lineage_cited+same_name``); of the one carrying its remote
-  when no other live project holds a commit it recorded (``remote``); else a project of its own with
+  folder name (``lineage_cited+same_name``); of the one at its address, the
+  main remote's alone, when no other compatible project holds a commit it
+  recorded (``remote``); else a project of its own with
   no live checkout (``none``, or ``ambiguous`` when several live projects
-  hold its verified heads), whose verified heads and remotes that no live
-  project holds become its evidence. Such a project whose recorded commits
-  a live checkout partly holds becomes one durable ``legacy`` question
-  (line L6) in the live checkout holding the most of them (D5), so it is
-  asked where it can be answered.
+  hold its verified heads), or the one another folder of that address left
+  (``remote_no_live_checkout``), whose verified heads that no live
+  project holds and remotes become its evidence. Such a project whose
+  recorded commits a live checkout partly holds, or whose address one names
+  as another remote, becomes a durable ``legacy`` question
+  (line L6) in the live checkout holding the most of them (D5), and one in
+  each project that names the address, so it is asked where it can be
+  answered.
 
-A record with no root follows its remote: the one live project carrying
-its key, else the one project carrying it with no live checkout (decided
+A record with no root follows its remote: the one live project at that
+address, else the one project carrying it with no live checkout (decided
 in this run or an earlier one), else the first minted of several carriers
 (``remote_ambiguous``), and only when no project carries the key a project
 minted for it, named after the repository, so no key is carried by two
@@ -69,6 +73,7 @@ import os
 from collections import Counter, defaultdict
 from collections.abc import (
     Callable,
+    Collection,
     Iterable,
     Iterator,
     Mapping,
@@ -98,6 +103,7 @@ from .membership_migrate_leaves import (
     _inside,
     _json_list,
     _Live,
+    _live_at,
     _move_targets,
     _norm,
     _origin,
@@ -125,6 +131,8 @@ if TYPE_CHECKING:
 RULE_PREFIX = "migration:"
 #: The reason of the migration's ``legacy`` questions (design 8.6, D5).
 LEGACY_REASON = mb.LEGACY_NO_LIVE_CHECKOUT
+#: The rules of the roots whose records no live project took.
+_APART = ("none", "ambiguous", "remote_no_live_checkout")
 #: The membership row the run ends with (design 8.10).
 MIGRATED = "membership_migrated"
 
@@ -506,6 +514,12 @@ class _Run:
         #: newest, is in `decided`.
         self.apart: dict[str, list[tuple[_Decision, Counter[str]]]] = {}
         self.live: dict[str, _Live] = {}
+        #: The project with no live checkout at each address (`_left`).
+        self.left: dict[str, str] | None = None
+        self.away: dict[str, list[tuple[str, frozenset[str]]]] | None = None
+        #: The projects of records that name an address and no folder, with it.
+        self.folderless: dict[str, str] = {}
+        self.removed: set[str] | None = None
         self.live_complete = False
         self.remint: list[str] = []
         self.rootless: list[RootlessHome] = []
@@ -531,6 +545,9 @@ class _Run:
 
     def _put(self, kind: str, row: Mapping[str, Any]) -> None:
         self.store.put_membership(kind, row)
+        if kind == "project":
+            # The model reads the projects once; this write is not its own.
+            self.model._projects = None
 
     def _event(self, kind: str, /, **payload: Any) -> None:
         self.store.record_membership(kind, payload)
@@ -849,7 +866,7 @@ class _Run:
                 continue
             common = probe.capture.common_dir
             history = location.RepositoryHistory(common) if common else None
-            self.live[k.id] = _Live(k.id, path, history)
+            self.live[k.id] = _live_at(k.id, path, history, probe.capture)
         return self.live
 
     def _live_project(self, live: _Live) -> str:
@@ -860,6 +877,54 @@ class _Run:
         for row in self.store.membership_rows("project_remotes"):
             out[self._canon(str(row["project"]))].add(str(row["remote_key"]))
         return out
+
+    def _mains(self) -> dict[str, set[str]]:
+        """The main addresses of each live project's repositories."""
+        out: dict[str, set[str]] = defaultdict(set)
+        for x in self._live_set().values():
+            out[self._live_project(x)] |= x.main
+        return out
+
+    def _away(self) -> dict[str, list[tuple[str, frozenset[str]]]]:
+        """The checkouts no probe finds of each project that has none live:
+        their folder is away now, on another machine or gone since 9 last saw
+        it. Each with the remotes it had."""
+        if self.away is None:
+            live = {self._live_project(x) for x in self._live_set().values()}
+            self.away = defaultdict(list)
+            for k in self.model.checkouts():
+                project = self._canon(k.project)
+                if not k.legacy and k.kind != mb.UNRESOLVED and project not in live:
+                    self.away[project].append((k.id, frozenset(k.remotes)))
+        return self.away
+
+    def _away_at(self, keys: Collection[str]) -> list[str]:
+        """The projects of `_away` at one of the addresses `keys`: one of
+        their checkouts names it and no other remote."""
+        return sorted(
+            p
+            for p, ks in self._away().items()
+            if any(remotes and remotes <= set(keys) for _k, remotes in ks)
+        )
+
+    def _left(self, keys: Collection[str]) -> str | None:
+        """The project with no checkout but gone ones whose records name one of
+        `keys` as their repository, the one minted first of several: an
+        earlier run's, read once, or this run's (`_leave`)."""
+        if self.left is None:
+            self.left = {}
+            for p, named in self.model.left_addresses().items():
+                if self.model.project(p).provisional is None:
+                    self._leave(p, named)
+        at = {self.left[key] for key in keys if key in self.left}
+        return min(at, key=_id_order) if at else None
+
+    def _leave(self, project: str, keys: Iterable[str]) -> None:
+        """`project` has no live checkout and is at the addresses `keys`."""
+        if self.left is None:
+            return
+        for key in keys:
+            self.left[key] = min(project, self.left.get(key, project), key=_id_order)
 
     # -- homes ---------------------------------------------------------------
 
@@ -1070,7 +1135,9 @@ class _Run:
             root, LIVE, res.project, res.checkout, "live:" + res.rule
         )
         if cap.state == location.REPO:
-            self.live[res.checkout] = _Live(res.checkout, cap.root or root, history)
+            self.live[res.checkout] = _live_at(
+                res.checkout, cap.root or root, history, cap
+            )
         recorded: set[str] = set()
         for rec in recs:
             recorded |= rec.strong | rec.weak
@@ -1181,14 +1248,22 @@ class _Run:
     ) -> _Decision:
         """Where the records of a root go that no earlier decision, view or
         move places: to the one live project their commits, their name or
-        their remote name, else to one of their own (design 8.6). `beneath` is
-        `_legacy_checkout`'s."""
+        their address name, else to one with no live checkout (design 8.6).
+        `beneath` is `_legacy_checkout`'s.
+
+        Their address is the repository's main remote alone, as 8.x read it
+        (`Location.main_keys`): a fork that names it as its ``upstream``, or
+        an app that names the starter it was begun from, is another project,
+        whatever commits it holds of it. Memories of another project that turn
+        up unasked are worse than some of one's own to ask for, so nothing
+        joins by such a remote; the repository that has it is told of them
+        instead (`_legacy_questions`)."""
         first = min((r.first for r in recs), default=self.stamp)
         last = max((r.last for r in recs), default=self.stamp)
         live = self._live_set()
         strong, weak = _commit_sets(recs)
         keys = _remote_keys(recs, root)
-        remotes = self._remotes()
+        remotes, mains = self._remotes(), self._mains()
 
         def holders(commits: set[str]) -> dict[str, dict[str, set[str]]]:
             """{project: {live checkout: the commits it holds}}."""
@@ -1205,7 +1280,9 @@ class _Run:
 
         def compatible(found: Mapping[str, Any]) -> list[str]:
             return sorted(
-                p for p in found if not keys or not remotes.get(p) or keys & remotes[p]
+                p
+                for p in found
+                if not keys or not remotes.get(p) or keys & mains.get(p, set())
             )
 
         by_strong, by_weak = holders(strong), holders(weak)
@@ -1222,17 +1299,19 @@ class _Run:
             chosen, rule = comp_s[0], "lineage"
         elif not comp_s and len(comp_w) == 1 and comp_w[0] in same_name:
             chosen, rule = comp_w[0], "lineage_cited+same_name"
-        elif not by_strong and keys:
+        elif not comp_s and keys:
             # The recorded commits no live repository holds say nothing
-            # against its remote: a branch squashed on merge and deleted
+            # against its address: a branch squashed on merge and deleted
             # takes its own with it, and the worktree's records name them.
+            # Nor do those a fork holds.
             carriers = sorted(
-                {self._live_project(x) for x in live.values()}
-                & {p for p, ks in remotes.items() if ks & keys}
-            )
-            if len(carriers) == 1 and by_weak.keys() <= set(carriers):
+                p for p, ks in mains.items() if ks & keys
+            ) or self._away_at(keys)
+            if len(carriers) == 1 and set(comp_w) <= set(carriers):
                 chosen, rule = carriers[0], "remote"
         asks = False
+        near: dict[str, list[str]] = {}
+        apart = False
         if chosen is None:
             rule = "ambiguous" if len(comp_s) > 1 else "none"
             # Whether the overlap decides anything
@@ -1241,16 +1320,26 @@ class _Run:
             # citation under the same name. Cited only under another name, or
             # held through a remote the holder does not carry, is no question:
             # the project stands apart.
+            near = self._near(keys, remotes)
+            # A repository of another address that holds a HEAD they were
+            # checked at, or names their address beside its own, is told.
+            apart = rule == "none" and bool(near or by_strong)
             asks = mb.legacy_asks(
                 rule=rule,
                 same_name=bool(same_name & set(comp_w)),
                 compatible=bool(comp_s or comp_w),
+                apart=apart,
             )
-            chosen = self._mint(
-                _basename(root),
-                reason="migration_no_live_checkout",
-                provisional="ambiguous_lineage" if rule == "ambiguous" else None,
-            )
+            left = self._left(keys) if rule == "none" else None
+            if left is not None:
+                # 8.x read the folders of one repository as one project.
+                chosen, rule = left, "remote_no_live_checkout"
+            else:
+                chosen = self._mint(
+                    _basename(root),
+                    reason="migration_no_live_checkout",
+                    provisional="ambiguous_lineage" if rule == "ambiguous" else None,
+                )
             held_anywhere = _held_anywhere(by_strong, by_weak)
             # A witness row carries a full id only (B19): an abbreviation
             # no live repository resolves names no object to record.
@@ -1259,9 +1348,10 @@ class _Run:
                     self.model.add_witness(
                         chosen, sha, source="migration:verified_head"
                     )
-            carried = {k for ks in remotes.values() for k in ks}
-            for key in sorted(keys - carried):
+            for key in sorted(keys - remotes.get(chosen, set())):
                 self._put("project_remote", {"project": chosen, "remote_key": key})
+            if rule != "ambiguous":
+                self._leave(chosen, keys)
         kid = self._legacy_checkout(
             chosen, root, rule, keys, first, last, beneath=beneath
         )
@@ -1272,8 +1362,10 @@ class _Run:
             kid,
             rule,
             recorded=len(strong | weak),
-            held=dict(held) if rule in ("none", "ambiguous") else {},
+            held=dict(held) if rule in _APART else {},
             asks=asks,
+            near=near,
+            apart=apart,
         )
 
     def _mint(self, name: str, *, reason: str, provisional: str | None) -> str:
@@ -1411,90 +1503,154 @@ class _Run:
         )
 
     def _legacy_questions(self, by_root: Mapping[str, Sequence[_Record]]) -> None:
-        """One ``legacy`` question per project with no live checkout whose
-        recorded commits a live checkout partly holds: in the checkout
-        holding the most (D5, line L6). A later run adding records to a
-        project whose question is open restates its counts."""
-        open_by_project: dict[str, mb.Proposal] = {}
+        """The ``legacy`` questions about the projects with no live checkout
+        (D5, line L6): one in the live checkout that holds the most of a
+        project's recorded commits, and one in each live project that names
+        its address beside its own, each of which would miss its memories. A
+        later run adding records to a project whose question is open restates
+        its counts."""
+        opened: dict[tuple[str, str], mb.Proposal] = {}
         for pr in self.model.pending():
             legacy = pr.evidence.get("unresolved_project")
             if (
                 pr.kind == mb.LEGACY
                 and pr.reason == LEGACY_REASON
                 and isinstance(legacy, str)
+                and pr.candidates
             ):
-                open_by_project[legacy] = pr
+                opened[legacy, self._canon(pr.candidates[0])] = pr
         apart = [(r, d) for r, ends in self.apart.items() for d, _n in ends]
-        for root, d in [*self.decided.items(), *apart]:
-            if d.rule not in ("none", "ambiguous") or root not in by_root:
-                continue
+        found = [
+            d
+            for root, d in [*self.decided.items(), *apart]
+            if d.rule in _APART and root in by_root
+        ]
+        asked = {d.project for d in found}
+        remotes = self._remotes()
+        for project, key in self.folderless.items():
+            if project not in asked:
+                near = self._near({key}, remotes)
+                found.append(
+                    _Decision(
+                        "", GONE, project, None, "none", 0, {}, bool(near), near, True
+                    )
+                )
+        for d in found:
             memories, episodes = self._record_counts(d.project)
-            known = open_by_project.get(d.project)
-            if known is not None:
-                self._restate(known, memories, episodes)
+            for (legacy, _live), known in opened.items():
+                if legacy == d.project:
+                    self._restate(known, memories, episodes)
+            if not d.asks or not memories + episodes:
                 continue
-            if not d.held or d.checkout is None or not d.asks:
-                continue
-            at, n_held = sorted(d.held.items(), key=lambda kv: (-kv[1], kv[0]))[0]
-            k = self.model.checkout(at)
-            live_project = self._canon(k.project)
-            where = self.live[at].path if at in self.live else self._view_path(k)
-            name, n_memories, n_episodes, n_recorded = (
-                _basename(root),
+            for at in self._asked(d):
+                live_project = self._canon(self.model.checkout(at).project)
+                if (d.project, live_project) not in opened:
+                    opened[d.project, live_project] = self._ask_legacy(
+                        d, at, live_project, memories, episodes
+                    )
+
+    def _near(
+        self, keys: set[str], remotes: Mapping[str, set[str]]
+    ) -> dict[str, list[str]]:
+        """The checkouts that name one of `keys`, with what they name: the
+        live ones, one whose project named it before (its repository renamed
+        since) and one whose folder is away."""
+        if not keys:
+            return {}
+        out = {
+            x.checkout: sorted(
+                keys & x.remotes or keys & remotes.get(self._live_project(x), set())
+            )
+            for x in self._live_set().values()
+        }
+        for ks in self._away().values():
+            out.update((k, sorted(keys & had)) for k, had in ks)
+        return {k: named for k, named in out.items() if named}
+
+    def _asked(self, d: _Decision) -> list[str]:
+        """The checkouts asked about a decision's records: the one holding
+        the most of their commits, and one of each project that names their
+        address."""
+
+        def order(k: str) -> tuple[Any, ...]:
+            return -d.held.get(k, 0), _id_order(k)
+
+        out: dict[str, str] = {}
+        for at in [*sorted(d.held, key=order)[:1], *sorted(d.near, key=order)]:
+            out.setdefault(self._canon(self.model.checkout(at).project), at)
+        return list(out.values())
+
+    def _ask_legacy(
+        self, d: _Decision, at: str, live_project: str, memories: int, episodes: int
+    ) -> mb.Proposal:
+        n_held, near = d.held.get(at, 0), next(iter(d.near.get(at, ())), None)
+        k = self.model.checkout(at)
+        where = self.live[at].path if at in self.live else self._view_path(k)
+
+        def line(q: str) -> str:
+            return mb.line_legacy(
+                _basename(d.path) or self._name(d.project),
                 memories,
                 episodes,
-                d.recorded,
+                d.path,
+                n_held,
+                self._name(live_project),
+                live_project,
+                recorded=d.recorded,
+                near=near,
+                question=q,
             )
 
-            def line(q: str, _root: str = root, _project: str = live_project) -> str:
-                return mb.line_legacy(
-                    name,
-                    n_memories,
-                    n_episodes,
-                    _root,
-                    n_held,
-                    self._name(_project),
-                    _project,
-                    recorded=n_recorded,
-                    question=q,
-                )
-
-            # `unresolved_project` and `unresolved_checkout` are the keys a
-            # `legacy` question is answered by (`Membership._answer_join`,
-            # `_answer_new`): join merges the records' project into this
-            # checkout's, new keeps it a project of its own.
-            evidence = {
-                "unresolved_project": d.project,
-                "unresolved_checkout": d.checkout,
-                "path": root,
-                "memories": memories,
-                "episodes": episodes,
-                "held": n_held,
-                "recorded": d.recorded,
-                "rule": d.rule,
-            }
-            pr = self.model.open_proposal(
-                checkout=at,
-                kind=mb.LEGACY,
-                candidates=[live_project],
-                evidence=evidence,
-                reason=LEGACY_REASON,
-                line=line,
-                distinct="unresolved_project",
+        # `unresolved_project` and `unresolved_checkout` are the keys a
+        # `legacy` question is answered by (`Membership._answer_join`,
+        # `_answer_new`): join merges the records' project into this
+        # checkout's, new keeps it a project of its own.
+        evidence = {
+            "unresolved_project": d.project,
+            "unresolved_checkout": d.checkout,
+            "path": d.path,
+            "memories": memories,
+            "episodes": episodes,
+            "held": n_held,
+            "recorded": d.recorded,
+            "rule": "none" if d.rule != "ambiguous" else d.rule,
+            "near": near,
+            "apart": d.apart,
+            # Read live, and at another address than theirs.
+            "beside": at in self.live and near not in {None, *self.live[at].main},
+        }
+        pr = self.model.open_proposal(
+            checkout=at,
+            kind=mb.LEGACY,
+            candidates=[live_project],
+            evidence=evidence,
+            reason=LEGACY_REASON,
+            line=line,
+            distinct="unresolved_project",
+        )
+        self.questions.append(
+            LegacyQuestion(
+                pr.id, at, where, d.project, d.path, self.model.restated(pr).line
             )
-            open_by_project[d.project] = pr
-            self.questions.append(
-                LegacyQuestion(
-                    pr.id, at, where, d.project, root, self.model.restated(pr).line
-                )
-            )
+        )
+        return pr
 
     def _view_path(self, k: mb.Checkout) -> str:
         newest = k.newest_view
         return newest.path if newest is not None else k.id
 
     def _record_counts(self, project: str) -> tuple[int, int]:
-        rows = self.store.membership_rows("homes", where={"project": project})
+        """The memories and episodes of `project`, the removed ones aside."""
+        if self.removed is None:
+            self.removed = {
+                str(row[0])
+                for row in self.store.conn.execute("SELECT id FROM tombstones")
+            }
+        rows = [
+            r
+            for r in self.store.membership_rows("homes", where={"project": project})
+            if r["record_id"] not in self.removed
+        ]
         memories = sum(1 for r in rows if r["kind"] == "memory")
         return memories, len(rows) - memories
 
@@ -1505,7 +1661,8 @@ class _Run:
         ev["memories"], ev["episodes"] = memories, episodes
         live_project = pr.candidates[0] if pr.candidates else ""
         line = mb.line_legacy(
-            _basename(str(ev.get("path") or "")),
+            _basename(str(ev.get("path") or ""))
+            or self._name(str(ev.get("unresolved_project"))),
             memories,
             episodes,
             str(ev.get("path") or ""),
@@ -1513,6 +1670,7 @@ class _Run:
             self._name(live_project),
             live_project,
             recorded=int(ev.get("recorded") or 0),
+            near=_text(ev, "near"),
             question=pr.id,
         )
         self.model.restate_proposal(pr.id, line=line, evidence=ev)
@@ -1583,15 +1741,26 @@ class _Run:
         carried by two projects the migration minted. A project an earlier
         run minted under the name ``remote:<key>`` is found by that name as
         well as by its key."""
-        carriers = sorted(
-            {p for p, keys in self._remotes().items() if key in keys}, key=_id_order
+        mains, away = self._mains(), self._away()
+        named = sorted(
+            (p for p, keys in self._remotes().items() if key in keys), key=_id_order
         )
-        live = {self._live_project(x) for x in self._live_set().values()}
-        live_carriers = [p for p in carriers if p in live]
+        live_carriers = [p for p in named if key in mains.get(p, ())]
+        at = self._away_at({key})
+        carriers = [
+            p
+            for p in named
+            if p in live_carriers or p in at or not (p in mains or p in away)
+        ]
         if len(live_carriers) == 1:
             self._home(rec, live_carriers[0], None, "remote_no_root")
             return
+        if not live_carriers and len(at) == 1:
+            self._home(rec, at[0], None, "remote_no_live_checkout")
+            return
         if len(carriers) == 1:
+            if self._left({key}) == carriers[0]:
+                self.folderless[carriers[0]] = key
             self._home(rec, carriers[0], None, "remote_no_live_checkout")
             return
         if carriers:
@@ -1609,12 +1778,12 @@ class _Run:
                 )
             )
             return
-        named = sorted(
+        old = sorted(
             (p.id for p in self.model.projects() if p.name == f"remote:{key}"),
             key=_id_order,
         )
-        if named:
-            pid = self._canon(named[0])
+        if old:
+            pid = self._canon(old[0])
         else:
             pid = self._mint(
                 _repository_name(key),
@@ -1622,6 +1791,8 @@ class _Run:
                 provisional=None,
             )
         self._put("project_remote", {"project": pid, "remote_key": key})
+        self.folderless[pid] = key
+        self._leave(pid, {key})
         self._home(rec, pid, None, "remote_no_live_checkout")
 
     def _recorded_root_of(

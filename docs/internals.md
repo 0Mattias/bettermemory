@@ -2132,14 +2132,52 @@ only: a capture with the token write off.
   its records re-homed there; `lineage`, a checkout of the one live
   project holding its records' verified heads, remotes compatible;
   `lineage_cited+same_name`, of the one holding their cited commits under
-  the same folder name; `remote`, of the one carrying its remote when no
-  commit was recorded; else `none`, a project of its own with no live
-  checkout, or `ambiguous` when several live projects hold its verified
-  heads. The verified heads and remotes no live project holds become that
-  project's evidence.
-- A `legacy` question (reason `legacy_no_live_checkout`, line L6) opens
-  once for each such project whose recorded commits a live checkout
-  partly holds, in the live checkout holding the most of them.
+  the same folder name; `remote`, of the one at its address when no
+  compatible one holds a commit it recorded; else `none`, a project of its
+  own with no live checkout, `remote_no_live_checkout`, the project
+  another gone folder of the same address left, or `ambiguous` when several
+  live projects hold its verified heads. The verified heads no live project
+  holds and its remotes become that project's evidence.
+- **A gone folder's memories go to its main address alone.** The address is
+  that of the repository's main remote (`origin`, or where there is none the
+  first by name: `Location.main_keys`), the one 8.x read, whatever way it is
+  written. A repository that names it beside its own, a fork by its `upstream`
+  or an app by the starter it was begun from, takes none of them without a yes,
+  whatever commits it holds. Joined by any remote, both showed another
+  project's memories without a word, and that is worse than having to ask for
+  some of one's own. What 8.x did wrong stays so: another project later given
+  the same address has the old one's memories, visibly, and `memory move`, or
+  `project new` there, undoes it.
+- The ladder keeps the same rule for a repository first opened after the
+  migration. At the main address of a project 8.x left
+  (`Membership.left_addresses`: every checkout of it is a folder a migration
+  found gone, or it has none, its records naming no folder), it joins that one
+  on witness A alone, before a project whose history and remotes it shares.
+  Anywhere else a shared remote (R) counts for nothing beside another witness
+  of a project that holds what 8.x left (`_left_elsewhere`), so a fork holding
+  its commits is asked, whether the original is back by then or not. A project
+  version 9 has seen at that address since goes before one 8.x left there: a
+  clone of the repository is the repository's (`at_address`). One that names
+  another remote too may be a fork, or the original with a mirror: where its
+  checkouts name other addresses alone (`_away_from`), or a question between
+  the two was asked of it at another one (`_told_apart_from`), it doesn't
+  count. Otherwise the caller is asked: an answer that the two are separate
+  doesn't say which of them the address is.
+- Nothing kept apart looks lost. A `legacy` question (reason
+  `legacy_no_live_checkout`, line L6) opens for each such project in the live
+  checkout that holds the most of its recorded commits, and in one checkout of
+  each project that names its address beside its own, that named it before it
+  was renamed, or whose folder is away while the migration runs (`_near`). A
+  repository known at that very address whose folder is away has the records
+  without a question (`_away_at`). One first seen after the migration, or that
+  names the address since, gets the same question then, once for each two
+  projects (`_tell_left`). It says how many memories there are and the command
+  that brings them over, and holds nothing up. A session's start says it; where
+  no hook has run in the checkout, the session's first `memory_search` does, in
+  a `{"note"}` beside its result (`handlers.search._open_questions`). Once the
+  records are in a live project, by an answer or by their own repository's
+  return, the other questions about them close (`_close_found`): a later yes
+  would merge that project into the asking one.
 - A recorded commit is evidence whether it is a full id or an
   abbreviated one (a memory's `verified_commits` carry the short ids
   models write, B19): the repository resolves an abbreviation to the one

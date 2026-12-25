@@ -175,6 +175,11 @@ pub fn tally_with_reads<M: TallyModel>(
             }
         }
     }
+    for pid in model.left_at(&loc.main_keys())? {
+        if !excluded.contains(pid.as_slice()) {
+            add(&mut candidates, Rc::new(pid), A);
+        }
+    }
     if loc.shallow {
         for row in model.rows(
             "declared_remotes",
@@ -392,7 +397,7 @@ fn blob_witnesses<M: TallyModel>(
     let mut per_project = Vec::new();
     for (pid, _) in candidates
         .iter()
-        .filter(|(_, c)| has_any(c, &[F, R]) && !has_any(c, &[H, HF]))
+        .filter(|(_, c)| has_any(c, &[F, R]) && !has_any(c, &[H, HF, A]))
     {
         let mut per_witness: BTreeMap<PyStr, BTreeSet<PyStr>> = BTreeMap::new();
         let members = model.members(pid)?;
@@ -516,6 +521,16 @@ pub fn strength<M: TallyModel>(
         && !model.has_witnesses(project)?
     {
         count = 2;
+    }
+    if codes.contains(cps(A).as_slice()) {
+        return Ok(count.max(2));
+    }
+    if count > 1
+        && codes.contains(cps(R).as_slice())
+        && !codes.contains(cps(D).as_slice())
+        && model.left_elsewhere(project, loc)?
+    {
+        count -= 1;
     }
     Ok(count)
 }

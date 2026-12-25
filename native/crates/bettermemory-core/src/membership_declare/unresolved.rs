@@ -525,12 +525,16 @@ impl<S: MembershipStore> Membership<S> {
             })?;
             (lit("new"), unresolved)
         };
-        let u = self.checkout(&str_of(column(&pr.evidence, "unresolved_checkout")?)?)?;
-        if u.replaced_by.is_none() {
-            self.put_checkout(Checkout {
-                replaced_by: Some(k.id.clone()),
-                ..u
-            })?;
+        // Records that name no folder have no checkout.
+        let kid = column(&pr.evidence, "unresolved_checkout")?;
+        if *kid != PyValue::None {
+            let u = self.checkout(&str_of(kid)?)?;
+            if u.replaced_by.is_none() {
+                self.put_checkout(Checkout {
+                    replaced_by: Some(k.id.clone()),
+                    ..u
+                })?;
+            }
         }
         self.close(pr, &answer, by, decl.said.as_deref())?;
         Ok(result)

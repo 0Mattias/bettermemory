@@ -30,6 +30,7 @@ from pydantic import Field
 from pydantic.fields import FieldInfo
 
 from . import handlers as _handlers_pkg
+from .handlers._arguments import NOTES
 from ._response import ResponseBuilder
 from .config import Config
 from .control_tokens import defang_control_tokens, named_tokens
@@ -382,6 +383,7 @@ class ToolHandlers:
         ctx: Context | None = None,
     ) -> list[dict[str, Any]]:
         deps = self.for_request(ctx)
+        told = NOTES.get()
         return await deps._run(
             lambda d: _handlers_pkg.memory_search(
                 d,
@@ -396,6 +398,7 @@ class ToolHandlers:
                 client=client,
                 model=model,
                 ctx=ctx,
+                tell=told,
             )
         )
 
