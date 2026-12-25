@@ -14,6 +14,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -514,3 +515,87 @@ def test_a_restore_is_refused_before_the_swap_when_a_key_cannot_be_kept(
     assert report["status"] == "refused" and str(taken) in report["detail"]
     assert report["moved_aside"] == [] and store_file.read_bytes() == before
     assert _run_cli(["backup", "unlock"], monkeypatch) == 0
+
+
+# ---------------------------------------------------------------------------
+# The restore's record while it is rewritten
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("call", ["ftruncate", "write"])
+def test_a_restore_stopped_while_it_rewrites_its_record_is_unfinished(
+    store_file: Path,
+    call: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Stop at every step of the second and third record it writes: the
+    store may be part restored, and the record must go on saying so."""
+    from bettermemory import restore_lock
+
+    made = Path(create_backup(store_file)["bundle"])
+    record = restore_lock.lock_path(store_file)
+
+    class Killed(BaseException):
+        pass
+
+    with monkeypatch.context() as patched:
+        real_mark, marks = restore_lock.RestoreLock.mark, [0]
+
+        def mark(self: restore_lock.RestoreLock, **fields: object) -> None:
+            marks[0] += 1
+            if marks[0] < 3:
+                return real_mark(self, **fields)
+            real = getattr(os, call)
+
+            def kill(*args: object) -> object:
+                # The call lands, and the process is gone before the next.
+                real(*args)
+                raise Killed
+
+            with monkeypatch.context() as dying:
+                dying.setattr(os, call, kill)
+                real_mark(self, **fields)
+                # A call this record never makes stops at its end.
+                raise Killed
+
+        patched.setattr(restore_lock.RestoreLock, "mark", mark)
+        patched.setattr(restore_lock.RestoreLock, "release", _drop)
+        with pytest.raises(Killed):
+            restore_bundle(made, store_file, apply=True)
+
+    assert record.read_bytes().strip()
+    state, marker = restore_lock.restore_state(store_file)
+    assert state == restore_lock.UNFINISHED
+    assert marker is not None and marker["bundle"] == str(made)
+    assert _run_cli(["doctor"], monkeypatch) == 1
+    assert "a restore did not finish" in capsys.readouterr().out
+
+
+def _drop(self: Any, *, clear: bool) -> None:
+    """What a dead process leaves of a held lock: the file as it is, and
+    nothing held."""
+    from bettermemory import restore_lock
+
+    restore_lock._HELD.pop(self._key, None)
+    for fd in {self._fd, self._lock_fd}:
+        os.close(fd)
+
+
+def test_a_restore_that_cannot_write_its_record_changes_nothing(
+    store_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from bettermemory import restore_lock
+
+    made = Path(create_backup(store_file)["bundle"])
+    before = store_file.read_bytes()
+
+    def full(fd: int, data: object) -> int:
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+    with monkeypatch.context() as patched:
+        patched.setattr(os, "write", full)
+        report = restore_bundle(made, store_file, apply=True)
+    assert report["status"] == "refused" and "cannot be written" in report["detail"]
+    assert store_file.read_bytes() == before
+    assert not restore_lock.lock_path(store_file).exists()

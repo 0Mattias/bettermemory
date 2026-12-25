@@ -960,7 +960,13 @@ class RestoreLock:
     def mark(self, **fields: Any) -> None:
         """Write the marker, with `fields` over what it held, durably:
         what a refused opener and `backup unlock` read if this process
-        dies before it releases the lock."""
+        dies before it releases the lock.
+
+        Written over what is there, filled up to its length, and cut to its
+        own only then: emptied first, the record of a restore that was
+        killed before the write (or met a disk error in it) was an empty
+        file, which says that no restore is unfinished, and the part-restored
+        store opened for writing."""
         if not self._marker:
             self._marker = {
                 "format": MARKER_FORMAT,
@@ -970,10 +976,14 @@ class RestoreLock:
             }
         self._marker.update(fields)
         data = (json.dumps(self._marker, sort_keys=True) + "\n").encode("utf-8")
-        os.ftruncate(self._fd, 0)
+        before = os.fstat(self._fd).st_size
         os.lseek(self._fd, 0, os.SEEK_SET)
-        os.write(self._fd, data)
+        view = memoryview(data.ljust(before))
+        while view:
+            view = view[os.write(self._fd, view) :]
         fsync_file(self._fd)
+        if before > len(data):
+            os.ftruncate(self._fd, len(data))
 
     def release(self, *, clear: bool) -> None:
         """Give the lock back; with `clear`, remove the marker first (the

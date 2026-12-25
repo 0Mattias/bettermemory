@@ -1585,6 +1585,12 @@ def _take_restore_lock(
             earlier_aside=[Path(path).name for path in report["earlier_aside"]],
         )
         reason = restore_lock.probe(store_file)
+    except OSError as exc:
+        # A full disk takes no record, and without one nothing would say
+        # that a restore did not finish: nothing is changed.
+        held.release(clear=held.previous is None)
+        report["detail"] = f"the record {lock} cannot be written: {exc}"
+        return None
     except BaseException:
         held.release(clear=held.previous is None)
         raise
