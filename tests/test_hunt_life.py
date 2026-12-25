@@ -102,8 +102,8 @@ async def test_forgetting_an_exception_leaves_the_general_rule_in_force(
     res = await places.forget(special, exception, said="forget the tabs rule")
     assert places.holds(elsewhere, rule) and places.holds(special, rule)
     assert "held" not in res and standing.held_ids(places.store) == set()
-    (row,) = res["uncovered"]
-    assert (row["id"], row["text"], row["in_force"]) == (rule, SPACES, True)
+    (row,) = res["holds_again"]
+    assert (row["id"], row["text"]) == (rule, SPACES) and "uncovered" not in res
 
 
 async def test_an_exception_of_one_part_does_not_keep_the_old_owner_current(
