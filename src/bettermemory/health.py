@@ -154,6 +154,8 @@ class _HealthCensus:
     origin_repo_by_id: dict[str, str | None]
     anchor_paths_by_id: dict[str, tuple[str, ...]]
     origin_worktree_by_id: dict[str, str | None]
+    origin_cwd_by_id: dict[str, str | None]
+    attested_by_id: dict[str, tuple[str, ...]]
     claims_by_id: dict[str, tuple[str, ...]]
     verified_head_by_id: dict[str, str | None]
     actor_memories: Counter[str | None]
@@ -186,6 +188,8 @@ def _census_memories(memories: Iterable[Memory], cutoff: datetime) -> _HealthCen
     origin_repo_by_id: dict[str, str | None] = {}
     anchor_paths_by_id: dict[str, tuple[str, ...]] = {}
     origin_worktree_by_id: dict[str, str | None] = {}
+    origin_cwd_by_id: dict[str, str | None] = {}
+    attested_by_id: dict[str, tuple[str, ...]] = {}
     claims_by_id: dict[str, tuple[str, ...]] = {}
     verified_head_by_id: dict[str, str | None] = {}
     actor_memories: Counter[str | None] = Counter()
@@ -223,7 +227,11 @@ def _census_memories(memories: Iterable[Memory], cutoff: datetime) -> _HealthCen
                 actor_principals[actor_client][actor.principal] += 1
         origin_repo_by_id[m.id] = m.origin.repo if m.origin else None
         origin_worktree_by_id[m.id] = m.origin.worktree_root if m.origin else None
-        anchor_paths_by_id[m.id] = commit_drift_anchor_paths(m.body, commit_paths(m))
+        origin_cwd_by_id[m.id] = m.origin.cwd if m.origin else None
+        attested_by_id[m.id] = commit_paths(m)
+        anchor_paths_by_id[m.id] = commit_drift_anchor_paths(
+            m.body, attested_by_id[m.id]
+        )
         # Share show/search's stored-claim gate: malformed legacy claims
         # create neither a drift candidate nor a checkable verification
         # debt entry (ENG-255). Parse once for all health buckets.
@@ -234,6 +242,8 @@ def _census_memories(memories: Iterable[Memory], cutoff: datetime) -> _HealthCen
         origin_repo_by_id=origin_repo_by_id,
         anchor_paths_by_id=anchor_paths_by_id,
         origin_worktree_by_id=origin_worktree_by_id,
+        origin_cwd_by_id=origin_cwd_by_id,
+        attested_by_id=attested_by_id,
         claims_by_id=claims_by_id,
         verified_head_by_id=verified_head_by_id,
         actor_memories=actor_memories,
@@ -501,6 +511,8 @@ def _drift_rollups(
     *,
     origin_repo_by_id: dict[str, str | None],
     origin_worktree_by_id: dict[str, str | None],
+    origin_cwd_by_id: dict[str, str | None],
+    attested_by_id: dict[str, tuple[str, ...]],
     anchor_paths_by_id: dict[str, tuple[str, ...]],
     claims_by_id: dict[str, tuple[str, ...]],
     verified_head_by_id: dict[str, str | None],
@@ -530,9 +542,13 @@ def _drift_rollups(
             ):
                 continue
             anchor = anchoring.for_record(
-                mid, origin_root=origin_worktree_by_id.get(mid)
+                mid,
+                origin_root=origin_worktree_by_id.get(mid),
+                origin_cwd=origin_cwd_by_id.get(mid),
             )
-            projected = project_commit_anchors(paths, anchor)
+            projected = project_commit_anchors(
+                paths, anchor, attested=attested_by_id.get(mid, ())
+            )
             projected_paths[mid] = projected.paths
             if projected.unmapped:
                 unmapped.add(mid)
@@ -817,6 +833,8 @@ def _health_report(
         by_id,
         origin_repo_by_id=census.origin_repo_by_id,
         origin_worktree_by_id=census.origin_worktree_by_id,
+        origin_cwd_by_id=census.origin_cwd_by_id,
+        attested_by_id=census.attested_by_id,
         anchor_paths_by_id=census.anchor_paths_by_id,
         claims_by_id=census.claims_by_id,
         verified_head_by_id=census.verified_head_by_id,

@@ -33,7 +33,11 @@ A verification records the origin checkout's HEAD on the record as
 per distinct anchor and HEAD, memoised, the anchored count read off the
 walk in Python. A record with no anchor, or one whose anchor a rewritten
 history no longer reaches, keeps the older count, the commits authored
-after `last_verified_at` (`basis: "author-date"`). The difference is a
+after `last_verified_at` (`basis: "author-date"`). Beside either count
+`verify_trees.py` compares the cited files in the tree of `verified_head`
+with HEAD's, read from the object files: a file that differs without a
+counted commit is drift, and files that are the same in both are none
+(`basis: "content"`). The difference between the two counts is a
 merge: a branch authored before the stamp and merged after it is inside
 the range and outside the author-date window, so the author-date count
 reads zero on exactly the work that landed. `bench/rot`'s two basis

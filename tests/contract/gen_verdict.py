@@ -57,11 +57,11 @@ NOW = "2026-03-01T00:00:00+00:00"
 
 def _memory(m: dict[str, Any]) -> Any:
     if "wr" not in m:
-        origin: Any = SimpleNamespace(worktree_root=None)
+        origin: Any = SimpleNamespace(worktree_root=None, cwd=None)
     elif m["wr"] is None:
         origin = None
     else:
-        origin = SimpleNamespace(worktree_root=m["wr"])
+        origin = SimpleNamespace(worktree_root=m["wr"], cwd=None)
     lva = m.get("lva")
     return SimpleNamespace(
         id=m["id"],
@@ -121,7 +121,9 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
         def prime(self, ids: list[str]) -> None:
             log.append(["prime_anch", list(ids)])
 
-        def for_record(self, rid: str, *, origin_root: Any) -> Any:
+        def for_record(
+            self, rid: str, *, origin_root: Any, origin_cwd: Any = None
+        ) -> Any:
             log.append(["for_record", rid, origin_root])
             return case["anch"][rid]
 

@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 use crate::claim_drift::LiteralLines;
 use crate::claims::literal::governed_claim_paths;
-use crate::claims::{claim_paths, path_key, Claim};
+use crate::claims::{claim_paths, path_key, Claim, Kind};
 use crate::datetime::DateTime;
 use crate::origin_history::ReachableWalk;
 use crate::pyvalue::PyStr;
@@ -44,7 +44,7 @@ fn resolved(count: usize, checked: usize, drifted: Vec<PyStr>, basis: &str) -> R
 }
 
 /// `_claim_legs`: `(ungoverned, governed)` pathspecs, or None when git
-/// cannot resolve the anchors.
+/// cannot resolve the anchors. A file claimed by its path alone is in both.
 pub fn claim_legs(
     r: Reads,
     anchors: &[PyStr],
@@ -55,7 +55,16 @@ pub fn claim_legs(
     } else {
         governed_claim_paths(claims)?
     };
-    let keys: BTreeSet<PyStr> = governed.iter().map(|p| path_key(p)).collect();
+    let bound: BTreeSet<PyStr> = claims
+        .iter()
+        .filter(|claim| claim.kind != Kind::Path)
+        .map(|claim| path_key(&claim.rel_path))
+        .collect();
+    let narrowed: BTreeSet<PyStr> = governed
+        .iter()
+        .map(|p| path_key(p))
+        .filter(|key| bound.contains(key))
+        .collect();
     let mut specs = Vec::new();
     if !anchors.is_empty() {
         match after_read(r.git, r.git.resolve_repo_pathspecs(r.at, anchors))? {
@@ -67,7 +76,7 @@ pub fn claim_legs(
     let mut seen = BTreeSet::new();
     let ungoverned = specs
         .into_iter()
-        .filter(|s| seen.insert(s.clone()) && !keys.contains(&path_key(s)))
+        .filter(|s| seen.insert(s.clone()) && !narrowed.contains(&path_key(s)))
         .collect();
     Ok(Some((ungoverned, governed)))
 }

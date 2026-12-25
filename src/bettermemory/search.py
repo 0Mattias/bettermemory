@@ -1982,6 +1982,7 @@ def _claim_anchors(
         anchoring.for_record(
             memory.id,
             origin_root=memory.origin.worktree_root if memory.origin else None,
+            origin_cwd=memory.origin.cwd if memory.origin else None,
         )
         for memory in memories
     ]
