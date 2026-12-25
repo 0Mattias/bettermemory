@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import os
 import random
+import re
 import sqlite3
 import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
@@ -21,6 +22,7 @@ from typing import Any
 
 import pytest
 
+from bettermemory import store_forget
 from bettermemory.events import Recorder
 from bettermemory.hook import run_audit
 from bettermemory.log import ERASED
@@ -474,4 +476,68 @@ def test_what_stopped_commands_left_is_removed(
         ).close()
     assert sorted(p.name for p in scratch_root.iterdir()) == sorted(kept)
     assert beside.exists() is (when == "read")
+    store.close()
+
+
+# -- how long a forget keeps others waiting -----------------------------------
+
+
+@pytest.mark.parametrize("many", [False, True])
+def test_the_log_is_walked_before_the_lock_is_taken(tmp_path: Path, many: bool) -> None:
+    """In a store of a year the walk took seconds for a hundred memories,
+    and every other session's save failed meanwhile. Under the write lock
+    only the rows past the walk are looked through."""
+    store = Store(tmp_path / "s")
+    ids = [
+        store.write(content=f"{WORD} number {n}", scopes=["x"]).id
+        for n in range(12 if many else 1)
+    ]
+    store.write(content="The vault opens at nine.", scopes=["x"])
+    if many:
+        for memory_id in ids:
+            store.tombstone(memory_id, reason="x")
+    last = max(row.seq for row in store.log_rows())
+    said: list[str] = []
+    store.conn.set_trace_callback(said.append)
+    if many:
+        assert sorted(store.prune_tombstones(timedelta(0))) == sorted(ids)
+    else:
+        store.forget(ids)
+    store.conn.set_trace_callback(None)
+
+    begin = next(i for i, sql in enumerate(said) if sql.startswith("BEGIN"))
+    end = next(i for i, sql in enumerate(said) if sql.startswith("COMMIT"))
+    walks = [
+        re.search(r"FROM log WHERE seq > (\d+)", sql)
+        for sql in said[begin:end]
+        if "payload" in sql and "seq >" in sql
+    ]
+    assert walks and all(walk and int(walk[1]) >= last for walk in walks)
+    assert _bytes_with(tmp_path) == {}
+    assert store.log_verify()["status"] == "ok"
+    store.close()
+
+
+def test_what_is_written_after_the_walk_is_forgotten_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = Store(tmp_path / "s")
+    other = Store(tmp_path / "s")
+    rows = Recorder(store=other, session_id="another")
+    store.write(content="The vault opens at nine.", scopes=["x"])
+    memory = store.write(content="The rack key is with Dana.", scopes=["x"])
+    rows.record("search", returned=[], query=f"who is {WORD}")
+    walk = store_forget.look
+
+    def then_edited(self: Store, ids: Sequence[str]) -> Any:
+        found = walk(self, ids)
+        text = f"The rack key is with {WORD}."
+        other.update(other.show(memory.id).model_copy(update={"body": text}))
+        rows.record("search", returned=[], query=f"{WORD} has the rack key")
+        return found
+
+    monkeypatch.setattr(store_forget, "look", then_edited)
+    store.forget([memory.id])
+    assert _bytes_with(tmp_path) == {}
+    other.close()
     store.close()
