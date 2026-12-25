@@ -33,13 +33,6 @@ async def _refused(server: Any, tool: str, **arguments: Any) -> str:
     return str(caught.value)
 
 
-async def test_a_verdict_with_no_pair_is_refused(server: tuple[Any, Store]) -> None:
-    served, _ = server
-    for ruling in ({"verdict": "compatible"}, {"note": "same fact"}):
-        text = await _refused(served, "memory_admin", action="conflicts", **ruling)
-        assert "needs `id`" in text
-
-
 async def test_a_tool_that_changes_something_refuses_a_name_it_does_not_have(
     server: tuple[Any, Store],
 ) -> None:

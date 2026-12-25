@@ -65,6 +65,7 @@ def run(args: argparse.Namespace, *, sub_parser: argparse.ArgumentParser) -> Non
             raise SystemExit(code)
         return
     sub_parser.print_help()
+    raise SystemExit(2)
 
 
 def _first_line(body: str, limit: int = 100) -> str:

@@ -58,6 +58,7 @@ from . import (
     tombstones,
     try_cmd,
 )
+from ._common import end_quietly_without_a_reader
 
 # Several CLI modules carry a ``_cmd`` suffix (``cli/review_cmd.py`` and
 # its kin): a module of the package's own bears the bare name
@@ -175,8 +176,8 @@ def main() -> None:
     """CLI entry point. By default runs the stdio shim in front of the
     local daemon (``bettermemory``); ``bettermemory serve`` runs the
     in-process stdio server. The subcommands are for a person at
-    a terminal. The hook words go to the hook client before the parser runs, as from the
-    process entry point (`_entry.route_hook_word`), so they have one
+    a terminal. The hook words go to the hook client before the parser runs, as
+    from the process entry point (`_entry.route_hook_word`), so they have one
     implementation whoever calls this."""
     from .._entry import route_hook_word
 
@@ -190,6 +191,27 @@ def main() -> None:
 
         run_shim()
         return
+    if cmd == "serve":
+        serve.run_serve()
+        return
+    try:
+        try:
+            _dispatch(args, parser, subparsers)
+        finally:
+            # Here, not in the interpreter's exit, so that a reader that left
+            # early is met below however the command ended.
+            sys.stdout.flush()
+    except BrokenPipeError as exc:
+        end_quietly_without_a_reader(exc)
+
+
+def _dispatch(
+    args: argparse.Namespace,
+    parser: argparse.ArgumentParser,
+    subparsers: dict[str, argparse.ArgumentParser],
+) -> None:
+    """Run the command `args` names."""
+    cmd = args.cmd
     if cmd == "up":
         daemon_cmd.run_up(args)
         return
@@ -198,9 +220,6 @@ def main() -> None:
         return
     if cmd == "status":
         daemon_cmd.run_status(args)
-        return
-    if cmd == "serve":
-        serve.run_serve()
         return
     # Dispatch table. The two-parser convention (root + subparser) for
     # the multi-level commands mirrors the original server.main:

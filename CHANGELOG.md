@@ -1492,6 +1492,21 @@ Fixed:
   longer overwrites the other project's value, and `project unjoin` gives each
   its own back.
 - A held rule that the user says is no rule comes back as a plain fact.
+- `bettermemory stats` counts the memories forgotten for good, beside the
+  removed ones that can come back. A removal forgets unless it is asked not
+  to, so "0 removed" was the usual answer.
+- A command whose output is cut short (`bettermemory export | head`) ends
+  without a traceback.
+- `episodes prune --ttl-days` and `tombstones prune --older-than` refuse a
+  number of days no date reaches, and the first refuses 0 and less, which it
+  answered with "No episode sessions older than 0 days". `episodes list` indents every
+  line of a session's words and escapes control characters in them.
+- `log export --kinds` refuses a kind that is misspelt, where it wrote nothing
+  and exited 0.
+- `review conflicts --limit 0` is refused by the option's own name, `memory
+  history` takes an id in lower case, and `episodes`, `migrate`, `outside` and
+  `tombstones` without a command exit 2, as the other groups do.
+- `bettermemory hook --help` and the shell completion name `pre-tool`.
 - A rule whose text changed no longer shows how often the old one was said.
 - A fact that 9.0.0rc19 put back in force and that was rewritten since stays
   in force after the upgrade.

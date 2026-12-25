@@ -16,6 +16,8 @@ from __future__ import annotations
 import argparse
 import contextlib
 import logging
+import os
+import select
 import sqlite3
 import stat
 import sys
@@ -40,6 +42,72 @@ if TYPE_CHECKING:
     from ..membership_migrate import MigrationReport
 
 log = logging.getLogger("bettermemory.membership")
+
+
+#: The most days an option takes: a hundred years, inside what a date holds.
+MAX_DAYS = 36_500
+
+
+def whole_days(text: str) -> int:
+    """An option's number of days, 1 to `MAX_DAYS` (an argparse ``type``)."""
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"not a whole number of days: {text!r}"
+        ) from None
+    if not 1 <= value <= MAX_DAYS:
+        raise argparse.ArgumentTypeError(f"DAYS must be 1 to {MAX_DAYS}, got {value}")
+    return value
+
+
+def blackhole_stdout() -> None:
+    """Point stdout's descriptor at /dev/null after the reader went away,
+    so the interpreter's own flush at exit does not fail again and
+    overrule the exit code (the recipe from the `signal` docs' SIGPIPE
+    note; the hook client points `sys.stdout` at a /dev/null file object
+    instead). Silent when stdout has no real descriptor (a capture object,
+    an embedding host)."""
+    try:
+        fd = sys.stdout.fileno()
+        devnull = os.open(os.devnull, os.O_WRONLY)
+    except (AttributeError, OSError, ValueError):
+        return
+    try:
+        os.dup2(devnull, fd)
+    except OSError:
+        pass
+    finally:
+        os.close(devnull)
+
+
+def end_quietly_without_a_reader(exc: BrokenPipeError) -> NoReturn:
+    """End the command with exit 1 and no traceback when what broke is its own
+    stdout, whose reader left early (``| head``); raise any other as it came."""
+    if not _reader_left():
+        raise exc
+    blackhole_stdout()
+    raise SystemExit(1) from None
+
+
+def _reader_left() -> bool:
+    """Whether stdout's reader is gone. A second write tells it only while
+    bytes are still buffered, and a long text passes the buffer by, so the
+    descriptor is asked as well."""
+    try:
+        sys.stdout.write("")
+        sys.stdout.flush()
+    except BrokenPipeError:
+        return True
+    if not hasattr(select, "poll"):
+        return False
+    try:
+        poll = select.poll()
+        poll.register(sys.stdout.fileno(), select.POLLOUT)
+        met = poll.poll(0)
+    except (OSError, ValueError):
+        return False
+    return any(event & (select.POLLERR | select.POLLHUP) for _, event in met)
 
 
 # ---------------------------------------------------------------------------

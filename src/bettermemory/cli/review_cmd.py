@@ -22,6 +22,17 @@ def add_subparser(
     return parser
 
 
+def _at_least_one(text: str) -> int:
+    """An option's count (an argparse ``type``)."""
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a whole number: {text!r}") from None
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"N must be at least 1, got {value}")
+    return value
+
+
 def _add_curation(
     review_sub: argparse._SubParsersAction[argparse.ArgumentParser],
 ) -> None:
@@ -43,7 +54,7 @@ def _add_curation(
     pairs.add_argument("--note", metavar="TEXT", help="Why, kept with the ruling.")
     pairs.add_argument(
         "--limit",
-        type=int,
+        type=_at_least_one,
         default=10,
         metavar="N",
         help="How many pairs to list. Default: 10.",

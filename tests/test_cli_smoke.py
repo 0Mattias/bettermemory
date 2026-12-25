@@ -730,59 +730,47 @@ def _seed_backdated_episode(
     return store
 
 
-def test_episodes_prune_dry_run_ttl_zero_matches_real_prune(
+@pytest.mark.parametrize("days", ["0", "-1", "36501", "99999999999", "x"])
+@pytest.mark.parametrize("dry_run", [[], ["--dry-run"]])
+def test_episodes_prune_refuses_days_that_name_no_age(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    days: str,
+    dry_run: list[str],
+) -> None:
+    """0 and -1 printed "No episode sessions older than 0 days." over a
+    session 40 days old, and a number past the calendar ended in a
+    traceback. Each is refused, with and without --dry-run, and the
+    session stays."""
+    store = _seed_backdated_episode(tmp_path, monkeypatch, days_old=40)
+    with pytest.raises(SystemExit) as exc:
+        _run_main(
+            ["episodes", "prune", *dry_run, f"--ttl-days={days}"],
+            monkeypatch=monkeypatch,
+            storage=tmp_path,
+        )
+    assert exc.value.code == 2
+    said = capsys.readouterr()
+    assert said.out == ""
+    assert "--ttl-days" in said.err
+    assert store.episodes_by_session("sess_smoke01")
+
+
+def test_episodes_list_indents_and_escapes_what_a_session_wrote(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Regression: `Store.prunable_episode_sessions` early-returns [] for
-    ttl_days <= 0 (a non-positive TTL is a no-op). The CLI dry-run must
-    use the SAME predicate — otherwise it lists every session as "would
-    delete" while a real prune deletes nothing, i.e. the dry-run lies.
-    Even with a 40-day-old session present, ttl_days=0 dry-run must report
-    an empty would_delete set, and a real ttl=0 prune must delete nothing."""
-    store = _seed_backdated_episode(tmp_path, monkeypatch, days_old=40)
-    assert store.episodes_by_session("sess_smoke01")
-
-    _run_main(
-        ["episodes", "prune", "--dry-run", "--ttl-days", "0", "--json"],
-        monkeypatch=monkeypatch,
-        storage=tmp_path,
+    monkeypatch.setenv("BETTERMEMORY_DIR", str(tmp_path))
+    store = Store(tmp_path)
+    store.write_episode(
+        session_id="sess_smoke01", body="b", takeaway="one\ntwo\x1b[2Kthree"
     )
-    dry_payload = json.loads(capsys.readouterr().out)
-    assert dry_payload["would_delete"] == []
-    assert dry_payload["ttl_days"] == 0
-    assert store.episodes_by_session("sess_smoke01")
-
-    _run_main(
-        ["episodes", "prune", "--ttl-days", "0", "--json"],
-        monkeypatch=monkeypatch,
-        storage=tmp_path,
-    )
-    real_payload = json.loads(capsys.readouterr().out)
-    assert real_payload["deleted"] == []
-    assert store.episodes_by_session("sess_smoke01")
-
-
-def test_episodes_prune_dry_run_ttl_zero_text_mode(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """Same ttl<=0 guard, text mode: must print the "No episode sessions
-    older than 0 days." line rather than a "Would delete …" list."""
-    store = _seed_backdated_episode(tmp_path, monkeypatch, days_old=40)
-    assert store.episodes_by_session("sess_smoke01")
-
-    _run_main(
-        ["episodes", "prune", "--dry-run", "--ttl-days", "0"],
-        monkeypatch=monkeypatch,
-        storage=tmp_path,
-    )
+    _run_main(["episodes", "list"], monkeypatch=monkeypatch, storage=tmp_path)
     out = capsys.readouterr().out
-    assert "No episode sessions older than 0 days." in out
-    assert "Would delete" not in out
-    assert store.episodes_by_session("sess_smoke01")
+    assert "\n    one\n    two\\x1b[2Kthree\n" in out
+    assert "\x1b" not in out
 
 
 def test_export_subcommand_emits_json(
@@ -941,7 +929,7 @@ def test_subparser_registry_matches_main_dispatch() -> None:
     import inspect
 
     from bettermemory._daemon_client import HOOK_WORDS
-    from bettermemory.cli import _build_parser, main
+    from bettermemory.cli import _build_parser, _dispatch, main
 
     _, subparsers = _build_parser()
     # `hook` is registered for `--help` alone: `main` hands every hook
@@ -949,7 +937,7 @@ def test_subparser_registry_matches_main_dispatch() -> None:
     # (`_entry.route_hook_word`), so it has no arm.
     assert set(subparsers) & HOOK_WORDS == {"hook"}
     subparsers = {k: v for k, v in subparsers.items() if k not in HOOK_WORDS}
-    main_src = inspect.getsource(main)
+    main_src = inspect.getsource(main) + inspect.getsource(_dispatch)
     tree = ast.parse(main_src)
     arms: set[str] = set()
     for node in ast.walk(tree):
@@ -972,7 +960,7 @@ def test_subparser_registry_matches_main_dispatch() -> None:
     assert set(subparsers) == arms, (
         "cli subparser registry / main() dispatch arms drifted; "
         "see cli/__init__.py:_build_parser (subparsers dict) and "
-        "cli/__init__.py:main (if cmd == '<key>' chain). "
+        "cli/__init__.py:_dispatch (if cmd == '<key>' chain). "
         f"registry-only={set(subparsers) - arms} (would fall through "
         f"to parser.error 'unknown subcommand'); "
         f"dispatch-only={arms - set(subparsers)} (unreachable code, "

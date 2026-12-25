@@ -91,6 +91,7 @@ def run(
         )
         return
     sub_parser.print_help()
+    raise SystemExit(2)
 
 
 def _cli_migrate_v8(

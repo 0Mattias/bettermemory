@@ -10,7 +10,7 @@ from typing import Any
 
 from ..models import utcnow, validate_scope
 from .._response import isoformat
-from ._common import cli_context, cli_recorder
+from ._common import MAX_DAYS, cli_context, cli_recorder
 
 
 def add_subparser(
@@ -131,6 +131,7 @@ def run(
         )
         return
     sub_parser.print_help()
+    raise SystemExit(2)
 
 
 def _cli_tombstones_list(
@@ -310,6 +311,8 @@ def _cli_tombstones_prune(
             "explicit cutoff in days, or set "
             "`behavior.tombstone_retention_days` in config.toml."
         )
+    if days > MAX_DAYS:
+        parser.error(f"--older-than is at most {MAX_DAYS} days, got {days}")
     cutoff = timedelta(days=days)
 
     store = ctx.store
