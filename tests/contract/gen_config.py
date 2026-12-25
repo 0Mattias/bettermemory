@@ -616,7 +616,7 @@ _CASES: list[tuple[str, str | bytes | None, str | bytes | None]] = [
     ),
     (
         "control_in_string",
-        '[storage]\ndirectory = "a\\u0007b"\n[scopes]\nallowed = ["[2J"]\n',
+        '[storage]\ndirectory = "~/a\\u0007b"\n[scopes]\nallowed = ["[2J"]\n',
         None,
     ),
     # A NUL in the one path-valued key: `Path.resolve()` raises ValueError
