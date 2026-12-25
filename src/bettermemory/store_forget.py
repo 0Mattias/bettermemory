@@ -11,7 +11,9 @@ SQLite freed and did not clear. `forget` takes all of that out of the store:
    verifications, home, standing answer, conflicts and imports), and each
    other record that links to it is put again without that link;
 2. in the same transaction every log row that names it gets the payload
-   `erasure.erased_payload` leaves it, its MAC untouched, and one signed
+   `erasure.erased_payload` leaves it, its MAC untouched, every row that
+   repeats its words and names no memory (the start of the prompt that
+   stated it) loses that text (`erasure_told`), and one signed
    ``erased`` row names each of them (`log`, "Erased rows"), so
    `log verify` still answers for the whole chain;
 3. the index and the digest lose its words, and after the commit the
@@ -47,6 +49,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from .erasure import erased_payload, without_links
+from .erasure_told import Told
 from .log import ERASED, LogRow, forgotten_ids, is_forgotten, payload_sha256
 from .models import is_valid_ulid
 from .store_rows import _unknown_record_fields, body_sha256
@@ -214,6 +217,11 @@ def _forget(
         left = erased_payload(row.kind, row.payload, frozenset(ids), digests)
         if left is None:
             continue
+        tx.execute("UPDATE log SET payload = ? WHERE seq = ?", (left, row.seq))
+        entries.append([row.seq, row.mac, payload_sha256(left)])
+    # The rows that repeat a forgotten memory and name none.
+    erased = {entry[0] for entry in entries}
+    for row, left in Told(tx, named, frozenset(ids)).rows(erased):
         tx.execute("UPDATE log SET payload = ? WHERE seq = ?", (left, row.seq))
         entries.append([row.seq, row.mac, payload_sha256(left)])
     self._append(tx, ERASED, {"ids": list(ids), "rows": entries}, session=session)

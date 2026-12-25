@@ -119,6 +119,7 @@ from .audit import (
     turn_audited_fields,
 )
 from .config import Config, load_config
+from .erasure_told import last_prompt_was_told, without_preview
 from .events import (
     HARNESS_STAMPED_KINDS,
     Recorder,
@@ -836,31 +837,42 @@ def _record_stop_rows(
     # Nothing between the two reads it: the settlements read `recent` and
     # the live segment, and `_audit_turn` read the unanswered-review window
     # before them.
+    # A prompt that asked for a forget may say what is forgotten now: its two
+    # rows keep the hash and the length alone.
+    kept = (
+        without_preview
+        if last_prompt_was_told(recorder.store, session_id)
+        else dict[str, Any]
+    )
     recorder.record(
         "turn_audited",
-        **turn_audited_fields(
-            report,
-            session_id=session_id,
-            probe_mode=probe_mode,
-            assistant_present=assistant_present,
-            triggered_from="stop_hook",
-            repeat=repeat,
-            client_model=client_model,
-            prompt_id=prompt_id,
-            reply_source=reply_source,
-            rule=RULE,
-            settled_count=settled_count,
+        **kept(
+            turn_audited_fields(
+                report,
+                session_id=session_id,
+                probe_mode=probe_mode,
+                assistant_present=assistant_present,
+                triggered_from="stop_hook",
+                repeat=repeat,
+                client_model=client_model,
+                prompt_id=prompt_id,
+                reply_source=reply_source,
+                rule=RULE,
+                settled_count=settled_count,
+            )
         ),
     )
     if report.is_miss and not repeat:
         recorder.record(
             "search_miss",
-            **search_miss_fields(
-                report,
-                session_id=session_id,
-                triggered_from="stop_hook",
-                client_model=client_model,
-                rule=RULE,
+            **kept(
+                search_miss_fields(
+                    report,
+                    session_id=session_id,
+                    triggered_from="stop_hook",
+                    client_model=client_model,
+                    rule=RULE,
+                )
             ),
         )
 

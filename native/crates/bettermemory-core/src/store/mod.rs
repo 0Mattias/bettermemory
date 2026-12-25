@@ -82,6 +82,7 @@ pub mod schema;
 pub mod status;
 pub mod steps;
 pub mod tables;
+mod told;
 pub mod tombstone_reads;
 pub mod tracked;
 pub mod tx;

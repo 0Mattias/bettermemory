@@ -1023,6 +1023,18 @@ def forget_cases() -> list[dict[str, Any]]:
             ],
         },
         {
+            # Rows that repeat what record 1 said and name no record. Every
+            # record says "about" and "sqlite", and "record" but for 5.
+            "name": "forget_told",
+            "steps": [
+                many(3),
+                removed((5, ["old-team", "global"], OLD)),
+                logged(*told_rows()),
+                forget(5),
+                forget(1),
+            ],
+        },
+        {
             # What a prune left on the log before pruning erased anything.
             "name": "forget_pruned",
             "steps": [
@@ -1137,6 +1149,47 @@ def forget_cases() -> list[dict[str, Any]]:
                 put_back(1),
             ],
         },
+    ]
+
+
+def told_rows() -> list[tuple[str, dict[str, Any]]]:
+    """Events that name no record: a prompt's start that shares two words
+    with record 1, one, its last word cut, or all it has; a query still in
+    full; a refused write, a rename and a rule's change."""
+
+    def start(text: str) -> dict[str, Any]:
+        return {"hash": "ab", "len": 99, "preview": text[:32]}
+
+    return [
+        ("turn_audited", {"probe_query": start("is the sqlite record 1 right")}),
+        ("recall_held", {"probe_query": start("sqlite now or postgres later")}),
+        ("recall_held", {"probe_query": start("what do we say in it about sqlite 3")}),
+        ("recall_held", {"probe_query": start("sqlite")}),
+        ("recall_held", {"probe_query": None, "cause": "no_signal"}),
+        ("search", {"returned": [], "query": start("SQLite: record one")}),
+        ("search", {"returned": [], "query": "the record about sqlite"}),
+        (
+            "write",
+            {
+                "status": "user_claim_warning",
+                "claim_phrases": ["record 1 about"],
+                "review_answers": {"said": "say record 1", "standing": 0.9},
+                "scopes": ["old-team", "global"],
+            },
+        ),
+        ("rename_scope", {"old": "old-team", "new": "global", "active_count": 0}),
+        (
+            "standing_guard",
+            {
+                "door": "memory_write",
+                "said": "record 1 about it",
+                "standing": [ulid(2)],
+            },
+        ),
+        (
+            "standing_guard",
+            {"door": "memory_remove", "said": "record 1", "standing": [ulid(2)]},
+        ),
     ]
 
 

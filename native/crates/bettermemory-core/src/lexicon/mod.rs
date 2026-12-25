@@ -656,7 +656,8 @@ pub fn fts_index_text(text: &[u32]) -> String {
     expand_kebab(&tokenize(text)).join(" ")
 }
 
-fn fts_phrase(term: &str) -> String {
+/// `_fts_phrase`.
+pub fn fts_phrase(term: &str) -> String {
     format!("\"{}\"", term.replace('"', "\"\""))
 }
 

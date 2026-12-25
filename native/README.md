@@ -14419,6 +14419,11 @@ or, once an `erased` row names it, when it is exactly what that row says.
 An old payload put back into its row is therefore `mac_mismatch`, though
 its MAC is the right one for it.
 
+- Rows that repeat the memory's words and name no memory (a prompt's start,
+  a refused write, a rename) lose them too: `src/store/told.rs`, the twin of
+  `erasure_told.py`, pinned by the case `forget_told`. The Stop's row about
+  the prompt that asked for the forget gets no preview in the reference; the
+  native Stop does not look for that yet.
 - `Transaction::forget` joins an open transaction and leaves
   `Residue::Pending`; `WritableStore::forget` commits and then calls
   `clear_residue` (a `VACUUM`, then the write-ahead log cut to nothing).
@@ -14488,7 +14493,7 @@ its MAC is the right one for it.
 - Not here: `memory_remove`'s body, the audit export, the migration's
   skip of forgotten ids and the CLI's prune. They stay the reference's.
 
-`store_forget.jsonl` (`gen_store_bulk`, 19 cases, Unicode and
+`store_forget.jsonl` (`gen_store_bulk`, 22 cases, Unicode and
 pydantic-core gated, POSIX only) records each forget's answer, clocks,
 rows and whole state, every log row's payload in it, and each put of a
 copy after its forget. `log_chain.jsonl`

@@ -4,7 +4,8 @@
 //! In one transaction the memory's rows are deleted the way any delete is
 //! logged, each other record that links to it is put again without that
 //! link, every log row that names it gets the payload
-//! [`crate::erasure::erased_payload`] leaves it with its MAC untouched, and
+//! [`crate::erasure::erased_payload`] leaves it with its MAC untouched, every
+//! row that repeats its words and names no memory loses them ([`Told`]), and
 //! one signed `erased` row names each of those rows ([`crate::log::erased`]).
 //! After the commit the file's freed pages and its write-ahead log are
 //! cleared ([`WritableStore::clear_residue`]).
@@ -35,6 +36,7 @@ use super::digest::{self, DigestError};
 use super::open::WritableStore;
 use super::paired::{self, Sources};
 use super::provenance::{ConnSource, Provenance};
+use super::told::Told;
 use super::tracked::{broken_rows, list_restored, outside_labels, version_now, Again, Said};
 use super::tx::Transaction;
 use super::versions::raise_minimums;
@@ -383,7 +385,7 @@ fn forget_batch(
         true => broken_rows(tx, &named)?,
         false => BTreeSet::new(),
     };
-    let (mut entries, mut count) = (Vec::new(), 0);
+    let (mut entries, mut count, before) = (Vec::new(), 0, replaced.len());
     for row in &named {
         let waits = waiting.contains(&row.mac);
         if !waits && is_live(tx.connection(), row)? {
@@ -408,6 +410,29 @@ fn forget_batch(
         )?;
         // One that was changed around the store stays one that does not
         // stand: listed, it would, and the log would hold again.
+        if !broken.contains(&row.seq) {
+            entries.push(PyValue::List(vec![
+                PyValue::int(i128::from(row.seq)),
+                PyValue::str(&row.mac),
+                PyValue::str(&payload_sha256(&left)),
+            ]));
+        }
+        count += 1;
+        replaced.push((row.seq, left));
+    }
+    // The rows that repeat a forgotten memory and name none.
+    let done = replaced[before..].iter().map(|(seq, _)| *seq).collect();
+    let told = Told::new(tx.connection(), &named, &ids)?.rows(&done)?;
+    let of: Vec<LogRow> = told.iter().map(|(row, _)| row.clone()).collect();
+    let broken = match paired::devices(tx.connection())?.is_some() {
+        true => broken_rows(tx, &of)?,
+        false => BTreeSet::new(),
+    };
+    for (row, left) in told {
+        tx.connection().execute(
+            "UPDATE log SET payload = ? WHERE seq = ?",
+            params![left, row.seq],
+        )?;
         if !broken.contains(&row.seq) {
             entries.push(PyValue::List(vec![
                 PyValue::int(i128::from(row.seq)),
