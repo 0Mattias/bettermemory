@@ -21,7 +21,7 @@ from bettermemory import restore_lock
 from bettermemory import store as store_module
 from bettermemory.log import KeyRing
 from bettermemory.store import STORE_FILENAME, Store, UnmigratedV8DirectoryError
-from bettermemory.store_schema import SCHEMA
+from bettermemory.store_schema import ADDITIVE_SCHEMA, MEMBERSHIP_SCHEMA, SCHEMA
 
 from .conftest import shielded_child_env
 
@@ -221,6 +221,19 @@ def test_a_first_start_that_runs_out_of_room_is_made_again(
         with pytest.raises(sqlite3.OperationalError, match="full"):
             Store.open_or_create(path)
     Store.open_or_create(path).close()
+
+
+def test_a_file_with_a_row_in_any_table_is_left(tmp_path: Path) -> None:
+    path = tmp_path / "s" / STORE_FILENAME
+    path.parent.mkdir()
+    with contextlib.closing(sqlite3.connect(path)) as conn:
+        for script in (SCHEMA, MEMBERSHIP_SCHEMA, ADDITIVE_SCHEMA):
+            conn.executescript(script)
+        conn.execute("INSERT INTO forgets VALUES ('01J', 't', 'd', 's')")
+        conn.commit()
+    with pytest.raises((ValueError, sqlite3.DatabaseError)):
+        Store.open_or_create(path)
+    assert not path.with_name(f"{path.name}.half-made").exists()
 
 
 def test_a_file_that_holds_a_row_or_is_no_store_is_left(tmp_path: Path) -> None:

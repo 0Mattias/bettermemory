@@ -354,3 +354,29 @@ def test_a_mirror_of_another_store_waits_for_its_projects(
     run("--from", str(v8), "--to", str(target))
     with Store.open(target, read_only=True) as store:
         assert store.has_memory(memory.id) and not _homes(store.conn)
+
+
+def test_doctor_names_imported_memories_that_have_no_project(
+    v8: Path, tmp_path: Path, run: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fails(*_args: object, **_kwargs: object) -> NoReturn:
+        raise sqlite3.OperationalError("database or disk is full")
+
+    def check() -> doctor.Check:
+        ctx = doctor._Context(cwd=None, directory=v8)
+        doctor.check_store(ctx)
+        return doctor.check_upgrade(ctx)
+
+    make_repo(tmp_path / "work")
+    _wrote(v8, tmp_path / "work", "tools")
+    run()
+    assert check().status == "ok"
+    _wrote(v8, tmp_path / "work", "tools")
+    with monkeypatch.context() as patched:
+        patched.setattr("bettermemory.membership_migrate.ensure_migrated", fails)
+        run()
+    found = check()
+    assert found.status == "warn" and found.details["unhomed"] == 1
+    assert "1 imported memory has no project" in found.summary
+    run()
+    assert check().status == "ok"

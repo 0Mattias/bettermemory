@@ -995,7 +995,9 @@ at the default it had.
   been synced, so a run stopped anywhere is finished by running it again.
   An empty or half-made store that an earlier candidate left beside 8.x
   files is refused by every owner's open, named by `bettermemory doctor`
-  and taken over by the migration. (ENG-442 for the 8.x case;
+  and taken over by the migration. Doctor also says when imported memories
+  have no project yet, which a daemon that was already running can't find.
+  (ENG-442 for the 8.x case;
   `migrate_v8_staging.py`, `store_unfinished.py`, `doctor_store.py`,
   natively `doctor_store`; `tests/test_migrate_v8_stops.py`)
 - **One damaged 8.x record no longer stops the import.** A memory 8.x was

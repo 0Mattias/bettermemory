@@ -63,6 +63,8 @@ class Upgrade:
     #: The ones no store can hold, or that nobody can read.
     left_out: list[str] = field(default_factory=list)
     unfollowed: list[Unfollowed] = field(default_factory=list)
+    #: How many imported memories have no project.
+    unhomed: int = 0
     #: Why nothing was read, when nothing was.
     failed: str | None = None
 
@@ -115,6 +117,23 @@ def _missing(store: Store, imported: bool) -> tuple[list[str], list[str]]:
     return sorted(waiting), sorted(left_out)
 
 
+def _unhomed(store: Store) -> int:
+    """How many memories the import brought in have no project: it was
+    stopped before its last step, or that failed. A store without the table
+    has had no owner's open yet, which gives them theirs."""
+    from .migrate_v8_moved import has_homes
+    from .store_schema import IMPORTED
+
+    if not has_homes(store):
+        return 0
+    row = store.conn.execute(
+        "SELECT COUNT(*) FROM memories m WHERE m.provenance = ? AND NOT EXISTS "
+        "(SELECT 1 FROM homes h WHERE h.record_id = m.id)",
+        (IMPORTED,),
+    ).fetchone()
+    return int(row[0])
+
+
 def read_upgrade(store: Store) -> Upgrade:
     """What `check_upgrade` tells, from the store check's own open."""
     from .migrate_v8_moved import from_store, unplaced
@@ -125,7 +144,7 @@ def read_upgrade(store: Store) -> Upgrade:
         imported = here in imported_directories(store.conn)
         waiting, left_out = _missing(store, imported)
         unfollowed = [*from_store(store), *unplaced(store)]
-        return Upgrade(imported, waiting, left_out, unfollowed)
+        return Upgrade(imported, waiting, left_out, unfollowed, _unhomed(store))
     except (OSError, ValueError, sqlite3.Error) as exc:
         return Upgrade(failed=str(exc))
 
@@ -172,6 +191,17 @@ def check_upgrade(ctx: _Context) -> Check:
                 "brings in what is missing and changes nothing that is here",
             )
         )
+    if count := found.unhomed:
+        findings.append(
+            Finding(
+                WARN,
+                f"{count} imported memor{'y has' if count == 1 else 'ies have'} no "
+                "project yet, and no search shows "
+                f"{'it' if count == 1 else 'them'} while a background process runs "
+                "that was started before",
+                "run `bettermemory membership migrate`, which gives each its project",
+            )
+        )
     told = ["no memory waits in bettermemory 8 files"]
     if found.left_out:
         told.append(
@@ -197,6 +227,7 @@ def check_upgrade(ctx: _Context) -> Check:
             "waiting": found.waiting,
             "left_out": found.left_out,
             "unfollowed": [item.to_dict() for item in found.unfollowed],
+            "unhomed": found.unhomed,
         },
     )
 
