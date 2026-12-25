@@ -775,7 +775,8 @@ def test_what_a_malformed_document_says_of_a_project_is_refused(
             '"project": null}}}',
             "is malformed",
         ),
-        ('{"projects": ' + "[" * 100_000 + "]" * 100_000 + "}", "nested too deep"),
+        # Python 3.14 measures the C stack, which holds 100,000 of these.
+        ('{"projects": ' + "[" * 2_000_000 + "]" * 2_000_000 + "}", "nested too deep"),
         (
             json.dumps(
                 {

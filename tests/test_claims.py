@@ -14,9 +14,12 @@ branch the bench corpus never contains
 
 from __future__ import annotations
 
+import errno
+import os
 import shutil
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -298,6 +301,26 @@ def test_a_pattern_or_a_line_is_told_that_a_claim_names_one_file(
 ) -> None:
     assert "a claim names one file, not a pattern or a line" in str(_reason(tree, raw))
     assert "one file" not in str(_reason(tree, "pkg/gone.py"))
+
+
+def test_a_name_windows_cannot_hold_names_nothing(
+    tree: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Windows answers ERROR_INVALID_NAME for ``*``, which CPython raises as
+    a plain OSError: nothing can be there, so it is no failure to look."""
+    real = os.lstat
+
+    def lstat(path: Any, *args: Any, **kwargs: Any) -> os.stat_result:
+        if "*" in str(path):
+            error = OSError(errno.EINVAL, "invalid name", str(path))
+            setattr(error, "winerror", 123)
+            raise error
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr("bettermemory.claims.os.lstat", lstat)
+    reason = str(_reason(tree, "pkg/*.py"))
+    assert "a claim names one file, not a pattern or a line" in reason
+    assert _reason(tree, "!pkg/*.py") is None
 
 
 def test_a_trailing_slash_names_the_same_path(tree: Path) -> None:

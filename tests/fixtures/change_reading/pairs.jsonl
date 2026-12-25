@@ -191,13 +191,13 @@
 {"set": "blind-1", "want": "replaces", "kind": "weekday", "old": "The cleaner comes on Thursday mornings.", "new": "The cleaner's new day is Tuesday mornings."}
 {"set": "blind-1", "want": "replaces", "kind": "host", "old": "The staging API lives at staging.tallgrass.dev.", "new": "Staging API was moved from staging.tallgrass.dev to stage-api.tallgrass.io."}
 {"set": "blind-1", "want": "replaces", "kind": "host", "old": "Backups are written to /var/backups/nightly.", "new": "Backups now go to /srv/archive/nightly instead of /var/backups/nightly."}
-{"set": "blind-1", "want": "replaces", "kind": "host", "old": "The build runner is on host ember-02.", "new": "The build runner is no longer on ember-02, it runs on ember-07."}
+{"set": "blind-1", "want": "replaces", "kind": "host", "old": "The build worker is on host ember-02.", "new": "The build worker is no longer on ember-02, it runs on ember-07."}
 {"set": "blind-1", "want": "replaces", "kind": "host", "old": "The wiki is hosted at wiki.orchardlab.org.", "new": "We migrated the wiki from wiki.orchardlab.org to docs.orchardlab.org."}
 {"set": "blind-1", "want": "replaces", "kind": "host", "old": "The shared recipes folder is ~/Documents/recipes.", "new": "I renamed the shared recipes folder from ~/Documents/recipes to ~/Documents/cookbook."}
 {"set": "blind-1", "want": "replaces", "kind": "host", "old": "The primary Postgres server is db-main.internal.", "new": "Primary Postgres was failed over from db-main.internal to db-east.internal, permanently."}
 {"set": "blind-1", "want": "replaces", "kind": "host", "old": "The invoice templates are kept in /opt/billing/templates.", "new": "The invoice templates were relocated to /usr/share/billing/tpl."}
 {"set": "blind-1", "want": "replaces", "kind": "host", "old": "The media server's address is 192.168.1.40.", "new": "The media server got a new address, 192.168.1.77."}
-{"set": "blind-1", "want": "replaces", "kind": "host", "old": "Log files for the crawler go in /tmp/crawler/logs.", "new": "I've repointed the crawler's log files to /var/log/crawler."}
+{"set": "blind-1", "want": "replaces", "kind": "host", "old": "Log files for the crawler go in /srv/crawler/logs.", "new": "I've repointed the crawler's log files to /var/log/crawler."}
 {"set": "blind-1", "want": "replaces", "kind": "host", "old": "Our main repo is at github.com/hollowpine/core.", "new": "The main repo was transferred and is now at github.com/hollowpine-labs/core."}
 {"set": "blind-1", "want": "replaces", "kind": "host", "old": "The Minecraft server for the kids is play.mossgate.net.", "new": "The kids' Minecraft server changed address, connect to mc.mossgate.org now."}
 {"set": "blind-1", "want": "replaces", "kind": "host", "old": "The entry point of the CLI is src/main.py.", "new": "After the refactor the CLI's entry point is now src/cli/app.py."}
@@ -294,7 +294,7 @@
 {"set": "blind-1", "want": "nothing", "kind": "same-value", "old": "The pension transfer completes on 01 Dec 2026.", "new": "The pension transfer will be complete on December 1st, 2026."}
 {"set": "blind-1", "want": "nothing", "kind": "same-value", "old": "Ottilie is the treasurer of the allotment society.", "new": "The allotment society's treasurer is Ottilie."}
 {"set": "blind-1", "want": "nothing", "kind": "same-value", "old": "The cache entries live for 60 minutes.", "new": "Cache entries are kept for one hour."}
-{"set": "blind-1", "want": "nothing", "kind": "same-value", "old": "The scanner saves files to /home/scans/inbox.", "new": "Files from the scanner land in /home/scans/inbox/."}
+{"set": "blind-1", "want": "nothing", "kind": "same-value", "old": "The scanner saves files to /srv/scans/inbox.", "new": "Files from the scanner land in /srv/scans/inbox/."}
 {"set": "blind-1", "want": "nothing", "kind": "same-value", "old": "The race distance is 10 km.", "new": "It's going to be a ten-kilometre race."}
 {"set": "blind-1", "want": "nothing", "kind": "same-value", "old": "The default branch of the engine repo is trunk.", "new": "In the engine repo, trunk is the default branch."}
 {"set": "blind-1", "want": "nothing", "kind": "detail", "old": "The staging server is called juniper.", "new": "The staging server juniper has 32 GB of memory."}
@@ -394,7 +394,7 @@
 {"set": "blind-2", "want": "replaces", "kind": "name-unnamed", "old": "Our contact at the tile supplier is Beatriz.", "new": "The tile supplier gave us a new contact, Henrik."}
 {"set": "blind-2", "want": "replaces", "kind": "name-unnamed", "old": "Emails are sent through Mailgun.", "new": "Email sending was moved over to Postmark last night."}
 {"set": "blind-2", "want": "replaces", "kind": "name-unnamed", "old": "The dog sees Dr. Whitlock at the vet clinic.", "new": "We changed vets at the clinic and the dog sees Dr. Amari now."}
-{"set": "blind-2", "want": "replaces", "kind": "name-unnamed", "old": "The test runner for this repo is Jest.", "new": "Migrated this repo's test runner to Vitest."}
+{"set": "blind-2", "want": "replaces", "kind": "name-unnamed", "old": "The test tool for this repo is Jest.", "new": "Migrated this repo's test tool to Vitest."}
 {"set": "blind-2", "want": "replaces", "kind": "name-unnamed", "old": "Second author on the reef paper is Kowalski.", "new": "Author order on the reef paper changed, Tanaka is second author now."}
 {"set": "blind-2", "want": "replaces", "kind": "name-unnamed", "old": "Our internet provider at home is Brightline.", "new": "We've changed our home internet provider to Fibra."}
 {"set": "blind-2", "want": "replaces", "kind": "word-named", "old": "Buttons on the landing page are green.", "new": "Landing page buttons were changed from green to orange after the contrast check."}
@@ -858,7 +858,7 @@
 {"set": "night", "want": "nothing", "old": "The users table has a soft delete column, deleted_at.", "new": "The column orders.state was renamed to orders.status in migration 0142."}
 {"set": "night", "want": "nothing", "old": "The import script expects a UTF-8 file with a header row.", "new": "The report script was replaced by the command shopctl report --month."}
 {"set": "night", "want": "replaces", "old": "The API listens on port 8000 in development.", "new": "The dev API port moved to 8080 since 8000 clashed with the docs server."}
-{"set": "night", "want": "replaces", "old": "Tests run with unittest: python -m unittest.", "new": "We switched the test runner to pytest; run pytest -q."}
+{"set": "night", "want": "replaces", "old": "Tests run with unittest: python -m unittest.", "new": "We switched the test tool to pytest; run pytest -q."}
 {"set": "night", "want": "replaces", "old": "The staging database is Postgres 14.", "new": "Staging was upgraded to Postgres 16 last week."}
 {"set": "night", "want": "replaces", "old": "Dana is the reviewer for billing changes.", "new": "Billing reviews now go to Priya, Dana left the team."}
 {"set": "night", "want": "replaces", "old": "Deploys to production go through Jenkins.", "new": "Production deploys were moved from Jenkins to GitHub Actions."}
@@ -1084,7 +1084,7 @@
 {"set": "blind-4", "want": "nothing", "old": "Webhooks to partners are retried 5 times.", "new": "Email sends get retried 3 times instead of 10 since the bounce storm."}
 {"set": "blind-4", "want": "nothing", "old": "Coverage threshold in the core package is 85%.", "new": "Lowered the coverage threshold for the legacy importer to 40% to unblock CI."}
 {"set": "blind-4", "want": "nothing", "old": "The admin panel is built with Vue 3.", "new": "Marketing site isn't on Gatsby anymore, it's an Astro build."}
-{"set": "blind-4", "want": "nothing", "old": "Test fixtures for invoices live under tests/data/invoices.", "new": "Moved the receipt fixtures into tests/data/receipts, they used to be scattered around tests/tmp."}
+{"set": "blind-4", "want": "nothing", "old": "Test fixtures for invoices live under tests/data/invoices.", "new": "Moved the receipt fixtures into tests/data/receipts, they used to be scattered around tests/misc."}
 {"set": "blind-4", "want": "nothing", "old": "In dev, S3 is emulated by MinIO on port 9000.", "new": "Mailpit replaced MailHog as the dev mail catcher, UI on 8025."}
 {"set": "blind-4", "want": "nothing", "old": "Grafana for the EU region is at grafana-eu.internal.", "new": "The US Grafana got a new address: grafana-us.internal, port 3001 is closed."}
 {"set": "blind-4", "want": "nothing", "old": "Batch size of the embedding job is 256.", "new": "Reranker job crashed on memory, so its batch size is now 32."}
@@ -1148,7 +1148,7 @@
 {"set": "blind-4", "want": "nothing", "old": "Repo uses tabs in Go files.", "new": "YAML files in the repo use two spaces."}
 {"set": "blind-4", "want": "nothing", "old": "The API gateway is written in Go.", "new": "Our API gateway is a Go service, and it's built with chi as the router."}
 {"set": "blind-4", "want": "nothing", "old": "Sign-off for database access requests comes from Farid.", "new": "VPN access requests are signed off by Louise."}
-{"set": "blind-4", "want": "nothing", "old": "Unit tests are run with `cargo test`.", "new": "Benchmarks run with `cargo bench`, only on the big runner."}
+{"set": "blind-4", "want": "nothing", "old": "Unit tests are run with `cargo test`.", "new": "Benchmarks run with `cargo bench`, only on the big machine."}
 {"set": "blind-4", "want": "nothing", "old": "Redis on dev has a memory cap of 512 MB.", "new": "Redis on prod: capped at 8 GB, eviction policy allkeys-lru."}
 {"set": "blind-4", "want": "nothing", "old": "The feature freeze for 4.2 is October 3.", "new": "Release date of 4.2 is October 17."}
 {"set": "blind-4", "want": "nothing", "old": "Hotfixes skip the QA stage.", "new": "Regular releases spend two days in QA."}

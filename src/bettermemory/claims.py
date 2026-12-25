@@ -548,6 +548,10 @@ def _resolve_claim_path(root: Path, rel_path: str) -> Path | None:
         return None
 
 
+#: ERROR_INVALID_NAME, which CPython raises as a plain OSError (EINVAL).
+_INVALID_NAME = 123
+
+
 def _occupancy(target: Path) -> bool | None:
     """Three-valued: True occupied, False nothing there, None cannot tell.
 
@@ -573,7 +577,8 @@ def _occupancy(target: Path) -> bool | None:
         # does not answer is ENOENT there too (`path_missing`, ENG-217).
         # Every other error is a failure to determine, which holds the
         # boundary instead of opening it.
-        if path_missing(exc):
+        # A name Windows cannot hold (``pkg/*.py``) names nothing either.
+        if path_missing(exc) or getattr(exc, "winerror", None) == _INVALID_NAME:
             return False
         return None
     except ValueError:

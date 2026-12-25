@@ -9,6 +9,7 @@ same.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -126,7 +127,7 @@ def test_a_worktree_of_an_asked_clone_asks_the_same(tmp_path: Path, lab: Lab) ->
     for _ in "first", "later":
         res, _ = lab.view(tree)
         line = _asked(res)
-        assert str(quick) in line and str(tree) in line
+        assert json.dumps(str(quick)) in line and json.dumps(str(tree)) in line
         assert f"bettermemory project answer {question} join P001" in line
         assert res.proposal == question
     lab.write("tree", tree)

@@ -272,7 +272,12 @@ fn a_naive_now_is_declined_where_the_reference_reads_the_host_zone() {
         *log.borrow(),
         vec![
             json!(["neg", "2026-05-31T12:00:00"]),
-            json!(["uses", ["use", "update", "write"], "2026-05-31T12:00:00", ["A"]])
+            json!([
+                "uses",
+                ["use", "update", "write"],
+                "2026-05-31T12:00:00",
+                ["A"]
+            ])
         ]
     );
     // Nothing rejected, or no use event read: the reference's answer is

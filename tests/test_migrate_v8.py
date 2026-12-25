@@ -779,10 +779,10 @@ def test_a_file_whose_name_is_no_text_is_brought_in(
         (v8.root / MANIFEST["memories"]["plain"]["filename"], b".md"),
         (v8.tombstoned_path, f".{v8.tombstoned_id}.tombstone.md".encode()),
     ):
-        odd = os.path.join(os.fsencode(path.parent), b"caf\xe9" + tail)
         try:
+            odd = os.path.join(os.fsencode(path.parent), b"caf\xe9" + tail)
             os.rename(path, odd)
-        except OSError:
+        except (OSError, UnicodeDecodeError):  # Windows keeps names as text
             pytest.skip("this disk keeps no such name")
     report = migrate(v8.root, store_path, keys_dir=keys_dir)
     assert not [s for s in report.skipped if s.id in (v8.plain.id, v8.tombstoned_id)]

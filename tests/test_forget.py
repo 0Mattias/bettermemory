@@ -341,6 +341,21 @@ def test_an_unknown_id_forgets_nothing(store: Store) -> None:
     assert _meta(store) == ("1", "5")
 
 
+@pytest.mark.parametrize(
+    "raw",
+    ["[" * 900 + "]" * 900, "[" * 100_000 + "]" * 100_000, "no list"],
+    ids=["deep", "deeper", "no-json"],
+)
+def test_a_damaged_memory_stops_no_other_forget(store: Store, raw: str) -> None:
+    """Its scopes are read to see which are the forgotten one's alone."""
+    gone = store.write(content=f"{WORD} one", scopes=["x"])
+    damaged = store.write(content="kept", scopes=["x"])
+    _edit(store, "UPDATE memories SET scopes_json = ? WHERE id = ?", raw, damaged.id)
+    store.forget([gone.id])
+    left = [row["id"] for row in store.conn.execute("SELECT id FROM memories")]
+    assert left == [damaged.id]
+
+
 def test_two_memories_forgotten_one_after_the_other(store: Store) -> None:
     """A row that names both is replaced twice, and stands by the later."""
     a = store.write(content="a", scopes=["x"])
