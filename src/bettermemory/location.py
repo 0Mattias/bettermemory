@@ -1704,8 +1704,10 @@ def _keep_stand(
 ) -> None:
     """Keep `res` as the latest hook resolution of `session` in `store`,
     refreshed at every hook resolution; one without a checkout leaves the
-    session no stand."""
-    if session is None:
+    session no stand, but one that could not be read says nothing of where
+    the session is: the folder it stood in may have been deleted under it,
+    and only a path that checkout holds is ever answered from a stand."""
+    if session is None or res.outcome == INDETERMINATE:
         return
     key = (str(store.path), session)
     with _STANDS_LOCK:
