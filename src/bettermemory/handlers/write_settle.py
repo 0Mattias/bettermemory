@@ -43,7 +43,12 @@ from ..models import Category, Memory, SimilarHit, generate_ulid
 from ..opposition import opposing_clause
 from ..search import raw_content_tokens
 from ..supersession import SupersessionReport
-from .write_matches import Sight, in_force_among, states_another_value
+from .write_matches import (
+    Sight,
+    in_force_among,
+    replaces_memory,
+    states_another_value,
+)
 
 if TYPE_CHECKING:
     from .._response import ResponseBuilder
@@ -403,8 +408,8 @@ def foreign_ids(ids: Sequence[str], caller: Caller) -> frozenset[str]:
 class Alike:
     """What the memories a body reads like are to it: `apart`, the ones it
     cannot repeat, since they do not hold where the caller stands
-    (`foreign_ids`), the write itself or another memory replaced them, or
-    they are held out of force; `disputed`, the ones that state another value
+    (`foreign_ids`), the write itself or another memory replaced them, the
+    cue code replaces them with it, or they are held out of force; `disputed`, the ones that state another value
     or deny it; and `rules`, the rules in force among those; `takes_key`, the
     ones that a ``key:`` scope would make the slot's holder."""
 
@@ -420,15 +425,20 @@ def read_alike(
     hits: Sequence[SimilarHit],
     caller: Caller,
     replaces: Collection[str] = (),
+    *,
+    may_replace: bool = True,
 ) -> Alike:
     """Read `hits` against `body` for the duplicate gate, which goes by how
     many words two texts share and no more. A memory of another project is
     no repeat for a caller who would never be shown it, and a write that says
     what a replaced memory said is news: a choice went from A to B and is A
-    again. `replaces` names the ones the write replaces itself. Two statements can
-    share every word but one, so one that states another value, or denies
-    what the body says, is contradicted and not repeated; a rule in force
-    among those is the settlement's, which refuses and quotes it."""
+    again. `replaces` names the ones the write replaces itself; one the cue
+    code replaces with it ("... listens on port 6543 instead of 5432") is no
+    repeat either, unless the write is a hunch, which replaces nothing
+    (`may_replace`). Two statements can share every word but one, so one that
+    states another value, or denies what the body says, is contradicted and
+    not repeated; a rule in force among those is the settlement's, which
+    refuses and quotes it."""
     if not hits:
         return Alike()
     ids = [hit.id for hit in hits]
@@ -437,6 +447,10 @@ def read_alike(
     view = in_sight(deps.store, caller)
     live = in_force_among(deps.store, near, view)
     memories = deps.store.get_many(live) if live else []
+    if may_replace and deps.config.behavior.write_supersession:
+        changed = {memory.id for memory in memories if replaces_memory(body, memory)}
+        live = [i for i in live if i not in changed]
+        memories = [memory for memory in memories if memory.id not in changed]
     homes = caller.model.homes(live) if live else {}
     takes_key = [
         memory.id

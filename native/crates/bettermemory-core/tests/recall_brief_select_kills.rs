@@ -20,7 +20,7 @@ use bettermemory_core::recall_brief::{
     DISPUTED_MARK, HEADER, LABELS,
 };
 use bettermemory_core::recall_settle::interrupted::Settings;
-use bettermemory_core::records::{Memory, Source};
+use bettermemory_core::records::Memory;
 use bettermemory_core::search::hit::Drift;
 use bettermemory_core::search::outer::{Admission, EffectError, OuterError};
 use bettermemory_core::search::{CorpusStats, SearchError};

@@ -110,7 +110,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `verdict` | `verdict.py`'s `MemoryVerdict`, `UnresolvedVerdict`, `resolve_verdicts`, `memoised_verdicts`, `memory_verdict`, `_open_legs`, `_verdict` (the commit legs a trait, the path drift read and `unchecked_verdict` closures) | `verdict.jsonl` |
 | `search` | `search.search` over records in memory: the keyword scorer, BM25 and its corpus statistics, the fusion, the rescue-expansion leg, the conversational lane, the trim, each hit's score, relevance and match terms; `_query_biased_snippet` with its memos (`snippet`), `_memory_tokens`, `seed_memory_tokens` and their LRU (`token_cache`), `top_hit_leads_runner_up`; unit search-1b (`hit`): `_build_hit`, `_claim_anchors`; units search-2a and search-2b (`outer`): `search` and `rank` around the ranker, `_filter_candidates`, `candidate_admitted`, `_browse_hits`, `_ranked_hits`, `_query_tokens`, the leg sets, `_record_matched_legs`, `_matched_leg` | `search.jsonl`, `search_ranker.jsonl`, `search_snippet.jsonl`, `search_snippet_unicode.jsonl`, `search_hit.jsonl`, `search_outer.jsonl` |
 | `search_dedup` | `search_dedup` whole: `_raw_content_token_set`, `_content_token_set`, `raw_content_tokens` and its LRU (a value the caller holds), `_pairwise_content_jaccard`, `similarity_bound`, `find_similar`, `find_similar_tombstones`, `find_similar_in` and `find_similar_tombstones_in` over a store trait, `models.snippet_for` | `search_dedup.jsonl`, `search_dedup_unicode.jsonl` |
-| `supersession` | units supersession-1a and 1b of `supersession.py`: `CHANGE_CUES`, `_CUE_RE` (`cue_pattern`), the other patterns, `_VALUE_PREPS`, `_CUE_TOKENS`, the claim and floor constants, `SupersessionMatch` (`note`, `detector`), `SupersessionReport`, `change_cues`, `_word_tokens` and its cache, `anchored_values`, `_proper_nouns`, `value_tokens`, `anchor_tokens`, `_numeric_token_set`, `_numeric_shape`, `values_are_kin`, `_content_stream`, `_context`, `_surface_forms`, `_surface_form`; `claim_sized` and `_strip_provenance` re-exported from `store::digest`; the detector: `_one_claim_replaced`, `_floor`, `_SCORE_BATCH`, `detect_supersession` (with `_claims_among` and `_detect`), `detect_supersession_in` (with `_best_first` and its heap) over the `SupersessionStore` trait, `_rule` | `supersession_features.jsonl`, `supersession_features_unicode.jsonl`, `supersession_detect.jsonl`, `supersession_detect_unicode.jsonl` |
+| `supersession` | units supersession-1a and 1b of `supersession.py`: `CHANGE_CUES`, `_CUE_RE` (`cue_pattern`), the other patterns, `_VALUE_PREPS`, `_CUE_TOKENS`, the claim and floor constants, `SupersessionMatch` (`note`, `detector`), `SupersessionReport`, `change_cues`, `_word_tokens` and its cache, `anchored_values`, `_proper_nouns`, `value_tokens`, `anchor_tokens`, `_numeric_token_set`, `_numeric_shape`, `values_are_kin`, `_content_stream`, `_context`, `_surface_forms`, `_surface_form`; `claim_sized` and `_strip_provenance` re-exported from `store::digest`; the detector: `_one_claim_replaced`, `_floor`, `_SCORE_BATCH`, `detect_supersession` (with `_claims_among` and `_detect`), `detect_supersession_in` (with `_best_first` and its heap) over the `SupersessionStore` trait, `_rule`; `supersession::reading` is `change_reading.py` (`read`, `Unit`, `Gone`, `lead`, `two_subjects`, `one_claim`) | `supersession_features.jsonl`, `supersession_features_unicode.jsonl`, `supersession_detect.jsonl`, `supersession_detect_pairs.jsonl`, `supersession_detect_unicode.jsonl` |
 | `conflicts` | unit conflicts-1 of `conflicts.py`: `_VALID_STATUSES`, `_body_hash`, `_pair_id`, `ConflictCandidate` (`to_dict`, `from_dict`), `DedupCandidate`, `PolaritySkippedPair`, `ConflictingPair`, `_pick_keeper`, `_find_dedup_with_skips`, `_NEGATION_MARKERS`, `_has_negation`, `_numeric_divergence`, `_clause_polarity`, `_body_signals`, `_polarity_flip`, `_conflict_signal`, `_polarity_skip`, `_find_dedup_jaccard`, `skip_to_candidate`, `find_conflict_candidates` (the clock an argument); unit conflicts-2 (`conflicts::queue`): `CONFLICTS_FILENAME`, `ConflictQueue` (`load`, `pending`, `file_pair`, `upsert_scan`, `_judged_content_changed`, `resolve`, `_replace_all`) over the store's traits (`ConflictRows`, `ConflictWrites`, `QueueStore`; the writable store, its transaction and `Batched`), `scan_conflicts`, `split_judgeable`, `conflicts_pending_count` (the clock, the warning sink and `before_stamp` arguments) | `conflicts.jsonl`, `conflicts_unicode.jsonl`, `conflicts_queue.jsonl`, `conflicts_queue_store.jsonl` |
 | `handler_conflicts` | `handlers/conflicts.py` whole (unit h_conflicts-1): `memory_conflicts`, the hint texts, `_pending_hint`, `_render_pending`, `_SHARED_LEAD_CHARS`, `_sides`, `_load_active_member`, `_member_bodies`, `_clear_contradicts_links`, `_resolve_verdict`, over the queue's traits and the store's `load_one`, `load_all` and the batch's `update` (`MemberReads`, `MemberWrites`, `ConflictStore`; the session, the recorder, the clock and the warning sink arguments) | `handler_conflicts.jsonl` |
 | `records` | the record models (`models.Memory`, `TombstonedMemory`, `Episode`, `MemoryLink`, `Origin`, `Actor`) in pydantic's lax Python mode: validation from a log payload (`model_validate`) and from a row (`store_rows._row_to_memory`, `_row_to_tombstone`, `_row_to_episode`, with `_dt`, `_load_json`, `_row_origin`, `_path_targets`), the payload text (`canonical_payload` of `record_payload` / `model_dump(mode="json")`) and the column values written back, the errors (class, title, ordered `(loc, type)` pairs), the record selects on a store file | `models.jsonl`, `models_rows.jsonl`, `models_stores.jsonl` |
@@ -11363,10 +11363,12 @@ implement both traits), the write path that stores the links (the
 #### Fixtures and tests
 
 `tests/contract/gen_supersession_detect.py` writes
-`supersession_detect.jsonl` (94 cases, ASCII bodies only, not gated) and
-`supersession_detect_unicode.jsonl` (12 cases, bodies past ASCII, gated
-on Unicode: the tokenizer, `str.lower` and the features' patterns read
-the Unicode data). A `scan` row is `detect_supersession` over its
+`supersession_detect.jsonl` (ASCII bodies only, not gated),
+`supersession_detect_pairs.jsonl` (each pair of notes of
+`tests/fixtures/change_reading/pairs.jsonl`, the newer against the older)
+and `supersession_detect_unicode.jsonl` (bodies past ASCII, gated on
+Unicode: the tokenizer, `str.lower` and the features' patterns read the
+Unicode data). A `scan` row is `detect_supersession` over its
 records; an `in` row is `detect_supersession_in` over a scripted store
 that answers shares, tokens and bodies from the row and logs every call
 with its arguments; both record the report (every match field, the
@@ -11383,14 +11385,14 @@ the floor read in a batch over it, the ceiling at a bound equal to the
 score and under its rounding, 65 and 129 shares of tied bounds, the cap
 reached before the second batch, and a repeated id in each order the
 heap reads it. The
-`sweep` row draws 5,000 stores of 20 records and a new body from a word
-list by a seeded generator and pins, per store, the scan's report, the
+two `sweep` rows draw 5,000 stores each of 20 records and a new body, one
+from the words of the rule's values and cues and one from the words
+`change_reading` reads, by a seeded generator, and pin, per store, the scan's report, the
 digest path's report and its call log, by count and SHA-256 (the two
-reports agree on every store). Generating the ASCII file takes about
-27 s under CPython 3.13.13.
+reports agree on every store).
 
 `golden_supersession_detect` checks every row whole and regenerates the
-sweep (23 s in a debug build). `supersession_detect_kills` (17) pins
+sweeps (56 s in a debug build). `supersession_detect_kills` (17) pins
 the ceiling rounded and strict (an unrounded ceiling or `>=` hands a
 record on before the next batch is read), the read order of a rounded
 tie by id in both paths, the stable bound sort (which shares make the

@@ -1,0 +1,819 @@
+{"set": "known", "want": "replaces", "old": "The product launch is on March 3.", "new": "The product launch moved from March 3 to March 17."}
+{"set": "known", "want": "replaces", "old": "The product launch is on March 3.", "new": "The product launch is on March 17 instead of March 3."}
+{"set": "known", "want": "replaces", "old": "The product launch is on March 3.", "new": "The product launch was postponed by two weeks, to March 17."}
+{"set": "known", "want": "replaces", "old": "The product launch is on March 3.", "new": "New date for the product launch: March 17"}
+{"set": "known", "want": "replaces", "old": "The product launch is on March 3.", "new": "The product launch is now on March 17."}
+{"set": "known", "want": "replaces", "old": "The product launch is on March 3.", "new": "The launch moved to March 17."}
+{"set": "known", "want": "replaces", "old": "The product launch is on March 3.", "new": "We moved the product launch from March 3 to March 17 because the venue was taken."}
+{"set": "known", "want": "replaces", "old": "The product launch is on March 3.", "new": "The product launch is on March 17, not March 3."}
+{"set": "known", "want": "replaces", "old": "The product launch is on March 3.", "new": "The product launch has been rescheduled to April 9."}
+{"set": "known", "want": "replaces", "old": "The product launch is on March 3.", "new": "The launch of the product was March 3 and is now March 17."}
+{"set": "known", "want": "replaces", "old": "The product launch is on March 3.", "new": "The product launch moved from 3 March to 17 March 2027."}
+{"set": "known", "want": "replaces", "old": "The product launch is on March 3.", "new": "The product launch moved from 2027-03-03 to 2027-03-17."}
+{"set": "known", "want": "replaces", "old": "The product launch is on March 3.", "new": "The product launch is no longer on March 3; it is on March 17."}
+{"set": "known", "want": "replaces", "old": "The product launch is on March 3.", "new": "The product launch, previously March 3, is March 17."}
+{"set": "known", "want": "replaces", "old": "The product launch is on March 3.", "new": "The product launch got pushed back to the 17th."}
+{"set": "known", "want": "disputes", "old": "The product launch is on March 3.", "new": "The product launch is on March 17."}
+{"set": "known", "want": "disputes", "old": "The product launch is on March 3.", "new": "The product launch happens on March 17, 2027."}
+{"set": "known", "want": "nothing", "old": "The product launch is on March 3.", "new": "The product launch is on March 3, 2027."}
+{"set": "known", "want": "nothing", "old": "The product launch is on March 3.", "new": "The Riverside demo moved from March 3 to March 17."}
+{"set": "known", "want": "nothing", "old": "The product launch is on March 3.", "new": "The Riverside demo moved to March 17."}
+{"set": "known", "want": "nothing", "old": "The product launch is on March 3.", "new": "The staff party is on March 17."}
+{"set": "known", "want": "nothing", "old": "The product launch is on March 3.", "new": "The staff party is now on March 17."}
+{"set": "known", "want": "nothing", "old": "The product launch is on March 3.", "new": "The product launch checklist was approved on March 5."}
+{"set": "known", "want": "nothing", "old": "The product launch is on March 3.", "new": "The product launch budget was raised to 5000 on March 5."}
+{"set": "known", "want": "nothing", "old": "The launch checklist was approved on December 1.", "new": "The launch moved to March 17."}
+{"set": "known", "want": "nothing", "old": "The launch was approved on December 1.", "new": "The launch moved to March 17."}
+{"set": "known", "want": "replaces", "old": "The product launch moved from March 3 to March 17.", "new": "The product launch moved from March 17 to April 2."}
+{"set": "known", "want": "replaces", "old": "The product launch moved from March 3 to March 17.", "new": "The product launch moved back to March 3."}
+{"set": "known", "want": "nothing", "old": "The product launch moved from March 3 to March 17.", "new": "The product launch is on March 17."}
+{"set": "known", "want": "replaces", "old": "Leo is away until January 12, 2027.", "new": "Leo is away until January 19, 2027 instead of January 12."}
+{"set": "known", "want": "nothing", "old": "Leo is away until January 12, 2027.", "new": "The Riverside demo is on January 13, 2027."}
+{"set": "known", "want": "nothing", "old": "Leo is away until January 12, 2027.", "new": "Mia is away until January 19, 2027."}
+{"set": "known", "want": "nothing", "old": "Leo is away until January 12, 2027.", "new": "Mia is away until January 19, 2027 instead of January 12."}
+{"set": "known", "want": "replaces", "old": "The daily standup is at 9:30.", "new": "The daily standup moved from 9:30 to 10:00."}
+{"set": "known", "want": "replaces", "old": "The daily standup is at 9:30.", "new": "The daily standup is at 10:00 instead of 9:30."}
+{"set": "known", "want": "replaces", "old": "The daily standup is at 9:30.", "new": "The daily standup now starts at 10:00."}
+{"set": "known", "want": "replaces", "old": "The daily standup is at 9:30.", "new": "The daily standup moved from 9:30 am to 10 am."}
+{"set": "known", "want": "replaces", "old": "The daily standup is at 9:30.", "new": "The standup moved to 3pm."}
+{"set": "known", "want": "disputes", "old": "The daily standup is at 9:30.", "new": "The daily standup is at 10:00."}
+{"set": "known", "want": "nothing", "old": "The daily standup is at 9:30.", "new": "The daily standup is at 9:30 AM in room 4."}
+{"set": "known", "want": "nothing", "old": "The daily standup is at 9:30.", "new": "The design review is at 10:00."}
+{"set": "known", "want": "nothing", "old": "The daily standup is at 9:30.", "new": "The design review moved from 9:30 to 10:00."}
+{"set": "known", "want": "nothing", "old": "The daily standup is at 9:30.", "new": "The daily standup is on the 12th floor."}
+{"set": "known", "want": "nothing", "old": "The office is open from 9:00 to 17:00.", "new": "The office party starts at 18:00."}
+{"set": "known", "want": "replaces", "old": "The staging database listens on port 5432.", "new": "The staging database moved from port 5432 to port 6543."}
+{"set": "known", "want": "replaces", "old": "The staging database listens on port 5432.", "new": "The staging database moved to port 6543."}
+{"set": "known", "want": "replaces", "old": "The staging database listens on port 5432.", "new": "The staging database listens on port 6543 instead of 5432."}
+{"set": "known", "want": "replaces", "old": "The staging database listens on port 5432.", "new": "The staging database listens on port 6543, not 5432."}
+{"set": "known", "want": "disputes", "old": "The staging database listens on port 5432.", "new": "The staging database listens on port 6543."}
+{"set": "known", "want": "disputes", "old": "The staging host atlas listens on port 5432.", "new": "The staging host atlas listens on port 6543."}
+{"set": "known", "want": "replaces", "old": "The team has 9 seats on the plan.", "new": "The team went from 9 to 12 seats on the plan."}
+{"set": "known", "want": "replaces", "old": "The rate limit is 1200 requests per minute.", "new": "The rate limit was raised from 1200 to 3600 requests per minute."}
+{"set": "known", "want": "replaces", "old": "The rate limit is 1200 requests per minute.", "new": "The rate limit was raised to 3600 requests per minute from 1200."}
+{"set": "known", "want": "nothing", "old": "The staging cache host boreas listens on port 6379.", "new": "The staging queue host cygnus listens on port 5672."}
+{"set": "known", "want": "nothing", "old": "The staging cache host boreas listens on port 6379.", "new": "The staging queue host cygnus moved to port 5672."}
+{"set": "known", "want": "nothing", "old": "The staging cache host boreas listens on port 6379.", "new": "The staging queue host cygnus moved from port 6379 to port 5672."}
+{"set": "known", "want": "nothing", "old": "Port 6379 is the staging cache on boreas.", "new": "Port 5672 is the staging queue on cygnus."}
+{"set": "known", "want": "nothing", "old": "Run 17 of the tokenizer sweep reached a loss of 2.41.", "new": "Run 18 of the tokenizer sweep reached a loss of 2.38."}
+{"set": "known", "want": "nothing", "old": "Run 31 of the parser fuzzing campaign found two crashes in the tar reader.", "new": "Run 32 of the parser fuzzing campaign found two crashes in the tar reader."}
+{"set": "known", "want": "nothing", "old": "Chapter 40 is written in past tense.", "new": "Chapter 12 is written in present tense."}
+{"set": "known", "want": "nothing", "old": "Chapter 40 is written in past tense.", "new": "Chapter 12 is now written in present tense."}
+{"set": "known", "want": "nothing", "old": "The boat inspection was postponed by the harbour to May 11.", "new": "Film night was postponed by the club to March 17."}
+{"set": "known", "want": "nothing", "old": "Final icons arrive as SVGs in static/art.", "new": "Icon previews arrive as PNGs in static/previews."}
+{"set": "known", "want": "nothing", "old": "Client alpha pays 40 euros an hour.", "new": "Client beta pays 55 euros an hour."}
+{"set": "known", "want": "nothing", "old": "The backup of the photos lives in /srv/photos-2025.", "new": "The backup of the invoices lives in /srv/invoices-2025."}
+{"set": "known", "want": "disputes", "old": "The project runs on Python 3.11.", "new": "The project runs on Python 3.13."}
+{"set": "known", "want": "replaces", "old": "The project uses Python 3.11.", "new": "We moved the project to Python 3.13."}
+{"set": "known", "want": "replaces", "old": "Version 2 is the default.", "new": "Version 3 is now the default."}
+{"set": "known", "want": "replaces", "old": "The release manager is Dana.", "new": "The release manager changed from Dana to Priya."}
+{"set": "known", "want": "replaces", "old": "The release manager is Dana.", "new": "The release manager is Priya instead of Dana."}
+{"set": "known", "want": "replaces", "old": "The release manager is Dana.", "new": "Priya replaced Dana as release manager."}
+{"set": "known", "want": "replaces", "old": "The release manager is Dana.", "new": "The release manager is now Priya."}
+{"set": "known", "want": "disputes", "old": "The release manager for payments is Dana.", "new": "The release manager for payments is Priya."}
+{"set": "known", "want": "replaces", "old": "Card payments go through Stripe.", "new": "Card payments moved from Stripe to Adyen."}
+{"set": "known", "want": "replaces", "old": "Card payments go through Stripe.", "new": "Adyen replaced Stripe for card payments."}
+{"set": "known", "want": "replaces", "old": "Card payments go through Stripe.", "new": "Stripe was replaced by Adyen for card payments."}
+{"set": "known", "want": "nothing", "old": "Card payments go through Stripe.", "new": "Subscription invoices moved from Stripe to Paddle."}
+{"set": "known", "want": "replaces", "old": "The web repo installs with pnpm.", "new": "The web repo switched from pnpm to yarn."}
+{"set": "known", "want": "replaces", "old": "The web repo installs with pnpm.", "new": "The web repo installs with yarn instead of pnpm."}
+{"set": "known", "want": "replaces", "old": "The shared drive is called Atlas.", "new": "The shared drive was renamed from Atlas to Borealis."}
+{"set": "known", "want": "nothing", "old": "The release manager is Dana.", "new": "The office manager is Priya."}
+{"set": "known", "want": "nothing", "old": "The release manager is Dana.", "new": "The office manager is now Priya."}
+{"set": "known", "want": "nothing", "old": "Dana's flight lands at 10:00.", "new": "Sam's flight lands at 11:30."}
+{"set": "known", "want": "nothing", "old": "On December 1 the auth service was restarted.", "new": "On December 5 the auth service moved to port 9443."}
+{"set": "known", "want": "nothing", "old": "The auth service was restarted on December 1.", "new": "The auth service listens on port 9443 since December 5."}
+{"set": "known", "want": "replaces", "old": "The auth service listens on port 8443 since December 1.", "new": "The auth service moved from port 8443 to port 9443 on December 5."}
+{"set": "known", "want": "replaces", "old": "Dinner with Ana is on Friday at 19:00.", "new": "Dinner with Ana moved from 19:00 to 20:30."}
+{"set": "known", "want": "replaces", "old": "The dentist appointment is on May 4 at 3pm.", "new": "The dentist appointment moved to May 11 at 3pm."}
+{"set": "known", "want": "nothing", "old": "The car inspection is due on May 4.", "new": "The boiler inspection is due on May 11."}
+{"set": "known", "want": "nothing", "old": "Rent is 1200 a month.", "new": "Parking is 1500 a month."}
+{"set": "known", "want": "replaces", "old": "Rent is 1200 a month.", "new": "Rent was raised to 1350 a month."}
+{"set": "known", "want": "nothing", "old": "Trains run from Boston to New York at 9:00.", "new": "The New York office opens at 8:00."}
+{"set": "known", "want": "nothing", "old": "The sprint runs from March 3 to March 17.", "new": "The sprint review is on March 18."}
+{"set": "blind-1", "want": "replaces", "kind": "date-named", "old": "The physics midterm is on March 3 in Hall B.", "new": "The physics midterm moved from March 3 to March 10."}
+{"set": "blind-1", "want": "replaces", "kind": "date-named", "old": "Launch of the Fernway app is planned for 2027-03-03.", "new": "Fernway now launches 2027-04-14 instead of 2027-03-03."}
+{"set": "blind-1", "want": "replaces", "kind": "date-named", "old": "Dad's knee surgery is scheduled for the 17th of February.", "new": "Dad's knee surgery is no longer on 17 February; the hospital gave us 2 March."}
+{"set": "blind-1", "want": "replaces", "kind": "date-named", "old": "We close on the house on April 30, 2027.", "new": "The house closing got pushed from 4/30/2027 to May 14, 2027."}
+{"set": "blind-1", "want": "replaces", "kind": "date-named", "old": "Rosalind's recital is June 5th at the community theatre.", "new": "Rosalind's recital is not June 5 but June 12, the theatre double-booked."}
+{"set": "blind-1", "want": "replaces", "kind": "date-named", "old": "Grant application for the river study is due 15 January.", "new": "The river study grant deadline was extended from January 15 to January 29."}
+{"set": "blind-1", "want": "replaces", "kind": "date-named", "old": "Marathon registration closes on the 1st of September.", "new": "They changed the marathon registration cutoff: it was September 1, now it's September 20."}
+{"set": "blind-1", "want": "replaces", "kind": "date-named", "old": "The TLS certificate for shop.lindqvist.se expires 2027-08-09.", "new": "I renewed the shop.lindqvist.se certificate, so it expires 2028-08-09 rather than 2027-08-09."}
+{"set": "blind-1", "want": "replaces", "kind": "date-named", "old": "My flight to Lisbon leaves on Oct 22.", "new": "The airline rebooked my Lisbon flight from Oct 22 to Oct 23."}
+{"set": "blind-1", "want": "replaces", "kind": "date-named", "old": "Draft two of the novel goes to my editor on 11 May.", "new": "Draft two won't go to my editor on May 11 anymore, we agreed on June 1."}
+{"set": "blind-1", "want": "replaces", "kind": "date-unnamed", "old": "Our lease ends July 31, 2027.", "new": "We extended the lease, it now ends January 31, 2028."}
+{"set": "blind-1", "want": "replaces", "kind": "date-unnamed", "old": "The dentist appointment is on 9 November.", "new": "The dentist called and rescheduled my appointment to 23 November."}
+{"set": "blind-1", "want": "replaces", "kind": "date-unnamed", "old": "Code freeze for the winter release starts December 11.", "new": "Code freeze for the winter release has been brought forward to the 7th of December."}
+{"set": "blind-1", "want": "replaces", "kind": "date-unnamed", "old": "Kestrel's vet checkup is booked for the 4th of April.", "new": "Kestrel's vet checkup was postponed to April 18."}
+{"set": "blind-1", "want": "replaces", "kind": "date-unnamed", "old": "The kitchen renovation starts on 2027-02-08.", "new": "Kitchen renovation start slipped again, new date is 2027-03-01."}
+{"set": "blind-1", "want": "replaces", "kind": "date-unnamed", "old": "Oyelaran's visa interview is set for Aug 6.", "new": "Oyelaran's visa interview got moved up to July 28."}
+{"set": "blind-1", "want": "replaces", "kind": "date-unnamed", "old": "The board game night fundraiser takes place on 21 March 2027.", "new": "New date for the board game night fundraiser: 4 April 2027."}
+{"set": "blind-1", "want": "replaces", "kind": "date-unnamed", "old": "Quarterly sales tax filing is due on the 20th of January.", "new": "The state pushed back the quarterly sales tax filing, so it's due February 3rd now."}
+{"set": "blind-1", "want": "replaces", "kind": "date-unnamed", "old": "The database migration to Postgres 17 runs on May 6.", "new": "We've delayed the Postgres 17 migration until May 19."}
+{"set": "blind-1", "want": "replaces", "kind": "date-unnamed", "old": "The chess club's regional tournament is on Sept 12.", "new": "The regional chess tournament had to be rescheduled and will be on October 3."}
+{"set": "blind-1", "want": "replaces", "kind": "time", "old": "Daily standup is at 9:30 AM.", "new": "Standup moved from 9:30 AM to 10:15 AM."}
+{"set": "blind-1", "want": "replaces", "kind": "time", "old": "The nightly backup job runs at 02:00.", "new": "The nightly backup now kicks off at 03:30 instead of 02:00."}
+{"set": "blind-1", "want": "replaces", "kind": "time", "old": "School pickup for Ines is at 3:15 pm.", "new": "Pickup for Ines is no longer at 3:15 pm, the school changed it to 2:50 pm."}
+{"set": "blind-1", "want": "replaces", "kind": "time", "old": "My train to Utrecht departs at 7:42.", "new": "The Utrecht train doesn't leave at 7:42 anymore, the new timetable has it at 7:36."}
+{"set": "blind-1", "want": "replaces", "kind": "time", "old": "The bakery opens at 6am on weekdays.", "new": "We switched the bakery's weekday opening from 6am to 7am."}
+{"set": "blind-1", "want": "replaces", "kind": "time", "old": "Choir rehearsal begins at 19:00.", "new": "Choir rehearsal is not at 19:00 but at 19:30 from this term on."}
+{"set": "blind-1", "want": "replaces", "kind": "time", "old": "Office hours with Professor Adeyemi start at 2 PM.", "new": "Professor Adeyemi's office hours changed from 2 PM to 11 AM."}
+{"set": "blind-1", "want": "replaces", "kind": "time", "old": "The client demo for Harrow & Pike is at 4:00 pm.", "new": "Harrow & Pike's client demo was moved to 1:30 pm."}
+{"set": "blind-1", "want": "replaces", "kind": "time", "old": "Guild raid starts at 8 PM server time.", "new": "Guild raid start is now 9 PM server time."}
+{"set": "blind-1", "want": "replaces", "kind": "time", "old": "The report email goes out at 08:00 UTC.", "new": "I rescheduled the report email, it goes out at 06:45 UTC now."}
+{"set": "blind-1", "want": "replaces", "kind": "time", "old": "Yoga class is at 6:15 in the evening.", "new": "Yoga class has been shifted later, to 7:00 in the evening."}
+{"set": "blind-1", "want": "replaces", "kind": "time", "old": "The plumber is coming at 10 am tomorrow.", "new": "The plumber is running late and has pushed our slot to noon tomorrow."}
+{"set": "blind-1", "want": "replaces", "kind": "time", "old": "Curfew for the kids is 9 pm on school nights.", "new": "We relaxed the kids' school-night curfew, it's 9:45 pm now."}
+{"set": "blind-1", "want": "replaces", "kind": "time", "old": "Dinner reservation at Osteria Nove is for 7:30 PM.", "new": "Osteria Nove had to change our dinner reservation, so we're eating at 8:15 PM."}
+{"set": "blind-1", "want": "replaces", "kind": "number", "old": "The auth service listens on port 8443.", "new": "The auth service moved from port 8443 to 9443."}
+{"set": "blind-1", "want": "replaces", "kind": "number", "old": "We run Node 18 in production.", "new": "Production was upgraded from Node 18 to Node 22."}
+{"set": "blind-1", "want": "replaces", "kind": "number", "old": "The Pro plan costs $19 a month.", "new": "We raised the Pro plan from $19 to $24 a month."}
+{"set": "blind-1", "want": "replaces", "kind": "number", "old": "Rent on the studio is 950 euros.", "new": "Studio rent is no longer 950 euros, it went up to 1,020."}
+{"set": "blind-1", "want": "replaces", "kind": "number", "old": "The web pool has 8 replicas.", "new": "The web pool was scaled from 8 to 12 replicas."}
+{"set": "blind-1", "want": "replaces", "kind": "number", "old": "The rate limit on the public API is 100 requests per minute.", "new": "The public API's rate limit is now 1000 requests per minute, not 100."}
+{"set": "blind-1", "want": "replaces", "kind": "number", "old": "My daily word goal for the memoir is 500 words.", "new": "I bumped my memoir word goal up from 500 to 750 words a day."}
+{"set": "blind-1", "want": "replaces", "kind": "number", "old": "The gym membership is $45 per month.", "new": "The gym dropped my membership from $45 to $39 per month."}
+{"set": "blind-1", "want": "replaces", "kind": "number", "old": "The upload size cap is 25 MB.", "new": "We changed the upload cap from 25 MB to 200 MB."}
+{"set": "blind-1", "want": "replaces", "kind": "number", "old": "The mobile app targets iOS 16 as its minimum version.", "new": "Minimum supported iOS for the mobile app went from 16 to 17."}
+{"set": "blind-1", "want": "replaces", "kind": "number", "old": "Our wedding guest list is at 84 people.", "new": "The wedding guest list shrank from 84 to 71 people."}
+{"set": "blind-1", "want": "replaces", "kind": "number", "old": "Request timeout on the payments gateway is 30 seconds.", "new": "I lowered the payments gateway request timeout to 5 seconds."}
+{"set": "blind-1", "want": "replaces", "kind": "number", "old": "The candle shop charges $8 flat shipping.", "new": "The candle shop's flat shipping fee was increased to $11."}
+{"set": "blind-1", "want": "replaces", "kind": "number", "old": "Redis is pinned to version 7.0.4 in the compose file.", "new": "The compose file's Redis pin got bumped to 7.2.1."}
+{"set": "blind-1", "want": "replaces", "kind": "number", "old": "There are 26 students in Mr. Vance's homeroom.", "new": "Mr. Vance's homeroom has grown to 29 students since the new kids joined."}
+{"set": "blind-1", "want": "replaces", "kind": "number", "old": "The electric bill autopays $140 every month.", "new": "The electric company adjusted my budget billing, the monthly autopay is $163 now."}
+{"set": "blind-1", "want": "replaces", "kind": "number", "old": "Test coverage must stay above 80 percent to merge.", "new": "We've relaxed the merge gate, coverage only has to stay above 72 percent now."}
+{"set": "blind-1", "want": "replaces", "kind": "number", "old": "My freelance rate is $90 an hour.", "new": "I've put my freelance rate up to $115 an hour."}
+{"set": "blind-1", "want": "replaces", "kind": "number", "old": "The boss in level four has 1200 hit points.", "new": "After playtesting I nerfed the level four boss down to 900 hit points."}
+{"set": "blind-1", "want": "replaces", "kind": "number", "old": "The staging database keeps 14 days of backups.", "new": "Backup retention on the staging database was cut to 7 days."}
+{"set": "blind-1", "want": "replaces", "kind": "number", "old": "Our storage unit is number 212.", "new": "The facility relocated us to a different storage unit, it's number 87 now."}
+{"set": "blind-1", "want": "replaces", "kind": "number", "old": "The Grafana container runs on port 3000.", "new": "Grafana's container was remapped and is on port 13000 now."}
+{"set": "blind-1", "want": "replaces", "kind": "name", "old": "Tobias is the on-call lead for the platform team.", "new": "Priyanka took over from Tobias as on-call lead for the platform team."}
+{"set": "blind-1", "want": "replaces", "kind": "name", "old": "The project's working title is Bluefin.", "new": "We renamed the project from Bluefin to Marlin."}
+{"set": "blind-1", "want": "replaces", "kind": "name", "old": "Our accountant is Greta Holm.", "new": "Greta Holm is no longer our accountant, Desmond Achebe is."}
+{"set": "blind-1", "want": "replaces", "kind": "name", "old": "We use Stripe for payments on the pottery site.", "new": "The pottery site switched from Stripe to Adyen for payments."}
+{"set": "blind-1", "want": "replaces", "kind": "name", "old": "Error tracking goes through Sentry.", "new": "We replaced Sentry with Honeybadger for error tracking."}
+{"set": "blind-1", "want": "replaces", "kind": "name", "old": "My thesis advisor is Dr. Castellanos.", "new": "Dr. Castellanos went on leave, so my thesis advisor is now Dr. Whitlock instead."}
+{"set": "blind-1", "want": "replaces", "kind": "name", "old": "The heroine of the mystery novel is called Maren.", "new": "The mystery novel's heroine isn't called Maren anymore, I changed it to Isolde."}
+{"set": "blind-1", "want": "replaces", "kind": "name", "old": "Hosting for the club website is with DigitalOcean.", "new": "I moved the club website's hosting off DigitalOcean and onto Hetzner."}
+{"set": "blind-1", "want": "replaces", "kind": "name", "old": "Our contact at the printing company is Yusuf.", "new": "There's a new contact at the printing company, Annalise, for everything we order."}
+{"set": "blind-1", "want": "replaces", "kind": "name", "old": "Mum's physiotherapist is called Callum.", "new": "Mum changed physiotherapists and sees Beatriz now."}
+{"set": "blind-1", "want": "replaces", "kind": "name", "old": "The team tracks its tickets in Jira.", "new": "The team migrated its tickets to Linear last week."}
+{"set": "blind-1", "want": "replaces", "kind": "name", "old": "The puppy's name is going to be Biscuit.", "new": "The kids changed their minds, the puppy will be named Waffles."}
+{"set": "blind-1", "want": "replaces", "kind": "name", "old": "The engineering manager for the search squad is Lorcan Byrne.", "new": "As of this month the search squad has a new engineering manager, Hye-jin Park."}
+{"set": "blind-1", "want": "replaces", "kind": "name", "old": "We bank with Coastal Credit Union for the food truck.", "new": "The food truck's banking has been moved to Meridian Bank."}
+{"set": "blind-1", "want": "replaces", "kind": "name", "old": "The internal design system is called Pebble.", "new": "Our internal design system got rebranded and is called Cobalt from now on."}
+{"set": "blind-1", "want": "replaces", "kind": "name", "old": "The understudy for the lead role is Farrah.", "new": "Director recast the understudy for the lead role, it's Quentin now."}
+{"set": "blind-1", "want": "replaces", "kind": "word", "old": "We use pnpm in the storefront repo.", "new": "The storefront repo switched from pnpm to yarn."}
+{"set": "blind-1", "want": "replaces", "kind": "word", "old": "The dashboard's default theme is dark.", "new": "The dashboard now defaults to light instead of dark."}
+{"set": "blind-1", "want": "replaces", "kind": "word", "old": "Services talk to each other over rest.", "new": "Services moved from rest to grpc for talking to each other."}
+{"set": "blind-1", "want": "replaces", "kind": "word", "old": "The living room walls will be painted sage.", "new": "We're painting the living room walls cream, not sage anymore."}
+{"set": "blind-1", "want": "replaces", "kind": "word", "old": "Alma is vegetarian, keep that in mind for dinners.", "new": "Alma is no longer vegetarian, she eats fish and meat again."}
+{"set": "blind-1", "want": "replaces", "kind": "word", "old": "Commits on the parser project are merged with squash.", "new": "The parser project stopped using squash merges and uses rebase now."}
+{"set": "blind-1", "want": "replaces", "kind": "word", "old": "The story is narrated in past tense.", "new": "I rewrote the story from past tense to present tense."}
+{"set": "blind-1", "want": "replaces", "kind": "word", "old": "Formatting for the Python code is done with black.", "new": "We replaced black with ruff for formatting the Python code."}
+{"set": "blind-1", "want": "replaces", "kind": "word", "old": "Our deploys to production are manual.", "new": "We changed our deploys, they're fully automatic now."}
+{"set": "blind-1", "want": "replaces", "kind": "word", "old": "I take my coffee with oat milk.", "new": "I've gone off that, I take my coffee with soy milk now."}
+{"set": "blind-1", "want": "replaces", "kind": "word", "old": "The config files are written in yaml.", "new": "All the config files were converted to toml."}
+{"set": "blind-1", "want": "replaces", "kind": "word", "old": "My commute to the office is by bus.", "new": "I got a bike last month, so my commute to the office is by bicycle these days, no more bus."}
+{"set": "blind-1", "want": "replaces", "kind": "word", "old": "The bookstore's status on the marketplace is pending.", "new": "The marketplace updated the bookstore's status to approved."}
+{"set": "blind-1", "want": "replaces", "kind": "word", "old": "The logging level in production is debug.", "new": "I turned the production logging level down to warning."}
+{"set": "blind-1", "want": "replaces", "kind": "weekday", "old": "The team retro happens on Thursdays.", "new": "The team retro moved from Thursdays to Tuesdays."}
+{"set": "blind-1", "want": "replaces", "kind": "weekday", "old": "Trash collection on our street is Monday.", "new": "Trash collection is no longer Monday, the city switched us to Wednesday."}
+{"set": "blind-1", "want": "replaces", "kind": "weekday", "old": "Piano lessons with Mrs. Okafor are on Saturday.", "new": "Piano lessons with Mrs. Okafor are now on Sunday instead of Saturday."}
+{"set": "blind-1", "want": "replaces", "kind": "weekday", "old": "We release the mobile app every Friday.", "new": "We stopped releasing the mobile app on Fridays, it goes out on Tuesdays now."}
+{"set": "blind-1", "want": "replaces", "kind": "weekday", "old": "The writing group meets on Wednesday evenings.", "new": "The writing group changed its night from Wednesday to Thursday."}
+{"set": "blind-1", "want": "replaces", "kind": "weekday", "old": "Payday is on Friday every other week.", "new": "Payroll changed providers, so payday isn't Friday but Thursday every other week."}
+{"set": "blind-1", "want": "replaces", "kind": "weekday", "old": "Weekly 1:1 with Ingrid is on Tuesday.", "new": "Ingrid rescheduled our weekly 1:1 to Monday for good."}
+{"set": "blind-1", "want": "replaces", "kind": "weekday", "old": "The farmers market stall runs on Sundays.", "new": "Our farmers market stall has been moved to Saturdays."}
+{"set": "blind-1", "want": "replaces", "kind": "weekday", "old": "The database vacuum job runs every Sunday.", "new": "I've changed the database vacuum job so it runs every Wednesday."}
+{"set": "blind-1", "want": "replaces", "kind": "weekday", "old": "Football practice for Emeka is on Mondays.", "new": "Emeka's football practice got shifted to Fridays for the rest of the season."}
+{"set": "blind-1", "want": "replaces", "kind": "weekday", "old": "The biology lab section meets on Tuesday.", "new": "They reassigned the biology lab section, it meets on Thursday now."}
+{"set": "blind-1", "want": "replaces", "kind": "weekday", "old": "The cleaner comes on Thursday mornings.", "new": "The cleaner's new day is Tuesday mornings."}
+{"set": "blind-1", "want": "replaces", "kind": "host", "old": "The staging API lives at staging.tallgrass.dev.", "new": "Staging API was moved from staging.tallgrass.dev to stage-api.tallgrass.io."}
+{"set": "blind-1", "want": "replaces", "kind": "host", "old": "Backups are written to /var/backups/nightly.", "new": "Backups now go to /srv/archive/nightly instead of /var/backups/nightly."}
+{"set": "blind-1", "want": "replaces", "kind": "host", "old": "The build runner is on host ember-02.", "new": "The build runner is no longer on ember-02, it runs on ember-07."}
+{"set": "blind-1", "want": "replaces", "kind": "host", "old": "The wiki is hosted at wiki.orchardlab.org.", "new": "We migrated the wiki from wiki.orchardlab.org to docs.orchardlab.org."}
+{"set": "blind-1", "want": "replaces", "kind": "host", "old": "The shared recipes folder is ~/Documents/recipes.", "new": "I renamed the shared recipes folder from ~/Documents/recipes to ~/Documents/cookbook."}
+{"set": "blind-1", "want": "replaces", "kind": "host", "old": "The primary Postgres server is db-main.internal.", "new": "Primary Postgres was failed over from db-main.internal to db-east.internal, permanently."}
+{"set": "blind-1", "want": "replaces", "kind": "host", "old": "The invoice templates are kept in /opt/billing/templates.", "new": "The invoice templates were relocated to /usr/share/billing/tpl."}
+{"set": "blind-1", "want": "replaces", "kind": "host", "old": "The media server's address is 192.168.1.40.", "new": "The media server got a new address, 192.168.1.77."}
+{"set": "blind-1", "want": "replaces", "kind": "host", "old": "Log files for the crawler go in /tmp/crawler/logs.", "new": "I've repointed the crawler's log files to /var/log/crawler."}
+{"set": "blind-1", "want": "replaces", "kind": "host", "old": "Our main repo is at github.com/hollowpine/core.", "new": "The main repo was transferred and is now at github.com/hollowpine-labs/core."}
+{"set": "blind-1", "want": "replaces", "kind": "host", "old": "The Minecraft server for the kids is play.mossgate.net.", "new": "The kids' Minecraft server changed address, connect to mc.mossgate.org now."}
+{"set": "blind-1", "want": "replaces", "kind": "host", "old": "The entry point of the CLI is src/main.py.", "new": "After the refactor the CLI's entry point is now src/cli/app.py."}
+{"set": "blind-1", "want": "disputes", "kind": "date-unnamed", "old": "The geography field trip is on May 12.", "new": "The geography field trip is on May 14."}
+{"set": "blind-1", "want": "disputes", "kind": "date-unnamed", "old": "Hana's birthday is the 8th of October.", "new": "Hana's birthday is on October 18."}
+{"set": "blind-1", "want": "disputes", "kind": "date-unnamed", "old": "Version 4.0 of the scheduler ships on 2027-02-15.", "new": "Scheduler version 4.0 ships on 2027-02-22."}
+{"set": "blind-1", "want": "disputes", "kind": "date-unnamed", "old": "My passport expires on 3 June 2029.", "new": "My passport's expiry date is June 13, 2029."}
+{"set": "blind-1", "want": "disputes", "kind": "date-unnamed", "old": "The property tax bill is due November 10.", "new": "The property tax bill has to be paid by the 1st of November."}
+{"set": "blind-1", "want": "disputes", "kind": "date-unnamed", "old": "The annual shareholders meeting is on 6 April.", "new": "This year's annual shareholders meeting takes place 9 April."}
+{"set": "blind-1", "want": "disputes", "kind": "time", "old": "The parent-teacher conference is at 5:30 PM.", "new": "The parent-teacher conference starts at 6:00 PM."}
+{"set": "blind-1", "want": "disputes", "kind": "time", "old": "Our flight to Reykjavik departs at 13:05.", "new": "Our Reykjavik flight takes off at 14:20."}
+{"set": "blind-1", "want": "disputes", "kind": "time", "old": "The pharmacy on Alder Street closes at 8 pm.", "new": "The Alder Street pharmacy closes at 6 pm."}
+{"set": "blind-1", "want": "disputes", "kind": "time", "old": "The log rotation cron runs at 04:00 every night.", "new": "Log rotation runs by cron at 01:15 every night."}
+{"set": "blind-1", "want": "disputes", "kind": "number", "old": "The notification service listens on port 5050.", "new": "The notification service listens on port 5055."}
+{"set": "blind-1", "want": "disputes", "kind": "number", "old": "The catering deposit was $400.", "new": "We paid a $450 deposit for the catering."}
+{"set": "blind-1", "want": "disputes", "kind": "number", "old": "The inventory table has about 12,000 rows.", "new": "The inventory table holds roughly 48,000 rows."}
+{"set": "blind-1", "want": "disputes", "kind": "number", "old": "The project requires Python 3.10.", "new": "The Python version this project requires is 3.12."}
+{"set": "blind-1", "want": "disputes", "kind": "number", "old": "Uncle Rafe's apartment number is 14.", "new": "Uncle Rafe lives in apartment 41."}
+{"set": "blind-1", "want": "disputes", "kind": "number", "old": "The history essay should be 1500 words long.", "new": "The required length of the history essay is 2000 words."}
+{"set": "blind-1", "want": "disputes", "kind": "number", "old": "Our cart session expires after 15 minutes.", "new": "The cart session lifetime is 60 minutes."}
+{"set": "blind-1", "want": "disputes", "kind": "name", "old": "The lead designer on the Quillfeather rebrand is Sunita.", "new": "Marcus is the lead designer on the Quillfeather rebrand."}
+{"set": "blind-1", "want": "disputes", "kind": "name", "old": "Our wedding photographer is Elodie Marsh.", "new": "The photographer for our wedding is Jonas Reuter."}
+{"set": "blind-1", "want": "disputes", "kind": "name", "old": "The message queue behind the order system is RabbitMQ.", "new": "The order system's message queue is Kafka."}
+{"set": "blind-1", "want": "disputes", "kind": "name", "old": "The landlord's name is Mr. Petrakis.", "new": "Our landlord is called Mr. Pavlidis."}
+{"set": "blind-1", "want": "disputes", "kind": "name", "old": "The capital city in my fantasy world is named Velmoor.", "new": "In my fantasy world the capital city is Astrenne."}
+{"set": "blind-1", "want": "disputes", "kind": "word", "old": "The rental car has an automatic transmission.", "new": "The rental car is a manual."}
+{"set": "blind-1", "want": "disputes", "kind": "word", "old": "The feature branch is based on develop.", "new": "The feature branch is based on main."}
+{"set": "blind-1", "want": "disputes", "kind": "word", "old": "Nephew Theo is allergic to peanuts only.", "new": "Theo's one and only allergy is shellfish."}
+{"set": "blind-1", "want": "disputes", "kind": "word", "old": "The API returns dates in local time.", "new": "Dates returned by the API are in utc."}
+{"set": "blind-1", "want": "disputes", "kind": "weekday", "old": "Dress rehearsal for the spring musical is on Thursday.", "new": "The spring musical's dress rehearsal is on Friday."}
+{"set": "blind-1", "want": "disputes", "kind": "weekday", "old": "The sprint starts every Monday.", "new": "Our sprints begin on Wednesdays."}
+{"set": "blind-1", "want": "disputes", "kind": "host", "old": "The metrics server's hostname is prom-1.internal.", "new": "The hostname of the metrics server is metrics-a.internal."}
+{"set": "blind-1", "want": "disputes", "kind": "host", "old": "The app reads its settings from /etc/larkspur/config.ini.", "new": "The app's settings file is /opt/larkspur/settings.ini."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "The auth service listens on port 8443.", "new": "The invoice service moved from port 8443 to 9443."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "The host copper-1 runs the web app on port 8080.", "new": "The host copper-2 runs the web app on port 8081."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "Amara's flight lands at 4:10 PM on Friday.", "new": "Joaquin's flight lands at 6:55 PM on Friday."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "The fire inspection of the bakery is on March 12.", "new": "The health inspection of the bakery is on March 19."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "We charge Dunmore Dental $2,400 a month.", "new": "We charge Westbrook Legal $3,100 a month."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "Training run 17 finished with a loss of 0.42.", "new": "Training run 18 finished with a loss of 0.37."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "Chapter 5 is 4,200 words long.", "new": "Chapter 6 is 3,650 words long."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "Release 2.3 shipped on January 14.", "new": "Release 2.4 shipped on February 25."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "The staging cluster has 3 nodes.", "new": "The production cluster went from 3 nodes to 5."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "Leila's swimming class is on Tuesday.", "new": "Omar's swimming class moved from Tuesday to Thursday."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "The math final is on June 8.", "new": "The chemistry final was moved from June 8 to June 11."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "The car insurance premium is $118 a month.", "new": "The home insurance premium was raised from $118 to $131 a month."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "The frontend repo uses yarn.", "new": "The admin repo switched from yarn to pnpm."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "Grandma's bridge partner is Mrs. Lindgren.", "new": "Grandma's walking partner is now Mrs. Moreau instead of Mrs. Lindgren."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "The Oslo office opens at 8:00.", "new": "The Bergen office now opens at 9:00 instead of 8:00."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "The iOS build number is 512.", "new": "The Android build number is 498."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "Invoice 1043 for the garden job is due April 2.", "new": "Invoice 1044 for the garden job is due April 16."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "The recipes site is hosted at Netlify.", "new": "The portfolio site moved from Netlify to Vercel."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "The test database is on db-test.internal.", "new": "The reporting database was moved to db-report.internal."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "The beginner pottery class costs $35.", "new": "The advanced pottery class now costs $60."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "The abstract for the Vienna conference is due 1 February.", "new": "The full paper for the Vienna conference is due 15 March."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "The design review for Halcyon is on May 4.", "new": "Halcyon's public beta opens on May 20."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "The read timeout on the proxy is 30 seconds.", "new": "The connect timeout on the proxy was cut from 30 seconds to 5."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "Bram plays bass in our band.", "new": "Solveig plays drums in our band."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "Season one of the podcast had 10 episodes.", "new": "Season two of the podcast will have 14 episodes."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "Rent for the shop is due on the 1st.", "new": "The shop's electricity bill is now due on the 12th."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "The boiler inspection is booked for the 6th of November.", "new": "The chimney inspection was postponed to the 20th of November."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "Level 3 of the platformer has 7 secret coins.", "new": "Level 4 of the platformer has 9 secret coins."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "The images bucket is kept in eu-west-1.", "new": "The logs bucket was moved to us-east-2."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "The movers arrive at 8:30 am on moving day.", "new": "The locksmith arrives at 2 pm on moving day."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "Noor's school recital is on December 9.", "new": "Noor's school holiday starts on December 18."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "The checkout page loads in 1.8 seconds.", "new": "The search page now loads in 0.9 seconds, down from 1.8."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "The villain in the first draft of book one is the mayor.", "new": "The villain in book two is the schoolteacher."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "Wilhelmina handles payroll for the restaurant.", "new": "Ravi took over the restaurant's supplier orders from Sofia."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "The outbound train to Leipzig leaves at 9:14.", "new": "The return train from Leipzig leaves at 17:46."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "The 2025 tax return was filed on April 9.", "new": "The 2026 tax return is going to be filed by March 30."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "The payments library is pinned to 3.2.0.", "new": "The charts library was bumped from 3.2.0 to 4.0.1."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "Upstairs thermostat is set to 19 degrees.", "new": "The downstairs thermostat was turned up to 21 degrees."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "Benedikt is on leave until August 14.", "new": "Chiara's leave has been extended to August 21."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "The physics lecture is in room 204.", "new": "The physics tutorial moved from room 204 to room 118."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "The kitchen printer's address is 10.0.4.21.", "new": "The bar printer's address changed from 10.0.4.21 to 10.0.4.35."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "Mondays the food truck parks at the harbour.", "new": "Thursdays the food truck parks by the stadium."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "The unit tests take 4 minutes in CI.", "new": "The end-to-end tests now take 22 minutes in CI."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "The deposit for the lake cabin is due on 5 May.", "new": "The final payment for the lake cabin is due on 5 July."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "Client Ferro Tiles wants the logo in blue.", "new": "Client Ashby Yoga changed the logo from blue to green."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "Sprint 31 ends on October 9.", "new": "Sprint 32 ends on October 23."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "The small candle sells for $12.", "new": "The large candle went up from $18 to $22."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "The backup server vault-a has 4 TB of disk.", "new": "The backup server vault-b was upgraded from 4 TB to 16 TB of disk."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "Dr. Nakamura teaches the Tuesday statistics lecture.", "new": "Dr. Osei replaced Dr. Nakamura on the exam committee."}
+{"set": "blind-1", "want": "nothing", "kind": "lookalike-subject", "old": "Pull request 88 fixes the login redirect.", "new": "Pull request 91 fixes the password reset email."}
+{"set": "blind-1", "want": "nothing", "kind": "same-value", "old": "The physics midterm is on March 3.", "new": "The physics midterm takes place on the 3rd of March."}
+{"set": "blind-1", "want": "nothing", "kind": "same-value", "old": "Contract with Vellum Press ends 2027-06-30.", "new": "Our Vellum Press contract runs out on June 30, 2027."}
+{"set": "blind-1", "want": "nothing", "kind": "same-value", "old": "Standup is at 2:30 PM.", "new": "Our standup happens at 14:30 every day."}
+{"set": "blind-1", "want": "nothing", "kind": "same-value", "old": "The marketing budget is $12,000.", "new": "We have a marketing budget of 12k dollars."}
+{"set": "blind-1", "want": "nothing", "kind": "same-value", "old": "The cello lesson is on Wednesday.", "new": "Cello lessons are Wednesdays, as before."}
+{"set": "blind-1", "want": "nothing", "kind": "same-value", "old": "The API gateway runs on port 443.", "new": "Port 443 is the one the API gateway uses."}
+{"set": "blind-1", "want": "nothing", "kind": "same-value", "old": "Our anniversary is September 4th.", "new": "Remember that our anniversary falls on 4 September."}
+{"set": "blind-1", "want": "nothing", "kind": "same-value", "old": "The new office has three meeting rooms.", "new": "There are 3 meeting rooms in the new office."}
+{"set": "blind-1", "want": "nothing", "kind": "same-value", "old": "We deploy with GitHub Actions.", "new": "Deployment is still handled by GitHub Actions."}
+{"set": "blind-1", "want": "nothing", "kind": "same-value", "old": "The reading group starts at 7 pm.", "new": "Reading group kicks off at 19:00."}
+{"set": "blind-1", "want": "nothing", "kind": "same-value", "old": "The pension transfer completes on 01 Dec 2026.", "new": "The pension transfer will be complete on December 1st, 2026."}
+{"set": "blind-1", "want": "nothing", "kind": "same-value", "old": "Ottilie is the treasurer of the allotment society.", "new": "The allotment society's treasurer is Ottilie."}
+{"set": "blind-1", "want": "nothing", "kind": "same-value", "old": "The cache entries live for 60 minutes.", "new": "Cache entries are kept for one hour."}
+{"set": "blind-1", "want": "nothing", "kind": "same-value", "old": "The scanner saves files to /home/scans/inbox.", "new": "Files from the scanner land in /home/scans/inbox/."}
+{"set": "blind-1", "want": "nothing", "kind": "same-value", "old": "The race distance is 10 km.", "new": "It's going to be a ten-kilometre race."}
+{"set": "blind-1", "want": "nothing", "kind": "same-value", "old": "The default branch of the engine repo is trunk.", "new": "In the engine repo, trunk is the default branch."}
+{"set": "blind-1", "want": "nothing", "kind": "detail", "old": "The staging server is called juniper.", "new": "The staging server juniper has 32 GB of memory."}
+{"set": "blind-1", "want": "nothing", "kind": "detail", "old": "Our lawyer is Philippa Crane.", "new": "Philippa Crane, our lawyer, prefers phone calls to email."}
+{"set": "blind-1", "want": "nothing", "kind": "detail", "old": "The school play is on April 24.", "new": "The school play on April 24 starts at 6:30 PM in the gym."}
+{"set": "blind-1", "want": "nothing", "kind": "detail", "old": "The game is written in Godot.", "new": "The game's soundtrack is composed by my cousin Emil."}
+{"set": "blind-1", "want": "nothing", "kind": "detail", "old": "We're flying to Kyoto on October 5.", "new": "In Kyoto we're staying at a small inn near the river."}
+{"set": "blind-1", "want": "nothing", "kind": "detail", "old": "The orders service is written in Go.", "new": "The orders service publishes an event for every refund."}
+{"set": "blind-1", "want": "nothing", "kind": "detail", "old": "Marguerite is allergic to penicillin.", "new": "Marguerite also takes a thyroid tablet every morning."}
+{"set": "blind-1", "want": "nothing", "kind": "detail", "old": "The poetry collection has 38 poems.", "new": "The poetry collection opens with the poem about the lighthouse."}
+{"set": "blind-1", "want": "nothing", "kind": "detail", "old": "The car is due for service in May.", "new": "The car's service should include a check of the rear brakes."}
+{"set": "blind-1", "want": "nothing", "kind": "detail", "old": "The newsletter goes out on Thursdays.", "new": "The Thursday newsletter has about 2,300 subscribers."}
+{"set": "blind-1", "want": "nothing", "kind": "detail", "old": "The API requires a token in the header.", "new": "API tokens expire after 90 days."}
+{"set": "blind-1", "want": "nothing", "kind": "detail", "old": "Dimitri starts at the workshop on February 1.", "new": "Dimitri will need a locker and safety boots at the workshop."}
+{"set": "blind-1", "want": "nothing", "kind": "detail", "old": "The mortgage is with Northgate Bank.", "new": "The mortgage has a fixed rate of 3.9 percent."}
+{"set": "blind-1", "want": "nothing", "kind": "detail", "old": "The dog sitter is Paulina.", "new": "Paulina, the dog sitter, charges 25 euros a day."}
+{"set": "blind-1", "want": "nothing", "kind": "detail", "old": "The data science course meets on Mondays.", "new": "The data science course has a group project worth 40 percent of the grade."}
+{"set": "blind-1", "want": "nothing", "kind": "detail", "old": "The billing worker reads jobs from Redis.", "new": "The billing worker retries a failed job three times."}
+{"set": "blind-1", "want": "nothing", "kind": "incidental-date", "old": "The warehouse lease runs until August 31, 2028.", "new": "On November 3 the landlord sent us a copy of the warehouse lease."}
+{"set": "blind-1", "want": "nothing", "kind": "incidental-date", "old": "The Halvorsen website goes live on March 15.", "new": "Talked with the Halvorsen team on February 2 about photos for their website."}
+{"set": "blind-1", "want": "nothing", "kind": "incidental-date", "old": "Search indexing uses 6 worker threads.", "new": "On 2026-10-12 we measured search indexing at 900 documents per second."}
+{"set": "blind-1", "want": "nothing", "kind": "incidental-date", "old": "The thesis defence is on 18 June.", "new": "I booked the room for the thesis defence on 4 May."}
+{"set": "blind-1", "want": "nothing", "kind": "incidental-date", "old": "The band's album comes out on November 20.", "new": "We finished mixing the band's album on September 9."}
+{"set": "blind-1", "want": "nothing", "kind": "incidental-date", "old": "Mateo's braces come off on January 25.", "new": "Mateo got his braces fitted on the 10th of March two years ago."}
+{"set": "blind-1", "want": "nothing", "kind": "incidental-date", "old": "The roof warranty expires 1 October 2031.", "new": "The roof was repaired on 1 October 2021 by Falk & Sons."}
+{"set": "blind-1", "want": "nothing", "kind": "incidental-date", "old": "The TLS setup terminates at the load balancer.", "new": "As of December 2 I confirmed that TLS terminates at the load balancer."}
+{"set": "blind-1", "want": "nothing", "kind": "incidental-date", "old": "The spring craft fair is on April 17.", "new": "We signed up for the spring craft fair on January 6."}
+{"set": "blind-1", "want": "nothing", "kind": "incidental-date", "old": "The payroll outage was caused by a full disk.", "new": "The postmortem for the payroll outage was written on July 22."}
+{"set": "blind-1", "want": "nothing", "kind": "incidental-date", "old": "Aunt Rosa's visit begins on May 28.", "new": "Aunt Rosa bought her ticket for the visit on April 3."}
+{"set": "blind-1", "want": "nothing", "kind": "incidental-date", "old": "Our electricity contract renews on February 14, 2028.", "new": "I noted the electricity meter reading on February 14, 2027."}
+{"set": "blind-1", "want": "nothing", "kind": "shared-value", "old": "The blue room is on floor 2 and the archive is on floor 3.", "new": "The archive is on floor 3 and the cafeteria is on floor 1."}
+{"set": "blind-1", "want": "nothing", "kind": "shared-value", "old": "Eero and Nadia both work from the Tampere office.", "new": "Nadia and Viktor share a desk in the Tampere office."}
+{"set": "blind-1", "want": "nothing", "kind": "shared-value", "old": "The proxy forwards port 80 to 8080 on the blog server.", "new": "The proxy forwards port 443 to 8080 on the blog server too."}
+{"set": "blind-1", "want": "nothing", "kind": "shared-value", "old": "The essay is due May 7 and the presentation is on May 21.", "new": "The presentation is on May 21 and the peer review is due on May 28."}
+{"set": "blind-1", "want": "nothing", "kind": "shared-value", "old": "The tickets cost $40 for adults and $15 for kids.", "new": "The tickets cost $15 for kids and $25 for seniors."}
+{"set": "blind-1", "want": "nothing", "kind": "shared-value", "old": "Alerts go to Slack and to the ops email list.", "new": "Alerts go to Slack within one minute of a failure."}
+{"set": "blind-2", "want": "replaces", "kind": "date-named", "old": "The grant application for the soil study is due March 14.", "new": "The soil study grant deadline was pushed from March 14 to April 2."}
+{"set": "blind-2", "want": "replaces", "kind": "date-named", "old": "Launch of the booking app is planned for 2026-09-01.", "new": "We moved the booking app launch: it goes out 2026-09-22 instead of 2026-09-01."}
+{"set": "blind-2", "want": "replaces", "kind": "date-named", "old": "Priya's thesis defence is on 12 June in the Harlow building.", "new": "Priya's defence is no longer on 12 June; the committee rescheduled it to 26 June."}
+{"set": "blind-2", "want": "replaces", "kind": "date-named", "old": "The lease on the shop ends 31 January 2027.", "new": "Landlord agreed to extend the shop lease, so it now ends 31 July 2027, not 31 January."}
+{"set": "blind-2", "want": "replaces", "kind": "date-named", "old": "Code freeze for 4.2 starts Oct 5th.", "new": "Code freeze for 4.2 slipped a week, from Oct 5th to Oct 12th."}
+{"set": "blind-2", "want": "replaces", "kind": "date-named", "old": "Grandma's 80th birthday party will be held on August 9.", "new": "The party for Grandma's 80th has been moved off August 9 because of the wedding. New date is August 16."}
+{"set": "blind-2", "want": "replaces", "kind": "date-named", "old": "Physics midterm: 11/03, room 204.", "new": "Prof announced the physics midterm changed from 11/03 to 11/10. Same room."}
+{"set": "blind-2", "want": "replaces", "kind": "date-named", "old": "We stop supporting the v1 API on 30 Nov 2026.", "new": "v1 API support was extended past 30 Nov 2026 and will now stop on 28 Feb 2027."}
+{"set": "blind-2", "want": "replaces", "kind": "date-unnamed", "old": "The annual inventory count is scheduled for January 3rd.", "new": "Inventory count got postponed; we're doing it January 17th now."}
+{"set": "blind-2", "want": "replaces", "kind": "date-unnamed", "old": "Conference abstract deadline is 2026-05-15.", "new": "The organisers extended the conference abstract deadline to 2026-05-29."}
+{"set": "blind-2", "want": "replaces", "kind": "date-unnamed", "old": "The database migration will run on Feb 8.", "new": "Database migration has been brought forward to the 1st of February."}
+{"set": "blind-2", "want": "replaces", "kind": "date-unnamed", "old": "Leo's school play is on the 4th of December.", "new": "The school rescheduled Leo's play. It's on 11 December now."}
+{"set": "blind-2", "want": "replaces", "kind": "date-unnamed", "old": "Beta testers get access on July 6, 2026.", "new": "Beta access is delayed: testers will get in on July 20, 2026."}
+{"set": "blind-2", "want": "replaces", "kind": "date-unnamed", "old": "The flight to Lisbon leaves 18 April.", "new": "Airline rebooked us, so the Lisbon flight now leaves 19 April."}
+{"set": "blind-2", "want": "replaces", "kind": "date-unnamed", "old": "Final report to the client is due Sept. 30.", "new": "Client gave us more time on the final report, new due date Oct. 14."}
+{"set": "blind-2", "want": "replaces", "kind": "date-unnamed", "old": "TLS certificate for the storefront expires 2026-12-02.", "new": "Renewed the storefront's TLS certificate this morning, it now expires 2027-12-02."}
+{"set": "blind-2", "want": "replaces", "kind": "time-named", "old": "Daily standup is at 9:30.", "new": "Standup moved from 9:30 to 10:00 so the Denver people can join."}
+{"set": "blind-2", "want": "replaces", "kind": "time-named", "old": "The bakery opens at 7am on weekdays.", "new": "From this week the bakery opens at 6:30am on weekdays instead of 7am."}
+{"set": "blind-2", "want": "replaces", "kind": "time-named", "old": "Nightly backups start at 02:00 UTC.", "new": "Shifted the nightly backup start from 02:00 to 04:30 UTC because it collided with the report job."}
+{"set": "blind-2", "want": "replaces", "kind": "time-named", "old": "Swim practice for Noor starts at 4:15 pm.", "new": "Coach says Noor's swim practice doesn't start at 4:15 pm any more, it's 5 pm."}
+{"set": "blind-2", "want": "replaces", "kind": "time-named", "old": "The lab meeting runs at noon in the seminar room.", "new": "Lab meeting has changed from noon to 3 p.m., still in the seminar room."}
+{"set": "blind-2", "want": "replaces", "kind": "time-named", "old": "Deliveries from the wholesaler arrive around 11 in the morning.", "new": "The wholesaler switched our slot: deliveries come around 2 in the afternoon now rather than 11 in the morning."}
+{"set": "blind-2", "want": "replaces", "kind": "time-unnamed", "old": "Office hours for the statistics course are at 14:00.", "new": "Statistics office hours have been moved to 16:00."}
+{"set": "blind-2", "want": "replaces", "kind": "time-unnamed", "old": "Dinner reservation at Osteria Vento is for 7:30 pm.", "new": "Had to change the Osteria Vento reservation, we now have a table at 8:15 pm."}
+{"set": "blind-2", "want": "replaces", "kind": "time-unnamed", "old": "The cache warm-up cron fires at 05:45 every day.", "new": "Updated the cache warm-up cron, it fires at 03:10 every day now."}
+{"set": "blind-2", "want": "replaces", "kind": "time-unnamed", "old": "Shop closes at 6pm on Saturdays.", "new": "We've started closing the shop later on Saturdays: 8pm."}
+{"set": "blind-2", "want": "replaces", "kind": "time-unnamed", "old": "Our call with the auditors begins at 10 a.m.", "new": "Auditors asked to push the call back, it now begins at 11:30 a.m."}
+{"set": "blind-2", "want": "replaces", "kind": "time-unnamed", "old": "Grandpa takes his blood pressure pill at 8 in the morning.", "new": "Doctor changed the timing of Grandpa's blood pressure pill; he takes it at 9 in the evening now."}
+{"set": "blind-2", "want": "replaces", "kind": "number-named", "old": "The API server listens on port 8080 in development.", "new": "Dev API server no longer uses port 8080; it was switched to 8443."}
+{"set": "blind-2", "want": "replaces", "kind": "number-named", "old": "The project requires Node 18.", "new": "Bumped the project's required Node version from 18 to 22."}
+{"set": "blind-2", "want": "replaces", "kind": "number-named", "old": "Upload size limit is 25 MB per file.", "new": "Raised the per-file upload limit from 25 MB to 100 MB."}
+{"set": "blind-2", "want": "replaces", "kind": "number-named", "old": "A large flat white costs $4.50.", "new": "We put the large flat white up from $4.50 to $4.95."}
+{"set": "blind-2", "want": "replaces", "kind": "number-named", "old": "The survey has 312 respondents after cleaning.", "new": "After dropping duplicates the cleaned survey went from 312 respondents down to 298."}
+{"set": "blind-2", "want": "replaces", "kind": "number-named", "old": "Request timeout to the payment provider is 30 seconds.", "new": "Payment provider timeout is now 10 seconds, was 30 seconds."}
+{"set": "blind-2", "want": "replaces", "kind": "number-named", "old": "Our monthly hosting bill is about €140.", "new": "Moving to reserved instances cut the monthly hosting bill from about €140 to €85."}
+{"set": "blind-2", "want": "replaces", "kind": "number-named", "old": "We keep logs for 14 days.", "new": "Log retention changed: 90 days instead of 14."}
+{"set": "blind-2", "want": "replaces", "kind": "number-named", "old": "The study uses a batch size of 32 for all training runs.", "new": "All training runs in the study switched to batch size 64, since 32 was too noisy."}
+{"set": "blind-2", "want": "replaces", "kind": "number-named", "old": "There are four people on the support rota.", "new": "Support rota has grown from four people to six."}
+{"set": "blind-2", "want": "replaces", "kind": "number-named", "old": "Free shipping applies to orders over $50.", "new": "The free shipping threshold went up; it used to be $50 and is now $75."}
+{"set": "blind-2", "want": "replaces", "kind": "number-unnamed", "old": "The app is pinned to PostgreSQL 14.", "new": "Upgraded the app's database, it's pinned to PostgreSQL 16 now."}
+{"set": "blind-2", "want": "replaces", "kind": "number-unnamed", "old": "Rent for the studio is 1,150 a month.", "new": "Landlord raised the studio rent, we now pay 1,220 a month."}
+{"set": "blind-2", "want": "replaces", "kind": "number-unnamed", "old": "Coverage threshold in CI is 80 percent.", "new": "We lowered the CI coverage threshold to 72 percent until the refactor is finished."}
+{"set": "blind-2", "want": "replaces", "kind": "number-unnamed", "old": "Redis runs on port 6379 on the staging box.", "new": "Changed the staging Redis port to 6390 after the clash with the other tenant."}
+{"set": "blind-2", "want": "replaces", "kind": "number-unnamed", "old": "The class has 27 students enrolled.", "new": "Two more joined, so the class now has 29 students enrolled."}
+{"set": "blind-2", "want": "replaces", "kind": "number-unnamed", "old": "Retry count for failed webhooks is 3.", "new": "Webhook retry count has been increased to 7."}
+{"set": "blind-2", "want": "replaces", "kind": "number-unnamed", "old": "Current release of the CLI is 2.4.1.", "new": "We shipped a new CLI release today, so the current one is 2.5.0."}
+{"set": "blind-2", "want": "replaces", "kind": "number-unnamed", "old": "The learning rate for the final model is 0.001.", "new": "Final model's learning rate was reduced to 0.0003 after the loss spiked."}
+{"set": "blind-2", "want": "replaces", "kind": "number-unnamed", "old": "Mia wears size 31 shoes.", "new": "Mia has outgrown her shoes; she wears size 33 now."}
+{"set": "blind-2", "want": "replaces", "kind": "number-unnamed", "old": "Hourly rate for the freelance illustrator is 45 pounds.", "new": "The freelance illustrator's hourly rate went up to 52 pounds."}
+{"set": "blind-2", "want": "replaces", "kind": "number-unnamed", "old": "The team plan allows 10 seats.", "new": "We upgraded the team plan and it allows 25 seats now."}
+{"set": "blind-2", "want": "replaces", "kind": "name-named", "old": "Hannah is the tech lead for the checkout service.", "new": "Omar took over from Hannah as tech lead for the checkout service."}
+{"set": "blind-2", "want": "replaces", "kind": "name-named", "old": "Our card payments go through Stripe.", "new": "Card payments have been migrated from Stripe to Adyen."}
+{"set": "blind-2", "want": "replaces", "kind": "name-named", "old": "Dr. Feld supervises the enzyme project.", "new": "Dr. Feld stepped down from the enzyme project and Dr. Achebe supervises it now."}
+{"set": "blind-2", "want": "replaces", "kind": "name-named", "old": "The kids' piano teacher is Mrs. Lindqvist.", "new": "Mrs. Lindqvist retired, so the kids' piano teacher is now Mr. Okada."}
+{"set": "blind-2", "want": "replaces", "kind": "name-named", "old": "We buy our coffee beans from Northfield Roasters.", "new": "Stopped ordering beans from Northfield Roasters; we buy them from Cedar & Ash now."}
+{"set": "blind-2", "want": "replaces", "kind": "name-named", "old": "The project is called Lantern.", "new": "Lantern has been renamed: the project is called Beacon from now on."}
+{"set": "blind-2", "want": "replaces", "kind": "name-named", "old": "State management in the frontend is done with Redux.", "new": "We replaced Redux with Zustand for state management in the frontend."}
+{"set": "blind-2", "want": "replaces", "kind": "name-named", "old": "Tomasz approves all expense claims.", "new": "Expense claims now go to Ingrid for approval instead of Tomasz."}
+{"set": "blind-2", "want": "replaces", "kind": "name-unnamed", "old": "Customer support tickets live in Zendesk.", "new": "We've switched the support ticket system, tickets live in Freshdesk now."}
+{"set": "blind-2", "want": "replaces", "kind": "name-unnamed", "old": "The on-call engineer this month is Dana.", "new": "On-call handover happened early; Ravi is the on-call engineer for the rest of this month."}
+{"set": "blind-2", "want": "replaces", "kind": "name-unnamed", "old": "Our contact at the tile supplier is Beatriz.", "new": "The tile supplier gave us a new contact, Henrik."}
+{"set": "blind-2", "want": "replaces", "kind": "name-unnamed", "old": "Emails are sent through Mailgun.", "new": "Email sending was moved over to Postmark last night."}
+{"set": "blind-2", "want": "replaces", "kind": "name-unnamed", "old": "The dog sees Dr. Whitlock at the vet clinic.", "new": "We changed vets at the clinic and the dog sees Dr. Amari now."}
+{"set": "blind-2", "want": "replaces", "kind": "name-unnamed", "old": "The test runner for this repo is Jest.", "new": "Migrated this repo's test runner to Vitest."}
+{"set": "blind-2", "want": "replaces", "kind": "name-unnamed", "old": "Second author on the reef paper is Kowalski.", "new": "Author order on the reef paper changed, Tanaka is second author now."}
+{"set": "blind-2", "want": "replaces", "kind": "name-unnamed", "old": "Our internet provider at home is Brightline.", "new": "We've changed our home internet provider to Fibra."}
+{"set": "blind-2", "want": "replaces", "kind": "word-named", "old": "Buttons on the landing page are green.", "new": "Landing page buttons were changed from green to orange after the contrast check."}
+{"set": "blind-2", "want": "replaces", "kind": "word-named", "old": "The user prefers tabs for indentation.", "new": "User changed their mind about indentation: spaces, not tabs, from here on."}
+{"set": "blind-2", "want": "replaces", "kind": "word-named", "old": "The spare key is under the blue flowerpot.", "new": "Moved the spare key; it's no longer under the flowerpot, it's in the garage drawer."}
+{"set": "blind-2", "want": "replaces", "kind": "word-named", "old": "Search on the site is currently disabled.", "new": "Site search isn't disabled any more, we enabled it again today."}
+{"set": "blind-2", "want": "replaces", "kind": "word-named", "old": "Samples are stored in the freezer.", "new": "Samples have been moved from the freezer to the nitrogen tank."}
+{"set": "blind-2", "want": "replaces", "kind": "word-named", "old": "The feature branch is waiting for review.", "new": "The feature branch is no longer waiting for review; it was merged."}
+{"set": "blind-2", "want": "replaces", "kind": "word-named", "old": "Sam is vegetarian, so plan meals around that.", "new": "Sam went from vegetarian to vegan this year."}
+{"set": "blind-2", "want": "replaces", "kind": "word-unnamed", "old": "Essay for the history class should be written in the present tense.", "new": "The history teacher changed the instructions, and the essay should be in the past tense now."}
+{"set": "blind-2", "want": "replaces", "kind": "word-unnamed", "old": "The repo for the parser is private.", "new": "We made the parser repo public this afternoon."}
+{"set": "blind-2", "want": "replaces", "kind": "word-unnamed", "old": "The dashboard uses a dark theme by default.", "new": "Default dashboard theme has been switched to light."}
+{"set": "blind-2", "want": "replaces", "kind": "word-unnamed", "old": "Shipping boxes are kept in the basement.", "new": "We cleared out some space and the shipping boxes are kept upstairs now."}
+{"set": "blind-2", "want": "replaces", "kind": "word-unnamed", "old": "The living room walls are beige.", "new": "We repainted the living room, so the walls are sage now."}
+{"set": "blind-2", "want": "replaces", "kind": "word-unnamed", "old": "Log level in production is set to debug.", "new": "Turned the production log level down to warning."}
+{"set": "blind-2", "want": "replaces", "kind": "word-unnamed", "old": "The heating system in the shop is broken.", "new": "Technician came by and the shop's heating system is working again."}
+{"set": "blind-2", "want": "replaces", "kind": "weekday-named", "old": "Team retro happens every Thursday.", "new": "Retro moved from Thursday to Tuesday, starting this sprint."}
+{"set": "blind-2", "want": "replaces", "kind": "weekday-named", "old": "Bin collection on our street is on Monday.", "new": "The council changed our bin collection: it's Wednesday now, not Monday."}
+{"set": "blind-2", "want": "replaces", "kind": "weekday-named", "old": "The shop is closed on Sundays.", "new": "We now open on Sundays and close on Mondays instead."}
+{"set": "blind-2", "want": "replaces", "kind": "weekday-named", "old": "Deploys go out on Fridays.", "new": "No more Friday deploys. As of this week they go out on Wednesdays."}
+{"set": "blind-2", "want": "replaces", "kind": "weekday-unnamed", "old": "Journal club meets on Tuesday afternoons.", "new": "Journal club has been shifted to Friday afternoons."}
+{"set": "blind-2", "want": "replaces", "kind": "weekday-unnamed", "old": "Ella has violin lessons on Wednesdays.", "new": "Ella's violin lessons were rescheduled and are on Saturdays now."}
+{"set": "blind-2", "want": "replaces", "kind": "weekday-unnamed", "old": "The vegetable delivery comes every Friday.", "new": "Supplier updated the route, so the vegetable delivery now comes every Thursday."}
+{"set": "blind-2", "want": "replaces", "kind": "weekday-unnamed", "old": "Problem sets for algebra are due on Mondays.", "new": "Due day for the algebra problem sets has changed to Sunday."}
+{"set": "blind-2", "want": "replaces", "kind": "host-named", "old": "The staging site runs at staging.orchardapp.dev.", "new": "Staging was moved from staging.orchardapp.dev to stage.orchard.cloud."}
+{"set": "blind-2", "want": "replaces", "kind": "host-named", "old": "The config lives in config/settings.yml.", "new": "Renamed config/settings.yml to config/app.toml, so the config lives there now."}
+{"set": "blind-2", "want": "replaces", "kind": "host-named", "old": "Build artifacts are written to /var/builds.", "new": "Build artifacts no longer go to /var/builds; they're written to /srv/artifacts."}
+{"set": "blind-2", "want": "replaces", "kind": "host-named", "old": "The main database host is db-old.internal.", "new": "Main database cut over from db-old.internal to pg-main.internal on Sunday night."}
+{"set": "blind-2", "want": "replaces", "kind": "host-named", "old": "Raw sequencing data is on the share at //lab-nas/raw.", "new": "Raw sequencing data was migrated off //lab-nas/raw and is now at //genome-store/raw."}
+{"set": "blind-2", "want": "replaces", "kind": "host-named", "old": "The entry point is src/index.js.", "new": "Entry point is src/main.ts now, src/index.js was deleted."}
+{"set": "blind-2", "want": "replaces", "kind": "host-unnamed", "old": "The shop's website is at tinyteapots.example.com.", "new": "The shop's website has a new address, teapots.example.org."}
+{"set": "blind-2", "want": "replaces", "kind": "host-unnamed", "old": "Family photos are backed up to /mnt/photos on the NAS.", "new": "I changed the family photo backup location on the NAS to /volume2/pictures."}
+{"set": "blind-2", "want": "replaces", "kind": "host-unnamed", "old": "Docs are hosted on docs.kitefly.io.", "new": "We moved the docs, they're hosted on kitefly.io/help now."}
+{"set": "blind-2", "want": "replaces", "kind": "host-unnamed", "old": "The migration script is scripts/migrate.sh.", "new": "Rewrote the migration script in Python; it's now tools/migrate.py."}
+{"set": "blind-2", "want": "replaces", "kind": "host-unnamed", "old": "The Git remote points to git.fernhill.net/web.", "new": "Updated the Git remote, it points to github.com/fernhill/web now."}
+{"set": "blind-2", "want": "replaces", "kind": "host-unnamed", "old": "My dissertation draft is in draft_v3.docx.", "new": "Started a new file for the dissertation draft; the current one is draft_v4.docx."}
+{"set": "blind-2", "want": "disputes", "kind": "dispute-date", "old": "The robotics club demo is on May 7.", "new": "Robotics club demo: May 9 in the gym."}
+{"set": "blind-2", "want": "disputes", "kind": "dispute-date", "old": "Invoice 2291 is due on 15 October 2026.", "new": "Invoice 2291 is due 25 October 2026."}
+{"set": "blind-2", "want": "disputes", "kind": "dispute-date", "old": "The museum contract ends 2027-03-31.", "new": "The museum contract ends on 30 June 2027."}
+{"set": "blind-2", "want": "disputes", "kind": "dispute-date", "old": "Jonah was born on February 11, 2019.", "new": "Jonah's date of birth is February 17, 2019."}
+{"set": "blind-2", "want": "disputes", "kind": "dispute-time", "old": "The parent evening begins at 18:00.", "new": "Parent evening begins at 18:30 in the main hall."}
+{"set": "blind-2", "want": "disputes", "kind": "dispute-time", "old": "Our train to Leeds departs at 7:52.", "new": "The train to Leeds departs at 8:12."}
+{"set": "blind-2", "want": "disputes", "kind": "dispute-time", "old": "The import job runs once a day, at midnight.", "new": "The import job runs once a day, at 3 a.m., and takes about ten minutes."}
+{"set": "blind-2", "want": "disputes", "kind": "dispute-number", "old": "The auth service listens on port 5001.", "new": "The auth service listens on port 5010."}
+{"set": "blind-2", "want": "disputes", "kind": "dispute-number", "old": "The mouse cohort has 48 animals.", "new": "There are 46 animals in the mouse cohort."}
+{"set": "blind-2", "want": "disputes", "kind": "dispute-number", "old": "Max connections in the pool is 20.", "new": "The pool's max connections setting is 50."}
+{"set": "blind-2", "want": "disputes", "kind": "dispute-number", "old": "A sourdough loaf sells for $7.", "new": "Sourdough loaves are $8 each."}
+{"set": "blind-2", "want": "disputes", "kind": "dispute-number", "old": "This package needs Python 3.10 or later.", "new": "The package needs Python 3.12 or later."}
+{"set": "blind-2", "want": "disputes", "kind": "dispute-number", "old": "The boiler manual says to keep the pressure at 1.5 bar.", "new": "Boiler manual: keep the pressure at 1.2 bar."}
+{"set": "blind-2", "want": "disputes", "kind": "dispute-number", "old": "The wedding guest list has 84 people on it.", "new": "There are 91 people on the wedding guest list."}
+{"set": "blind-2", "want": "disputes", "kind": "dispute-name", "old": "The iOS app is maintained by Farah.", "new": "Maintainer of the iOS app is Luis."}
+{"set": "blind-2", "want": "disputes", "kind": "dispute-name", "old": "The invoicing tool is built with Django.", "new": "The invoicing tool is a Flask app."}
+{"set": "blind-2", "want": "disputes", "kind": "dispute-name", "old": "Lucy's paediatrician is Dr. Brandt.", "new": "Dr. Osei is Lucy's paediatrician."}
+{"set": "blind-2", "want": "disputes", "kind": "dispute-name", "old": "The capital campaign is chaired by Mr. Villareal.", "new": "Ms. Drummond chairs the capital campaign."}
+{"set": "blind-2", "want": "disputes", "kind": "dispute-name", "old": "Our insurance for the van is with Harbour Mutual.", "new": "The van is insured with Oakline."}
+{"set": "blind-2", "want": "disputes", "kind": "dispute-word", "old": "The error banner in the design is red.", "new": "In the design, the error banner is yellow."}
+{"set": "blind-2", "want": "disputes", "kind": "dispute-word", "old": "The reagent bottles go on the top shelf.", "new": "Reagent bottles belong on the bottom shelf."}
+{"set": "blind-2", "want": "disputes", "kind": "dispute-word", "old": "Column names in the warehouse use snake case.", "new": "Warehouse column names are in camel case."}
+{"set": "blind-2", "want": "disputes", "kind": "dispute-word", "old": "Aunt Rosa is allergic to walnuts.", "new": "Aunt Rosa's allergy is to cashews. She eats walnuts all the time."}
+{"set": "blind-2", "want": "disputes", "kind": "dispute-word", "old": "The front door lock turns clockwise to open.", "new": "To open the front door, turn the lock counterclockwise."}
+{"set": "blind-2", "want": "disputes", "kind": "dispute-weekday", "old": "The recycling centre is closed on Tuesdays.", "new": "The recycling centre is open Tuesdays and closed on Thursdays."}
+{"set": "blind-2", "want": "disputes", "kind": "dispute-weekday", "old": "Payroll runs on the last Friday of the month.", "new": "Payroll runs on the last Wednesday of the month."}
+{"set": "blind-2", "want": "disputes", "kind": "dispute-weekday", "old": "Chemistry lab is on Monday this term.", "new": "This term's chemistry lab is on Thursday."}
+{"set": "blind-2", "want": "disputes", "kind": "dispute-host", "old": "Metrics are served at metrics.pinehub.io.", "new": "The metrics host is stats.pinehub.io."}
+{"set": "blind-2", "want": "disputes", "kind": "dispute-host", "old": "Environment variables are loaded only from .env.local.", "new": "The app loads its environment variables only from .env.development."}
+{"set": "blind-2", "want": "disputes", "kind": "dispute-host", "old": "The analysis notebook is notebooks/eda.ipynb.", "new": "The analysis notebook is analysis/explore.ipynb."}
+{"set": "blind-2", "want": "nothing", "kind": "lookalike-subject", "old": "The API server listens on port 8080.", "new": "The admin panel listens on port 9090."}
+{"set": "blind-2", "want": "nothing", "kind": "lookalike-subject", "old": "Ben's dentist appointment is on March 3.", "new": "Clara's dentist appointment is on March 10."}
+{"set": "blind-2", "want": "nothing", "kind": "lookalike-subject", "old": "The staging database runs PostgreSQL 15.", "new": "The production database runs PostgreSQL 14."}
+{"set": "blind-2", "want": "nothing", "kind": "lookalike-subject", "old": "Upload limit for images is 10 MB.", "new": "Upload limit for videos is 500 MB."}
+{"set": "blind-2", "want": "nothing", "kind": "lookalike-subject", "old": "The biology exam is on 9 June.", "new": "The geography exam is on 13 June."}
+{"set": "blind-2", "want": "nothing", "kind": "lookalike-subject", "old": "Marta leads the mobile team.", "new": "Kenji leads the data team."}
+{"set": "blind-2", "want": "nothing", "kind": "lookalike-subject", "old": "The shop opens at 9 on weekdays.", "new": "The shop opens at 10 on Saturdays."}
+{"set": "blind-2", "want": "nothing", "kind": "lookalike-subject", "old": "A small candle costs $12.", "new": "A large candle costs $20."}
+{"set": "blind-2", "want": "nothing", "kind": "lookalike-subject", "old": "Unit tests are in tests/unit.", "new": "Integration tests are in tests/integration."}
+{"set": "blind-2", "want": "nothing", "kind": "lookalike-subject", "old": "The kitchen paint is called Linen White.", "new": "The hallway paint is called Dove Grey."}
+{"set": "blind-2", "want": "nothing", "kind": "lookalike-subject", "old": "Access tokens expire after 15 minutes.", "new": "Refresh tokens expire after 30 days."}
+{"set": "blind-2", "want": "nothing", "kind": "lookalike-subject", "old": "Freezer A is kept at -20 degrees.", "new": "Freezer B is kept at -80 degrees."}
+{"set": "blind-2", "want": "nothing", "kind": "lookalike-subject", "old": "The frontend is deployed on Vercel.", "new": "The backend is deployed on Fly."}
+{"set": "blind-2", "want": "nothing", "kind": "lookalike-subject", "old": "Dad's phone contract renews in April.", "new": "Mum's phone contract renews in September."}
+{"set": "blind-2", "want": "nothing", "kind": "lookalike-subject", "old": "The control group has 40 participants.", "new": "The treatment group has 42 participants."}
+{"set": "blind-2", "want": "nothing", "kind": "lookalike-subject", "old": "The flour supplier delivers on Mondays.", "new": "The dairy supplier delivers on Wednesdays."}
+{"set": "blind-2", "want": "nothing", "kind": "lookalike-subject", "old": "Read timeout on the HTTP client is 5 seconds.", "new": "Connect timeout on the HTTP client is 2 seconds."}
+{"set": "blind-2", "want": "nothing", "kind": "lookalike-subject", "old": "Essay one is worth 20% of the grade.", "new": "Essay two is worth 35% of the grade."}
+{"set": "blind-2", "want": "nothing", "kind": "lookalike-subject", "old": "The Berlin office has 14 desks.", "new": "The Madrid office has 9 desks."}
+{"set": "blind-2", "want": "nothing", "kind": "lookalike-subject", "old": "English translations are in locales/en.json.", "new": "French translations are in locales/fr.json."}
+{"set": "blind-2", "want": "nothing", "kind": "lookalike-subject", "old": "Our outbound flight leaves at 06:40.", "new": "Our return flight leaves at 21:15."}
+{"set": "blind-2", "want": "nothing", "kind": "lookalike-subject", "old": "The web repo uses ESLint for linting.", "new": "The scripts repo uses Ruff for linting."}
+{"set": "blind-2", "want": "nothing", "kind": "lookalike-subject", "old": "Theo is allergic to peanuts.", "new": "Theo's sister is allergic to shellfish."}
+{"set": "blind-2", "want": "nothing", "kind": "lookalike-subject", "old": "The 2025 field season ran at the Orkney site.", "new": "The 2026 field season is at the Shetland site."}
+{"set": "blind-2", "want": "nothing", "kind": "lookalike-subject", "old": "Water for the green tea should be 80 degrees.", "new": "Water for the black tea should be 96 degrees."}
+{"set": "blind-2", "want": "nothing", "kind": "lookalike-subject", "old": "Wifi password hint for the guest network is the cat's name.", "new": "Wifi password hint for the main network is the street we grew up on."}
+{"set": "blind-2", "want": "nothing", "kind": "other-changed", "old": "The bakery opens at 7am.", "new": "The café next door changed its opening time from 7am to 8am."}
+{"set": "blind-2", "want": "nothing", "kind": "other-changed", "old": "The orders service runs on port 3000.", "new": "Moved the docs preview from port 3000 to 3100 so the two don't clash."}
+{"set": "blind-2", "want": "nothing", "kind": "other-changed", "old": "Ava's recital is on May 21.", "new": "Ava's dentist appointment was moved from May 21 to May 28 because of the recital."}
+{"set": "blind-2", "want": "nothing", "kind": "other-changed", "old": "Our newsletter goes out through Mailchimp.", "new": "The sister shop switched its newsletter from Mailchimp to Buttondown."}
+{"set": "blind-2", "want": "nothing", "kind": "other-changed", "old": "The mobile app requires Node 20 to build.", "new": "The website build was upgraded from Node 20 to Node 22."}
+{"set": "blind-2", "want": "nothing", "kind": "other-changed", "old": "Rafael owns the billing module.", "new": "Rafael handed the search module over to Joy last week."}
+{"set": "blind-2", "want": "nothing", "kind": "other-changed", "old": "The chemistry report is due on Friday.", "new": "The deadline for the biology report was moved from Friday to Monday."}
+{"set": "blind-2", "want": "nothing", "kind": "other-changed", "old": "Request logs are kept for 30 days.", "new": "Audit logs are now kept for a year instead of 30 days."}
+{"set": "blind-2", "want": "nothing", "kind": "other-changed", "old": "The production site sits behind cdn.larkmail.com.", "new": "The marketing site no longer uses cdn.larkmail.com; it moved to assets.larkmail.net."}
+{"set": "blind-2", "want": "nothing", "kind": "other-changed", "old": "The blue room is reserved for the thesis group on Tuesdays.", "new": "The reading group has moved from Tuesdays to Thursdays."}
+{"set": "blind-2", "want": "nothing", "kind": "other-changed", "old": "Vanilla cupcakes are $3 each.", "new": "Raised the price of chocolate cupcakes from $3 to $3.50."}
+{"set": "blind-2", "want": "nothing", "kind": "other-changed", "old": "The parser package is on version 1.8.", "new": "Bumped the formatter package from 1.8 to 1.9."}
+{"set": "blind-2", "want": "nothing", "kind": "other-changed", "old": "Uncle Dev lives in Bristol.", "new": "Cousin Mira moved from Bristol to Cardiff in the spring."}
+{"set": "blind-2", "want": "nothing", "kind": "other-changed", "old": "The nightly report is emailed at 6 a.m.", "new": "The database vacuum used to run at 6 a.m. and has been moved to 1 a.m."}
+{"set": "blind-2", "want": "nothing", "kind": "other-changed", "old": "The sidebar icons are grey.", "new": "Changed the footer icons from grey to white."}
+{"set": "blind-2", "want": "nothing", "kind": "other-changed", "old": "The first experiment used 24 plates.", "new": "For the second experiment we went from 24 plates to 36."}
+{"set": "blind-2", "want": "nothing", "kind": "other-changed", "old": "The user table is stored in the main schema.", "new": "Moved the events table out of the main schema and into analytics."}
+{"set": "blind-2", "want": "nothing", "kind": "other-changed", "old": "Professor Lund teaches the Monday lecture.", "new": "Professor Lund no longer teaches the lab section; Dr. Iyer has it now."}
+{"set": "blind-2", "want": "nothing", "kind": "other-changed", "old": "The delivery van is insured until 1 November.", "new": "Renewed the insurance on the pickup, which now runs until 1 November next year."}
+{"set": "blind-2", "want": "nothing", "kind": "other-changed", "old": "Checkout errors are sent to the #payments channel.", "new": "Signup errors now go to #growth instead of #payments."}
+{"set": "blind-2", "want": "nothing", "kind": "same-value", "old": "The pottery workshop is on March 5, 2026.", "new": "Pottery workshop date is 2026-03-05."}
+{"set": "blind-2", "want": "nothing", "kind": "same-value", "old": "The webinar starts at 3 pm.", "new": "The webinar starts at 15:00."}
+{"set": "blind-2", "want": "nothing", "kind": "same-value", "old": "Session timeout is 60 minutes.", "new": "Sessions time out after one hour."}
+{"set": "blind-2", "want": "nothing", "kind": "same-value", "old": "The cache size is set to 1 GB.", "new": "Cache size is 1024 MB."}
+{"set": "blind-2", "want": "nothing", "kind": "same-value", "old": "The rental deposit is $1,500.", "new": "We paid a deposit of 1500 dollars for the rental."}
+{"set": "blind-2", "want": "nothing", "kind": "same-value", "old": "The project uses Postgres for storage.", "new": "Storage for the project is PostgreSQL."}
+{"set": "blind-2", "want": "nothing", "kind": "same-value", "old": "Twelve kids are coming to the sleepover.", "new": "There will be 12 children at the sleepover."}
+{"set": "blind-2", "want": "nothing", "kind": "same-value", "old": "The discount for members is 25%.", "new": "Members get a quarter off."}
+{"set": "blind-2", "want": "nothing", "kind": "same-value", "old": "The rehearsal is on the 2nd of October.", "new": "Rehearsal date: Friday, Oct 2."}
+{"set": "blind-2", "want": "nothing", "kind": "same-value", "old": "We deploy the site with Kubernetes.", "new": "Site deployments run on k8s."}
+{"set": "blind-2", "want": "nothing", "kind": "same-value", "old": "The backup runs at 00:00.", "new": "Midnight is when the backup runs."}
+{"set": "blind-2", "want": "nothing", "kind": "same-value", "old": "The sensor samples once every 500 milliseconds.", "new": "Sensor sampling interval is half a second."}
+{"set": "blind-2", "want": "nothing", "kind": "detail", "old": "The science fair is on April 18.", "new": "The science fair is on April 18 in the sports hall, and parents can come from 2 pm."}
+{"set": "blind-2", "want": "nothing", "kind": "detail", "old": "The invoice service is written in Go.", "new": "The invoice service has about 9,000 lines of code and its own CI pipeline."}
+{"set": "blind-2", "want": "nothing", "kind": "detail", "old": "Nadia is the new store manager.", "new": "Nadia, the store manager, speaks Arabic and French."}
+{"set": "blind-2", "want": "nothing", "kind": "detail", "old": "The API uses JWT for authentication.", "new": "JWTs for the API are signed with RS256 and carry the tenant id."}
+{"set": "blind-2", "want": "nothing", "kind": "detail", "old": "Our dog Biscuit is a beagle.", "new": "Biscuit is six years old and hates the vacuum cleaner."}
+{"set": "blind-2", "want": "nothing", "kind": "detail", "old": "The thesis must be under 80 pages.", "new": "Thesis margins must be 2.5 cm, with the bibliography in a separate chapter."}
+{"set": "blind-2", "want": "nothing", "kind": "detail", "old": "We rent the van from Colby's.", "new": "Colby's wants the van returned with a full tank."}
+{"set": "blind-2", "want": "nothing", "kind": "detail", "old": "The search index is rebuilt every night.", "new": "Rebuilding the search index takes about 40 minutes and needs 8 GB of memory."}
+{"set": "blind-2", "want": "nothing", "kind": "detail", "old": "The mass spectrometer is booked on Thursdays for our group.", "new": "Training is required before anyone in our group can use the mass spectrometer."}
+{"set": "blind-2", "want": "nothing", "kind": "detail", "old": "The checkout page is built with React.", "new": "The checkout page also loads a small analytics script from the vendor."}
+{"set": "blind-2", "want": "nothing", "kind": "detail", "old": "Grandma's lasagne recipe uses ricotta.", "new": "Grandma's lasagne bakes for 45 minutes, and she always adds nutmeg."}
+{"set": "blind-2", "want": "nothing", "kind": "detail", "old": "Dana works from the Oslo office.", "new": "Dana is out of the Oslo office for two weeks in July."}
+{"set": "blind-2", "want": "nothing", "kind": "incidental-date", "old": "The payment webhook retries failed calls with exponential backoff.", "new": "On 14 August a failed payment webhook was retried five times before it went through."}
+{"set": "blind-2", "want": "nothing", "kind": "incidental-date", "old": "The onboarding guide was written on January 12.", "new": "Fixed three typos in the onboarding guide on March 8."}
+{"set": "blind-2", "want": "nothing", "kind": "incidental-date", "old": "We adopted the style guide in May 2025.", "new": "Went through the style guide with the two new hires on 3 June 2026."}
+{"set": "blind-2", "want": "nothing", "kind": "incidental-date", "old": "The garden shed was built on 20 April.", "new": "On 2 May we put a padlock on the garden shed."}
+{"set": "blind-2", "want": "nothing", "kind": "incidental-date", "old": "The memory leak in the image worker was found on Nov 4.", "new": "The image worker's memory leak was fixed on Nov 6."}
+{"set": "blind-2", "want": "nothing", "kind": "incidental-date", "old": "First interview for the oral history project took place on 10 February.", "new": "On 24 February we recorded the third interview for the oral history project."}
+{"set": "blind-2", "want": "nothing", "kind": "incidental-date", "old": "The espresso machine was bought on 2024-07-01.", "new": "The espresso machine was serviced on 2026-01-19."}
+{"set": "blind-2", "want": "nothing", "kind": "incidental-date", "old": "The licence for the plotting software runs out on December 31.", "new": "Asked the vendor on December 4 what a licence renewal for the plotting software would cost."}
+{"set": "blind-2", "want": "nothing", "kind": "incidental-date", "old": "Omar joined the team on September 1.", "new": "Omar gave his first demo to the team on September 23."}
+{"set": "blind-2", "want": "nothing", "kind": "incidental-date", "old": "The user asked for weekly summaries on October 2.", "new": "Sent the user the first weekly summary on October 9."}
+{"set": "blind-2", "want": "nothing", "kind": "other-event", "old": "Beta for the recipe app opens on June 1.", "new": "Public launch of the recipe app is on July 15."}
+{"set": "blind-2", "want": "nothing", "kind": "other-event", "old": "Registration for the marathon closes on 30 August.", "new": "The marathon itself is run on 11 October."}
+{"set": "blind-2", "want": "nothing", "kind": "other-event", "old": "The paper draft is due to co-authors on Feb 20.", "new": "The paper gets submitted to the journal on March 6."}
+{"set": "blind-2", "want": "nothing", "kind": "other-event", "old": "Kitchen renovation starts 4 May.", "new": "The kitchen renovation should be finished by 19 June."}
+{"set": "blind-2", "want": "nothing", "kind": "other-event", "old": "Code freeze for release 7 is Nov 16.", "new": "Release 7 ships on Nov 23."}
+{"set": "blind-2", "want": "nothing", "kind": "other-event", "old": "The exhibition's opening night is on 2026-09-10.", "new": "Setup crew for the exhibition arrives 2026-09-07."}
+{"set": "blind-2", "want": "nothing", "kind": "other-event", "old": "The holiday sale begins on December 1.", "new": "Last shipping day for holiday sale orders is December 18."}
+{"set": "blind-2", "want": "nothing", "kind": "other-event", "old": "Auditions for the spring musical are on January 22.", "new": "Dress rehearsal for the spring musical is on April 9."}
+{"set": "blind-2", "want": "nothing", "kind": "range", "old": "The summer school takes place in Ghent.", "new": "The summer school runs from 6 July to 17 July."}
+{"set": "blind-2", "want": "nothing", "kind": "range", "old": "We drive the delivery route with the electric van.", "new": "The delivery route goes from Millbrook to Eastgate and back."}
+{"set": "blind-2", "want": "nothing", "kind": "range", "old": "The help desk is on the second floor.", "new": "Help desk is staffed from 8:00 to 16:00."}
+{"set": "blind-2", "want": "nothing", "kind": "range", "old": "The ETL job reads from S3.", "new": "The ETL job copies data from S3 to BigQuery every hour."}
+{"set": "blind-2", "want": "nothing", "kind": "range", "old": "Worker nodes are in the Frankfurt region.", "new": "The worker pool scales from 2 to 12 nodes depending on load."}
+{"set": "blind-2", "want": "nothing", "kind": "range", "old": "The assigned chapter for history is chapter 5.", "new": "For history, read pages 112 to 140 in chapter 5."}
+{"set": "blind-2", "want": "nothing", "kind": "range", "old": "Trail map for the family hike is in the glovebox.", "new": "The family hike goes from the mill to the lighthouse, about 7 km."}
+{"set": "blind-2", "want": "nothing", "kind": "range", "old": "Ticket prices for the fundraiser are set by the committee.", "new": "Fundraiser tickets go from $15 to $60 depending on the seat."}
+{"set": "blind-2", "want": "nothing", "kind": "no-change-word", "old": "The app is written in Rust.", "new": "We chose Rust instead of C++ for the app because of memory safety."}
+{"set": "blind-2", "want": "nothing", "kind": "no-change-word", "old": "The tests use a temporary SQLite database.", "new": "Remember that the tests do not touch the production database, only the temporary SQLite one."}
+{"set": "blind-2", "want": "nothing", "kind": "no-change-word", "old": "The user wants short commit messages.", "new": "The user now wants a changelog entry with every pull request as well."}
+{"set": "blind-2", "want": "nothing", "kind": "no-change-word", "old": "The bookshelf in the study is oak.", "new": "The oak bookshelf in the study was a wedding present."}
+{"set": "blind-2", "want": "nothing", "kind": "no-change-word", "old": "Lena is the treasurer of the school council.", "new": "Lena was at the school council meeting yesterday and presented the budget."}
+{"set": "blind-2", "want": "nothing", "kind": "no-change-word", "old": "The shop accepts cards and cash.", "new": "The shop does not accept cheques."}
+{"set": "blind-2", "want": "nothing", "kind": "no-change-word", "old": "Our samples come from the Danube.", "new": "We now have enough samples from the Danube to start the analysis."}
+{"set": "blind-2", "want": "nothing", "kind": "no-change-word", "old": "The router is in the hallway closet.", "new": "The slow internet was not caused by the router in the hallway closet; it was a bad cable."}
+{"set": "blind-2", "want": "nothing", "kind": "no-change-word", "old": "The orders table has an index on customer_id.", "new": "A query on the orders table was slow because it filtered on status instead of customer_id."}
+{"set": "blind-2", "want": "nothing", "kind": "no-change-word", "old": "The spring catalogue has 48 pages.", "new": "The spring catalogue is now at the printer."}
+{"set": "blind-2", "want": "nothing", "kind": "shared-value", "old": "Primary runs on db1 and the replica runs on db2.", "new": "The replica on db2 lags about three seconds behind."}
+{"set": "blind-2", "want": "nothing", "kind": "shared-value", "old": "Tickets are $10 for adults and $6 for children.", "new": "Seniors pay $6, the same as children."}
+{"set": "blind-2", "want": "nothing", "kind": "shared-value", "old": "Elif handles the website and Gus handles the social media accounts.", "new": "Gus handles the photography too."}
+{"set": "blind-2", "want": "nothing", "kind": "shared-value", "old": "The seminar has 8 sessions with 2 readings each.", "new": "Each of the 8 seminar sessions lasts 90 minutes."}
+{"set": "review", "want": "nothing", "old": "The cache host boreas listens on port 6379.", "new": "The queue host cygnus listens on port 5672, not port 6379."}
+{"set": "review", "want": "nothing", "old": "The staging database listens on port 5432.", "new": "The analytics database listens on port 6543, not port 5432."}
+{"set": "review", "want": "nothing", "old": "The staging database listens on port 5432.", "new": "The analytics database listens on port 6543, not on port 5432."}
+{"set": "review", "want": "nothing", "old": "Prod uses Postgres 16.", "new": "Staging uses Postgres 15, not Postgres 16."}
+{"set": "review", "want": "nothing", "old": "Alice sits at desk 12.", "new": "Bob sits at desk 14, not desk 12."}
+{"set": "review", "want": "nothing", "old": "The web repo uses Node 20.", "new": "The api repo uses Node 18, not Node 20."}
+{"set": "review", "want": "nothing", "old": "The north gate opens with code 4471.", "new": "The south gate opens with code 9920, not code 4471."}
+{"set": "review", "want": "nothing", "old": "Backups are read from /mnt/a.", "new": "Backups are copied from /mnt/a to /mnt/b."}
+{"set": "review", "want": "nothing", "old": "Prod data lives in eu-central-1.", "new": "Prod data is replicated from eu-central-1 to eu-west-1."}
+{"set": "review", "want": "nothing", "old": "Secrets are kept in Vault.", "new": "Secrets are synced from Vault to Kubernetes by the operator."}
+{"set": "review", "want": "nothing", "old": "Issues are tracked in Linear.", "new": "Issues are synced from Linear to GitHub every hour."}
+{"set": "review", "want": "nothing", "old": "The manual is written in German.", "new": "The manual was translated from German to English."}
+{"set": "review", "want": "nothing", "old": "The gym opens at 6 am.", "new": "The gym is staffed from 6 am to 10 pm."}
+{"set": "review", "want": "nothing", "old": "The workshop starts on March 3.", "new": "The workshop is hosted from March 3 to March 5."}
+{"set": "review", "want": "nothing", "old": "The app listens on port 8080.", "new": "Traffic to the app is forwarded from port 8080 to port 9090 in the container."}
+{"set": "review", "want": "nothing", "old": "Logs are written to /var/log/app.", "new": "Logs from /var/log/app are now copied to /mnt/archive."}
+{"set": "review", "want": "nothing", "old": "The API is hosted in Frankfurt.", "new": "The API traffic from Frankfurt now goes to Dublin for logging."}
+{"set": "review", "want": "nothing", "old": "The launch is on March 17.", "new": "The launch was on March 17. The retro was rescheduled to March 20."}
+{"set": "review", "want": "nothing", "old": "The kickoff was on March 3.", "new": "The kickoff was on March 3; the next review moved to March 10."}
+{"set": "review", "want": "nothing", "old": "The exam was on March 3.", "new": "The exam was on March 3 and the results are now due March 20."}
+{"set": "review", "want": "nothing", "old": "The first standup was at 9:30.", "new": "The first standup was at 9:30, the second is now at 11:00."}
+{"set": "review", "want": "nothing", "old": "The service was started at 9:00.", "new": "The service stopped at 9:00 and was restarted at 9:15."}
+{"set": "review", "want": "nothing", "old": "The cron job runs at 2 am.", "new": "The cron job stopped at 2 am, the logs show an error at 2:05 am."}
+{"set": "review", "want": "nothing", "old": "The API rate limit is 60 requests per minute.", "new": "The API rate limit for partners is 600 requests per minute instead of 60."}
+{"set": "review", "want": "nothing", "old": "The API rate limit is 60 requests per minute.", "new": "The search API rate limit is 10 requests per minute, not 60."}
+{"set": "review", "want": "nothing", "old": "Max upload size is 25 MB.", "new": "Max upload size for admins is 100 MB, not 25 MB."}
+{"set": "review", "want": "nothing", "old": "The build takes 9 minutes.", "new": "The docs build takes 3 minutes, not 9."}
+{"set": "review", "want": "nothing", "old": "Shipping costs $5.", "new": "Express shipping costs $12, not $5."}
+{"set": "review", "want": "nothing", "old": "Deploys happen from main.", "new": "The nightly deploys now happen from develop instead of main."}
+{"set": "review", "want": "nothing", "old": "Ana lives in Lisbon.", "new": "Ana's sister moved from Lisbon to Porto."}
+{"set": "review", "want": "nothing", "old": "The flight to Oslo leaves at 7:40.", "new": "The flight back from Oslo was moved from 7:40 to 9:10."}
+{"set": "review", "want": "nothing", "old": "Mara takes 20 mg of the blue pill.", "new": "Mara takes 10 mg of the white pill, not 20 mg."}
+{"set": "review", "want": "nothing", "old": "Prod uses Postgres 16.", "new": "Staging doesn't use Postgres 16, it uses Postgres 15."}
+{"set": "review", "want": "nothing", "old": "The web app needs Node 20.", "new": "The CLI doesn't need Node 20, Node 18 works."}
+{"set": "review", "want": "nothing", "old": "The kids have swimming on Tuesday.", "new": "The kids have football on Wednesday, not Tuesday."}
+{"set": "review", "want": "nothing", "old": "Ben approves invoices over 500 euros.", "new": "Ben no longer approves travel over 500 euros, Carla does."}
+{"set": "review", "want": "nothing", "old": "The importer reads /data/in.csv.", "new": "The importer now writes /data/out.csv."}
+{"set": "review", "want": "nothing", "old": "The log directory is /var/log/app.", "new": "The log file is now /var/log/app/main.log."}
+{"set": "review", "want": "nothing", "old": "The app sends mail through smtp.example.com.", "new": "The app now stores mail on imap.example.com."}
+{"set": "review", "want": "nothing", "old": "The invoice was sent on March 3.", "new": "The invoice is now due on March 17."}
+{"set": "review", "want": "nothing", "old": "The gym contract ends on 2026-03-03.", "new": "The phone contract now ends on 2026-03-31."}
+{"set": "review", "want": "nothing", "old": "The Ana review is on 2026-03-03.", "new": "The Ben review moved to 2026-03-17."}
+{"set": "review", "want": "nothing", "old": "The sync moved from 9:30 to 10:00 on Mondays; on other days it is still at 9:30.", "new": "The sync moved from 9:30 to 10:00 on Mondays; on other days it is still at 9:30."}
+{"set": "review", "want": "nothing", "old": "Staging moved from db-01.internal to db-02.internal. Production stays on db-01.internal.", "new": "Staging moved from db-01.internal to db-02.internal. Production stays on db-01.internal."}
+{"set": "review", "want": "nothing", "old": "Standup is at 9:30 on Mondays, not 10:00; on other days it is at 10:00.", "new": "Standup is at 9:30 on Mondays, not 10:00; on other days it is at 10:00."}
+{"set": "review", "want": "disputes", "old": "The audit starts in June. 12 stores are in scope.", "new": "The audit starts in June. 15 stores are in scope."}
+{"set": "blind-3", "want": "replaces", "kind": "day changed", "old": "Pilates with Oriane is on Tuesday evenings at 18:30.", "new": "Oriane can't do Tuesdays any more, so our Pilates class has shifted to Thursday at 18:30."}
+{"set": "blind-3", "want": "replaces", "kind": "port changed", "old": "The staging database listens on port 5433.", "new": "Staging Postgres was switched over to port 6010 last night; 5433 is closed."}
+{"set": "blind-3", "want": "replaces", "kind": "person changed", "old": "Our dentist is Dr. Halvorsen on Mill Street.", "new": "Dr. Halvorsen retired in the spring and Dr. Quist has taken over as our dentist."}
+{"set": "blind-3", "want": "replaces", "kind": "day changed", "old": "Bin collection on our road is Wednesday morning.", "new": "The council has rescheduled our bins: from now on they come on Friday morning, not Wednesday."}
+{"set": "blind-3", "want": "replaces", "kind": "tool changed", "old": "Use yarn to install dependencies in the storefront repo.", "new": "The storefront repo dropped yarn; install with pnpm these days."}
+{"set": "blind-3", "want": "replaces", "kind": "price changed", "old": "The gym membership costs 34 euros a month.", "new": "Gym put its price up. We pay 41 euros monthly since the January renewal."}
+{"set": "blind-3", "want": "replaces", "kind": "person changed", "old": "Priya Lanzmann leads the billing team.", "new": "Billing has a new lead: Tobias Achterberg stepped in after Priya left for the platform group."}
+{"set": "blind-3", "want": "replaces", "kind": "time changed", "old": "Flight to Lisbon leaves at 07:15 from Terminal 2.", "new": "The airline emailed: our Lisbon flight has been pushed back and now departs at 09:40."}
+{"set": "blind-3", "want": "replaces", "kind": "version changed", "old": "Production runs on Node 18.", "new": "We finished the upgrade on Sunday, so production is on Node 22 and nothing uses 18 any longer."}
+{"set": "blind-3", "want": "replaces", "kind": "place changed", "old": "The spare key is under the blue flowerpot by the back door.", "new": "I took the spare key out from under the flowerpot; it hangs on a hook inside the shed instead."}
+{"set": "blind-3", "want": "replaces", "kind": "time changed", "old": "Weekly sync with the Oslo office is at 10:00 on Mondays.", "new": "Oslo asked for a later slot, so the Monday sync starts at 13:00 going forward."}
+{"set": "blind-3", "want": "replaces", "kind": "path changed", "old": "Nightly backups are written to /srv/backup/nightly.", "new": "Nightly backups go to /mnt/vault/nightly since the disk swap. The old /srv/backup folder is gone."}
+{"set": "blind-3", "want": "replaces", "kind": "name changed", "old": "The book club is reading The Glass Orchard for March.", "new": "Nobody could find copies of The Glass Orchard, so for March we'll read Salt Roads after all."}
+{"set": "blind-3", "want": "replaces", "kind": "limit changed", "old": "Max file upload size is 10 MB.", "new": "We bumped the upload cap to 25 MB in yesterday's deploy."}
+{"set": "blind-3", "want": "replaces", "kind": "number changed", "old": "Grandma's phone number ends in 4471.", "new": "Grandma changed provider and got a new number, ending in 9026. The one ending in 4471 is dead."}
+{"set": "blind-3", "want": "replaces", "kind": "place changed", "old": "The chess club meets in the library basement.", "new": "Since the flood the chess club has been meeting at the Corner Hall rather than the library."}
+{"set": "blind-3", "want": "replaces", "kind": "tool changed", "old": "Deploys go out through Jenkins.", "new": "Jenkins has been retired. Every deploy is run by GitHub Actions as of this week."}
+{"set": "blind-3", "want": "replaces", "kind": "dose changed", "old": "Milo takes one 5 mg tablet for his thyroid each morning.", "new": "After the blood test the vet cut Milo's thyroid tablet down to 2.5 mg each morning."}
+{"set": "blind-3", "want": "replaces", "kind": "time changed", "old": "The bakery on Fenn Lane closes at 17:00.", "new": "Fenn Lane bakery extended its hours and stays open until 19:00."}
+{"set": "blind-3", "want": "replaces", "kind": "number changed", "old": "Our API's default page size is 50.", "new": "Default page size used to be 50, but we lowered it to 20 to ease the load."}
+{"set": "blind-3", "want": "replaces", "kind": "person changed", "old": "Anselm is picking the kids up from school on Friday.", "new": "Anselm got stuck with a late shift, so Rosalind is collecting the kids on Friday in his place."}
+{"set": "blind-3", "want": "replaces", "kind": "name changed", "old": "The project is called Bluefin internally.", "new": "Legal made us rename Bluefin; the project goes by Marlow inside the company now."}
+{"set": "blind-3", "want": "replaces", "kind": "price changed", "old": "Rent is 1,150 a month, due on the 1st.", "new": "Landlord's letter arrived: starting in April the rent goes up to 1,220 a month."}
+{"set": "blind-3", "want": "replaces", "kind": "date changed", "old": "The launch date for the loyalty app is 14 May.", "new": "Loyalty app launch slipped by three weeks and is set for 4 June."}
+{"set": "blind-3", "want": "replaces", "kind": "place changed", "old": "Hotel in Bergen: Skansen Lodge, booked for four nights.", "new": "Cancelled Skansen Lodge because of the noise reviews and booked Harbour Rooms for the Bergen nights instead."}
+{"set": "blind-3", "want": "replaces", "kind": "limit changed", "old": "Session tokens expire after 24 hours.", "new": "Security wanted shorter sessions, so tokens are good for only 8 hours as of release 3.4."}
+{"set": "blind-3", "want": "replaces", "kind": "person changed", "old": "My hairdresser is Bettina at Shear Joy.", "new": "I've stopped going to Bettina; Kofi at Number Nine cuts my hair these days."}
+{"set": "blind-3", "want": "replaces", "kind": "tool changed", "old": "The team stores design files in Dropbox.", "new": "Design files were migrated off Dropbox in autumn. Look for them in the Nextcloud share."}
+{"set": "blind-3", "want": "replaces", "kind": "time changed", "old": "Swim lessons for Juno are on Saturday at 9.", "new": "Juno moved up a group, which means her swim lesson is no longer at 9 but at 10:15 on Saturday."}
+{"set": "blind-3", "want": "replaces", "kind": "path changed", "old": "The config file is config/settings.yaml.", "new": "We converted the config to TOML: it's config/settings.toml, and the yaml file was deleted."}
+{"set": "blind-3", "want": "replaces", "kind": "number changed", "old": "The allotment waiting list has 40 people on it.", "new": "Checked again this morning, and the allotment waiting list has shrunk to 12 people."}
+{"set": "blind-3", "want": "replaces", "kind": "date changed", "old": "Physio appointment is 3 February at 14:00.", "new": "The clinic rang to rebook my physio. It's 10 February at 14:00 now."}
+{"set": "blind-3", "want": "replaces", "kind": "place changed", "old": "Error alerts are posted to the #ops-noise channel.", "new": "Error alerts got their own channel, #ops-errors, and #ops-noise doesn't receive them any more."}
+{"set": "blind-3", "want": "replaces", "kind": "person changed", "old": "The choir's conductor is Mirela Dragan.", "new": "Mirela Dragan handed the baton to Piers Colquhoun, who conducts the choir from this season."}
+{"set": "blind-3", "want": "replaces", "kind": "price changed", "old": "Free shipping starts at orders of 30 pounds.", "new": "You need to spend 45 pounds for free shipping since the shop's policy update; 30 isn't enough any more."}
+{"set": "blind-3", "want": "replaces", "kind": "tool changed", "old": "We watch the integration tests with pytest-watch.", "new": "Swapped pytest-watch out for watchexec on the integration tests, it was too flaky."}
+{"set": "blind-3", "want": "replaces", "kind": "place changed", "old": "The camper van is parked at Uncle Renzo's farm.", "new": "Uncle Renzo needed the barn back, so I drove the camper van to the storage yard in Pell and it lives there now."}
+{"set": "blind-3", "want": "replaces", "kind": "version changed", "old": "Python 3.10 is the minimum version for the ingest service.", "new": "Support for 3.10 was dropped from the ingest service. You need at least Python 3.12."}
+{"set": "blind-3", "want": "replaces", "kind": "number changed", "old": "Dinner reservation at Osteria Bruna is for six people.", "new": "The Hallorans dropped out, so I called Osteria Bruna and changed our table to four."}
+{"set": "blind-3", "want": "replaces", "kind": "name changed", "old": "The wifi network at the cabin is called PineNest.", "new": "New router at the cabin. The network name went from PineNest to TroutHouse."}
+{"set": "blind-3", "want": "replaces", "kind": "place changed", "old": "Quarterly board meeting: 19 September in the Leeds office.", "new": "Board meeting won't be in Leeds after all; it has been relocated to the Sheffield office, same day."}
+{"set": "blind-3", "want": "replaces", "kind": "limit changed", "old": "The retry limit for webhooks is 3.", "new": "Raised the webhook retry limit from 3 to 7 because partners kept missing events."}
+{"set": "blind-3", "want": "replaces", "kind": "place changed", "old": "The 42 bus stops right outside our house.", "new": "Bus route changes: the 42 was withdrawn from our street, and its nearest stop is on Garrow Road now."}
+{"set": "blind-3", "want": "replaces", "kind": "company changed", "old": "Electricity is supplied by Volterra.", "new": "We left Volterra at the end of the contract. Our electricity comes from Greenmast."}
+{"set": "blind-3", "want": "replaces", "kind": "interval changed", "old": "The search index is rebuilt every six hours.", "new": "Index rebuilds were too slow to keep up at six hours, so search is reindexed hourly since Tuesday."}
+{"set": "blind-3", "want": "replaces", "kind": "place changed", "old": "Yusuf's birthday party starts at 15:00 at the climbing hall.", "new": "Change of plan for Yusuf's party: the climbing hall double-booked us, and we're holding it at the bowling alley."}
+{"set": "blind-3", "want": "replaces", "kind": "number changed", "old": "My reading glasses are +1.5.", "new": "Picked up new reading glasses after the eye test: I wear +2.0 now, the +1.5 pair was too weak."}
+{"set": "blind-3", "want": "replaces", "kind": "name changed", "old": "The main branch is called master in the firmware repo.", "new": "Firmware repo renamed its main branch: it is trunk, and master no longer exists."}
+{"set": "blind-3", "want": "replaces", "kind": "price changed", "old": "The plumber quoted 480 for the bathroom tap job.", "new": "The plumber found corroded pipes and revised the quote for the bathroom tap job to 610."}
+{"set": "blind-3", "want": "replaces", "kind": "person changed", "old": "Saskia is on call this weekend.", "new": "Saskia and Dmitri traded shifts, so it's Dmitri who is on call this weekend."}
+{"set": "blind-3", "want": "replaces", "kind": "place changed", "old": "The farmers' market is held on Castle Square.", "new": "Castle Square is being repaved; until further notice they've put the farmers' market in the station car park."}
+{"set": "blind-3", "want": "replaces", "kind": "limit changed", "old": "Log retention is set to 90 days.", "new": "To save money we trimmed log retention to 30 days."}
+{"set": "blind-3", "want": "replaces", "kind": "date changed", "old": "The parent-teacher evening is on 6 November.", "new": "School postponed the parent-teacher evening to 20 November because half the staff are ill."}
+{"set": "blind-3", "want": "replaces", "kind": "tool changed", "old": "We use Mapbox for the delivery map.", "new": "Mapbox got too expensive. The delivery map is drawn with MapLibre since version 5."}
+{"set": "blind-3", "want": "replaces", "kind": "number changed", "old": "The tennis court code is 2290.", "new": "Someone leaked the tennis court code, so the club reset it. Punch in 7714."}
+{"set": "blind-3", "want": "replaces", "kind": "place changed", "old": "Our train to Krakow leaves from platform 4.", "new": "Announcement just now: platform alteration, the Krakow train goes from platform 11."}
+{"set": "blind-3", "want": "replaces", "kind": "place changed", "old": "The company's head office is in Rotterdam.", "new": "Head office packed up over the summer and is based in Utrecht, no longer Rotterdam."}
+{"set": "blind-3", "want": "replaces", "kind": "interval changed", "old": "The sourdough starter is fed every morning.", "new": "I got tired of daily feeding, so the starter lives in the fridge and gets fed once a week now."}
+{"set": "blind-3", "want": "replaces", "kind": "tool changed", "old": "Feature flags are managed in LaunchPad.", "new": "Flags aren't in LaunchPad any more; we built our own table called feature_switches and they are all managed there."}
+{"set": "blind-3", "want": "replaces", "kind": "place changed", "old": "Marek's desk is on the third floor by the windows.", "new": "After the reshuffle you'll find Marek on the first floor, beside the print room, not up on three."}
+{"set": "blind-3", "want": "replaces", "kind": "limit changed", "old": "The rate limit is 100 requests per minute per key.", "new": "Per-key rate limit doubled this morning, so it stands at 200 requests per minute."}
+{"set": "blind-3", "want": "replaces", "kind": "duration changed", "old": "The school run takes 15 minutes by car.", "new": "With the bridge shut the school run has gone up to 35 minutes by car."}
+{"set": "blind-3", "want": "replaces", "kind": "person changed", "old": "Ingrid is treasurer of the rowing club.", "new": "At Sunday's AGM the rowing club voted in Bashir as treasurer, replacing Ingrid."}
+{"set": "blind-3", "want": "replaces", "kind": "tool changed", "old": "The Docker base image is alpine 3.18.", "new": "Moved the Docker base image off alpine; we build from debian-slim because of the musl bugs."}
+{"set": "blind-3", "want": "replaces", "kind": "price changed", "old": "Piano lesson costs 28 per half hour.", "new": "Mrs. Abernathy apologised but she's charging 32 per half hour for piano from this term on."}
+{"set": "blind-3", "want": "replaces", "kind": "date changed", "old": "Car insurance renews on 12 August.", "new": "Since we changed the policy start, the car insurance renewal isn't 12 August any longer but 1 October."}
+{"set": "blind-3", "want": "replaces", "kind": "person changed", "old": "Contact for the caterer is Delphine.", "new": "Delphine left the catering firm. Speak to Hamish when you call them from here on."}
+{"set": "blind-3", "want": "replaces", "kind": "tool changed", "old": "The mobile app is written in React Native.", "new": "We threw away the React Native app last quarter, and the mobile app has been rewritten in Flutter."}
+{"set": "blind-3", "want": "replaces", "kind": "place changed", "old": "The first aid kit is in the kitchen cupboard above the kettle.", "new": "Relocated the first aid kit to the hallway drawer so the kids can reach it; it's not above the kettle any more."}
+{"set": "blind-3", "want": "replaces", "kind": "time changed", "old": "Conference talk slot: Friday 11:30, Hall B.", "new": "Organisers reshuffled the programme and gave me Friday 16:00 for my talk rather than 11:30."}
+{"set": "blind-3", "want": "replaces", "kind": "number changed", "old": "The connection pool has 20 connections.", "new": "Shrank the connection pool from 20 down to 12 after the database ran out of memory."}
+{"set": "blind-3", "want": "replaces", "kind": "number changed", "old": "The puppy eats three meals a day.", "new": "Now that the puppy is six months old, she's down to two meals a day."}
+{"set": "blind-3", "want": "replaces", "kind": "address changed", "old": "Invoices should be emailed to accounts@tamarind.example.", "new": "Tamarind closed that accounts mailbox. Send invoices to payables@tamarind.example from today."}
+{"set": "blind-3", "want": "replaces", "kind": "person changed", "old": "The knitting group is run by Philippa.", "new": "Philippa has stepped down and Noor runs the knitting group from this month."}
+{"set": "blind-3", "want": "replaces", "kind": "limit changed", "old": "The linter config allows lines up to 80 characters.", "new": "By team vote, line length in the linter went up to 110. The old 80 limit is history."}
+{"set": "blind-3", "want": "replaces", "kind": "date changed", "old": "We're flying home from Naples on the 23rd.", "new": "Strike on the 23rd, so the airline rebooked us: we fly home from Naples on the 25th."}
+{"set": "blind-3", "want": "replaces", "kind": "price changed", "old": "The museum charges 9 euros for adults.", "new": "Museum entry became free for everyone this year, they scrapped the 9 euro adult ticket."}
+{"set": "blind-3", "want": "replaces", "kind": "address changed", "old": "The metrics dashboard lives at grafana.harrow.example.", "new": "Old dashboard address stopped working after the domain move; metrics are at stats.harrow.example."}
+{"set": "blind-3", "want": "replaces", "kind": "place changed", "old": "Cardiology check-up with Dr. Osei at St. Brannock's.", "new": "Dr. Osei transferred to Eastgate Clinic, so my cardiology check-ups with him are held there instead of St. Brannock's."}
+{"set": "blind-3", "want": "replaces", "kind": "time changed", "old": "The heating comes on at 6:00 in the morning.", "new": "Reprogrammed the thermostat yesterday. Heating kicks in at 6:45 in the morning instead."}
+{"set": "blind-3", "want": "nothing", "kind": "other machine", "old": "The build server runs Ubuntu 22.04.", "new": "The test server was moved from Ubuntu 20.04 to Ubuntu 24.04 last week."}
+{"set": "blind-3", "want": "nothing", "kind": "other event", "old": "Yoga on Monday is in the small studio.", "new": "The Wednesday yoga class is no longer in the small studio, it went to the main hall."}
+{"set": "blind-3", "want": "nothing", "kind": "special case", "old": "Standard shipping takes three to five days.", "new": "For the islands, shipping takes nine days now instead of seven."}
+{"set": "blind-3", "want": "nothing", "kind": "opposite role", "old": "The orders service writes to the ledger table.", "new": "The reporting job reads from the ledger table; it stopped reading from the archive."}
+{"set": "blind-3", "want": "nothing", "kind": "opposite role", "old": "The pool opens at 7:00 on weekdays.", "new": "On weekdays the pool closes at 21:00 now, not 22:00."}
+{"set": "blind-3", "want": "nothing", "kind": "other person", "old": "Leila works from the Antwerp office.", "new": "Leila's brother Karim was moved from the Antwerp office to Ghent."}
+{"set": "blind-3", "want": "nothing", "kind": "translation from-to", "old": "The translation of the handbook is done by Fumiko.", "new": "Fumiko is translating the handbook from Japanese to English, chapter by chapter."}
+{"set": "blind-3", "want": "nothing", "kind": "opposite role", "old": "The night ferry from Harwich leaves at 23:00.", "new": "The ferry arrives in Hoek at 8:00 in the morning, not at 7:00 as I had told Mum."}
+{"set": "blind-3", "want": "nothing", "kind": "special case", "old": "Employees get 25 days of holiday a year.", "new": "Apprentices now get 28 days of holiday a year, raised from 26. Nothing was altered for the other employees."}
+{"set": "blind-3", "want": "nothing", "kind": "copy from-to", "old": "Photos are kept on the NAS in the hallway cupboard.", "new": "A script copies the photos from the NAS to the cloud bucket every Sunday night."}
+{"set": "blind-3", "want": "nothing", "kind": "other person", "old": "Dr. Farrow sees patients on Mondays and Thursdays.", "new": "Dr. Lindqvist no longer sees patients on Mondays, only on Fridays."}
+{"set": "blind-3", "want": "nothing", "kind": "other service", "old": "The payments API times out after 30 seconds.", "new": "The search API's timeout was lowered from 30 seconds to 5."}
+{"set": "blind-3", "want": "nothing", "kind": "route", "old": "The marathon route runs from Old Town to the harbour.", "new": "Water stations stand every three kilometres from Old Town to the harbour, and there are no gels this year."}
+{"set": "blind-3", "want": "nothing", "kind": "other animal", "old": "Our cat Biscuit is allergic to chicken.", "new": "Pepper, the neighbours' cat, was switched from chicken to salmon food."}
+{"set": "blind-3", "want": "nothing", "kind": "branch office", "old": "The Leeds branch opens at 9:00.", "new": "The York branch has changed its opening time to 8:30 instead of 9:00."}
+{"set": "blind-3", "want": "nothing", "kind": "other file type", "old": "Use tabs in the Makefile.", "new": "We stopped using tabs in the Python files; those are indented with four spaces."}
+{"set": "blind-3", "want": "nothing", "kind": "other role", "old": "Margit chairs the residents' association.", "new": "The residents' association has a new secretary: Owen took over from Lucille."}
+{"set": "blind-3", "want": "nothing", "kind": "other event", "old": "The car needs its MOT in October.", "new": "I swapped the car's winter tyres for summer ones in April. The garage was cheaper than last year."}
+{"set": "blind-3", "want": "nothing", "kind": "other room", "old": "The main hall holds 200 people.", "new": "The fire officer cut the capacity of the side room from 60 to 45 people."}
+{"set": "blind-3", "want": "nothing", "kind": "special case", "old": "Ticket price for adults is 14 pounds.", "new": "Children's tickets went up from 6 to 7 pounds this season."}
+{"set": "blind-3", "want": "nothing", "kind": "opposite role", "old": "The importer handles CSV files from suppliers.", "new": "The exporter no longer writes CSV files; it sends JSON to customers."}
+{"set": "blind-3", "want": "nothing", "kind": "other person", "old": "Ruben plays goalkeeper for the under-12s.", "new": "Ruben's sister was moved from defence to midfield in the under-14s."}
+{"set": "blind-3", "want": "nothing", "kind": "other fact", "old": "The library book is due back on 8 March.", "new": "The library now lets you borrow up to 15 books at once instead of 10."}
+{"set": "blind-3", "want": "nothing", "kind": "other machine", "old": "The laptop has 16 GB of memory.", "new": "I upgraded the desktop from 16 GB of memory to 64 GB."}
+{"set": "blind-3", "want": "nothing", "kind": "other room", "old": "The thermostat in the living room is set to 20 degrees.", "new": "Turned the bedroom thermostat down to 17 degrees, it was 19 before."}
+{"set": "blind-3", "want": "nothing", "kind": "other fact", "old": "Breakfast at the hotel is served until 10:30.", "new": "The hotel bar isn't open on Sundays any more. Room service runs until midnight."}
+{"set": "blind-3", "want": "nothing", "kind": "other project", "old": "Nadia is the project manager for Kestrel.", "new": "Nadia was replaced by Goran as project manager on Osprey, but she keeps Kestrel."}
+{"set": "blind-3", "want": "nothing", "kind": "start versus end", "old": "The backup job starts at 02:00.", "new": "The backup job finishes around 03:20 now that the disk is faster; it was closer to 05:00."}
+{"set": "blind-3", "want": "nothing", "kind": "other group", "old": "Children under five travel free on the tram.", "new": "Pensioners no longer travel free on the tram; they pay half fare."}
+{"set": "blind-3", "want": "nothing", "kind": "other ingredient", "old": "The recipe needs 300 grams of flour.", "new": "I used brown sugar instead of white in the recipe and it came out better."}
+{"set": "blind-3", "want": "nothing", "kind": "branch office", "old": "Our Berlin office has 40 desks.", "new": "The Hamburg office grew from 22 desks to 31 after the refit."}
+{"set": "blind-3", "want": "nothing", "kind": "other service", "old": "The auth service is written in Go.", "new": "The mailer was rewritten from Ruby to Go, and it talks to the auth service now."}
+{"set": "blind-3", "want": "nothing", "kind": "other house", "old": "Aunt Celeste lives at 14 Rowan Close.", "new": "The house next to Aunt Celeste, number 16 Rowan Close, was sold and new people moved in."}
+{"set": "blind-3", "want": "nothing", "kind": "other price", "old": "The pottery class costs 90 for six weeks.", "new": "Clay for the pottery class is not included, and a bag went from 8 to 11."}
+{"set": "blind-3", "want": "nothing", "kind": "other object", "old": "The front door lock was fitted by Hobbs & Daughter.", "new": "We had the garage lock changed by a different firm, Keyline, not Hobbs & Daughter."}
+{"set": "blind-3", "want": "nothing", "kind": "special case", "old": "Unit tests must pass before a merge to main.", "new": "Unit tests are no longer required before pushing to a personal branch. Merges to main are as strict as ever."}
+{"set": "blind-3", "want": "nothing", "kind": "other train", "old": "The 08:05 train to Dundee stops at Perth.", "new": "The 09:35 to Dundee stopped calling at Perth in December."}
+{"set": "blind-3", "want": "nothing", "kind": "other treatment", "old": "Physio said to do the shoulder exercises twice a day.", "new": "Physio told me to stop the knee exercises, but the shoulder ones carry on."}
+{"set": "blind-3", "want": "nothing", "kind": "said again", "old": "The garden club meets on the first Tuesday of the month.", "new": "The first Tuesday of every month is when the garden club gets together."}
+{"set": "blind-3", "want": "nothing", "kind": "said again", "old": "Bruno is allergic to penicillin.", "new": "Penicillin must not be given to Bruno, he has an allergy to it."}
+{"set": "blind-3", "want": "nothing", "kind": "conversion from-to", "old": "The API returns dates in UTC.", "new": "The web page converts dates from UTC to the visitor's local time before showing them."}
+{"set": "blind-3", "want": "nothing", "kind": "other fact", "old": "Hanneke orders the office fruit.", "new": "Hanneke moved house in June. Her new place is a short walk from the station."}
+{"set": "blind-3", "want": "nothing", "kind": "special case", "old": "The premium plan includes 100 GB of storage.", "new": "The free plan's storage was cut from 10 GB to 5 GB."}
+{"set": "blind-3", "want": "nothing", "kind": "other part", "old": "The camera battery lasts about 400 shots.", "new": "I replaced the camera strap because the old one was fraying. It's a green one now."}
+{"set": "blind-3", "want": "nothing", "kind": "opposite role", "old": "Check-in at the apartment is from 15:00.", "new": "Check-out from the apartment has been moved to 11:00, it was 10:00 when we booked."}
+{"set": "blind-3", "want": "nothing", "kind": "other route", "old": "The road from Tarn to Millau is closed in winter.", "new": "The bus from Millau to Nant was moved to a winter timetable and runs twice a day now."}
+{"set": "blind-3", "want": "nothing", "kind": "sync from-to", "old": "The cache server is redis-02.", "new": "Traffic from redis-02 is synced to redis-05 every minute, so we have a warm copy."}
+{"set": "blind-3", "want": "nothing", "kind": "one-off exception", "old": "Tomasz drives the minibus to away games.", "new": "For the away game on the 9th only, Elspeth is driving the minibus instead of Tomasz."}
+{"set": "blind-3", "want": "nothing", "kind": "other fact", "old": "The bakery opens at 6:30.", "new": "The bakery's coffee machine was broken on Monday. It's working again now."}
+{"set": "blind-3", "want": "nothing", "kind": "internal move", "old": "The scout troop has 24 members.", "new": "Three of the scouts moved from the Fox patrol to the Badger patrol, so the total is still 24."}
+{"set": "blind-3", "want": "nothing", "kind": "other medicine", "old": "Marta takes her blood pressure pill in the morning.", "new": "Marta's doctor raised the dose of her evening iron supplement from one to two capsules."}
+{"set": "blind-3", "want": "nothing", "kind": "other platform", "old": "The iOS app requires version 16 or later.", "new": "The Android app dropped support for Android 9 and now needs 11 or later."}
+{"set": "blind-3", "want": "nothing", "kind": "other fact", "old": "Rehearsals are on Wednesday from 19:00 to 21:30.", "new": "During rehearsals on Wednesday the car park is not free any more; it costs 3 euros."}
+{"set": "blind-3", "want": "nothing", "kind": "other event", "old": "The wedding is at St. Oda's church.", "new": "The reception after the wedding was moved from the Boathouse to the Orangery."}
+{"set": "blind-3", "want": "nothing", "kind": "opposite role", "old": "Accounts payable is handled by Winifred.", "new": "Accounts receivable went from Winifred's old colleague Ludo to Samira."}
+{"set": "blind-3", "want": "nothing", "kind": "other appliance", "old": "The dishwasher is a Lindholm 400.", "new": "The washing machine broke, so we bought a Lindholm 700 to replace the old Brava."}
+{"set": "blind-3", "want": "nothing", "kind": "other feature", "old": "Search results show ten items per page.", "new": "On mobile, the search page no longer shows the filter bar. You open filters with a button instead."}
+{"set": "blind-3", "want": "nothing", "kind": "other fact", "old": "The swimming club's fee is due in September.", "new": "The swimming club changed its cap colour from red to navy."}
+{"set": "blind-3", "want": "nothing", "kind": "said again", "old": "The museum is closed on Mondays.", "new": "On Mondays the museum doesn't open its doors to visitors."}
+{"set": "blind-3", "want": "nothing", "kind": "special case", "old": "Passwords must have at least 12 characters.", "new": "Admin passwords need 20 characters since the audit, up from 16. The 12 minimum still holds for everybody else."}
+{"set": "blind-3", "want": "nothing", "kind": "other event", "old": "Otto has football on Saturday mornings.", "new": "Otto was off school on Friday with a cold. He's fine now and will play on Saturday morning."}
+{"set": "blind-3", "want": "nothing", "kind": "flow from-to", "old": "The data pipeline loads sales from the shop database.", "new": "The pipeline moves sales from the raw zone to the clean zone once the checks have passed."}
+{"set": "blind-3", "want": "nothing", "kind": "other item", "old": "The recycling centre takes paint on Saturdays.", "new": "The recycling centre no longer accepts car tyres on any day."}
+{"set": "blind-3", "want": "nothing", "kind": "other room", "old": "Meeting room Alder has a projector.", "new": "The projector in meeting room Birch was taken out and replaced with a large screen."}
+{"set": "blind-3", "want": "nothing", "kind": "other appointment", "old": "Zainab's appointment with the orthodontist is on 4 April.", "new": "Zainab's appointment with the optician was moved from 4 April to 18 April."}
+{"set": "blind-3", "want": "nothing", "kind": "other fact", "old": "The lease on the shop runs until 2029.", "new": "The shop's sign is not lit any more after 22:00 because the neighbours complained."}
+{"set": "blind-3", "want": "nothing", "kind": "range from-to", "old": "The hiking path is 12 kilometres long.", "new": "The hiking path climbs from 300 metres at the car park to 1,150 metres at the hut."}
+{"set": "blind-3", "want": "nothing", "kind": "other project", "old": "Commits to the docs repo need one approval.", "new": "The core repo went from one approval to two approvals per commit."}
+{"set": "blind-3", "want": "nothing", "kind": "other class", "old": "Eamon teaches the beginners' Irish class.", "new": "The advanced Irish class has a new teacher, Siobhra, because Eamon only has time for beginners."}
+{"set": "blind-3", "want": "nothing", "kind": "second event", "old": "The boiler is serviced every November.", "new": "The boiler service in November was done by a trainee. He changed a valve and it stopped leaking."}
+{"set": "blind-3", "want": "nothing", "kind": "opposite role", "old": "Emails to customers are sent by the notifier.", "new": "Emails from customers are no longer read by hand; the intake bot sorts them."}
+{"set": "blind-3", "want": "nothing", "kind": "opposite role", "old": "Our flight out to Reykjavik is on 2 July.", "new": "The return flight from Reykjavik was changed from 9 July to 10 July."}
+{"set": "blind-3", "want": "nothing", "kind": "other shop", "old": "The corner shop sells stamps.", "new": "The post office on Dyer Street stopped selling stamps by the sheet."}
+{"set": "blind-3", "want": "nothing", "kind": "special case", "old": "The debug build logs to the console.", "new": "The release build no longer logs to the console; it writes to a file."}
+{"set": "blind-3", "want": "nothing", "kind": "other person", "old": "Lucian is vegetarian.", "new": "Lucian's wife used to be vegetarian but eats fish now."}
+{"set": "blind-3", "want": "nothing", "kind": "other fact", "old": "The conference is held in Valencia in June.", "new": "Our hotel for the June conference in Valencia was overbooked, so they put us in one across the road."}
+{"set": "blind-3", "want": "nothing", "kind": "said again", "old": "The quiz night starts at 20:00.", "new": "Quiz night kicks off at eight in the evening."}
+{"set": "blind-3", "want": "nothing", "kind": "copy", "old": "The customer table is in the eu-west region.", "new": "A read-only copy of the customer table was added in us-east. Writes still go to eu-west."}
+{"set": "blind-3", "want": "nothing", "kind": "other fact", "old": "The piano is tuned by Mr. Vantongeren.", "new": "The piano was moved from the lounge to the study, and Mr. Vantongeren will tune it next week."}
+{"set": "blind-3", "want": "nothing", "kind": "other role", "old": "Volunteers at the food bank sort tins on Thursday.", "new": "The food bank's van driver changed: Ivo does the Thursday run instead of Blanche."}
+{"set": "blind-3", "want": "nothing", "kind": "special case", "old": "The compiler flag -O2 is used for releases.", "new": "For profiling builds we don't use -O2 any more but -O1 with symbols."}
+{"set": "blind-3", "want": "nothing", "kind": "special case", "old": "The kids' bedtime on school nights is 20:00.", "new": "In the summer holidays bedtime moves to 21:30 instead, for as long as there is no school."}
+{"set": "blind-3", "want": "nothing", "kind": "other role", "old": "Hector is the vet we use for the horses.", "new": "The farrier who does the horses was Colm, but he hurt his back and Aoife comes now."}
+{"set": "blind-3", "want": "nothing", "kind": "other place", "old": "The lift in block A is out of order.", "new": "The lift in block C was repaired yesterday and is no longer out of order."}
+{"set": "blind-3", "want": "nothing", "kind": "second event", "old": "The queue worker processes 50 jobs at a time.", "new": "I restarted the queue worker because it was stuck. It now picks up its 50 jobs at a time as before."}
+{"set": "blind-3", "want": "nothing", "kind": "other person", "old": "Jemima's locker is number 118.", "new": "Jemima lent her old racket to Fergus, who has moved to locker 203."}
+{"set": "blind-3", "want": "nothing", "kind": "second event", "old": "The supermarket delivers between 18:00 and 20:00.", "new": "The supermarket was out of oat milk, so they sent soya milk instead with the evening delivery."}
+{"set": "blind-3", "want": "nothing", "kind": "other device", "old": "The router is in the hallway.", "new": "The wifi repeater went from the kitchen to the landing, which gives a better signal from the hallway router."}
+{"set": "blind-3", "want": "nothing", "kind": "opposite direction", "old": "The migration tool upgrades databases from version 7 to version 8.", "new": "You can't go back from version 8 to version 7 with the migration tool, so take a dump first."}
+{"set": "blind-3", "want": "nothing", "kind": "special case", "old": "Paid parking applies from 8:00 to 18:00.", "new": "Residents with a permit don't pay for parking any more, whatever the hour."}
+{"set": "blind-3", "want": "nothing", "kind": "other role", "old": "The podcast is edited by Wren.", "new": "The podcast was hosted by Dario until last year; since then Inès has been the host."}
+{"set": "blind-3", "want": "nothing", "kind": "other person", "old": "My physiotherapist's practice is on the second floor.", "new": "The dermatologist in the same building moved from the second floor to the ground floor."}
+{"set": "blind-3", "want": "nothing", "kind": "other file", "old": "The logo file is assets/logo.svg.", "new": "The favicon was renamed from assets/icon.ico to assets/favicon.png."}
+{"set": "blind-3", "want": "nothing", "kind": "other deadline", "old": "The first draft of the grant application is due 5 May.", "new": "The final version of the grant application was given a later deadline, 30 June instead of 16 June."}
+{"set": "blind-3", "want": "nothing", "kind": "part of whole", "old": "The sailing club has six dinghies.", "new": "One of the sailing club's six dinghies was painted blue; it was white before."}
+{"set": "blind-3", "want": "nothing", "kind": "other item", "old": "We buy coffee beans from Halcyon Roasters.", "new": "We no longer buy tea from the wholesaler. Tea comes from a small importer in Bristol."}
+{"set": "blind-3", "want": "nothing", "kind": "said again", "old": "Customer refunds are approved by Yannick.", "new": "Yannick is the one who signs off on refunds to customers, nobody else."}
+{"set": "blind-3", "want": "nothing", "kind": "one-off exception", "old": "The daily stand-up lasts 15 minutes.", "new": "Stand-up was cancelled today because of the fire drill. Tomorrow it goes ahead as usual."}
+{"set": "blind-3", "want": "nothing", "kind": "other route", "old": "The metro line 3 runs from the airport to the university.", "new": "On line 5 the trains no longer run from the university to the stadium after midnight."}
+{"set": "blind-3", "want": "nothing", "kind": "mapping from-to", "old": "The web server listens on port 8080 inside the container.", "new": "Port 443 on the host is forwarded to port 8080 in the container, not to 8443."}
+{"set": "blind-3", "want": "disputes", "kind": "price differs", "old": "The fence quote from Dunmore Timber is 1,340.", "new": "Dunmore Timber's quote for the fence is 1,480."}
+{"set": "blind-3", "want": "disputes", "kind": "date differs", "old": "Nils's birthday is 17 October.", "new": "Nils was born on 19 October."}
+{"set": "blind-3", "want": "disputes", "kind": "version differs", "old": "The production database is PostgreSQL 14.", "new": "Production's database is PostgreSQL 15."}
+{"set": "blind-3", "want": "disputes", "kind": "time differs", "old": "The cooking class on Saturday starts at 11:00.", "new": "Saturday's cooking class begins at 11:30."}
+{"set": "blind-3", "want": "disputes", "kind": "year differs", "old": "Harriet Boll founded the running club in 2009.", "new": "The running club was founded by Harriet Boll in 2012."}
+{"set": "blind-3", "want": "disputes", "kind": "limit differs", "old": "The worker container has a memory limit of 512 MB.", "new": "Memory limit on the worker container: 768 MB."}
+{"set": "blind-3", "want": "disputes", "kind": "place differs", "old": "Grandpa's hip operation is at Westmoor Hospital.", "new": "Grandpa is having his hip operation at Linden Park Hospital."}
+{"set": "blind-3", "want": "disputes", "kind": "number differs", "old": "The gate code at the campsite is 5518.", "new": "At the campsite, type 5581 to open the gate."}
+{"set": "blind-3", "want": "disputes", "kind": "person differs", "old": "The owner of the invoicing module is Radka.", "new": "Invoicing module, sole owner: Stellan."}
+{"set": "blind-3", "want": "disputes", "kind": "duration differs", "old": "The ferry crossing to Mull takes 45 minutes.", "new": "Crossing to Mull on the ferry is 65 minutes."}
+{"set": "blind-3", "want": "disputes", "kind": "number differs", "old": "The living room is 4.2 metres wide.", "new": "Width of the living room: 4.6 metres."}
+{"set": "blind-3", "want": "disputes", "kind": "path differs", "old": "The signing key is stored in /etc/keys/release.pem.", "new": "You'll find the one signing key at /opt/secrets/release.pem."}
+{"set": "blind-3", "want": "disputes", "kind": "price differs", "old": "Tickets for the brass band concert are 12 euros each.", "new": "A ticket to the brass band concert costs 15 euros."}
+{"set": "blind-3", "want": "disputes", "kind": "date differs", "old": "The contract with Ferngate ends on 31 March.", "new": "Our Ferngate contract runs out on 30 April."}
+{"set": "blind-3", "want": "disputes", "kind": "number differs", "old": "The tortoise is 34 years old, according to the breeder's card.", "new": "The vet puts the tortoise's age at 50."}
+{"set": "blind-3", "want": "disputes", "kind": "setting differs", "old": "The job scheduler runs in the Europe/Paris time zone.", "new": "The job scheduler's time zone is UTC."}
+{"set": "blind-3", "want": "disputes", "kind": "date differs", "old": "The village fête is on the second Sunday in June.", "new": "The village fête takes place on the third Sunday in June."}
+{"set": "blind-3", "want": "disputes", "kind": "place differs", "old": "Mr. Adeyemi's surgery is on the fourth floor.", "new": "Take the lift to the fifth floor for Mr. Adeyemi's surgery."}
+{"set": "blind-3", "want": "disputes", "kind": "limit differs", "old": "The shop's return window is 14 days.", "new": "Customers have 30 days to return anything to the shop."}
+{"set": "blind-3", "want": "disputes", "kind": "place differs", "old": "The violin was made in Mirecourt.", "new": "According to the dealer, the violin was made in Markneukirchen."}

@@ -257,12 +257,13 @@ memory verify --claim`.
   state), credential check (rejects secret-shaped tokens),
   control-token check (rejects chat-template control tokens), duplicate
   and tombstone dedup, scope-mismatch check.
-- Write-time supersession (`supersession.py`): a claim-sized write that
-  carries a change cue and diverges on a value from a stored claim about
-  the same subject gets a `supersedes` link to it, so the stale hit
-  renders `superseded_by`; the same divergence with no cue is filed for
-  the conflicts queue. Lexical and deterministic, measured on the
-  integrity benchmark's sealed corpus before it shipped.
+- Write-time supersession (`supersession.py`, `change_reading.py`): a
+  claim-sized write that carries a change cue, or names the value it
+  gives up, and diverges on a value from a stored claim about the same
+  subject gets a `supersedes` link to it, so the stale hit renders
+  `superseded_by`; the same divergence with no cue is filed for the
+  conflicts queue. Lexical and deterministic, measured on the integrity
+  benchmark's sealed corpus before it shipped.
 - Usage telemetry: the Stop hook logs which retrieved memory shaped a
   reply, and the sentence that did; a turn-end probe flags retrievals the
   model should have made but did not; `bettermemory health` reports the

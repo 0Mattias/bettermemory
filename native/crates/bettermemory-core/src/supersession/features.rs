@@ -336,6 +336,11 @@ pub fn anchor_tokens(
         .collect())
 }
 
+/// `_INTEGER_RE.fullmatch(token) is not None`.
+pub fn whole_number(token: &[u32]) -> Result<bool, SupersessionError> {
+    hit(&INTEGER_RE, "_INTEGER_RE", token, fullmatch)
+}
+
 /// `_numeric_shape(token)`: `int:<len>` for a run of `\d` (Unicode
 /// decimal digits), `dotted:<dots>` for dotted runs, else None.
 pub fn numeric_shape(token: &[u32]) -> Result<Option<String>, SupersessionError> {

@@ -19,8 +19,9 @@ const PORT_NEW: &str = "The auth service moved to port 9443 when the sidecar was
 const METRICS: &str = "The metrics sidecar is scraped on port 8125 by the cluster agent.";
 const NEW12: &str = "The auth service moved to port 9443 last week; the ingress now forwards \
                      there and the old port is closed.";
-const SILENT_B: &str = "The nightly billing export job writes parquet files for finance; \
-                        weekend runs use Jenkins agents exclusively.";
+const EXPOSED: &str = "The auth service exposes metrics on port 8125 to the cluster agent.";
+const SILENT_B: &str = "The nightly billing export job writes parquet files for finance and \
+                        weekend executions pin shared agents such as Jenkins.";
 const STAMP: &str = "\n\n_(consolidate --llm --from-transcript: turn 3 of (a) chat)_";
 const SUB: &str = "The auth service listens on port 8443 and 7443 last week; the ingress now \
                    forwards there, old port closed, alpha beta gamma delta.";
@@ -230,7 +231,7 @@ fn a_full_list_stops_the_walk() {
 fn a_cue_match_must_carry_the_replaced_value() {
     // `m01` (8443) is the stronger; `m00` passes too, on 8125, and is
     // dropped. Keeping every cue match links both.
-    let r = scan(PORT_NEW, &recs(&[METRICS, PORT_OLD]));
+    let r = scan(PORT_NEW, &recs(&[EXPOSED, PORT_OLD]));
     assert_eq!(ids(&r.supersedes), vec![pair("m01", "8443")]);
     assert_eq!(
         r.supersedes[0].cue.as_deref().map(text).as_deref(),
@@ -256,8 +257,8 @@ fn a_cue_never_conflicts() {
     // Overlap 0.5714, no kin, no shared context: with a cue nothing; a rule
     // that fell through to the conflict test files a conflict.
     let r = scan(
-        "The nightly billing export job moved; it writes parquet files for finance and \
-         escalations page Ledger oncall directly.",
+        "The nightly billing export job moved and writes parquet files for finance and \
+         escalates failures quickly toward human oncall staff such as Ledger.",
         &recs(&[SILENT_B]),
     );
     assert!(r.eligible && r.supersedes.is_empty() && r.conflicts.is_empty());
@@ -266,11 +267,11 @@ fn a_cue_never_conflicts() {
 #[test]
 fn the_fallback_pair_is_the_first_of_each_sorted() {
     let r = scan(
-        "The nightly billing export job writes parquet files for finance; escalations page \
-         Ledger and Zephyr oncall directly via hlx-pager.",
+        "The nightly billing export job writes parquet files for finance and escalates \
+         failures quickly toward human oncall staff such as hlx-pager, Ledger and Zephyr.",
         &recs(&[
-            "The nightly billing export job writes parquet files for finance; weekend runs use \
-             Jenkins and Bamboo agents with ci-worker exclusively.",
+            "The nightly billing export job writes parquet files for finance and weekend \
+             executions pin shared agents such as Bamboo, Jenkins and ci-worker.",
         ]),
     );
     let m = &r.conflicts[0];
@@ -295,14 +296,15 @@ fn the_summary_is_a_hundred_characters() {
 fn the_floors_are_reached_at_equality() {
     // 0.1 with a cue supersedes; 0.15 without one, on kin, conflicts.
     let r = scan(
-        "The proxy sidecar moved to port 9125 for dashboards, alert routing, tracing, logs, \
-         audits, quotas, billing and backups in staging.",
+        "The metrics sidecar moved to port 9125 for dashboards, alert routing, tracing, logs, \
+         audits, quotas, billing, backups, exports, imports, reports, invoices, payments, \
+         refunds, orders, carts, search, email and chat in staging.",
         &recs(&[METRICS]),
     );
     assert_eq!(r.supersedes[0].similarity, 0.1);
     let r = scan(
-        "The proxy sidecar on port 9125 serves dashboards, alert routing, tracing, logs, \
-         audits, quotas, billing and backups for the cluster in staging.",
+        "The metrics sidecar on port 9125 serves dashboards, alert routing, tracing, logs, \
+         audits, quotas, billing and backups for the fleet in staging.",
         &recs(&[METRICS]),
     );
     assert_eq!(r.conflicts[0].similarity, 0.15);
@@ -474,7 +476,7 @@ fn an_unstamped_share_is_read_with_the_stamp_its_stored_body_carries() {
 fn the_fallback_scan_honours_exclude_ids() {
     // No digest, or a memo that answers None: the scan over `load_all`
     // leaves m00 (8443) out, so m01 (8125) is the replaced claim.
-    let records = recs(&[PORT_OLD, METRICS]);
+    let records = recs(&[PORT_OLD, EXPOSED]);
     let derived = common::supdetect::derived_shares(PORT_NEW, &records);
     for (shares, memo_none) in [(None, false), (Some(derived), true)] {
         let mut store = Fake::new(PORT_NEW, records.clone(), shares);

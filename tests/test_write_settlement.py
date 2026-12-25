@@ -746,6 +746,129 @@ async def test_a_memory_already_replaced_is_not_disputed_again(h: Harness) -> No
     assert old not in filed
 
 
+# ---- a fact that changed ----------------------------------------------------------
+
+_MOVES = {
+    "date": (
+        "The product launch of the ledger app is on March 3.",
+        [
+            "The product launch of the ledger app moved from March 3 to March 17.",
+            "The product launch of the ledger app is on March 17 instead of March 3.",
+            "The product launch of the ledger app was postponed by two weeks, to March 17.",
+            "New date for the product launch of the ledger app: March 17.",
+            "The product launch of the ledger app is now on 17 March 2027.",
+        ],
+    ),
+    "time": (
+        "The daily standup of the ledger team is at 9:30.",
+        [
+            "The daily standup of the ledger team moved from 9:30 to 10:00.",
+            "The daily standup of the ledger team is at 10:00 instead of 9:30.",
+            "The daily standup of the ledger team now starts at 10 am.",
+            "The daily standup of the ledger team is at 10:00, not 9:30.",
+        ],
+    ),
+    "number": (
+        "The staging ledger database listens on port 5432 behind the proxy.",
+        [
+            "The staging ledger database moved from port 5432 to port 6543.",
+            "The staging ledger database listens on port 6543 instead of 5432.",
+            "The staging ledger database now listens on port 6543 behind the proxy.",
+        ],
+    ),
+    "name": (
+        "The release manager of the ledger app is Dana.",
+        [
+            "The release manager of the ledger app changed from Dana to Priya.",
+            "The release manager of the ledger app is Priya instead of Dana.",
+            "Priya replaced Dana as release manager of the ledger app.",
+            "The release manager of the ledger app is now Priya.",
+        ],
+    ),
+}
+
+
+async def _hits(h: Harness, query: str) -> dict[str, dict[str, Any]]:
+    found = await call_tool(h.server, "memory_search", {"query": query})
+    return {hit["id"]: hit for hit in found["result"]}
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [(old, new) for old, news in _MOVES.values() for new in news],
+)
+async def test_a_changed_value_replaces_the_old_one_in_one_call(
+    h: Harness, old: str, new: str
+) -> None:
+    stored = h.seed(old)
+    other = h.seed("The ledger review of the finance team is on March 5 at 9:30.")
+    res = await h.write(new)
+    assert res["status"] == "committed" and "conflicts_filed" not in res
+    assert _links(h, res["id"]) == [(LinkType.SUPERSEDES, stored)]
+    assert [row["id"] for row in res["supersedes"]] == [stored]
+    hits = await _hits(h, old)
+    assert hits[stored]["superseded_by"] == [res["id"]]
+    assert "superseded_by" not in hits[res["id"]]
+    assert "superseded_by" not in hits.get(other, {})
+
+
+@pytest.mark.parametrize(
+    ("one", "other"),
+    [
+        (
+            "The staging cache host boreas listens on port 6379.",
+            "The staging queue host cygnus listens on port 5672.",
+        ),
+        (
+            "The staging cache host boreas listens on port 6379.",
+            "The staging queue host cygnus moved from port 6379 to port 5672.",
+        ),
+        (
+            "Run 17 of the tokenizer sweep reached a loss of 2.41.",
+            "Run 18 of the tokenizer sweep reached a loss of 2.38.",
+        ),
+        (
+            "Leo is away until January 12, 2027.",
+            "The Riverside demo is on January 13, 2027.",
+        ),
+        (
+            "The product launch is on March 3.",
+            "The Riverside demo moved from March 3 to March 17.",
+        ),
+        (
+            "Chapter 40 is written in past tense.",
+            "Chapter 12 is written in present tense.",
+        ),
+    ],
+)
+async def test_two_true_facts_built_alike_leave_each_other_alone(
+    h: Harness, one: str, other: str
+) -> None:
+    first = h.seed(one)
+    res = await h.write(other)
+    assert res["status"] == "committed"
+    assert _links(h, res["id"]) == [] and "conflicts_filed" not in res
+    assert h.store.load_one(first).corroborations == 0
+
+
+async def test_a_real_contradiction_is_still_filed(h: Harness) -> None:
+    stored = h.seed("The staging host atlas listens on port 5432.")
+    res = await h.write("The staging host atlas answers on port 6543.")
+    assert res["status"] == "committed"
+    assert [row["id"] for row in res["conflicts_filed"]] == [stored]
+
+
+async def test_the_way_the_reply_names_settles_a_dispute(h: Harness) -> None:
+    stored = h.seed("The product launch is on March 3.")
+    res = await h.write("The product launch is on March 17.")
+    assert [row["id"] for row in res["conflicts_filed"]] == [stored]
+    assert "memory_update" in res["hint"] and "supersedes" in res["hint"]
+    link = {"type": "supersedes", "target_id": stored}
+    await call_tool(h.server, "memory_update", {"id": res["id"], "links": [link]})
+    assert h.store.pending_conflict_pairs() == []
+    assert (await _hits(h, "product launch"))[stored]["superseded_by"] == [res["id"]]
+
+
 # ---- a write that others overtake -----------------------------------------------
 
 
