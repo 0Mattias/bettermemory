@@ -432,6 +432,7 @@ def test_where_nothing_says_which_of_two_it_is_the_clone_is_asked(
     clone = _clone(world, away, "clone", origin=_APP)
     opened, line = world.opened(clone)
     assert opened not in (left, here)
+    assert here is not None and left is not None
     assert here in line and left in line
 
 
@@ -580,7 +581,7 @@ async def test_a_search_tells_a_client_with_no_hook(
     server = build_server(config=Config(), store=world.store, state=SessionState())
 
     async def told() -> list[str]:
-        result = await server.call_tool("memory_search", {"query": "memory"})
+        result: Any = await server.call_tool("memory_search", {"query": "memory"})
         texts = [json.loads(block.text) for block in result.content]
         return [t["note"] for t in texts if isinstance(t, dict) and "note" in t]
 
