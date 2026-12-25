@@ -138,7 +138,7 @@ def check_rules(
     rules = list(dict.fromkeys([*_standing.guarded_ids(deps.store, named), *quotes]))
     if not rules:
         return RuleCheck(releases=releases)
-    lines = _settle.rule_lines(deps.store, rules, quotes, view)
+    lines = _settle.rule_lines(deps.store, rules, quotes, view, body=body)
     unnamed = [
         line for line in lines if not line.get("more") and line["id"] not in whole
     ]
@@ -146,9 +146,10 @@ def check_rules(
     # which rule they are for.
     words = None if unnamed else _guard.read_words(deps, caller, said)
     if words is not None:
-        # A rule that says other things too keeps its place, unless the call
-        # names it: the words change one sentence, which stands in it still.
-        left = [line for line in lines if line.get("more") and line["id"] not in whole]
+        # A rule that says other things too keeps its place: the words change
+        # one of them, which stands in it still. Only a ``supersedes`` link
+        # the call gives replaces it whole.
+        left = [line for line in lines if line.get("more")]
         kept = {line["id"] for line in left}
         replaces = [i for i in rules if i not in kept]
         return RuleCheck(

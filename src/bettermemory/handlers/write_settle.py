@@ -144,20 +144,21 @@ RULE_CONFLICT_HINT = (
 #: its place would take the rest of it out of force too.
 MORE_HINT = (
     "A rule marked `more` says other things too, so this does not take its "
-    "place: once the user has changed the one sentence, change it in the "
-    "rule, with memory_update on its id and said. Only a rule named in "
-    "`supersedes` is replaced whole."
+    "place: once the user has changed the one thing, change it in the rule, "
+    "with memory_update on its id, its whole text with that one thing "
+    "changed, and said. Only a rule named in `supersedes` is replaced whole."
 )
 #: The same for `memory_update`, which reads no `supersedes`.
 _UPDATE_MORE_HINT = (
     "A rule marked `more` says other things too, so this edit does not take "
-    "its place: change the one sentence in it as well."
+    "its place: change that one thing in it as well."
 )
 
 #: What an update's reply says of the rules that still say the opposite.
 STILL_SAYS_HINT = (
     "Each rule under `standing` still says the opposite, among other things: "
-    "change that sentence in it too, with memory_update on its id and said."
+    "change that in it too, with memory_update on its id, its whole text with "
+    "that one thing changed, and said."
 )
 
 #: The reply to a write that lacks a score.
@@ -670,7 +671,7 @@ def settle(
     asked = {i for i in given if relation[i] == _review.LABEL_UPDATE and i in memories}
     whole = {*held, *asked} if not holder_named else asked
     guarded = _standing.guarded_ids(deps.store, list(whole)) if whole else []
-    kept = {i for i in guarded if says_more(memories[i])}
+    kept = {i for i in guarded if says_more(memories[i], body)}
     for memory_id in held:
         relation[memory_id] = _review.LABEL_UPDATE
     for memory_id in kept:
@@ -692,23 +693,57 @@ _REASON = re.compile(
 )
 
 
-def says_more(memory: Memory) -> bool:
-    """Whether the rule `memory` holds more than one statement, so that a
-    write that changes one of them cannot take the place of the whole. A
-    sentence that only gives the reason is none."""
+#: Where a sentence goes on with something else it asks for.
+_PART = re.compile(
+    r"[;()\u2013\u2014]|:\s|,\s|\s-\s|\s(?=(?:and|but|plus)\s)", re.IGNORECASE
+)
+#: What opens a part that asks for nothing more: the reason, how far the rest
+#: goes, or when and where it holds.
+_NOTHING_MORE = re.compile(
+    r"\W*(?:(?:and|but|plus|or)\s+)?(?:because|since|so|why|reasons?|otherwise|"
+    r"(?:not\s+)?even|no|if|when|while|once|as|unless|until|except|before|after|"
+    r"during|on|in|at|for|from|to|by)\b",
+    re.IGNORECASE,
+)
+_PART_WORDS = 2
+
+
+def _untouched(sentence: str, body: str) -> bool:
+    """Whether `sentence` asks for something `body` has no word about, beside
+    what it does: "releases go out on Tuesday and need a review" says two
+    things, and "releases go out on Thursday" changes one."""
+    changed = raw_content_tokens(body)
+    parts = [
+        raw_content_tokens(part)
+        for part in _PART.split(sentence)
+        if not _NOTHING_MORE.match(part)
+    ]
+    said = [words for words in parts if len(words) >= _PART_WORDS]
+    return len(said) > 1 and any(changed.isdisjoint(words) for words in said)
+
+
+def says_more(memory: Memory, body: str) -> bool:
+    """Whether the rule `memory` holds more than one statement, so that
+    `body`, which changes one of them, cannot take the place of the whole: two
+    sentences, or a sentence with a part `body` leaves out. A sentence that
+    only gives the reason is none."""
     said = [
         sentence
         for sentence in _review.write_sentences(memory.body)
         if not _REASON.match(sentence)
     ]
-    return len(said) > 1 or not _supersession.claim_sized(memory.body)
+    return (
+        len(said) > 1
+        or not _supersession.claim_sized(memory.body)
+        or any(_untouched(sentence, body) for sentence in said)
+    )
 
 
-def rule_line(memory: Memory, text: str | None) -> dict[str, Any]:
+def rule_line(memory: Memory, text: str | None, body: str) -> dict[str, Any]:
     """One rule a refusal quotes: its sentence, how often it was said and
     when it was last repeated, and ``more`` when it says other things
-    too. The id is there for a caller that has to say the rule is
-    about something else, or to change that one sentence."""
+    than `body`, the refused text, does. The id is there for a caller that has to say the rule is
+    about something else, or to change that one thing."""
     last = memory.last_corroborated
     line: dict[str, Any] = {
         "id": memory.id,
@@ -716,7 +751,7 @@ def rule_line(memory: Memory, text: str | None) -> dict[str, Any]:
         "said": memory.corroborations + 1,
         "last_said": last.date().isoformat() if last is not None else None,
     }
-    if says_more(memory):
+    if says_more(memory, body):
         line["more"] = True
     return line
 
@@ -728,7 +763,7 @@ def retired_texts(store: Store, ids: Sequence[str], view: RecordView) -> dict[st
     quote either (`rule_lines`)."""
     return {
         str(line["id"]): snippet_for(line["text"], max_chars=_REPLACED_CHARS)
-        for line in rule_lines(store, ids, {}, view)
+        for line in rule_lines(store, ids, {}, view, body="")
         if line["text"] is not None
     }
 
@@ -776,8 +811,10 @@ def rule_lines(
     ids: Sequence[str],
     quotes: Mapping[str, str],
     view: RecordView,
+    *,
+    body: str,
 ) -> list[dict[str, Any]]:
-    """The memories `ids` as a refusal quotes them: the sentence in `quotes`
+    """The memories `ids` as the refusal of `body` quotes them: the sentence in `quotes`
     (`rules_against`), else the memory's own text (`standing.record_text`).
     One that does not apply where the caller stands (`view`), or that no
     session is shown (`_unshown`), is guarded all the same and not quoted, as no surface quotes a memory it would not
@@ -796,7 +833,7 @@ def rule_lines(
             # A short rule is quoted whole: what is not quoted would go out
             # of force unseen when a write takes its place.
             text = _standing.record_text(memory.body)
-        lines.append(rule_line(memory, text if shown else None))
+        lines.append(rule_line(memory, text if shown else None, body))
     return lines
 
 

@@ -1138,7 +1138,13 @@ def _settled_write(
         review_fields["key"] = key
     if answers.relation:
         review_fields["review_settled"] = dict(answers.relation)
-    lines = _settle.rule_lines(deps.store, decision.standing, settled.quotes, view)
+    lines = _settle.rule_lines(
+        deps.store,
+        decision.standing,
+        settled.quotes,
+        view,
+        body=payload["content"],
+    )
     refusal = _review_refusal(
         deps,
         state,
