@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-
+from bettermemory.identity import Actor
 from bettermemory.rollback import apply_rollback, plan_rollback, store_slots
 
 from ._review_rows import Harness
@@ -16,6 +16,7 @@ from .test_uncovered_facts import (
     NEWER,
     OLD,
     _at,
+    _brief,
     _delivered,
     _remove,
     _replace,
@@ -74,3 +75,71 @@ async def test_a_removal_elsewhere_says_nothing_of_what_is_replaced_at_home(
     said = _returned(h.store)
     assert "uncovered" not in await _remove(h, elsewhere, "forget")
     assert _returned(h.store) == said
+
+
+KEY = ["tools", "key:billing-owner"]
+HANA = "Hana owns billing."
+
+
+async def _again(h: Harness, record_id: str) -> None:
+    """Removed by mistake, and restored."""
+    await _remove(h, record_id, "restorable")
+    await _tool(h, "memory_admin", action="restore", id=record_id)
+
+
+async def _slot(h: Harness, old: str) -> str:
+    """A slot of claude's that hermes writes into, replacing `old`."""
+    h.as_host("claude")
+    first = await h.write("Gil signs the bills.", scopes=KEY)
+    h.as_host("hermes")
+    done = await h.write("Gus signs the bills.", scopes=KEY, supersedes=[old])
+    assert (done["status"], done["id"]) == ("committed", first["id"]), done
+    h.as_host(None)
+    return str(first["id"])
+
+
+async def test_a_second_undo_does_not_bring_back_the_start_of_a_chain(
+    h: Harness,
+) -> None:
+    old, other = h.seed(OLD), h.seed("Dmitri signs the invoices.")
+    links = [{"type": "supersedes", "target_id": i} for i in (old, other)]
+    mid = h.store.write(
+        content=NEW,
+        scopes=["tools"],
+        home=h.home,
+        links=links,
+        actor=Actor(client="hermes"),
+    ).id
+    end = _replace(h, mid, NEWER)
+    _undo(h, "hermes")
+    assert _brief(h, "first") == (end,)
+    _replace(h, old, HANA, "hermes")
+    _undo(h, "hermes")
+    assert _brief(h, "second") == (end,)
+
+
+async def test_an_undo_of_the_middle_and_another_leaves_the_end(h: Harness) -> None:
+    old = h.seed(OLD)
+    mid = _replace(h, old, NEW, "hermes")
+    await _again(h, mid)
+    end = _replace(h, mid, NEWER)
+    _replace(h, old, HANA, "hermes")
+    _undo(h, "hermes")
+    assert _brief(h, "undone") == (end,)
+
+
+async def test_a_memory_and_then_a_slot_undone_in_one_run(h: Harness) -> None:
+    old = h.seed(OLD)
+    await _again(h, _replace(h, old, NEW, "hermes"))
+    slot = await _slot(h, old)
+    _undo(h, "hermes")
+    assert set(_brief(h, "undone")) == {old, slot}
+
+
+async def test_a_slot_and_then_a_memory_undone_in_one_run(h: Harness) -> None:
+    old = h.seed(OLD)
+    slot = await _slot(h, old)
+    await _again(h, slot)
+    _replace(h, old, NEW, "hermes")
+    _undo(h, "hermes")
+    assert set(_brief(h, "undone")) == {old, slot}

@@ -69,7 +69,7 @@ from __future__ import annotations
 import json
 import threading
 from collections import OrderedDict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import timezone
 from typing import TYPE_CHECKING, Any
@@ -514,16 +514,18 @@ def bring_back(store: Store, ids: Sequence[str]) -> None:
             store.release_returned(record_id)
 
 
-def bring_back_undone(store: Store, removed: Sequence[str]) -> None:
+def bring_back_undone(
+    store: Store, removed: Sequence[str], put_back: Collection[str] = ()
+) -> None:
     """`bring_back` for an undo of the writes `removed`: what they replaced
     holds as it did before them. Not where an active record replaced the
     removed one in turn (the middle of a chain): what stood before the
     removed one is older than the value now in force, so it stays out. Nor
-    one that was out before those writes (`store_returned.out_before`)."""
+    one that was out before those writes (`store_returned.out_before`), and
+    those that put the slots `put_back` at a new value, which are undone too."""
     back = store.returned_rows(brought_back(store, removed))
-    later = {via: replaced_by(store, via) for via in {r["via"] for r in back.values()}}
-    held = [i for i, row in back.items() if not set(later[row["via"]]) - {i}]
-    bring_back(store, [i for i in held if out_before(store, i, removed) is None])
+    undone = {*removed, *put_back}
+    bring_back(store, [i for i in back if out_before(store, i, undone) is None])
 
 
 def made_rules(store: Store, ids: Sequence[str]) -> set[str]:

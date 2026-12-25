@@ -381,13 +381,14 @@ def apply_rollback(
     # of force until this call. A run that was stopped never made it, and
     # its records are gone from this one's candidates.
     gone = [*_left_by_stopped_runs(store, report.client), *undone]
-    bring_back_undone(store, gone)
+    bring_back_undone(store, gone, dropped)
+    writes = {*gone, *dropped}
     removed_exceptions(store, gone)
     for slot, targets in dropped.items():
         marks = store.returned_rows(targets) if targets else {}
         for target in (i for i, row in marks.items() if row["via"] == slot):
             # The slot is active: only what is gone keeps a record out.
-            if (via := out_before(store, target, [slot])) is None:
+            if (via := out_before(store, target, writes)) is None:
                 bring_back(store, [target])
             else:
                 store.mark_returned(target, via=via, anew=True)

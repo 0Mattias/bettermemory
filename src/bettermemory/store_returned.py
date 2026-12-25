@@ -455,10 +455,14 @@ def _words(conn: sqlite3.Connection, record_id: str) -> Iterator[dict[str, str] 
 def out_before(store: Store, record_id: str, undone: Collection[str]) -> str | None:
     """What had put the record out of force already before the records `undone`
     replaced it, by the last word that is not about one of those; None where
-    it held."""
+    it held. One of them that another active record replaced in turn was a step
+    on the way to that one, and still keeps the record out."""
     for mark in _words(store._conn, record_id):
-        if mark is None or mark["via"] not in undone:
-            return None if mark is None or mark["via"] == record_id else mark["via"]
+        if mark is None or mark["via"] == record_id:
+            return None
+        via = mark["via"]
+        if via not in undone or set(replaced_by(store, via)) - {record_id}:
+            return via
     return None
 
 
