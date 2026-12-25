@@ -87,16 +87,17 @@ must be at most `MAX_CLAIM_TOKENS` content tokens and
 `MAX_CLAIM_SENTENCES` sentences; a session record or a ruling is never
 a candidate on either side, however many change cues it carries.
 
-MEASURED. On the sealed corpus's ingestion order the rule links 27 of
+MEASURED. On the sealed corpus's ingestion order the rule links 26 of
 the 40 update statements to the statement each replaces (16 of 24
-supersession updates, 6 of 8 first reversions, 5 of 8 second
+supersession updates, 6 of 8 first reversions, 4 of 8 second
 reversions), files 1 cue-less reversion as a conflict, and sets nothing
 on any distractor, hard negative, reversion that agrees with its
 target, or cross-topic pair. On 240 pairs of notes written by a hand
 that had not seen the rule it replaced 62 of 100 changed facts and left
 98 of 110 pairs of true facts alone; the rule before `change_reading`
 replaced 23 and left 77. On 200 more, in freer words, it replaced 20 of
-80 and left 92 of 100 alone, against 7 and 78. Those are first scores:
+80 and left 92 of 100 alone, against 7 and 78. Of 200 made to look alike it
+replaced 20 of 60 and left 128 of 140 alone. Those are first scores:
 the rule was adjusted after each. `tests/test_supersession.py` pins the
 corpus and the pairs. The misses are lexical by construction: an update
 whose old value is a plain word it does not name (`prettier`, `sage`),
@@ -189,6 +190,9 @@ MAX_CLAIM_TOKENS = 80
 MAX_CLAIM_SENTENCES = 5
 # Question 1: a floor on subject overlap for any candidate at all.
 MIN_JACCARD = 0.10
+# Under this overlap a store holds many claims a new one could be about, so
+# the words that lead to a new number or date must all be in the stored body.
+SURE_JACCARD = 0.20
 # A cue-less divergent pair is a conflict on overlap alone above this,
 # or on value kinship above the lower floor.
 MIN_CONFLICT_JACCARD = 0.30
@@ -898,6 +902,12 @@ def _stated(new: _Claim, old: _Claim) -> _Pair | None:
         and token not in new.reading.unit_tokens
     ]
     for gone in new.reading.gone:
+        if gone.loose and not all(
+            token in _CUE_TOKENS or _change.said_in(token, old.raw)
+            for word in words[gone.start : gone.end]
+            for token in word.tokens
+        ):
+            continue  # "3 nodes" is not "Node 18", nor "main branch" a main repo.
         spelled = [
             (token, words[i].text)
             for i in range(gone.start, gone.end)
@@ -905,11 +915,21 @@ def _stated(new: _Claim, old: _Claim) -> _Pair | None:
             for token in words[i].tokens
             if token in named
         ]
+        named_there = {
+            token
+            for word in old.reading.words
+            if word.text[:1] == word.low[:1]
+            for token in word.tokens
+        }
         shaped = [entry for entry in spelled if entry[0] in old.values]
         if not shaped and not gone.loose:
             continue
         for value, surface in shaped or spelled[-1:]:
             near_by = sorted(fresh, key=lambda entry: gone.distance(entry[0]))
+            if surface[:1] != surface[:1].lower() and value in named_there:
+                # "From Quarry" is no word of "the quarry exporter": a plain
+                # word does not take the place of a name.
+                near_by = [e for e in near_by if _change.shaped(words[e[0]])]
             found = next(
                 (
                     e
@@ -993,7 +1013,7 @@ def _where(claim: _Claim, surface: str) -> int | None:
         (
             i
             for i, word in enumerate(claim.reading.words)
-            if word.text == first or first in word.tokens
+            if word.text == first or first.lower() in word.tokens
         ),
         None,
     )
@@ -1003,11 +1023,14 @@ def _one_subject(new: _Claim, old: _Claim, pair: _Pair, *, strict: bool) -> bool
     """Whether the two bodies speak of one thing where the pair stands: they
     share a word that is no value, date, cue or label of the value, and
     their leads do not name two things (`change_reading.two_subjects`)."""
-    if pair.evidence == "kin" and not pair.dated and _one_family(pair.new, pair.old):
-        return True
+    family = (
+        pair.evidence == "kin" and not pair.dated and _one_family(pair.new, pair.old)
+    )
     at_new, at_old = pair.at or (_where(new, pair.new), _where(old, pair.old))
     if at_new is None or at_old is None:
         return True
+    if family:
+        return not _described_apart(new, old, at_new, at_old)
     gone = pair.given_up_at
     if (
         gone is not None
@@ -1058,9 +1081,44 @@ def _one_subject_at(
         _change.opposed(new.reading, at_new, old.reading, at_old)
         or _change.of_two_things(new.reading, at_new, old.reading, at_old)
         or _change.part_of(new.reading, at_new, old.raw, _CUE_TOKENS)
+        or _described_apart(new, old, at_new, at_old)
+        or (pair.marker is None and _change.gives_up_another(new.reading, old.raw))
     ):
         return False
-    return not _change.two_subjects(ours, theirs, strict=strict)
+    return not _change.two_subjects(
+        ours, theirs, strict=strict, stated=pair.marker is not None
+    )
+
+
+def _described_apart(new: _Claim, old: _Claim, at_new: int, at_old: int) -> bool:
+    return _change.described_apart(
+        new.reading, at_new, old.reading, at_old, (new.raw, old.raw), _CUE_TOKENS
+    )
+
+
+def _one_amount(new: _Claim, old: _Claim, pair: _Pair) -> bool:
+    at_new, at_old = pair.at or (_where(new, pair.new), _where(old, pair.old))
+    return (
+        at_new is not None
+        and at_old is not None
+        and _change.one_amount(new.reading, at_new, old.reading, at_old)
+    )
+
+
+def _names_it(new: _Claim, old: _Claim, pair: _Pair) -> bool:
+    """Whether what `new` says its value of, less the light words, is all in
+    `old`: "the standup moved to 3pm" beside "the daily standup is at 9:30",
+    and not "the website build was upgraded to Node 22" beside "production
+    runs on Node 18". A value that is a word or a name says more of what it
+    is about than a number does, and is let through."""
+    if not (pair.dated or _numeric_shape(pair.new) or _numeric_shape(pair.old)):
+        return True
+    at = pair.at[0] if pair.at is not None else _where(new, pair.new)
+    if at is None:
+        return False
+    return all(
+        word.light or _change.said_in(word.token, old.raw) for word in _lead(new, at)
+    )
 
 
 def _one_family(a: str, b: str) -> bool:
@@ -1129,6 +1187,10 @@ def _rule(body: str, ordered: Iterable[tuple[float, _Old]]) -> SupersessionRepor
             new, old, pair, strict=pair.dated or not (cues or stated)
         ):
             continue
+        if similarity < SURE_JACCARD and not _names_it(new, old, pair):
+            continue
+        if pair.marker is None and _one_amount(new, old, pair):
+            continue
         if _numbered(new, old, pair) and (not cues or _own_words(old, new)):
             continue
 
@@ -1195,6 +1257,8 @@ def _slotted(new: _Claim, old: _Claim, new_surface: dict[str, str]) -> _Pair | N
     )
     if kin:
         return _spelled(old, new_surface, *kin[0], "kin")
+    if _dates_apart(new, old):
+        return None  # The names are what the two are about.
     for b in sorted(theirs):
         if len(_context(old.stream, b) & new.raw) < MIN_CONTEXT_SHARED:
             continue
@@ -1204,6 +1268,17 @@ def _slotted(new: _Claim, old: _Claim, new_surface: dict[str, str]) -> _Pair | N
             if len(_context(new.stream, a) & old.raw) >= MIN_CONTEXT_SHARED:
                 return _spelled(old, new_surface, a, b, "context")
     return None
+
+
+def _dates_apart(new: _Claim, old: _Claim) -> bool:
+    """Whether each body states a date or a time the other does not: "a table
+    at Osteria Vento at 8:15" beside "Osteria Nove is for 7:30 PM"."""
+    ours, theirs = new.reading.kept_units(), old.reading.kept_units()
+    return any(
+        a.kind == b.kind and a.kind in ("date", "time") and not a.same(b)
+        for a in ours
+        for b in theirs
+    )
 
 
 def _beside(claim: _Claim, token: str) -> AbstractSet[tuple[str, str]]:
