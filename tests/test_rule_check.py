@@ -520,3 +520,22 @@ def test_ledger_ignored_in_world_writable_dir(tmp_path: Path) -> None:
     assert "b.md" not in ledger.read_text(encoding="utf-8")
     shared.chmod(0o700)
     assert rule_check._ledger_read(ledger) == {"/w/a.md": ["x"]}
+
+
+def test_a_repeat_goes_through_where_the_ledger_cannot_be_written(
+    tmp_path: Path, home_dir: Path
+) -> None:
+    """On a computer that two people share, the first one's bettermemory owns
+    the ledger directory in /tmp. The other one was told to repeat the call and
+    paused at every repeat, so their agent could write no README."""
+    world = World(tmp_path)
+    world.seed_eng_430()
+    refused = Path(tempfile.gettempdir()) / "bettermemory-rule-check"
+    refused.mkdir()
+    refused.chmod(0o777)
+    readme = world.payload("Write", {"file_path": "README.md", "content": "# x\n"})
+    notes = world.payload("Write", {"file_path": "NOTES.md", "content": "# x\n"})
+    assert world.hook(readme) is not None
+    assert world.hook(readme) is None
+    assert world.hook(notes) is not None
+    assert world.hook(readme) is None
