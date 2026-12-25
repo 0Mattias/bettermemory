@@ -308,6 +308,9 @@ fn contained(sentence: &[u32], reply_tokens: &TokenSet) -> bool {
     matched as f64 / sentence_tokens.len() as f64 >= MIN_CONTAINMENT
 }
 
+/// `_sentence_matches` or `_short_matches`.
+type Matches = fn(&[u32], &[u32], &TokenSet) -> bool;
+
 /// `attribute_uses(memories, assistant_text)`: `memories` in the dict's
 /// order, each `(memory_id, body)`.
 pub fn attribute_uses(
@@ -328,12 +331,11 @@ pub fn attribute_uses(
             continue;
         }
         let sentences = candidate_sentences(body);
-        let (sentences, matches): (_, fn(&[u32], &[u32], &TokenSet) -> bool) =
-            if sentences.is_empty() {
-                (short_candidates(body), short_matches)
-            } else {
-                (sentences, sentence_matches)
-            };
+        let (sentences, matches): (_, Matches) = if sentences.is_empty() {
+            (short_candidates(body), short_matches)
+        } else {
+            (sentences, sentence_matches)
+        };
         for sentence in sentences {
             if matches(&sentence, &haystack, &reply_tokens) {
                 out.push(AttributionMatch {
