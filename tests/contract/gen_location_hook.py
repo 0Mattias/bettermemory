@@ -173,7 +173,7 @@ def _round(rnd: dict[str, Any]) -> dict[str, Any]:
         write_token=rnd.get("wt", True), strict=rnd.get("strict", False)
     )
     config = cast(Any, types.SimpleNamespace(membership=mem))
-    store = cast(Any, types.SimpleNamespace(path="/s"))
+    store = cast(Any, types.SimpleNamespace(path="/s", _version_readback=False))
     out: dict[str, Any] = {}
     with (
         mock.patch.object(L, "_hooked", hooked),
