@@ -70,7 +70,7 @@ from ..search import (
     top_hit_leads_runner_up,
 )
 from ..store import MemoryNotFoundError, Store, TombstonedError
-from ..verdict import memory_verdict
+from ..verdict import claims_gone_false, memory_verdict
 from ..commit_legs import UNCHECKED_RECOMMENDATIONS
 from ..verify_basis import UNREAD_RECOMMENDATIONS
 from ._shared import Context, _advance_turn, _attach_use_tokens, caller_anchoring
@@ -796,6 +796,15 @@ def _attach_hit_signals(
     # has not classified the row; never read from the file.
     deps.responses.attach_provenance(out, store=deps.store)
     _attach_sources(out, memories)
+    # The commit leg counts from a verify's stamp; a hit without one has its
+    # claims on names asked again, as `memory_show` asks them.
+    wanted = {row["id"] for row in out}
+    gone_false = claims_gone_false(
+        (m for m in memories if m.id in wanted), anchoring=anchoring
+    )
+    for row in out:
+        if row["id"] in gone_false:
+            row["_claims_false"] = gone_false[row["id"]]
 
 
 def _attach_sources(out: list[dict[str, Any]], memories: list[Any]) -> None:

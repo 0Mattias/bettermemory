@@ -2210,6 +2210,7 @@ def check_reason(
     untrusted: str | None = None,
     contradicted_by: Sequence[str] = (),
     rejections: Sequence[dict[str, Any]] = (),
+    claims_false: Sequence[str] = (),
 ) -> str | None:
     """Why a row asks for a check, naming what to check: the missing
     paths, the paths attested absent that are present, the commits since the stamp and the claims they touch, a
@@ -2240,6 +2241,12 @@ def check_reason(
                 f"{commits} commit{plural} since the last verify touched the "
                 "paths it cites."
             )
+    if claims_false:
+        parts.append(
+            f"No longer true in the code: {'; '.join(claims_false)}. Read the "
+            "file: when the memory is out of date, correct its text with "
+            "memory_update(id, content=...); when the code is wrong, say so."
+        )
     if leg_note:
         parts.append(leg_note)
     if remote:
@@ -2297,7 +2304,8 @@ def verdict_and_reason(row: dict[str, Any]) -> tuple[str, str | None]:
     row: the row's own verdict, raised by what on record objects to the
     record (`verdict.with_objection`): a contradiction among the
     admitted, active records (`contradicting_ids`, kept on the row as
-    `_contradicted_by`), a recent rejection, a store opened without its
+    `_contradicted_by`), a claim of a record never verified that no longer
+    holds (`verdict.claims_gone_false`, `_claims_false`), a recent rejection, a store opened without its
     key, or a trust row that says the record did not come through this
     host's log (`_untrusted`). One function for both surfaces, so they
     cannot read one record two ways."""
@@ -2307,6 +2315,7 @@ def verdict_and_reason(row: dict[str, Any]) -> tuple[str, str | None]:
     untrusted = _untrusted(row)
     objected = bool(
         contradicted_by
+        or row.get("_claims_false")
         or row.get("recent_negative_outcomes")
         or row.get("trust_unavailable")
         or untrusted
@@ -2361,6 +2370,7 @@ def _row_reason(
         untrusted=untrusted,
         contradicted_by=contradicted_by,
         rejections=row.get("recent_negative_outcomes") or (),
+        claims_false=row.get("_claims_false") or (),
     )
 
 
