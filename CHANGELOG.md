@@ -7,9 +7,11 @@ breaking changes, minor for additive features, patch for fixes. The
 [compatibility contract](CONTRIBUTING.md#versioning-and-the-compatibility-contract)
 spells out exactly what's stable.
 
-## 8.0.6 - 2026-12-26
+## 8.0.7 - 2026-12-26
 
-A security release. Update if you use version 8, 8.0.5 included.
+A security release. Update if you use version 8, 8.0.5 included. There is no
+8.0.6 to install: its tag is on GitHub, but a check stopped it before it was
+published. 8.0.7 is the same code, with that check mended. (`74178556`)
 
 ### Security
 
