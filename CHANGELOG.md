@@ -558,6 +558,9 @@ at the default it had.
 
 - `bettermemory rollback --since` with a time and no zone suggests a time it
   takes, instead of one that isn't any.
+- `bettermemory tombstones list` also shows the facts held because what
+  replaced them was removed, and `tombstones restore` says when another memory
+  still replaces the one it brought back.
 - A background process started from a git hook no longer files every project's
   memories under that hook's repository.
 - A clone with an unanswered "may be project X" question no longer takes in

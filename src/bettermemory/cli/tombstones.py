@@ -139,8 +139,13 @@ def _cli_tombstones_list(
     scopes: list[str] | None,
     parser: Any = None,
 ) -> None:
-    """`bettermemory tombstones list` — print removed memories."""
+    """`bettermemory tombstones list`: print the removed memories, and the
+    facts held because what replaced them was removed. `tombstones restore`
+    puts either back, and no other command names the second kind."""
     import json as _json
+
+    from .. import standing as _standing
+    from ..models import first_summary_line
 
     ctx = cli_context()
     store = ctx.store
@@ -159,6 +164,11 @@ def _cli_tombstones_list(
                 parser.error(str(exc))
             raise
     summaries = store.list_tombstones(scopes=scopes)
+    held = [
+        memory
+        for memory in store.load_many(sorted(_standing.uncovered_ids(store)))
+        if not scopes or not set(scopes).isdisjoint(memory.scopes)
+    ]
 
     if json_out:
         sys.stdout.write(
@@ -174,6 +184,19 @@ def _cli_tombstones_list(
                         "removed_session": s.removed_session,
                     }
                     for s in summaries
+                ]
+                + [
+                    {
+                        "id": m.id,
+                        "scopes": m.scopes,
+                        "summary": first_summary_line(m.body),
+                        "created": isoformat(m.created),
+                        "removed": None,
+                        "removed_reason": None,
+                        "removed_session": None,
+                        "held": True,
+                    }
+                    for m in held
                 ],
                 indent=2,
             )
@@ -181,17 +204,25 @@ def _cli_tombstones_list(
         )
         return
 
-    if not summaries:
+    if summaries:
+        sys.stdout.write(f"Tombstones ({len(summaries)}):\n")
+    elif not held:
         sys.stdout.write("No tombstones.\n")
-        return
-
-    sys.stdout.write(f"Tombstones ({len(summaries)}):\n")
     for s in summaries:
         sess = s.removed_session or "<no session>"
         sys.stdout.write(
             f"  {s.id} [removed={isoformat(s.removed)}, "
             f"session={sess}] {','.join(s.scopes)}: {s.summary}\n"
             f"    reason: {s.removed_reason}\n"
+        )
+    if held:
+        sys.stdout.write(
+            f"Held, because the memory that replaced them was removed ({len(held)}); "
+            "`tombstones restore ID` puts one back in force:\n"
+        )
+    for m in held:
+        sys.stdout.write(
+            f"  {m.id} {','.join(m.scopes)}: {first_summary_line(m.body)}\n"
         )
 
 
@@ -216,6 +247,7 @@ def _cli_tombstones_restore(
     import json as _json
 
     from ..store import MemoryNotFoundError, NotTombstonedError
+    from ..store_returned import replaced_by
     from ..store_schema import absent_text
 
     from .. import standing as _standing
@@ -260,12 +292,16 @@ def _cli_tombstones_restore(
     # A standing memory restored with nothing replacing it is held out of
     # force until an agent's memory_update reads it (ENG-200).
     held = bool(_standing.held_ids(store, [memory.id]))
+    # And one that an active memory still replaces is back, but not in force.
+    replaced = replaced_by(store, memory.id)
     if json_out:
         payload: dict[str, Any] = {"id": memory.id, "scopes": memory.scopes}
         if strip.any:
             payload["trust_stripped"] = strip.to_dict()
         if held:
             payload["held"] = True
+        if replaced:
+            payload["replaced_by"] = replaced
         sys.stdout.write(_json.dumps(payload, indent=2) + "\n")
         return
     sys.stdout.write(f"Restored {memory.id} [{','.join(memory.scopes)}]\n")
@@ -273,6 +309,10 @@ def _cli_tombstones_restore(
         sys.stdout.write(
             "  held out of force until an agent reads it against the rules in "
             f'force: memory_update(id="{memory.id}", standing=<0 to 1>)\n'
+        )
+    if replaced:
+        sys.stdout.write(
+            f"  still replaced by {', '.join(replaced)}, which counts in its place\n"
         )
     if strip.any:
         sys.stdout.write(
