@@ -255,14 +255,61 @@ def declare(
     with store.batch():
         before = _by_slot(store, _now(store), _keyed(store))
         done = model.declare(declaration)
-        crowded = _crowded(before, _by_slot(store, _now(store), _keyed(store)))
-        said = [
+        for memory in {m.id: m for held in before.values() for m in held}.values():
+            _drop_older(store, memory)
+        model = _now(store)
+        after = _by_slot(store, model, _keyed(store))
+        said = _taken_over(store, model, before, after)
+        said += [
             line
-            for key, slots in crowded.items()
+            for key, slots in _crowded(before, after).items()
             for waits, held in slots
             if not waits and (line := _one_value(store, key, held))
         ]
     return done, " ".join(dict.fromkeys(said))
+
+
+def _drop_older(store: Store, memory: Memory) -> None:
+    """Drop the links with which another value of the key took `memory` out
+    of its slot (`BESIDE_NOTE`) before it was changed, in a merge undone
+    since: they were made for the value it had."""
+    for newer in store.get_many(replaced_by(store, memory.id)):
+        kept = [
+            link
+            for link in newer.links
+            if (link.target_id, link.note) != (memory.id, BESIDE_NOTE)
+        ]
+        if len(kept) < len(newer.links) and newer.updated < memory.updated:
+            store.put_memory(newer.model_copy(update={"links": kept}))
+
+
+def _taken_over(
+    store: Store,
+    model: Membership,
+    before: Mapping[Slot, list[Memory]],
+    after: Mapping[Slot, list[Memory]],
+) -> list[str]:
+    """A line for each value of `before` that another memory takes the place
+    of now by a link it had: two projects merged a second time still have the
+    links of the first."""
+    still = {memory.id for held in after.values() for memory in held}
+    gone = {
+        memory.id: memory
+        for held in before.values()
+        for memory in held
+        if memory.id not in still
+    }
+    if not gone:
+        return []
+    homes = model.homes(list(gone))
+    forced = forced_at_home(store, model, gone.values(), homes)
+    return [
+        _REPLACES.format(
+            key=_lifetimes.key_of(memory.scopes), newest=forced[i].id, older=i
+        )
+        for i, memory in gone.items()
+        if forced[i].history
+    ]
 
 
 def _one_value(store: Store, key: str, held: Sequence[Memory]) -> str:

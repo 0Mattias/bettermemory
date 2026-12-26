@@ -149,6 +149,25 @@ async def test_the_last_value_stands_when_the_two_are_merged_again(two: Two) -> 
     assert two.shown(two.mine) == ["The docs are at chapter four."]
 
 
+async def test_a_second_merge_says_which_value_stands(two: Two) -> None:
+    """The link of the first merge takes the older value out again; an edit
+    made since then does not count as older."""
+    theirs = (await two.save(two.theirs, THEIRS))["id"]
+    await two.save(two.mine, MINE)
+    await two.admin("join_project", two.theirs)
+    mine = (await two.save(two.mine, NEWER))["id"]
+    await two.admin("unjoin_project", two.theirs)
+    said = (await two.admin("join_project", two.theirs))["line"]
+    assert f"the newest, {mine}, replaces {theirs}" in said
+    await two.admin("unjoin_project", two.theirs)
+    edited = "The docs are at chapter nine."
+    args = {"id": theirs, "content": edited, "standing": 0}
+    await call_tool(two.h.server, "memory_update", args)
+    said = (await two.admin("join_project", two.theirs))["line"]
+    assert f"the newest, {theirs}, replaces {mine}" in said
+    assert two.shown(two.mine) == two.shown(two.theirs) == [edited]
+
+
 async def test_a_save_overtaken_by_a_merge_is_decided_again(
     two: Two, monkeypatch: pytest.MonkeyPatch
 ) -> None:
