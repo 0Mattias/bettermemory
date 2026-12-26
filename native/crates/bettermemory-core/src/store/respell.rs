@@ -14,7 +14,7 @@
 //! reads it as spelled by its own tokenizer (the rollback rule).
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
@@ -341,13 +341,17 @@ pub fn rebuild_index(
 ) -> Result<Option<IndexRebuild>, RespellError> {
     let started = provider.monotonic().ok();
     let live = lexicon::python_tokenizer_fingerprint();
+    // To spell the text is most of the work. It is done before the lock is
+    // taken, so other writers don't wait for it.
+    let mut ahead = Ahead::new();
+    respelled_rows(store.connection(), &mut ahead)?;
     let mut tx = store.begin(provider)?;
     let stored = stored_tokenizer(tx.connection())?;
     if reason == REBUILT_FOR_TOKENIZER && stored.as_deref() == Some(cps(&live).as_slice()) {
         tx.commit()?;
         return Ok(None);
     }
-    let (memories, changed) = respelled_rows(tx.connection())?;
+    let (memories, changed) = respelled_rows(tx.connection(), &mut ahead)?;
     {
         let conn = tx.connection();
         let mut update =
@@ -393,13 +397,19 @@ pub fn rebuild_index(
 /// A changed row: its new `body_fts`, `scopes_fts` and its rowid.
 type Changed = (String, String, i64);
 
+/// The index text of each body with its scopes, as this build spells it.
+type Ahead = HashMap<(String, String), (String, String)>;
+
 /// The columns `respelled_rows` reads, in its select's order.
 const COLUMNS: [&str; 5] = ["rowid", "body", "scopes_json", "body_fts", "scopes_fts"];
 
 /// The memory rows read (`SELECT rowid, body, scopes_json, body_fts,
 /// scopes_fts FROM memories`), and those whose index text changes, with
-/// the new texts.
-fn respelled_rows(conn: &Connection) -> Result<(usize, Vec<Changed>), RespellError> {
+/// the new texts. A text is spelled once, and kept in `ahead`.
+fn respelled_rows(
+    conn: &Connection,
+    ahead: &mut Ahead,
+) -> Result<(usize, Vec<Changed>), RespellError> {
     let mut select =
         conn.prepare("SELECT rowid, body, scopes_json, body_fts, scopes_fts FROM memories")?;
     let mut rows = select.query([])?;
@@ -420,8 +430,16 @@ fn respelled_rows(conn: &Connection) -> Result<(usize, Vec<Changed>), RespellErr
         };
         // `str(row["body"])`: a blob as `repr(bytes)`, a number as Python
         // spells it.
-        let body_fts = lexicon::fts_index_text(&cps(&cells[1].py_str()));
-        let scopes_fts = lexicon::fts_index_text(&joined_scopes(&cells[2])?);
+        let of = (cells[1].py_str(), cells[2].py_str());
+        let (body_fts, scopes_fts) = match ahead.get(&of) {
+            Some(spelled) => spelled.clone(),
+            None => {
+                let body_fts = lexicon::fts_index_text(&cps(&of.0));
+                let scopes_fts = lexicon::fts_index_text(&joined_scopes(&cells[2])?);
+                ahead.insert(of, (body_fts.clone(), scopes_fts.clone()));
+                (body_fts, scopes_fts)
+            }
+        };
         let same = |cell: &SqlValue, text: &str| matches!(cell, SqlValue::Text(t) if t == text);
         if !same(&cells[3], &body_fts) || !same(&cells[4], &scopes_fts) {
             changed.push((body_fts, scopes_fts, rowid));

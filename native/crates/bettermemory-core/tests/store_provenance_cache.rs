@@ -438,14 +438,16 @@ fn owners() -> Vec<Owner> {
         owner("provenance_for", none(), json!([["provenance", 1]]), 1),
         owner("episode_provenance", none(), json!([["episodes", 1]]), 1),
         // A pointer not yet checked on this connection: the `IN (?)`
-        // text and the log row's read by MAC.
-        owner("memory pointer", resolved(), json!([["memory", 1]]), 2),
+        // text, the log row's read by MAC and, for a memory, what that row
+        // says of it.
+        owner("memory pointer", resolved(), json!([["memory", 1]]), 3),
         owner("episode pointer", resolved(), json!([["episode", 1]]), 2),
         // A verdict already held: the `IN (?)` text and the stamps'.
         owner("trust_rows", resolved(), json!([["trust", 0]]), 2),
-        // Every row's pointer: the scan and the log row's read by MAC.
-        owner("unaccounted_ids", resolved(), json!([["unaccounted"]]), 2),
-        owner("provenance_counts", resolved(), json!([["counts"]]), 3),
+        // Every row's pointer: the scan, the log row's read by MAC and what
+        // it says.
+        owner("unaccounted_ids", resolved(), json!([["unaccounted"]]), 3),
+        owner("provenance_counts", resolved(), json!([["counts"]]), 4),
         owner("links", none(), json!([["links", 0]]), 2),
         owner("iter_events", none(), json!([["events"]]), 1),
         owner("iter_events_backward", none(), json!([["backward"]]), 1),
@@ -1095,7 +1097,7 @@ fn a_read_under_an_open_cursor_answers_and_leaves_the_cursor_its_rows() {
     // its first row: the reference's `execute` finds its cached statement
     // in use and prepares another.
     let mut held = conn
-        .prepare_cached("SELECT id, provenance, log_mac FROM memories WHERE id IN (?,?)")
+        .prepare_cached("SELECT * FROM memories WHERE id IN (?,?)")
         .expect("the cached statement");
     let mut rows = held
         .query(rusqlite::params_from_iter(ids.iter()))
@@ -1104,7 +1106,7 @@ fn a_read_under_an_open_cursor_answers_and_leaves_the_cursor_its_rows() {
         .next()
         .expect("step")
         .expect("a row")
-        .get(0)
+        .get("id")
         .expect("id");
     assert_eq!(reader.provenance_for(&ids).expect("labels"), want);
     assert_eq!(reader.provenance_for(&ids).expect("labels"), want);
@@ -1112,7 +1114,7 @@ fn a_read_under_an_open_cursor_answers_and_leaves_the_cursor_its_rows() {
         .next()
         .expect("step")
         .expect("a row")
-        .get(0)
+        .get("id")
         .expect("id");
     assert_ne!(first, second);
     assert!(rows.next().expect("step").is_none());
@@ -1134,7 +1136,8 @@ fn a_cached_read_follows_its_connection_through_a_transaction() {
     )
     .expect("update");
     let inside = answers(&conn, &reader, &fixture);
-    assert_eq!(inside[0], json!([[id, "imported"]]));
+    // The log has it as local.
+    assert_eq!(inside[0], json!([[id, "unaccounted"]]));
     assert_ne!(inside[4], before[4], "the counts by label");
     assert!(!conn.is_autocommit());
     conn.execute_batch("ROLLBACK").expect("rollback");

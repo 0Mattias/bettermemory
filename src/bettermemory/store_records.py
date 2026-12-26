@@ -61,6 +61,7 @@ from .store_schema import (
     StandingAnswer,
     TombstoneRow,
     TombstonedError,
+    UnaccountedError,
     UnknownFieldsError,
     _scopes_after_rename,
 )
@@ -68,6 +69,7 @@ from .store_rows import (
     _dt_opt,
     _iso,
     _iso_opt,
+    _links_json,
     _load_json,
     _row_to_memory,
     _row_to_tombstone,
@@ -186,6 +188,8 @@ def _put_memory(
         "SELECT provenance, filename FROM memories WHERE id = ?", (memory.id,)
     ).fetchone()
     if existing is not None:
+        if provenance is None:
+            _refuse_unaccounted(self, memory.id)
         provenance = provenance or str(existing["provenance"])
         filename = filename if filename is not None else existing["filename"]
     else:
@@ -203,6 +207,28 @@ def _put_memory(
     if standing_row is not None:
         self._mutate(
             tx, "standing_put", {"standing": dict(standing_row)}, session=session
+        )
+
+
+def _stands_planted(self: Store, memory_id: str) -> bool:
+    row = self._conn.execute(
+        "SELECT * FROM memories WHERE id = ?", (memory_id,)
+    ).fetchone()
+    return row is not None and self.is_planted(memory_id, "memory_put", row)
+
+
+def _refuse_unaccounted(self: Store, memory_id: str) -> None:
+    """UnaccountedError when the memory's row was put in, or changed, around
+    bettermemory (`store_provenance.is_planted`). Asked before each write that
+    keeps what the row says, an edit's scopes and links or all of it for a
+    check: such a write would sign what somebody put into the file."""
+    if _stands_planted(self, memory_id):
+        raise UnaccountedError(
+            f"memory {memory_id} does not stand as the store's log has it: it was "
+            "put in, or changed, in the store's file around bettermemory. Nothing "
+            "was written. Remove it with memory_remove; after one with "
+            "restorable=True and a reason, `bettermemory tombstones restore "
+            f"{memory_id}` brings it back as the log has it"
         )
 
 
@@ -568,7 +594,8 @@ def tombstone(
     tombstone keeps the record as it stands when it is removed, an
     update that landed first included. An id another writer removed
     first raises TombstonedError with its reason; one the store does
-    not hold, NotFoundError."""
+    not hold, NotFoundError. Of a record that was changed in the store's
+    file, around bettermemory, the tombstone keeps what the log says."""
     with self._transaction() as tx:
         row = tx.execute(_MEMORY_SELECT + " WHERE id = ?", (memory_id,)).fetchone()
         if row is None:
@@ -580,7 +607,12 @@ def tombstone(
                     f"memory {memory_id} was removed: {gone['removed_reason']}"
                 )
             raise NotFoundError(memory_id)
-        memory = _row_to_memory(row)
+        logged = self.logged_instead(memory_id, "memory_put", row)
+        memory = (
+            _row_to_memory(row)
+            if logged is None
+            else Memory.model_validate(logged["memory"])
+        )
         removed = now or datetime.now(timezone.utc)
         dead = TombstonedMemory(
             **{
@@ -594,11 +626,11 @@ def tombstone(
         )
         payload = {
             "tombstone": record_payload(dead),
-            "provenance": str(row["provenance"]),
-            "filename": row["filename"],
-            "links": json.loads(row["links_json"]),
-            "corroborations": int(row["corroborations"]),
-            "last_corroborated": row["last_corroborated"],
+            "provenance": str((logged or row)["provenance"]),
+            "filename": row["filename"] if logged is None else logged.get("filename"),
+            "links": json.loads(_links_json(memory.links)),
+            "corroborations": memory.corroborations,
+            "last_corroborated": _iso_opt(memory.last_corroborated),
         }
         self._mutate(tx, "memory_delete", {"id": memory_id}, session=session)
         self._mutate(tx, "tombstone_put", payload, session=session)
@@ -699,30 +731,58 @@ def count_tombstones(self: Store) -> int:
     return int(self._conn.execute("SELECT COUNT(*) FROM tombstones").fetchone()[0])
 
 
+def _as_removed(
+    self: Store, row: sqlite3.Row
+) -> tuple[TombstonedMemory, dict[str, Any], str | None]:
+    """The removed record of the tombstone `row`, the fields its row keeps
+    beside it for `Memory`, and its file name, as it was removed. One that was
+    changed in the store's file since comes back as the log has it. One the
+    log knows no removal of is refused (UnaccountedError): somebody put it
+    there, and a restore would sign it."""
+    memory_id = str(row["id"])
+    signed = self._pointer_verified(
+        memory_id, "tombstone_put", row["log_mac"], strict=False
+    )
+    if signed is False:
+        raise UnaccountedError(
+            f"removed memory {memory_id} was put in the store's file around "
+            "bettermemory: the log has no removal of it, so it isn't restored. "
+            "Save what it says as a new memory if you recognise it"
+        )
+    logged = self.logged_instead(memory_id, "tombstone_put", row)
+    if logged is None:
+        dead, links = _row_to_tombstone(row), json.loads(row["links_json"])
+        kept: Any = row
+    else:
+        dead = TombstonedMemory.model_validate(logged["tombstone"])
+        kept, links = logged, logged.get("links") or []
+    beside = {
+        "links": [MemoryLink.model_validate(entry) for entry in links],
+        "corroborations": int(kept["corroborations"] or 0),
+        "last_corroborated": _dt_opt(kept["last_corroborated"]),
+    }
+    return dead, beside, kept["filename"]
+
+
 def restore(self: Store, memory_id: str, *, session: str | None = None) -> Memory:
     """Bring a tombstoned record back as an active one, labelled
     ``local``: this store's own code path put it back. The tombstone
     is read under the write lock, so a restore never brings back a
-    record another writer pruned or restored meanwhile."""
+    record another writer pruned or restored meanwhile (`_as_removed`)."""
     with self._transaction() as tx:
         row = tx.execute(_TOMBSTONE_SELECT + " WHERE id = ?", (memory_id,)).fetchone()
         if row is None:
             raise NotFoundError(memory_id)
-        dead = _row_to_tombstone(row)
+        dead, beside, filename = _as_removed(self, row)
         memory = Memory(
             **{
                 name: getattr(dead, name)
                 for name in Memory.model_fields
-                if name not in ("links", "corroborations", "last_corroborated")
+                if name not in beside
             },
-            links=[
-                MemoryLink.model_validate(entry)
-                for entry in json.loads(row["links_json"])
-            ],
-            corroborations=int(row["corroborations"]),
-            last_corroborated=_dt_opt(row["last_corroborated"]),
+            **beside,
         )
-        self._put_restored(tx, memory, row["filename"], session=session)
+        self._put_restored(tx, memory, filename, session=session)
     return memory
 
 
@@ -973,6 +1033,7 @@ def mark_verified(
             or (expected_updated is not None and existing.updated != expected_updated)
         ):
             raise ConcurrentUpdateError(memory_id, existing.updated)
+        _refuse_unaccounted(self, memory_id)
         verified_now = utcnow()
         changes: dict[str, object] = {"last_verified_at": verified_now}
         if verified_paths is not None:
@@ -1058,6 +1119,9 @@ def record_corroboration(
         existing = self._active_or_raise(memory_id)
         if session is not None and self._corroborated(tx, memory_id, session):
             return None
+        if _stands_planted(self, memory_id):
+            # A repetition vouches for nothing that somebody put into the file.
+            return existing if session is None else None
         bumped = existing.model_copy(
             update={
                 "corroborations": existing.corroborations + 1,
@@ -1229,11 +1293,11 @@ def restore_trimmed(
         row = tx.execute(_TOMBSTONE_SELECT + " WHERE id = ?", (memory_id,)).fetchone()
         if row is None:
             raise MemoryNotFoundError(f"no tombstone with id {memory_id}")
-        dead = _row_to_tombstone(row)
+        dead, beside, filename = _as_removed(self, row)
         fields: dict[str, Any] = {
             name: getattr(dead, name)
             for name in Memory.model_fields
-            if name not in ("links", "corroborations", "last_corroborated")
+            if name not in beside
         }
         gone_claims = set(drop_claims)
         if gone_claims:
@@ -1253,16 +1317,8 @@ def restore_trimmed(
             fields["last_verified_at"] = None
         if drop_verified_head:
             fields["verified_head"] = fields["verified_blobs"] = None
-        memory = Memory(
-            **fields,
-            links=[
-                MemoryLink.model_validate(entry)
-                for entry in json.loads(row["links_json"])
-            ],
-            corroborations=int(row["corroborations"]),
-            last_corroborated=_dt_opt(row["last_corroborated"]),
-        )
-        self._put_restored(tx, memory, row["filename"], session=session)
+        memory = Memory(**fields, **beside)
+        self._put_restored(tx, memory, filename, session=session)
     return memory
 
 
@@ -1318,6 +1374,10 @@ def rename_scope(
         dead = _row_to_tombstone(raw)
         renamed = _scopes_after_rename(dead.scopes, old, new)
         if renamed is None:
+            return
+        if self.is_planted(memory_id, "tombstone_put", raw):
+            reason = "changed in the store's file, around bettermemory"
+            failed.append({"id": memory_id, "reason": reason})
             return
         payload = {
             "tombstone": record_payload(dead.model_copy(update={"scopes": renamed})),

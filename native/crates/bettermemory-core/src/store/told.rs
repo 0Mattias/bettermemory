@@ -11,7 +11,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use rusqlite::{params_from_iter, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension};
 
 use super::writers::{py_failed, RecordWriteError};
 use super::{log_row, LOG_SELECT};
@@ -26,14 +26,70 @@ use crate::unicode::{cps, is_word, lower};
 /// a word.
 const CUT_AT: usize = 32;
 
-/// `_MARKS`: what a row that holds such a text has in its payload.
-const MARKS: [&str; 3] = ["query\":", "\"claim_phrases\":", "\"scopes\":"];
+/// What a row that holds such a text has in its payload (`_QUERY`,
+/// `_PHRASES`, `_SCOPES`, `_SAID`, `_PREVIEW`).
+const QUERY: &str = "query\":";
+const PHRASES: &str = "\"claim_phrases\":";
+const SCOPES: &str = "\"scopes\":";
+const SAID: &str = "\"said\":";
+const PREVIEW: &str = "\"preview\":\"";
+
+/// `_HOOK_KINDS`: the rows of the hooks, whose one text that names no memory
+/// is the start of the prompt. They are most of a log's bytes.
+const HOOK_KINDS: [&str; 4] = [
+    "prompt_recall",
+    "recall_held",
+    "turn_audited",
+    "session_brief",
+];
 
 const GUARD: &str = "standing_guard";
 const RENAME: &str = "rename_scope";
 
 /// `_REPLACING_DOORS`.
 const REPLACING_DOORS: [&str; 3] = ["memory_write", "memory_update", "restore"];
+
+/// What the bytes of a row's payload say of its texts (`walk`).
+enum Holds<'r> {
+    /// Nothing that can repeat a memory.
+    Nothing,
+    /// The start of a prompt, and no other text.
+    Preview(&'r str),
+    /// It has to be parsed to say.
+    Unread,
+}
+
+fn holds<'r>(kind: &str, payload: &'r str) -> Holds<'r> {
+    let mut queries = payload.match_indices(QUERY);
+    let first = queries.next();
+    if !HOOK_KINDS.contains(&kind)
+        && (kind == GUARD
+            || kind == RENAME
+            || payload.contains(PHRASES)
+            || (payload.contains(SAID) && (first.is_some() || payload.contains(SCOPES))))
+    {
+        return Holds::Unread;
+    }
+    let Some((at, _)) = first else {
+        return Holds::Nothing;
+    };
+    if queries.next().is_some() || !payload[at + QUERY.len()..].starts_with('{') {
+        return Holds::Unread;
+    }
+    let mut previews = payload.match_indices(PREVIEW);
+    match (previews.next(), previews.next()) {
+        (None, _) if payload.contains("\"preview\"") => Holds::Unread,
+        (None, _) => Holds::Nothing,
+        (Some((at, _)), None) => {
+            let text = payload[at + PREVIEW.len()..].split('"').next();
+            match text {
+                Some(text) if !text.contains('\\') => Holds::Preview(text),
+                _ => Holds::Unread,
+            }
+        }
+        _ => Holds::Unread,
+    }
+}
 
 /// `content_words`.
 fn content_words(text: &[u32]) -> Vec<String> {
@@ -62,6 +118,26 @@ fn less(fields: &PyValue, name: &str) -> PyValue {
     };
     let name = PyValue::str(name);
     PyValue::Dict(items.iter().filter(|(k, _)| *k != name).cloned().collect())
+}
+
+/// Can `text` have a word that begins with one of `roots`? One that is not
+/// plain can: the tokenizer reads some signs as another word. A word can also
+/// begin inside a run of digits and letters ("kb", of "2.4KB").
+fn may_say(roots: &BTreeSet<String>, text: &str) -> bool {
+    let plain = text.to_ascii_lowercase().replace('_', "-");
+    if !plain.is_ascii() || plain.contains(['+', '#']) || plain.contains(".net") {
+        return true;
+    }
+    let mut before = b' ';
+    for (at, byte) in plain.bytes().enumerate() {
+        let begins = !before.is_ascii_alphanumeric()
+            || (before.is_ascii_digit() && byte.is_ascii_lowercase());
+        before = byte;
+        if begins && roots.iter().any(|root| plain[at..].starts_with(root)) {
+            return true;
+        }
+    }
+    false
 }
 
 /// `Told`: what the forgotten memories said, and whether another text says
@@ -206,8 +282,21 @@ impl<'c> Told<'c> {
             .any(|(id, count)| *count >= 2 || *count >= whole || own.contains(id)))
     }
 
+    /// `_roots`: how a word of the forgotten memories can begin in a plain
+    /// text. No stem differs from its word in the first two letters, and only
+    /// a three-letter one in the third ("fly", of "flies").
+    fn roots(&self) -> BTreeSet<String> {
+        let root = |word: &String| match word.chars().count() {
+            0..=3 => word.chars().take(2).collect(),
+            _ => word.chars().take(3).collect(),
+        };
+        self.about.keys().map(root).collect()
+    }
+
     /// `rows`: each row that repeats one of them, less those in `skip`,
-    /// with the payload it keeps.
+    /// with the payload it keeps. Most rows are a prompt or a search about
+    /// something else. Those are passed over by the first letters of their
+    /// words, unparsed.
     pub(super) fn rows(
         &mut self,
         skip: &BTreeSet<i64>,
@@ -217,19 +306,59 @@ impl<'c> Told<'c> {
             return Ok(out);
         }
         let conn = self.conn;
-        let mut statement = conn.prepare(&format!(
-            "{LOG_SELECT} WHERE seq > 0 AND ({} OR kind IN (?, ?)) ORDER BY seq",
-            MARKS.map(|_| "instr(payload, ?) > 0").join(" OR ")
-        ))?;
-        let asked = MARKS.iter().chain(&[GUARD, RENAME]);
-        let mut rows = statement.query(params_from_iter(asked))?;
-        while let Some(row) = rows.next()? {
-            let row = log_row(row)?;
-            if skip.contains(&row.seq) || not_telemetry(&row.kind) {
-                continue;
-            }
+        for seq in self.may_repeat(skip)? {
+            let row = conn
+                .prepare_cached(&format!("{LOG_SELECT} WHERE seq = ?"))?
+                .query_row([seq], |row| Ok(log_row(row)))??;
             if let Some(left) = self.payload(&row)? {
                 out.push((row, left));
+            }
+        }
+        Ok(out)
+    }
+
+    /// The rows that have to be parsed (`walk`, `Told.rows`).
+    fn may_repeat(&self, skip: &BTreeSet<i64>) -> Result<Vec<i64>, RecordWriteError> {
+        let roots = self.roots();
+        let spelled: Vec<String> = self
+            .scopes
+            .iter()
+            .filter_map(|scope| json::canonical_payload(&PyValue::Str(scope.clone())).ok())
+            .collect();
+        let mut heard: HashMap<String, bool> = HashMap::new();
+        let mut out = Vec::new();
+        let mut statement = self
+            .conn
+            .prepare("SELECT seq, kind, payload FROM log WHERE seq > 0 ORDER BY seq")?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            let seq: i64 = row.get(0)?;
+            let (Ok(kind), Ok(payload)) = (row.get_ref(1)?.as_str(), row.get_ref(2)?.as_str())
+            else {
+                // Damaged: whoever reads the whole row says how.
+                out.push(seq);
+                continue;
+            };
+            if skip.contains(&seq) || not_telemetry(kind) {
+                continue;
+            }
+            let has_scope = spelled.iter().any(|scope| payload.contains(scope))
+                && (payload.contains(SCOPES) || payload.contains(QUERY));
+            let asked = has_scope
+                || match holds(kind, payload) {
+                    Holds::Nothing => false,
+                    Holds::Unread => true,
+                    Holds::Preview(text) => match heard.get(text) {
+                        Some(may) => *may,
+                        None => {
+                            let may = may_say(&roots, text);
+                            heard.insert(text.to_owned(), may);
+                            may
+                        }
+                    },
+                };
+            if asked {
+                out.push(seq);
             }
         }
         Ok(out)

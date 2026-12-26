@@ -744,6 +744,14 @@ Beyond 10x, five things grow:
   once per process, for the ones that read as rules (`rules.py`). A first start's median grows 6.6 times from 10x to 100x. In
   the profiled start at 100x the standing records took 1.0 s, the
   brief's pools 1.0 s and the backlog line 0.5 s.
+- **A forget reads the whole log and the whole file.** With 15,000 memories
+  and 408,000 log rows (783 MB) one took 1.8 to 2.6 s on a cloud machine
+  with four cores that had other work, 1.7 s of it on the CPU, and the
+  process needed 20 MB for it. Both reads hold no lock: while another
+  process saved all the time, its longest save took 0.7 s. The search
+  index and the digest are written again now and then, half a second under
+  the lock. Seldom the whole file is (`VACUUM`), 2 to 4 s, when SQLite left
+  a copy of some row in another part of it.
 - **A write ranks every match of its body.** The related list of a
   request admitted to few of the best matches reads the index's whole
   ranking a batch at a time (`ranked_admitted_rows`), and a write's

@@ -187,6 +187,7 @@ from .store_schema import (
     TombstoneRow,
     TombstonedError,
     TrustRow,
+    UnaccountedError,
     UnmigratedV8DirectoryError as UnmigratedV8DirectoryError,
     _add_membership_tables as _add_membership_tables,
     holds_v8_files as holds_v8_files,
@@ -545,6 +546,9 @@ class Store:
     # (id, log_mac) pairs whose pointer into the log verified; a row gets
     # a new MAC on every mutation, so a stale entry never matches.
     _pointer_cache: dict[tuple[str, str], bool]
+    # The hash of the record row each such log row puts, None for one this
+    # build can't tell (`store_provenance._row_stands`).
+    _logged_rows: dict[tuple[str, str], int | None]
     # The chain's segments (`log.chain_segments`), each with its key when
     # this machine holds it and whether it is foreign: read off the rekey
     # rows once per connection, on the first pointer that needs it.
@@ -617,6 +621,7 @@ class Store:
         self._busy_timeout = CLI_BUSY_TIMEOUT_SECONDS
         self._unaccounted_memory_ids = set()
         self._pointer_cache = {}
+        self._logged_rows = {}
         self._segments = None
         self._segments_end = 0
         self._forgotten_ids = ForgottenIds()
@@ -1922,6 +1927,8 @@ class Store:
     _pointer_verified = _provenance._pointer_verified
     trust_rows = _provenance.trust_rows
     unaccounted_ids = _provenance.unaccounted_ids
+    logged_instead = _provenance.logged_instead
+    is_planted = _provenance.is_planted
     provenance_counts = _provenance.provenance_counts
     links_with_status = _provenance.links_with_status
     episode_provenance = _provenance.episode_provenance
@@ -2356,5 +2363,6 @@ __all__ = [
     "store_path",
     "TombstoneRow",
     "TombstonedError",
+    "UnaccountedError",
     "event_import_payload",
 ]

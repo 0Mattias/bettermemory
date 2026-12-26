@@ -1316,6 +1316,12 @@ def reconciles_tokenizer(open_: Callable[_P, Store]) -> Callable[_P, Store]:
     return opened
 
 
+def _spelled(row: sqlite3.Row) -> tuple[str, str]:
+    """A memory row's index text as this build spells it."""
+    scopes = " ".join(_load_json(row["scopes_json"], []))
+    return fts_index_text(str(row["body"])), fts_index_text(scopes)
+
+
 def rebuild_index(store: Store, *, reason: str) -> IndexRebuild | None:
     """Re-spell `store`'s index with this build's tokenizer, in one write
     transaction (`Store._transaction`, ``BEGIN IMMEDIATE``: the store's
@@ -1327,11 +1333,19 @@ def rebuild_index(store: Store, *, reason: str) -> IndexRebuild | None:
     tokenizer, and one `index_rebuilt` row records it, so `log verify` and `log
     export` see it. No record changes: the fold applies no `index_rebuilt` row.
 
+    To spell the text is most of the work, seconds in a large store. It is
+    done before the lock is taken, so other writers don't wait for it, and
+    under the lock only for a memory that was written meanwhile.
+
     With `reason` `REBUILT_FOR_TOKENIZER`, the tokenizer the log names is
     read again under the lock and a store another opener re-spelled while
     this one waited is left alone (None). A busy, full or failing store raises
     `sqlite3.Error` with nothing written; the caller says what it means."""
     started = time.monotonic()
+    ahead: dict[tuple[Any, Any], tuple[str, str]] = {}
+    if not store._tx_depth:
+        for row in store.conn.execute("SELECT body, scopes_json FROM memories"):
+            ahead[row["body"], row["scopes_json"]] = _spelled(row)
     with store._transaction() as tx:
         stored = stored_fingerprint(tx)
         live = tokenizer_fingerprint()
@@ -1343,8 +1357,9 @@ def rebuild_index(store: Store, *, reason: str) -> IndexRebuild | None:
             "SELECT rowid, body, scopes_json, body_fts, scopes_fts FROM memories"
         ):
             memories += 1
-            body_fts = fts_index_text(str(row["body"]))
-            scopes_fts = fts_index_text(" ".join(_load_json(row["scopes_json"], [])))
+            body_fts, scopes_fts = ahead.get(
+                (row["body"], row["scopes_json"])
+            ) or _spelled(row)
             if body_fts != row["body_fts"] or scopes_fts != row["scopes_fts"]:
                 changed.append((body_fts, scopes_fts, int(row["rowid"])))
         tx.executemany(

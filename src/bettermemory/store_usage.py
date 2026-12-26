@@ -281,7 +281,7 @@ def shrink(self: Store, *, now: datetime | None = None) -> tuple[Emptied, bool]:
     """`empty_old` to its end, and the file rewritten from the rows it holds
     (`store_forget.rewrite`), so that the room goes back to the disk; False
     beside it where another connection kept the file as large as it was."""
-    from .store_forget import rewrite
+    from .store_residue import rewrite
 
     return empty_old(self, now=now), rewrite(self)
 

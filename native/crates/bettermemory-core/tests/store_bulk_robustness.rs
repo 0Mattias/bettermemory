@@ -351,7 +351,7 @@ fn put_plain_answers_as_put_memory() {
         }
         assert_eq!(answers[0], answers[1], "{label}");
     }
-    // The blob label: the reference's `str(bytes)`, which the apply refuses.
+    // A blob label: the row is not what the log has.
     let dir = scratch("bulk-plain");
     let mut store = fresh(&dir.0, 1, 0);
     store
@@ -361,21 +361,14 @@ fn put_plain_answers_as_put_memory() {
     let mut p = written::clock(&[instant("2001-02-03T06:00:00.000001Z")]);
     let got = store.batch(&mut p, None, |tx| put_plain(tx, &memory, Some("s1")));
     let e = got.expect_err("refused");
-    assert_eq!(e.class(), "ValueError");
-    assert_eq!(
-        e.text().and_then(|t| unicode::to_string(&t)).as_deref(),
-        Some("unknown provenance \"b'a'\"")
-    );
+    assert_eq!(e.class(), "UnaccountedError");
 }
 
-/// A label's bytes no codec reads, `X'ff'`: `str(bytes)` is `b'\xff'`, and
-/// the apply's refusal quotes it with `repr` (the reference's text, read
-/// from it at 5522b983; not in `store_bulk.jsonl`, whose host-fact check
-/// takes its four backslashes in a row for a UNC path). Caught into
-/// `failed` for an active record, raised for a removed one.
+/// A label's bytes no codec reads, `X'ff'`, put there in the store's file:
+/// the memory and the removed one are named under `failed`, with why, and
+/// neither is signed.
 #[test]
 fn an_undecodable_blob_label() {
-    let want = "unknown provenance \"b'\\\\xff'\"";
     let dir = scratch("bulk-label");
     let mut store = fresh(&dir.0, 2, 0);
     store
@@ -395,9 +388,14 @@ fn an_undecodable_blob_label() {
         )
         .expect("renamed");
     assert_eq!(got.value.active, vec![unicode::cps(&ulid(2, "01J"))]);
-    assert_eq!(
-        got.value.failed,
-        vec![(unicode::cps(&ulid(1, "01J")), Some(unicode::cps(want)))]
+    let [(id, Some(why))] = &got.value.failed[..] else {
+        panic!("one fails: {:?}", got.value.failed);
+    };
+    assert_eq!(*id, unicode::cps(&ulid(1, "01J")));
+    let why = unicode::to_string(why).expect("text");
+    assert!(
+        why.contains("in the store's file around bettermemory"),
+        "{why}"
     );
     let dir = scratch("bulk-label");
     let mut store = fresh(&dir.0, 0, 1);
@@ -406,7 +404,7 @@ fn an_undecodable_blob_label() {
         .execute_batch("UPDATE tombstones SET provenance = X'ff'")
         .expect("sql");
     let before = log_len(&store);
-    let e = store
+    let got = store
         .rename_scope(
             &mut steady(),
             &unicode::cps("project:a"),
@@ -414,11 +412,7 @@ fn an_undecodable_blob_label() {
             true,
             Some("s1"),
         )
-        .expect_err("raised");
-    assert_eq!(e.class(), "ValueError");
-    assert_eq!(
-        e.text().and_then(|t| unicode::to_string(&t)).as_deref(),
-        Some(want)
-    );
+        .expect("renamed");
+    assert_eq!(got.value.failed.len(), 1);
     assert_eq!(log_len(&store), before);
 }

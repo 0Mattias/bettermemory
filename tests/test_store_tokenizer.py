@@ -21,6 +21,7 @@ import shutil
 import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -215,6 +216,45 @@ def test_a_store_another_opener_respelled_meanwhile_is_left_alone(
         )
         assert again is None
     assert _stored(path) == (tokenizer_fingerprint(), 1)
+
+
+def test_the_text_is_spelled_before_the_lock_is_taken(
+    tmp_path: Path, keys_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Under the lock only what another session wrote meanwhile is. In a large
+    store it took seconds, and every other session's save waited."""
+    path, ids = _old_store(tmp_path, keys_dir)
+    # Without the owner's word an open re-spells nothing.
+    other = Store.open(path, keys_dir=keys_dir)
+    under_lock: list[str] = []
+    spell = store_index._spelled
+    late = "a memory of the glockenspiel"
+
+    def spelled(row: sqlite3.Row) -> tuple[str, str]:
+        if store_held and store_held[0]._tx_depth:
+            under_lock.append(str(row["body"]))
+        return spell(row)
+
+    store_held: list[Store] = []
+    begin = Store._transaction
+
+    def then_begin(self: Store) -> Any:
+        if not store_held:
+            store_held.append(self)
+            other.conn.execute(
+                "UPDATE memories SET body = ? WHERE id = ?",
+                (late, next(iter(ids.values()))),
+            )
+        return begin(self)
+
+    monkeypatch.setattr(store_index, "_spelled", spelled)
+    monkeypatch.setattr(Store, "_transaction", then_begin)
+    with Store.open(path, keys_dir=keys_dir, allow_rekey=True) as store:
+        monkeypatch.undo()
+        assert under_lock == [late]
+        texts = store.conn.execute("SELECT body, body_fts FROM memories").fetchall()
+        assert all(row["body_fts"] == fts_index_text(row["body"]) for row in texts)
+    other.close()
 
 
 def test_a_rebuild_that_fails_leaves_the_open_and_the_store_as_they_were(

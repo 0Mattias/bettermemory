@@ -24,10 +24,10 @@ pub const REASON_PATHS: usize = 3;
 /// `NEGATIVE_OUTCOME_WINDOW_DAYS`, as `_rejection_note` prints it.
 pub const NEGATIVE_OUTCOME_WINDOW_DAYS: i64 = 30;
 /// `_UNTRUSTED_PROVENANCE["unaccounted"]`.
-pub const UNTRUSTED_UNACCOUNTED: &str = "It entered the store without a log record on this host, \
-so nothing says who wrote it; memory_update(id, verified=True) does not clear that. Remove it; \
-one you recognise comes back with `bettermemory tombstones restore <id>` after a memory_remove \
-with restorable=True.";
+pub const UNTRUSTED_UNACCOUNTED: &str = "It does not stand as this host's log has it: it was put \
+in, or changed, in the store's file around bettermemory, and nothing says by whom. No edit or check \
+of it is kept. Remove it; after a memory_remove with restorable=True, `bettermemory tombstones \
+restore <id>` brings it back as the log has it.";
 /// `_UNTRUSTED_PROVENANCE["synced"]`.
 pub const UNTRUSTED_SYNCED: &str =
     "It arrived by sync and has not been verified on this host; memory_update(id, \
