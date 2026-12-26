@@ -310,8 +310,8 @@ def _built(conn: sqlite3.Connection, state: dict[str, str] | None) -> int | None
     if state is None or state.get("fingerprint") != fingerprint():
         return None
     seen = state.get("seq")
-    if seen is None or not seen.isdigit():
-        return None
+    if seen is None or not (seen.isascii() and seen.isdigit()) or len(seen) > 18:
+        return None  # none, or no number a row can have
     if _mac_at(conn, int(seen)) != state.get("mac", ""):
         return None
     return int(seen)

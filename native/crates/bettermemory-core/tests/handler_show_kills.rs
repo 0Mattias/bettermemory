@@ -131,10 +131,10 @@ fn a_legs_error_stops_before_the_links() {
 }
 
 /// POSIX only: `os.fsencode` on Windows encodes a lone surrogate
-/// (surrogatepass), so there the reference answers the show.
+/// (surrogatepass), so there the bytes are given.
 #[test]
 #[cfg(unix)]
-fn the_origin_raises_after_the_links_and_before_the_objections() {
+fn an_origin_no_file_system_spells_is_shown_without_its_bytes() {
     let (o, _, log) = shown(json!({
         "m": {
             "id": ID, "created": "2026-01-02T03:04:05Z", "updated": "2026-01-02T03:04:05Z",
@@ -142,9 +142,9 @@ fn the_origin_raises_after_the_links_and_before_the_objections() {
             "body": "b", "origin": {"repo_cps": [117, 0xD800]}
         }
     }));
-    assert_eq!(o, json!({"raise": "UnicodeEncodeError"}));
+    assert_eq!(o.get("raise"), None, "{o}");
     assert!(read(&log, "has_key").is_some());
-    assert_eq!(read(&log, "contradicting"), None);
+    assert!(read(&log, "contradicting").is_some());
 }
 
 #[test]

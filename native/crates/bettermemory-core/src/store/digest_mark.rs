@@ -8,10 +8,9 @@
 //! The method catches what the reference's catches (`sqlite3.Error`,
 //! `OSError`, `ValueError`, `KeyError`, `TypeError`): None, with the
 //! warning `store %s: the digest could not be brought current (%s)` kept
-//! as data ([`WritableStore::digest_warnings`]). An `OverflowError` (a
-//! `digest_state` seq past an SQLite INTEGER, Linear ENG-327) and the
-//! `IndexError` of a record column that is not there leave it, as they
-//! leave the reference's and its open.
+//! as data ([`WritableStore::digest_warnings`]). The `IndexError` of a
+//! record column that is not there leaves it, as it leaves the
+//! reference's and its open.
 //!
 //! Inside a held [`super::tx::Transaction`] only `build=False` is offered
 //! (`StoreDocFreq::of_transaction`): a build runs transactions of its own,
@@ -195,7 +194,6 @@ pub(crate) fn open_digest_mark(
         Ok(Reached::Built) => Ok(DigestOutcome::Built),
         Ok(Reached::TakenOver) => Ok(DigestOutcome::Left("another build took it over".to_owned())),
         Ok(Reached::NotCurrent) => Ok(DigestOutcome::Left("the build was not current".to_owned())),
-        Err(Failed(DigestError::Overflow, _)) => Err(OpenError::Overflow),
         Err(Failed(e, version)) => {
             let text = failure_text(&e, version);
             let legacy = versions::legacy_text(&text);
@@ -209,7 +207,7 @@ pub(crate) fn open_digest_mark(
 /// catch.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DigestMarkError {
-    /// `OverflowError`: a `digest_state` seq past an SQLite INTEGER.
+    /// `OverflowError`: a number past an SQLite INTEGER.
     Overflow,
     /// `sqlite3.Row`'s `IndexError`: a record column that is not there.
     Index,
@@ -263,7 +261,6 @@ impl WritableStore {
             });
         }
         let caught = |e: DigestError, version| match e {
-            DigestError::Overflow => Err(DigestMarkError::Overflow),
             DigestError::Unreadable("a record column") => Err(DigestMarkError::Index),
             e => {
                 let text = failure_text(&e, version);

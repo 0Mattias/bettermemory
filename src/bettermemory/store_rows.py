@@ -19,6 +19,7 @@ from __future__ import annotations
 import functools
 import hashlib
 import json
+import logging
 import math
 import sqlite3
 from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -47,6 +48,9 @@ from .store_schema import (
     UnknownFieldsError,
     _MembershipTable,
 )
+
+
+log = logging.getLogger("bettermemory.store")
 
 
 def body_sha256(body: str) -> str:
@@ -329,17 +333,14 @@ def _anchor_or_none(value: Any) -> str | None:
     return candidate if is_full_commit_sha(candidate) else None
 
 
-def _path_targets(row: sqlite3.Row) -> dict[str, Any]:
-    """Optional targets from the signed payload selected beside a row.
-
-    The SQLite record keeps rc3's column shape. A raw row from an older
-    store, or a payload with no target extension, retains legacy grammar.
-    """
+def _signed_record(row: sqlite3.Row) -> dict[str, Any]:
+    """The record the signed payload selected beside a row carries for it,
+    or an empty dict where there is none to read."""
     if "attestation_payload" not in row.keys() or row["attestation_payload"] is None:
         return {}
     try:
         payload = json.loads(row["attestation_payload"])
-    except (ValueError, RecursionError):
+    except (ValueError, TypeError, RecursionError):
         return {}
     if not isinstance(payload, dict):
         return {}
@@ -348,7 +349,45 @@ def _path_targets(row: sqlite3.Row) -> dict[str, Any]:
         return {}
     if "id" in row.keys() and record.get("id") != row["id"]:
         return {}
+    return record
+
+
+def _path_targets(row: sqlite3.Row) -> dict[str, Any]:
+    """Optional targets from the signed payload selected beside a row.
+
+    The SQLite record keeps rc3's column shape. A raw row from an older
+    store, or a payload with no target extension, retains legacy grammar.
+    """
+    record = _signed_record(row)
     return {name: record[name] for name in _PATH_TARGET_FIELDS if name in record}
+
+
+def _links_from(entries: Any) -> list[MemoryLink]:
+    if not isinstance(entries, list):
+        raise ValueError("no list of links")
+    return [MemoryLink.model_validate(entry) for entry in entries]
+
+
+def _row_links(row: sqlite3.Row) -> list[MemoryLink]:
+    """The links column; where it cannot be read, the links the signed
+    record beside it carries, or none. One damaged column does not keep the
+    record, or a search over all of them, from being read."""
+    try:
+        return _links_from(_load_json(row["links_json"], []))
+    except (ValueError, TypeError, RecursionError) as exc:
+        cause = type(exc).__name__
+    try:
+        links = _links_from(_signed_record(row).get("links", []))
+    except ValueError:
+        links = []
+    log.warning(
+        "memory %s: its links column could not be read (%s); %d from the signed "
+        "log are shown, and `bettermemory log verify` checks the store",
+        row["id"],
+        cause,
+        len(links),
+    )
+    return links
 
 
 def _row_origin(row: sqlite3.Row) -> Origin | None:
@@ -393,10 +432,7 @@ def _row_to_memory(row: sqlite3.Row) -> Memory:
         **_path_targets(row),
         claims=_load_json(row["claims_json"], []),
         verified_head=_anchor_or_none(row["verified_head"]),
-        links=[
-            MemoryLink.model_validate(entry)
-            for entry in _load_json(row["links_json"], [])
-        ],
+        links=_row_links(row),
         corroborations=int(row["corroborations"]),
         last_corroborated=_dt_opt(row["last_corroborated"]),
     )

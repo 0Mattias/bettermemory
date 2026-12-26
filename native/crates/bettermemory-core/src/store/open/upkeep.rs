@@ -11,17 +11,13 @@
 //! native store keeps neither (a provenance read builds its own), so there
 //! is nothing to drop.
 
-use std::fs;
-use std::path::Path;
-
 use rusqlite::Connection;
 
 use super::{not_ported, Boundary, NotPorted, OpenError, WritableStore};
-use crate::json;
 use crate::log::ring::{KeyFiles, RingError};
 use crate::log::segments::{chain_segments, ring_keys};
-use crate::log::{self, fingerprint, HistoryOrigin, Key, KeyRing, LogRow, LogSource, VerifyError};
-use crate::pyvalue::{PyError, PyStr, PyValue};
+use crate::log::{self, fingerprint, HistoryOrigin, Key, KeyRing, LogRow, LogSource};
+use crate::pyvalue::{PyStr, PyValue};
 use crate::store::create::Provider;
 use crate::store::exception::{ExceptionFamily, StoreException};
 use crate::store::keys::load_key_ring;
@@ -90,6 +86,8 @@ pub enum Warning {
     TailClosed { named: PyStr, seq: i64, own: String },
     /// The segments could not be read; no anchor.
     OriginUnread(Cause),
+    /// `_close_foreign_tail`: the last rekey row could not be read.
+    RekeyUnread(Cause),
     /// The held segment's first row (at `seq`) does not verify.
     OriginUnverified { seq: i64 },
     /// The anchor could not be written.
@@ -156,6 +154,10 @@ impl Warning {
             Warning::OriginUnread(_) => {
                 "origin anchor for %s not written: the log could not be read (%s)"
             }
+            Warning::RekeyUnread(_) => {
+                "store %s: the log's last rekey row could not be read (%s); the store opens, \
+                 and `bettermemory log verify` reports the row"
+            }
             Warning::OriginUnverified { .. } => {
                 "store %s: the first row of the earliest segment this host holds (seq %d) does \
                  not verify under its key; no origin anchor is written. `bettermemory log \
@@ -212,6 +214,7 @@ impl Warning {
                 vec![Arg::Path, Arg::Int(*seq)]
             }
             Warning::OriginUnread(cause)
+            | Warning::RekeyUnread(cause)
             | Warning::OriginNotWritten(cause)
             | Warning::KeyUnread(cause)
             | Warning::KeyNotNamed(cause) => vec![Arg::Path, Arg::Cause(cause)],
@@ -269,26 +272,11 @@ impl Warning {
     }
 }
 
-/// Why `last_rekey_name` gave no name: a row that does not read, or the
-/// reference's own exception, RecursionError from a payload nested past
-/// the JSON limit (the only one `_rekey_fingerprints` lets through), with
-/// `json.loads`'s text for that payload.
-pub(super) enum NameError {
-    Store(StoreError),
-    Recursion(&'static str),
-}
-
-impl From<rusqlite::Error> for NameError {
-    fn from(e: rusqlite::Error) -> Self {
-        NameError::Store(StoreError::Sqlite(e))
-    }
-}
-
 /// `log.last_rekey_name`: the name the last `rekey` row (seq 1 on) gives
 /// the new key, as code points (any text a payload holds, a lone
 /// surrogate among them); the empty text when it names none; None with
 /// no `rekey` row.
-pub(super) fn last_rekey_name(conn: &Connection) -> Result<Option<PyStr>, NameError> {
+pub(super) fn last_rekey_name(conn: &Connection) -> Result<Option<PyStr>, StoreError> {
     let mut statement = conn.prepare(&format!(
         "{LOG_SELECT} WHERE kind = 'rekey' AND seq > 0 ORDER BY seq DESC LIMIT 1"
     ))?;
@@ -296,13 +284,8 @@ pub(super) fn last_rekey_name(conn: &Connection) -> Result<Option<PyStr>, NameEr
     let Some(row) = rows.next()? else {
         return Ok(None);
     };
-    let row = log_row(row).map_err(NameError::Store)?;
-    match log::rekey_fingerprints(&row) {
-        Ok(names) => Ok(Some(names.map_or_else(Vec::new, |(_, new)| new))),
-        Err(_) => Err(NameError::Recursion(json::reading_recursion_message(
-            &unicode::cps(&row.payload),
-        ))),
-    }
+    let names = log::rekey_fingerprints(&log_row(row)?);
+    Ok(Some(names.map_or_else(Vec::new, |(_, new)| new)))
 }
 
 /// The open's RecursionError, worded as `json.loads` words it for `text`;
@@ -311,51 +294,6 @@ pub(super) fn recursion(text: &'static str) -> OpenError {
     OpenError::Recursion {
         text,
         logged: Vec::new(),
-    }
-}
-
-/// `read_origin`'s RecursionError: the anchor's text, read again.
-pub(super) fn anchor_recursion(keys_dir: &Path, store_id: &str) -> OpenError {
-    let text = fs::read(keys_dir.join(format!("{store_id}.origin")))
-        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-        .unwrap_or_default();
-    recursion(json::reading_recursion_message(&unicode::cps(&text)))
-}
-
-/// `chain_segments`'s RecursionError: the first rekey payload, in seq
-/// order, that nests past the limit (the read that raised).
-pub(super) fn segments_recursion(conn: &Connection) -> OpenError {
-    let rows = ConnSource(conn).rekeys().unwrap_or_default();
-    let nested = rows
-        .iter()
-        .map(|r| unicode::cps(&r.payload))
-        .find(|points| matches!(json::loads(points), Err(PyError::RecursionError)));
-    recursion(nested.map_or("maximum recursion depth exceeded", |points| {
-        json::reading_recursion_message(&points)
-    }))
-}
-
-/// Whether the upkeep raises RecursionError, before the steps after it,
-/// though the last rekey row reads: the anchor nests past the JSON limit,
-/// or, with no anchor, a rekey payload `chain_segments` reads does.
-pub(super) fn settle_raises(
-    conn: &Connection,
-    keys_dir: &Path,
-    store_id: &str,
-    ring: &KeyRing,
-    key: &Key,
-) -> bool {
-    let Ok(files) = KeyFiles::new(keys_dir, &PyValue::str(store_id)) else {
-        return false;
-    };
-    let own = unicode::cps(&fingerprint(key.bytes()));
-    match files.read_origin() {
-        Ok(Some(_)) => false,
-        Ok(None) => matches!(
-            chain_segments(&ConnSource(conn), ring, &own, Some(key)),
-            Err(VerifyError::Py(_))
-        ),
-        Err(_) => true,
     }
 }
 
@@ -369,15 +307,13 @@ fn ring(store: &WritableStore) -> Result<KeyRing, OpenError> {
         .map_err(|_| not_ported(NotPorted::Unreadable("the key ring")))
 }
 
-/// An anchor write's exception: an OSError is logged; RecursionError
-/// from the anchor read again under its lock raises out of the open (the
-/// anchor's writes read no key).
-pub(super) fn ring_cause(store: &WritableStore, error: RingError) -> Result<Cause, OpenError> {
+/// What an anchor's write raised, as the upkeep logs it (the anchor's
+/// writes read no key and no binding, whose failures are the others).
+pub(super) fn ring_cause(error: &RingError) -> Cause {
     match error {
-        RingError::Os(e) => Ok(Cause::os(&e)),
-        RingError::Py(_) | RingError::KeyUnreadable(_) => {
-            Err(anchor_recursion(store.keys_dir(), store.store_id()))
-        }
+        RingError::Os(e) => Cause::os(e),
+        RingError::KeyUnreadable(_) => Cause::named("KeyUnreadableError"),
+        RingError::Py(e) => Cause::named(e.name()),
     }
 }
 
@@ -444,13 +380,12 @@ pub(super) fn close_foreign_tail(
 ) -> Result<(), OpenError> {
     let own = fingerprint(store.key.bytes());
     let own_points = unicode::cps(&own);
-    // Read again after the engine's and the binding's writes, as the
-    // reference reads it there: the decision refused a row that does not
-    // read, so only another writer's since then is one.
     let mut named = match last_rekey_name(&store.conn) {
         Ok(named) => named,
-        Err(NameError::Recursion(text)) => return Err(recursion(text)),
-        Err(NameError::Store(_)) => return Err(not_ported(NotPorted::Unreadable("a rekey row"))),
+        Err(e) => {
+            log.push(Warning::RekeyUnread(Cause::store(&e)));
+            return Ok(());
+        }
     };
     if named.as_ref().is_none_or(|n| *n == own_points) {
         return Ok(());
@@ -465,8 +400,7 @@ pub(super) fn close_foreign_tail(
         // Another opener may have closed it while this one waited.
         named = match last_rekey_name(tx.connection()) {
             Ok(named) => named,
-            Err(NameError::Store(e)) => return Err(TailFailure::Logged(Cause::store(&e))),
-            Err(NameError::Recursion(text)) => return Err(TailFailure::Raised(recursion(text))),
+            Err(e) => return Err(TailFailure::Logged(Cause::store(&e))),
         };
         if let Some(name) = named.as_ref().filter(|n| **n != own_points) {
             let payload = PyValue::Dict(vec![
@@ -509,10 +443,7 @@ pub(super) fn settle_origin(
     log: &mut Vec<Warning>,
 ) -> Result<(), OpenError> {
     let files = files(store)?;
-    let existing = files
-        .read_origin()
-        .map_err(|_| anchor_recursion(store.keys_dir(), store.store_id()))?;
-    if let Some(existing) = existing {
+    if let Some(existing) = files.read_origin() {
         if existing.key_fingerprint.is_none() {
             name_origin_key(store, &files, &existing, log)?;
         }
@@ -522,11 +453,10 @@ pub(super) fn settle_origin(
     let own = unicode::cps(&fingerprint(store.key.bytes()));
     let segments = match chain_segments(&ConnSource(&store.conn), &ring, &own, Some(&store.key)) {
         Ok(segments) => segments,
-        Err(VerifyError::Source(e)) => {
+        Err(e) => {
             log.push(Warning::OriginUnread(Cause::store(&e)));
             return Ok(());
         }
-        Err(VerifyError::Py(_)) => return Err(segments_recursion(&store.conn)),
     };
     let Some(held) = segments.iter().find(|s| s.held()) else {
         return Ok(());
@@ -540,22 +470,16 @@ pub(super) fn settle_origin(
         });
         return Ok(());
     }
-    record_origin(store, &files, first, key, log)
+    record_origin(&files, first, key, log);
+    Ok(())
 }
 
 /// `Store._record_origin`: the anchor on `row`, naming `key`, unless one
 /// is there; an OSError is logged and the open goes on.
-pub(super) fn record_origin(
-    store: &WritableStore,
-    files: &KeyFiles,
-    row: &LogRow,
-    key: &Key,
-    log: &mut Vec<Warning>,
-) -> Result<(), OpenError> {
+pub(super) fn record_origin(files: &KeyFiles, row: &LogRow, key: &Key, log: &mut Vec<Warning>) {
     if let Err(error) = files.write_origin(row.seq, &row.mac, Some(&fingerprint(key.bytes()))) {
-        log.push(Warning::OriginNotWritten(ring_cause(store, error)?));
+        log.push(Warning::OriginNotWritten(ring_cause(&error)));
     }
-    Ok(())
 }
 
 /// `Store._name_origin_key`: the anchor checked against its row under the
@@ -569,9 +493,7 @@ fn name_origin_key(
     log: &mut Vec<Warning>,
 ) -> Result<(), OpenError> {
     let ring = ring(store)?;
-    let anchor = files
-        .read_origin()
-        .map_err(|_| anchor_recursion(store.keys_dir(), store.store_id()))?;
+    let anchor = files.read_origin();
     let row = match &anchor {
         Some(a) => match ConnSource(&store.conn).at_seq(a.seq) {
             Ok(row) => row,
@@ -592,7 +514,7 @@ fn name_origin_key(
         return Ok(());
     };
     if let Err(error) = files.name_origin_key(origin, &signer) {
-        log.push(Warning::KeyNotNamed(ring_cause(store, error)?));
+        log.push(Warning::KeyNotNamed(ring_cause(&error)));
     }
     Ok(())
 }

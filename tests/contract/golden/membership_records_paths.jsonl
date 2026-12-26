@@ -158,7 +158,7 @@
 {"a": [{"b": ["", "a"]}], "f": "flavour", "o": "nt"}
 {"a": [{"b": ["", "a"]}], "f": "basename", "o": "a"}
 {"a": ["posix", {"b": ["", "a"]}], "f": "dir_key", "o": {"b": ["", "a"]}}
-{"a": [{"b": ["/a", "b"]}], "f": "flavour", "o": "nt"}
+{"a": [{"b": ["/a", "b"]}], "f": "flavour", "o": "posix"}
 {"a": [{"b": ["/a", "b"]}], "f": "basename", "o": {"b": ["a", "b"]}}
 {"a": ["posix", {"b": ["/a", "b"]}], "f": "dir_key", "o": {"b": ["/a", "b"]}}
 {"a": [{"b": ["a", "b"]}], "f": "flavour", "o": "nt"}
@@ -334,4 +334,4 @@
 {"a": ["nt", {"b": ["c:", "a", "b"]}, {"b": ["c:", ""]}], "f": "dir_below", "o": true}
 {"a": ["nt", {"b": ["c:", "a", "b"]}, {"b": ["c:", "a", "", ""]}], "f": "dir_below", "o": true}
 {"a": ["nt", {"b": ["c:", "a"]}, {"b": ["c:", "a"]}], "f": "dir_below", "o": false}
-{"f": "sweep", "flavour": false, "n": 4000, "o": "e01c5f83e0093ba1ef6f2fef5fcaa81832456fcb2738715da1f2cf92bacba277", "seed": 20261119}
+{"f": "sweep", "flavour": false, "n": 4000, "o": "392c4761006e5e65699f7570ba98ae04743c01f11426fc6f87f64d6890b2f7f9", "seed": 20261119}

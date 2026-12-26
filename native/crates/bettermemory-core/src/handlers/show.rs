@@ -35,7 +35,7 @@ use crate::response_render::{render_show, ClaimRejected, Fault, PathDriftLists};
 use crate::response_trust::{
     apply_trust, apply_trust_unavailable, get, set, Row, TRUST_UNAVAILABLE_RECOMMENDATION,
 };
-use crate::response_write::{actor_to_dict, origin_to_dict, UnicodeEncodeError};
+use crate::response_write::{actor_to_dict, origin_to_dict};
 use crate::session::{Effects, SessionState};
 use crate::standing::{
     answers, asking, held_ids, out_of_force, question, recorded_everywhere, ReadError,
@@ -129,8 +129,6 @@ pub enum ShowError<S, O, L> {
     Verdict(VerdictError),
     /// `PathDriftReport.to_dict`'s `zip(strict=True)`.
     Drift(ZipLengthError),
-    /// `origin_to_dict` of an origin holding a lone surrogate (ENG-305).
-    Origin(UnicodeEncodeError),
     Standing(ReadError),
     Objections(O),
     /// What a response applier or `render_show` raises.
@@ -488,7 +486,7 @@ where
         ),
         (PyValue::str("body"), PyValue::Str(f.body.clone())),
     ];
-    let origin = origin_to_dict(f.origin.as_ref()).map_err(ShowError::Origin)?;
+    let origin = origin_to_dict(f.origin.as_ref());
     set(&mut row, "origin", origin.unwrap_or(PyValue::None));
     let actor = actor_to_dict(f.actor.as_ref()).unwrap_or(PyValue::None);
     set(&mut row, "actor", actor);

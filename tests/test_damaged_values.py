@@ -1,0 +1,210 @@
+"""One damaged value in a store or beside it. It is read as missing, the log
+names it where it can be named, and everything else opens and reads: no
+damage to one row, one mark or one small file closes a store.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import sqlite3
+from collections.abc import Callable
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+from bettermemory.log import KeyRing, append_row
+from bettermemory.models import (
+    Confidence,
+    LinkType,
+    Memory,
+    MemoryLink,
+    Source,
+    generate_ulid,
+)
+from bettermemory.store import STORE_FILENAME, Store
+from bettermemory.store_schema import SCHEMA_REVISION
+
+#: Nested past where the JSON parser stops with a RecursionError.
+DEEP = "[" * 200_000
+
+
+def _memory(body: str, **fields: object) -> Memory:
+    now = datetime.now(timezone.utc)
+    return Memory(
+        id=generate_ulid(),
+        created=now,
+        updated=now,
+        scopes=["tools"],
+        confidence=Confidence.MEDIUM,
+        source=Source.EXPLICIT,
+        body=body + "\n",
+        **fields,  # type: ignore[arg-type]
+    )
+
+
+@pytest.fixture
+def store_file(tmp_path: Path, keys_dir: Path) -> Path:
+    path = tmp_path / "store" / STORE_FILENAME
+    with Store.create(path, keys_dir=keys_dir) as store:
+        store.put_memory(_memory("the press runs at noon"))
+    return path
+
+
+def _edit(path: Path, *statements: tuple[str, tuple[object, ...]]) -> None:
+    with sqlite3.connect(path) as conn:
+        for sql, values in statements:
+            conn.execute(sql, values)
+    conn.close()
+
+
+def _step_behind(path: Path, keys_dir: Path) -> None:
+    behind = str(SCHEMA_REVISION - 1)
+    _edit(
+        path,
+        *(
+            ("UPDATE meta SET value = ? WHERE key = ?", (behind, name))
+            for name in (
+                "schema_revision",
+                "min_reader_revision",
+                "min_writer_revision",
+            )
+        ),
+        ("INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_steps', ?)", (DEEP,)),
+    )
+
+
+def _digest_past_64_bits(path: Path, keys_dir: Path) -> None:
+    _edit(
+        path,
+        ("UPDATE digest_state SET value = ? WHERE key = 'seq'", ("9" * 20,)),
+    )
+
+
+def _ring(path: Path, keys_dir: Path) -> KeyRing:
+    with Store.open(path, keys_dir=keys_dir) as store:
+        return KeyRing(keys_dir, store.store_id)
+
+
+def _deep_binding(path: Path, keys_dir: Path) -> None:
+    _ring(path, keys_dir).binding_path().write_text(DEEP, encoding="ascii")
+
+
+def _deep_origin(path: Path, keys_dir: Path) -> None:
+    _ring(path, keys_dir).origin_path().write_text('{"seq": ' + DEEP, encoding="ascii")
+
+
+def _deep_head(path: Path, keys_dir: Path) -> None:
+    _ring(path, keys_dir).head_path().write_text('{"seq": ' + DEEP, encoding="ascii")
+
+
+def _rekey_row(path: Path, keys_dir: Path, column: str, value: str) -> None:
+    with Store.open(path, keys_dir=keys_dir) as store:
+        key = store._key
+    assert key is not None
+    conn = sqlite3.connect(path, isolation_level=None)
+    conn.execute("BEGIN IMMEDIATE")
+    names = {"old_fingerprint": "a" * 16, "new_fingerprint": "b" * 16}
+    row = append_row(conn, key=key, kind="rekey", payload=names)
+    for (name,) in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'log'"
+    ).fetchall():
+        conn.execute(f'DROP TRIGGER "{name}"')
+    conn.execute(f"UPDATE log SET {column} = {value} WHERE seq = ?", (row.seq,))
+    conn.execute("COMMIT")
+    conn.close()
+
+
+def _deep_rekey_row(path: Path, keys_dir: Path) -> None:
+    _rekey_row(path, keys_dir, "payload", f"'{DEEP}'")
+
+
+def _rekey_row_not_utf8(path: Path, keys_dir: Path) -> None:
+    _rekey_row(path, keys_dir, "ts", "CAST(x'ff' AS TEXT)")
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        _step_behind,
+        _digest_past_64_bits,
+        _deep_binding,
+        _deep_origin,
+        _deep_head,
+        _deep_rekey_row,
+    ],
+)
+def test_a_store_with_one_damaged_value_opens_for_writing(
+    store_file: Path, keys_dir: Path, damage: Callable[[Path, Path], None]
+) -> None:
+    damage(store_file, keys_dir)
+    for body in ("the ink is changed on Monday", "the paper comes on Friday"):
+        with Store.open(store_file, keys_dir=keys_dir, allow_rekey=True) as store:
+            store.put_memory(_memory(body))
+            assert body + "\n" in {m.body for m in store.iter_memories()}
+
+
+def test_a_store_whose_rekey_row_is_no_text_opens_and_reads(
+    store_file: Path, keys_dir: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    _rekey_row_not_utf8(store_file, keys_dir)
+    with (
+        caplog.at_level(logging.WARNING, logger="bettermemory.store"),
+        Store.open(store_file, keys_dir=keys_dir, allow_rekey=True) as store,
+    ):
+        assert [m.body for m in store.iter_memories()] == ["the press runs at noon\n"]
+    assert "last rekey row could not be read" in caplog.text
+
+
+@pytest.mark.parametrize("column", ['{"a": 1}', '"ab"', "7", "[7]", "[", DEEP])
+def test_a_damaged_links_column_is_named_and_the_signed_links_are_read(
+    store_file: Path,
+    keys_dir: Path,
+    caplog: pytest.LogCaptureFixture,
+    column: str,
+) -> None:
+    with Store.open(store_file, keys_dir=keys_dir) as store:
+        (first,) = store.iter_memories()
+        link = MemoryLink(type=LinkType.EXTENDS, target_id=first.id)
+        second = store.put_memory(_memory("its rollers are new", links=[link]))
+    _edit(
+        store_file,
+        ("UPDATE memories SET links_json = ? WHERE id = ?", (column, second.id)),
+    )
+    with (
+        caplog.at_level(logging.WARNING, logger="bettermemory.store"),
+        Store.open(store_file, keys_dir=keys_dir) as store,
+    ):
+        read = {m.id: m.links for m in store.iter_memories()}
+    assert read == {first.id: [], second.id: [link]}
+    assert any(
+        second.id in r.getMessage() and "links column" in r.getMessage()
+        for r in caplog.records
+    )
+
+
+@pytest.mark.parametrize("payload", ["7", "[", '"ab"'])
+def test_a_damaged_payload_beside_a_row_takes_only_what_it_carried(
+    payload: str,
+) -> None:
+    from bettermemory.store_rows import _path_targets
+
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    value = json.loads(payload) if payload == "7" else payload
+    row = conn.execute("SELECT 'x' AS id, ? AS attestation_payload", (value,))
+    assert _path_targets(row.fetchone()) == {}
+    conn.close()
+
+
+def test_a_folder_name_no_file_system_spells_is_shown_as_unreadable() -> None:
+    from bettermemory._response import ResponseBuilder
+    from bettermemory.origin import Origin
+
+    shown = ResponseBuilder(stale_after_days=30).origin_to_dict(
+        Origin(cwd="/w/x-\ud800")
+    )
+    assert shown is not None and shown["cwd"] is None
+    assert "cwd_bytes_base64" not in shown
+    json.dumps(shown).encode("utf-8")

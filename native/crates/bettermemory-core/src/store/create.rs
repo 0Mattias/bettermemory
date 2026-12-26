@@ -379,9 +379,6 @@ pub enum CreateError {
     /// `restore_lock.RestoreLockedError` (`admit`, `confirm`): its text
     /// (a restore running, one that did not finish, or the file replaced).
     RestoreLocked(String),
-    /// RecursionError out of reading a restore's marker nested past the
-    /// decoder's depth (`restore_lock.admit` lets it through).
-    MarkerRecursion,
     /// A key ring file for the drawn store id is already there (`<id>.key`,
     /// `.head`, `.origin`, `.path`): never written over. The reference's
     /// `create_key` replaces a key file; with a random id this never meets
@@ -417,7 +414,6 @@ impl CreateError {
             },
             CreateError::Sqlite(_) => "OperationalError",
             CreateError::RestoreLocked(_) => "RestoreLockedError",
-            CreateError::MarkerRecursion => "RecursionError",
             CreateError::Provider(_) => "ValueError",
         }
     }
@@ -427,7 +423,6 @@ impl From<restore_lock::AdmitError> for CreateError {
     fn from(e: restore_lock::AdmitError) -> Self {
         match e {
             restore_lock::AdmitError::Locked(l) => CreateError::RestoreLocked(l.to_string()),
-            restore_lock::AdmitError::Recursion => CreateError::MarkerRecursion,
         }
     }
 }
@@ -447,7 +442,6 @@ impl std::fmt::Display for CreateError {
             CreateError::Io { step, error } => write!(f, "{step}: {error}"),
             CreateError::Sqlite(e) => write!(f, "{e}"),
             CreateError::RestoreLocked(m) => write!(f, "{m}"),
-            CreateError::MarkerRecursion => write!(f, "{}", restore_lock::RECURSION_TEXT),
             CreateError::KeyRingExists(p) => write!(
                 f,
                 "{} is already there: a new store's key ring is never written over another's",

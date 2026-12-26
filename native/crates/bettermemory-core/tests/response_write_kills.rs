@@ -12,7 +12,7 @@ use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::records::{Actor, Confidence, Origin};
 use bettermemory_core::response_write::{
     actor_to_dict, add_similar, fsencode_as, origin_to_dict_as, similar_to_dict, FsEncoding,
-    UnicodeEncodeError, HOST_FS_ENCODING,
+    HOST_FS_ENCODING,
 };
 use bettermemory_core::search_dedup::SimilarHit;
 use bettermemory_core::unicode;
@@ -103,10 +103,7 @@ fn an_actor_with_only_sources_is_empty() {
     );
 }
 
-fn origin(
-    fields: [Option<&[u32]>; 5],
-    enc: FsEncoding,
-) -> Result<Option<String>, UnicodeEncodeError> {
+fn origin(fields: [Option<&[u32]>; 5], enc: FsEncoding) -> Option<String> {
     let [cwd, repo, branch, worktree_root, source] = fields.map(|f| f.map(<[u32]>::to_vec));
     origin_to_dict_as(
         Some(&Origin {
@@ -118,7 +115,7 @@ fn origin(
         }),
         enc,
     )
-    .map(|v| v.map(|v| text(&v)))
+    .map(|v| text(&v))
 }
 
 const ESC: FsEncoding = FsEncoding::SurrogateEscape;
@@ -129,24 +126,20 @@ fn source_is_defaulted_only_when_absent() {
     let empty: &[u32] = &[];
     assert_eq!(
         origin([None, None, None, None, Some(empty)], ESC),
-        Ok(Some("{\"source\": \"\"}".to_owned()))
+        Some("{\"source\": \"\"}".to_owned())
     );
-    assert_eq!(origin([None; 5], ESC), Ok(None));
-    assert_eq!(origin_to_dict_as(None, ESC), Ok(None));
+    assert_eq!(origin([None; 5], ESC), None);
+    assert_eq!(origin_to_dict_as(None, ESC), None);
     assert_eq!(
         origin([Some(empty), None, None, None, None], ESC),
-        Ok(Some(
-            "{\"cwd\": \"\", \"source\": \"process-cwd\"}".to_owned()
-        ))
+        Some("{\"cwd\": \"\", \"source\": \"process-cwd\"}".to_owned())
     );
 }
 
 #[test]
 fn the_bytes_keys_follow_cwd_worktree_root_repo_branch() {
     let s: &[u32] = &[0xDCFF];
-    let got = origin([Some(s), Some(s), Some(s), Some(s), None], ESC)
-        .expect("ok")
-        .expect("a dict");
+    let got = origin([Some(s), Some(s), Some(s), Some(s), None], ESC).expect("a dict");
     let keys: Vec<&str> = [
         "cwd_bytes",
         "worktree_root_bytes",
@@ -165,7 +158,7 @@ fn a_surrogate_in_source_is_left_alone() {
     let s: &[u32] = &[0x73, 0xD800];
     assert_eq!(
         origin([None, None, None, None, Some(s)], ESC),
-        Ok(Some("{\"source\": \"s\\ud800\"}".to_owned()))
+        Some("{\"source\": \"s\\ud800\"}".to_owned())
     );
 }
 
@@ -184,12 +177,16 @@ fn both_fsencode_flavours_and_base64_padding() {
     for (input, enc, want) in cases {
         let got = origin([Some(input), None, None, None, None], *enc);
         match want {
-            None => assert_eq!(got, Err(UnicodeEncodeError), "{input:x?}"),
+            None => assert_eq!(
+                got.as_deref(),
+                Some("{\"cwd\": null, \"source\": \"process-cwd\"}"),
+                "{input:x?}"
+            ),
             Some(b) => assert_eq!(
                 got,
-                Ok(Some(format!(
+                Some(format!(
                     "{{\"cwd\": null, \"source\": \"process-cwd\", \"cwd_bytes_base64\": \"{b}\"}}"
-                ))),
+                )),
                 "{input:x?} {enc:?}"
             ),
         }

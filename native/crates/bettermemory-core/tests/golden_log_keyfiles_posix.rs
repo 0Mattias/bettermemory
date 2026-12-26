@@ -176,10 +176,10 @@ fn run(files: &KeyFiles, op: &[Value], root: &Path) -> (Value, Option<String>) {
             .map(|k| k.map_or(Value::Null, |k| json!({"hex": common::hex(k.bytes())})))
             .map_err(RingError::KeyUnreadable),
         "retire_current" => files.retire_current().map(|f| json!(f)),
-        "read_origin" => files
+        "read_origin" => Ok(files
             .read_origin()
-            .map(|o| o.as_ref().map_or(Value::Null, origin_json))
-            .map_err(RingError::Py),
+            .as_ref()
+            .map_or(Value::Null, origin_json)),
         "write_origin" => files
             .write_origin(
                 op[1].as_i64().unwrap(),

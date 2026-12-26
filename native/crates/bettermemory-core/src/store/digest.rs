@@ -21,7 +21,7 @@ use crate::json;
 use crate::lexicon;
 use crate::log::erased::is_erased;
 use crate::native_text;
-use crate::pyvalue::{self, PyStr, PyValue};
+use crate::pyvalue::{PyStr, PyValue};
 use crate::records::rows::{self, Row};
 use crate::unicode;
 
@@ -302,10 +302,6 @@ pub enum DigestError {
         what: &'static str,
         class: &'static str,
     },
-    /// `digest_state.seq` past an SQLite INTEGER: the reference's
-    /// `OverflowError`, which `digest_mark` does not catch and which leaves
-    /// `Store.open`.
-    Overflow,
 }
 
 impl From<rusqlite::Error> for DigestError {
@@ -322,7 +318,6 @@ impl std::fmt::Display for DigestError {
             DigestError::Unreadable(what) | DigestError::Record { what, .. } => {
                 write!(f, "{what} does not read")
             }
-            DigestError::Overflow => write!(f, "{OVERFLOW_TEXT}"),
         }
     }
 }
@@ -432,20 +427,12 @@ pub fn built(conn: &Connection, state: Option<&[(String, String)]>) -> Res<Optio
     let Some(seen) = get(state, "seq") else {
         return Ok(None);
     };
-    if seen.is_empty() || !seen.chars().all(|c| unicode::is_digit(c as u32)) {
+    // None, or no number a row can have.
+    if seen.len() > 18 || !seen.bytes().all(|b| b.is_ascii_digit()) {
         return Ok(None);
     }
-    // `str.isdigit` passed; `int()` reads Unicode decimal digits (a
-    // superscript is a digit and not a decimal: ValueError, which
-    // `digest_mark` catches).
-    let parsed = pyvalue::int_from_str(&unicode::cps(seen));
-    let Ok(PyValue::Int(text)) = &parsed else {
-        return Err(DigestError::Unreadable("the digest's seq"));
-    };
-    // `_mac_at` binds it: past an SQLite INTEGER, sqlite3 raises
-    // OverflowError, which nothing catches.
-    let Ok(seen) = text.parse::<i64>() else {
-        return Err(DigestError::Overflow);
+    let Ok(seen) = seen.parse::<i64>() else {
+        return Ok(None);
     };
     if mac_at(conn, seen)? != get(state, "mac").unwrap_or("") {
         return Ok(None);

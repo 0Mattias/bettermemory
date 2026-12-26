@@ -2,7 +2,7 @@
 mod common;
 
 use bettermemory_core::fsdata::Flavour;
-use bettermemory_core::log::ring::binding_path::{read, BindingError, BindingPath};
+use bettermemory_core::log::ring::binding_path::{read, BindingPath};
 use common::parity::Ledger;
 use serde_json::{json, Value};
 use std::fs;
@@ -42,7 +42,6 @@ fn binding_documents() {
         ledger.case(i, || {
             let actual = match read(&document, flavour(row)) {
                 Ok(path) => json!(path.as_ref().map(BindingPath::text)),
-                Err(BindingError::Recursion(message)) => json!({"recursion":message}),
                 Err(error) => panic!("unexpected read error: {error:?}"),
             };
             assert_eq!(actual, row[2]);

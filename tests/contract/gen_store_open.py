@@ -48,9 +48,9 @@ and sha256, and a key ring text that long as its sha256 (``text_sha256``).
 The header holds `store_steps.STEPS` (``steps``: each step's number,
 name, additive flag, minimums and apply's name).
 `generate_python` writes ``store_open_python.jsonl``, gated
-on the Python release: a ``schema_steps`` (Linear ENG-306) or a key ring
-binding nested past where `json.loads` stops (RecursionError, its class
-alone), a depth the interpreter and the system decide.
+on the Python release: a ``schema_steps`` or a key ring binding nested
+past where `json.loads` stops, a depth the interpreter and the system
+decide, reads as none.
 
 Gates. Unicode: the bytes depend on the tokenizer's fingerprint (a store
 whose index another tokenizer spelled is re-spelled at this open) and the
@@ -641,13 +641,12 @@ def _meta_sql(key: str, value: str | None) -> dict[str, Any]:
 def python_cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
     """The cases whose answer the interpreter decides: ``schema_steps``
     nested 100,000 deep, which `_step_entries` reads with `json.loads`
-    after step 6's apply and does not catch (Linear ENG-306); and a key
-    ring binding nested as deep (``nested_binding``), which `key_state`
-    reads with `json.loads` (ValueError caught, RecursionError not) once
+    after step 6's apply and takes for none; and a key ring binding nested
+    as deep (``nested_binding``), which `key_state` reads so too once
     the steps, `_record_engine` and the membership step have written:
     with a step pending, with the barrier's three, with only
     ``engine_version`` and a membership index due, and after a record a
-    writer keeps from being written (the line logged before the raise)."""
+    writer keeps from being written."""
     del bases
     deep = 100_000
     nested = {

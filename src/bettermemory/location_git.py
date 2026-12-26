@@ -1426,7 +1426,14 @@ class Capture:
                 hostname=_opt_text(raw.get("hostname")),
                 main_tree=raw.get("main_tree") is True,
             )
-        except (KeyError, TypeError, ValueError, IndexError):
+        except (
+            KeyError,
+            TypeError,
+            ValueError,
+            IndexError,
+            OverflowError,  # an infinite number
+            RecursionError,  # a key nested past `str`'s depth
+        ):
             return None
 
 

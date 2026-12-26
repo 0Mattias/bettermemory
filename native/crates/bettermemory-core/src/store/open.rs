@@ -224,11 +224,6 @@ pub enum OpenError {
     RestoreRunning,
     /// `RestoreLockedError` (`restore_lock.admit`, `confirm`): its text.
     RestoreLocked(String),
-    /// RecursionError out of reading a restore's marker nested past the
-    /// decoder's depth (`restore_lock.admit` lets it through).
-    MarkerRecursion,
-    /// Exception raised by the JSON decoder reading the ring binding.
-    BindingRecursion(&'static str),
     /// `StoreRefusedError` / `LaterStoreError` (`admit_store`).
     Admission(admission::Refusal),
     /// `ValueError` from `_open_connected`'s opening checks: the message.
@@ -352,7 +347,6 @@ impl OpenError {
             OpenError::NotFound(_) => "FileNotFoundError",
             OpenError::RestoreRunning => "RestoreRunningError",
             OpenError::RestoreLocked(_) => "RestoreLockedError",
-            OpenError::MarkerRecursion | OpenError::BindingRecursion(_) => "RecursionError",
             OpenError::Admission(r) => {
                 if r.later.is_some() {
                     "LaterStoreError"
@@ -404,8 +398,6 @@ impl std::fmt::Display for OpenError {
             OpenError::NotFound(p) => write!(f, "no store at {}", p.display()),
             OpenError::RestoreRunning => write!(f, "{}", restore_lock::RESTORE_RUNNING_WHY),
             OpenError::RestoreLocked(m) | OpenError::Refused(m) => write!(f, "{m}"),
-            OpenError::BindingRecursion(message) => f.write_str(message),
-            OpenError::MarkerRecursion => write!(f, "{}", restore_lock::RECURSION_TEXT),
             OpenError::Admission(r) => write!(f, "is not opened: {}", r.why),
             OpenError::Version(e) => write!(f, "{}", e.message),
             OpenError::KeyUnreadable { path, error } => write!(
@@ -457,7 +449,6 @@ impl From<restore_lock::AdmitError> for OpenError {
     fn from(e: restore_lock::AdmitError) -> Self {
         match e {
             restore_lock::AdmitError::Locked(l) => OpenError::RestoreLocked(l.to_string()),
-            restore_lock::AdmitError::Recursion => OpenError::MarkerRecursion,
         }
     }
 }
@@ -1305,9 +1296,8 @@ struct Plan {
     /// meta as the open read it, for the schema steps.
     meta: Vec<(String, String)>,
     /// What the reference raises once the steps, `engine_version` and the
-    /// membership step have written (`key_state`'s `KeyUnreadableError`,
-    /// or RecursionError out of a binding nested past the JSON reader's
-    /// depth): raised there, before the binding.
+    /// membership step have written (`key_state`'s `KeyUnreadableError`):
+    /// raised there, before the binding.
     stop: Option<OpenError>,
 }
 
@@ -1427,9 +1417,7 @@ fn decide(
         });
     }
     // What `key_state` raises once `check_versions` and the membership
-    // step have written: `KeyUnreadableError` out of `load_current`, then
-    // RecursionError out of the binding's read (`_unclaimed_fit` and
-    // `_claim_key_ring` read it with `json.loads`, ValueError caught).
+    // step have written: `KeyUnreadableError` out of `load_current`.
     let stopped = |stop| Plan {
         store_id: store_id.clone(),
         meta_fingerprint: expected.clone(),
@@ -1452,21 +1440,14 @@ fn decide(
         error,
     })?;
     let planned = planned_binding(keys_dir, &store_id, &resolved, || {
-        let origin = ring
-            .read_origin()
-            .map_err(|_| not_ported(NotPorted::Unreadable("the origin anchor")))?;
-        let head = ring
-            .read_head()
-            .map_err(|_| not_ported(NotPorted::Unreadable("the head")))?;
-        if (origin.is_some() || head.is_some()) && !fits(conn, &ring, origin.as_ref())? {
+        let origin = ring.read_origin();
+        if (origin.is_some() || ring.read_head().is_some()) && !fits(conn, &ring, origin.as_ref())?
+        {
             return Err(not_ported(NotPorted::Unclaimed));
         }
         Ok(())
     });
-    let bind = match planned {
-        Err(stop @ OpenError::BindingRecursion(_)) => return Ok(stopped(stop)),
-        planned => planned?,
-    };
+    let bind = planned?;
     let key = match key {
         Some(key) if fingerprint(key.bytes()) == expected => key,
         // KEY_MISSING, KEY_FOREIGN: the dispatch (`chain_segments`, then
@@ -1507,28 +1488,16 @@ fn decide(
     };
     // KEY_PRESENT, with ``allow_rekey``: `_close_foreign_tail`,
     // `_settle_origin` (both performed after the binding: open/upkeep.rs),
-    // `restore_rows.settle`. A refusal of the later steps is held back
-    // when the upkeep raises RecursionError first: the last rekey payload,
-    // the anchor or (with no anchor) a rekey payload nests past the JSON
-    // limit.
-    let named = upkeep::last_rekey_name(conn);
-    match &named {
-        Ok(Some(named)) if *named != unicode::cps(&expected) && !may_draw => {
-            return Err(not_ported(NotPorted::ForeignTail));
+    // `restore_rows.settle`.
+    if !may_draw {
+        if let Ok(Some(named)) = upkeep::last_rekey_name(conn) {
+            if named != unicode::cps(&expected) {
+                return Err(not_ported(NotPorted::ForeignTail));
+            }
         }
-        Err(upkeep::NameError::Store(_)) => {
-            return Err(not_ported(NotPorted::Unreadable("a rekey row")))
-        }
-        _ => {}
     }
     let later = match after_upkeep(conn, keys_dir, &store_id, may_draw) {
-        Err(e)
-            if named.is_ok()
-                && !raised_after_writes(&e)
-                && !upkeep::settle_raises(conn, keys_dir, &store_id, &ring, &key) =>
-        {
-            return Err(e)
-        }
+        Err(e) if !raised_after_writes(&e) => return Err(e),
         later => later,
     };
     Ok(Plan {
@@ -1791,10 +1760,7 @@ fn fits(
     if log::origin_status(origin, anchored.as_ref(), ring) == "mismatch" {
         return Ok(false);
     }
-    let head = ring
-        .read_head()
-        .map_err(|_| not_ported(NotPorted::Unreadable("the head")))?;
-    let Some(head) = head else {
+    let Some(head) = ring.read_head() else {
         return Ok(true);
     };
     let seq = match &head.seq {
@@ -2022,7 +1988,6 @@ fn bind(keys_dir: &Path, store_id: &str, resolved: &Path) -> Result<bool, OpenEr
 
 fn binding_failure(error: BindingError) -> OpenError {
     match error {
-        BindingError::Recursion(message) => OpenError::BindingRecursion(message),
         BindingError::Value => OpenError::Refused("invalid binding path".to_owned()),
         BindingError::Os(error) => OpenError::Io {
             step: "read the binding",

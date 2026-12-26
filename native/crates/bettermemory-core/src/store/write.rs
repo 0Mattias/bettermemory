@@ -525,40 +525,16 @@ pub(super) fn move_head(
         head_file: fs::read(path).ok(),
         ..KeyRing::default()
     };
-    // `read_head` catches OSError, ValueError, KeyError and TypeError: a
-    // head that does not read is written over. OverflowError and
-    // RecursionError escape it and `_move_head`, raising out of the
-    // committed call; native leaves the head and reports it.
-    match ring.read_head() {
-        Ok(Some(current)) => {
-            let ahead = match &current.seq {
-                PyValue::Int(text) => text
-                    .parse::<i128>()
-                    .map_or(!text.starts_with('-'), |s| s >= i128::from(row.seq)),
-                _ => false,
-            };
-            if ahead {
-                return Ok(HeadMove::Ahead);
-            }
-        }
-        Ok(None) => {}
-        Err(e) => {
-            let message = match e {
-                PyError::OverflowError => "cannot convert float infinity to integer",
-                PyError::RecursionError => {
-                    let text = ring
-                        .head_file
-                        .as_deref()
-                        .and_then(|bytes| std::str::from_utf8(bytes).ok())
-                        .unwrap_or_default();
-                    crate::json::reading_recursion_message(&unicode::cps(text))
-                }
-                _ => return Err(py_error(e)),
-            };
-            return Err(WriteError::Refused {
-                class: e.name(),
-                text: Some(message.to_string()),
-            });
+    // A head that does not read as one is written over.
+    if let Some(current) = ring.read_head() {
+        let ahead = match &current.seq {
+            PyValue::Int(text) => text
+                .parse::<i128>()
+                .map_or(!text.starts_with('-'), |s| s >= i128::from(row.seq)),
+            _ => false,
+        };
+        if ahead {
+            return Ok(HeadMove::Ahead);
         }
     }
     let ts = match provider.log_now() {

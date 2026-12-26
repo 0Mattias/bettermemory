@@ -54,7 +54,7 @@ fn origin(n: usize) -> Origin {
 fn huge_origins_encode_under_both_flavours() {
     let o = origin(1_000_000);
     for enc in [FsEncoding::SurrogateEscape, FsEncoding::SurrogatePass] {
-        assert!(origin_to_dict_as(Some(&o), enc).expect("ok").is_some());
+        assert!(origin_to_dict_as(Some(&o), enc).is_some());
     }
 }
 

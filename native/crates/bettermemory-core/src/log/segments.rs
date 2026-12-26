@@ -10,11 +10,11 @@
 
 use super::{
     check_origin_with_keys, fingerprint, rekey_fingerprints, row_verifies, Key, KeyRing, LogRow,
-    LogSource, OriginCheck, VerifyError, REKEY,
+    LogSource, OriginCheck, REKEY,
 };
 use std::collections::BTreeMap;
 
-use crate::pyvalue::{PyError, PyStr};
+use crate::pyvalue::PyStr;
 use crate::unicode;
 
 /// `log.Segment`: one run of the chain under one key, from `first_row`
@@ -111,8 +111,7 @@ fn anchored(segments: &mut [Segment], origin_seq: i64) {
 }
 
 /// `log._segments_from`: the segment list from the first row and the
-/// rekey rows in seq order. Err(RecursionError) for a rekey payload nested
-/// past the JSON depth limit, which `_rekey_fingerprints` does not catch.
+/// rekey rows in seq order.
 pub(crate) fn segments_from(
     first_row: Option<&LogRow>,
     rekeys: &[LogRow],
@@ -120,14 +119,14 @@ pub(crate) fn segments_from(
     current_fingerprint: &[u32],
     current_key: Option<&Key>,
     origin_seq: Option<i64>,
-) -> Result<Vec<Segment>, PyError> {
+) -> Vec<Segment> {
     let Some(first_row) = first_row else {
-        return Ok(Vec::new());
+        return Vec::new();
     };
     let mut starts: Vec<(&LogRow, PyStr)> = Vec::new();
     let mut leading_name = current_fingerprint.to_vec();
     for (position, row) in rekeys.iter().filter(|r| r.kind == REKEY).enumerate() {
-        let names = rekey_fingerprints(row)?;
+        let names = rekey_fingerprints(row);
         if position == 0 {
             if let Some((old, _)) = &names {
                 leading_name = old.clone();
@@ -178,24 +177,23 @@ pub(crate) fn segments_from(
     if let Some(origin_seq) = origin_seq {
         anchored(&mut segments, origin_seq);
     }
-    Ok(segments)
+    segments
 }
 
 /// `log.chain_trust(conn, keyring=ring, current_fingerprint=...,
 /// current_key=...)` over any [`LogSource`]: the origin anchor checked
 /// against the row at its seq under the caller's key then the held keys,
 /// and the segments read off the first row and the rekey rows. A source's
-/// own failure is [`VerifyError::Source`]; a ring or rekey payload nested
-/// past the JSON depth limit is RecursionError, as in the reference.
+/// own failure passes on.
 pub fn chain_trust_with<S: LogSource + ?Sized>(
     source: &S,
     ring: &KeyRing,
     current_fingerprint: &[u32],
     current_key: Option<&Key>,
-) -> Result<SegmentTrust, VerifyError<S::Error>> {
-    let anchor = ring.read_origin()?;
+) -> Result<SegmentTrust, S::Error> {
+    let anchor = ring.read_origin();
     let anchored_row = match &anchor {
-        Some(a) => source.at_seq(a.seq).map_err(VerifyError::Source)?,
+        Some(a) => source.at_seq(a.seq)?,
         None => None,
     };
     let origin = check_origin_with_keys(
@@ -204,8 +202,8 @@ pub fn chain_trust_with<S: LogSource + ?Sized>(
         ring_keys(ring, current_key),
         row_verifies,
     );
-    let first_row = source.first().map_err(VerifyError::Source)?;
-    let rekeys = source.rekeys().map_err(VerifyError::Source)?;
+    let first_row = source.first()?;
+    let rekeys = source.rekeys()?;
     let segments = segments_from(
         first_row.as_ref(),
         &rekeys,
@@ -213,7 +211,7 @@ pub fn chain_trust_with<S: LogSource + ?Sized>(
         current_fingerprint,
         current_key,
         if origin.holds() { origin.seq } else { None },
-    )?;
+    );
     Ok(SegmentTrust { segments, origin })
 }
 
@@ -223,6 +221,6 @@ pub fn chain_segments<S: LogSource + ?Sized>(
     ring: &KeyRing,
     current_fingerprint: &[u32],
     current_key: Option<&Key>,
-) -> Result<Vec<Segment>, VerifyError<S::Error>> {
+) -> Result<Vec<Segment>, S::Error> {
     Ok(chain_trust_with(source, ring, current_fingerprint, current_key)?.segments)
 }

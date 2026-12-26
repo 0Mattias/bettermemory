@@ -285,10 +285,7 @@ fn answer(case: &Value, header: &Value) -> Value {
             ))
         }
         "actor" => one(actor_to_dict(actor_of(&super::neutral(i)).as_ref())),
-        "origin" => match origin_to_dict(origin_of(&super::neutral(i)).as_ref()) {
-            Ok(v) => one(v),
-            Err(_) => return json!({ "e": "UnicodeEncodeError" }),
-        },
+        "origin" => one(origin_to_dict(origin_of(&super::neutral(i)).as_ref())),
         other => panic!("unknown kind {other}"),
     };
     json!({ "o": got })

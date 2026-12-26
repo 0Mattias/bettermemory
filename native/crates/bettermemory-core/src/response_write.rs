@@ -272,12 +272,8 @@ fn b64(bytes: &[u8]) -> String {
     out
 }
 
-/// `UnicodeEncodeError` from `os.fsencode` in `origin_to_dict`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct UnicodeEncodeError;
-
 /// `origin_to_dict(origin)` with the host's `os.fsencode`.
-pub fn origin_to_dict(origin: Option<&Origin>) -> Result<Option<PyValue>, UnicodeEncodeError> {
+pub fn origin_to_dict(origin: Option<&Origin>) -> Option<PyValue> {
     origin_to_dict_as(origin, HOST_FS_ENCODING)
 }
 
@@ -286,20 +282,15 @@ pub fn origin_to_dict(origin: Option<&Origin>) -> Result<Option<PyValue>, Unicod
 /// and `branch` that holds a surrogate set to None with its bytes in a
 /// `<field>_bytes_base64` key appended. None for no origin or one with no
 /// field set.
-pub fn origin_to_dict_as(
-    origin: Option<&Origin>,
-    encoding: FsEncoding,
-) -> Result<Option<PyValue>, UnicodeEncodeError> {
-    let Some(origin) = origin else {
-        return Ok(None);
-    };
+pub fn origin_to_dict_as(origin: Option<&Origin>, encoding: FsEncoding) -> Option<PyValue> {
+    let origin = origin?;
     let dumped = origin.dump(true);
     let mut payload = match &dumped {
         PyValue::Dict(items) => items.clone(),
         _ => unreachable!("Origin::dump answers a dict"),
     };
     if payload.is_empty() {
-        return Ok(None);
+        return None;
     }
     if !payload.iter().any(|(k, _)| *k == key("source")) {
         payload.push((key("source"), key(SOURCE_PROCESS_CWD)));
@@ -313,15 +304,18 @@ pub fn origin_to_dict_as(
             _ => continue,
         };
         if has_surrogates(&PyValue::Str(value.clone())) {
-            let bytes = fsencode_as(&value, encoding).ok_or(UnicodeEncodeError)?;
             payload[at].1 = PyValue::None;
+            // No file system spells it: there are no bytes to give.
+            let Some(bytes) = fsencode_as(&value, encoding) else {
+                continue;
+            };
             payload.push((
                 key(&format!("{field}_bytes_base64")),
                 PyValue::str(&b64(&bytes)),
             ));
         }
     }
-    Ok(Some(PyValue::Dict(payload)))
+    Some(PyValue::Dict(payload))
 }
 
 /// `actor_to_dict(actor)`: the full `model_dump`, nulls included, or None

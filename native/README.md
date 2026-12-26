@@ -4110,11 +4110,10 @@ constructor of the legs' `DriftPasses` over the host.
 - The host's `ScopedCountGit` is `drift_host::HostCountGit` (unit
   countgit, the next section); the golden rows here run the legs over
   scripted passes, not over a git repository.
-- Known defects are reproduced, not corrected: ENG-305 (on POSIX,
-  `origin_to_dict` raises UnicodeEncodeError for an origin holding a
-  lone surrogate, after the use token is issued; on Windows
-  `os.fsencode` encodes it and the show answers), ENG-401 (in `render_show`), and
-  ENG-274 and ENG-283, which pass up from the legs as their errors.
+- Known defects are reproduced, not corrected: ENG-401 (in
+  `render_show`), and ENG-274 and ENG-283, which pass up from the legs as
+  their errors. An origin holding a lone surrogate no file system spells
+  shows that field empty, with no bytes beside it, in both.
 - No regular expression is used here; claims are read by
   `claims::literal::parse_claim`.
 
@@ -6630,8 +6629,7 @@ Decisions:
 
 - The carried error. Every method but `tombstone_links` has no error
   slot. Where the reference raises out of a read (a `sqlite3` error,
-  JSONDecodeError or ValidationError of a row reader, ENG-322's corrupt
-  `links_json` among them; `held_ids`' NotFoundError,
+  JSONDecodeError or ValidationError of a row reader; `held_ids`' NotFoundError,
   UnicodeEncodeError, the membership model's class, the date's
   OverflowError; OverflowError and IndexError out of `digest_mark`; any
   other class `digest_mark` lets out, `DigestMarkError::Raised`), the
@@ -14337,10 +14335,8 @@ Outputs by tier (UNIT RULE of 2026-11-27):
   store id, and their order against the open's other writes and refusals;
   the prune's `episode_delete` rows, the episodes deleted and each chunk's
   begin and commit. Compared byte for byte as whole states; the only
-  outcome rows are a `schema_steps` or a key ring binding nested past the
-  reader's depth (RecursionError, Linear ENG-306 for the first, in
-  `store_open_python.jsonl`) and `KeyUnreadableError`, whose text names
-  the host's error (class only).
+  outcome row is `KeyUnreadableError`, whose text names the host's error
+  (class only).
 - T2: the barrier's two refusal texts; the pruned session ids.
 - T3: the line a failed record logs; the step numbers `run_steps`
   returns; the prune's OverflowError text.
@@ -14366,18 +14362,6 @@ Decisions:
 
 Reference findings, reproduced:
 
-- Linear ENG-306: a `schema_steps` nested past `json.loads`' depth is
-  RecursionError out of `_step_entries` (which catches ValueError only),
-  after the step's apply: its DDL stays, unrecorded, and every writing
-  open fails the same way (`steps_list_nested`, 100,000 deep, in
-  `store_open_python.jsonl`: the depth where `json.loads` stops is the
-  interpreter's and the system's).
-- Linear ENG-434: a key ring binding nested past `json.loads`' depth is
-  RecursionError out of `key_state` (`read_binding` reads a binding that
-  is not JSON as none, and lets RecursionError through), after the steps,
-  `_record_engine` and step 1 have written, at every writing open
-  (`binding_nested_steps`, `binding_nested_barrier` and
-  `binding_nested_engine`, in `store_open_python.jsonl`).
 - Linear ENG-389: `wanted` finds `checkouts.unresolved_json` by a
   case-sensitive word search and the ALTER set comes from `PRAGMA
   table_info`, so a column renamed `Unresolved_JSON` fails the membership

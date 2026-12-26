@@ -198,7 +198,6 @@ fn checkpoints(area: &Path) -> Vec<Head> {
             .unwrap()
             .read_head()
             .unwrap()
-            .unwrap()
     };
     let mut heads = vec![read()];
     for n in 1..3 {

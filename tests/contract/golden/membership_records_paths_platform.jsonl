@@ -14,5 +14,5 @@
 {"a": [{"b": ["", ":", "a"]}, {"b": ["", ":"]}, "/t", "/w/cwd"], "f": "rebase", "o": "/t/a"}
 {"a": ["/C:b", {"b": ["a", "x"]}, ".t.", "/w/cwd"], "f": "rebase", "o": "../../../C:b"}
 {"a": [{"b": ["", ".:w"]}, {"b": ["a", "b"]}, "c:", "/w/cwd"], "f": "rebase", "o": {"b": ["c:..", "..", "..", "..", ".:w"]}}
-{"f": "sweep", "flavour": true, "n": 4000, "o": "e42ae522d5f40884c2d8e1f3a7204fd71ec4ec8e209d18fd0e9936b73835ab59", "seed": 20261120}
-{"f": "sweep", "flavour": true, "n": 4000, "o": "f2764f77d75c170223248bd648b8e526ee383e6c0382e8b2ef02098c37c82183", "seed": 20261121, "stable": true}
+{"f": "sweep", "flavour": true, "n": 4000, "o": "038cf242cc600572dde1538dd4bcf44197637b4db8861a3e319048650f48fa31", "seed": 20261120}
+{"f": "sweep", "flavour": true, "n": 4000, "o": "7b0c46cb953849c480287b8176fc0efd602accf6d8511b8a364c49a895252e1e", "seed": 20261121, "stable": true}

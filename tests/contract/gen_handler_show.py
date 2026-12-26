@@ -36,7 +36,7 @@ the `repr` of its keywords) and ``log`` every scripted read.
 ``str(Path(cwd))``), whose record cites a path the anchors read through
 the host's `Path`, whose drift report holds a slashed path
 (`_NATIVE_SEP`), or whose origin holds a lone surrogate (`os.fsencode`,
-ENG-305: a surrogate escape encodes, any other raises). There a
+a surrogate escape encodes, any other has no bytes to show). There a
 surrogate text is written as ``{"<field>_cps": [...]}`` in ``origin``.
 """
 
