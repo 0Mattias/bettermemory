@@ -371,8 +371,8 @@ fn the_name_walk_answers_as_the_engine() {
     let mut body_cps = cps(BODY_CPS);
     body_cps.extend(LONE);
     let (mut spans, mut long) = (0usize, 0usize);
-    for draw in 0..6_000 {
-        let n = if draw % 600 == 599 {
+    for draw in 0..9_600 {
+        let n = if draw % 960 == 959 {
             long += 1;
             if long == 1 {
                 4_084

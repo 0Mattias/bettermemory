@@ -563,6 +563,7 @@ at the default it had.
   still replaces the one it brought back.
 - A memory in Japanese, Russian or German counts as used when a reply says it
   in other words.
+- A word like "fooé" is no longer taken for the project `foo`.
 - A background process started from a git hook no longer files every project's
   memories under that hook's repository.
 - A clone with an unanswered "may be project X" question no longer takes in
