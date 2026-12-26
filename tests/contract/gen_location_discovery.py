@@ -307,7 +307,7 @@ def _cases() -> Iterator[dict[str, Any]]:
         "env": junk_dir,
     }
     yield {
-        "note": "GIT_DIR empty walks",
+        "note": "GIT_DIR empty dies",
         "t": plain,
         "start": "repo/sub",
         "env": {"GIT_DIR": ""},

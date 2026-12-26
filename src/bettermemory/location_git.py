@@ -1058,11 +1058,14 @@ def _from_env(
     ``setup_explicit_git_dir`` places it: GIT_WORK_TREE, else none where
     the format git reads (`gitfile_rule.tree_format`) sets ``core.bare``,
     else its ``core.worktree`` taken from the git directory, else the
-    directory git runs in. `GitDies` where git dies on that format, or on
-    an empty ``core.worktree``, the refusal to `refused` first."""
+    directory git runs in. `GitDies` where git dies: on an empty GIT_DIR, on
+    that format, or on an empty ``core.worktree``, the refusal of either to
+    `refused` first."""
     raw = os.environ.get("GIT_DIR")
-    if not raw:
+    if raw is None:
         return None
+    if not raw:
+        raise GitDies("GIT_DIR is set to nothing: git finds no repository with it")
     git_dir = os.path.normpath(os.path.join(start, raw))
     common, linked = _common_of(git_dir)
     found = tree_format(git_dir)
@@ -1122,7 +1125,7 @@ def _discover(
     `location.signature` does. `GitDies` where git dies on the format of
     a git directory the walk reaches (`gitfile_rule.FormatUnknown`), its
     refusal to `refused` first: git stops there, reading nothing."""
-    if os.environ.get("GIT_DIR"):
+    if "GIT_DIR" in os.environ:
         return _from_env(start, refused)
     across = githead.across_filesystems()
     if across is None:
