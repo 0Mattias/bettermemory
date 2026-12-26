@@ -29,6 +29,7 @@ from bettermemory import sync
 from .conftest import set_git_discovery_ceiling
 from bettermemory.config import BehaviorConfig, Config, StorageConfig
 from bettermemory.doctor import (
+    DOCTOR_PROBE_FILENAME,
     CheckStatus,
     Diagnosis,
     DoctorReport,
@@ -207,6 +208,22 @@ def test_storage_directory_ok(tmp_path: Path) -> None:
     diag, resolved = _check_storage_directory(cfg)
     assert diag.status == "ok"
     assert resolved == tmp_path.resolve()
+
+
+@pytest.mark.parametrize("theirs", ["my own text\n", None], ids=["file", "missing"])
+def test_storage_directory_probe_writes_through_no_link(
+    tmp_path: Path, theirs: str | None
+) -> None:
+    store = tmp_path / "store"
+    store.mkdir()
+    other = tmp_path / "other.txt"
+    if theirs is not None:
+        other.write_text(theirs)
+    (store / DOCTOR_PROBE_FILENAME).symlink_to(other)
+    diagnosis, _ = _check_storage_directory(_config_for(store))
+    assert diagnosis.status == "ok"
+    assert (other.read_text() if other.exists() else None) == theirs
+    assert list(store.iterdir()) == []
 
 
 def test_storage_directory_will_be_created(tmp_path: Path) -> None:
@@ -1069,6 +1086,21 @@ def test_event_log_green_verdict_covers_every_shard(tmp_path: Path) -> None:
     assert diag.details["probed"] == 2
     assert diag.details["bytes"] == 25
     assert diag.details["paths"] == [str(first), str(second)]
+
+
+def test_event_log_segment_that_is_a_link_is_a_finding(tmp_path: Path) -> None:
+    """The recorder appends through none, so a writable target is no green
+    verdict."""
+    other = tmp_path / "other.json"
+    other.write_text("{}\n")
+    store = tmp_path / "store"
+    store.mkdir()
+    (store / ".events.03.jsonl").symlink_to(other)
+    diag = _check_event_log_writable(store)
+    assert diag.status == "fail"
+    assert "nothing is recorded there" in diag.message
+    assert "Remove the link" in (diag.fix_hint or "")
+    assert other.read_text() == "{}\n"
 
 
 def test_event_log_unwritable_hint_is_shape_aware_symlink_vs_regular(

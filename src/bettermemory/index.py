@@ -378,6 +378,49 @@ def index_path(root: Path) -> Path:
     return Path(root) / INDEX_FILENAME
 
 
+_JOURNAL_MAGIC = bytes.fromhex("d9d505f920a163d7")
+
+
+def _journal_names_another_file(path: Path) -> bool:
+    """Whether the `-journal` beside the index names another file. This
+    index never writes one that does: it attaches no second database."""
+    journal = f"{path}-journal"
+    # A device or a pipe is no journal, and reading one might never end.
+    if not os.path.isfile(journal):
+        return False
+    try:
+        with open(journal, "rb") as handle:
+            handle.seek(-len(_JOURNAL_MAGIC), os.SEEK_END)
+            return handle.read(len(_JOURNAL_MAGIC)) == _JOURNAL_MAGIC
+    except OSError:
+        return False
+
+
+def _foreign_siblings(path: Path) -> list[str]:
+    """The files beside the index that lead to another file: a `-journal`,
+    `-wal` or `-shm` that is a link, and a `-journal` that names one."""
+    journal = f"{path}-journal"
+    foreign = [s for s in (f"{path}-wal", f"{path}-shm") if os.path.islink(s)]
+    if os.path.islink(journal) or _journal_names_another_file(path):
+        foreign.append(journal)
+    return foreign
+
+
+def refuse_foreign_files(path: Path) -> None:
+    """Raise `sqlite3.DatabaseError` for an index that leads to another
+    file: a link, or one with such a file beside it (`_foreign_siblings`).
+    Neither SQLite nor this module makes any of these. They came with the
+    store, from a cloned project or a `sync pull`, and nothing here is to
+    act on the other file. `rebuild` puts an index in the link's place; a
+    file beside the index it drops, and keeps the index. Every open of the
+    index file comes through here first, doctor's read-only ones too."""
+    if os.path.islink(path):
+        raise sqlite3.DatabaseError("the index is a link to another file")
+    for sibling in _foreign_siblings(path):
+        name = os.path.basename(sibling)
+        raise sqlite3.DatabaseError(f"{name} leads to another file")
+
+
 def _connect(path: Path) -> sqlite3.Connection:
     """Open a SQLite connection with the defaults we want everywhere:
     foreign keys on (currently no FKs but cheap to enable for future),
@@ -399,6 +442,7 @@ def _connect(path: Path) -> sqlite3.Connection:
     chmod-on-every-connect is idempotent and cheap (one stat + one
     chmod per file). No-op on Windows."""
     path.parent.mkdir(parents=True, exist_ok=True)
+    refuse_foreign_files(path)
     conn = sqlite3.connect(str(path), timeout=5.0)
     try:
         conn.execute("PRAGMA foreign_keys = ON")
@@ -880,7 +924,14 @@ def _open_for_rebuild(path: Path) -> sqlite3.Connection:
     lost. (Before this, the recovery primitive crashed on exactly the
     inputs it exists to repair.) Corruption these open-time reads CAN'T
     see — a torn FTS shadow page first walked by the data sweep — is
-    recovered by `rebuild`'s own data-phase fallback, not here."""
+    recovered by `rebuild`'s own data-phase fallback, not here.
+
+    A file beside the index that leads to another file says nothing about
+    the index itself, so it goes alone: the provenance labels and content
+    hashes in the index stay."""
+    for sibling in _foreign_siblings(path):
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(sibling)
     try:
         conn = _connect(path)
     except sqlite3.DatabaseError:

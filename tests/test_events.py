@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import os
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -13,7 +14,11 @@ from unittest.mock import patch
 import pytest
 
 from bettermemory.events import (
+    ARCHIVE_PREFIX,
+    ARCHIVE_SUFFIX,
     EVENT_LOG_FILENAME,
+    ROTATING_GZ_TMP_SUFFIX,
+    ROTATING_SUFFIX,
     Recorder,
     _REDACTED_TEXT_FIELDS,
     _SECRET_PATTERNS,
@@ -27,6 +32,50 @@ from bettermemory.events import (
 # ---------------------------------------------------------------------------
 # Basic record / read round-trips
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("theirs", ["{}\n", None], ids=["file", "missing"])
+def test_record_appends_through_no_link(
+    tmp_path: Path, theirs: str | None, caplog: pytest.LogCaptureFixture
+) -> None:
+    store = tmp_path / "store"
+    store.mkdir()
+    other = tmp_path / "other.json"
+    if theirs is not None:
+        other.write_text(theirs)
+    rec = Recorder(root=store, session_id="sess_x")
+    rec.path.symlink_to(other)
+    rec.record("search", query="q")
+    assert (other.read_text() if other.exists() else None) == theirs
+    assert "is a link to another file" in caplog.text
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+    reason="needs a folder this process may not write to",
+)
+def test_rotation_writes_through_no_leftover_it_cannot_remove(tmp_path: Path) -> None:
+    store = tmp_path / "store"
+    store.mkdir()
+    other = tmp_path / "other.json"
+    other.write_text("{}\n")
+    rec = Recorder(root=store, session_id="sess_x")
+    stem = "20260101T000000Z"
+    rotating = store / f"{ARCHIVE_PREFIX}{stem}{ROTATING_SUFFIX}"
+    rotating.write_text("{}\n")
+    archive = store / f"{ARCHIVE_PREFIX}{stem}{ARCHIVE_SUFFIX}"
+    leftover = f"{ARCHIVE_PREFIX}{stem}{ROTATING_GZ_TMP_SUFFIX}"
+    (store / leftover).symlink_to(other)
+    store.chmod(0o500)
+    try:
+        with pytest.raises(OSError):
+            rec._compress_rotating(rotating, archive)
+    finally:
+        store.chmod(0o700)
+    assert other.read_text() == "{}\n"
+    rec._compress_rotating(rotating, archive)
+    assert other.read_text() == "{}\n"
+    assert archive.is_file() and not archive.is_symlink()
 
 
 def test_record_appends_one_jsonl_line(tmp_path: Path) -> None:

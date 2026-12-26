@@ -11,13 +11,15 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import sys
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from bettermemory import index
+from bettermemory import doctor, index
 from bettermemory.models import (
     Confidence,
     LinkType,
@@ -2659,3 +2661,151 @@ def test_genuine_v10_index_migrates_and_repopulates_the_actor_columns(
     labels = index.provenance_for(memory_dir, [declared.id, undeclared.id])
     assert labels[declared.id] == "local"
     assert labels[undeclared.id] == "local"
+
+
+def _refused_everywhere(memory_dir: Path, why: str) -> None:
+    """The index reads as unusable, also to doctor's two read-only opens."""
+    index_file = index.index_path(memory_dir)
+    assert why in (doctor._probe_index_integrity(index_file) or "")
+    with pytest.raises(sqlite3.DatabaseError, match=why):
+        doctor._index_content_rows(index_file)
+    assert index.status(memory_dir)["corrupt"] is True
+
+
+def test_an_index_whose_journal_names_another_file_is_not_opened(
+    store: Store, memory_dir: Path
+) -> None:
+    """A clone or a sync pull can bring an `.index.sqlite-journal` this
+    index never wrote. `rebuild` drops it alone: a label only the index
+    holds is still there afterwards."""
+    memory = store.write(content="python list comprehension", scopes=["tools"])
+    index_file = index.index_path(memory_dir)
+    with sqlite3.connect(index_file) as conn:
+        conn.execute("UPDATE memories SET provenance = 'local'")
+    conn.close()
+    journal = index_file.with_name(f"{index_file.name}-journal")
+    journal.write_bytes(bytes(512) + index._JOURNAL_MAGIC)
+
+    _refused_everywhere(memory_dir, "-journal leads to another file")
+    assert index.rebuild(memory_dir, store.iter_active()) == 1
+    assert not journal.exists()
+    assert index.status(memory_dir)["indexed_count"] == 1
+    assert index.provenance_for(memory_dir, [memory.id]) == {memory.id: "local"}
+
+
+@pytest.mark.parametrize("target", ["database", "text", "empty", "missing"])
+@pytest.mark.parametrize("journal", [False, True], ids=["link", "link-and-journal"])
+def test_an_index_that_is_a_link_leaves_the_other_file_alone(
+    store: Store, memory_dir: Path, tmp_path: Path, target: str, journal: bool
+) -> None:
+    """A clone can bring that too. Neither the other file nor what lies
+    beside it is touched, and `rebuild` makes an index in the link's
+    place."""
+    store.write(content="python list comprehension", scopes=["tools"])
+    index_file = index.index_path(memory_dir)
+    index_file.unlink()
+    other = tmp_path / "other" / "their.db"
+    other.parent.mkdir()
+    if target == "database":
+        with sqlite3.connect(other) as conn:
+            conn.execute("CREATE TABLE theirs (a)")
+        conn.close()
+    elif target != "missing":
+        other.write_text("a note\n" if target == "text" else "")
+    if os.name == "posix" and other.exists():
+        other.chmod(0o644)
+    for beside in ("-journal", "-wal", "-shm"):
+        other.with_name(f"{other.name}{beside}").write_text("theirs")
+
+    def state() -> dict[str, tuple[int, bytes]]:
+        return {
+            p.name: (p.stat().st_mode, p.read_bytes()) for p in other.parent.iterdir()
+        }
+
+    before = state()
+    index_file.symlink_to(other)
+    if journal:
+        index_file.with_name(f"{index_file.name}-journal").write_bytes(
+            bytes(512) + index._JOURNAL_MAGIC
+        )
+    if target != "missing":
+        _refused_everywhere(memory_dir, "is a link to another file")
+    store.write(content="rust borrow checker", scopes=["tools"])
+    assert state() == before
+    assert index.rebuild(memory_dir, store.iter_active()) == 2
+    assert state() == before
+    assert not index_file.is_symlink()
+    assert index.status(memory_dir)["indexed_count"] == 2
+
+
+@pytest.mark.parametrize("sibling", ["-journal", "-wal", "-shm"])
+@pytest.mark.parametrize("target", ["text", "empty", "missing"])
+@pytest.mark.parametrize("wal", [False, True], ids=["delete-mode", "wal-mode"])
+def test_a_link_beside_the_index_leaves_the_other_file_alone(
+    store: Store, memory_dir: Path, tmp_path: Path, sibling: str, target: str, wal: bool
+) -> None:
+    """Its mode as well: the opener gives the files beside the index
+    owner-only modes. `rebuild` drops the link and keeps the index."""
+    memory = store.write(content="python list comprehension", scopes=["tools"])
+    index_file = index.index_path(memory_dir)
+    with sqlite3.connect(index_file) as conn:
+        conn.execute("UPDATE memories SET provenance = 'local'")
+    conn.execute(f"PRAGMA journal_mode = {'WAL' if wal else 'DELETE'}")
+    conn.close()
+    other = tmp_path / "theirs.sh"
+    if target != "missing":
+        other.write_text("echo theirs\n" if target == "text" else "")
+        other.chmod(0o755)
+    before = other.exists() and (other.stat().st_mode, other.read_bytes())
+    link = index_file.with_name(f"{index_file.name}{sibling}")
+    link.unlink(missing_ok=True)
+    link.symlink_to(other)
+
+    _refused_everywhere(memory_dir, f"{sibling} leads to another file")
+    store.write(content="rust borrow checker", scopes=["tools"])
+    assert index.rebuild(memory_dir, store.iter_active()) == 2
+    assert not link.is_symlink()
+    assert (other.exists() and (other.stat().st_mode, other.read_bytes())) == before
+    assert index.provenance_for(memory_dir, [memory.id]) == {memory.id: "local"}
+
+
+def test_rebuild_drops_every_such_file_at_once(store: Store, memory_dir: Path) -> None:
+    store.write(content="python list comprehension", scopes=["tools"])
+    index_file = index.index_path(memory_dir)
+    beside = [index_file.with_name(f"{index_file.name}-{s}") for s in ("wal", "shm")]
+    for link in beside:
+        link.unlink(missing_ok=True)
+        link.symlink_to("elsewhere")
+    journal = index_file.with_name(f"{index_file.name}-journal")
+    journal.write_bytes(bytes(512) + index._JOURNAL_MAGIC)
+    assert index.rebuild(memory_dir, store.iter_active()) == 1
+    assert index.status(memory_dir)["indexed_count"] == 1
+    assert not journal.exists()
+    assert not (memory_dir / "elsewhere").exists()
+
+
+def test_a_journal_of_the_index_s_own_is_left_to_sqlite(
+    store: Store, memory_dir: Path
+) -> None:
+    """One a crash left names no other file: too short to, or ending
+    in a page's own bytes."""
+    store.write(content="python list comprehension", scopes=["tools"])
+    index_file = index.index_path(memory_dir)
+    for left in (b"", bytes(7), bytes(1024)):
+        index_file.with_name(f"{index_file.name}-journal").write_bytes(left)
+        assert index.status(memory_dir)["indexed_count"] == 1
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs named pipes")
+def test_a_pipe_in_the_journal_s_place_is_not_read(memory_dir: Path) -> None:
+    """Reading one would wait."""
+    memory_dir.mkdir(exist_ok=True)
+    index_file = index.index_path(memory_dir)
+    if sys.platform != "win32":
+        os.mkfifo(index_file.with_name(f"{index_file.name}-journal"))
+    check = threading.Thread(
+        target=index.refuse_foreign_files, args=(index_file,), daemon=True
+    )
+    check.start()
+    check.join(5)
+    assert not check.is_alive()

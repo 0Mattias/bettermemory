@@ -473,6 +473,10 @@ class Recorder:
             if not self.log_queries_verbatim:
                 fields = _redact_event_fields(fields)
             with _locked(self.path):
+                # No recorder makes a link here: it came with the store, and
+                # an append would land in the file it leads to.
+                if self.path.is_symlink():
+                    raise OSError(f"{self.path} is a link to another file")
                 self._rotate_if_needed()
                 # Stamped under the lock — see the docstring. Everything
                 # already in this segment carries a stamp taken under an
@@ -769,12 +773,10 @@ class Recorder:
             archive.name[: -len(ARCHIVE_SUFFIX)] + ROTATING_GZ_TMP_SUFFIX
         )
         # A leftover .tmp from a prior crashed compression is junk —
-        # we have no way to know it's complete, so retry from scratch.
-        if tmp.exists():
-            try:
-                tmp.unlink()
-            except OSError:  # pragma: no cover
-                pass
+        # we have no way to know it's complete, so retry from scratch. One
+        # that cannot be removed ends this try (both callers log it), since
+        # it may be a link that came with the store.
+        tmp.unlink(missing_ok=True)
 
         with rotating.open("rb") as src, gzip.open(tmp, "wb") as dst:
             while True:

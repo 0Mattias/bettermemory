@@ -335,7 +335,11 @@ def _check_storage_directory(cfg: Config) -> tuple[Diagnosis, Path | None]:
     probe = directory / DOCTOR_PROBE_FILENAME
     try:
         try:
-            probe.write_text("ok", encoding="utf-8")
+            # Made anew, never written through a link that came with the
+            # store ("x" follows none).
+            probe.unlink(missing_ok=True)
+            with probe.open("x", encoding="utf-8") as handle:
+                handle.write("ok")
         finally:
             probe.unlink(missing_ok=True)
     except OSError as exc:
@@ -712,7 +716,10 @@ def _probe_index_integrity(index_file: Path) -> str | None:
     # `_check_index_health`'s `index` import.
     import sqlite3
 
+    from . import index
+
     try:
+        index.refuse_foreign_files(index_file)
         # `as_uri()` percent-encodes the path (spaces, `?`, `#`), so
         # `?mode=ro` is the only query parameter SQLite parses.
         conn = sqlite3.connect(
@@ -752,6 +759,9 @@ def _index_content_rows(index_file: Path) -> dict[str, tuple[str, str]]:
     """
     import sqlite3
 
+    from . import index
+
+    index.refuse_foreign_files(index_file)
     conn = sqlite3.connect(
         index_file.resolve().as_uri() + "?mode=ro", uri=True, timeout=5.0
     )
@@ -1142,8 +1152,8 @@ def _probe_event_log_segment(log_path: Path) -> tuple[str, str, int]:
     """Probe ONE active event-log segment. Returns
     `(outcome, detail, size)` where outcome is "ok" (appendable,
     `size` bytes), "vanished" (gone mid-run — not a finding),
-    "not_writable" or "append_failed" (`detail` is the human sentence
-    naming the cause).
+    "not_writable", "linked" or "append_failed" (`detail` is the human
+    sentence naming the cause).
 
     The existence gate runs FIRST and that ordering is load-bearing:
     `os.access` answers False for a path that is not there, so probing
@@ -1162,6 +1172,13 @@ def _probe_event_log_segment(log_path: Path) -> tuple[str, str, int]:
         return "vanished", "", 0
     if not os.access(log_path, os.W_OK):
         return "not_writable", f"{log_path} is not writable", 0
+    if log_path.is_symlink():
+        # `Recorder.record` appends through none.
+        return (
+            "linked",
+            f"{log_path} is a link to another file, so nothing is recorded there",
+            0,
+        )
     # os.access is only the cheap pre-guard — on Windows it consults
     # nothing but FILE_ATTRIBUTE_READONLY (the exact bit `--fix`'s
     # chmod(0o600) clears), so an ACL-denied log passes it while every
@@ -1197,9 +1214,11 @@ def _probe_event_log_segment(log_path: Path) -> tuple[str, str, int]:
     return "ok", "", size
 
 
-def _unwritable_segment_hint(log_path: Path, *, append_failed: bool) -> str:
+def _unwritable_segment_hint(log_path: Path, outcome: str) -> str:
     """The remediation prompt for one unappendable segment."""
-    if append_failed:
+    if outcome == "linked":
+        return "Remove the link; the next event starts a log of its own there."
+    if outcome == "append_failed":
         return (
             "Inspect what blocks appends despite writable permission "
             "bits — an ACL, a read-only mount, or a non-file "
@@ -1277,11 +1296,7 @@ def _check_event_log_writable(directory: Path) -> Diagnosis:
         if outcome != "ok":
             unwritable.append(str(log_path))
             failures.append(detail)
-            hints.append(
-                _unwritable_segment_hint(
-                    log_path, append_failed=outcome == "append_failed"
-                )
-            )
+            hints.append(_unwritable_segment_hint(log_path, outcome))
             continue
         total_bytes += size
 
