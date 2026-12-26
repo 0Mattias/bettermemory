@@ -320,9 +320,13 @@ def apply_undo(store: Store, report: UndoReport) -> UndoReport:
         for conflict_id in report.own_conflicts:
             store.delete_conflict(conflict_id)
         cap.record_undo(store, report.batch, report.to_undo)
+        # In the same transaction: an undo stopped after its commit would
+        # leave what the members had replaced out of force, and no second one
+        # would find it.
+        store.settle_returns()
+        bring_back_undone(store, report.to_undo)
+        removed_exceptions(store, report.to_undo)
     report.committed = True
-    bring_back_undone(store, report.to_undo)
-    removed_exceptions(store, report.to_undo)
     report.held = held_by_removal(store, report.to_undo)
     return report
 

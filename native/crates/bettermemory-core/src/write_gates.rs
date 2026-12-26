@@ -64,6 +64,11 @@ with acknowledge_scope_mismatch=True. Add one of `suggested_scopes` only when th
 memory is about that project, be it the one you work in: written in no project's \
 folder, it is then shown in that project's sessions.";
 
+/// What that hint adds for a write with a ``key:``, verbatim: a project scope
+/// makes it another slot, and the value the key holds stays beside it.
+pub const KEYED_MISMATCH_NOTE: &str = " With such a scope the text is that project's own \
+value of the key, and what the key holds here stays as it is.";
+
 /// `UserClaimHit`: one sentence of a body that reads as a claim about the
 /// user. The detector that makes it is a later unit's; the context holds
 /// its hits.
@@ -437,13 +442,17 @@ impl<D: GateDeps> WriteGate<D> for ScopeMismatchGate {
             })
             .collect();
         let kinds = strs(mismatch.matches.iter().map(|m| m.kind.as_str()));
+        let mut hint = SCOPE_MISMATCH_HINT.to_owned();
+        if key_of(&gc.scopes).is_some() {
+            hint.push_str(KEYED_MISMATCH_NOTE);
+        }
         Ok(refusal(
             "scope_mismatch",
             vec![
                 ("matches", PyValue::List(matches)),
                 ("suggested_scopes", texts(&mismatch.suggested_scopes)),
             ],
-            SCOPE_MISMATCH_HINT,
+            &hint,
             gc,
             vec![
                 ("suggested_scopes", texts(&mismatch.suggested_scopes)),

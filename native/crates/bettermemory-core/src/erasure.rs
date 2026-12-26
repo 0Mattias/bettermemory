@@ -17,6 +17,7 @@ use crate::json;
 use crate::log::erased::{EMPTIED, ERASED, ERASED_PAYLOAD};
 use crate::log::replaced::HISTORY_REPLACED;
 use crate::pyvalue::{PyError, PyStr, PyValue};
+use crate::records::is_valid_ulid;
 use crate::store::rows::is_mutation;
 use crate::unicode;
 
@@ -180,6 +181,58 @@ pub(crate) fn without_text(value: &PyValue, digests: &BTreeSet<PyStr>) -> (PyVal
             (PyValue::List(kept), changed || went)
         }
         _ => (value.clone(), false),
+    }
+}
+
+/// `without_told_text(kind, payload, gone)`: an event's payload once `gone`
+/// says that a record was forgotten: nothing of one under that record's own
+/// id, a `remove` row aside, and no free text of one that names it among
+/// others; None when it stays as it is.
+pub(crate) fn without_told_text<E>(
+    kind: &[u32],
+    payload: &PyValue,
+    mut gone: impl FnMut(&[u32]) -> Result<bool, E>,
+) -> Result<Option<PyValue>, E> {
+    // A kind that is no text is no kind `record_ids` knows by name.
+    let kind = unicode::to_string(kind).unwrap_or_default();
+    if kind != "remove" {
+        for id in record_ids(&kind, payload) {
+            if is_valid_ulid(&id) && gone(&id)? {
+                let erased = json::loads(&unicode::cps(ERASED_PAYLOAD));
+                return Ok(Some(erased.expect("the constant is JSON")));
+            }
+        }
+    }
+    let (left, went) = without_text(payload, &BTreeSet::new());
+    if went {
+        let mut ids = Vec::new();
+        named_ids(payload, &mut ids);
+        for id in ids {
+            if gone(id)? {
+                return Ok(Some(left));
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// `_named_ids(value)`: every record's id `value` holds as a whole string, at
+/// any depth, as a value or as a key.
+fn named_ids<'v>(value: &'v PyValue, out: &mut Vec<&'v PyStr>) {
+    match value {
+        PyValue::Str(s) if is_valid_ulid(s) => out.push(s),
+        PyValue::Dict(items) => {
+            for (key, item) in items {
+                named_ids(key, out);
+                named_ids(item, out);
+            }
+        }
+        PyValue::List(items) | PyValue::Tuple(items) => {
+            for item in items {
+                named_ids(item, out);
+            }
+        }
+        _ => {}
     }
 }
 

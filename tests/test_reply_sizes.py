@@ -127,7 +127,8 @@ async def test_an_edit_says_that_it_cleared_a_verification(h: Harness) -> None:
     assert h.store.load_one(record).last_verified_at is not None
     assert await _update(h, id=record, scopes=["ci"]) == done
     edit = await _update(h, id=record, content=FACT + " It is big.", standing=0.1)
-    assert edit == {**done, "verification_cleared": True}
+    assert "The old text's check went with it" in edit.pop("hint")
+    assert edit == done
     assert await _update(h, id=record, content=FACT, standing=0.1) == done
 
 

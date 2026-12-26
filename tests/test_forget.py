@@ -436,6 +436,31 @@ def test_an_edit_made_before_the_forget_brings_no_link_back(
     assert _bytes_with(memory_dir) == {}
 
 
+def test_an_event_under_the_forgotten_memorys_own_id_keeps_nothing(
+    store: Store, memory_dir: Path
+) -> None:
+    """A verify, a write, an update or a restore commits, the memory is
+    forgotten, and the call's row comes after. Its paths and scopes say what
+    the memory held, and a forget leaves none of such a row."""
+    gone = store.write(content="the deploy key", scopes=["ops"])
+    store.record_event("verify", id=gone.id, verified_paths=[f"/srv/{WORD}"])
+    store.forget([gone.id])
+    for kind, fields in (
+        ("verify", {"verified_paths": [f"/srv/{WORD}"], "verified_versions": []}),
+        ("write", {"status": "committed", "scopes": [WORD]}),
+        ("restore", {"claims_dropped": [f"path:/srv/{WORD}"]}),
+    ):
+        store.record_event(kind, session="s1", id=gone.id, **fields)
+    rows = list(_payloads(store).values())
+    assert rows[-3:] == [(k, ERASED_PAYLOAD) for k in ("verify", "write", "restore")]
+    # The forget's own word that the memory went stands.
+    store.record_event("remove", id=gone.id, forgotten=True)
+    assert list(store.iter_events())[-1]["forgotten"] is True
+    assert store.log_verify()["status"] == "ok"
+    _settled(store)
+    assert _bytes_with(memory_dir) == {}
+
+
 def test_a_batch_holding_a_forgotten_memory_writes_none_of_it(store: Store) -> None:
     gone = store.write(content="gone", scopes=["x"])
     store.forget([gone.id])

@@ -846,6 +846,7 @@ def _worktrees_left(model: Membership, k: Checkout) -> str:
 
 
 def _join(project_id: str) -> None:
+    from ..handlers.slots import declare
     from ..membership import (
         FILE_CONTRADICTION,
         REMOTE_DIVERGED,
@@ -894,14 +895,16 @@ def _join(project_id: str) -> None:
         parts = _parts_said(model, k)
         if parts:
             print(parts)
-    done = model.declare(
+    done, values = declare(
+        ctx.store,
+        model,
         Declaration(
             "join",
             principal(),
             checkout=k.id,
             proposal=pr.id if pr is not None else None,
             target=target,
-        )
+        ),
     )
     answered = f"; question {pr.id} answered" if pr is not None else ""
     current = model.checkout(k.id)
@@ -920,6 +923,8 @@ def _join(project_id: str) -> None:
             f"{named(model, target)}'s "
             "remote for shallow clones (D18)"
         )
+    if values:
+        print(f"bettermemory: {values}")
 
 
 def _folder_name(k: Checkout, cwd: str) -> str:
@@ -981,6 +986,7 @@ def _parts_said(model: Membership, k: Checkout) -> str:
 
 
 def _new() -> None:
+    from ..handlers.slots import declare
     from .. import location
     from ..membership import (
         LEGACY,
@@ -1034,14 +1040,16 @@ def _new() -> None:
         parts = _parts_said(model, k)
         if parts:
             print(parts)
-    done = model.declare(
+    done, values = declare(
+        ctx.store,
+        model,
         Declaration(
             "new",
             principal(),
             checkout=k.id,
             proposal=pr.id if pr is not None else None,
             name=None if legacy else name,
-        )
+        ),
     )
     location.forget(cwd)
     answered = f"; question {pr.id} answered" if pr is not None else ""
@@ -1051,6 +1059,8 @@ def _new() -> None:
     print(
         f"bettermemory: checkout {k.id} is project {named(model, actual)}{records}{answered}{_token_said(ctx, done)}"
     )
+    if values:
+        print(f"bettermemory: {values}")
 
 
 def _init_position(
@@ -1227,6 +1237,7 @@ def _print_init_done(
 
 def _init(*, new: bool, rebind: bool, name: str | None) -> None:
     from .. import location, project_file
+    from ..handlers.slots import declare
     from ..membership import Declaration
 
     ctx = context()
@@ -1313,7 +1324,9 @@ def _init(*, new: bool, rebind: bool, name: str | None) -> None:
         ),
     )
     try:
-        done = _stored(lambda: model.declare(declaration), "the declaration", written)
+        done, values = _stored(
+            lambda: declare(ctx.store, model, declaration), "the declaration", written
+        )
     except ValueError as exc:
         # The model refuses what it cannot place (a folder the checkout the
         # file's first sight made does not hold, ENG-207's round 8), as
@@ -1340,6 +1353,8 @@ def _init(*, new: bool, rebind: bool, name: str | None) -> None:
         written,
         declared=True,
     )
+    if values:
+        print(f"bettermemory: {values}")
 
 
 __all__ = [

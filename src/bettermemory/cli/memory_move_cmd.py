@@ -153,7 +153,7 @@ def run(args: argparse.Namespace, *, sub_parser: argparse.ArgumentParser) -> Non
 def _move(record_id: str, project_id: str) -> None:
     from ..membership import GLOBAL, Declaration
     from ..handlers.rules_broken import command_lines, rules_broken
-    from ..handlers.slots import check_move
+    from ..handlers.slots import check_move, declare
     from .project_cmd import (
         context,
         named,
@@ -169,7 +169,8 @@ def _move(record_id: str, project_id: str) -> None:
     if home is None:
         refuse(f"{record_id} has no home recorded; nothing changed")
     target = GLOBAL if project_id == GLOBAL else project_or_refuse(model, project_id)
-    if target == home.project:
+    stays = target == home.project
+    if stays and _own(model, home):
         print(f"bettermemory: {record_id} is already in {named(model, target)}")
         return
     try:
@@ -177,14 +178,25 @@ def _move(record_id: str, project_id: str) -> None:
     except ValueError as exc:
         refuse(str(exc))
     written = f" (written in checkout {home.checkout})" if home.checkout else ""
-    print(
-        f"bettermemory memory move: {home.kind} {record_id}{written} leaves "
-        f"{named(model, home.project)} for {named(model, target)}"
-    )
-    done = model.declare(
-        Declaration("move", principal(), record=record_id, target=target)
+    if stays:
+        print(
+            f"bettermemory memory move: {home.kind} {record_id}{written} came to "
+            f"{named(model, target)} with a merge, and now stays there when the "
+            "merge is undone"
+        )
+    else:
+        print(
+            f"bettermemory memory move: {home.kind} {record_id}{written} leaves "
+            f"{named(model, home.project)} for {named(model, target)}"
+        )
+    done, values = declare(
+        ctx.store,
+        model,
+        Declaration("move", principal(), record=record_id, target=target),
     )
     print(f"bettermemory: {record_id} is in {named(model, done.project)}")
+    if values:
+        print(f"  {values}")
     if not ctx.store.has_memory(record_id):
         return
     if target == GLOBAL:
@@ -194,6 +206,17 @@ def _move(record_id: str, project_id: str) -> None:
     memory = ctx.store.load_one(record_id)
     for line in command_lines(rules_broken(ctx.store, ctx.config, model, memory)):
         print(f"  {line}")
+
+
+def _own(model: Membership, home: Home) -> bool:
+    """Whether the memory of `home` is in its project whatever merge is
+    undone: put there by name, or written there and in one of its checkouts."""
+    if home.project != home.recorded_project:
+        return False
+    if home.checkout is None or home.rule.endswith(":move"):
+        return True
+    side = next((k.project for k in model.checkouts() if k.id == home.checkout), None)
+    return side is None or side == home.project or model.canonical(side) != home.project
 
 
 def _who_sees_it(store: Store, record_id: str) -> str:

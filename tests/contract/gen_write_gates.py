@@ -426,6 +426,8 @@ def generate_posix() -> dict[str, bytes]:
         _scope_row("", [BAR], GROUPS),
         # A name and a root cited outside the declared scopes.
         _scope_row("see foo here", [BAR], GROUPS),
+        # Under a key the same scopes are another slot.
+        _scope_row("see foo here", [BAR, "key:status"], GROUPS),
         _scope_row(
             "see /w/service/x here", [BAR], {"groups": [[[SVC], "/w/service", 1]]}
         ),

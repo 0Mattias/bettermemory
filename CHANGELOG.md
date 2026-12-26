@@ -1511,9 +1511,51 @@ Fixed:
   after 14).
 - A memory found in one turn and used in the next, or at the end of a long
   turn, counts as used.
-- After two projects were merged by mistake, a save under a key both hold no
-  longer overwrites the other project's value, and `project unjoin` gives each
-  its own back.
+- After two projects were merged by mistake, a save under a key that both or
+  only the other one holds no longer overwrites the other project's value, from
+  a worktree too, and `project unjoin` gives each its own back. Merged again,
+  the two open with the value written last.
+- A `key:` slot keeps one value where projects are joined or taken apart, a
+  memory is moved, a client is rolled back or a `projects:` scope is renamed:
+  the newest one stands, and the reply names what it replaced, or the change is
+  refused and names both.
+- What a session saved after reading the web no longer keeps a removed or moved
+  value from coming back to its slot.
+- A claim about the user that is stored as a plain fact is no longer sent back
+  and forth between `memory_write` and `memory_update`: the reply names the call
+  that replaces it. And a `key:` value that names another project is told that
+  a project scope would leave the old value standing.
+- `bettermemory review conflicts --scan` pairs only memories that can disagree:
+  not a value with the one it replaced, not a fact out of force, not two
+  projects'. A true memory no longer reads as disputed for one of those.
+- Two memories you ruled a contradiction stay marked as disputed at session
+  start until one of them is changed, removed or replaced.
+- A rule under a `key:` that is changed after the web was read stays in force
+  until you confirm the new one. Changed before already, its first wording came
+  back.
+- A value saved again word for word under its key keeps the labels, the source
+  and the check it had, and a new one names the labels it drops. A rule sent
+  again there is a duplicate, and no longer asks for your words.
+- A rule under a `key:` can no longer be a passing state, such as "blocked on
+  review", unless the agent says that it is meant to last.
+- A state you cleared from a key, and that is true again later, is stored.
+- "30s" and "30 seconds" in short sentences are one memory, not two.
+- What you confirm is no longer marked as a guess: `memory_update` with your
+  words in `said` keeps the memory as what you said.
+- An edit that takes a memory's check or its claims with the old text says so.
+- `bettermemory tombstones list` names the facts out of force because what
+  replaced them was removed, and `restore` says when a newer memory still
+  stands in a restored one's place. A restored memory comes up by itself again.
+- `rename-scope` from a `key:` to a plain scope says that nothing replaces
+  those memories any more, and names the ones that read as a passing state.
+- An undone capture that was stopped halfway no longer leaves the facts it had
+  replaced out of force.
+- What a session writes down about a memory forgotten meanwhile, such as the
+  paths it checked, no longer stays in the log.
+- `bettermemory memory move` of a memory that a merge brought along keeps it in
+  the project when the merge is undone.
+- `project answer ... separate` says when what was written in the folder leaves
+  the project, and how to put it back, where it said that nothing moved.
 - `bettermemory health` no longer calls `key:` scopes typos of each other, no
   longer advises removing standing rules, and lists no memory as never
   retrieved that replies have used.

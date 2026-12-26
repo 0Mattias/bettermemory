@@ -405,6 +405,33 @@ async def test_a_confirmed_hunch_is_told_how_to_become_a_fact(h: Harness) -> Non
     assert again["status"] == "duplicate" and "hunch" not in again["hint"]
 
 
+async def test_a_claim_about_the_user_stored_as_a_fact_is_replaced(h: Harness) -> None:
+    claim = "Robin prefers commit messages written in German."
+    fact = (await h.write(claim, acknowledge_user_claim=True))["id"]
+    res = await h.write(claim, category="user-inference")
+    assert res["status"] == "duplicate"
+    assert f'supersedes=["{fact}"]' in res["hint"]
+    done = await h.write(claim, category="user-inference", supersedes=[fact])
+    assert done["status"] == "committed"
+    again = await h.write(claim, category="user-inference")
+    assert again["status"] == "duplicate" and "supersedes" not in again["hint"]
+
+
+async def test_a_value_that_names_another_project_keeps_its_slot(h: Harness) -> None:
+    """The scope the refusal suggests makes it that project's value, and the
+    one the key holds here would stay beside it for good."""
+    await h.write("The shop takes cards through Stripe.", scopes=["projects:shop"])
+    held = (await h.write("The rewrite is at step one.", scopes=["key:status"]))["id"]
+    value = "The rewrite waits for the shop release."
+    res = await h.write(value, scopes=["key:status"])
+    assert res["status"] == "scope_mismatch"
+    assert "what the key holds here stays" in res["hint"]
+    done = await h.write(value, scopes=["key:status"], acknowledge_scope_mismatch=True)
+    assert done["id"] == held
+    plain = await h.write(value, scopes=["status"])
+    assert plain["status"] == "scope_mismatch" and "the key" not in plain["hint"]
+
+
 async def test_a_rule_stored_as_a_fact_is_told_how_to_become_one(h: Harness) -> None:
     text = "Deploys go out from the tools folder."
     fact = await h.write(text)

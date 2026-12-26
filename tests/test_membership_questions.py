@@ -126,6 +126,35 @@ async def test_separate_is_the_agents_own_answer_and_moves_nothing(
     assert (res.outcome, res.project) == (SILENT, out["project"])
 
 
+async def test_separate_on_a_changed_remote_says_what_leaves(bench: Bench) -> None:
+    """The question about a changed remote asks of a checkout in the
+    project: what was written there leaves with it, and the reply says so
+    and names the command that undoes it."""
+    url = "https://example.invalid/a/app"
+    git(bench.app, "remote", "set-url", "origin", url)
+    location.forget()
+    resolve_caller(bench.store, bench.config, str(bench.app))
+    twin = clone(bench.app, bench.tmp / "twin", url=url)
+    bench.monkeypatch.chdir(twin)
+    location.forget()
+    here = resolve_caller(bench.store, bench.config, str(twin))
+    assert here.resolution.project == bench.project
+    written = bench.store.write(
+        content="memory in twin", scopes=["tools"], home=here.home()
+    ).id
+    git(twin, "remote", "set-url", "origin", "https://example.invalid/b/app")
+    location.forget()
+    qid = resolve_caller(bench.store, bench.config, str(twin)).resolution.proposal
+    assert qid is not None
+    location.forget()
+    out = await bench.admin(action="answer_question", id=qid, answer="separate")
+    home = bench.model().home(written)
+    assert home is not None and home.project == out["project"] != bench.project
+    assert "nothing moved" not in out["line"]
+    assert "what was written there left" in out["line"]
+    assert f"bettermemory project join {bench.project}" in out["line"]
+
+
 async def test_the_callers_checkouts_first_question_needs_no_id(bench: Bench) -> None:
     _fork, qid, _kid = bench.fork()
     out = await bench.admin(action="answer_question", answer="separate")

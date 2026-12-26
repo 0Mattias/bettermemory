@@ -148,12 +148,19 @@ _MOVE_HINT = (
     "in this conversation, re-send this same call with said=<the user's words "
     "as they typed them>. Otherwise ask them."
 )
+#: The same for a memory that is no rule yet.
+_MOVE_TO_RULE_HINT = (
+    "Not changed: this call would leave the memory, quoted in `standing`, a rule "
+    "that directs work in other projects than it does now. When the user asked "
+    "for that in this conversation, re-send this same call with said=<the user's "
+    "words as they typed them>. Otherwise ask them."
+)
 _WORDS_HINT = (
     "Not written: everywhere=True makes a rule for all the user's projects, "
     "and the user gave it in this one. If they meant all their work, re-send "
     "this same call with review.said=<the user's words as they typed them; "
     "after a short yes, the prompt that gave the rule>. Otherwise leave "
-    "`everywhere` out, and the rule holds in this project, or ask them."
+    "`everywhere` out, and the rule {else_}, or ask them."
 )
 _NOWHERE_HINT = (
     "Not written: this folder belongs to no project, so the rule would hold in "
@@ -167,6 +174,9 @@ _RAISED_HINT = (
     "said=<the user's words as they typed them>. Otherwise leave it a fact, or "
     "ask them."
 )
+_HERE_ALONE = "holds in this project"
+#: Where nothing could be read of the folder, a deleted one for example.
+_NOWHERE_YET = "is kept apart until this folder can be read"
 _ALL_WORK_HINT = (
     "If the user meant all their work, not this project alone, widen it: {call}."
 )
@@ -341,10 +351,12 @@ def needs_words(
     fields: Mapping[str, Any],
     *,
     nowhere: bool = False,
+    unread: bool = False,
 ) -> dict[str, Any]:
     """The refusal of a rule written for every project from inside one, or
     from a folder of none (`nowhere`), without the user's words: it would
-    direct work the user may not have meant."""
+    direct work the user may not have meant. `unread` says that nothing could
+    be read of the folder, so the rule would not hold here either."""
     deps.recorder.record(
         "write",
         status="refused_standing",
@@ -353,7 +365,10 @@ def needs_words(
         standing=[],
         **{**fields, "review_action": "refused_standing"},
     )
-    hint = _NOWHERE_HINT if nowhere else _WORDS_HINT
+    if nowhere:
+        hint = _NOWHERE_HINT
+    else:
+        hint = _WORDS_HINT.format(else_=_NOWHERE_YET if unread else _HERE_ALONE)
     return {"status": "refused_standing", "standing": [], "hint": hint}
 
 
@@ -365,7 +380,8 @@ def guard_move(
     or the words it rests on, whose row is written once it commits."""
     if move is None or move.target is None or not _standing.asking():
         return None, None
-    if not stands and not _standing.guarded_anywhere(deps.store, [memory.id]):
+    is_rule = bool(_standing.guarded_anywhere(deps.store, [memory.id]))
+    if not stands and not is_rule:
         return None, None
     words = _guard.read_words(deps, move.caller, said)
     if words is not None:
@@ -376,7 +392,8 @@ def guard_move(
     rows = _standing.refusal_rows(
         deps.store, [memory.id], Admission.of(SEARCH_AUTO_SCOPE, move.caller)
     )
-    return {"status": "refused_standing", "standing": rows, "hint": _MOVE_HINT}, None
+    hint = _MOVE_HINT if is_rule else _MOVE_TO_RULE_HINT
+    return {"status": "refused_standing", "standing": rows, "hint": hint}, None
 
 
 def apply(memory: Memory, move: Move | None) -> None:

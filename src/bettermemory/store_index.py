@@ -873,25 +873,43 @@ def pending_conflict_pairs(self: Store) -> list[tuple[str, str, str]]:
 
 
 def open_conflict_pairs(self: Store) -> list[tuple[str, str, str]]:
-    """The rows of `pending_conflict_pairs` that still ask something: both
-    memories are active and neither replaces the other. A side that was
-    removed, forgotten or replaced leaves nothing to choose between, and its
-    row stays pending until a scan drops it (`conflicts.upsert_scan`)."""
-    pairs = pending_conflict_pairs(self)
-    if not pairs:
-        return []
-    closed = {
-        str(row["id"])
-        for row in self._conn.execute(
-            "SELECT id FROM conflicts AS c WHERE status = 'pending' AND ("
-            "NOT EXISTS (SELECT 1 FROM memories WHERE id = c.a_id) "
-            "OR NOT EXISTS (SELECT 1 FROM memories WHERE id = c.b_id) "
-            "OR EXISTS (SELECT 1 FROM memory_links WHERE type = 'supersedes' "
-            "AND ((source_id = c.a_id AND target_id = c.b_id) "
-            "OR (source_id = c.b_id AND target_id = c.a_id))))"
-        )
-    }
-    return [pair for pair in pairs if pair[2] not in closed]
+    """The conflict pairs that still ask something: both memories are active
+    and neither replaces the other. A side that was removed, forgotten or
+    replaced leaves nothing to choose between, and its row stays pending
+    until a scan drops it (`conflicts.upsert_scan`). A pair the user ruled a
+    contradiction asks until one of the two is dealt with: while the
+    ``contradicts`` link stands and both say what was judged."""
+    rows = self._conn.execute(
+        "SELECT id, a_id, b_id, status, verdict_hash_a, verdict_hash_b "
+        "FROM conflicts AS c WHERE (status = 'pending' OR status = 'confirmed' "
+        "AND EXISTS (SELECT 1 FROM memory_links WHERE type = 'contradicts' "
+        "AND ((source_id = c.a_id AND target_id = c.b_id) "
+        "OR (source_id = c.b_id AND target_id = c.a_id)))) "
+        "AND EXISTS (SELECT 1 FROM memories WHERE id = c.a_id) "
+        "AND EXISTS (SELECT 1 FROM memories WHERE id = c.b_id) "
+        "AND NOT EXISTS (SELECT 1 FROM memory_links WHERE type = 'supersedes' "
+        "AND ((source_id = c.a_id AND target_id = c.b_id) "
+        "OR (source_id = c.b_id AND target_id = c.a_id))) ORDER BY id"
+    ).fetchall()
+    judged = [row for row in rows if row["status"] == "confirmed"]
+    changed: set[str] = set()
+    if judged:
+        # Imported here: `conflicts` reads this module's queries.
+        from .conflicts import _body_hash
+
+        ids = list({row[side] for row in judged for side in ("a_id", "b_id")})
+        says = {memory.id: _body_hash(memory.body) for memory in self.light_by_ids(ids)}
+        changed = {
+            row["id"]
+            for row in judged
+            for side in ("a", "b")
+            if row[f"verdict_hash_{side}"] not in (None, says.get(row[f"{side}_id"]))
+        }
+    return [
+        (str(row["a_id"]), str(row["b_id"]), str(row["id"]))
+        for row in rows
+        if row["id"] not in changed
+    ]
 
 
 def contradicted_at(self: Store, memory_ids: Sequence[str]) -> dict[str, datetime]:
@@ -932,8 +950,9 @@ def _contradictions(self: Store) -> dict[str, datetime]:
 
 
 def renewed_at(self: Store, memory_ids: Sequence[str]) -> dict[str, datetime]:
-    """The last time each of `memory_ids` was opened (a ``show`` row) or
-    used by a reply (a ``use`` row whose outcome is ``applied`` or
+    """The last time each of `memory_ids` was opened (a ``show`` row), put
+    back in force by the user (a ``restore`` row that is no refusal) or used by
+    a reply (a ``use`` row whose outcome is ``applied`` or
     ``corrected`` and which the server did not write by itself, ``auto``),
     by id; ids never opened or used are absent. What `lifetimes` reads on
     a prompt, kept like `contradicted_at`'s answer."""
@@ -943,8 +962,9 @@ def renewed_at(self: Store, memory_ids: Sequence[str]) -> dict[str, datetime]:
     newest = _newest_stamps(
         self,
         "_renewed_held",
-        "kind IN ('show', 'use')",
-        "(kind = 'show' OR (json_extract(payload, '$.outcome') "
+        "kind IN ('show', 'use', 'restore')",
+        "(kind = 'show' OR (kind = 'restore' AND "
+        "json_type(payload, '$.status') IS NULL) OR (json_extract(payload, '$.outcome') "
         "IN ('applied', 'corrected') "
         "AND json_type(payload, '$.auto') IS NOT 'true'))",
         lambda fields: (

@@ -49,9 +49,11 @@ from ..conflicts import ConflictCandidate, ConflictQueue, _pair_id
 from ..models import (
     PATH_TARGET_FIELDS,
     Category,
+    Confidence,
     Memory,
     MemoryLink,
     SimilarHit,
+    Source,
     generate_ulid,
     is_valid_ulid,
     snippet_for,
@@ -155,9 +157,9 @@ DESC_MEMORY_WRITE = (
     "tools); key:<name> for a value that changes: the next "
     "write replaces it. everywhere=True, with review.said, only when the "
     'user means all their work ("always", "in any repo", a habit) and the text '
-    "names nothing of this repo; if unclear, save it here and say so, "
-    "or ask. `category`: fact, user-inference "
-    "(about the user) or ambient (context, never cited). `source`: "
+    "names nothing of this repo; if unclear, save it here and say it holds here, "
+    "or ask. `category`: fact, user-inference (about the user), ambient "
+    "(context, never cited) or hunch. `source`: "
     "explicit-statement for the user's own words, user-correction for their "
     "fix, else inferred. Refuses control tokens (content, claims). `claims`: path or "
     "path.py::symbol, watched for drift. `supersedes`: ids this replaces. "
@@ -781,6 +783,9 @@ def _decide_write(
     """One decision over the memories as they stand, and its commit.
     Raises `write_settle.Overtaken`, nothing written, when another call
     made a change in between that bears on it."""
+    began = deciding.read_at
+    if began is not None and _settle.homes_changed(deps.store, began):
+        deciding.caller = None
     deciding.read_at = _settle.reading(deps.store, content, scopes)
     # A capture write (`source="capture:<token>"`) joins the open batch its
     # token names, or is refused before anything else runs. On a capture
@@ -1424,7 +1429,9 @@ def _settled_write(
             refusal, _settle.exception_hint(deps.store, holder, caller)
         )
     if widens and words is None:
-        return _everywhere.needs_words(deps, payload["scopes"], review_fields)
+        return _everywhere.needs_words(
+            deps, payload["scopes"], review_fields, unread=caller.unread
+        )
     # The words for a rule it replaces say where that one held.
     if nowhere and (words is None or not (everywhere or rests)):
         return _everywhere.needs_words(
@@ -1929,7 +1936,9 @@ def _persist(
         )
 
     replaced = (
-        _settle.replaced_value(deps.store, holder, payload["content"])
+        _settle.replaced_value(
+            deps.store, holder, payload["content"], payload["scopes"]
+        )
         if holder is not None and captured is None and not turn.beside
         else None
     )
@@ -2025,13 +2034,18 @@ def _persist(
     )
 
 
+#: What a write that does not name these gets (`memory_write`'s defaults).
+_UNSAID = {"confidence": Confidence.MEDIUM, "source": Source.INFERRED, "claims": []}
+
+
 def _rewritten(
     holder: Memory, payload: dict[str, Any], links: list[dict[str, Any]]
 ) -> Memory:
     """`holder` with this write's words: the record that holds a slot keeps
     its id, its home, when it was created and its links, takes everything
     the call gives, and loses what was verified of the old words. The old
-    value stays in the log."""
+    value stays in the log. The same words sent again say only that it still
+    holds: what the call leaves out, or at its default, stays as it was."""
     kept = list(holder.links)
     have = {(link.type, link.target_id) for link in kept}
     for entry in links:
@@ -2045,6 +2059,18 @@ def _rewritten(
             f"the memory that holds its key {len(kept)}; nothing was written. "
             "Drop links it no longer needs with memory_update(links=[...])."
         )
+    if payload["content"].strip() == holder.body.strip():
+        given = {
+            "scopes": list(dict.fromkeys([*holder.scopes, *payload["scopes"]])),
+            "links": kept,
+            "origin": payload.get("origin"),
+            "actor": payload.get("actor"),
+            "category": payload["category"],
+        }
+        for name, default in _UNSAID.items():
+            if payload.get(name) not in (None, [], default):
+                given[name] = payload[name]
+        return holder.model_copy(update=given)
     return holder.model_copy(
         update={
             "body": payload["content"].strip() + "\n",

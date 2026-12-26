@@ -5,15 +5,17 @@ another project."""
 from __future__ import annotations
 
 import io
+import sqlite3
 import sys
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
-from bettermemory import _handlers, cli, identity
+from bettermemory import _handlers, cli, identity, standing
 from bettermemory.brief_select import _live
 from bettermemory.admission import EVERY_RECORD
 from bettermemory.cli import outside_cmd
@@ -22,6 +24,9 @@ from bettermemory.location import resolve_caller
 from bettermemory.origin import Origin
 from bettermemory.outside_input import OUTSIDE
 from bettermemory.project_file import PROJECT_FILE_NAME
+
+from bettermemory.handlers import slots
+from bettermemory.store import RecordHome, Store
 
 from ._mcp import call_tool
 from ._review_rows import Harness, fix_origin_and_identity, set_tau
@@ -75,7 +80,9 @@ async def _remove(h: Harness, memory_id: str) -> None:
 
 def _bm(monkeypatch: pytest.MonkeyPatch, *argv: str) -> None:
     monkeypatch.setattr(sys, "argv", ["bettermemory", *argv])
-    cli.main()
+    # On a thread of its own: a command that runs a handler opens an event loop.
+    with ThreadPoolExecutor(1) as pool:
+        pool.submit(cli.main).result()
 
 
 async def test_a_restore_does_not_take_a_slot_back(
@@ -171,6 +178,87 @@ async def test_a_moved_memory_gives_no_slot_a_second_value(
     assert sorted(_holders(h)) == sorted([here, theirs])
 
 
+def _elsewhere(h: Harness, root: Path) -> RecordHome:
+    return resolve_caller(h.store, h.config, str(checkout(root))).home()
+
+
+async def test_a_renamed_project_scope_gives_no_slot_a_second_value(
+    h: Harness,
+) -> None:
+    """The ``projects:`` scopes say whose value a slot holds, so a rename of
+    one can put two memories of a key in one slot."""
+    old = (await h.write(OLD, scopes=[*KEY, "projects:webb"]))["id"]
+    new = (await h.write(NEW, scopes=[*KEY, "projects:web"]))["id"]
+    rename = {"old_scope": "projects:webb", "new_scope": "projects:web"}
+    with pytest.raises(ToolError, match=f"{new}.*{old}.*Nothing was renamed"):
+        await _admin(h, "rename_scope", **rename)
+    assert h.store.load_one(old).scopes == [*KEY, "projects:webb"]
+    await _remove(h, new)
+    assert (await _admin(h, "rename_scope", **rename))["active"] == [old]
+
+
+@pytest.mark.parametrize("door", ["restore", "rename"])
+async def test_another_projects_link_leaves_the_slots_holder(
+    h: Harness, tmp_path: Path, door: str
+) -> None:
+    """The holder stays in force here, so it still has its slot."""
+    old = (await h.write(OLD, scopes=KEY))["id"]
+    await _remove(h, old)
+    new = (await h.write(NEW, scopes=KEY, force=True))["id"]
+    await h.write("The cache host is boreas.", scopes=["cache"])
+    h.store.write(
+        content=MOVED,
+        scopes=["tools"],
+        home=_elsewhere(h, tmp_path / "other"),
+        links=[{"type": "supersedes", "target_id": new}],
+    )
+    with pytest.raises(ToolError, match=f"slot of the memory {new}"):
+        if door == "restore":
+            await _admin(h, "restore", id=old)
+        else:
+            await _admin(h, "rename_scope", old_scope="cache", new_scope=KEY[0])
+
+
+async def test_a_rename_to_a_key_is_checked_under_the_write_lock(
+    h: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Between the check and the rename no write can take the slot."""
+    renamed = (await h.write("The cache host is boreas.", scopes=["cache"]))["id"]
+    check, other = slots.check_rename, Store(h.root)
+    other.set_busy_timeout(0.05)
+
+    def then_a_write(*args: Any) -> None:
+        check(*args)
+        with pytest.raises(sqlite3.OperationalError):
+            other.write(content=OLD, scopes=KEY, home=h.home)
+
+    monkeypatch.setattr(slots, "check_rename", then_a_write)
+    await _admin(h, "rename_scope", old_scope="cache", new_scope=KEY[0])
+    assert _holders(h) == [renamed]
+    other.close()
+
+
+async def test_a_moved_memory_leaves_a_slot_one_value(
+    h: Harness,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A memory that had replaced a value and moves to another project
+    replaces nothing here any more; the newest value does."""
+    old = (await h.write(OLD, scopes=KEY))["id"]
+    moved = (await h.write(MOVED))["id"]
+    new = (await h.write(NEW, scopes=KEY, force=True))["id"]
+    assert new != old and _holders(h) == [new]
+    there = str(_elsewhere(h, tmp_path / "other").project)
+    _bm(monkeypatch, "memory", "move", moved, "--project", there)
+    assert _holders(h) == [new]
+    out = capsys.readouterr().out
+    assert f"the newest, {new}, replaces {old}" in out
+    assert "counts again" not in out
+    assert [x.target_id for x in h.store.load_one(new).links] == [old]
+
+
 def _stand_at(h: Harness, monkeypatch: pytest.MonkeyPatch) -> Callable[[Path], None]:
     def at(place: Path) -> None:
         origin = Origin(cwd=str(place))
@@ -262,6 +350,34 @@ async def test_a_clean_value_does_not_go_under_an_id_that_waits(
     assert _shown(h) == [MOVED]
 
 
+@pytest.mark.parametrize("door", ["restore", "move"])
+async def test_a_value_comes_back_beside_one_that_waits(
+    h: Harness,
+    web: Callable[[bool], None],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    door: str,
+) -> None:
+    """What a session wrote after a web page holds the slot against nothing:
+    not the value the user removed by mistake, nor one from another project."""
+    if door == "restore":
+        old = (await h.write(OLD, scopes=KEY))["id"]
+        await _remove(h, old)
+    else:
+        there = _elsewhere(h, tmp_path / "other")
+        old = h.store.write(content=OLD, scopes=KEY, home=there).id
+    web(True)
+    await h.write(MOVED, scopes=KEY, force=True)
+    web(False)
+    if door == "restore":
+        await _admin(h, "restore", id=old)
+    else:
+        _bm(monkeypatch, "memory", "move", old, "--project", str(h.home.project))
+    assert _shown(h) == [OLD]
+    await h.write(NEW, scopes=KEY)
+    assert _shown(h) == [NEW]
+
+
 async def test_a_confirmed_value_is_the_slots(
     h: Harness, web: Callable[[bool], None]
 ) -> None:
@@ -318,19 +434,50 @@ async def test_a_fact_that_waits_takes_nothing_out_of_the_sessions_start(
     assert shown() == []
 
 
-async def test_a_rule_in_a_slot_goes_on_the_users_words(
+async def test_a_rule_in_a_slot_stays_until_the_new_one_is_confirmed(
     h: Harness, web: Callable[[bool], None]
 ) -> None:
-    rule = "Always merge the ledger branch with a squash."
-    held = (await h.write(rule, scopes=KEY, review={"standing": 0.9}))["id"]
+    """Changed a second time after a web page, the rule before is the one
+    sessions go by: neither the first wording nor no rule at all."""
+
+    async def rule(way: str) -> dict[str, Any]:
+        text = f"Always merge the ledger branch {way}."
+        review: dict[str, Any] = {"standing": 0.9, "said": text}
+        rules = standing.guarded_ids(h.store, [m.id for m in h.store.load_all()])
+        review["relation"] = dict.fromkeys(rules, "update")
+        return await h.write(text, scopes=KEY, review=review)
+
+    def shown() -> list[str]:
+        live = _live(h.store, h.store.load_all(), EVERY_RECORD) or []
+        return [m.id for m in live]
+
+    text = "Always merge the ledger branch with a squash."
+    await h.write(text, review={"standing": 0.9})
+    second = await rule("with a rebase")
+    assert shown() == [second["id"]]
     web(True)
-    said = "never squash the ledger branch any more"
-    reply = await h.write(
-        "Never merge the ledger branch with a squash.",
-        scopes=KEY,
-        review={"standing": 0.9, "said": said},
-    )
-    assert reply["id"] == held
+    third = await rule("by hand")
+    assert third["status"] == "committed" and third["id"] != second["id"]
+    assert f"outside confirm {third['id']}" in third["hint"]
+    assert shown() == [second["id"]]
+    # Confirmed, it takes that one's place.
+    out = _Tty()
+    typed = _Tty(third["id"] + "\n")
+    assert outside_cmd.confirm(third["id"], stdin=typed, stdout=out) == 0
+    assert shown() == [third["id"]]
+
+
+async def test_a_clean_rule_replaces_the_one_that_waited(
+    h: Harness, web: Callable[[bool], None]
+) -> None:
+    texts = [f"Always merge the ledger branch {w}." for w in ("fast", "late", "soon")]
+    ids = []
+    for text, read in zip(texts, (False, True, False), strict=True):
+        web(read)
+        review = {"standing": 0.9, "said": text}
+        ids.append((await h.write(text, scopes=KEY, review=review))["id"])
+    assert ids[0] == ids[2] != ids[1]
+    assert _holders(h) == [ids[0]] and _shown(h) == [texts[2]]
 
 
 # ---------------------------------------------------------------------------

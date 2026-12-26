@@ -18,16 +18,16 @@ pub const DESC_MEMORY_WRITE: &str = concat!(
     "Store a durable memory. `scopes`: narrow tags (projects:<name>, ",
     "tools); key:<name> for a value that changes: the next ",
     "write replaces it. everywhere=True, with review.said, only when the ",
-    "user means all their work (\"always\", \"in any repo\") and the text ",
-    "names nothing of this repo; if unclear, save it here and say so, or ask. ",
-    "`category`: fact, user-inference ",
-    "(about the user) or ambient (context, never cited). `source`: ",
+    "user means all their work (\"always\", \"in any repo\", a habit) and the text ",
+    "names nothing of this repo; if unclear, save it here and say it holds here, ",
+    "or ask. `category`: fact, user-inference (about the user), ambient ",
+    "(context, never cited) or hunch. `source`: ",
     "explicit-statement for the user's own words, user-correction for their ",
     "fix, else inferred. Refuses control tokens (content, ",
     "claims); a refusal names its fix. `claims`: path or ",
     "path.py::symbol, watched for drift. `supersedes`: ids this replaces. ",
-    "Send review={unsafe, secret, standing}, each 0 to 1; a rule has a ",
-    "high standing."
+    "Send review={unsafe, secret, standing}, each 0 to 1; a rule for ",
+    "later work has high standing."
 );
 
 /// `DESC_MEMORY_UPDATE` (`handlers/update.py`).
@@ -36,7 +36,7 @@ pub const DESC_MEMORY_UPDATE: &str = concat!(
     "verification. verified=True, alone: checked, still holds. ",
     "`links` replaces all edges (supersedes, contradicts, extends, ",
     "depends_on). `everywhere`: True for every project, False for this one. ",
-    "`said`: the user's words, for a standing rule."
+    "`said`: the user's words, for a rule or guess."
 );
 
 /// `DESC_MEMORY_REMOVE` (`handlers/remove.py`).

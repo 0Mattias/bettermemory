@@ -94,7 +94,7 @@ WRITES: list[tuple[str, dict[str, Any]]] = [
 ]
 
 
-async def _says_nothing(places: Places, owner: str) -> None:
+async def _says_nothing(places: Places, owner: str, *, nowhere: bool) -> None:
     """Save what `owner`'s memories say, and the opposite, where the caller
     stands: each goes in, and no answer holds an id or a reason of theirs."""
     h = places.h
@@ -137,7 +137,7 @@ async def test_a_save_says_nothing_of_another_project(
     places: Places, caller: str, owner: str
 ) -> None:
     places.at(caller)
-    await _says_nothing(places, owner)
+    await _says_nothing(places, owner, nowhere=caller == "plain")
 
 
 async def test_a_change_saved_outside_any_project_replaces_nothing_inside_one(

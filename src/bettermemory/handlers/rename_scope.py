@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from .. import lifetimes as _lifetimes
 from ..models import validate_scope
 from . import slots as _slots
 from ._shared import Context, _advance_turn, caller_anchoring
@@ -31,12 +30,14 @@ async def memory_rename_scope(
             f"new_scope {clean_new!r} is not in the allowed list: "
             f"{sorted(deps.config.scopes.allowed)}"
         )
-    if _lifetimes.key_of([clean_new]) is not None:
-        _, caller = caller_anchoring(deps.store, deps.config)
-        _slots.check_rename(deps.store, caller.model, clean_old, clean_new)
+    _, caller = caller_anchoring(deps.store, deps.config)
     try:
-        result = deps.store.rename_scope(
-            clean_old, clean_new, include_tombstones=include_tombstones
+        result = _slots.rename_scope(
+            deps.store,
+            caller.model,
+            clean_old,
+            clean_new,
+            include_tombstones=include_tombstones,
         )
     except OSError as exc:
         # Store.rename_scope reports a record it could not rewrite under
@@ -68,13 +69,15 @@ async def memory_rename_scope(
         tombstoned_count=len(result["tombstoned"]),
         failed_count=len(failed),
     )
-    return {
+    out = {
         "old_scope": clean_old,
         "new_scope": clean_new,
         "active": result["active"],
         "tombstoned": result["tombstoned"],
         "failed": failed,
     }
+    left = _slots.left_the_slot(deps.store, clean_old, clean_new, result["active"])
+    return {**out, "hint": left} if left else out
 
 
 __all__ = ["memory_rename_scope"]

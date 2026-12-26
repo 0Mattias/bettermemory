@@ -49,7 +49,7 @@ from .identity import actor_matches
 from .lifetimes import key_of
 from .models import PATH_TARGET_FIELDS, LinkType, Memory, snippet_for
 from .standing import (
-    bring_back,
+    bring_back_free,
     bring_back_undone,
     held_by_removal,
     held_ids,
@@ -383,7 +383,7 @@ def apply_rollback(
     bring_back_undone(store, gone)
     removed_exceptions(store, gone)
     for slot, targets in dropped.items():
-        bring_back(store, targets)
+        bring_back_free(store, targets)
         hold_again(store, slot, replaced_here_alone(store, slot, targets))
     let_go = list(dict.fromkeys(i for targets in dropped.values() for i in targets))
     held = held_ids(store, let_go) if let_go else set()

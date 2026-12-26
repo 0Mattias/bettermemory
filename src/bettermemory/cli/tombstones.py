@@ -142,6 +142,9 @@ def _cli_tombstones_list(
     """`bettermemory tombstones list` — print removed memories."""
     import json as _json
 
+    from .. import standing as _standing
+    from ..recall_admission import summarize
+
     ctx = cli_context()
     store = ctx.store
     if scopes:
@@ -159,6 +162,11 @@ def _cli_tombstones_list(
                 parser.error(str(exc))
             raise
     summaries = store.list_tombstones(scopes=scopes)
+    held = [
+        memory
+        for memory in store.get_many(sorted(_standing.uncovered_ids(store)))
+        if not scopes or set(scopes) & set(memory.scopes)
+    ]
 
     if json_out:
         sys.stdout.write(
@@ -181,6 +189,17 @@ def _cli_tombstones_list(
         )
         return
 
+    if held:
+        # Not removed, and in no session's opening: the memory that replaced
+        # each was removed, and `restore` puts it back (`handlers.uncovered`).
+        sys.stdout.write(
+            f"Out of force since what replaced them was removed ({len(held)}); "
+            "`bettermemory tombstones restore ID` puts one back:\n"
+        )
+        for memory in held:
+            sys.stdout.write(
+                f"  {memory.id} {','.join(memory.scopes)}: {summarize(memory.body)}\n"
+            )
     if not summaries:
         sys.stdout.write("No tombstones.\n")
         return
@@ -219,6 +238,8 @@ def _cli_tombstones_restore(
     from ..store_schema import absent_text
 
     from .. import standing as _standing
+    from ..admission import EVERY_RECORD
+    from ..in_force import in_force
     from ..handlers.restore import TrustStrip, restore_with_trust_check
     from ..handlers.rules_broken import command_lines, rules_broken
     from ..handlers.slots import check_restore
@@ -263,6 +284,7 @@ def _cli_tombstones_restore(
     # force until an agent's memory_update reads it (ENG-200).
     held = bool(_standing.held_ids(store, [memory.id]))
     broken = rules_broken(store, ctx.config, model, memory, restored=True)
+    newer = in_force(store, [memory.id], EVERY_RECORD)[memory.id]
     if json_out:
         payload: dict[str, Any] = {"id": memory.id, "scopes": memory.scopes}
         if strip.any:
@@ -271,9 +293,16 @@ def _cli_tombstones_restore(
             payload["held"] = True
         if broken:
             payload["standing"] = broken
+        if newer.history:
+            payload["superseded_by"] = [newer.id]
         sys.stdout.write(_json.dumps(payload, indent=2) + "\n")
         return
     sys.stdout.write(f"Restored {memory.id} [{','.join(memory.scopes)}]\n")
+    if newer.history:
+        sys.stdout.write(
+            f"  {newer.id} replaced it and still does, so sessions are given that "
+            "one. If this one holds again, remove the other, or save it anew\n"
+        )
     if held:
         sys.stdout.write(
             "  held out of force until an agent reads it against the rules in "

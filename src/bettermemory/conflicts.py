@@ -96,7 +96,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -773,12 +773,14 @@ class ConflictQueue:
         memories_by_id: dict[str, Memory],
         *,
         session: str | None = None,
+        apart: Callable[[str, str], bool] | None = None,
     ) -> dict[str, int]:
         """Fold a fresh scan into the queue: new pairs are added, pending
         rows refreshed, dismissed rows resurrected when a judged body
         changed since the verdict, and rows whose member is no longer
         active collected, provided the caller's snapshot covers the
-        whole active set (`gc_deferred` says when it did not)."""
+        whole active set (`gc_deferred` says when it did not). A pending
+        row whose members do not disagree any more (`apart`) goes too."""
         with self.store.batch():
             current = self.load()
             before = {c.id: c.to_dict() for c in current}
@@ -823,6 +825,14 @@ class ConflictQueue:
                 if not collectable
                 or (c.a_id in memories_by_id and c.b_id in memories_by_id)
             ]
+            if apart is not None:
+                kept = [
+                    c
+                    for c in kept
+                    if c.status != "pending"
+                    or not memories_by_id.keys() >= {c.a_id, c.b_id}
+                    or not apart(c.a_id, c.b_id)
+                ]
             dropped = len(by_id) - len(kept)
             self._replace_all(kept, before, session=session)
             return {
@@ -922,16 +932,27 @@ def scan_conflicts(
     *,
     threshold: float | None = None,
     session: str | None = None,
+    apart: Callable[[str, str], bool] | None = None,
+    claims: Collection[str] | None = None,
 ) -> dict[str, int]:
     """Detect the contradiction pairs in `memories` and fold them into
     the store's queue; returns the upsert counters. A hunch is not a claim,
     so it is paired with nothing: a pending pair withholds its records from
-    the hooks. It counts in the snapshot, which has to hold every active
-    memory for the queue to collect its dead rows."""
-    claims = [m for m in memories if m.category != Category.HUNCH]
-    fresh = find_conflict_candidates(claims, threshold=threshold)
-    queue = ConflictQueue(store)
-    return queue.upsert_scan(fresh, {m.id: m for m in memories}, session=session)
+    the hooks. Nor is one that is not of `claims`, when given, and a pair
+    that is `apart` is no disagreement. All count in the snapshot, which has
+    to hold every active memory for the queue to collect its dead rows."""
+    compared = [
+        m
+        for m in memories
+        if m.category != Category.HUNCH and (claims is None or m.id in claims)
+    ]
+    fresh = find_conflict_candidates(compared, threshold=threshold)
+    if apart is not None:
+        fresh = [c for c in fresh if not apart(c.a_id, c.b_id)]
+    snapshot = {m.id: m for m in memories}
+    return ConflictQueue(store).upsert_scan(
+        fresh, snapshot, session=session, apart=apart
+    )
 
 
 def split_judgeable(

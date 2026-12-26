@@ -40,6 +40,7 @@ from ..in_force import EveryProject, in_force
 from ..membership import SEARCH_AUTO_SCOPE, SUB_PROJECT
 from ..models import Memory, SimilarHit
 from ..search import raw_content_tokens
+from ..search_dedup import find_similar_in
 from ..store_returned import replaced_by
 from ._shared import caller_anchoring
 
@@ -181,6 +182,36 @@ def _one_spelling(text: str) -> str:
     )
     text = _CLOCK.sub(_clock, text)
     return _UNIT.sub(lambda m: m[1] + _UNITS[(m.lastindex or 2) - 2][0], text)
+
+
+#: The words a unit of `_UNITS` is written out in, by its short form.
+_LONG = {"ms": "milliseconds", "s": "seconds", "min": "minutes", "h": "hours"}
+
+
+def spelled_alike(store: Store, body: str) -> list[SimilarHit]:
+    """The memories that say what `body` says with a value spelled the other
+    way ("30s" for "30 seconds"). In a short sentence that one word in three
+    is another, so overlap alone reads them as two statements: it is asked
+    with each spelling, and a memory counts whose words are then the same."""
+
+    def written(m: re.Match[str]) -> str:
+        short = _UNITS[(m.lastindex or 2) - 2][0]
+        return f"{m[1]} {_LONG[short]}" if short in _LONG else f"{m[1]}{short}"
+
+    found: dict[str, SimilarHit] = {}
+    for form in (_one_spelling(body), _UNIT.sub(written, body)):
+        if form != body:
+            hits = find_similar_in(store, form)
+            found.update({h.id: h for h in hits if h.relevance == "high"})
+    if not found:
+        return []
+    wanted = sorted(_content_words(_one_spelling(body)))
+    alike = {
+        memory.id
+        for memory in store.get_many(list(found))
+        if sorted(_content_words(_one_spelling(memory.body))) == wanted
+    }
+    return [hit for i, hit in found.items() if i in alike]
 
 
 def _digit_tokens(body: str) -> frozenset[str]:

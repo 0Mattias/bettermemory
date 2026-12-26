@@ -922,6 +922,7 @@ _FORWARDING = frozenset(
         "events.py record_event(kind)",
         "handlers/_guard.py record(deps)",
         "handlers/standing_review.py record(deps)",
+        "handlers/update.py record(deps)",
         "handlers/write.py record(deps)",
         "key_lifecycle.py _append(kind)",
         "log.py _append(kind)",
