@@ -49,8 +49,10 @@ def _prove_exclusive(conn: sqlite3.Connection, path: Path) -> None:
 
 @contextlib.contextmanager
 def quiescent(conn: sqlite3.Connection, path: Path) -> Iterator[None]:
-    borrowed = restore_lock.held_here(path)
-    held = None if borrowed else restore_lock.acquire(path)
+    # The store file itself: a link's folder keeps nobody off it.
+    store_file = restore_lock.real_file(path)
+    borrowed = restore_lock.held_here(store_file)
+    held = None if borrowed else restore_lock.acquire(store_file)
     if not borrowed and held is None:
         raise StoreVersionError(
             f"{quoted(str(path))} cannot be upgraded while another opener or restore holds it; open it again"

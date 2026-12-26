@@ -681,6 +681,81 @@ def test_doctor_warns_while_a_restore_runs(
     assert result["status"] == "restored", result["detail"]
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="links need a privilege")
+def test_a_store_reached_through_a_link_is_refused_as_the_file_is(
+    bundle: Path,
+    store_file: Path,
+    keys_dir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A store opened by a symbolic link in another folder is the one the
+    restore replaces: what was written through the link went into the file
+    being swapped away, and was lost."""
+    from bettermemory import restore_lock
+
+    linked = tmp_path / "elsewhere" / STORE_FILENAME
+    linked.parent.mkdir()
+    linked.symlink_to(store_file)
+    monkeypatch.setattr(restore_lock, "OPEN_WAIT_SECONDS", 0.2)
+    thread, go, result = _restore_paused_after_the_swap(bundle, store_file, monkeypatch)
+    try:
+        with pytest.raises(StoreRefusedError, match="a restore of it is running"):
+            Store.open(linked, keys_dir=keys_dir)
+    finally:
+        go.set()
+        thread.join(_CHILD_SECONDS)
+    assert result["status"] == "restored", result["detail"]
+
+    held = restore_lock.acquire(store_file)
+    assert held is not None
+    held.mark(bundle=str(bundle), stage="moving the store aside")
+    held.release(clear=False)
+    with pytest.raises(StoreRefusedError, match="did not finish"):
+        Store.open(linked, keys_dir=keys_dir)
+    assert restore_lock.state_finding(linked)[0] != "ok"
+    restore_lock.unlock(linked, apply=True)
+    assert not restore_lock.lock_path(store_file).exists()
+    with Store.open(linked, keys_dir=keys_dir) as store:
+        store.put_memory(_memory("gamma, through the link"))
+
+
+@pytest.mark.parametrize("record", ["[" * 200_000, "{", ""])
+def test_a_record_nothing_can_be_read_from_never_raises_past_the_refusal(
+    store_file: Path, keys_dir: Path, record: str
+) -> None:
+    """A record nested deeper than the parser goes is one that does not
+    read: writers are refused in the store's own words. An empty one says
+    that no restore is unfinished."""
+    from bettermemory import restore_lock
+
+    restore_lock.lock_path(store_file).write_text(record, encoding="ascii")
+    if not record:
+        Store.open(store_file, keys_dir=keys_dir).close()
+        return
+    with pytest.raises(StoreRefusedError):
+        Store.open(store_file, keys_dir=keys_dir)
+    restore_lock.unlock(store_file, apply=True)
+    Store.open(store_file, keys_dir=keys_dir).close()
+
+
+def test_a_field_json_does_not_take_fails_one_mark_and_no_later_one(
+    store_file: Path,
+) -> None:
+    from bettermemory import restore_lock
+
+    held = restore_lock.acquire(store_file)
+    assert held is not None
+    try:
+        with pytest.raises(TypeError):
+            held.mark(stage={1})
+        held.mark(stage="moving the store aside")
+        marker = restore_lock.read_marker(store_file)
+        assert marker is not None and marker["stage"] == "moving the store aside"
+    finally:
+        held.release(clear=True)
+
+
 def test_a_read_only_command_is_refused_while_a_restore_runs(
     bundle: Path,
     store_file: Path,

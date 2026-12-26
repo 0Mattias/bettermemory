@@ -62,7 +62,6 @@ fn keys(marker: &Option<Marker>) -> Value {
 
 fn refusal(e: &AdmitError, store: &Path) -> Value {
     match e {
-        AdmitError::Recursion => serde_json::json!({"refused": true, "error": "RecursionError"}),
         AdmitError::Locked(l) => {
             let lock = lock_path(store);
             let message = l
@@ -80,17 +79,14 @@ fn refusal(e: &AdmitError, store: &Path) -> Value {
     }
 }
 
-fn state_row(got: Result<(State, Option<Marker>), AdmitError>) -> Value {
-    match got {
-        Err(_) => serde_json::json!({"error": "RecursionError"}),
-        Ok((state, record)) => serde_json::json!({
-            "state": state.name(),
-            "marker_keys": keys(&record),
-            "described": record.as_ref().map(|m| {
-                describe(m).iter().filter_map(|&c| char::from_u32(c)).collect::<String>()
-            }),
+fn state_row((state, record): (State, Option<Marker>)) -> Value {
+    serde_json::json!({
+        "state": state.name(),
+        "marker_keys": keys(&record),
+        "described": record.as_ref().map(|m| {
+            describe(m).iter().filter_map(|&c| char::from_u32(c)).collect::<String>()
         }),
-    }
+    })
 }
 
 fn run(case: &Value) {
@@ -134,6 +130,8 @@ fn run(case: &Value) {
             let kind = match hold {
                 Admission::Shared(_) => "shared",
                 Admission::Record(_) => "record",
+                // No store of the fixture is a link.
+                Admission::Each(_) => "each",
                 Admission::None => "none",
             };
             row.insert(

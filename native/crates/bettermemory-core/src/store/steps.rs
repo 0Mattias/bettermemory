@@ -18,7 +18,7 @@ use rusqlite::Connection;
 
 use super::create::{Provider, System};
 use super::open::OpenError;
-use super::restore_lock::{self, HoldError};
+use super::restore_lock;
 use super::schema::{self, StepError};
 use super::upgrade::{self, UpgradeError, TRANSACTION_WRITER_REVISION};
 use super::versions::{legacy_text, path_text};
@@ -479,24 +479,13 @@ pub fn quiescent<T>(
         step: "take the restore lock",
         error,
     };
+    // The store file itself: a link's folder keeps nobody off it.
+    let file = &restore_lock::real_file(file);
     let held =
         if restore_lock::held_here(file).map_err(os)? {
             None
         } else {
-            let taken =
-                restore_lock::acquire(file, restore_lock::RESTORE_WAIT).map_err(|e| match e {
-                    HoldError::Os(error) => os(error),
-                    HoldError::Recursion => OpenError::MarkerRecursion,
-                    HoldError::Locked(l) => OpenError::RestoreLocked(l.to_string()),
-                    HoldError::Type(e) => OpenError::Raised {
-                        class: e.name(),
-                        message: Vec::new(),
-                    },
-                    HoldError::Clock(e) => OpenError::Raised {
-                        class: e.name(),
-                        message: Vec::new(),
-                    },
-                })?;
+            let taken = restore_lock::acquire(file, restore_lock::RESTORE_WAIT).map_err(os)?;
             match taken {
                 Some(held) => Some(held),
                 None => return Err(refusal(

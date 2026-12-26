@@ -120,7 +120,7 @@ def _restore_marker(fd: int) -> dict[str, Any] | None:
         return None
     try:
         document = json.loads(data)
-    except ValueError:
+    except (ValueError, RecursionError):
         return {}
     return document if isinstance(document, dict) else {}
 
@@ -163,6 +163,18 @@ def _record_lock_held(fd: int) -> bool:
     return False
 
 
+def _leads_to(store_path: Path) -> list[Path]:
+    """`restore_lock._leads_to`: the store file and each one it links to."""
+    files = [store_path]
+    for _ in range(40):
+        try:
+            target = os.readlink(files[-1])
+        except (OSError, ValueError):
+            break
+        files.append(files[-1].parent / target)
+    return files
+
+
 def restore_state(store_path: Path) -> tuple[str, dict[str, Any] | None]:
     """`restore_lock.restore_state(store_path)` for a process that holds no
     restore lock: ``("running", record)`` while a restore holds the lock,
@@ -192,7 +204,10 @@ def restore_state(store_path: Path) -> tuple[str, dict[str, Any] | None]:
             os.close(fd)
     try:
         fd = os.open(record, os.O_RDWR | getattr(os, "O_BINARY", 0))
-    except OSError:
+    except OSError as exc:
+        # A folder there is no record that reads (`restore_lock._NoRecordFile`).
+        if os.path.isdir(record):
+            return "unfinished", {"unreadable": str(exc)}
         return "clear", None
     try:
         held = _record_lock_held(fd)
@@ -225,10 +240,17 @@ def _describe_restore(marker: dict[str, Any]) -> str:
 def restore_refusal(store_path: Path) -> str | None:
     """The refusal a writing open of the store gets from its restore lock
     (`restore_lock.RestoreLockedError`), read without opening the store or
-    waiting (`restore_state`), or None."""
-    state, marker = restore_state(store_path)
-    if state == "clear":
-        return None
+    waiting (`restore_state`), or None. A store that is a link is refused
+    for a restore of any file it leads to, as `restore_lock.admit` does."""
+    for file in _leads_to(store_path):
+        state, marker = restore_state(file)
+        if state != "clear":
+            return _refused(file, state, marker)
+    return None
+
+
+def _refused(store_path: Path, state: str, marker: dict[str, Any] | None) -> str:
+    """`restore_refusal`'s words for the store file `store_path`."""
     record = store_path.with_name(store_path.name + RESTORE_LOCK_SUFFIX)
     if state == "running":
         why = (

@@ -430,8 +430,8 @@ fn os_error_text(e: &io::Error) -> String {
 }
 
 /// `_restore_marker`: None for a blank record, the record when it reads
-/// as an object, an empty one for anything else; RecursionError passes.
-fn restore_marker(file: &mut File) -> Result<Option<Marker>, PyError> {
+/// as an object, an empty one for anything else.
+fn restore_marker(file: &mut File) -> Option<Marker> {
     let mut buf = vec![0u8; RESTORE_MARKER_CAP];
     let n = match file
         .seek(SeekFrom::Start(0))
@@ -439,11 +439,7 @@ fn restore_marker(file: &mut File) -> Result<Option<Marker>, PyError> {
     {
         Ok(n) => n,
         Err(e) => {
-            let text = os_error_text(&e);
-            return Ok(Some(vec![(
-                PyValue::str("unreadable"),
-                PyValue::str(&text),
-            )]));
+            return Some(unreadable(&e));
         }
     };
     let data = &buf[..n];
@@ -451,22 +447,23 @@ fn restore_marker(file: &mut File) -> Result<Option<Marker>, PyError> {
         .iter()
         .all(|b| matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c))
     {
-        return Ok(None);
+        return None;
     }
-    match &json::loads_bytes(data) {
-        Ok(PyValue::Dict(items)) => Ok(Some(items.clone())),
-        Err(json::LoadError::Recursion) => Err(PyError::RecursionError),
-        _ => Ok(Some(Vec::new())),
-    }
+    Some(match &json::loads_bytes(data) {
+        Ok(PyValue::Dict(items)) => items.clone(),
+        _ => Vec::new(),
+    })
+}
+
+/// The record where nothing at its name can be read.
+fn unreadable(e: &io::Error) -> Marker {
+    vec![(PyValue::str("unreadable"), PyValue::str(&os_error_text(e)))]
 }
 
 /// `_restore_marker_at`: the record opened read-only, None when it is not.
 #[cfg(not(windows))]
-fn restore_marker_at(record: &Path) -> Result<Option<Marker>, PyError> {
-    match File::open(record) {
-        Ok(mut file) => restore_marker(&mut file),
-        Err(_) => Ok(None),
-    }
+fn restore_marker_at(record: &Path) -> Option<Marker> {
+    restore_marker(&mut File::open(record).ok()?)
 }
 
 /// `_record_lock_held`: a shared `flock` tried and given back.
@@ -524,20 +521,23 @@ fn settled(marker: Option<Marker>) -> (State, Option<Marker>) {
 
 /// The record branch: the record file opened read-write (the CRT's
 /// share mode on Windows), its lock tried, its marker read.
-fn record_state(record: &Path) -> Result<(State, Option<Marker>), PyError> {
+fn record_state(record: &Path) -> (State, Option<Marker>) {
     #[cfg_attr(not(windows), allow(unused_mut))]
     let mut options = OpenOptions::new();
     #[cfg(windows)]
     std::os::windows::fs::OpenOptionsExt::share_mode(&mut options, 0x1 | 0x2);
-    let Ok(mut file) = options.read(true).write(true).open(record) else {
-        return Ok((State::Clear, None));
+    let mut file = match options.read(true).write(true).open(record) {
+        Ok(file) => file,
+        // A folder there is no record that reads (`restore_lock._NoRecordFile`).
+        Err(e) if record.is_dir() => return (State::Unfinished, Some(unreadable(&e))),
+        Err(_) => return (State::Clear, None),
     };
     let held = record_lock_held(&file);
-    let marker = restore_marker(&mut file)?;
+    let marker = restore_marker(&mut file);
     if held {
-        return Ok((State::Running, marker));
+        return (State::Running, marker);
     }
-    Ok(settled(marker))
+    settled(marker)
 }
 
 /// `restore_state(store_path)`: `running` while a restore holds the
@@ -556,25 +556,25 @@ pub fn restore_state(store_path: &Path) -> Result<(State, Option<Marker>), Failu
         match dir.try_lock_shared() {
             Ok(()) => {
                 let _ = dir.unlock();
-                return Ok(settled(restore_marker_at(&record)?));
+                return Ok(settled(restore_marker_at(&record)));
             }
             Err(std::fs::TryLockError::WouldBlock) => {
-                return Ok((State::Running, restore_marker_at(&record)?));
+                return Ok((State::Running, restore_marker_at(&record)));
             }
             Err(std::fs::TryLockError::Error(e)) if e.kind() == io::ErrorKind::Interrupted => {
-                return Ok((State::Running, restore_marker_at(&record)?));
+                return Ok((State::Running, restore_marker_at(&record)));
             }
             Err(std::fs::TryLockError::Error(_)) => drop(dir),
         }
     }
-    Ok(record_state(&record)?)
+    Ok(record_state(&record))
 }
 
 /// The record branch alone, as the reference takes it on Windows and
 /// where `flock` cannot lock the store's directory.
 pub fn restore_state_record_branch(store_path: &Path) -> Result<(State, Option<Marker>), Failure> {
     let pure = pure_path(&spelled(store_path)?, FLAVOUR);
-    Ok(record_state(&unspell(&record_of(&pure)?))?)
+    Ok(record_state(&unspell(&record_of(&pure)?)))
 }
 
 fn text_of(marker: &Marker, key: &str) -> Option<PyStr> {
@@ -608,12 +608,21 @@ pub fn describe_restore(marker: &Marker) -> PyStr {
 }
 
 /// `restore_refusal(store_path)`: the refusal a writing open gets from
-/// the restore lock, read without waiting, or None.
+/// the restore lock, read without waiting, or None. A store that is a link
+/// is refused for a restore of any file it leads to, as
+/// `restore_lock::admit` refuses it.
 pub fn restore_refusal(store_path: &Path) -> Result<Option<PyStr>, Failure> {
-    let (state, marker) = restore_state(store_path)?;
-    if state == State::Clear {
-        return Ok(None);
+    for file in crate::store::restore_lock::leads_to(store_path) {
+        let (state, marker) = restore_state(&file)?;
+        if state != State::Clear {
+            return refused(&file, state, marker).map(Some);
+        }
     }
+    Ok(None)
+}
+
+/// `_refused(store_path, state, marker)`: `restore_refusal`'s words.
+fn refused(store_path: &Path, state: State, marker: Option<Marker>) -> Result<PyStr, Failure> {
     let pure = pure_path(&spelled(store_path)?, FLAVOUR);
     let record = shown(&record_of(&pure)?);
     let why = if state == State::Running {
@@ -640,7 +649,7 @@ pub fn restore_refusal(store_path: &Path) -> Result<Option<PyStr>, Failure> {
         ]
         .concat()
     };
-    Ok(Some([shown(&pure), cps(" is not opened: "), why].concat()))
+    Ok([shown(&pure), cps(" is not opened: "), why].concat())
 }
 
 /// `store_refusal(store_path)`: why a hook must not start a daemon for

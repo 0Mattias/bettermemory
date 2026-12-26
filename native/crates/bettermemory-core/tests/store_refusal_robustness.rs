@@ -9,35 +9,32 @@ mod timing;
 
 use std::fs;
 
-use bettermemory_core::pyvalue::PyError;
 use bettermemory_core::store_refusal::{
-    may_be_bundle_manifest, restore_refusal, restore_state, store_refusal, Failure,
+    may_be_bundle_manifest, restore_refusal, restore_state, store_refusal, Failure, State,
 };
 
 #[test]
-fn deep_nesting_counts_as_a_bundle_and_raises_out_of_a_marker() {
+fn deep_nesting_counts_as_a_bundle_and_as_an_unfinished_restore() {
     let d = store_refusal_case::base("r-deep");
     let m = d.join("manifest.json");
     fs::write(&m, "[".repeat(1 << 20)).unwrap();
     assert!(may_be_bundle_manifest(&m));
     fs::remove_file(&m).unwrap();
     fs::write(d.join("s.db.restore-lock"), "[".repeat(60_000)).unwrap();
-    match restore_state(&d.join("s.db")) {
-        Err(Failure::Raised(PyError::RecursionError)) => {}
-        other => panic!("{other:?}"),
-    }
-    assert!(matches!(
-        restore_refusal(&d.join("s.db")),
-        Err(Failure::Raised(PyError::RecursionError))
-    ));
+    let (state, marker) = restore_state(&d.join("s.db")).unwrap();
+    assert_eq!(
+        (state, marker.map(|m| m.len())),
+        (State::Unfinished, Some(0))
+    );
+    let refused = restore_refusal(&d.join("s.db"));
+    assert!(matches!(refused, Ok(Some(_))), "{refused:?}");
     // On Windows `bundle_refusal` declines first: `Path.resolve` is not
     // ported there (ENG-124).
-    let expected = if cfg!(unix) {
-        Err(Failure::Raised(PyError::RecursionError))
+    if cfg!(unix) {
+        assert_eq!(store_refusal(&d.join("s.db")), refused);
     } else {
-        Err(Failure::NotPorted)
-    };
-    assert_eq!(store_refusal(&d.join("s.db")), expected);
+        assert_eq!(store_refusal(&d.join("s.db")), Err(Failure::NotPorted));
+    }
     let _ = fs::remove_dir_all(&d);
 }
 

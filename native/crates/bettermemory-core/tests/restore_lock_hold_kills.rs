@@ -18,7 +18,7 @@ use bettermemory_core::datetime::DateTime;
 use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::store::restore_lock::{
     acquire, acquire_in_record_mode, admit, held_elsewhere, held_here, lock_path, probe,
-    read_marker, restore_state, this_thread_holds, unlock, Admission, AdmitError, HoldError, State,
+    read_marker, restore_state, this_thread_holds, unlock, Admission, AdmitError, State,
     UnlockStatus,
 };
 use common::stores::scratch;
@@ -49,9 +49,7 @@ fn only_the_holding_thread_is_admitted() {
         Ok(Admission::None)
     ));
     assert_eq!(
-        restore_state(&store, WAIT, this_thread_holds)
-            .expect("state")
-            .0,
+        restore_state(&store, WAIT, this_thread_holds).0,
         State::Clear
     );
     let other = std::thread::scope(|t| {
@@ -132,7 +130,7 @@ fn a_shorter_mark_replaces_a_longer_one_whole() {
     // names may hold one.
     assert!(!text.contains("xx"), "{text}");
     held.release(false);
-    let marker = read_marker(&store).expect("read").expect("marker");
+    let marker = read_marker(&store).expect("marker");
     let bundle = marker
         .iter()
         .find(|(k, _)| *k == PyValue::str("bundle"))
@@ -162,7 +160,7 @@ fn a_record_mode_acquire_in_a_missing_directory_is_the_os_error() {
     let (root, _store) = store();
     let store = root.0.join("missing").join("memory.sqlite");
     match acquire_in_record_mode(&store, WAIT) {
-        Err(HoldError::Os(e)) => {
+        Err(e) => {
             assert_eq!(e.kind(), std::io::ErrorKind::NotFound);
             assert!(e.raw_os_error().is_some(), "{e}");
         }
