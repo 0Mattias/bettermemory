@@ -103,7 +103,7 @@ fn the_launcher_declines_off_posix() {
         stderr: Stream::Stdout,
         close_fds: true,
         new_session: false,
-        windows_flags: 0x208,
+        windows_flags: 0x0800_0200,
     };
     let got = StdLaunch::default().spawn(
         &[cps("C:\\python.exe"), cps("-c"), cps("pass")],

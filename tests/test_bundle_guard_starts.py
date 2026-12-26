@@ -152,7 +152,7 @@ def test_create_backup_refuses_a_bundles_file_before_making_anything(
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("platform", ["darwin", "linux"])
+@pytest.mark.parametrize("platform", ["darwin", "linux", "win32"])
 @pytest.mark.parametrize("flags", [[], ["--no-load"], ["--json"]])
 def test_service_install_refuses_a_bundle_and_writes_nothing(
     bundle: Path,
@@ -164,7 +164,7 @@ def test_service_install_refuses_a_bundle_and_writes_nothing(
 ) -> None:
     """Refused before the state directory, the daemon's log or the unit is
     written, before a running daemon is asked to hand over, and before any
-    launchctl or systemctl command; the supervisor is never reached (the
+    launchctl, systemctl or schtasks command; the supervisor is never reached (the
     module's seams stand in for the platform, the home and the user)."""
     home = tmp_path / "home"
     state_dir = tmp_path / "state"
@@ -174,6 +174,8 @@ def test_service_install_refuses_a_bundle_and_writes_nothing(
     monkeypatch.setattr(
         service_cmd, "_interpreter", lambda: ("/opt/bm/python", "/opt/bm")
     )
+    monkeypatch.setattr(service_cmd, "_task_user", lambda: "S-1-5-21-1-2-3-1001")
+    monkeypatch.setenv("LOCALAPPDATA", str(home / "AppData" / "Local"))
     monkeypatch.setenv("BETTERMEMORY_STATE_DIR", str(state_dir))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
     monkeypatch.setattr(subprocess, "run", _never("a supervisor command"))

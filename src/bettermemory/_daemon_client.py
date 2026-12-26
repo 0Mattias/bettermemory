@@ -1041,8 +1041,10 @@ def _spawn(
             "close_fds": True,
         }
         if sys.platform == "win32":
+            # A console of its own, without a window. Under DETACHED_PROCESS
+            # it had none, and every git it ran opened a console window.
             kwargs["creationflags"] = (
-                subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS
+                subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
             )
         else:
             kwargs["start_new_session"] = True

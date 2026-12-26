@@ -257,6 +257,16 @@ at the default it had.
   `memory_update` that takes the key away, or makes the memory `ambient`,
   reads the body it leaves behind.
   (`handlers/write_gates.py`, `handlers/update.py`)
+- **`bettermemory service` on Windows.** It printed the command to
+  supervise yourself. It now makes a Task Scheduler task for your user,
+  without administrator rights: started at logon, on battery too, with no
+  time limit and no window. The scheduler does not restart a program that
+  crashed and cannot pass an environment or keep a log, so the task runs
+  a small process that does both and follows the rule of the other
+  platforms: again after 30 seconds, never after a clean stop. Same
+  reports and exit codes; `uninstall` exits 1 when the task could not be
+  removed. (`service_units.py`, `service_task.py`, `cli/service_cmd.py`.
+  `tests/test_service_task.py`.)
 
 #### Changed
 
@@ -593,6 +603,12 @@ at the default it had.
 
 #### Fixed
 
+- **On Windows the daemon's git opens no console window.** The daemon was
+  started without a console (DETACHED_PROCESS), and Windows opens a
+  window for every console program such a process starts, so each git it
+  ran could flash one. It has a console without a window now
+  (CREATE_NO_WINDOW), which its git shares. (`_daemon_client.py`; natively
+  `daemon_spawn`.)
 - **The fixes of 8.0.4 are in version 9 too.** `git`, and the
   `bettermemory` that `init` writes into a client's config, are looked for
   only in the folders PATH names by an absolute path. The login in a git

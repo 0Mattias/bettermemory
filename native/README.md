@@ -25750,7 +25750,7 @@ What each part reproduces, and the decisions:
   `fstat` size before the launch; the launch with the log as stdout and
   stderr, the environment exactly, the resolved folder as cwd, on POSIX
   `new_session` true and flags 0, on Windows `new_session` false and
-  `CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS` (0x208). The log is
+  `CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW` (0x8000200). The log is
   closed whatever happens: after a failed `fstat` or launch, the error
   raised (the launch's `io::Error` by its errno's class); a failed close
   raises in place of either, as a `finally` does. `start_daemon` answers

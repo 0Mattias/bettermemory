@@ -183,11 +183,12 @@ const ROOT_CHOICES: [(&str, &str); 32] = [
         "service",
         concat!(
             "Run the local daemon as a supervised service: a launchd LaunchAgent on macOS, a ",
-            "systemd user unit on Linux, started at login and again after a crash. `install` ",
-            "writes and loads the unit, `uninstall` unloads and removes it, `status` reports ",
-            "it, `print` writes it to stdout only. Exit 2 on other platforms, with the ",
-            "command to supervise yourself, and when the config (config.toml or the managed ",
-            "file) does not load, with the loader's message.",
+            "systemd user unit on Linux, a Task Scheduler task on Windows, started at login ",
+            "and again after a crash. `install` writes and loads the unit, `uninstall` ",
+            "unloads and removes it, `status` reports it, `print` writes it to stdout only. ",
+            "Exit 2 on other platforms, with the command to supervise yourself, and when the ",
+            "config (config.toml or the managed file) does not load, with the loader's ",
+            "message.",
         ),
     ),
     (

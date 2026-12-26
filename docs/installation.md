@@ -372,16 +372,17 @@ The daemon starts on first use and needs no service. To have it
 supervised, started at login and again after a crash:
 
 ```sh
-bettermemory service install     # a LaunchAgent on macOS, a systemd user unit on Linux
+bettermemory service install     # LaunchAgent, systemd user unit or Windows task
 bettermemory service status      # installed, current, loaded, and the daemon's state
 bettermemory service uninstall
 ```
 
 `service print` shows the unit without writing it. Run `install` as the
-user, never under `sudo`, from the install the clients run: it refuses
-an interpreter in a package manager's cache, which rules out the
-plugin's `uvx` launcher, so install the tool first (section 1). Other
-platforms get the command to supervise yourself and exit 2.
+user, never under `sudo` or from an administrator's prompt, and from the
+install the clients run: it refuses an interpreter in a package
+manager's cache, which rules out the plugin's `uvx` launcher, so install
+the tool first (section 1). Platforms other than macOS, Linux and Windows
+get the command to supervise yourself and exit 2.
 [operations.md](operations.md#running-it-as-a-service) has what the unit
 pins and the caveats.
 

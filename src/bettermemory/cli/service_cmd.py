@@ -1,5 +1,6 @@
 """``bettermemory service install|uninstall|status|print``: the local daemon
-as a supervised service, under launchd on macOS and systemd on Linux.
+as a supervised service, under launchd on macOS, systemd on Linux and the
+Task Scheduler on Windows.
 
 The unit's text, its path and the commands that load it come from
 `service_units`, pure functions of the paths, the environment and the
@@ -20,16 +21,23 @@ serving. So `install`, before it loads the unit, stops a daemon of the
 same store that is running outside the supervisor; otherwise the unit's
 daemon would find the store held and wait for its turn in restarts
 (`service_units.RESTART_SECONDS` apart). `--no-load` skips both.
+
+The Task Scheduler can only kill: before a registered task is ended, here
+and in `uninstall`, the daemon it started is asked to stop the way `down`
+asks it (`_served_by_task`).
 """
 
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import os
 import shlex
 import subprocess
 import sys
+import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -46,6 +54,9 @@ EXIT_NOT_LOADED = 3
 #: stop bound (`service_units.STOP_TIMEOUT_SECONDS`): a bootout or a
 #: restart waits for the daemon to stop.
 COMMAND_MARGIN_SECONDS = 30
+
+#: How long an install over a running Windows task waits for its end.
+TASK_END_SECONDS = 10
 
 #: The most of a failed command's error output carried into a report.
 _ERROR_CHARS = 500
@@ -65,8 +76,8 @@ def add_subparser(
     """Register ``service`` and its four subcommands."""
     help_text = (
         "Run the local daemon as a supervised service: a launchd LaunchAgent "
-        "on macOS, a systemd user unit on Linux, started at login and again "
-        "after a crash. `install` writes and loads the unit, `uninstall` "
+        "on macOS, a systemd user unit on Linux, a Task Scheduler task on "
+        "Windows, started at login and again after a crash. `install` writes and loads the unit, `uninstall` "
         "unloads and removes it, `status` reports it, `print` writes it to "
         "stdout only. Exit 2 on other platforms, with the command to "
         "supervise yourself, and when the config (config.toml or the managed "
@@ -95,8 +106,8 @@ def add_subparser(
 
     uninstall_text = (
         "Unload the unit, which stops its daemon, and remove the file. Exit 0 "
-        "when removed or not installed, 1 when the file could not be removed, "
-        "2 when the config does not load."
+        "when removed or not installed, 1 when the file or the scheduled task "
+        "could not be removed, 2 when the config does not load."
     )
     uninstall = service_sub.add_parser(
         "uninstall", help=uninstall_text, description=uninstall_text
@@ -158,6 +169,42 @@ def _interpreter() -> tuple[str, str]:
     return sys.executable, sys.prefix
 
 
+def _windowless(executable: str) -> str:
+    """The pythonw.exe beside `executable`, the interpreter that opens no
+    console window; `executable` itself where there is none."""
+    beside = Path(executable).with_name("pythonw.exe")
+    return str(beside) if beside.is_file() else executable
+
+
+def _system_root() -> str:
+    return os.environ.get("SystemRoot") or r"C:\Windows"
+
+
+def _task_user() -> str:
+    """This Windows user for the task: the SID, which stays when the
+    account is renamed and needs no spelling of the name. whoami's CSV
+    row is the name and the SID, neither translated, and only the SID is
+    read, so the console's encoding does not matter. Without an answer,
+    the name Windows gives the session, ``DOMAIN\\name``."""
+    program = _system_root().rstrip("\\") + "\\System32\\whoami.exe"
+    try:
+        out = subprocess.run(
+            [program, "/USER", "/FO", "CSV", "/NH"],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=COMMAND_MARGIN_SECONDS,
+            check=False,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        out = ""
+    for row in csv.reader(out.splitlines()):
+        if len(row) > 1 and row[-1].startswith("S-1-"):
+            return row[-1].strip()
+    domain, name = os.environ.get("USERDOMAIN"), os.environ.get("USERNAME", "")
+    return f"{domain}\\{name}" if domain else name
+
+
 class _Context(NamedTuple):
     spec: units.UnitSpec
     state_dir: Path
@@ -197,14 +244,24 @@ def _context(supervisor: str) -> _Context:
         os.environ, state_dir=state_dir, cwd=cwd, home=home
     )
     store = _service_store(pinned, state_dir)
+    executable = _interpreter()[0]
+    task = None
+    if supervisor == units.TASK_SCHEDULER:
+        task = units.TaskInputs(
+            user=_task_user(),
+            launcher=_windowless(executable),
+            store=store,
+            system_root=_system_root(),
+        )
     spec = units.build_spec(
         supervisor,
-        executable=_interpreter()[0],
+        executable=executable,
         env=os.environ,
         home=home,
         cwd=cwd,
         state_dir=state_dir,
         log_path=log_file_for(state_dir, store),
+        task=task,
     )
     return _Context(spec=spec, state_dir=state_dir, store=store)
 
@@ -212,6 +269,13 @@ def _context(supervisor: str) -> _Context:
 # ---------------------------------------------------------------------------
 # Running the supervisor's commands
 # ---------------------------------------------------------------------------
+
+
+def _joined(argv: Sequence[str]) -> str:
+    """`argv` as one line the platform's own command line reads back."""
+    if _platform() == "win32":
+        return subprocess.list2cmdline(argv)
+    return shlex.join(argv)
 
 
 def _run_steps(steps: list[units.Step]) -> list[dict[str, Any]]:
@@ -239,7 +303,7 @@ def _run_steps(steps: list[units.Step]) -> list[dict[str, Any]]:
             code, out, err = done.returncode, done.stdout or "", done.stderr or ""
         results.append(
             {
-                "command": shlex.join(step.argv),
+                "command": _joined(step.argv),
                 "returncode": code,
                 "required": step.required,
                 "stdout": out,
@@ -289,6 +353,43 @@ def _hand_over(state_dir: Path, store: Path) -> dict[str, Any] | None:
     return {"pid": int(state["pid"]), "stopped": stopped}
 
 
+def _served_by_task(ctx: _Context) -> tuple[Path, Path]:
+    """The state directory and the store of the daemon the installed task
+    starts, from its launch file: they need not be the ones this shell
+    resolves. Without the file, those."""
+    from .. import service_units as units
+
+    try:
+        launch = json.loads(units.launch_path(ctx.spec).read_text(encoding="utf-8"))
+        return Path(launch["working_directory"]), Path(launch["store"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return ctx.state_dir, ctx.store
+
+
+def _registered(ctx: _Context) -> dict[str, Any]:
+    """The query that asks the scheduler for the task: returncode 0 when
+    it is registered, None when schtasks could not be run."""
+    from .. import service_units as units
+
+    return _run_steps(units.status_steps(ctx.spec, uid=_uid())[:1])[0]
+
+
+def _await_end(ctx: _Context) -> None:
+    """Wait until the scheduler has noticed that the task it was told to
+    end has ended: a run asked for before that is one beside a running
+    instance, which the task's policy ignores without an error."""
+    from .. import service_units as units
+
+    query = units.status_steps(ctx.spec, uid=_uid())[1:]
+    deadline = time.monotonic() + TASK_END_SECONDS
+    while time.monotonic() < deadline:
+        row = _run_steps(query)[0]["stdout"]
+        name = units.task_name(ctx.spec)
+        if units.parse_task_row(row, name) != units.TASK_RUNNING:
+            return
+        time.sleep(0.2)
+
+
 # ---------------------------------------------------------------------------
 # The subcommands
 # ---------------------------------------------------------------------------
@@ -305,8 +406,10 @@ def _emit(
 
 
 def _describe(ctx: _Context) -> dict[str, Any]:
+    from .. import service_units as units
+
     spec = ctx.spec
-    return {
+    described = {
         "supervisor": spec.supervisor,
         "unit_path": str(spec.path),
         "command": list(spec.command),
@@ -315,6 +418,13 @@ def _describe(ctx: _Context) -> dict[str, Any]:
         "store": str(ctx.store),
         "log_file": str(spec.log_path),
     }
+    if spec.task is not None:
+        described.update(
+            task_name=units.task_name(spec),
+            launch_file=str(units.launch_path(spec)),
+            launcher=spec.task.launcher,
+        )
+    return described
 
 
 def _unsupported(json_out: bool) -> int:
@@ -322,9 +432,7 @@ def _unsupported(json_out: bool) -> int:
     from .._daemon_client import resolve_state_dir
 
     command = units.daemon_command(_interpreter()[0])
-    text = units.manual_instructions(
-        command, state_dir=resolve_state_dir(), windows=_platform() == "win32"
-    )
+    text = units.manual_instructions(command, state_dir=resolve_state_dir())
     payload = {
         "supported": False,
         "platform": _platform(),
@@ -385,14 +493,21 @@ def _install(ctx: _Context, *, load: bool, json_out: bool) -> int:
             err=True,
         )
         return 1
+    served = None
+    if load and spec.task is not None and _registered(ctx)["returncode"] == 0:
+        # Read before the launch file is replaced.
+        served = _served_by_task(ctx)
     try:
+        files = units.unit_files(spec)
         # The daemon's working directory and its log's directory: launchd
-        # and systemd both fail the start when either is missing.
+        # and systemd both fail the start when either is missing, and so
+        # does the Task Scheduler.
         ensure_owner_only_dir(ctx.state_dir, parents=True)
         _owner_only_log(spec.log_path)
         spec.path.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write_bytes(spec.path, units.render(spec).encode("utf-8"))
-    except OSError as exc:
+        for path, data in files:
+            atomic_write_bytes(path, data)
+    except (OSError, ValueError) as exc:
         payload["error"] = f"writing the unit failed: {exc}"
         _emit(
             payload,
@@ -404,20 +519,29 @@ def _install(ctx: _Context, *, load: bool, json_out: bool) -> int:
     payload["written"] = True
     lines = [
         f"bettermemory service: wrote {spec.path} ({spec.supervisor})",
-        f"  runs   {shlex.join(spec.command)}",
+        f"  runs   {_joined(spec.command)}",
         f"  store  {ctx.store}",
         f"  log    {spec.log_path}",
     ]
+    if spec.task is not None:
+        lines.append(f"  task   {units.task_name(spec)}")
+        if spec.task.launcher == spec.command[0]:
+            lines.append(
+                f"  there is no pythonw.exe beside {spec.command[0]}: the task "
+                "opens a console window"
+            )
     steps = units.load_steps(spec, uid=_uid())
     if not load:
-        payload["load_commands"] = [shlex.join(step.argv) for step in steps]
+        payload["load_commands"] = [_joined(step.argv) for step in steps]
         lines.append("  not loaded (--no-load); load it with:")
         lines += [
-            f"    {shlex.join(step.argv)}"
+            f"    {_joined(step.argv)}"
             + ("" if step.required else "   (fails harmlessly when not loaded)")
             for step in steps
         ]
     else:
+        if served is not None and served != (ctx.state_dir, ctx.store):
+            _hand_over(*served)
         handed = _hand_over(ctx.state_dir, ctx.store)
         payload["handed_over"] = handed
         if handed is not None:
@@ -428,7 +552,12 @@ def _install(ctx: _Context, *, load: bool, json_out: bool) -> int:
                 else f"  the daemon serving the store (pid {handed['pid']}) did not "
                 "stop; the unit's daemon starts once it has"
             )
-        results = _run_steps(steps)
+        if served is None:
+            results = _run_steps(steps)
+        else:
+            results = _run_steps(steps[:1])
+            _await_end(ctx)
+            results += _run_steps(steps[1:])
         payload["commands"] = _public(results)
         failed = _failed(results)
         if failed is not None:
@@ -449,6 +578,21 @@ def _install(ctx: _Context, *, load: bool, json_out: bool) -> int:
     return 0
 
 
+def _unregister(ctx: _Context) -> list[dict[str, Any]]:
+    """End and delete the scheduled task, its daemon asked to stop first.
+    Nothing when no task is registered; a scheduler that cannot be asked
+    is a failed step."""
+    from .. import service_units as units
+
+    asked = _registered(ctx)
+    if asked["returncode"] is None:
+        return [{**asked, "required": True}]
+    if asked["returncode"] != 0:
+        return []
+    _hand_over(*_served_by_task(ctx))
+    return _run_steps(units.unload_steps(ctx.spec, uid=_uid()))
+
+
 def _uninstall(ctx: _Context, *, load: bool, json_out: bool) -> int:
     from .. import service_units as units
 
@@ -462,13 +606,28 @@ def _uninstall(ctx: _Context, *, load: bool, json_out: bool) -> int:
     }
     lines: list[str] = []
     if load:
-        results = _run_steps(units.unload_steps(spec, uid=_uid()))
+        if spec.task is None:
+            results = _run_steps(units.unload_steps(spec, uid=_uid()))
+        else:
+            results = _unregister(ctx)
         payload["commands"] = _public(results)
+        failed = _failed(results)
+        if failed is not None:
+            # The task would start the daemon at the next logon, whatever
+            # became of the files, so they stay with it.
+            payload["error"] = (
+                f"`{failed['command']}` exited {failed['returncode']}: {failed['error']}"
+            )
+            text = f"bettermemory service: the task is not removed: {payload['error']}"
+            _emit(payload, json_out=json_out, text=text, err=True)
+            return 1
         unloaded = [r["command"] for r in results if r["returncode"] == 0]
         if unloaded:
             lines.append(f"bettermemory service: unloaded ({unloaded[0]})")
     if installed:
         try:
+            if spec.task is not None:
+                units.launch_path(spec).unlink(missing_ok=True)
             spec.path.unlink()
         except OSError as exc:
             payload["error"] = f"removing {spec.path} failed: {exc}"
@@ -505,6 +664,25 @@ def _supervisor_view(spec: units.UnitSpec) -> dict[str, Any]:
             "active": detail.get("state") == "running",
             "detail": detail,
         }
+    if spec.supervisor == units.TASK_SCHEDULER:
+        if results[0]["returncode"] != 0:
+            return {"loaded": False, "active": False, "detail": {}}
+        on = units.parse_task_xml(results[0]["stdout"])
+        last = units.parse_task_row(results[1]["stdout"], units.task_name(spec))
+        detail = {} if on is None else {"enabled": "yes" if on else "no"}
+        if last is not None:
+            named = {
+                units.TASK_RUNNING: "running",
+                units.TASK_NEVER_RAN: "never run",
+            }
+            detail["state"] = named.get(last, "not running")
+            detail["last_result"] = str(last)
+        return {
+            # Registered and not known to be disabled.
+            "loaded": on is not False,
+            "active": None if last is None else last == units.TASK_RUNNING,
+            "detail": detail,
+        }
     enabled = results[0]["stdout"].strip()
     active = results[1]["stdout"].strip() if len(results) > 1 else ""
     return {
@@ -523,8 +701,11 @@ def _status(ctx: _Context, *, json_out: bool) -> int:
     current: bool | None = None
     if installed:
         try:
-            current = spec.path.read_text(encoding="utf-8") == units.render(spec)
-        except OSError:
+            current = all(
+                path.is_file() and path.read_bytes() == data
+                for path, data in units.unit_files(spec)
+            )
+        except (OSError, ValueError):
             current = None
     view = _supervisor_view(spec)
     daemon = daemon_report(ctx.state_dir, ctx.store, tidy=False)
@@ -561,11 +742,24 @@ def _status(ctx: _Context, *, json_out: bool) -> int:
 def _print(ctx: _Context, *, json_out: bool) -> int:
     from .. import service_units as units
 
-    text = units.render(ctx.spec)
+    try:
+        text = units.render(ctx.spec)
+    except ValueError as exc:
+        sys.stderr.write(f"bettermemory service: {exc}\n")
+        return 1
     if json_out:
-        _emit({**_describe(ctx), "unit": text}, json_out=True, text="")
-    else:
-        sys.stdout.write(text)
+        payload = {**_describe(ctx), "unit": text}
+        if ctx.spec.task is not None:
+            payload["launch"] = units.render_launch(ctx.spec)
+        _emit(payload, json_out=True, text="")
+        return 0
+    sys.stdout.write(text)
+    if ctx.spec.task is not None:
+        # stdout holds the unit, the XML alone.
+        sys.stderr.write(
+            f"The environment and the log are in {units.launch_path(ctx.spec)}, "
+            "which `install` writes too; `service print --json` shows them.\n"
+        )
     return 0
 
 
