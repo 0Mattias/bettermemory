@@ -196,7 +196,7 @@ def test_every_kind_a_product_module_reads_is_state() -> None:
     reads = _product_reads()
     # The scan sees what it must: one read of each shape it covers.
     assert "search" in reads["hook.py"]
-    assert {"write", "update"} <= reads["recall.py"]
+    assert {"write", "update"} <= reads["recall_seen.py"]
     assert "episode_write" in reads["handlers/episode_handoff.py"]
     assert "verify" in reads["membership_migrate.py"]
     assert "use" in reads["store_index.py"]
