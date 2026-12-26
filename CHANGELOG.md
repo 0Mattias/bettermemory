@@ -1635,6 +1635,12 @@ Fixed:
   nine and far less RAM, and other sessions' saves no longer wait for the whole
   file to be rewritten. Its text is gone from the store's files when the reply
   comes, also where another session was saving in that moment.
+- A memory that was changed in the store's file, around bettermemory, no longer
+  reads as trusted: a search, a show and a session start say that it does not
+  stand as the signed log has it. No edit, check or repetition signs the changed
+  text any more, and removed and restored it says again what the log has. One
+  removed and then changed comes back as it was too, and one that was only ever
+  put into the file is not restored.
 - On a full disk, searches, shows and the brief also answer in a folder the
   store has not recorded.
 - What a session saves after it deleted its scratch folder is still shown

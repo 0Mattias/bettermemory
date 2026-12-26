@@ -249,7 +249,7 @@ async def test_a_stamped_row_on_a_store_without_its_key_is_required(
 
 async def test_a_stamped_unaccounted_row_is_required(server: Any, store: Store) -> None:
     """A stamp on a row the log does not account for may be planted: it
-    requires a check, and the reason says a check does not clear it."""
+    requires a check, and the reason says that none of it is kept."""
     rid = await _write(server, "the heron gateway retries three times")
     await call_tool(server, "memory_verify", {"id": rid})
     # The row's pointer into the log is gone, as on a row a hand planted.
@@ -259,7 +259,7 @@ async def test_a_stamped_unaccounted_row_is_required(server: Any, store: Store) 
     assert "last_verified_at" in shown
     _agree(hit, shown)
     assert hit["staleness_verdict"] == "spot_check_required"
-    assert "memory_update(id, verified=True) does not clear" in hit["reason"]
+    assert "No edit or check of it is kept" in hit["reason"]
 
 
 async def test_a_row_with_no_trust_row_reads_provenance_null(

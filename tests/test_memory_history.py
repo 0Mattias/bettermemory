@@ -14,6 +14,7 @@ import json
 import sqlite3
 import sys
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -577,9 +578,9 @@ def test_text_output_never_carries_a_raw_escape(store: Store) -> None:
 
 
 def test_the_header_is_made_printable_too(store: Store, store_dir: Path) -> None:
-    """The provenance label the header names is the table's own column.
-    An editor can set it; the record's pointer into the log still
-    verifies, so the label comes back as written."""
+    """The provenance label the header names is the table's own column, where
+    no key is here to check it. An editor can set it. With the key it is not
+    what the log has, and is not shown."""
     memory = store.write(content="Plain body.", scopes=["tools"])
     outside = sqlite3.connect(str(store_dir / STORE_FILENAME))
     outside.execute(
@@ -588,7 +589,9 @@ def test_the_header_is_made_printable_too(store: Store, store_dir: Path) -> None
     )
     outside.commit()
     outside.close()
-    text = render_text(record_history(store, memory.id))
+    history = record_history(store, memory.id)
+    assert "  provenance unaccounted\n" in render_text(history)
+    text = render_text(replace(history, provenance="local\x1b]0;title\x07"))
     assert "\x1b" not in text and "\x07" not in text
     assert "  provenance local\\x1b]0;title\\x07\n" in text
 

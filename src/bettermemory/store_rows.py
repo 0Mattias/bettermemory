@@ -265,6 +265,21 @@ def _sync_links(conn: sqlite3.Connection, memory: Memory) -> None:
     )
 
 
+def _memory_columns(
+    memory: Memory, *, provenance: str, filename: str | None
+) -> dict[str, Any]:
+    """A memory's row but for its index text and its pointer into the log."""
+    return {
+        **_record_columns(memory),
+        "scopes_text": _scopes_text(memory.scopes),
+        "filename": filename,
+        "provenance": provenance,
+        "links_json": _links_json(memory.links),
+        "corroborations": memory.corroborations,
+        "last_corroborated": _iso_opt(memory.last_corroborated),
+    }
+
+
 def _write_memory_row(
     conn: sqlite3.Connection,
     memory: Memory,
@@ -273,22 +288,39 @@ def _write_memory_row(
     filename: str | None,
     log_mac: str | None,
 ) -> None:
-    columns = _record_columns(memory)
+    columns = _memory_columns(memory, provenance=provenance, filename=filename)
     columns.update(
         {
             "body_fts": fts_index_text(memory.body),
-            "scopes_text": _scopes_text(memory.scopes),
             "scopes_fts": fts_index_text(" ".join(memory.scopes)),
-            "filename": filename,
-            "provenance": provenance,
-            "links_json": _links_json(memory.links),
-            "corroborations": memory.corroborations,
-            "last_corroborated": _iso_opt(memory.last_corroborated),
             "log_mac": log_mac,
         }
     )
     conn.execute(_UPSERT_MEMORY, tuple(columns[c] for c in _MEMORY_COLUMNS))
     _sync_links(conn, memory)
+
+
+def _tombstone_columns(
+    dead: TombstonedMemory,
+    *,
+    provenance: str,
+    filename: str | None,
+    links: list[dict[str, Any]],
+    corroborations: int,
+    last_corroborated: str | None,
+) -> dict[str, Any]:
+    """A tombstone's row but for its pointer into the log."""
+    return {
+        **_record_columns(dead),
+        "filename": filename,
+        "provenance": provenance,
+        "links_json": _json_text(links),
+        "corroborations": corroborations,
+        "last_corroborated": last_corroborated,
+        "removed": _iso(dead.removed),
+        "removed_reason": dead.removed_reason,
+        "removed_session": dead.removed_session,
+    }
 
 
 def _write_tombstone_row(
@@ -302,21 +334,58 @@ def _write_tombstone_row(
     last_corroborated: str | None,
     log_mac: str | None,
 ) -> None:
-    columns = _record_columns(dead)
-    columns.update(
-        {
-            "filename": filename,
-            "provenance": provenance,
-            "links_json": _json_text(links),
-            "corroborations": corroborations,
-            "last_corroborated": last_corroborated,
-            "removed": _iso(dead.removed),
-            "removed_reason": dead.removed_reason,
-            "removed_session": dead.removed_session,
-            "log_mac": log_mac,
-        }
-    )
+    columns = {
+        **_tombstone_columns(
+            dead,
+            provenance=provenance,
+            filename=filename,
+            links=links,
+            corroborations=corroborations,
+            last_corroborated=last_corroborated,
+        ),
+        "log_mac": log_mac,
+    }
     conn.execute(_UPSERT_TOMBSTONE, tuple(columns[c] for c in _TOMBSTONE_COLUMNS))
+
+
+#: What a row of each table is compared with its log row by (`_as_logged`):
+#: all of it but the index text, which a new tokenizer spells anew, and the
+#: pointer itself.
+LOGGED_COLUMNS: dict[str, tuple[str, ...]] = {
+    "memory_put": tuple(
+        c for c in _MEMORY_COLUMNS if c not in (*INDEX_TEXT_COLUMNS, "log_mac")
+    ),
+    "tombstone_put": tuple(c for c in _TOMBSTONE_COLUMNS if c != "log_mac"),
+}
+
+
+def _as_logged(kind: str, payload: Mapping[str, Any]) -> tuple[Any, ...] | None:
+    """The `LOGGED_COLUMNS` of the row that a put of `kind` with `payload`
+    writes, as `_apply_mutation` does. None for a record a later build wrote
+    with fields of its own, whose columns this one can't tell, and for a
+    payload that puts nothing."""
+    name, model = _RECORD_PUTS[kind]
+    try:
+        given = payload[name]
+        if any(field not in model.model_fields for field in given):
+            return None
+        record = model.model_validate(given)
+        label = str(payload["provenance"])
+        filename = payload.get("filename")
+        if isinstance(record, Memory):
+            columns = _memory_columns(record, provenance=label, filename=filename)
+        else:
+            columns = _tombstone_columns(
+                record,
+                provenance=label,
+                filename=filename,
+                links=payload.get("links") or [],
+                corroborations=int(payload.get("corroborations") or 0),
+                last_corroborated=payload.get("last_corroborated"),
+            )
+    except (ValueError, KeyError, TypeError):
+        return None
+    return tuple(columns[c] for c in LOGGED_COLUMNS[kind])
 
 
 def _anchor_or_none(value: Any) -> str | None:

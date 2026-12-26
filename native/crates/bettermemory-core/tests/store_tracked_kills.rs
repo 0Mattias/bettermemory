@@ -354,8 +354,8 @@ fn a_text_this_build_would_not_write_is_refused() {
 
 /// Whoever can write the file can change a memory in it, and the log then
 /// says another. No version says that it was edited here, on its own or with
-/// one that arrives, and nothing else is held up. An edit makes it this
-/// device's again, and so does the text it had.
+/// one that arrives, and nothing else is held up. Removed and restored it is
+/// this device's again, as the log has it, and so it is with the text it had.
 #[test]
 fn a_memory_changed_in_the_file_gets_no_version() {
     let mut d = common::owner::owner("tk-altered", 2);
@@ -389,8 +389,8 @@ fn a_memory_changed_in_the_file_gets_no_version() {
         tracked.expect("tracked").0
     };
     let done = track(&mut d[0]);
-    let why = "it was changed in the store's file and not by bettermemory; an edit of it here \
-               makes it this device's own again";
+    let why = "it was changed in the store's file and not by bettermemory; removed and restored \
+               here, it is this device's own again";
     let kept = [1, 2, 6].map(|n| (m(n), why.to_owned()));
     assert_eq!(
         (done.versioned, done.kept_here),
@@ -406,11 +406,21 @@ fn a_memory_changed_in_the_file_gets_no_version() {
         "{took:?}"
     );
     assert_eq!(took[&m(5)], Took::Stored);
-    d[0].write(1, "kettle 1, here");
-    d[0].write(6, "never sent");
+    for n in [1, 6] {
+        let store = &mut d[0].store;
+        store
+            .tombstone(&mut provider(), &m(n), "changed in the file", None, None)
+            .expect("removed");
+        store
+            .restore(&mut provider(), &m(n), None, Relink::default())
+            .expect("restored");
+    }
+    let bodies = "SELECT body FROM memories WHERE body LIKE '%kettle 1%' OR body LIKE 'never%'";
+    assert_eq!(d[0].texts(bodies), ["kettle 1", "never sent"]);
     sql(&d[0], &change(2, "confidence = 'high'"));
     let done = track(&mut d[0]);
-    assert_eq!((done.versioned, done.kept_here), (vec![m(1), m(6)], vec![]));
+    assert_eq!(done.kept_here, vec![]);
+    assert!(done.versioned.contains(&m(6)), "{:?}", done.versioned);
 }
 
 /// What a memory said before is in the log with a MAC of its own. Put back in

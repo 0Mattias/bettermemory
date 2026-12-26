@@ -332,8 +332,8 @@ fn as_it_stands(
 
 /// Why a memory that was changed around the store is not sent.
 const ALTERED: &str =
-    "it was changed in the store's file and not by bettermemory; an edit of it here makes it \
-     this device's own again";
+    "it was changed in the store's file and not by bettermemory; removed and restored here, it \
+     is this device's own again";
 
 /// Why a memory is not sent that is from before the store got a new key.
 const UNCHECKED: &str =

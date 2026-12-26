@@ -18,7 +18,7 @@ use super::paired;
 use super::provenance::decode_json_bytes;
 use super::tx::{Committed, Transaction};
 use super::write::{WriteBoundary, WriteError};
-use super::writers::{RecordWriteError, Relink, WriterNotPorted};
+use super::writers::{is_planted, refuse_unaccounted, RecordWriteError, Relink, WriterNotPorted};
 use super::{sql_value, SqlValue};
 use crate::datetime::DateTime;
 use crate::json;
@@ -218,6 +218,7 @@ pub fn put_plain(
     let mut label: PyStr = Vec::new();
     let mut name = PyValue::None;
     if let Some(row) = &existing {
+        refuse_unaccounted(tx, &id)?;
         label = str_of(column(row, "provenance")?, "provenance")?;
         name = py_value(column(row, "filename")?, "filename")?;
     } else {
@@ -243,6 +244,7 @@ fn is_value_error(class: &str) -> bool {
     matches!(
         class,
         "ValueError"
+            | "UnaccountedError"
             | "UnknownFieldsError"
             | "ValidationError"
             | "UnicodeEncodeError"
@@ -534,6 +536,11 @@ fn rename_removed(
     let Some(renamed) = scopes_after_rename(&dead.fields.scopes, old, new) else {
         return Ok(());
     };
+    if is_planted(tx, "tombstone_put", id, &raw)? {
+        let reason = unicode::cps("changed in the store's file, around bettermemory");
+        out.failed.push((dead.fields.id.clone(), Some(reason)));
+        return Ok(());
+    }
     let mut copy = dead.clone();
     copy.fields.scopes = renamed;
     check_targets(&copy.fields)?;

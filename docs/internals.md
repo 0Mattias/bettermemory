@@ -341,7 +341,10 @@ read at every search and show:
 - `unaccounted`: the pointer fails. The log row is missing, is of
   another kind, names another record, or fails its MAC. A row inserted
   around the store reads this way, and so does a row whose log row was
-  forged without the key.
+  forged without the key. So does a memory's row that differs from what its
+  log row put (`store_provenance._row_stands`): it was changed in the file.
+  A write that keeps what such a row says is refused
+  (`store_records._refuse_unaccounted`), since it would sign it.
 
 Nothing relabels a record: a memory you recognise is re-admitted
 through the store (remove, then restore, which writes a fresh signed

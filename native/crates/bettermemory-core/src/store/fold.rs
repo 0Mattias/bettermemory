@@ -717,6 +717,104 @@ pub const TOMBSTONE_FIELDS: [&str; 22] = [
     "removed_session",
 ];
 
+/// `_memory_columns`: a memory's row but for its index text and its pointer
+/// into the log.
+fn memory_map(memory: &Memory, payload: &PyValue) -> Result<HashMap<String, PyValue>, Fail> {
+    let provenance = provenance(payload)?;
+    check_targets(&memory.fields)?;
+    let row = memory.row().map_err(py_fail)?;
+    let mut names: Vec<&str> = records::RECORD_COLUMNS.to_vec();
+    names.extend(records::MEMORY_ROW_COLUMNS);
+    let mut map = named(&names, row);
+    map.insert("filename".into(), get(payload, "filename").clone());
+    map.insert("provenance".into(), provenance);
+    Ok(map)
+}
+
+/// `_tombstone_columns`: a tombstone's row but for its pointer into the log.
+fn tombstone_map(dead: &Tombstone, payload: &PyValue) -> Result<HashMap<String, PyValue>, Fail> {
+    let provenance = provenance(payload)?;
+    let links = get(payload, "links");
+    let links = if truthy(links) {
+        links.clone()
+    } else {
+        PyValue::List(Vec::new())
+    };
+    if !matches!(links, PyValue::List(_)) {
+        return Err(Fail::Caught("TypeError", "links must be a list".into()));
+    }
+    let filename = get(payload, "filename").clone();
+    let given = get(payload, "corroborations");
+    let corroborations = if truthy(given) {
+        py_int(given)?
+    } else {
+        PyValue::int(0)
+    };
+    let last_corroborated = get(payload, "last_corroborated").clone();
+    check_targets(&dead.fields)?;
+    let row = dead.row().map_err(py_fail)?;
+    let mut names: Vec<&str> = records::RECORD_COLUMNS.to_vec();
+    names.extend(records::TOMBSTONE_ROW_COLUMNS);
+    let mut map = named(&names, row);
+    map.insert("filename".into(), filename);
+    map.insert("provenance".into(), provenance);
+    map.insert("links_json".into(), json_text(&links)?);
+    map.insert("corroborations".into(), corroborations);
+    map.insert("last_corroborated".into(), last_corroborated);
+    Ok(map)
+}
+
+/// `LOGGED_COLUMNS`: the columns of [`as_logged`], in its order.
+pub(super) fn logged_columns(kind: &str) -> impl Iterator<Item = &'static str> {
+    let columns: &'static [&'static str] = match kind == "memory_put" {
+        true => &MEMORY_COLUMNS,
+        false => &TOMBSTONE_COLUMNS,
+    };
+    let beside = ["body_fts", "scopes_fts", "log_mac"];
+    columns.iter().copied().filter(move |c| !beside.contains(c))
+}
+
+/// `_as_logged`: the columns of the row that a put of `kind` with `payload`
+/// writes, less its index text, which a new tokenizer spells anew, and the
+/// pointer itself. None for a record a later build wrote with fields of its
+/// own, whose columns this one can't tell, and for a payload that puts
+/// nothing.
+pub(super) fn as_logged(kind: &str, payload: &PyValue) -> Option<Vec<(String, SqlValue)>> {
+    let is_memory = kind == "memory_put";
+    let (key, fields): (_, &[&str]) = match is_memory {
+        true => ("memory", &MEMORY_FIELDS),
+        false => ("tombstone", &TOMBSTONE_FIELDS),
+    };
+    let given = payload.get(key)?;
+    let PyValue::Dict(items) = given else {
+        return None;
+    };
+    let is_known = |name: &PyValue| {
+        matches!(name, PyValue::Str(name) if unicode::to_string(name)
+            .is_some_and(|name| fields.contains(&name.as_str())))
+    };
+    if !items.iter().all(|(name, _)| is_known(name)) {
+        return None;
+    }
+    let mut map = match is_memory {
+        true => memory_map(&Memory::from_payload(given).ok()?, payload).ok()?,
+        false => tombstone_map(&Tombstone::from_payload(given).ok()?, payload).ok()?,
+    };
+    logged_columns(kind)
+        .map(|name| {
+            let value = bind(&map.remove(name).unwrap_or(PyValue::None)).ok()?;
+            let value = match value {
+                Value::Null => SqlValue::Null,
+                Value::Integer(i) => SqlValue::Integer(i),
+                Value::Real(x) => SqlValue::Real(x),
+                Value::Text(t) => SqlValue::Text(t),
+                Value::Blob(b) => SqlValue::Blob(b),
+            };
+            Some((name.to_owned(), value))
+        })
+        .collect()
+}
+
 /// `store_rows._unknown_record_fields`: sorted, without repeats.
 pub(crate) fn unknown_record_fields(
     conn: &Connection,
@@ -973,12 +1071,7 @@ impl<'c> Applier<'c> {
             "memory_put" => {
                 let memory = Memory::from_payload(item(payload, "memory")?).map_err(record_fail)?;
                 self.refuse_unknown(&PyValue::Str(memory.fields.id.clone()), kind)?;
-                let provenance = provenance(payload)?;
-                check_targets(&memory.fields)?;
-                let row = memory.row().map_err(py_fail)?;
-                let mut names: Vec<&str> = records::RECORD_COLUMNS.to_vec();
-                names.extend(records::MEMORY_ROW_COLUMNS);
-                let mut map = named(&names, row);
+                let mut map = memory_map(&memory, payload)?;
                 // In the fold the index text is spelled once per row the
                 // replay leaves, after it (`fill_index_text`): a later put
                 // of the same id overwrites it, and nothing else reads it.
@@ -1003,8 +1096,6 @@ impl<'c> Applier<'c> {
                 };
                 map.insert("body_fts".into(), body_fts);
                 map.insert("scopes_fts".into(), scopes_fts);
-                map.insert("filename".into(), get(payload, "filename").clone());
-                map.insert("provenance".into(), provenance);
                 map.insert("log_mac".into(), mac);
                 self.exec(&self.memory_upsert, &ordered(&MEMORY_COLUMNS, map))?;
                 let id = PyValue::Str(memory.fields.id.clone());
@@ -1047,34 +1138,7 @@ impl<'c> Applier<'c> {
                 let dead =
                     Tombstone::from_payload(item(payload, "tombstone")?).map_err(record_fail)?;
                 self.refuse_unknown(&PyValue::Str(dead.fields.id.clone()), kind)?;
-                let provenance = provenance(payload)?;
-                let links = get(payload, "links");
-                let links = if truthy(links) {
-                    links.clone()
-                } else {
-                    PyValue::List(Vec::new())
-                };
-                if !matches!(links, PyValue::List(_)) {
-                    return Err(Fail::Caught("TypeError", "links must be a list".into()));
-                }
-                let filename = get(payload, "filename").clone();
-                let given = get(payload, "corroborations");
-                let corroborations = if truthy(given) {
-                    py_int(given)?
-                } else {
-                    PyValue::int(0)
-                };
-                let last_corroborated = get(payload, "last_corroborated").clone();
-                check_targets(&dead.fields)?;
-                let row = dead.row().map_err(py_fail)?;
-                let mut names: Vec<&str> = records::RECORD_COLUMNS.to_vec();
-                names.extend(records::TOMBSTONE_ROW_COLUMNS);
-                let mut map = named(&names, row);
-                map.insert("filename".into(), filename);
-                map.insert("provenance".into(), provenance);
-                map.insert("links_json".into(), json_text(&links)?);
-                map.insert("corroborations".into(), corroborations);
-                map.insert("last_corroborated".into(), last_corroborated);
+                let mut map = tombstone_map(&dead, payload)?;
                 map.insert("log_mac".into(), mac);
                 self.exec(&self.tombstone_upsert, &ordered(&TOMBSTONE_COLUMNS, map))
             }

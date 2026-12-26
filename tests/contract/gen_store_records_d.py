@@ -16,7 +16,8 @@ among it), the head's text and the FTS5 index.
 A step ``{"call": "sql"}`` is a hand edit run on the store's connection
 and committed: a source's pointer into the log broken (its label then
 reads ``unaccounted``, so the relink passes it over), or a later build's
-field put on the log row a source points at (passed over too).
+field put on the log row a source points at (passed over too), or a
+tombstone's column broken (the restore takes the log's).
 
 Gates, the same as ``store_tx.jsonl``'s, chosen by what the cases put in
 (record text through the tokenizer, pydantic models, modes and paths),
@@ -39,10 +40,8 @@ that wording, else recorded as null and compared by class.
   (`fold`'s port of ``int()``), and sqlite3's OverflowError ``Python int
   too large to convert to SQLite INTEGER`` (`digest`'s).
 - Null, compared by class: ``Invalid isoformat string: 'garbage'`` (no
-  port), a JSONDecodeError from the other JSON columns of a tombstone row
-  (the native row reader carries the class only; such steps are marked
-  ``"compare": "class"``), RecursionError and OSError (the interpreter's
-  and the machine's wording), and sqlite3's own errors.
+  port), RecursionError and OSError (the interpreter's and the machine's
+  wording), and sqlite3's own errors.
 
 The CPython texts are not promised stable across releases (Python 3.15
 words ``unhashable type`` differently, believed changed in 3.14); the file
@@ -127,20 +126,12 @@ def sql(text: str | list[str], n: int) -> dict[str, Any]:
     return {"call": "sql", "sql": text, "id": ulid(n)}
 
 
-def by_class(step: dict[str, Any]) -> dict[str, Any]:
-    """A step whose refusal is compared by class: its text is worded by a
-    reader that carries only the class natively (see the docstring)."""
-    return {**step, "compare": "class"}
-
-
 def refusal(exc: BaseException, step: dict[str, Any]) -> dict[str, Any]:
     """The refusal by the file's rule (docstring): the text, or null where
     CPython words it and no native port of that wording carries it."""
     out = _refusal(exc)
-    if (
-        step.get("compare") == "class"
-        or isinstance(exc, (RecursionError, OSError))
-        or (type(exc) is ValueError and str(exc).startswith("Invalid isoformat string"))
+    if isinstance(exc, (RecursionError, OSError)) or (
+        type(exc) is ValueError and str(exc).startswith("Invalid isoformat string")
     ):
         out["text"] = None
     return out
@@ -152,57 +143,34 @@ def _set(column: str, value: str | None) -> str:
 
 
 def corrupt_rows() -> list[dict[str, Any]]:
-    """One tombstone, each column a restore reads broken in turn (the one
-    before put back in the same edit), then restored."""
-    good = {
-        "links_json": "[]",
-        "scopes_json": '["global"]',
-        "verified_paths_json": "[]",
-        "verified_commits_json": "[]",
-        "verified_versions_json": "[]",
-        "verified_absent_paths_json": "[]",
-        "claims_json": "[]",
-        "actor_json": None,
-        "origin_json": None,
-        "corroborations": "0",
-        "last_corroborated": None,
-        "confidence": "high",
-    }
-    # (column, bad text, the call, compared by class only)
-    plan: list[tuple[str, str | None, str, bool]] = [
-        ("links_json", "not json", "restore", False),
-        ("links_json", '[{"type"', "trimmed", False),
-        ("links_json", "5", "restore", False),
-        ("links_json", "", "trimmed", False),
-        ("links_json", '{"a": 1}', "restore", False),
-        ("scopes_json", "not json", "restore", True),
-        ("verified_paths_json", '["a"', "trimmed", True),
-        ("verified_commits_json", "5", "restore", False),
-        ("verified_versions_json", "", "restore", True),
-        ("verified_absent_paths_json", "nope", "trimmed", True),
-        ("claims_json", "[1", "restore", True),
-        ("actor_json", "5", "restore", False),
-        ("origin_json", "", "restore", True),
-        ("corroborations", "x", "restore", False),
-        ("last_corroborated", "garbage", "trimmed", False),
-        ("removed", "garbage", "restore", False),
-        ("confidence", "bogus", "restore", False),
+    """One tombstone, each column a restore reads broken in turn in the
+    store's file, then restored, as the log has it, and removed again."""
+    plan: list[tuple[str, str | None, str]] = [
+        ("links_json", "not json", "restore"),
+        ("links_json", '[{"type"', "trimmed"),
+        ("links_json", "5", "restore"),
+        ("links_json", "", "trimmed"),
+        ("links_json", '{"a": 1}', "restore"),
+        ("scopes_json", "not json", "restore"),
+        ("verified_paths_json", '["a"', "trimmed"),
+        ("verified_commits_json", "5", "restore"),
+        ("verified_versions_json", "", "restore"),
+        ("verified_absent_paths_json", "nope", "trimmed"),
+        ("claims_json", "[1", "restore"),
+        ("actor_json", "5", "restore"),
+        ("origin_json", "", "restore"),
+        ("corroborations", "x", "restore"),
+        ("last_corroborated", "garbage", "trimmed"),
+        ("removed", "garbage", "restore"),
+        ("confidence", "bogus", "restore"),
     ]
     steps: list[dict[str, Any]] = [put(1), tomb(1)]
-    before: str | None = None
-    for column, bad, call, class_only in plan:
-        edits = []
-        if before is not None and before != column:
-            edits.append(
-                "UPDATE tombstones SET removed = created WHERE id = ?"
-                if before == "removed"
-                else _set(before, good[before])
-            )
-        edits.append(_set(column, bad))
-        steps.append(sql(edits, 1))
-        step = restore(1) if call == "restore" else trimmed(1, clear_verification=False)
-        steps.append(by_class(step) if class_only else step)
-        before = column
+    for column, bad, call in plan:
+        steps.append(sql(_set(column, bad), 1))
+        steps.append(
+            restore(1) if call == "restore" else trimmed(1, clear_verification=False)
+        )
+        steps.append(tomb(1))
     steps += [
         pt(5, corroborations="x"),
         pt(5, corroborations=[1]),

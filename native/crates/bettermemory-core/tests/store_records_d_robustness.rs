@@ -175,8 +175,9 @@ fn every_slot_deep() {
         )
         .expect("deep links");
     let before = log_len(&store);
+    // It comes back with the links the log has.
     let got = store.restore(&mut provider(), &ulid(3, "01K"), None, Relink::default());
-    assert!(!outcome(&store, before, got, &mut classes));
+    assert!(outcome(&store, before, got, &mut classes));
     store
         .put_memory(&mut provider(), &record(4), Put::default())
         .expect("put 4");

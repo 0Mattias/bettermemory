@@ -8,16 +8,18 @@ entered outside the log reads `unaccounted`; `trust_rows`,
 `episode_provenance` read through it. Each is a function of `self: Store`
 that `Store` binds by name. It lives apart from `store.py` to keep each
 module under the package's 2,000-line bound (ENG-96); it imports
-`store_schema`, and `store` only for type checking.
+`store_schema` and `store_rows`, and `store` only for type checking.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+import sqlite3
+from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING, Any
 
 from .log import REKEY, Segment, chain_trust, compute_mac, same_mac
+from .store_rows import LOGGED_COLUMNS, _as_logged
 from .store_schema import LOCAL, UNACCOUNTED, _PROVENANCE_BATCH, TrustRow
 
 if TYPE_CHECKING:
@@ -26,8 +28,8 @@ if TYPE_CHECKING:
 
 def provenance_for(self: Store, memory_ids: Sequence[str]) -> dict[str, str]:
     """``{id: label}`` for the active records asked. The label is the
-    row's, unless the row's pointer into the log fails: the ``log_mac``
-    names no row, names a row that put a different record, names a row
+    row's, unless the row is not what the log says of it (`_row_stands`),
+    or its pointer into the log fails: the ``log_mac`` names no row, names a row that put a different record, names a row
     whose MAC does not verify under the segment's key, or names a row
     in a foreign segment (one whose key this machine does not hold,
     after one whose key it does, or at or after the origin anchor),
@@ -47,17 +49,14 @@ def provenance_for(self: Store, memory_ids: Sequence[str]) -> dict[str, str]:
         batch = ids[start : start + _PROVENANCE_BATCH]
         placeholders = ",".join("?" * len(batch))
         for row in self._conn.execute(
-            "SELECT id, provenance, log_mac FROM memories "
-            f"WHERE id IN ({placeholders})",
+            f"SELECT log_mac, {_MEMORY_ROW} FROM memories WHERE id IN ({placeholders})",
             batch,
         ):
             memory_id = str(row["id"])
             label = str(row["provenance"])
             if memory_id in self._unaccounted_memory_ids:
                 label = UNACCOUNTED
-            elif (
-                self._pointer_verified(memory_id, "memory_put", row["log_mac"]) is False
-            ):
+            elif _row_stands(self, memory_id, "memory_put", row) is False:
                 label = UNACCOUNTED
             out[memory_id] = label
     return out
@@ -108,7 +107,7 @@ def _origin_broken(self: Store) -> bool:
 
 
 def _pointer_verified(
-    self: Store, record_id: str, kind: str, log_mac: Any
+    self: Store, record_id: str, kind: str, log_mac: Any, *, strict: bool | None = None
 ) -> bool | None:
     """Does the record's ``log_mac`` name a log row of ``kind`` that
     put this very record, and does that row's MAC verify under its
@@ -121,7 +120,8 @@ def _pointer_verified(
     longer matches the log, since which segments lead is then not
     known. A row below seq 1 is False whatever its segment. None too
     when the store was opened without its key. The True and False
-    answers are cached per (id, mac)."""
+    answers are cached per (id, mac). `strict` stands in for this
+    connection's ``strict_provenance``."""
     own_key = self._verify_key
     if own_key is None:
         return None
@@ -129,7 +129,7 @@ def _pointer_verified(
         return False
     cache_key = (record_id, log_mac)
     cached = self._pointer_cache.get(cache_key)
-    if cached is not None:
+    if cached is not None and (cached or strict is None):
         return cached
     raw = self._conn.execute(
         "SELECT seq, ts, session, kind, payload, prev_mac, mac FROM log WHERE mac = ?",
@@ -155,7 +155,7 @@ def _pointer_verified(
                 if (
                     not segment.foreign
                     and not self._origin_broken()
-                    and not self.strict_provenance
+                    and not (self.strict_provenance if strict is None else strict)
                 ):
                     # A leading segment: signed elsewhere, before this
                     # machine first signed the store. Its label stands.
@@ -180,6 +180,79 @@ def _pointer_verified(
             verdict = same_mac(expected, log_mac)
     self._pointer_cache[cache_key] = verdict
     return verdict
+
+
+#: A memory's row as `_row_stands` compares it.
+_MEMORY_ROW = ", ".join(LOGGED_COLUMNS["memory_put"])
+
+
+def _row_hash(values: Iterable[Any]) -> int:
+    """A row's hash in this process. Python gives a text and its bytes the same
+    one, and a BLOB is no text."""
+    return hash(tuple((v,) if isinstance(v, bytes) else v for v in values))
+
+
+def _row_stands(
+    self: Store, record_id: str, kind: str, row: sqlite3.Row
+) -> bool | None:
+    """Does the log account for `row`, a memory's (``memory_put``) or a
+    tombstone's, as it stands? `_pointer_verified`'s answer for the log row it
+    names, and False also where that holds and the two differ: text, scopes,
+    links, label, a stamp or anything else was changed in the store's file,
+    around bettermemory. `row` has the `LOGGED_COLUMNS` of its kind and the
+    pointer.
+
+    A session start and a search ask it of a dozen memories at most. What the
+    log says is kept as a hash per log row, so each further read costs the row
+    alone."""
+    verdict = self._pointer_verified(record_id, kind, row["log_mac"])
+    if verdict is not True:
+        return verdict
+    key = (record_id, str(row["log_mac"]))
+    if key not in self._logged_rows:
+        logged = _as_logged(kind, _signed_payload(self, kind, key[1]))
+        self._logged_rows[key] = None if logged is None else _row_hash(logged)
+    logged_hash = self._logged_rows[key]
+    if logged_hash is None:
+        return True
+    return logged_hash == _row_hash(row[c] for c in LOGGED_COLUMNS[kind])
+
+
+def is_planted(self: Store, record_id: str, kind: str, row: sqlite3.Row) -> bool:
+    """Was `row` put in the store's file, or changed there, around
+    bettermemory? What a write that keeps the row asks. ``strict_provenance``
+    also distrusts what another machine's key signed before this one's; that is
+    no reason to refuse its owner's edit."""
+    if (
+        self._pointer_verified(record_id, kind, row["log_mac"], strict=False) is False
+        or record_id in self._unaccounted_memory_ids
+    ):
+        return True
+    return self.logged_instead(record_id, kind, row) is not None
+
+
+def _signed_payload(self: Store, kind: str, log_mac: str) -> dict[str, Any]:
+    """The payload of the log row `log_mac`, which `_pointer_verified` has
+    parsed before."""
+    raw = self._conn.execute(
+        "SELECT payload FROM log WHERE mac = ? AND kind = ?", (log_mac, kind)
+    ).fetchone()
+    payload: dict[str, Any] = json.loads(raw["payload"])
+    return payload
+
+
+def logged_instead(
+    self: Store, record_id: str, kind: str, row: sqlite3.Row
+) -> dict[str, Any] | None:
+    """The payload the log has for `row` where the row itself was changed
+    around bettermemory; None where they agree, and where the log has none
+    that can be trusted."""
+    if (
+        self._pointer_verified(record_id, kind, row["log_mac"]) is not True
+        or _row_stands(self, record_id, kind, row) is not False
+    ):
+        return None
+    return _signed_payload(self, kind, str(row["log_mac"]))
 
 
 def trust_rows(self: Store, memory_ids: Sequence[str]) -> dict[str, TrustRow] | None:
@@ -211,17 +284,17 @@ def trust_rows(self: Store, memory_ids: Sequence[str]) -> dict[str, TrustRow] | 
 
 
 def unaccounted_ids(self: Store) -> list[str]:
-    """Every active record whose pointer into the log fails, newest
-    first: the planted shape, found by one pass over the rows rather
-    than by a refold."""
+    """Every active record the log does not account for as it stands,
+    newest first: the planted and the altered shape, found by one pass over
+    the rows rather than by a refold."""
     out: list[tuple[str, str]] = []
     for row in self._conn.execute(
-        "SELECT id, created, log_mac FROM memories ORDER BY created DESC, id"
+        f"SELECT log_mac, {_MEMORY_ROW} FROM memories ORDER BY created DESC, id"
     ):
         memory_id = str(row["id"])
         if (
             memory_id in self._unaccounted_memory_ids
-            or self._pointer_verified(memory_id, "memory_put", row["log_mac"]) is False
+            or _row_stands(self, memory_id, "memory_put", row) is False
         ):
             out.append((str(row["created"]), memory_id))
     return [memory_id for _, memory_id in out]

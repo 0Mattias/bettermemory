@@ -1120,6 +1120,12 @@ class ForgottenError(KeyError):
     write puts a record under it again."""
 
 
+class UnaccountedError(ValueError):
+    """The record does not stand as the store's log has it: it was put in, or
+    changed, in the store's file around bettermemory. A write that keeps what
+    it says is refused, since that would sign it."""
+
+
 class NotTombstonedError(KeyError):
     """`restore` was called on an active memory, not a tombstone."""
 
