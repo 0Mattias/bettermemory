@@ -503,7 +503,7 @@ def trial(version: str) -> None:
         # uv puts a link before a Python that is not asked for.
         sits(TWO, f"{SHARED}\\uv.exe python install 3.13")
         put_in(TWO, version, "")
-        assert "did not start on the other device" in Terminal(ONE, adds).done(1)
+        assert "bettermemory did not find its Python" in Terminal(ONE, adds).done(1)
     install(TWO, version)
     first = save(ONE, "The zanzibarite kettle is in the hall.")
     gate = save(ONE, "The gate is by the road.")

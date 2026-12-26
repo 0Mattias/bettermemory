@@ -9,37 +9,24 @@ from pathlib import Path
 import two_computers as t
 
 
-def lingers(line: str) -> None:
-    """How long `ssh` stays once the command has ended."""
+def lingers(name: str, env: dict[str, str]) -> None:
+    """Does `ssh` end once the command has, with a pipe left open to it?"""
     stays = []
-    for _ in range(40):
+    for _ in range(8):
         p = subprocess.Popen(
-            [*t.ssh(t.TWO, "-T"), line],
+            [*t.ssh(t.TWO, "-T"), "exit 3"],
             stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env={**os.environ, **env},
         )
-        assert p.stdin and p.stdout
-        try:
-            p.stdin.write(b"bettermemory sync 1\n")
-            p.stdin.flush()
-        except OSError:
-            pass
         began = time.monotonic()
-        p.stdout.read()
-        ended = time.monotonic()
         try:
-            p.stdin.close()
-        except OSError:
-            pass
-        try:
-            p.wait(10)
+            p.wait(5)
         except subprocess.TimeoutExpired:
             p.kill()
-        stays.append(
-            (round(ended - began, 2), round(time.monotonic() - ended, 2), p.returncode)
-        )
-    print(line, sorted(stays, key=lambda one: -one[1])[:12], flush=True)
+        stays.append((round(time.monotonic() - began, 2), p.returncode))
+    print(name, stays, flush=True)
 
 
 if __name__ == "__main__":
@@ -48,6 +35,6 @@ if __name__ == "__main__":
     Path("empty").mkdir()
     t.set_up(Path("empty"), Path(shutil.which("uv")).resolve())
     if t.WINDOWS:
-        lingers("sh -c 'x'")
-        lingers("exit 3")
-        lingers("more")
+        state = "c28fc6f98a2c44abbbd89d6a3037d0d9_POSIX_FD_STATE"
+        lingers("as it is", {})
+        lingers("told of another's files", {state: "AAAAAAICAgA="})
