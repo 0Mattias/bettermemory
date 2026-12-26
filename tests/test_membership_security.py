@@ -583,9 +583,10 @@ async def test_links_omit_a_target_the_caller_is_not_admitted_to(
         assert "the client's own" not in wire
         # Nor does the search load the record only a dependency reaches,
         # or, when the links query fails, the client's record whose own links
-        # name the hit.
+        # name the hit. A search over every project reads that one, to tell
+        # whether it counts where the caller stands.
         assert depended not in loaded
-        assert hidden not in loaded
+        assert not (auto_scope and hidden in loaded)
         assert bool(fallback_reads) == bulk_unavailable
 
 
