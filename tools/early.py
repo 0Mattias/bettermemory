@@ -4,9 +4,6 @@ import os
 import shutil
 import subprocess
 import sys
-import threading
-import time
-import traceback
 from pathlib import Path
 
 import two_computers as t
@@ -32,125 +29,76 @@ os._exit(7)
 WANT = bytes(range(256)) * 64 + b"END!"
 
 
-def trial(name: str, line: "str | None", waits: bool, first: bytes = b"") -> None:
-    args = t.ssh(t.ONE, "-T") + ([line] if line else [])
-    p = subprocess.Popen(
-        args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
-    )
-    out, err = bytearray(), bytearray()
+LOOK = r"""
+import os, sys
+print(sys.version_info[:3], sys.base_prefix, os.path.realpath(sys.base_prefix), sys._base_executable)
+print([str(p) for p in __import__("pathlib").Path(sys.base_prefix).parents if p.is_junction()], os.path.isjunction(sys.base_prefix))
+"""
 
-    def read(of, to):
-        while b := os.read(of.fileno(), 4096):
-            to.extend(b)
 
-    readers = [
-        threading.Thread(target=read, args=a, daemon=True)
-        for a in ((p.stdout, out), (p.stderr, err))
-    ]
-    for one in readers:
-        one.start()
-    started = time.monotonic()
+def tried(what, *args) -> None:
     try:
-        p.stdin.write(first)
-        p.stdin.flush()
-        while waits and b"READY" not in out and time.monotonic() < started + 15:
-            time.sleep(0.05)
-        p.stdin.write(WANT)
-        p.stdin.flush()
-        p.wait(20)
-    except Exception as e:
-        print("  !!", repr(e))
-        p.kill()
-    for one in readers:
-        one.join(2)
-    at = out.find(b"GOT")
-    end = out.find(b"\n", at)
-    whole = bytes(range(256)) * 64 + b"DONE" in out
-    print(
-        f"* {name}: code {p.returncode}, {time.monotonic() - started:.1f}s, before {bytes(out[: max(at, 0)][:300])!r}"
-    )
-    print(
-        f"    {bytes(out[at:end])!r}; back {'whole' if whole else 'NOT whole'}, {len(out)}"
-    )
-    print(f"    err {bytes(err[:900])!r}", flush=True)
+        what(*args)
+    except SystemExit as e:
+        print("  !!", str(e)[:1500], flush=True)
 
 
-def probe() -> None:
+def many() -> None:
+    """Is the stream whole each time?"""
     echo = t.SHARED / "echo.py"
     echo.write_text(ECHO)
-    line = f"{sys.executable} {echo}"
-    for shown in ("echo %PATH%", "where sh", "whoami", "set"):
-        try:
-            t.run(t.ONE, shown)
-        except SystemExit as e:
-            print(e)
-    shells = {
-        "cmd": None,
-        "powershell 5": r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
-        "pwsh": r"C:\Program Files\PowerShell\7\pwsh.exe",
-    }
-    for name, shell in shells.items():
-        if shell:
-            if not Path(shell).is_file():
-                print("no", shell)
-                continue
-            t.sh(
-                "reg",
-                "add",
-                r"HKLM\SOFTWARE\OpenSSH",
-                "/v",
-                "DefaultShell",
-                "/d",
-                shell,
-                "/f",
-            )
-            t.restart_sshd()
-        print("=====", name, flush=True)
-        trial(f"{name}, at once", line, False)
-        trial(f"{name}, waits for it", line, True)
-        trial(f"{name}, no command", None, True, line.encode() + b"\r\n")
-        trial(f"{name}, no command, exit", None, True, line.encode() + b"; exit\r\n")
-        trial(f"{name}, input", f"$input | {line}", True)
-        trial(
-            f"{name}, sh",
-            "sh -c 'PATH=\"$PATH:$HOME/.local/bin\"; export PATH; exec bettermemory sync answer'",
-            False,
+    for shell in (
+        r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
+        r"C:\Program Files\PowerShell\7\pwsh.exe",
+    ):
+        t.sh(
+            "reg",
+            "add",
+            r"HKLM\SOFTWARE\OpenSSH",
+            "/v",
+            "DefaultShell",
+            "/d",
+            shell,
+            "/f",
         )
-        trial(f"{name}, none", "bettermemory sync answer", False)
-        trial(f"{name}, start", f"cmd /c {line}", False)
+        t.restart_sshd()
+        whole = 0
+        for _ in range(30):
+            done = subprocess.run(
+                [*t.ssh(t.ONE, "-T"), f"{sys.executable} {echo}"],
+                input=WANT,
+                capture_output=True,
+                timeout=60,
+            )
+            whole += (
+                b"GOT 16388 whole" in done.stdout
+                and bytes(range(256)) * 64 + b"DONE" in done.stdout
+            )
+        print(shell, whole, "of 30 whole", flush=True)
+    t.sh("reg", "delete", r"HKLM\SOFTWARE\OpenSSH", "/v", "DefaultShell", "/f")
+    t.restart_sshd()
 
 
 if __name__ == "__main__":
-    os.environ["PATH"] = (
-        r"C:\Windows\System32\OpenSSH;" + os.environ["PATH"]
-        if t.WINDOWS
-        else os.environ["PATH"]
-    )
+    if t.WINDOWS:
+        os.environ["PATH"] = r"C:\Windows\System32\OpenSSH;" + os.environ["PATH"]
     Path("empty").mkdir()
-    try:
-        t.set_up(Path("empty"), Path(shutil.which("uv")).resolve())
-    except BaseException:
-        if t.WINDOWS:
-            log = t.SSHD / "logs" / "sshd.log"
-            print(
-                log.read_text("utf-8", "replace")[-9000:] if log.is_file() else "no log"
-            )
-            print(
-                t.sh("icacls", str(t.KEYS), "/t", ok=False),
-                t.sh("icacls", str(t.SSHD), ok=False),
-            )
-        raise
-    if t.WINDOWS:
-        try:
-            probe()
-        except BaseException:
-            traceback.print_exc()
+    t.set_up(Path("empty"), Path(shutil.which("uv")).resolve())
+    if not t.WINDOWS:
+        sys.exit()
     uv = t.SHARED / f"uv{t.EXE}"
-    t.run(t.ONE, f"{uv} python install 3.13")
-    t.run(t.ONE, f"{uv} tool install --no-cache --python 3.13 ruff")
-    if t.WINDOWS:
-        t.run(t.ONE, f"{uv} tool update-shell")
-        t.run(t.ONE, "ruff --version")
-        t.run(t.ONE, "reg query HKCU\\Environment")
-    else:
-        t.run(t.ONE, "~/.local/bin/ruff --version")
+    look = t.SHARED / "look.py"
+    look.write_text(LOOK)
+    tried(t.sits, t.ONE, "set")
+    tried(t.sits, t.ONE, f"{uv} python install 3.13")
+    tried(t.sits, t.ONE, r"dir %APPDATA%\uv\python")
+    for name, python in (("minor", "3.13"), ("patch", "3.13.14")):
+        tried(t.sits, t.ONE, f"{uv} venv --python {python} %USERPROFILE%\\{name}")
+        tried(t.sits, t.ONE, f"type %USERPROFILE%\\{name}\\pyvenv.cfg")
+        tried(t.sits, t.ONE, f"%USERPROFILE%\\{name}\\Scripts\\python.exe {look}")
+        tried(t.run, t.ONE, f"{name}\\Scripts\\python.exe {look}")
+    tried(t.sits, t.ONE, f"{uv} python list")
+    tried(t.run, t.ONE, "echo %PATH%")
+    tried(t.run, t.ONE, "where sh")
+    tried(t.run, t.ONE, "ssh -V")
+    many()
