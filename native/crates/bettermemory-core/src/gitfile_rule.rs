@@ -35,7 +35,7 @@ pub mod identity;
 pub mod probe;
 pub mod trust;
 
-use crate::fsdata::{Flavour, Fs, Kind, PyErr};
+use crate::fsdata::{read_leading, Flavour, Fs, PyErr};
 
 use gitdir::{Ctx, Failure};
 
@@ -103,50 +103,22 @@ pub fn parse_gitfile(data: &[u8], dotgit: &[u8], flavour: Flavour) -> Option<Vec
     Some(hostpath::normpath(flavour, &joined))
 }
 
-/// The bytes of the file at `path` read as the reference's
-/// `open(path, "rb").read(GITFILE_LIMIT + 1)` reads them, or None where
-/// that raises an OSError (a ValueError rises: [`Failure::Value`]); also
-/// None where the file is longer than
+/// What `_fsutil.read_leading(path, _GITFILE_LIMIT)` reads
+/// ([`read_leading`]), or None where it raises an OSError (a ValueError
+/// rises: [`Failure::Value`]) and where the file is longer than
 /// [`GITFILE_LIMIT`].
-///
-/// The reference's `open` blocks on a FIFO until a writer comes; this
-/// open does not block ([`Fs::open`]), and a FIFO or a socket reads as
-/// None, as one that cannot be read (native/README.md). A directory is
-/// None, as its `open` raises IsADirectoryError (PermissionError on
-/// Windows). At most [`GITFILE_LIMIT`] + 1 bytes are read.
 ///
 /// The path goes through [`Ctx::at`]: a relative one is taken from the
 /// context's working directory, never the process's own (declined on the
 /// Windows flavour).
 fn read_small<F: Fs + ?Sized>(ctx: &Ctx<'_, F>, path: &[u8]) -> Result<Option<Vec<u8>>, Failure> {
-    let path = ctx.at(path)?;
-    match ctx.fs.open(&path) {
+    match read_leading(ctx.fs, &ctx.at(path)?, GITFILE_LIMIT) {
         // `open` raises ValueError (a NUL in the path), which neither
         // `_gitfile_target` nor `_small_text` catches: it rises.
         Err(PyErr::Value) => Err(Failure::Value),
         Err(_) => Ok(None),
-        Ok(file) => Ok(read_open(ctx.fs, file)),
+        Ok(data) => Ok((data.len() <= GITFILE_LIMIT).then_some(data)),
     }
-}
-
-fn read_open<F: Fs + ?Sized>(fs: &F, mut file: F::File) -> Option<Vec<u8>> {
-    let stat = fs.fstat(&mut file).ok()?;
-    if matches!(stat.kind, Kind::Directory | Kind::Fifo | Kind::Socket) {
-        return None;
-    }
-    let mut out: Vec<u8> = Vec::new();
-    while out.len() <= GITFILE_LIMIT {
-        let room = GITFILE_LIMIT + 1 - out.len();
-        let chunk = fs.read(&mut file, room).ok()?;
-        if chunk.is_empty() {
-            break;
-        }
-        out.extend_from_slice(&chunk[..chunk.len().min(room)]);
-    }
-    if out.len() > GITFILE_LIMIT {
-        return None;
-    }
-    Some(out)
 }
 
 /// `_gitfile_target(dotgit)`: the directory the `gitdir:` file `dotgit`
