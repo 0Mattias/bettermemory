@@ -43849,14 +43849,12 @@ membership_migrate-2's. No tool answer reads them (no T2 output).
   absent and blank texts give no key, and so do non-text values. The
   Windows flavour resolves no path (ENG-124), so a local key declines
   there with `Unresolved::NotPorted`, at the first record that has one;
-  hosted keys answer under both flavours. Three reference defects reach
+  hosted keys answer under both flavours. Two reference defects reach
   this leaf through the built key and are reproduced: a record whose
   origin names no repository gives no key, which `_Run`'s settlement
   then reads as all the evidence (ENG-265); an scp form with a port-like
   first segment (`github.com:22/acme/app`) keys `github.com/22/acme/app`
-  where the URL form keys `github.com/acme/app` (ENG-346); a scheme
-  starting with U+017F or U+212A reads as a scheme under `IGNORECASE`
-  (ENG-355).
+  where the URL form keys `github.com/acme/app` (ENG-346).
 - Set order. The two sets `_Run` iterates where a value reaches a row
   are read sorted there: `sorted(keys - carried)` for `project_remote`
   (membership_migrate.py 1236), `sorted(set(remotes))` for the legacy

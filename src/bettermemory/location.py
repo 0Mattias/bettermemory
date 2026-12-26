@@ -380,9 +380,23 @@ _DRIVE = re.compile(r"[A-Za-z]:")
 _PATH = os.path
 
 
+#: The other names a hosting service documents for its one host: SSH over the
+#: HTTPS port, for a network that lets nothing else out, and the site's
+#: address with ``www.``.
+_OTHER_NAMES = {
+    "ssh.github.com": "github.com",
+    "www.github.com": "github.com",
+    "altssh.gitlab.com": "gitlab.com",
+    "www.gitlab.com": "gitlab.com",
+    "altssh.bitbucket.org": "bitbucket.org",
+    "www.bitbucket.org": "bitbucket.org",
+}
+
+
 def remote_key(url: str | None, base: str | None = None) -> str | None:
     """``host/owner/name``, lower case, without a ``.git`` suffix: the
-    spelling two URLs of one hosted repository share. A ``file://`` URL or
+    spelling two URLs of one hosted repository share, by whichever name of
+    the service's they go (`_OTHER_NAMES`). A ``file://`` URL or
     a path is ``local:<absolute path>``, a relative path taken from `base`
     (the repository's top level), as the prototype keys them. A file URL
     names the path `_file_url_path` reads from it, so it keys the same as
@@ -395,7 +409,9 @@ def remote_key(url: str | None, base: str | None = None) -> str | None:
         return None
     if text.lower().startswith("file://"):
         return "local:" + _local(_file_url_path(text), base)
-    m = _SCHEME_URL.match(text)
+    # Four letters past ASCII fold onto i, k and s (`re.IGNORECASE`); git
+    # reads a scheme of ASCII letters only.
+    m = _SCHEME_URL.match(text) if text.partition("://")[0].isascii() else None
     if m:
         host, rest = m.group(1), m.group(2)
     else:
@@ -407,7 +423,8 @@ def remote_key(url: str | None, base: str | None = None) -> str | None:
     rest = rest.strip("/")
     if rest.endswith(".git"):
         rest = rest[:-4]
-    return f"{host.lower()}/{rest.lower()}"
+    host = host.lower()
+    return f"{_OTHER_NAMES.get(host, host)}/{rest.lower()}"
 
 
 def _local(path: str, base: str | None) -> str:

@@ -556,6 +556,26 @@ at the default it had.
   every package it needs held to one version and its hashes, before
   anything else is installed on the machine.
 
+- A pipe, a device or an endless file in the place of one of git's files, as
+  an unpacked archive can hold, no longer hangs every session in that folder.
+- With no home folder (a container under a bare user id, or `HOME` set to
+  nothing), saves and searches work, and a store with no place of its own says
+  what to set.
+- One damaged value in a store or beside it no longer keeps the store from
+  opening or a search from answering: it is read as missing and named in the
+  log.
+- A store opened through a symbolic link is held back while a restore replaces
+  the file behind it, so nothing written meanwhile is lost.
+- Saves and searches work in a folder whose name is not UTF-8 and that holds a
+  `bettermemory.toml`.
+- A repository reached at `ssh.github.com`, `www.github.com`, or GitLab's and
+  Bitbucket's `altssh` addresses is the same project as at the usual one.
+- The folder around a bare clone and its worktrees (`.bare`, and a `.git` file
+  that names it) belongs to that repository. What was saved there showed in
+  every project, and nothing of the project's came up.
+- `membership import` reads a file that `>` in Windows PowerShell wrote.
+- The first line in a folder deleted and made again many times names its last
+  two former projects and counts the rest.
 - A background process started from a git hook no longer files every project's
   memories under that hook's repository.
 - A clone with an unanswered "may be project X" question no longer takes in
