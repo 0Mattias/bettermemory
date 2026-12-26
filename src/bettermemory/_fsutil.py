@@ -447,7 +447,12 @@ def bounded_read(path: Path, max_bytes: int) -> bytes:
     """
     flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
     fd = os.open(path, flags)
-    with open(fd, "rb", closefd=True) as fh:
+    try:
+        opened = open(fd, "rb", closefd=True)
+    except BaseException:
+        os.close(fd)  # a folder: `open` refuses it and leaves it open
+        raise
+    with opened as fh:
         found = os.fstat(fh.fileno())
         if not stat.S_ISREG(found.st_mode):
             raise ValueError(f"{path}: not a regular file; not read")
