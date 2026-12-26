@@ -322,8 +322,10 @@ fn settle(
         let active = is_active(conn, id)?;
         let is_replaced = active && replaced_for_all(conn, id)?;
         if named.via.is_none() && active {
+            // One moved on another device leaves this as of then.
+            let moved = named.at.filter(|_| named.is_arriving);
             let (held, marks) =
-                out_of_force::after_move(conn, id, &named.kept, is_replaced, stamp)?;
+                out_of_force::after_move(conn, id, &named.kept, is_replaced, (stamp, moved))?;
             marked |= !marks.is_empty();
             holds.extend(held.map(|row| (row, session.clone())));
             puts.extend(marks.into_iter().map(|row| (row, session.clone())));
@@ -1191,7 +1193,7 @@ impl Transaction<'_> {
             let named = Named {
                 via: None,
                 session: session.map(str::to_owned),
-                at: None,
+                at: self.arriving,
                 is_arriving: self.arriving.is_some(),
                 kept,
             };

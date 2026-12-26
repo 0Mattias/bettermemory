@@ -2,6 +2,7 @@
 //! that keeps to nothing.
 
 use std::collections::BTreeSet;
+use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 
 use bettermemory_core::json::canonical_payload;
 use bettermemory_core::pyvalue::PyValue;
@@ -98,8 +99,19 @@ pub fn meet(d: &mut [Paired], caller: usize, other: usize, at: &str, yes: &Allow
 /// The same with messages of about `batch` bytes, one change at least.
 pub fn meet_by(
     d: &mut [Paired],
-    [caller, other]: [usize; 2],
+    ends: [usize; 2],
     at: &str,
+    yes: &Allowed,
+    batch: usize,
+) -> [Report; 2] {
+    meet_apart(d, ends, [at; 2], yes, batch)
+}
+
+/// The same where the clock of each says another time.
+pub fn meet_apart(
+    d: &mut [Paired],
+    [caller, other]: [usize; 2],
+    at: [&str; 2],
     yes: &Allowed,
     batch: usize,
 ) -> [Report; 2] {
@@ -110,15 +122,15 @@ pub fn meet_by(
         (right, left)
     };
     let (mut one, mut two) = line(usize::MAX);
-    let clock = || Replay::setup(instant(at));
+    let clock = |at: &str| Replay::setup(instant(at));
     std::thread::scope(|scope| {
         let answers = scope.spawn(move || {
-            let mut clock = clock();
+            let mut clock = clock(at[1]);
             let lent = &mut (&mut b.store, &mut clock as &mut dyn Provider);
             let nobody = Allowed::default();
             run(lent, &mut two, BRAKE, Part::Answerer, &nobody, batch).expect("answers")
         });
-        let mut clock = clock();
+        let mut clock = clock(at[0]);
         let lent = &mut (&mut a.store, &mut clock as &mut dyn Provider);
         let report = run(lent, &mut one, BRAKE, Part::Caller, yes, batch).expect("calls");
         drop(one);
@@ -171,7 +183,7 @@ pub fn against(d: &mut Paired, says: impl FnOnce(&DeviceKey, &mut End) + Send) -
             let proof = key.sign("exchange", &body).expect("signed");
             ask(
                 &mut one,
-                &json!({"kind": "devices", "proof": proof, "list": null}),
+                &json!({"kind": "devices", "proof": proof, "list": null, "today": "2001-02-03"}),
             );
             says(&key, &mut one);
             ask(
@@ -185,6 +197,21 @@ pub fn against(d: &mut Paired, says: impl FnOnce(&DeviceKey, &mut End) + Send) -
         called.join().expect("it calls");
         ended.expect("well")
     })
+}
+
+/// What `d` answers a listed device that sends it `said`, and then is gone.
+pub fn answers(d: &mut Paired, said: &Value) -> Value {
+    let mut heard = Value::Null;
+    let ended = catch_unwind(AssertUnwindSafe(|| {
+        against(d, |_, end| {
+            all(end, 1);
+            heard = ask(end, said);
+            // Not a panic that is printed: it is what the test wants.
+            resume_unwind(Box::new(()));
+        })
+    }));
+    assert!(ended.is_err());
+    heard
 }
 
 pub fn value(of: &PyValue) -> Value {

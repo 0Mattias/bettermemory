@@ -218,17 +218,33 @@ impl<S: MembershipStore> Membership<S> {
         directory: Option<&[u32]>,
     ) -> Result2<(), S::Error> {
         let pid = self.canon(project_id)?;
+        self.bind_name(file_id, &pid, evidence, [checkout, directory])?;
+        if boundary {
+            self.make_boundary(&pid, directory)?;
+        }
+        Ok(())
+    }
+
+    /// The binding alone, to the project `pid` itself, also where that is merged
+    /// into another. The last two are the checkout and folder of a file.
+    pub fn bind_name(
+        &mut self,
+        file_id: &[u32],
+        pid: &[u32],
+        evidence: &[u32],
+        [checkout, directory]: [Option<&[u32]>; 2],
+    ) -> Result2<(), S::Error> {
         self.put(
             "project_file",
             &dict(vec![
                 ("file_id", s(file_id)),
-                ("project", s(&pid)),
+                ("project", s(pid)),
                 ("evidence", s(evidence)),
             ]),
         )?;
         let mut payload = vec![
             ("file_id", s(file_id)),
-            ("project", s(&pid)),
+            ("project", s(pid)),
             ("evidence", s(evidence)),
         ];
         if let Some(c) = checkout {
@@ -238,9 +254,6 @@ impl<S: MembershipStore> Membership<S> {
             payload.push(("dir", s(d)));
         }
         self.event("project_file_bound", payload)?;
-        if boundary {
-            self.make_boundary(&pid, directory)?;
-        }
         Ok(())
     }
 

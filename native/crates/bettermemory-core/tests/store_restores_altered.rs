@@ -262,7 +262,7 @@ fn a_forgotten_text_goes_when_its_copy_was_edited_meanwhile() {
         edits(&mut d[1], "all clear");
         d[1].takes(&Sent {
             forgets: Vec::new(),
-            memories: sent.memories,
+            ..sent
         });
         sync(&mut d, 1, 2);
         assert_eq!(d[1].holds(WORD), 0);

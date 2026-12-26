@@ -80,8 +80,8 @@ fn winner(ids: impl Iterator<Item = String>) -> String {
 
 fn hand(d: &mut Paired, memory: &Value) {
     d.takes(&Sent {
-        forgets: vec![],
         memories: vec![payload(&memory.to_string())],
+        ..Sent::default()
     });
 }
 

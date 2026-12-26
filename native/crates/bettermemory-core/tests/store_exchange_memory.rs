@@ -66,7 +66,7 @@ fn greet(end: &mut End, key: &DeviceKey) {
     let body = json!({"answerer": hello["device"], "answerer_nonce": hello["nonce"],
         "caller": own, "caller_nonce": nonce, "protocol": 1, "side": "caller"});
     let proof = key.sign("exchange", &message(&body)).expect("signed");
-    let list = json!({"kind": "devices", "proof": proof, "list": null});
+    let list = json!({"kind": "devices", "proof": proof, "list": null, "today": "2001-02-03"});
     wire::send(end, &message(&list)).expect("sent");
     heard(end);
 }
@@ -137,7 +137,7 @@ fn answer_greeting(end: &mut End, key: &DeviceKey) {
         let asked: Value = serde_json::from_str(&asked).expect("json");
         says = match asked["kind"].as_str().expect("a kind") {
             "heads" => return,
-            "devices" => json!({"list": null}),
+            "devices" => json!({"list": null, "today": "2001-02-03"}),
             "forgets" => json!({"ids": null}),
             "forgotten" => json!({"held_back": []}),
             other => panic!("asked for {other}"),
@@ -193,7 +193,11 @@ fn the_largest_messages_are_no_burden() {
             rows(&format!("{{\"content\":{{{}}}}}", pairs()))
         }),
         ("heads", true, &|| {
-            format!("{{\"kind\":\"heads\",\"heads\":{{{}}}}}", pairs())
+            format!(
+                "{{\"kind\":\"heads\",\"heads\":{{{}}},\"days\":null,\"said\":null,\
+                 \"projects\":[],\"homes\":{{}}}}",
+                pairs()
+            )
         }),
     ];
     let start = status("VmRSS");

@@ -762,7 +762,7 @@ pub const CONTROL_KINDS: [&str; 14] = [
 ];
 
 /// `store_schema.MEMBERSHIP_EVENT_KINDS`.
-pub const MEMBERSHIP_EVENT_KINDS: [&str; 30] = [
+pub const MEMBERSHIP_EVENT_KINDS: [&str; 32] = [
     "resolution_indeterminate",
     "resolution_deferred",
     "resolution_session",
@@ -793,6 +793,8 @@ pub const MEMBERSHIP_EVENT_KINDS: [&str; 30] = [
     "recall_suppressed",
     "membership_migrated",
     "store_forked",
+    "renewed",
+    "project_said",
 ];
 
 /// Whether `kind` is in `store_schema._NOT_TELEMETRY`

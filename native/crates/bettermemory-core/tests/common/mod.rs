@@ -59,6 +59,7 @@ pub mod membership_touch;
 pub mod membership_views;
 pub mod membership_why;
 pub mod membership_writes;
+pub mod moves;
 pub mod opened;
 pub mod origin_dates;
 pub mod origin_dates_memo;

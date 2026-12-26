@@ -952,16 +952,18 @@ def renewed_at(self: Store, memory_ids: Sequence[str]) -> dict[str, datetime]:
     """The last time each of `memory_ids` was opened (a ``show`` row) or
     used by a reply (a ``use`` row whose outcome is ``applied`` or
     ``corrected`` and which the server did not write by itself, ``auto``),
-    by id; ids never opened or used are absent. What `lifetimes` reads on
-    a prompt, kept like `contradicted_at`'s answer."""
+    by id; ids never opened or used are absent. Of a use on another of the
+    owner's devices a sync says the day alone (a ``renewed`` row, native
+    ``store::used``), which is given as its first moment. What `lifetimes`
+    reads on a prompt, kept like `contradicted_at`'s answer."""
     wanted = set(memory_ids)
     if not wanted:
         return {}
     newest = _newest_stamps(
         self,
         "_renewed_held",
-        "kind IN ('show', 'use')",
-        "(kind = 'show' OR (json_extract(payload, '$.outcome') "
+        "kind IN ('show', 'use', 'renewed')",
+        "(kind != 'use' OR (json_extract(payload, '$.outcome') "
         "IN ('applied', 'corrected') "
         "AND json_type(payload, '$.auto') IS NOT 'true'))",
         lambda fields: (
@@ -969,6 +971,7 @@ def renewed_at(self: Store, memory_ids: Sequence[str]) -> dict[str, datetime]:
             if "outcome" in fields
             else [fields.get("id")]
         ),
+        read_day=lambda fields: fields.get("day"),
     )
     return {memory_id: newest[memory_id] for memory_id in wanted if memory_id in newest}
 
@@ -979,9 +982,11 @@ def _newest_stamps(
     kinds: str,
     where: str,
     read_ids: Callable[[dict[str, Any]], Any],
+    read_day: Callable[[dict[str, Any]], Any] = lambda fields: None,
 ) -> dict[str, datetime]:
     """Every id `read_ids` reads off the payload of a log row that is of
-    `kinds` and passes `where`, with the newest stamp of such a row. The
+    `kinds` and passes `where`, with the newest stamp of such a row, or the
+    day that `read_day` reads off it. The
     store object keeps the answer under `memo` with the sequence number and
     MAC of the last row it covers. A call reads the rows after that one; a
     log whose row at that number no longer carries that MAC (a rollback, a
@@ -1014,8 +1019,9 @@ def _newest_stamps(
         ids = read_ids(fields) if isinstance(fields, dict) else None
         if not isinstance(ids, list):
             continue
+        day = read_day(fields)
         try:
-            stamp = _dt(str(row["ts"]))
+            stamp = _dt(str(row["ts"]) if day is None else f"{day}T00:00:00Z")
         except ValueError:
             continue
         for memory_id in ids:

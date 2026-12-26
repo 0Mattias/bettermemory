@@ -203,7 +203,7 @@ fn prove(end: &mut End, key: &DeviceKey, body: &Value) -> PyValue {
     let proof = key.sign("exchange", &message(body)).expect("signed");
     wire::send(
         end,
-        &message(&json!({"kind": "devices", "proof": proof, "list": null})),
+        &message(&json!({"kind": "devices", "proof": proof, "list": null, "today": "2001-02-03"})),
     )
     .expect("sent");
     wire::receive(end, wire::MOST_BYTES).expect("heard")
@@ -348,7 +348,7 @@ fn asked_of(
                 );
             }
             if kind == "devices" {
-                return Some(json!({"kind": "devices", "list": null}));
+                return Some(json!({"kind": "devices", "list": null, "today": "2001-02-03"}));
             }
             *n += 1;
             if *n >= most {
@@ -377,7 +377,7 @@ fn a_row_that_names_nothing_ends() {
     let (n, ended) = asked_of("ek-nothing", 50, |kind, _, _| match kind {
         "forgets" => json!({"ids": [m(9)]}),
         "forget" => json!({"looked": 1, "refused": [], "rows": [null]}),
-        "heads" => json!({"heads": null}),
+        "heads" => json!({"heads": null, "days": null, "said": null, "projects": []}),
         _ => json!({"held_back": [], "same": true}),
     });
     let report = ended.expect("well");
@@ -391,7 +391,8 @@ fn a_row_that_names_nothing_ends() {
 fn answers_without_an_end_are_left() {
     let (n, ended) = asked_of("ek-endless", 9000, |kind, n, _| match kind {
         "forgets" => json!({"ids": null}),
-        "heads" => json!({"heads": {m(n as u64 + 9): m(n as u64 + 9)}}),
+        "heads" => json!({"heads": {m(n as u64 + 9): m(n as u64 + 9)}, "days": null,
+            "said": null, "projects": []}),
         "memories" => json!({"looked": 1, "memories": [], "refused": []}),
         _ => json!({}),
     });

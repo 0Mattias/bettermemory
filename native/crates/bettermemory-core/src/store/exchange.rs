@@ -22,7 +22,11 @@
 //!    ([`super::received`]) and sends the outcome, and the copy with it, in
 //!    the next round.
 //!
-//! 3 and 4 are repeated until neither has anything to say. What one side
+//! 5. What was said of the projects goes both ways last
+//!    ([`super::joined`]), with the days on which memories were used
+//!    ([`super::used`]), where the two do not know the same of either.
+//!
+//! 3 to 5 are repeated until neither has anything to say. What one side
 //! refuses is said once with its reason, and does not hold up the rest.
 //!
 //! Nothing is remembered of an exchange that breaks off. What had been
@@ -41,16 +45,18 @@ use super::beside;
 use super::brake::{HeldBack, Loss, Shown};
 use super::create::Provider;
 use super::given;
+use super::joined::{self, Words};
 use super::met;
 use super::open::WritableStore;
 use super::paired::{self, dict};
 use super::projects::{self, Here, Sent};
 use super::received::{Limits, Terms, Took};
 use super::tx::Committed;
+use super::used::{self, Days};
 use super::writers::RecordWriteError;
 use crate::json;
 use crate::lexicon::hex;
-use crate::pyvalue::PyValue;
+use crate::pyvalue::{PyStr, PyValue};
 use crate::records::is_valid_ulid;
 use crate::sync::device::{DeviceKey, PublicKey};
 use crate::sync::devices::Devices;
@@ -389,6 +395,33 @@ fn digest_of_heads(heads: &BTreeMap<String, String>) -> PyValue {
     )
 }
 
+/// The same for the days on which memories were used.
+fn digest_of_days(days: &Days) -> PyValue {
+    digest(
+        days.iter()
+            .flat_map(|(id, day)| [id.as_str(), day.as_str()]),
+    )
+}
+
+/// What this store holds, as an exchange compares it.
+#[derive(Default)]
+struct Holds {
+    /// What each memory stands at ([`beside::stands`]).
+    heads: BTreeMap<String, String>,
+    /// The day on which each was used last.
+    days: Days,
+}
+
+/// What goes beside all memories, as the other device says it. None where it
+/// has the same as this one.
+struct Others {
+    days: Option<Days>,
+    /// What was said of the projects, and where among `projects` those are that a
+    /// word speaks of.
+    said: Option<(Words, Vec<joined::Places>)>,
+    projects: Vec<PyValue>,
+}
+
 /// The stream, and whose turn it is not checked: each side reads after it
 /// has written.
 pub(super) struct Line<'a, S> {
@@ -551,6 +584,13 @@ struct Side<'a, L, S> {
     allowed: Shown,
     /// Why the changes made here have no version, where that failed.
     untracked: Option<RecordWriteError>,
+    /// The day it is here, and after the greeting the earlier of the days that
+    /// the two say.
+    until: String,
+    /// What was said of the projects, as far as this store knows, and how much
+    /// of it is news from this exchange.
+    words: Words,
+    news: usize,
     /// The memories here that would go with a forget that is held back.
     waiting: BTreeSet<String>,
     /// The memories of the last message, until the other device has said
@@ -572,9 +612,11 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
                          device join` on it first",
                 )
             })?;
-            Ok((devices, paired::device_key(&mut tx)?))
+            let key = paired::device_key(&mut tx)?;
+            let now = tx.wall_now().map_err(RecordWriteError::from)?;
+            Ok((devices, key, used::day_of(&now)))
         });
-        let (devices, key) = own?;
+        let (devices, key, until) = own?;
         Ok(Side {
             store,
             line: Line {
@@ -592,6 +634,9 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
             asked: 0,
             allowed: Shown::default(),
             untracked: None,
+            until,
+            words: Words::default(),
+            news: 0,
             waiting: BTreeSet::new(),
             under_way: BTreeSet::new(),
             report: Report::default(),
@@ -676,7 +721,8 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
     }
 
     /// Take the other's list, and see that both are on the one that stands.
-    fn meet(&mut self, other: PublicKey, list: Option<&PyValue>) -> Answer<()> {
+    fn meet(&mut self, other: PublicKey, said: &PyValue) -> Answer<()> {
+        let list = said.get("list");
         self.devices = self.devices()?;
         let before = self.devices.clone();
         match list {
@@ -701,6 +747,11 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
         self.session = format!("sync:{name}");
         self.report.with = name;
         self.report.keeps_the_list = self.devices.admin() == self.key.public();
+        let today = text(said.get("today")).filter(|day| used::is_day(day));
+        let today = today.ok_or_else(astray)?;
+        if today < self.until {
+            self.until = today;
+        }
         self.other = Some(other);
         self.line.most = wire::MOST_BYTES;
         Ok(())
@@ -725,10 +776,10 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
         greeting.proven(Part::Answerer, answer.get("proof"))?;
         let proof = greeting.proof(Part::Caller, &self.key)?;
         let list = self.list_for(answerer);
-        let answer = self
-            .line
-            .ask("devices", vec![("list", list), ("proof", proof)])?;
-        self.meet(answerer, answer.get("list"))
+        let today = PyValue::str(&self.until);
+        let devices = vec![("list", list), ("proof", proof), ("today", today)];
+        let answer = self.line.ask("devices", devices)?;
+        self.meet(answerer, &answer)
     }
 
     fn greet_as_answerer(&mut self) -> Answer<()> {
@@ -759,11 +810,13 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
         self.line.say("hello", hello)?;
         let answer = self.line.hear_a("devices")?;
         greeting.proven(Part::Caller, answer.get("proof"))?;
-        let met = self.meet(caller, answer.get("list"));
+        let today = PyValue::str(&self.until);
+        let met = self.meet(caller, &answer);
         // One that was removed is given the list that says so.
         if met.is_ok() || self.devices.knew(caller) {
             let list = self.list_for(caller);
-            self.line.say("devices", vec![("list", list)])?;
+            self.line
+                .say("devices", vec![("list", list), ("today", today)])?;
         }
         met
     }
@@ -889,18 +942,29 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
     }
 
     /// What each memory stands at, with the short hash of what stands beside
-    /// it ([`beside::stands`]).
-    fn heads(&mut self) -> Answer<BTreeMap<String, String>> {
+    /// it ([`beside::stands`]), and when it was used last. What was said here of
+    /// the projects is written down with them.
+    fn holds(&mut self) -> Answer<Holds> {
         if let Some(e) = self.untracked.take() {
             return Err(e.into());
         }
-        let (tracked, session) = (self.tracked, &self.session);
-        let (seen, heads) = self.store.lend(|store, _| -> rusqlite::Result<_> {
+        let (tracked, session, until) = (self.tracked, &self.session, &self.until);
+        // Again in each round: a memory that came is in a project that nothing
+        // was said of so far.
+        let said = |store: &mut WritableStore, provider: &mut dyn Provider| {
+            store.track_projects(provider, Some(session))
+        };
+        (self.words, _) = self.store.lend(said)?;
+        let (seen, heads, mut days) = self.store.lend(|store, _| -> rusqlite::Result<_> {
             let conn = store.connection();
-            Ok((met::said_to(conn, tracked, session)?, beside::stands(conn)?))
+            let seen = met::said_to(conn, tracked, session)?;
+            Ok((seen, beside::stands(conn)?, used::days(conn, until)?))
         })?;
         self.seen = seen;
-        Ok(self.but_waiting(heads))
+        let heads = self.but_waiting(heads);
+        // The other device knows nothing of those that are not sent to it.
+        days.retain(|id, _| heads.contains_key(id));
+        Ok(Holds { heads, days })
     }
 
     /// As many of `ids`, in their order, as one message carries, with the
@@ -1012,6 +1076,78 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
         Ok(PyValue::List(said))
     }
 
+    /// What goes beside all memories, as it is sent: `days`, and `words` with
+    /// the projects they name. Null for what both have the same of.
+    fn beside_all(
+        &mut self,
+        days: Option<&Days>,
+        words: Option<&Words>,
+    ) -> Answer<Vec<(&'static str, PyValue)>> {
+        let own = self.key.public();
+        self.store.lend(|store, _| -> Answer<_> {
+            let conn = store.connection();
+            let named = words.map_or(Ok(Vec::new()), |words| words.projects(conn))?;
+            let also: Vec<PyStr> = named.iter().flatten().flatten().cloned().collect();
+            let mut said = vec![("days", days.map_or(PyValue::None, used::sent))];
+            for names_only in [false, true] {
+                let of = projects::describe_with(conn, own, (&[], &also), names_only)?;
+                let words = words.map_or(PyValue::None, |words| words.sent(&named, &of.places));
+                said.truncate(1);
+                said.extend([("projects", of.projects), ("said", words)]);
+                if fits(&said) {
+                    break;
+                }
+            }
+            Ok(said)
+        })
+    }
+
+    /// What `message` says so.
+    fn others(&self, message: &PyValue) -> Answer<Others> {
+        let given = |name: &str| match message.get(name) {
+            None => Err(astray()),
+            Some(PyValue::None) => Ok(None),
+            given => Ok(given),
+        };
+        let days = given("days")?.map(|days| used::read(days, &self.until).ok_or_else(astray));
+        let said = given("said")?.map(|said| joined::read(said).ok_or_else(astray));
+        Ok(Others {
+            days: days.transpose()?,
+            said: said.transpose()?,
+            projects: list(message.get("projects"))?.to_vec(),
+        })
+    }
+
+    /// Take what the other device said beside all memories.
+    fn take_others(&mut self, others: &Others) -> Answer<()> {
+        if let Some((words, places)) = others.said.as_ref().filter(|(of, _)| !of.is_empty()) {
+            let (from, here) = (self.report.with.clone(), self.store.here());
+            // One that always has more to say is left.
+            self.news += words.beyond(&self.words).len();
+            if self.news > 2 * joined::MOST_SAID {
+                return Err(astray());
+            }
+            let none = PyValue::Dict(Vec::new());
+            let sent = Sent {
+                projects: &others.projects,
+                homes: &none,
+                from: &from,
+                here: &here,
+            };
+            self.words = self.take(|store, provider, terms| {
+                let terms = Terms {
+                    projects: Some(sent),
+                    ..terms
+                };
+                store.take_projects(provider, (words, places), terms)
+            })?;
+        }
+        if let Some(days) = others.days.as_ref().filter(|days| !days.is_empty()) {
+            self.take(|store, provider, terms| store.take_days(provider, days, terms))?;
+        }
+        Ok(())
+    }
+
     /// Note what the other device said it refused.
     fn refused_there(&mut self, said: Option<&PyValue>) -> Answer<()> {
         for one in few(list(said)?, MOST_MEMORIES)? {
@@ -1047,6 +1183,8 @@ struct Done {
     asked: BTreeSet<(String, String)>,
     /// How many of those were of another version than the other side's.
     moved: usize,
+    /// What was said of the projects and was sent or taken.
+    words: BTreeSet<String>,
 }
 
 /// Do both stand at one version, and only what stands beside it differs?
@@ -1185,18 +1323,33 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
         Ok(self.store.lend(known)?)
     }
 
-    /// One round of memories. `None` when both hold the same, and otherwise
-    /// whether anything was sent or asked for.
+    /// What both hold, compared: what the other's memories stand at, None where
+    /// that is the same, and what it says beside them all.
+    fn call_heads(&mut self, mine: &Holds) -> Answer<(Option<PyValue>, Others)> {
+        let ask = vec![
+            ("days", digest_of_days(&mine.days)),
+            ("digest", digest_of_heads(&mine.heads)),
+            ("said", PyValue::str(&self.words.digest())),
+        ];
+        let answer = self.ask("heads", ask)?;
+        let others = self.others(&answer)?;
+        match answer.get("heads") {
+            Some(PyValue::None) => Ok((None, others)),
+            Some(heads) => Ok((Some(heads.clone()), others)),
+            None => Err(astray()),
+        }
+    }
+
+    /// One round of memories, where the other's stand at `theirs`: whether
+    /// anything was sent or asked for.
     fn call_memories(
         &mut self,
         mine: &BTreeMap<String, String>,
+        theirs: &PyValue,
         done: &mut Done,
-    ) -> Answer<Option<bool>> {
-        let ask = vec![("digest", digest_of_heads(mine))];
-        let answer = self.ask("heads", ask)?;
-        let theirs = match answer.get("heads") {
-            Some(PyValue::None) => return Ok(None),
-            Some(PyValue::Dict(heads)) => heads
+    ) -> Answer<bool> {
+        let theirs = match theirs {
+            PyValue::Dict(heads) => heads
                 .iter()
                 .map(|(id, head)| {
                     let id = text(Some(id)).filter(|id| is_record_id(id))?;
@@ -1255,7 +1408,7 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
         }
         want.sort_by_key(|id| mine.contains_key(id));
         if behind.is_empty() && want.is_empty() {
-            return Ok(Some(false));
+            return Ok(false);
         }
         // All that these two lists name, before the lists are made again:
         // they are of every memory, and a large store takes many messages.
@@ -1279,7 +1432,30 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
             let refused = self.take_memories(&answer)?;
             self.ask("took", vec![("refused", refused)])?;
         }
-        Ok(Some(true))
+        Ok(true)
+    }
+
+    /// Bring together what goes beside all memories, once these are settled.
+    /// Was anything said of a project that one of the two had not heard?
+    fn call_others(&mut self, mine: &Holds, others: &Others, done: &mut Done) -> Answer<bool> {
+        let (mut words, mut has_heard) = (Words::default(), false);
+        if let Some((theirs, _)) = &others.said {
+            words = self.words.beyond(theirs).without(&done.words);
+            let news = theirs.beyond(&self.words).without(&done.words);
+            has_heard = !(words.is_empty() && news.is_empty());
+            done.words.extend(words.tags());
+            done.words.extend(news.tags());
+        }
+        let days = match &others.days {
+            Some(theirs) => used::later(&mine.days, theirs),
+            None => Days::new(),
+        };
+        if !(words.is_empty() && days.is_empty()) {
+            let ask = self.beside_all(Some(&days), Some(&words))?;
+            self.ask("beside", ask)?;
+        }
+        self.take_others(others)?;
+        Ok(has_heard)
     }
 
     fn call(&mut self, allowed: &Allowed) -> Answer<()> {
@@ -1292,19 +1468,20 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
         }
         let mut done = Done::default();
         self.call_forgets(&mut done)?;
-        let mut mine = self.heads()?;
         loop {
-            let memories = self.call_memories(&mine, &mut done)?;
+            let mine = self.holds()?;
+            let (theirs, others) = self.call_heads(&mine)?;
+            let memories = match &theirs {
+                Some(theirs) => self.call_memories(&mine.heads, theirs, &mut done)?,
+                None => false,
+            };
             // A memory that arrives can take a forget with it, and one that
             // is new on either side has to reach the other.
             let forgets = self.call_forgets(&mut done)?;
-            match (memories, forgets) {
-                (None, false) => {
-                    self.report.same = done.forgets_same;
-                    break;
-                }
-                (Some(false), false) => break,
-                _ => mine = self.heads()?,
+            // The projects last: they come with the memories that are in them.
+            if !(memories || forgets || self.call_others(&mine, &others, &mut done)?) {
+                self.report.same = theirs.is_none() && done.forgets_same;
+                break;
             }
         }
         // An edit that has no version yet is one the other knows nothing of.
@@ -1376,16 +1553,28 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
                     Vec::new()
                 }
                 "heads" => {
-                    let mine = self.heads()?;
-                    let same = asked.get("digest") == Some(&digest_of_heads(&mine));
+                    let mine = self.holds()?;
+                    let same = asked.get("digest") == Some(&digest_of_heads(&mine.heads));
                     let heads =
                         |(id, head): (&String, &String)| (PyValue::str(id), PyValue::str(head));
                     let heads = if same {
                         PyValue::None
                     } else {
-                        PyValue::Dict(mine.iter().map(heads).collect())
+                        PyValue::Dict(mine.heads.iter().map(heads).collect())
                     };
-                    vec![("heads", heads)]
+                    let days = asked.get("days") != Some(&digest_of_days(&mine.days));
+                    let words = Some(self.words.clone());
+                    let words = words
+                        .filter(|words| asked.get("said") != Some(&PyValue::str(&words.digest())));
+                    let days = days.then_some(&mine.days);
+                    let mut answer = self.beside_all(days, words.as_ref())?;
+                    answer.push(("heads", heads));
+                    answer
+                }
+                "beside" => {
+                    let others = self.others(&asked)?;
+                    self.take_others(&others)?;
+                    Vec::new()
                 }
                 "memories" => {
                     let refused = self.take_memories(&asked)?;
