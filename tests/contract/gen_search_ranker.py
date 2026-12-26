@@ -34,9 +34,6 @@ a port can check its own copies against them.
 
 Accidents of the reference this fixture pins (a port copies them):
 
-- a record's anchor day is the date of ``created`` in its own UTC offset,
-  while a query's window is read from the date of ``now`` in its offset
-  (`search_lane._memory_anchor_day`, `_temporal_reading`);
 - a month name's year is ``\\s+\\d{4}`` with no word boundary after it, so
   "may 20245" reads May 2024 (`search_lane._CONV_MONTH_RE`);
 - the order ask ``which ... (first|last)\\b`` has no word boundary before
@@ -46,10 +43,6 @@ Accidents of the reference this fixture pins (a port copies them):
 - "last year" at year 1 raises ValueError, and the relative periods near
   years 1 and 9999 raise OverflowError, out of `search` itself
   (`_temporal_reading`), only in hybrid mode with the lane on.
-- the scaffold df-floor rebuilds the corpus statistics without their
-  ``avgdl`` (`search_lane._scaffold_floor_stats`), so a temporal query with
-  a provider prices length against the pool's mean, not the provider's
-  (the ``*_stats`` modes on "this year" and kin);
 """
 
 from __future__ import annotations
@@ -137,6 +130,21 @@ _FIXUP_WORDS: tuple[tuple[int, str], ...] = (
     (10, "2026"),
     (2, "Client"),
     (0, "SERVER"),
+    (25, "naiv"),
+    (110, "scop"),
+    (181, "may"),
+    (193, "ago"),
+    (155, "ago"),
+    (67, "may"),
+    (26, "may"),
+    (205, "RELEASE"),
+    (109, "RELEASE"),
+    (47, "RELEASE"),
+    (251, "RELEASE"),
+    (159, "DockerCompose"),
+    (115, "DockerCompose"),
+    (205, "docker"),
+    (186, "docker"),
 )
 _FIXUP_SECONDS: tuple[tuple[int, int], ...] = (
     (235, 7),
@@ -523,6 +531,10 @@ _QUERIES = (
     "docker docker docker",
     "docker compose",
     "docker-compose staging",
+    "DockerCompose",
+    "deploying the build",
+    "dependencies retried and cached",
+    "between march and may",
     "compose docker",
     "postgres upgrade 16.3",
     "16.3",

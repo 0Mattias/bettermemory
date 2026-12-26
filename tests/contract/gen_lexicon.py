@@ -152,6 +152,44 @@ _SURROGATES = (
 )
 
 
+# The other spellings of a query's words (`word_forms`): each rule once, the
+# words kept apart, names in one word and in several, German endings.
+_WORD_FORMS = (
+    "committing",
+    "commit",
+    "deployed deployments",
+    "installation configuration migration",
+    "verification notified",
+    "agreed guaranteed speed",
+    "adding cancelled processed",
+    "organisation optimize",
+    "management announcement payment",
+    "retried retrying deploying",
+    "suppression rotation execution",
+    "production reaction statement united",
+    "last time long morning",
+    "chosen kept paid removal delivery indices",
+    "run set go",
+    "payment service",
+    "PaymentService",
+    "get user by id",
+    "getUserById",
+    "APIs userIDs HTTPServer GetIDsFast iOS x86Arch",
+    "fooBar_x äFooBar 2FooBar v2Beta",
+    "delete_customer_data unlockAccount",
+    "log in to the vpn",
+    "pager duty 24 7 on call 3.12 build",
+    "東京 office map",
+    "wer macht die Schulungen für neue Kunden",
+    "wann wurde der Vertrag gekündigt",
+    "Kündigungsfrist Wartungsverträge",
+    "läuft der Test with the tester",
+    "Größe ẞtraße",
+    " ".join(f"term{chr(97 + i)}ing" for i in range(24)),
+    " ".join(f"term{chr(97 + i)}ing" for i in range(25)),
+)
+
+
 def _stopword_entries() -> list[str]:
     out: list[str] = []
     for table in (
@@ -190,6 +228,7 @@ def corpus() -> list[str]:
     items.extend(_IDENTIFIERS)
     items.extend(_SCRIPTS)
     items.extend(_PROSE)
+    items.extend(_WORD_FORMS)
     items.extend(_SURROGATES)
     items.extend(_stopword_entries())
     items.extend(_combinations())

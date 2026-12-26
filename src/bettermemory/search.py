@@ -109,10 +109,13 @@ from .search_steps import (
     _expansion_corpus_stats,
     _fetch_corpus_stats,
     _hybrid_corpus_stats,
+    _query_reading,
     _query_tokens,
+    _read_candidates,
     _record_matched_legs,
 )
 from .verify import PathDriftReport, detect_path_drift
+from .word_forms import NOTHING, Reading
 
 if TYPE_CHECKING:
     from .admission import Admission
@@ -1047,6 +1050,7 @@ def _build_hit(
     query_unique: int,
     anchor: ClaimAnchor | None = None,
     path_drift: bool = True,
+    reading: Reading = NOTHING,
 ) -> MemoryHit:
     """Construct a MemoryHit from a scored memory.
 
@@ -1091,7 +1095,7 @@ def _build_hit(
         scopes=memory.scopes,
         confidence=memory.confidence,
         category=memory.category,
-        snippet=_query_biased_snippet(memory.body, matched),
+        snippet=_query_biased_snippet(memory.body, reading.shown_by(matched)),
         score=round(score, 4),
         relevance=_relevance_label(len(matched), query_unique),
         match_terms=matched,
@@ -1662,6 +1666,7 @@ def _rank_candidates(
     query: str,
     query_tokens: list[str],
     query_unique: int,
+    reading: Reading,
     *,
     now: datetime,
     mode: SearchMode,
@@ -1692,7 +1697,9 @@ def _rank_candidates(
     # ~88% of cumulative search time). Pure perf: see `_MemoryTokens`.
     # A candidate whose body and scopes an earlier call tokenised is
     # served from `_memory_tokens`' cache and not tokenised again.
-    candidate_tokens = [_memory_tokens(m) for m in candidates]
+    candidate_tokens, seen = _read_candidates(
+        [_memory_tokens(m) for m in candidates], reading
+    )
     conv_reading, conv_pricing = _conversational_gates(
         query,
         query_tokens,
@@ -1701,7 +1708,9 @@ def _rank_candidates(
         conversational=conversational,
         stopword_fallback=stopword_fallback,
     )
-    corpus_stats = _fetch_corpus_stats(corpus_stats_provider, mode, query_tokens)
+    corpus_stats = _fetch_corpus_stats(
+        corpus_stats_provider, mode, query_tokens, reading, seen
+    )
 
     if mode == "hybrid":
         scored, lexical_ids, expansion_ids = _rank_hybrid(
@@ -1746,6 +1755,7 @@ def _ranked_hits(
     anchoring: Anchoring | None,
     query_unique: int,
     path_drift: bool,
+    reading: Reading,
 ) -> list[MemoryHit]:
     """Anchor each trimmed hit's claims; return the hits `search` serves."""
     anchors = _claim_anchors(anchoring, [memory for memory, _, _ in trimmed])
@@ -1757,6 +1767,7 @@ def _ranked_hits(
             query_unique=query_unique,
             anchor=anchor,
             path_drift=path_drift,
+            reading=reading,
         )
         for (memory, score, matched), anchor in zip(trimmed, anchors, strict=True)
     ]
@@ -1909,11 +1920,13 @@ def search(
         return []
 
     query_unique = len(set(query_tokens))
+    reading = _query_reading(query, query_tokens, stopword_fallback)
     scored, lexical_ids, expansion_ids = _rank_candidates(
         candidates,
         query,
         query_tokens,
         query_unique,
+        reading,
         now=now,
         mode=mode,
         half_life_days=half_life_days,
@@ -1935,7 +1948,7 @@ def search(
             (record, score, matched)
             for record, (_, score, matched) in zip(whole, trimmed, strict=True)
         ]
-    return _ranked_hits(trimmed, anchoring, query_unique, path_drift)
+    return _ranked_hits(trimmed, anchoring, query_unique, path_drift, reading)
 
 
 def rank(
@@ -1977,6 +1990,7 @@ def rank(
         query,
         query_tokens,
         len(set(query_tokens)),
+        _query_reading(query, query_tokens, stopword_fallback),
         now=now,
         mode=mode,
         half_life_days=half_life_days,

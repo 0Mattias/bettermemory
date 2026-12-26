@@ -289,7 +289,10 @@ memory verify --claim`.
   model should have made but did not; `bettermemory health` reports the
   resulting rot.
 - Hybrid search (keyword plus BM25 fused via RRF), with plural-folding
-  and CJK-capable tokenization. Every ranker is deterministic lexical
+  and CJK-capable tokenization. A query's words are also looked for in
+  their other forms and as the parts of a name written in one word
+  (`word_forms.py`), read from the query so that the index keeps its
+  spelling. Every ranker is deterministic lexical
   code; the project ships no embedding models, and the store's FTS5
   table draws each search's pool: the 200 records it ranks best among
   those the caller is admitted to.
@@ -2647,7 +2650,8 @@ pool the store's FTS5 index draws (`handlers.search.resolve_search_pool`),
 each noting in the log when another session changed what it showed while
 it ran (`handlers/sight.py`), into `search.py`, the ranker, with `expansion.py` kept for the retrieval
 bench's expansion arm. `search.py` re-exports its family: the tokenizer
-and the text the index stores (`search_lexicon.py`), the keyword and
+and the text the index stores (`search_lexicon.py`), the other spellings
+of a query's words (`word_forms.py`), the keyword and
 BM25 scorers it fuses (`search_bm25.py`), the conversational lane's
 temporal reading and the per-hit labels (`search_lane.py`), write-time
 dedup (`search_dedup.py`) and the query-side steps (`search_steps.py`).

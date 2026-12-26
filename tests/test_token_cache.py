@@ -335,7 +335,7 @@ def test_a_warm_search_tokenizes_only_the_query(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The cold property is `test_search_tokenizes_each_candidate_once`'s
-    one call per body, per scope and for the query; warm, the candidates
+    one call per body and scope and two for the query; warm, the candidates
     come from the cache, including for records loaded again as new
     objects, and the hits are equal."""
     memories = [
@@ -354,7 +354,8 @@ def test_a_warm_search_tokenizes_only_the_query(
     monkeypatch.setattr(search_lexicon, "_tokenize_impl", counting)
     reloaded = [_reloaded(m) for m in memories]
     warm = search(reloaded, "docker redis caches", mode="hybrid", now=NOW)
-    assert calls["n"] == 1
+    # The query alone: its tokens, and its words as typed (`word_forms`).
+    assert calls["n"] == 2
     assert [h.model_dump() for h in warm] == [h.model_dump() for h in cold]
 
 

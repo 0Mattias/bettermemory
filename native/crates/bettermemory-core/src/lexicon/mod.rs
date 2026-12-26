@@ -14,6 +14,8 @@ use sha2::{Digest, Sha256};
 
 use crate::unicode;
 
+pub mod word_forms;
+
 const STOPWORDS_EN: &[&str] = &[
     "a",
     "about",
@@ -697,28 +699,66 @@ pub fn without_filler(tokens: Vec<String>, spoken: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// `query_reading`: the other spellings of `tokens`, the content tokens of
+/// `query`.
+pub fn query_reading(query: &[u32], tokens: &[String]) -> word_forms::Reading {
+    word_forms::read_query(query, &tokenize_unstemmed(query), tokens)
+}
+
 /// `fts_match_query`: the stopwords and the everyday words of
 /// [`QUERY_FILLER`] are left out unless the query holds nothing else, as
-/// the rankers leave them out.
+/// the rankers leave them out. Every other spelling is in.
 pub fn fts_match_query(query: &[u32]) -> String {
+    let every: Result<String, std::convert::Infallible> = fts_match_query_held(query, |_| Ok(true));
+    match every {
+        Ok(text) => text,
+        Err(never) => match never {},
+    }
+}
+
+/// [`fts_match_query`] with only those of the other spellings `held` says a
+/// memory holds.
+pub fn fts_match_query_held<E>(
+    query: &[u32],
+    mut held: impl FnMut(&str) -> Result<bool, E>,
+) -> Result<String, E> {
     let mut seen = HashSet::new();
     let mut groups = Vec::new();
     let raw = tokenize(query);
     let content = without_filler(strip_stopwords(&raw), &raw);
-    for tok in if content.is_empty() { raw } else { content } {
+    let (tokens, reading) = if content.is_empty() {
+        (raw, word_forms::Reading::default())
+    } else {
+        let reading = query_reading(query, &content);
+        (content, reading)
+    };
+    let all = |parts: &[String]| {
+        let phrases: Vec<String> = parts.iter().map(|p| fts_phrase(p)).collect();
+        format!("({})", phrases.join(" AND "))
+    };
+    for tok in tokens {
         if !seen.insert(tok.clone()) {
             continue;
         }
-        let parts = kebab_parts(&tok);
-        let phrase = fts_phrase(&tok);
-        if parts.is_empty() {
-            groups.push(phrase);
-        } else {
-            let all: Vec<String> = parts.iter().map(|p| fts_phrase(p)).collect();
-            groups.push(format!("({phrase} OR ({}))", all.join(" AND ")));
+        let mut variants = vec![fts_phrase(&tok)];
+        for (other, _) in reading.others(&tok) {
+            if !other.contains('-') && held(other)? {
+                variants.push(fts_phrase(other));
+            }
         }
+        let parts = kebab_parts(&tok);
+        if !parts.is_empty() {
+            variants.push(all(&parts));
+        }
+        if let Some(parts) = reading.parts.get(&tok) {
+            variants.push(all(parts));
+        }
+        groups.push(match variants.as_slice() {
+            [one] => one.clone(),
+            _ => format!("({})", variants.join(" OR ")),
+        });
     }
-    groups.join(" OR ")
+    Ok(groups.join(" OR "))
 }
 
 /// The probes' index text, joined by line feeds.

@@ -365,7 +365,7 @@ def _adversarial_store() -> list[Memory]:
     scaffold repeatedly. Distinct anchor days, gold earliest."""
     return [
         _memory(
-            "[2023/03/15 (Wed) 06:05]\nuser: I bought a smoker today and "
+            "[2023/03/15 (Wed) 06:05]\nuser: I picked up a smoker today and "
             "seasoned it before the first cook.",
             offset_seconds=0,
         ),

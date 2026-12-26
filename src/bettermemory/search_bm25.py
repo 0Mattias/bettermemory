@@ -19,7 +19,7 @@ package's 2,000-line bound (ENG-96); from the family it imports
 from __future__ import annotations
 
 import math
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime, timezone
 from typing import NamedTuple
 
@@ -154,8 +154,10 @@ class _MemoryTokens(NamedTuple):
     consumer builds a set from the per-scope lists, so only the union is
     kept."""
 
-    body_tf: dict[str, int] | None = None
+    body_tf: Mapping[str, float] | None = None
     """`term_counts(body)`: each token of `body` with how often it occurs.
+    Whole numbers but where a query counted a word's other spellings into it
+    (`search_steps._read_candidates`).
     The keyword scorer's counts and the BM25 fallbacks' as they stand, and
     BM25's own for any token that is not a stopword, since `content` is
     `body` without the stopwords. Counted once when the entry is built;
@@ -407,7 +409,7 @@ def idf_terms(query_tokens: Sequence[str]) -> list[str]:
 
 def _bm25_doc_streams(
     memory: Memory, tokens: _MemoryTokens | None, stopword_fallback: bool
-) -> tuple[list[str], dict[str, int], int, set[str]]:
+) -> tuple[list[str], Mapping[str, float], int, set[str]]:
     """Read `memory`'s streams; return its body stream, TF counts, dl and scope set."""
     # Fallback calls count TF against the unstripped stream (stopwords
     # kept) so the fallen-back tokens are matchable at all; `dl` stays
@@ -438,12 +440,12 @@ def _bm25_doc_streams(
 def _bm25_kebab_fallback(
     tok: str,
     body_stream: list[str],
-    comp_count: dict[str, int] | None,
+    comp_count: Mapping[str, float] | None,
     scope_set: set[str],
     body_idf_map: dict[str, float],
     scope_idf_map: dict[str, float],
-    pricing: tuple[int, float, bool, float],
-) -> tuple[int, float, bool, float, dict[str, int] | None]:
+    pricing: tuple[float, float, bool, float],
+) -> tuple[float, float, bool, float, Mapping[str, float] | None]:
     """Price `tok` by its kebab parts; return tf, IDFs, scope hit and the counter."""
     tf, body_idf, scope_hit, scope_idf = pricing
     # Conjunctive fallback for a joined query token with no
@@ -575,7 +577,7 @@ def score_memory_bm25(
     # zero the min() — silent zero recall in mode='bm25' for the whole
     # X-to-X / X-by-X compound family. Mirrors the keyword scorer, whose
     # `body_count` is unstripped by construction.
-    comp_count: dict[str, int] | None = counted
+    comp_count: Mapping[str, float] | None = counted
 
     score = 0.0
     matched: list[str] = []

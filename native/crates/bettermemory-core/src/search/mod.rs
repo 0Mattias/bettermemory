@@ -27,6 +27,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use crate::datetime::DateTime;
 use crate::lexicon;
+use crate::lexicon::word_forms::{Reading, FORM_WEIGHT};
 use crate::pyvalue::PyStr;
 
 use lane::TemporalReading;
@@ -249,12 +250,16 @@ pub struct Corpus {
     total_content: u64,
 }
 
-/// A term of the query side: its text, its corpus id, its kebab parts.
+/// A term of the query side: its text, its corpus id, its kebab parts by
+/// their place in the arena, and the other spellings that count as it
+/// (`lexicon::word_forms`): each one's corpus id with its weight, and the
+/// words a name is made of.
 struct QTerm {
     text: String,
     id: Option<u32>,
-    parts: Vec<Option<u32>>,
-    part_text: Vec<String>,
+    parts: Vec<u32>,
+    others: Vec<(Option<u32>, f64)>,
+    named: Vec<Option<u32>>,
 }
 
 /// A leg's scored record: (record, score, matched term indices).
@@ -262,8 +267,8 @@ type Scored = (u32, f64, Vec<u32>);
 
 struct Query<'c> {
     corpus: &'c Corpus,
-    /// The term arena: the query's distinct tokens first, then any
-    /// synthesized terms.
+    /// The term arena: the query's distinct tokens first, then their kebab
+    /// parts and any synthesized terms.
     terms: Vec<QTerm>,
     index: HashMap<String, u32>,
     now_us: Option<i128>,
@@ -495,10 +500,18 @@ impl Corpus {
         // order of first occurrence: `dict.fromkeys(query_tokens)`.
         let uniq: Vec<u32> = (0..q.terms.len() as u32).collect();
         let query_unique = uniq.len();
+        let reading = if stopword_fallback {
+            Reading::default()
+        } else {
+            lexicon::query_reading(query, &query_tokens)
+        };
+        q.read(&reading);
+        q.join(&uniq);
         let scored = q.rank(
             query,
             &query_tokens,
             &uniq,
+            &reading,
             now,
             opts,
             stopword_fallback,
@@ -662,9 +675,36 @@ fn merge_stats(a: Option<CorpusStats>, b: Option<CorpusStats>) -> Option<CorpusS
     }
 }
 
-/// The terms the provider is asked for: each term, then the kebab parts of
-/// each, first occurrence kept.
-fn fetch_terms(tokens: &[String]) -> Vec<String> {
+/// `_pooled_stats`: each query token priced by all its spellings.
+fn pooled(stats: CorpusStats, reading: &Reading) -> CorpusStats {
+    let size = stats.size;
+    let pool = |df: HashMap<String, i64>| {
+        let of = |word: &String| df.get(word).copied().unwrap_or(0);
+        let mut out = df.clone();
+        for token in reading.forms.keys().chain(reading.names.keys()) {
+            let others: i64 = reading.others(token).map(|(word, _)| of(word)).sum();
+            let held = of(token) + others;
+            if held != 0 {
+                out.insert(token.clone(), held.min(size));
+            }
+        }
+        for (token, parts) in &reading.parts {
+            let most = parts.iter().map(of).max().unwrap_or(0);
+            out.entry(token.clone()).or_insert(most);
+        }
+        out
+    };
+    CorpusStats {
+        size,
+        body_df: pool(stats.body_df),
+        scope_df: pool(stats.scope_df),
+        avgdl: stats.avgdl,
+    }
+}
+
+/// The terms the provider is asked for: each term, then for each its kebab
+/// parts and the `others` met, first occurrence kept.
+fn fetch_terms(tokens: &[String], others: impl Fn(&str) -> Vec<String>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
     let mut push = |t: String, out: &mut Vec<String>| {
@@ -676,7 +716,7 @@ fn fetch_terms(tokens: &[String]) -> Vec<String> {
         push(t.clone(), &mut out);
     }
     for t in tokens {
-        for p in lexicon::kebab_parts(t) {
+        for p in lexicon::kebab_parts(t).into_iter().chain(others(t)) {
             push(p, &mut out);
         }
     }
@@ -689,24 +729,99 @@ fn okapi(n: i64, df: i64) -> Result<f64, SearchError> {
 }
 
 impl Query<'_> {
-    /// The arena index of `text`, added when new.
+    /// The arena index of `text`, added when new, its parts not joined yet.
     fn term(&mut self, text: &str) -> u32 {
         if let Some(&i) = self.index.get(text) {
             return i;
         }
-        let parts = lexicon::kebab_parts(text);
         let i = self.terms.len() as u32;
         self.terms.push(QTerm {
             text: text.to_owned(),
             id: self.corpus.terms.get(text).copied(),
-            parts: parts
-                .iter()
-                .map(|p| self.corpus.terms.get(p).copied())
-                .collect(),
-            part_text: parts,
+            parts: Vec::new(),
+            others: Vec::new(),
+            named: Vec::new(),
         });
         self.index.insert(text.to_owned(), i);
         i
+    }
+
+    /// Give each of `terms` its kebab parts, which the arena takes after it:
+    /// a part may be a token of the query itself and is then read as one.
+    fn join(&mut self, terms: &[u32]) {
+        for &t in terms {
+            let parts = lexicon::kebab_parts(&self.terms[t as usize].text);
+            let parts = parts.iter().map(|part| self.term(part)).collect();
+            self.terms[t as usize].parts = parts;
+        }
+    }
+
+    /// `_read_candidates`: give each term the other spellings `reading` has
+    /// for it.
+    fn read(&mut self, reading: &Reading) {
+        let ids = &self.corpus.terms;
+        for term in &mut self.terms {
+            term.others = reading
+                .others(&term.text)
+                .map(|(word, weight)| (ids.get(word).copied(), weight))
+                .collect();
+            if let Some(parts) = reading.parts.get(&term.text) {
+                term.named = parts.iter().map(|part| ids.get(part).copied()).collect();
+            }
+        }
+    }
+
+    /// The spellings of `token` the provider prices beside its own: the
+    /// others a candidate holds, without the hyphened ones, and the words of
+    /// a name.
+    fn spellings_met(&self, token: &str, reading: &Reading) -> Vec<String> {
+        let c = self.corpus;
+        let met = |word: &str| {
+            c.terms.get(word).is_some_and(|&id| {
+                [&c.body_post[id as usize], &c.scope_post[id as usize]]
+                    .iter()
+                    .any(|list| list.iter().any(|&r| self.admitted(r)))
+            })
+        };
+        let others = reading
+            .others(token)
+            .map(|(word, _)| word)
+            .filter(|word| !word.contains('-') && met(word));
+        let parts = reading.parts.get(token).into_iter().flatten();
+        others.chain(parts).cloned().collect()
+    }
+
+    /// `Reading.tally` of term `t` in `rec`.
+    fn tf(&self, rec: &Prepared, t: u32) -> f64 {
+        let q = &self.terms[t as usize];
+        let mut found = f64::from(rec.tf(q.id));
+        for &(id, weight) in &q.others {
+            found += weight * f64::from(rec.tf(id));
+        }
+        if found == 0.0 && !q.named.is_empty() {
+            let min = q.named.iter().map(|&id| rec.tf(id)).min().unwrap_or(0);
+            found = FORM_WEIGHT * f64::from(min);
+        }
+        found
+    }
+
+    /// `Reading.within` of term `t` in `rec`'s scopes.
+    fn in_scope(&self, rec: &Prepared, t: u32) -> bool {
+        let q = &self.terms[t as usize];
+        rec.in_scope(q.id)
+            || q.others.iter().any(|&(id, _)| rec.in_scope(id))
+            || (!q.named.is_empty() && q.named.iter().all(|&id| rec.in_scope(id)))
+    }
+
+    /// The conjunctive fallback for a joined term: the least its parts occur
+    /// in the body, and whether the scopes hold them all.
+    fn by_parts(&self, rec: &Prepared, t: u32) -> (f64, bool) {
+        let parts = &self.terms[t as usize].parts;
+        let least = parts
+            .iter()
+            .map(|&p| self.tf(rec, p))
+            .fold(f64::INFINITY, f64::min);
+        (least, parts.iter().all(|&p| self.in_scope(rec, p)))
     }
 
     fn admitted(&self, r: u32) -> bool {
@@ -720,11 +835,11 @@ impl Query<'_> {
         let mut ids: Vec<u32> = Vec::new();
         for &t in terms {
             let q = &self.terms[t as usize];
-            for id in std::iter::once(q.id)
-                .chain(q.parts.iter().copied())
-                .flatten()
-            {
-                ids.push(id);
+            for word in std::iter::once(&t).chain(&q.parts) {
+                let word = &self.terms[*word as usize];
+                let others = word.others.iter().map(|&(id, _)| id);
+                let all = std::iter::once(word.id).chain(others);
+                ids.extend(all.chain(word.named.iter().copied()).flatten());
             }
         }
         let mut out = Vec::new();
@@ -765,21 +880,15 @@ impl Query<'_> {
             let mut raw = 0.0f64;
             let mut matched = Vec::new();
             for &t in uniq {
-                let q = &self.terms[t as usize];
-                let mut body_hits = rec.tf(q.id);
-                let mut scope_hit = u32::from(rec.in_scope(q.id));
-                if body_hits == 0 && scope_hit == 0 && !q.parts.is_empty() {
-                    let min = q.parts.iter().map(|&p| rec.tf(p)).min().unwrap_or(0);
-                    if min > 0 {
-                        body_hits = min;
-                    }
-                    if q.parts.iter().all(|&p| rec.in_scope(p)) {
-                        scope_hit = 1;
-                    }
+                let mut body_hits = self.tf(rec, t);
+                let mut scope_hit = self.in_scope(rec, t);
+                let joined = !self.terms[t as usize].parts.is_empty();
+                if body_hits == 0.0 && !scope_hit && joined {
+                    (body_hits, scope_hit) = self.by_parts(rec, t);
                 }
-                let mut contrib = f64::from(body_hits.min(2) + 2 * scope_hit);
-                if query_unique == 1 && body_hits > 2 {
-                    contrib += f64::from(body_hits - 2).ln_1p();
+                let mut contrib = body_hits.min(2.0) + if scope_hit { 2.0 } else { 0.0 };
+                if query_unique == 1 && body_hits > 2.0 {
+                    contrib += (body_hits - 2.0).ln_1p();
                 }
                 if contrib > 0.0 {
                     matched.push(t);
@@ -810,18 +919,11 @@ impl Query<'_> {
     ) -> Result<(HashMap<String, (Option<f64>, Option<f64>)>, f64), SearchError> {
         let c = self.corpus;
         let n = self.candidates.len() as i64;
-        let mut wanted: Vec<(&str, Option<u32>)> = Vec::new();
-        let mut seen: HashSet<&str> = HashSet::new();
+        let mut wanted: Vec<u32> = Vec::new();
         for &t in uniq {
-            let q = &self.terms[t as usize];
-            for (text, id) in std::iter::once((q.text.as_str(), q.id)).chain(
-                q.part_text
-                    .iter()
-                    .map(String::as_str)
-                    .zip(q.parts.iter().copied()),
-            ) {
-                if seen.insert(text) {
-                    wanted.push((text, id));
+            for &word in std::iter::once(&t).chain(&self.terms[t as usize].parts) {
+                if !wanted.contains(&word) {
+                    wanted.push(word);
                 }
             }
         }
@@ -844,8 +946,11 @@ impl Query<'_> {
             }
         }
         let mut maps = HashMap::new();
-        for (text, id) in wanted {
-            let (body_df, scope_df) = match id {
+        for t in wanted {
+            let q = &self.terms[t as usize];
+            let text = q.text.as_str();
+            let (body_df, scope_df) = match q.id {
+                _ if !(q.others.is_empty() && q.named.is_empty()) => self.spelled_df(t),
                 None => (0, 0),
                 Some(id) => {
                     let stop = c.stop[id as usize];
@@ -905,6 +1010,19 @@ impl Query<'_> {
         Ok((maps, avgdl))
     }
 
+    /// How many candidates hold term `t` in any of its spellings: in the
+    /// body, and in the body or the scopes. A stopword has no other spelling.
+    fn spelled_df(&self, t: u32) -> (i64, i64) {
+        let (mut body, mut either) = (0, 0);
+        for r in self.touched(&[t]) {
+            let rec = &self.corpus.records[r as usize];
+            let in_body = self.tf(rec, t) > 0.0;
+            body += i64::from(in_body);
+            either += i64::from(in_body || self.in_scope(rec, t));
+        }
+        (body, either)
+    }
+
     /// `_score_bm25`.
     fn bm25_leg(
         &self,
@@ -926,8 +1044,12 @@ impl Query<'_> {
             .iter()
             .map(|&t| {
                 let q = &self.terms[t as usize];
-                let content: Vec<&String> = q
-                    .part_text
+                let part_text: Vec<&String> = q
+                    .parts
+                    .iter()
+                    .map(|&p| &self.terms[p as usize].text)
+                    .collect();
+                let content: Vec<&&String> = part_text
                     .iter()
                     .filter(|p| !lexicon::is_stopword(p))
                     .collect();
@@ -939,8 +1061,7 @@ impl Query<'_> {
                         .map(|p| body_idf(p, 0.0))
                         .fold(f64::INFINITY, py_min)
                 };
-                let part_scope = q
-                    .part_text
+                let part_scope = part_text
                     .iter()
                     .map(|p| scope_idf(p, 1.0))
                     .fold(f64::INFINITY, py_min);
@@ -963,28 +1084,26 @@ impl Query<'_> {
                 let q = &self.terms[t as usize];
                 let (direct_body, direct_scope, part_body, part_scope) = prices[k];
                 let mut contrib = 0.0f64;
-                let mut tf = rec.tf(q.id);
-                if !fallback && tf > 0 && q.id.is_some_and(|id| self.corpus.stop[id as usize]) {
-                    tf = 0;
+                let mut tf = self.tf(rec, t);
+                if !fallback && tf > 0.0 && q.id.is_some_and(|id| self.corpus.stop[id as usize]) {
+                    tf = 0.0;
                 }
                 let mut b_idf = direct_body;
-                let mut scope_hit = rec.in_scope(q.id);
+                let mut scope_hit = self.in_scope(rec, t);
                 let mut s_idf = direct_scope;
-                if tf == 0 && !scope_hit && !q.parts.is_empty() {
-                    let min = q.parts.iter().map(|&p| rec.tf(p)).min().unwrap_or(0);
-                    if min > 0 {
-                        tf = min;
+                if tf == 0.0 && !scope_hit && !q.parts.is_empty() {
+                    (tf, scope_hit) = self.by_parts(rec, t);
+                    if tf > 0.0 {
                         b_idf = part_body;
                     }
-                    if q.parts.iter().all(|&p| rec.in_scope(p)) {
-                        scope_hit = true;
+                    if scope_hit {
                         s_idf = part_scope;
                     }
                 }
-                if tf > 0 {
-                    let denom = f64::from(tf) + BM25_K1 * length_norm;
+                if tf > 0.0 {
+                    let denom = tf + BM25_K1 * length_norm;
                     contrib += if denom > 0.0 {
-                        b_idf * f64::from(tf) * k1p1 / denom
+                        b_idf * tf * k1p1 / denom
                     } else {
                         0.0
                     };
@@ -1087,6 +1206,7 @@ impl Query<'_> {
         query: &[u32],
         query_tokens: &[String],
         uniq: &[u32],
+        reading: &Reading,
         now: &DateTime,
         opts: &Options<'_>,
         fallback: bool,
@@ -1105,7 +1225,8 @@ impl Query<'_> {
         let mut corpus_stats = None;
         if let Some(provider) = opts.corpus_stats_provider {
             if opts.mode != Mode::Keyword {
-                corpus_stats = provider(&fetch_terms(query_tokens));
+                let terms = fetch_terms(query_tokens, |t| self.spellings_met(t, reading));
+                corpus_stats = provider(&terms).map(|stats| pooled(stats, reading));
             }
         }
         let mut scored = match opts.mode {
@@ -1191,10 +1312,14 @@ impl Query<'_> {
             return Ok(scored);
         }
         let exp_stats = match opts.corpus_stats_provider {
-            Some(provider) => merge_stats(hybrid_stats, provider(&fetch_terms(&exp_terms))),
+            Some(provider) => merge_stats(
+                hybrid_stats,
+                provider(&fetch_terms(&exp_terms, |_| Vec::new())),
+            ),
             None => hybrid_stats,
         };
         let exp_ids: Vec<u32> = exp_terms.iter().map(|t| self.term(t)).collect();
+        self.join(&exp_ids);
         let leg = self.bm25_leg(&exp_ids, false, exp_stats.as_ref())?;
         // `_leg_top_evidence`: the first maximal (score, created, id).
         let mut top: Option<&Scored> = None;

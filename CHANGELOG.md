@@ -556,6 +556,12 @@ at the default it had.
   every package it needs held to one version and its hashes, before
   anything else is installed on the machine.
 
+- A search finds a word in its other forms: "deployment" finds "we deploy on
+  Tuesdays", and "commit" finds "before committing". A question in German finds
+  "Schulung" by "Schulungen". The memory that holds the word as you typed it
+  still comes first.
+- A name written in one word is found by its words, and the other way round:
+  "payment service" finds `PaymentService`, "pager duty" finds PagerDuty.
 - "Yesterday" and "last month" in a search are those of your computer's clock,
   no longer of UTC, and "between march and may" is three months, not March
   alone. A question with a date in it ranks long and short memories as every

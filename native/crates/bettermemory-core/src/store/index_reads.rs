@@ -31,12 +31,20 @@ pub struct RankedQuery<'c> {
     statement: Option<(CachedStatement<'c>, String)>,
 }
 
+/// `_match_query`: `fts_match_query` of `text`, without the spellings no
+/// memory holds.
+pub fn match_query(conn: &Connection, text: &[u32]) -> rusqlite::Result<String> {
+    let mut held =
+        conn.prepare_cached("SELECT 1 FROM memories_fts WHERE memories_fts MATCH ? LIMIT 1")?;
+    lexicon::fts_match_query_held(text, |word| held.exists([format!("\"{word}\"")]))
+}
+
 impl<'c> RankedQuery<'c> {
     pub fn new(conn: &'c Connection, text: &[u32]) -> Result<RankedQuery<'c>, ReadError> {
         if text.iter().all(|&c| unicode::is_space(c)) {
             return Ok(RankedQuery { statement: None });
         }
-        let match_query = lexicon::fts_match_query(text);
+        let match_query = match_query(conn, text)?;
         if match_query.is_empty() {
             return Ok(RankedQuery { statement: None });
         }
@@ -178,7 +186,7 @@ pub fn ranked_rows(
     if text.iter().all(|&c| unicode::is_space(c)) {
         return Ok(Vec::new());
     }
-    let match_query = lexicon::fts_match_query(text);
+    let match_query = match_query(conn, text)?;
     if match_query.is_empty() {
         return Ok(Vec::new());
     }

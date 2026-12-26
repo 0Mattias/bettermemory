@@ -172,6 +172,19 @@ def _clear_doc_freqs() -> None:
 # -- search seams ---------------------------------------------------------
 
 
+def _match_query(self: Store, text: str) -> str:
+    """`fts_match_query` of `text`, without the spellings no memory holds."""
+
+    def held(word: str) -> bool:
+        found = self._conn.execute(
+            "SELECT 1 FROM memories_fts WHERE memories_fts MATCH ? LIMIT 1",
+            (f'"{word}"',),
+        )
+        return found.fetchone() is not None
+
+    return fts_match_query(text, held=held)
+
+
 def query_candidates(
     self: Store,
     text: str,
@@ -187,7 +200,7 @@ def query_candidates(
     undeclared row never matches, and the cap applied in SQL."""
     if not text.strip():
         return []
-    match_query = fts_match_query(text)
+    match_query = _match_query(self, text)
     if not match_query:
         return []
     sql = (
@@ -222,7 +235,7 @@ def ranked_rows(self: Store, text: str, *, limit: int | None = None) -> list[int
     no token."""
     if not text.strip():
         return []
-    match_query = fts_match_query(text)
+    match_query = _match_query(self, text)
     if not match_query:
         return []
     sql = (
@@ -250,7 +263,7 @@ def _ranked_batches(
     for the lock (`ranked_admitted_rows` is the one caller)."""
     if not text.strip():
         return
-    match_query = fts_match_query(text)
+    match_query = _match_query(self, text)
     if not match_query:
         return
     cursor = self._conn.execute(
