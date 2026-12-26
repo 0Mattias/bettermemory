@@ -42,6 +42,7 @@ from .standing import (
     removed_exceptions,
 )
 from .store import NotFoundError, Store, TombstonedError
+from .store_returned import CAPTURE_UNDONE
 from .time_utils import isoformat_utc, parse_event_ts
 
 # Why a member is not undone, by the name the report carries.
@@ -303,7 +304,7 @@ def apply_undo(store: Store, report: UndoReport) -> UndoReport:
     then would have said."""
     if report.refusal_reason is not None:
         raise ValueError(report.refusal_reason)
-    reason = f"capture undo: batch {report.batch}"
+    reason = f"{CAPTURE_UNDONE}{report.batch}"
     with store.batch():
         fresh = plan_undo(store, report.batch, skip_changed=report.skip_changed)
         report.to_undo, report.changed, report.gone = (
@@ -320,9 +321,10 @@ def apply_undo(store: Store, report: UndoReport) -> UndoReport:
         for conflict_id in report.own_conflicts:
             store.delete_conflict(conflict_id)
         cap.record_undo(store, report.batch, report.to_undo)
+        store.settle_returns()
+        bring_back_undone(store, report.to_undo)
+        removed_exceptions(store, report.to_undo)
     report.committed = True
-    bring_back_undone(store, report.to_undo)
-    removed_exceptions(store, report.to_undo)
     report.held = held_by_removal(store, report.to_undo)
     return report
 

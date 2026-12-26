@@ -30,7 +30,7 @@ use zeroize::Zeroizing;
 
 use super::create::{with_suffix, Provider};
 use super::open::{replace_atomic, WritableStore};
-use super::tx::OVERTAKEN;
+use super::replacing::{replaced, stepped_over};
 use super::{log_row, sqlite_text_error, StoreError, LOG_SELECT};
 use crate::log::{fingerprint, head_file_text, Key, KeyRing, LogRow};
 use crate::pyvalue::{PyError, PyValue};
@@ -277,20 +277,6 @@ pub(super) struct Before {
     superseded: Vec<String>,
 }
 
-/// `store_returned._replaced`: the records that `source` replaces.
-fn replaced(conn: &Connection, source: &str) -> rusqlite::Result<Vec<String>> {
-    let mut statement = conn.prepare(&format!(
-        "SELECT l.target_id FROM memory_links l WHERE l.source_id = ? AND l.type = ? \
-         AND NOT {OVERTAKEN}"
-    ))?;
-    let mut out: Vec<String> = statement
-        .query_map([source, SUPERSEDES], |r| r.get::<_, String>(0))?
-        .collect::<rusqlite::Result<_>>()?;
-    out.sort();
-    out.dedup();
-    Ok(out)
-}
-
 pub(super) fn is_active(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
     conn.prepare("SELECT 1 FROM memories WHERE id = ?")?
         .exists([id])
@@ -322,11 +308,15 @@ pub(super) fn before(
         });
     };
     let active = is_active(conn, &id)?;
-    let superseded = if active {
+    let mut superseded = if active {
         replaced(conn, &id)?
     } else {
         Vec::new()
     };
+    if kind == "memory_delete" {
+        superseded.extend(stepped_over(conn, &id)?);
+        superseded.sort();
+    }
     Ok(Some(Before {
         record_id: id,
         active,

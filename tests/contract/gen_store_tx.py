@@ -12,8 +12,9 @@ nested scope (``with store._transaction():`` around items, optionally
 failing at its end), whose failure the driver catches at the scope, so the
 outer transaction goes on; a failure (an exception raised there, which
 fails the scope it is in, or the whole transaction at the outermost
-level); ``store.release_returned``; or a record named for the commit's
-settle directly (``_tx_returns.setdefault``, as ``_put_restored`` names
+level); ``store.release_returned``; a membership row
+(``store.put_membership``) and an event (``store.record_event``); or a record
+named for the commit's settle directly (``_tx_returns.setdefault``, as ``_put_restored`` names
 it). Every clock and mint the writers read is fixed (`_fixed.fixed`), the
 log clock and the wall clock apart: each transaction records the stamps
 each clock handed out, so a replay reads them in the same order and as
@@ -41,6 +42,7 @@ not compared, only what a ``MATCH`` returns.
 from __future__ import annotations
 
 import json
+import random
 import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -61,6 +63,7 @@ from .gen_store_write import (
     log_rows,
     memory,
     state_digest,
+    tombstone,
     ulid,
 )
 
@@ -126,6 +129,111 @@ def _failing_at(steps: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     for at in sorted({0, len(steps) // 2, len(steps) - 1}):
         out.append([*steps[:at], FAIL, *steps[at:]])
     return out
+
+
+#: How many random histories of moves there are.
+MOVES = 4
+
+
+def member(kind: str, /, **row: Any) -> dict[str, Any]:
+    return {"member": kind, "row": row, "session": "s1"}
+
+
+def event(kind: str, /, **fields: Any) -> dict[str, Any]:
+    return {"event": kind, "payload": fields, "session": "s1"}
+
+
+def home(n: int, project: str) -> dict[str, Any]:
+    decided = "2001-02-03T04:05:06.000000Z"
+    of = {"kind": "memory", "checkout": None, "rule": "given", "decided": decided}
+    return member("home", record_id=_a(n), project=project, **of)
+
+
+def project(id_: str, into: str | None) -> dict[str, Any]:
+    none = dict.fromkeys(("provisional", "parent", "tenant"))
+    of = {**none, "folder": 0, "boundary": 0, "minted": "2001-02-03T04:05:06.000000Z"}
+    return member("project", id=id_, name="made", merged_into=into, **of)
+
+
+def _moves(seed: int) -> list[dict[str, Any]]:
+    """Memories of two projects and of none that replace each other, wait for
+    the user, are confirmed, removed, undone, restored and moved."""
+    draw = random.Random(seed)
+    places = ["01P", "01P", "01P", "01Q", "global"]
+    over: dict[int, list[int]] = {}
+    gone: dict[int, list[int]] = {}
+    scopes: dict[int, list[str]] = {}
+    is_merged = False
+    steps = [tx(project("01P", None), project("01Q", None))]
+
+    def again(n: int) -> dict[str, Any]:
+        return put(n, over[n], scopes=scopes[n])
+
+    for at in range(1, 41):
+        items: list[dict[str, Any]] = []
+        for _ in range(draw.choice([1, 1, 1, 2])):
+            how = draw.choice(
+                ["put"] * 5 + ["remove"] * 5 + ["home"] * 4 + ["rest"] * 6
+            )
+            n = draw.choice(sorted(over)) if over else 0
+            if how == "put" and len(over) < 7 or not over:
+                n = max([0, *over, *gone]) + 1
+                over[n] = draw.sample(sorted(over), min(len(over), draw.randrange(3)))
+                scopes[n] = ["projects:shop"] if draw.random() < 0.1 else ["tools"]
+                items += [home(n, draw.choice(places)), again(n)]
+                if draw.random() < 0.3:
+                    label = {"door": "write", "tools": ["WebFetch"], "owner_lines": []}
+                    items.append(event("outside_input", id=_a(n), **label))
+            elif how == "remove":
+                links = over.pop(n)
+                items.append(delete(n))
+                if draw.random() < 0.75:
+                    gone[n] = links
+                    why = [
+                        "wrong",
+                        "wrong",
+                        "rollback --by-actor: b",
+                        "capture undo: batch 1",
+                    ]
+                    when = WALL0 + timedelta(hours=at - draw.choice([0, 0, 0, 5]))
+                    record = tombstone(
+                        n,
+                        removed=when.isoformat().replace("+00:00", "Z"),
+                        removed_reason=draw.choice(why),
+                    )
+                    record["links"] = [
+                        {"type": "supersedes", "target_id": _a(t)} for t in links
+                    ]
+                    items.append(
+                        {"op": "tombstone_put", "payload": record, "session": "s1"}
+                    )
+            elif how == "home":
+                items.append(home(n, draw.choice(places)))
+            else:
+                what = draw.randrange(6)
+                if what == 0 and gone:
+                    n = draw.choice(sorted(gone))
+                    over[n] = gone.pop(n)
+                    taken = {"op": "tombstone_delete", "payload": {"id": _a(n)}}
+                    items += [{**taken, "session": "s1"}, again(n), name(n, n)]
+                    items += [again(i) for i in sorted(over) if n in over[i]]
+                elif what == 1:
+                    items.append(event("outside_confirmed", id=_a(n)))
+                elif what == 2:
+                    items.append(release(n))
+                elif what == 3:
+                    is_merged = not is_merged
+                    items.append(project("01Q", "01P" if is_merged else None))
+                elif what == 4:
+                    scopes[n] = (
+                        ["tools"] if scopes[n] != ["tools"] else ["projects:shop"]
+                    )
+                    items.append(again(n))
+                else:
+                    over[n] = [i for i in over[n] if draw.random() < 0.5]
+                    items.append(again(n))
+        steps.append(tx(*items))
+    return steps
 
 
 def cases() -> list[dict[str, Any]]:
@@ -336,6 +444,7 @@ def cases() -> list[dict[str, Any]]:
             ],
         },
     ]
+    out += [{"name": f"moves_{n}", "steps": _moves(n)} for n in range(MOVES)]
     # Nested failures at the first, middle and last step of a scope that
     # changes marks, with the outer transaction going on, and with the
     # outer failing after it too.
@@ -390,6 +499,15 @@ def _run_items(
         elif "name" in item:
             named = Named(item["via"], item["session"], None)
             store._tx_returns.setdefault(item["name"], named)
+        elif "member" in item:
+            store.put_membership(item["member"], item["row"], session=item["session"])
+        elif "event" in item:
+            store.record_event(
+                item["event"],
+                session=item["session"],
+                best_effort=False,
+                **item["payload"],
+            )
         else:
             payload = json.loads(json.dumps(item["payload"]))
             store._mutate(conn, item["op"], payload, session=item.get("session"))

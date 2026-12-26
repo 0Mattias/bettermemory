@@ -45,7 +45,7 @@ from ..models import Category, LinkType, Memory
 from ..scope_match import is_common_name
 from ..search_dedup import find_similar_in
 from ..store import RecordHome
-from ..store_returned import link_past
+from ..store_returned import is_out_without, link_past
 from . import _guard
 from ._shared import caller_anchoring
 
@@ -439,7 +439,9 @@ def rules_uncovered(store: Store, memory: Memory, move: Move | None) -> dict[str
         home = move.caller.model.canonical(row["recorded"] or GLOBAL)
         if home not in (None, GLOBAL, move.target):
             out[row["id"]] = _project(move.caller, home)
-    return out
+    # One that was out before `memory` replaced it is so again.
+    left_out = _standing.asking() and is_out_without(store, out)
+    return {i: where for i, where in out.items() if i not in (left_out or ())}
 
 
 def _in_force_everywhere(store: Store, rules: Sequence[str]) -> list[str]:

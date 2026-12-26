@@ -12,7 +12,8 @@
 //! (the last appended row, the named records) and rolls back to the
 //! savepoint while the transaction goes on; [`Transaction::commit`] checks
 //! the transaction is still open, settles the named records (the puts
-//! first, then the deletions, each set in record-id order), commits once
+//! first, then the deletions, each set in record-id order, and before both what
+//! a move says of a record that holds), commits once
 //! and moves the head once, to the last row kept. A transaction dropped
 //! without a commit, or whose commit fails, is rolled back with nothing
 //! written.
@@ -45,10 +46,11 @@ use rusqlite::{Connection, OptionalExtension};
 use super::create::Provider;
 use super::fold::Applier;
 use super::open::{require_current_writer, WritableStore};
-use super::out_of_force;
+use super::out_of_force::{self, Kept};
+use super::replacing::{self, everywhere_sql, replaced_for_all, replaces, Moved};
 use super::write::{
     before, candidates, is_active, last_row, load_current, move_head, native_origin, pending_is,
-    HeadMove, WriteBoundary, WriteError, WriteNotPorted, KINDS, SUPERSEDES,
+    HeadMove, WriteBoundary, WriteError, WriteNotPorted, KINDS,
 };
 use crate::datetime::DateTime;
 use crate::log::{fingerprint, next_row, Key, LogRow};
@@ -111,12 +113,28 @@ type Pending = BTreeMap<String, Named>;
 /// A record named for `settle`.
 #[derive(Clone, Debug)]
 struct Named {
-    via: String,
+    /// None where the memory, or what replaces it, is shown elsewhere now.
+    via: Option<String>,
     session: Option<String>,
     /// When another device changed what names it ([`Transaction::arriving`]),
     /// and otherwise the `updated` that one had before it was changed here.
     at: Option<DateTime>,
     is_arriving: bool,
+    /// What kept it out of force before the two were parted.
+    kept: Kept,
+}
+
+impl Named {
+    /// Which of two that name the record `id` stands (`store_returned.name`): one
+    /// that let go of it, then that one of the two moved, and last one that
+    /// replaces it now.
+    fn weight(&self, conn: &Connection, id: &str) -> rusqlite::Result<u8> {
+        Ok(match &self.via {
+            None => 1,
+            Some(via) if via != id && replaces(conn, via, id)? => 0,
+            Some(_) => 2,
+        })
+    }
 }
 
 /// What a transaction's commit wrote.
@@ -262,62 +280,79 @@ impl std::fmt::Debug for Transaction<'_> {
     }
 }
 
-/// `store_returned.settle`: the `returned` rows the named records leave
-/// due as the transaction leaves the store, the puts and the deletions,
-/// each with its session. The wall clock is read once, only when a record
-/// is named and the table exists, as `settle` reads it. What another device
-/// changed is marked as of its change ([`Transaction::arriving`]), and not at
-/// all where the owner said later that the record holds.
+/// The payloads of `returned` rows, each with its session.
 type Rows = Vec<(PyValue, Option<String>)>;
 
+/// What [`settle`] leaves due, in the order it is written in.
+#[derive(Default)]
+struct Due {
+    holds: Rows,
+    puts: Rows,
+    deletes: Rows,
+}
+
+/// `store_returned.settle`: the `returned` rows the named records leave
+/// due as the transaction leaves the store. The wall clock is read once, only
+/// when a record is named and the table exists, as `settle` reads it. What
+/// another device changed is marked as of its change
+/// ([`Transaction::arriving`]), and not at all where the owner said later that
+/// the record holds.
 fn settle(
     conn: &Connection,
     pending: &Pending,
     provider: &mut dyn Provider,
-) -> Result<(Rows, Rows), WriteError> {
+) -> Result<Due, WriteError> {
     if pending.is_empty() {
-        return Ok((Vec::new(), Vec::new()));
+        return Ok(Due::default());
     }
-    let has_table = conn
-        .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'returned'")?
-        .exists([])?;
-    if !has_table {
-        return Ok((Vec::new(), Vec::new()));
+    if !out_of_force::has_table(conn)? {
+        return Ok(Due::default());
     }
     let stamp = provider.wall_now().map_err(WriteError::Clock)?;
-    let mut puts = Vec::new();
-    let mut deletes = Vec::new();
+    let Due {
+        mut holds,
+        mut puts,
+        mut deletes,
+    } = Due::default();
     for (id, named) in pending {
         let session = &named.session;
-        let marked = conn
+        let mut marked = conn
             .prepare("SELECT 1 FROM returned WHERE record_id = ?")?
             .exists([id])?;
         let active = is_active(conn, id)?;
-        // `not active or ...`: the second query only when active.
-        if !active || replaced_for_all(conn, id)? {
-            if marked {
-                let dropped = if active { "superseded" } else { "removed" };
-                deletes.push((
-                    dict(&[
-                        ("record_id", PyValue::str(id)),
-                        ("dropped", PyValue::str(dropped)),
-                    ]),
-                    session.clone(),
-                ));
-            }
-        } else if !marked && (named.via == *id || !replaces(conn, &named.via, id)?) {
+        let is_replaced = active && replaced_for_all(conn, id)?;
+        if named.via.is_none() && active {
+            let (held, marks) =
+                out_of_force::after_move(conn, id, &named.kept, is_replaced, stamp)?;
+            marked |= !marks.is_empty();
+            holds.extend(held.map(|row| (row, session.clone())));
+            puts.extend(marks.into_iter().map(|row| (row, session.clone())));
+        }
+        if marked && (is_replaced || !active) {
+            let dropped = if active { "superseded" } else { "removed" };
+            deletes.push((gone(id, dropped), session.clone()));
+            continue;
+        }
+        if marked || !active {
+            continue;
+        }
+        let Some(by) = &named.via else {
+            continue;
+        };
+        if is_replaced && !out_of_force::went_past(conn, by, id)? {
+            continue;
+        }
+        if by == id || !replaces(conn, by, id)? {
             let (via, at) = match &named.at {
-                Some(then) if named.is_arriving => {
-                    match out_of_force::since(conn, id, &named.via, then)? {
-                        Some(of) => of,
-                        None => continue,
-                    }
-                }
+                Some(then) if named.is_arriving => match out_of_force::since(conn, id, by, then)? {
+                    Some(of) => of,
+                    None => continue,
+                },
                 updated => {
                     let at = out_of_force::after(conn, id, stamp)?;
                     let is_later = |u: &&DateTime| u.instant_us() > at.instant_us();
                     let at = updated.as_ref().filter(is_later).copied().unwrap_or(at);
-                    (named.via.clone(), at.isoformat_utc())
+                    (by.clone(), at.isoformat_utc())
                 }
             };
             let mark = dict(&[
@@ -326,9 +361,23 @@ fn settle(
                 ("returned", PyValue::str(&at)),
             ]);
             puts.push((dict(&[("returned", mark)]), session.clone()));
+            if is_replaced {
+                deletes.push((gone(id, "superseded"), session.clone()));
+            }
         }
     }
-    Ok((puts, deletes))
+    Ok(Due {
+        holds,
+        puts,
+        deletes,
+    })
+}
+
+fn gone(id: &str, dropped: &str) -> PyValue {
+    dict(&[
+        ("record_id", PyValue::str(id)),
+        ("dropped", PyValue::str(dropped)),
+    ])
 }
 
 /// The `updated` of the active record `id`.
@@ -340,52 +389,6 @@ fn updated(conn: &Connection, id: &str) -> rusqlite::Result<Option<DateTime>> {
         .flatten();
     let read = |at: String| DateTime::from_isoformat(&crate::unicode::cps(&at)).ok();
     Ok(updated.and_then(read))
-}
-
-/// `record_id in _targets(conn, via)`.
-pub(super) fn replaces(conn: &Connection, via: &str, id: &str) -> rusqlite::Result<bool> {
-    conn.prepare_cached(
-        "SELECT 1 FROM memory_links WHERE source_id = ? AND type = ? AND target_id = ?",
-    )?
-    .exists([via, SUPERSEDES, id])
-}
-
-/// `store_returned._replaced_for_all`: whether another active record replaces
-/// the record `id` for every session that is shown it.
-pub(super) fn replaced_for_all(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
-    conn.prepare_cached(&for_all_sql())?
-        .exists([SUPERSEDES, id, id])
-}
-
-/// `store_returned._FOR_ALL_SQL`.
-fn for_all_sql() -> String {
-    format!(
-        "SELECT 1 FROM memory_links l JOIN memories m ON m.id = l.source_id \
-         LEFT JOIN homes s ON s.record_id = l.source_id \
-         LEFT JOIN homes t ON t.record_id = l.target_id \
-         WHERE l.type = ? AND l.target_id = ? AND l.source_id != ? \
-         AND {} AND NOT {OVERTAKEN} LIMIT 1",
-        everywhere_sql("m")
-    )
-}
-
-/// `store_slots.OVERTAKEN`: is the link `l` from the earlier of two memories
-/// that each say they replaced the other?
-pub(super) const OVERTAKEN: &str = "EXISTS (SELECT 1 FROM memory_links back \
-                         JOIN memories one ON one.id = back.target_id \
-                         JOIN memories other ON other.id = back.source_id \
-                         WHERE back.source_id = l.target_id AND back.type = 'supersedes' \
-                         AND back.target_id = l.source_id \
-                         AND (one.updated, one.id) < (other.updated, other.id))";
-
-/// Is the record `newer`, whose home is the row `s`, shown wherever the one of
-/// the home `t` is? With no home nothing is known, and it counts as shown.
-pub(super) fn everywhere_sql(newer: &str) -> String {
-    let (its, older) = (canonical_sql("s"), canonical_sql("t"));
-    format!(
-        "(s.project IS NULL OR t.project IS NULL OR CASE s.project WHEN 'global' \
-         THEN {newer}.scopes_json NOT LIKE '%\"projects:%' ELSE {its} = {older} END)"
-    )
 }
 
 /// Was the removed record `gone` shown in other projects alone than `id`?
@@ -400,7 +403,7 @@ pub(super) fn was_elsewhere(conn: &Connection, gone: &str, id: &str) -> rusqlite
 
 /// `store_returned._CANONICAL_SQL`: the project a `homes` row stands for now.
 /// A merged project's homes keep its id, so its merges are followed.
-fn canonical_sql(home: &str) -> String {
+pub(super) fn canonical_sql(home: &str) -> String {
     format!(
         "COALESCE((WITH RECURSIVE into_(id) AS (SELECT {home}.project UNION \
          SELECT p.merged_into FROM projects p JOIN into_ ON p.id = into_.id \
@@ -945,6 +948,7 @@ impl Transaction<'_> {
         }
         self.step(|tx| {
             let state = before(&tx.store.conn, kind, payload)?;
+            let moved = replacing::moved(&tx.store.conn, kind, payload)?;
             let updated = match &state {
                 Some(state) => updated(&tx.store.conn, &state.record_id)?,
                 None => None,
@@ -952,9 +956,10 @@ impl Transaction<'_> {
             let row = tx.write_row(kind, payload, session)?;
             if let Some(state) = state {
                 for id in candidates(&tx.store.conn, kind, &state)? {
-                    tx.name_at(&id, &state.record_id, session, updated);
+                    tx.name_at(&id, &state.record_id, session, updated)?;
                 }
             }
+            tx.name_moved(moved, session)?;
             Ok(row)
         })
     }
@@ -974,7 +979,23 @@ impl Transaction<'_> {
             kind,
             "home_put" | "home_delete" | "standing_put" | "standing_delete"
         ));
-        self.step(|tx| tx.write_row(kind, payload, session))
+        self.move_with(kind, payload, session)
+    }
+
+    /// The row of a kind that can change where a memory is shown, and the records
+    /// that it names for that (`store_returned.moved`).
+    fn move_with(
+        &mut self,
+        kind: &str,
+        payload: &PyValue,
+        session: Option<&str>,
+    ) -> Result<LogRow, WriteError> {
+        self.step(|tx| {
+            let moved = replacing::moved(&tx.store.conn, kind, payload)?;
+            let row = tx.write_row(kind, payload, session)?;
+            tx.name_moved(moved, session)?;
+            Ok(row)
+        })
     }
 
     /// `_mutate(tx, "returned_put", payload, session=)` as
@@ -1010,7 +1031,7 @@ impl Transaction<'_> {
         if kind.starts_with("native_member_") {
             super::membership::require_native_writer(&self.store.conn)?;
         }
-        self.step(|tx| tx.write_row(kind, payload, session))
+        self.move_with(kind, payload, session)
     }
 
     /// `_append` alone, for a control row of design 8.10
@@ -1149,9 +1170,47 @@ impl Transaction<'_> {
 
     /// Name `record_id` for the commit's `settle`, with the record whose
     /// change named it and the session, unless a write in this transaction
-    /// named it first (`_tx_returns.setdefault`, as `_put_restored` does).
-    pub fn name_returned(&mut self, record_id: &str, via: &str, session: Option<&str>) {
-        self.name_at(record_id, via, session, None);
+    /// named it first and let go of it ([`Named::weight`]).
+    pub fn name_returned(
+        &mut self,
+        record_id: &str,
+        via: &str,
+        session: Option<&str>,
+    ) -> Result<(), WriteError> {
+        self.name_at(record_id, via, session, None)
+    }
+
+    /// `Store._name_moved`: name `moved` for the commit's `settle`. What replaces
+    /// them may do so no more, or from now on.
+    pub(super) fn name_moved(
+        &mut self,
+        moved: Moved,
+        session: Option<&str>,
+    ) -> Result<(), WriteError> {
+        for (id, kept) in moved {
+            let named = Named {
+                via: None,
+                session: session.map(str::to_owned),
+                at: None,
+                is_arriving: self.arriving.is_some(),
+                kept,
+            };
+            self.name(&id, named)?;
+        }
+        Ok(())
+    }
+
+    /// `store_returned.name`.
+    fn name(&mut self, id: &str, named: Named) -> Result<(), WriteError> {
+        let conn = &self.store.conn;
+        let stands = match self.returns.get(id) {
+            Some(first) => named.weight(conn, id)? > first.weight(conn, id)?,
+            None => true,
+        };
+        if stands {
+            self.returns.insert(id.to_owned(), named);
+        }
+        Ok(())
     }
 
     /// [`Transaction::name_returned`], where the one named by `via` was
@@ -1164,21 +1223,20 @@ impl Transaction<'_> {
         via: &str,
         session: Option<&str>,
         updated: Option<DateTime>,
-    ) {
+    ) -> Result<(), WriteError> {
         let both = [self.arriving, updated].into_iter().flatten();
         let at = match self.arriving {
             Some(_) => both.min_by_key(DateTime::instant_us),
             None => updated,
         };
-        let is_arriving = self.arriving.is_some();
-        self.returns
-            .entry(record_id.to_owned())
-            .or_insert_with(|| Named {
-                via: via.to_owned(),
-                session: session.map(str::to_owned),
-                at,
-                is_arriving,
-            });
+        let named = Named {
+            via: Some(via.to_owned()),
+            session: session.map(str::to_owned),
+            at,
+            is_arriving: self.arriving.is_some(),
+            kept: Kept::default(),
+        };
+        self.name(record_id, named)
     }
 
     /// What the commit will say put the record `id` out of force, if it was
@@ -1186,7 +1244,7 @@ impl Transaction<'_> {
     pub(super) fn named(&self, id: &str) -> Option<(&str, Option<&DateTime>)> {
         let named = self.returns.get(id)?;
         let at = named.at.as_ref().filter(|_| named.is_arriving);
-        Some((&named.via, at))
+        Some((named.via.as_deref()?, at))
     }
 
     /// What is written from here on was changed on another device, `at` that
@@ -1266,11 +1324,14 @@ impl Transaction<'_> {
         }
         self.require_open()?;
         let pending = std::mem::take(&mut self.returns);
-        let (puts, deletes) = settle(&self.store.conn, &pending, &mut *self.provider)?;
-        for (payload, session) in &puts {
+        let due = settle(&self.store.conn, &pending, &mut *self.provider)?;
+        for (payload, session) in &due.holds {
+            self.write_row("returned_delete", payload, session.as_deref())?;
+        }
+        for (payload, session) in &due.puts {
             self.write_row("returned_put", payload, session.as_deref())?;
         }
-        for (payload, session) in &deletes {
+        for (payload, session) in &due.deletes {
             self.write_row("returned_delete", payload, session.as_deref())?;
         }
         self.store.conn.execute_batch("COMMIT")?;

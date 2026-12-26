@@ -231,6 +231,10 @@ def restore_with_trust_check(
             clear_verification=strip.any,
             drop_verified_head=strip.verified_head,
         )
+        store.settle_returns()
+        if not store.returned_rows([memory_id]):
+            # Another one replaces it still. That one can stop.
+            store.release_returned(memory_id)
     return memory, strip
 
 

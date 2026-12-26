@@ -1575,6 +1575,7 @@ class Store:
 
         payload = prepare_mutation(conn, kind, payload)
         state = _returned.before(conn, kind, payload)
+        moved = _returned.moved(conn, kind, payload)
         row = self._append(conn, kind, payload, session=session)
         _apply_mutation(conn, kind, payload, log_mac=row.mac)
         if kind in RECORD_MUTATION_KINDS:
@@ -1582,10 +1583,23 @@ class Store:
         if state is not None:
             named = _returned.Named(state.record_id, session, state.updated)
             for record_id in _returned.candidates(conn, kind, state):
-                self._tx_returns.setdefault(record_id, named)
-            if not self._tx_depth:
-                self._flush_returns(conn)
+                _returned.name(conn, self._tx_returns, record_id, named)
+        self._name_moved(conn, moved, session)
+        if (state is not None or moved) and not self._tx_depth:
+            self._flush_returns(conn)
         return row
+
+    def _name_moved(
+        self,
+        conn: sqlite3.Connection,
+        moved: Mapping[str, _returned.Kept],
+        session: str | None,
+    ) -> None:
+        """Name `moved` for the commit's `_flush_returns`: what replaces them may
+        do so no more, or from now on (`store_returned.moved`)."""
+        for record_id, kept in moved.items():
+            named = _returned.Named(None, session, None, kept)
+            _returned.name(conn, self._tx_returns, record_id, named)
 
     def _flush_returns(self, conn: sqlite3.Connection) -> None:
         """Write the ``returned`` rows the transaction's record writes call
@@ -1599,7 +1613,9 @@ class Store:
         pending, self._tx_returns = self._tx_returns, {}
         if not pending:
             return
-        puts, deletes = _returned.settle(conn, pending)
+        holds, puts, deletes = _returned.settle(conn, pending)
+        for released, session in holds:
+            self._mutate(conn, "returned_delete", released, session=session)
         for mark, session in puts:
             self._mutate(conn, "returned_put", {"returned": mark}, session=session)
         for deletion, session in deletes:
@@ -1615,7 +1631,8 @@ class Store:
     ) -> bool:
         """Mark the active record as come back into force through `via`
         where `_flush_returns` did not: an active record supersedes it
-        still, but one its own project's sessions are not shown. One that is
+        still, but one its own project's sessions are not shown, or what was
+        removed before an undo says so. One that is
         marked is marked `anew` only where that is said. Returns whether a mark
         was put."""
         with self._transaction() as tx:
@@ -1653,6 +1670,31 @@ class Store:
             released = _returned.release_row(tx, record_id)
             self._mutate(tx, "returned_delete", released, session=session)
         return marked
+
+    def drop_returned(self, record_id: str) -> None:
+        """Take the record's mark off because another record replaces it, as
+        `_flush_returns` does where the store itself reads that one so. What was
+        said of the record stays the last word on it."""
+        with self._transaction() as tx:
+            if _returned.returned_rows(self, [record_id]):
+                dropped = {"record_id": record_id, "dropped": "superseded"}
+                self._mutate(tx, "returned_delete", dropped, session=None)
+
+    def say_replaced(self, record_id: str, *, via: str) -> None:
+        """Say of a record that others replace that `via`, which is about to be
+        forgotten, does as well: where those go, it stays out of force."""
+        with self._transaction():
+            if self.mark_returned(record_id, via=via):
+                self.drop_returned(record_id)
+
+    def keep_words(self, gone: str) -> None:
+        """Write to the log what the tombstone of `gone`, which is about to be
+        forgotten, says of the records it had replaced."""
+        with self._transaction() as tx:
+            for mark in _returned.words_of(tx, gone):
+                self._mutate(tx, "returned_put", {"returned": mark}, session=None)
+                if _returned.replaced_wherever(self, mark["record_id"]):
+                    self.drop_returned(mark["record_id"])
 
     def returned_rows(
         self, ids: Iterable[str] | None = None

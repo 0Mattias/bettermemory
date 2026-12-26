@@ -87,6 +87,10 @@ if TYPE_CHECKING:
 # is what tells a corroboration from an edit in the log.
 CORROBORATION_MARK = "corroboration"
 
+#: The payload field of a put that an undo made (`rollback`): when the value of
+#: the slot was written that it put back.
+PUT_BACK_MARK = "put_back"
+
 # How `Store.record_corroboration` asks whether a session already
 # corroborated a memory: a ``memory_put`` row of that session whose payload
 # names the memory under `CORROBORATION_MARK`, read through the
@@ -123,6 +127,7 @@ def put_memory(
     session: str | None = None,
     home: RecordHome | None = None,
     standing: StandingAnswer | None = None,
+    marks: Mapping[str, Any] | None = None,
 ) -> Memory:
     """Insert or replace the record. ``provenance`` None keeps the row's
     label (``local`` for a new row); ``filename`` None keeps the row's
@@ -132,7 +137,7 @@ def put_memory(
     homes table as it is. ``standing`` (unit RS-F7 part 1) writes the
     record's ``standing`` row for this body in the same transaction;
     None leaves the row as it is, and a row naming another body is
-    read as no answer (`standing.py`).
+    read as no answer (`standing.py`). ``marks`` are `_put_memory`'s.
 
     Refuses an id that holds a tombstone (TombstonedError): a removed
     record comes back only through `restore`, which takes the tombstone
@@ -155,6 +160,7 @@ def put_memory(
             session=session,
             home=home,
             standing_row=standing_row,
+            marks=marks,
         )
     return memory
 
@@ -953,6 +959,7 @@ def update(
     session: str | None = None,
     standing: StandingAnswer | None = None,
     said_anew: bool = False,
+    marks: Mapping[str, Any] | None = None,
 ) -> Memory:
     """Replace an active record with the caller's edit. The caller's
     `memory.updated` is the snapshot it read; unless `force`, a stored
@@ -964,7 +971,7 @@ def update(
     store-owned and carried over, but for `said_anew`, a new statement in
     the record's place, which nobody has repeated. ``standing`` writes the
     edited body's standing answer in the same transaction. A memory with a
-    key is dated as `_updated_in_slot` says.
+    key is dated as `_updated_in_slot` says. `marks` are `_put_memory`'s.
 
     The stored record is read, compared and replaced under one write
     lock (`_transaction`): of two updates built on one snapshot exactly
@@ -996,7 +1003,9 @@ def update(
         carried["links"] = _held_links(self, memory)
         new_memory = memory.model_copy(update=carried)
         Memory.model_validate(new_memory.model_dump())
-        return self.put_memory(new_memory, session=session, standing=standing)
+        return self.put_memory(
+            new_memory, session=session, standing=standing, marks=marks
+        )
 
 
 def mark_verified(

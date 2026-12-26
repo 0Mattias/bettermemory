@@ -173,6 +173,16 @@ def test_fold_keeps_the_newest_label_until_a_confirmation_after_it() -> None:
     assert oi.fold(rows, ["a"]) == {}
 
 
+def test_a_label_that_came_by_a_sync_says_who_wrote_the_record() -> None:
+    row = {"kind": "outside_input", "id": "a", "tools": ["WebFetch"], "owner_lines": []}
+    sent = row | {"door": "sync"}
+    assert oi.fold([sent | {"born": True}])["a"].born
+    assert not oi.fold([sent | {"born": False}])["a"].born
+    assert not oi.fold([sent])["a"].born
+    assert not oi.fold([row | {"door": "write"}, sent | {"born": False}])["a"].born
+    assert oi.fold([sent | {"born": True}, row | {"door": "update"}])["a"].born
+
+
 def test_line_sha_folds_space_and_case() -> None:
     assert oi.line_sha("No  planning in FILES") == oi.line_sha("no planning in files")
 

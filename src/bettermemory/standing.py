@@ -66,10 +66,11 @@ nothing is standing but ambient records.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import threading
 from collections import OrderedDict
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import timezone
 from typing import TYPE_CHECKING, Any
@@ -80,7 +81,14 @@ from .membership_records import GLOBAL
 from .models import Category, LinkType, snippet_window
 from .review import RELATED_CAP, RELATED_TEXT_CHARS, STANDING_STATEMENT, current_tau
 from .store import NotFoundError, StandingAnswer, body_sha256
-from .store_returned import link_past, out_before, replaced_by
+from .store_returned import (
+    link_past,
+    out_before,
+    pass_on,
+    replaced_by,
+    replaced_wherever,
+    say_without,
+)
 
 if TYPE_CHECKING:
     from .admission import RecordView
@@ -515,17 +523,29 @@ def bring_back(store: Store, ids: Sequence[str]) -> None:
 
 
 def bring_back_undone(
-    store: Store, removed: Sequence[str], put_back: Collection[str] = ()
+    store: Store, removed: Sequence[str], put_back: Mapping[str, Sequence[str]] = {}
 ) -> None:
-    """`bring_back` for an undo of the writes `removed`: what they replaced
-    holds as it did before them. Not where an active record replaced the
-    removed one in turn (the middle of a chain): what stood before the
-    removed one is older than the value now in force, so it stays out. Nor
-    one that was out before those writes (`store_returned.out_before`), and
-    those that put the slots `put_back` at a new value, which are undone too."""
-    back = store.returned_rows(brought_back(store, removed))
+    """Settle what an undo of the writes `removed` leaves, with the slots
+    `put_back` at an earlier value, each with what only the undone one replaced.
+    What they replaced holds as it did before them, unless something else had
+    replaced it too, and was removed since (`store_returned.out_before`). Where
+    another memory still does, its link says so."""
+    pass_on(store, removed)
     undone = {*removed, *put_back}
-    bring_back(store, [i for i in back if out_before(store, i, undone) is None])
+    ids = brought_back(store, removed)
+    for record_id in removed:
+        with contextlib.suppress(NotFoundError):
+            links = store.tombstone_links(record_id)
+            ids += [i.target_id for i in links if i.type == LinkType.SUPERSEDES]
+    ids += [i for targets in put_back.values() for i in targets]
+    for record_id in dict.fromkeys(ids):
+        if not store.has_memory(record_id):
+            continue
+        out = out_before(store, record_id, undone)
+        if out is None and not replaced_wherever(store, record_id):
+            bring_back(store, [record_id])
+        else:
+            say_without(store, record_id, undone, out)
 
 
 def made_rules(store: Store, ids: Sequence[str]) -> set[str]:
@@ -707,25 +727,36 @@ def stand_past(store: Store, record_id: str, rules: Sequence[str]) -> None:
 def hold_again(
     store: Store, record_id: str, targets: Sequence[str], *, facts: bool = False
 ) -> list[str]:
-    """Put the rules of `targets` (`replaced_here_alone`) that the change to
-    `record_id` brought back in force again: each never stopped being the
+    """Settle the rules of `targets` (`replaced_here_alone`) that the change to
+    `record_id` brought back in force: each never stopped being the
     rule elsewhere, so no mark of `record_id`'s holds it. A memory of its
     project that replaced `record_id` in turn stands in their place there
     (`stand_past`). With `facts` the plain facts among them too, unless a
     memory of another project replaced `record_id`: that one stands in no
     place of theirs, and the oldest value would come back. Returns them."""
     marks = store.returned_rows(targets)
-    back = [i for i in targets if i in marks and marks[i]["via"] == record_id]
-    # Whether or not the review is on now: once it is, the mark would hold
-    # the rule out of force everywhere.
-    rules = {i for i, _via, rule in _marks(store, back) if rule} if back else set()
+    # The store marks none of them: the memory was not shown wherever they are.
+    # An earlier build did.
+    back = [
+        i
+        for i in targets
+        if store.has_memory(i)
+        and (
+            marks[i]["via"] == record_id and out_before(store, i, [record_id]) is None
+            if i in marks
+            else not replaced_wherever(store, i)
+        )
+    ]
+    rows = store.standing_rows(back) if back else []
+    rules = {r["id"] for r in rows if is_standing(r["category"], _current(store, r))}
     if facts:
         home = home_of(store, record_id)
         facts = all(home_of(store, i) == home for i in replaced_by(store, record_id))
     back = [i for i in back if facts or i in rules]
     stand_past(store, record_id, back)
     for target in back:
-        store.release_returned(target)
+        if target in marks:
+            store.release_returned(target)
     return back
 
 

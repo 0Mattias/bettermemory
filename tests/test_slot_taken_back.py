@@ -11,6 +11,7 @@ import pytest
 
 from bettermemory import cli, identity, location
 from bettermemory.config import ENV_DIR_OVERRIDE, Config, StorageConfig
+from bettermemory.history import slot_values
 from bettermemory.identity import Actor
 from bettermemory.recall import session_brief
 from bettermemory.recall_state import RecallState
@@ -134,3 +135,41 @@ async def test_a_value_that_took_its_slot_back_holds_again_after_an_undo(
     )
     two.undo("hermes")
     assert two.shown("blog") == [f"- status: {FIVE}"]
+
+
+@pytest.mark.parametrize("joined", [True, False])
+async def test_an_undone_value_is_not_shown_again(two: Two, joined: bool) -> None:
+    """An undo goes back to the last value that stands, not to one that an
+    earlier undo took away, whoever wrote what came after."""
+    where = "blog"
+    if joined:
+        await two.save("shop", "The work is at step one.")
+        where = "shop"
+    await two.save("blog", "The work is at step two.")
+    if joined:
+        two.stand("shop")
+        two.project("join", "blog")
+    await two.save("blog", "The work is at step three.", "hermes")
+    two.undo("hermes")
+    assert two.shown("blog") == ["- status: The work is at step two."]
+    await two.save(where, "The work is at step four.")
+    two.undo("claude")
+    assert "three" not in str(two.shown("blog"))
+
+
+async def test_the_values_of_a_slot_after_an_undo(two: Two) -> None:
+    """The one that was put back is the last again, and what is written after it
+    comes after it."""
+    slot = await two.save("blog", "The work is at step one.")
+    await two.save("blog", "The work is at step two.", "hermes")
+    await two.save("blog", "The work is at step three.", "hermes")
+    two.undo("hermes")
+
+    def values() -> list[str]:
+        return [value.memory.body[-7:-2] for value in slot_values(two.store, slot)]
+
+    assert values() == ["p one"]
+    await two.save("blog", "The work is at step two.", "hermes")
+    assert values() == ["p one", "p two"]
+    two.undo("hermes")
+    assert two.shown("blog") == ["- status: The work is at step one."]

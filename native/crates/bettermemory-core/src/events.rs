@@ -89,6 +89,7 @@ pub const STATE_FIELDS: &[(&str, &[Kept])] = &[
     (
         "outside_input",
         &[
+            whole("born"),
             whole("door"),
             whole("id"),
             whole("owner_lines"),

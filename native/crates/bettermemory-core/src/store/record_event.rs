@@ -22,6 +22,7 @@ use super::exception::{ExceptionFamily, StoreException};
 use super::forget::is_gone;
 use super::open::WritableStore;
 use super::reads::{failure_of, set_busy_timeout, ReadError};
+use super::replacing::{confirming, CONFIRMED};
 use super::rows::{event_import_payload, not_telemetry};
 use super::told::{without_gone_names, RENAME};
 use super::tx::Transaction;
@@ -348,6 +349,18 @@ impl BoundCall<'_> {
             less = without_gone_names(tx.connection(), so_far)?.or(less);
         }
         let said = less.as_ref().unwrap_or(&payload.value);
+        if kind == CONFIRMED {
+            if let Some(PyValue::Str(id)) = said.get("id") {
+                let id = unicode::to_string(id).unwrap_or_default();
+                let moved = confirming(tx.connection(), &id)?;
+                let session = match self.session {
+                    Session::Text(value) => value.and_then(unicode::to_string),
+                    Session::Value(PyValue::Str(value)) => unicode::to_string(value),
+                    Session::Value(_) => None,
+                };
+                tx.name_moved(moved, session.as_deref())?;
+            }
+        }
         match self.session {
             Session::Text(value) => tx.append_at(self.kind, said, value, None),
             Session::Value(value) => tx.append_event(self.kind, said, value, &payload.actor_keys),

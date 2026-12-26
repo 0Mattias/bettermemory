@@ -31,6 +31,7 @@ use super::paired::{self, id_list, raised};
 use super::pairs;
 use super::provenance::{ConnSource, Provenance, Source};
 use super::record_reads::{load_all, ReadError};
+use super::replacing::{is_born, CONFIRMED, LABEL};
 use super::tombstone_reads::{iter_tombstones, tombstone_links};
 use super::tx::{Committed, Transaction};
 use super::write::WriteError;
@@ -47,9 +48,6 @@ use crate::sync::history::{edit_id, History};
 use crate::sync::rows::{Row, Rows, Salt};
 use crate::sync::words::Words;
 use crate::unicode;
-
-const LABEL: &str = "outside_input";
-const CONFIRMED: &str = "outside_confirmed";
 
 /// What [`WritableStore::track_versions`] did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -179,7 +177,9 @@ pub(super) fn outside_labels(
             continue;
         };
         if event.get("kind") == Some(&PyValue::str(LABEL)) {
+            let stood = out.get(&id).map(|label: &Outside| label.born);
             let label = Outside {
+                born: is_born(&event, stood),
                 tools: strings(event.get("tools")),
                 owner_lines: strings(event.get("owner_lines")).into_iter().collect(),
             };

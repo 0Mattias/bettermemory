@@ -65,6 +65,7 @@ from ..recall import (
 )
 from ..search import raw_content_tokens
 from ..store import ConcurrentUpdateError, StandingAnswer, error_code_name
+from ..store_returned import counts
 from ..store_slots import later_values
 from ._shared import (
     Context,
@@ -554,6 +555,8 @@ def _decide_update(
     edited = not metadata_only or standing_answer is not None
     edited = edited or settled_links != list(existing.links)
     dropped = _dropped_supersedes(existing, merged)
+    # What waits for the user has replaced nothing that its link lets go.
+    let_go = [i for i in dropped if counts(deps.store, id, i)]
     excepted = _everywhere.excepted(deps.store, existing, dropped)
     was_out = _uncovered.is_out(deps, id)
     later = later_values(deps.store, [id]).get(id)
@@ -640,7 +643,8 @@ def _decide_update(
     # out of force in this memory's project alone. A plain fact is in force
     # again at once: dropping the link says that it holds.
     deps.store.settle_returns()
-    _standing.bring_back(deps.store, dropped)
+    _standing.bring_back(deps.store, let_go)
+    _say_it_holds(deps.store, let_go)
     response = _everywhere.put_back(deps, excepted, response)
     if dropped:
         _uncovered.release_covered(deps, id, dropped)

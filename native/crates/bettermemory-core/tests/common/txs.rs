@@ -7,9 +7,12 @@ use std::io;
 
 use bettermemory_core::datetime::DateTime;
 use bettermemory_core::log::Key;
+use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::store::create::Provider;
+use bettermemory_core::store::record_event::{record_event, EventCall, EventTransaction};
 use bettermemory_core::store::tx::Transaction;
 use bettermemory_core::store::write::WriteError;
+use bettermemory_core::unicode::cps;
 use serde_json::Value;
 
 use super::{jsonl, opened, written};
@@ -150,7 +153,15 @@ pub fn run_items(
                 id.as_str().expect("id"),
                 item["via"].as_str().expect("via"),
                 session,
-            );
+            )?;
+        } else if let Some(kind) = item.get("member") {
+            let row = written::payload(&item["row"].to_string());
+            let PyValue::Dict(ref row) = row else {
+                panic!("a row is a dict")
+            };
+            tx.put_membership(&cps(kind.as_str().expect("kind")), row, session)?;
+        } else if let Some(kind) = item.get("event") {
+            record(tx, kind.as_str().expect("kind"), &item["payload"], session);
         } else {
             let payload =
                 written::payload(&serde_json::to_string(&item["payload"]).expect("payload text"));
@@ -158,4 +169,23 @@ pub fn run_items(
         }
     }
     Ok(())
+}
+
+/// `Store.record_event` inside the transaction.
+fn record(tx: &mut Transaction<'_>, kind: &str, fields: &Value, session: Option<&str>) {
+    let PyValue::Dict(ref fields) = written::payload(&fields.to_string()) else {
+        panic!("the fields are a dict")
+    };
+    let session = session.map(cps);
+    let call = EventCall {
+        kind: &cps(kind),
+        session: session.as_deref(),
+        best_effort: false,
+        attempts: 1,
+        deadline: None,
+    };
+    let joined = Ok(EventTransaction::Joined(tx));
+    let mut warned = Vec::new();
+    let resolve = &mut |_: &[u32]| Vec::new();
+    record_event(joined, &call, fields, None, resolve, &mut warned).expect("recorded");
 }

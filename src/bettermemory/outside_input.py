@@ -28,6 +28,9 @@ the rule check restates only the rule lines the user typed. The record
 stays stored, and search, memory_show and memory_list read it as before:
 holding outside evidence out of what the model can find was the cost a
 provenance ranking paid in the literature, and the label does not pay it.
+A record that such a session wrote replaces nothing either until it is
+confirmed: what it links as superseded stays in force, or out of force, as it
+was (`store_returned.waits`).
 
 The user's own rules. A rule the user dictates in a session that had
 searched the web is still the user's. At the commit, each rule line of
@@ -95,6 +98,9 @@ __all__ = [
 LABEL_KIND = "outside_input"
 CONFIRMED_KIND = "outside_confirmed"
 KINDS: tuple[str, ...] = (LABEL_KIND, CONFIRMED_KIND)
+
+#: The door of a label that another device sent (native ``store::put_here``).
+SYNC_DOOR = "sync"
 
 #: The distinct tools a row names, first seen first.
 MAX_TOOLS = 8
@@ -272,7 +278,8 @@ def label_committed(
 class Label:
     """A record's standing label: the tools its newest row names, the
     rule lines (by `line_sha`) the user typed, and whether such a session
-    wrote the record itself (`born`) and did not only edit it."""
+    wrote the record itself (`born`) and did not only edit it. A label that came
+    by a sync says so itself."""
 
     tools: tuple[str, ...]
     owner_lines: frozenset[str]
@@ -300,8 +307,11 @@ def fold(
         kind = row.get("kind")
         if kind == LABEL_KIND:
             standing = out.get(rid)
+            born = standing.born if standing else row.get("door") == "write"
+            if row.get("door") == SYNC_DOOR:
+                born = row.get("born") is True
             out[rid] = Label(
-                born=standing.born if standing else row.get("door") == "write",
+                born=born,
                 tools=tuple(_str_list(row.get("tools"))[:MAX_TOOLS]),
                 owner_lines=frozenset(_str_list(row.get("owner_lines"))),
             )
@@ -343,7 +353,8 @@ class Unconfirmed:
         """Those of `waits` that a memory which waits for nobody replaced, by
         itself or through others."""
         above: dict[str, set[str]] = {}
-        frontier = set(waits)
+        self._view.prime(waits)
+        frontier = {rid for rid in waits if self._view.admits_id(rid)}
         clean: set[str] = set()
         while frontier:
             for rid, (_out, inbound) in self._store.links_for_many(frontier).items():
