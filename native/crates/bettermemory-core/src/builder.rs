@@ -1,5 +1,5 @@
 //! The two pure schema scrubs of `builder.py`: `_strip_titles` (294-332)
-//! and `_fold_nullable` (335-378), each an in-place walk over a JSON tree
+//! and `_fold_types` (335-378), each an in-place walk over a JSON tree
 //! (see the README's "The server builder (`builder.py`)").
 //!
 //! Both walk with an explicit stack, not native recursion. Each node's
@@ -69,21 +69,22 @@ pub fn strip_titles(root: &mut PyValue) {
     }
 }
 
-/// `branch == {"type": "null"}`: a dict of the one pair `("type",
-/// "null")`. One pair makes key order moot and a `str` value makes
-/// numeric equality across types moot.
-fn is_null_branch(branch: &PyValue) -> bool {
-    match branch {
-        PyValue::Dict(pairs) => {
-            pairs.len() == 1
-                && is_key(&pairs[0].0, "type")
-                && matches!(&pairs[0].1, PyValue::Str(v) if *v == unicode::cps("null"))
-        }
-        _ => false,
+/// The type a branch of an `anyOf` names, for one that folds: a dict of one
+/// named type with no `$ref` and no `anyOf` of its own.
+fn named_type(branch: &PyValue) -> Option<&PyValue> {
+    let PyValue::Dict(pairs) = branch else {
+        return None;
+    };
+    if position(pairs, "anyOf").is_some() || position(pairs, "$ref").is_some() {
+        return None;
+    }
+    match &pairs[position(pairs, "type")?].1 {
+        named @ PyValue::Str(_) => Some(named),
+        _ => None,
     }
 }
 
-/// The edit `_fold_nullable` makes to one dict, if its shape folds.
+/// The edit `_fold_types` makes to one dict, if its shape folds.
 fn fold_one(pairs: &mut Vec<(PyValue, PyValue)>) {
     let Some(at) = position(pairs, "anyOf") else {
         return;
@@ -91,37 +92,28 @@ fn fold_one(pairs: &mut Vec<(PyValue, PyValue)>) {
     let PyValue::List(branches) = &pairs[at].1 else {
         return;
     };
-    if branches.len() != 2 || !branches.iter().any(is_null_branch) {
-        return;
-    }
-    let other = if is_null_branch(&branches[1]) {
-        &branches[0]
-    } else {
-        &branches[1]
-    };
-    let PyValue::Dict(other) = other else {
-        return;
-    };
-    let ty = match position(other, "type").map(|i| &other[i].1) {
-        Some(t @ PyValue::Str(_)) => t.clone(),
-        _ => return,
-    };
-    if position(other, "anyOf").is_some()
-        || position(other, "$ref").is_some()
+    let bare = |branch: &PyValue| matches!(branch, PyValue::Dict(said) if said.len() == 1);
+    if branches.len() != 2
         || position(pairs, "type").is_some()
+        || branches.iter().any(|branch| named_type(branch).is_none())
+        || !branches.iter().any(bare)
     {
         return;
     }
-    let mut folded: Vec<(PyValue, PyValue)> = other
-        .iter()
-        .filter(|(k, _)| !is_key(k, "type"))
-        .cloned()
-        .collect();
-    folded.push((
-        PyValue::str("type"),
-        PyValue::List(vec![ty, PyValue::str("null")]),
-    ));
+    let mut named = branches.clone();
+    named.sort_by_key(|branch| named_type(branch) == Some(&PyValue::str("null")));
+    let types = named.iter().filter_map(named_type).cloned().collect();
     pairs.remove(at);
+    let said = named.iter().filter_map(|branch| match branch {
+        PyValue::Dict(said) => Some(said),
+        _ => None,
+    });
+    let folded: Vec<_> = said
+        .flatten()
+        .filter(|(key, _)| !is_key(key, "type"))
+        .cloned()
+        .chain([(PyValue::str("type"), PyValue::List(types))])
+        .collect();
     for (key, value) in folded {
         match pairs.iter_mut().find(|(k, _)| *k == key) {
             Some(slot) => slot.1 = value,
@@ -130,9 +122,9 @@ fn fold_one(pairs: &mut Vec<(PyValue, PyValue)>) {
     }
 }
 
-/// `_fold_nullable(node)`: every two-branch `anyOf` of a named type and
-/// `{"type": "null"}` folded into a type list.
-pub fn fold_nullable(root: &mut PyValue) {
+/// `_fold_types(node)`: every two-branch `anyOf` of named types, one
+/// of them bare, folded into a type list.
+pub fn fold_types(root: &mut PyValue) {
     let mut stack = vec![root];
     while let Some(node) = stack.pop() {
         if let PyValue::Dict(pairs) = node {

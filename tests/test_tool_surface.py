@@ -49,7 +49,7 @@ CUT = ("memory_verify", "memory_record_use", "memory_admin", "episode")
 # 8,000. 9.0.0rc6 added the three membership actions (answer_question,
 # join_project, unjoin_project with `answer`, `target` and `said`), 8,590;
 # under O6 the served schema folds every `X | None` parameter's two-branch
-# `anyOf` into one type array (`builder._fold_nullable`, the same meaning
+# `anyOf` into one type array (`builder._fold_types`, the same meaning
 # in 760 fewer characters), back under the ceiling with the actions'
 # description at the floor of meaning (the question line names the call).
 # 9.0.0rc15 gave memory_update the `review` object an update's standing

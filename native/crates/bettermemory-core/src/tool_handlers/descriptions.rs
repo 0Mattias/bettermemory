@@ -19,14 +19,14 @@ pub const DESC_MEMORY_WRITE: &str = concat!(
     "tools); key:<name> for a value that changes: the next write replaces ",
     "it. everywhere=True, with review.said, only when the user means all ",
     "their work (\"always\", \"in any repo\", a habit) and the text names ",
-    "nothing of this repo; if unclear, save it here and say it holds here, ",
-    "or ask. `category`: fact, user-inference (about the user), ambient ",
-    "(context, never cited) or hunch. `source`: explicit-statement for the ",
-    "user's own words, user-correction for their fix, else inferred. ",
-    "Refuses control tokens (content, claims). `claims`: path or ",
-    "path.py::symbol, watched for drift. `supersedes`: ids this replaces. ",
-    "`until`: its last day, YYYY-MM-DD. Send review={unsafe, secret, ",
-    "standing}, each 0 to 1; standing: a rule for later work."
+    "nothing of this repo; if unclear, save it here and say so. ",
+    "`category`: fact, user-inference (about the user), ambient (context, ",
+    "never cited) or hunch. `source`: explicit-statement for the user's ",
+    "own words, user-correction for their fix, else inferred. Refuses ",
+    "control tokens. `claims`: path or path.py::symbol, watched for drift. ",
+    "`supersedes`: ids this replaces. `until`: last day, YYYY-MM-DD. Send ",
+    "review={unsafe, secret, standing}, each 0 to 1; standing: a rule for ",
+    "later work."
 );
 
 /// `DESC_MEMORY_UPDATE` (`handlers/update.py`).

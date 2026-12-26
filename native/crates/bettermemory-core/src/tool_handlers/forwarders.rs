@@ -149,6 +149,7 @@ tool_args! {
         supersedes: PyValue = none(),
         review: Option<PyValue> = None,
         everywhere: PyValue = no(),
+        until: PyValue = none(),
     }
 }
 
@@ -170,6 +171,7 @@ tool_args! {
         verified: PyValue = no(),
         review: Option<PyValue> = None,
         everywhere: PyValue = none(),
+        until: PyValue = none(),
     }
 }
 

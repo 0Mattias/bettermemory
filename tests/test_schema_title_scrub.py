@@ -104,11 +104,11 @@ def _without_titles(node: Any) -> Any:
 
 
 def _folded(node: Any) -> Any:
-    """Independent re-implementation of the nullable fold (9.0.0rc6):
-    an ``anyOf`` of exactly one typed branch and ``{"type": "null"}``
-    becomes that branch with its type as ``[<type>, "null"]``; anything
-    else is left as it is. Functional, like `_without_titles`, and not
-    imported from `builder` for the same reason."""
+    """Independent re-implementation of the fold (9.0.0rc6): an ``anyOf`` of
+    exactly two branches of one named type each, one of them saying nothing
+    else, becomes the other with both types as a list, ``null`` last;
+    anything else is left as it is. Functional, like `_without_titles`, and
+    not imported from `builder` for the same reason."""
     if isinstance(node, dict):
         out = {}
         for key, value in node.items():
@@ -118,23 +118,15 @@ def _folded(node: Any) -> Any:
                 out[key] = {k: _folded(v) for k, v in value.items()}
             else:
                 out[key] = _folded(value)
-        branches = out.get("anyOf")
-        if (
-            isinstance(branches, list)
-            and len(branches) == 2
-            and {"type": "null"} in branches
-            and "type" not in out
-        ):
-            other = branches[0] if branches[1] == {"type": "null"} else branches[1]
-            if (
-                isinstance(other, dict)
-                and isinstance(other.get("type"), str)
-                and "anyOf" not in other
-                and "$ref" not in other
+        match out.get("anyOf"):
+            case [{"type": str(one), **said}, {"type": str(two), **more}] if (
+                not (said and more)
+                and "type" not in out
+                and not {"anyOf", "$ref"} & {*said, *more}
             ):
                 del out["anyOf"]
-                out.update({k: v for k, v in other.items() if k != "type"})
-                out["type"] = [other["type"], "null"]
+                out.update({**said, **more})
+                out["type"] = [two, one] if one == "null" else [one, two]
         return out
     if isinstance(node, list):
         return [_folded(item) for item in node]
@@ -267,20 +259,28 @@ async def test_optional_parameters_are_served_as_type_arrays(tmp_path: Path) -> 
     blob = json.dumps([_input_schema(t) for t in served.values()])
     assert '{"type": "null"}' not in blob
     assert "anyOf" not in blob
+    show = _input_schema(served["memory_show"])["properties"]
+    assert show["id"] == {"items": {"type": "string"}, "type": ["string", "array"]}
 
 
 def test_the_fold_leaves_every_other_shape_alone() -> None:
-    """The fold takes exactly the two-branch shape with a bare null and a
-    single-typed branch: a `$ref` branch, three branches, a branch with
-    its own `anyOf`, a node that already names a type, and a property
+    """The fold takes exactly the shape of two single-typed branches, one of
+    them bare: a `$ref` branch, three branches, two that each say more than
+    their type, a branch with its own `anyOf`, a node that already names a type, and a property
     keyed `anyOf` are left as they are."""
-    from bettermemory.builder import _fold_nullable
+    from bettermemory.builder import _fold_types
 
     keep = {
         "properties": {
             "ref": {"anyOf": [{"$ref": "#/$defs/X"}, {"type": "null"}]},
             "three": {
                 "anyOf": [{"type": "string"}, {"type": "integer"}, {"type": "null"}]
+            },
+            "both": {
+                "anyOf": [
+                    {"type": "string", "minLength": 1},
+                    {"type": "array", "items": {"type": "string"}},
+                ]
             },
             "nested": {"anyOf": [{"anyOf": [{"type": "string"}]}, {"type": "null"}]},
             "typed": {
@@ -291,10 +291,10 @@ def test_the_fold_leaves_every_other_shape_alone() -> None:
         }
     }
     before = json.loads(json.dumps(keep))
-    _fold_nullable(keep)
+    _fold_types(keep)
     assert keep == before
     fold = {"anyOf": [{"type": "null"}, {"type": "integer", "minimum": 1}]}
-    _fold_nullable(fold)
+    _fold_types(fold)
     assert fold == {"minimum": 1, "type": ["integer", "null"]}
 
 
