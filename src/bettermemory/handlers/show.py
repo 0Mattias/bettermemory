@@ -272,9 +272,10 @@ def _links_payload(deps: ToolHandlers, memory: Any) -> dict[str, Any]:
 
     The same read returns the record's trust row, so the dict also
     carries `provenance` (always present; None when the store holds no
-    trust row for the id or was opened without its key), the private
+    trust row for the id or cannot check it), the private
     `_verified_locally_at` (this host's verification stamp) and
-    `_trust_unavailable` (the store has no key, `Store.has_key`).
+    `_trust_unavailable` (this store cannot check its rows,
+    `Store.can_verify`).
     `memory_show` lifts them into its own slots and applies the trust
     rule, or `apply_trust_unavailable` in its place.
     """
@@ -290,7 +291,7 @@ def _links_payload(deps: ToolHandlers, memory: Any) -> dict[str, Any]:
             for link in memory.links
         ]
     _outbound, inbound, trust = deps.store.links_with_status(memory.id)
-    trust_unavailable = not deps.store.has_key
+    trust_unavailable = not deps.store.can_verify
     out["provenance"] = trust.provenance if trust is not None else None
     out["_trust_unavailable"] = trust_unavailable
     out["_verified_locally_at"] = (

@@ -368,7 +368,7 @@ job, an MDM script or a CI step can run it as is.
 | `bettermemory doctor` | every check ok | a check failed | warnings only | |
 | `bettermemory security audit` | nothing at warn or high | a high finding | warnings only | |
 | `bettermemory config check` | nothing above a note | an error | warnings only | |
-| `bettermemory log verify` | the log verifies | tampered, or cannot be verified | no store, or an `--anchor` file cannot be read | |
+| `bettermemory log verify` | the log verifies | tampered | no store, or an `--anchor` file cannot be read | cannot be told: a key that is not held here, no anchor of this store, a file that cannot be read |
 
 While a restore of the store runs, `log verify`, `log export`, `log
 anchor`, `stats` and `memory history` read nothing and exit 75
@@ -1116,7 +1116,7 @@ Which command follows which event:
 A schedule that holds up: `backup create --out <another disk>` daily
 from cron or the service manager, `backup verify` on the new bundle, and
 old bundles pruned by date once a newer one reads ok. Don't make the
-backup wait on `log verify`: it exits 1 for a store that reads
+backup wait on `log verify`: it exits 3 for a store that reads
 `unverifiable`, which would then never be backed up. A bundle verifies against
 the key, so a key rotated since (a `rekey`) keeps verifying as long as
 the retired key file is kept.

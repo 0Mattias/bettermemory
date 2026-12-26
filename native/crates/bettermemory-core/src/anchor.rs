@@ -424,7 +424,9 @@ pub fn merge_into_report(report: &mut PyValue, results: Vec<PyValue>) -> Result<
         unreachable!()
     };
     let mut mismatch = false;
+    let mut checked = false;
     for e in entries {
+        checked |= required(e, "status")? != &PyValue::str("other_store");
         if required(e, "status")? == &PyValue::str("mismatch") {
             combined.push(dict([
                 ("seq", required(e, "seq")?.clone()),
@@ -456,6 +458,10 @@ pub fn merge_into_report(report: &mut PyValue, results: Vec<PyValue>) -> Result<
     )?;
     if mismatch {
         set(report, "status", PyValue::str("tampered"))?;
+    } else if !checked && required(report, "status")? == &PyValue::str("ok") {
+        // The caller asked for a check against an anchor, and none given is
+        // of this store.
+        set(report, "status", PyValue::str("unverifiable"))?;
     }
     Ok(())
 }

@@ -214,3 +214,14 @@ def test_a_git_in_the_working_directory_is_not_run(
     assert (found.output or "").startswith("git version")
     done = _git.run_git(["version"], cwd=tmp_path, timeout=10.0)
     assert done is not None and done.stdout.startswith("git version")
+
+
+def test_a_record_nested_past_reading_is_no_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The record of what git answered is a file anything may damage: one
+    that does not read is asked for again, never an error."""
+    record = tmp_path / "record.json"
+    record.write_text("[" * 60_000)
+    monkeypatch.setattr(gitsystem, "_record_path", lambda: record)
+    assert gitsystem._entries() == []

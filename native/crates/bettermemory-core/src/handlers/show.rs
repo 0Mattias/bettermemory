@@ -73,8 +73,8 @@ pub trait ShowStore {
     fn load_one(&mut self, id: &[u32]) -> Result<Memory, Self::Error>;
     /// `Store.links_with_status(id)`.
     fn links_with_status(&mut self, id: &str) -> Result<ShowLinks, Self::Error>;
-    /// `Store.has_key`.
-    fn has_key(&mut self) -> bool;
+    /// `Store.can_verify`.
+    fn can_verify(&mut self) -> bool;
 }
 
 /// `_response.contradicting_ids` and `recent_rejections` for one record.
@@ -285,7 +285,7 @@ pub struct IndexReads {
 }
 
 /// `_links_payload(deps, memory)`: the record's own links, then
-/// `links_with_status` and `has_key`, a self link left out of the reverse.
+/// `links_with_status` and `can_verify`, a self link left out of the reverse.
 pub fn links_payload<S: ShowStore>(store: &mut S, memory: &Memory) -> Result<IndexReads, S::Error> {
     let links = (!memory.links.is_empty()).then(|| {
         let entry = |l: &crate::records::MemoryLink| {
@@ -301,7 +301,7 @@ pub fn links_payload<S: ShowStore>(store: &mut S, memory: &Memory) -> Result<Ind
         PyValue::List(memory.links.iter().map(entry).collect())
     });
     let found = store.links_with_status(&text(&memory.fields.id))?;
-    let trust_unavailable = !store.has_key();
+    let trust_unavailable = !store.can_verify();
     let own = PyValue::Str(memory.fields.id.clone());
     let reverse: Vec<PyValue> = found
         .inbound

@@ -32,7 +32,15 @@ from bettermemory.backup import (
     restore_bundle,
     restore_record_path,
 )
-from bettermemory.models import Confidence, Memory, Source, generate_ulid
+from bettermemory.history import record_history
+from bettermemory.models import (
+    Confidence,
+    LinkType,
+    Memory,
+    MemoryLink,
+    Source,
+    generate_ulid,
+)
 from bettermemory.store import STORE_FILENAME, Store
 
 STORE_RESTORED = "store_restored"
@@ -303,6 +311,25 @@ def test_memory_history_shows_both_kinds_with_their_actions(
     text = capsys.readouterr().out
     assert f"seq {replaced.accept_seq} " in text
     assert f" {HISTORY_ACCEPTED} accepted [mac ok]" in text
+
+
+def test_a_record_an_older_one_links_to_has_no_restore_from_before_it(
+    tmp_path: Path,
+) -> None:
+    """The history of a record lists every version of one that links to it.
+    Those from before the link are older than the record, and so is a
+    restore among them."""
+    with Store.create(tmp_path / "s" / STORE_FILENAME) as store:
+        old = store.put_memory(_memory("older than the restore"))
+        entry = {"head_after": {"seq": 2}, "head_before": {"seq": 9}}
+        assert log.append_history_replaced(store, STORE_RESTORED, entry)
+        new = store.put_memory(_memory("newer than the restore"))
+        link = MemoryLink(type=LinkType.EXTENDS, target_id=new.id)
+        store.put_memory(old.model_copy(update={"links": [link]}))
+        rows = record_history(store, new.id).rows
+        assert STORE_RESTORED not in {row.kind for row in rows}
+        assert rows[0].seq == 4
+        assert STORE_RESTORED in {r.kind for r in record_history(store, old.id).rows}
 
 
 def test_an_accepted_row_without_head_after_is_read_at_its_log_end() -> None:

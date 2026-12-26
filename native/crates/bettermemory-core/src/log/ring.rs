@@ -549,6 +549,8 @@ impl<L: RingLock> KeyFiles<L> {
         }
         match fs::read(&path) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
+            // A link to a volume that is not mounted right now is there.
+            Err(e) if dangling_reason(&path).is_some() => return Err(e.into()),
             _ => {}
         }
         self.write_origin_file(&HistoryOrigin {

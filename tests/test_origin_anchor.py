@@ -1214,6 +1214,23 @@ def test_a_key_ring_that_cannot_be_written_never_fails_an_open(
     assert "origin anchor for" in caplog.text
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="needs a symbolic link")
+def test_an_anchor_on_a_volume_that_is_away_is_not_replaced(tmp_path: Path) -> None:
+    """A link to nothing reads as no file. Written over, this host's history
+    would begin again at the open that met it."""
+    ring = KeyRing(tmp_path / "keys", "0123456789abcdef0123456789abcdef")
+    ring.ensure_dir()
+    away = tmp_path / "volume" / "origin"
+    ring.origin_path().symlink_to(away)
+    with pytest.raises(FileNotFoundError, match="symbolic link to"):
+        ring.write_origin(seq=1, mac="ab" * 32)
+    assert ring.origin_path().is_symlink()
+    away.parent.mkdir()
+    away.write_text(json.dumps(HistoryOrigin(seq=1, mac="cd" * 32).to_dict()))
+    assert not ring.write_origin(seq=9, mac="ab" * 32)
+    assert ring.read_origin() == HistoryOrigin(seq=1, mac="cd" * 32)
+
+
 def test_a_log_that_cannot_be_read_never_fails_the_upgrade(
     owned: tuple[Path, Memory, str, str],
     keys: Path,

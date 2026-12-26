@@ -1325,6 +1325,32 @@ pub(crate) const LOG_SELECT: &str =
     "SELECT seq, ts, session, kind, payload, prev_mac, mac FROM log";
 
 pub(crate) fn log_row(row: &rusqlite::Row<'_>) -> Result<LogRow, StoreError> {
+    log_row_by(row, value_of)
+}
+
+/// [`log_row`] for a check of the log (`log.read_snapshot`): text that is
+/// not UTF-8, which only an editor of the file writes, reads with a
+/// stand-in for what is none, and a NUL after it, which no signed field
+/// holds. So the row fails its MAC and is reported, where the read of every
+/// row would end at it.
+pub(crate) fn log_row_any(row: &rusqlite::Row<'_>) -> Result<LogRow, StoreError> {
+    log_row_by(row, |value, table, column| match value {
+        ValueRef::Text(raw) => Ok(SqlValue::Text(any_text(raw))),
+        value => value_of(value, table, column),
+    })
+}
+
+pub(crate) fn any_text(raw: &[u8]) -> String {
+    match std::str::from_utf8(raw) {
+        Ok(text) => text.to_owned(),
+        Err(_) => format!("{}\0", String::from_utf8_lossy(raw)),
+    }
+}
+
+fn log_row_by(
+    row: &rusqlite::Row<'_>,
+    value_of: impl Fn(ValueRef<'_>, &'static str, &'static str) -> Result<SqlValue, StoreError>,
+) -> Result<LogRow, StoreError> {
     let text = |i: usize, column: &'static str| -> Result<String, StoreError> {
         Ok(value_of(row.get_ref(i)?, "log", column)?.py_str())
     };
@@ -1367,7 +1393,7 @@ impl StoreFile {
         let mut statement = self.conn().prepare(&format!("{LOG_SELECT} {tail}"))?;
         let mut rows = statement.query(params)?;
         while let Some(row) = rows.next()? {
-            match visit(log_row(row)?) {
+            match visit(log_row_any(row)?) {
                 Ok(true) => {}
                 Ok(false) => break,
                 Err(e) => return Ok(Err(e)),

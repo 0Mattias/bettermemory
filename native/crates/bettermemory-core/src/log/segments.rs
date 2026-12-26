@@ -60,7 +60,7 @@ pub(crate) fn ring_keys(ring: &KeyRing, current_key: Option<&Key>) -> Vec<Key> {
 
 fn lookup(ring: &KeyRing, name: &[u32]) -> Option<Key> {
     match unicode::to_string(name) {
-        Some(text) if !text.is_empty() => ring.key_for_fingerprint(&text),
+        Some(text) if !text.is_empty() => ring.key_named_by_log(&text),
         _ => None,
     }
 }

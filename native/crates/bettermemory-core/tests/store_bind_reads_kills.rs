@@ -103,6 +103,7 @@ fn links_for_answers_links_for_many_of_the_one_id() {
         retired: Default::default(),
         head_file: None,
         origin_file: None,
+        pending: None,
     };
     let reader = Provenance::new(&source, &ring, false, false).unwrap();
     for id in [u(2), u(5), u(6), u(7), "absent".to_owned()] {

@@ -35,8 +35,9 @@ digest; a deleted tail, even with the head rewound to match, leaves no
 row at the seq. Each case is the problem ``anchor_mismatch`` (with a
 ``reason``: ``mac``, ``digest`` or ``missing``), which makes the report
 ``tampered``. An anchor naming another store is reported as
-``other_store`` and changes nothing, so one file can hold the anchors
-of several stores. Checking needs no key: an anchor pins a copy of the
+``other_store`` and checks nothing here, so one file can hold the anchors
+of several stores; a report all of whose anchors are of other stores is
+``unverifiable`` (`merge_into_report`). Checking needs no key: an anchor pins a copy of the
 store on a machine that has none.
 
 What an anchor is not: a defence at write time. It shows after the fact
@@ -60,8 +61,7 @@ from pathlib import Path
 from typing import Any
 
 from ._fsutil import bounded_read
-from .audit_export import MAX_SEQ, read_snapshot
-from .log import last_row, same_mac
+from .log import MAX_SEQ, last_row, read_snapshot, same_mac
 from .store import Store
 from .time_utils import isoformat_utc
 
@@ -287,7 +287,10 @@ def merge_into_report(report: dict[str, Any], results: list[dict[str, Any]]) -> 
     the results under ``anchors``, an ``anchor_mismatch`` problem for
     each mismatch (sorted in with the others, as `log_verify` sorts
     them), and the status ``tampered`` when there is one. An
-    ``other_store`` entry changes nothing but the list."""
+    ``other_store`` entry changes nothing but the list, unless there is no
+    other kind: a log that read ``ok`` is then ``unverifiable``, since the
+    caller asked for a check against an anchor and none was made. A store
+    file put in another's place, its own log in order, reads so."""
     report["anchors"] = results
     problems = list(report["problems"])
     for entry in results:
@@ -306,6 +309,10 @@ def merge_into_report(report: dict[str, Any], results: list[dict[str, Any]]) -> 
     report["problems"] = problems
     if any(entry["status"] == STATUS_MISMATCH for entry in results):
         report["status"] = "tampered"
+    elif report["status"] == "ok" and all(
+        entry["status"] == STATUS_OTHER_STORE for entry in results
+    ):
+        report["status"] = "unverifiable"
 
 
 __all__ = [

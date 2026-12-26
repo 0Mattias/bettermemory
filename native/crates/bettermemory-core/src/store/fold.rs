@@ -11,8 +11,9 @@
 //! KeyError, TypeError, pydantic's ValidationError) is a `payload_invalid`
 //! problem whose detail is the first line of `str(exc)`, at most 200
 //! characters; what is applied before the raise stays applied, as in the
-//! reference, which has no savepoint per row. Anything else the reference
-//! raises out of `refold` is [`FoldError::Raised`] with its class.
+//! reference, which has no savepoint per row. A payload whose value no
+//! column takes, or whose field has another shape, has the name of the
+//! exception as its detail.
 //!
 //! Then each folded and membership table is read on both sides over the
 //! columns the reference's schema gives it (`_table_rows`), keyed by its key
@@ -40,8 +41,8 @@ use super::rows::{
     SPECS, VERIFICATION_LISTS,
 };
 use super::{
-    bytes_repr, log_row, sql_value, KeyLoader, SqlValue, StoreError, StoreFile, LOAD_TRIES,
-    LOG_SELECT, VERIFY_BATCH,
+    any_text, bytes_repr, log_row_any, sql_value, KeyLoader, SqlValue, StoreError, StoreFile,
+    LOAD_TRIES, LOG_SELECT, VERIFY_BATCH,
 };
 use crate::json::{self, LoadError};
 use crate::lexicon;
@@ -1357,11 +1358,7 @@ fn cell(v: ValueRef<'_>) -> Result<Cell, FoldError> {
         ValueRef::Null => Cell::Null,
         ValueRef::Integer(i) => Cell::Int(i),
         ValueRef::Real(f) => Cell::Real(f),
-        ValueRef::Text(t) => Cell::Text(
-            std::str::from_utf8(t)
-                .map_err(|_| FoldError::Raised("OperationalError"))?
-                .to_owned(),
-        ),
+        ValueRef::Text(t) => Cell::Text(any_text(t)),
         ValueRef::Blob(b) => Cell::Blob(b.to_vec()),
     })
 }
@@ -1388,11 +1385,9 @@ fn row_digest(row: &rusqlite::Row<'_>, count: usize) -> Result<[u8; 32], FoldErr
         let v = row.get_ref(i).map_err(StoreError::from)?;
         let c = match v {
             ValueRef::Text(t) => {
-                let t =
-                    std::str::from_utf8(t).map_err(|_| FoldError::Raised("OperationalError"))?;
                 h.update([3]);
                 h.update((t.len() as u64).to_le_bytes());
-                h.update(t.as_bytes());
+                h.update(t);
                 continue;
             }
             ValueRef::Blob(b) => {
@@ -1437,7 +1432,7 @@ fn table_rows(
 ) -> Result<Rows, FoldError> {
     let columns: Vec<&String> = known
         .iter()
-        .filter(|c| have.contains(c) && c.as_str() != "rowid" && !skip.contains(&c.as_str()))
+        .filter(|c| c.as_str() != "rowid" && !skip.contains(&c.as_str()))
         .collect();
     if columns.is_empty() {
         return Err(FoldError::Raised("OperationalError"));
@@ -1451,7 +1446,12 @@ fn table_rows(
                 .ok_or(FoldError::Raised("IndexError"))
         })
         .collect::<Result<_, _>>()?;
-    let list: Vec<&str> = columns.iter().map(|c| c.as_str()).collect();
+    // A column the live table lacks (a store an earlier build made) reads as
+    // the null the next writing open gives it.
+    let list: Vec<&str> = columns
+        .iter()
+        .map(|c| if have.contains(c) { c.as_str() } else { "NULL" })
+        .collect();
     let mut statement = conn
         .prepare(&format!("SELECT {} FROM {table}", list.join(", ")))
         .map_err(StoreError::from)?;
@@ -1563,13 +1563,6 @@ struct Live {
     tables: Vec<Result<Rows, FoldError>>,
 }
 
-fn text_ok(v: ValueRef<'_>) -> Result<(), FoldError> {
-    if let ValueRef::Text(t) = v {
-        std::str::from_utf8(t).map_err(|_| FoldError::Raised("OperationalError"))?;
-    }
-    Ok(())
-}
-
 /// The live store's shape, read before a pass's final snapshot so the
 /// snapshot holds the read lock for rows only: the tables present, each
 /// compared table's columns, and the schema version they were read at
@@ -1631,9 +1624,7 @@ fn begun_scratch() -> Result<(Scratch, Vec<Vec<String>>), FoldError> {
 
 impl StoreFile {
     /// The rows after `after`, at most [`FOLD_BATCH`], in seq order, in
-    /// one statement; the mutation rows kept. As Python's sqlite3 fetches
-    /// every column of every row, text that is not UTF-8 in any of them is
-    /// OperationalError.
+    /// one statement; the mutation rows kept.
     fn read_log_batch(&self, after: i64) -> Result<Batch, FoldError> {
         let mut statement = self
             .conn()
@@ -1655,9 +1646,6 @@ impl StoreFile {
                 row.get_ref(i)
                     .map_err(|e| FoldError::from(StoreError::from(e)))
             };
-            for i in 1..7 {
-                text_ok(get(i)?)?;
-            }
             let seq = match get(0)? {
                 ValueRef::Integer(i) => i,
                 _ => return Err(FoldError::Raised("TypeError")),
@@ -2145,7 +2133,7 @@ impl OneRead<'_, '_> {
             let mut rows = statement.query(rusqlite::params![after, self.batch])?;
             let mut out = Vec::new();
             while let Some(row) = rows.next()? {
-                out.push(log_row(row)?);
+                out.push(log_row_any(row)?);
             }
             Ok(out)
         })
@@ -2375,6 +2363,10 @@ fn compare(
     })
 }
 
+/// The detail of a payload nested past what the parser reads
+/// (`store_fold._TOO_DEEP`).
+const TOO_DEEP: &str = "nested too deep to read";
+
 /// Parse a batch's payloads on every core (up to 8), then apply them in
 /// seq order. The payload text is not kept beside its value: a refused
 /// one is read again for its message.
@@ -2411,11 +2403,13 @@ fn apply_batch(
                 "ValueError",
                 "payload is not an object".into(),
             )),
-            Err(LoadError::Recursion) => Err(Fail::Raised("RecursionError")),
+            Err(LoadError::Recursion) => Err(Fail::Caught("RecursionError", TOO_DEEP.into())),
             Err(_) => {
                 let text = unicode::cps(payload);
                 Err(match json::decode_failure(&text) {
-                    Some(json::DecodeFailure::Recursion) => Fail::Raised("RecursionError"),
+                    Some(json::DecodeFailure::Recursion) => {
+                        Fail::Caught("RecursionError", TOO_DEEP.into())
+                    }
                     Some(f) => Fail::Caught("JSONDecodeError", f.message(&text)),
                     None => Fail::Raised("JSONDecodeError"),
                 })
@@ -2428,7 +2422,13 @@ fn apply_batch(
                 kind: kind.clone(),
                 detail: first_line(&message),
             }),
-            Err(Fail::Raised(class)) => return Err(FoldError::Raised(class)),
+            // A value no column takes, or a field of another shape: only an
+            // edit makes one, and it must not end the check of the rest.
+            Err(Fail::Raised(class)) => problems.push(PayloadProblem {
+                seq: *seq,
+                kind: kind.clone(),
+                detail: class.into(),
+            }),
         }
     }
     Ok(())

@@ -48,7 +48,7 @@ fn seqs(found: &[h::Found]) -> Vec<i64> {
 }
 
 #[test]
-fn the_restore_bound_is_the_first_item_s_seq_not_the_lowest() {
+fn the_restore_bound_is_the_given_seq_not_an_item_s() {
     let conn = store(&[
         (1, "memory_put", "{}"),
         (5, "store_restored", "{}"),
@@ -56,10 +56,10 @@ fn the_restore_bound_is_the_first_item_s_seq_not_the_lowest() {
         (12, "history_accepted", "{}"),
     ]);
     let found = vec![
-        (row(9, "memory_put", "{}"), None),
         (row(1, "memory_put", "{}"), None),
+        (row(9, "memory_put", "{}"), None),
     ];
-    let got = h::with_restores(&conn, found).expect("restores");
+    let got = h::with_restores(&conn, found, 9).expect("restores");
     assert_eq!(seqs(&got), vec![1, 9, 12]);
 }
 
@@ -82,7 +82,7 @@ fn a_seq_given_twice_keeps_its_last_item() {
         (row(3, "a", "first"), None),
         (row(3, "b", "{}"), Some(dict("{}"))),
     ];
-    let got = h::with_restores(&conn, found).expect("restores");
+    let got = h::with_restores(&conn, found, 1).expect("restores");
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].0.kind, "b");
     let (got, _) =
@@ -237,7 +237,7 @@ fn a_held_seq_keeps_its_item_over_the_replaced_row() {
         (row(1, "memory_put", "{}"), None),
         (row(5, "held", "x"), None),
     ];
-    let got = h::with_restores(&conn, found).expect("restores");
+    let got = h::with_restores(&conn, found, 1).expect("restores");
     assert_eq!(seqs(&got), vec![1, 5]);
     assert_eq!(got[1].0.kind, "held");
     assert!(got[1].1.is_none());
@@ -301,7 +301,7 @@ fn the_next_row_is_stepped_to_before_a_row_is_visited() {
         .expect("insert");
     }
     let found = vec![(row(0, "k", "{}"), None)];
-    match h::with_restores(&conn, found) {
+    match h::with_restores(&conn, found, 0) {
         Err(StoreError::Sqlite(_)) => {}
         other => panic!("{other:?}"),
     }

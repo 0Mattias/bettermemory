@@ -136,6 +136,7 @@ import bisect
 import contextlib
 import dataclasses
 import errno
+import functools
 import glob
 import hashlib
 import hmac
@@ -324,7 +325,7 @@ _HEX_MAC = re.compile(r"[0-9a-f]{64}")
 # The largest seq SQLite's INTEGER holds. An anchor past it names no row
 # the log can hold, and binding it to a query raises OverflowError, so it
 # reads as no anchor (`parse_origin`) rather than failing every read.
-_MAX_SEQ = 2**63 - 1
+MAX_SEQ = 2**63 - 1
 
 
 def canonical_payload(payload: Mapping[str, Any]) -> str:
@@ -374,16 +375,16 @@ def compute_mac(
     """HMAC-SHA256 over the row's fields, each length-prefixed so no two
     field boundaries can be confused. A missing session is encoded as its
     own value, distinct from an empty string."""
-    mac = hmac.new(key, digestmod=hashlib.sha256)
+    fields: list[bytes] = []
     for part in (str(seq), ts, session, kind, payload, prev_mac):
         if part is None:
-            mac.update(b"\x00")
+            fields.append(b"\x00")
             continue
-        data = part.encode("utf-8")
-        mac.update(b"\x01")
-        mac.update(len(data).to_bytes(8, "big"))
-        mac.update(data)
-    return mac.hexdigest()
+        # A lone surrogate stands for a byte that is no text
+        # (`read_snapshot`); no row was ever signed over one.
+        data = part.encode("utf-8", errors="surrogatepass")
+        fields += (b"\x01", len(data).to_bytes(8, "big"), data)
+    return hmac.digest(key, b"".join(fields), "sha256").hex()
 
 
 def default_keys_dir() -> Path:
@@ -443,7 +444,7 @@ def parse_origin(raw: Any) -> HistoryOrigin | None:
     if not isinstance(raw, dict):
         return None
     seq, mac = raw.get("seq"), raw.get("mac")
-    if not isinstance(seq, int) or isinstance(seq, bool) or not 1 <= seq <= _MAX_SEQ:
+    if not isinstance(seq, int) or isinstance(seq, bool) or not 1 <= seq <= MAX_SEQ:
         return None
     if not isinstance(mac, str) or _HEX_MAC.fullmatch(mac) is None:
         return None
@@ -580,6 +581,12 @@ class KeyRing:
             / f"{self.store_id}.{key_fingerprint[:_RETIRED_PREFIX_CHARS]}.key"
         )
 
+    def pending_path(self) -> Path:
+        """Where a key change writes the new key before its commit names it,
+        to rename it over the current key file after
+        (`store_keys.pending_key_path`)."""
+        return self.keys_dir / f"{self.store_id}.key.pending"
+
     def ensure_dir(self) -> None:
         ensure_owner_only_dir(self.keys_dir, parents=True)
 
@@ -675,7 +682,29 @@ class KeyRing:
         characters `retired_path` puts in a file name."""
         if not is_fingerprint(key_fingerprint):
             return None
-        for path in (self.current_path(), self.retired_path(key_fingerprint)):
+        return self._read_key(
+            key_fingerprint, self.current_path(), self.retired_path(key_fingerprint)
+        )
+
+    def key_named_by_log(self, key_fingerprint: str) -> bytes | None:
+        """`key_for_fingerprint` for a check of rows the log says this key
+        signed. A key change commits the row that names the new key before
+        it renames the pending key over the current one, so for a moment
+        (or, after a crash, until the next owner's open) the key is only
+        there: without it a healthy log reads as one a stranger signed."""
+        if not is_fingerprint(key_fingerprint):
+            return None
+        return self._read_key(
+            key_fingerprint,
+            self.current_path(),
+            self.retired_path(key_fingerprint),
+            self.pending_path(),
+            # Renamed between the first of these reads and the last.
+            self.current_path(),
+        )
+
+    def _read_key(self, key_fingerprint: str, *paths: Path) -> bytes | None:
+        for path in paths:
             try:
                 key = path.read_bytes()
             except OSError:
@@ -711,7 +740,14 @@ class KeyRing:
             return Head(
                 seq=int(raw["seq"]), mac=str(raw["mac"]), ts=str(raw.get("ts", ""))
             )
-        except (OSError, ValueError, KeyError, TypeError):
+        except (
+            OSError,
+            ValueError,
+            KeyError,
+            TypeError,
+            OverflowError,
+            RecursionError,
+        ):
             return None
 
     def write_head(self, *, seq: int, mac: str) -> None:
@@ -733,7 +769,7 @@ class KeyRing:
         not read as one (`parse_origin`)."""
         try:
             raw = json.loads(self.origin_path().read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):
             return None
         return parse_origin(raw)
 
@@ -757,8 +793,13 @@ class KeyRing:
                 return False
             try:
                 self.origin_path().read_bytes()
-            except FileNotFoundError:
-                pass
+            except FileNotFoundError as exc:
+                # A link to a volume that is not mounted right now is there.
+                dangling = _dangling_link(self.origin_path())
+                if dangling is not None:
+                    raise FileNotFoundError(
+                        errno.ENOENT, dangling, str(self.origin_path())
+                    ) from exc
             self._write_origin_file(
                 HistoryOrigin(seq=seq, mac=mac, key_fingerprint=key_fingerprint)
             )
@@ -941,6 +982,34 @@ def _row(raw: sqlite3.Row | tuple[Any, ...]) -> LogRow:
 _SELECT = "SELECT seq, ts, session, kind, payload, prev_mac, mac FROM log"
 
 
+#: Text as `read_snapshot` reads it.
+_any_text = functools.partial(str, encoding="utf-8", errors="surrogateescape")
+
+
+@contextlib.contextmanager
+def read_snapshot(conn: sqlite3.Connection) -> Iterator[None]:
+    """One read transaction around the block, so every read in it sees
+    the same store however many rows the daemon appends meanwhile; rolled
+    back, since nothing in it writes. Inside a caller's transaction the
+    caller's snapshot serves. Text that is not UTF-8, which only an editor
+    of the file writes, reads with a stand-in for each byte that is none:
+    the row it is in then fails its MAC and is reported, where the default
+    is to raise at that row and end the read of every row after it."""
+    if conn.in_transaction:
+        yield
+        return
+    strict = conn.text_factory
+    conn.text_factory = _any_text
+    try:
+        conn.execute("BEGIN")
+        try:
+            yield
+        finally:
+            conn.execute("ROLLBACK")
+    finally:
+        conn.text_factory = strict
+
+
 def last_row(conn: sqlite3.Connection) -> LogRow | None:
     raw = conn.execute(f"{_SELECT} ORDER BY seq DESC LIMIT 1").fetchone()
     return None if raw is None else _row(raw)
@@ -1027,7 +1096,7 @@ def _rekey_fingerprints(row: LogRow) -> tuple[str, str] | None:
         payload = json.loads(row.payload)
         old = payload["old_fingerprint"]
         new = payload["new_fingerprint"]
-    except (ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError, RecursionError):
         return None
     if not isinstance(old, str) or not isinstance(new, str):
         return None
@@ -1454,7 +1523,7 @@ def _leading_key(
     history begins (`check_origin`)."""
     if current_key is not None and fingerprint(current_key) == named:
         return named, current_key
-    key = keyring.key_for_fingerprint(named) if named else None
+    key = keyring.key_named_by_log(named) if named else None
     if key is not None:
         return named, key
     candidates = keyring.held_keys()
@@ -1522,7 +1591,7 @@ def _segments_from(
         keys[fingerprint(current_key)] = current_key
     for row, name in starts:
         if name not in keys:
-            keys[name] = keyring.key_for_fingerprint(name) if name else None
+            keys[name] = keyring.key_named_by_log(name) if name else None
         key = keys[name]
         segments.append(Segment(row.seq, name, key, key is None and held_seen, row))
         held_seen = held_seen or key is not None
@@ -1612,167 +1681,217 @@ def last_rekey_name(conn: sqlite3.Connection) -> str | None:
     return "" if names is None else names[1]
 
 
-def verify_chain(
-    conn: sqlite3.Connection, *, keyring: KeyRing, current_fingerprint: str
-) -> ChainReport:
-    """Walk every row in seq order, checking contiguity, linkage and the
-    MAC under the segment's key; then the head against the last row. A
-    segment is verified under the key `chain_segments` would give it, so
-    the audit and the store's reads agree on which rows a key covers, and
-    a foreign segment is reported as ``foreign_segment`` with its range.
-    The origin anchor is checked first, as `chain_trust` checks it; a
-    broken one is ``origin_mismatch``, and the foreign segments are then
-    the ones that follow a held segment, the rule without an anchor. So
-    are they under an anchor whose key is no longer held, which makes the
-    report ``unverifiable`` and no worse on its own."""
-    rows = list(iter_rows(conn))
-    report = ChainReport(rows=len(rows))
-    problems = report.problems
+class RowCheck:
+    """Whether each row stands (`row_stands`), under the key of the segment
+    it sits in, by one map of the segments (`chain_trust`) for every check
+    of the log: `log verify`, `log export` and `memory history` never give
+    one row two verdicts. Reads the ``rekey`` and ``erased`` rows only, so
+    it is made and used inside one read snapshot."""
 
-    def problem(row: LogRow, name: str, **detail: Any) -> None:
-        problems.append({"seq": row.seq, "kind": row.kind, "problem": name, **detail})
+    def __init__(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        keyring: KeyRing,
+        current_fingerprint: str,
+    ) -> None:
+        trust = chain_trust(
+            conn, keyring=keyring, current_fingerprint=current_fingerprint
+        )
+        self.origin: OriginCheck = trust.origin
+        self.segments: list[Segment] = trust.segments
+        self._first_seqs = [s.first_seq for s in trust.segments]
+        self.erasures = erasures_from(conn, lambda row: self.key(row.seq))
 
-    anchor = keyring.read_origin()
-    anchored_row = (
-        None
-        if anchor is None
-        else next((row for row in rows if row.seq == anchor.seq), None)
-    )
-    origin = _check_origin(anchor, anchored_row, lambda: _ring_keys(keyring, None))
-    report.origin = origin.to_dict()
-    if origin.broken:
-        problems.append(origin.problem())
+    def segment(self, seq: int) -> Segment | None:
+        """The segment the row at ``seq`` sits in."""
+        index = bisect.bisect_right(self._first_seqs, seq) - 1
+        return None if index < 0 else self.segments[index]
 
-    # The leading segment's name is the earliest rekey row's
-    # `old_fingerprint`; with no rekey rows the store's current key
-    # signed it all. `_segments_from` checks the name against the first
-    # row's MAC when the named key is not held here.
-    segments = _segments_from(
-        rows[0] if rows else None,
-        [row for row in rows if row.kind == REKEY],
-        keyring=keyring,
-        current_fingerprint=current_fingerprint,
-        current_key=None,
-        origin_seq=origin.seq if origin.holds else None,
-    )
-    starts = {s.first_seq: s for s in segments}
-    first_seqs = [s.first_seq for s in segments]
+    def key(self, seq: int) -> bytes | None:
+        segment = self.segment(seq)
+        return None if segment is None else segment.key
 
-    def key_of(row: LogRow) -> bytes | None:
-        index = bisect.bisect_right(first_seqs, row.seq) - 1
-        return None if index < 0 else segments[index].key
+    def stands(self, row: LogRow) -> bool | None:
+        """None when the key of its segment is not held here."""
+        key = self.key(row.seq)
+        return None if key is None else row_stands(key, row, self.erasures)
 
-    erasures = erasures_from(conn, key_of)
 
-    segment: dict[str, Any] | None = None
-    key: bytes | None = None
-    expected_seq = 1
-    previous: LogRow | None = None
-    foreign: list[dict[str, Any]] = []
+class ChainWalk:
+    """The chain check, fed the log's rows one at a time in seq order
+    (`take`), so no caller holds the log in memory. Made and finished
+    inside one read snapshot of ``conn`` (`read_snapshot`), whose rows it
+    is fed; ``head`` is the head checkpoint as read before that snapshot.
 
-    def open_segment(row: LogRow, named: Segment) -> None:
-        nonlocal segment, key
-        key = named.key
+    The head is a file beside the key, which a writer moves after its
+    commit, so its order matters. Read before the snapshot, it names a row
+    the snapshot holds, unless that row was taken out: a row committed
+    since is only newer than it. Read after, it can name a row committed
+    since the snapshot, which would read as a deleted tail. So a head past
+    the snapshot's rows counts only when it was read before."""
+
+    def __init__(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        keyring: KeyRing,
+        current_fingerprint: str,
+        head: Head | None,
+    ) -> None:
+        self._conn = conn
+        self._keyring = keyring
+        self._current = current_fingerprint
+        self._head = head
+        self.report = ChainReport(rows=0)
+        check = RowCheck(conn, keyring=keyring, current_fingerprint=current_fingerprint)
+        self._origin = check.origin
+        self.report.origin = check.origin.to_dict()
+        if check.origin.broken:
+            self.report.problems.append(check.origin.problem())
+        self._starts = {s.first_seq: s for s in check.segments}
+        self._erasures = check.erasures
+        self._segment: dict[str, Any] | None = None
+        self._key: bytes | None = None
+        self._expected_seq = 1
+        self._previous: LogRow | None = None
+        self._foreign: list[dict[str, Any]] = []
+
+    def _problem(self, row: LogRow, name: str, **detail: Any) -> None:
+        self.report.problems.append(
+            {"seq": row.seq, "kind": row.kind, "problem": name, **detail}
+        )
+
+    def _open_segment(self, row: LogRow, named: Segment) -> dict[str, Any]:
+        self._key = named.key
         segment = {
             "first_seq": row.seq,
             "last_seq": row.seq,
             "key_fingerprint": named.key_fingerprint,
-            "status": "ok" if key is not None else "unverifiable",
+            "status": "ok" if named.held else "unverifiable",
             "rows": 0,
         }
-        report.segments.append(segment)
+        self.report.segments.append(segment)
         if named.foreign:
-            foreign.append(segment)
+            self._foreign.append(segment)
+        self._segment = segment
+        return segment
 
-    for row in rows:
+    def take(self, row: LogRow) -> None:
+        """The next row: contiguity, linkage, and the MAC under its
+        segment's key."""
+        self.report.rows += 1
         if row.kind == REKEY and _rekey_fingerprints(row) is None:
             # The chain continues under a key nothing names; every
             # following row is unverifiable until the next rekey.
-            problem(row, "payload_invalid")
-        if row.seq in starts:
-            open_segment(row, starts[row.seq])
+            self._problem(row, "payload_invalid")
+        segment = self._segment
+        if row.seq in self._starts:
+            segment = self._open_segment(row, self._starts[row.seq])
         assert segment is not None
         segment["last_seq"] = row.seq
         segment["rows"] += 1
-        if row.seq != expected_seq:
-            problem(row, "seq_gap", expected=expected_seq)
-            expected_seq = row.seq
-        expected_seq += 1
-        linked_to = GENESIS_MAC if previous is None else previous.mac
-        if row.prev_mac != linked_to:
-            problem(row, "chain_break")
-        if key is not None:
-            if not row_stands(key, row, erasures):
-                problem(row, "mac_mismatch")
+        if row.seq != self._expected_seq:
+            self._problem(row, "seq_gap", expected=self._expected_seq)
+        self._expected_seq = row.seq + 1
+        previous = self._previous
+        if row.prev_mac != (GENESIS_MAC if previous is None else previous.mac):
+            self._problem(row, "chain_break")
+        if self._key is not None:
+            if not row_stands(self._key, row, self._erasures):
+                self._problem(row, "mac_mismatch")
                 segment["status"] = "tampered"
             else:
-                by = erasures.replaced_by(row)
-                report.erased += by == ERASED
-                report.emptied += by == EMPTIED
-        previous = row
+                by = self._erasures.replaced_by(row)
+                self.report.erased += by == ERASED
+                self.report.emptied += by == EMPTIED
+        self._previous = row
 
-    for stray in foreign:
-        problems.append(
-            {
-                "seq": stray["first_seq"],
-                "kind": REKEY,
-                "problem": FOREIGN_SEGMENT,
-                "first_seq": stray["first_seq"],
-                "last_seq": stray["last_seq"],
-                "key_fingerprint": stray["key_fingerprint"],
-            }
-        )
+    def _head_status(self) -> dict[str, Any]:
+        """The head checkpoint against the rows taken (the class docstring).
+        One a writer moved meanwhile to a row the snapshot holds stands for
+        the one read before it."""
+        head, last = self._head, self._previous
+        now = self._keyring.read_head()
+        if now is not None and last is not None and now.seq <= last.seq:
+            head = now
+        if head is None:
+            return {"status": "absent"}
+        named: str | None = None
+        if last is not None and 0 < head.seq <= last.seq:
+            raw = self._conn.execute(
+                "SELECT mac FROM log WHERE seq = ?", (head.seq,)
+            ).fetchone()
+            named = None if raw is None else str(raw[0])
+        if last is None or head.seq > last.seq:
+            status = "tail_deleted"
+        elif named is None or not same_mac(head.mac, named):
+            status = "mismatch"
+        else:
+            status = "ok" if head.seq == last.seq else "stale"
+        return {"status": status, "seq": head.seq, "mac": head.mac}
 
-    if segment is not None and segment["key_fingerprint"] != current_fingerprint:
-        problems.append(
-            {
-                "seq": segment["last_seq"],
-                "kind": REKEY,
-                "problem": "final_key_mismatch",
-                "expected": current_fingerprint,
-                "found": segment["key_fingerprint"],
-            }
-        )
+    def finish(self) -> ChainReport:
+        """The report, once every row was taken."""
+        report, segment = self.report, self._segment
+        for stray in self._foreign:
+            report.problems.append(
+                {
+                    "seq": stray["first_seq"],
+                    "kind": REKEY,
+                    "problem": FOREIGN_SEGMENT,
+                    "first_seq": stray["first_seq"],
+                    "last_seq": stray["last_seq"],
+                    "key_fingerprint": stray["key_fingerprint"],
+                }
+            )
+        if segment is not None and segment["key_fingerprint"] != self._current:
+            report.problems.append(
+                {
+                    "seq": segment["last_seq"],
+                    "kind": REKEY,
+                    "problem": "final_key_mismatch",
+                    "expected": self._current,
+                    "found": segment["key_fingerprint"],
+                }
+            )
+        report.head = self._head_status()
+        if any(p["problem"] in TAMPER_PROBLEMS for p in report.problems) or report.head[
+            "status"
+        ] in {"tail_deleted", "mismatch"}:
+            report.status = "tampered"
+        elif (
+            report.head["status"] == "absent"
+            or self._origin.status == ORIGIN_UNVERIFIABLE
+            or any(s["status"] == "unverifiable" for s in report.segments)
+        ):
+            report.status = "unverifiable"
+        else:
+            report.status = "ok"
+        return report
 
+
+def verify_chain(
+    conn: sqlite3.Connection, *, keyring: KeyRing, current_fingerprint: str
+) -> ChainReport:
+    """Walk every row in seq order, checking contiguity, linkage and the
+    MAC under the segment's key; then the head against the last row
+    (`ChainWalk`). A segment is verified under the key `chain_segments`
+    gives it, so the audit and the store's reads agree on which rows a key
+    covers, and a foreign segment is reported as ``foreign_segment`` with
+    its range. The origin anchor is checked first, as `chain_trust` checks
+    it; a broken one is ``origin_mismatch``, and the foreign segments are
+    then the ones that follow a held segment, the rule without an anchor.
+    So are they under an anchor whose key is no longer held, which makes
+    the report ``unverifiable`` and no worse on its own."""
     head = keyring.read_head()
-    last = rows[-1] if rows else None
-    if head is None:
-        report.head = {"status": "absent"}
-    elif last is None:
-        report.head = {"status": "tail_deleted", "seq": head.seq, "mac": head.mac}
-    elif head.seq > last.seq:
-        report.head = {"status": "tail_deleted", "seq": head.seq, "mac": head.mac}
-    elif head.seq == last.seq:
-        matches = same_mac(head.mac, last.mac)
-        report.head = {
-            "status": "ok" if matches else "mismatch",
-            "seq": head.seq,
-            "mac": head.mac,
-        }
-    else:
-        named = next((r for r in rows if r.seq == head.seq), None)
-        matches = named is not None and same_mac(head.mac, named.mac)
-        report.head = {
-            "status": "stale" if matches else "mismatch",
-            "seq": head.seq,
-            "mac": head.mac,
-        }
-
-    tampered = any(p["problem"] in TAMPER_PROBLEMS for p in problems) or report.head[
-        "status"
-    ] in {"tail_deleted", "mismatch"}
-    unverifiable = (
-        report.head["status"] == "absent"
-        or origin.status == ORIGIN_UNVERIFIABLE
-        or any(s["status"] == "unverifiable" for s in report.segments)
-    )
-    if tampered:
-        report.status = "tampered"
-    elif unverifiable:
-        report.status = "unverifiable"
-    else:
-        report.status = "ok"
-    return report
+    with read_snapshot(conn):
+        walk = ChainWalk(
+            conn, keyring=keyring, current_fingerprint=current_fingerprint, head=head
+        )
+        for row in iter_rows(conn):
+            walk.take(row)
+        return walk.finish()
 
 
 # ---------------------------------------------------------------------------
@@ -1862,6 +1981,7 @@ __all__ = [
     "KEY_ADOPTED",
     "KEY_BYTES",
     "KEY_IMPORTED",
+    "MAX_SEQ",
     "MIGRATE_V8",
     "ORIGIN_ABSENT",
     "ORIGIN_KIND",
@@ -1876,12 +1996,14 @@ __all__ = [
     "TAMPER_PROBLEMS",
     "ChainReport",
     "ChainTrust",
+    "ChainWalk",
     "Head",
     "HistoryOrigin",
     "KeyRing",
     "KeyUnreadableError",
     "LogRow",
     "OriginCheck",
+    "RowCheck",
     "Segment",
     "StoreBinding",
     "append_history_replaced",
@@ -1912,6 +2034,7 @@ __all__ = [
     "parse_origin",
     "payload_sha256",
     "replaced_rows",
+    "read_snapshot",
     "row_stands",
     "row_verifies",
     "same_mac",

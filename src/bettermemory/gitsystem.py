@@ -847,7 +847,7 @@ def _entries() -> list[dict[str, Any]]:
         with open(_record_path(), "rb") as f:
             data = f.read(_MAX_BYTES + 1)
         raw = json.loads(data) if len(data) <= _MAX_BYTES else None
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return []
     if not isinstance(raw, dict) or raw.get("format") != RECORD_FORMAT:
         return []

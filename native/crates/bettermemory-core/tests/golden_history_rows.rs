@@ -207,7 +207,10 @@ fn call(conn: &Connection, q: &Value, plain: &Plain) -> Value {
             answer(
                 found
                     .map_err(StoreError::from)
-                    .and_then(|found| h::with_restores(conn, found))
+                    .and_then(|found| match found.first().map(|(row, _)| row.seq) {
+                        Some(after) => h::with_restores(conn, found, after),
+                        None => Ok(found),
+                    })
                     .map(|f| found_out(&f, plain)),
             )
         }

@@ -114,6 +114,22 @@ fn the_callers_key_names_the_leading_segment_when_the_ring_lacks_it() {
 }
 
 #[test]
+fn a_key_change_that_is_committed_and_not_renamed_is_held() {
+    let (a, b) = (key(0), key(32));
+    let rows = chain(&[(&a, "store_created", note()), (&b, REKEY, rekey(&a, &b))]);
+    let mut r = ring(Some(&a), &[&a]);
+    r.origin_file = Some(origin_file(&rows[0], Some(&a)));
+    assert!(segs(&rows, &r, &fp(&b), None)[1].foreign);
+    r.pending = Some(b.clone());
+    let s = segs(&rows, &r, &fp(&b), None);
+    assert!(s[1].held() && !s[1].foreign);
+    // A change that did not commit names no row: its key holds nothing.
+    r.pending = Some(key(64));
+    assert!(segs(&rows, &r, &fp(&b), None)[1].foreign);
+    assert!(!r.held_keys().contains(&key(64)));
+}
+
+#[test]
 fn the_callers_key_answers_its_own_name_before_the_ring() {
     let (a, b, c) = (key(0), key(32), key(64));
     // The ring's current file holds B; the caller opened under C, the meta

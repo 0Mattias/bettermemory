@@ -135,6 +135,7 @@ pub fn load_key_ring(keys_dir: &Path, store_id: &str) -> Result<KeyRing, KeyRing
         current: read_key(&keys_dir.join(format!("{store_id}.key"))),
         head_file: read_file(&keys_dir.join(format!("{store_id}.head"))),
         origin_file: read_file(&keys_dir.join(format!("{store_id}.origin"))),
+        pending: read_key(&keys_dir.join(format!("{store_id}.key.pending"))),
         ..KeyRing::default()
     };
     for part in retired_parts(keys_dir, store_id) {

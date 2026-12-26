@@ -27,7 +27,7 @@ offset they were written with (a v8 file's frontmatter can carry a local
 one), so their day is SQLite's ``date()``, which converts the offset to
 UTC first.
 
-Every query runs in one read transaction (`history.read_snapshot`): the
+Every query runs in one read transaction (`log.read_snapshot`): the
 daemon writes while the report is read, and the totals, the per-project
 split and the table counts must describe the same store, or a record
 written in between reads as a negative count of unhomed ones.
@@ -258,7 +258,7 @@ def _log_class(kind: str) -> str:
 def collect(store: Store, *, days: int, now: datetime | None = None) -> dict[str, Any]:
     """The report for `store` over the last `days` UTC days up to `now`,
     read in one snapshot (module docstring)."""
-    from ..history import read_snapshot
+    from ..log import read_snapshot
 
     with read_snapshot(store.conn):
         return _collect(store, days=days, now=now)

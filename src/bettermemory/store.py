@@ -89,7 +89,9 @@ is a function of `self: Store` that `Store` binds by name
 - `store_membership`: the rows of the membership tables, their control
   rows and id counters, and the store id reissue.
 - `store_events`: the telemetry rows, the event reads with their window
-  memo, and the log's reads, refold and verification.
+  memo, and the log's rows.
+- `store_fold`: `log verify`: the log's chain and the tables against a
+  replay of it, in one pass and one snapshot.
 - `store_provenance`: each record's provenance label and the trust reads
   built on it.
 - `store_index`: the reads behind search (the FTS candidates, the links,
@@ -236,6 +238,7 @@ from . import store_journal as _journal
 from . import store_tables as _tables
 from . import store_membership as _membership
 from . import store_events as _events
+from . import store_fold as _fold
 from . import outside_input as _outside
 from . import store_provenance as _provenance
 from . import store_index as _index
@@ -1896,8 +1899,9 @@ class Store:
     iter_events_backward = _events.iter_events_backward
     iter_events_by_stamp_backward = _events.iter_events_by_stamp_backward
     log_rows = _events.log_rows
-    refold = _events.refold
-    log_verify = _events.log_verify
+    # The check of the log and of the tables against it (store_fold.py).
+    refold = _fold.refold
+    log_verify = _fold.log_verify
 
     # The search seams and the document frequency memo (store_index.py).
     query_candidates = _index.query_candidates

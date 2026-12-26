@@ -204,7 +204,7 @@ impl ShowStore for StoreReads<'_, '_> {
         Ok(ShowLinks { inbound, trust })
     }
 
-    fn has_key(&mut self) -> bool {
-        self.has_key
+    fn can_verify(&mut self) -> bool {
+        self.can_verify
     }
 }

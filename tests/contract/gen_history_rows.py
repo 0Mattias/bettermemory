@@ -1,6 +1,6 @@
 """Fixtures: `history`'s first unit, the rows that name a record
 (``history_rows.jsonl``, ``history_rows_python.jsonl``), and its
-second, `_RowVerifier` and `_set` (``history_rows_mac.jsonl``).
+second, `log.RowCheck` and `_set` (``history_rows_mac.jsonl``).
 
 The native build reads them in
 ``native/crates/bettermemory-core/src/history.rs``. This pins it to
@@ -63,7 +63,13 @@ import types
 from typing import Any
 
 from bettermemory import history as h
-from bettermemory.log import LogRow, compute_mac, fingerprint, is_fingerprint
+from bettermemory.log import (
+    LogRow,
+    RowCheck,
+    compute_mac,
+    fingerprint,
+    is_fingerprint,
+)
 from bettermemory.store_schema import SCHEMA
 
 from ._common import has_surrogate, jsonl, neutral, text_field
@@ -180,7 +186,9 @@ def _call(store: Any, q: dict[str, Any], plain: dict[int, list[str | None]]) -> 
         found = [(r, h._payload(r)) for r in _pick(store, q["from"])]
         return [
             [_row(r, plain), int(p is not None)]
-            for r, p in h._with_restores(store, found)
+            for r, p in (
+                h._with_restores(store, found, found[0][0].seq) if found else []
+            )
         ]
     if do == "replaced":
         return [_row(r, plain) for r in h._replaced_rows(store, q["after"])]
@@ -598,7 +606,7 @@ def generate_python() -> dict[str, bytes]:
 
 
 # ---------------------------------------------------------------------------
-# `_RowVerifier` and `_set` (``history_rows_mac.jsonl``)
+# `log.RowCheck` and `_set` (``history_rows_mac.jsonl``)
 # ---------------------------------------------------------------------------
 #
 # Each case's ``t`` is a log table as above, with ``mk`` naming the key
@@ -607,7 +615,7 @@ def generate_python() -> dict[str, bytes]:
 # name's bytes. The store is duck-typed: ``conn``, ``key_fingerprint``
 # (``fp``: a key's fingerprint by name, or literal text under ``fp_text``)
 # and a ``keyring`` holding ``current`` and ``retired`` keys by name,
-# whose ``key_for_fingerprint`` is `KeyRing.key_for_fingerprint` without
+# whose ``key_named_by_log`` is `KeyRing.key_named_by_log` without
 # files: a fingerprint-shaped name, then the current key and the retired
 # key filed under the name's 16-character prefix, matched by fingerprint.
 # ``r`` is ``[[seq, verified], ...]`` for each row of ``check`` (every row
@@ -627,7 +635,14 @@ class _Ring:
         self.current = KEYS[current] if current else None
         self.retired = {_fp(n)[:16]: KEYS[n] for n in retired}
 
-    def key_for_fingerprint(self, name: str) -> bytes | None:
+    def read_origin(self) -> None:
+        return None
+
+    def held_keys(self) -> list[bytes]:
+        keys = [self.current, *(self.retired[p] for p in sorted(self.retired))]
+        return [key for key in keys if key is not None]
+
+    def key_named_by_log(self, name: str) -> bytes | None:
         if not is_fingerprint(name):
             return None
         for key in (self.current, self.retired.get(name[:16])):
@@ -664,13 +679,15 @@ def _mac_case(name: str, table: list[dict[str, Any]], **kw: Any) -> dict[str, An
     )
     store.keyring = _Ring(kw.get("current", "k1"), kw.get("retired", []))
     try:
-        verifier = h._RowVerifier(store)
+        check = RowCheck(
+            store.conn, keyring=store.keyring, current_fingerprint=store.key_fingerprint
+        )
     except (sqlite3.Error, RecursionError) as e:
         case.update(_raised(e))
         return case
     rows = {row.seq: row for row in h._rows_naming(store, "{")}
     seqs = kw.get("check", sorted(rows))
-    case["r"] = [[s, verifier.verified(rows[s])] for s in seqs]
+    case["r"] = [[s, check.stands(rows[s])] for s in seqs]
     return case
 
 

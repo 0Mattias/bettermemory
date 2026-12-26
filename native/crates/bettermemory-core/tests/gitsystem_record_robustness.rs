@@ -1,8 +1,7 @@
 //! `gitsystem::record` on hostile input, each run on a 512 KiB thread (in
 //! a debug build): a 100 MiB record (at most `MAX_BYTES + 1` bytes read),
 //! one nested 100,000 deep (past the bound: not parsed) and 32,000 deep
-//! (within it: the reference's RecursionError, without native
-//! recursion), an entry nested 9,000 deep written back whole, a FIFO
+//! (within it: no record, without native recursion), an entry nested 9,000 deep written back whole, a FIFO
 //! where the record should be (read without waiting for a writer, where
 //! the reference's blocking `open` waits), and hostile bytes; none
 //! panics. Nothing here depends on machine speed.
@@ -15,7 +14,6 @@ use bettermemory_core::fsdata::{
 use bettermemory_core::gitsystem::record::{
     key, Answer, Place, Recorded, Refused, Sources, MAX_BYTES, RECORD,
 };
-use bettermemory_core::pyvalue::PyError;
 
 const STACK: usize = 512 * 1024;
 
@@ -158,10 +156,7 @@ fn nesting_past_the_bound_and_within_it() {
             v
         };
         assert_eq!(recorded(&with_record(deep(100_000)), "k"), Ok(None));
-        assert_eq!(
-            recorded(&with_record(deep(32_000)), "k"),
-            Err(Refused::Raises(PyError::RecursionError))
-        );
+        assert_eq!(recorded(&with_record(deep(32_000)), "k"), Ok(None));
         // An entry nested 9,000 deep is no answer, and is written back
         // whole beside a new one.
         let nested = format!(

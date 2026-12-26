@@ -111,7 +111,7 @@ def _assert_untouched(bundle: Path, before: dict[str, bytes]) -> None:
         (["membership", "migrate", "--dry-run"], 2),
         (["health"], 1),
         (["serve"], 1),
-        (["log", "verify"], 1),
+        (["log", "verify"], 3),
         (["stats"], 2),
     ],
 )
@@ -325,7 +325,7 @@ def linked_dir(bundle: Path, tmp_path: Path) -> Path:
         (["health"], 1),
         (["episodes", "list"], 1),
         (["serve"], 1),
-        (["log", "verify"], 1),
+        (["log", "verify"], 3),
         (["stats"], 2),
         (["backup", "create"], 1),
     ],

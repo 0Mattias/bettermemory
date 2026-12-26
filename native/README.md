@@ -112,7 +112,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `response_reason`, `response_trust` | `_response.py`'s `check_reason` (`_named`, `_REASON_PATHS`, `_rejection_note`), `_UNTRUSTED_PROVENANCE`, `_untrusted`, `verdict_and_reason`, `_row_reason`, `_claim_at_index`, `TRUST_UNAVAILABLE_RECOMMENDATION`, `ResponseBuilder.attach_provenance`, `apply_trust_unavailable`, `apply_trust`; `verdict.py`'s `_OBJECTED` and `with_objection` | `response_reason.jsonl` |
 | `response_rejections` | `_response.py`'s `ResponseBuilder.attach_recent_negative_outcomes` and `recent_rejections` (unit objections-2), over `response_objections`' `ObjectionStore` | `response_rejections.jsonl` |
 | `response_objections` | `_response.py`'s `ResponseBuilder.attach_link_annotations`, `_admitted_ids` and `contradicting_ids` (unit objections), over the traits `ObjectionStore` and `ObjectionAdmission` | `response_objections.jsonl`, `response_objections_unicode.jsonl` |
-| `store_bind` | `Store.links_for_many`, `load_one`, `records_linking_to`, `scopes_for`, `negative_uses`, `events_of_kinds`, `links_with_status` and `has_key` bound to `ObjectionStore` and `ShowStore` (unit storebindread1, `StoreReads`), each read error by the reference's class; `store_index.py`'s `links_for_many` in `store::index_reads`; `Store.body_of`, `standing_rows`, `digest_unanswered_ids`, `returned_rows`, `standing_candidate_ids`, `get_many`, `tombstone_links`, `inbound_links` and `standing.held_ids` bound to `StandingStore` and `LinkReader`, `digest_mark` to `MarkSource`, the first raise carried (unit storebindread2, `StandingReads`, `StoreMarks`) | `store_bind_reads.jsonl`, `store_bind_standing.jsonl` |
+| `store_bind` | `Store.links_for_many`, `load_one`, `records_linking_to`, `scopes_for`, `negative_uses`, `events_of_kinds`, `links_with_status` and `can_verify` bound to `ObjectionStore` and `ShowStore` (unit storebindread1, `StoreReads`), each read error by the reference's class; `store_index.py`'s `links_for_many` in `store::index_reads`; `Store.body_of`, `standing_rows`, `digest_unanswered_ids`, `returned_rows`, `standing_candidate_ids`, `get_many`, `tombstone_links`, `inbound_links` and `standing.held_ids` bound to `StandingStore` and `LinkReader`, `digest_mark` to `MarkSource`, the first raise carried (unit storebindread2, `StandingReads`, `StoreMarks`) | `store_bind_reads.jsonl`, `store_bind_standing.jsonl` |
 | `verdict` | `verdict.py`'s `MemoryVerdict`, `UnresolvedVerdict`, `resolve_verdicts`, `memoised_verdicts`, `memory_verdict`, `_open_legs`, `_verdict` (the commit legs a trait, the path drift read and `unchecked_verdict` closures) | `verdict.jsonl` |
 | `search` | `search.search` over records in memory: the keyword scorer, BM25 and its corpus statistics, the fusion, the rescue-expansion leg, the conversational lane, the trim, each hit's score, relevance and match terms; `_query_biased_snippet` with its memos (`snippet`), `_memory_tokens`, `seed_memory_tokens` and their LRU (`token_cache`), `top_hit_leads_runner_up`; unit search-1b (`hit`): `_build_hit`, `_claim_anchors`; units search-2a and search-2b (`outer`): `search` and `rank` around the ranker, `_filter_candidates`, `candidate_admitted`, `_browse_hits`, `_ranked_hits`, `_query_tokens`, the leg sets, `_record_matched_legs`, `_matched_leg` | `search.jsonl`, `search_ranker.jsonl`, `search_snippet.jsonl`, `search_snippet_unicode.jsonl`, `search_hit.jsonl`, `search_outer.jsonl` |
 | `search_dedup` | `search_dedup` whole: `_raw_content_token_set`, `_content_token_set`, `raw_content_tokens` and its LRU (a value the caller holds), `_pairwise_content_jaccard`, `similarity_bound`, `find_similar`, `find_similar_tombstones`, `find_similar_in` and `find_similar_tombstones_in` over a store trait, `models.snippet_for` | `search_dedup.jsonl`, `search_dedup_unicode.jsonl` |
@@ -120,7 +120,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `conflicts` | unit conflicts-1 of `conflicts.py`: `_VALID_STATUSES`, `_body_hash`, `_pair_id`, `ConflictCandidate` (`to_dict`, `from_dict`), `DedupCandidate`, `PolaritySkippedPair`, `ConflictingPair`, `_pick_keeper`, `_find_dedup_with_skips`, `_NEGATION_MARKERS`, `_has_negation`, `_numeric_divergence`, `_clause_polarity`, `_body_signals`, `_polarity_flip`, `_conflict_signal`, `_polarity_skip`, `_find_dedup_jaccard`, `skip_to_candidate`, `find_conflict_candidates` (the clock an argument); unit conflicts-2 (`conflicts::queue`): `CONFLICTS_FILENAME`, `ConflictQueue` (`load`, `pending`, `file_pair`, `upsert_scan`, `_judged_content_changed`, `resolve`, `_replace_all`) over the store's traits (`ConflictRows`, `ConflictWrites`, `QueueStore`; the writable store, its transaction and `Batched`), `scan_conflicts`, `split_judgeable`, `conflicts_pending_count` (the clock, the warning sink and `before_stamp` arguments) | `conflicts.jsonl`, `conflicts_unicode.jsonl`, `conflicts_queue.jsonl`, `conflicts_queue_store.jsonl` |
 | `handler_conflicts` | `handlers/conflicts.py` whole (unit h_conflicts-1): `memory_conflicts`, the hint texts, `_pending_hint`, `_render_pending`, `_SHARED_LEAD_CHARS`, `_sides`, `_load_active_member`, `_member_bodies`, `_clear_contradicts_links`, `_resolve_verdict`, over the queue's traits and the store's `load_one`, `load_all` and the batch's `update` (`MemberReads`, `MemberWrites`, `ConflictStore`; the session, the recorder, the clock and the warning sink arguments) | `handler_conflicts.jsonl` |
 | `records` | the record models (`models.Memory`, `TombstonedMemory`, `Episode`, `MemoryLink`, `Origin`, `Actor`) in pydantic's lax Python mode: validation from a log payload (`model_validate`) and from a row (`store_rows._row_to_memory`, `_row_to_tombstone`, `_row_to_episode`, with `_dt`, `_load_json`, `_row_origin`, `_path_targets`), the payload text (`canonical_payload` of `record_payload` / `model_dump(mode="json")`) and the column values written back, the errors (class, title, ordered `(loc, type)` pairs), the record selects on a store file | `models.jsonl`, `models_rows.jsonl`, `models_stores.jsonl` |
-| `history` | `history.py`'s first two units: `read_snapshot`, `_rows_naming`, `_with_linking_versions`, `_with_restores`, `_replaced_rows`, `_payload`, `_mapping`, `_subject`, `_names_as_event`, `_link_types` over a store's connection; `_RowVerifier` and `_set` | `history_rows.jsonl`, `history_rows_python.jsonl`, `history_rows_mac.jsonl` |
+| `history` | `history.py`'s first two units: `read_snapshot`, `_rows_naming`, `_with_linking_versions`, `_with_restores`, `_replaced_rows`, `_payload`, `_mapping`, `_subject`, `_names_as_event`, `_link_types` over a store's connection; `log.RowCheck` as `RowVerifier`, and `_set` | `history_rows.jsonl`, `history_rows_python.jsonl`, `history_rows_mac.jsonl` |
 | `history_rows` | `history.py`'s third unit: `HistoryRow` with `to_dict`, `_changed` (with `py_ne`, Python's `!=` over payload values), `_body_diff` (through `difflib::body_diff`), `_set`, `_event_detail`, `_RecordWalk`, `_record_row`, `_link_change_rows` | `history_detail.jsonl` |
 | `history_record` | `history.py`'s fourth unit: `RecordHistory` with `known`, `findings`, `exit_code` and `to_dict`, `record_history`, `_read_history` with its `adjacent`, `_state`, `_table_kind`, `replaced_detail`, and `FORMAT`, `FORMAT_VERSION`, `EVENT`, `STORE`, `ACTOR_FROM_EVENT`, over a store source, its key ring and a provenance reader | `history_record.jsonl` |
 | `history_render` | `history.py`'s fifth unit: `render_text` with `_actor_text`, `_value_text` and `_VERIFIED_TEXT`, and `render_json`, pure functions over a `RecordHistory` | `history_render.jsonl`, `history_render_unicode.jsonl` |
@@ -220,7 +220,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `store::key_directory` (Windows) | the Windows Path, home expansion and LocalAppData lookup used by the same signing-key selector | `key_directory_windows.jsonl` |
 | `entry`, `cli::common`, `cli::root` | `_entry.route_hook_word`, `main`, `_daemon_client.HOOK_WORDS`; `cli/_common.py`'s `_refuse`, `exit_if_bundle_file`, `key_unreadable_line`, `exit_if_key_unreadable`, `migration_line`, `parse_iso_cutoff`, `open_owner_store`, `CliContext`, `cli_context`, `cli_recorder` (`cli::common::context`); `cli/__init__.py`'s `_build_parser`, `_add_hook_subparser`, `main` (`cli::root`) | `cli_common.jsonl`, `cli_common_python.jsonl`, `cli_context_posix.jsonl`, `cli_root.jsonl`, `cli_root_python.jsonl`, `cli_registry.jsonl` |
 | `cli::log_report` | Ordered signed-log verification report, plain text, pretty JSON and exit status from `cli/log_cmd.py` | `cli_log_report.jsonl` |
-| `cli::log_verify` (POSIX) | `cli/log_cmd.py`'s `_cli_log_verify` (`verify`, the test seam `verify_with`), with stated difference D1 (ENG-320): a write between the private copy and the head read ends with the kept-changing line | `cli_log_verify_process_posix.jsonl`, `cli_log_verify_kept_posix.jsonl` (both POSIX only) |
+| `cli::log_verify` (POSIX) | `cli/log_cmd.py`'s `_cli_log_verify` (`verify`, the test seam `verify_with`); a store written to since each of its private copies ends with the kept-changing line | `cli_log_verify_process_posix.jsonl`, `cli_log_verify_kept_posix.jsonl` (both POSIX only) |
 | `credentials::prefixed` | unit 1 of `credentials.py`: `_PREFIXED_DETECTORS` (the twelve vendor-prefixed shapes, each by a hand-written matcher), `_is_masked_token`, `_is_spent_run`, `_MIN_BODY_DIVERSITY` | `credentials_prefixed.jsonl`, `credentials_prefixed_unicode.jsonl` |
 | `credentials::gate` | unit 2 of `credentials.py`: `_is_placeholder`, `_looks_like_secret`, `_NUMBER_SUFFIX_RE`, `_DATETIME_SHAPE_RE`, `_PLACEHOLDER_VALUES`, `_PLACEHOLDER_WORDS` and the six patterns the two functions spell inline, each by a hand-written matcher | `credentials_gate.jsonl`, `credentials_gate_unicode.jsonl` |
 | `credentials::spans` | units 3 and 4 of `credentials.py`: `_GENERIC_KEYWORD_RE` and `_URI_USERINFO_RE` (built by the engine from their own text and flags), `CredentialMatch`, `_CONTEXT_CHARS`, `_merged_secret_spans`, `secret_spans`, `_redact_all`, `_safe_snippet`, `find_credential_markers` | `credentials_spans.jsonl`, `credentials_spans_unicode.jsonl` |
@@ -6436,7 +6436,7 @@ prediction of about 330 is missed.
 | --- | --- | --- | --- |
 | `links_for_many` | `store_index.py` 309-336 | the connection | built, `store::index_reads::links_for_many` |
 | `Store.links_for_many`, `load_one` (`_active_or_raise` 1011-1031), `records_linking_to` (395-429), `scopes_for` (`store.py` 1876-1893), `negative_uses` (`store_index.py` 954), `events_of_kinds` (`store_events.py` 342) as `ObjectionStore` | as listed | the connection, the use memo, the local offset | built, `store_bind::StoreReads` |
-| `Store.load_one`, `links_with_status` (`store_provenance.py` 229-241), `has_key` (`store.py` 1117-1119) as `ShowStore` | as listed | the connection, the trust reader | built, `store_bind::StoreReads` |
+| `Store.load_one`, `links_with_status` (`store_provenance.py` 229-241), `can_verify` as `ShowStore` | as listed | the connection, the trust reader | built, `store_bind::StoreReads` |
 | the error classes | the reads above | nothing | built, `store_bind::errors` |
 
 Outputs and their tiers:
@@ -12257,11 +12257,10 @@ verify, 30 runs each): retried with the same ring, as N1b did, 23 of 30
 were `tampered` (`foreign_segment`, `final_key_mismatch`); through
 `verify_loading`, 30 of 30 `ok`.
 
-A finding about the reference, not changed here: its `log verify` reads
-the head file after the rows, so under a concurrent rotation or a writer
-on a DELETE-mode store it reports `tampered` with head `tail_deleted` (an
-independent review measured 6 of 20 under rotation and 20 of 20 under a
-5 ms writer).
+The reference reads the head file before its read transaction begins
+(`log.ChainWalk`), so a row it names is in the snapshot; a rotation that
+committed and has not renamed its key yet is met on both sides by reading
+the pending key file too (`KeyRing::key_named_by_log`).
 
 The restore lock (`store::restore_lock`, `restore_lock.reading`). An open
 takes it before SQLite opens the file and holds it until the `StoreFile`
@@ -19355,15 +19354,10 @@ Not ported: `_unaccounted_memory_ids`, the in-process memo the reference's
 state between calls. `native_text.mutation_payload` is not needed: it
 shapes a payload before it is signed, and the fold reads what was signed.
 
-Deep JSON: the reference parses a payload inside `refold`, several frames
-below the top of its stack, so a payload nested 9,996 to 9,999 deep raises
-RecursionError out of `refold` there (macOS arm64, CPython 3.13; the window
-is lower on Windows, whose default stack is smaller, and moves with the
-caller's depth), while native parses up to 9,998 and applies the row. At
-20,000 both sides agree: the reference's C scanner hits its own recursion
-guard and raises RecursionError, and native's JSON load stops at its
-depth limit with `LoadError::Recursion`, which the fold lets out as
-`FoldError::Raised("RecursionError")`: the same class out of `refold`. No case pins the window; it is a
+Deep JSON: a payload nested past what the parser reads is that row's
+`payload_invalid`, "nested too deep to read", on both sides. How deep that is
+differs: native parses up to 9,998 levels, and CPython's limit moves with its
+version, its stack and the caller's depth. No case pins the window; it is a
 platform fact, not a contract.
 
 Memory: the log is read and applied in batches of `FOLD_BATCH` (4,096) rows,
@@ -19414,11 +19408,12 @@ then to the replay).
   there now), the check ends "kept changing" (`StoreError::KeptChanging`,
   `bm-verify` exit 3) and the store opened again reads the writer's rows
   in place. A copy whose source nobody wrote keeps its report: a tail
-  removed from a closed store reads `tampered`. (Found on the Linux
+  removed from a closed store reads `tampered`. `log verify` then opens
+  the store again, at most five times, before it says so, as the reference
+  does. (Found on the Linux
   runner, CI run 43797351206: one verify in eight read `tampered` when it
   copied the closed store just before the test's writer made its first
-  commit. The reference's read-only commands copy a closed store the same
-  way and read the head file later, so they can report this as tampered.)
+  commit.)
 
 What the report describes, in plain words:
 
@@ -19455,11 +19450,9 @@ only appends (one signed control row in its own write transaction); nothing
 in `src/bettermemory` updates or deletes a log row. So no honest operation
 rewrites a log row under a read.
 
-Finding about the reference: `log_verify` reads the chain (`verify_chain`)
-and then the fold (`refold`, which reads the log and each live table) in
-separate statements with no transaction around them, so a commit between
-them can make it report a row the chain has not seen, or a table row whose
-log row it did not replay, as unaccounted. Not changed.
+The reference (`store_fold.log_verify`) reads the log once for both checks
+and the tables after it, in one read transaction: its stores are in WAL
+mode, where that holds no writer up.
 
 Measured (`fold_writer.rs`, the populated case): 8 verifies per test under
 a writer committing every 2 ms (1 row, and 20 rows a transaction), in WAL
@@ -19493,14 +19486,7 @@ Findings about the reference, reproduced and pinned in `fold.jsonl`, not
 changed: (1) a row planted as an exact copy of a `memory_links` row whose
 `note` is NULL is not reported (SQLite lets the key repeat since NULLs are
 distinct; the dict collapses the two), case `duplicate_null_note_link`;
-(2) a store whose `checkouts` lacks the optional `unresolved_json` column
-(one an earlier build created, read before its owner's open adds it) reads
-every checkout row as unaccounted, since the live tuples are one column
-shorter than the replay's, case `optional_column_absent`; (3) payloads the
-reference does not catch (a `conflict_put` whose `conflict` is not an
-object, a list bound as a column, an int past 64 bits, a NULL in a NOT NULL
-column, `int()` of infinity) make `refold` and `log verify` raise instead of
-reporting `payload_invalid`, cases `raised_*`; (4) a planted row whose key
+(2) a planted row whose key
 is NULL or a blob is labelled by that value (`null_key_planted`,
 `blob_key`), and labels that print alike sort in the order the rows were
 read (`keys_that_print_alike`).

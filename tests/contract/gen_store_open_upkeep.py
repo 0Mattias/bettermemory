@@ -298,14 +298,20 @@ def cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
+def _nested(recipe: list[dict[str, Any]]) -> bool:
+    """Whether a recipe holds a text nested past reading."""
+    return any("nested_rekey" in op or "nested_origin" in op for op in recipe)
+
+
 def python_cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
-    """The cases a RecursionError ends: where `json.loads` stops is the
-    release's and the system's. A nested payload or anchor is spelled as
+    """The cases with a text nested past where `json.loads` stops, which is
+    the release's and the system's: it names no key and is no anchor, and
+    the store opens. A nested payload or anchor is spelled as
     an op (``nested_rekey``, ``nested_origin``: `DEEP` arrays, or objects
-    with ``shape``), not as its 200,000 characters. The text is the read
-    that raised: the last rekey row, the anchor, or the first nested rekey
-    row `chain_segments` reads. Also the OverflowError of a tail at the
-    last seq an SQLite INTEGER holds (CPython's `sqlite3` text)."""
+    with ``shape``), not as its 200,000 characters: the last rekey row, the
+    anchor, or a rekey row `chain_segments` reads. Also the OverflowError
+    of a tail at the last seq an SQLite INTEGER holds (CPython's `sqlite3`
+    text), the one case that raises."""
     intact = bases["intact"]
     mac8 = _row_mac(intact, 8)
     own = _fp(intact["keys"][".key"])
@@ -320,7 +326,7 @@ def python_cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
             "case": name,
             "base": "intact",
             "recipe": [*recipe, BIND],
-            "native": "raises",
+            "native": "same" if _nested(recipe) else "raises",
         }
 
     return [
@@ -381,7 +387,7 @@ def python_cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
                 _sql(_rekey_row(11, _names(own, own), "e" * 64)),
             ],
         ),
-        # The tail closed and logged, then the anchor's step raises.
+        # The tail closed and logged, then the anchor's step meets the text.
         case(
             "tail_closed_then_origin_nested",
             [_sql(_rekey_row(9, _names("f" * 64), mac8)), {"nested_origin": True}],
@@ -394,8 +400,7 @@ def python_cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
                 _sql(_rekey_row(10, _names("f" * 64), "d" * 64)),
             ],
         ),
-        # An index another tokenizer spelled is refused after the upkeep,
-        # which raises first.
+        # With an index another tokenizer spelled, met after the upkeep.
         case(
             "drift_tail_nested",
             [drift, {"nested_rekey": 9, "prev_mac": mac8, "mac": "c" * 64}],
