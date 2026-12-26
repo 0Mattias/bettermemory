@@ -433,10 +433,8 @@ pub fn project_root_matches(
 /// project_roots=...)`: an empty body is the empty report before anything
 /// is read; else [`project_name_matches`], then [`project_root_matches`]
 /// while the matches are under five and `project_roots` is not empty; the
-/// suggested scopes sorted. The home is read only where a leaf needs it,
-/// so an unknown home raises (`ScopeError::Home`) only for a body whose
-/// declared scopes have a root, or whose pass over the roots tries an
-/// alias: the docstring's "never raises" does not hold.
+/// suggested scopes sorted. The home is read only where a leaf needs it;
+/// where none is known no path has a `~` spelling.
 pub fn detect_scope_mismatch(
     body: &[u32],
     declared_scopes: &[PyStr],

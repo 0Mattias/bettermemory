@@ -11,6 +11,7 @@ hook pays the interpreter and the standard library and nothing else
 
 from __future__ import annotations
 
+import os
 import sys
 
 
@@ -28,7 +29,16 @@ def route_hook_word(argv: list[str]) -> None:
         sys.exit(hook_main(argv))
 
 
+def _without_an_empty_home() -> None:
+    """Drop a ``HOME`` that is set to nothing, as a service manager or a
+    container leaves it: ``~`` was the root folder then, and the store
+    ``/.claude-memory``. Unset, it is the account's own home."""
+    if not os.environ.get("HOME", "unset"):
+        del os.environ["HOME"]
+
+
 def main() -> None:
+    _without_an_empty_home()
     route_hook_word(sys.argv[1:])
     from ._paths import PathRefusedError
     from .cli import main as cli_main

@@ -221,7 +221,6 @@ pub fn result_out(got: Result<GateResult, GateError>) -> Value {
             "response": value(&r.response),
             "event": r.event_kwargs.iter().map(|(k, v)| json!([k, value(v)])).collect::<Vec<_>>(),
         }),
-        Err(GateError::Scope(ScopeError::Home(_))) => json!({"raise": "RuntimeError"}),
         Err(GateError::Scope(ScopeError::Index)) => json!({"raise": "IndexError"}),
         Err(GateError::Encode) => json!({"raise": "UnicodeEncodeError"}),
         Err(GateError::Dedup(e)) => json!({"raise": e.class()}),

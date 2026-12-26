@@ -645,6 +645,7 @@ def check_store_location(ctx: _Context) -> Check:
     repository can ship that directory, and every session started in the
     checkout then reads and writes the repository's store."""
     from ._daemon_client import STATE_DIR_ENV
+    from ._paths import PathRefusedError
     from .config import ENV_DIR_OVERRIDE, KEYS_DIR_ENV, PROJECT_DIR_NAME, Config
 
     env_value = os.environ.get(ENV_DIR_OVERRIDE) or None
@@ -661,6 +662,8 @@ def check_store_location(ctx: _Context) -> Check:
         try:
             directory = config.resolved_directory(ctx.cwd)
         except ValueError as exc:
+            if isinstance(exc, PathRefusedError) and exc.fix is not None:
+                return Check("store_location", FAIL, exc.what, exc.fix)
             # The variable's value (`_paths.refuse_a_variable`): the config
             # file's own does not load.
             return Check(
@@ -669,13 +672,6 @@ def check_store_location(ctx: _Context) -> Check:
                 str(exc),
                 f"set {ENV_DIR_OVERRIDE} to the whole path where the client's "
                 "config sets it: no store opens until then",
-            )
-        except RuntimeError:
-            return Check(
-                "store_location",
-                FAIL,
-                f"{source} is {named}, and there is no such home folder",
-                "write the whole path, or ~ alone for your own home folder",
             )
     ctx.directory = directory
     rule = _store_rule(config, directory, ctx.cwd, env_value)

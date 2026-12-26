@@ -28,6 +28,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
+from ._paths import home_folder
 from .admission import Admission
 from .config import Config
 from .membership import UNRESOLVED
@@ -395,7 +396,7 @@ _NOTICE_PATH_CHARS = 200
 def _home_as_tilde(path: Path) -> str:
     """`path` with the home directory as ``~``."""
     shown = str(path)
-    home = str(Path.home())
+    home = home_folder() or ""
     if home not in ("", os.sep) and (
         shown == home or shown.startswith(home.rstrip(os.sep) + os.sep)
     ):

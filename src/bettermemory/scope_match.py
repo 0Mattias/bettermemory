@@ -38,9 +38,9 @@ import os
 import re
 from collections import Counter
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any, Iterable
 
+from ._paths import home_folder
 from .models import Memory
 from .verify import _fold_altsep, _home_ignores_case
 
@@ -454,11 +454,17 @@ def project_scopes_and_roots(store: Any) -> tuple[set[str], dict[str, str]]:
     return set(found[0]), dict(found[1])
 
 
+def _folded_home() -> str:
+    """The home folder in this platform's separator, empty where none is
+    known: no path is the home then, and none has a ``~`` spelling."""
+    return _fold_altsep(home_folder() or "", os.sep, os.altsep)
+
+
 def _roots_of(by_scope: dict[str, Counter[str]]) -> dict[str, str]:
     """Each scope's most common working directory, less the degenerate
     roots (`collect_project_roots`' docstring)."""
     out: dict[str, str] = {}
-    home = _fold_altsep(str(Path.home()), os.sep, os.altsep)
+    home = _folded_home()
     # Probed lazily: only a case-modulo home spelling ever asks the
     # filesystem, and at most once per call.
     home_folds_case: bool | None = None
@@ -577,7 +583,9 @@ def _home_alias(path: str) -> str | None:
     (`_declared_root_spans`) folds instead: its misses fail toward
     noise, not silence.
     """
-    home = _fold_altsep(str(Path.home()), os.sep, os.altsep)
+    home = _folded_home()
+    if not home:
+        return None
     folded = _fold_altsep(path, os.sep, os.altsep)
     prefix = home + os.sep
     if folded.startswith(prefix):

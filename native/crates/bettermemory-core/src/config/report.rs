@@ -1038,7 +1038,11 @@ pub(crate) fn resolved_directory(
         str::to_owned,
         |source, named| {
             refuse_a_variable(source, &named)?;
-            let resolved = fs.resolve(&expanded(world, &named)?)?;
+            let whole = expanded(world, &named).map_err(|e| match e.class {
+                "RuntimeError" => no_home_below(&pure(world, &named), source),
+                _ => e,
+            })?;
+            let resolved = fs.resolve(&whole)?;
             if let Some(warning) = system_dir_warning(world, source, &resolved) {
                 notices.push(warning);
             }
@@ -1053,7 +1057,10 @@ pub(crate) fn resolved_directory(
                 Ok(None)
             }
         },
-        || fs.resolve(&fs.join(&fs.home().unwrap_or_default(), GLOBAL_DIR_NAME)),
+        || match fs.home() {
+            Some(home) => fs.resolve(&fs.join(&home, GLOBAL_DIR_NAME)),
+            None => Err(no_home_below("~", OWN_PLACE)),
+        },
     )
 }
 

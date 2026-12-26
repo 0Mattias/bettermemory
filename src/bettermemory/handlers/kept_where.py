@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .. import lifetimes as _lifetimes
+from .._paths import home_folder
 from ..membership_records import GLOBAL
 from ..project_file import PROJECT_FILE_NAME
 from . import everywhere as _everywhere
@@ -65,10 +66,8 @@ def _around_home(cwd: str | None) -> bool:
     """Whether `cwd` is the home folder or one around it, or is not known."""
     if not cwd:
         return True
-    try:
-        return Path.home().is_relative_to(cwd)
-    except (OSError, RuntimeError):
-        return False
+    home = home_folder()
+    return home is not None and Path(home).is_relative_to(cwd)
 
 
 def kept_where_hint(

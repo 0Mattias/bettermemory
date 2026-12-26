@@ -65,7 +65,6 @@ import tempfile
 from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from pathlib import Path
 from typing import Any
 from unittest import mock
 
@@ -283,9 +282,7 @@ def generate() -> dict[str, bytes]:
 
 
 def _home_row(home: str | None) -> dict[str, Any]:
-    got, _ = _call(
-        home, [], lambda: vc._fold_altsep(str(Path.home()), os.sep, os.altsep)
-    )
+    got, _ = _call(home, [], sm._folded_home)
     return {
         "f": "home",
         "home": _h(home),
