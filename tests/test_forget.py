@@ -47,7 +47,7 @@ from bettermemory.store import (
     StandingAnswer,
     Store,
 )
-from bettermemory.store_forget import _is_merged
+from bettermemory.store_residue import _is_merged
 from bettermemory.store_schema import PairedStoreError
 from bettermemory.store_versions import StoreVersionError
 from bettermemory.time_utils import isoformat_utc

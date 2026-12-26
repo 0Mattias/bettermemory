@@ -554,7 +554,7 @@ async def test_memory_remove_walks_the_log_before_it_takes_the_lock(
     walks = [
         int(walk[1])
         for sql in said[begin:]
-        if "instr(payload" in sql
+        if sql.startswith("SELECT seq, kind, payload")
         and (walk := re.search(r"FROM log WHERE seq > (\d+)", sql))
     ]
     assert walks and all(seq >= last for seq in walks)

@@ -25,6 +25,7 @@
 //! [`WritableStore::forget_missing_ok`] records an id never held too.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use rusqlite::{params, params_from_iter, Connection, ErrorCode, OptionalExtension};
@@ -39,6 +40,7 @@ use super::provenance::{ConnSource, Provenance};
 use super::told::Told;
 use super::tracked::{broken_rows, list_restored, outside_labels, version_now, Again, Said};
 use super::tx::Transaction;
+use super::unused::trees_with_text;
 use super::versions::raise_minimums;
 use super::write::WriteError;
 use super::writers::{provenance_failed, py_failed, RecordWriteError, Relink, WriterNotPorted};
@@ -65,6 +67,41 @@ pub const RESIDUE_REWRITTEN_KEY: &str = "forgotten_rewritten";
 
 /// The same for the write-ahead log, which was cut after that.
 pub const RESIDUE_CUT_KEY: &str = "forgotten_cut";
+
+/// `LOOK_FIRST`: the size of a store's file from which on it is read before
+/// it is rewritten. A smaller one is rewritten in about the time that it
+/// takes to read it.
+#[doc(hidden)]
+pub static LOOK_FIRST: AtomicU64 = AtomicU64::new(32 << 20);
+
+/// `_LOOKS`: how often the file is looked at before it is rewritten all the
+/// same: once, and again after each part that was written again.
+const LOOKS: usize = 4;
+
+const REBUILD: &str = "INSERT INTO memories_fts(memories_fts) VALUES ('rebuild')";
+
+/// `_WRITTEN_AGAIN`: the parts of the store that are made of its memories and
+/// hold a word for each row, and how each is written again. Both statements
+/// give all pages of the part back, which clears them, before they fill it in
+/// order.
+const WRITTEN_AGAIN: [(&str, &str); 3] = [
+    ("digest_tokens", "REINDEX main.digest_tokens"),
+    ("memories_fts_data", REBUILD),
+    ("memories_fts_idx", REBUILD),
+];
+
+/// `_KEYED`: the tables whose indexes hold ids, times and the names of kinds.
+/// A forget leaves those in the log.
+const KEYED: [&str; 8] = [
+    "digest_records",
+    "episodes",
+    "homes",
+    "log",
+    "memories",
+    "standing",
+    "tombstones",
+    "verifications",
+];
 
 /// For how long a cut of the write-ahead log may keep other writers out.
 const A_CUT: Duration = Duration::from_millis(100);
@@ -1343,9 +1380,12 @@ impl WritableStore {
     /// the store's files. Every connection of this build overwrites what it
     /// frees (`PRAGMA secure_delete`), but not the copies SQLite leaves in
     /// the unused part of a page when it moves rows between pages, and one
-    /// of those can be older than the forget. So after each forget the file
-    /// is rewritten from the rows it holds (`VACUUM`). Then the
-    /// write-ahead log is copied into the file and cut to nothing.
+    /// of those can be older than the forget. So after each forget a small
+    /// file is rewritten from the rows it holds (`VACUUM`), and a larger one
+    /// is read first ([`super::unused`]): where there is such a copy, it is
+    /// mostly in the search index or the digest, and only that is written
+    /// again. Then the write-ahead log is copied into the file and cut to
+    /// nothing.
     ///
     /// Another connection can keep either from finishing. The memory is
     /// already forgotten, and the next forget, exchange or writing open
@@ -1397,7 +1437,17 @@ impl WritableStore {
             if !self.cut_log()? {
                 return Ok(false);
             }
-            match self.rewrite(last) {
+            // A forget does this itself. An earlier build of the reference
+            // did not.
+            if !is_merged(self.connection())? {
+                merge_index(self.connection())?;
+            }
+            let rewritten = match self.is_clean(is_first) {
+                Ok(true) => Ok(()),
+                Ok(false) => self.rewrite(),
+                Err(e) => Err(e),
+            };
+            match rewritten.and_then(|()| self.say_rewritten(last)) {
                 // The write-ahead log waits for the same connection.
                 Err(e) if e.sqlite_error_code() == Some(ErrorCode::DatabaseBusy) => {
                     return Err(e);
@@ -1416,14 +1466,88 @@ impl WritableStore {
         Ok(is_cut)
     }
 
-    /// Rewrite the file from the rows it holds, for all that was forgotten up
-    /// to the row `last` of the log.
-    fn rewrite(&self, last: i64) -> rusqlite::Result<()> {
-        let conn = self.connection();
-        // A forget does this itself. The reference does not.
-        if !is_merged(conn)? {
-            merge_index(conn)?;
+    /// `_is_clean`: is there no text in the file outside its rows, or none
+    /// left once the search index or the digest was written again? False for a
+    /// small file, which isn't looked at, and where this can't tell: it is
+    /// rewritten then. `thorough` looks for what an earlier build left too.
+    fn is_clean(&self, thorough: bool) -> rusqlite::Result<bool> {
+        let size = std::fs::metadata(self.path()).map_or(0, |found| found.len());
+        if size < LOOK_FIRST.load(Ordering::Relaxed) {
+            return Ok(false);
         }
+        for _ in 0..LOOKS {
+            let Some(found) = self.look(thorough)? else {
+                return Ok(false);
+            };
+            if found.is_empty() {
+                return Ok(true);
+            }
+            let mut again = BTreeSet::new();
+            for name in &found {
+                match WRITTEN_AGAIN.iter().find(|(part, _)| part == name) {
+                    Some((_, how)) => again.insert(*how),
+                    None => return Ok(false),
+                };
+            }
+            for how in again {
+                self.connection().execute_batch(how)?;
+            }
+            if !self.cut_log()? {
+                return Ok(false);
+            }
+        }
+        Ok(false)
+    }
+
+    /// `_look`: [`trees_with_text`] of the file as it stands now, less what
+    /// can't be a memory's words: the indexes of ids, times and kinds, and
+    /// the text of the schema.
+    ///
+    /// A read transaction holds the file still: while one that began with an
+    /// empty write-ahead log is open, SQLite copies nothing into the file, and
+    /// others write to the log alone. None where a write came in between, for
+    /// as long as this connection waits for another, and where the file could
+    /// not be read.
+    fn look(&self, thorough: bool) -> rusqlite::Result<Option<BTreeSet<String>>> {
+        let conn = self.connection();
+        let mut wal = self.path().as_os_str().to_owned();
+        wal.push("-wal");
+        let wait = Duration::from_secs_f64(self.busy_timeout_seconds);
+        let started = Instant::now();
+        loop {
+            conn.execute_batch("BEGIN")?;
+            let looked = trees(conn).map(|trees| {
+                let logged = std::fs::metadata(&wal).map_or(0, |found| found.len());
+                (logged == 0).then(|| {
+                    let roots: Vec<(String, u32)> = trees
+                        .iter()
+                        .map(|(name, _, root)| (name.clone(), *root))
+                        .collect();
+                    let mut found = trees_with_text(self.path(), &roots, thorough).ok()??;
+                    found.remove("sqlite_schema");
+                    if !thorough {
+                        for (name, of, _) in &trees {
+                            if name != of && KEYED.contains(&of.as_str()) {
+                                found.remove(name);
+                            }
+                        }
+                    }
+                    Some(found)
+                })
+            });
+            conn.execute_batch("COMMIT")?;
+            if let Some(found) = looked? {
+                return Ok(found);
+            }
+            if started.elapsed() >= wait || !self.cut_log()? {
+                return Ok(None);
+            }
+        }
+    }
+
+    /// Rewrite the file from the rows it holds.
+    fn rewrite(&self) -> rusqlite::Result<()> {
+        let conn = self.connection();
         let named = tombstone_rows(conn)?;
         // In memory: the rows would stand in a temporary file otherwise.
         conn.execute_batch("PRAGMA temp_store = MEMORY")?;
@@ -1433,19 +1557,22 @@ impl WritableStore {
         // The digest names tombstones by a row number that SQLite says a
         // VACUUM may change. This one does not, and to build the digest
         // again takes far longer than all of this, so it is looked for.
-        let rebuild = tombstone_rows(conn)? != named;
-        if rebuild {
+        if tombstone_rows(conn)? != named {
             conn.execute_batch("DROP TABLE IF EXISTS digest_state")?;
-        }
-        conn.execute(
-            "INSERT OR IGNORE INTO meta(key, value) VALUES (?, '1')",
-            [RESIDUE_CLEARED_KEY],
-        )?;
-        if rebuild {
             // What it raises past what it catches needs a `digest_state`
             // the drop above took away.
             let _ = self.digest_mark(true);
         }
+        Ok(())
+    }
+
+    /// `_say_rewritten`: say in meta that the file holds nothing of what was
+    /// forgotten up to the row `last` of the log.
+    fn say_rewritten(&self, last: i64) -> rusqlite::Result<()> {
+        self.connection().execute(
+            "INSERT OR IGNORE INTO meta(key, value) VALUES (?, '1')",
+            [RESIDUE_CLEARED_KEY],
+        )?;
         put_seq(self.connection(), RESIDUE_REWRITTEN_KEY, last)
     }
 
@@ -1483,6 +1610,17 @@ impl WritableStore {
     }
 }
 
+/// Each table and index of the store with the table it is of and its root
+/// page.
+fn trees(conn: &Connection) -> rusqlite::Result<Vec<(String, String, u32)>> {
+    let mut trees = conn
+        .prepare("SELECT name, tbl_name, rootpage FROM sqlite_schema WHERE rootpage > 0")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    trees.push(("sqlite_schema".to_owned(), "sqlite_schema".to_owned(), 1));
+    Ok(trees)
+}
+
 /// Merge the search index, so that no word of a deleted row is left in it.
 ///
 /// FTS5 deletes a row by adding marks: its words again, each to say that the
@@ -1494,7 +1632,7 @@ impl WritableStore {
 fn merge_index(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch("INSERT INTO memories_fts(memories_fts) VALUES ('optimize')")?;
     if !is_merged(conn)? {
-        conn.execute_batch("INSERT INTO memories_fts(memories_fts) VALUES ('rebuild')")?;
+        conn.execute_batch(REBUILD)?;
     }
     Ok(())
 }

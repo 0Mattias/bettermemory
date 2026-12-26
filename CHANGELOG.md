@@ -1631,6 +1631,10 @@ Fixed:
 - The pause before a planning or notes file is written shows every rule that
   speaks to it before the call goes through. It showed six and left the rest
   out.
+- Forgetting a memory in a large store takes two seconds instead of eight or
+  nine and far less RAM, and other sessions' saves no longer wait for the whole
+  file to be rewritten. Its text is gone from the store's files when the reply
+  comes, also where another session was saving in that moment.
 - On a full disk, searches, shows and the brief also answer in a folder the
   store has not recorded.
 - What a session saves after it deleted its scratch folder is still shown

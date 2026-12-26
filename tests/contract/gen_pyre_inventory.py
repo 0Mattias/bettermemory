@@ -200,7 +200,8 @@ BUILDERS = frozenset(
         "githead.py:packed_names.line",
         "scope_match.py:_declared_root_spans.pattern",
         "scope_match.py:_project_name_matches.pattern",
-        "store_forget.py:_naming_rows.names",
+        "erasure_told.py:walk.names",
+        "store_forget.py:_forget.names",
         "store_schema.py:_add_membership_tables.lacking",
         "store_schema.py:_add_membership_tables.wanted",
     }
