@@ -372,16 +372,29 @@ def set_up(wheels: Path, uv: Path) -> None:
     run(ONE, f"ssh -o BatchMode=yes {TWO} exit")
 
 
-def install(user: str, version: str) -> None:
+def put_in(user: str, version: str, python: str) -> None:
     uv = str(SHARED / f"uv{EXE}")
-    python = "/usr/bin/python3" if ALPINE else "3.13"
     sits(
         user,
-        f"{uv} tool install --no-cache --python {python} "
+        f"{uv} tool install --reinstall --no-cache {python} "
         f"--find-links {SHARED / 'dist'} bettermemory=={version}",
     )
     if WINDOWS:
         sits(user, f"{uv} tool update-shell")
+
+
+def install(user: str, version: str) -> None:
+    machine = platform.machine().lower()
+    python = "/usr/bin/python3" if ALPINE else "3.13.14"
+    if WINDOWS and machine == "arm64" and user == ONE:
+        # Else uv takes one for x86-64 there, as it does for the other user.
+        python = "cpython-3.13.14-windows-aarch64-none"
+    put_in(user, version, f"--python {python}")
+    tag = f"*{'musl' if ALPINE else ''}*{machine if user == ONE else ''}"
+    installed = f"**/bettermemory/_bin/bettermemory-native{EXE}"
+    program = next((HOMES / user).glob(installed))
+    wheel = next(program.parents[2].glob("bettermemory-*.dist-info/WHEEL"))
+    assert re.search(rf"Tag: py3-none-{tag.replace('*', '.*')}\n", wheel.read_text())
     run(user, f"{COMMAND} --version")
     run(user, f"{COMMAND} project list")
     assert "not paired" in run(user, f"{COMMAND} device list")
@@ -483,8 +496,14 @@ def taken_off() -> None:
 
 def trial(version: str) -> None:
     install(ONE, version)
-    alone = Terminal(ONE, f"{COMMAND} device add {TWO} {TWO} --as {ONE}")
-    assert "found no bettermemory on the other device" in alone.done(1)
+    adds = f"{COMMAND} device add {TWO} {TWO} --as {ONE}"
+    said = Terminal(ONE, adds).done(1)
+    assert "found no bettermemory on the other device" in said
+    if WINDOWS and "Server" not in str(platform.win32_edition()):
+        # uv puts a link before a Python that is not asked for.
+        sits(TWO, f"{SHARED}\\uv.exe python install 3.13")
+        put_in(TWO, version, "")
+        assert "did not start on the other device" in Terminal(ONE, adds).done(1)
     install(TWO, version)
     first = save(ONE, "The zanzibarite kettle is in the hall.")
     gate = save(ONE, "The gate is by the road.")
