@@ -560,7 +560,12 @@ def _scaffold_floor_stats(
     for t in present:
         body_df[t] = max(body_df.get(t, 0), floor)
         scope_df[t] = max(scope_df.get(t, 0), floor)
-    return CorpusStats(size=size, body_df=body_df, scope_df=scope_df)
+    return CorpusStats(
+        size=size,
+        body_df=body_df,
+        scope_df=scope_df,
+        avgdl=base.avgdl if base is not None else None,
+    )
 
 
 def _memory_anchor_day(memory: Memory) -> date:

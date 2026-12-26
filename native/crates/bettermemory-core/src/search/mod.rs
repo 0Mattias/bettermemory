@@ -608,13 +608,12 @@ fn floor_of(size: i64, ratio: f64) -> i64 {
     (v.trunc() as i64).max(1)
 }
 
-/// `_filler_floor_stats` (`keep_avgdl`) and `_scaffold_floor_stats`.
+/// `_filler_floor_stats` and `_scaffold_floor_stats`.
 fn floor_stats(
     base: Option<CorpusStats>,
     present: &[&str],
     pool_n: i64,
     ratio: f64,
-    keep_avgdl: bool,
 ) -> Option<CorpusStats> {
     if present.is_empty() {
         return base;
@@ -638,7 +637,7 @@ fn floor_stats(
         size,
         body_df,
         scope_df,
-        avgdl: if keep_avgdl { avgdl } else { None },
+        avgdl,
     })
 }
 
@@ -1132,12 +1131,12 @@ impl Query<'_> {
                         .map(String::as_str)
                         .collect();
                     hybrid_stats =
-                        floor_stats(hybrid_stats, &present, pool_n, FILLER_DF_FLOOR_RATIO, true);
+                        floor_stats(hybrid_stats, &present, pool_n, FILLER_DF_FLOOR_RATIO);
                 }
                 if conv_pricing {
                     let present = lane::scaffold_terms(query_tokens);
                     hybrid_stats =
-                        floor_stats(hybrid_stats, &present, pool_n, SCAFFOLD_FLOOR_RATIO, false);
+                        floor_stats(hybrid_stats, &present, pool_n, SCAFFOLD_FLOOR_RATIO);
                 }
                 let kw = self.keyword_leg(uniq)?;
                 let bm = self.bm25_leg(uniq, fallback, hybrid_stats.as_ref())?;

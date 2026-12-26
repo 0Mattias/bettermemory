@@ -302,6 +302,14 @@ def test_scaffold_floor_keeps_honest_direction() -> None:
     )
 
 
+def test_scaffold_floor_keeps_the_average_length() -> None:
+    """Without it a question about a date priced length against the pool,
+    whose memories match the query and run longer than the store's."""
+    base = CorpusStats(size=200, body_df={}, scope_df={}, avgdl=31.5)
+    floored = _scaffold_floor_stats(base, ["day"], 50)
+    assert floored is not None and floored.avgdl == 31.5
+
+
 def test_scaffold_floor_without_scaffold_terms_returns_base_object() -> None:
     base = CorpusStats(size=10, body_df={}, scope_df={})
     assert _scaffold_floor_stats(base, ["smoker", "brisket"], 10) is base
