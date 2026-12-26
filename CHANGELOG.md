@@ -417,8 +417,8 @@ at the default it had.
   do. It is found in `~/.local/bin` and in Homebrew's folders too, where
   `ssh` does not look by itself. A device that stops answering ends the sync, and neither holds its
   store meanwhile. At a terminal it asks whether forgets that a limit holds
-  back may go. This is the native build's alone, on macOS and Linux for
-  now. (`sync::ssh`, `sync::timed`, `store::over_ssh`, `cli::sync_cmd`)
+  back may go, and `--yes` says so beforehand to those that this sync lists.
+  This is the native program's alone. (`sync::ssh`, `sync::timed`, `store::over_ssh`, `cli::sync_cmd`)
 - **Your devices can be paired.** Both show the same six words, and nothing
   is paired until you have said yes on both. The device that added the
   first one keeps the list, and is the only one that can add or remove. A
