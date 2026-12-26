@@ -98,8 +98,8 @@ def test_a_session_that_had_its_opening_gets_no_second_one(world: _World) -> Non
 def test_an_opening_that_showed_nothing_was_an_opening(
     tmp_path: Path, source: str
 ) -> None:
-    """A resume prints no brief by design, and the first prompt after it
-    does not print one either."""
+    """There is no rule yet, so none of these prints one, and the first
+    prompt after it does not give the opening either."""
     world = _World(tmp_path)
     assert _start(world, source).stdout == ""
     world.standing(world.fresh(RULE))

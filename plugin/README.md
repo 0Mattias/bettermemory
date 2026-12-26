@@ -40,7 +40,8 @@ and never blocks the turn.
 - SessionStart: the session brief, in at most 6,000 characters: every rule
   that applies in the project, the project's current values (the memories
   in a `key:` scope), then up to eight recent memories by their first
-  sentences. `[behavior] session_brief = false` turns it off.
+  sentences. After a compaction and in a resumed session, the rules alone.
+  `[behavior] session_brief = false` turns it off.
 - UserPromptSubmit: up to three pointers to this project's memories
   that match the prompt. `[behavior] prompt_recall` takes `project`
   (the default), `everywhere` or `off`.

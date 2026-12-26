@@ -283,9 +283,11 @@ def _select_brief(
     probe: str,
     cfg: Config,
     now: datetime,
+    rules_only: bool = False,
 ) -> BriefSelection:
     """The brief's records (the module's docstring says which), under the
-    SESSION_BRIEF `admission`; the rules under `_rules.RuleView`.
+    SESSION_BRIEF `admission`; the rules under `_rules.RuleView`. With
+    `rules_only` the rules alone, and the other lists are not read.
 
     The recent memories come from the production pool over `probe`
     (`resolve_search_pool` on the pool prefilter surface, which admits more
@@ -312,15 +314,16 @@ def _select_brief(
     rules = _live(store, store.light_by_ids(known, seed_tokens=seeded), view)
     excluded = set(known)
     here = admission.in_project
-    values = _values(store, admission, view, excluded, now) if here else []
+    more_than_rules = here and not rules_only
+    values = _values(store, admission, view, excluded, now) if more_than_rules else []
     if rules is None or values is None:
         return nothing
     if not here:
         # No project's rules are for work outside any, its named ones
         # included, whichever folder they were written in.
         rules = [memory for memory in rules if not _names_a_project(memory)]
-        if not rules:
-            return nothing
+    if not rules and not more_than_rules:
+        return nothing
     prefilter = admission.on(POOL_PREFILTER)
     pool = resolve_search_pool(store, probe, excluded_scopes=set(), admission=prefilter)
     # The newest are read a pool's worth at a time, until enough of them
@@ -329,7 +332,7 @@ def _select_brief(
     # admitted to are built (`newest_within`).
     size = POOL_SIZE
     recent: list[Memory] = []
-    while here:
+    while more_than_rules:
         if probe.strip() or size != POOL_SIZE:
             newest, more = newest_within(
                 store, admission=prefilter, within=admission, size=size

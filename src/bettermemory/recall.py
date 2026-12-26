@@ -44,8 +44,9 @@ opens one only on a compaction marker the transcript holds, newer than
 the one the session's segments last opened on, and is otherwise kept as
 a signal a later read of the transcript confirms
 (`confirm_compaction`); ``startup`` and ``resume`` keep the segment. The
-brief on a resume, and on a compact without its marker, omits the ids
-its segment has shown and records them as ``omitted``. The state lives
+brief of a startup whose session is known omits the ids its segment has
+shown and records them as ``omitted``; on a resume and a compact it is the
+rules, shown again. The state lives
 in the daemon, lock-guarded, rebuilt from the session's rows in the log
 after a restart or after a day idle (`rebuild_session`, by session, so
 the held and the rebuilt state agree), and bounded at a thousand
@@ -252,16 +253,20 @@ __all__ = [
 # at the first turn to -0.38 at the third. The owner dropped it there;
 # at a startup (+0.19 [-0.01, +0.38]) it stays. A clear starts an empty
 # conversation, as a startup does.
-_NO_BRIEF_SOURCES: frozenset[str] = frozenset({"resume"})
+#
 # Decided on 2026-12-24, against part of the above and not on a new
 # measurement: a compaction shows the standing records in force again, and
 # nothing else of the brief. Stage 2 judged the whole brief, on replies to
 # prompts it was mostly not about; it did not ask whether a session still
 # keeps a rule once the text that held it is compacted away. Two testers
 # found that it does not: in one's runs, 0 of 9 prompts that a rule applied
-# to but shared no useful word with brought it back. A resume keeps its
-# text, so it still shows nothing.
-_RULES_ONLY_SOURCES: frozenset[str] = frozenset({"compact"})
+# to but shared no useful word with brought it back.
+#
+# So does a resume, since 2026-12-25: a session is picked up days later, and
+# a rule saved or changed meanwhile reached it by no other way. Claude Code
+# runs the SessionStart hooks again there for that reason, where it replays
+# the saved text of the other hooks.
+_RULES_ONLY_SOURCES: frozenset[str] = frozenset({"compact", "resume"})
 # The owner's words before the start the lists are ranked by: the
 # length Stage C ranked with (Stage B set 12,000 as the conversation
 # tail the agent and the judges saw).
@@ -610,8 +615,7 @@ def session_brief(
     project, return the brief.
 
     Nothing is shown without a session id (the show has no session to be
-    recorded under or to count against), at a ``resume``
-    (`_NO_BRIEF_SOURCES`, from rs-v8), with `session_brief` off,
+    recorded under or to count against), with `session_brief` off,
     outside a project, for a caller nothing could be read
     for (its row says so, `_brief_in_segment`), on an empty store, or
     when no row passes (`_select_brief`). A shown brief is recorded as a
@@ -624,7 +628,7 @@ def session_brief(
     segment has shown ids (a startup of a session the state has seen)
     omits them and records them as ``omitted``; when every candidate is
     omitted the row is still recorded, with no ids, and nothing is
-    printed. A ``compact`` shows the standing records alone
+    printed. A ``compact`` and a ``resume`` show the standing records alone
     (`_RULES_ONLY_SOURCES`), the ones the segment has shown included.
 
     A ``compact`` opens a segment only when the transcript holds a
@@ -887,9 +891,8 @@ def _brief_in_segment(
     resolution: Resolution | None = None,
 ) -> HookResult:
     """The brief for the segment `session_brief` just opened, recorded
-    when shown; empty when nothing is, and always at a ``resume``
-    (`_NO_BRIEF_SOURCES`, ENG-115 Stage 2). At a ``compact`` it is the
-    standing records alone (`_RULES_ONLY_SOURCES`), and empty without one.
+    when shown; empty when nothing is. At a ``compact`` or a ``resume`` it is
+    the standing records alone (`_RULES_ONLY_SOURCES`), and empty without one.
 
     What the brief may show is the SESSION_BRIEF surface's admission for
     the caller's `resolution` (design 3.5): its own project's memories
@@ -917,7 +920,8 @@ def _brief_in_segment(
     takes the room of one shown. The rule reads the shown set on a
     ``clear``, where it is empty by construction, and on a ``startup``,
     where it is empty for a session the state has not seen. It does not
-    hold a standing record back at a ``compact``, which took the text away:
+    hold a standing record back at a ``resume``, whose text may be days old, or
+    at a ``compact``, which took the text away:
     Claude Code writes the marker that opens the next segment after this
     hook has run, so the segment is mostly still the one that showed it.
     `compaction` (the
@@ -940,7 +944,7 @@ def _brief_in_segment(
     the probe as `redact_query` renders it (``probe_query``) and
     ``ranked_by`` ("probe", or "recency" when there were no words)."""
     empty = HookResult.empty("session_brief")
-    if opened_by in _NO_BRIEF_SOURCES or not cfg.behavior.session_brief:
+    if not cfg.behavior.session_brief:
         return empty
     caller = origin if origin is not None else _origin.capture_caller(cwd)
     if store.count_memories() == 0:
@@ -982,15 +986,18 @@ def _brief_in_segment(
         if transcript_path
         else ""
     )
+    rules_only = opened_by in _RULES_ONLY_SOURCES
     selection = state.read_together(
-        (store.path, resolution, probe),
+        (store.path, resolution, probe, rules_only),
         lambda: _select_brief(
-            store, admission=admission, probe=probe, cfg=cfg, now=now
+            store,
+            admission=admission,
+            probe=probe,
+            cfg=cfg,
+            now=now,
+            rules_only=rules_only,
         ),
     )
-    rules_only = opened_by in _RULES_ONLY_SOURCES
-    if rules_only:
-        selection = replace(selection, work=[])
     if not selection.standing and not selection.work:
         if not admission.in_project:
             return empty

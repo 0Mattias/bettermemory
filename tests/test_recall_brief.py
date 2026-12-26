@@ -567,9 +567,9 @@ def test_off_switches(world: _World) -> None:
 # ---------------------------------------------------------------------------
 #
 # From rs-v8 (ENG-115 Stage 2) the brief is shown at a ``startup`` or a
-# ``clear`` and never at a ``resume``. Since 2026-12-24 a ``compact``
-# prints its standing list, whatever the segment has shown, and nothing
-# else. A startup under a session id the state has
+# ``clear``. A ``compact`` (since 2026-12-24) and a ``resume`` (since
+# 2026-12-25) print its standing list, whatever the segment has shown, and
+# nothing else. A startup under a session id the state has
 # seen keeps the segment it is in, with everything the segment has
 # shown. The brief's lists are split on that set after `_select_brief`
 # and before they are laid out: an id the segment has shown is omitted and
@@ -683,10 +683,28 @@ def test_a_compaction_shows_the_standing_records_again(
     rebuilt = RecallState().segment(world.store, BRIEF_KEY, now=now)
     assert (rebuilt.segment, rebuilt.shown) == (view.segment, view.shown)
     assert rebuilt.shown_by == view.shown_by
-    # A second compaction prints them again; a resume prints nothing.
-    again = world.brief(source="compact", transcript_path=transcript)
-    assert again.stdout == compacted.stdout
-    assert world.brief(source="resume", transcript_path=transcript).stdout == ""
+    # A second compaction prints them again, and so does a resume.
+    for source in ("compact", "resume"):
+        again = world.brief(source=source, transcript_path=transcript)
+        assert again.stdout == compacted.stdout
+        assert world.briefs()[-1]["source"] == source
+
+
+def test_a_resumed_session_is_given_the_rules_and_nothing_else(world: _World) -> None:
+    """A session picked up again knew none of the rules saved meanwhile."""
+    rule = world.standing(world.fresh("prefer short release notes in this project"))
+    world.fresh("the deploy window is tuesday mornings for this project")
+    assert len(world.brief(source="startup").ids) == 2
+    newer = world.standing(world.fresh("the release train leaves on fridays"))
+    before = _segment_view(world)
+
+    resumed = world.brief(source="resume")
+
+    assert set(resumed.ids) == {rule.id, newer.id}
+    assert RECENT_LABEL not in resumed.stdout
+    view = _segment_view(world)
+    assert view.segment == before.segment
+    assert view.shown == before.shown | {newer.id}
 
 
 def test_a_compaction_with_the_brief_off_shows_nothing(world: _World) -> None:

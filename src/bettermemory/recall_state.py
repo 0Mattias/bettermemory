@@ -46,7 +46,7 @@ _T = TypeVar("_T")
 # rs-v6: RS-F7's delivery of what is in force; the brief is standing and work; every outcome a row
 # rs-v7: ENG-115's prompt recall probes the owner's words without the audit's content-token floor
 # rs-v8: ENG-115's brief is shown at a startup or a clear, never at a resume or a compaction
-# rs-v9: ENG-408's session brief prints the rules whole, then the values; a compaction shows the rules again; the prompt recall leaves out a lapsed memory
+# rs-v9: ENG-408's session brief prints the rules whole, then the values; a compaction and a resume show the rules again; the prompt recall leaves out a lapsed memory
 # Every row written after a landing carries its rule, so a read of the
 # log splits on the row's rule and never on a clock.
 RULE = "rs-v9"

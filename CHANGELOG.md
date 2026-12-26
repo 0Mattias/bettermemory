@@ -559,6 +559,8 @@ at the default it had.
 - A session's start and a prompt's pointers say when a file a memory names is
   gone, or when a claim about a file is no longer true. Only a search and
   opening the memory did.
+- A session you resume is given your rules again, with the ones saved since you
+  left it.
 - A paste, the file open in VS Code, the text selected there and the output of a
   `!` command no longer count as words you typed. In a newer Claude Code a
   prompt that began with a paste found no memory at all.
