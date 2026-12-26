@@ -57,13 +57,13 @@ from ..models import (
     generate_ulid,
     snippet_for,
 )
-from ..opposition import denies_several, opposing_clause
+from ..opposition import denies_several, opposing_clause, own_words
 from ..scope_match import detect_scope_mismatch, project_scopes_and_roots
 from ..search import raw_content_tokens
 from ..search_dedup import find_similar_in
 from ..store import STORE_BUSY, retryable_code
 from ..store_returned import replaced_by
-from ..supersession import SupersessionReport
+from ..supersession import SupersessionMatch, SupersessionReport
 from ..time_utils import isoformat_utc
 from . import everywhere as _everywhere
 from . import slots as _slots
@@ -662,7 +662,7 @@ def give_back(store: Store, holder: Memory, by: Iterable[str]) -> None:
 def read_outside(store: Store) -> bool:
     """Whether this session read outside content (`outside_input`)."""
     session = identity.current_harness_session()
-    return bool(_outside.OUTSIDE.tools(store.path, session))
+    return bool(_outside.session_tools(store.path, session))
 
 
 def _slots_of(
@@ -1250,9 +1250,15 @@ def rules_against(
         return {}
     excluded = set(exclude_ids)
     report = _seen_report(deps, body, excluded, view)
-    valued = {m.memory_id: m.old_value for m in report.conflicts}
+    apart = list(report.conflicts)
     if not deps.config.behavior.write_supersession:
-        valued.update({m.memory_id: m.old_value for m in report.supersedes})
+        apart += report.supersedes
+    # A value that stands only in what somebody is quoted with, or in the line
+    # that says who and when, is none the body gives.
+    own = own_words(body)
+    valued = {
+        m.memory_id: m.old_value for m in apart if m.new_value in own and _one_kind(m)
+    }
     shares = deps.store.digest_shares(raw_content_tokens(body), removed=False, floor=0)
     near = (
         [share.id for share in shares if share.shared >= _CLAUSE_WORDS]
@@ -1268,11 +1274,20 @@ def rules_against(
     for memory in memories:
         if memory.id in unshown or not disabled.isdisjoint(memory.scopes):
             continue
-        if memory.id in valued:
+        if memory.id in valued and valued[memory.id] in own_words(memory.body):
             out[memory.id] = _sentence_with(memory, valued[memory.id])
         elif (opposed := opposing_clause(body, memory.body)) is not None:
             out[memory.id] = opposed
     return out
+
+
+def _one_kind(match: SupersessionMatch) -> bool:
+    """Whether the two values can be two answers to one question: "PyPI" is no
+    other value of "56 points". The cue code files such a pair to be looked at,
+    and a refusal needs more than that."""
+    return match.evidence == "kin" or not any(
+        c.isdigit() for c in f"{match.new_value}{match.old_value}"
+    )
 
 
 def _in_force_here(store: Store, ids: Sequence[str], view: RecordView) -> list[str]:
