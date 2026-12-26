@@ -40,7 +40,13 @@ from ..search_dedup import find_similar_in, find_similar_tombstones_in
 from .. import capture as _capture
 from .. import lifetimes as _lifetimes
 from .. import standing as _standing
-from .write_matches import ANOTHER_VALUE_HINT, REARRANGED_HINT, rearranges
+from ..store_schema import MemoryNotFoundError, NotTombstonedError
+from .write_matches import (
+    ANOTHER_VALUE_HINT,
+    REARRANGED_HINT,
+    rearranges,
+    spelled_alike,
+)
 from .write_settle import Alike
 
 if TYPE_CHECKING:
@@ -286,14 +292,23 @@ class ControlTokenGate(WriteGate):
         )
 
 
-def slot_lifts(scopes: Sequence[str], category: Any) -> bool:
+def slot_lifts(scopes: Sequence[str], category: Any, *, rule: bool = False) -> bool:
     """Whether a ``key:`` scope lets work in progress through the durability
-    check. A hunch takes no slot (`write_settle`), and an ambient memory is
-    a rule with no end, so the key lifts nothing for either."""
-    return _lifetimes.key_of(scopes) is not None and category not in (
-        Category.HUNCH,
-        Category.AMBIENT,
+    check. A hunch takes no slot (`write_settle`), and a `rule`, an ambient
+    memory among them, holds until the user changes it, so the key lifts
+    nothing for either."""
+    return (
+        _lifetimes.key_of(scopes) is not None
+        and not rule
+        and category not in (Category.HUNCH, Category.AMBIENT)
     )
+
+
+def _makes_rule(gc: GateContext) -> bool:
+    """Whether the call's own score makes the write a rule."""
+    category = gc.payload["category"]
+    named = category.value if isinstance(category, Category) else category
+    return _standing.is_standing(named, gc.standing)
 
 
 class TransientGate(WriteGate):
@@ -308,11 +323,12 @@ class TransientGate(WriteGate):
 
     A body filed under a ``key:<name>`` scope passes: a slot is where work
     in progress goes, and a stale value cannot stay beside the next one. Not
-    for every category (`slot_lifts`).
+    for every category, nor for a rule (`slot_lifts`).
     """
 
     def evaluate(self, deps: GateDeps, gc: GateContext) -> GateResult:
-        if slot_lifts(gc.payload["scopes"], gc.payload["category"]):
+        scopes, category = gc.payload["scopes"], gc.payload["category"]
+        if slot_lifts(scopes, category, rule=_makes_rule(gc)):
             return Continue()
         gc.transient_hits = find_transient_markers(gc.payload["content"])
         if not gc.transient_hits or gc.acknowledge_transient:
@@ -601,6 +617,11 @@ class ScopeMismatchGate(WriteGate):
                     "that project, be it the one you work in: written in "
                     "no project's folder, it is then shown in that "
                     "project's sessions."
+                    + (
+                        KEYED_MISMATCH_NOTE
+                        if _lifetimes.key_of(gc.payload["scopes"]) is not None
+                        else ""
+                    )
                 ),
             },
             event_kwargs={
@@ -613,6 +634,12 @@ class ScopeMismatchGate(WriteGate):
         )
 
 
+#: What that reply adds for a write with a ``key:``: a project scope makes it
+#: another slot (`slots.place`), and the value the key holds stays beside it.
+KEYED_MISMATCH_NOTE = (
+    " With such a scope the text is that project's own value of the key, and "
+    "what the key holds here stays as it is."
+)
 #: The reply to a write for every project whose text names one, or a path in
 #: it: the scopes it would otherwise suggest are the ones `everywhere` does
 #: not go with.
@@ -649,6 +676,13 @@ HUNCH_HINT = (
     "which only a search shows. If it is established now, confirm it: "
     'memory_update(id="{id}", content=<this body>, category="{category}"{more}).'
 )
+#: The reply to a claim about the user stored as something else, which no
+#: update makes one.
+CLAIM_HINT = (
+    "Not written. The first memory under `matches` says this already, as "
+    "`{category}`. To keep it as a claim about the user instead, re-send this "
+    'same call with supersedes=["{id}"].'
+)
 #: The reply to a rule stored as a plain memory, which binds no later write.
 NO_RULE_HINT = (
     "Not written. The first memory under `matches` says this already, and is "
@@ -672,6 +706,10 @@ def _kind_hint(deps: GateDeps, gc: GateContext, top: str, alike: Alike) -> str |
         if gc.everywhere:
             more += ", everywhere=True, said=<the user's words>"
         return HUNCH_HINT.format(id=top, category=category.value, more=more)
+    if category == Category.USER_INFERENCE:
+        stored = deps.store.load_one(top).category
+        if stored is not None and stored != category:
+            return CLAIM_HINT.format(id=top, category=stored.value)
     if rule and not _standing.guarded_ids(deps.store, [top]):
         change = (
             'category="ambient"'
@@ -710,6 +748,38 @@ def _duplicate_hint(
     )
 
 
+def _rule_of_the_slot(deps: GateDeps, gc: GateContext) -> Reject | None:
+    """The refusal of a rule sent again into the ``key:`` slot that holds it,
+    word for word: a repeat changes nothing, so it needs no words of the
+    user's, which a rule is replaced on. None for any other write."""
+    if gc.holder_id is None or not _makes_rule(gc):
+        return None
+    content = gc.payload["content"]
+    if deps.store.load_one(gc.holder_id).body.split() != content.split():
+        return None
+    if not _standing.guarded_ids(deps.store, [gc.holder_id]):
+        return None
+    hits = [h for h in find_similar_in(deps.store, content) if h.id == gc.holder_id]
+    response: dict[str, Any] = {"status": "duplicate"}
+    deps.responses.add_similar(response, "matches", hits)
+    return Reject(
+        response={**response, "hint": SAME_RULE_HINT},
+        event_kwargs={
+            "status": "duplicate",
+            "scopes": gc.payload["scopes"],
+            "forced": gc.force,
+            "matches": [gc.holder_id],
+        },
+    )
+
+
+#: The reply to a rule sent again into the slot that holds it.
+SAME_RULE_HINT = (
+    "Not written. The key holds this rule already. To change its scopes, use "
+    "memory_update on its id."
+)
+
+
 class DedupActiveGate(WriteGate):
     """Content dedup against the active set. High overlap → reject as
     duplicate (the right move is memory_update on the matched id);
@@ -724,11 +794,23 @@ class DedupActiveGate(WriteGate):
     """
 
     def evaluate(self, deps: GateDeps, gc: GateContext) -> GateResult:
+        repeated = _rule_of_the_slot(deps, gc)
+        if repeated is not None:
+            return repeated
         if gc.force:
             return Continue()
+        alike_spelled = spelled_alike(deps.store, gc.payload["content"])
+        known = {hit.id for hit in alike_spelled}
         similar = [
             hit
-            for hit in find_similar_in(deps.store, gc.payload["content"])
+            for hit in [
+                *alike_spelled,
+                *(
+                    hit
+                    for hit in find_similar_in(deps.store, gc.payload["content"])
+                    if hit.id not in known
+                ),
+            ]
             if hit.id != gc.holder_id
         ]
         # Read for a match that would refuse the write; what the reply lists
@@ -796,11 +878,32 @@ class DedupActiveGate(WriteGate):
         return Continue()
 
 
+def _states_come_round(
+    deps: GateDeps, gc: GateContext, hits: Sequence[SimilarHit]
+) -> set[str]:
+    """Those of the removed memories `hits` that held the write's own key: a
+    state such as "waiting for QA" is cleared and true again the week after,
+    so its removal rejects no later value. A rule's does."""
+    key = _lifetimes.key_of(gc.payload["scopes"])
+    if key is None or _makes_rule(gc):
+        return set()
+    out = set()
+    for hit in hits:
+        try:
+            removed = deps.store.get_tombstone(hit.id)
+        except (MemoryNotFoundError, NotTombstonedError):
+            continue
+        if _lifetimes.key_of(removed.scopes) == key:
+            out.add(hit.id)
+    return out
+
+
 class DedupTombstoneGate(WriteGate):
     """Tombstone-aware dedup. High overlap with a removed memory →
     `previously_removed` (caller can memory_restore the tombstone
     rather than write a parallel entry); medium → `removed_related`
-    for the response. A removed memory the caller did not see is no match.
+    for the response. A removed memory the caller did not see is no match,
+    nor is an earlier value of the write's own key (`_states_come_round`).
 
     Skipped when `force=True`.
     """
@@ -814,6 +917,8 @@ class DedupTombstoneGate(WriteGate):
         if gc.matches is not None:
             tombstone_similar = gc.matches.seen(tombstone_similar)
         high_removed = [h for h in tombstone_similar if h.relevance == "high-removed"]
+        came_round = _states_come_round(deps, gc, high_removed)
+        high_removed = [h for h in high_removed if h.id not in came_round]
         if high_removed:
             response: dict[str, Any] = {"status": "previously_removed"}
             deps.responses.add_similar(response, "removed_matches", high_removed)
@@ -843,7 +948,9 @@ class DedupTombstoneGate(WriteGate):
                 },
             )
         gc.removed_related = [
-            h for h in tombstone_similar if h.relevance == "medium-removed"
+            h
+            for h in tombstone_similar
+            if h.relevance == "medium-removed" or h.id in came_round
         ]
         return Continue()
 

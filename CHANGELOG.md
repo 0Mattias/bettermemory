@@ -1479,6 +1479,10 @@ Fixed:
   refused and names both.
 - What a session saved after reading the web no longer keeps a removed or moved
   value from coming back to its slot.
+- A claim about the user that is stored as a plain fact is no longer sent back
+  and forth between `memory_write` and `memory_update`: the reply names the call
+  that replaces it. And a `key:` value that names another project is told that
+  a project scope would leave the old value standing.
 - `bettermemory review conflicts --scan` pairs only memories that can disagree:
   not a value with the one it replaced, not a fact out of force, not two
   projects'. A true memory no longer reads as disputed for one of those.
@@ -1490,6 +1494,10 @@ Fixed:
 - A value saved again word for word under its key keeps the labels, the source
   and the check it had, and a new one names the labels it drops. A rule sent
   again there is a duplicate, and no longer asks for your words.
+- A rule under a `key:` can no longer be a passing state, such as "blocked on
+  review", unless the agent says that it is meant to last.
+- A state you cleared from a key, and that is true again later, is stored.
+- "30s" and "30 seconds" in short sentences are one memory, not two.
 - What a session writes down about a memory forgotten meanwhile, such as the
   paths it checked, no longer stays in the log.
 - `bettermemory memory move` of a memory that a merge brought along keeps it in

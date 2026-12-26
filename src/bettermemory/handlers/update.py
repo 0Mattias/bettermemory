@@ -437,6 +437,9 @@ def _decide_update(
         acknowledge_transient=acknowledge_transient,
         acknowledge_user_claim=acknowledge_user_claim,
         acknowledge_truncation=acknowledge_truncation,
+        rule=_everywhere.rule_after(
+            new_category, _answer_for(deps, existing, standing_answer)
+        ),
     )
     refusal = body_edit.refusal
     if refusal is not None and refusal["status"] == "control_token_warning":
@@ -1348,8 +1351,10 @@ def _gate_body_edit(
     acknowledge_transient: bool,
     acknowledge_user_claim: bool,
     acknowledge_truncation: bool,
+    rule: bool = False,
 ) -> _BodyEdit:
-    """Take the call's content; return the body it leaves after the write gates."""
+    """Take the call's content; return the body it leaves after the write
+    gates. `rule` says that the edit leaves a rule in force."""
     new_body = existing.body
     # Default for the metadata-only / clean-body paths; a body edit that
     # overrides the credential gate below replaces this. Recorded on the
@@ -1384,7 +1389,13 @@ def _gate_body_edit(
             refusal = _control_token_gate(deps, id, new_body)
         if refusal is None:
             refusal, markers_acknowledged = _transient_gate(
-                deps, id, new_body, new_scopes, category, acknowledge_transient
+                deps,
+                id,
+                new_body,
+                new_scopes,
+                category,
+                acknowledge_transient,
+                rule=rule,
             )
         if refusal is None:
             refusal, user_claims_acknowledged = _user_claim_gate(
@@ -1490,10 +1501,12 @@ def _transient_gate(
     new_scopes: Sequence[str],
     category: Category | None,
     acknowledge_transient: bool,
+    *,
+    rule: bool = False,
 ) -> tuple[dict[str, Any] | None, list[str]]:
     """Take the edited body and the scopes the edit leaves; return the gate's refusal, or None, and the markers waved through."""
     # A slot (a ``key:`` scope) holds work in progress, as at a write.
-    if slot_lifts(new_scopes, category):
+    if slot_lifts(new_scopes, category, rule=rule):
         return None, []
     # Transient-marker gate — mirror `TransientGate`: a body the write
     # path hard-refuses as transient state ("currently", "as of
