@@ -564,6 +564,8 @@ at the default it had.
 - A memory in Japanese, Russian or German counts as used when a reply says it
   in other words.
 - A word like "fooé" is no longer taken for the project `foo`.
+- An example password typed in full-width digits is no longer refused as a real
+  one.
 - A background process started from a git hook no longer files every project's
   memories under that hook's repository.
 - A clone with an unanswered "may be project X" question no longer takes in
