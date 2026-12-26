@@ -422,8 +422,9 @@ def confirm_compaction(
     cwd: Path | None = None,
     agent: Subagent | None = None,
 ) -> SegmentView | None:
-    """Resolve the session's pending compact signal, if it holds one,
-    against the transcript: the segment a compaction opened, or None.
+    """Resolve the session's pending compact signals, the oldest first,
+    against the transcript: the segment a compaction opened last, or None.
+    What follows is said of each.
 
     With `agent`, `state` is that subagent's scope and `transcript_path`
     its own transcript: the segment opened is the subagent's, its row
@@ -471,9 +472,46 @@ def confirm_compaction(
     the window opened and searches up to `SUBAGENT_TRANSCRIPTS_READ` of
     them (64 MiB each). The rows are product state, recorded with
     telemetry off as well (`events.STATE_KINDS`)."""
-    at = state.pending_compaction(store, key, now=now)
-    if at is None:
-        return None
+    opened: SegmentView | None = None
+    after: datetime | None = None
+    while True:
+        at = state.pending_compaction(store, key, now=now, after=after)
+        if at is None:
+            return opened
+        after = at
+        opened = (
+            _confirm_signal(
+                store=store,
+                state=state,
+                key=key,
+                transcript_path=transcript_path,
+                at=at,
+                cfg=cfg,
+                triggered_from=triggered_from,
+                now=now,
+                origin=origin,
+                cwd=cwd,
+                agent=agent,
+            )
+            or opened
+        )
+
+
+def _confirm_signal(
+    *,
+    store: Store,
+    state: RecallState,
+    key: tuple[str, str],
+    transcript_path: str | None,
+    at: datetime,
+    cfg: Config,
+    triggered_from: str,
+    now: datetime,
+    origin: Origin | None,
+    cwd: Path | None,
+    agent: Subagent | None,
+) -> SegmentView | None:
+    """`confirm_compaction` for the one signal held since `at`."""
     opened_on = state.segment(store, key, now=now).marker
     marker = _marker_near(transcript_path, at)
     if marker is not None and marker.key == opened_on:

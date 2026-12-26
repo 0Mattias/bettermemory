@@ -191,6 +191,9 @@ memory verify --claim`.
   60 seconds of it, which opens the segment at the compact
   (`recall.confirm_compaction`). That segment starts without the rules
   the compaction printed again and the one before it had shown, so the
+  recall may point at one of them once more. A session holds up to four such
+  compacts at once, each answered by itself, since a subagent may compact
+  while another compaction waits for its marker. A resume keeps the segment.
   A subagent is given the rules that apply where it starts
   (`recall_opening.subagent_rules`, on Claude Code's SubagentStart), in a
   `session_brief` row of its own scope with the source `subagent`, which the

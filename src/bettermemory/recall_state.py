@@ -228,8 +228,10 @@ class _SessionRecall:
     roots already counted unanswered, for the whole session.
 
     For compaction: `marker` is the compaction marker the session's
-    segments last opened on, and `signal` a compact SessionStart not yet
-    resolved against the transcript."""
+    segments last opened on, `signal` the newest compact SessionStart not yet
+    resolved against the transcript, and `earlier` the ones before it, oldest
+    first: a subagent may compact while the session's own compaction, or
+    another subagent's, still waits for its marker."""
 
     segment: int
     started_at: datetime
@@ -241,6 +243,7 @@ class _SessionRecall:
     review_roots: set[str] = field(default_factory=set)
     marker: str | None = None
     signal: _Signal | None = None
+    earlier: list[_Signal] = field(default_factory=list)
     #: Whether a SessionStart of the session was answered: the log holds the
     #: row of one, or this process answered one that left none
     #: (`RecallState.note_opened`).
@@ -251,6 +254,11 @@ class _SessionRecall:
     #: (`RecallState.take_closed`) to settle its unused pointers. A Stop
     #: never reads it.
     closed: SegmentView | None = None
+
+
+#: The most compact signals a session holds. Each is read against the
+#: transcript by every hook until it is answered.
+SIGNALS_HELD = 4
 
 
 @dataclass(frozen=True)
@@ -313,7 +321,7 @@ def _restart(
     entry.segment = segment
     entry.started_at = at
     entry.marker = marker
-    entry.signal = None
+    _hold_signals(entry, [])
     entry.shown = set()
     entry.shown_by = {}
     entry.settled = set()
@@ -330,16 +338,58 @@ def _reopen(
 ) -> None:
     """Open `segment` at `at`, the moment of the compact `signal`, on
     `marker`: the ids shown and the recalls delivered since the signal
-    are the new segment's, everything before it the old one's."""
+    are the new segment's, everything before it the old one's. The signals
+    before it go with the old segment, and the later ones count from the new
+    segment's start."""
     shown = entry.shown - signal.shown
+    later = [
+        replace(
+            held,
+            shown=held.shown - signal.shown,
+            deliveries=held.deliveries - signal.deliveries,
+        )
+        for held in _signals(entry)
+        if held.at > signal.at
+    ]
     entry.segment = segment
     entry.started_at = at
     entry.marker = marker
-    entry.signal = None
+    _hold_signals(entry, later)
     entry.shown = shown
     entry.shown_by = {k: v for k, v in entry.shown_by.items() if k in shown}
     entry.settled &= shown
     entry.deliveries -= signal.deliveries
+
+
+def _signals(entry: _SessionRecall) -> list[_Signal]:
+    """The compact signals the session holds, oldest first."""
+    return [*entry.earlier, *([entry.signal] if entry.signal is not None else [])]
+
+
+def _hold_signals(entry: _SessionRecall, signals: Sequence[_Signal]) -> None:
+    """Make `signals`, oldest first, the ones the session holds: the newest
+    `SIGNALS_HELD` of them."""
+    held = list(signals[-SIGNALS_HELD:])
+    entry.signal = held.pop() if held else None
+    entry.earlier = held
+
+
+def _signal_at(entry: _SessionRecall, at: datetime) -> _Signal | None:
+    """The signal held since exactly `at`."""
+    return next((held for held in _signals(entry) if held.at == at), None)
+
+
+def _signal_answered(entry: _SessionRecall, event: Mapping[str, Any]) -> _Signal | None:
+    """The held signal that a `segment_opened` row answers: the first one
+    held since its ``opened_at`` or after it (the row that left the signal is
+    stamped just after the moment ``opened_at`` names), else the newest."""
+    opened_at = parse_event_ts(event.get("opened_at"))
+    held = _signals(entry)
+    if opened_at is not None:
+        for signal in held:
+            if signal.at >= opened_at:
+                return signal
+    return held[-1] if held else None
 
 
 def _hold_signal(
@@ -348,12 +398,13 @@ def _hold_signal(
     """Hold a compact SessionStart whose marker is not read yet, and the
     event of the brief it showed (`event_id`, from its row; a live one is
     named when the brief claims its ids)."""
-    entry.signal = _Signal(
+    signal = _Signal(
         at=at,
         shown=frozenset(entry.shown),
         deliveries=entry.deliveries,
         event_id=event_id,
     )
+    _hold_signals(entry, [*_signals(entry), signal])
 
 
 def _show_anew(entry: _SessionRecall, ids: Iterable[str]) -> None:
@@ -365,13 +416,23 @@ def _show_anew(entry: _SessionRecall, ids: Iterable[str]) -> None:
     entry.settled -= gone
 
 
-def _withdraw(entry: _SessionRecall, ids: Iterable[str]) -> None:
-    """The held compact signal was a subagent's (ENG-150): it ends, and
+def _withdraw(
+    entry: _SessionRecall, ids: Iterable[str], signal: _Signal | None
+) -> None:
+    """The held compact `signal` was a subagent's (ENG-150): it ends, and
     `ids`, what that compact's brief printed into the subagent, leave the
     segment's shown and settled sets, as the session was never shown
-    them."""
-    entry.signal = None
-    _show_anew(entry, ids)
+    them. What the other signals hold stays, less those ids."""
+    gone = frozenset(ids)
+    _hold_signals(
+        entry,
+        [
+            replace(held, shown=held.shown - gone)
+            for held in _signals(entry)
+            if held is not signal
+        ],
+    )
+    _show_anew(entry, gone)
 
 
 def _replay(entry: _SessionRecall, event: Mapping[str, Any], stamp: datetime) -> None:
@@ -397,10 +458,11 @@ def _replay(entry: _SessionRecall, event: Mapping[str, Any], stamp: datetime) ->
         named = event.get("marker")
         marker = named if isinstance(named, str) else entry.marker
         opened_at = parse_event_ts(event.get("opened_at"))
-        if opened_at is not None and entry.signal is not None:
+        answered = _signal_answered(entry, event)
+        if opened_at is not None and answered is not None:
             _reopen(
                 entry,
-                signal=entry.signal,
+                signal=answered,
                 segment=number,
                 at=opened_at,
                 marker=marker,
@@ -500,7 +562,11 @@ def rebuild_session(
             continue
         if agent_of(event) != agent_id:
             if agent_id is None and entry is not None and taken_back(event):
-                _withdraw(entry, _str_ids(event.get(WITHDRAWN_FIELD)))
+                _withdraw(
+                    entry,
+                    _str_ids(event.get(WITHDRAWN_FIELD)),
+                    _signal_answered(entry, event),
+                )
             continue
         stamp = parse_event_ts(event.get("ts"))
         if stamp is None:
@@ -726,17 +792,26 @@ class RecallState:
             return _view(entry), False
 
     def pending_compaction(
-        self, store: Store, key: tuple[str, str], *, now: datetime
+        self,
+        store: Store,
+        key: tuple[str, str],
+        *,
+        now: datetime,
+        after: datetime | None = None,
     ) -> datetime | None:
-        """When the session's unresolved compact SessionStart came, or
-        None when it holds none. A signal ends only on a row the log
-        holds: its confirmation, a clear, another compact, or the
-        `segment_opened` row that takes it back for a subagent
-        (`attribute_compaction`)."""
+        """When the session's oldest unresolved compact SessionStart came
+        (the oldest one after `after`, when given), or None when it holds
+        none. A signal ends only on a row the log holds: its confirmation or
+        a later one's, a clear, the compacts that push it out
+        (`SIGNALS_HELD`), or the `segment_opened` row that takes it back for
+        a subagent (`attribute_compaction`)."""
         self._entry(store, key, now)
         with self._lock:
-            signal = self._held(key, now).signal
-            return None if signal is None else signal.at
+            held = _signals(self._held(key, now))
+            return next(
+                (s.at for s in held if after is None or s.at > after),
+                None,
+            )
 
     def resolve_compaction(
         self,
@@ -752,14 +827,15 @@ class RecallState:
         then, and when the signal was resolved meanwhile."""
         with self._lock:
             entry = self._sessions.get(key)
-            if entry is None or entry.signal is None or entry.signal.at != at:
+            signal = None if entry is None else _signal_at(entry, at)
+            if entry is None or signal is None:
                 return None
             if marker is None or marker.key == entry.marker:
                 return None
-            entry.closed = _closing_view(entry, keep=entry.signal.shown)
+            entry.closed = _closing_view(entry, keep=signal.shown)
             _reopen(
                 entry,
-                signal=entry.signal,
+                signal=signal,
                 segment=entry.segment + 1,
                 at=at,
                 marker=marker.key,
@@ -776,16 +852,16 @@ class RecallState:
         None when the signal was resolved meanwhile."""
         with self._lock:
             entry = self._sessions.get(key)
-            if entry is None or entry.signal is None or entry.signal.at != at:
+            signal = None if entry is None else _signal_at(entry, at)
+            if entry is None or signal is None:
                 return None
-            signal = entry.signal
             shown_by = (SURFACE_BRIEF, signal.event_id)
             ids = (
                 sorted(k for k, v in entry.shown_by.items() if v == shown_by)
                 if signal.event_id is not None
                 else []
             )
-            _withdraw(entry, ids)
+            _withdraw(entry, ids, signal)
             return ids, signal.event_id
 
     def take_closed(self, key: tuple[str, str]) -> SegmentView | None:

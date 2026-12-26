@@ -61,6 +61,7 @@ from bettermemory.recall import (
     prompt_recall,
     session_brief,
 )
+from bettermemory.recall_brief import SUBAGENT_TRANSCRIPTS_READ
 from bettermemory.recall_counters import compute_surface_report
 from bettermemory.store import StandingAnswer
 from bettermemory.time_utils import isoformat_utc
@@ -982,3 +983,79 @@ async def test_the_daemon_passes_the_payloads_subagent_to_the_brief(
     named, unnamed = seen
     assert (named["agent_id"], named["agent_type"]) == (AGENT, "Explore")
     assert (unnamed["agent_id"], unnamed["agent_type"]) == (None, None)
+
+
+def test_two_subagents_that_compact_while_one_waits_are_both_taken_back(
+    world: PromptWorld, parent: Parent, clock: Clock
+) -> None:
+    """The session held one signal, and the second took the first one's
+    place: what the first compaction printed into its subagent stayed the
+    session's, and no prompt was pointed at it again."""
+    rule = world.write(BODY)
+    world.store.put_standing(rule.id, StandingAnswer(0.9, "asked", "test/test"))
+    clock.advance(seconds=1)
+    first = clock.now
+    assert parent.start("compact").ids == (rule.id,)
+    parent.subagent_boundary(AGENT, first, "sub-1")
+    clock.advance(seconds=70)
+    second = clock.now
+    assert parent.start("compact").ids == (rule.id,)
+    parent.subagent_boundary(OTHER_AGENT, second, "sub-2")
+    clock.advance(seconds=SUBAGENT_WAIT_SECONDS * 2)
+    parent.goes_on()
+
+    parent.stop()
+
+    taken = {row["agent_id"]: row for row in parent.taken()}
+    assert set(taken) == {AGENT, OTHER_AGENT}
+    assert taken[AGENT]["withdrawn"] == [rule.id]
+    assert parent.pending() is None
+    assert parent.segment() == parent.rebuilt()
+    assert parent.segment().segment == 0
+    assert parent.prompt().ids == (rule.id,)
+
+
+def test_a_subagents_compaction_does_not_hide_the_sessions_own(
+    world: PromptWorld, parent: Parent, clock: Clock
+) -> None:
+    """The session compacts and its marker comes late; a subagent compacts
+    before any hook has read it."""
+    memory = _memory(world, clock)
+    assert parent.prompt().ids == (memory,)
+    clock.advance(seconds=1)
+    own = clock.now
+    parent.start("compact")
+    clock.advance(seconds=100)
+    parent.start("compact")
+    parent.subagent_boundary(AGENT, clock.now)
+    tr.append(parent.transcript, tr.boundary(own, "own-1"))
+    clock.advance(seconds=SUBAGENT_WAIT_SECONDS * 2)
+    parent.goes_on()
+
+    # The compaction took the pointer away with the text: it comes again.
+    assert parent.prompt().ids == (memory,)
+    view = parent.segment()
+    assert (view.segment, view.marker) == (1, "own-1")
+    assert view == parent.rebuilt()
+    assert parent.pending() is None
+    assert [row["agent_id"] for row in parent.taken()] == [AGENT]
+
+
+def test_the_subagent_that_compacted_is_found_among_many(
+    world: PromptWorld, parent: Parent, clock: Clock
+) -> None:
+    """Of more transcripts than one read opens, the largest are read: one
+    whose name came late was never found."""
+    _memory(world, clock)
+    parent.start("compact")
+    parent.subagents.mkdir(parents=True)
+    written = clock.now.timestamp()
+    for n in range(SUBAGENT_TRANSCRIPTS_READ + 5):
+        path = parent.subagents / f"agent-a{n:03}.jsonl"
+        tr.write(path, {**tr.user("a task", "p0"), "agentId": f"a{n:03}"})
+        os.utime(path, (written, written))
+    parent.subagent_boundary("zz9", clock.now)
+    clock.advance(seconds=SUBAGENT_WAIT_SECONDS * 2)
+    parent.goes_on()
+    parent.stop()
+    assert [row["agent_id"] for row in parent.taken()] == ["zz9"]

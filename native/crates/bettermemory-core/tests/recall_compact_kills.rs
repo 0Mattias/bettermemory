@@ -220,7 +220,8 @@ fn the_wait_is_sixty_seconds_inclusive() {
 #[test]
 fn a_signal_resolved_meanwhile_answers_none_and_writes_nothing() {
     // Another hook forgets the session while the marker is read: the
-    // marker is answered, but resolve_compaction finds no signal.
+    // marker is answered, but resolve_compaction finds no signal. The
+    // question for a later signal reads the session's rows once more.
     let case = json!({
         "rows": rows(&[recall1(), brief4()]),
         "near": NEAR,
@@ -228,9 +229,11 @@ fn a_signal_resolved_meanwhile_answers_none_and_writes_nothing() {
     });
     let (answer, log, end) = run(&case);
     assert_eq!(answer, Value::Null);
-    assert_eq!(calls(&log), ["sev", "near"]);
+    assert_eq!(calls(&log), ["sev", "near", "sev"]);
     assert!(recorded(&log, "segment_opened").is_empty());
-    assert_eq!(end, json!([]));
+    // Rebuilt from the log, the session holds its signal still: the next
+    // hook asks again.
+    assert_eq!(end[0][1]["sig"]["at"], "2026-01-01T12:04:00+00:00");
 }
 
 #[test]

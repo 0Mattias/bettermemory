@@ -169,12 +169,16 @@ fn a_nested_line_raises_recursion_error() {
     );
 }
 
-fn many(count: usize, marked: usize) -> BriefFs {
+/// `count` transcripts, the one at `marked` with a marker; all the others
+/// are longer than it with `longer`, else shorter.
+fn many(count: usize, marked: usize, longer: bool) -> BriefFs {
     let mut fs = BriefFs::new();
     for i in 0..count {
         let mut body = conv(0, "");
         if i == marked {
             body.push_str(&boundary(5, "m"));
+        } else if longer {
+            body.push_str(&conv(0, &format!(",\"x\":\"{}\"", "y".repeat(1_000))));
         }
         fs.file(
             &format!("/s/subagents/agent-{i:03}.jsonl"),
@@ -187,25 +191,25 @@ fn many(count: usize, marked: usize) -> BriefFs {
 
 #[test]
 fn at_most_sixty_four_transcripts_are_read() {
-    assert_eq!(
-        agent_of(&subagent(&many(65, 63), AT).unwrap()),
-        Some("063".into())
-    );
-    assert_eq!(agent_of(&subagent(&many(65, 64), AT).unwrap()), None);
-    assert_eq!(
-        agent_of(&subagent(&many(64, 63), AT).unwrap()),
-        Some("063".into())
-    );
+    // The largest ones: the last by name is read when it is among them, and
+    // the first by name is not when 64 are longer.
+    let found = |count, marked, longer| {
+        let fs = many(count, marked, longer);
+        agent_of(&subagent(&fs, AT).unwrap())
+    };
+    assert_eq!(found(65, 64, false), Some("064".into()));
+    assert_eq!(found(65, 0, true), None);
+    assert_eq!(found(64, 0, true), Some("000".into()));
 }
 
 #[test]
 fn paths_are_ordered_by_parts_not_by_text() {
     // "a" sorts before "a-b" by parts; by text "a-b/" sorts first, since
-    // '-' is below '/'. Equal distances keep the first.
+    // '-' is below '/'. Equal sizes and equal distances keep the first.
     let mut fs = BriefFs::new();
     fs.file(
         "/s/subagents/workflows/a-b/agent-x1.jsonl",
-        boundary(5, "ab").into_bytes(),
+        boundary(5, "b").into_bytes(),
         AT_NS,
     );
     fs.file(

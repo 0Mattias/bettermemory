@@ -8,9 +8,9 @@ mod common;
 use bettermemory_core::recall_settle;
 use bettermemory_core::recall_state::{
     agent_of, is_settlement, taken_back, Subagent, AGENT_FIELD, AGENT_FROM_PAYLOAD,
-    AGENT_FROM_TRANSCRIPT, DEFAULT_HARNESS, REVIEW_UNANSWERED, RULE, STATE_IDLE_SECONDS,
-    STATE_KINDS, STATE_MAX_SESSIONS, SURFACE_BRIEF, SURFACE_OF_KIND, SURFACE_RECALL,
-    WITHDRAWN_FIELD,
+    AGENT_FROM_TRANSCRIPT, DEFAULT_HARNESS, REVIEW_UNANSWERED, RULE, SIGNALS_HELD,
+    STATE_IDLE_SECONDS, STATE_KINDS, STATE_MAX_SESSIONS, SURFACE_BRIEF, SURFACE_OF_KIND,
+    SURFACE_RECALL, WITHDRAWN_FIELD,
 };
 use bettermemory_core::unicode::cps;
 use common::recall_state::{
@@ -47,6 +47,7 @@ fn check_header(h: &Value) {
     assert_eq!(h["from_transcript"], AGENT_FROM_TRANSCRIPT);
     assert_eq!(h["withdrawn"], WITHDRAWN_FIELD);
     assert_eq!(h["review"], REVIEW_UNANSWERED);
+    assert_eq!(h["signals"], SIGNALS_HELD);
     assert_eq!(h["key"], json!([HARNESS, SESSION]));
     assert_eq!(h["now"], NOW);
     // recall_settle reads the same constants and the moved view.

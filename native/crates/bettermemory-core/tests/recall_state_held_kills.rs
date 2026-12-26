@@ -180,7 +180,7 @@ fn a_compact_on_the_same_marker_holds_the_signal() {
     assert_eq!(v.shown, set(&["p"]));
     assert_eq!(
         state
-            .pending_compaction(&mut rows, &k("S1"), at(3))
+            .pending_compaction(&mut rows, &k("S1"), at(3), None)
             .unwrap(),
         Some(at(2))
     );
@@ -305,7 +305,7 @@ fn attribute_compaction_answers_its_ids_sorted() {
     let signal = dt("2026-01-01T12:04:00+00:00");
     assert_eq!(
         state
-            .pending_compaction(&mut rows, &k("S1"), at(0))
+            .pending_compaction(&mut rows, &k("S1"), at(0), None)
             .unwrap(),
         Some(signal)
     );
@@ -328,7 +328,7 @@ fn attribute_compaction_takes_only_the_briefs_shows() {
     let mut rows = Rows::new(events(rows));
     let signal = dt("2026-01-01T12:04:00+00:00");
     state
-        .pending_compaction(&mut rows, &k("S1"), at(0))
+        .pending_compaction(&mut rows, &k("S1"), at(0), None)
         .unwrap();
     let e4 = cps("E4");
     state.note_shown(&k("S1"), &ids(&["x"]), true, at(1), None, Some(&e4));
