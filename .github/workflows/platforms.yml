@@ -1,0 +1,97 @@
+name: Platforms
+
+# The wheels as release.yml makes them, each used on the system it is for. It
+# publishes nothing. ci.yml runs the suites on Linux, macOS and Windows; this is
+# for what only the package shows: that the program starts on each system, and
+# that two users sync and forget over a real ssh server there.
+on:
+  workflow_dispatch:
+  push:
+    # Taken out before the merge.
+    branches: [claude/project-thread-gwb6i6]
+  pull_request:
+    branches: [main, v9]
+    paths:
+      - '.github/workflows/native-programs.yml'
+      - '.github/workflows/platforms.yml'
+      - '.github/workflows/two-computers.yml'
+      - 'hatch_build.py'
+      - 'native/Cargo.lock'
+      - 'native/crates/*/src/cli/**'
+      - 'native/crates/*/src/sync/**'
+      - 'native/crates/bettermemory-sys/**'
+      - 'src/bettermemory/native_program.py'
+      - 'src/bettermemory/service*.py'
+      - 'src/bettermemory/_entry.py'
+      - 'tools/*wheels*'
+      - 'tools/two_computers.py'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platforms-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    name: Programs
+    uses: ./.github/workflows/native-programs.yml
+
+  pack:
+    name: Pack the wheels
+    needs: native
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          enable-cache: false
+          version: "0.11.32"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: native-*
+          path: native-programs/
+      - name: Build and pack
+        run: |
+          uv build --build-constraint tools/build-requirements.txt --require-hashes
+          tools/pack_wheels.sh native-programs
+      - name: Read the version
+        id: version
+        run: echo "version=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  use:
+    name: Use
+    needs: pack
+    uses: ./.github/workflows/two-computers.yml
+    with:
+      version: ${{ needs.pack.outputs.version }}
+
+  service:
+    name: Background service (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          enable-cache: false
+          version: "0.11.32"
+      - run: uv sync --locked --extra dev --python 3.13
+      # On Windows a task of the scheduler is made, started and removed for real.
+      - run: uv run --no-sync pytest -rA -p no:cacheprovider tests/test_service_task.py tests/test_service_units.py

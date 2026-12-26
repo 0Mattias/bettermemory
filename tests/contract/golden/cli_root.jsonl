@@ -1,4 +1,4 @@
-{"cases":39,"fixture":"cli_root","python":"3.13.13","version":"0.0.test","w":78}
+{"cases":40,"fixture":"cli_root","python":"3.13.13","version":"0.0.test","w":78}
 {"a":[],"shim":true}
 {"a":["health"],"arm":"health","ns":[["cmd","health"],["opt",null]],"root":null,"sub":null}
 {"a":["init"],"arm":"init","ns":[["cmd","init"],["opt",null]],"root":null,"sub":null}
@@ -15,6 +15,7 @@
 {"a":["membership"],"arm":"membership","ns":[["cmd","membership"],["opt",null]],"root":null,"sub":"bettermemory membership"}
 {"a":["eval"],"arm":"eval","ns":[["cmd","eval"],["opt",null]],"root":null,"sub":"bettermemory eval"}
 {"a":["review"],"arm":"review","ns":[["cmd","review"],["opt",null]],"root":null,"sub":"bettermemory review"}
+{"a":["outside"],"arm":"outside","ns":[["cmd","outside"],["opt",null]],"root":null,"sub":"bettermemory outside"}
 {"a":["capture"],"arm":"capture","ns":[["cmd","capture"],["opt",null]],"root":null,"sub":"bettermemory capture"}
 {"a":["recall"],"arm":"recall","ns":[["cmd","recall"],["opt",null]],"root":null,"sub":"bettermemory recall"}
 {"a":["rename-scope"],"arm":"rename-scope","ns":[["cmd","rename-scope"],["opt",null]],"root":"bettermemory","sub":null}

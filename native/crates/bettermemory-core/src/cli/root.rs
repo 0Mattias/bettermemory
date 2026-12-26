@@ -19,7 +19,9 @@ use crate::unicode::cps;
 
 /// The root parser's `description=` (95-99).
 pub const DESCRIPTION: &str = "MCP memory for coding agents, checked against your files and \
-git history on every read. Run with no arguments to start the MCP server over stdio.";
+git history on every read. Run with no arguments to start the MCP server over stdio. Two more \
+commands share your memories with your other computers: `bettermemory device --help` and \
+`bettermemory sync --help`.";
 
 /// The `help=` of `bettermemory hook` (161-165).
 pub const HOOK_HELP: &str = "Run a harness hook through the daemon: session-start, stop or \

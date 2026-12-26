@@ -9,6 +9,13 @@ on:
   # publish on the FULL matrix (macOS/Windows + pyright), not just the
   # core Linux gate. Additive: push/PR runs are unchanged.
   workflow_call:
+    inputs:
+      # release.yml sets it: the wheels carry the native program, so its
+      # tests hold a release back on the systems it ships for.
+      native:
+        description: "Also run the native parity shards on Linux and macOS"
+        type: boolean
+        default: false
   # Manual re-fire for dropped events. During the 2026-08-06 GitHub
   # partial outage the push event for a release-gating commit was never
   # delivered to Actions, and with only push/PR triggers the sole
@@ -489,12 +496,13 @@ jobs:
   # 2a): the manifest the gates open by, and the files several tests read,
   # are then the ones an unsharded run reads.
   #
-  # Not a release gate: the crate is not shipped, and under workflow_call
-  # the github context is the caller's, so `github.workflow` is "Release"
-  # there and release.yml's gate skips this job.
+  # A release gate since the wheels carry the program: release.yml calls this
+  # file with `native`, and the shards then run on the systems the program
+  # ships for, Linux and macOS. Under workflow_call the github context is the
+  # caller's, so `github.workflow` is "Release" there and picks the systems.
   native-parity:
     name: native parity (${{ matrix.os }}, ${{ matrix.shard }}/4)
-    if: github.workflow == 'CI'
+    if: github.workflow == 'CI' || inputs.native
     runs-on: ${{ matrix.os }}
     # Unsharded, on 57e23b0d (2026-11-22) the job took 70.1 minutes on
     # Linux, 64.2 on macOS and 86.9 on Windows. On Windows: lint 11.5
@@ -517,7 +525,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: ${{ fromJSON(github.workflow == 'CI' && '["ubuntu-latest", "macos-latest", "windows-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
         shard: [1, 2, 3, 4]
     defaults:
       run:

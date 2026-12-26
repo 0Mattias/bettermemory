@@ -1,11 +1,13 @@
-"""The native program a platform wheel brings, and what this build has it do.
+"""The native program a platform wheel brings (`hatch_build.py`), and what this
+build has it do.
 
 It answers two commands whole, `bettermemory sync` and `bettermemory device`
 (`run`). An install without it says so and ends with 2.
 
 A store that syncs with the owner's other devices keeps a key this build does
-not use, and what the syncs made of its memories, also after it left them. A forget there is signed with it, or the other devices would not take
-it, so `Store.forget` and `tombstones prune` hand theirs to the program
+not use, and what the syncs made of its memories, also after it left them. A
+forget there is signed with it, or the other devices would not take it, so
+`Store.forget` and `tombstones prune` hand theirs to the program
 (native `cli::forget_cmd`) with the store they have open and the directory its
 keys are in. It writes one line of JSON: what it did, or why it did nothing.
 
@@ -70,10 +72,9 @@ def run(argv: list[str]) -> NoReturn:
     program = path()
     if program is None:
         print(
-            "bettermemory: this install has no sync, which this release brings for "
-            "Macs with Apple silicon, for Windows on x86-64 and for Linux on x86-64 with "
-            f"glibc (this is {platform.system()} {platform.machine()}). Everything else "
-            "works.",
+            "bettermemory: this install has no sync. The release brings it for 64-bit "
+            "Mac, Windows and Linux, on Intel, AMD and ARM chips "
+            f"(this is {platform.system()} {platform.machine()}). Everything else works.",
             file=sys.stderr,
         )
         sys.exit(2)

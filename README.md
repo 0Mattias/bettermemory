@@ -76,8 +76,8 @@ where it goes.
 - **It forgets when you ask.** The text is erased from the store and its
   history, for good.
 - **It's yours.** Everything stays on your own computer. No account, no
-  cloud. [Pair your other computers](docs/sync.md) and they share it, on Mac
-  (Apple silicon) and Linux.
+  cloud. [Pair your other computers](docs/sync.md) and they share it, on Mac,
+  Windows and Linux.
 
 ## Using it
 

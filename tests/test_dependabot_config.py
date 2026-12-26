@@ -54,7 +54,15 @@ def test_the_uv_updater_waits_a_week_for_a_new_release(
 
 def test_the_actions_updater_is_kept(updaters: dict[str, dict[str, Any]]) -> None:
     assert updaters["github-actions"]["directory"] == "/"
-    assert set(updaters) == {"github-actions", "uv"}
+    assert set(updaters) == {"github-actions", "uv", "cargo"}
+
+
+def test_the_crates_are_kept_as_the_python_packages_are(
+    updaters: dict[str, dict[str, Any]],
+) -> None:
+    assert updaters["cargo"]["directory"] == "/native"
+    for key in ("versioning-strategy", "cooldown"):
+        assert updaters["cargo"][key] == updaters["uv"][key]
 
 
 def test_every_updater_runs_weekly_with_a_pinned_prefix(

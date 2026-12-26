@@ -63,6 +63,7 @@ MODULES = [
     ("membership", "membership_cmd", "add_subparser", "run"),
     ("eval", "eval_cmd", "add_subparser", "run"),
     ("review", "review_cmd", "add_subparser", "run"),
+    ("outside", "outside_cmd", "add_subparser", "run"),
     ("capture", "capture_cmd", "add_subparser", "run"),
     ("recall", "recall_cmd", "add_subparser", "run"),
     ("rename-scope", "rename_scope", "add_subparser", "run"),

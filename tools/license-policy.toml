@@ -2,6 +2,7 @@
 # `.github/workflows/audit.yml` (the licenses job) runs it over the runtime
 # closure, the packages a `pip install bettermemory` brings in, after
 # `uv sync --locked`. `--scope all` adds the dev extra's packages.
+# `tools/native_notices.py` holds the native program's crates to the same list.
 #
 # A package passes when its declared license (License-Expression, else a
 # recognised License field, else its license classifiers) is on `allow`.
@@ -23,6 +24,9 @@ allow = [
     "PSF-2.0",
     "Python-2.0",
     "MPL-2.0",
+    # Crates compiled into the native program (tools/native_notices.py).
+    "Zlib",
+    "Unicode-3.0",
     # Not an SPDX identifier: what a package that names only the family
     # ("License: BSD", the "BSD License" classifier) reads as, since it does
     # not say which clause count it means. Every BSD variant is permissive.

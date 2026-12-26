@@ -100,8 +100,7 @@ If the report named a problem, look its word up under
   never changed in `config.toml`, and `bettermemory config check` names the rest.
 - **Sharing through git is gone.** `bettermemory sync` now goes
   from computer to computer over `ssh`. Import on one computer, then
-  [pair the others](sync.md). If one of them runs Windows or has an Intel Mac chip,
-  stay on version 8 for now.
+  [pair the others](sync.md).
 - **`ingest`, `consolidate`, `proposals` and `reindex` are gone.**
 - **Editing the old `.md` files does nothing any more.** Ask your agent to change
   a memory instead.
@@ -172,7 +171,7 @@ cp -a ~/bettermemory-8-files/. ~/.claude-memory/
 ```sh
 uvx bettermemory@latest down
 claude plugin marketplace remove bettermemory
-claude plugin marketplace add '0Mattias/bettermemory#v8.0.3'
+claude plugin marketplace add '0Mattias/bettermemory#v8.0.4'
 claude plugin install bettermemory@bettermemory
 ```
 
@@ -180,19 +179,19 @@ Without the plugin:
 
 ```sh
 bettermemory down
-uv tool install bettermemory==8.0.3    # or: pipx install --force bettermemory==8.0.3
+uv tool install bettermemory==8.0.4    # or: pipx install --force bettermemory==8.0.4
 ```
 
 **4. If you did step 1,** set `~/memory-for-8` as `directory` under `[storage]` in
 that `config.toml`, spelled out in full, and let version 8 read it:
 
 ```sh
-bettermemory reindex                   # plugin: uvx bettermemory==8.0.3 reindex
+bettermemory reindex                   # plugin: uvx bettermemory==8.0.4 reindex
 ```
 
 ### If the plugin stays on 8
 
-A plugin added with `#v8.0.3` doesn't move by itself. To let it:
+A plugin added with `#v8.0.4` doesn't move by itself. To let it:
 
 ```sh
 claude plugin marketplace remove bettermemory

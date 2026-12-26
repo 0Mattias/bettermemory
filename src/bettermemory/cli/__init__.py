@@ -93,7 +93,9 @@ def _build_parser() -> tuple[
         description=(
             "MCP memory for coding agents, checked against your files and "
             "git history on every read. Run with no arguments to start the "
-            "MCP server over stdio."
+            "MCP server over stdio. Two more commands share your memories with "
+            "your other computers: `bettermemory device --help` and "
+            "`bettermemory sync --help`."
         ),
     )
     parser.add_argument(

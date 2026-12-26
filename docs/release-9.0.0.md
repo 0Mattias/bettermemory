@@ -13,13 +13,10 @@ Nothing was tagged, uploaded or announced.
 |---|---|
 | One-call save, lifetimes, five tools, the last upgrade fixes, folder changes in `serve`, the crowd test's fixes, these words | PRs 54 to 58, joined and going into `v9` as one |
 | Sync: pairing, `ssh`, forgetting on every computer | one pull request after that |
-| The Rust program in the package | a patch on `release.yml`, `pyproject.toml` and `_entry.py`, once sync is in |
+| The Rust program in the package, which does the syncing | a patch that is ready and tried, once sync is in |
 | The security audit | last |
 
 Then `main` has to join `v9`: see step 1.
-
-Not in 9.0.0, and said so in the notes: a timer for sync, and sync on Windows, Intel
-Macs and Linux on ARM.
 
 ## Before the day
 
@@ -43,8 +40,10 @@ Macs and Linux on ARM.
    version. Leave out steps 5 and 6, and the README line of step 1, which are for
    the stable release.
 
-3. **Use the candidate for real** on the Mac, upgrade included. The rehearsal
-   had no Mac, no Windows and no live Claude Code session.
+3. **Use the candidate for real** on the Mac, upgrade included, in a live Claude
+   Code session. Pair it with one other computer, run `sync now` from Terminal, then
+   once from `launchd`: macOS asks about the local network only there.
+   `bettermemory backup create` first: a paired store never opens in version 8 again.
 
 ## The day
 
@@ -92,7 +91,9 @@ uv tool run --from dist/bettermemory-9.0.0-py3-none-any.whl bettermemory try
 ```
 
 Check: `bettermemory 9.0.0`, both files `PASSED`, and the demo ends without an
-error.
+error. This is the package without sync. GitHub builds the eight with it, for Mac,
+Windows, Linux and Alpine, and on a machine of each kind two users sync with it
+before anything is uploaded.
 
 **3. Push `v9`, not `main`:**
 
@@ -114,15 +115,23 @@ The Release run tests everything again, uploads to PyPI and makes the GitHub
 release. The last candidate took about two hours. Check:
 
 ```sh
+curl -s https://pypi.org/pypi/bettermemory/9.0.0/json | jq -r '.urls[].filename'
 uvx --refresh bettermemory@9.0.0 --version
+uvx bettermemory@9.0.0 device list     # "not paired", on the Mac and on Linux
 gh release view v9.0.0
-gh attestation verify "$(gh release download v9.0.0 -p '*.whl' -D /tmp/bm9 && ls /tmp/bm9/*.whl)" -R 0Mattias/bettermemory
+gh release download v9.0.0 -p '*.whl' -D /tmp/bm9
+for f in /tmp/bm9/*.whl; do gh attestation verify "$f" -R 0Mattias/bettermemory; done
 ```
+
+PyPI has to list four files: the `.tar.gz`, and three wheels ending in `any`,
+`manylinux_2_17_x86_64` and `macosx_11_0_arm64`. If the upload stopped halfway,
+re-run the failed job. Wait for all four before step 6, or the first people to
+update the plugin get the wheel without sync and keep it.
 
 **5. Look at the MCP registry.** "Publish to MCP Registry" starts by itself when
 the Release run is green. Check that its run is green too. If it isn't, open that
 run and press "Re-run failed jobs". Don't start a new one with "Run workflow":
-until step 6 that would list 8.0.3. Nothing below waits for it.
+until step 6 that would list 8.0.4. Nothing below waits for it.
 
 **6. Move `main`, only now.** The plugin asks PyPI for exactly 9.0.0, so if `main`
 moves first, the plugin starts nothing for everyone who updates. Don't leave a gap
@@ -154,24 +163,24 @@ is):
 |---|---|---|
 | Before the tag | Undo the commit with a new one. | Nothing is public. |
 | The tag is up, the run failed before PyPI | Fix, commit, then move the tag. [release.md](release.md#troubleshooting) has the commands. | Nothing on PyPI. |
-| On PyPI, `main` not moved | Yank 9.0.0 on PyPI's page. | New installs get 8.0.3 again. Anyone who has 9.0.0 keeps it. The number can't be used again, so the fix is 9.0.1. |
-| `main` moved | Yank it, then put version 8's plugin back on `main` (below). | People who update the plugin go back to 8.0.3. Their old files are as they were. What they saved in 9 stays in `memory.sqlite`. |
+| On PyPI, `main` not moved | Yank 9.0.0 on PyPI's page. | New installs get 8.0.4 again. Anyone who has 9.0.0 keeps it. The number can't be used again, so the fix is 9.0.1. |
+| `main` moved | Yank it, then put version 8's plugin back on `main` (below). | People who update the plugin go back to 8.0.4. Their old files are as they were. What they saved in 9 stays in `memory.sqlite`. |
 
 ```sh
 git switch -c undo-9 origin/main
 git rm -rq plugin .claude-plugin
-git checkout v8.0.3 -- plugin .claude-plugin
-git commit -m "revert: put the 8.0.3 plugin back"
+git checkout v8.0.4 -- plugin .claude-plugin
+git commit -m "revert: put the 8.0.4 plugin back"
 git push origin undo-9:main
 ```
 
 After either yank:
 
-- `@latest` means 8.0.3 again, which has no `migrate v8` and no `down`. Change
+- `@latest` means 8.0.4 again, which has no `migrate v8` and no `down`. Change
   `uvx bettermemory@latest` to `uvx bettermemory==9.0.0` in the upgrade guide, for
   the people who already moved.
 - The MCP registry still lists 9.0.0, and an exact version still installs. Mark the
-  GitHub release as a pre-release, so 8.0.3 is "latest" again.
+  GitHub release as a pre-release, so 8.0.4 is "latest" again.
 - Before 9.0.1, join `main` into `v9` once more (`git merge -s ours origin/main`), or
   `main` can't move forward to it.
 

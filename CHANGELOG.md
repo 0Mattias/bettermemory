@@ -43,8 +43,7 @@ every step, and the way back.
 - **Your computers can share their memories** over `ssh`,
   with no cloud in between. Pair them once with `bettermemory device`, then run
   `bettermemory sync now`. In this release:
-  - It works on Macs with Apple silicon and on Linux on x86-64. Windows is planned
-    for 9.1. Everywhere else the rest of bettermemory works as usual.
+  - It works on Mac, Windows and Linux, on Intel, AMD and ARM chips.
   - Nothing syncs by itself: you run the command, or have a scheduler run it.
     `bettermemory device list` says when each computer last synced.
   - Forgetting a memory erases it on the others too, at their next sync.
@@ -79,8 +78,7 @@ every step, and the way back.
   [The table](https://github.com/0Mattias/bettermemory/blob/main/docs/upgrading.md#tools-that-moved) says
   where each one went.
 - **Sharing through git is gone.** `bettermemory sync` now
-  goes from computer to computer over `ssh` (see above), so pair them anew. On
-  Windows or an Intel Mac, stay on version 8 if you need to share.
+  goes from computer to computer over `ssh` (see above), so pair them anew.
 - **`ingest`, `consolidate`, `proposals` and `reindex` are gone.**
 - **Settings:** many lines in an old `config.toml` no longer do anything,
   `require_write_confirmation` among them. `bettermemory config check` names yours.

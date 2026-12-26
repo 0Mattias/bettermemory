@@ -26,6 +26,8 @@
 # request, so it is read on its own. The cooldown keeps a release out of
 # the lock until it has been public for a week; security updates are not
 # held by it.
+# The native program's crates go through `cargo`, held to native/Cargo.lock's
+# own weekly group and the same cooldown.
 # `tests/test_dependabot_config.py` pins all of this.
 
 version: 2
@@ -53,5 +55,19 @@ updates:
       prefix-development: "chore(deps)"
     groups:
       python:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: "cargo"
+    directory: "/native"
+    schedule:
+      interval: "weekly"
+    versioning-strategy: "lockfile-only"
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "build(deps)"
+    groups:
+      crates:
         patterns: ["*"]
         update-types: ["minor", "patch"]

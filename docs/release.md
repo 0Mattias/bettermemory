@@ -160,7 +160,7 @@ A pre-release keeps the CHANGELOG heading as `## <X.Y.Z> - Unreleased`; the stab
 
 From 9.0.0rc12 every tag run publishes three things beside the files: a
 `SHA256SUMS` file, a signed SLSA build-provenance attestation for the
-wheel and the sdist, and a CycloneDX 1.5 SBOM of the locked dependency
+wheels and the sdist, and a CycloneDX 1.5 SBOM of the locked dependency
 set. Earlier releases have none of them.
 
 1. **The checksums.** Download the wheel, the sdist and `SHA256SUMS`
@@ -179,14 +179,14 @@ set. Earlier releases have none of them.
    repository. To also require that the release workflow built it from
    the tag, add
    `--signer-workflow 0Mattias/bettermemory/.github/workflows/release.yml --source-ref refs/tags/v<X.Y.Z>`.
-   The sdist verifies the same way.
-3. **The SBOM.** `bettermemory.cdx.json` lists every package `uv.lock`
-   pins, with the SHA-256 the lock holds for each sdist and wheel, the
+   The sdist and the platform wheels verify the same way.
+3. **The SBOM.** `bettermemory.cdx.json` lists every crate
+   `native/Cargo.lock` pins and every package `uv.lock` pins, with the SHA-256 the lock holds for each sdist and wheel, the
    runtime closure scoped `required` and the `dev` extra `optional`. It
-   is a function of the lock and `pyproject.toml` alone, so it can be
+   is a function of the locks and `pyproject.toml` alone, so it can be
    rebuilt and compared rather than taken on trust: at the tag, with
-   `SOURCE_DATE_EPOCH` unset, `python3 tools/sbom.py --lock uv.lock --out
-   rebuilt.cdx.json` writes the same bytes (`cmp` them).
+   `SOURCE_DATE_EPOCH` unset, `python3 tools/sbom.py --lock uv.lock
+   --cargo-lock native/Cargo.lock --out rebuilt.cdx.json` writes the same bytes (`cmp` them).
 
 How the workflow produces them: the `build` job writes `SHA256SUMS`
 into a `dist-extra` artifact of its own, never into `dist/`, since the

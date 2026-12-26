@@ -1,0 +1,114 @@
+name: Native programs
+
+# The native program for each platform wheel, one machine to each. A machine
+# builds the program and nothing else: the wheels are packed together from one
+# checkout, so every wheel's Python files are the same bytes. release.yml calls
+# this for what it publishes, and platforms.yml to try it.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: Native program (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      # One platform that fails holds the release. Taking its row out ships
+      # that platform the pure wheel, without sync.
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, platform: manylinux_2_17_x86_64, target: x86_64-unknown-linux-gnu, zig: x86_64-unknown-linux-gnu.2.17}
+          - {os: ubuntu-24.04-arm, platform: manylinux_2_17_aarch64, target: aarch64-unknown-linux-gnu, zig: aarch64-unknown-linux-gnu.2.17}
+          - {os: ubuntu-24.04, platform: musllinux_1_2_x86_64, target: x86_64-unknown-linux-musl, zig: x86_64-unknown-linux-musl}
+          - {os: ubuntu-24.04-arm, platform: musllinux_1_2_aarch64, target: aarch64-unknown-linux-musl, zig: aarch64-unknown-linux-musl}
+          - {os: macos-15, platform: macosx_11_0_arm64, target: aarch64-apple-darwin}
+          - {os: macos-15-intel, platform: macosx_11_0_x86_64, target: x86_64-apple-darwin}
+          - {os: windows-2022, platform: win_amd64, target: x86_64-pc-windows-msvc}
+          - {os: windows-11-arm, platform: win_arm64, target: aarch64-pc-windows-msvc}
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+      # Read by rustc's link step and by cc for the bundled SQLite.
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # No cargo cache, for the reason release.yml's build job restores no uv
+      # cache.
+      - name: Rust toolchain
+        working-directory: native
+        run: rustup toolchain install --no-self-update && rustup target add "$TARGET"
+
+      - name: Build (Linux)
+        if: runner.os == 'Linux'
+        working-directory: native
+        # The runner's own glibc would make a program that needs 2.39. zig
+        # links against 2.17, and for Alpine against musl, into the program.
+        # Both tools are pinned, with hashes, in
+        # tools/native-build-requirements.txt.
+        env:
+          ZIG_TARGET: ${{ matrix.zig }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/zig"
+          "$RUNNER_TEMP/zig/bin/pip" install --require-hashes -r ../tools/native-build-requirements.txt
+          export PATH="$RUNNER_TEMP/zig/bin:$PATH"
+          export RUSTFLAGS="--remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$GITHUB_WORKSPACE=/src"
+          cargo zigbuild --release --locked --bin bettermemory --target "$ZIG_TARGET"
+
+      - name: Build (macOS)
+        if: runner.os == 'macOS'
+        working-directory: native
+        run: |
+          export RUSTFLAGS="--remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$GITHUB_WORKSPACE=/src"
+          cargo build --release --locked --bin bettermemory --target "$TARGET"
+
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        working-directory: native
+        # With the C runtime in it. A Windows without Visual C++'s package
+        # has none to give.
+        run: |
+          export RUSTFLAGS="-Ctarget-feature=+crt-static --remap-path-prefix=$(cygpath -w ~)\\.cargo=/cargo --remap-path-prefix=$GITHUB_WORKSPACE=/src"
+          cargo build --release --locked --bin bettermemory --target "$TARGET"
+
+      - name: Check what was built
+        run: |
+          mkdir out
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            bin="native/target/$TARGET/release/bettermemory.exe"
+            cp "$bin" out/bettermemory-native.exe
+            ! grep -aqi 'vcruntime140\|api-ms-win-crt' "$bin"
+          else
+            bin="native/target/$TARGET/release/bettermemory"
+            cp "$bin" out/bettermemory-native
+          fi
+          "$bin" --version
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            codesign --verify --strict --verbose=2 "$bin"
+            vtool -show-build "$bin" | tee /dev/stderr | grep -q 'minos 11.0'
+          elif [[ "$TARGET" == *-musl ]]; then
+            file "$bin" | tee /dev/stderr | grep -q 'static'
+          elif [[ "$RUNNER_OS" == Linux ]]; then
+            # No symbol above the tag's glibc.
+            max=$(objdump -T "$bin" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
+            echo "$max"; [[ "$(printf '%s\nGLIBC_2.17\n' "$max" | sort -V | tail -1)" == GLIBC_2.17 ]]
+          fi
+          python=$(command -v python3 || command -v python)
+          "$python" tools/native_notices.py --target "$TARGET" --out out/THIRD-PARTY-LICENSES
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-${{ matrix.platform }}
+          path: out/
+          if-no-files-found: error

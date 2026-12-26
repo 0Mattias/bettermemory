@@ -6,12 +6,12 @@ has a secret key of its own, which never leaves it.
 
 ## Does it work on mine?
 
-| Computer | In 9.0 |
+| Computer | |
 |---|---|
-| Mac with Apple silicon | yes |
-| Linux on x86-64 (Ubuntu, Debian, Fedora and most others) | yes |
-| Windows on x86-64 | yes, see [On Windows](#on-windows) |
-| Mac with an Intel chip, Linux on ARM, Alpine | not yet |
+| Mac, with Apple silicon or an Intel chip | yes, macOS 11 or later |
+| Windows, on x86-64 or ARM | yes, see [On Windows](#on-windows) |
+| Linux, on x86-64 or ARM, Alpine too | yes |
+| 32-bit systems, and others | no |
 
 Where it doesn't work, everything else in bettermemory does.
 

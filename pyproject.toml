@@ -161,6 +161,10 @@ template = '''# Written by hatchling's version build hook from pyproject.toml's
 __version__ = {version!r}
 '''
 
+# Packs the native program into a wheel for one platform where release.yml
+# asks for one (hatch_build.py); a plain build is unchanged.
+[tool.hatch.build.targets.wheel.hooks.custom]
+
 [tool.hatch.build.targets.sdist]
 # Explicit exclude — two entry classes. Most are untracked dev/test
 # caches: hatch defaults to `git ls-files` when in a repo, but a

@@ -750,13 +750,15 @@ def test_every_rule_has_a_sample_that_breaks_it() -> None:
 
 
 def test_the_publish_jobs_ship_the_gated_build_alone() -> None:
-    """publish-pypi and publish-testpypi wait for the build and the full CI
-    matrix and nothing else, and do two things: download the `dist` artifact
+    """publish-pypi and publish-testpypi wait for the build (which waits for the
+    native programs), for each wheel put in on a machine that built nothing, for
+    twine's reading of the files and for the full CI matrix and nothing else, and do two things: download the `dist` artifact
     into dist/ and upload it. Provenance, checksums and the SBOM sit beside
     this path, so none of them can hold a publish back or change its files."""
     jobs = _jobs(_workflow("release.yml"))
     for job_id in ("publish-pypi", "publish-testpypi"):
-        assert _needed_by(jobs, job_id) == {"build", "ci"}, job_id
+        gates = {"build", "ci", "install", "metadata", "native"}
+        assert _needed_by(jobs, job_id) == gates, job_id
         steps = _steps(jobs[job_id])
         assert [_action(step.get("uses", "")) for step in steps] == [
             "actions/download-artifact",
@@ -878,7 +880,7 @@ def test_provenance_is_signed_off_the_publish_path() -> None:
     assert attesting == ["provenance"]
     for publish in ("publish-pypi", "publish-testpypi"):
         assert "provenance" not in _needed_by(jobs, publish)
-    assert _needed_by(jobs, "provenance") == {"build", "ci"}
+    assert _needed_by(jobs, "provenance") == {"build", "ci", "native"}
     assert _write_scopes(jobs["provenance"]["permissions"]) == {
         "id-token",
         "attestations",

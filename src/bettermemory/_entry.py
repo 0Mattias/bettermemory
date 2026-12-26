@@ -30,6 +30,10 @@ def route_hook_word(argv: list[str]) -> None:
 
 def main() -> None:
     route_hook_word(sys.argv[1:])
+    if sys.argv[1:2] in (["sync"], ["device"]):
+        from .native_program import run
+
+        run(sys.argv[1:])
     from ._paths import PathRefusedError
     from .cli import main as cli_main
 

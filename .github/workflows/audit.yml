@@ -4,7 +4,7 @@ name: Audit
 # neither calls this workflow nor needs it):
 #
 # - `vulnerabilities`: tools/audit_lock.py asks OSV about every package
-#   uv.lock pins, runtime and dev, and fails on an advisory that
+#   uv.lock and native/Cargo.lock pin, and fails on an advisory that
 #   tools/audit-ignore.toml does not accept with a reason and an unexpired
 #   date. Stdlib only, on the runner's own python3, so nothing is installed
 #   for it and nothing a dependency ships runs here.
@@ -22,8 +22,10 @@ on:
   pull_request:
     paths:
       - uv.lock
+      - native/Cargo.lock
       - pyproject.toml
       - tools/_uvlock.py
+      - tools/_cargolock.py
       - tools/audit_lock.py
       - tools/audit-ignore.toml
       - tools/sbom.py
@@ -46,8 +48,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Audit uv.lock against OSV
-        run: python3 tools/audit_lock.py --lock uv.lock --ignore-file tools/audit-ignore.toml
+      - name: Audit both locks against OSV
+        run: python3 tools/audit_lock.py --lock uv.lock --cargo-lock native/Cargo.lock --ignore-file tools/audit-ignore.toml
 
   licenses:
     name: license policy

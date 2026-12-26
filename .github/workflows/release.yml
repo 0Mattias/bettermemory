@@ -49,9 +49,17 @@ jobs:
   ci:
     name: Full CI matrix
     uses: ./.github/workflows/ci.yml
+    with:
+      native: true
+
+  # The program in each platform wheel, each built on its own machine.
+  native:
+    name: Programs
+    uses: ./.github/workflows/native-programs.yml
 
   build:
-    name: Build sdist + wheel
+    name: Build sdist + wheels
+    needs: native
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -117,6 +125,15 @@ jobs:
         # and what they do ends up in every wheel; with it, a package that
         # is not listed there stops the build.
         run: uv build --build-constraint tools/build-requirements.txt --require-hashes
+
+      - name: Download the native programs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: native-*
+          path: native-programs/
+
+      - name: Build the platform wheels
+        run: tools/pack_wheels.sh native-programs
 
       - name: Write the checksums
         # Over exactly the files `uv build` wrote, each named as the GitHub
@@ -205,9 +222,33 @@ jobs:
         with:
           subject-path: dist/*
 
+  # Each wheel put in and used, on machines that built nothing.
+  install:
+    name: Use
+    needs: build
+    uses: ./.github/workflows/two-computers.yml
+    with:
+      version: ${{ needs.build.outputs.version }}
+
+  # On a machine of its own, since it brings other people's packages.
+  metadata:
+    name: What PyPI makes of the files
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          enable-cache: false
+          version: "0.11.32"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+      - run: uvx twine==7.0.0 check --strict dist/*
+
   publish-pypi:
     name: Publish to PyPI
-    needs: [build, ci]
+    needs: [build, ci, install, metadata]
     # Tag push goes straight to PyPI; workflow_dispatch with target=pypi
     # is the manual-promotion escape hatch.
     if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.target == 'pypi')
@@ -237,7 +278,7 @@ jobs:
 
   publish-testpypi:
     name: Publish to TestPyPI
-    needs: [build, ci]
+    needs: [build, ci, install, metadata]
     if: github.event_name == 'workflow_dispatch' && inputs.target == 'testpypi'
     runs-on: ubuntu-latest
     environment:
@@ -302,7 +343,7 @@ jobs:
         # set, and none is set here, so the same command over the tag
         # reproduces the attached file.
         if: hashFiles('tools/sbom.py') != ''
-        run: python3 tools/sbom.py --lock uv.lock --out dist-extra/bettermemory.cdx.json
+        run: python3 tools/sbom.py --lock uv.lock --cargo-lock native/Cargo.lock --out dist-extra/bettermemory.cdx.json
 
       - name: Read the tag's kind
         id: kind
