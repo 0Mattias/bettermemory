@@ -5,7 +5,7 @@
 //! Text is a `str` as code points, indexed by code point as Python
 //! indexes it. `str.strip`, `str.lower`, `str.isalnum` and `re`'s `\s` and
 //! `\d` are the crate's `unicode` tables (Unicode 15.1.0). The three
-//! patterns of these lines (`_SLUG_RE`, `_LEADING_DATE_RE`,
+//! patterns of these lines (`_SLUG_WORD_RE`, `_LEADING_DATE_RE`,
 //! `_SENTENCE_END_RE`) are matched by hand. Integer parameters are Python
 //! ints the callers pass; the port takes them as `i64` and computes in
 //! `i128`, so no value of an `i64` overflows, and slices follow Python's

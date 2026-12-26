@@ -280,9 +280,8 @@ _CONV_MONTH_RE = re.compile(
 _CONV_RANGE_TO_MAY_RE = re.compile(
     r"\b(?:between|from)\s+(?:last\s+)?(?:"
     + "|".join(_MONTH_NAMES)
-    + r")(?:\s+\d{4})?\s+(?:and|to|until|till|through)\s+(?=(may)\b"
+    + r")(?:\s+\d{4})?\s+(?:and|to|until|till|through)\s+(may)\b"
     + _CONV_MAY_MODAL_LOOKAHEAD
-    + ")"
 )
 _CONV_LAST_PERIOD_RE = re.compile(r"\blast\s+(week|month|year)\b")
 _CONV_THIS_PERIOD_RE = re.compile(r"\bthis\s+(week|month|year)\b")

@@ -5,7 +5,7 @@ The native build reads them in
 ``native/crates/bettermemory-core/src/models_text.rs``. This pins it to
 `models`' `make_slug`, `build_filename`, `_word_ending_at`,
 `looks_truncated`, `first_summary_line`, `snippet_for`, `snippet_window`
-and `_truncate_at_word`, and through them `_SLUG_RE`, `_LEADING_DATE_RE`,
+and `_truncate_at_word`, and through them `_SLUG_WORD_RE`, `_LEADING_DATE_RE`,
 `_SENTENCE_END_RE`, `_ABBREVIATIONS` and `_BODY_TERMINALS`.
 
 Each line after the header is one case, by ``k``, with the text ``t``

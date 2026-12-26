@@ -902,7 +902,7 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
-_SLUG_RE = re.compile(r"[\W_]+")
+_SLUG_WORD_RE = re.compile(r"\w+")
 # Letters that Unicode takes for one of their own, by the plain ones they are
 # written with where they can't be typed.
 _SLUG_LETTERS = str.maketrans(
@@ -939,9 +939,7 @@ def make_slug(content: str, max_words: int = 6, max_chars: int = 60) -> str:
     # date prefix. If the body is *only* a date, fall through to the
     # `["memory"]` fallback below.
     text = _LEADING_DATE_RE.sub("", text)
-    words = [w for w in _SLUG_RE.split(_slug_letters(text)) if w]
-    if not words:
-        words = ["memory"]
+    words = _SLUG_WORD_RE.findall(_slug_letters(text).replace("_", " ")) or ["memory"]
     slug = "-".join(words[:max_words])[:max_chars]
     # A file name is bounded in bytes, and a Japanese character takes three.
     slug = slug.encode()[: 2 * max_chars].decode(errors="ignore").strip("-")
