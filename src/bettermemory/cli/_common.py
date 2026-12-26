@@ -397,7 +397,7 @@ def parse_iso_cutoff(
     --acknowledge-misses-before` shared it. It lives here rather than
     inline in its caller because the careful part is the edge cases: it
     accepts `Z` and explicit offsets, rejects naive input, and hints the
-    midnight-UTC spelling for a bare date. Returns the parsed aware datetime
+    same moment in UTC for one. Returns the parsed aware datetime
     plus its canonical UTC-`Z` rendering, so callers that persist the value all
     persist one representation.
 
@@ -422,22 +422,9 @@ def parse_iso_cutoff(
     try:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError:
-        # Bare-date convenience hint: a tired oncall who types
-        # `2026-05-25` (legitimate intent: midnight UTC of that day)
-        # would otherwise just see "invalid ISO timestamp" and have to
-        # guess the format. fromisoformat() *does* accept bare dates
-        # since 3.11, so this branch only fires for genuinely malformed
-        # input — but pointing out the midnight-UTC spelling is the
-        # cheap-help.
-        import re as _re
-
-        bare_date_hint = ""
-        if _re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
-            bare_date_hint = f" (or '{value}T00:00:00Z' if you meant midnight UTC)"
         sys.stderr.write(
             f"{flag}: invalid ISO timestamp "
-            f"{value!r}. Expected e.g. '2026-05-25T05:25:35Z'"
-            f"{bare_date_hint}.\n"
+            f"{value!r}. Expected e.g. '2026-05-25T05:25:35Z'.\n"
         )
         raise SystemExit(1) from None
 
@@ -448,15 +435,13 @@ def parse_iso_cutoff(
     # Forcing the user to spell out the offset (or write `Z`) makes the
     # assumption part of the input.
     if parsed.tzinfo is None:
-        # If the user typed a bare date, the parse SUCCEEDED (3.11+
-        # fromisoformat accepts it) but produced a naive midnight — so
-        # the hint here is the same as the parse-error branch above:
-        # spell out the offset.
+        # The value as parsed, so a bare date is offered as its midnight and
+        # a date with a time as that time.
         sys.stderr.write(
             f"{flag}: ISO timestamp {value!r} "
             f"is missing a UTC offset. Pass an explicit offset or "
-            f"trailing `Z` (e.g. '{value}T00:00:00Z' for midnight "
-            f"UTC, or '2026-05-25T01:25:35-04:00' for an explicit "
+            f"trailing `Z` (e.g. '{parsed.isoformat()}Z' for UTC, "
+            f"or '2026-05-25T01:25:35-04:00' for an explicit "
             f"offset) so the cutoff isn't silently interpreted as "
             f"your local zone.\n"
         )

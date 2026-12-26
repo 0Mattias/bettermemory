@@ -324,6 +324,34 @@ def test_g8_naive_since_is_refused(
     assert "missing a UTC offset" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    ("typed", "offered"),
+    [
+        ("2026-09-01T10:00:00", "2026-09-01T10:00:00Z"),
+        ("2026-09-01 10:00", "2026-09-01T10:00:00Z"),
+        ("2026-09-01", "2026-09-01T00:00:00Z"),
+        ("2026-02-30", None),
+    ],
+)
+def test_a_since_with_no_offset_is_offered_one_that_works(
+    typed: str,
+    offered: str | None,
+    store: Store,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The message names the typed moment in UTC, in a spelling the command
+    takes: it used to add a midnight to a value that had a time, and to a
+    day that is none."""
+    with pytest.raises(SystemExit):
+        cli_rollback.run(_args(since=typed))
+    told = capsys.readouterr().err
+    if offered is None:
+        assert f"{typed}T" not in told
+        return
+    assert f"'{offered}'" in told
+    cli_rollback.run(_args(since=offered))
+
+
 def test_g8b_far_future_since_warns_rather_than_refusing(
     store: Store, capsys: pytest.CaptureFixture[str]
 ) -> None:

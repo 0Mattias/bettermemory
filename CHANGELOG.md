@@ -556,6 +556,8 @@ at the default it had.
   every package it needs held to one version and its hashes, before
   anything else is installed on the machine.
 
+- `bettermemory rollback --since` with a time and no zone suggests a time it
+  takes, instead of one that isn't any.
 - A background process started from a git hook no longer files every project's
   memories under that hook's repository.
 - A clone with an unanswered "may be project X" question no longer takes in
