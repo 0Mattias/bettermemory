@@ -261,21 +261,26 @@ pub fn line_new(
         .q(root)
         .s(" is a new project ")
         .named(name, project_id);
+    // The last two are named and the rest counted.
+    let (more, previous) = previous.split_at(previous.len().saturating_sub(2));
     if !previous.is_empty() {
-        o.s("; ")
-            .join(", ", previous, |o, k| {
-                o.s("checkout ")
-                    .p(&k.checkout)
-                    .s(" of ")
-                    .named(&k.name, &k.id);
-            })
-            .s(
-                " was here before and this repository is not it (no token, commit or \
+        o.s("; ");
+        if !more.is_empty() {
+            o.s(&format!("{} earlier and ", more.len()));
+        }
+        o.join(", ", previous, |o, k| {
+            o.s("checkout ")
+                .p(&k.checkout)
+                .s(" of ")
+                .named(&k.name, &k.id);
+        })
+        .s(
+            " was here before and this repository is not it (no token, commit or \
                 file of it); if it is: ",
-            )
-            .join(" | ", previous, |o, k| {
-                o.s("bettermemory project join ").p(&k.id);
-            });
+        )
+        .join(" | ", previous, |o, k| {
+            o.s("bettermemory project join ").p(&k.id);
+        });
     }
     if let Some(u) = truthy(unwritten) {
         o.s("; could not write its token (").p(u).s(")");

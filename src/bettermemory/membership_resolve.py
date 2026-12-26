@@ -1896,6 +1896,7 @@ def _new(
         )
         if x.kind != UNRESOLVED
     ]
+    previous.sort(key=lambda x: x.registered)  # the latest last (`line_new`)
     p = self._mint_project(
         self._display_name(loc), reason="new", tenant=tenant, apart=apart
     )
