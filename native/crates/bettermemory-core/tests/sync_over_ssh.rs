@@ -293,8 +293,8 @@ mod posix {
             // What is said cannot colour the terminal, turn a line around or
             // fill the screen.
             (
-                "printf 'a\\033[31mb\\r\\nc\\342\\200\\256\\302\\255\\330\\234d\\007 \\377' >&2; exit 255".to_owned(),
-                "the other device was not reached. ssh said: a [31mb c d \u{fffd}".to_owned(),
+                "printf 'a\\033[31mb\\033[2J\\r\\nc\\342\\200\\256\\302\\255\\330\\234d\\007 \\377' >&2; exit 255".to_owned(),
+                "the other device was not reached. ssh said: ab [2J c d \u{fffd}".to_owned(),
             ),
         ];
         for (script, why) in cases {
