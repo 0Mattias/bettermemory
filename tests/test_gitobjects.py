@@ -337,6 +337,19 @@ def test_large_offset_table_is_read(tmp_path: Path) -> None:
     _overwrite(idx, data)
     _assert_agrees_with_git(repo)
 
+    # An offset past what a file can have: the index is damaged there, and
+    # the object is not found, where the seek raised an OverflowError.
+    table = 8 + 1024 + count * 28
+    larges = (len(data) - 40 - table) // 8
+    names = [
+        data[8 + 1024 + i * 20 :][:20].hex()
+        for i, value in enumerate(offsets)
+        if value & 0x80000000
+    ]
+    _overwrite(idx, data[:table] + b"\xff" * 8 * larges + data[-40:])
+    reader = ObjectReader(_common_dir(repo))
+    assert [reader.header(name) for name in names] == [None] * len(names)
+
 
 def test_sha256_repository_agrees_with_git(tmp_path: Path) -> None:
     probe = subprocess.run(

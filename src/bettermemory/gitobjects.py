@@ -810,7 +810,8 @@ class _PackIndex:
     def offset(self, position: int) -> int | None:
         """The pack offset of the object at `position`: the 31-bit table, or
         the 64-bit table where the high bit is set. None for a 64-bit index
-        past the table."""
+        past the table, and for an offset no file has (a signed 64-bit number
+        is the most a system seeks to): the index is damaged there."""
         (value,) = struct.unpack_from(">I", self._data, self._offsets_at + 4 * position)
         if not value & _LARGE_OFFSET:
             return int(value)
@@ -818,7 +819,7 @@ class _PackIndex:
         if index >= self._large_count:
             return None
         (large,) = struct.unpack_from(">Q", self._data, self._large_at + 8 * index)
-        return int(large)
+        return int(large) if large < 1 << 63 else None
 
 
 def _parse_index(data: bytes, pack: bytes, hash_len: int) -> _PackIndex | None:
