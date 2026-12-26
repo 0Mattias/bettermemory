@@ -63,6 +63,11 @@ def _within(seconds: float, call: Callable[[], object]) -> object:
     return found[0]
 
 
+def _pipe(path: Path | str) -> None:
+    if sys.platform != "win32":  # mypy knows no `os.mkfifo` there
+        os.mkfifo(path)
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX files")
 @pytest.mark.parametrize("linked", [True, False], ids=["link", "pipe"])
 @pytest.mark.parametrize("name", _READERS)
@@ -73,7 +78,7 @@ def test_a_side_file_that_never_ends_is_not_read(
     # would take all the memory there is.
     root = tmp_path / "store"
     root.mkdir()
-    os.mkfifo(tmp_path / "pipe" if linked else root / name)
+    _pipe(tmp_path / "pipe" if linked else root / name)
     if linked:
         (root / name).symlink_to(tmp_path / "pipe")
     assert not _within(10, lambda: _READERS[name](root))
@@ -82,8 +87,8 @@ def test_a_side_file_that_never_ends_is_not_read(
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX files")
 def test_an_event_log_that_is_a_pipe_is_not_waited_for(tmp_path: Path) -> None:
     recorder = events.Recorder(root=tmp_path, session_id="s")
-    os.mkfifo(recorder.path)
-    _within(10, lambda: recorder.record("search", query="q") or True)
+    _pipe(recorder.path)
+    _within(10, lambda: recorder.record("search", query="q"))
     found = _within(10, lambda: doctor._check_event_log_writable(tmp_path))
     assert isinstance(found, doctor.Diagnosis) and found.status != "ok"
 
@@ -231,7 +236,7 @@ def _broken_link(path: Path) -> None:
 
 
 def _broken_pipe(path: Path) -> None:
-    os.mkfifo(f"{path}-journal")
+    _pipe(f"{path}-journal")
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX files")
@@ -435,7 +440,7 @@ def test_a_memory_file_that_is_no_file_is_not_waited_for(
     memory = store.write(content="python list comprehension", scopes=["tools"])
     (path,) = root.glob("*.md")
     path.unlink()
-    os.mkfifo(path if kind == "pipe" else tmp_path / "pipe")
+    _pipe(path if kind == "pipe" else tmp_path / "pipe")
     if kind == "link":
         path.symlink_to(tmp_path / "pipe")
     assert _within(10, lambda: Store.open(root).load_all() == [])

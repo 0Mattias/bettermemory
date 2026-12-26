@@ -413,7 +413,10 @@ def _link(name: str) -> Callable[[Path], None]:
 
 
 def _file(name: str) -> Callable[[Path], None]:
-    return lambda at: (at / name).write_text("{}")
+    def bring(at: Path) -> None:
+        (at / name).write_text("{}")
+
+    return bring
 
 
 @needs_git
