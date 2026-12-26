@@ -15,11 +15,11 @@ from typing import Any
 
 import pytest
 
+from bench.surface_use import is_surface_show
 from bettermemory import brief_text as bt
 from bettermemory import events, recall
 from bettermemory.config import BehaviorConfig
 from bettermemory.recall import HookResult, RecallState
-from bettermemory.recall_counters import is_surface_show
 from bettermemory.recall_opening import prompt_hook, subagent_rules
 
 from .test_recall_brief import _World

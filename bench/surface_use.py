@@ -65,6 +65,7 @@ from bettermemory.events import (  # noqa: E402
     HARNESS_STAMPED_KINDS,
 )
 from bettermemory.recall import SURFACE_BRIEF, SURFACE_RECALL  # noqa: E402
+from bettermemory.recall_state import SOURCE_SUBAGENT  # noqa: E402
 from bettermemory.sessions import hook_spans, renames, runs_beside  # noqa: E402
 from bettermemory.store import STORE_FILENAME  # noqa: E402
 from bettermemory.time_utils import parse_event_ts  # noqa: E402
@@ -93,12 +94,13 @@ def is_surface_row(event: Mapping[str, Any]) -> bool:
 
 def is_surface_show(event: Mapping[str, Any]) -> bool:
     """True for a show of the recall surface: a `session_brief` row that
-    printed (a resume's brief that omitted every id its segment had shown
-    leaves one with no ids, and showed nothing), or a `prompt_recall` row
+    printed (a brief that omitted every id its segment had shown leaves one
+    with no ids, and showed nothing) and not into a subagent at its start,
+    since no Stop says what that did with it, or a `prompt_recall` row
     carrying the rule that delivered it."""
     kind = event.get("kind")
     if kind == "session_brief":
-        return bool(_ids(event.get("ids")))
+        return event.get("source") != SOURCE_SUBAGENT and bool(_ids(event.get("ids")))
     return kind == "prompt_recall" and isinstance(event.get("rule"), str)
 
 
