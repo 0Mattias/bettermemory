@@ -126,3 +126,7 @@ jobs:
           else
             sudo -E env "PATH=$PATH" python3 tools/early.py
           fi
+      - if: runner.os == 'Windows'
+        run: |
+          uv sync --locked --extra dev --python 3.13
+          uv run --no-sync pytest -rA -p no:cacheprovider tests/test_native_program_run.py
