@@ -937,6 +937,7 @@ def claims_gone_false(
     records: Iterable[tuple[str, list[str], str | Path]],
     *,
     left_out: Callable[[str], bool] = lambda _path: False,
+    files_alone: bool = False,
 ) -> dict[str, list[FalseClaim]]:
     """The claims the tree contradicts, by record: `records` gives each
     record's id, its stored claims and the root they are read at, and the
@@ -949,12 +950,14 @@ def claims_gone_false(
     out; the path drift names one only where the text cites it. A file that
     is there convicts a name when it was read for its names: one that could
     not be read, does not parse, is over the size `check_claim` reads or past
-    this call's `_GONE_FALSE_BYTES` says nothing."""
+    this call's `_GONE_FALSE_BYTES` says nothing. With `files_alone` only a
+    file that is not there convicts."""
     left = _GONE_FALSE_BYTES
     found: dict[str, list[FalseClaim]] = {}
     for record_id, stored, base in records:
         try:
-            said, left = _gone_false(load_claims(stored), Path(base), left, left_out)
+            claims = load_claims(stored)
+            said, left = _gone_false(claims, Path(base), left, left_out, files_alone)
         except Exception:  # noqa: BLE001 - one record's, never the whole read's
             _LOG.warning("a memory's claims could not be read again", exc_info=True)
             continue
@@ -964,7 +967,11 @@ def claims_gone_false(
 
 
 def _gone_false(
-    claims: list[Claim], root: Path, left: int, left_out: Callable[[str], bool]
+    claims: list[Claim],
+    root: Path,
+    left: int,
+    left_out: Callable[[str], bool],
+    files_alone: bool,
 ) -> tuple[list[FalseClaim], int]:
     """`claims_gone_false` for one record: what the tree at `root` says
     against its claims, and how much of `left` is left to read."""
@@ -980,7 +987,7 @@ def _gone_false(
             if not left_out(path):
                 said.append(FalseClaim(f"{claim.render()}: {FILE_GONE}", path))
             continue
-        if claim.kind == "path":
+        if files_alone or claim.kind == "path":
             continue
         try:
             if not _is_regular_file(target):

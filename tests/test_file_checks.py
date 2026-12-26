@@ -306,3 +306,40 @@ def test_a_dotted_folder_is_no_domain(shop: Shop, tmp_path: Path) -> None:
     id = shop.write(f"Node lies in /opt/node-v20.11/{top}, its limits in {kept}.")
     kept.unlink()
     assert shop.verdict(id) == RECOMMENDED
+
+
+# ---------------------------------------------------------------------------
+# A checked memory whose claimed file is deleted
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("claim", ["app/limits.py", "app/limits.py::MAX=45"])
+def test_a_deletion_not_yet_committed_is_noticed(shop: Shop, claim: str) -> None:
+    """The text names no file, so nothing but the claim said which one."""
+    shop.commit({"app/limits.py": "MAX = 45\n", "README.md": "shop\n"})
+    id = shop.checked("A basket holds forty-five things at most.", claim)
+    (shop.root / "app/limits.py").unlink()
+    hit = _hit(shop, "basket holds things", id)
+    shown = shop.call("memory_show", id=id)
+    for row in (hit, shown):
+        assert row["staleness_verdict"] == RECOMMENDED
+        assert "the file is gone" in row["reason"]
+    shop.git("checkout", "--", ".")
+    assert shop.verdict(id) == FRESH
+    # A value changed and not committed is the commit's to tell of.
+    shop.put({"app/limits.py": "MAX = 45\n\n"})
+    assert shop.verdict(id) == FRESH
+
+
+def test_a_check_in_a_linked_worktree_stands_on_its_files(shop: Shop) -> None:
+    shop.commit({"README.md": "shop\n"})
+    shop.git("remote", "add", "origin", "https://example.com/shop.git")
+    id = shop.write("A basket holds forty-five things at most.")
+    tree = shop.root.parent / "feature"
+    shop.git("worktree", "add", "-q", "-b", "feature", str(tree))
+    (tree / "limits.py").write_text("MAX = 45\n")
+    shop.git("add", "-A", at=tree)
+    shop.git("commit", "-q", "-m", "limits", at=tree)
+    shop.stand(tree)
+    shop.call("memory_verify", id=id, claims=["limits.py"])
+    assert shop.verdict(id) == FRESH

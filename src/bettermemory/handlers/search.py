@@ -863,8 +863,9 @@ def _attach_hit_signals(
     # has not classified the row; never read from the file.
     deps.responses.attach_provenance(out, store=deps.store)
     _attach_sources(out, memories)
-    # The commit leg counts from a verify's stamp; a hit without one has its
-    # claims on names asked again, as `memory_show` asks them.
+    # The commit leg counts from a verify's stamp. A hit without one has its
+    # claims asked again, and one with it whether their files are still
+    # there, as `memory_show` asks them.
     wanted = {row["id"] for row in out}
     gone_false = claims_gone_false(
         (m for m in memories if m.id in wanted), anchoring=anchoring

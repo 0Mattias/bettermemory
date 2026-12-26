@@ -35,12 +35,12 @@ from .._response import isoformat, isoformat_optional
 from ..claims import check_claim, claim_reason_is_indeterminate, load_claims
 from ..control_tokens import refuse_control_tokens
 from ..disk_answers import answers
-from ..githead import locate
 from ..models import Memory
 from ..origin import head_sha
 from ..store import ConcurrentUpdateError
 from ..symbols import SymbolDriftReport, check_symbol_citations
 from ..time_utils import isoformat_utc
+from ..verdict import linked_worktree
 from ..verify import (
     Anchoring,
     ClaimAnchor,
@@ -619,33 +619,6 @@ def _verify_claims(
     return normalized_claims
 
 
-def _linked_worktree(snapshot: Memory, anchor: ClaimAnchor | None) -> str | None:
-    """The root of the caller's checkout where it is another working tree of
-    the home checkout's repository (``git worktree add``), or None.
-
-    That is the tree the caller looked at, and the one the commit leg counts
-    in for a caller who stands there (`commit_legs.counted_at_caller`, which
-    asks for a remote, as here). Checked and stamped at the home checkout, the
-    count ran from the home's HEAD to the caller's and held the branch's own
-    commit after every check, and the home read fresh on the word of a caller
-    who had looked at another version."""
-    if (
-        anchor is None
-        or not anchor.convicting
-        or anchor.root is None
-        or anchor.caller_root is None
-        or anchor.caller_root == anchor.root
-        or snapshot.origin is None
-        or snapshot.origin.repo is None
-    ):
-        return None
-    home = locate(Path(anchor.root), walk=False)
-    here = locate(Path(anchor.caller_root), walk=False)
-    if home is None or here is None or home.commondir != here.commondir:
-        return None
-    return anchor.caller_root
-
-
 def _verified_head(
     snapshot: Memory,
     anchoring: Anchoring | None,
@@ -873,7 +846,7 @@ async def memory_verify(
         )
     # The claims and the commit are the caller's where it stands in another
     # working tree of the home's repository; the paths stay the home's.
-    linked = _linked_worktree(snapshot, anchor)
+    linked = linked_worktree(snapshot, anchor)
     seen = replace(anchor, root=linked) if anchor and linked else anchor
     normalized_claims = _verify_claims(claims, snapshot, origin_root, seen)
 

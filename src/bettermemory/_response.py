@@ -2336,7 +2336,7 @@ def verdict_and_reason(row: dict[str, Any]) -> tuple[str, str | None]:
     row: the row's own verdict, raised by what on record objects to the
     record (`verdict.with_objection`): a contradiction among the
     admitted, active records (`contradicting_ids`, kept on the row as
-    `_contradicted_by`), a claim of a record never verified that no longer
+    `_contradicted_by`), a claim that no longer
     holds (`verdict.claims_gone_false`, `_claims_false`), a check of its files
     that failed, a recent rejection, a store opened without its key, or a
     trust row that says the record did not come through this host's log

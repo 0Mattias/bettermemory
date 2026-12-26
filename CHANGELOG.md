@@ -1660,6 +1660,8 @@ Fixed:
 - A claim about a value reads the file as Python does: with a byte order mark,
   in the encoding it names, and by the last of two assignments. A value such
   as `1e999`, which could never be read back, is refused.
+- A checked memory asks for a new check as soon as a file it claims is
+  deleted, not only once the deletion is committed.
 
 Changed:
 
