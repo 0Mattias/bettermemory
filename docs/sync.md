@@ -97,6 +97,11 @@ last try failed. `bettermemory doctor` says so too.
   it holds on all of them. What you said last stands.
 - **Removed so that it can be restored:** it is removed on the other too. If the
   other edited it since the last sync, the edit stands.
+- **Used:** a memory that nobody uses stops coming up by itself after a while. When
+  your agent used it on one device, it stays in use on the others too. They learn
+  the day of the last use, and nothing else about it.
+- **Moved to another project, or made to hold in every project:** it is so on the
+  others too. What you said last stands.
 - **Forgotten:** it goes everywhere, for good. No edit on another device saves it.
 
 ## When both changed the same memory
@@ -169,11 +174,15 @@ To keep it apart:
 3. There, run `bettermemory project join ID`, with the id of the fork's project that
    came by sync. `project list` marks it `provisional: import`.
 
-**Moving a memory to another project doesn't travel**, and nor does having one
-that is there already hold in every project. Run
-`bettermemory memory move ID --project PROJECT` on each device, or ask the agent on
-each for the rule to hold everywhere. Project ids like
-`P001` differ between computers, so look them up there with `project list`.
+**What you do to a project travels too:** making two projects one with
+`bettermemory project merge`, and undoing that with `project unjoin`. Say it on one
+device and sync. If you said two different things, the later one stands.
+
+- `project new` makes a clone a project of its own on the computer it is on, and the
+  memories written in it go along on every device. The other computers' clones stay
+  where they are. Follow the steps above to move them.
+- Project ids like `P001` differ between computers, so look them up with
+  `project list`.
 
 ## On a Mac: "Local Network"
 

@@ -247,17 +247,18 @@ memory verify --claim`.
   stored as the user's own words (`source` `explicit-statement` or
   `user-correction`). A fact comes up for 90 days, a hunch's lifetime is
   30, and the value of a `key:` scope's slot is 14. The clock runs from
-  the newest of the record's last change, verification and recurrence,
-  the last `show` row that names it and the last `use` row whose outcome
-  is `applied` or `corrected`; being shown by a hook, being returned by a
+  the record's last change, or from the newest day after it, in UTC, of its
+  verification, its recurrence, the last `show` row that names it and the
+  last `use` row whose outcome is `applied` or `corrected`; being shown by a hook, being returned by a
   search and the server's own `auto` settlement do not move it. Past its
   lifetime a memory has lapsed: the prompt recall and the Stop's audit
   take it out of the pool before they rank
   (`recall_settle._live_pool`), so it takes no other memory's place and
   is not counted as missed. Nothing is written or removed when that
   happens, a search still returns it, and opening or using it brings it
-  back. The `show` and `use` rows are this machine's own and are not
-  synced, so two devices may differ on what has lapsed. When lapsed
+  back. The `show` and `use` rows are this machine's own. A sync tells the
+  owner's other devices the day of the last use alone, which they keep as a
+  `renewed` row, so all devices agree on what has lapsed. When lapsed
   memories fill the pool, one wider draw of 800 rows is read for the live
   ones below them, and no more.
 - A record written or updated in a session that called an outside tool

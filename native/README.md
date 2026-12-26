@@ -14962,6 +14962,23 @@ without it lets its agent change the rule unasked.
   `given::heads` and `given::knows` are of versions alone. Where the two stand
   at one version and not at one answer, whoever has one sends the memory with
   it and asks for the other's.
+- That it was put into another project, or made to hold in every one or no more
+  (`store::homes`): `{"everywhere", "said", "tag"}`. The project comes with the
+  message, as that of a new memory does ("Sync: which project a memory is in").
+  - The log says it: a `home_put` that changes the project of a memory is a word,
+    as of its row, whoever wrote it: `memory move`, `memory_update(everywhere=)`,
+    `project new`, `project join` of a checkout and `project unjoin`. The first home of a memory
+    is none, so what a device made of a memory that came undoes no move.
+  - `tag` is the start of the hash of that row's MAC. Of two words of one time the
+    one with the higher tag stands. A word that is said here after another was heard
+    of is a moment later than that, whatever the clock says.
+  - The word is written down with its own time and tag (`home_put` with `said` and
+    `tag`), so the next device gets it as it was. What the move uncovers, or puts
+    out of force, is as of that time.
+  - A copy has the word of its memory. A home that was changed around the store is
+    put back to what the log says before each exchange.
+  - A word whose project is not described with it changes nothing, and is named in
+    `Report::no_project`.
 - Whether it holds (`store::out_of_force`): `{"said", "via"}`, where `via` is
   the memory whose change put it out of force, and null where the owner said
   that it holds. It is what the log says last of it: the table `returned` has no
@@ -15057,6 +15074,11 @@ Not covered:
 - Where a memory was removed, then what replaced it forgotten, and another device
   had edited the first meanwhile, that edit holds: nothing is left that says that
   it was replaced.
+- A memory that replaced a fact was moved to another project, so the fact holds
+  again, and is then forgotten. A device that hears of both at once knew it as what
+  replaced the fact, and finds nothing that says otherwise: it says that the fact is
+  out of force, and that goes to the others. It is found as held, and holds when its
+  owner says so.
 - An answer that arrives makes a memory a rule here without its being read
   against the rules of this device, as an answer given here would be.
 - An answer is taken back by nothing but a later one.
@@ -15070,8 +15092,42 @@ Not covered:
 | test | what | class |
 | --- | --- | --- |
 | `store_beside_memory` | an answer on a second device and through it on a third, given before or after they met; the last one whoever gave it and whoever calls, and nothing sent or written by the next exchange; one from the future answered after; one about an older text; the copy of a conflict, a removal, a forget, a lowered limit; 29 wrong spellings; and the reference on the second device, which refuses to change the rule unasked | i |
-| `store_out_of_force` | a fact whose replacement was removed or forgotten, on a device that heard of it and on a new one; that it holds again, before and after they met; a link taken off and the memory removed later; the later of two words, one from the future, a memory replaced again, a removal and a restore by a clock that is behind, a rule that comes back; a memory that one of another project replaces too, or alone, and two that replaced each other; what is said of a memory while it is removed or replaced; a changed row of the log; the copy of a replaced memory's second text, with the removal known and news, and of one that holds; a file written to; 11 wrong spellings; a memory that waits for its owner, removed, refused, confirmed, and a step to another; a move that puts back at once what was said; and random histories on three devices, in turn against one device alone and apart until they agree, in one project, two or none, every other one with clocks hours apart (`BM_FORCE_HISTORIES`, `BM_FORCE_FROM`) | i |
+| `store_out_of_force` | a fact whose replacement was removed or forgotten, on a device that heard of it and on a new one; that it holds again, before and after they met; a link taken off and the memory removed later; the later of two words, one from the future, a memory replaced again, a removal and a restore by a clock that is behind, a rule that comes back; a memory that one of another project replaces too, or alone, and two that replaced each other; what is said of a memory while it is removed or replaced; a changed row of the log; the copy of a replaced memory's second text, with the removal known and news, and of one that holds; a file written to; 11 wrong spellings; a memory that waits for its owner, removed, refused, confirmed, and a step to another; a move that puts back at once what was said; and random histories on three devices, in turn against one device alone and apart until they agree, in one project, two or none, with memories moved and opened and projects joined, parted and renamed, every other one with clocks hours apart (`BM_FORCE_HISTORIES`, `BM_FORCE_FROM`) | i |
 | `store_verdicts` | a ruling on a listed pair and on one the other never saw, whichever is listed first and whoever calls; one ruling on two edits made apart, on three devices; the later of two, also among more than go with one memory; one that comes before its other text; one on another text or a memory that is gone; a file written to; 12 wrong spellings | i |
+
+## Sync: when a memory was used (`src/store/used.rs`)
+
+A memory that nobody uses stops coming up by itself (`lifetimes.py`), and what
+says that it was used is in the log of one device. So the newest day of its use
+goes to the others.
+
+- A `show` row, a `use` row that says `applied` or `corrected` and is not `auto`,
+  a check (`last_verified_at`) and a repetition (`last_corroborated`) count, as they
+  do for the reference. Of all these the latest day travels, in UTC, and nothing
+  else: not which it was, how often, or by whom. A memory is no more verified for a
+  check on another device, whose files are not the ones here.
+- The device that hears of a later day than it knows writes a `renewed` row
+  (`{"day", "id"}`), so one row a day and memory at most. It makes no version. A
+  forget erases it with the other rows about the memory.
+- Not told: a day no later than that of the memory's last change, which every
+  device knows; one more than 90 days back, the longest lifetime, so nobody has to
+  hear of it; and one of a memory that is removed. The log keeps it until that is
+  put back. Rules do not lapse, and nothing is told of them that needs telling.
+- Each side says what day it is in the greeting (`today`), and neither says a day
+  after the earlier of the two. So a clock that is ahead keeps no memory for longer
+  than a use today would. A day after that is no message, and the exchange ends.
+- The two compare all days as one hash in the question that compares the versions,
+  and only name them where that differs. With nothing new it stays one round.
+- `lifetimes.py` counts a use by its day, on the device it was on as well. So all
+  devices stop at the same time.
+
+Not covered: at most 50,000 days are told, the latest ones. How often a memory was
+said again stays with the device it was said on, which can put rules in another
+order. So does what an old log says of `contradicted`.
+
+| test | what | class |
+| --- | --- | --- |
+| `store_used` | a use on one of three devices, whoever calls; each kind that counts and those that do not; the later of two days; a clock that is ahead; days that are too old or no later than the last change; a forget, a removal and a restore; a line that breaks at each of 80 points; 12 wrong spellings; and the reference on both devices, on the days before and after each lifetime ends | i |
 
 ## Sync: applying what another device sends (`src/store/given.rs`, `src/store/received.rs`)
 
@@ -15252,7 +15308,8 @@ below). The timer needs the daemon.
   side names all it forgot before it sends any, so that a few can be told
   from many.
 - For memories the two compare one hash of all versions and of what stands
-  beside them, and with nothing
+  beside them, one of the days on which memories were used, and one of what was
+  said of the projects. With nothing
   new that is all: about 2 KB and 0.8 s for 5,000 memories, both devices on
   one machine. The first exchange of 5,000 takes 9 s, and
   each more memory 2 ms.
@@ -15262,6 +15319,8 @@ below). The timer needs the daemon.
   on, both ways, so that the copy of a text mostly comes before the memory
   that moves on from it. Where it does not, because the line broke or a
   device between them does not take it, the device makes the copy itself.
+- Days, and what was said of the projects, go both ways once the memories are
+  settled, in one message `beside`: the projects come with the memories in them.
 - This repeats until neither side has anything new to say, for at most
   2,000 questions. What one side refuses is sent once in an exchange and is
   named with its reason on both.
@@ -15296,7 +15355,7 @@ Assumed, for the audit:
   300 MiB for the worst shape of message that was tried.
 
 Not covered: one memory over 8 MiB with its versions is not sent, and is
-named in `Report::kept_here`. A device that holds more than some 250,000
+named in `Report::kept_here`. A device that holds more than some 190,000
 memories, or forgot that many, cannot send the list of them in one message,
 and no exchange with it goes on.
 
@@ -15680,9 +15739,33 @@ makes one, by the rules of an import (`membership::portable`).
 - A remote is sent only where it is a host and a path (`host/path` or
   `host:22/path`): what else an address holds can be a password, a key or a
   path of this machine.
-- A project that others were merged into is known by their names too.
-- A home is written once. Where two devices put a memory in different
-  projects before they met, each keeps its own.
+- Each project is described by itself, and a memory is in the one its home names,
+  also where that is merged into another here. That they are one is said apart from
+  it (below). So where they are parted again, every device knows which memory was
+  in which.
+- Where two devices put a memory in different projects before they met, each keeps
+  its own until its owner moves it on one of them ("Sync: what stands beside a
+  memory").
+- What the owner said of a project later goes to the others as well
+  (`store::joined`): that it has another name, that it is one with another project
+  (`project merge`, `project join`), and that it is so no more (`project unjoin`).
+  - The rows of the log show each such change, whichever build wrote it. Before an
+    exchange it is written down as a `project_said` row: the names the project is
+    known by, what is said of it, when, and a tag as above. Of two words on one
+    project's name, or on what it is one with, the later stands. One that is said
+    after another was heard of is later than that.
+  - A word on a project that is not known here is kept, passed on, and done once a
+    memory comes that is in it. The project that another is one with is described
+    with the word, so a device that has its own clone of it finds that.
+  - Each of two can be said to be one with the other. They are one then, and have
+    the name that was meant last. Of two words on the same two projects the later
+    stands, whichever of the two each is about.
+  - A project that no memory is in, that nothing was said of so far, and that no
+    other device has a name for, is not spoken of until a memory is in it. A device keeps 1,000 words at most, and
+    takes twice as many from one exchange.
+- `project new` in a clone, and `project join` of a clone to another project, move
+  the memories that were written there. That goes with each memory, and the new
+  project with it.
 - The copy that keeps a losing edit is where its memory is.
 - A new memory that comes with no project, or with one that cannot be read,
   goes to a project named after the device it is from. With no home at all
@@ -15696,10 +15779,15 @@ others are one: where they show no commits, remotes or files, and have not
 been heard of from their own device, the memories of the two are shown
 together. Where this device has none of the repositories, one that speaks
 first can show the commits and remotes of two as one project, and both then
-come to it. All this decides where a memory is shown, and not what it says.
+come to it. It can move any memory it could edit, rename any project that it
+shares with this device, join two of them and part them, and date that to a year
+that no other word follows. All this decides where a memory is shown, and not what it says.
 
-Not covered: a project that is renamed or merged later is not changed on the
-other devices, and neither is a home that is written later. That one is a
+Not covered: a checkout belongs to the device it is on. `project new` in one
+clone leaves the clones on the other devices where they are, so what is written in
+those goes to the project it was split from. Three projects that three devices
+made one in a circle at one time are one everywhere, and can have another one of
+the three names on each. That one is a
 boundary by now is heard with the next memory in it, not before, and what came
 earlier stays where it is. A boundary that is taken away stays on the others,
 until it is taken away there. A device that hears of the project only by way of
@@ -15720,6 +15808,8 @@ those that show nothing are made a second time on the others.
 
 | test | what | class |
 | --- | --- | --- |
+| `store_moved` | a memory moved to another project, to all and back, on three devices, whoever calls; the later of two moves, one from the future, a device that was away and edited, removed or restored it; a removed one; one that is forgotten elsewhere; a project that comes with the move; the copy of a conflict; what a move uncovers; a line that breaks at each of 64 points; a home and a row changed around the store; 14 wrong spellings, a project that is not described | i |
+| `store_joined` | a new name, a join and its undoing on three devices with clones of their own, whoever calls, and what is written there meanwhile; the later of two names and of two joins in either direction; a device that was away; a new device, and what it hears later; a project that no memory is in; a line that breaks at each of 70 points; 17 wrong spellings, words on a project that is not here, and words without an end | i |
 | `store_projects` | the same repository on two devices, whoever calls; a memory for every project, and one that comes with none; a project made once, with its parent and its boundary, and found again when it shows other commits; two of one name that show nothing; one project by way of three devices; merged ones; a home that stands; a copy; a repository in a boundary, beside the same one outside of it, on both devices or made there; a boundary that is declared later; a fork kept apart, whichever of the two comes first, with a file of its own or by way of a third device; a boundary around what others have as well, or that came by another device, or that is none here, with a third device that hears of it, and what the owner says to that, beside another boundary, in another one, or as one here later; a clone that comes into the boundary, and then has another remote; two that share their first commit and go into one together; a boundary that a hub tells of as well; what is written outside, which no name brings in; what a folder has that somebody is in, when that becomes a boundary; a clone that has not got the file yet that makes the repository a boundary, before and after it comes, with what the owner says to it, by way of a third device, a folder with a clone in it, on two devices too, a part, and one that is a boundary itself, a fork, a copy of the file elsewhere, and what the owner took apart; a project that goes from one boundary to another and back; the project a fork was split off from, which comes later; rows that name a project which is gone; a folder of this device, or of a third one, that another says is a repository; a repository that shows nothing until its first commit; the question where only the commits say it, asked in the checkout that is there; a device that speaks for another's project, that says two of others are one, or that speaks first of one; an id given twice; what is in no project by way of a third device; more than a message holds; and 27 descriptions that cannot be read | i |
 
 ## Sync: forgetting and pruning by command (`src/cli/forget_cmd.rs`, `src/store/prune.rs`, `src/store/met.rs`)
