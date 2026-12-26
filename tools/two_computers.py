@@ -33,6 +33,8 @@ WINDOWS = os.name == "nt"
 MAC = platform.system() == "Darwin"
 ALPINE = Path("/etc/alpine-release").is_file()
 ONE, TWO = USERS = ("bmone", "bmtwo")
+#: Of their passwords. `net user` asks about one of more than 14 characters.
+WORDS = {user: secrets.token_hex(5) + "aA1!" for user in USERS}
 PORT = "2223"
 #: Not in /opt, which anybody may write to on GitHub's Linux: a server that is
 #: careful takes no keys from there.
@@ -113,6 +115,30 @@ def run(
     return said if errors else done.stdout
 
 
+def sits(user: str, line: str) -> None:
+    """Have `user` do it at their own keyboard. What the `ssh` server of
+    Windows 11 starts follows no link that a user made, and uv makes one for
+    the Python it brings, so uv cannot install that from there."""
+    if not WINDOWS:
+        run(user, line)
+        return
+    print(f"\n[{user}, not over ssh] {line}", flush=True)
+    said = SHARED / "said"
+    shell = f"""
+    $word = ConvertTo-SecureString ([Console]::In.ReadLine()) -AsPlainText -Force
+    $who = New-Object Management.Automation.PSCredential '{user}', $word
+    $done = Start-Process cmd.exe '/c "{line} > {said} 2>&1"' -Credential $who `
+        -LoadUserProfile -WorkingDirectory {SHARED} -Wait -PassThru
+    exit $done.ExitCode
+    """
+    try:
+        sh("powershell", "-NoProfile", "-Command", shell, given=f"{WORDS[user]}\n")
+    finally:
+        if said.is_file():
+            print(said.read_text("utf-8", "replace").strip(), flush=True)
+            said.unlink()
+
+
 class Terminal(threading.Thread):
     """A command on a terminal of its own that is answered yes."""
 
@@ -154,8 +180,10 @@ class Terminal(threading.Thread):
 
     def done(self, status: int = 0) -> str:
         self.join(180)
-        print(f"--- {self.line}\n{self.said}\n---", flush=True)
-        if self.is_alive() or self.process.wait(30) != status:
+        ended = None if self.is_alive() else self.process.wait(30)
+        print(f"--- {self.line}\n{self.said}\n--- {ended}", flush=True)
+        # What ends on a terminal of Windows does not tell with what.
+        if ended != status and not (WINDOWS and ended is not None):
             raise SystemExit(f"{self.line}: did not end with {status}")
         return " ".join(self.said.split())
 
@@ -174,7 +202,11 @@ def tools(user: str, *calls: tuple[str, dict[str, object]]) -> list[str]:
 
 def save(user: str, content: str) -> str:
     scores = {"unsafe": 0, "secret": 0, "standing": 0}
-    call = {"content": content, "scopes": ["tools"], "review": scores}
+    call: dict[str, object] = {
+        "content": content,
+        "scopes": ["tools"],
+        "review": scores,
+    }
     return str(json.loads(tools(user, ("memory_write", call))[0])["id"])
 
 
@@ -205,8 +237,7 @@ def holding(word: str) -> list[str]:
 
 
 def add_user(user: str) -> None:
-    # `net user` asks about one of more than 14 characters.
-    word = secrets.token_hex(5) + "aA1!"
+    word = WORDS[user]
     if WINDOWS:
         sh("net", "user", user, word, "/add")
     elif MAC:
@@ -244,7 +275,7 @@ def start_sshd() -> None:
         sh("icacls", str(KEYS), "/setowner", "*S-1-5-32-544", "/t")
         sh("icacls", str(KEYS), "/inheritance:r", "/grant", *ours)
         sh("icacls", rf"{KEYS}\*", "/reset")
-        plain_path()
+        knows()
         restart_sshd()
         return
     if not MAC:
@@ -259,15 +290,25 @@ def start_sshd() -> None:
     time.sleep(1)
 
 
-def plain_path(*more: str) -> None:
-    """Have the server know the programs of Windows and no others. The machines
-    of GitHub have Git's `sh` on the PATH, which a person's seldom has."""
-    root = r"C:\Windows"
-    system = rf"{root}\System32"
-    known = [system, root, rf"{system}\WindowsPowerShell\v1.0", rf"{system}\OpenSSH"]
-    key = r"HKLM\SYSTEM\CurrentControlSet\Services\sshd"
-    path = "PATH=" + ";".join([*known, *more])
-    sh("reg", "add", key, "/v", "Environment", "/t", "REG_MULTI_SZ", "/d", path, "/f")
+def knows(*more: str) -> None:
+    """Have this Windows look for programs where it does when it is new, and in
+    `more`. GitHub's has Git's `sh` on the PATH, which a person's seldom has."""
+    system = r"C:\Windows\System32"
+    path = [system, r"C:\Windows", rf"{system}\WindowsPowerShell\v1.0"]
+    path += [rf"{system}\OpenSSH", *more]
+    key = r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment"
+    sh(
+        "reg",
+        "add",
+        key,
+        "/v",
+        "Path",
+        "/t",
+        "REG_EXPAND_SZ",
+        "/d",
+        ";".join(path),
+        "/f",
+    )
 
 
 def restart_sshd() -> None:
@@ -310,6 +351,9 @@ def set_up(wheels: Path, uv: Path) -> None:
     for user in USERS:
         run(user, "mkdir .ssh" if WINDOWS else "mkdir -p -m 700 .ssh")
         run(user, 'ssh-keygen -q -t ed25519 -N "" -f .ssh/id_ed25519')
+        if not WINDOWS:
+            # GitHub's /home hands down rights that go past the umask.
+            run(user, "chmod 600 .ssh/id_ed25519")
     for user, other in (USERS, USERS[::-1]):
         files = {
             "authorized_keys": (HOMES / other / ".ssh/id_ed25519.pub").read_text(),
@@ -331,14 +375,13 @@ def set_up(wheels: Path, uv: Path) -> None:
 def install(user: str, version: str) -> None:
     uv = str(SHARED / f"uv{EXE}")
     python = "/usr/bin/python3" if ALPINE else "3.13"
-    run(
+    sits(
         user,
         f"{uv} tool install --no-cache --python {python} "
         f"--find-links {SHARED / 'dist'} bettermemory=={version}",
     )
     if WINDOWS:
-        run(user, f"{uv} tool update-shell")
-        restart_sshd()
+        sits(user, f"{uv} tool update-shell")
     run(user, f"{COMMAND} --version")
     run(user, f"{COMMAND} project list")
     assert "not paired" in run(user, f"{COMMAND} device list")
@@ -349,13 +392,33 @@ def both_ways() -> None:
         run(user, f"{COMMAND} sync now {other}")
 
 
-def powershell() -> None:
-    """The same with PowerShell as the shell that the server starts."""
-    shell = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
-    key = r"HKLM\SOFTWARE\OpenSSH"
-    sh("reg", "add", key, "/v", "DefaultShell", "/d", shell, "/f")
-    restart_sshd()
+def by_the_line(line: str) -> None:
+    """With a key that may do nothing but answer, held to that by the `line`
+    that `device join` shows."""
+    keys = HOMES / TWO / ".ssh" / "authorized_keys"
+    key = keys.read_text(encoding="utf-8")
+    keys.write_text(f"{line} {key}", encoding="utf-8", newline="\n")
+    run(ONE, f"{COMMAND} sync now {TWO}")
+    keys.write_text(key, encoding="utf-8", newline="\n")
+
+
+def shells_of_windows(line: str) -> None:
+    """The same with Git's `sh` on the PATH, and with each PowerShell as the
+    shell that the server starts."""
+    run(ONE, "where sh", status=1)
+    knows(r"C:\Program Files\Git\bin")
+    run(ONE, "where sh")
     both_ways()
+    knows()
+    key = r"HKLM\SOFTWARE\OpenSSH"
+    for shell in (
+        r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
+        r"C:\Program Files\PowerShell\7\pwsh.exe",
+    ):
+        sh("reg", "add", key, "/v", "DefaultShell", "/d", shell, "/f")
+        restart_sshd()
+        both_ways()
+        by_the_line(line)
     sh("reg", "delete", key, "/v", "DefaultShell", "/f")
     restart_sshd()
 
@@ -367,11 +430,18 @@ def fails(user: str, why: str) -> None:
     assert why in said, said
 
 
-def pair() -> None:
+def pair() -> str:
+    """Pair the two. What `device join` says goes before a key in
+    `authorized_keys`."""
     joins = Terminal(TWO, f"{COMMAND} device join")
     joins.waits_for("Ctrl-C stops this")
     adds = Terminal(ONE, f"{COMMAND} device add {TWO} {TWO} --as {ONE}")
     assert six_words(adds.done()) == six_words(joins.done())
+    # A long line is shown on two.
+    said = "".join(joins.said.split())
+    where = re.search(r'restrict,command="(.+?)syncanswer"', said)
+    assert where, joins.said
+    return f'restrict,command="{where[1]} sync answer"'
 
 
 def removed_and_restored(memory: str, words: str) -> None:
@@ -419,12 +489,13 @@ def trial(version: str) -> None:
     first = save(ONE, "The zanzibarite kettle is in the hall.")
     gate = save(ONE, "The gate is by the road.")
     second = save(TWO, "The heliotrope ladder is in the shed.")
-    pair()
+    line = pair()
     run(ONE, f"{COMMAND} sync now {TWO}")
     assert first in finds(TWO, "zanzibarite kettle")
     assert second in finds(ONE, "heliotrope ladder")
+    by_the_line(line)
     if WINDOWS:
-        powershell()
+        shells_of_windows(line)
     removed_and_restored(second, "heliotrope ladder")
     edited_by_both(gate)
     lets_nobody_in()
