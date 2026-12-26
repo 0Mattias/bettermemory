@@ -314,10 +314,14 @@ impl Closed {
     /// Could another command be run there, where this one was not? `ssh` got
     /// through, the command ended by itself, and there was no word of
     /// bettermemory's.
+    ///
+    /// The `sshd` of Windows leaves the line open at times when the command has
+    /// ended. `ssh` is ended here then, and what the shell said has to do.
     pub fn is_worth_another(&self) -> bool {
-        let is_ended = self
-            .code
-            .is_some_and(|code| ![255, NOT_FOUND].contains(&code));
+        let is_ended = match self.code {
+            Some(code) => ![255, NOT_FOUND].contains(&code),
+            None => self.no_program,
+        };
         is_ended && !self.heard && !self.is_answer
     }
 

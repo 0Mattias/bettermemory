@@ -203,11 +203,24 @@ Windows doesn't read that file.** The key goes into
 `C:\ProgramData\ssh\administrators_authorized_keys` instead, which only
 administrators and the system may have access to.
 
-The rest is as above, in a terminal: PowerShell, the Command Prompt or Git Bash.
+Install bettermemory there with the whole version of Python, not at `ssh` but at its own
+keyboard:
+
+```sh
+uv tool install --python 3.13.14 bettermemory
+uv tool update-shell
+```
+
+The `ssh` server of Windows 11 starts no program through a link that a user made. Without
+a whole version uv can put such a link before its Python, and then the other computers
+can't start bettermemory there. `device join` and `device add` tell you if that is so.
+
+The rest is as above, in a terminal: PowerShell, the Command Prompt or Git Bash. The
+`ssh` server may start any of them.
 
 - **If `add` says it found no bettermemory on the Windows computer,** its `ssh` server
-  doesn't know the folder of the command yet. Run `uv tool update-shell`, restart the
-  `sshd` service and try again. Or use the line that `device join` shows.
+  doesn't know the folder of the command yet. Run `uv tool update-shell` there and try
+  again. Or use the line that `device join` shows.
 - That line works in the Command Prompt's shell, which the server uses unless you
   changed it. If you made PowerShell its shell and the path has a space in it, put a
   `&` and a space before the path.

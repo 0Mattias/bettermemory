@@ -174,6 +174,10 @@ pub enum Why {
     NoAnswer(String),
     /// It got through, and no bettermemory was found there.
     NoProgram(String),
+    /// It got through, and bettermemory was found there and did not start: the
+    /// ssh server of Windows 11 follows no link that a user made, and uv makes
+    /// one to each Python it brings.
+    NoPython(String),
     /// The other device was waited for as long as it may be, and what `ssh`
     /// said meanwhile.
     TimeUp(TimeUp, String),
@@ -202,6 +206,15 @@ impl fmt::Display for Why {
                      there for good, for example with `uv tool install bettermemory`. If it is \
                      installed, `bettermemory device join` there shows the line for \
                      ~/.ssh/authorized_keys that says where it is",
+                )?;
+                said
+            }
+            Why::NoPython(said) => {
+                f.write_str(
+                    "ssh got through, but bettermemory did not start on the other device. The \
+                     ssh server of Windows 11 starts no program through a link, and uv puts one \
+                     before its Python. Install it there with the whole version of Python, for \
+                     example with `uv tool install --reinstall --python 3.13.14 bettermemory`",
                 )?;
                 said
             }
@@ -355,6 +368,10 @@ fn note(
     Ok(())
 }
 
+/// What the `bettermemory.exe` that uv puts on the PATH says where it does not
+/// get to its Python.
+const TRAMPOLINE: &str = "uv trampoline failed to spawn Python";
+
 /// What `stopped` comes from, going by how `ssh` ended.
 fn why_of(stopped: Stopped, closed: Closed) -> Why {
     let Stopped::Wire(WireError::Lost(e)) = &stopped else {
@@ -366,6 +383,7 @@ fn why_of(stopped: Stopped, closed: Closed) -> Why {
         None if closed.heard => Why::Ended(stopped, closed.said),
         None if closed.code == Some(255) => Why::Unreached(closed.said),
         None if closed.is_missing() => Why::NoProgram(closed.said),
+        None if closed.said.contains(TRAMPOLINE) => Why::NoPython(closed.said),
         None => Why::NoAnswer(closed.said),
     }
 }

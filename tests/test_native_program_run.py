@@ -6,11 +6,13 @@ from __future__ import annotations
 
 import json
 import os
+import platform
 import signal
 import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -148,6 +150,38 @@ def test_a_warning_goes_to_the_owner_alone(
     for quiet, said in ((True, ""), (False, "a warning about the settings\n")):
         assert native_program._place(quiet=quiet)[KEYS_ENV] == str(tmp_path / "keys")
         assert capsys.readouterr() == ("", said)
+
+
+def test_a_python_behind_a_link_is_told_of(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Only where another device is to call this one, and before it waits."""
+    if sys.platform == "win32":
+        import _winapi
+
+        (tmp_path / "3.13.14").mkdir()
+        _winapi.CreateJunction(str(tmp_path / "3.13.14"), str(tmp_path / "3.13"))
+    else:
+        is_ = SimpleNamespace(st_reparse_tag=0xA0000003)
+        linked, lstat = str(tmp_path / "3.13"), os.lstat
+        monkeypatch.setattr(os, "lstat", lambda at: is_ if at == linked else lstat(at))
+    monkeypatch.setattr(subprocess, "call", lambda *_, **__: 0)
+    kept = signal.getsignal(signal.SIGINT)
+    try:
+        for python, words, is_told in (
+            ("3.13", ["device", "join"], True),
+            ("3.13", ["device", "list"], False),
+            ("3.13", ["sync", "answer"], False),
+            ("", ["device", "join"], False),
+            ("none", ["device", "join"], False),
+        ):
+            monkeypatch.setattr(sys, "base_prefix", str(tmp_path / python))
+            with pytest.raises(SystemExit):
+                native_program._run_beside(tmp_path, words)
+            line = f"uv tool install --reinstall --python {platform.python_version()} "
+            assert (line in capsys.readouterr().err) == is_told, (python, words)
+    finally:
+        signal.signal(signal.SIGINT, kept)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="os.kill ends a process there")

@@ -93,6 +93,9 @@ def _run_beside(program: Path, argv: list[str]) -> NoReturn:
     told = (STORE_ENV, KEYS_ENV, NO_STORE_ENV)
     env = {name: value for name, value in os.environ.items() if name not in told}
     env.update(_place(quiet=argv[:2] == ["sync", "answer"]))
+    if argv[:2] == ["device", "join"]:
+        sys.stderr.write(_out_of_reach(sys.base_prefix))
+        sys.stderr.flush()
     # Ctrl-C goes to both, and the program is the one that ends of it. That
     # this one takes no notice is not passed on to it.
     signal.signal(signal.SIGINT, signal.SIG_IGN)
@@ -105,6 +108,30 @@ def _run_beside(program: Path, argv: list[str]) -> NoReturn:
         sys.exit(2)
     # What a program ends with when it is ended is past what `sys.exit` takes.
     sys.exit(code - 2**32 if code >= 2**31 else code)
+
+
+#: What Windows calls a junction, a folder that stands for another one.
+_JUNCTION = 0xA0000003
+
+
+def _out_of_reach(python: str) -> str:
+    """What to do where no other device can start this one, as `python`, the
+    folder of the Python it runs on, is a junction. uv makes one for each
+    Python it brings, so that `3.13` is always the newest, and the ssh server
+    of Windows 11 starts no program through one that a user made."""
+    try:
+        tag = getattr(os.lstat(python), "st_reparse_tag", 0)
+    except OSError:
+        return ""
+    if tag != _JUNCTION:
+        return ""
+    return (
+        "On Windows 11 other devices cannot reach this one yet: its ssh server starts "
+        "no\nprogram through a link, and uv has put one before the Python of this "
+        "install. To\nmend that, stop this with Ctrl-C and install it again with the "
+        "whole version of\nPython:\n\n    uv tool install --reinstall --python "
+        f"{platform.python_version()} bettermemory\n\n"
+    )
 
 
 def _place(*, quiet: bool) -> dict[str, str]:

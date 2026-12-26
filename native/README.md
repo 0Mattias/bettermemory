@@ -15422,10 +15422,16 @@ Assumed, for the audit:
 
 Not covered:
 
-- Windows with PowerShell as the shell of its `sshd` (`DefaultShell`). It runs
-  the plain line, but whether it hands the program the bytes of the line as they
-  are was not tried. A path with a space in `authorized_keys` needs a `&` before
-  it there, and `ssh::held_to` writes it for `cmd`.
+- Windows with PowerShell as the shell of its `sshd` (`DefaultShell`) and a
+  path with a space in `authorized_keys`: that needs a `&` before it there, and
+  `ssh::held_to` writes it for `cmd`. Otherwise both PowerShells hand the
+  program the bytes as they are (`tools/two_computers.py`).
+- The `sshd` of Windows 11 starts nothing through a junction that a user made
+  (RedirectionGuard), and uv puts one before the Python it brings where that
+  was not asked for by its whole version. `bettermemory.exe` does not start
+  then, so nothing here can answer. The call knows what uv's program says
+  (`Why::NoPython`), and `device join` looks before it waits
+  (`native_program._out_of_reach`).
 - A Windows path with a `%` in it, or one that starts with no drive, gets no line
   for `authorized_keys`.
 - `ForkAfterAuthentication`, `SessionType` and `StdinNull` in the owner's
