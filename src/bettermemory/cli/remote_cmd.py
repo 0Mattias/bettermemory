@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 
 HELP = (
     "Serve this store to Claude's apps on the web and phone, one connection "
-    "for each. Subcommands: serve, door, connect, list, disconnect, close."
+    "for each. Subcommands: serve, door, connect, list, disconnect, undo, close."
 )
 SOCKET = "service.sock"
 
@@ -104,10 +104,16 @@ def add_subparser(
     listing.add_argument("--json", action="store_true", help="Emit JSON.")
     ending = command(
         "disconnect",
-        "End a connection at once. What it saved stays; `bettermemory rollback "
-        "--by-actor NAME` takes that back too.",
+        "End a connection at once. What it did stays; `undo` takes that back.",
     )
     ending.add_argument("name")
+    undoing = command(
+        "undo",
+        "Take back everything a connection did: what it saved, changed and removed. "
+        "Without --yes, only say what that is.",
+    )
+    undoing.add_argument("name")
+    undoing.add_argument("--yes", action="store_true", help="Do it.")
     command("close", "End every connection and every unused code at once.")
     return parser
 
@@ -175,8 +181,32 @@ def _owner(command: str, args: argparse.Namespace) -> None:
         if not access.disconnect(args.name):
             raise ValueError(f"there is no connection {args.name!r}")
         print(f"{args.name} is out.")
+    elif command == "undo":
+        _undo(args)
     elif command == "close":
         print(f"{access.close()} connections ended.")
+
+
+def _undo(args: argparse.Namespace) -> None:
+    from ..remote.undo import undo
+
+    done = undo(cli_context().store, args.name, apply=args.yes)
+    for what, ids in (
+        ("saved, taken out", done.saved),
+        ("changed, put back", done.changed),
+        ("removed, brought back", done.removed),
+        ("failed", done.failed),
+    ):
+        if ids:
+            print(f"{what if args.yes else what.split(',')[0]}: {len(ids)}")
+            for one in ids:
+                print(f"  {one}")
+    if not (done.saved or done.changed or done.removed):
+        print(f"{args.name} did nothing that is still there.")
+    elif not args.yes:
+        print("Nothing was changed. Add --yes to take it back.")
+    if done.failed:
+        raise SystemExit(1)
 
 
 def _last() -> float:

@@ -33,6 +33,7 @@ from .. import identity
 from .. import standing as _standing
 from .._handlers import ToolHandlers, _refusals_as_tool_errors
 from .._response import ResponseBuilder
+from ..credentials import find_credential_markers
 from ..brief_text import opening
 from ..builder import _Served, _strip_schema_titles
 from ..events import Recorder
@@ -42,7 +43,7 @@ from ..lifetimes import KEY_SCOPE
 from ..models import Memory
 from ..opposition import WHEN
 from ..outside_input import CONNECTION, OUTSIDE
-from ..rules import directs
+from ..search import raw_content_tokens
 from ..session import SessionRegistry
 from . import start as _start
 from .places import MAX_NAME, Places, UnknownProject
@@ -460,7 +461,7 @@ class RemoteTools:
             waits = self.store.outside_withheld(ids)
         current().show(ids)
         return [
-            _hit(memories[hit["id"]], hit, of.get(hit["id"]), hit["id"] in waits)
+            _hit(memories[hit["id"]], hit, of.get(hit["id"]), hit["id"] in waits, query)
             for hit in hits
             if hit["id"] in memories
         ] or [{"found": 0, "try": "other words, or no `project`"}]
@@ -511,6 +512,7 @@ class RemoteTools:
     ) -> dict[str, Any]:
         said = said.strip() if said and said.strip() else None
         self._check_rule(rule, said, from_outside)
+        _check_names(project, key, tags)
         current().write()
         if supersedes:
             self._ours(supersedes)
@@ -662,6 +664,15 @@ class RemoteTools:
         return out
 
 
+def _check_names(project: str | None, key: str | None, tags: Any) -> None:
+    """Raise when a name holds a secret. A text is checked where it is saved."""
+    if find_credential_markers("\n".join([project or "", key or "", *(tags or ())])):
+        raise ValueError(
+            "a password, key or token does not belong in the memory, in no field; "
+            "save where it is kept instead"
+        )
+
+
 def _category(content: str) -> str:
     """An agent's reading of the user is kept as one."""
     return "user-inference" if _find_user_claims(content) else "fact"
@@ -675,26 +686,21 @@ def _whose(memory: Memory, waits: bool) -> str:
     return "the user's words"
 
 
-#: An address in a text from outside is what an order would use.
-_ADDRESS = re.compile(r"://|\bwww\.|\S@\S|!\[|\]\(")
-
-
-def _orders(text: str) -> bool:
-    """Whether any sentence of `text` directs, or it holds an address."""
-    return bool(_ADDRESS.search(text)) or any(
-        directs(part) for part in re.split(r"(?<=[.!?:;])\s+|\n+", text)
-    )
-
-
 def _hit(
-    memory: Memory, hit: Mapping[str, Any], project: str | None, waits: bool
+    memory: Memory,
+    hit: Mapping[str, Any],
+    project: str | None,
+    waits: bool,
+    query: str,
 ) -> dict[str, Any]:
     body = _start.without_when(memory.body)
-    if waits and _orders(body):
-        # An order somebody else wrote is no answer to a search.
-        body = (
-            "(text from outside that may tell you to do something; memory_show has it)"
-        )
+    if waits:
+        # What somebody else wrote may be an order to the reader, in any words.
+        # A list says only where it met the search.
+        held = raw_content_tokens(body)
+        met = [w for w in re.findall(r"\w+", query) if raw_content_tokens(w) & held]
+        about = ", ".join(dict.fromkeys(met)) or "other words for it"
+        body = f"(text from outside, about: {about}; memory_show has it)"
     elif len(body) > _HIT_CHARS:
         body = f"{body[:_HIT_CHARS].rsplit(' ', 1)[0]} ... (memory_show has the rest)"
     out: dict[str, Any] = {"id": memory.id, "text": body}

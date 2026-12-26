@@ -114,7 +114,7 @@ and the next session on another connection says so.
 | `bettermemory remote list` | the connections and when each was last used |
 | `bettermemory remote disconnect NAME` | ends one, at its next call |
 | `bettermemory remote close` | ends all |
-| `bettermemory rollback --by-actor NAME` | lists what one saved; `--apply --yes` takes it out |
+| `bettermemory remote undo NAME` | lists what one saved, changed and removed; `--yes` takes it back |
 
 ## Backups
 

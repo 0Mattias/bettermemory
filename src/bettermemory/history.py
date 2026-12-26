@@ -942,6 +942,33 @@ class SlotValue:
     memory: Memory
 
 
+def versions(store: Store, record_id: str) -> list[tuple[str | None, Memory]]:
+    """`record_id` as each put left it, oldest first, with the session whose
+    call it was: the row that follows a put names it. A row that fails its
+    MAC, or that this build cannot read, is left out."""
+    out: list[tuple[str | None, Memory]] = []
+    with read_snapshot(store.conn):
+        verifier = _RowVerifier(store)
+        for row in _rows_naming(
+            store,
+            record_id,
+            kinds=("memory_put", "write", "update", "outside_input"),
+        ):
+            payload = _payload(row) or {}
+            if verifier.verified(row) is False:
+                continue
+            if row.kind != "memory_put":
+                if payload.get("id") == record_id and out and out[-1][0] is None:
+                    out[-1] = (row.session, out[-1][1])
+                continue
+            record = _mapping(payload.get("memory"))
+            if record is None or record.get("id") != record_id:
+                continue
+            with contextlib.suppress(ValueError):
+                out.append((None, Memory.model_validate(record)))
+    return out
+
+
 def slot_values(store: Store, record_id: str) -> list[SlotValue]:
     """The values the active memory `record_id` has held, oldest first. A
     write with a ``key:`` scope rewrites the memory that holds the slot in

@@ -2445,7 +2445,8 @@ nothing, `wire.py` is how it asks `service.py`, which holds the store and
 runs the shared handlers through `tools.py` for the connection that
 `access.py` finds behind a token, within what `reach.py` lets it see, in
 the folder `places.py` keeps for a project's name; `start.py` writes what
-`memory_start` says, and `cli/remote_cmd.py` is the command.
+`memory_start` says, `undo.py` takes back what one connection did, and
+`cli/remote_cmd.py` is the command.
 `__main__.py` covers `python -m bettermemory`, and `__init__.py`
 gives `__version__`, read from the `_version.py` every build and editable
 install writes (it is not tracked), and the package's few top-level
@@ -3157,7 +3158,7 @@ bettermemory membership migrate    # build the membership tables; export, import
 bettermemory up                    # the local daemon; down, status
 bettermemory service install       # a launchd or systemd unit; uninstall, status, print
 bettermemory serve                 # the MCP server over stdio, in this process
-bettermemory remote                # Claude's apps on the web and phone; serve, door, connect, list, disconnect, close
+bettermemory remote                # Claude's apps on the web and phone; serve, door, connect, list, disconnect, undo, close
 ```
 
 The commands an operator runs (`log export` and `anchor`, `backup`,
