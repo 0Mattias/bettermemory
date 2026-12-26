@@ -28,7 +28,7 @@ from bettermemory import review, standing
 from bettermemory.eval import compute_tool_usage
 from bettermemory.events import Recorder
 from bettermemory.handlers.update import DESC_MEMORY_UPDATE
-from bettermemory.models import LinkType, generate_ulid
+from bettermemory.models import LinkType
 from bettermemory.recall import WORDS
 from bettermemory.recall_settle import review_unanswered
 from bettermemory.recall_state import RecallState
@@ -397,7 +397,8 @@ async def test_links_past_the_cap_write_nothing(h: Harness) -> None:
     """A record over its link cap is written and then fails every read, so
     words that would take the memory past it raise first."""
     ruling, plan = h.seed_rule(RULING), h.seed(PLAN)
-    held = [{"type": "depends_on", "target_id": generate_ulid()} for _ in range(64)]
+    others = [h.seed(f"The backup of rack {n} is on tape.") for n in range(64)]
+    held = [{"type": "depends_on", "target_id": other} for other in others]
     assert (await _update(h, id=plan, links=held))["status"] == "committed"
     with pytest.raises(ToolError, match="capped at 64"):
         await _update(h, id=plan, standing=0.9, said=QUOTE, review=_changes(ruling))

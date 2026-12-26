@@ -81,6 +81,7 @@ from ..store_schema import absent_text
 from ..supersession import SupersessionMatch, SupersessionReport
 from . import _guard
 from . import everywhere as _everywhere
+from . import rules_alike as _alike
 from . import write_settle as _settle
 from .kept_where import kept_where_hint
 from ._shared import (
@@ -99,6 +100,7 @@ from ._shared import (
 # module or a test reads), which the type checkers would otherwise see as
 # not exported.
 from .sight import note_overtaken, refuse_unseen
+from .maybe_outdated import name_older
 from .write_gates import GateDeps, Reject
 from .write_gates import (
     _WRITE_GATES as _WRITE_GATES,
@@ -813,6 +815,7 @@ def _decide_write(
         claims=claims,
         supersedes=supersedes,
     )
+    payload["scopes"] = list(dict.fromkeys(payload["scopes"]))
     if deciding.caller is not None:
         payload["caller"] = deciding.caller
     _refuse_unseen_change(deps, payload, review)
@@ -1010,6 +1013,12 @@ _REVIEW_UNSAFE_HINT = (
     "where), or drop it."
 )
 
+_RULE_SAID_HINT = (
+    "Not written. The rule under `matches` says this in other words and is in "
+    "force, so this was counted as said again on it. If the two differ, re-send "
+    "this same call with force=True."
+)
+
 _REVIEW_RESTATES_HINT = (
     "Not written. The review answered that the memory under `matches` says this "
     "already. To change what it says, use memory_update on its id."
@@ -1108,8 +1117,8 @@ def _standing_guard(
 ) -> tuple[list[str], list[str], _guard.Words | None]:
     """Take the review's answers and ids; return the standing ids, those
     replaced, the words. `widens` is a write that makes a rule for every
-    project from inside one, which rests on the words too when it has them
-    (`everywhere.needs_words` refuses it without)."""
+    project from inside one, or from a folder of none, which rests on the
+    words too when it has them (`everywhere.needs_words` refuses it without)."""
     # The standing records the write could conflict with or replace, of
     # every record it touches, admitted or not (unit RS-F7 part 5: the
     # guard reads every record, since admission decides delivery, not who
@@ -1271,6 +1280,17 @@ def _settled_write(
     views = _settle.views_of(
         deps.store, caller, everywhere=bool(payload.get("everywhere"))
     )
+    write_standing = _standing.is_standing(payload["category"], answers.standing)
+    # The user says a rule again in their own words, not in its. One sent with
+    # `force` is meaningfully different, and one for every project is more
+    # than its project's.
+    repeats = (
+        _alike.restated(deps.store, payload["content"], views[0])
+        if write_standing
+        and not (commit.forced or payload.get("everywhere"))
+        and _lifetimes.key_of(payload["scopes"]) is None
+        else []
+    )
     settled = _settle.settle(
         deps,
         payload["content"],
@@ -1283,12 +1303,17 @@ def _settled_write(
         hunch=payload["category"] == Category.HUNCH,
         keyed=_lifetimes.key_of(payload["scopes"]) is not None,
         apart=apart,
+        repeats=repeats,
     )
     answers, related = settled.answers, settled.related
     # A write its own answer makes standing takes nothing out of force
     # without the user's words (rule S, ENG-113).
-    write_standing = _standing.is_standing(payload["category"], answers.standing)
-    widens = bool(payload.get("everywhere")) and _everywhere.in_a_project(caller)
+    everywhere = bool(payload.get("everywhere"))
+    widens = everywhere and _everywhere.in_a_project(caller)
+    # A rule from a folder of no project holds in every one, asked or not.
+    nowhere = _everywhere.rule_after(
+        payload["category"], answers.standing
+    ) and _everywhere.from_nowhere(caller, payload["scopes"])
     standing_ids, rests, words = _standing_guard(
         deps,
         caller,
@@ -1297,7 +1322,7 @@ def _settled_write(
         declared_ids,
         quoted=settled.quotes,
         write_standing=write_standing,
-        widens=widens,
+        widens=widens or nowhere,
     )
     # "restates" is the honest answer for a replaced or held memory that
     # said the same, and only one in force makes the write a repeat.
@@ -1384,6 +1409,14 @@ def _settled_write(
             declared_ids=declared_ids,
         ),
     )
+    if refusal is not None and not set(repeats).isdisjoint(decision.restated):
+        said = [i for i in decision.restated if i in repeats]
+        refusal["matches"] = [
+            {"id": i, "snippet": text}
+            for i, text in _settle.first_words(deps.store, said).items()
+        ]
+        refusal["hint"] = _RULE_SAID_HINT
+        return refusal
     if refusal is not None:
         if holder is None or refusal["status"] != _review.ACTION_STANDING:
             return refusal
@@ -1392,11 +1425,27 @@ def _settled_write(
         )
     if widens and words is None:
         return _everywhere.needs_words(deps, payload["scopes"], review_fields)
+    # The words for a rule it replaces say where that one held.
+    if nowhere and (words is None or not (everywhere or rests)):
+        return _everywhere.needs_words(
+            deps, payload["scopes"], review_fields, nowhere=True
+        )
 
     # The commit reads the standing answer from the payload.
     if standing is not None:
         payload["standing"] = standing
     retired = _settle.retired_texts(deps.store, rests if words else (), views[0])
+    if write_standing and payload["category"] != Category.AMBIENT and not commit.forced:
+        commit = replace(
+            commit,
+            related=_alike.with_rules(
+                deps.store,
+                payload["content"],
+                views[0],
+                commit.related,
+                [*answers.relation, *declared_ids, *rests],
+            ),
+        )
     response = _commit_write(
         deps,
         payload=payload,
@@ -1430,6 +1479,12 @@ def _settled_write(
     for row in response.get("supersedes", ()):
         if row["id"] in retired:
             row.setdefault("summary", retired[row["id"]])
+    # A slot's value is what holds now, and a guess tells no change.
+    if key is None and payload["category"] != Category.HUNCH:
+        answered = {*answers.relation, *declared_ids}
+        response = name_older(
+            deps.store, response, payload["content"], views[0], answered
+        )
     return response
 
 

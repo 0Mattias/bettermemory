@@ -112,9 +112,12 @@ async def test_a_rule_for_every_project_is_told_nothing_of_the_folder(
     folders: Folders,
 ) -> None:
     reply = await folders.save(
-        "cafe", "Tabs, no spaces, in every repo.", everywhere=True, **RULE
+        "cafe",
+        "Tabs, no spaces, in every repo.",
+        everywhere=True,
+        review={**RULE["review"], "said": "tabs, no spaces, in every repo"},
     )
-    assert reply["holds_in"] == "every project" and "hint" not in reply
+    assert reply["holds_in"] == "every project" and "hint" not in reply, reply
 
 
 # ---- a key outside any project ----------------------------------------------

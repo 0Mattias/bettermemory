@@ -1506,13 +1506,18 @@ def _opens_the_name(words: Sequence[Word], i: int, other: AbstractSet[str]) -> b
 def _in_the_name(words: Sequence[Word], i: int, other: AbstractSet[str]) -> bool:
     """Whether word `i`, which the other body lacks, is a part of what the
     sentence calls its subject: it stands right before a word both have ("the
-    search API"), or before an "its" ("the sister shop switched its
-    newsletter")."""
+    search API"), between one and the verb ("the office kitchen moved"), or
+    before an "its" ("the sister shop switched its newsletter")."""
     if words[i].closes or i + 1 == len(words):
         return False
     after = words[i + 1]
     if after.low not in LIGHT_WORDS and not other.isdisjoint(after.tokens):
         return True
+    before = words[i - 1] if i and not words[i - 1].closes else None
+    # "Log retention changed: 90 days" gives what changed a name of its own.
+    if before is not None and not after.closes and after.low in _WENT | _VERBS:
+        if before.low not in LIGHT_WORDS and not other.isdisjoint(before.tokens):
+            return True
     for word in words[i + 1 :]:
         if word.low in _OWNERS:
             return True
@@ -1633,6 +1638,54 @@ def described_apart(
         said and own({said}, other)
         for said, other in zip(whose, raw[::-1], strict=True)
     )
+
+
+def _label_at(words: Sequence[Word], at: int) -> int:
+    """The word that says what the value at word `at` is: "port" in "the debug
+    port is 9100" and in "listens on port 8080"; below 0 where none does."""
+    i = at - 1
+    while i > 0 and (
+        not words[i].tokens or words[i].low in LIGHT_WORDS or words[i].low in _ALIKE
+    ):
+        i -= 1
+    return i
+
+
+def _closer(reading: Reading, at: int) -> tuple[Word, Word] | None:
+    """That word behind the one that says which: "debug", "port"."""
+    words = reading.words
+    i = _label_at(words, at)
+    if i < 1 or words[i - 1].closes:
+        return None
+    if i > 1 and words[i - 2].low in _MODALS | _PERSONS:
+        return None  # "You can reach staging at"
+    before = words[i - 1]
+    if not before.tokens or before.low in LIGHT_WORDS or _figured(before):
+        return None
+    return None if _verb_formed(words, i - 1) else (before, words[i])
+
+
+def labelled_apart(
+    new: Reading,
+    at_new: int,
+    old: Reading,
+    at_old: int,
+    raw: tuple[AbstractSet[str], AbstractSet[str]],
+) -> bool:
+    """Whether one body names its value more closely than the other, with a
+    word the other (`raw`, the new one's tokens first) lacks: "the debug port
+    is 9100" beside "listens on port 8080" is a second port."""
+    for reading, at, there, there_at, other in (
+        (new, at_new, old, at_old, raw[1]),
+        (old, at_old, new, at_new, raw[0]),
+    ):
+        named = _closer(reading, at)
+        if named is None or any(said_in(t, other) for t in named[0].tokens):
+            continue
+        i = _label_at(there.words, there_at)
+        if i >= 0 and set(named[1].tokens) & set(there.words[i].tokens):
+            return True
+    return False
 
 
 def _whose(reading: Reading, at: int) -> tuple[str, ...]:

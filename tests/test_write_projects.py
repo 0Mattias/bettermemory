@@ -105,12 +105,16 @@ async def _says_nothing(places: Places, owner: str) -> None:
         places.seed(owner, REMOVED),
     ]
     h.store.tombstone(ids[3], "their own reason")
-    for body, args in WRITES:
+    for body, given in WRITES:
+        args = dict(given)
+        if nowhere and "review" in args:
+            # A rule from no project is one for every project.
+            args = {"everywhere": True, "review": {**args["review"], "said": body}}
         done = await h.write(body, **args)
         assert done["status"] == "committed", done
         h.store.forget([done["id"]])
         mine = (await h.write("Lunch is served at noon."))["id"]
-        edit = {"id": mine, "content": body, "standing": 0.9}
+        edit = {"id": mine, "content": body, "standing": 0.9, "said": body}
         edited = await call_tool(h.server, "memory_update", edit)
         assert edited["status"] == "committed", edited
         text = json.dumps([done, edited])

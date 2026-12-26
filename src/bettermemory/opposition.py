@@ -30,7 +30,7 @@ from functools import lru_cache
 
 from .search import raw_content_tokens
 
-__all__ = ["denies_several", "opposing_clause"]
+__all__ = ["aligned", "denies_several", "one_word", "opposing_clause", "statements"]
 
 #: The words that negate a clause, once each time they occur.
 _NEGATES = re.compile(
@@ -151,7 +151,7 @@ class _Statement:
 
 
 @lru_cache(maxsize=64)
-def _statements(text: str) -> tuple[_Statement, ...]:
+def statements(text: str) -> tuple[_Statement, ...]:
     """Each statement of `text` with two content words or more. Kept, since
     one body is compared with every rule."""
     return tuple(
@@ -236,7 +236,7 @@ def denies_several(text: str) -> bool:
     holds and what does not ("the infra folder, not the tools folder") says
     one: its denial has a single word of its own."""
     denied = False
-    for statement in _statements(text):
+    for statement in statements(text):
         if statement.key == statement.words:
             denied = statement.denies
         elif statement.denies and len(statement.key) >= (1 if denied else 2):
@@ -244,23 +244,50 @@ def denies_several(text: str) -> bool:
     return False
 
 
+#: What a verb ends in, less a last "e" or "i" of its stem.
+_FORMS = frozenset("ed ied en ten ing ying".split())
+_STEM = 2
+
+
+def one_word(word: str, other: str) -> bool:
+    """Whether the two are one word in two forms that the stemmer leaves
+    apart: "use" and "using", "skip" and "skipped". "Six" and "ten" are two."""
+    short, long = sorted((word, other), key=len)
+    stem = short[:-1] if short.endswith(("e", "i")) else short
+    if len(stem) < _STEM or not long.startswith(stem):
+        return False
+    ending = long[len(stem) :]
+    return ending in _FORMS or (ending[:1] == stem[-1] and ending[1:] in _FORMS)
+
+
+def aligned(words: frozenset[str], other: frozenset[str]) -> frozenset[str]:
+    """`words`, each that `other` holds in another form in that one."""
+    return frozenset(
+        next((held for held in other if one_word(word, held)), word)
+        if word not in other
+        else word
+        for word in words
+    )
+
+
 def _opposed(one: _Statement, other: _Statement) -> bool | None:
     """Whether the two cannot both hold; None where they are not about one
     thing, or state one exception in the two ways."""
-    both = one.words & other.words
-    if one.key.isdisjoint(both) or other.key.isdisjoint(both):
+    theirs = aligned(other.words, one.words)
+    both = one.words & theirs
+    if one.key.isdisjoint(both) or aligned(other.key, one.words).isdisjoint(both):
         return None
     if one.lacks & other.key or other.lacks & one.key:
         return None
     shared = len(both)
-    fewer = min(len(one.words), len(other.words))
+    fewer = min(len(one.words), len(theirs))
     if shared < _SHARED_WORDS or shared < _SHARED * fewer:
         return None
     if one.denies == other.denies:
         return (
             shared >= _VALUE_WORDS
             and len(one.words - both) == 1
-            and len(other.words - both) == 1
+            and len(theirs - both) == 1
         )
     return None if _limits(one.text, other.text) else True
 
@@ -272,8 +299,8 @@ def opposing_clause(text: str, stored: str) -> str | None:
     one polarity settles that subject: a text that repeats a rule and adds
     an exception is not its opposite, nor is one that repeats what the rule
     says of a second value."""
-    ours = _statements(text)
-    theirs = _statements(stored) if ours else ()
+    ours = statements(text)
+    theirs = statements(stored) if ours else ()
     for one in ours:
         read = [(other, _opposed(one, other)) for other in theirs]
         if any(opposed is False for _other, opposed in read):

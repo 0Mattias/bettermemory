@@ -432,7 +432,7 @@ async def test_a_folders_value_and_the_rule_of_every_project_are_two_slots(
     photos = "Sorted the photos up to July."
     again = await h.write(photos, scopes=KEY)
     assert again["id"] == value["id"]
-    rule = await h.rule(THURSDAY, scopes=DAY)
+    rule = await h.rule(THURSDAY, scopes=DAY, everywhere=True)
     assert rule["holds_in"] == "every project"
     h.stand("shop")
     edited = await h.rule(
@@ -447,7 +447,8 @@ async def test_a_folders_value_and_the_rule_of_every_project_are_two_slots(
     assert last["id"] == rule["id"]
     assert h.shown("demo")[EVERYWHERE_LABEL].count(TUESDAY) == 1
     passing = await h.write("It is Monday this week.", scopes=DAY)
-    assert passing["status"] == "refused_standing", "the folder's own rule is guarded"
+    assert passing["status"] == "committed" and passing["id"] != rule["id"]
+    assert h.shown("demo")[EVERYWHERE_LABEL].count(TUESDAY) == 1
 
 
 async def test_a_rule_for_another_project_does_not_hide_the_one_of_its_key(
@@ -502,7 +503,9 @@ async def test_no_other_door_gives_the_slot_of_every_project_a_second_rule(
     value = await h.write("Sorted the photos up to June.", scopes=["key:photos"])
     renamed = {"old_scope": "key:photos", "new_scope": DAY[0]}
     assert (await admin("rename_scope", **renamed))["active"] == [value["id"]]
-    rule = await h.rule("Never deploy it on Friday.", scopes=["key:deploys"])
+    rule = await h.rule(
+        "Never deploy it on Friday.", scopes=["key:deploys"], everywhere=True
+    )
     renamed["old_scope"] = "key:deploys"
     with pytest.raises(ToolError, match="Nothing was renamed"):
         await admin("rename_scope", **renamed)
@@ -1083,10 +1086,53 @@ async def test_a_rule_for_every_project_rests_on_the_users_words(h: Desk) -> Non
     assert done["status"] == "committed" and done["holds_in"] == "every project"
     row = h.events("standing_guard")[-1]
     assert row["said"] == SAID and row["by"] == done["id"]
-    # Outside any project nothing else could be meant.
+
+
+async def test_a_rule_from_a_folder_of_no_project_rests_on_them_too(h: Desk) -> None:
+    """It holds in every project only because the folder belongs to none, which
+    the user may not know."""
     h.stand("plain")
-    plain = await h.write(SIGN, everywhere=True, review={**RULE, "said": None})
-    assert plain["status"] == "committed"
+    before = set(h.store.memory_ids())
+    for args in (
+        {"review": RULE},
+        {"review": WORDS},
+        {"review": {**RULE, "said": None}, "everywhere": True},
+        {"review": {"standing": 0}, "category": "ambient"},
+    ):
+        refused = await h.write(SIGN, **args)
+        assert refused["status"] == "refused_standing" and refused["standing"] == []
+        assert "belongs to no project" in refused["hint"]
+        assert "everywhere=True and review.said" in refused["hint"]
+    assert set(h.store.memory_ids()) == before
+    done = await h.write(SIGN, everywhere=True, review=WORDS)
+    assert done["status"] == "committed" and done["holds_in"] == "every project"
+    assert h.events("standing_guard")[-1]["said"] == SAID
+    # One that names its projects holds in those, and a plain fact in none.
+    named = await h.write(BRITISH, scopes=["projects:shop"], review=RULE)
+    fact = await h.write("The garage closes at nine.")
+    assert named["status"] == fact["status"] == "committed"
+    # Its next wording rests on the words for the rule it replaces.
+    changed = {"relation": {done["id"]: "update"}, **WORDS}
+    newer = await h.write(NEVER_SIGN, review=changed)
+    assert newer["status"] == "committed" and newer["holds_in"] == "every project"
+
+
+async def test_a_fact_of_no_project_is_no_rule_without_them(h: Desk) -> None:
+    """An answer that makes it one is the same rule by another door."""
+    h.stand("plain")
+    fact = (await h.write(SIGN))["id"]
+    refused = await h.update(fact, standing=0.9)
+    assert refused["status"] == "refused_standing" and refused["standing"] == []
+    assert "in every one" in refused["hint"]
+    assert h.shown("shop") == {}
+    done = await h.update(fact, standing=0.9, said=SAID)
+    assert done["status"] == "committed" and done["holds_in"] == "every project"
+    row = h.events("standing_guard")[-1]
+    assert row["said"] == SAID and row["standing"] == [fact]
+    # In a project the rule holds there alone, and needs none.
+    h.stand("demo")
+    own = (await h.write(BRITISH))["id"]
+    assert (await h.update(own, standing=0.9))["status"] == "committed"
 
 
 async def test_a_slot_does_not_replace_its_exception(h: Desk) -> None:

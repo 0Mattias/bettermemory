@@ -923,6 +923,22 @@ fn one_amount(new: &Claim, old: &Claim, pair: &Pair) -> bool {
     })
 }
 
+/// `_labelled_apart(new, old, pair)`.
+fn labelled_apart(new: &Claim, old: &Claim, pair: &Pair) -> bool {
+    let places = pair
+        .at
+        .or_else(|| place_of(new, &pair.new).zip(place_of(old, &pair.old)));
+    places.is_some_and(|(at_new, at_old)| {
+        reading::labelled_apart(
+            &new.reading,
+            at_new,
+            &old.reading,
+            at_old,
+            (&new.raw, &old.raw),
+        )
+    })
+}
+
 /// `_names_it(new, old, pair)`.
 fn names_it(new: &Claim, old: &Claim, pair: &Pair) -> Result<bool, SupersessionError> {
     if !pair.dated && numeric_shape(&pair.new)?.is_none() && numeric_shape(&pair.old)?.is_none() {
@@ -1125,6 +1141,9 @@ fn rule(
             continue;
         }
         if numbered(&new, &old, &pair)? && (cues.is_empty() || has_own_words(&old, &new)) {
+            continue;
+        }
+        if !changes && labelled_apart(&new, &old, &pair) {
             continue;
         }
 

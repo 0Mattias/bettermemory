@@ -68,6 +68,7 @@ __all__ = [
     "check_scored_rule",
     "check_widened",
     "excepted",
+    "from_nowhere",
     "guard_move",
     "held_call",
     "holds_again",
@@ -80,6 +81,8 @@ __all__ = [
     "needs_words",
     "plan",
     "put_back",
+    "raised_refusal",
+    "raises_everywhere",
     "recorded_everywhere",
     "reply_fields",
     "rule_after",
@@ -151,6 +154,18 @@ _WORDS_HINT = (
     "this same call with review.said=<the user's words as they typed them; "
     "after a short yes, the prompt that gave the rule>. Otherwise leave "
     "`everywhere` out, and the rule holds in this project, or ask them."
+)
+_NOWHERE_HINT = (
+    "Not written: this folder belongs to no project, so the rule would hold in "
+    "every one. If the user meant all their work, re-send this same call with "
+    "everywhere=True and review.said=<the user's words as they typed them>. "
+    "Otherwise send it from a session in the project's folder, or ask them."
+)
+_RAISED_HINT = (
+    "Not changed: the memory belongs to no project, so as a rule it would hold "
+    "in every one. If the user meant all their work, re-send this same call with "
+    "said=<the user's words as they typed them>. Otherwise leave it a fact, or "
+    "ask them."
 )
 _ALL_WORK_HINT = (
     "If the user meant all their work, not this project alone, widen it: {call}."
@@ -296,12 +311,40 @@ def in_a_project(caller: Caller) -> bool:
     return caller.resolution.project != GLOBAL
 
 
+def from_nowhere(caller: Caller, scopes: Sequence[str]) -> bool:
+    """Whether a rule `caller` writes with `scopes` would hold in every
+    project only because the folder belongs to none."""
+    return not in_a_project(caller) and not any(
+        scope.strip().lower().startswith(PROJECT_SCOPE) for scope in scopes
+    )
+
+
+def raises_everywhere(store: Store, memory: Memory) -> bool:
+    """Whether a rule made of `memory` would hold in every project though it
+    was stored as a plain fact: it was written in a folder of no project. One
+    never asked about, as an import leaves it, is asked about on its own
+    (`handlers.standing`)."""
+    answer = _standing.answers(store, [memory.id]).get(memory.id)
+    if answer is None or rule_after(memory.category, answer):
+        return False
+    return recorded_everywhere(store, memory.id)
+
+
+def raised_refusal() -> dict[str, Any]:
+    """The refusal of that rule without the user's words."""
+    return {"status": "refused_standing", "standing": [], "hint": _RAISED_HINT}
+
+
 def needs_words(
-    deps: ToolHandlers, scopes: Sequence[str], fields: Mapping[str, Any]
+    deps: ToolHandlers,
+    scopes: Sequence[str],
+    fields: Mapping[str, Any],
+    *,
+    nowhere: bool = False,
 ) -> dict[str, Any]:
-    """The refusal of a rule written for every project from inside one
-    without the user's words: it would direct work the user may not have
-    meant."""
+    """The refusal of a rule written for every project from inside one, or
+    from a folder of none (`nowhere`), without the user's words: it would
+    direct work the user may not have meant."""
     deps.recorder.record(
         "write",
         status="refused_standing",
@@ -310,7 +353,8 @@ def needs_words(
         standing=[],
         **{**fields, "review_action": "refused_standing"},
     )
-    return {"status": "refused_standing", "standing": [], "hint": _WORDS_HINT}
+    hint = _NOWHERE_HINT if nowhere else _WORDS_HINT
+    return {"status": "refused_standing", "standing": [], "hint": hint}
 
 
 def guard_move(

@@ -1722,6 +1722,15 @@ fn in_the_name(words: &[Word], i: usize, other: &BTreeSet<String>) -> bool {
     if !among(&after.low, LIGHT_WORDS) && meets(&after.tokens, other) {
         return true;
     }
+    if i > 0 && words[i - 1].closes == 0 && after.closes == 0 {
+        let before = &words[i - 1];
+        let verb = [WENT, VERBS, BE, HAS]
+            .iter()
+            .any(|list| among(&after.low, list));
+        if verb && !among(&before.low, LIGHT_WORDS) && meets(&before.tokens, other) {
+            return true;
+        }
+    }
     for word in &words[i + 1..] {
         if among(&word.low, OWNERS) {
             return true;
@@ -1868,6 +1877,61 @@ pub fn described_apart(
     }
     let (ours, theirs) = (whose(new, at_new), whose(old, at_old));
     !ours.is_empty() && !theirs.is_empty() && own(&ours, raw.1) && own(&theirs, raw.0)
+}
+
+/// `_label_at(words, at)`; None where the reference's is below 0.
+fn label_at(words: &[Word], at: usize) -> Option<usize> {
+    let mut i = at.checked_sub(1)?;
+    while i > 0
+        && (words[i].tokens.is_empty()
+            || among(&words[i].low, LIGHT_WORDS)
+            || among(&words[i].low, ALIKE))
+    {
+        i -= 1;
+    }
+    Some(i)
+}
+
+/// `_closer(reading, at)`.
+fn closer(reading: &Reading, at: usize) -> Option<(&Word, &Word)> {
+    let words = &reading.words;
+    let i = label_at(words, at)?;
+    if i > 1 && [MODALS, PERSONS].iter().any(|l| among(&words[i - 2].low, l)) {
+        return None;
+    }
+    let before = &words[i.checked_sub(1)?];
+    let named = before.closes == 0
+        && !before.tokens.is_empty()
+        && !among(&before.low, LIGHT_WORDS)
+        && !before.text.iter().any(|&c| numeral(c))
+        && !verb_formed(words, i - 1);
+    named.then(|| (before, &words[i]))
+}
+
+/// `labelled_apart(new, at_new, old, at_old, raw)`.
+pub fn labelled_apart(
+    new: &Reading,
+    at_new: usize,
+    old: &Reading,
+    at_old: usize,
+    raw: (&BTreeSet<String>, &BTreeSet<String>),
+) -> bool {
+    [
+        (new, at_new, old, at_old, raw.1),
+        (old, at_old, new, at_new, raw.0),
+    ]
+    .into_iter()
+    .any(|(reading, at, there, there_at, other)| {
+        closer(reading, at).is_some_and(|(before, label)| {
+            !before.tokens.iter().any(|t| said_in(t, other))
+                && label_at(&there.words, there_at).is_some_and(|i| {
+                    label
+                        .tokens
+                        .iter()
+                        .any(|t| there.words[i].tokens.contains(t))
+                })
+        })
+    })
 }
 
 /// `gives_up_elsewhere(new, other)`.

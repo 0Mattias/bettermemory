@@ -619,6 +619,30 @@ at the default it had.
 - The user's words replace a rule only when the call says which one, so a
   new rule never retires an older one about something else unasked. The
   reply quotes what it took out of force.
+- A change told in free words, like "We stopped using Sentry" or "Tom handed the
+  parser over to Ana", names the older memories it may be about in the reply. It
+  still changes nothing by itself.
+- A rule said again in other words ("No deploys on Fridays") is counted on the one
+  in force instead of stored beside it, and the reply to a new rule names every
+  older one about the same thing, also where a fact is made a rule. "Commits must
+  be squashed" is no longer taken for the opposite of "Always squash commits".
+- A restored or moved memory that says the opposite of a rule in force is no longer
+  silent about it: the command names the rule.
+- A link to a memory that does not exist, or was removed, is refused. It was
+  accepted without a word, and the old value stayed current.
+- Sending a memory's own text again keeps what was checked of it, a guess about the
+  user becomes no fact by a change of its category alone, and a scope given twice
+  is kept once.
+- A change to half of a rule no longer takes the other half away where both halves
+  name the same thing.
+- A rule saved in a folder that belongs to no project holds in every one, so it
+  now takes `everywhere=True` and the user's words; it went in without either.
+- Changing a memory's text to something a rule forbids is refused, with the
+  rule quoted, as saving it is, and so is making a guess a fact.
+- A change of something in a thing, like "the office kitchen moved from the
+  second to the first floor", no longer replaces a memory of the thing itself,
+  and a second value named more closely ("the debug port is 9100") is no longer
+  filed as a dispute with the first.
 - `bettermemory rollback` puts a `key:` value another client wrote back,
   instead of leaving the bad one or removing both.
 - `project unjoin` gives a project back what was saved in its folders while

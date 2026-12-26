@@ -3,6 +3,7 @@ state another value, and what lies outside the caller's sight."""
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -323,6 +324,11 @@ async def test_a_new_value_was_said_once(h: Harness) -> None:
             "Never push without tests or without a review.",
         ),
         ("Skip the hook.", "Always sign commits, never skip the hook."),
+        (
+            "Commits are squashed before merging.",
+            "Never squash commits before merging.",
+        ),
+        ("Set the retry limit at six.", "Set the retry limit at ten."),
         # A denial said again, or a reason that denies, is no second one.
         ("Push hotfixes to main.", "Never push to main, not even for a hotfix."),
         ("Merge to release.", "Nobody may merge to release not even on a Friday."),
@@ -427,6 +433,19 @@ def test_two_clauses_that_cannot_both_hold_are_opposed(text: str, stored: str) -
         ("Sign commits.", "Always sign commits, never skip the hook."),
         ("Push to main after a review.", "Without a review, never push to main."),
         ("The gateway runs without a proxy.", "The gateway never runs a proxy."),
+        # One word in two forms is no other value.
+        (
+            "The slow suite is skipped on documentation changes.",
+            "Skip the slow suite on documentation changes.",
+        ),
+        (
+            "Don't use the old payments client.",
+            "Stop using the old payments client.",
+        ),
+        (
+            "Commits must be squashed before merging.",
+            "Always squash commits before merging.",
+        ),
         ("", SIGN),
         (SIGN, ""),
         ("Never push to main.", "Never push to main, not even for a hotfix."),
@@ -532,14 +551,14 @@ async def test_a_rule_about_another_service_refuses_nothing(h: Harness) -> None:
     assert standing.guarded_ids(h.store, [rule]) == [rule]
 
 
-#: Two ports of one thing, which the cue code takes for one.
-HOST_PORT = "Postgres in docker-compose is exposed on host port 5433."
-NETWORK_PORT = "Inside the compose network, Postgres is reached on port 5432."
+#: Two rules on one server, which the cue code takes for one.
+PLAIN_PORT = "The proxy forwards port 80 to 8080 on the blog server."
+SECURE_PORT = "The proxy forwards port 443 to 8080 on the blog server too."
 
 
 async def test_the_caller_can_say_a_rule_is_about_something_else(h: Harness) -> None:
-    rule = h.seed_rule(HOST_PORT)
-    body = NETWORK_PORT
+    rule = h.seed_rule(PLAIN_PORT)
+    body = SECURE_PORT
     refused = await h.write(body)
     assert refused["status"] == "refused_standing"
     assert "unrelated" in refused["hint"]
@@ -551,11 +570,11 @@ async def test_the_caller_can_say_a_rule_is_about_something_else(h: Harness) -> 
 
 
 async def test_an_update_can_say_so_too(h: Harness) -> None:
-    rule = h.seed_rule(HOST_PORT)
+    rule = h.seed_rule(PLAIN_PORT)
     record = h.seed("The network is young.")
     edit = {
         "id": record,
-        "content": NETWORK_PORT,
+        "content": SECURE_PORT,
         "standing": 0.9,
     }
     refused = await call_tool(h.server, "memory_update", edit)
@@ -665,6 +684,10 @@ TWO_IN_ONE = [
         "Ledger releases go out on Tuesday and need a review by Dana.",
         "Ledger releases moved from Tuesday to Thursday.",
     ),
+    (
+        "Staging runs on Kubernetes 1.28, and nobody deploys to staging after dinner.",
+        "Staging now runs on Kubernetes 1.31.",
+    ),
 ]
 
 
@@ -685,6 +708,28 @@ async def test_a_sentence_that_says_two_things_is_not_replaced_for_one(
     assert write_settle.MORE_HINT in res["hint"]
     assert h.store.load_one(stored).body.strip() == rule
     assert standing.guarded_ids(h.store, [stored]) == [stored]
+
+
+@pytest.mark.parametrize("scopes", [["tools"], ["key:one"]])
+async def test_a_rule_that_says_more_goes_where_supersedes_names_it_too(
+    h: Harness, scopes: list[str]
+) -> None:
+    """A refusal asks for the rule's id in `relation`, and the next one for it
+    in `supersedes`: a call that keeps the first and adds the second goes
+    through, and without the user's words neither does."""
+    rule, body = TWO_IN_ONE[-1]
+    stored = (await h.write(rule, scopes=scopes, review={"standing": 0.9}))["id"]
+    review: dict[str, Any] = {"standing": 0.9, "relation": {stored: "update"}}
+    again = {"scopes": scopes, "supersedes": [stored]}
+    refused = await h.write(body, **again, review=review)
+    assert refused["status"] == "refused_standing"
+    assert standing.guarded_ids(h.store, [stored]) == [stored]
+    done = await h.write(body, **again, review={**review, "said": "1.31 it is"})
+    assert done["status"] == "committed", done
+    assert h.store.load_one(done["id"]).body.strip() == body
+    if scopes == ["tools"]:
+        assert _links(h, done["id"]) == [(LinkType.SUPERSEDES, stored)]
+        assert standing.guarded_ids(h.store, [stored]) == []
 
 
 @pytest.mark.parametrize(("rule", "body"), TWO_IN_ONE)
@@ -1569,3 +1614,68 @@ async def test_words_added_to_one_side_leave_a_dispute_open(h: Harness) -> None:
     edit = {"id": jira, "content": "The bug tracker is Linear now.", "standing": 0}
     await call_tool(h.server, "memory_update", edit)
     assert h.store.pending_conflict_pairs() == []
+
+
+# ---- a change told in free words ------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("We use Sentry for error tracking.", "We stopped using Sentry."),
+        ("Tom owns the parser.", "Tom handed the parser over to Ana."),
+        ("Checkout uses Stripe.", "Checkout doesn't use Stripe anymore."),
+        ("The CLI is written in Go.", "The CLI was rewritten in Rust."),
+        ("The worker reads jobs from RabbitMQ.", "RabbitMQ is gone."),
+        ("Marketing uses HubSpot.", "Marketing left HubSpot for Brevo."),
+        ("The default branch is master.", "The default branch was renamed to main."),
+        ("Zoe plays the cello.", "Zoe stopped playing the cello."),
+    ],
+)
+async def test_a_change_in_free_words_names_what_it_may_be_about(
+    h: Harness, old: str, new: str
+) -> None:
+    """Both stay in force: the words don't show that they are of one thing."""
+    older = h.seed(old)
+    done = await h.write(new)
+    assert done["status"] == "committed"
+    assert done["maybe_outdated"] == [{"id": older, "text": old}]
+    assert _links(h, done["id"]) == [] and h.store.has_memory(older)
+    # The call the hint gives settles it.
+    links = json.loads(done["hint"].split("links=")[1].split("). A rule")[0])
+    await call_tool(h.server, "memory_update", {"id": done["id"], "links": links})
+    assert in_force(h.store, [older], EVERY_RECORD)[older].history
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (
+            "We use Sentry for the backend.",
+            "We stopped using Sentry in the mobile app.",
+        ),
+        ("Tom owns the parser.", "Tom handed the lexer over to Ana."),
+        ("The office is on the second floor.", "The office kitchen moved upstairs."),
+        ("The sidebar icons are grey.", "Changed the footer icons from grey to white."),
+        ("The service was started at nine.", "The service stopped at nine."),
+        ("Paul drinks his coffee black.", "Nora no longer drinks her coffee black."),
+        ("We use Sentry for the backend.", "Have we stopped using Sentry?"),
+        ("We use Sentry for the backend.", "We use Sentry for the frontend."),
+    ],
+)
+async def test_a_change_of_something_else_names_nothing(
+    h: Harness, old: str, new: str
+) -> None:
+    h.seed(old)
+    assert "maybe_outdated" not in await h.write(new)
+
+
+async def test_what_the_reply_or_the_call_settled_is_not_named_again(
+    h: Harness,
+) -> None:
+    old = h.seed("We use Sentry for error tracking.")
+    answered = {"relation": {old: "unrelated"}}
+    done = await h.write("We stopped using Sentry.", review=answered)
+    assert done["status"] == "committed" and "maybe_outdated" not in done
+    linked = await h.write("We dropped Sentry this year.", supersedes=[old])
+    assert linked["status"] == "committed" and "maybe_outdated" not in linked

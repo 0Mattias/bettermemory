@@ -22,6 +22,7 @@ from ..verify import (
     unverifiable_attestations,
 )
 from . import _guard
+from . import rules_broken as _broken
 from . import slots as _slots
 from . import standing_review as _standing_review
 from . import uncovered as _uncovered
@@ -243,6 +244,15 @@ _TRUST_STRIPPED_HINT = (
 )
 
 
+class _BreaksARule(Exception):
+    """A restore an agent asked for without the user's words, of a memory that
+    a rule in force speaks against. Never leaves `memory_restore`."""
+
+    def __init__(self, lines: list[dict[str, Any]]) -> None:
+        super().__init__()
+        self.lines = lines
+
+
 async def memory_restore(
     deps: ToolHandlers, id: str, said: str | None = None, ctx: Context | None = None
 ) -> dict[str, Any]:
@@ -264,7 +274,7 @@ async def memory_restore(
             return refusal
     # A record with no home row is read at its recorded tree as before
     # (design 8.6) and needs no caller; a homed one is read at its anchor.
-    anchoring = None
+    anchoring, caller = None, None
     check: Callable[[Memory | TombstonedMemory], None] | None = None
     if has_home(deps.store, id):
         anchoring, caller = caller_anchoring(deps.store, deps.config)
@@ -273,19 +283,37 @@ async def memory_restore(
     # (MemoryNotFoundError) goes to the tool boundary as the store raised
     # it, which refuses with its words (`_refusals_as_tool_errors`).
     was_out = _uncovered.is_out(deps, id)
+    broken: list[dict[str, Any]] = []
+    words: _guard.Words | None = None
     try:
-        if was_out:
-            # Active, and held because its replacement was removed: nothing
-            # to restore but its place in force (`uncovered`).
-            with deps.store.batch():
+        # The rules are read as it stands restored, in the transaction a
+        # refusal undoes.
+        with deps.store.batch():
+            if was_out:
+                # Active, and held because its replacement was removed: nothing
+                # to restore but its place in force (`uncovered`).
                 memory, strip = deps.store.load_one(id), TrustStrip()
                 if check is not None:
                     check(memory)
                 _standing.bring_back(deps.store, [id])
-        else:
-            memory, strip = restore_with_trust_check(
-                deps.store, id, anchoring, check=check
-            )
+            else:
+                memory, strip = restore_with_trust_check(
+                    deps.store, id, anchoring, check=check
+                )
+            if caller is not None:
+                broken = _broken.rules_broken(
+                    deps.store, deps.config, caller.model, memory, restored=True
+                )
+                words = _guard.read_words(deps, caller, said) if broken else None
+                if broken and words is None:
+                    raise _BreaksARule(broken)
+    except _BreaksARule as exc:
+        deps.recorder.record("restore", id=id, status="refused_standing")
+        return {
+            "status": "refused_standing",
+            "standing": exc.lines,
+            "hint": _broken.RESTORE_HINT,
+        }
     except OSError as exc:
         raise ValueError(f"failed to restore memory {id}: {exc}") from exc
     except ValueError:
@@ -301,6 +329,15 @@ async def memory_restore(
         response["trust_stripped"] = strip.to_dict()
     if strip.any:
         response["hint"] = _TRUST_STRIPPED_HINT
+    if broken and words is not None:
+        _guard.record(
+            deps, "restore", [str(line["id"]) for line in broken], words, by=id
+        )
+        if not words.checked:
+            response["said_checked"] = False
+        response["standing"] = broken
+        hints = [response.get("hint"), _broken.STANDS_HINT]
+        response["hint"] = " ".join(hint for hint in hints if hint)
     response = _uncovered.settled(deps, still_replaced(deps, response), was_out)
     # A standing memory restored with nothing replacing it is held until
     # it is read against the rules in force (ENG-200).
