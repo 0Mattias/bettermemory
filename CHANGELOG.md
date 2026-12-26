@@ -556,6 +556,9 @@ at the default it had.
   every package it needs held to one version and its hashes, before
   anything else is installed on the machine.
 
+- A paste, the file open in VS Code, the text selected there and the output of a
+  `!` command no longer count as words you typed. In a newer Claude Code a
+  prompt that began with a paste found no memory at all.
 - A background process started from a git hook no longer files every project's
   memories under that hook's repository.
 - A clone with an unanswered "may be project X" question no longer takes in
