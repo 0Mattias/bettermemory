@@ -33,6 +33,7 @@ from ._git import timed_out_calls
 from . import git_read_budget
 from ._response_commit_counts import count_hits as _count_hits
 from ._response_links import candidate_link_rows
+from ._response_objections import dispute_reason, out_of_use
 from .credentials import CredentialMatch
 from .durability import TransientMatch
 from .control_tokens import named_tokens
@@ -924,7 +925,8 @@ class ResponseBuilder:
         assembled (`hit_to_dict` and the attach passes).
 
         A hit carries what choosing and acting on it needs: its id, the
-        snippet, the relevance, the verdict, a reason where the verdict
+        whole text or a snippet marked `cut` (`handlers.search._attach_texts`),
+        the relevance, the verdict, a reason where the verdict
         asks for a check (`check_reason`), the ids of the records that
         supersede or contradict it, how it entered the store when not by a
         write on this host (`provenance`), who its claim is from when not
@@ -949,6 +951,8 @@ class ResponseBuilder:
             "relevance": row["relevance"],
             "staleness_verdict": verdict,
         }
+        if row.get("cut"):
+            out["cut"] = True
         if reason is not None:
             out["reason"] = reason
         if row.get("trust_unavailable"):
@@ -984,6 +988,8 @@ class ResponseBuilder:
             out["category"] = row["category"]
         if "body" in row:
             out["body"] = row["body"]
+        if row.get("part"):
+            out["part"] = row["part"]
         if "use_token" in row:
             out["use_token"] = row["use_token"]
         return out
@@ -1010,6 +1016,8 @@ class ResponseBuilder:
         out["use_token"] = state["use_token"]
         out["scopes"] = state["scopes"]
         out["body"] = state["body"]
+        if state.get("part"):
+            out["part"] = state["part"]
         out["created"] = state["created"]
         if state["updated"] != state["created"]:
             out["updated"] = state["updated"]
@@ -1176,8 +1184,17 @@ class ResponseBuilder:
         hint: str | None = None,
         update_suggested: list[str] | None = None,
         extends: list[dict[str, Any]] | None = None,
+        sent: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Serialise a freshly-written Memory into the tool response shape.
+
+        `sent` holds the scopes, confidence, source and category the caller
+        knows the record by: what the call named, or for an update what the
+        record held before it. With it the reply repeats none of them, nor
+        the stamps and the actor, and names a field only where the store
+        kept another value. `created` stays when it is older than the write:
+        the call rewrote a memory that was there, as one into a `key:` slot
+        does. Without `sent` (a restore) the whole record is named.
 
         `supersedes` and `conflicts_filed` are the write-time supersession
         rows the handler rendered (`handlers.write.SupersessionOutcome`):
@@ -1224,6 +1241,17 @@ class ResponseBuilder:
         actor = self.actor_to_dict(memory.actor)
         if actor is not None:
             out["actor"] = actor
+        if sent is not None:
+            known = dict(sent)
+            if "created" not in known and memory.created == memory.updated:
+                known["created"] = out["created"]
+            for key in ("updated", "last_verified_at", "actor"):
+                out.pop(key, None)
+            out = {
+                key: value
+                for key, value in out.items()
+                if key not in known or known[key] != value
+            }
         if related:
             self.add_similar(out, "related", related)
         if removed_related:
@@ -1702,7 +1730,8 @@ class ResponseBuilder:
 
         Each entry: `{id, scopes, summary, link_note}`. A key is omitted
         (absent, not null) when empty — the same absence-as-signal contract
-        as `depends_on_resolved`. Bounded by `max_per_hit` / `max_total`.
+        as `depends_on_resolved`. Bounded by `max_per_hit` and, but for
+        `partly_superseded_by`, by `max_total` over the whole list.
 
         Edges come from the store's canonical `memory_links` table. A
         successful answer, including an empty one, wins over the older
@@ -1774,8 +1803,6 @@ class ResponseBuilder:
 
         total = 0
         for hit_dict, hit in zip(out, hits):
-            if total >= max_total:
-                break
             outbound, inbound = links_map.get(hit.id, ([], []))
             if not outbound and not inbound:
                 continue
@@ -1800,7 +1827,6 @@ class ResponseBuilder:
             emitted = 0
             for key, pairs in (
                 ("superseded_by", superseded_by),
-                ("partly_superseded_by", changed_by),
                 ("contradicts", contradicts),
             ):
                 resolved: list[dict[str, Any]] = []
@@ -1808,20 +1834,28 @@ class ResponseBuilder:
                     if emitted >= max_per_hit or total >= max_total:
                         break
                     entry = _resolve(oid, note)
-                    held = memory_by_id.get(hit.id)
-                    if (
-                        entry is not None
-                        and key == "partly_superseded_by"
-                        and held is not None
-                        and brought_up(note, held, memory_by_id[oid])
-                    ):
-                        continue  # It was brought up to date since.
                     if entry is not None:
                         resolved.append(entry)
                         emitted += 1
                         total += 1
                 if resolved:
                     hit_dict[key] = resolved
+
+            # Outside `max_total`: a hit past the tenth whose value changed
+            # would read as current, and nothing else on it says otherwise.
+            changed: list[dict[str, Any]] = []
+            held = memory_by_id.get(hit.id)
+            for oid, note in changed_by:
+                if len(changed) >= max_per_hit:
+                    break
+                entry = _resolve(oid, note)
+                if entry is None:
+                    continue
+                if held is not None and brought_up(note, held, memory_by_id[oid]):
+                    continue  # It was brought up to date since.
+                changed.append(entry)
+            if changed:
+                hit_dict["partly_superseded_by"] = changed
         return dict(links_map)
 
     def attach_recent_negative_outcomes(
@@ -2253,15 +2287,18 @@ def check_reason(
     trust_unavailable: bool = False,
     untrusted: str | None = None,
     contradicted_by: Sequence[str] = (),
+    disputed_by: Sequence[tuple[str, str]] = (),
     rejections: Sequence[dict[str, Any]] = (),
     claims_false: Sequence[str] = (),
     check_failed: str | None = None,
 ) -> str | None:
     """Why a row asks for a check, naming what to check: a check of its
     files that failed, the missing paths, the paths attested absent that are
-    present, the commits since the stamp and the claims they touch, a commit leg that could not be read and why, a stamp this host did not
-    make, the records a link says it contradicts, and the uses that
-    rejected it lately. None when there is nothing a check could act on."""
+    present, the commits since the stamp and the claims they touch, a commit
+    leg that could not be read and why, a stamp this host did not make, the
+    records a link says it contradicts, the open pairs it is in, and the uses
+    that rejected it lately. None when there is nothing a check could act
+    on."""
     parts: list[str] = []
     anchored = [path for path in missing if path in set(anchored_missing)]
     anchored += [path for path in anchored_missing if path not in anchored]
@@ -2276,24 +2313,31 @@ def check_reason(
         parts.append(
             f"Attested absent but present: {_named(list(attested_absent_present))}."
         )
-    if commits:
-        plural = "" if commits == 1 else "s"
-        if claims_drifted:
-            parts.append(
-                f"{commits} commit{plural} since the last verify touched the "
-                f"claims {_named(list(claims_drifted))}."
-            )
-        else:
-            parts.append(
-                f"{commits} commit{plural} since the last verify touched the "
-                "paths it cites."
-            )
     if claims_false:
         parts.append(
             f"No longer true in the code: {'; '.join(claims_false)}. Check the "
             "code: when the memory is out of date, correct its text with "
             "memory_update(id, content=...); when the code is wrong, say so."
         )
+    # A claim that is false says so above; the commit that made it so adds
+    # nothing to act on.
+    moved = [
+        claim
+        for claim in claims_drifted
+        if not any(said.startswith(f"{claim}: ") for said in claims_false)
+    ]
+    if commits and (moved or not claims_drifted):
+        plural = "" if commits == 1 else "s"
+        if moved:
+            parts.append(
+                f"{commits} commit{plural} since the last verify touched the "
+                f"claims {_named(moved)}."
+            )
+        else:
+            parts.append(
+                f"{commits} commit{plural} since the last verify touched the "
+                "paths it cites."
+            )
     if leg_note:
         parts.append(leg_note)
     if remote:
@@ -2311,6 +2355,9 @@ def check_reason(
             "it, then fix whichever is wrong or remove the link; "
             "memory_update(id, verified=True) does not clear it."
         )
+    disputed = dispute_reason(disputed_by)
+    if disputed:
+        parts.append(disputed)
     if rejections:
         parts.append(_rejection_note(rejections))
     return " ".join(parts) or None
@@ -2351,18 +2398,24 @@ def verdict_and_reason(row: dict[str, Any]) -> tuple[str, str | None]:
     row: the row's own verdict, raised by what on record objects to the
     record (`verdict.with_objection`): a contradiction among the
     admitted, active records (`contradicting_ids`, kept on the row as
-    `_contradicted_by`), a claim that no longer
-    holds (`verdict.claims_gone_false`, `_claims_false`), a check of its files
-    that failed, a recent rejection, a store opened without its key, or a
-    trust row that says the record did not come through this host's log
-    (`_untrusted`). One function for both surfaces, so they
-    cannot read one record two ways."""
+    `_contradicted_by`), an open pair that gives another value
+    (`_response_objections.disputing`, `_disputed_by`), a claim that no
+    longer holds (`verdict.claims_gone_false`, `_claims_false`), a check of
+    its files that failed, a recent rejection, a store opened without its
+    key, or a trust row that says the record did not come through this
+    host's log (`_untrusted`). A memory that was replaced, or is held out of
+    force, reads so whatever its checks found (`_response_objections`). One
+    function for both surfaces, so they cannot read one record two ways."""
     from .verdict import with_objection
 
+    unused = out_of_use(row, _named)
+    if unused is not None:
+        return unused
     contradicted_by = row.get("_contradicted_by") or ()
     untrusted = _untrusted(row)
     objected = bool(
         contradicted_by
+        or row.get("_disputed_by")
         or row.get("_claims_false")
         or (row.get("path_drift") or {}).get("failed")
         or row.get("recent_negative_outcomes")
@@ -2418,6 +2471,11 @@ def _row_reason(
         trust_unavailable=trust_unavailable,
         untrusted=untrusted,
         contradicted_by=contradicted_by,
+        disputed_by=[
+            pair
+            for pair in row.get("_disputed_by") or ()
+            if pair[0] not in contradicted_by
+        ],
         rejections=row.get("recent_negative_outcomes") or (),
         check_failed=drift.get("failed"),
         claims_false=[

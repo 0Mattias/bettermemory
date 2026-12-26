@@ -11,7 +11,8 @@ The native build reads them in
 One JSON object per line, keys sorted, ASCII. The first line is the
 header: ``count`` the rows after it, ``shown`` `SIMILAR_HITS_SHOWN`, and in
 the ungated file ``extras``, the eight optional arguments of `committed`
-used by the digest row, each as a `neutral` value. Every other line has
+used by the digest row, each as a `neutral` value; ``sent``, the ninth, has
+rows of its own and is spelled as it is. Every other line has
 ``k`` the method, ``i`` its input and ``o`` the text ``json.dumps`` writes
 for the answer with its defaults (insertion order, ASCII escapes), or
 ``e`` the exception class raised. Texts that may hold a surrogate go
@@ -156,8 +157,8 @@ EXTRAS: dict[str, Any] = {
 
 
 def _spell_extra(name: str, value: Any) -> Any:
-    if value is None:
-        return None
+    if value is None or name == "sent":
+        return value
     if name in ("related", "removed_related"):
         return [_spell_hit(h) for h in value]
     return neutral(value)
@@ -216,6 +217,27 @@ def _committed_rows() -> list[dict[str, Any]]:
             mem={"created": datetime(2025, 1, 1), "updated": datetime(2025, 1, 1)}
         ),
     ]
+    # What the caller knows the record by is left out, but for a field the
+    # store holds at another value.
+    made = datetime(2025, 6, 7, 8, 9, 10, 123456, tzinfo=UTC)
+    named: dict[str, Any] = {
+        "scopes": ["global", "repo:x"],
+        "confidence": "high",
+        "source": "explicit-statement",
+        "category": None,
+    }
+    for new in ({"created": made}, {}):
+        rows.append(_committed({"client": "c"}, new, sent=named))
+        rows.append(_committed(None, new, sent={}))
+    rows.append(_committed(sent={**named, "created": "2025-01-02T03:04:05+00:00"}))
+    for other in (
+        {"scopes": ["repo:x"]},
+        {"confidence": "low"},
+        {"source": "inferred"},
+        {"category": "fact"},
+        {"created": "2025-01-02T03:04:06+00:00"},
+    ):
+        rows.append(_committed(sent={**named, **other}, hint="h"))
     # Each optional argument alone, empty and filled.
     for name in EXTRA_ORDER:
         empty: Any = "" if name == "hint" else []

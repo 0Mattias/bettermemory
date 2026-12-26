@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 
 DESC_MEMORY_REMOVE = (
     "Forget a memory for good, its copies in the log too. restorable=True, "
-    "with a reason, keeps a tombstone for `bettermemory tombstones restore`. "
+    "with a reason, keeps it for `bettermemory tombstones restore`. "
     "`said`: the user's words, for a standing rule."
 )
 
@@ -289,7 +289,7 @@ _STALE_HINT = (
 #: mean this one learns of it before it tells the user the memory was removed.
 FOR_GOOD = (
     "Permanent: its text is gone from the store and its log, and nothing "
-    "restores it. A removal `bettermemory tombstones restore` can undo takes "
+    "restores it. A removal `bettermemory tombstones restore <id>` can undo takes "
     "restorable=True and a reason."
 )
 

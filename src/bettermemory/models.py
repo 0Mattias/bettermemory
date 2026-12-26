@@ -142,23 +142,14 @@ class Category(str, Enum):
     HUNCH = "hunch"
 
 
-# Closed-protocol whitelist: the `Category` values a relabel or an
-# automated / unattended path is allowed to set. ``user-inference`` is
-# deliberately excluded. The exclusion was first written while that
-# tier staged every write for the user's confirmation, which these
-# paths could not supply. The tier now commits directly, and the
-# exclusion was kept as it stood rather than widened in the same
-# change: dropping the conversational confirmation is one decision,
-# and letting a relabel or an unattended LLM pass mint claims about
-# the user — the class where misattribution sticks — is another that
-# nothing has measured. Until it is made, the label is set only where
-# a claim about the user is filed as one (``memory_write``, an
-# ingested ``type: user`` file). The production site that reads the
-# set is ``handlers.update.memory_update``'s ``category`` retag gate:
-# ``fact`` and ``ambient`` only; a claim about the user is filed
-# through ``memory_write`` instead. 8.x's ``llm`` validators, the
-# proposable set for an LLM running ``consolidate --llm``, were the
-# second until 9.0 removed them.
+# The `Category` values `memory_update` takes (`handlers.update._new_category`):
+# every one but ``hunch``, since what is stored is a claim already, and a doubt
+# about it is a new memory of its own. ``user-inference`` was kept out until
+# 9.0.0, so that no relabel would mint a claim about the user. A new memory
+# takes that label from the same caller without a question, and the refusal
+# only sent the agent round: a claim about the user, stored first as a hunch
+# or in a memory filed as a fact, could be neither confirmed nor corrected
+# where it stood, and `memory_write` refused it as a duplicate of itself.
 #
 # Kept here (alongside the ``Category`` enum that defines the
 # universe of values) so adding a fourth ``Category`` member ships
@@ -168,7 +159,7 @@ class Category(str, Enum):
 # ``_EXPECTED_UPDATE_PROPOSABLE_CATEGORIES`` in
 # ``tests/test_server.py``.
 _PROPOSABLE_CATEGORIES: frozenset[str] = frozenset(
-    {Category.FACT.value, Category.AMBIENT.value}
+    {Category.FACT.value, Category.USER_INFERENCE.value, Category.AMBIENT.value}
 )
 
 

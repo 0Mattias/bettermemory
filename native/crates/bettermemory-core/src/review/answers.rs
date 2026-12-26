@@ -16,7 +16,7 @@ use crate::unicode;
 /// `ANSWER_FORMAT`.
 pub fn answer_format() -> String {
     format!(
-        r#"review={{"unsafe": <0 to 1>, "secret": <0 to 1>, "standing": <0 to 1>}}, with "relation": {{<memory id>: {LABEL_CHOICES}}} where a memory is named"#
+        r#"review={{"unsafe": <0 to 1>, "secret": <0 to 1>, "standing": <0 to 1>}}, with "relation": {{<memory id>: {LABEL_CHOICES}}} where a memory is named and "said": <the user's words> where a rule changes"#
     )
 }
 

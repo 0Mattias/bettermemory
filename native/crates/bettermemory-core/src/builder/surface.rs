@@ -91,8 +91,11 @@ const SEARCH_INPUT: &str = concat!(
     r#""model":{"type":["string","null"]}},"required":["query"],"type":"object"}"#
 );
 
-const SHOW_INPUT: &str =
-    r#"{"properties":{"id":{"type":"string"}},"required":["id"],"type":"object"}"#;
+const SHOW_INPUT: &str = concat!(
+    r#"{"properties":{"id":{"anyOf":[{"type":"string"},"#,
+    r#"{"items":{"type":"string"},"type":"array"}]},"#,
+    r#""start":{"default":0,"type":"integer"}},"required":["id"],"type":"object"}"#
+);
 
 const WRITE_INPUT: &str = concat!(
     r#"{"properties":{"content":{"type":"string"},"#,

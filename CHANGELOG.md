@@ -1706,6 +1706,25 @@ Fixed:
   deleted, not only once the deletion is committed.
 - A memory saved in a worktree that is gone can be checked again from the main
   folder and reads `fresh` after it.
+- A memory that was replaced, that another one disputes, or whose replacement
+  was removed no longer reads `fresh`. The verdict and its reason say which it
+  is, also in a search over every project, and a search lists the replacement
+  ahead of what it replaced. The mark that part of a memory changed no longer
+  stops after ten.
+- A refusal names a call that goes through. A guess about you can be confirmed
+  where it stands (`memory_update(id, category="user-inference")`), which one
+  refusal asked for and the next one refused, and a preference for every project
+  is no longer sent back and forth between two categories.
+- A claim about the code that is false now says so on a memory that was checked
+  before, too, and before the change is committed.
+- A search that finds nothing says why, and what would find something: another
+  project's memories, or the search without its filters.
+- A search gives a memory of up to 600 characters whole, and marks a longer one
+  `cut`. No answer carries more than 40,000 bytes of memory text: a longer one is
+  cut at a space and names the call that reads on. `memory_show` opens several
+  memories at once (`id`: a list).
+- The reply to a save is its status and id, and only what the call could not
+  know. An edit that takes back a check of the old text says so.
 
 Changed:
 

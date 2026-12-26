@@ -1,9 +1,11 @@
 """memory_show MCP tool — handler implementation + DESC.
 
-The handler is a focused single-id read: load the memory, surface every
-drift signal we can in one call (so the caller doesn't bounce back for
+The handler reads a memory, or the few the call lists: load each, surface
+every drift signal we can in one call (so the caller doesn't bounce back for
 a second tool round-trip), issue a use-token so the auto-`record_use`
-flow has something to commit on the next turn.
+flow has something to commit on the next turn. The texts of one answer share
+its limit (`answer_size.Room`); what does not fit is named with the call that
+reads on.
 """
 
 from __future__ import annotations
@@ -13,7 +15,10 @@ from typing import TYPE_CHECKING, Any
 
 from .. import standing as _standing
 from .._response import isoformat, isoformat_optional, verdict_and_reason
+from ..answer_size import Room
 from ..models import utcnow
+from ..store import MemoryNotFoundError, TombstonedError
+from ..store_schema import absent_text
 from ..verdict import claims_gone_false, memory_verdict
 from . import everywhere as _everywhere
 from ._shared import Context, _advance_turn, caller_anchoring
@@ -25,23 +30,59 @@ if TYPE_CHECKING:
     from ..admission import Admission
     from ..models import Memory
     from ..claims import FalseClaim
+    from ..session import SessionState
     from ..verdict import MemoryVerdict
 
 
-DESC_MEMORY_SHOW = "One memory in full: body, links both ways, verification and drift."
+DESC_MEMORY_SHOW = (
+    "A memory in full, or several (`id`: a list). `start` reads on in a cut one."
+)
+
+#: How many memories one call opens.
+MAX_SHOWN = 20
 
 
 @git_read_budget.async_call
 async def memory_show(
-    deps: ToolHandlers, id: str, ctx: Context | None = None
+    deps: ToolHandlers,
+    id: str | list[str],
+    start: int = 0,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
-    """Body of the ``memory_show`` MCP tool."""
+    """Body of the ``memory_show`` MCP tool. A list of ids is answered as
+    ``{"memories": [...]}`` in its order, an id nothing is stored under with
+    the store's word for it in its place: the others are still wanted."""
+    ids = list(dict.fromkeys(id)) if isinstance(id, list) else [id]
+    if not ids:
+        raise ValueError("`id` names no memory")
+    if len(ids) > MAX_SHOWN:
+        raise ValueError(f"`id` lists {len(ids)} memories; one call opens {MAX_SHOWN}")
+    if start and len(ids) > 1:
+        raise ValueError("`start` reads on in one memory: name that one alone in `id`")
     state = deps.sessions.for_request(ctx)
     _advance_turn(state, deps.recorder)
+    room = Room()
+    if not isinstance(id, list):
+        return _show_one(deps, state, id, start, room)
+    shown: list[dict[str, Any]] = []
+    for each in ids:
+        try:
+            shown.append(_show_one(deps, state, each, start, room))
+        except (MemoryNotFoundError, TombstonedError) as exc:
+            shown.append({"id": each, "error": absent_text(exc)})
+    return {"memories": shown}
+
+
+def _show_one(
+    deps: ToolHandlers, state: SessionState, id: str, start: int, room: Room
+) -> dict[str, Any]:
+    """One memory as the answer carries it, its text from the character `start`
+    on as far as `room` goes."""
     read_at = log_end(deps.store)
     # A removed or unknown id raises the store's own error, which the tool
     # boundary refuses with its words (`_refusals_as_tool_errors`).
     memory = deps.store.load_one(id)
+    text, part = room.take(memory.id, memory.body, start)
     shown, links, gone_false = _show_verdict(deps, memory)
     drift = shown.path_drift
     commit_drift = shown.commit_drift
@@ -60,6 +101,9 @@ async def memory_show(
     # turn if the model doesn't override.
     token_map = state.issue_use_tokens([memory.id])
     shown_state = _show_response(deps, memory, shown, index_reads, token_map[memory.id])
+    shown_state["body"] = text
+    if part is not None:
+        shown_state["part"] = part
     if gone_false:
         shown_state["_claims_false"] = gone_false
     _apply_show_trust_and_standing(
@@ -95,13 +139,31 @@ def _apply_objection(
 ) -> None:
     """Take the record and the show's state; keep on the state what on
     record objects to it, as the search keeps it on a hit: the active, admitted records
-    a `contradicts` link names in either direction
-    (`_response.contradicting_ids`) and the recent uses that rejected it
-    (`_response.recent_rejections`). `_response.verdict_and_reason` reads
-    both."""
-    from .._response import contradicting_ids, recent_rejections
+    that replaced it (`_response.superseding_ids`), those a `contradicts` link
+    names in either direction (`_response.contradicting_ids`), the open pairs
+    it is in (`_response_objections.disputing`) and the recent uses that
+    rejected it (`_response.recent_rejections`).
+    `_response.verdict_and_reason` reads them.
+
+    A memory the caller's own project does not hold is read as a search over
+    every project reads it."""
+    from .._response import contradicting_ids, recent_rejections, superseding_ids
+    from .._response_objections import disputing, holding_here
+    from ..membership import SEARCH_UNSCOPED
 
     record_id = shown_state["id"]
+    if not links.admits_id(record_id):
+        links = links.on(SEARCH_UNSCOPED)
+    replaced = superseding_ids(
+        deps.store, [record_id], admission=links, excluded_scopes=excluded
+    )
+    shown_state["_superseded_by"] = holding_here(
+        links, record_id, replaced.get(record_id, [])
+    )
+    disputed = disputing(
+        deps.store, [record_id], admission=links, excluded_scopes=excluded
+    )
+    shown_state["_disputed_by"] = disputed.get(record_id, [])
     contradicted = contradicting_ids(
         deps.store, [record_id], admission=links, excluded_scopes=excluded
     )

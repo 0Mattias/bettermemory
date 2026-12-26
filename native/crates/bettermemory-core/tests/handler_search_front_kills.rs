@@ -345,6 +345,7 @@ fn the_event_keeps_its_optional_keys_in_place() {
         nothing: None,
         since_prior_session: false,
         prior_boundary: None,
+        whole: &[],
     };
     let mut rec = sf::Rec {
         session: cps("s"),
@@ -379,6 +380,7 @@ fn the_event_keeps_its_optional_keys_in_place() {
         exclude_scopes: Some(&excluded),
         nothing: Some("no caller"),
         prior_boundary: Some(&boundary),
+        whole: &[],
         ..base
     };
     let mut rec = sf::Rec {
@@ -427,6 +429,7 @@ fn a_served_row_without_an_id_records_nothing() {
         nothing: None,
         since_prior_session: false,
         prior_boundary: None,
+        whole: &[],
     };
     let mut rec = sf::Rec {
         session: cps("s"),

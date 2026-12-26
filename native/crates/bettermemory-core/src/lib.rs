@@ -763,7 +763,7 @@
 //!   top-hit expansion (`handlers::search_request::expand`),
 //!   `memory_search` whole with `_attach_hit_signals` and
 //!   `_attach_hit_relations` (`handlers::search_request::hits`), and
-//!   `handlers/show.py` whole (`memory_show` over its store, objections,
+//!   `handlers/show.py` (`memory_show` of one id over its store, objections,
 //!   session, recorder and commit legs as arguments);
 //! - `drift_host` (POSIX): the commit legs' drift passes over the host's
 //!   readers, the process's per-hit memo and the walk bound to
@@ -889,6 +889,7 @@ pub mod admission;
 pub mod admission_handle;
 pub mod anchor;
 pub mod anchor_host;
+pub mod answer_size;
 pub mod argparse;
 pub mod attestation_paths;
 pub mod attribution;

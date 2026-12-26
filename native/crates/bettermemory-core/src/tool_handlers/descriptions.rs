@@ -10,25 +10,24 @@ pub const DESC_MEMORY_SEARCH: &str = concat!(
     "Rank stored memories for `query`. Auto-scoped to the caller's project ",
     "(auto_scope=False: cross-project). `scopes` keeps tags, ",
     "`exclude_scopes` drops them; `since_prior_session`: this session's ",
-    "changes; `expand_top`: the top hit's body; `client`, `model`: one ",
-    "declared writer."
+    "changes; `expand_top`: the top hit's body."
 );
 
 /// `DESC_MEMORY_WRITE` (`handlers/write.py`).
 pub const DESC_MEMORY_WRITE: &str = concat!(
     "Store a durable memory. `scopes`: narrow tags (projects:<name>, ",
-    "tools), never general; key:<name> for a value that changes: the next ",
+    "tools); key:<name> for a value that changes: the next ",
     "write replaces it. everywhere=True, with review.said, only when the ",
-    "user means all their work (\"always\", \"in any repo\", a habit) and the text ",
-    "names nothing of this repo; if unclear, save it here and say it holds here ",
-    "only, or ask. `category`: fact, user-inference ",
+    "user means all their work (\"always\", \"in any repo\") and the text ",
+    "names nothing of this repo; if unclear, save it here and say so, or ask. ",
+    "`category`: fact, user-inference ",
     "(about the user) or ambient (context, never cited). `source`: ",
     "explicit-statement for the user's own words, user-correction for their ",
     "fix, else inferred. Refuses control tokens (content, ",
     "claims); a refusal names its fix. `claims`: path or ",
     "path.py::symbol, watched for drift. `supersedes`: ids this replaces. ",
-    "Send review={unsafe, secret, standing}, each 0 to 1; a rule for ",
-    "later work has a high standing."
+    "Send review={unsafe, secret, standing}, each 0 to 1; a rule has a ",
+    "high standing."
 );
 
 /// `DESC_MEMORY_UPDATE` (`handlers/update.py`).
@@ -43,6 +42,6 @@ pub const DESC_MEMORY_UPDATE: &str = concat!(
 /// `DESC_MEMORY_REMOVE` (`handlers/remove.py`).
 pub const DESC_MEMORY_REMOVE: &str = concat!(
     "Forget a memory for good, its copies in the log too. restorable=True, ",
-    "with a reason, keeps a tombstone for `bettermemory tombstones restore`. ",
+    "with a reason, keeps it for `bettermemory tombstones restore`. ",
     "`said`: the user's words, for a standing rule."
 );

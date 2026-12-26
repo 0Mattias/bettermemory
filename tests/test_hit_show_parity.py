@@ -142,7 +142,8 @@ async def test_a_contradiction_the_caller_cannot_see_objects_nowhere(
 
 async def test_supersessions_do_not_hide_a_contradiction(server: Any) -> None:
     """A hit superseded three times that also contradicts a record still
-    asks for a check, as its show does."""
+    lists it, and reads as replaced, as its show does: going by what replaced
+    it comes before settling what it disagreed with."""
     rid = await _write(server, "the heron gateway retries three times")
     newer = [
         await _write(server, f"replacement number {n} for queue depth")
@@ -155,8 +156,8 @@ async def test_supersessions_do_not_hide_a_contradiction(server: Any) -> None:
     hit, shown = await _read(server, rid, "heron gateway retries")
     _agree(hit, shown)
     assert sorted(hit["superseded_by"]) == sorted(newer)
-    assert hit["staleness_verdict"] == "spot_check_recommended"
-    assert rival in hit["reason"]
+    assert hit["staleness_verdict"] == "replaced"
+    assert all(source in hit["reason"] for source in newer)
     assert hit["contradicts"] == [rival]
 
 

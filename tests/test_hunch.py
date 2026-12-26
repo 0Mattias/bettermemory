@@ -455,6 +455,7 @@ async def test_a_removal_drops_a_hunch(server: Any, store: Store) -> None:
 
 async def test_no_update_makes_a_record_a_hunch(server: Any, store: Store) -> None:
     fact = await _write(server, FACT)
-    with pytest.raises(ToolError, match=r"one of \['ambient', 'fact'\] on update"):
+    said = r"one of \['ambient', 'fact', 'user-inference'\] on update"
+    with pytest.raises(ToolError, match=said):
         await _call(server, "memory_update", id=fact, category="hunch")
     assert store.load_one(fact).category is Category.FACT

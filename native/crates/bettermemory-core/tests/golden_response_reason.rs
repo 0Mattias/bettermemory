@@ -91,6 +91,7 @@ pub fn args(a: &Value) -> CheckReason {
             "trust_unavailable" => c.trust_unavailable = v.as_bool().unwrap(),
             "untrusted" => c.untrusted = v.as_str().map(str::to_owned),
             "contradicted_by" => c.contradicted_by = p,
+            "disputed_by" => c.disputed_by = p,
             "rejections" => c.rejections = p,
             other => panic!("unknown keyword {other}"),
         }
@@ -219,7 +220,7 @@ pub fn sweep() -> Vec<CheckReason> {
                                                     untrusted: ut.map(str::to_owned),
                                                     contradicted_by: strs(&p[..cb]),
                                                     rejections: rej(rj),
-                                                    check_failed: PyValue::None,
+                                                    ..CheckReason::default()
                                                 });
                                             }
                                         }

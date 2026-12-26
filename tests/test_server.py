@@ -181,6 +181,20 @@ async def test_write_and_update_schemas_include_acknowledge_credential(
 # ---------------------------------------------------------------------------
 
 
+async def _stored(server: Any, record_id: str) -> dict[str, Any]:
+    """The record as `memory_show` gives it, its left-out defaults filled
+    in: a committed reply repeats nothing the call sent."""
+    shown = await _call(server, "memory_show", id=record_id)
+    return {
+        "confidence": "medium",
+        "source": "explicit-statement",
+        "category": "fact",
+        "last_verified_at": None,
+        "updated": shown["created"],
+        **shown,
+    }
+
+
 async def test_write_then_show_roundtrip(server: Any) -> None:
     written = await _call(
         server,
@@ -188,7 +202,7 @@ async def test_write_then_show_roundtrip(server: Any) -> None:
         content="Prefer hands-on code tutorials.",
         scopes=["learning-style"],
     )
-    assert written["scopes"] == ["learning-style"]
+    assert set(written) <= {"status", "id", "hint"}
 
     shown = await _call(server, "memory_show", id=written["id"])
     assert shown["id"] == written["id"]
@@ -411,7 +425,7 @@ async def test_user_inference_commits_and_is_searchable_immediately(
     )
     assert res["status"] == "committed"
     assert "pending_id" not in res
-    assert res["category"] == "user-inference"
+    assert (await _stored(server, res["id"]))["category"] == "user-inference"
     hits = _unwrap(await _call(server, "memory_search", query="tutorials"))
     assert [h["id"] for h in hits] == [res["id"]]
     shown = await _call(server, "memory_show", id=res["id"])
@@ -2633,6 +2647,7 @@ async def test_update_changes_content_and_bumps_updated(server: Any) -> None:
     # Sleep a hair so the `updated` timestamp can move forward measurably.
     import asyncio
 
+    before = await _stored(server, written["id"])
     await asyncio.sleep(0.01)
 
     res = await _call(
@@ -2643,8 +2658,9 @@ async def test_update_changes_content_and_bumps_updated(server: Any) -> None:
     )
     assert res["status"] == "committed"
     assert res["id"] == written["id"]
-    assert res["created"] == written["created"]  # preserved
-    assert res["updated"] > written["updated"]  # bumped
+    after = await _stored(server, written["id"])
+    assert after["created"] == before["created"]  # preserved
+    assert after["updated"] > before["updated"]  # bumped
 
     # Disk reflects the change.
     shown = await _call(server, "memory_show", id=written["id"])
@@ -2664,7 +2680,10 @@ async def test_update_replaces_scopes_when_given(server: Any) -> None:
         id=written["id"],
         scopes=["tools", "learning-style"],
     )
-    assert set(res["scopes"]) == {"tools", "learning-style"}
+    assert set((await _stored(server, res["id"]))["scopes"]) == {
+        "tools",
+        "learning-style",
+    }
 
 
 async def test_update_checks_allowed_scopes_against_the_delta_only(
@@ -2711,7 +2730,11 @@ async def test_update_checks_allowed_scopes_against_the_delta_only(
         scopes=[*stamped, "projects:demo", "tools"],
     )
     assert res["status"] == "committed"
-    assert set(res["scopes"]) == {*stamped, "projects:demo", "tools"}
+    assert set((await _stored(server, res["id"]))["scopes"]) == {
+        *stamped,
+        "projects:demo",
+        "tools",
+    }
 
     # A genuinely new scope outside the list is still refused, and the
     # refusal names only it — the preserved stamps are not in the message.
@@ -2752,7 +2775,7 @@ async def test_update_changes_confidence(server: Any) -> None:
         id=written["id"],
         confidence="high",
     )
-    assert res["confidence"] == "high"
+    assert (await _stored(server, res["id"]))["confidence"] == "high"
 
 
 async def test_update_preserves_source(server: Any) -> None:
@@ -2771,7 +2794,7 @@ async def test_update_preserves_source(server: Any) -> None:
     )
     # source is durable — it describes how the memory came to exist, not
     # how it was last edited.
-    assert res["source"] == "user-correction"
+    assert (await _stored(server, res["id"]))["source"] == "user-correction"
 
 
 async def test_update_combines_multiple_fields(server: Any) -> None:
@@ -2790,8 +2813,11 @@ async def test_update_combines_multiple_fields(server: Any) -> None:
         scopes=["tools", "infrastructure"],
         confidence="high",
     )
-    assert res["confidence"] == "high"
-    assert set(res["scopes"]) == {"tools", "infrastructure"}
+    assert (await _stored(server, res["id"]))["confidence"] == "high"
+    assert set((await _stored(server, res["id"]))["scopes"]) == {
+        "tools",
+        "infrastructure",
+    }
     shown = await _call(server, "memory_show", id=written["id"])
     assert "combined edit" in shown["body"]
 
@@ -2986,10 +3012,8 @@ async def test_verify_stale_snapshot_returns_structured_stale_response(
 # with edits. The new `category` parameter on memory_update lets callers
 # retag a `fact` memory as `ambient` (or back) without that round trip,
 # which matters for legacy memories written before the `ambient` tier
-# existed in 1.2.0. `user-inference` is deliberately rejected here: a
-# claim about the user is filed through memory_write, not relabelled in
-# place (`models._PROPOSABLE_CATEGORIES` records why the rule outlived
-# the pending gate it was first written for).
+# existed in 1.2.0. `user-inference` is taken too, and `hunch` is not
+# (`models._PROPOSABLE_CATEGORIES`).
 # ---------------------------------------------------------------------------
 
 
@@ -3011,7 +3035,7 @@ async def test_update_can_retag_to_ambient(server: Any) -> None:
         category="ambient",
     )
     assert res["status"] == "committed"
-    assert res["category"] == "ambient"
+    assert (await _stored(server, res["id"]))["category"] == "ambient"
 
     # Persists across reload.
     shown_after = await _call(server, "memory_show", id=written["id"])
@@ -3032,7 +3056,7 @@ async def test_update_can_retag_back_to_fact(server: Any) -> None:
         id=written["id"],
         category="fact",
     )
-    assert res["category"] == "fact"
+    assert (await _stored(server, res["id"]))["category"] == "fact"
 
 
 async def test_update_category_change_preserves_last_verified_at(
@@ -3080,17 +3104,17 @@ async def test_update_omitting_category_preserves_existing(server: Any) -> None:
         id=written["id"],
         confidence="high",
     )
-    assert res["category"] == "ambient"
+    assert (await _stored(server, res["id"]))["category"] == "ambient"
 
 
-async def test_update_rejects_user_inference_category(server: Any) -> None:
+async def test_update_rejects_the_hunch_category(server: Any) -> None:
     written = await _call(server, "memory_write", content="x", scopes=["tools"])
     with pytest.raises(Exception, match="category must be one of"):
         await _call(
             server,
             "memory_update",
             id=written["id"],
-            category="user-inference",
+            category="hunch",
         )
 
 
@@ -3122,48 +3146,27 @@ async def test_update_category_only_satisfies_at_least_one_field(
 
 
 # ---------------------------------------------------------------------------
-# Pin {"fact", "ambient"} membership of the update-handler category gate
+# Pin the membership of the update-handler category gate
 # ---------------------------------------------------------------------------
 #
-# `handlers.update.memory_update` rejects any `category` retag whose
-# value is outside `models._PROPOSABLE_CATEGORIES` — the same closed-
-# protocol whitelist that gates the LLM-consolidation validators
-# (`_validate_demote` / `_validate_propose_new` in `llm.py`, pinned
-# in `tests/test_llm.py`). `user-inference` is deliberately excluded;
-# the constant's comment in `models.py` says why. Existing coverage hits both members
-# tangentially (`test_update_can_retag_to_ambient` exercises
-# `ambient`, `test_update_can_retag_back_to_fact` exercises `fact`)
-# but the tests below pin the contract explicitly — a deletion from
-# the source set fails the corresponding parametrise case loudly
-# instead of looking like an unrelated regression on a retag test.
-#
-# Negative-control: temporarily replacing `_PROPOSABLE_CATEGORIES`
-# in `models.py` with `frozenset({"ambient"})` fails the membership
-# guard plus this file's `[fact]` parametrise case AND both of
-# `tests/test_llm.py`'s `[fact]` validator parametrise cases (the
-# constant is shared); replacing with `frozenset({"fact"})` mirrors
-# the failure across the `[ambient]` cases. Reverted to
-# `frozenset({Category.FACT.value, Category.AMBIENT.value})`.
+# `handlers.update.memory_update` rejects any `category` retag whose value is
+# outside `models._PROPOSABLE_CATEGORIES`; the constant's comment says what
+# it leaves out and why.
 
-# Hardcoded so a deletion from `_PROPOSABLE_CATEGORIES` causes the
-# corresponding parametrise case to fail (parametrising off the
-# frozenset itself would just drop the case, silently). The
-# membership guard ensures additions still require touching this
-# list. Mirrors the same constant in `tests/test_llm.py`; the two
-# guards live independently because the two pinning surfaces
-# (test_server's MCP-server fixture vs. test_llm's parse_and_validate
-# unit) shouldn't share imports beyond the production module.
-_EXPECTED_UPDATE_PROPOSABLE_CATEGORIES: tuple[str, ...] = ("fact", "ambient")
+# Hardcoded, so that a deletion from the set fails its case here rather than
+# dropping it (the parametrise reads this tuple, not the frozenset).
+_EXPECTED_UPDATE_PROPOSABLE_CATEGORIES: tuple[str, ...] = (
+    "fact",
+    "ambient",
+    "user-inference",
+)
 
 
 def test_update_proposable_categories_match_frozenset() -> None:
     """Guard so additions to ``_PROPOSABLE_CATEGORIES`` are mirrored
     in the parametrise list below — otherwise a new tier joining the
     proposable set could ship without regression coverage on the
-    `memory_update` retag gate. Paired with the same-named guard in
-    `tests/test_llm.py` so additions to the shared constant must
-    land regression cases on every production site that consumes
-    it."""
+    `memory_update` retag gate."""
     from bettermemory.models import _PROPOSABLE_CATEGORIES
 
     assert set(_EXPECTED_UPDATE_PROPOSABLE_CATEGORIES) == set(_PROPOSABLE_CATEGORIES)
@@ -3204,7 +3207,7 @@ async def test_update_accepts_every_proposable_category(
         f"the handler's category gate has drifted from "
         f"_PROPOSABLE_CATEGORIES"
     )
-    assert res["category"] == category
+    assert (await _stored(server, res["id"]))["category"] == category
     # Persisted to disk.
     shown = await _call(server, "memory_show", id=written["id"])
     assert shown.get("category", "fact") == category
@@ -3232,7 +3235,8 @@ async def test_dedup_blocks_identical_second_write(server: Any) -> None:
     assert len(second["matches"]) == 1
     assert second["matches"][0]["id"] == first["id"]
     assert second["matches"][0]["relevance"] == "high"
-    assert "force=True" in second["hint"]
+    # Nothing to force and nothing to update: it is there.
+    assert "nothing left to do" in second["hint"]
 
 
 async def test_dedup_blocks_near_duplicate(server: Any) -> None:
@@ -3671,7 +3675,7 @@ async def test_memory_verify_bumps_last_verified_at(server: Any) -> None:
     written = await _call(
         server, "memory_write", content="durable claim", scopes=["tools"]
     )
-    assert written["last_verified_at"] is None
+    assert (await _stored(server, written["id"]))["last_verified_at"] is None
 
     verified = await _call(server, "memory_verify", id=written["id"])
     assert verified["verified"] == written["id"]
@@ -3688,7 +3692,7 @@ async def test_memory_verify_does_not_bump_updated(server: Any) -> None:
         server, "memory_write", content="durable claim", scopes=["tools"]
     )
     verified = await _call(server, "memory_verify", id=written["id"])
-    assert verified["updated"] == written["updated"]
+    assert verified["updated"] == (await _stored(server, written["id"]))["created"]
 
 
 async def test_memory_verify_unknown_id_errors(server: Any) -> None:

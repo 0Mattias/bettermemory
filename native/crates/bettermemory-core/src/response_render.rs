@@ -148,6 +148,9 @@ pub fn render_hit(row: &[(PyValue, PyValue)]) -> R<Row> {
     set(&mut out, "snippet", need(row, "snippet")?.clone());
     set(&mut out, "relevance", need(row, "relevance")?.clone());
     set(&mut out, "staleness_verdict", verdict);
+    if get(row, "cut").is_some_and(truthy) {
+        set(&mut out, "cut", PyValue::Bool(true));
+    }
     if let Some(r) = reason {
         set(&mut out, "reason", PyValue::Str(r));
     }
@@ -180,10 +183,14 @@ pub fn render_hit(row: &[(PyValue, PyValue)]) -> R<Row> {
     if let Some(category) = get(row, "category").filter(|v| is_str(v, "hunch")) {
         set(&mut out, "category", category.clone());
     }
-    for key in ["body", "use_token"] {
-        if let Some(v) = get(row, key) {
-            set(&mut out, key, v.clone());
-        }
+    if let Some(v) = get(row, "body") {
+        set(&mut out, "body", v.clone());
+    }
+    if let Some(v) = get(row, "part").filter(|v| truthy(v)) {
+        set(&mut out, "part", v.clone());
+    }
+    if let Some(v) = get(row, "use_token") {
+        set(&mut out, "use_token", v.clone());
     }
     Ok(out)
 }
@@ -214,9 +221,13 @@ pub fn render_show_sep(
     if let Some(r) = reason {
         set(&mut out, "reason", PyValue::Str(r));
     }
-    for key in ["use_token", "scopes", "body", "created"] {
+    for key in ["use_token", "scopes", "body"] {
         set(&mut out, key, need(state, key)?.clone());
     }
+    if let Some(part) = get(state, "part").filter(|v| truthy(v)) {
+        set(&mut out, "part", part.clone());
+    }
+    set(&mut out, "created", need(state, "created")?.clone());
     let updated = need(state, "updated")?;
     if !py_eq(updated, need(state, "created")?) {
         set(&mut out, "updated", updated.clone());

@@ -107,6 +107,10 @@ class _Links:
         self.calls.append(["admits_id", record_id])
         return record_id not in self.hidden
 
+    def admitted_ids(self, ids: Any) -> list[str]:
+        self.prime(ids)
+        return [i for i in ids if self.admits_id(i)]
+
     def drift_counts(self, record_id: str) -> bool:
         self.calls.append(["drift_counts", record_id])
         return False
@@ -154,6 +158,10 @@ class _Store:
         if trust is None:
             return None
         return {k: TrustRow(*v) for k, v in trust.items() if k in ids}
+
+    def open_conflict_pairs(self) -> Any:
+        self.reads.append(["open_conflict_pairs"])
+        return [tuple(pair) for pair in self.script.get("pairs", [])]
 
     def negative_uses(self, since: Any) -> Any:
         self.reads.append(["negative_uses", since.isoformat()])
@@ -246,6 +254,32 @@ CASES: tuple[tuple[str, str, dict[str, Any], dict[str, Any], dict[str, Any]], ..
             "links": [
                 [rid(3), "contradicts", rid(1), None],
                 [rid(5), "supersedes", rid(0), None],
+            ]
+        },
+    ),
+    (
+        "open pairs: two of the hits, a hidden side, a disabled one",
+        "alpha/unscoped",
+        {"query": "docker"},
+        {"hidden": [rid(4)], "disabled": ["db"]},
+        {
+            "pairs": [
+                [rid(0), rid(1), "cf-01"],
+                [rid(4), rid(0), "cf-02"],
+                [rid(0), rid(2), "cf-03"],
+                [rid(3), rid(1), "cf-04"],
+            ]
+        },
+    ),
+    (
+        "the replacement of the best hit leads it",
+        "alpha/unscoped",
+        {"query": "docker", "expand_top": True},
+        {},
+        {
+            "links": [
+                [rid(0), "supersedes", rid(1), None],
+                [rid(2), "supersedes", rid(0), None],
             ]
         },
     ),

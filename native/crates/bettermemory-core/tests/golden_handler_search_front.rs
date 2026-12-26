@@ -176,6 +176,7 @@ fn front_row(row: &Value, opened: &sf::Opened, at: DateTime) {
             .and_then(Value::as_bool)
             .unwrap_or(false),
         prior_boundary: front.prior_boundary.as_ref(),
+        whole: &[],
     };
     record_search(&mut ran.rec, &served, &front.hits, &ev).expect("the event");
     let event: Vec<Value> = ran.rec.rows.iter().map(|(k, f)| row_json(k, f)).collect();

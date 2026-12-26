@@ -133,6 +133,7 @@ fn the_category_sits_after_held_and_before_the_body() {
             "snippet",
             "relevance",
             "staleness_verdict",
+            "reason",
             "held",
             "category",
             "body",

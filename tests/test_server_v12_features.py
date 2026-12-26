@@ -147,7 +147,6 @@ async def test_ambient_category_commits_immediately(server: Any) -> None:
         acknowledge_user_claim=True,
     )
     assert res["status"] == "committed"
-    assert res["category"] == "ambient"
 
 
 async def test_ambient_category_persists_in_the_store(

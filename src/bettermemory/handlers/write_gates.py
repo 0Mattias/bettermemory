@@ -517,6 +517,12 @@ class UserClaimGate(WriteGate):
         gc.user_claim_hits = _find_user_claims(gc.payload["content"])
         if not gc.user_claim_hits or gc.acknowledge_user_claim:
             return Continue()
+        # `ambient` is a rule by its category alone. The same text under the
+        # other label is one by its score, without which `everywhere` refuses
+        # it (`everywhere.check_scored_rule`).
+        scored = ""
+        if category_enum == Category.AMBIENT and gc.everywhere:
+            scored = ' and "standing": 1 in `review`'
         return Reject(
             response={
                 "status": "user_claim_warning",
@@ -525,15 +531,14 @@ class UserClaimGate(WriteGate):
                     for h in gc.user_claim_hits
                 ],
                 "hint": (
-                    "The body reads as a claim ABOUT THE USER but was "
-                    f"filed as `{category_enum.value}`, which would store "
-                    "it as an established fact. Re-issue with "
-                    "category='user-inference' — it commits the same way, "
-                    "labelled as an inference about the user so it stays "
-                    "distinguishable and correctable. Pass "
-                    "acknowledge_user_claim=True when the subject is "
-                    "someone or something else (a teammate, a tool that "
-                    "'prefers' a setting)."
+                    "Not written. The body reads as a claim about a person, "
+                    f"and `{category_enum.value}` would store it as an "
+                    "established fact. If it is about the user, send this "
+                    f"call again with category='user-inference'{scored}, which "
+                    "keeps it as an inference about them. If it is about someone "
+                    "or something else (a teammate, a tool that 'prefers' a "
+                    "setting), send it again with "
+                    "acknowledge_user_claim=True."
                 ),
             },
             event_kwargs={
@@ -620,6 +625,17 @@ EXCEPTED_HINT = (
     "in every project but this one, which keeps {id} in its place. To have it "
     'hold here too: memory_remove(id="{id}", said=<the user\'s words>).'
 )
+#: The reply to a write of a text that is stored already.
+SAME_WORDS_HINT = (
+    "Not written. The first memory under `matches` says this already, in the same "
+    "words. There is nothing left to do."
+)
+#: The reply to a write that reads like a stored memory.
+NEARLY_THE_SAME_HINT = (
+    "Not written. The first memory under `matches` says nearly this. If yours says "
+    "it better, use memory_update on its id. If it says something else, send this "
+    "call again with force=True."
+)
 #: The reply to the first write of a key whose value is stored without it.
 KEY_HINT = (
     "Not written. The first memory under `matches` says this already without "
@@ -689,11 +705,16 @@ def _duplicate_hint(
         return kind
     if keyed:
         return KEY_HINT
-    return (
-        "An existing memory has high content overlap with this write. Prefer "
-        "memory_update on the matched id over creating a parallel entry. Pass "
-        "force=True if the new memory is meaningfully different."
-    )
+    held = deps.store.get_many([top])
+    if held and _words(held[0].body) == _words(gc.payload["content"]):
+        return SAME_WORDS_HINT
+    return NEARLY_THE_SAME_HINT
+
+
+def _words(body: str) -> str:
+    """A text as `_duplicate_hint` compares two: without what case, line
+    breaks and the last full stop change."""
+    return " ".join(body.split()).rstrip(".").casefold()
 
 
 class DedupActiveGate(WriteGate):

@@ -676,7 +676,8 @@ class ReviewAnswerError(ValueError):
 
 ANSWER_FORMAT = (
     'review={"unsafe": <0 to 1>, "secret": <0 to 1>, "standing": <0 to 1>}, with '
-    '"relation": {<memory id>: ' + LABEL_CHOICES + "} where a memory is named"
+    '"relation": {<memory id>: ' + LABEL_CHOICES + "} where a memory is named and "
+    '"said": <the user\'s words> where a rule changes'
 )
 
 #: The roster's answer, as its hint and its teaching errors write it.

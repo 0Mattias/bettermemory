@@ -719,11 +719,11 @@ async def test_everywhere_is_for_rules_and_preferences(h: Desk) -> None:
     would leave its own project's start and reach no other's."""
     office = "The office is in Oslo."
     for category, why in (
-        ("fact", "standing 0"),
-        ("user-inference", "standing 0"),
-        ("hunch", "a hunch"),
+        ("fact", r"this is neither \(standing 0\)"),
+        ("user-inference", r"this is neither \(standing 0\)"),
+        ("hunch", "a hunch is neither"),
     ):
-        said = rf"everywhere is for rules and preferences.*neither \({why}\)"
+        said = rf"everywhere is for rules and preferences.*{why}"
         with pytest.raises(ToolError, match=said):
             await h.write(office, everywhere=True, category=category)
     assert h.store.load_all() == []

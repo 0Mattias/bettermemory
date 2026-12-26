@@ -330,6 +330,8 @@ pub struct Deps {
     pub tombs: Vec<SimilarHit>,
     pub tombs_raises: Option<DedupError>,
     pub undone: BTreeSet<String>,
+    /// The body of the first match, for the refusal of a repeat.
+    pub held: Option<PyStr>,
 }
 
 fn recorded(
@@ -368,6 +370,10 @@ impl GateDeps for Deps {
             &self.similar,
             &self.similar_raises,
         )
+    }
+
+    fn body_of(&mut self, _id: &[u32]) -> Result<Option<PyStr>, GateError> {
+        Ok(self.held.clone())
     }
 
     fn find_similar_tombstones(&mut self, _body: &[u32]) -> Result<Vec<SimilarHit>, GateError> {
@@ -427,6 +433,7 @@ pub fn deps(row: &Value) -> Deps {
             .iter()
             .map(|h| h.as_str().expect("a hash").to_owned())
             .collect();
+        d.held = recorded.get("held").map(s);
     }
     d
 }

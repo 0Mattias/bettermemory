@@ -42,6 +42,7 @@ from .. import policy as _policy
 from .. import review as _review
 from .. import standing as _standing
 from .._response import isoformat
+from ..answer_size import ANSWER_TEXT_BYTES, Room
 from ..conflicts import ConflictQueue, _pair_id
 from ..control_tokens import find_control_tokens, refuse_control_tokens
 from ..credentials import find_credential_markers
@@ -615,7 +616,13 @@ def _decide_update(
         agreed = _settled_disputes.settled_by(deps, existing, updated)
         _settle_disputes(deps, existing, updated)
         unchecked = _words_written(deps, _with_move(held, move_held), check, by=id)
-    response = deps.responses.committed(updated)
+    response = deps.responses.committed(
+        updated,
+        sent=_known(existing, scopes=scopes, confidence=confidence, category=category),
+    )
+    if _checked(existing) and not _checked(updated):
+        # The stamp and the claims spoke for the text the edit replaced.
+        response["verification_cleared"] = True
     response.update(extras)
     response.update(unchecked)
     response = _settled_disputes.named_in(response, agreed)
@@ -771,6 +778,30 @@ def _changed_elsewhere(deps: ToolHandlers, existing: Memory, part: str = "") -> 
         hit_is_whole=snippet_for(existing.body) == existing.body.strip(),
         part=part,
     )
+
+
+def _checked(memory: Memory) -> bool:
+    """Whether `memory` carries a verification or claims."""
+    return memory.last_verified_at is not None or bool(memory.claims)
+
+
+def _known(
+    existing: Memory,
+    *,
+    scopes: list[str] | None = None,
+    confidence: str | None = None,
+    category: str | None = None,
+) -> dict[str, Any]:
+    """What the caller knows of the record the update leaves: the values the
+    call sent and, for a field it did not name, the one it left alone."""
+    held = existing.category.value if existing.category is not None else None
+    return {
+        "scopes": existing.scopes if scopes is None else scopes,
+        "confidence": existing.confidence.value if confidence is None else confidence,
+        "source": existing.source.value,
+        "category": held if category is None else category,
+        "created": isoformat(existing.created),
+    }
 
 
 def _lacks_own_edit(deps: ToolHandlers, existing: Memory, content: str) -> bool:
@@ -1255,7 +1286,7 @@ def _answer_standing_only(
             standing=standing_answer.probability,
         )
         unchecked = _words_written(deps, held, check, by=id)
-    response = deps.responses.committed(updated)
+    response = deps.responses.committed(updated, sent=_known(existing))
     response.update(extras)
     response.update(unchecked)
     _add_place(
@@ -1339,24 +1370,11 @@ def _new_category(existing: Memory, category: str | None) -> Category | None:
     """Take the record and the call's category; return the category it leaves."""
     new_category = existing.category
     if category is not None:
-        # A retag *into* `user-inference` stays refused: that label is
-        # set where a claim about the user is filed as one, never by a
-        # relabel after the fact. `models._PROPOSABLE_CATEGORIES` owns
-        # the reasoning, including why the refusal outlived the
-        # pending-confirm gate it was first written to protect. Allow
-        # `fact` and `ambient` only. The same closed-protocol whitelist
-        # gates the LLM-consolidation validators (`_validate_demote`,
-        # `_validate_propose_new` in `llm.py`); sharing the constant
-        # means a future ``Category`` member ships the
-        # automation-eligibility decision to one place, and silent
-        # divergence between this site and the LLM validators can't
-        # happen.
+        # Every category but `hunch` (`models._PROPOSABLE_CATEGORIES`): a
+        # doubt about something stored is a memory of its own.
         if category not in _PROPOSABLE_CATEGORIES:
             raise ValueError(
-                "category must be one of "
-                f"{sorted(_PROPOSABLE_CATEGORIES)} on update "
-                "(`user-inference` is not a retag target — file a claim "
-                "about the user with memory_write)"
+                f"category must be one of {sorted(_PROPOSABLE_CATEGORIES)} on update"
             )
         new_category = Category(category)
     return new_category
@@ -1574,12 +1592,10 @@ def _user_claim_gate(
     # body-derived data (here, `claim_phrases`) in the event log.
     #
     # Judged against the category the record will HAVE after this edit,
-    # which is what `UserClaimGate` reads off the write payload. That can
-    # only be `user-inference` when the record already was one, since the
-    # retag INTO that category is refused above — and that is exactly the
-    # structural escape this gate wants: a claim about the user belongs in
-    # a `user-inference` memory, and on this surface only `memory_write`
-    # can create one. A legacy `category=None` record is gated,
+    # which is what `UserClaimGate` reads off the write payload: a claim
+    # about the user belongs in a `user-inference` memory, so a record that
+    # is one, or that this call makes one, takes it. A legacy
+    # `category=None` record is gated,
     # matching the runtime's fact-default reading of that field.
     #
     # `acknowledge_user_claim` mirrors the write path's escape for a body
@@ -1620,18 +1636,14 @@ def _user_claim_gate(
                 {"phrase": h.phrase, "sentence": h.sentence} for h in claim_hits
             ],
             "hint": (
-                "The updated body reads as a claim ABOUT THE USER, "
-                "but this memory is filed as "
-                f"`{(new_category or Category.FACT).value}`, so the "
-                "edit would store it as an established fact. File "
-                "the claim with memory_write and "
-                "category='user-inference', which commits it "
-                "labelled as an inference about the user. Retagging "
-                "this record into `user-inference` is not available "
-                "on memory_update. When the subject is someone or "
-                "something else (a teammate, a tool that 'prefers' "
-                "a setting), re-issue this same memory_update with "
-                "acknowledge_user_claim=True."
+                "Not updated. The new text reads as a claim about a person, "
+                "and this memory is filed as "
+                f"`{(new_category or Category.FACT).value}`, which would "
+                "store it as an established fact. If it is about the user, "
+                "send this call again with category='user-inference', which "
+                "keeps it as an inference about them. If it is about someone "
+                "or something else (a teammate, a tool that 'prefers' a "
+                "setting), send it again with acknowledge_user_claim=True."
             ),
         }, []
     # Passed the gate on a body edit → the body reads clean OR the caller
@@ -1675,9 +1687,14 @@ def _truncation_gate(
     # motivating incident (a rewrite that got cut, not a prefix), and
     # ">30% shorter" false-positives on condensing edits, the single most
     # common update shape on the dogfood store.
+    #
+    # A text too long for one answer (`answer_size`) reaches the caller in
+    # parts, and a part can end at the end of a sentence. An edit that keeps
+    # the start of such a text and is shorter is held for the same question.
+    cut = looks_truncated(new_body) or _is_a_part(existing.body, new_body)
     if (
         len(new_body.strip()) < len(existing.body.strip())
-        and looks_truncated(new_body)
+        and cut
         and not acknowledge_truncation
     ):
         # Lengths only, never body text — same redaction discipline
@@ -1694,13 +1711,16 @@ def _truncation_gate(
             "new_length": len(new_body.strip()),
             "ends_with": new_body.strip()[-60:],
             "hint": (
-                "This edit makes the body shorter AND leaves it ending "
-                "mid-sentence, which is what a body truncated in transit "
-                "looks like. The store keeps no older copy, so if the tail "
-                "was lost it is unrecoverable once this commits. Re-send "
-                "the complete body, or pass acknowledge_truncation=True if "
-                "the record genuinely ends there (a list item or a bare "
-                "identifier is a legitimate ending)."
+                (
+                    "Not updated. The new text is shorter and ends in the "
+                    "middle of a sentence, as one cut off on its way here does."
+                    if looks_truncated(new_body)
+                    else "Not updated. This memory is too long for one "
+                    "answer, and the new text starts as it does and is shorter, "
+                    "as a part of it is."
+                )
+                + " Send the whole text again. If it does end there, send this "
+                "call again with acknowledge_truncation=True."
             ),
         }, False
     # Past the gate → the edit is benign OR the caller overrode. True
@@ -1712,10 +1732,23 @@ def _truncation_gate(
     # the rate this predicate's reopening decision reads.
     truncation_acknowledged = (
         len(new_body.strip()) < len(existing.body.strip())
-        and looks_truncated(new_body)
+        and cut
         and bool(acknowledge_truncation)
     )
     return None, truncation_acknowledged
+
+
+#: How much of its start an edit keeps for it to read as a part of the text.
+_KEPT_START = 200
+
+
+def _is_a_part(held: str, new: str) -> bool:
+    """Whether `new` may be the part of `held` that one answer carried."""
+    start = held.strip()[:_KEPT_START]
+    return (
+        len(held.encode("utf-8", "surrogatepass")) > ANSWER_TEXT_BYTES
+        and new.strip()[:_KEPT_START] == start
+    )
 
 
 #: The shape of one entry of `links`, as its errors state it.
@@ -1920,11 +1953,13 @@ def _stale_reply(
         "update", status="stale", id=existing.id, current_updated=current
     )
     note_overtaken(deps, [existing.id], read_at)
+    text, part = Room().take(existing.id, existing.body)
     return {
         "status": "stale",
         "memory_id": existing.id,
         "current_updated": current,
-        "body": existing.body,
+        "body": text,
+        **({"part": part} if part is not None else {}),
         "scopes": list(existing.scopes),
         "links": [
             link.model_dump(mode="json", exclude_none=True) for link in existing.links

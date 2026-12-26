@@ -297,17 +297,21 @@ fn the_user_claim_gate_names_the_category_left() {
 }
 
 #[test]
-fn the_category_takes_fact_and_ambient_only() {
+fn the_category_takes_every_one_but_a_hunch() {
     let m = mem("b");
     assert_eq!(
         new_category(&m, Some(&cps("ambient"))),
         Ok(Some(Category::Ambient))
     );
     assert_eq!(new_category(&m, None), Ok(None));
-    let e = new_category(&m, Some(&cps("user-inference"))).unwrap_err();
+    assert_eq!(
+        new_category(&m, Some(&cps("user-inference"))),
+        Ok(Some(Category::UserInference))
+    );
+    let e = new_category(&m, Some(&cps("hunch"))).unwrap_err();
     assert_eq!(e.class, PyError::ValueError);
     assert!(String::from_utf32_lossy(&e.text)
-        .starts_with("category must be one of ['ambient', 'fact'] on update"));
+        .starts_with("category must be one of ['ambient', 'fact', 'user-inference'] on update"));
 }
 
 fn sup(target: &str) -> PyValue {

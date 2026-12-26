@@ -135,6 +135,7 @@ fn a_large_page_records_one_row() {
         nothing: Some(""),
         since_prior_session: true,
         prior_boundary: None,
+        whole: &[],
     };
     let mut rec = sf::Rec {
         session: cps("s"),

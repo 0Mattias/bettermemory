@@ -296,6 +296,7 @@ fn the_passes_run_in_the_reference_order() {
             "negative_uses",
             "events_of_kinds",
             "links_for_many",
+            "open_conflict_pairs",
             "returned_rows"
         ]
     );

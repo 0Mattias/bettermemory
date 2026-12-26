@@ -369,6 +369,34 @@ impl ShowObjections<Admission> for Objections {
         let ids = self.case.get("contra").and_then(Value::as_array);
         Ok(ids.into_iter().flatten().map(py).collect())
     }
+    fn superseding_ids(
+        &mut self,
+        id: &str,
+        admission: &mut Admission,
+        excluded: &BTreeSet<PyStr>,
+    ) -> Result<Vec<PyValue>, &'static str> {
+        assert!(Rc::ptr_eq(&admission.handle, &self.legs_handle));
+        let excluded: Vec<String> = excluded.iter().map(|s| text(s)).collect();
+        self.log
+            .borrow_mut()
+            .push(json!(["superseding", [id], excluded]));
+        let ids = self.case.get("by").and_then(Value::as_array);
+        Ok(ids.into_iter().flatten().map(py).collect())
+    }
+    fn disputing(
+        &mut self,
+        id: &str,
+        admission: &mut Admission,
+        excluded: &BTreeSet<PyStr>,
+    ) -> Result<Vec<PyValue>, &'static str> {
+        assert!(Rc::ptr_eq(&admission.handle, &self.legs_handle));
+        let excluded: Vec<String> = excluded.iter().map(|s| text(s)).collect();
+        self.log
+            .borrow_mut()
+            .push(json!(["disputing", [id], excluded]));
+        let pairs = self.case.get("pairs").and_then(Value::as_array);
+        Ok(pairs.into_iter().flatten().map(py).collect())
+    }
     fn recent_rejections(
         &mut self,
         id: &str,
@@ -437,7 +465,7 @@ pub fn raised(e: &ShowError<&'static str, &'static str, &'static str>) -> Value 
             bettermemory_core::verdict::VerdictError::NaiveAwareMix => "TypeError",
         }
         .to_owned(),
-        ShowError::Drift(_) => "ValueError".to_owned(),
+        ShowError::Start(_) | ShowError::Drift(_) => "ValueError".to_owned(),
         ShowError::Render(f) => format!("{f:?}"),
         ShowError::Recorder(e) => e.exception.class.clone(),
         other => format!("{other:?}"),
@@ -561,6 +589,7 @@ pub fn run(header: &Value, case: &Value, flavour: Flavour) -> (Vec<Value>, Vec<V
             now: &mut now,
             stale_after_days: stale,
             tau_set,
+            start: case.get("start").and_then(Value::as_i64).unwrap_or(0),
         };
         let budget = Budget {
             scope: &mut scope,

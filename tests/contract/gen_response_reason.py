@@ -194,6 +194,32 @@ def _rows() -> list[dict[str, Any]]:
         {"staleness_verdict": "fresh", "_contradicted_by": "m"},
         {"staleness_verdict": "fresh", "_contradicted_by": 0},
         {"staleness_verdict": "fresh", "_contradicted_by": 4},
+        # Replaced, out of force, disputed: the first two whatever else is so.
+        {"staleness_verdict": "fresh", "_superseded_by": ["m2"]},
+        {
+            "staleness_verdict": "spot_check_required",
+            "_superseded_by": _P,
+            "_contradicted_by": ["m2"],
+            "held": True,
+        },
+        {"staleness_verdict": "fresh", "_superseded_by": [], "held": True},
+        {"staleness_verdict": "stale", "held": True, "commit_drift_count": 2},
+        {"staleness_verdict": "fresh", "held": False, "_disputed_by": []},
+        {"staleness_verdict": "fresh", "_disputed_by": [["m2", "cf-1"]]},
+        {
+            "staleness_verdict": "spot_check_required",
+            "_contradicted_by": ["m2"],
+            "_disputed_by": [["m2", "cf-1"], ["m3", "cf-2"], ["m4", "cf-3"]],
+        },
+        {
+            "staleness_verdict": "fresh",
+            "_disputed_by": [["m2", "cf-1"], ["m3", "cf-2"], ["m4", "cf-3"]],
+        },
+        {
+            "staleness_verdict": "fresh",
+            "_contradicted_by": ["m2"],
+            "_disputed_by": [["m2", "cf-1"]],
+        },
         {"staleness_verdict": "fresh", "recent_negative_outcomes": [_REJ1]},
         {"staleness_verdict": "fresh", "recent_negative_outcomes": []},
         {"staleness_verdict": "fresh", "trust_unavailable": True},

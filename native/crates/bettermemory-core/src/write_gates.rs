@@ -57,8 +57,7 @@ with the key replaces; or pass acknowledge_transient=True if the marker is genui
 durable in context.";
 
 /// The scope mismatch refusal's hint, verbatim.
-pub const SCOPE_MISMATCH_HINT: &str =
-    "Not written. The body has the name or a path of a \
+pub const SCOPE_MISMATCH_HINT: &str = "Not written. The body has the name or a path of a \
 project that its scopes don't name. \
 If it only mentions that project, or the word means something else here, send it again \
 with acknowledge_scope_mismatch=True. Add one of `suggested_scopes` only when the \
@@ -216,6 +215,11 @@ pub trait GateDeps {
     /// most similar first.
     fn find_similar(&mut self, _body: &[u32]) -> Result<Vec<SimilarHit>, GateError> {
         Err(GateError::Unbound("find_similar"))
+    }
+
+    /// `store.get_many([id])`'s body: None for a record that is not active.
+    fn body_of(&mut self, _id: &[u32]) -> Result<Option<PyStr>, GateError> {
+        Err(GateError::Unbound("body_of"))
     }
 
     /// `find_similar_tombstones_in(store, body)`: the tombstones like the
@@ -450,9 +454,30 @@ impl<D: GateDeps> WriteGate<D> for ScopeMismatchGate {
 }
 
 /// The active duplicate refusal's hint, verbatim.
-pub const DUPLICATE_HINT: &str = "An existing memory has high content overlap with this \
-write. Prefer memory_update on the matched id over creating a parallel entry. Pass \
-force=True if the new memory is meaningfully different.";
+pub const DUPLICATE_HINT: &str = "Not written. The first memory under `matches` says nearly \
+this. If yours says it better, use memory_update on its id. If it says something else, send \
+this call again with force=True.";
+
+/// The same for a text that is stored already (`write_gates.SAME_WORDS_HINT`).
+pub const SAME_WORDS_HINT: &str = "Not written. The first memory under `matches` says this \
+already, in the same words. There is nothing left to do.";
+
+/// `_words(body)`: a text without what case, line breaks and the last full
+/// stop change.
+fn words(body: &[u32]) -> PyStr {
+    let space = |c: &u32| unicode::py_strip(std::slice::from_ref(c)).is_empty();
+    let mut out = PyStr::new();
+    for word in body.split(space).filter(|w| !w.is_empty()) {
+        if !out.is_empty() {
+            out.push(u32::from(' '));
+        }
+        out.extend_from_slice(word);
+    }
+    while out.last() == Some(&u32::from('.')) {
+        out.pop();
+    }
+    unicode::casefold(&out)
+}
 
 /// The tombstone refusal's hint, verbatim.
 pub const PREVIOUSLY_REMOVED_HINT: &str = "A previously-removed memory has high content \
@@ -540,7 +565,14 @@ impl<D: GateDeps> WriteGate<D> for DedupActiveGate {
             return Ok(GateResult::Continue);
         }
         let hits = deps.find_similar(&gc.content)?;
-        let spec = ("duplicate", "matches", DUPLICATE_HINT);
+        let hint = match hits.iter().find(|h| h.relevance == "high") {
+            Some(top) => match deps.body_of(&top.id)? {
+                Some(body) if words(&body) == words(&gc.content) => SAME_WORDS_HINT,
+                _ => DUPLICATE_HINT,
+            },
+            None => DUPLICATE_HINT,
+        };
+        let spec = ("duplicate", "matches", hint);
         match dedup(gc, &hits, ("high", "medium"), spec) {
             (Some(reject), _) => Ok(reject),
             (None, related) => {

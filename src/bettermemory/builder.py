@@ -125,7 +125,7 @@ class _Served(MCPServer[Any]):
             text = str(exc)
             if unknown is not None and unknown not in text:
                 # The missing argument is often the unknown one's right name.
-                text = f"{text}\n{unknown}"
+                text = f"{text}\n{self._unknown(name, arguments, failed=True)}"
             named = defang_control_tokens(text)
             if named != str(exc):
                 exc.args = (named,)
@@ -141,7 +141,9 @@ class _Served(MCPServer[Any]):
                 result.content.append(TextContent(type="text", text=note))
         return result
 
-    def _unknown(self, name: str, arguments: dict[str, Any]) -> str | None:
+    def _unknown(
+        self, name: str, arguments: dict[str, Any], *, failed: bool = False
+    ) -> str | None:
         """What to say of a call that names an argument the tool does not
         have. The SDK's validation drops one in silence, and the call then
         reads as done (`handlers/_arguments.py`)."""
@@ -152,6 +154,7 @@ class _Served(MCPServer[Any]):
             name,
             arguments,
             list(tool.fn_metadata.arg_model.model_fields),
+            failed=failed,
         )
 
 

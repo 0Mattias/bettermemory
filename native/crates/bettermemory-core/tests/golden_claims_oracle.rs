@@ -59,7 +59,7 @@ fn claims_oracle_windows_flavour_declines_past_the_path_rules() {
                 Err(Declined::NotPorted) => declined += 1,
                 Ok(reason) => {
                     let said = reason.as_str().expect("a refusal");
-                    assert!(said.contains("does not resolve inside the worktree"));
+                    assert!(said.contains("is outside the memory's worktree"));
                     assert_eq!(reason, want);
                     refused += 1;
                 }

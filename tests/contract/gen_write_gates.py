@@ -570,6 +570,7 @@ def _chain_row(
     similar: Any = (),
     tombs: Any = (),
     undone: tuple[str, ...] = (),
+    held: str | None = None,
     scopes: list[str] | None = None,
     on: list[str] | None = None,
     pre: dict[str, Any] | None = None,
@@ -580,7 +581,9 @@ def _chain_row(
     context and a ToolHandlers-shaped double: the dedup reads and
     `capture.undone_hashes` answer recorded values, and the store is
     `gen_scope_match_detect`'s recording store, sharing their log.
-    ``undone`` holds bodies; the row records their hashes."""
+    ``undone`` holds bodies; the row records their hashes. ``held`` is the
+    text of the first match, which the refusal of a repeat compares; a store
+    without it answers no record."""
     scopes = ["projects:demo"] if scopes is None else scopes
     on = on or []
     pre = pre or {}
@@ -590,8 +593,12 @@ def _chain_row(
         "tombs": tombs if isinstance(tombs, dict) else list(tombs),
         "undone": hashes,
     }
+    if held is not None:
+        deps_in["held"] = held
     store = store or {"groups": []}
     recording = _Store(store.get("groups"), store.get("records", []), False)
+    known = [] if held is None else [SimpleNamespace(body=held)]
+    vars(recording)["get_many"] = lambda _ids: known
     deps = SimpleNamespace(
         store=recording, config=None, responses=ResponseBuilder(stale_after_days=90)
     )
@@ -656,6 +663,7 @@ RULES = "The deploy ran last week and TODO: check it, there are 12 open issues"
 TODO = "TODO: fix the parser"
 PLAIN = "The user's repo uses make."
 CLEAN = "the parser keeps a stack of open brackets"
+SAME_WORDS = "The Parser keeps a\n stack of open brackets.\n"
 TRANSIENT = "the build is currently red"
 B = "batch-1"
 
@@ -682,6 +690,9 @@ def _dedup_rows() -> list[dict[str, Any]]:
         _chain_row(a, CLEAN),
         _chain_row(a, CLEAN, pre=PRE_REL),
         _chain_row(a, CLEAN, similar=HIGH[:1]),
+        # The same words, but for case, line breaks and the last full stop.
+        _chain_row(a, CLEAN, similar=HIGH[:1], held=SAME_WORDS),
+        _chain_row(a, CLEAN, similar=HIGH[:1], held="the parser keeps a queue"),
         _chain_row(a, CLEAN, similar=[MED[0], HIGH[0], MED[1], HIGH[1]], pre=PRE_REL),
         _chain_row(a, CLEAN, similar=MED, pre=PRE_REL),
         # Five shown, the rest counted; the event names every one.

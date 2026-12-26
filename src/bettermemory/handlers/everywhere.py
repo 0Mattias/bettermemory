@@ -157,9 +157,12 @@ _ALL_WORK_HINT = (
 )
 _NO_RULE = (
     "everywhere is for rules and preferences, which every session opens with, "
-    "and this is neither ({why}). Leave `everywhere` out to keep "
-    "it in this project; a note about the user that shapes every reply goes "
-    'with category="ambient".'
+    "and this is neither ({why}). If later sessions must follow it, it is a rule: "
+    "send it with a `standing` score of 1. Otherwise leave `everywhere` out."
+)
+_NO_HUNCH = (
+    "everywhere is for rules and preferences, which every session opens with, "
+    "and a hunch is neither. Leave `everywhere` out."
 )
 _NAMES_HERE_HINT = (
     "The text names {evidence}, which belongs to this project. If it is no rule "
@@ -216,9 +219,9 @@ def check_is_rule(
     """Raise a teaching ValueError when `everywhere` is asked for what is no
     rule."""
     if not shown_as_rule(body, category, source, answer):
-        why = "by its words" if answer is None else f"standing {answer:g}"
         if category == Category.HUNCH.value:
-            why = "a hunch"
+            raise ValueError(_NO_HUNCH)
+        why = "by its words" if answer is None else f"standing {answer:g}"
         raise ValueError(_NO_RULE.format(why=why))
 
 

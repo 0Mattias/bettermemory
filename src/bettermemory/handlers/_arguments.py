@@ -31,17 +31,26 @@ REFUSE_UNKNOWN = frozenset({"memory_write", "memory_update", "memory_remove"})
 _NOT_DONE = "Nothing was done."
 _LEFT_OUT = "The rest of the call was read without it."
 
+#: What a tool takes inside its `review`, which agents send beside it.
+_IN_REVIEW: Mapping[str, tuple[str, ...]] = {
+    "memory_write": ("unsafe", "secret", "standing", "said", "relation"),
+    "memory_update": ("unsafe", "secret", "relation"),
+}
+
 
 def _refusal(
     call: str, unknown: list[str], takes: Collection[str], end: str = _NOT_DONE
 ) -> str:
     named = ", ".join(f"`{name[:64]}`" for name in unknown[:8])
-    # `pair_id` for `id`, `ids` for `memory_ids`.
+    # `pair_id` for `id`, `ids` for `memory_ids`, `q` for `query`.
     meant = [
         known
         for known in takes
         if any(
-            name.endswith(f"_{known}") or known.endswith(f"_{name}") for name in unknown
+            name.endswith((f"_{known}", f".{known}"))
+            or known.endswith(f"_{name}")
+            or known.startswith(name)
+            for name in unknown
         )
     ]
     hint = f" (did you mean `{meant[0]}`?)" if len(meant) == 1 else ""
@@ -53,14 +62,25 @@ def unknown_arguments(
     tool: str,
     given: Mapping[str, Any],
     known: Collection[str],
+    *,
+    failed: bool = False,
 ) -> str | None:
     """What the reply says of the names `given` sets that `tool` does not
     have, the refusal for a tool of `REFUSE_UNKNOWN`, or None (an empty
-    value sets nothing, as in `refuse_unused`)."""
+    value sets nothing, as in `refuse_unused`). `failed` is whether the call
+    did nothing for a reason of its own."""
     unknown = [name for name, value in given.items() if value and name not in known]
     if not unknown:
         return None
-    end = _NOT_DONE if tool in REFUSE_UNKNOWN else _LEFT_OUT
+    end = _NOT_DONE if failed or tool in REFUSE_UNKNOWN else _LEFT_OUT
+    inside = [
+        inner
+        for name in unknown
+        if (inner := name.removeprefix("review.")) in _IN_REVIEW.get(tool, ())
+    ]
+    if inside and len(inside) == len(unknown):
+        keys = ", ".join(f'"{inner}": ...' for inner in inside)
+        return f"{tool} takes this inside `review`: review={{{keys}}}. {end}"
     return _refusal(tool, unknown, known, end)
 
 

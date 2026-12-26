@@ -319,7 +319,7 @@ async def test_verified_does_not_outrank_a_claim_the_code_contradicts(
     assert store.load_one(id).claims == [claim]
 
     code.write_text("RETRIES = 5\n")
-    with pytest.raises(Exception, match="bettermemory memory verify --claim"):
+    with pytest.raises(Exception, match="bettermemory memory verify .* --claim"):
         await _update(server, id, verified=True)
     assert store.load_one(id).last_verified_at == stamp
 

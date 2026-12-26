@@ -19,6 +19,14 @@ use crate::unicode::cps;
 
 /// `verdict._OBJECTED`.
 pub const OBJECTED: &str = "spot_check_recommended";
+/// `_response_objections.REPLACED`.
+pub const REPLACED: &str = "replaced";
+/// `_response_objections.OUT_OF_FORCE`.
+pub const OUT_OF_FORCE: &str = "out_of_force";
+/// `_response_objections._HELD_REASON`.
+pub const HELD_REASON: &str = "Out of force: what replaced it was removed or unlinked, or a \
+restore brought it back, and nobody has said since that it holds. Do not state it as current. \
+memory_show's `held_hint` gives the calls that settle it.";
 /// `_REASON_PATHS`.
 pub const REASON_PATHS: usize = 3;
 /// `NEGATIVE_OUTCOME_WINDOW_DAYS`, as `_rejection_note` prints it.
@@ -178,6 +186,8 @@ pub struct CheckReason {
     pub trust_unavailable: bool,
     pub untrusted: Option<String>,
     pub contradicted_by: PyValue,
+    /// The open pairs, each a list of the other id and the pair's.
+    pub disputed_by: PyValue,
     pub rejections: PyValue,
     pub check_failed: PyValue,
 }
@@ -196,6 +206,7 @@ impl Default for CheckReason {
             trust_unavailable: false,
             untrusted: None,
             contradicted_by: empty(),
+            disputed_by: empty(),
             rejections: empty(),
             check_failed: PyValue::None,
         }
@@ -298,6 +309,9 @@ pub fn check_reason(a: &CheckReason) -> R<Option<PyStr>> {
              memory_update(id, verified=True) does not clear it.",
         ));
     }
+    if let Some(disputed) = dispute_reason(&items(&a.disputed_by)?)? {
+        parts.push(PyValue::Str(disputed));
+    }
     if truthy(&a.rejections) {
         parts.push(PyValue::Str(rejection_note(&a.rejections)?));
     }
@@ -312,6 +326,58 @@ pub fn check_reason(a: &CheckReason) -> R<Option<PyStr>> {
         out.extend(s);
     }
     Ok(if out.is_empty() { None } else { Some(out) })
+}
+
+/// The two ids of a pair as a row holds it.
+fn pair_of(pair: &PyValue) -> R<(PyValue, PyValue)> {
+    match &items(pair)?[..] {
+        [other, id] => Ok((other.clone(), id.clone())),
+        _ => Err(Raised::TypeError),
+    }
+}
+
+/// `_response_objections.dispute_reason(pairs)`.
+fn dispute_reason(pairs: &[PyValue]) -> R<Option<PyStr>> {
+    let Some(first) = pairs.first() else {
+        return Ok(None);
+    };
+    let (other, pair) = pair_of(first)?;
+    let mut out = cps("Disputed: ");
+    out.extend(text(&other)?);
+    out.extend(cps(" says something else."));
+    out.extend(cps(&match pairs.len() - 1 {
+        0 => String::new(),
+        1 => " So does 1 more.".to_owned(),
+        more => format!(" So do {more} more."),
+    }));
+    out.extend(cps(
+        " Read both and correct or remove the wrong one; memory_update(id, verified=True) \
+         does not clear it. If both hold, `bettermemory review conflicts --resolve ",
+    ));
+    out.extend(text(&pair)?);
+    out.extend(cps(" --verdict compatible` does."));
+    Ok(Some(out))
+}
+
+/// `_response_objections.out_of_use(row, _named)`: the verdict and reason of
+/// a replaced row or one held out of force.
+fn out_of_use(row: &[(PyValue, PyValue)]) -> R<Option<(PyValue, PyStr)>> {
+    let by = or_empty(get(row, "_superseded_by"));
+    if truthy(&by) {
+        let mut out = cps("Replaced by ");
+        out.extend(named_sliced(&by)?);
+        let what = if items(&by)?.len() == 1 {
+            "it says"
+        } else {
+            "they say"
+        };
+        out.extend(cps(&format!(". Go by what {what}, not by this.")));
+        return Ok(Some((PyValue::str(REPLACED), out)));
+    }
+    if get(row, "held").is_some_and(truthy) {
+        return Ok(Some((PyValue::str(OUT_OF_FORCE), cps(HELD_REASON))));
+    }
+    Ok(None)
 }
 
 /// `(value or {}).get(key)`: an `AttributeError` for a true value with no
@@ -348,10 +414,14 @@ pub fn untrusted(row: &[(PyValue, PyValue)]) -> R<Option<&'static str>> {
 
 /// `verdict_and_reason(row)`.
 pub fn verdict_and_reason(row: &[(PyValue, PyValue)]) -> R<(PyValue, Option<PyStr>)> {
+    if let Some((verdict, reason)) = out_of_use(row)? {
+        return Ok((verdict, Some(reason)));
+    }
     let contradicted_by = or_empty(get(row, "_contradicted_by"));
     let untrusted = untrusted(row)?;
     let objected = truthy(&contradicted_by)
         || or_dict_get(get(row, "path_drift"), "failed")?.is_some_and(truthy)
+        || get(row, "_disputed_by").is_some_and(truthy)
         || get(row, "recent_negative_outcomes").is_some_and(truthy)
         || get(row, "trust_unavailable").is_some_and(truthy)
         || untrusted.is_some();
@@ -410,6 +480,13 @@ pub fn row_reason(
         Some(c @ (PyValue::Int(_) | PyValue::Bool(_))) => c.clone(),
         _ => PyValue::None,
     };
+    // One the links name already is not named twice.
+    let mut disputed_by = Vec::new();
+    for pair in items(&or_empty(get(row, "_disputed_by")))? {
+        if !in_set(&pair_of(&pair)?.0, &items(contradicted_by)?)? {
+            disputed_by.push(pair);
+        }
+    }
     check_reason(&CheckReason {
         missing: or_empty(or_dict_get(drift, "missing")?),
         anchored_missing: or_empty(or_dict_get(drift, "claim_anchored_missing")?),
@@ -421,6 +498,7 @@ pub fn row_reason(
         trust_unavailable,
         untrusted: untrusted.map(str::to_owned),
         contradicted_by: contradicted_by.clone(),
+        disputed_by: PyValue::List(disputed_by),
         rejections: or_empty(get(row, "recent_negative_outcomes")),
         check_failed: or_dict_get(drift, "failed")?
             .cloned()

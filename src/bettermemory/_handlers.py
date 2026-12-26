@@ -472,10 +472,12 @@ class ToolHandlers:
         )
 
     @_refusals_as_tool_errors
-    async def memory_show(self, id: str, ctx: Context | None = None) -> dict[str, Any]:
+    async def memory_show(
+        self, id: str | list[str], start: int = 0, ctx: Context | None = None
+    ) -> dict[str, Any]:
         deps = self.for_request(ctx)
         return await deps._run(
-            lambda d: reading(_handlers_pkg.memory_show(d, id, ctx=ctx))
+            lambda d: reading(_handlers_pkg.memory_show(d, id, start=start, ctx=ctx))
         )
 
     @_refusals_as_tool_errors
