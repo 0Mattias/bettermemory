@@ -241,7 +241,9 @@ def _read_document(
     `bettermemory export` document. Exits 2 naming what is malformed."""
     named = quoted(file)
     try:
-        doc = json.loads(Path(file).read_text(encoding="utf-8"))
+        # The bytes: `json` tells UTF-16 with its mark too, which is what a
+        # redirection in Windows PowerShell writes an export in.
+        doc = json.loads(Path(file).read_bytes())
     except (OSError, UnicodeDecodeError) as exc:
         _fail(f"cannot read {named}: {quoted(str(exc))}")
     except ValueError as exc:
