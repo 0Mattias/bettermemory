@@ -1659,6 +1659,12 @@ Changed:
   wrong was found but not everything could be checked. Both were 1. A check with
   `--anchor` where no anchor given belongs to the store counts as not checked. It
   read ok.
+- `log export --since CURSOR` goes on after the last row that was exported, and
+  stops with exit code 3 where the history no longer holds that row. The cursor
+  is that row's `seq` and `mac`, and `--out` prints the next one. A number alone
+  could point at another row after a restore.
+- Each line of `log export` has `mac_check`, which tells a changed row from one
+  whose key isn't held on this computer.
 - A save refused as a duplicate of a guess, or of a fact now stated as a rule,
   says which call makes the stored memory one.
 - The refusal of a write against a rule says how to note that the code now

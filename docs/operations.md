@@ -1121,46 +1121,44 @@ has the line schema. A cron job keeps a cursor:
 set -e   # a failed export ends the script with its exit code, the cursor kept
 dir=/var/lib/bettermemory-siem
 cursor=$(cat "$dir/cursor" 2>/dev/null || echo 0)
-bettermemory log export --since-seq "$cursor" --out "$dir/batch.jsonl" --json \
+bettermemory log export --since "$cursor" --out "$dir/batch.jsonl" --json \
   > "$dir/summary.json"
-python3 -c 'import json, sys; print(json.load(sys.stdin)["through_seq"])' \
+python3 -c 'import json, sys; print(json.load(sys.stdin)["cursor"])' \
   < "$dir/summary.json" > "$dir/cursor.next"
-# ship "$dir/batch.jsonl" here; advance the cursor only once it is shipped,
-# and only when the batch's first prev_mac is the last mac shipped (below)
+# ship "$dir/batch.jsonl" here; advance the cursor only once it is shipped
 mv "$dir/cursor.next" "$dir/cursor"
 ```
 
 `--out` writes the file `0600` and replaces it atomically when the
-export completes; `through_seq` is the cursor to pass next time, whether
-or not `--kinds` let the last row through. A cursor past the log's end
-gets a warning on stderr: the store was restored, its tail removed, or
-it is another store. So does a cursor inside the range a `backup
-restore` rewound (the restore record beside the head says from which seq
-to which): a cursor taken before the restore would skip the new rows
-the restore handed those seqs to, and the warning names the
-`--since-seq` to export them from. A restore onto a host that held no
-copy of the store cannot know where the replaced log ended, so there
-the export warns every cursor past the restored head. The cursor is a
-seq, so the export cannot tell such a cursor from one taken after the
-restore; the SIEM's link check below can, and is the one to rely on. Or stream stdout into a collector (Vector, Fluent
+export completes. The cursor names the last row the export covered by its
+seq and its MAC (`4711:9f2c…`), whether or not `--kinds` let that row
+through; the `seq` and `mac` of the last line of an unfiltered export make
+the same one. So it can't point at the wrong row: where the log no longer
+holds it, because the store was restored, its tail was removed or it is
+another store, the export writes nothing, says so and exits 3. After a
+`backup restore` the message names the seq the log was put back to, and
+`--since-seq` with that seq exports the rows that came after it. Anything
+else is a question for `log verify`.
+
+`--since-seq N` alone takes any number, for a range picked by hand, and can
+only warn on stderr about a restore it might straddle.
+
+Or stream stdout into a collector (Vector, Fluent
 Bit). The output is
 deterministic: the same range of the same log gives the same bytes. On
 Windows, stdout gets CRLF line ends and `--out` writes LF.
 
 What to alert on:
 
-- **`verified: false`**: a row's MAC does not verify under its segment's
-  key.
-- **`verified: null`** as well: the key of that row's segment is not held
-  on this host. A store copied in has such rows legitimately, but an
-  editor without the key can also make later rows read null by editing
-  `meta.key_fingerprint` or inserting a `rekey` row. Alert on it, and run
-  `log verify` on the host.
-- **A broken link**: each batch's first `prev_mac` should equal the last
-  `mac` the SIEM holds (with `--kinds`, check the link on an unfiltered
-  export). A batch that does not link is history rewritten or rewound
-  past the cursor, a restore among the causes: export again from the
-  restored head.
+- **`mac_check: "mismatch"`**: a row was changed.
+- **`mac_check: "foreign_segment"`**: rows somebody without the key appended
+  to this host's history. Their `verified` is null, as below.
+- **`mac_check: "key_not_held"`** is no tampering by itself: a store copied
+  in has such rows, and so does one whose key file was lost. On a host that
+  should hold every key, look at its keys directory.
+- **Exit code 3** from the job, and **a broken link**: each line's
+  `prev_mac` is the `mac` of the line before it, across batches too (with
+  `--kinds`, check it on an unfiltered export).
 - **`kind: "rekey"`** rows, which a healthy store writes only when its
   key is replaced.
 - **`kind: "store_restored"`** rows: a `backup restore` put the store

@@ -28,8 +28,11 @@ from bettermemory.audit import MissHit
 from bettermemory.audit_export import (
     AUDIT_SCHEMA,
     REDACTED_FIELDS,
+    Cursor,
+    StaleCursorError,
     export,
     export_lines,
+    parse_cursor,
     record_actor,
     record_ids,
     redact_payload,
@@ -66,6 +69,7 @@ LINE_KEYS = {
     "prev_mac",
     "key_fingerprint",
     "verified",
+    "mac_check",
 }
 
 BODY = "the staging ledger listens on port 6543 behind the bastion"
@@ -535,34 +539,46 @@ def test_a_rekeyed_log_names_each_segment_and_verifies_with_retired_keys(
         rekeyed.close()
 
 
-def test_a_rekey_row_that_names_no_key_reads_null() -> None:
-    conn = sqlite3.connect(":memory:")
-    conn.execute(
-        "CREATE TABLE log (seq INTEGER PRIMARY KEY, ts TEXT, session TEXT, "
-        "kind TEXT, payload TEXT, prev_mac TEXT, mac TEXT)"
-    )
-    rows = [
-        (1, "store_created", "{}"),
-        (2, "rekey", "garbage"),
-        (3, "search", "{}"),
-        (4, "rekey", json.dumps({"old_fingerprint": "x", "new_fingerprint": "b"})),
-        (5, "search", "{}"),
-    ]
-    conn.executemany(
-        "INSERT INTO log VALUES (?, 't', NULL, ?, ?, '', '')",
-        rows,
-    )
-    segments = audit_export.segment_map(conn, current_fingerprint="cur")
-    # The first rekey row names nothing, so the first segment keeps the
-    # store's current key, as `log.verify_chain` reads it.
-    assert [segments.fingerprint_for(seq) for seq in range(1, 6)] == [
-        "cur",
-        None,
-        None,
-        "b",
-        "b",
-    ]
+def test_tampering_and_a_missing_key_are_two_results(
+    store: Store, tmp_path: Path, keys_dir: Path
+) -> None:
+    """A row somebody changed, rows somebody without the key appended, and
+    rows nothing here can judge each say so in ``mac_check``."""
+    store.put_memory(_memory("alpha"))
+    store.put_memory(_memory("beta"))
+    ends = store.log_rows()[-1]
+    conn = sqlite3.connect(store.path)
+    conn.execute("UPDATE log SET ts = '2020-01-01T00:00:00Z' WHERE seq = 2")
+    names = {"old_fingerprint": store.key_fingerprint, "new_fingerprint": "ab" * 32}
+    for seq, kind, payload in (
+        (ends.seq + 1, "rekey", json.dumps(names)),
+        (ends.seq + 2, "search", "{}"),
+        (ends.seq + 3, "rekey", "garbage"),
+    ):
+        conn.execute(
+            "INSERT INTO log VALUES (?, 't', NULL, ?, ?, '', ?)",
+            (seq, kind, payload, "00" * 32),
+        )
+    conn.commit()
     conn.close()
+
+    def said() -> list[tuple[bool | None, str]]:
+        return [(line["verified"], line["mac_check"]) for line in export_lines(store)]
+
+    own = [(True, "ok"), (False, "mismatch"), (True, "ok")]
+    assert said() == own + [(None, "foreign_segment")] * 3
+    assert export_lines(store)[-1]["key_fingerprint"] is None
+
+    # The same file on a machine that never held the key: nobody can tell.
+    copy = tmp_path / "elsewhere" / STORE_FILENAME
+    copy.parent.mkdir()
+    store.close()
+    copy.write_bytes(store.path.read_bytes())
+    with Store.open(copy, keys_dir=tmp_path / "other", read_only=True) as reader:
+        lines = export_lines(reader)
+    assert {(line["verified"], line["mac_check"]) for line in lines} == {
+        (None, "key_not_held")
+    }
 
 
 def test_export_never_rekeys_or_writes_a_keyless_store(
@@ -627,6 +643,54 @@ def test_the_summary_gives_the_next_cursor(store: Store) -> None:
     assert nothing.to_dict()["first_seq"] is None
 
 
+def test_a_cursor_goes_on_after_its_own_row_or_not_at_all(store: Store) -> None:
+    _populate(store)
+    rows = store.log_rows()
+    out: list[str] = []
+    first = export(store, out.append, until_seq=3)
+    assert first.cursor == f"3:{rows[2].mac}"
+    # The last line shipped names the same row, for a job that keeps no summary.
+    line = json.loads(out[-1])
+    assert first.cursor == f"{line['seq']}:{line['mac']}"
+    cursor = parse_cursor(first.cursor)
+    rest = export(store, out.append, after=cursor)
+    assert [json.loads(line)["seq"] for line in out] == [r.seq for r in rows]
+    # Nothing new: the cursor stands.
+    assert export(store, out.append, after=parse_cursor(rest.cursor)).cursor == (
+        rest.cursor
+    )
+    assert export(store, lambda _: None, after=parse_cursor("0")).rows == len(rows)
+    shipped = len(out)
+    for stale in (
+        Cursor(3, rows[3].mac),
+        Cursor(3, rows[2].mac[:-1]),
+        Cursor(len(rows) + 1, rows[-1].mac),
+    ):
+        with pytest.raises(StaleCursorError):
+            export(store, out.append, after=stale)
+    assert len(out) == shipped
+
+
+@pytest.mark.parametrize(
+    "text", ["", "3", "3:", "0:" + "a" * 64, "3:" + "A" * 64, "x:" + "a" * 64, "-1"]
+)
+def test_what_is_no_cursor_is_refused(text: str) -> None:
+    with pytest.raises(ValueError, match="a cursor is"):
+        parse_cursor(text)
+
+
+def test_an_empty_log_has_the_first_cursor(store: Store) -> None:
+    store.conn.execute("DELETE FROM log")
+    assert export(store, lambda _: None).cursor == "0"
+
+
+def test_a_timestamp_that_is_not_text_ends_no_export(store: Store) -> None:
+    store.put_memory(_memory("alpha"))
+    store.conn.execute("UPDATE log SET ts = CAST(x'61ff' AS TEXT) WHERE seq = 1")
+    lines = export_lines(store)
+    assert [line["mac_check"] for line in lines] == ["mismatch", "ok"]
+
+
 def test_the_export_is_deterministic(
     cli_store: Store,
     monkeypatch: pytest.MonkeyPatch,
@@ -654,20 +718,18 @@ def test_the_export_reads_one_snapshot_while_another_connection_writes(
     rows_before = len(store.log_rows())
     writer = Store.open(store.path, keys_dir=store.keys_dir)
     written: list[str] = []
-    real_segment_map = audit_export.segment_map
+    real_check = audit_export.RowCheck
 
-    def segment_map_then_write(
-        conn: sqlite3.Connection, *, current_fingerprint: str
-    ) -> audit_export.Segments:
+    def write_then_check(*args: Any, **kwargs: Any) -> audit_export.RowCheck:
         writer.put_memory(_memory("written before the rows are read"))
-        return real_segment_map(conn, current_fingerprint=current_fingerprint)
+        return real_check(*args, **kwargs)
 
     def write(line: str) -> None:
         if not written:
             writer.put_memory(_memory("written meanwhile"))
         written.append(line)
 
-    monkeypatch.setattr(audit_export, "segment_map", segment_map_then_write)
+    monkeypatch.setattr(audit_export, "RowCheck", write_then_check)
     try:
         summary = export(store, write)
     finally:
@@ -694,7 +756,7 @@ def test_cli_out_writes_an_owner_only_file_and_a_summary(
     assert _run_cli(["log", "export", "--out", str(out)], monkeypatch) == 0
     printed = capsys.readouterr().out
     assert f"{last} row(s), seq 1 to {last}" in printed
-    assert f"next --since-seq {last}" in printed
+    assert f"next --since {last}:{cli_store.log_rows()[-1].mac}" in printed
     if sys.platform != "win32":
         assert stat.S_IMODE(out.stat().st_mode) == 0o600
     lines = [json.loads(line) for line in out.read_text().splitlines()]
@@ -720,6 +782,61 @@ def test_cli_out_writes_an_owner_only_file_and_a_summary(
     )
     assert f"no rows to export after seq {last}" in capsys.readouterr().out
     assert out.read_text() == ""
+
+
+def test_cli_a_job_that_keeps_a_cursor_never_skips_a_row(
+    cli_store: Store,
+    memory_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A cursor from before a restore names a row the restored log does not
+    hold, however far it has grown since: the export stops there, says where
+    to go on from, and leaves the last file as it was."""
+    from bettermemory.backup import create_backup, restore_bundle
+
+    out = memory_dir.parent / "audit.jsonl"
+
+    def ship(cursor: str) -> tuple[int, str, str]:
+        argv = ["log", "export", "--since", cursor, "--out", str(out), "--json"]
+        code = _run_cli(argv, monkeypatch)
+        captured = capsys.readouterr()
+        return code, captured.out, captured.err
+
+    cli_store.put_memory(_memory("alpha"))
+    bundle = create_backup(cli_store.path, out_dir=memory_dir.parent / "bundles")
+    kept = cli_store.log_rows()[-1].seq
+    for n in range(3):
+        cli_store.put_memory(_memory(f"before the restore {n}"))
+    cli_store.close()
+    code, printed, _ = ship("0")
+    assert code == 0
+    cursor = json.loads(printed)["cursor"]
+    shipped = out.read_text()
+
+    restore_bundle(Path(bundle["bundle"]), memory_dir / STORE_FILENAME, apply=True)
+    with Store.open(memory_dir / STORE_FILENAME) as store:
+        for n in range(9):
+            store.put_memory(_memory(f"after the restore {n}"))
+        rows = store.log_rows()
+    code, printed, said = ship(cursor)
+    assert (code, printed) == (3, "")
+    assert "the log holds another row at seq" in said
+    assert f"put the log back to seq {kept}" in said
+    assert f"--since-seq {kept}" in said
+    assert out.read_text() == shipped
+
+    argv = ["log", "export", "--since-seq", str(kept), "--out", str(out), "--json"]
+    assert _run_cli(argv, monkeypatch) == 0
+    again = json.loads(capsys.readouterr().out)["cursor"]
+    lines = [json.loads(line) for line in out.read_text().splitlines()]
+    assert [line["seq"] for line in lines] == list(range(kept + 1, len(rows) + 1))
+    assert ship(again)[0] == 0
+
+    # Past the end of a log nobody restored: another store, or a cut tail.
+    code, _, said = ship(f"999:{rows[-1].mac}")
+    assert code == 3
+    assert "run `bettermemory log verify`" in said
 
 
 def test_cli_kinds_and_ranges(
@@ -939,6 +1056,8 @@ def test_a_restore_record_that_does_not_read_is_no_rewind(
     ("argv", "message"),
     [
         (["--since-seq", "-1"], "--since-seq"),
+        (["--since", "7"], "a cursor is 0, or a row's seq"),
+        (["--since", "0", "--since-seq", "1"], "not allowed with"),
         (["--since-seq", "4", "--until-seq", "3"], "--until-seq"),
         (["--kinds", " , "], "--kinds"),
         (["--out", "missing-dir/audit.jsonl"], "no directory"),
@@ -1022,7 +1141,14 @@ def test_log_help_lists_the_new_commands(
     assert "{verify,export,anchor,accept-history}" in out
     assert _run_cli(["log", "export", "--help"], monkeypatch) == 0
     help_text = capsys.readouterr().out
-    for flag in ("--since-seq", "--until-seq", "--kinds", "--include-bodies", "--out"):
+    for flag in (
+        "--since",
+        "--since-seq",
+        "--until-seq",
+        "--kinds",
+        "--include-bodies",
+        "--out",
+    ):
         assert flag in help_text
     assert "Exit 0" in help_text
 

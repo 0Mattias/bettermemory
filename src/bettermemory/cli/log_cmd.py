@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, TextIO
 
 if TYPE_CHECKING:
+    from ..audit_export import StaleCursorError
     from ..store import Store
 
 
@@ -86,26 +87,41 @@ def _add_export_parser(
         "Write the log as JSON Lines, one object per row in seq order, for "
         "a SIEM or an audit archive: seq, ts, kind, class, session, actor, "
         "record ids, the payload, the MAC and the MAC it chains to, the "
-        "segment's key fingerprint and whether the row's MAC verifies "
-        "under the key held here (null when it is not held). Bodies and "
+        "segment's key fingerprint, whether the row's MAC verifies "
+        "under the key held here (null when it is not held), and the result "
+        "of that check in a word (mac_check). Bodies and "
         "other free text are replaced by their sha256 and length unless "
         "--include-bodies. Read-only and deterministic: the same log gives "
         "the same bytes. Exit 0 when the export is written, 1 when the "
         "output closed before it was, 2 when there is no store it can read, "
         "an argument is wrong or --out cannot be written (or names the "
-        "store's own files or the keys directory). The export is a trail, "
+        "store's own files or the keys directory), 3 when the log no longer "
+        "holds the row --since names, with nothing written. The export is a trail, "
         "not a verdict: run `log verify` for that."
     )
     export = log_sub.add_parser("export", help=export_text, description=export_text)
-    export.add_argument(
+    start = export.add_mutually_exclusive_group()
+    start.add_argument(
+        "--since",
+        default=None,
+        metavar="CURSOR",
+        help=(
+            "Export only the rows after the one CURSOR names, for a job that "
+            "ships what is new: the cursor --out reports, which is the last "
+            "row's seq and mac joined by a colon, or 0 for the first run. "
+            "Where the log no longer holds that row (a restore, a removed "
+            "tail, another store), nothing is exported and the exit code is "
+            "3: no row is ever skipped in silence."
+        ),
+    )
+    start.add_argument(
         "--since-seq",
         type=int,
         default=0,
         metavar="N",
         help=(
-            "Export only the rows after seq N. A cron job passes the last "
-            "seq it exported (the through_seq --out reports). Default 0: "
-            "from the first row."
+            "Export only the rows after seq N, whatever row that is: for a "
+            "range picked by hand. Default 0: from the first row."
         ),
     )
     export.add_argument(
@@ -141,8 +157,8 @@ def _add_export_parser(
         help=(
             "Write the lines to FILE (owner-only, 0600, replaced atomically "
             "when the export completes) instead of stdout, and print a "
-            "summary: rows written, the seq range, and the through_seq to "
-            "pass as the next --since-seq."
+            "summary: rows written, the seq range, and the cursor to pass "
+            "as the next --since."
         ),
     )
     export.add_argument(
@@ -236,7 +252,7 @@ def add_subparser(
         "between rows, the head checkpoint against the last row, the origin "
         "anchor against the row where this host's history begins, and every "
         "table against a replay of the log. Exit 0 when the log verifies, "
-        "1 when it is tampered or cannot be verified. `log export` writes "
+        "1 when it is tampered, 3 when that cannot be told. `log export` writes "
         "the log as JSON Lines for an audit pipeline, `log anchor` takes an "
         "anchor to keep off this host for `log verify --anchor`, and `log "
         "accept-history` accepts a replaced history on the record."
@@ -364,6 +380,11 @@ def render_accept(report: dict[str, Any]) -> str:
     return "\n".join(printable(line) for line in lines) + "\n"
 
 
+#: `log verify`'s exit codes, by its report's status. A script can tell a
+#: log that was changed from one that nothing here can judge.
+VERIFY_EXIT = {"ok": 0, "tampered": 1, "unverifiable": 3}
+
+
 def _open_read_only(parser: argparse.ArgumentParser, *, exit_code: int = 2) -> Store:
     """The resolved store, opened read-only (`read_only=True`): a
     command that reads the log must not write a rekey row into it. A
@@ -380,11 +401,6 @@ def _open_read_only(parser: argparse.ArgumentParser, *, exit_code: int = 2) -> S
 def _cli_log_verify(
     *,
     json_out: bool,
-#: `log verify`'s exit codes, by its report's status. A script can tell a
-#: log that was changed from one that nothing here can judge.
-VERIFY_EXIT = {"ok": 0, "tampered": 1, "unverifiable": 3}
-
-
     parser: argparse.ArgumentParser,
     anchor_files: Sequence[str] = (),
 ) -> None:
@@ -396,6 +412,7 @@ VERIFY_EXIT = {"ok": 0, "tampered": 1, "unverifiable": 3}
         merge_into_report,
     )
     from ..history import history_replaced
+    from ..store_fold import StoreKeptChangingError
 
     # Read every anchor before the store: a file that is not one is a
     # usage error, reported before any work and never as a verdict.
@@ -413,7 +430,6 @@ VERIFY_EXIT = {"ok": 0, "tampered": 1, "unverifiable": 3}
         report = store.log_verify()
         # The rows that say the history was replaced, each kind in its
         # words (`log.HISTORY_REPLACED`): what a head or anchor that moved
-    from ..store_fold import StoreKeptChangingError
         # back, or a range of seqs used twice, comes from. Present only
         # when there is one, so any other report is as before.
         replaced = history_replaced(store)
@@ -423,6 +439,8 @@ VERIFY_EXIT = {"ok": 0, "tampered": 1, "unverifiable": 3}
             merge_into_report(
                 report, check_anchors(store.conn, store.store_id, anchors)
             )
+    except StoreKeptChangingError as exc:
+        parser.exit(unverifiable, f"{parser.prog}: {exc}\n")
     except sqlite3.DatabaseError as exc:
         parser.exit(
             unverifiable,
@@ -439,8 +457,6 @@ VERIFY_EXIT = {"ok": 0, "tampered": 1, "unverifiable": 3}
         sys.stdout.write(render_report(report))
     raise SystemExit(VERIFY_EXIT[report["status"]])
 
-    except StoreKeptChangingError as exc:
-        parser.exit(unverifiable, f"{parser.prog}: {exc}\n")
 
 def _output_path(parser: argparse.ArgumentParser, name: str) -> Path:
     """``--out``'s path, its directory required to exist: a mistyped
@@ -582,15 +598,27 @@ def _blackhole_stdout() -> None:
 def _cli_log_export(
     args: argparse.Namespace, *, parser: argparse.ArgumentParser
 ) -> None:
-    from ..audit_export import MAX_SEQ, export, rewinds_across
+    from ..audit_export import (
+        MAX_SEQ,
+        StaleCursorError,
+        export,
+        parse_cursor,
+        rewinds_across,
+    )
     from ..history import printable
 
-    since = int(args.since_seq)
+    after = None
+    if args.since is not None:
+        try:
+            after = parse_cursor(args.since)
+        except ValueError as exc:
+            parser.error(f"--since: {exc}")
+    since = int(args.since_seq) if after is None else after.seq
     until = None if args.until_seq is None else int(args.until_seq)
     if since < 0:
         parser.error("--since-seq must be 0 or more")
     if until is not None and until < since:
-        parser.error("--until-seq must be at least --since-seq")
+        parser.error("--until-seq must be at least where the export starts")
     if max(since, until or 0) > MAX_SEQ:
         parser.error(f"--since-seq and --until-seq are at most {MAX_SEQ}")
     kinds = _parse_kinds(parser, args.kinds)
@@ -615,6 +643,7 @@ def _cli_log_export(
                     until_seq=until,
                     kinds=kinds,
                     include_bodies=args.include_bodies,
+                    after=after,
                 )
                 sys.stdout.flush()
             except BrokenPipeError:
@@ -630,9 +659,13 @@ def _cli_log_export(
                         until_seq=until,
                         kinds=kinds,
                         include_bodies=args.include_bodies,
+                        after=after,
                     )
             except OSError as exc:
                 parser.error(f"--out: cannot write {out}: {exc}")
+    except StaleCursorError as exc:
+        rewinds = rewinds_across(store.keys_dir, store.store_id, since)
+        parser.exit(EXIT_STALE_CURSOR, printable(_stale_text(exc, rewinds)) + "\n")
     finally:
         store.close()
     # A log with no rows at all ends at seq 0: a cursor past it is the
@@ -649,7 +682,12 @@ def _cli_log_export(
     # A cursor inside a range a restore rewound, or a history accepted
     # behind its head checkpoint: once the log grows past it again, the
     # rows that took those seqs are skipped, and nothing above would say so.
-    rewinds = rewinds_across(store.keys_dir, store.store_id, since)
+    # A cursor that names its row was checked against the log above.
+    rewinds = (
+        []
+        if after is not None
+        else rewinds_across(store.keys_dir, store.store_id, since)
+    )
     for rewind in rewinds:
         sys.stderr.write(printable(_rewind_warning(rewind, since)) + "\n")
     if out is None:
@@ -661,14 +699,40 @@ def _cli_log_export(
         sys.stdout.write(
             f"bettermemory log export: {summary.rows} row(s), seq "
             f"{summary.first_seq} to {summary.last_seq}, written to {out}; "
-            f"next --since-seq {summary.through_seq}\n"
+            f"next --since {summary.cursor}\n"
         )
     else:
         sys.stdout.write(
             f"bettermemory log export: no rows to export after seq {since}, "
-            f"written to {out}; next --since-seq {summary.through_seq}\n"
+            f"written to {out}; next --since {summary.cursor}\n"
         )
     raise SystemExit(0)
+
+
+#: `log export --since`'s exit code for a cursor whose row the log does not
+#: hold, so a job stops there instead of shipping a trail with a hole.
+EXIT_STALE_CURSOR = 3
+
+
+def _stale_text(stale: StaleCursorError, rewinds: Sequence[Mapping[str, Any]]) -> str:
+    """What to do about a cursor that names no row of the log: where a
+    restore or an accepted history is known to have put the log back to, the
+    export goes on from there; otherwise only `log verify` can say more."""
+    text = f"bettermemory log export: --since: {stale}; nothing was exported. "
+    if not rewinds:
+        return text + (
+            "The store was restored or its tail removed since, or this is "
+            "another store: run `bettermemory log verify`"
+        )
+    from ..log import HISTORY_REPLACED
+
+    to = min(int(rewind["to_seq"]) for rewind in rewinds)
+    last = rewinds[-1]
+    return text + (
+        f"{HISTORY_REPLACED[last['kind']][0].capitalize()} at "
+        f"{last['restored_at']} put the log back to seq {to}: export the rows "
+        f"after it with --since-seq {to}, and go on from the cursor that gives"
+    )
 
 
 def _rewind_warning(rewind: Mapping[str, Any], since: int) -> str:
