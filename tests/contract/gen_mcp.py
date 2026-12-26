@@ -31,6 +31,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from bettermemory import identity, location
 from bettermemory import review as breview
+from bettermemory._response import isoformat
 from bettermemory.config import Config, StorageConfig
 from bettermemory.server import build_server
 from bettermemory.session import SessionState
@@ -583,7 +584,7 @@ async def _script(run: _Run, other: Any, w: World, store: Store) -> None:
             **CONFLICT,
             "a_id": fact["id"],
             "b_id": newer["id"],
-            "created": fact["created"],
+            "created": isoformat(store.load_one(fact["id"]).created),
         }
     )
     await call("admin.conflicts_pending", "memory_admin", {"action": "conflicts"})

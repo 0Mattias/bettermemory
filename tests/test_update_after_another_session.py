@@ -127,8 +127,30 @@ LONG = (
     "The billing service runs in the payments cluster and is deployed from the "
     "release branch by the platform team, who also keep its dashboards and "
     "alert rules in the ops folder. It keeps invoices in the ledger database. "
+    + "Every invoice is kept for seven years and then moved to the archive. " * 6
+    + "The nightly export starts at 02:00. The on-call contact is Dmitri."
+)
+MIDDLING = (
+    "The billing service runs in the payments cluster and is deployed from the "
+    "release branch by the platform team, who also keep its dashboards and "
+    "alert rules in the ops folder. It keeps invoices in the ledger database. "
     "The nightly export starts at 02:00. The on-call contact is Dmitri."
 )
+
+
+async def test_a_hit_that_came_whole_is_a_sight_of_the_change(
+    store: Store, opened: Open
+) -> None:
+    """A text a snippet would have cut, short enough for the hit to carry."""
+    ours, theirs = opened(), opened()
+    id = await _saved(theirs, content=MIDDLING)
+    await call_tool(ours, "memory_show", {"id": id})
+    elena = MIDDLING.replace("Dmitri", "Elena")
+    assert (await _update(theirs, id, content=elena))["status"] == "committed"
+    hits = await call_tool(ours, "memory_search", {"query": "billing payments cluster"})
+    assert "Elena" in str(hits)
+    edit = elena.replace("02:00", "03:30")
+    assert (await _update(ours, id, content=edit))["status"] == "committed"
 
 
 @pytest.mark.parametrize("expand_top", [False, True])

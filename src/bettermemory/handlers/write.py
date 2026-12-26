@@ -149,18 +149,18 @@ HUNCH_REPLACES_NOTHING = (
 # beside `review` rather than inside it.
 DESC_MEMORY_WRITE = (
     "Store a durable memory. `scopes`: narrow tags (projects:<name>, "
-    "tools), never general; key:<name> for a value that changes: the next "
+    "tools); key:<name> for a value that changes: the next "
     "write replaces it. everywhere=True, with review.said, only when the "
-    'user means all their work ("always", "in any repo", a habit) and the text '
-    "names nothing of this repo; if unclear, save it here and say it holds here "
-    "only, or ask. `category`: fact, user-inference "
+    'user means all their work ("always", "in any repo") and the text '
+    "names nothing of this repo; if unclear, save it here and say so, or ask. "
+    "`category`: fact, user-inference "
     "(about the user) or ambient (context, never cited). `source`: "
     "explicit-statement for the user's own words, user-correction for their "
     "fix, else inferred. Refuses control tokens (content, "
     "claims); a refusal names its fix. `claims`: path or "
     "path.py::symbol, watched for drift. `supersedes`: ids this replaces. "
-    "Send review={unsafe, secret, standing}, each 0 to 1; a rule for "
-    "later work has a high standing."
+    "Send review={unsafe, secret, standing}, each 0 to 1; a rule has a "
+    "high standing."
 )
 
 
@@ -2253,6 +2253,14 @@ def _commit_write(
         removed_related=commit.removed_related,
         warnings=warnings,
         **supersession.response_fields(),
+        # A capture's `source` argument is its batch's tag, so the label the
+        # record got is new to the caller.
+        sent={
+            "scopes": payload["scopes"],
+            "confidence": payload["confidence"].value,
+            "category": category_enum.value,
+            **({} if captured is not None else {"source": payload["source"].value}),
+        },
     )
     if supersession.replaced is not None:
         response["replaced"] = supersession.replaced

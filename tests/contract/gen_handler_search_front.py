@@ -783,6 +783,7 @@ def _front(
         admission=admission,  # type: ignore[arg-type]
         since_prior_session=since,
         prior_boundary=prior_boundary,
+        whole=[],
     )
     out["event"] = recorder.rows
     return out

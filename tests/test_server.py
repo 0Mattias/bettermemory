@@ -181,6 +181,20 @@ async def test_write_and_update_schemas_include_acknowledge_credential(
 # ---------------------------------------------------------------------------
 
 
+async def _stored(server: Any, record_id: str) -> dict[str, Any]:
+    """The record as `memory_show` gives it, its left-out defaults filled
+    in: a committed reply repeats nothing the call sent."""
+    shown = await _call(server, "memory_show", id=record_id)
+    return {
+        "confidence": "medium",
+        "source": "explicit-statement",
+        "category": "fact",
+        "last_verified_at": None,
+        "updated": shown["created"],
+        **shown,
+    }
+
+
 async def test_write_then_show_roundtrip(server: Any) -> None:
     written = await _call(
         server,
@@ -188,7 +202,7 @@ async def test_write_then_show_roundtrip(server: Any) -> None:
         content="Prefer hands-on code tutorials.",
         scopes=["learning-style"],
     )
-    assert written["scopes"] == ["learning-style"]
+    assert set(written) <= {"status", "id", "hint"}
 
     shown = await _call(server, "memory_show", id=written["id"])
     assert shown["id"] == written["id"]
@@ -411,7 +425,7 @@ async def test_user_inference_commits_and_is_searchable_immediately(
     )
     assert res["status"] == "committed"
     assert "pending_id" not in res
-    assert res["category"] == "user-inference"
+    assert (await _stored(server, res["id"]))["category"] == "user-inference"
     hits = _unwrap(await _call(server, "memory_search", query="tutorials"))
     assert [h["id"] for h in hits] == [res["id"]]
     shown = await _call(server, "memory_show", id=res["id"])
@@ -2633,6 +2647,7 @@ async def test_update_changes_content_and_bumps_updated(server: Any) -> None:
     # Sleep a hair so the `updated` timestamp can move forward measurably.
     import asyncio
 
+    before = await _stored(server, written["id"])
     await asyncio.sleep(0.01)
 
     res = await _call(
@@ -2643,8 +2658,9 @@ async def test_update_changes_content_and_bumps_updated(server: Any) -> None:
     )
     assert res["status"] == "committed"
     assert res["id"] == written["id"]
-    assert res["created"] == written["created"]  # preserved
-    assert res["updated"] > written["updated"]  # bumped
+    after = await _stored(server, written["id"])
+    assert after["created"] == before["created"]  # preserved
+    assert after["updated"] > before["updated"]  # bumped
 
     # Disk reflects the change.
     shown = await _call(server, "memory_show", id=written["id"])
@@ -2664,7 +2680,10 @@ async def test_update_replaces_scopes_when_given(server: Any) -> None:
         id=written["id"],
         scopes=["tools", "learning-style"],
     )
-    assert set(res["scopes"]) == {"tools", "learning-style"}
+    assert set((await _stored(server, res["id"]))["scopes"]) == {
+        "tools",
+        "learning-style",
+    }
 
 
 async def test_update_checks_allowed_scopes_against_the_delta_only(
@@ -2711,7 +2730,11 @@ async def test_update_checks_allowed_scopes_against_the_delta_only(
         scopes=[*stamped, "projects:demo", "tools"],
     )
     assert res["status"] == "committed"
-    assert set(res["scopes"]) == {*stamped, "projects:demo", "tools"}
+    assert set((await _stored(server, res["id"]))["scopes"]) == {
+        *stamped,
+        "projects:demo",
+        "tools",
+    }
 
     # A genuinely new scope outside the list is still refused, and the
     # refusal names only it — the preserved stamps are not in the message.
@@ -2752,7 +2775,7 @@ async def test_update_changes_confidence(server: Any) -> None:
         id=written["id"],
         confidence="high",
     )
-    assert res["confidence"] == "high"
+    assert (await _stored(server, res["id"]))["confidence"] == "high"
 
 
 async def test_update_preserves_source(server: Any) -> None:
@@ -2771,7 +2794,7 @@ async def test_update_preserves_source(server: Any) -> None:
     )
     # source is durable — it describes how the memory came to exist, not
     # how it was last edited.
-    assert res["source"] == "user-correction"
+    assert (await _stored(server, res["id"]))["source"] == "user-correction"
 
 
 async def test_update_combines_multiple_fields(server: Any) -> None:
@@ -2790,8 +2813,11 @@ async def test_update_combines_multiple_fields(server: Any) -> None:
         scopes=["tools", "infrastructure"],
         confidence="high",
     )
-    assert res["confidence"] == "high"
-    assert set(res["scopes"]) == {"tools", "infrastructure"}
+    assert (await _stored(server, res["id"]))["confidence"] == "high"
+    assert set((await _stored(server, res["id"]))["scopes"]) == {
+        "tools",
+        "infrastructure",
+    }
     shown = await _call(server, "memory_show", id=written["id"])
     assert "combined edit" in shown["body"]
 
@@ -3009,7 +3035,7 @@ async def test_update_can_retag_to_ambient(server: Any) -> None:
         category="ambient",
     )
     assert res["status"] == "committed"
-    assert res["category"] == "ambient"
+    assert (await _stored(server, res["id"]))["category"] == "ambient"
 
     # Persists across reload.
     shown_after = await _call(server, "memory_show", id=written["id"])
@@ -3030,7 +3056,7 @@ async def test_update_can_retag_back_to_fact(server: Any) -> None:
         id=written["id"],
         category="fact",
     )
-    assert res["category"] == "fact"
+    assert (await _stored(server, res["id"]))["category"] == "fact"
 
 
 async def test_update_category_change_preserves_last_verified_at(
@@ -3078,7 +3104,7 @@ async def test_update_omitting_category_preserves_existing(server: Any) -> None:
         id=written["id"],
         confidence="high",
     )
-    assert res["category"] == "ambient"
+    assert (await _stored(server, res["id"]))["category"] == "ambient"
 
 
 async def test_update_rejects_the_hunch_category(server: Any) -> None:
@@ -3181,7 +3207,7 @@ async def test_update_accepts_every_proposable_category(
         f"the handler's category gate has drifted from "
         f"_PROPOSABLE_CATEGORIES"
     )
-    assert res["category"] == category
+    assert (await _stored(server, res["id"]))["category"] == category
     # Persisted to disk.
     shown = await _call(server, "memory_show", id=written["id"])
     assert shown.get("category", "fact") == category
@@ -3649,7 +3675,7 @@ async def test_memory_verify_bumps_last_verified_at(server: Any) -> None:
     written = await _call(
         server, "memory_write", content="durable claim", scopes=["tools"]
     )
-    assert written["last_verified_at"] is None
+    assert (await _stored(server, written["id"]))["last_verified_at"] is None
 
     verified = await _call(server, "memory_verify", id=written["id"])
     assert verified["verified"] == written["id"]
@@ -3666,7 +3692,7 @@ async def test_memory_verify_does_not_bump_updated(server: Any) -> None:
         server, "memory_write", content="durable claim", scopes=["tools"]
     )
     verified = await _call(server, "memory_verify", id=written["id"])
-    assert verified["updated"] == written["updated"]
+    assert verified["updated"] == (await _stored(server, written["id"]))["created"]
 
 
 async def test_memory_verify_unknown_id_errors(server: Any) -> None:

@@ -1489,10 +1489,10 @@ def changed_since_seen(
 
     A row is this session's when it was recorded under `session`, the
     server's own id for the request, or is stamped with `harness_session`.
-    A `memory_show`, its write and its own edit of the text are sights of
-    the whole of it, and so are a ``stale`` update, whose reply gave the
-    text, and a search that expanded the memory. Any other hit carries a
-    snippet: the whole text when that is short, which the caller says with
+    A `memory_show`, in as many parts as its text needs, its write and its own
+    edit of the text are sights of the whole of it, and so are a ``stale``
+    update, whose reply gave the text, a search that expanded the memory, and
+    one whose row names it under `whole`. Any other hit carries a snippet: the whole text when that is short, which the caller says with
     `hit_is_whole` (of the text as it stands, the only one a hit after the
     last change can have shown), else a part that need not hold what was
     changed. A write refused for a rule quotes the rule and counts as such
@@ -1542,7 +1542,12 @@ def changed_since_seen(
             )
         else:
             whole = kind == "show" or (
-                not part and (hit_is_whole or event.get("expanded_id") == memory_id)
+                not part
+                and (
+                    hit_is_whole
+                    or event.get("expanded_id") == memory_id
+                    or memory_id in _str_ids(event.get("whole"))
+                )
             )
         if whole:
             changed = False
@@ -1591,6 +1596,7 @@ def read_before_own_edits(
                 kind != "search"
                 or hit_is_whole
                 or event.get("expanded_id") == memory_id
+                or memory_id in _str_ids(event.get("whole"))
             ):
                 return None
         elif event.get("id") == memory_id and _wrote_text(event):

@@ -28,6 +28,8 @@ pub struct SearchEvent<'a> {
     pub nothing: Option<&'a str>,
     pub since_prior_session: bool,
     pub prior_boundary: Option<&'a DateTime>,
+    /// The ids whose text came whole where a snippet would have cut it.
+    pub whole: &'a [PyStr],
 }
 
 /// What a served row lacks that the event reads (`h["id"]`, KeyError).
@@ -80,7 +82,8 @@ fn column(
 /// relevance, v2 labels, scores, match counts and legs, the request, the
 /// expansion's four values, the surface, `membership` only when the
 /// admission's `nothing` is set, the boundary as `isoformat_utc` and
-/// `exclude_scopes` last, only when the caller passed a non-empty list.
+/// `exclude_scopes` only when the caller passed a non-empty list, and `whole`
+/// last, only when it names an id.
 /// The row is computed whole before the recorder is called.
 pub fn record_search(
     recorder: &mut dyn UseLog,
@@ -154,6 +157,9 @@ pub fn record_search(
     ));
     if let Some(excluded) = ev.exclude_scopes.filter(|e| !e.is_empty()) {
         row.push((key("exclude_scopes"), strs(excluded)));
+    }
+    if !ev.whole.is_empty() {
+        row.push((key("whole"), strs(ev.whole)));
     }
     recorder.record("search", row).map_err(EventError::Recorder)
 }

@@ -27,6 +27,7 @@ use super::expand::{
 use super::front::{front, Deps, FrontError, Host, Request};
 use crate::admission::DriftScope;
 use crate::admission_handle::{AdmissionHandle, HandleError};
+use crate::answer_size::{Room, WHOLE_HIT_CHARS, WHOLE_TEXTS_CHARS};
 use crate::commit_legs::{LegAnchoring, LegError, Passes};
 use crate::datetime::DateTime;
 use crate::fsdata::Flavour;
@@ -36,8 +37,8 @@ use crate::records::summaries::MemoryHit;
 use crate::records::{Memory, Origin, Source};
 use crate::response_counts::{attach_commit_drift_counts, CountError, SearchLegs};
 use crate::response_objections::{
-    attach_link_annotations, contradicting_ids, superseding_ids, AdmissionError, Fault, LinkBounds,
-    ObjectionAdmission, ObjectionStore,
+    attach_link_annotations, contradicting_ids, disputing, superseding_ids, AdmissionError, Fault,
+    LinkBounds, ObjectionAdmission, ObjectionStore,
 };
 use crate::response_reason::Raised;
 use crate::response_rejections::{recent_rejections, settled_at, RejectionFault, Settled};
@@ -234,11 +235,13 @@ pub struct Relations<'a, S: ?Sized> {
 }
 
 /// `_attach_hit_relations(deps, out, hits, memories, links=, excluded=,
-/// disabled=, now=)`: nothing for no row; else the recent negative
+/// disabled=, now=)` but for its last step, [`replacements_first`], and
+/// the narrowing to where a replacement holds (`_leave_out_exceptions`),
+/// which this port does not have: nothing for no row; else the recent negative
 /// outcomes of the hits' ids, the link annotations (the scopes in
 /// `excluded` kept out of them), every row's `_contradicted_by` and
-/// `_superseded_by` (only `disabled` keeps a record out of either) and the
-/// `held` flag.
+/// `_superseded_by` and `_disputed_by` (only `disabled` keeps a record out of
+/// any) and the `held` flag.
 #[allow(clippy::too_many_arguments)]
 pub fn attach_hit_relations<S: StandingStore + ?Sized, P, T>(
     out: &mut [Row],
@@ -304,7 +307,7 @@ pub fn attach_hit_relations<S: StandingStore + ?Sized, P, T>(
     let superseded = superseding_ids(
         &mut *reads.objections,
         &ids,
-        Some(links),
+        Some(&mut *links),
         disabled,
         Some(&links_map),
     )
@@ -322,6 +325,15 @@ pub fn attach_hit_relations<S: StandingStore + ?Sized, P, T>(
             set(row, key, PyValue::List(by));
         }
     }
+    let disputed = disputing(&mut *reads.objections, &ids, Some(links), disabled)
+        .map_err(SearchError::Links)?;
+    for row in out.iter_mut() {
+        let pairs = row_key(row)
+            .and_then(|id| disputed.iter().find(|(one, _)| one == id))
+            .map(|(_, pairs)| pairs.iter().map(pair_row).collect())
+            .unwrap_or_default();
+        set(row, "_disputed_by", PyValue::List(pairs));
+    }
     let texts: Vec<String> = ids.iter().map(|i| id_text(i)).collect();
     let held: HashSet<String> = out_of_force(&mut *reads.standing, Some(&texts), reads.tau_set)
         .map_err(SearchError::Held)?;
@@ -331,6 +343,109 @@ pub fn attach_hit_relations<S: StandingStore + ?Sized, P, T>(
         }
     }
     Ok(())
+}
+
+/// An open pair as a row holds it: the other id, then the pair's.
+pub fn pair_row((other, pair): &(PyStr, PyStr)) -> PyValue {
+    PyValue::Tuple(vec![
+        PyValue::Str(other.clone()),
+        PyValue::Str(pair.clone()),
+    ])
+}
+
+/// `_response_objections.replacements_first(out, hits)`: each listed
+/// replacement ahead of what it replaces, the rest at its rank.
+pub fn replacements_first(out: &mut Vec<Row>, hits: &mut Vec<MemoryHit>) {
+    // A dict: the last place of an id.
+    let at: HashMap<PyStr, usize> = out
+        .iter()
+        .enumerate()
+        .filter_map(|(i, row)| row_key(row).map(|id| (id.clone(), i)))
+        .collect();
+    let by: Vec<Vec<usize>> = out
+        .iter()
+        .map(|row| {
+            let Some(PyValue::List(by)) = get(row, "_superseded_by") else {
+                return Vec::new();
+            };
+            let mut listed: Vec<usize> = by
+                .iter()
+                .filter_map(|id| match id {
+                    PyValue::Str(id) => at.get(id).copied(),
+                    _ => None,
+                })
+                .collect();
+            listed.sort_unstable();
+            listed
+        })
+        .collect();
+    // Depth first: a place is taken once what replaces it has one.
+    let mut order = Vec::with_capacity(out.len());
+    let mut seen = vec![false; out.len()];
+    for first in 0..out.len() {
+        let mut stack = vec![(first, 0)];
+        while let Some((i, next)) = stack.pop() {
+            if next == 0 {
+                if seen[i] {
+                    continue;
+                }
+                seen[i] = true;
+            }
+            match by[i].get(next) {
+                Some(&j) => stack.extend([(i, next + 1), (j, 0)]),
+                None => order.push(i),
+            }
+        }
+    }
+    if order.iter().copied().eq(0..order.len()) {
+        return;
+    }
+    *out = order.iter().map(|&i| out[i].clone()).collect();
+    *hits = order.iter().map(|&i| hits[i].clone()).collect();
+}
+
+/// `_attach_texts(out, memories)`: the whole text in a short memory's
+/// snippet while the search has room for it, `cut` on the other rows whose
+/// snippet is a part, the text `expand_top` inlined cut to what one answer
+/// carries. The ids whose text came whole where a snippet would have cut it.
+pub fn attach_texts(out: &mut [Row], memories: &[Memory]) -> Vec<PyStr> {
+    let texts: HashMap<&PyStr, &[u32]> = memories
+        .iter()
+        .map(|m| (&m.fields.id, unicode::py_strip(&m.fields.body)))
+        .collect();
+    let mut left = WHOLE_TEXTS_CHARS as i64;
+    let mut given = Vec::new();
+    for row in out.iter_mut() {
+        let Some(id) = row_key(row).cloned() else {
+            continue;
+        };
+        if let Some(PyValue::Str(body)) = &get(row, "body").cloned() {
+            if let Ok((text, part)) = Room::default().take(&id, body, 0) {
+                left -= text.len() as i64;
+                set(row, "body", PyValue::Str(text));
+                if let Some(part) = part {
+                    set(row, "part", part);
+                }
+            }
+            continue;
+        }
+        let Some(&text) = texts.get(&id) else {
+            continue;
+        };
+        if matches!(get(row, "snippet"), Some(PyValue::Str(s)) if s == text) {
+            continue;
+        }
+        if text.len() <= WHOLE_HIT_CHARS && left > 0 {
+            left -= text.len() as i64;
+            if left >= 0 {
+                set(row, "snippet", PyValue::Str(text.to_vec()));
+                given.push(id);
+                continue;
+            }
+        }
+        set(row, "cut", PyValue::Bool(true));
+    }
+    given
 }
 
 /// What the call reads on the machine: the commit legs' passes, the read
@@ -424,7 +539,7 @@ where
             paths,
             drift,
         };
-        let f = front(deps, req, search, table, host).map_err(SearchError::Front)?;
+        let mut f = front(deps, req, search, table, host).map_err(SearchError::Front)?;
         let mut out: Vec<Row> = f
             .out
             .iter()
@@ -469,6 +584,7 @@ where
             &disabled,
             &now,
         )?;
+        replacements_first(&mut out, &mut f.hits);
 
         // `_expand_top_hit`.
         let mut verdict = LegVerdict {
@@ -488,6 +604,7 @@ where
         unkept(&links)?;
         let expansion = expansion.map_err(SearchError::Expand)?;
 
+        let whole = attach_texts(&mut out, &f.memories);
         attach_use_tokens(&mut out, &f.state, deps.session_fx).map_err(SearchError::UseToken)?;
 
         // `_record_search`.
@@ -510,6 +627,7 @@ where
             nothing: nothing.as_deref(),
             since_prior_session: req.since_prior_session,
             prior_boundary: f.prior_boundary.as_ref(),
+            whole: &whole,
         };
         record_search(deps.recorder, &served, &f.hits, &event).map_err(SearchError::Event)?;
         let mut rendered = out

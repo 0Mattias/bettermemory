@@ -910,7 +910,8 @@ class ResponseBuilder:
         assembled (`hit_to_dict` and the attach passes).
 
         A hit carries what choosing and acting on it needs: its id, the
-        snippet, the relevance, the verdict, a reason where the verdict
+        whole text or a snippet marked `cut` (`handlers.search._attach_texts`),
+        the relevance, the verdict, a reason where the verdict
         asks for a check (`check_reason`), the ids of the records that
         supersede or contradict it, how it entered the store when not by a
         write on this host (`provenance`), who its claim is from when not
@@ -934,6 +935,8 @@ class ResponseBuilder:
             "relevance": row["relevance"],
             "staleness_verdict": verdict,
         }
+        if row.get("cut"):
+            out["cut"] = True
         if reason is not None:
             out["reason"] = reason
         if row.get("trust_unavailable"):
@@ -966,6 +969,8 @@ class ResponseBuilder:
             out["category"] = row["category"]
         if "body" in row:
             out["body"] = row["body"]
+        if row.get("part"):
+            out["part"] = row["part"]
         if "use_token" in row:
             out["use_token"] = row["use_token"]
         return out
@@ -992,6 +997,8 @@ class ResponseBuilder:
         out["use_token"] = state["use_token"]
         out["scopes"] = state["scopes"]
         out["body"] = state["body"]
+        if state.get("part"):
+            out["part"] = state["part"]
         out["created"] = state["created"]
         if state["updated"] != state["created"]:
             out["updated"] = state["updated"]
@@ -1156,8 +1163,17 @@ class ResponseBuilder:
         hint: str | None = None,
         update_suggested: list[str] | None = None,
         extends: list[dict[str, Any]] | None = None,
+        sent: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Serialise a freshly-written Memory into the tool response shape.
+
+        `sent` holds the scopes, confidence, source and category the caller
+        knows the record by: what the call named, or for an update what the
+        record held before it. With it the reply repeats none of them, nor
+        the stamps and the actor, and names a field only where the store
+        kept another value. `created` stays when it is older than the write:
+        the call rewrote a memory that was there, as one into a `key:` slot
+        does. Without `sent` (a restore) the whole record is named.
 
         `supersedes` and `conflicts_filed` are the write-time supersession
         rows the handler rendered (`handlers.write.SupersessionOutcome`):
@@ -1202,6 +1218,17 @@ class ResponseBuilder:
         actor = self.actor_to_dict(memory.actor)
         if actor is not None:
             out["actor"] = actor
+        if sent is not None:
+            known = dict(sent)
+            if "created" not in known and memory.created == memory.updated:
+                known["created"] = out["created"]
+            for key in ("updated", "last_verified_at", "actor"):
+                out.pop(key, None)
+            out = {
+                key: value
+                for key, value in out.items()
+                if key not in known or known[key] != value
+            }
         if related:
             self.add_similar(out, "related", related)
         if removed_related:

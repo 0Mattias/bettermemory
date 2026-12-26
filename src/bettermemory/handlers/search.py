@@ -60,6 +60,7 @@ import sqlite3
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Callable, NamedTuple, cast
 
+from ..answer_size import WHOLE_HIT_CHARS, WHOLE_TEXTS_CHARS, Room
 from ..models import Source, utcnow, validate_scope
 from ..search import (
     CorpusStats,
@@ -94,8 +95,7 @@ DESC_MEMORY_SEARCH = (
     "Rank stored memories for `query`. Auto-scoped to the caller's project "
     "(auto_scope=False: cross-project). `scopes` keeps tags, "
     "`exclude_scopes` drops them; `since_prior_session`: this session's "
-    "changes; `expand_top`: the top hit's body; `client`, `model`: one "
-    "declared writer."
+    "changes; `expand_top`: the top hit's body."
 )
 
 
@@ -590,6 +590,8 @@ async def memory_search(
         links=links,
     )
 
+    whole = _attach_texts(out, memories)
+
     # Issue use-tokens after every other field is in place so the
     # bookkeeping reflects the canonical response shape the model
     # is about to act on.
@@ -612,6 +614,7 @@ async def memory_search(
         admission=admission,
         since_prior_session=since_prior_session,
         prior_boundary=prior_boundary,
+        whole=whole,
     )
     note_overtaken(deps, [str(row["id"]) for row in out], read_at, search=True)
     # The rows above are the search's working state, which the event
@@ -922,6 +925,36 @@ def _attach_hit_signals(
     for row in out:
         if row["id"] in gone_false:
             row["_claims_false"] = gone_false[row["id"]]
+
+
+def _attach_texts(out: list[dict[str, Any]], memories: list[Any]) -> list[str]:
+    """Put the whole text of a short memory in its hit's snippet
+    (`answer_size.WHOLE_HIT_CHARS`), in rank order, until the next one would
+    take the search over `WHOLE_TEXTS_CHARS`; every later hit keeps the snippet
+    the ranker cut. A row whose snippet is a part of the text is marked `cut`,
+    and the text `expand_top` inlined is cut to what one answer carries.
+    Returns the ids whose text came whole where a snippet would have cut it."""
+    texts = {m.id: m.body.strip() for m in memories}
+    left = WHOLE_TEXTS_CHARS
+    given: list[str] = []
+    for row in out:
+        text = texts.get(row["id"])
+        if "body" in row:
+            row["body"], part = Room().take(row["id"], row["body"])
+            if part is not None:
+                row["part"] = part
+            left -= len(row["body"])
+            continue
+        if text is None or row["snippet"] == text:
+            continue
+        if len(text) <= WHOLE_HIT_CHARS and left > 0:
+            left -= len(text)
+            if left >= 0:
+                row["snippet"] = text
+                given.append(row["id"])
+                continue
+        row["cut"] = True
+    return given
 
 
 def _attach_sources(out: list[dict[str, Any]], memories: list[Any]) -> None:
@@ -1264,6 +1297,7 @@ def _record_search(
     admission: Admission,
     since_prior_session: bool,
     prior_boundary: datetime | None,
+    whole: list[str],
 ) -> None:
     """Take the served rows and the request; record the `search` event row."""
     from .._response import isoformat_optional
@@ -1284,6 +1318,10 @@ def _record_search(
     search_extra: dict[str, Any] = {}
     if exclude_scopes:
         search_extra["exclude_scopes"] = list(exclude_scopes)
+    if whole:
+        # An edit made from such a hit is made from the whole text
+        # (`recall.changed_since_seen`).
+        search_extra["whole"] = whole
     deps.recorder.record(
         "search",
         query=query,

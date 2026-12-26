@@ -50,15 +50,60 @@ pub struct CommittedExtras {
     pub hint: Option<PyStr>,
     pub update_suggested: Option<Vec<PyStr>>,
     pub extends: Option<Vec<PyValue>>,
+    pub sent: Option<Sent>,
 }
 
 fn filled<T>(v: &Option<Vec<T>>) -> Option<&[T]> {
     v.as_deref().filter(|v| !v.is_empty())
 }
 
+/// The `sent` of `committed`: what the caller knows the record by. A field
+/// it holds is left out of the answer while the stored value is the same;
+/// None names it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Sent {
+    pub scopes: Option<Vec<PyStr>>,
+    pub confidence: Option<PyStr>,
+    pub source: Option<PyStr>,
+    /// `Some(None)` for a record that has none.
+    pub category: Option<Option<PyStr>>,
+    pub created: Option<PyStr>,
+}
+
+/// Leaves out of the fixed keys what the caller knows and the stamps and
+/// actor, which `memory_show` has.
+fn repeat_nothing(out: &mut Vec<(PyValue, PyValue)>, memory: &Memory, sent: &Sent) {
+    let f = &memory.fields;
+    let created = match &sent.created {
+        Some(at) => Some(text(at)),
+        // A record this call made; an older one was there before it.
+        None => (f.created == f.updated).then(|| iso(&f.created)),
+    };
+    let known = [
+        ("scopes", sent.scopes.as_deref().map(texts)),
+        ("confidence", sent.confidence.as_ref().map(text)),
+        ("source", sent.source.as_ref().map(text)),
+        (
+            "category",
+            sent.category
+                .as_ref()
+                .map(|c| c.as_ref().map_or(PyValue::None, text)),
+        ),
+        ("created", created),
+    ];
+    out.retain(|(name, value)| {
+        let gone = ["updated", "last_verified_at", "actor"];
+        !gone.iter().any(|k| *name == key(k))
+            && !known
+                .iter()
+                .any(|(k, sent)| *name == key(k) && sent.as_ref() == Some(value))
+    });
+}
+
 /// `committed(memory, ...)`: the ten fixed keys, `actor` when the record
 /// carries a non-empty one, then each optional list that is not empty in
-/// the reference's order, `hint` last.
+/// the reference's order, `hint` last. With `sent`, the fixed keys the caller
+/// knows are left out.
 pub fn committed(memory: &Memory, extras: &CommittedExtras) -> PyValue {
     let f = &memory.fields;
     let mut out = vec![
@@ -80,6 +125,9 @@ pub fn committed(memory: &Memory, extras: &CommittedExtras) -> PyValue {
     ];
     if let Some(actor) = actor_to_dict(f.actor.as_ref()) {
         out.push((key("actor"), actor));
+    }
+    if let Some(sent) = &extras.sent {
+        repeat_nothing(&mut out, memory, sent);
     }
     if let Some(hits) = filled(&extras.related) {
         add_similar(&mut out, "related", hits);

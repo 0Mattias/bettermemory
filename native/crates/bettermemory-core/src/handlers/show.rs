@@ -1,5 +1,5 @@
-//! `handlers/show.py` whole (unit h_show-1): `memory_show` (34-77, under
-//! `git_read_budget.async_call`), `_apply_objection` (80-101),
+//! `handlers/show.py` (unit h_show-1): `memory_show` of one id (under
+//! `git_read_budget.async_call`; the list of ids is not here), `_apply_objection` (80-101),
 //! `_show_verdict` (104-141), `_show_response` (144-188),
 //! `_apply_show_trust_and_standing` (191-236) and `_links_payload`
 //! (239-291), with `DESC_MEMORY_SHOW`.
@@ -20,6 +20,7 @@ use std::collections::BTreeSet;
 use std::hash::Hash;
 
 use crate::admission::DriftScope;
+use crate::answer_size::{OutOfText, Room};
 use crate::claims::literal::parse_claim;
 use crate::commit_legs::{unchecked_verdict, Bound, CommitLegs, LegAnchoring, LegError, Passes};
 use crate::datetime::DateTime;
@@ -51,7 +52,7 @@ use crate::verify_anchoring::report::{DictField, PathDriftReport, ZipLengthError
 
 /// `DESC_MEMORY_SHOW`.
 pub const DESC_MEMORY_SHOW: &str =
-    "One memory in full: body, links both ways, verification and drift.";
+    "A memory in full, or several (`id`: a list). `start` reads on in a cut one.";
 
 /// The name `async_call` opens the call's budget scope under.
 pub const QUALIFIED: &str = "bettermemory.handlers.show.memory_show";
@@ -83,6 +84,23 @@ pub trait ShowObjections<D> {
     /// `contradicting_ids(store, [id], admission=, excluded_scopes=)
     /// .get(id, [])`.
     fn contradicting_ids(
+        &mut self,
+        id: &str,
+        admission: &mut D,
+        excluded: &BTreeSet<PyStr>,
+    ) -> Result<Vec<PyValue>, Self::Error>;
+    /// `superseding_ids(store, [id], admission=, excluded_scopes=)
+    /// .get(id, [])`, less those that hold only elsewhere
+    /// (`_response_objections.holding_here`).
+    fn superseding_ids(
+        &mut self,
+        id: &str,
+        admission: &mut D,
+        excluded: &BTreeSet<PyStr>,
+    ) -> Result<Vec<PyValue>, Self::Error>;
+    /// `disputing(store, [id], admission=, excluded_scopes=).get(id, [])`:
+    /// the open pairs, each the other id and the pair's.
+    fn disputing(
         &mut self,
         id: &str,
         admission: &mut D,
@@ -133,6 +151,8 @@ pub enum ShowError<S, O, L> {
     Origin(UnicodeEncodeError),
     Standing(ReadError),
     Objections(O),
+    /// The `ValueError` of a `start` that is no place in the text.
+    Start(OutOfText),
     /// What a response applier or `render_show` raises.
     Render(Fault),
     /// What `recorder.record("show", ...)` raised, as it was raised.
@@ -173,6 +193,8 @@ pub struct Show<'c, C, P> {
     pub stale_after_days: i64,
     /// `review.current_tau() is not None`.
     pub tau_set: bool,
+    /// `start`: the character the text is read from.
+    pub start: i64,
 }
 
 /// What `memory_show` answers.
@@ -399,9 +421,13 @@ where
         now,
         stale_after_days,
         tau_set,
+        start,
     } = call;
     advance_turn(state, log, None, fx).map_err(ShowError::UseToken)?;
     let memory = store.load_one(id).map_err(ShowError::Store)?;
+    let (body, part) = Room::default()
+        .take(&memory.fields.id, &memory.fields.body, start)
+        .map_err(ShowError::Start)?;
     let record_id = text(&memory.fields.id);
     // `_show_verdict`: the caller resolved once, its origin, the clock,
     // then the caller's legs over the one record.
@@ -486,8 +512,11 @@ where
             PyValue::str("provenance"),
             opt_str(index_reads.provenance.as_deref()),
         ),
-        (PyValue::str("body"), PyValue::Str(f.body.clone())),
+        (PyValue::str("body"), PyValue::Str(body)),
     ];
+    if let Some(part) = part {
+        set(&mut row, "part", part);
+    }
     let origin = origin_to_dict(f.origin.as_ref()).map_err(ShowError::Origin)?;
     set(&mut row, "origin", origin.unwrap_or(PyValue::None));
     let actor = actor_to_dict(f.actor.as_ref()).unwrap_or(PyValue::None);
@@ -551,6 +580,14 @@ where
     }
     // `_apply_objection`.
     let excluded = state.lock().disabled_scopes.clone();
+    let superseded = objections
+        .superseding_ids(&record_id, &mut admission, &excluded)
+        .map_err(ShowError::Objections)?;
+    set(&mut row, "_superseded_by", PyValue::List(superseded));
+    let disputed = objections
+        .disputing(&record_id, &mut admission, &excluded)
+        .map_err(ShowError::Objections)?;
+    set(&mut row, "_disputed_by", PyValue::List(disputed));
     let contradicted = objections
         .contradicting_ids(&record_id, &mut admission, &excluded)
         .map_err(ShowError::Objections)?;

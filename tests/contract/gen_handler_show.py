@@ -50,7 +50,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
-from bettermemory import _handlers, _response
+from bettermemory import _handlers, _response, _response_objections
 from bettermemory import commit_legs as cl
 from bettermemory import standing as bstanding
 from bettermemory import verdict as bverdict
@@ -74,11 +74,19 @@ THIRD = "01JF8ZQ0000000000000000003"
 T1 = dt.datetime(2026, 3, 4, 5, 6, 7, tzinfo=dt.timezone.utc)
 T2 = dt.datetime(2026, 3, 4, 5, 6, 8, tzinfo=dt.timezone.utc)
 STALE_DAYS = 30
+FOURTH = "01JF8ZQ0000000000000000004"
+FIFTH = "01JF8ZQ0000000000000000005"
+#: 60,000 bytes: more than one answer carries.
+LONG = "a word " * 8571 + "end"
 SID = "sess_fixture"
 
 
 class _Counting:
-    """The caller's LINKS admission: every id but `deny`'s counts."""
+    """The caller's LINKS admission: every id but `deny`'s counts, each is
+    admitted, and there is no caller whose sub-projects a replacement could
+    be one of."""
+
+    caller = None
 
     def __init__(self, deny: list[str], log: list[Any]) -> None:
         self.deny = deny
@@ -86,6 +94,9 @@ class _Counting:
 
     def prime(self, ids: Any) -> None:
         self.log.append(["adm_prime", list(ids)])
+
+    def admits_id(self, record_id: str) -> bool:
+        return True
 
     def drift_counts(self, record_id: str) -> bool:
         self.log.append(["admit", record_id])
@@ -209,6 +220,19 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
         log.append(["contradicting", ids, sorted(kw["excluded_scopes"])])
         return {ids[0]: list(case["contra"])} if case.get("contra") else {}
 
+    def superseding(_store: Any, ids: Any, **kw: Any) -> dict[str, list[str]]:
+        ids = list(ids)
+        assert kw["admission"] is admission
+        log.append(["superseding", ids, sorted(kw["excluded_scopes"])])
+        return {ids[0]: list(case["by"])} if case.get("by") else {}
+
+    def disputed(_store: Any, ids: Any, **kw: Any) -> dict[str, Any]:
+        ids = list(ids)
+        assert kw["admission"] is admission
+        log.append(["disputing", ids, sorted(kw["excluded_scopes"])])
+        pairs = [(other, pair) for other, pair in case.get("pairs", [])]
+        return {ids[0]: pairs} if pairs else {}
+
     def rejections(_store: Any, records: Any, *, now: dt.datetime) -> dict[str, Any]:
         read = [[r.id, _response.settled_at(r).isoformat()] for r in records]
         log.append(["rejections", read, now.isoformat()])
@@ -232,6 +256,8 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
         mock.patch.object(hshow, "utcnow", lambda: next(clock)),
         mock.patch.object(bverdict, "detect_path_drift", detect),
         mock.patch.object(_response, "contradicting_ids", contradicting),
+        mock.patch.object(_response, "superseding_ids", superseding),
+        mock.patch.object(_response_objections, "disputing", disputed),
         mock.patch.object(_response, "recent_rejections", rejections),
         mock.patch.object(
             bstanding, "current_tau", lambda: object() if case.get("tau") else None
@@ -253,7 +279,8 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
             if "at" in case:
                 fx.now = case["at"][i]
             try:
-                answer: Any = _ordered(asyncio.run(hshow.memory_show(deps, shown)))
+                shown_from = hshow.memory_show(deps, shown, case.get("start", 0))
+                answer: Any = _ordered(asyncio.run(shown_from))
             except Exception as exc:  # noqa: BLE001 - the class is the answer
                 answer = {"raise": type(exc).__name__}
             out.append(answer)
@@ -421,6 +448,25 @@ def _plain_cases() -> list[dict[str, Any]]:
             m=_m(last_verified_at=RECENT, origin={"repo": "u", "branch": "main"}),
         ),
         _c("no caller origin", caller=None, m=_m(last_verified_at=RECENT)),
+        _c("replaced by one", by=[OTHER]),
+        _c(
+            "replaced by four, contradicted and disputed too",
+            by=[OTHER, THIRD, FOURTH, FIFTH],
+            contra=[THIRD],
+            pairs=[[OTHER, "cf-1"]],
+        ),
+        _c("disputed by one", pairs=[[OTHER, "cf-1"]]),
+        _c("disputed by two", pairs=[[OTHER, "cf-1"], [THIRD, "cf-2"]]),
+        _c(
+            "disputed by four, one of them linked as contradicting",
+            contra=[THIRD],
+            pairs=[[THIRD, "cf-0"], [OTHER, "cf-1"], [FOURTH, "cf-2"], [FIFTH, "cf-3"]],
+        ),
+        _c("a text read from its fifth character on", start=5),
+        _c("a text read from past its end", start=5000),
+        _c("a text too long for one answer", m=_m(body=LONG)),
+        _c("the next part of it", m=_m(body=LONG), start=40000),
+        _c("a long text with no space to end at", m=_m(body=chr(0xE9) * 30000)),
         _c(
             "contradicted and rejected",
             contra=[OTHER, THIRD],

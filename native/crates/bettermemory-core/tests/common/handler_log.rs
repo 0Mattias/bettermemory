@@ -236,6 +236,7 @@ pub fn search(log: &mut dyn use_tokens::UseLog, n: usize) -> Result<(), EventErr
         nothing: None,
         since_prior_session: false,
         prior_boundary: None,
+        whole: &[],
     };
     record_search(log, &served(n), &[], &ev)
 }

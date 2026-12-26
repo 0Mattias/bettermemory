@@ -12,7 +12,7 @@ use bettermemory_core::records::{
 use bettermemory_core::response_rows::SIMILAR_HITS_SHOWN;
 use bettermemory_core::response_write::{
     actor_to_dict, add_similar, committed, credential_to_dict, origin_to_dict, review, roster,
-    similar_to_dict, transient_to_dict, CommittedExtras,
+    similar_to_dict, transient_to_dict, CommittedExtras, Sent,
 };
 use bettermemory_core::search_dedup::SimilarHit;
 use bettermemory_core::unicode;
@@ -192,6 +192,13 @@ fn extras(e: &Value, mask: Option<u32>, order: &[String]) -> CommittedExtras {
         hint: (!pick("hint").is_null()).then(|| ostr(&super::neutral(pick("hint"))).expect("hint")),
         update_suggested: strs(pick("update_suggested")),
         extends: values(pick("extends")),
+        sent: e.get("sent").map(|v| Sent {
+            scopes: v.get("scopes").map(list),
+            confidence: v.get("confidence").map(s),
+            source: v.get("source").map(s),
+            category: v.get("category").map(|c| (!c.is_null()).then(|| s(c))),
+            created: v.get("created").map(s),
+        }),
     }
 }
 

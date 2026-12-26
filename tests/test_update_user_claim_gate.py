@@ -208,7 +208,6 @@ async def test_a_user_inference_record_accepts_a_claim_body_edit(
         category="user-inference",
     )
     assert written["status"] == "committed"
-    assert written["category"] == "user-inference"
     res = await _call(
         server,
         "memory_update",

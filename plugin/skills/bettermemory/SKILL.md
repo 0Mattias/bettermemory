@@ -66,6 +66,8 @@ Memory is a snapshot; it does not refresh itself. Every hit and every `memory_sh
 
 When the verdict is not `fresh`, `reason` names each failed check or objection; the hit and its `memory_show` give the same one. `memory_show` lists the paths it checked, with the state of each, under `paths`.
 
+A hit with `cut: true` carries a part of its text: open it with `memory_show` before you act on it or edit it. A list of ids opens several in one call.
+
 - A failed check: look, then `memory_update(id, verified=True)` if the memory holds, or `memory_update(id, content=...)` if it drifted. `verified=True` goes alone. It records each path the memory names as it is found, present or absent, so say it only when you looked: a missing path that should be there means the memory drifted.
 - A contradiction: read the other record, then fix whichever is wrong or remove the link.
 - A rejection: `memory_update` with the corrected text if the user was right, `memory_update(id, verified=True)` if the record holds; either clears it, as does a later use that applies the record.

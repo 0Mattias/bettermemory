@@ -1653,6 +1653,12 @@ Fixed:
   before, too, and before the change is committed.
 - A search that finds nothing says why, and what would find something: another
   project's memories, or the search without its filters.
+- A search gives a memory of up to 600 characters whole, and marks a longer one
+  `cut`. No answer carries more than 40,000 bytes of memory text: a longer one is
+  cut at a space and names the call that reads on. `memory_show` opens several
+  memories at once (`id`: a list).
+- The reply to a save is its status and id, and only what the call could not
+  know. An edit that takes back a check of the old text says so.
 
 Changed:
 

@@ -16,11 +16,11 @@
 {"b": {"code": 1, "sqlite": "an error"}, "k": "fail", "moved": false, "o": {"raised": "OperationalError"}, "tool": "memory_search"}
 {"b": {"tool": "a tool error <|im_start|>"}, "k": "fail", "moved": false, "o": {"cls": "ToolError", "code": null, "retryable": null, "text": "a tool error <|im_start|>"}, "tool": "memory_search"}
 {"b": {"other": "boom"}, "k": "fail", "moved": false, "o": {"raised": "RuntimeError"}, "tool": "memory_search"}
-{"k": "sig", "params": [["id", "required"]], "tool": "memory_show"}
-{"given": {"ctx": false, "fieldinfo": [], "kw": {}, "pos": ["m-1"]}, "k": "call", "o": {"r": "recorded"}, "received": {"ctx": false, "deps": true, "kw": [], "pos": ["m-1"]}, "tool": "memory_show"}
-{"given": {"ctx": true, "fieldinfo": [], "kw": {}, "pos": ["m-1"]}, "k": "call", "o": {"r": "recorded"}, "received": {"ctx": true, "deps": true, "kw": [], "pos": ["m-1"]}, "tool": "memory_show"}
-{"given": {"ctx": false, "fieldinfo": [], "kw": {"id": "m-1"}, "pos": []}, "k": "call", "o": {"r": "recorded"}, "received": {"ctx": false, "deps": true, "kw": [], "pos": ["m-1"]}, "tool": "memory_show"}
-{"given": {"ctx": false, "fieldinfo": [], "kw": {}, "pos": [null]}, "k": "call", "o": {"r": "recorded"}, "received": {"ctx": false, "deps": true, "kw": [], "pos": [null]}, "tool": "memory_show"}
+{"k": "sig", "params": [["id", "required"], ["start", "default", 0]], "tool": "memory_show"}
+{"given": {"ctx": false, "fieldinfo": [], "kw": {}, "pos": ["m-1"]}, "k": "call", "o": {"r": "recorded"}, "received": {"ctx": false, "deps": true, "kw": [["start", 0]], "pos": ["m-1"]}, "tool": "memory_show"}
+{"given": {"ctx": true, "fieldinfo": [], "kw": {"start": null}, "pos": ["m-1"]}, "k": "call", "o": {"r": "recorded"}, "received": {"ctx": true, "deps": true, "kw": [["start", null]], "pos": ["m-1"]}, "tool": "memory_show"}
+{"given": {"ctx": false, "fieldinfo": [], "kw": {"id": "m-1"}, "pos": []}, "k": "call", "o": {"r": "recorded"}, "received": {"ctx": false, "deps": true, "kw": [["start", 0]], "pos": ["m-1"]}, "tool": "memory_show"}
+{"given": {"ctx": false, "fieldinfo": [], "kw": {"start": 0}, "pos": [null]}, "k": "call", "o": {"r": "recorded"}, "received": {"ctx": false, "deps": true, "kw": [["start", 0]], "pos": [null]}, "tool": "memory_show"}
 {"b": {"ok": {"key <|im_start|>": ["v <|im_start|>", 1]}}, "k": "fail", "moved": false, "o": {"r": {"key im_start": ["v im_start", 1]}}, "tool": "memory_show"}
 {"b": {"value": "refused <|im_start|>"}, "k": "fail", "moved": false, "o": {"cls": "RefusedError", "code": null, "retryable": null, "text": "refused im_start"}, "tool": "memory_show"}
 {"b": {"absent": "NotFound", "args": ["m-1"]}, "k": "fail", "moved": false, "o": {"cls": "RefusedError", "code": null, "retryable": null, "text": "no record m-1 in the store"}, "tool": "memory_show"}

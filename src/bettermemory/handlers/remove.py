@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 
 DESC_MEMORY_REMOVE = (
     "Forget a memory for good, its copies in the log too. restorable=True, "
-    "with a reason, keeps a tombstone for `bettermemory tombstones restore`. "
+    "with a reason, keeps it for `bettermemory tombstones restore`. "
     "`said`: the user's words, for a standing rule."
 )
 
