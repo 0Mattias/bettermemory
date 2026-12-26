@@ -66,7 +66,8 @@ def test_an_edit_takes_no_outside_mark_away() -> None:
 
 def test_a_long_text_with_one_quote_is_read_at_once() -> None:
     """Each word was a new start for the reading of who said it."""
-    text = '"one two three" ' + "word " * 20_000
+    text = '"one two three" ' + "red lamp stands here " * 5_000
     started = time.perf_counter()
-    assert "two" not in own_words(text)
+    kept = "two" in own_words(text)
+    assert not kept
     assert time.perf_counter() - started < 5
