@@ -670,3 +670,51 @@ async def test_a_reply_that_cannot_carry_the_instruction_fails_the_batch(
         },
     )
     assert step is not None and step.action == ch.OPENED
+
+
+def test_a_stop_reads_on_from_where_the_last_one_ended(
+    enabled: Config, store: Store, transcript: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Below the checkpoint every Stop read the whole stretch again, tool
+    results included."""
+    taken: list[int] = []
+    real = ch._take_rows
+
+    def counted(out: ch.Stretch, data: bytes) -> None:
+        taken.append(len(data))
+        real(out, data)
+
+    monkeypatch.setattr(ch, "_take_rows", counted)
+    append(transcript, [user("start"), tool_result(50_000), assistant("ok")])
+    assert stop(enabled, store, transcript) is None
+    assert sum(taken) == transcript.stat().st_size
+    taken.clear()
+    more = [user("go on", 1), tool_result(3_000), assistant("done")]
+    append(transcript, more)
+    assert stop(enabled, store, transcript) is None
+    assert sum(taken) == sum(len(json.dumps(row)) + 1 for row in more)
+    append(transcript, long_session(2))
+    step = stop(enabled, store, transcript)
+    assert step is not None and step.action == ch.OPENED
+    assert step.instruction is not None
+    assert str(transcript) not in ch._STRETCHES
+
+
+def test_a_stretch_read_in_parts_is_the_one_read_at_once(
+    transcript: Path,
+) -> None:
+    rows = [user("one", 1), assistant("a" * 10), tool_result(40), user("two", 2)]
+    rows += [assistant("first"), assistant("second")]
+    for row in rows:
+        # A row is written in two halves, and read in between.
+        line = json.dumps(row) + "\n"
+        for half in (line[:20], line[20:]):
+            with transcript.open("a", encoding="utf-8") as fh:
+                fh.write(half)
+            parts = ch.read_stretch(transcript, 0)
+    ch._STRETCHES.clear()
+    assert parts == ch.read_stretch(transcript, 0)
+    assert (parts.chars, parts.tail) == (6 + 10 + 11, "first\nsecond")
+    # A file written anew under the same name is read from its start.
+    transcript.write_text(json.dumps(user("other")) + "\n" + " " * 2_000 + "\n")
+    assert ch.read_stretch(transcript, 0).chars == len("other")

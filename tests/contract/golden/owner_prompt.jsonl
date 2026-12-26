@@ -1,4 +1,4 @@
-{"cases":344,"fixture":"owner_prompt"}
+{"cases":351,"fixture":"owner_prompt"}
 {"f":"tb","in":"null","r":null}
 {"f":"tb","in":"\"text\"","r":null}
 {"f":"tb","in":"{\"type\": \"text\", \"text\": \"x\"}","r":null}
@@ -325,6 +325,13 @@
 {"f":"ot","in":"\u3000<task-notification>","r":null}
 {"f":"ot","in":"<task-notification","r":"<task-notification"}
 {"f":"ot","in":"<command-name>","r":null}
+{"f":"ot","in":"<ide_opened_file>x","r":null}
+{"f":"ot","in":"<ide_selection","r":null}
+{"f":"ot","in":"ide_selection>","r":"ide_selection>"}
+{"f":"ot","in":"<bash-input>ls</bash-input>","r":null}
+{"f":"ot","in":" <bash-stdout>","r":null}
+{"f":"ot","in":"<bash-stderr>","r":null}
+{"f":"ot","in":"<bash>","r":"<bash>"}
 {"f":"ot","in":"<command-message>","r":null}
 {"f":"ot","in":"<local-command-stdout>","r":null}
 {"f":"ot","in":"<local-command-caveat>","r":null}

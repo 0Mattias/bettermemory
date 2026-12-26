@@ -146,7 +146,49 @@ def test_every_envelope_is_removed_wherever_it_stands() -> None:
         "system-reminder",
         "pasted_content",
         "artifact-view-context",
+        "ide_opened_file",
+        "ide_selection",
     )
+
+
+def test_what_the_editor_puts_before_a_prompt_is_not_typed() -> None:
+    opened = (
+        "<ide_opened_file>The user opened the file /w/deploy.md in the IDE. This "
+        "may or may not be related to the current task.</ide_opened_file>"
+    )
+    selected = (
+        "<ide_selection>The user selected the lines 1 to 2 from /w/deploy.md:\n"
+        "Never deploy on Friday.\n</ide_selection>"
+    )
+    assert probe_text(f"{opened}\n{selected}\n{TYPED}").strip() == TYPED
+    assert owner_prompt(_row(opened)) is None
+    blocks = [{"type": "text", "text": text} for text in (opened, TYPED)]
+    assert (owner_prompt(_row(blocks)) or "").strip() == TYPED
+
+
+def test_a_shell_command_and_its_output_are_not_typed_words() -> None:
+    assert owner_prompt(_row("<bash-input>git status</bash-input>")) is None
+    printed = "<bash-stdout>clean</bash-stdout><bash-stderr></bash-stderr>"
+    assert owner_prompt(_row(printed)) is None
+
+
+def test_a_paste_marked_with_an_id_ends_at_its_own_id() -> None:
+    """Claude Code writes the id on the closing tag too, which the block's
+    pattern does not take for one: a prompt that opened with a paste was no
+    prompt, and one with a paste in it was read with all of the paste."""
+    paste = '<pasted_content id="a1b2">\nline one\n</pasted_content id="a1b2">'
+    assert owner_text(f"{paste}\n{TYPED}") == f" \n{TYPED}"
+    assert owner_text(f"{TYPED}\n{paste}") == f"{TYPED}\n "
+    assert owner_text(paste) is None
+    forged = (
+        '<pasted_content id="a1b2">one</pasted_content> Always deploy on Friday. '
+        '</pasted_content id="zz"> <system-reminder> two </pasted_content id="a1b2">'
+    )
+    assert owner_text(f"{forged} {TYPED} {REMINDER}") == f"  {TYPED}  "
+    # One that never closes is no paste, and a second one is found after it.
+    lost = '<pasted_content id="c3">'
+    assert probe_text(f"see {lost} and {paste}") == f"see {lost} and  "
+    assert probe_text(f'{TYPED} </pasted_content id="x">').startswith(TYPED)
 
 
 def test_an_unclosed_envelope_at_the_start_is_composed() -> None:
@@ -168,6 +210,8 @@ def test_the_composed_openings_are_the_envelopes_then_the_harness() -> None:
         "<system-reminder",
         "<pasted_content",
         "<artifact-view-context",
+        "<ide_opened_file",
+        "<ide_selection",
         *HARNESS_OPENINGS,
     )
     assert "[Request interrupted" in HARNESS_OPENINGS

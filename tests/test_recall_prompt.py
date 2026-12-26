@@ -847,3 +847,18 @@ def test_contradicted_at_reads_contradicted_uses_only(world: PromptWorld) -> Non
         if e["kind"] == "use" and e.get("outcome") == "contradicted"
     ]
     assert found["a"].isoformat().startswith(stamps[-1][:19])
+
+
+def test_a_pointer_says_that_its_file_is_gone(world: PromptWorld) -> None:
+    from .test_verdict import _commit_touching
+
+    tool = world.worktree / "tools" / "backup.py"
+    tool.parent.mkdir()
+    when = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    _commit_touching(world.worktree, "tool", when=when, filename="tools/backup.py")
+    memory = world.write(f"{BODY} The script is `tools/backup.py`.")
+    assert "[check first" not in world.recall(session_id="before").stdout
+    tool.unlink()
+    shown = world.recall(session_id="after")
+    assert shown.ids == (memory.id,)
+    assert "[check first: tools/backup.py is gone]" in shown.stdout

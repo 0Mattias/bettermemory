@@ -73,6 +73,8 @@ DISPUTED_MARK = "(disputed by another memory)"
 CHANGED_MARK = "(part of this changed since; memory_search finds the newer one)"
 WAITS_MARK = "(a newer value waits for the user to confirm it; memory_search finds it)"
 CUT_MARK = "(cut here; memory_search finds the rest)"
+#: What the files say against a memory (`recall_checked.no_longer_so`).
+CHECK_MARK = "(check before you rely on it: {said})"
 
 _BULLET = "- "
 _INDENT = "\n  "
@@ -102,8 +104,8 @@ class Item:
     value's key), how often the user said it, whether an open conflict names
     it, for a rule the ``source`` of one that is not the user's own
     statement, since the header calls the rules the user's, whether a newer
-    record says that a part of it changed, and whether a newer value of its
-    slot waits for the user."""
+    record says that a part of it changed, whether a newer value of its
+    slot waits for the user, and what the files say against it."""
 
     id: str
     text: str
@@ -115,6 +117,7 @@ class Item:
     source: str = ""
     changed: bool = False
     waits: bool = False
+    untrue: str = ""
 
 
 @dataclass(frozen=True)
@@ -285,6 +288,8 @@ def _printed(block: _Block, share: int | None) -> str:
         marks.append(CHANGED_MARK)
     if item.waits:
         marks.append(WAITS_MARK)
+    if item.untrue:
+        marks.append(CHECK_MARK.format(said=item.untrue))
     if item.source:
         marks.append(f"[source: {item.source}]")
     name = " ".join(item.name.split())

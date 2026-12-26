@@ -4,9 +4,12 @@ got no answer in its time is made up for at the session's first prompt."""
 from __future__ import annotations
 
 import asyncio
+import json
 import sqlite3
 import threading
 import time
+from dataclasses import replace
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +19,8 @@ from bettermemory import brief_text as bt
 from bettermemory import events, recall
 from bettermemory.config import BehaviorConfig
 from bettermemory.recall import HookResult, RecallState
-from bettermemory.recall_opening import prompt_hook
+from bettermemory.recall_counters import is_surface_show
+from bettermemory.recall_opening import prompt_hook, subagent_rules
 
 from .test_recall_brief import _World
 
@@ -24,6 +28,7 @@ from .test_daemon import _auth, running_app
 
 RULE = "Run the tests with make check before pushing."
 SESSION = "sess_missed"
+KEY = ("claude-code", SESSION)
 
 
 @pytest.fixture
@@ -98,8 +103,8 @@ def test_a_session_that_had_its_opening_gets_no_second_one(world: _World) -> Non
 def test_an_opening_that_showed_nothing_was_an_opening(
     tmp_path: Path, source: str
 ) -> None:
-    """A resume prints no brief by design, and the first prompt after it
-    does not print one either."""
+    """There is no rule yet, so none of these prints one, and the first
+    prompt after it does not give the opening either."""
     world = _World(tmp_path)
     assert _start(world, source).stdout == ""
     world.standing(world.fresh(RULE))
@@ -337,3 +342,114 @@ def test_an_opening_shares_no_read_that_began_before_it() -> None:
         assert read("app", "fourth") == "fourth"
     assert read("app", "outside") == "outside"
     assert reads == ["first", "other", "third", "fourth", "outside"]
+
+
+# ---------------------------------------------------------------------------
+# A subagent's opening
+# ---------------------------------------------------------------------------
+
+AGENT = "agent-a1b2c3"
+
+
+def _subagent(world: _World, **kw: Any) -> HookResult:
+    given: dict[str, Any] = {
+        "session_id": SESSION,
+        "agent_id": AGENT,
+        "agent_type": "general-purpose",
+        "harness": None,
+        "transcript_path": None,
+        "cwd": world.repo,
+        "config": world.config,
+        "store": world.store,
+        "state": world.state,
+        "posted": None,
+    }
+    return subagent_rules(**{**given, **kw})
+
+
+def test_a_subagent_starts_with_the_rules_and_nothing_else(world: _World) -> None:
+    world.fresh("the deploy window is tuesday mornings for this project")
+    _start(world)
+    now = datetime.now(timezone.utc)
+    before = world.state.segment(world.store, KEY, now=now)
+
+    given = _subagent(world)
+
+    assert given.stdout.splitlines() == [
+        bt.HEADER,
+        bt.RULES_LABEL,
+        f"- {RULE}",
+    ]
+    row = world.briefs()[-1]
+    assert (row["source"], row["agent_id"]) == ("subagent", AGENT)
+    assert row["agent_type"] == "general-purpose"
+    assert row["ids"] == list(given.ids) == row["standing"]
+    # The session's own segment has seen nothing of it, held or rebuilt.
+    assert world.state.segment(world.store, KEY, now=now) == before
+    rebuilt = RecallState().segment(world.store, KEY, now=now)
+    assert (rebuilt.shown, rebuilt.shown_by) == (before.shown, before.shown_by)
+
+
+def test_a_subagent_started_again_is_given_the_rules_and_leaves_no_new_row(
+    world: _World,
+) -> None:
+    first = _subagent(world)
+    assert _subagent(world).stdout == first.stdout
+    assert len(world.briefs()) == 1
+    world.standing(world.fresh("the release train leaves on fridays"))
+    assert "release train" in _subagent(world).stdout
+    assert len(world.briefs()) == 2
+    assert _subagent(world, agent_id="agent-other").stdout
+    assert len(world.briefs()) == 3
+
+
+def test_a_subagent_is_given_nothing_where_there_is_nothing_to_give(
+    tmp_path: Path, world: _World
+) -> None:
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    off = replace(world.config, behavior=BehaviorConfig(session_brief=False))
+    for given in (
+        _subagent(world, agent_id=None),
+        _subagent(world, session_id=None),
+        _subagent(world, config=off),
+        _subagent(world, cwd=plain),
+        _subagent(world, cwd=tmp_path / "gone"),
+    ):
+        assert (given.stdout, given.ids) == ("", ())
+    assert world.briefs() == []
+
+
+def test_the_counters_leave_a_subagents_rules_out(world: _World) -> None:
+    _start(world)
+    shown = [is_surface_show(e) for e in world.briefs()]
+    _subagent(world)
+    assert [is_surface_show(e) for e in world.briefs()] == [*shown, False]
+
+
+async def test_the_hook_answers_a_subagent_in_the_json_claude_code_reads(
+    world: _World,
+) -> None:
+    """Of plain text Claude Code takes nothing at this event."""
+    payload = {
+        "session_id": SESSION,
+        "agent_id": AGENT,
+        "agent_type": "Explore",
+        "cwd": str(world.repo),
+        "hook_event_name": "SubagentStart",
+    }
+    async with running_app(world.config, world.store) as client:
+        reply = await client.post(
+            "/api/v1/hook/session-start", json=payload, headers=_auth()
+        )
+        session = {k: v for k, v in payload.items() if not k.startswith("agent")}
+        started = await client.post(
+            "/api/v1/hook/session-start",
+            json={**session, "hook_event_name": "SessionStart"},
+            headers=_auth(),
+        )
+    said = json.loads(reply.json()["hook_output"])["hookSpecificOutput"]
+    assert said["hookEventName"] == "SubagentStart"
+    assert RULE in said["additionalContext"]
+    assert "hook_output" not in started.json()
+    assert RULE in started.json()["stdout"]

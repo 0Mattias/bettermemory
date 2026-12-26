@@ -127,12 +127,14 @@ pub fn is_surface_row(event: &PyValue) -> Result<bool, PyError> {
         .any(|k| spells(kind, k)))
 }
 
-/// `is_surface_show`: a `session_brief` with ids, or a `prompt_recall`
+/// `is_surface_show`: a `session_brief` with ids that is not a subagent's at
+/// its start (its ``source``, `recall_state.SOURCE_SUBAGENT`), or a `prompt_recall`
 /// whose `rule` is a `str` (the empty one included).
 pub fn is_surface_show(event: &PyValue) -> bool {
     let kind = field(event, "kind");
     if spells(kind, "session_brief") {
-        return !ids_of(field(event, "ids")).is_empty();
+        return !spells(field(event, "source"), "subagent")
+            && !ids_of(field(event, "ids")).is_empty();
     }
     spells(kind, "prompt_recall") && matches!(field(event, "rule"), PyValue::Str(_))
 }

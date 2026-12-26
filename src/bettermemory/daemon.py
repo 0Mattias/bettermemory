@@ -142,8 +142,8 @@ LOCAL_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "[::1]"})
 #: The largest body the hook and admin routes read: 4 MiB, the SDK's own
 #: cap at ``/mcp`` (`mcp.server.transport_security.
 #: DEFAULT_MAX_REQUEST_BODY_SIZE`), so one bound covers every route. A
-#: hook's body is far under it: the client reads at most 1 MiB of the
-#: harness's stdin (`_daemon_client._STDIN_CAP_BYTES`).
+#: hook's body is far under it: the client posts the fields read here, and of
+#: a long text its two ends (`_daemon_client._POSTED_TEXT_CHARS`).
 MAX_BODY_BYTES = 4 * 1024 * 1024
 #: The routes `MAX_BODY_BYTES` covers: the hook routes and the shutdown
 #: route. ``/mcp`` has the SDK's cap and ``/health`` reads no body.
@@ -399,6 +399,9 @@ def _text(payload: dict[str, Any], name: str) -> str | None:
 
 
 _T = TypeVar("_T")
+
+#: Claude Code's name for the start of a subagent.
+SUBAGENT_START = "SubagentStart"
 
 #: How many hook workers the daemon runs, for the prompt, stop and
 #: pre-tool bodies.
@@ -756,16 +759,32 @@ def _add_health_route(
 def _add_session_start_route(
     mcp: MCPServer[Any], config: Config, workers: _Workers, recall_state: RecallState
 ) -> None:
-    """Register the session-start hook's endpoint, the session brief."""
+    """Register the session-start hook's endpoint: the session brief, and the
+    rules for a subagent, whose SubagentStart hook runs the same command."""
     from . import recall as _recall
+    from . import recall_opening as _opening
 
     @_route(mcp, "/api/v1/hook/session-start", ["POST"])
     async def hook_session_start(request: Request) -> Response:
         payload = await _json_body(request)
         asked = time.monotonic()
+        subagent = payload.get("hook_event_name") == SUBAGENT_START
 
         def body(worker_store: Store) -> _recall.HookResult:
             with recall_state.one_start(asked):
+                if subagent:
+                    return _opening.subagent_rules(
+                        session_id=_text(payload, "session_id"),
+                        agent_id=_text(payload, "agent_id"),
+                        agent_type=_text(payload, "agent_type"),
+                        harness=_text(payload, "harness"),
+                        transcript_path=_text(payload, "transcript_path"),
+                        cwd=_cwd_of(payload),
+                        config=config,
+                        store=worker_store,
+                        state=recall_state,
+                        posted=_posted(payload),
+                    )
                 return _recall.session_brief(
                     session_id=_text(payload, "session_id"),
                     source=_text(payload, "source"),
@@ -793,7 +812,18 @@ def _add_session_start_route(
                 "hook session-start failed: %s: %s", exc.__class__.__name__, exc
             )
             return _failed("session_brief", exc)
-        return JSONResponse(result.to_response())
+        response = result.to_response()
+        if subagent and result.stdout:
+            # Claude Code reads this event's text from the JSON alone.
+            response["hook_output"] = json.dumps(
+                {
+                    "hookSpecificOutput": {
+                        "hookEventName": SUBAGENT_START,
+                        "additionalContext": result.stdout,
+                    }
+                }
+            )
+        return JSONResponse(response)
 
 
 def _add_prompt_route(

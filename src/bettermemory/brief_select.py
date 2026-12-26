@@ -17,7 +17,8 @@ recent memories, in which order. `brief_text` prints them.
 
 A record of another label than local, imported or synced, one that waits
 after an outside call, and one that is history or held out of force are in
-none of them. A lapsed memory (`lifetimes`) and one with an open contradiction are
+none of them. One whose files are gone or say otherwise is shown with a mark
+(`recall_checked`). A lapsed memory (`lifetimes`) and one with an open contradiction are
 in neither of the last two.
 """
 
@@ -39,6 +40,7 @@ from .membership import GLOBAL_RELATION, POOL_PREFILTER
 from .membership_records import PROJECT_SCOPE
 from .models import Category, Memory, Source
 from .recall_admission import _contradiction_open
+from .recall_checked import no_longer_so
 from .recall_brief import _delivered, _ranked, _ranked_by, _suppressed_reason
 from .recall_state import _DELIVERED_PROVENANCE
 from .store import Store
@@ -84,6 +86,8 @@ class BriefSelection:
     changed: frozenset[str] = frozenset()
     #: The values a newer one waits beside (`_newer_waits`).
     waits: frozenset[str] = frozenset()
+    #: What the files say against a record (`recall_checked.no_longer_so`).
+    untrue: Mapping[str, str] = field(default_factory=dict)
 
 
 def _live(
@@ -279,9 +283,11 @@ def _select_brief(
     probe: str,
     cfg: Config,
     now: datetime,
+    rules_only: bool = False,
 ) -> BriefSelection:
     """The brief's records (the module's docstring says which), under the
-    SESSION_BRIEF `admission`; the rules under `_rules.RuleView`.
+    SESSION_BRIEF `admission`; the rules under `_rules.RuleView`. With
+    `rules_only` the rules alone, and the other lists are not read.
 
     The recent memories come from the production pool over `probe`
     (`resolve_search_pool` on the pool prefilter surface, which admits more
@@ -308,15 +314,16 @@ def _select_brief(
     rules = _live(store, store.light_by_ids(known, seed_tokens=seeded), view)
     excluded = set(known)
     here = admission.in_project
-    values = _values(store, admission, view, excluded, now) if here else []
+    more_than_rules = here and not rules_only
+    values = _values(store, admission, view, excluded, now) if more_than_rules else []
     if rules is None or values is None:
         return nothing
     if not here:
         # No project's rules are for work outside any, its named ones
         # included, whichever folder they were written in.
         rules = [memory for memory in rules if not _names_a_project(memory)]
-        if not rules:
-            return nothing
+    if not rules and not more_than_rules:
+        return nothing
     prefilter = admission.on(POOL_PREFILTER)
     pool = resolve_search_pool(store, probe, excluded_scopes=set(), admission=prefilter)
     # The newest are read a pool's worth at a time, until enough of them
@@ -325,7 +332,7 @@ def _select_brief(
     # admitted to are built (`newest_within`).
     size = POOL_SIZE
     recent: list[Memory] = []
-    while here:
+    while more_than_rules:
         if probe.strip() or size != POOL_SIZE:
             newest, more = newest_within(
                 store, admission=prefilter, within=admission, size=size
@@ -435,8 +442,9 @@ def _select_brief(
     top = newest_work(lambda _memory: True)
     if not all(opening(memory.body) for memory in top):
         top = newest_work(lambda memory: opening(memory.body))
+    standing = [*repeated_first(own), *repeated_first(rest)]
     return BriefSelection(
-        [*repeated_first(own), *repeated_first(rest)],
+        standing,
         [*values, *top],
         _ranked_by(probe),
         everywhere=frozenset(memory.id for memory in rest),
@@ -450,6 +458,8 @@ def _select_brief(
             )
         ),
         waits=frozenset(_newer_waits(store, admission, values)),
+        # The recent ones first: they are the ones that go out of date.
+        untrue=no_longer_so([*top, *values, *standing], admission),
     )
 
 
@@ -476,6 +486,7 @@ def brief_layout(
             disputed=memory.id in disputed,
             changed=memory.id in selection.changed,
             waits=memory.id in selection.waits,
+            untrue=selection.untrue.get(memory.id, ""),
             source=source,
         )
 

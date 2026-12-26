@@ -30,6 +30,8 @@ pub use held::*;
 
 /// `STATE_MAX_SESSIONS`.
 pub const STATE_MAX_SESSIONS: usize = 1_000;
+/// `SIGNALS_HELD`: the most compact signals a session holds.
+pub const SIGNALS_HELD: usize = 4;
 /// `_STATE_KINDS`, in the reference's order.
 pub const STATE_KINDS: [&str; 6] = [
     "session_brief",
@@ -177,7 +179,10 @@ pub struct SessionRecall {
     pub settled: BTreeSet<PyStr>,
     pub review_roots: BTreeSet<PyStr>,
     pub marker: Option<PyStr>,
+    /// The newest compact signal not yet answered, and the ones before it,
+    /// oldest first.
     pub signal: Option<Signal>,
+    pub earlier: Vec<Signal>,
     pub closed: Option<SegmentView>,
 }
 
@@ -196,6 +201,7 @@ impl SessionRecall {
             review_roots: BTreeSet::new(),
             marker: None,
             signal: None,
+            earlier: Vec::new(),
             closed: None,
         }
     }
@@ -282,15 +288,48 @@ pub fn restart(entry: &mut SessionRecall, segment: PyValue, at: DateTime, marker
     entry.segment = segment;
     entry.started_at = at;
     entry.marker = marker;
-    entry.signal = None;
+    hold_signals(entry, Vec::new());
     entry.shown = BTreeSet::new();
     entry.shown_by = OrderedMap::default();
     entry.settled = BTreeSet::new();
     entry.deliveries = 0;
 }
 
+/// `a >= b` of two signals' moments: by instant when both are aware, else
+/// by wall clock.
+fn at_least(a: &DateTime, b: &DateTime) -> bool {
+    match (a.instant_us(), b.instant_us()) {
+        (Some(x), Some(y)) => x >= y,
+        _ => a.wall_micros() >= b.wall_micros(),
+    }
+}
+
+/// `_signals(entry)`: the held compact signals, oldest first.
+pub fn signals(entry: &SessionRecall) -> Vec<Signal> {
+    entry.earlier.iter().chain(&entry.signal).cloned().collect()
+}
+
+/// `_hold_signals(entry, signals)`: the newest [`SIGNALS_HELD`] of them.
+fn hold_signals(entry: &mut SessionRecall, mut signals: Vec<Signal>) {
+    signals.drain(..signals.len().saturating_sub(SIGNALS_HELD));
+    entry.signal = signals.pop();
+    entry.earlier = signals;
+}
+
+/// `_signal_answered(entry, event)`: the held signal a `segment_opened` row
+/// answers, the first one held since its `opened_at` or after it, else the
+/// newest.
+fn signal_answered(entry: &SessionRecall, opened_at: Option<&DateTime>) -> Option<Signal> {
+    let held = signals(entry);
+    opened_at
+        .and_then(|at| held.iter().find(|s| at_least(&s.at, at)))
+        .or(held.last())
+        .cloned()
+}
+
 /// `_reopen(entry, signal=, segment=, at=, marker=)`: what was shown and
-/// delivered since `signal` is the new segment's. The count may go below
+/// delivered since `signal` is the new segment's, and the later signals
+/// count from its start. The count may go below
 /// zero, as the reference's `int` does.
 pub fn reopen(
     entry: &mut SessionRecall,
@@ -300,10 +339,19 @@ pub fn reopen(
     marker: Option<PyStr>,
 ) {
     let shown: BTreeSet<PyStr> = entry.shown.difference(&signal.shown).cloned().collect();
+    let later = signals(entry)
+        .into_iter()
+        .filter(|held| !at_least(&signal.at, &held.at))
+        .map(|held| Signal {
+            shown: held.shown.difference(&signal.shown).cloned().collect(),
+            deliveries: held.deliveries - signal.deliveries,
+            ..held
+        })
+        .collect();
     entry.segment = segment;
     entry.started_at = at;
     entry.marker = marker;
-    entry.signal = None;
+    hold_signals(entry, later);
     entry.shown_by = kept_by(entry, |k| shown.contains(k));
     entry.settled = entry.settled.intersection(&shown).cloned().collect();
     entry.shown = shown;
@@ -312,12 +360,14 @@ pub fn reopen(
 
 /// `_hold_signal(entry, at=, event_id=)`.
 pub fn hold_signal(entry: &mut SessionRecall, at: DateTime, event_id: Option<PyStr>) {
-    entry.signal = Some(Signal {
+    let mut held = signals(entry);
+    held.push(Signal {
         at,
         shown: entry.shown.clone(),
         deliveries: entry.deliveries,
         event_id,
     });
+    hold_signals(entry, held);
 }
 
 /// `_show_anew(entry, ids)`: `ids` leave the segment's shown and settled
@@ -329,9 +379,17 @@ pub fn show_anew(entry: &mut SessionRecall, ids: &[PyStr]) {
     entry.settled.retain(|k| !gone.contains(k));
 }
 
-/// `_withdraw(entry, ids)`: the signal ends and `ids` leave the segment.
-pub fn withdraw(entry: &mut SessionRecall, ids: &[PyStr]) {
-    entry.signal = None;
+/// `_withdraw(entry, ids, signal)`: `signal` ends and `ids` leave the
+/// segment and what the other signals hold.
+pub fn withdraw(entry: &mut SessionRecall, ids: &[PyStr], signal: Option<&Signal>) {
+    let mut held = signals(entry);
+    if let Some(at) = held.iter().position(|s| Some(s) == signal) {
+        held.remove(at);
+    }
+    for other in &mut held {
+        other.shown.retain(|id| !ids.contains(id));
+    }
+    hold_signals(entry, held);
     show_anew(entry, ids);
 }
 
@@ -364,6 +422,14 @@ fn kind_name(kind: &PyValue) -> Result<PyStr, PyError> {
     py_str(kind)
 }
 
+/// `parse_event_ts(event.get("opened_at"))`.
+fn opened_at(event: &PyValue) -> Option<DateTime> {
+    match field(event, "opened_at") {
+        PyValue::Str(t) => parse_event_ts(t),
+        _ => None,
+    }
+}
+
 fn show(entry: &mut SessionRecall, id: PyStr, by: ShownBy) {
     entry.shown.insert(id.clone());
     if entry.shown_by.get(&id).is_none() {
@@ -379,11 +445,8 @@ pub fn replay(entry: &mut SessionRecall, event: &PyValue, stamp: DateTime) -> Re
     let number = field(event, "segment");
     if matches!(number, PyValue::Int(_)) && *number != entry.segment {
         let marker = text_of(field(event, "marker")).or_else(|| entry.marker.clone());
-        let opened_at = match field(event, "opened_at") {
-            PyValue::Str(t) => parse_event_ts(t),
-            _ => None,
-        };
-        match (opened_at, entry.signal.clone()) {
+        let opened_at = opened_at(event);
+        match (opened_at, signal_answered(entry, opened_at.as_ref())) {
             (Some(at), Some(signal)) => reopen(entry, &signal, number.clone(), at, marker),
             (at, _) => restart(entry, number.clone(), at.unwrap_or(stamp), marker),
         }
@@ -486,7 +549,9 @@ pub fn rebuild_session<S: SessionEvents + ?Sized>(
         if agent_of(event).map(Vec::as_slice) != agent_id {
             if let Some(entry) = entry.as_mut().filter(|_| agent_id.is_none()) {
                 if taken_back(event) {
-                    withdraw(entry, &str_ids(field(event, WITHDRAWN_FIELD)));
+                    let signal = signal_answered(entry, opened_at(event).as_ref());
+                    let ids = str_ids(field(event, WITHDRAWN_FIELD));
+                    withdraw(entry, &ids, signal.as_ref());
                 }
             }
             continue;

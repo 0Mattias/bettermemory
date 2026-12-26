@@ -592,7 +592,7 @@ def _subagent_cases() -> Iterator[dict[str, Any]]:
             where="s/subagents/workflows/a",
         ),
     )
-    # At most 64 transcripts read, the first by name.
+    # At most 64 transcripts read, the largest, by name between two of a size.
     many = ["n", "s/subagents/agent-", 65, ".jsonl", [conv(0)], ns(0)]
     yield sa(many, agent("agent-064.jsonl", conv(0), boundary(5)))
     yield sa(many, agent("agent-063.jsonl", conv(0), boundary(5)))
@@ -610,6 +610,10 @@ def _subagent_cases() -> Iterator[dict[str, Any]]:
         many,
         agent("agent-064.jsonl", conv(0), boundary(5)),
         ["d", "s/subagents/agent-010.jsonl"],
+    )
+    yield sa(
+        ["n", "s/subagents/agent-", 64, ".jsonl", [conv(0), conv(1)], ns(0)],
+        agent("agent-000a.jsonl", boundary(5)),
     )
     # `agent-.jsonl` takes a slot before `_AGENT_ID` refuses it.
     yield sa(

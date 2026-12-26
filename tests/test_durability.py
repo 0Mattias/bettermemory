@@ -9,6 +9,7 @@ from bettermemory.durability import (
     TRANSIENT_PHRASE_MARKERS,
     canonical_marker,
     find_transient_markers,
+    sentence_around,
 )
 
 
@@ -754,3 +755,12 @@ def test_single_quotes_are_not_delimiters() -> None:
     nested = "\"I never said 'no neural weights'\" was the correction."
     spans = quoted_spans(nested)
     assert len(spans) == 1
+
+
+def test_a_version_number_does_not_cut_a_sentence() -> None:
+    """Asked at the digit after a version's dot, the sentence used to begin
+    there: "12 ..." of "Python 3.12 ...", without what comes before it."""
+    text = "It ships. We moved to Python 3.12 with 40 tests. Then more."
+    whole = " We moved to Python 3.12 with 40 tests"
+    for at in range(text.index("3.12"), text.index("3.12") + 5):
+        assert sentence_around(text, at) == whole

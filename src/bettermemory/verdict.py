@@ -150,13 +150,14 @@ def linked_worktree(memory: Memory, anchor: ClaimAnchor | None) -> str | None:
 
 
 def claims_gone_false(
-    memories: Iterable[Memory], *, anchoring: Anchoring | None
+    memories: Iterable[Memory], *, anchoring: Anchoring | None, stamped: bool = False
 ) -> dict[str, list[_claims.FalseClaim]]:
     """The claims that no longer hold, by id, of the records of `memories`
     (`claims.claims_gone_false`). Of one a verify has stamped, whose changes
     the commit leg counts, only those whose file is gone: until the deletion
     is committed no commit says so, and the path check reads the files the
-    text names.
+    text names. With `stamped` all of them, for a reader that has no commit
+    leg to tell it.
 
     The commit leg counts from a stamp and answers None without one, so a
     record saved with ``app/limits.py::MAX=45.0`` read ``fresh`` after the
@@ -167,7 +168,7 @@ def claims_gone_false(
     worktree while that is here. A stand-in's tree is no evidence about the
     home's (`ClaimAnchor.convicting`)."""
     asked: list[tuple[str, list[str], str | Path]] = []
-    stamped: list[tuple[str, list[str], str | Path]] = []
+    counted: list[tuple[str, list[str], str | Path]] = []
     for memory in memories:
         if not memory.claims:
             continue
@@ -187,11 +188,11 @@ def claims_gone_false(
             root = linked_worktree(memory, anchor) or root
         if root is not None and _worktree_root_is_live(root):
             read = (memory.id, list(memory.claims), os.path.expanduser(root))
-            (stamped if checked else asked).append(read)
+            (counted if checked and not stamped else asked).append(read)
     return _claims.claims_gone_false(
         asked, left_out=_absent_by_sparsity
     ) | _claims.claims_gone_false(
-        stamped, left_out=_absent_by_sparsity, files_alone=True
+        counted, left_out=_absent_by_sparsity, files_alone=True
     )
 
 

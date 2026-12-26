@@ -16,9 +16,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use super::{
-    by_value, closing_view, hold_signal, rebuild_session, reopen, restart, show_anew, view,
-    withdraw, RebuildError, SegmentView, SessionEvents, SessionRecall, STATE_IDLE_SECONDS,
-    STATE_MAX_SESSIONS, SURFACE_BRIEF, SURFACE_RECALL,
+    by_value, closing_view, hold_signal, rebuild_session, reopen, restart, show_anew, signals,
+    view, withdraw, RebuildError, SegmentView, SessionEvents, SessionRecall, Signal,
+    STATE_IDLE_SECONDS, STATE_MAX_SESSIONS, SURFACE_BRIEF, SURFACE_RECALL,
 };
 use crate::datetime::DateTime;
 use crate::pyvalue::{integer, PyError, PyStr, PyValue};
@@ -111,6 +111,11 @@ fn same_moment(a: &DateTime, b: &DateTime) -> bool {
         (None, None) => a.wall_micros() == b.wall_micros(),
         _ => false,
     }
+}
+
+/// `_signal_at(entry, at)`: the signal held since exactly `at`.
+fn signal_at(entry: &SessionRecall, at: &DateTime) -> Option<Signal> {
+    signals(entry).into_iter().find(|s| same_moment(&s.at, at))
 }
 
 /// `segment + 1` on an `int` of any size.
@@ -300,18 +305,22 @@ impl RecallState {
         Ok((view(entry), false))
     }
 
-    /// `pending_compaction(store, key, now=)`: when the held compact
-    /// signal came, or None.
+    /// `pending_compaction(store, key, now=, after=)`: when the oldest held
+    /// compact signal came (the oldest one after `after`), or None.
     pub fn pending_compaction<S: SessionEvents + ?Sized>(
         &self,
         store: &mut S,
         key: &Key,
         now: DateTime,
+        after: Option<DateTime>,
     ) -> Result<Option<DateTime>, RebuildError<S::Error>> {
         self.entry(store, key, now)?;
         let mut table = self.lock();
-        let signal = &self.held(&mut table, key, now).signal;
-        Ok(signal.as_ref().map(|s| s.at))
+        let held = signals(self.held(&mut table, key, now));
+        Ok(held
+            .iter()
+            .map(|s| s.at)
+            .find(|at| after.is_none_or(|a| !at_or_after(&a, at).unwrap_or(false))))
     }
 
     /// `resolve_compaction(key, at=, marker=)`: the segment the signal held
@@ -326,7 +335,7 @@ impl RecallState {
     ) -> Option<SegmentView> {
         let mut table = self.lock();
         let entry = table.get_mut(key)?;
-        let signal = entry.signal.clone().filter(|s| same_moment(&s.at, &at))?;
+        let signal = signal_at(entry, &at)?;
         let marker = marker.filter(|m| Some(&m.key) != entry.marker.as_ref())?;
         entry.closed = Some(closing_view(entry, Some(&signal.shown)));
         let segment = next_segment(&entry.segment);
@@ -344,7 +353,7 @@ impl RecallState {
     ) -> Option<(Vec<PyStr>, Option<PyStr>)> {
         let mut table = self.lock();
         let entry = table.get_mut(key)?;
-        let signal = entry.signal.clone().filter(|s| same_moment(&s.at, &at))?;
+        let signal = signal_at(entry, &at)?;
         let mut ids: Vec<PyStr> = match &signal.event_id {
             None => Vec::new(),
             Some(event) => entry
@@ -357,7 +366,7 @@ impl RecallState {
                 .collect(),
         };
         ids.sort();
-        withdraw(entry, &ids);
+        withdraw(entry, &ids, Some(&signal));
         Some((ids, signal.event_id))
     }
 

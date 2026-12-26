@@ -541,13 +541,15 @@ impl<F: Fs> TranscriptLeaves for TranscriptReads<'_, '_, F> {
             .collect();
         found.extend(self.workflows(&folder, None)?);
         found.sort();
-        let mut alive: Vec<(PyStr, PyStr, PyStr)> = Vec::new();
+        let mut alive: Vec<(PyStr, PyStr, PyStr, i128)> = Vec::new();
         for parts in found {
             let path = parts.iter().fold(folder.clone(), |p, part| join(&p, part));
-            match self.stat(&path) {
-                Ok(st) if st.kind == Kind::Regular && st_mtime(st.mtime_ns) >= earliest => {}
+            let size = match self.stat(&path) {
+                Ok(st) if st.kind == Kind::Regular && st_mtime(st.mtime_ns) >= earliest => {
+                    i128::from(st.size)
+                }
                 _ => continue,
-            }
+            };
             let bytes = encoded(&path).unwrap_or_default();
             if let Some(begun) = self.first_stamp(&bytes)? {
                 if instant(&begun)? > instant(&plus(at, window)?)? {
@@ -556,13 +558,13 @@ impl<F: Fs> TranscriptLeaves for TranscriptReads<'_, '_, F> {
             }
             let name = parts.last().cloned().unwrap_or_default();
             let dir = path[..path.len() - name.len() - 1].to_vec();
-            alive.push((path, dir, name));
-            if alive.len() >= SUBAGENT_TRANSCRIPTS_READ {
-                break;
-            }
+            alive.push((path, dir, name, size));
         }
+        // The largest, by name between two of one size: the sort is stable.
+        alive.sort_by_key(|(_, _, _, size)| std::cmp::Reverse(*size));
+        alive.truncate(SUBAGENT_TRANSCRIPTS_READ);
         let mut best: Option<(i128, usize, CompactMarker)> = None;
-        for (i, (path, _, name)) in alive.iter().enumerate() {
+        for (i, (path, _, name, _)) in alive.iter().enumerate() {
             if !agent_id_ok(&stem(name)[6..])? {
                 continue;
             }
@@ -577,7 +579,7 @@ impl<F: Fs> TranscriptLeaves for TranscriptReads<'_, '_, F> {
         let Some((_, i, marker)) = best else {
             return Ok(None);
         };
-        let (_, dir, name) = &alive[i];
+        let (_, dir, name, _) = &alive[i];
         let stem = stem(name);
         let found = Subagent {
             agent_id: stem[6..].to_vec(),

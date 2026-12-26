@@ -136,6 +136,9 @@ pub fn entry_form(e: &SessionRecall) -> Value {
             "dl": g.deliveries as i64,
             "ev": opt(&g.event_id),
         })),
+        "early": e.earlier.iter().map(|g| json!([
+            g.at.isoformat(), set(&g.shown), g.deliveries as i64, opt(&g.event_id)
+        ])).collect::<Vec<_>>(),
         "view": view_form(&view(e)),
         "closing": view_form(&closing_view(e, None)),
         "kept": e.signal.as_ref().map_or(Value::Null, |g| view_form(&closing_view(e, Some(&g.shown)))),
@@ -450,7 +453,12 @@ pub fn held_call(state: &RecallState, store: &mut HeldStore<'_>, step: &Value) -
                 .map_or_else(err, |(v, opened)| json!([view_form(&v), opened]))
         }
         "pend" => state
-            .pending_compaction(store, &key, when(step, "now"))
+            .pending_compaction(
+                store,
+                &key,
+                when(step, "now"),
+                step.get("after").map(|_| when(step, "after")),
+            )
             .map_or_else(err, |p| p.map_or(Value::Null, |at| json!(at.isoformat()))),
         "resolve" => {
             let at = when(step, "at");

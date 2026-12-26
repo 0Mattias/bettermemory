@@ -291,10 +291,11 @@ def _subagent_transcript(transcript_path: str | None, agent_id: str) -> str | No
 # back past this wait; the evidence, not the wait, keeps such a
 # compaction the session's.
 SUBAGENT_WAIT_SECONDS = 60
-# The most subagent transcripts one read searches for a marker: those last
-# written since the window opened and begun before it closed, the first by
-# name. Every transcript written since the window opened is opened once
-# for its first row.
+# The most subagent transcripts one read searches for a marker: of those last
+# written since the window opened and begun before it closed, the largest,
+# since a subagent compacts when its conversation has grown long. Every
+# transcript written since the window opened is opened once for its first
+# row.
 SUBAGENT_TRANSCRIPTS_READ = 64
 # What is read of a transcript's first row and of its ``.meta.json``.
 _HEAD_BYTES = 64 * 1024
@@ -351,23 +352,26 @@ def _subagent_marker_near(
         return None
     window = timedelta(seconds=COMPACT_MARKER_WINDOW_SECONDS)
     earliest = (at - window).timestamp()
-    alive: list[Path] = []
+    alive: list[tuple[int, Path]] = []
     for path in sorted(
         [*folder.glob("agent-*.jsonl"), *folder.glob("workflows/*/agent-*.jsonl")]
     ):
         try:
-            if not path.is_file() or path.stat().st_mtime < earliest:
+            if not path.is_file():
+                continue
+            read = path.stat()
+            if read.st_mtime < earliest:
                 continue
         except OSError:
             continue
         begun = _first_stamp(path)
         if begun is not None and begun > at + window:
             continue
-        alive.append(path)
-        if len(alive) >= SUBAGENT_TRANSCRIPTS_READ:
-            break
+        alive.append((read.st_size, path))
+    # By name between two of one size: `alive` is in that order.
+    alive.sort(key=lambda found: -found[0])
     best: tuple[timedelta, Path, CompactMarker] | None = None
-    for path in alive:
+    for _size, path in alive[:SUBAGENT_TRANSCRIPTS_READ]:
         agent_id = path.stem[len("agent-") :]
         if _AGENT_ID.fullmatch(agent_id) is None:
             continue

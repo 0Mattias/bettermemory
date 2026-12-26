@@ -567,9 +567,9 @@ def test_off_switches(world: _World) -> None:
 # ---------------------------------------------------------------------------
 #
 # From rs-v8 (ENG-115 Stage 2) the brief is shown at a ``startup`` or a
-# ``clear`` and never at a ``resume``. Since 2026-12-24 a ``compact``
-# prints its standing list, whatever the segment has shown, and nothing
-# else. A startup under a session id the state has
+# ``clear``. A ``compact`` (since 2026-12-24) and a ``resume`` (since
+# 2026-12-25) print its standing list, whatever the segment has shown, and
+# nothing else. A startup under a session id the state has
 # seen keeps the segment it is in, with everything the segment has
 # shown. The brief's lists are split on that set after `_select_brief`
 # and before they are laid out: an id the segment has shown is omitted and
@@ -683,10 +683,28 @@ def test_a_compaction_shows_the_standing_records_again(
     rebuilt = RecallState().segment(world.store, BRIEF_KEY, now=now)
     assert (rebuilt.segment, rebuilt.shown) == (view.segment, view.shown)
     assert rebuilt.shown_by == view.shown_by
-    # A second compaction prints them again; a resume prints nothing.
-    again = world.brief(source="compact", transcript_path=transcript)
-    assert again.stdout == compacted.stdout
-    assert world.brief(source="resume", transcript_path=transcript).stdout == ""
+    # A second compaction prints them again, and so does a resume.
+    for source in ("compact", "resume"):
+        again = world.brief(source=source, transcript_path=transcript)
+        assert again.stdout == compacted.stdout
+        assert world.briefs()[-1]["source"] == source
+
+
+def test_a_resumed_session_is_given_the_rules_and_nothing_else(world: _World) -> None:
+    """A session picked up again knew none of the rules saved meanwhile."""
+    rule = world.standing(world.fresh("prefer short release notes in this project"))
+    world.fresh("the deploy window is tuesday mornings for this project")
+    assert len(world.brief(source="startup").ids) == 2
+    newer = world.standing(world.fresh("the release train leaves on fridays"))
+    before = _segment_view(world)
+
+    resumed = world.brief(source="resume")
+
+    assert set(resumed.ids) == {rule.id, newer.id}
+    assert RECENT_LABEL not in resumed.stdout
+    view = _segment_view(world)
+    assert view.segment == before.segment
+    assert view.shown == before.shown | {newer.id}
 
 
 def test_a_compaction_with_the_brief_off_shows_nothing(world: _World) -> None:
@@ -901,3 +919,52 @@ def test_an_all_omitted_startup_is_no_show_for_eval_and_the_review(
     )
     population = candidates(events, start=None, end=None, memories={})
     assert [c.sample_id for c in population[STRATUM_BRIEF]] == [startup.event_id]
+
+
+# ---------------------------------------------------------------------------
+# What the files say against a memory
+# ---------------------------------------------------------------------------
+
+
+def test_the_brief_says_that_a_file_is_gone_or_a_claim_is_false(world: _World) -> None:
+    (world.repo / "src").mkdir(exist_ok=True)
+    (world.repo / "src" / "app.py").write_text("PORT = 9000\n")
+    here = world.fresh("The parser reads its tables from `src/app.py`.")
+    gone = world.fresh("The steps for an import are in `docs/guide.md`.")
+    world.fresh("The server listens on 9000.", claims=["src/app.py::PORT=9000"])
+    clean = world.brief(session_id="one")
+    assert "check before you rely" not in clean.stdout
+
+    (world.repo / "docs" / "guide.md").unlink()
+    (world.repo / "src" / "app.py").write_text("PORT = 9443\n")
+    lines = world.brief(session_id="two").stdout.splitlines()
+
+    assert _line(here) in lines
+    (said,) = [line for line in lines if gone.body.strip() in line]
+    assert said == (
+        f"{_line(gone)} (check before you rely on it: docs/guide.md is gone)"
+    )
+    (untrue,) = [line for line in lines if "listens on 9000" in line]
+    assert untrue.endswith(
+        "(check before you rely on it: src/app.py::PORT=9000: `PORT` in "
+        "'src/app.py' is currently `9443`, not `9000`)"
+    )
+
+
+def test_a_brief_does_not_wait_for_slow_files(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from bettermemory import recall_checked
+
+    for n in range(3):
+        world.fresh(f"Tool number {n} lives in `tools/t{n}.py`.")
+    monkeypatch.setattr(recall_checked, "CHECK_SECONDS", -1.0)
+    assert len(world.brief(session_id="late").ids) == 3
+    assert "gone" not in world.brief(session_id="later").stdout
+
+    def broken(*_args: Any, **_kw: Any) -> None:
+        raise OSError("a disk that answers nothing")
+
+    monkeypatch.setattr(recall_checked, "CHECK_SECONDS", 5.0)
+    monkeypatch.setattr("bettermemory.verify_anchoring.detect_path_drift", broken)
+    assert len(world.brief(session_id="latest").ids) == 3

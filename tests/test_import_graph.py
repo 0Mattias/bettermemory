@@ -47,6 +47,8 @@ RECALL_FAMILY: tuple[str, ...] = (
     "bettermemory.recall_settle",
     "bettermemory.recall_prompt",
     "bettermemory.recall_result",
+    "bettermemory.recall_checked",
+    "bettermemory.recall_seen",
     "bettermemory.brief_select",
     "bettermemory.brief_text",
 )

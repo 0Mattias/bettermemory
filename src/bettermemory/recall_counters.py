@@ -4,9 +4,10 @@
 `bettermemory recall review` grades the deliveries they count, so the
 two read the same rows.
 
-A show is a `session_brief` row carrying ids (a resume's brief that
+A show is a `session_brief` row carrying ids (a startup's brief that
 omitted every id its segment had shown leaves a row without, and showed
-nothing) or a `prompt_recall` row carrying `rule` (the recall surface's;
+nothing; the rules a subagent starts with are left out, since no Stop says
+what it did with them) or a `prompt_recall` row carrying `rule` (the recall surface's;
 a `prompt_recall` written by the old one-hit hook carries none and is
 left to the trio's reading of it). Each id a show names is one shown
 pointer. What the conversation did with it is read
@@ -55,6 +56,7 @@ from typing import Any
 
 from .events import HARNESS_SESSION_FIELD, HARNESS_STAMPED_KINDS
 from .recall import SURFACE_BRIEF, SURFACE_RECALL, agent_of, is_settlement
+from .recall_state import SOURCE_SUBAGENT
 from .sessions import hook_spans, renames, runs_beside
 from .time_utils import parse_event_ts
 
@@ -110,12 +112,13 @@ def is_surface_row(event: Mapping[str, Any]) -> bool:
 
 def is_surface_show(event: Mapping[str, Any]) -> bool:
     """True for a show of the recall surface: a `session_brief` row that
-    printed (a resume's brief that omitted every id its segment had shown
-    leaves one with no ids, and showed nothing), or a `prompt_recall` row
+    printed (a startup's brief that omitted every id its segment had shown
+    leaves one with no ids, and showed nothing) and not into a subagent at
+    its start, or a `prompt_recall` row
     carrying the rule that delivered it."""
     kind = event.get("kind")
     if kind == "session_brief":
-        return bool(_ids(event.get("ids")))
+        return event.get("source") != SOURCE_SUBAGENT and bool(_ids(event.get("ids")))
     return kind == "prompt_recall" and isinstance(event.get("rule"), str)
 
 

@@ -531,12 +531,12 @@ Stage A
 audit keeps the floor: its miss rule reads the rank-1 coverage label,
 which a one-word prompt always scores high. The brief is unchanged.
 
-### Rule `rs-v8`: no brief at a resume, the rules alone at a compaction
+### Rule `rs-v8`: the rules alone at a resume and at a compaction
 
 From rule `rs-v8` (ENG-115) the session brief is shown at a startup or a
-clear and never at a resume. As it was first built it was not shown at a
-compaction either, so `session_brief` rows carried only those two sources
-and a compaction left a `segment_opened` row; the last paragraph says what
+clear alone. As it was first built nothing was shown at a resume or a
+compaction, so `session_brief` rows carried only those two sources
+and a compaction left a `segment_opened` row; the last two paragraphs say what
 changed. ENG-115 Stage 2 replayed 42 session starts over
 up to three owner turns each, the brief against no brief, judged blind,
 with a 95% bootstrap by session. After a resume or a compaction (21
@@ -561,12 +561,18 @@ compaction the prompt recall brought a rule back when the prompt shared a
 word with it (9 of 9) and never when the rule applied and no useful word
 was shared (0 of 9). A rule is the one kind the owner asked to
 have in force throughout, so it is printed again, also where the segment
-has shown it. The current values and the recent memories stay out and a
-resume stays silent, as Stage 2 decided. It shipped together with rule
+has shown it. The current values and the recent memories stay out,
+as Stage 2 decided. It shipped together with rule
 `rs-v9` below, so no `rs-v8` row of `session_brief` has
 `source: "compact"`, and the rows that have it tell themselves apart:
 their `work` list is always empty. A compaction with no rule to print still
 leaves its `segment_opened` row.
+
+Decided on December 25, 2026, and not measured either: a resume prints the
+rules as a compaction does. A session is picked up days after it was left, and
+a rule saved or changed meanwhile did not reach it. Claude Code runs the
+SessionStart hooks again at a resume so that they can bring such things up to
+date.
 
 ### Rule `rs-v9`: the rules whole, and lifetimes
 

@@ -1,5 +1,5 @@
-"""The prompt hook's whole answer: the opening its session missed, then the
-prompt recall.
+"""Two openings beside the session's own: the one the prompt hook gives when a
+session missed it, with the prompt recall after it, and a subagent's.
 
 A session's rules reach it through one hook, SessionStart. When that hook
 gets no answer in its time (a daemon that starts slowly, one busy with
@@ -9,6 +9,11 @@ SessionStart that was answered leaves its mark (`RecallState.was_opened`).
 So the first prompt of a session without one is answered with the session
 brief as a startup prints it, and then with its own pointers. A failure
 here costs the prompt nothing: the next one tries again.
+
+A subagent starts with its task and none of the conversation, the rules its
+session was given among it, and it writes files as the session does. So
+Claude Code's SubagentStart hook gives it the rules that apply where it works
+(`subagent_rules`), and nothing else of the brief.
 
 This module lives apart from `recall.py` to keep each module under the
 package's 2,000-line bound (ENG-96).
@@ -23,20 +28,28 @@ from pathlib import Path
 from typing import Any
 
 from . import recall as _recall
+from .brief_select import _select_brief, brief_layout
 from .config import Config
 from .events import hook_body
 from .location import Exchange
-from .membership_records import UNRESOLVED_STATES
-from .models import utcnow
+from .membership_records import SESSION_BRIEF, UNRESOLVED_STATES
+from .models import generate_ulid, utcnow
+from .origin import capture_caller
 from .recall import HookResult
-from .recall_admission import _resolve_caller
-from .recall_state import DEFAULT_HARNESS, RecallState
+from .recall_admission import (
+    _delivery_membership,
+    _rc3_admitted,
+    _resolve_caller,
+    admission_for,
+    disputed_marks,
+)
+from .recall_state import DEFAULT_HARNESS, SOURCE_SUBAGENT, RecallState, Subagent
 from .store import Store
 
 
 log = logging.getLogger("bettermemory.recall")
 
-__all__ = ["missed_opening", "prompt_hook"]
+__all__ = ["missed_opening", "prompt_hook", "subagent_rules"]
 
 
 def missed_opening(
@@ -152,4 +165,97 @@ def prompt_hook(
         ids=(*opening.ids, *result.ids),
         event_id=result.event_id or opening.event_id,
         membership=result.membership or opening.membership,
+    )
+
+
+@hook_body("session-start")
+def subagent_rules(
+    *,
+    session_id: str | None,
+    agent_id: str | None,
+    agent_type: str | None,
+    harness: str | None,
+    transcript_path: str | None,
+    cwd: Path | None,
+    config: Config,
+    store: Store,
+    state: RecallState,
+    posted: Mapping[str, Any] | None,
+) -> HookResult:
+    """The rules that apply where a subagent starts, laid out as the session
+    brief lays them out; empty without one, with `session_brief` off, and for
+    a caller nothing could be read for.
+
+    The hook runs again when the subagent is resumed, and for every message to
+    a teammate, and Claude Code leaves out a text the subagent still has. So
+    the rules are given each time as they stand, and the `session_brief` row
+    (source ``subagent``) is written when they hold one its log does not have
+    yet. The row carries the subagent's id: the session's own segment has seen
+    nothing of it, and the counters leave it out, since no Stop says what a
+    subagent did with a rule."""
+    empty = HookResult.empty("session_brief")
+    agent = Subagent.from_payload(agent_id, agent_type)
+    if not session_id or agent is None or not config.behavior.session_brief:
+        return empty
+    found = _resolve_caller(
+        store=store,
+        cfg=config,
+        cwd=cwd,
+        origin=None,
+        posted=posted,
+        session_id=session_id,
+    )
+    if isinstance(found, Exchange):
+        ask = {"ask": found.to_reply()}
+        return HookResult(stdout="", surface="session_brief", membership=ask)
+    admission = admission_for(SESSION_BRIEF, store, found)
+    if admission.nothing is not None:
+        return empty
+    now = utcnow()
+    selection = state.read_together(
+        (store.path, found, "", True),
+        lambda: _select_brief(
+            store, admission=admission, probe="", cfg=config, now=now, rules_only=True
+        ),
+    )
+    disputed = disputed_marks(store.open_conflict_pairs())
+    layout = brief_layout(selection, disputed=disputed)
+    text = layout.text()
+    if not text:
+        return empty
+    ids = layout.ids()
+    key = (harness or DEFAULT_HARNESS, session_id)
+    scope = RecallState(agent_id=agent.agent_id).segment(store, key, now=now)
+    event_id = None
+    if not scope.shown.issuperset(ids):
+        caller = capture_caller(cwd)
+        shown = [memory for memory in selection.standing if memory.id in set(ids)]
+        event_id = _recall._record_brief(
+            ids,
+            chars=len(text),
+            extra={
+                "standing": ids,
+                "work": [],
+                "values": [],
+                "left_out": layout.left_out,
+                "omitted": [],
+                "rc3_admitted": _rc3_admitted(shown, caller, project_only=True),
+            },
+            event_id=generate_ulid(),
+            store=store,
+            cfg=config,
+            key=key,
+            caller=caller,
+            opened_by=SOURCE_SUBAGENT,
+            view_segment=scope.segment,
+            membership=_delivery_membership(found, admission),
+            compaction=agent.fields(),
+            transcript_path=transcript_path,
+        )
+    return HookResult(
+        stdout=text,
+        surface="session_brief",
+        ids=tuple(ids),
+        chars=len(text),
+        event_id=event_id,
     )

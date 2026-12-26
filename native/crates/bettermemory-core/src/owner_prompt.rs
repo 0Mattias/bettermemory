@@ -17,18 +17,27 @@ use crate::unicode::{self, is_space};
 pub const PROMPT_CUT_CHARS: usize = 2_000;
 
 /// `ENVELOPE_TAGS`.
-pub const ENVELOPE_TAGS: [&str; 3] = ["system-reminder", "pasted_content", "artifact-view-context"];
+pub const ENVELOPE_TAGS: [&str; 5] = [
+    "system-reminder",
+    "pasted_content",
+    "artifact-view-context",
+    "ide_opened_file",
+    "ide_selection",
+];
 
 /// `INTERRUPT_OPENING`.
 pub const INTERRUPT_OPENING: &str = "[Request interrupted";
 
 /// `HARNESS_OPENINGS`.
-pub const HARNESS_OPENINGS: [&str; 11] = [
+pub const HARNESS_OPENINGS: [&str; 14] = [
     "<task-notification>",
     "<command-name>",
     "<command-message>",
     "<local-command-stdout>",
     "<local-command-caveat>",
+    "<bash-input>",
+    "<bash-stdout>",
+    "<bash-stderr>",
     "<agent-message",
     "<cross-session-message",
     "<side-sessions-event",
@@ -39,15 +48,20 @@ pub const HARNESS_OPENINGS: [&str; 11] = [
 
 /// `COMPOSED_OPENINGS`: `<` and each envelope tag, then the harness
 /// openings.
-pub const COMPOSED_OPENINGS: [&str; 14] = [
+pub const COMPOSED_OPENINGS: [&str; 19] = [
     "<system-reminder",
     "<pasted_content",
     "<artifact-view-context",
+    "<ide_opened_file",
+    "<ide_selection",
     "<task-notification>",
     "<command-name>",
     "<command-message>",
     "<local-command-stdout>",
     "<local-command-caveat>",
+    "<bash-input>",
+    "<bash-stdout>",
+    "<bash-stderr>",
     "<agent-message",
     "<cross-session-message",
     "<side-sessions-event",

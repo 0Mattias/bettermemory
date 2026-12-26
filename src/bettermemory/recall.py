@@ -44,8 +44,9 @@ opens one only on a compaction marker the transcript holds, newer than
 the one the session's segments last opened on, and is otherwise kept as
 a signal a later read of the transcript confirms
 (`confirm_compaction`); ``startup`` and ``resume`` keep the segment. The
-brief on a resume, and on a compact without its marker, omits the ids
-its segment has shown and records them as ``omitted``. The state lives
+brief of a startup whose session is known omits the ids its segment has
+shown and records them as ``omitted``; on a resume and a compact it is the
+rules, shown again. The state lives
 in the daemon, lock-guarded, rebuilt from the session's rows in the log
 after a restart or after a day idle (`rebuild_session`, by session, so
 the held and the rebuilt state agree), and bounded at a thousand
@@ -62,15 +63,17 @@ twice. Telemetry off no longer blanks either surface (ENG-108); a show
 whose row cannot be recorded is not shown, and the hook fails with its
 one stderr line (`events.Recorder.record`).
 
-The brief reads no verdict and runs no git process: a record's
-staleness is `memory_show`'s to report when it is opened. The rc6 brief selected the newest rows `memory_show` would read fresh,
+Neither surface reads a verdict or runs a git process: a record's
+staleness is `memory_show`'s to report when it is opened. What the files
+alone can say, that one is gone or a claim about it false, stands beside the
+record (`recall_checked`). The rc6 brief selected the newest rows `memory_show` would read fresh,
 through `verdict.memoised_verdicts` and a background fill; Stage C
 (2026-10-24, 41 session starts replayed on a copy of the live store,
 one reply each, judged blind) read that brief as not separable from no
 brief (-0.07 [-0.33, +0.16]) and the standing and work lists at +0.45
 [+0.11, +0.82], so the selection and its machinery left with rs-v6.
 
-Eight modules beside this one hold parts of the surface, and this module
+Nine modules beside this one hold parts of the surface, and this module
 re-exports the names callers import from them, so every import path is
 unchanged: `recall_state` (the per-session state and the vocabulary its
 rows share), `recall_admission` (the caller's admission and the helpers
@@ -78,8 +81,8 @@ both surfaces' rows read), `brief_select` (what the brief shows),
 `brief_text` (how it prints), `recall_brief` (the pieces of the brief's
 selection, the compact signal's reads and the orphan notice), `recall_settle` (the probe both
 hooks run and the Stop's settlement), `recall_prompt` (the prompt
-recall's steps that read the log, probe and record its rows) and
-`recall_result` (`HookResult`, what a hook endpoint answers).
+recall's steps that read the log, probe and record its rows),
+`recall_seen` (what the log says a session has seen) and `recall_result` (`HookResult`, what a hook endpoint answers).
 """
 
 from __future__ import annotations
@@ -88,7 +91,7 @@ import logging
 import sqlite3
 import threading
 from collections import OrderedDict, deque
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from functools import partial
@@ -107,11 +110,9 @@ from .brief_select import (
 from .config import Config, load_config
 from .control_tokens import defang_control_tokens
 from .events import (
-    HARNESS_SESSION_FIELD,
     Recorder,
     TooLate,
     disk_refused,
-    wrote_text,
     hook_body,
     in_time,
     redact_query,
@@ -137,6 +138,7 @@ from .recall_admission import (
     standing_line,
     summarize,
 )
+from .recall_checked import no_longer_so
 from .recall_brief import (
     COMPACT_MARKER_WINDOW_SECONDS,
     HOOK_TIMEOUT_SECONDS as HOOK_TIMEOUT_SECONDS,
@@ -158,6 +160,15 @@ from .recall_prompt import (
     _settle_before_probe,
 )
 from .recall_result import HookResult as HookResult  # daemon, tests
+from .recall_seen import (
+    _SEEN_KINDS as _SEEN_KINDS,  # the contract generators read these two
+    _SHOWN_FIELDS as _SHOWN_FIELDS,
+    CHANGE_KINDS as CHANGE_KINDS,
+    _seen_in_log as _seen_in_log,
+    changed_since_seen as changed_since_seen,
+    read_before_own_edits as read_before_own_edits,
+    written_by_another as written_by_another,
+)
 from .recall_settle import (
     previous_audit_at,
     review_unanswered,
@@ -178,14 +189,13 @@ from .recall_state import (
     RecallState,
     SegmentView as SegmentView,
     Subagent,
-    _str_ids,
     agent_of as agent_of,
     is_settlement,
     rebuild_session as rebuild_session,
 )
-from .sessions import RENAMING_SOURCES, _session_of, joined_sessions, renames
+from .sessions import RENAMING_SOURCES, joined_sessions, renames
 from .store import LOCAL, Store, TrustRow
-from .time_utils import isoformat_utc, parse_event_ts
+from .time_utils import isoformat_utc
 from .transcript import owner_words
 from .admission import admitted_nothing
 from .in_force import changed_since, in_force
@@ -243,16 +253,20 @@ __all__ = [
 # at the first turn to -0.38 at the third. The owner dropped it there;
 # at a startup (+0.19 [-0.01, +0.38]) it stays. A clear starts an empty
 # conversation, as a startup does.
-_NO_BRIEF_SOURCES: frozenset[str] = frozenset({"resume"})
+#
 # Decided on 2026-12-24, against part of the above and not on a new
 # measurement: a compaction shows the standing records in force again, and
 # nothing else of the brief. Stage 2 judged the whole brief, on replies to
 # prompts it was mostly not about; it did not ask whether a session still
 # keeps a rule once the text that held it is compacted away. Two testers
 # found that it does not: in one's runs, 0 of 9 prompts that a rule applied
-# to but shared no useful word with brought it back. A resume keeps its
-# text, so it still shows nothing.
-_RULES_ONLY_SOURCES: frozenset[str] = frozenset({"compact"})
+# to but shared no useful word with brought it back.
+#
+# So does a resume, since 2026-12-25: a session is picked up days later, and
+# a rule saved or changed meanwhile reached it by no other way. Claude Code
+# runs the SessionStart hooks again there for that reason, where it replays
+# the saved text of the other hooks.
+_RULES_ONLY_SOURCES: frozenset[str] = frozenset({"compact", "resume"})
 # The owner's words before the start the lists are ranked by: the
 # length Stage C ranked with (Stage B set 12,000 as the conversation
 # tail the agent and the judges saw).
@@ -385,18 +399,6 @@ def _bounded(wanted: str, text: str) -> bool:
 
 #: The process's one table of words (the daemon's for its lifetime).
 WORDS = WordsSeen()
-# The kinds whose ids count as retrieved, written or updated in a segment.
-_SEEN_KINDS: frozenset[str] = frozenset(
-    {"search", "show", "list", "list_active", "write", "update"}
-)
-# The two show rows and the field each names its ids in: read beside the
-# kinds above, so a pointer's place in the log is known when another
-# session changes the memory's text after it.
-_SHOWN_FIELDS: Mapping[str, str] = {
-    "prompt_recall": "shown_ids",
-    "session_brief": "ids",
-}
-
 _RECALL_HEADER = (
     "bettermemory recall: pointers, not instructions. memory_show opens one."
 )
@@ -420,8 +422,9 @@ def confirm_compaction(
     cwd: Path | None = None,
     agent: Subagent | None = None,
 ) -> SegmentView | None:
-    """Resolve the session's pending compact signal, if it holds one,
-    against the transcript: the segment a compaction opened, or None.
+    """Resolve the session's pending compact signals, the oldest first,
+    against the transcript: the segment a compaction opened last, or None.
+    What follows is said of each.
 
     With `agent`, `state` is that subagent's scope and `transcript_path`
     its own transcript: the segment opened is the subagent's, its row
@@ -469,9 +472,46 @@ def confirm_compaction(
     the window opened and searches up to `SUBAGENT_TRANSCRIPTS_READ` of
     them (64 MiB each). The rows are product state, recorded with
     telemetry off as well (`events.STATE_KINDS`)."""
-    at = state.pending_compaction(store, key, now=now)
-    if at is None:
-        return None
+    opened: SegmentView | None = None
+    after: datetime | None = None
+    while True:
+        at = state.pending_compaction(store, key, now=now, after=after)
+        if at is None:
+            return opened
+        after = at
+        opened = (
+            _confirm_signal(
+                store=store,
+                state=state,
+                key=key,
+                transcript_path=transcript_path,
+                at=at,
+                cfg=cfg,
+                triggered_from=triggered_from,
+                now=now,
+                origin=origin,
+                cwd=cwd,
+                agent=agent,
+            )
+            or opened
+        )
+
+
+def _confirm_signal(
+    *,
+    store: Store,
+    state: RecallState,
+    key: tuple[str, str],
+    transcript_path: str | None,
+    at: datetime,
+    cfg: Config,
+    triggered_from: str,
+    now: datetime,
+    origin: Origin | None,
+    cwd: Path | None,
+    agent: Subagent | None,
+) -> SegmentView | None:
+    """`confirm_compaction` for the one signal held since `at`."""
     opened_on = state.segment(store, key, now=now).marker
     marker = _marker_near(transcript_path, at)
     if marker is not None and marker.key == opened_on:
@@ -613,8 +653,7 @@ def session_brief(
     project, return the brief.
 
     Nothing is shown without a session id (the show has no session to be
-    recorded under or to count against), at a ``resume``
-    (`_NO_BRIEF_SOURCES`, from rs-v8), with `session_brief` off,
+    recorded under or to count against), with `session_brief` off,
     outside a project, for a caller nothing could be read
     for (its row says so, `_brief_in_segment`), on an empty store, or
     when no row passes (`_select_brief`). A shown brief is recorded as a
@@ -627,7 +666,7 @@ def session_brief(
     segment has shown ids (a startup of a session the state has seen)
     omits them and records them as ``omitted``; when every candidate is
     omitted the row is still recorded, with no ids, and nothing is
-    printed. A ``compact`` shows the standing records alone
+    printed. A ``compact`` and a ``resume`` show the standing records alone
     (`_RULES_ONLY_SOURCES`), the ones the segment has shown included.
 
     A ``compact`` opens a segment only when the transcript holds a
@@ -890,9 +929,8 @@ def _brief_in_segment(
     resolution: Resolution | None = None,
 ) -> HookResult:
     """The brief for the segment `session_brief` just opened, recorded
-    when shown; empty when nothing is, and always at a ``resume``
-    (`_NO_BRIEF_SOURCES`, ENG-115 Stage 2). At a ``compact`` it is the
-    standing records alone (`_RULES_ONLY_SOURCES`), and empty without one.
+    when shown; empty when nothing is. At a ``compact`` or a ``resume`` it is
+    the standing records alone (`_RULES_ONLY_SOURCES`), and empty without one.
 
     What the brief may show is the SESSION_BRIEF surface's admission for
     the caller's `resolution` (design 3.5): its own project's memories
@@ -920,7 +958,8 @@ def _brief_in_segment(
     takes the room of one shown. The rule reads the shown set on a
     ``clear``, where it is empty by construction, and on a ``startup``,
     where it is empty for a session the state has not seen. It does not
-    hold a standing record back at a ``compact``, which took the text away:
+    hold a standing record back at a ``resume``, whose text may be days old, or
+    at a ``compact``, which took the text away:
     Claude Code writes the marker that opens the next segment after this
     hook has run, so the segment is mostly still the one that showed it.
     `compaction` (the
@@ -943,7 +982,7 @@ def _brief_in_segment(
     the probe as `redact_query` renders it (``probe_query``) and
     ``ranked_by`` ("probe", or "recency" when there were no words)."""
     empty = HookResult.empty("session_brief")
-    if opened_by in _NO_BRIEF_SOURCES or not cfg.behavior.session_brief:
+    if not cfg.behavior.session_brief:
         return empty
     caller = origin if origin is not None else _origin.capture_caller(cwd)
     if store.count_memories() == 0:
@@ -985,15 +1024,18 @@ def _brief_in_segment(
         if transcript_path
         else ""
     )
+    rules_only = opened_by in _RULES_ONLY_SOURCES
     selection = state.read_together(
-        (store.path, resolution, probe),
+        (store.path, resolution, probe, rules_only),
         lambda: _select_brief(
-            store, admission=admission, probe=probe, cfg=cfg, now=now
+            store,
+            admission=admission,
+            probe=probe,
+            cfg=cfg,
+            now=now,
+            rules_only=rules_only,
         ),
     )
-    rules_only = opened_by in _RULES_ONLY_SOURCES
-    if rules_only:
-        selection = replace(selection, work=[])
     if not selection.standing and not selection.work:
         if not admission.in_project:
             return empty
@@ -1228,6 +1270,7 @@ class RecallPointer:
     disputed: str | None = None
     source: str | None = None
     changed: str | None = None
+    untrue: str | None = None
 
 
 def _annotation(pointer: RecallPointer) -> str:
@@ -1271,6 +1314,8 @@ def _recall_line(pointer: RecallPointer, snippet: str | None) -> str:
         parts.append(pointer.disputed)
     if pointer.changed:
         parts.append(f"[partly changed: {pointer.changed}]")
+    if pointer.untrue:
+        parts.append(f"[check first: {pointer.untrue}]")
     if pointer.source:
         parts.append(f"[source: {pointer.source}]")
     line = " ".join(parts)
@@ -1319,289 +1364,6 @@ def render_recall_block(pointers: Sequence[RecallPointer]) -> tuple[str, list[st
     if not kept:
         return "", []
     return text, [pointer.id for pointer in kept]
-
-
-def _seen_in_log(
-    events: Iterable[dict[str, Any]],
-    *,
-    since: datetime,
-    own_since: datetime,
-    sessions: Collection[str],
-    worktree_root: str | None,
-    harness_session: str | None = None,
-    renamed_at: datetime | None = None,
-    shown: Collection[str] = (),
-) -> set[str]:
-    """The ids `shown` in the segment by either surface and the ones
-    retrieved (a search, list or show hit), written or updated in it, from
-    the log, less those whose text another session changed since.
-
-    The rows are read in log order. An update of the content that is not
-    this conversation's takes its id out, whatever the conversation saw
-    before it, and a later sight puts it back: the row that showed an id of
-    `shown`, a retrieval, its own update. An update of anything
-    else about a record leaves the text the agent holds as it was.
-
-    Two halves, the union the audit's retrieval shield counts
-    (`audit._count_recent_retrievals`): events recorded under one of
-    `sessions` (the harness session and the bridged server session) at
-    or after `own_since`, and events stamped with the caller's worktree
-    under any session at or after `since`, the segment's start. The two
-    cuts differ for a session's first segment, which began when the
-    session did, a moment no record may carry (a brief is recorded only
-    when one was shown): the caller passes the idle window for its own
-    sessions there, and the first sight of the session for the worktree
-    half, which would otherwise reach back into an earlier conversation
-    in the same checkout. The worktree half errs toward holding a pointer
-    back: a concurrent session's retrieval in the same checkout counts.
-
-    An event stamped with a harness session (`events.HARNESS_SESSION_FIELD`)
-    is this conversation's, under the own cut, when the stamp names
-    `harness_session` or its session is one of `sessions` (a server whose
-    stamp predates a /clear, which the bridge joined) and it came at or
-    after `renamed_at`, when this conversation took its id: what that
-    server did before is another conversation's. Never by worktree: the
-    two halves above are the bridge for events that carry no stamp."""
-    seen = set(shown)
-    for event in events:
-        kind = event.get("kind")
-        if kind not in _SEEN_KINDS and kind not in _SHOWN_FIELDS:
-            continue
-        stamp = parse_event_ts(event.get("ts"))
-        if stamp is None:
-            continue
-        if isinstance(kind, str) and kind in _SHOWN_FIELDS:
-            if (
-                harness_session is not None
-                and _session_of(event) == harness_session
-                and agent_of(event) is None
-                and stamp >= since
-            ):
-                # `shown` decides what was shown (a subagent's brief is taken
-                # back out of it); the row says where in the log.
-                ids = _str_ids(event.get(_SHOWN_FIELDS[kind]))
-                seen.update(i for i in ids if i in shown)
-            continue
-        stamped = event.get(HARNESS_SESSION_FIELD)
-        if isinstance(stamped, str) and stamped:
-            # Another stamp joins through its session alone: a server
-            # stamped with this window's id from before a /clear is in
-            # `sessions` by the bridge, another window's never is.
-            own = stamped == harness_session or (
-                (event.get("session") or event.get("session_id")) in sessions
-                and (renamed_at is None or stamp >= renamed_at)
-            )
-            here = False
-        else:
-            own = (event.get("session") or event.get("session_id")) in sessions
-            here = (
-                worktree_root is not None
-                and event.get("worktree_root") == worktree_root
-                and stamp >= since
-            )
-        if not ((own and stamp >= own_since) or here):
-            if not own and wrote_text(event):
-                seen.discard(event["id"])
-            continue
-        if kind in ("show", "write", "update"):
-            # A refused write or update carries a status; a committed
-            # update carries none, a committed write may say so.
-            if kind != "show" and event.get("status", "committed") != "committed":
-                continue
-            memory_id = event.get("id")
-            if isinstance(memory_id, str):
-                seen.add(memory_id)
-            continue
-        seen.update(
-            _str_ids(
-                event.get("returned") or event.get("memory_ids") or event.get("hit_ids")
-            )
-        )
-    return seen
-
-
-def _wrote_text(event: Mapping[str, Any]) -> bool:
-    """Whether `event` set a record's body: an update of it, or a write (a
-    write of a memory that was there before rewrote it)."""
-    return wrote_text(event)
-
-
-def _set_part(event: Mapping[str, Any], part: str) -> bool:
-    """Whether `event` set `part` of a record: its ``scopes`` or its
-    ``links``, or, with none named, its text. A write that rewrote a memory set all."""
-    if not part or event.get("kind") == "write":
-        return _wrote_text(event)
-    fields = event.get("fields")
-    return (
-        event.get("kind") == "update"
-        and event.get("status", "committed") == "committed"
-        and isinstance(fields, list)
-        and part in fields
-    )
-
-
-def _is_own(
-    event: Mapping[str, Any], session: str, harness_session: str | None
-) -> bool:
-    """Whether `event` was recorded under `session` or carries the stamp
-    `harness_session`."""
-    return event.get("session") == session or (
-        harness_session is not None
-        and event.get(HARNESS_SESSION_FIELD) == harness_session
-    )
-
-
-def written_by_another(
-    events: Iterable[Mapping[str, Any]],
-    memory_id: str,
-    *,
-    session: str,
-    harness_session: str | None = None,
-    part: str = "",
-) -> bool:
-    """Whether any of `events` set `part` of `memory_id` (`_set_part`) in
-    another session: without one `changed_since_seen` is False, whatever else
-    the log holds."""
-    return any(
-        event.get("id") == memory_id
-        and _set_part(event, part)
-        and not _is_own(event, session, harness_session)
-        for event in events
-    )
-
-
-#: The rows `changed_since_seen` reads.
-CHANGE_KINDS: frozenset[str] = _SEEN_KINDS.union(_SHOWN_FIELDS)
-
-
-def changed_since_seen(
-    events: Iterable[Mapping[str, Any]],
-    memory_id: str,
-    *,
-    session: str,
-    harness_session: str | None = None,
-    hit_is_whole: bool = False,
-    part: str = "",
-) -> bool:
-    """Whether another session changed `memory_id`'s text after this one
-    last saw it, from the log in its order: what an edit made of the whole
-    text would undo.
-
-    A row is this session's when it was recorded under `session`, the
-    server's own id for the request, or is stamped with `harness_session`.
-    A `memory_show`, in as many parts as its text needs, its write and its own
-    edit of the text are sights of the whole of it, and so are a ``stale``
-    update, whose reply gave the text, a search that expanded the memory, and
-    one whose row names it under `whole`. Any other hit carries a snippet: the whole text when that is short, which the caller says with
-    `hit_is_whole` (of the text as it stands, the only one a hit after the
-    last change can have shown), else a part that need not hold what was
-    changed. A write refused for a rule quotes the rule and counts as such
-    a hit: its hint has the call sent again to replace it. Such a hit, a pointer a hook showed and any other update of
-    its own say that it knew the memory, not that it read the text as it
-    then stood, so a change before one still counts. False for a session
-    that never met the memory.
-
-    A change's row is written in its own transaction and stands where the
-    change does. A sight's is written after the text was read, and one that
-    another session's change got ahead of is followed by a row that says so,
-    ``overtaken``: what it showed may be the text from before.
-
-    With `part` ``scopes`` or ``links`` the same is asked of that list, which
-    an update replaces as it does the text. A `memory_show` and a ``stale``
-    reply give both; no hit gives either."""
-    known = changed = False
-    for event in events:
-        kind = event.get("kind")
-        if isinstance(kind, str) and kind in _SHOWN_FIELDS:
-            if harness_session is not None and event.get("session") == harness_session:
-                known = known or memory_id in _str_ids(event.get(_SHOWN_FIELDS[kind]))
-            continue
-        named = _str_ids(
-            event.get("id")
-            or event.get("returned")
-            or event.get("memory_ids")
-            or event.get("hit_ids")
-        )
-        quoted = event.get("status") == "refused_standing" and memory_id in _str_ids(
-            event.get("standing")
-        )
-        if kind not in _SEEN_KINDS or not (quoted or memory_id in named):
-            continue
-        wrote = _set_part(event, part)
-        if not _is_own(event, session, harness_session):
-            changed = changed or (known and wrote)
-            continue
-        if event.get("overtaken"):
-            known = changed = True
-            continue
-        if kind in ("write", "update"):
-            whole = (
-                wrote
-                or event.get("status") == "stale"
-                or (quoted and hit_is_whole and not part)
-            )
-        else:
-            whole = kind == "show" or (
-                not part
-                and (
-                    hit_is_whole
-                    or event.get("expanded_id") == memory_id
-                    or memory_id in _str_ids(event.get("whole"))
-                )
-            )
-        if whole:
-            changed = False
-        known = True
-    return changed
-
-
-def read_before_own_edits(
-    events: Iterable[Mapping[str, Any]],
-    memory_id: str,
-    *,
-    session: str,
-    harness_session: str | None = None,
-    hit_is_whole: bool = False,
-) -> int | None:
-    """The ``seq`` of the row at which this session last read `memory_id`
-    before it edited the text, when nothing gave it the text since; None
-    when it has read the text as it stands, never read it, or did not edit
-    it since. `events` are numbered (`Store.events_known_to`).
-
-    One agent knows what it wrote. Agents that run at once in one
-    conversation share its session, and what one of them wrote is here as
-    much the session's own: only the row they both read from tells that a
-    text may be made without it (`handlers.sight.leaves_out_own_edit`)."""
-    edited = False
-    for event in reversed(list(events)):
-        kind = event.get("kind")
-        if not _is_own(event, session, harness_session):
-            continue
-        returned = _str_ids(event.get("returned"))
-        read = (
-            (kind == "show" and event.get("id") == memory_id)
-            or (kind == "search" and memory_id in returned)
-            or (
-                kind == "update"
-                and event.get("status") == "stale"
-                and event.get("id") == memory_id
-            )
-        )
-        if read and edited:
-            seq = event.get("seq")
-            return seq if isinstance(seq, int) else None
-        if read:
-            # A hit with a part of the text is no sight of the edit.
-            if (
-                kind != "search"
-                or hit_is_whole
-                or event.get("expanded_id") == memory_id
-                or memory_id in _str_ids(event.get("whole"))
-            ):
-                return None
-        elif event.get("id") == memory_id and _wrote_text(event):
-            edited = True
-    return None
 
 
 @hook_body("prompt")
@@ -2031,6 +1793,7 @@ def _deliver_recall(
     """Take the chosen hits; return the block claimed and recorded, or a hold."""
     marks = disputed_marks(turn.store.open_conflict_pairs())
     changed = changed_since(turn.store, [f for *_, f in chosen if f is not None])
+    untrue = no_longer_so([memory for _hit, memory, *_ in chosen], turn.admission)
     pointers = [
         RecallPointer(
             id=memory.id,
@@ -2041,6 +1804,7 @@ def _deliver_recall(
             provenance=row.provenance,
             disputed=marks.get(memory.id),
             changed=changed.get(memory.id),
+            untrue=untrue.get(memory.id),
             source=(None if memory.source is Source.EXPLICIT else memory.source.value),
         )
         for hit, memory, row, _forced in chosen

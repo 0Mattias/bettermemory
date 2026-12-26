@@ -204,7 +204,14 @@ SHUTDOWN_TIMEOUT_SECONDS = 30.0
 #: pins it to those timeouts.
 UNINTERRUPTED_STEP_SECONDS = 20.0
 _POLL_SECONDS = 0.02
-_STDIN_CAP_BYTES = 1 << 20
+#: The most of the harness's stdin a hook reads. A payload carries the whole
+#: file a Write is about to make or a whole pasted log, so it is much more than
+#: what is posted: of a tool call only the fields the daemon reads, and of a
+#: long text its two ends (`_POSTED_TEXT_CHARS`).
+_STDIN_CAP_BYTES = 64 << 20
+#: The most characters of a prompt or a reply that go to the daemon. The probe
+#: reads the first and the last 1,000 of a prompt.
+_POSTED_TEXT_CHARS = 150_000
 _STATE_KEYS = ("pid", "port", "token", "version", "store", "started")
 
 #: The exit status of a daemon that found its store already served: another
@@ -1653,12 +1660,19 @@ def _read_stdin_payload() -> dict[str, Any]:
     except (OSError, ValueError):
         return {}
     if len(raw) > _STDIN_CAP_BYTES:
-        return {}
+        raise ValueError(f"the hook's input is over {_STDIN_CAP_BYTES >> 20} MB")
     try:
         payload = json.loads(raw.decode("utf-8", errors="replace") or "{}")
     except ValueError:
         return {}
-    return payload if isinstance(payload, dict) else {}
+    if not isinstance(payload, dict):
+        return {}
+    for name in ("prompt", "last_assistant_message"):
+        text = payload.get(name)
+        if isinstance(text, str) and len(text) > _POSTED_TEXT_CHARS:
+            half = _POSTED_TEXT_CHARS // 2
+            payload[name] = f"{text[:half]}\n{text[-half:]}"
+    return payload
 
 
 def _parse_hook_argv(argv: list[str]) -> tuple[str | None, dict[str, Any], bool]:
