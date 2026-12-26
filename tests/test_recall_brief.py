@@ -901,3 +901,52 @@ def test_an_all_omitted_startup_is_no_show_for_eval_and_the_review(
     )
     population = candidates(events, start=None, end=None, memories={})
     assert [c.sample_id for c in population[STRATUM_BRIEF]] == [startup.event_id]
+
+
+# ---------------------------------------------------------------------------
+# What the files say against a memory
+# ---------------------------------------------------------------------------
+
+
+def test_the_brief_says_that_a_file_is_gone_or_a_claim_is_false(world: _World) -> None:
+    (world.repo / "src").mkdir(exist_ok=True)
+    (world.repo / "src" / "app.py").write_text("PORT = 9000\n")
+    here = world.fresh("The parser reads its tables from `src/app.py`.")
+    gone = world.fresh("The steps for an import are in `docs/guide.md`.")
+    world.fresh("The server listens on 9000.", claims=["src/app.py::PORT=9000"])
+    clean = world.brief(session_id="one")
+    assert "check before you rely" not in clean.stdout
+
+    (world.repo / "docs" / "guide.md").unlink()
+    (world.repo / "src" / "app.py").write_text("PORT = 9443\n")
+    lines = world.brief(session_id="two").stdout.splitlines()
+
+    assert _line(here) in lines
+    (said,) = [line for line in lines if gone.body.strip() in line]
+    assert said == (
+        f"{_line(gone)} (check before you rely on it: docs/guide.md is gone)"
+    )
+    (untrue,) = [line for line in lines if "listens on 9000" in line]
+    assert untrue.endswith(
+        "(check before you rely on it: src/app.py::PORT=9000: `PORT` in "
+        "'src/app.py' is currently `9443`, not `9000`)"
+    )
+
+
+def test_a_brief_does_not_wait_for_slow_files(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from bettermemory import recall_checked
+
+    for n in range(3):
+        world.fresh(f"Tool number {n} lives in `tools/t{n}.py`.")
+    monkeypatch.setattr(recall_checked, "CHECK_SECONDS", -1.0)
+    assert len(world.brief(session_id="late").ids) == 3
+    assert "gone" not in world.brief(session_id="later").stdout
+
+    def broken(*_args: Any, **_kw: Any) -> None:
+        raise OSError("a disk that answers nothing")
+
+    monkeypatch.setattr(recall_checked, "CHECK_SECONDS", 5.0)
+    monkeypatch.setattr("bettermemory.verify_anchoring.detect_path_drift", broken)
+    assert len(world.brief(session_id="latest").ids) == 3

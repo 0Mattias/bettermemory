@@ -17,7 +17,8 @@ recent memories, in which order. `brief_text` prints them.
 
 A record of another label than local, imported or synced, one that waits
 after an outside call, and one that is history or held out of force are in
-none of them. A lapsed memory (`lifetimes`) and one with an open contradiction are
+none of them. One whose files are gone or say otherwise is shown with a mark
+(`recall_checked`). A lapsed memory (`lifetimes`) and one with an open contradiction are
 in neither of the last two.
 """
 
@@ -39,6 +40,7 @@ from .membership import GLOBAL_RELATION, POOL_PREFILTER
 from .membership_records import PROJECT_SCOPE
 from .models import Category, Memory, Source
 from .recall_admission import _contradiction_open
+from .recall_checked import no_longer_so
 from .recall_brief import _delivered, _ranked, _ranked_by, _suppressed_reason
 from .recall_state import _DELIVERED_PROVENANCE
 from .store import Store
@@ -84,6 +86,8 @@ class BriefSelection:
     changed: frozenset[str] = frozenset()
     #: The values a newer one waits beside (`_newer_waits`).
     waits: frozenset[str] = frozenset()
+    #: What the files say against a record (`recall_checked.no_longer_so`).
+    untrue: Mapping[str, str] = field(default_factory=dict)
 
 
 def _live(
@@ -435,8 +439,9 @@ def _select_brief(
     top = newest_work(lambda _memory: True)
     if not all(opening(memory.body) for memory in top):
         top = newest_work(lambda memory: opening(memory.body))
+    standing = [*repeated_first(own), *repeated_first(rest)]
     return BriefSelection(
-        [*repeated_first(own), *repeated_first(rest)],
+        standing,
         [*values, *top],
         _ranked_by(probe),
         everywhere=frozenset(memory.id for memory in rest),
@@ -450,6 +455,8 @@ def _select_brief(
             )
         ),
         waits=frozenset(_newer_waits(store, admission, values)),
+        # The recent ones first: they are the ones that go out of date.
+        untrue=no_longer_so([*top, *values, *standing], admission),
     )
 
 
@@ -476,6 +483,7 @@ def brief_layout(
             disputed=memory.id in disputed,
             changed=memory.id in selection.changed,
             waits=memory.id in selection.waits,
+            untrue=selection.untrue.get(memory.id, ""),
             source=source,
         )
 

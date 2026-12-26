@@ -2743,6 +2743,8 @@ what the brief shows (`brief_select.py`) and how it prints
 (`brief_text.py`), the pieces of its selection, the compact signal's
 reads and the orphan notice (`recall_brief.py`), the prompt recall's
 steps that read the log, probe and record its rows (`recall_prompt.py`),
+what the log says a session has seen (`recall_seen.py`), what the files say
+against a memory about to be shown (`recall_checked.py`),
 the opening a session missed (`recall_opening.py`),
 the probe both hooks run with the Stop's settlement
 (`recall_settle.py`) and what a hook endpoint answers

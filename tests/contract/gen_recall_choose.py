@@ -73,6 +73,10 @@ def _iso(seconds: int) -> str:
 
 
 class _Fakes:
+    #: No membership to read a memory's files by: the mark for a file that is
+    #: gone (`recall_checked`) is not in the native build.
+    model = None
+
     def __init__(self, case: dict[str, Any]) -> None:
         self.case = case
         self.log: list[Any] = []

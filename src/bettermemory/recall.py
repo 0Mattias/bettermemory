@@ -62,8 +62,10 @@ twice. Telemetry off no longer blanks either surface (ENG-108); a show
 whose row cannot be recorded is not shown, and the hook fails with its
 one stderr line (`events.Recorder.record`).
 
-The brief reads no verdict and runs no git process: a record's
-staleness is `memory_show`'s to report when it is opened. The rc6 brief selected the newest rows `memory_show` would read fresh,
+Neither surface reads a verdict or runs a git process: a record's
+staleness is `memory_show`'s to report when it is opened. What the files
+alone can say, that one is gone or a claim about it false, stands beside the
+record (`recall_checked`). The rc6 brief selected the newest rows `memory_show` would read fresh,
 through `verdict.memoised_verdicts` and a background fill; Stage C
 (2026-10-24, 41 session starts replayed on a copy of the live store,
 one reply each, judged blind) read that brief as not separable from no
@@ -135,6 +137,7 @@ from .recall_admission import (
     standing_line,
     summarize,
 )
+from .recall_checked import no_longer_so
 from .recall_brief import (
     COMPACT_MARKER_WINDOW_SECONDS,
     HOOK_TIMEOUT_SECONDS as HOOK_TIMEOUT_SECONDS,
@@ -1222,6 +1225,7 @@ class RecallPointer:
     disputed: str | None = None
     source: str | None = None
     changed: str | None = None
+    untrue: str | None = None
 
 
 def _annotation(pointer: RecallPointer) -> str:
@@ -1265,6 +1269,8 @@ def _recall_line(pointer: RecallPointer, snippet: str | None) -> str:
         parts.append(pointer.disputed)
     if pointer.changed:
         parts.append(f"[partly changed: {pointer.changed}]")
+    if pointer.untrue:
+        parts.append(f"[check first: {pointer.untrue}]")
     if pointer.source:
         parts.append(f"[source: {pointer.source}]")
     line = " ".join(parts)
@@ -1743,6 +1749,7 @@ def _deliver_recall(
     """Take the chosen hits; return the block claimed and recorded, or a hold."""
     marks = disputed_marks(turn.store.open_conflict_pairs())
     changed = changed_since(turn.store, [f for *_, f in chosen if f is not None])
+    untrue = no_longer_so([memory for _hit, memory, *_ in chosen], turn.admission)
     pointers = [
         RecallPointer(
             id=memory.id,
@@ -1753,6 +1760,7 @@ def _deliver_recall(
             provenance=row.provenance,
             disputed=marks.get(memory.id),
             changed=changed.get(memory.id),
+            untrue=untrue.get(memory.id),
             source=(None if memory.source is Source.EXPLICIT else memory.source.value),
         )
         for hit, memory, row, _forced in chosen

@@ -120,10 +120,11 @@ def with_objection(verdict: str, objected: bool) -> str:
 
 
 def claims_gone_false(
-    memories: Iterable[Memory], *, anchoring: Anchoring | None
+    memories: Iterable[Memory], *, anchoring: Anchoring | None, stamped: bool = False
 ) -> dict[str, list[str]]:
     """The claims that no longer hold, by id, of the records of `memories` no
-    verify has stamped (`claims.claims_gone_false`).
+    verify has stamped (`claims.claims_gone_false`); with `stamped` of the
+    others too, for a reader that has no commit leg to tell it.
 
     The commit leg counts from a stamp and answers None without one, so a
     record saved with ``app/limits.py::MAX=45.0`` read ``fresh`` after the
@@ -133,7 +134,7 @@ def claims_gone_false(
     home's (`ClaimAnchor.convicting`)."""
     asked: list[tuple[str, list[str], str | Path]] = []
     for memory in memories:
-        if memory.last_verified_at is not None or not memory.claims:
+        if not memory.claims or (memory.last_verified_at is not None and not stamped):
             continue
         recorded = memory.origin.worktree_root if memory.origin is not None else None
         anchor = (
