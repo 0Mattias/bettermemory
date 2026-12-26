@@ -138,6 +138,21 @@ def _cases() -> Iterator[dict[str, Any]]:
         "start": "bare.git/refs/heads",
     }
     yield {"note": "a bare repository at its top", "t": bare, "start": "bare.git"}
+    around = [
+        *_repo("site/.bare", BARE),
+        ["f", "site/.git", b"gitdir: ./.bare\n"],
+        ["d", "site/notes"],
+    ]
+    yield {
+        "note": "the folder around a bare repository its .git names",
+        "t": around,
+        "start": "site/notes",
+    }
+    yield {
+        "note": "a .git that names a bare repository elsewhere",
+        "t": [*bare, ["f", "other/.git", b"gitdir: ../bare.git\n"]],
+        "start": "other",
+    }
     yield {
         "note": "inside a .git directory",
         "t": [*plain, ["d", "repo/.git/refs/heads"]],

@@ -166,7 +166,8 @@ def gitfile_refusal(directory: str, dotgit: str, target: str) -> str | None:
     refused: another working tree's own ``.git``, a worktree's git
     directory that names another worktree, a git directory whose
     ``core.worktree`` names another folder, a separate git directory
-    recorded for another folder, and a bare repository. Followed, such a
+    recorded for another folder, and a bare repository (`judge` reads one
+    inside the folder as the bare repository it is). Followed, such a
     file would key the folder on another checkout's git directory, and an
     extracted archive or a cloned repository that planted one would be
     delivered that checkout's memories.
@@ -1307,12 +1308,14 @@ class Entry:
     tree may be another folder, which refuses this one; so a reader that
     keeps what it read past the call, against stamps of the repository's
     files that do not see the record, keeps no such follow
-    (`githead.signature`)."""
+    (`githead.signature`). `bare` marks a bare repository inside the folder
+    (`_bare_within`): followed, and no working tree is the folder's."""
 
     git_dir: str
     why: str | None = None
     own: bool = False
     provisional: bool = False
+    bare: bool = False
 
 
 def judge(
@@ -1385,7 +1388,28 @@ def judge(
     else:
         return None
     why, provisional = _refusal(directory, target, common or None)
+    if why is not None and _bare_within(directory, target, common or None):
+        return Entry(target, bare=True)
     return Entry(target, why, provisional=provisional)
+
+
+def _bare_within(directory: str, target: str, common: tuple[str, bool] | None) -> bool:
+    """Whether the git directory `target`, which the ``.git`` of `directory`
+    names, is a bare repository inside that folder: ``git clone --bare URL
+    .bare`` with its worktrees beside it and a ``.git`` file naming it, where
+    git works as it does inside ``.bare`` itself. It lies in the folder, so
+    the ``.git`` takes the folder into no repository from elsewhere; read as
+    outside one, what was saved there came up in every project."""
+    if _commondir(target) is not None or os.path.basename(target) == ".git":
+        return False
+    found = tree_format(target, common)
+    if found.why is not None or not found.bare:
+        return False
+    try:
+        inner, outer = os.path.realpath(target), os.path.realpath(directory)
+    except (OSError, ValueError):
+        return False
+    return inner.startswith(os.path.join(outer, ""))
 
 
 @dataclass(frozen=True)
@@ -1478,7 +1502,8 @@ def _entry_reading(directory: str, dotgit: str, st: os.stat_result) -> Reading |
         named = _foreign_commondir(dotgit)
         if named is not None:
             return Reading(_not_registered(dotgit, named))
-    return Reading(seen.why, seen.provisional, None if seen.why else directory)
+    root = None if seen.why or seen.bare else directory
+    return Reading(seen.why, seen.provisional, root)
 
 
 def discovery_reading(start: str) -> Reading | None:

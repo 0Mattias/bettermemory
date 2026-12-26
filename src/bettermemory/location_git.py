@@ -1198,6 +1198,10 @@ def _at_dotgit(
         return _Git(dotgit, dotgit, dotgit, directory, PRIMARY)
     target = seen.git_dir
     common, linked = _common_of(target)
+    if seen.bare:
+        # The folder around a bare repository and its worktrees: the place
+        # is that repository, as from inside it.
+        return _Git(None, target, common, None, BARE)
     # A ``.git`` file names a linked worktree's git directory (it has a
     # ``commondir``) or a git directory kept elsewhere (``--separate-git-
     # dir``, a submodule's): the latter is the primary checkout of its

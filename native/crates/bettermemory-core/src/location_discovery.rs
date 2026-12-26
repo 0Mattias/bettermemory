@@ -326,6 +326,17 @@ pub fn at_dotgit<F: Fs, A: Answers + ?Sized, R: Records + ?Sized>(
         }));
     }
     let (common, linked) = common_of(rule.ctx, &seen.git_dir, rule.env)?;
+    if seen.bare {
+        // The folder around a bare repository and its worktrees: the place
+        // is that repository, as from inside it.
+        return Ok(Some(Git {
+            dotgit: None,
+            git_dir: seen.git_dir,
+            common_dir: common,
+            root: None,
+            kind: Kind::Bare,
+        }));
+    }
     Ok(Some(Git {
         dotgit: Some(dotgit.to_vec()),
         git_dir: seen.git_dir,
