@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from bettermemory.opposition import WHEN, opposing_clause, own_words
@@ -60,3 +62,11 @@ def test_an_edit_takes_no_outside_mark_away() -> None:
     rows += [row(f"connection:n{i}") for i in range(30)]
     label = fold([{**r, "tools": list(r["tools"])} for r in rows], ["A"])  # type: ignore[arg-type,call-overload]
     assert label["A"].tools[0] == "marked from_outside"
+
+
+def test_a_long_text_with_one_quote_is_read_at_once() -> None:
+    """Each word was a new start for the reading of who said it."""
+    text = '"one two three" ' + "word " * 20_000
+    started = time.perf_counter()
+    assert "two" not in own_words(text)
+    assert time.perf_counter() - started < 5
