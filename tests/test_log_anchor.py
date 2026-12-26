@@ -38,7 +38,7 @@ from bettermemory.anchor import (
 )
 from bettermemory.cli.log_cmd import render_report
 from bettermemory.models import Confidence, Memory, Source, generate_ulid
-from bettermemory.store import Store
+from bettermemory.store import STORE_FILENAME, Store
 
 
 def _memory(body: str) -> Memory:
@@ -427,6 +427,25 @@ def test_another_stores_anchor_is_listed_and_changes_nothing(
     assert report["problems"] == []
 
 
+def test_a_check_against_other_stores_anchors_alone_is_none(
+    cli_store: Store,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A store file put where the anchored one was has its own log in
+    order. The anchor the owner checks it against must not read ok."""
+    with Store.create(
+        tmp_path / "theirs" / STORE_FILENAME, keys_dir=tmp_path / "their-keys"
+    ) as other:
+        theirs = _anchor_file(tmp_path, take(other))
+    code, report = _verify(monkeypatch, capsys, theirs)
+    assert code == 3
+    assert report["status"] == "unverifiable"
+    assert [a["status"] for a in report["anchors"]] == ["other_store"]
+    assert report["problems"] == []
+
+
 def test_anchors_need_no_key(
     cli_store: Store,
     keys_dir: Path,
@@ -439,7 +458,7 @@ def test_anchors_need_no_key(
     anchor = _anchor_file(tmp_path, take(cli_store))
     (keys_dir / f"{cli_store.store_id}.key").unlink()
     code, report = _verify(monkeypatch, capsys, anchor)
-    assert code == 1
+    assert code == 3
     assert report["status"] == "unverifiable"
     assert report["anchors"][0]["status"] == "ok"
     assert not (keys_dir / f"{cli_store.store_id}.key").exists()

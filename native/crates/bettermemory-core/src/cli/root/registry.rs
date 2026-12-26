@@ -61,7 +61,7 @@ const ROOT_CHOICES: [(&str, &str); 32] = [
             "against the key kept outside the store, the chain between rows, the head ",
             "checkpoint against the last row, the origin anchor against the row where this ",
             "host's history begins, and every table against a replay of the log. Exit 0 when ",
-            "the log verifies, 1 when it is tampered or cannot be verified. `log export` ",
+            "the log verifies, 1 when it is tampered, 3 when that cannot be told. `log export` ",
             "writes the log as JSON Lines for an audit pipeline, `log anchor` takes an anchor ",
             "to keep off this host for `log verify --anchor`, and `log accept-history` ",
             "accepts a replaced history on the record.",

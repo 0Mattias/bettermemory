@@ -306,9 +306,16 @@ def cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
+def _nested(recipe: list[dict[str, Any]]) -> bool:
+    """Whether a recipe holds a text nested past reading. Such a store opens;
+    one with a row that is not UTF-8 does not."""
+    return any("nested_rekey" in op or "nested_origin" in op for op in recipe)
+
+
 def python_cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
-    """The cases whose answer is the release's: a RecursionError where
-    `json.loads` stops (`DEEP`), and `sqlite3`'s text for a log row that is
+    """The cases whose answer is the release's: a payload or an anchor's
+    file nested past where `json.loads` stops (`DEEP`), which names no key
+    and is no anchor, and `sqlite3`'s text for a log row that is
     not UTF-8 (which row and which column it names: the anchored row, the
     first row, then the ``rekey`` rows, each column in order)."""
     intact = bases["intact"]
@@ -334,7 +341,7 @@ def python_cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
             "case": name,
             "base": base,
             "recipe": [*recipe, BIND] if bind else recipe,
-            "native": "raises",
+            "native": "same" if _nested(recipe) else "raises",
             **kw,
         }
 
@@ -414,8 +421,7 @@ def python_cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
                 ),
             ],
         ),
-        # A refusal of a later step (an index another tokenizer spelled) is
-        # held back: chain_segments raises first.
+        # With an index another tokenizer spelled, which a later step meets.
         case(
             "missing_segments_nested_drift",
             [
@@ -427,7 +433,7 @@ def python_cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
                 nested_9,
             ],
         ),
-        # The binding is written before chain_segments raises.
+        # A ring without its binding: written, then the segments are read.
         case("missing_segments_nested_unbound", [missing, nested_9], bind=False),
         # The last rekey row made unreadable by another opener between the
         # dispatch and the reclaim's lock, and a row of another kind after

@@ -786,29 +786,41 @@ def _known_columns() -> dict[str, tuple[str, ...]]:
 
 def _table_rows(
     conn: sqlite3.Connection, table: str, *, skip: Collection[str] = ()
-) -> dict[tuple[Any, ...], tuple[Any, ...]]:
-    """Every row of a folded table keyed by its key columns, over the
-    columns this build's schema gives the table (`_known_columns`), named
-    and in the schema's order, rowid left out: the fold compares records,
+) -> dict[tuple[Any, ...], bytes]:
+    """A digest of every row of a folded table, by the row's key columns:
+    two tables hold the same rows when these are equal, and neither has to
+    be held in memory to tell. Over the columns this build's schema gives
+    the table (`_known_columns`), named and in the schema's order, rowid
+    left out: the fold compares records,
     and rowids are the tie order the candidate query is graded on
     elsewhere. A column a later build added to the live table is not read
     (ENG-107): this build's fold cannot produce it, so reading it made
     every row of the table differ and an older `log verify` report the
     store tampered. Reading by name also keeps the two sides aligned when
-    a table holds its columns in another order than the schema's. The
-    columns in `skip` are not read either: the fold passes a memory's
+    a table holds its columns in another order than the schema's. A column
+    the live table lacks (a store an earlier build made, open for reading
+    before a writing open has added it) reads as the null that open gives
+    it, so only a value the log holds and the table lost is a difference.
+    The columns in `skip` are not read either: the fold passes a memory's
     index text there while the signed log names another tokenizer than the
     one the fold spells it with (`INDEX_TEXT_COLUMNS`, ENG-100)."""
-    have = [str(r[1]) for r in conn.execute(f"PRAGMA table_info({table})")]
-    known = _known_columns().get(table)
-    order = have if known is None else [c for c in known if c in have]
-    columns = [c for c in order if c != "rowid" and c not in skip]
-    keys = _TABLE_KEYS[table]
-    out: dict[tuple[Any, ...], tuple[Any, ...]] = {}
-    for row in conn.execute(f"SELECT {', '.join(columns)} FROM {table}"):
-        values = tuple(row[c] for c in columns)
-        out[tuple(row[k] for k in keys)] = values
+    have = {str(r[1]) for r in conn.execute(f"PRAGMA table_info({table})")}
+    columns = [c for c in _known_columns()[table] if c != "rowid" and c not in skip]
+    keys = [columns.index(k) for k in _TABLE_KEYS[table]]
+    read = ", ".join(c if c in have else f"NULL AS {c}" for c in columns)
+    out: dict[tuple[Any, ...], bytes] = {}
+    for row in conn.execute(f"SELECT {read} FROM {table}"):
+        out[tuple(row[k] for k in keys)] = _row_digest(row)
     return out
+
+
+def _row_digest(row: Iterable[Any]) -> bytes:
+    """A whole float is its integer, as SQLite compares them."""
+    values = [
+        int(v) if isinstance(v, float) and v.is_integer() else v for v in tuple(row)
+    ]
+    text = repr(values).encode("utf-8", errors="surrogatepass")
+    return hashlib.blake2b(text, digest_size=20).digest()
 
 
 def _key_label(table: str, key: tuple[Any, ...]) -> Any:

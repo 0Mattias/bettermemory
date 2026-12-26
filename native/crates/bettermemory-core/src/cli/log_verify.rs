@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use super::common::read_only_path::{PathError, PathGuards, PathWarning, WarningError};
 use super::common::{self, ReadOnlyError, ReaderFailure};
 use super::log_cmd::VerifyArgs;
-use super::log_report::Report;
+use super::log_report::{Report, UNVERIFIABLE};
 use super::root::Formatted;
 use super::{Exit, UsageError};
 use crate::anchor::{self, Anchor, AnchorError};
@@ -30,6 +30,7 @@ use crate::log::KeyRing;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::recall_prompt::PyException;
 use crate::store::exception::StoreException;
+use crate::store::fold::FoldError;
 use crate::store::key_directory;
 use crate::store::key_read::{KeyLog, LogLevel, ReadError, ReaderRing};
 use crate::store::key_state::StateError;
@@ -400,11 +401,14 @@ fn uncaught(mut logged: PyStr, class: &str, message: &[u32]) -> Outcome {
 
 /// [`uncaught`] for a read of the store that failed after it opened.
 fn unread(logged: PyStr, error: &dyn std::fmt::Display) -> Outcome {
-    uncaught(
-        logged,
-        "the store's log could not be read",
-        &cps(&error.to_string()),
-    )
+    Outcome {
+        code: UNVERIFIABLE,
+        ..uncaught(
+            logged,
+            "the store's log could not be read",
+            &cps(&error.to_string()),
+        )
+    }
 }
 
 fn exited(mut logged: PyStr, exit: Exit) -> Outcome {
@@ -421,6 +425,10 @@ fn exited(mut logged: PyStr, exit: Exit) -> Outcome {
 pub fn verify(args: &VerifyArgs, parser: &Formatted<'_>, version: &str) -> Outcome {
     verify_with(args, parser, version, &mut || {})
 }
+
+/// How many times [`verify_with`] takes a fresh copy of a store that was
+/// written to since the last one (`store_fold._COPY_TRIES`).
+const COPY_TRIES: usize = 5;
 
 /// [`verify`] with `between` run once the store is open (for a closed WAL
 /// store, once its private copy is taken, and after the reader's key state
@@ -461,7 +469,7 @@ pub fn verify_with(
         }
     }
     // A config or store file that cannot be read is a log that cannot be
-    // verified: exit 1 with the reason.
+    // verified, which is no verdict on it.
     let mut guards = PathGuards::default();
     let selected = {
         let mut warn = |warning: PathWarning<'_>| -> Result<(), WarningError<()>> {
@@ -483,7 +491,7 @@ pub fn verify_with(
             logged.push(u32::from(b'\n'));
             Ok(())
         };
-        common::read_only_store_path(parser, Some(1), &mut guards, &mut warn)
+        common::read_only_store_path(parser, Some(UNVERIFIABLE), &mut guards, &mut warn)
     };
     let path = match selected {
         Ok(path) => path,
@@ -491,34 +499,43 @@ pub fn verify_with(
         Err(PathError::Raised(error)) => return uncaught(logged, error.class, &error.message),
         Err(PathError::Logger(_)) => return uncaught(logged, "Exception", &[]),
     };
-    let opened = common::open_read_only(parser, &path, 1, |supplied| {
-        open_reader(supplied, version, &mut logged)
-    });
-    let reader = match opened {
-        Ok(reader) => reader,
-        Err(ReadOnlyError::Exit(exit)) => return exited(logged, exit),
-        Err(ReadOnlyError::Stat(error) | ReadOnlyError::Open(error)) => {
-            return uncaught(logged, &error.class, &error.message)
+    // A store nobody has open is read from a private copy. One a writer
+    // moved past its copy is copied and checked again.
+    let mut copies = 0;
+    let (reader, verified) = loop {
+        let opened = common::open_read_only(parser, &path, UNVERIFIABLE, |supplied| {
+            // What an open says is said once.
+            let mut again = Vec::new();
+            let said = if copies == 0 { &mut logged } else { &mut again };
+            open_reader(supplied, version, said)
+        });
+        let reader = match opened {
+            Ok(reader) => reader,
+            Err(ReadOnlyError::Exit(exit)) => return exited(logged, exit),
+            Err(ReadOnlyError::Stat(error) | ReadOnlyError::Open(error)) => {
+                return uncaught(logged, &error.class, &error.message)
+            }
+            Err(ReadOnlyError::Bundle(_)) => return uncaught(logged, "Exception", &[]),
+        };
+        let mut load = |s: &StoreFile| -> Result<(KeyRing, String), StoreError> {
+            let fingerprint = meta_value(&s.meta()?, "key_fingerprint").to_owned();
+            let ring = load_key_ring(&reader.keys_dir, &reader.store_id)
+                .map_err(|e| StoreError::Refused(format!("{e:?}")))?;
+            Ok((ring, fingerprint))
+        };
+        between();
+        match reader.store.log_verify_loading(&mut load) {
+            Ok(verified) => break (reader, verified),
+            Err(FoldError::Store(StoreError::KeptChanging)) if copies < COPY_TRIES => copies += 1,
+            Err(error) => return unread(logged, &error),
         }
-        Err(ReadOnlyError::Bundle(_)) => return uncaught(logged, "Exception", &[]),
     };
     let Reader {
         store,
         shown,
         store_id,
-        keys_dir,
+        ..
     } = reader;
-    let mut load = |s: &StoreFile| -> Result<(KeyRing, String), StoreError> {
-        let fingerprint = meta_value(&s.meta()?, "key_fingerprint").to_owned();
-        let ring = load_key_ring(&keys_dir, &store_id)
-            .map_err(|e| StoreError::Refused(format!("{e:?}")))?;
-        Ok((ring, fingerprint))
-    };
-    between();
-    let verified = match store.log_verify_loading(&mut load) {
-        Ok(verified) => verified,
-        Err(error) => return unread(logged, &error),
-    };
     let mut report = Report::from_verify(&verified, &shown);
     match store.history_replaced() {
         Ok(history) => report.add_history(history),

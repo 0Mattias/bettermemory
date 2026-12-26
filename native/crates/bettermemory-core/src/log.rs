@@ -213,12 +213,10 @@ pub fn rekey_payload(old_key: &[u8], new_key: &[u8]) -> PyValue {
 }
 
 /// `log._rekey_fingerprints`: the old and new names a rekey row's payload
-/// gives, or None. Err(RecursionError) for a payload nested past
-/// [`json::MAX_DEPTH`], which the reference does not catch either.
+/// gives, or None.
 pub fn rekey_fingerprints(row: &LogRow) -> Result<Option<(PyStr, PyStr)>, PyError> {
     let payload = match json::loads(&unicode::cps(&row.payload)) {
         Ok(payload) => payload,
-        Err(PyError::RecursionError) => return Err(PyError::RecursionError),
         Err(_) => return Ok(None),
     };
     if !matches!(payload, PyValue::Dict(_)) {
@@ -330,6 +328,8 @@ pub struct KeyRing {
     pub current: Option<Key>,
     /// `<store_id>.<prefix>.key`, by the prefix in its name.
     pub retired: BTreeMap<String, Key>,
+    /// `<store_id>.key.pending`, a key change's new key before its rename.
+    pub pending: Option<Key>,
     /// `<store_id>.head`, its bytes.
     pub head_file: Option<Vec<u8>>,
     /// `<store_id>.origin`, its bytes.
@@ -362,6 +362,17 @@ impl KeyRing {
             .cloned()
     }
 
+    /// `KeyRing.key_named_by_log`: [`Self::key_for_fingerprint`] for a check
+    /// of rows the log says this key signed, which a committed key change
+    /// may still have in its pending file.
+    pub fn key_named_by_log(&self, name: &str) -> Option<Key> {
+        self.key_for_fingerprint(name).or_else(|| {
+            self.pending
+                .clone()
+                .filter(|key| is_fingerprint(name) && fingerprint(key.bytes()) == name)
+        })
+    }
+
     /// `KeyRing.held_keys`: the current key, then the retired keys in
     /// file-name order, without repeats.
     pub fn held_keys(&self) -> Vec<Key> {
@@ -385,14 +396,10 @@ impl KeyRing {
     }
 
     /// `KeyRing.read_head`: `int(raw["seq"])` and `str(raw["mac"])`, None
-    /// when the file is absent or reads as no head. A `seq` that `int()`
-    /// refuses with OverflowError (an infinite float) is not caught by the
-    /// reference; it raises out of `verify_chain`, returned here as Err.
+    /// when the file is absent or reads as no head.
     pub fn read_head(&self) -> Result<Option<Head>, PyError> {
         let raw = match Self::read_json(&self.head_file) {
-            None => return Ok(None),
-            Some(Err(PyError::RecursionError)) => return Err(PyError::RecursionError),
-            Some(Err(_)) => return Ok(None),
+            None | Some(Err(_)) => return Ok(None),
             Some(Ok(raw)) => raw,
         };
         let PyValue::Dict(_) = raw else {
@@ -401,39 +408,26 @@ impl KeyRing {
         let Some(seq) = raw.get("seq") else {
             return Ok(None);
         };
-        let seq = match py_int(seq) {
-            Ok(v) => v,
-            Err(PyError::OverflowError) => return Err(PyError::OverflowError),
-            Err(_) => return Ok(None),
+        let Ok(seq) = py_int(seq) else {
+            return Ok(None);
         };
         let Some(mac) = raw.get("mac") else {
             return Ok(None);
         };
-        let mac = match py_str(mac) {
-            Ok(mac) => mac,
-            Err(PyError::RecursionError) => return Err(PyError::RecursionError),
-            Err(_) => return Ok(None),
+        let Ok(mac) = py_str(mac) else {
+            return Ok(None);
         };
-        if let Some(ts) = raw.get("ts") {
-            if let Err(error) = py_str(ts) {
-                return if error == PyError::RecursionError {
-                    Err(error)
-                } else {
-                    Ok(None)
-                };
-            }
+        if raw.get("ts").is_some_and(|ts| py_str(ts).is_err()) {
+            return Ok(None);
         }
         Ok(Some(Head { seq, mac }))
     }
 
-    /// `KeyRing.read_origin`: Err(RecursionError) for a file nested past
-    /// [`json::MAX_DEPTH`], which the reference does not catch.
+    /// `KeyRing.read_origin`: None for a file that does not read as one.
     pub fn read_origin(&self) -> Result<Option<HistoryOrigin>, PyError> {
         match Self::read_json(&self.origin_file) {
-            None => Ok(None),
+            None | Some(Err(_)) => Ok(None),
             Some(Ok(raw)) => Ok(parse_origin(&raw)),
-            Some(Err(PyError::RecursionError)) => Err(PyError::RecursionError),
-            Some(Err(_)) => Ok(None),
         }
     }
 }

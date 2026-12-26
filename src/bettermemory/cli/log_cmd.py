@@ -45,11 +45,15 @@ def _add_verify_parser(
         "is held at all, nothing here can check the row: the origin reads "
         "unverifiable, and so does the log, until the key is filed back "
         "(`bettermemory key import`). `bettermemory log accept-history --yes` "
-        "accepts a replaced history on purpose, on the record. Prints a "
+        "accepts a replaced history on purpose, on the record. Safe to run "
+        "while sessions write: everything is read as of one moment. Prints a "
         "report and exits 0 only when every check passes; "
-        "1 when the log is tampered or cannot be verified (an anchor or an "
-        "origin that no longer matches is tampering); 2 when there is no "
-        "store or an anchor file cannot be read."
+        "1 when the log is tampered (an anchor or an origin that no longer "
+        "matches is tampering); 2 when there is no store or an anchor file "
+        "cannot be read; 3 when nothing wrong was found and yet not "
+        "everything could be checked: a key that is not held here, a missing "
+        "head, no anchor given for this store, or a store or config file "
+        "that cannot be read."
     )
     verify = log_sub.add_parser("verify", help=verify_text, description=verify_text)
     verify.add_argument(
@@ -67,7 +71,8 @@ def _add_verify_parser(
             "object, or JSON Lines of them): the log must still hold each "
             "anchor's seq with the same MAC and the same chain digest. A "
             "failed anchor adds the problem anchor_mismatch. An anchor of "
-            "another store is listed as other_store and changes nothing. "
+            "another store is listed as other_store and checks nothing here: "
+            "when every anchor given is one, the log reads unverifiable. "
             "Repeat for several files. Without it the report is unchanged."
         ),
     )
@@ -375,6 +380,11 @@ def _open_read_only(parser: argparse.ArgumentParser, *, exit_code: int = 2) -> S
 def _cli_log_verify(
     *,
     json_out: bool,
+#: `log verify`'s exit codes, by its report's status. A script can tell a
+#: log that was changed from one that nothing here can judge.
+VERIFY_EXIT = {"ok": 0, "tampered": 1, "unverifiable": 3}
+
+
     parser: argparse.ArgumentParser,
     anchor_files: Sequence[str] = (),
 ) -> None:
@@ -396,12 +406,14 @@ def _cli_log_verify(
         except AnchorFileError as exc:
             parser.error(str(exc))
     # A config or store file that cannot be read is a log that cannot be
-    # verified: exit 1, as before, with the reason instead of a traceback.
-    store = _open_read_only(parser, exit_code=1)
+    # verified, which is no verdict on it.
+    unverifiable = VERIFY_EXIT["unverifiable"]
+    store = _open_read_only(parser, exit_code=unverifiable)
     try:
         report = store.log_verify()
         # The rows that say the history was replaced, each kind in its
         # words (`log.HISTORY_REPLACED`): what a head or anchor that moved
+    from ..store_fold import StoreKeptChangingError
         # back, or a range of seqs used twice, comes from. Present only
         # when there is one, so any other report is as before.
         replaced = history_replaced(store)
@@ -413,7 +425,7 @@ def _cli_log_verify(
             )
     except sqlite3.DatabaseError as exc:
         parser.exit(
-            1,
+            unverifiable,
             f"{parser.prog}: {store.path} cannot be read whole ({exc}), so its "
             "log is not verified: the file is damaged, or its disk is failing. "
             "`bettermemory backup restore BUNDLE --yes` puts a backup in its "
@@ -425,8 +437,10 @@ def _cli_log_verify(
         sys.stdout.write(json.dumps(report, indent=2) + "\n")
     else:
         sys.stdout.write(render_report(report))
-    raise SystemExit(0 if report["status"] == "ok" else 1)
+    raise SystemExit(VERIFY_EXIT[report["status"]])
 
+    except StoreKeptChangingError as exc:
+        parser.exit(unverifiable, f"{parser.prog}: {exc}\n")
 
 def _output_path(parser: argparse.ArgumentParser, name: str) -> Path:
     """``--out``'s path, its directory required to exist: a mistyped

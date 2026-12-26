@@ -639,9 +639,9 @@ fn every_case_reclaims_or_rekeys_as_the_reference() {
 }
 
 #[test]
-fn every_python_case_raises_as_the_reference() {
+fn every_python_case_ends_as_the_reference() {
     every_case(
         "store_open_rekey_python.jsonl",
-        "every_python_case_raises_as_the_reference",
+        "every_python_case_ends_as_the_reference",
     );
 }

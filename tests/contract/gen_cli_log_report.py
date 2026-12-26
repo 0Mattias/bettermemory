@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from bettermemory.cli.log_cmd import render_report
+from bettermemory.cli.log_cmd import VERIFY_EXIT, render_report
 from bettermemory.history import history_replaced
 from bettermemory.store import Store
 
@@ -89,7 +89,7 @@ def _case(index: int) -> dict[str, Any]:
             {"seq": 1, "kind": "older", "problem": "second"},
         ]
     text = render_report(report)
-    code = 0 if status == "ok" else 1
+    code = VERIFY_EXIT[status]
     try:
         document = json.dumps(report, indent=2) + "\n"
         has_bytes = False

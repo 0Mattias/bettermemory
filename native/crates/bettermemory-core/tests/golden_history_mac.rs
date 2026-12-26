@@ -102,7 +102,7 @@ fn verify(header: &Value, case: &Value) -> Value {
         Some(text) => text.as_str().expect("text").to_owned(),
         None => fp(case.get("fp").and_then(Value::as_str).unwrap_or("k1")),
     };
-    let mut verifier = match h::RowVerifier::new(&conn, &ring, &store_fp) {
+    let verifier = match h::RowVerifier::new(&conn, &ring, &store_fp) {
         Ok(v) => v,
         Err(StoreError::NotUtf8 { column, .. }) => {
             return json!({"raised": "OperationalError", "col": column})

@@ -190,6 +190,9 @@ impl Report {
     }
 }
 
+/// `VERIFY_EXIT["unverifiable"]`.
+pub const UNVERIFIABLE: i32 = 3;
+
 /// The post-close output step. The byte-label flag carries SQL types that
 /// have no JSON representation, even when their text happens to look like a string.
 pub fn format_output(
@@ -211,8 +214,17 @@ pub fn format_output(
     } else {
         render_report(report)?
     };
+    // `VERIFY_EXIT`: a script can tell a log that was changed from one that
+    // nothing here can judge.
     let status = field(report, "status")?;
-    Ok((i32::from(status != &PyValue::str("ok")), text))
+    let code = if status == &PyValue::str("ok") {
+        0
+    } else if status == &PyValue::str("tampered") {
+        1
+    } else {
+        UNVERIFIABLE
+    };
+    Ok((code, text))
 }
 
 fn field<'a>(v: &'a PyValue, key: &'static str) -> Result<&'a PyValue, ReportError> {

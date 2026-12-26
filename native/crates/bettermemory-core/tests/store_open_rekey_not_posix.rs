@@ -17,7 +17,7 @@ fn the_rekey_fixtures_have_no_case_here() {
             "store_open_rekey.jsonl",
         ),
         (
-            "every_python_case_raises_as_the_reference",
+            "every_python_case_ends_as_the_reference",
             "store_open_rekey_python.jsonl",
         ),
     ] {

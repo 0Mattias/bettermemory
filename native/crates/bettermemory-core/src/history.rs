@@ -33,9 +33,9 @@ use rusqlite::Connection;
 
 use crate::json;
 use crate::log::erased::{erasures_from, row_stands, Erasures};
-use crate::log::{Key, KeyRing, LogRow, LogSource};
+use crate::log::{chain_trust, Key, KeyRing, LogRow, LogSource, TrustSegment, VerifyError};
 use crate::pyvalue::{py_str, repr, PyError, PyStr, PyValue};
-use crate::store::{log_row, sql_value, SqlValue, StoreError, LOG_SELECT};
+use crate::store::{log_row, StoreError, LOG_SELECT};
 use crate::unicode;
 
 /// `_CHANGE_EVENTS`: the telemetry kinds of the tool calls that change a
@@ -431,128 +431,47 @@ fn text_of(value: &PyValue) -> Result<PyStr, PyError> {
     Ok(out)
 }
 
-/// `_RowVerifier`: checks a row's MAC under the key of the chain segment
-/// it sits in. The segments are read off the `rekey` rows once: the first
-/// segment's key is the one the earliest parsed rekey row says it
-/// replaced (`store_fingerprint` when there is none), and each parsed
-/// rekey row starts a segment at its seq under the key it names.
-pub struct RowVerifier<'a> {
-    ring: &'a KeyRing,
-    segments: Vec<(i64, PyStr)>,
-    keys: BTreeMap<PyStr, Option<Key>>,
+/// `log.RowCheck` as `memory history` uses it: whether each row stands
+/// under the key of the chain segment it sits in, by the map of the segments
+/// `log verify` checks the log under ([`chain_trust`]).
+pub struct RowVerifier {
+    segments: Vec<TrustSegment>,
     erasures: Erasures,
 }
 
-impl<'a> RowVerifier<'a> {
-    /// `_RowVerifier.__init__`. A payload that is not a JSON object
-    /// naming both fingerprints is skipped (ValueError, KeyError and
-    /// TypeError are caught): a blob is its `b'...'` spelling, which is
-    /// not JSON. A text payload that is not UTF-8 is the fetch's
-    /// OperationalError; RecursionError is not caught and is raised.
+impl RowVerifier {
     pub fn new(
         conn: &Connection,
-        ring: &'a KeyRing,
+        ring: &KeyRing,
         store_fingerprint: &str,
-    ) -> Result<RowVerifier<'a>, StoreError> {
-        let mut first = unicode::cps(store_fingerprint);
-        let mut starts: Vec<(i64, PyStr)> = Vec::new();
-        let mut statement =
-            conn.prepare("SELECT seq, payload FROM log WHERE kind = ? ORDER BY seq")?;
-        let mut rows = statement.query(["rekey"])?;
-        while let Some(row) = rows.next()? {
-            let seq = sql_value(row.get_ref(0)?)?;
-            let payload = sql_value(row.get_ref(1)?).map_err(|e| match e {
-                StoreError::NotUtf8 { .. } => StoreError::NotUtf8 {
-                    table: "log",
-                    column: "payload",
-                },
-                other => other,
-            })?;
-            let Some((old, new)) = rekey_names(&payload.py_str())? else {
-                continue;
-            };
-            // `int(raw[0])`: seq is the rowid alias, an INTEGER.
-            let SqlValue::Integer(seq) = seq else {
-                return Err(StoreError::Type {
-                    table: "log",
-                    column: "seq",
-                    found: "NULL",
-                });
-            };
-            if starts.is_empty() {
-                first = old;
-            }
-            starts.push((seq, new));
-        }
-        // The reference's first segment starts at seq 1. No answer reads
-        // that start: `verified` begins at the first segment's key, so any
-        // start gives the same verdict (an equivalent mutant).
-        let mut segments = vec![(1, first)];
-        segments.extend(starts);
+    ) -> Result<RowVerifier, StoreError> {
+        let source = crate::store::provenance::ConnSource(conn);
+        let segments = chain_trust(&source, ring, store_fingerprint)
+            .map_err(|error| match error {
+                VerifyError::Py(error) => StoreError::Py(error),
+                VerifyError::Source(error) => error,
+            })?
+            .segments;
         let mut verifier = RowVerifier {
-            ring,
             segments,
-            keys: BTreeMap::new(),
             erasures: Erasures::new(),
         };
-        let erased = crate::store::provenance::ConnSource(conn).erased()?;
-        verifier.erasures = erasures_from(&erased, |row| verifier.key_of(row).cloned());
+        verifier.erasures = erasures_from(&source.erased()?, |row| verifier.key_of(row).cloned());
         Ok(verifier)
     }
 
-    /// `_RowVerifier.verified(row)`: None when the key of the row's
-    /// segment is not held, current or retired; else whether it stands
-    /// (`log.row_stands`): its MAC verifies, or an `erased` row names it.
-    pub fn verified(&mut self, row: &LogRow) -> Option<bool> {
-        let key = self.key_of(row)?.clone();
+    /// `RowCheck.stands(row)`: None when the key of the row's segment is not
+    /// held; else whether it stands (`log.row_stands`): its MAC verifies, or
+    /// an `erased` row names it.
+    pub fn verified(&self, row: &LogRow) -> Option<bool> {
+        let key = self.key_of(row)?;
         Some(row_stands(key.bytes(), row, &self.erasures))
     }
 
-    /// `_RowVerifier._key_of(row)`: the key of the row's segment, when the
-    /// ring holds it. The segment is the last in list order whose first
-    /// seq is at most the row's; a row before every segment is the first's.
-    fn key_of(&mut self, row: &LogRow) -> Option<&Key> {
-        let mut name = &self.segments[0].1;
-        for (first_seq, fingerprint) in &self.segments {
-            if row.seq >= *first_seq {
-                name = fingerprint;
-            }
-        }
-        let ring = self.ring;
-        let key = self.keys.entry(name.clone()).or_insert_with(|| {
-            unicode::to_string(name).and_then(|name| ring.key_for_fingerprint(&name))
-        });
-        key.as_ref()
+    fn key_of(&self, row: &LogRow) -> Option<&Key> {
+        let after = self.segments.partition_point(|s| s.first_seq <= row.seq);
+        self.segments[..after].last()?.key.as_ref()
     }
-}
-
-/// The `old_fingerprint` and `new_fingerprint` of a rekey payload, each
-/// through `str()`, or None when the reference skips the row.
-fn rekey_names(text: &str) -> Result<Option<(PyStr, PyStr)>, PyError> {
-    // The Dict pattern mirrors the reference's `isinstance(names, dict)`.
-    // Dropping it gives the same answers, since `PyValue::get` is None on
-    // anything but a Dict. Likewise the non-recursion error of `text_of`
-    // below is unreachable from parsed JSON (`json::loads` refuses an
-    // `int` past 4,300 digits); it is kept to mirror the reference.
-    let names = match json::loads(&unicode::cps(text)) {
-        Ok(value @ PyValue::Dict(_)) => value,
-        Err(PyError::RecursionError) => return Err(PyError::RecursionError),
-        _ => return Ok(None),
-    };
-    let mut out = Vec::with_capacity(2);
-    for field in ["old_fingerprint", "new_fingerprint"] {
-        let Some(value) = names.get(field) else {
-            return Ok(None);
-        };
-        match text_of(value) {
-            Ok(text) => out.push(text),
-            Err(PyError::RecursionError) => return Err(PyError::RecursionError),
-            Err(_) => return Ok(None),
-        }
-    }
-    let new = out.pop().unwrap_or_default();
-    let old = out.pop().unwrap_or_default();
-    Ok(Some((old, new)))
 }
 
 /// `_set(detail, **values)`: `detail` with each value that is not None

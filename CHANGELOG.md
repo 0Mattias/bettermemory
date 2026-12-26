@@ -1647,9 +1647,18 @@ Fixed:
   reading only.
 - The history of a memory no longer opens with "rewound" for a restore from
   before the memory was written.
+- `log verify` no longer says "tampered" about a healthy store while a session
+  saves to it or its key is being changed. It reads everything as of one moment,
+  and a long history no longer has to fit in memory.
+- `log verify` and `log export` report a row that somebody changed to something
+  that isn't text, and go on. They stopped there with an error.
 
 Changed:
 
+- `log verify` exits 1 only for a history that was changed, and 3 when nothing
+  wrong was found but not everything could be checked. Both were 1. A check with
+  `--anchor` where no anchor given belongs to the store counts as not checked. It
+  read ok.
 - A save refused as a duplicate of a guess, or of a fact now stated as a rule,
   says which call makes the stored memory one.
 - The refusal of a write against a rule says how to note that the code now

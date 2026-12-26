@@ -358,7 +358,11 @@ daemon under the wrong key directory never splits the chain by accident.
 `bettermemory log verify` is the whole-chain audit: it walks every row
 from seq 1, checks every MAC and every link to the row before, compares
 the head checkpoint and the origin anchor, and refolds the log to compare
-every table against it. A store whose meta carries a store id other than
+every table against it. It does all of that in one pass and one read
+transaction (`store_fold.py`), since a log and tables read one after the
+other are two moments of a store somebody writes to and look tampered
+with; the head, which is a file, is read before that transaction begins, so
+a row it names was committed by then (`log.ChainWalk`). A store whose meta carries a store id other than
 the 32 lowercase hex characters `create` writes is refused at open,
 since the key ring names its files after that id.
 
@@ -455,7 +459,7 @@ row sits below seq 1 reads `unaccounted`. No store writes such a row.
 **Moves.** A store moved from this host (A) to another (B) and back, or
 opened once under another `BETTERMEMORY_KEYS_DIR`, carries B's segment
 after A's anchored history: foreign, so B's rows read `unaccounted` and
-`log verify` exits 1. Filing B's key in A's keys directory as a retired
+`log verify` reads `tampered`. Filing B's key in A's keys directory as a retired
 key (`bettermemory key import` of a `key export` taken on B) restores
 `ok`. A store file copied over this host's copy again from the machine
 it came from, with the same store id, changes the history at the anchor
@@ -2592,8 +2596,8 @@ makes and the key ring's binding, `store_records.py` the record,
 standing-answer and tombstone methods, `store_journal.py` the
 episode journal, `store_tables.py` verifications, conflicts, imports
 and quarantine, `store_membership.py` the membership tables' rows,
-`store_events.py` the telemetry rows, the event reads and the log's
-refold and verification, `store_provenance.py` the provenance labels
+`store_events.py` the telemetry rows and the event reads,
+`store_fold.py` the check of the log and the tables, `store_provenance.py` the provenance labels
 and the trust reads, and `store_index.py` the reads behind search
 and the document frequency memo.
 `origin.py` stamps where the write happened, in an `Origin`
@@ -3063,7 +3067,7 @@ there first, sets each row's two columns from its body and scopes (only
 the rows whose text changes are written), rebuilds the FTS5 table from
 them (`'rebuild'`), sets `meta`, and appends one `index_rebuilt` control
 row naming why, both fingerprints and the counts. No record changes, and
-the fold applies no `index_rebuilt` row. The fold (`store_events.refold`)
+the fold applies no `index_rebuilt` row. The fold (`store_fold.refold`)
 spells the index text with this build's tokenizer as it replays, so it
 compares a row's `body_fts` and `scopes_fts` only while the log names that
 tokenizer, where an edit of the text alone reads as tampering; while

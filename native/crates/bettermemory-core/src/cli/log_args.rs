@@ -12,18 +12,22 @@ const VERIFY_HELP: &str = concat!(
     "When that key is no longer held (its key file was lost) or no key is held at all, ",
     "nothing here can check the row: the origin reads unverifiable, and so does the log, ",
     "until the key is filed back (`bettermemory key import`). `bettermemory log ",
-    "accept-history --yes` accepts a replaced history on purpose, on the record. Prints ",
-    "a report and exits 0 only when every check passes; 1 when the log is tampered or ",
-    "cannot be verified (an anchor or an origin that no longer matches is tampering); 2 ",
-    "when there is no store or an anchor file cannot be read.",
+    "accept-history --yes` accepts a replaced history on purpose, on the record. Safe to ",
+    "run while sessions write: everything is read as of one moment. Prints a report and ",
+    "exits 0 only when every check passes; 1 when the log is tampered (an anchor or an ",
+    "origin that no longer matches is tampering); 2 when there is no store or an anchor ",
+    "file cannot be read; 3 when nothing wrong was found and yet not everything could be ",
+    "checked: a key that is not held here, a missing head, no anchor given for this ",
+    "store, or a store or config file that cannot be read.",
 );
 
 const ANCHOR_HELP: &str = concat!(
     "Also check the anchors in FILE (written by `log anchor`; one JSON object, or JSON ",
     "Lines of them): the log must still hold each anchor's seq with the same MAC and the ",
     "same chain digest. A failed anchor adds the problem anchor_mismatch. An anchor of ",
-    "another store is listed as other_store and changes nothing. Repeat for several ",
-    "files. Without it the report is unchanged.",
+    "another store is listed as other_store and checks nothing here: when every anchor ",
+    "given is one, the log reads unverifiable. Repeat for several files. Without it the ",
+    "report is unchanged.",
 );
 
 /// Register `log verify` on the existing log subparsers.

@@ -1,17 +1,16 @@
 //! `bettermemory log verify` when a writer commits while it runs, against
-//! `cli_log_verify_kept_posix.jsonl` (stated difference D1, Linear
-//! ENG-320).
+//! `cli_log_verify_kept_posix.jsonl`.
 //!
 //! A closed WAL store is read through a private copy, and the head file is
 //! read later, when the check loads the key ring.
 //! `cli::log_verify::verify_with` runs its `between` between the two; a
 //! case with a writer opens the source store for
 //! writing and commits one record through a `WritableStore`, which moves
-//! the head past the copy. The reference reports that as a removed tail
-//! (`tampered` on stdout, exit 1); this build ends with its one
-//! kept-changing line on stderr and exit 1. A quiet store keeps its `ok`
-//! report, and a tail removed before the copy still reads `tampered`: a
-//! real removal is never told as "nothing was found wrong".
+//! the head past the copy. That is checked again in a fresh copy, and a
+//! store that outruns every copy ends with the one kept-changing line on
+//! stderr and exit 3. A quiet store keeps its `ok` report, and a tail
+//! removed before the copy still reads `tampered`: a real removal is never
+//! told as "nothing was found wrong".
 //!
 //! Each case rebuilds a case of `store_files.jsonl` under a fresh root, as
 //! `golden_cli_log_verify_process` does, and runs the command in this
@@ -132,9 +131,9 @@ fn commit_one(store: &Path) {
 }
 
 /// `log verify` over the case `store_case` of `store_files.jsonl` edited
-/// by `ops`, with a writer committing one record in `between` when
-/// `writer` says so.
-fn run(store_case: &str, ops: &[Value], writer: bool) -> Answer {
+/// by `ops`, with a writer committing one record in each of the first
+/// `writer` calls of `between`.
+fn run(store_case: &str, ops: &[Value], writer: usize) -> Answer {
     let _turn = ENVIRONMENT.lock().unwrap_or_else(|e| e.into_inner());
     let (_, cases) = stores::cases();
     let case = cases
@@ -152,7 +151,7 @@ fn run(store_case: &str, ops: &[Value], writer: bool) -> Answer {
     let saved = set_environment(&root);
     let mut commits = 0;
     let mut between = || {
-        if writer && commits == 0 {
+        if commits < writer {
             commits += 1;
             commit_one(&store);
         }
@@ -169,7 +168,7 @@ fn run(store_case: &str, ops: &[Value], writer: bool) -> Answer {
         || unreachable!("no clock"),
     );
     drop(saved);
-    assert_eq!(commits, usize::from(writer), "the writer ran as asked");
+    assert_eq!(commits, writer, "the writer ran as asked");
     let outcome = match ended {
         Ok(ProductEnded::Log(outcome)) => outcome,
         other => panic!("{store_case}: {other:?}"),
@@ -190,7 +189,7 @@ fn run_row(r: &Value) -> Answer {
         .get("ops")
         .map_or_else(Vec::new, |ops| ops.as_array().expect("ops").clone());
     let writer = r["writer"].as_bool().expect("writer");
-    run(store, &ops, writer)
+    run(store, &ops, usize::from(writer))
 }
 
 fn row<'a>(rows: &'a [Value], case: &str) -> &'a Value {
@@ -203,76 +202,47 @@ fn row<'a>(rows: &'a [Value], case: &str) -> &'a Value {
 fn cli_log_verify_kept_every_case() {
     let rows = common::jsonl(FIXTURE);
     let header = &rows[0];
-    let stated = header["stated_differences"]
-        .as_object()
-        .expect("stated_differences");
     let mut ledger = Ledger::new("cli_log_verify_kept_every_case", FIXTURE);
     ledger.case("header", || {
         assert_eq!(header["fixture"], "cli_log_verify_kept_posix");
         assert_eq!(header["cases"].as_u64(), Some(rows.len() as u64 - 1));
         assert_eq!(header["argv"], serde_json::json!(["log", "verify"]));
     });
-    let mut differing = 0;
     for r in &rows[1..] {
-        if let Some(id) = r.get("difference") {
-            let id = id.as_str().expect("an id");
-            assert!(stated.contains_key(id), "{id} is not in the header");
-            assert!(r.get("reference").is_some(), "{id} without the reference");
-            differing += 1;
-        } else {
-            assert!(r.get("reference").is_none(), "a reference without an id");
-        }
         let name = r["case"].as_str().expect("case");
         ledger.case(name, || assert_eq!(run_row(r), Answer::of(r), "{name}"));
     }
-    assert!(
-        stated.is_empty() || differing > 0,
-        "the header names a difference no row carries"
-    );
     ledger.finish(rows.len());
 }
 
-/// Kills: on every row that carries the reference's answer this build's
-/// answer is not it, and the reference's is the tampered report the
-/// difference replaces.
+/// A write that lands between the copy and the head read is in the next
+/// copy.
 #[test]
-fn no_answer_is_the_reference_where_a_difference_is_stated() {
-    let rows = common::jsonl(FIXTURE);
-    let mut seen = 0;
-    for r in rows[1..].iter().filter(|r| r.get("reference").is_some()) {
-        let reference = Answer::of(&r["reference"]);
-        assert!(
-            reference
-                .out
-                .starts_with("bettermemory log verify: tampered\n"),
-            "{reference:?}"
-        );
-        assert!(reference.out.contains(", head tail_deleted at seq "));
-        assert_ne!(run_row(r), reference);
-        seen += 1;
-    }
-    assert!(seen > 0, "no row carries the reference's answer");
+fn a_write_after_the_copy_is_read_in_a_fresh_one() {
+    let got = run("intact", &[], 1);
+    assert_eq!(got.code, 0, "{got:?}");
+    assert!(
+        got.out.starts_with("bettermemory log verify: ok\n"),
+        "{got:?}"
+    );
+    assert!(got.out.contains("head ok at seq 9"), "{got:?}");
 }
 
-/// D1: a write lands between the copy and the head read. Status 1,
-/// nothing on stdout, the one line on stderr, byte for byte.
+/// A store written to after every copy: nothing was found wrong, and
+/// nothing can be said. Status 3, nothing on stdout, the one line on stderr.
 #[test]
-fn a_write_after_the_copy_ends_kept_changing_and_never_tampered() {
-    let got = run("intact", &[], true);
-    assert_eq!(got.code, 1);
+fn a_store_that_outruns_every_copy_ends_kept_changing_and_never_tampered() {
+    let got = run("intact", &[], 6);
+    assert_eq!(got.code, 3);
     assert_eq!(got.out, "");
-    assert_eq!(got.err, KEPT_CHANGING);
-    let rows = common::jsonl(FIXTURE);
-    let r = row(&rows, "write_after_the_copy");
-    assert_eq!(r["difference"], "D1");
-    assert_eq!(Answer::of(r), got);
+    assert!(got.err.ends_with(KEPT_CHANGING), "{got:?}");
 }
 
 /// The seam with nothing in it changes no report: the quiet store's `ok`
 /// report is the one the process fixture holds for the same store.
 #[test]
 fn a_copy_nobody_wrote_keeps_its_ok_report() {
-    let got = run("intact", &[], false);
+    let got = run("intact", &[], 0);
     assert_eq!(got.code, 0);
     assert!(
         got.out.starts_with("bettermemory log verify: ok\n"),
@@ -289,7 +259,7 @@ fn a_copy_nobody_wrote_keeps_its_ok_report() {
 /// kept-changing line.
 #[test]
 fn a_tail_removed_before_the_copy_still_reads_tampered() {
-    let got = run("truncated_tail", &[], false);
+    let got = run("truncated_tail", &[], 0);
     assert_eq!(got.code, 1);
     assert!(
         got.out.starts_with("bettermemory log verify: tampered\n"),

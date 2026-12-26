@@ -60,7 +60,7 @@ fn a_value_nested_inside_a_readable_payload_does_not_panic() {
     let payload = format!("{{\"old_fingerprint\": {inner}, \"new_fingerprint\": 1}}");
     let conn = store([(2, payload)]);
     let ring = KeyRing::default();
-    let mut v = RowVerifier::new(&conn, &ring, "").expect("verifier");
+    let v = RowVerifier::new(&conn, &ring, "").expect("verifier");
     assert_eq!(v.verified(&row(1)), None);
 }
 
@@ -76,7 +76,7 @@ fn large_payloads_and_seq_bounds() {
         (i64::MAX, "9".repeat(5_000)),
     ]);
     let ring = KeyRing::default();
-    let mut v = RowVerifier::new(&conn, &ring, "").expect("verifier");
+    let v = RowVerifier::new(&conn, &ring, "").expect("verifier");
     assert_eq!(v.verified(&row(i64::MIN)), None);
     assert_eq!(v.verified(&row(i64::MAX)), None);
 }

@@ -359,7 +359,7 @@ fn class(error: &VerifyError<StoreError>) -> &'static str {
 }
 
 /// The built steps of a read-only open, then the reader's keys.
-fn open(case: &Case) -> Result<(StoreFile, KeyState, ReaderKeys), String> {
+fn open(case: &Case) -> Result<(KeyState, ReaderKeys), String> {
     let store = StoreFile::open(&case.path).map_err(|e| format!("{e:?}"))?;
     let meta = store.meta().map_err(|e| format!("{e:?}"))?;
     let shown = cps(case.path.to_str().unwrap());
@@ -386,7 +386,7 @@ fn open(case: &Case) -> Result<(StoreFile, KeyState, ReaderKeys), String> {
     assert_ne!(binding(&state, false), Binding::Owner);
     let ring = load_key_ring(&keys_dir, &case.store_id).unwrap();
     let keys = reader_keys(&store, &ring, &state).map_err(|e| class(&e).to_owned())?;
-    Ok((store, state, keys))
+    Ok((state, keys))
 }
 
 fn withheld(case: &Case, path: Option<&Path>) -> Value {
@@ -399,26 +399,22 @@ fn withheld(case: &Case, path: Option<&Path>) -> Value {
 }
 
 fn observe(case: &Case) -> Value {
-    let (store, state, keys) = match open(case) {
+    let (state, keys) = match open(case) {
         Ok(opened) => opened,
         Err(raised) => return json!({ "raised": raised }),
     };
     let ring = load_key_ring(case.ring.keys_dir(), &case.store_id).unwrap();
-    // The anchor's file nested past the JSON limit for one more call, then
-    // put back as it was.
+    // The anchor's file nested past the JSON limit (it reads as no anchor)
+    // and a log that cannot be read, for one more call: only a reader that
+    // went past the anchor's file ends at the log. Then put back as it was.
     let origin_path = case.ring.origin_path();
     let kept = fs::read(&origin_path).ok();
     fs::write(&origin_path, deep_text()).unwrap();
-    let probed = reader_keys(&store, &ring, &state);
+    let origin_read = reader_keys(&Unread, &ring, &state).is_err();
     match &kept {
         Some(bytes) => fs::write(&origin_path, bytes).unwrap(),
         None => fs::remove_file(&origin_path).unwrap(),
     }
-    let origin_read = match probed {
-        Err(VerifyError::Py(PyError::RecursionError)) => true,
-        Ok(_) => false,
-        Err(e) => panic!("{}", class(&e)),
-    };
     let log_read = reader_keys(&Unread, &ring, &state).is_err();
     let current = case.ring.load_current().ok().flatten();
     json!({

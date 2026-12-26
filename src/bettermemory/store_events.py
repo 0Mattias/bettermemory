@@ -2,10 +2,8 @@
 
 Recording and importing events (`record_event`, `import_event`,
 `record_migration`, `record_capture`), the event reads (`iter_events`,
-`events_of_kinds`, `events_since`), and the log itself (`log_rows`,
-`refold`, the replay that applies every mutation row through
-`_apply_mutation` into a scratch database, and `log_verify`). Each method
-is a function of `self: Store` that `Store` binds by name. It logs as
+`events_of_kinds`, `events_since`), and the log's rows (`log_rows`; the
+check of them is `store_fold`). Each method is a function of `self: Store` that `Store` binds by name. It logs as
 `bettermemory.store`. It imports `store_schema` and `store_rows`, and
 `store` only for type checking.
 """
@@ -21,8 +19,6 @@ from collections.abc import Callable, Collection, Iterator, Mapping
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
-from pydantic import ValidationError
-
 from .erasure import without_forgotten
 from .events import _redact_event_fields, named_event_fields
 from .identity import Actor
@@ -33,27 +29,12 @@ from .log import (
     canonical_payload,
     is_erased,
     iter_rows,
-    verify_chain,
 )
 from .store_schema import (
-    FOLDED_TABLES,
     IMPORTED_FROM_V8,
-    MEMBERSHIP_SCHEMA,
-    MEMBERSHIP_TABLES,
-    MUTATION_KINDS,
-    SCHEMA,
     _NOT_TELEMETRY,
 )
-from .store_index import tokenizer_drift
-from .store_rows import (
-    INDEX_TEXT_COLUMNS,
-    _apply_mutation,
-    _event_from_columns,
-    _iso,
-    _key_label,
-    _table_rows,
-    event_import_payload,
-)
+from .store_rows import _event_from_columns, _iso, event_import_payload
 
 if TYPE_CHECKING:
     from .store import Store
@@ -631,135 +612,3 @@ def iter_events_by_stamp_backward(self: Store) -> Iterator[dict[str, Any]]:
 
 def log_rows(self: Store, since_seq: int = 0) -> list[LogRow]:
     return list(iter_rows(self._conn, since_seq))
-
-
-def refold(self: Store) -> dict[str, Any]:
-    """Replay every mutation row into a scratch database and compare
-    each folded table with the live one. ``unaccounted`` lists live
-    rows the replay does not produce (planted or edited), ``missing``
-    the replayed rows the live table lacks (deleted). A row whose
-    payload cannot be applied is reported as ``payload_invalid`` and
-    skipped. The membership tables are folded by the same replay and
-    reported under ``membership``, table by table; a membership table
-    the live store lacks (a read-only store an earlier build created)
-    reads as empty.
-
-    The replay spells each memory's index text (`INDEX_TEXT_COLUMNS`)
-    with this build's tokenizer, so the live rows' text is compared only
-    while the signed log names that tokenizer (the last `index_rebuilt`
-    row, else `store_created`: `store_index.stored_fingerprint`): then an
-    edit of the text alone reads as one of the row. While it names another
-    (a store an older build wrote, before its owner's open re-spells it,
-    `store_index.rebuild_index`), the two columns are left out on both
-    sides, so a tokenizer change never reads as tampering (ENG-100). The
-    FTS5 index itself is no table the fold compares: `doctor`'s `index`
-    check and `backup verify` read it against the rows."""
-    scratch = sqlite3.connect(":memory:", isolation_level=None)
-    scratch.row_factory = sqlite3.Row
-    problems: list[dict[str, Any]] = []
-    try:
-        scratch.executescript(SCHEMA)
-        scratch.executescript(MEMBERSHIP_SCHEMA)
-        scratch.execute("BEGIN")
-        for row in iter_rows(self._conn):
-            if row.kind not in MUTATION_KINDS or is_erased(row.payload):
-                # A forgotten memory's rows put nothing: whether they may
-                # be erased at all is the chain's to say (`log.row_stands`).
-                continue
-            try:
-                payload = json.loads(row.payload)
-                if not isinstance(payload, dict):
-                    raise TypeError("payload is not an object")
-                _apply_mutation(scratch, row.kind, payload, log_mac=row.mac)
-            except (ValueError, KeyError, TypeError, ValidationError) as exc:
-                problems.append(
-                    {
-                        "seq": row.seq,
-                        "kind": row.kind,
-                        "problem": "payload_invalid",
-                        "detail": str(exc).splitlines()[0][:200],
-                    }
-                )
-        scratch.execute("COMMIT")
-        tables: dict[str, Any] = {}
-        membership: dict[str, Any] = {}
-        diverged = bool(problems)
-        present = {
-            str(r[0])
-            for r in self._conn.execute(
-                "SELECT name FROM sqlite_master WHERE type = 'table'"
-            )
-        }
-        spelled_elsewhere = tokenizer_drift(self._conn) is not None
-        for table in (*FOLDED_TABLES, *MEMBERSHIP_TABLES):
-            skip = (
-                INDEX_TEXT_COLUMNS if spelled_elsewhere and table == "memories" else ()
-            )
-            live = _table_rows(self._conn, table, skip=skip) if table in present else {}
-            folded = _table_rows(scratch, table, skip=skip)
-            unaccounted = sorted(
-                (_key_label(table, k) for k, v in live.items() if folded.get(k) != v),
-                key=str,
-            )
-            missing = sorted(
-                (_key_label(table, k) for k in folded if k not in live), key=str
-            )
-            if unaccounted or missing:
-                diverged = True
-            report = tables if table in FOLDED_TABLES else membership
-            report[table] = {
-                "unaccounted": unaccounted,
-                "missing": missing,
-                "rows": len(live),
-            }
-        # In place: a connection `reopen` made shares this set, and a
-        # worker may read it meanwhile. Add first, then drop the rest:
-        # each step is one call on the set, and between them it holds
-        # every id still unaccounted, never fewer.
-        found = set(tables["memories"]["unaccounted"])
-        self._unaccounted_memory_ids.update(found)
-        self._unaccounted_memory_ids.intersection_update(found)
-        return {
-            "status": "diverged" if diverged else "ok",
-            "tables": tables,
-            "membership": membership,
-            "problems": problems,
-        }
-    finally:
-        scratch.close()
-
-
-def log_verify(self: Store) -> dict[str, Any]:
-    """The chain report merged with the fold: ``tampered`` when a row
-    fails its MAC, the chain breaks, the head names a row the log no
-    longer has, the origin anchor no longer matches it, or a table
-    differs from the fold; ``unverifiable`` when a segment's key or
-    the head is absent; ``ok`` otherwise. ``origin`` is the anchor
-    check (`log.OriginCheck.to_dict`)."""
-    chain = verify_chain(
-        self._conn, keyring=self._keyring, current_fingerprint=self.key_fingerprint
-    ).to_dict()
-    fold = self.refold()
-    problems = list(chain["problems"]) + list(fold["problems"])
-    problems.sort(key=lambda p: (int(p["seq"]), str(p["problem"])))
-    status = chain["status"]
-    if fold["status"] != "ok":
-        status = "tampered"
-    return {
-        "status": status,
-        "path": str(self._path),
-        "store_id": self._store_id,
-        "key_fingerprint": self.key_fingerprint,
-        "rows": chain["rows"],
-        **({"erased": chain["erased"]} if "erased" in chain else {}),
-        "segments": chain["segments"],
-        "head": chain["head"],
-        "origin": chain["origin"],
-        "problems": problems,
-        "fold": {
-            "status": fold["status"],
-            "tables": fold["tables"],
-            "membership": fold["membership"],
-        },
-        "unaccounted_ids": list(fold["tables"]["memories"]["unaccounted"]),
-    }

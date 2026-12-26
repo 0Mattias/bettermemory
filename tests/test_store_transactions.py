@@ -1084,7 +1084,7 @@ async def test_a_damaged_store_is_named_to_the_agent_and_by_log_verify(
     monkeypatch.setattr(sys, "argv", ["bettermemory", "log", "verify"])
     with pytest.raises(SystemExit) as ended:
         cli_main()
-    assert ended.value.code == 1
+    assert ended.value.code == 3
     assert "malformed" in capsys.readouterr().err
 
 

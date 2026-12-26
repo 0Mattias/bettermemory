@@ -72,10 +72,8 @@ a tamper finding about a store nobody tampered with.
 
 from __future__ import annotations
 
-import contextlib
 import difflib
 import json
-import sqlite3
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
@@ -89,11 +87,9 @@ from .log import (
     CAPTURE_MEMBER,
     ERASED,
     HISTORY_REPLACED,
-    REKEY,
     LogRow,
-    erased_rows,
-    erasures_from,
-    row_stands,
+    RowCheck,
+    read_snapshot,
 )
 from .models import Memory
 from .store import IMPORTED, LOCAL, UNACCOUNTED, Store
@@ -146,23 +142,6 @@ _CORROBORATION_FIELDS = frozenset({"corroborations", "last_corroborated"})
 # request carried (a removal reason) is the caller's own; the bodies and
 # quotes some events carry are not shown.
 _EVENT_DETAIL = ("status", "reason", "fields", "door", "attribution", "triggered_from")
-
-
-@contextlib.contextmanager
-def read_snapshot(conn: sqlite3.Connection) -> Iterator[None]:
-    """One read transaction around a report's queries, so every one of
-    them sees the store as of the same commit while the daemon writes
-    beside it (WAL: a reader holds its snapshot and never blocks a
-    writer). Rolled back at the end: nothing was written. A caller that
-    already holds a transaction (a ``Store.batch``) keeps its own."""
-    if conn.in_transaction:
-        yield
-        return
-    conn.execute("BEGIN")
-    try:
-        yield
-    finally:
-        conn.execute("ROLLBACK")
 
 
 @dataclass(frozen=True)
@@ -270,53 +249,6 @@ class RecordHistory:
             "findings": self.findings,
             "rows": [row.to_dict(diff=diff) for row in self.rows],
         }
-
-
-class _RowVerifier:
-    """Checks a row's MAC under the key of the chain segment it sits in.
-
-    The segments are read off the ``rekey`` rows once, as
-    ``log.verify_chain`` and ``Store._segment_key`` read them: the first
-    segment's key is the one the earliest rekey row says it replaced (the
-    store's own fingerprint when there is none), and each rekey row starts
-    a segment under the key it names. A key this host does not hold,
-    current or retired, makes the row unverifiable (None), never a
-    guess."""
-
-    def __init__(self, store: Store) -> None:
-        self._keyring = store.keyring
-        first = store.key_fingerprint
-        starts: list[tuple[int, str]] = []
-        for raw in store.conn.execute(
-            "SELECT seq, payload FROM log WHERE kind = ? ORDER BY seq", (REKEY,)
-        ):
-            try:
-                names = json.loads(str(raw[1]))
-                old = str(names["old_fingerprint"])
-                new = str(names["new_fingerprint"])
-            except (ValueError, KeyError, TypeError):
-                continue
-            if not starts:
-                first = old
-            starts.append((int(raw[0]), new))
-        self._segments = [(1, first), *starts]
-        self._keys: dict[str, bytes | None] = {}
-        self._erasures = erasures_from(erased_rows(store.conn), self._key_of)
-
-    def verified(self, row: LogRow) -> bool | None:
-        """Does `row` stand (`log.row_stands`)? A row a forget replaced the
-        payload of does, by the ``erased`` row that names it."""
-        key = self._key_of(row)
-        return None if key is None else row_stands(key, row, self._erasures)
-
-    def _key_of(self, row: LogRow) -> bytes | None:
-        name = self._segments[0][1]
-        for first_seq, key_fingerprint in self._segments:
-            if row.seq >= first_seq:
-                name = key_fingerprint
-        if name not in self._keys:
-            self._keys[name] = self._keyring.key_for_fingerprint(name)
-        return self._keys[name]
 
 
 def _rows_naming(
@@ -598,7 +530,7 @@ def _record_row(
     payload: dict[str, Any],
     base: dict[str, Any],
     adjacent: Callable[[int, int], tuple[str, dict[str, Any]] | None],
-    verifier: _RowVerifier,
+    check: RowCheck,
 ) -> HistoryRow:
     """Read one of the record's own rows, carrying its versions in ``walk``; returns the row's history line."""
     action = row.kind
@@ -730,7 +662,7 @@ def _record_row(
         **base,
         role=RECORD,
         action=action,
-        verified=verifier.verified(row),
+        verified=check.stands(row),
         actor=actor,
         actor_source=None if actor is None else ACTOR_FROM_RECORD,
         changed=changed,
@@ -747,7 +679,7 @@ def _link_change_rows(
     subject: str,
     record_id: str,
     links_by_source: dict[str, set[str]],
-    verifier: _RowVerifier,
+    check: RowCheck,
 ) -> list[HistoryRow]:
     """Report the links to the record that a linking record's version adds or drops, advancing ``links_by_source`` to that version's links; returns those rows."""
     rows: list[HistoryRow] = []
@@ -761,7 +693,7 @@ def _link_change_rows(
                 **base,
                 role=REFERENCE,
                 action=action,
-                verified=verifier.verified(row),
+                verified=check.stands(row),
                 detail={"source": subject, "type": link_type},
             )
         )
@@ -771,7 +703,7 @@ def _link_change_rows(
                 **base,
                 role=REFERENCE,
                 action="unlinked",
-                verified=verifier.verified(row),
+                verified=check.stands(row),
                 detail={"source": subject, "type": link_type},
             )
         )
@@ -779,9 +711,8 @@ def _link_change_rows(
 
 
 def _read_history(store: Store, record_id: str) -> RecordHistory:
-    verifier = _RowVerifier(store)
-    found, linking = _with_linking_versions(
-        store, record_id, _rows_naming(store, record_id)
+    check = RowCheck(
+        store.conn, keyring=store.keyring, current_fingerprint=store.key_fingerprint
     )
     named = _rows_naming(store, record_id)
     found, linking = _with_linking_versions(store, record_id, named)
@@ -822,7 +753,7 @@ def _read_history(store: Store, record_id: str) -> RecordHistory:
                     **base,
                     role=STORE,
                     action=HISTORY_REPLACED[row.kind][1],
-                    verified=verifier.verified(row),
+                    verified=check.stands(row),
                     detail=replaced_detail(row.kind, payload),
                 )
             )
@@ -836,7 +767,7 @@ def _read_history(store: Store, record_id: str) -> RecordHistory:
                         **base,
                         role=RECORD,
                         action="forgotten",
-                        verified=verifier.verified(row),
+                        verified=check.stands(row),
                     )
                 )
             continue
@@ -850,7 +781,7 @@ def _read_history(store: Store, record_id: str) -> RecordHistory:
                     payload=payload,
                     base=base,
                     adjacent=adjacent,
-                    verifier=verifier,
+                    check=check,
                 )
             )
             continue
@@ -861,7 +792,7 @@ def _read_history(store: Store, record_id: str) -> RecordHistory:
                     **base,
                     role=EVENT,
                     action=row.kind,
-                    verified=verifier.verified(row),
+                    verified=check.stands(row),
                     actor=dict(event_actor) if event_actor else None,
                     actor_source=ACTOR_FROM_EVENT if event_actor else None,
                     detail=_event_detail(payload),
@@ -882,7 +813,7 @@ def _read_history(store: Store, record_id: str) -> RecordHistory:
                             **base,
                             role=REFERENCE,
                             action="unlinked",
-                            verified=verifier.verified(row),
+                            verified=check.stands(row),
                             detail={"source": subject, "type": link_type},
                         )
                     )
@@ -898,7 +829,7 @@ def _read_history(store: Store, record_id: str) -> RecordHistory:
                     subject=subject,
                     record_id=record_id,
                     links_by_source=links_by_source,
-                    verifier=verifier,
+                    check=check,
                 )
             )
             continue
@@ -912,7 +843,7 @@ def _read_history(store: Store, record_id: str) -> RecordHistory:
                         **base,
                         role=REFERENCE,
                         action="conflict",
-                        verified=verifier.verified(row),
+                        verified=check.stands(row),
                         detail=_set(
                             {},
                             conflict=conflict.get("id"),
@@ -957,7 +888,9 @@ def slot_values(store: Store, record_id: str) -> list[SlotValue]:
     values: list[SlotValue] = []
     puts: list[tuple[Memory, set[str]]] = []
     with read_snapshot(store.conn):
-        verifier = _RowVerifier(store)
+        check = RowCheck(
+            store.conn, keyring=store.keyring, current_fingerprint=store.key_fingerprint
+        )
         for row in _rows_naming(
             store, record_id, kinds=("memory_put", "write", "update")
         ):
@@ -972,7 +905,7 @@ def slot_values(store: Store, record_id: str) -> list[SlotValue]:
             record = _mapping(payload.get("memory"))
             if record is None or record.get("id") != record_id:
                 continue
-            if verifier.verified(row) is False:
+            if check.stands(row) is False:
                 continue
             try:
                 puts.append((Memory.model_validate(record), set()))
