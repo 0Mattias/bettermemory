@@ -34,6 +34,7 @@ from collections.abc import Collection, Iterator, Mapping
 from typing import Any
 
 from .log import (
+    EMPTIED,
     ERASED,
     ERASED_PAYLOAD,
     HISTORY_REPLACED,
@@ -114,6 +115,7 @@ _ID_FIELDS = ("id", "memory_id", "record_id")
 # chain is read from some of them, and none carries what a memory says.
 _KEPT_KINDS = frozenset(
     {
+        EMPTIED,
         ERASED,
         INDEX_REBUILT,
         KEY_ADOPTED,

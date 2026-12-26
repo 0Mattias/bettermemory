@@ -140,6 +140,9 @@ def _nothing_to_add(conn: sqlite3.Connection, path: Path, meta: dict[str, str]) 
 #: Step 9 changes nothing in the file. It numbers what a record's signed row
 #: says and no column holds (`models.SIGNED_ONLY_FIELDS`): an earlier build
 #: passes such a field over when it reads, and refuses to change the record.
+#: It numbers the ``emptied`` rows of old usage too (`store_usage`), which an
+#: earlier build misreads as it does ``erased`` ones, so the write that puts
+#: the first one there raises both minimums to 9.
 
 STEPS: tuple[Step, ...] = (
     Step(

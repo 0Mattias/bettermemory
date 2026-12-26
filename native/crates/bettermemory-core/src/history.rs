@@ -33,7 +33,7 @@ use rusqlite::Connection;
 
 use crate::json;
 use crate::log::erased::{erasures_from, row_stands, Erasures};
-use crate::log::{Key, KeyRing, LogRow, LogSource};
+use crate::log::{Key, KeyRing, LogRow};
 use crate::pyvalue::{py_str, repr, PyError, PyStr, PyValue};
 use crate::store::{log_row, sql_value, SqlValue, StoreError, LOG_SELECT};
 use crate::unicode;
@@ -495,8 +495,8 @@ impl<'a> RowVerifier<'a> {
             keys: BTreeMap::new(),
             erasures: Erasures::new(),
         };
-        let erased = crate::store::provenance::ConnSource(conn).erased()?;
-        verifier.erasures = erasures_from(&erased, |row| verifier.key_of(row).cloned());
+        let source = crate::store::provenance::ConnSource(conn);
+        verifier.erasures = erasures_from(&source, |row| verifier.key_of(row).cloned())?;
         Ok(verifier)
     }
 

@@ -743,8 +743,8 @@ pub fn is_membership_mutation(kind: &str) -> bool {
         .is_some_and(|table| MUTATION_TABLES[7..].contains(&table))
 }
 
-/// `log.CONTROL_KINDS`, all five of its assignments together.
-pub const CONTROL_KINDS: [&str; 14] = [
+/// `log.CONTROL_KINDS`, all six of its assignments together.
+pub const CONTROL_KINDS: [&str; 15] = [
     "store_created",
     "rekey",
     "migrate_v8",
@@ -759,6 +759,7 @@ pub const CONTROL_KINDS: [&str; 14] = [
     "key_imported",
     "key_adopted",
     "erased",
+    "emptied",
 ];
 
 /// `store_schema.MEMBERSHIP_EVENT_KINDS`.

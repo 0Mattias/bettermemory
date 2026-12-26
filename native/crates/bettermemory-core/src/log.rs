@@ -478,6 +478,8 @@ pub struct ChainReport {
     /// ([`erased`]). The reference's dict has the key, after `rows`, only
     /// when there are any.
     pub erased: usize,
+    /// How many stand by an `emptied` row, there on the same terms.
+    pub emptied: usize,
     pub segments: Vec<ReportDict>,
     pub problems: Vec<ReportDict>,
     pub head: ReportDict,
@@ -671,8 +673,19 @@ pub trait LogSource {
     fn first(&self) -> Result<Option<LogRow>, Self::Error>;
     /// The `rekey` rows, in seq order.
     fn rekeys(&self) -> Result<Vec<LogRow>, Self::Error>;
-    /// The `erased` rows, in seq order.
+    /// The `erased` and `emptied` rows, in seq order.
     fn erased(&self) -> Result<Vec<LogRow>, Self::Error>;
+    /// The rows from the seq `first` to `last`, in seq order.
+    fn between(&self, first: i64, last: i64) -> Result<Vec<LogRow>, Self::Error> {
+        let mut out = Vec::new();
+        let _ = self.each(&mut |row| {
+            if (first..=last).contains(&row.seq) {
+                out.push(row.clone());
+            }
+            Ok(())
+        })?;
+        Ok(out)
+    }
     /// The first row in seq order whose seq is `seq`.
     fn at_seq(&self, seq: i64) -> Result<Option<LogRow>, Self::Error>;
     /// Visit every row in seq order; `visit`'s error stops the walk.
@@ -693,7 +706,7 @@ impl LogSource for [LogRow] {
     fn erased(&self) -> Result<Vec<LogRow>, Self::Error> {
         Ok(self
             .iter()
-            .filter(|r| r.kind == erased::ERASED)
+            .filter(|r| r.kind == erased::ERASED || r.kind == erased::EMPTIED)
             .cloned()
             .collect())
     }
@@ -795,10 +808,11 @@ pub fn verify_chain_from<S: LogSource + ?Sized>(
     )?;
     drop(rekeys);
     let erasures = if first_row.is_some() {
-        erased::erasures_from(&source.erased().map_err(VerifyError::Source)?, |row| {
+        erased::erasures_from(source, |row| {
             let (_, segment) = segment_map.range(..=row.seq).next_back()?;
             segment.key.clone()
         })
+        .map_err(VerifyError::Source)?
     } else {
         erased::Erasures::new()
     };
@@ -819,6 +833,7 @@ pub fn verify_chain_from<S: LogSource + ?Sized>(
     let mut last: Option<LogRow> = None;
     let mut count: usize = 0;
     let mut erased_count: usize = 0;
+    let mut emptied_count: usize = 0;
     let mut visit = |row: &LogRow| -> Result<(), PyError> {
         count += 1;
         if row.kind == REKEY && rekey_fingerprints(row)?.is_none() {
@@ -858,8 +873,12 @@ pub fn verify_chain_from<S: LogSource + ?Sized>(
             if !erased::row_stands(k.bytes(), row, &erasures) {
                 problems.push(row_problem(row, "mac_mismatch"));
                 segment.status = "tampered";
-            } else if erasures.contains_key(&row.seq) {
-                erased_count += 1;
+            } else {
+                match erasures.replaced_by(row) {
+                    Some(erased::EMPTIED) => emptied_count += 1,
+                    Some(_) => erased_count += 1,
+                    None => {}
+                }
             }
         }
         previous_mac = Some(row.mac.clone());
@@ -957,6 +976,7 @@ pub fn verify_chain_from<S: LogSource + ?Sized>(
         status,
         rows: count,
         erased: erased_count,
+        emptied: emptied_count,
         segments: segments
             .iter()
             .map(|s| {

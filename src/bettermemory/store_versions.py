@@ -252,7 +252,7 @@ def raise_minimums(conn: sqlite3.Connection, revision: int) -> None:
     inside the caller's transaction, never lowering one: what a write does
     when it puts something in the store that an earlier build would misread,
     rather than every store paying for it at its next open (`store_forget`,
-    the one caller)."""
+    `store_usage`)."""
     for key in (MIN_READER_KEY, MIN_WRITER_KEY):
         conn.execute(
             "INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) "

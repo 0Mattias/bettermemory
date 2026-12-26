@@ -3,9 +3,10 @@ it against its key, its head checkpoint, a fold of its own rows and, on
 request, anchors kept off the host; `log export` writes it as JSON Lines
 for a SIEM (`bettermemory.audit_export`); `log anchor` takes one of those
 anchors (`bettermemory.anchor`); `log accept-history` accepts a replaced
-history on the record (`bettermemory.key_lifecycle.accept_history`).
+history on the record (`bettermemory.key_lifecycle.accept_history`); `log
+shrink` makes the file smaller (`bettermemory.store_usage`).
 
-Every command here but `accept-history` is read-only: the store opens
+Every command here but the last two is read-only: the store opens
 with ``read_only=True``, so a missing key is reported and never replaced,
 and nothing is written into the log being read, nor to the file or
 beside it (`store_schema.connect_read_only`). `accept-history` changes
@@ -220,11 +221,34 @@ def _add_accept_history_parser(
     )
 
 
+def _add_shrink_parser(
+    log_sub: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    """Register ``log shrink`` and its flag on the log subparsers."""
+    from ..store_usage import USAGE_DAYS
+
+    shrink_text = (
+        "Make the store file smaller. Empties the rows that say what was "
+        f"searched, shown and audited more than {USAGE_DAYS} days ago, and "
+        "the older copies of a memory's text that a check or a repetition of "
+        "it wrote, then rewrites the file. No memory, no change of one and no "
+        "audit row is lost, and `log verify` still answers for every row. A "
+        "running server does the emptying by itself, a piece at each start; "
+        "this does all of it and gives the room back to the disk, for which "
+        "it needs as much free space as the store takes. Exit 0 done, 1 when "
+        "another program kept the file from being rewritten (run "
+        "`bettermemory down` first) or the disk is full, 2 no store."
+    )
+    shrink = log_sub.add_parser("shrink", help=shrink_text, description=shrink_text)
+    shrink.add_argument(
+        "--json", action="store_true", help="Emit the report as JSON instead of text."
+    )
+
+
 def add_subparser(
     sub: argparse._SubParsersAction[argparse.ArgumentParser],
 ) -> argparse.ArgumentParser:
-    """Register the ``log`` subparser and its ``verify``, ``export`` and
-    ``anchor`` commands."""
+    """Register the ``log`` subparser and its commands."""
     help_text = (
         "The bettermemory 9 store's hash-chained log. `log verify` checks "
         "every row's MAC against the key kept outside the store, the chain "
@@ -233,8 +257,9 @@ def add_subparser(
         "table against a replay of the log. Exit 0 when the log verifies, "
         "1 when it is tampered or cannot be verified. `log export` writes "
         "the log as JSON Lines for an audit pipeline, `log anchor` takes an "
-        "anchor to keep off this host for `log verify --anchor`, and `log "
-        "accept-history` accepts a replaced history on the record."
+        "anchor to keep off this host for `log verify --anchor`, `log "
+        "accept-history` accepts a replaced history on the record, and `log "
+        "shrink` makes the file smaller."
     )
     parser = sub.add_parser("log", help=help_text, description=help_text)
     log_sub = parser.add_subparsers(dest="log_cmd")
@@ -242,6 +267,7 @@ def add_subparser(
     _add_export_parser(log_sub)
     _add_anchor_parser(log_sub)
     _add_accept_history_parser(log_sub)
+    _add_shrink_parser(log_sub)
     return parser
 
 
@@ -268,6 +294,9 @@ def run(
     if args.log_cmd == "accept-history":
         _cli_log_accept_history(args, parser=sub_parser)
         return
+    if args.log_cmd == "shrink":
+        _cli_log_shrink(json_out=args.json, parser=sub_parser)
+        return
     sub_parser.error(f"unknown log subcommand: {args.log_cmd!r}")
 
 
@@ -285,6 +314,46 @@ def _cli_log_accept_history(
     if report["status"] == DONE and report.get("log") == "tampered":
         raise SystemExit(1)
     raise SystemExit(EXIT_CODES[report["status"]])
+
+
+def _cli_log_shrink(*, json_out: bool, parser: argparse.ArgumentParser) -> None:
+    from ..store import Store
+    from ..store_usage import shrink
+    from ._common import exit_if_key_unreadable
+    from .key_cmd import _store_file
+    from .stats_cmd import _bytes
+
+    path = _store_file(parser)
+    before = path.stat().st_size
+    try:
+        # Not as the owner opens it: that empties a piece itself, uncounted.
+        with exit_if_key_unreadable(), Store.open(path) as store:
+            emptied, done = shrink(store)
+    except (sqlite3.Error, ValueError, RuntimeError, MemoryError) as exc:
+        sys.stderr.write(f"bettermemory log shrink: {exc}\n")
+        raise SystemExit(1) from None
+    report = {
+        "status": "done" if done else "held",
+        "usage_rows": emptied.usage,
+        "repeated_texts": emptied.repeats,
+        "bytes_before": before,
+        "bytes_after": path.stat().st_size,
+    }
+    if json_out:
+        sys.stdout.write(json.dumps(report, indent=2) + "\n")
+    else:
+        sys.stdout.write(
+            f"bettermemory log shrink: {_bytes(before)} before, "
+            f"{_bytes(report['bytes_after'])} now\n"
+            f"  emptied {emptied.usage} old usage rows and {emptied.repeats} "
+            "repeated texts\n"
+        )
+    if not done:
+        sys.stderr.write(
+            "bettermemory log shrink: another program reads the store, so the file "
+            "is not rewritten yet; run `bettermemory down` and then this again\n"
+        )
+        raise SystemExit(1)
 
 
 def _anchor_text(origin: dict[str, Any] | None) -> str:

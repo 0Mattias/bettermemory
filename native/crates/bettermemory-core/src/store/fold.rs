@@ -2143,6 +2143,10 @@ impl LogSource for OneRead<'_, '_> {
         Ok(self.erased.borrow_mut().take().unwrap_or_default())
     }
 
+    fn between(&self, first: i64, last: i64) -> Result<Vec<LogRow>, StoreError> {
+        self.timed(|| self.store.between(first, last))
+    }
+
     fn at_seq(&self, seq: i64) -> Result<Option<LogRow>, StoreError> {
         self.timed(|| self.store.at_seq(seq))
     }

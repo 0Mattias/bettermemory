@@ -14,7 +14,7 @@
 use std::collections::BTreeSet;
 
 use crate::json;
-use crate::log::erased::{ERASED, ERASED_PAYLOAD};
+use crate::log::erased::{EMPTIED, ERASED, ERASED_PAYLOAD};
 use crate::log::replaced::HISTORY_REPLACED;
 use crate::pyvalue::{PyError, PyStr, PyValue};
 use crate::store::rows::is_mutation;
@@ -41,7 +41,8 @@ pub const REDACTED_FIELDS: [&str; 14] = [
 
 /// `_KEPT_KINDS` less `log.HISTORY_REPLACED`: the control rows that are
 /// about the store and not about a record.
-const KEPT_KINDS: [&str; 7] = [
+const KEPT_KINDS: [&str; 8] = [
+    EMPTIED,
     ERASED,
     "index_rebuilt",
     "key_adopted",

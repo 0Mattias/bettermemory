@@ -91,7 +91,6 @@ from .log import (
     HISTORY_REPLACED,
     REKEY,
     LogRow,
-    erased_rows,
     erasures_from,
     row_stands,
 )
@@ -301,7 +300,7 @@ class _RowVerifier:
             starts.append((int(raw[0]), new))
         self._segments = [(1, first), *starts]
         self._keys: dict[str, bytes | None] = {}
-        self._erasures = erasures_from(erased_rows(store.conn), self._key_of)
+        self._erasures = erasures_from(store.conn, self._key_of)
 
     def verified(self, row: LogRow) -> bool | None:
         """Does `row` stand (`log.row_stands`)? A row a forget replaced the

@@ -1385,11 +1385,12 @@ impl StoreFile {
         })
     }
 
-    /// The `erased` rows through seq `cap`, in seq order (`log.erased_rows`).
+    /// The `erased` and `emptied` rows through seq `cap`, in seq order
+    /// (`log.replaced_rows`).
     pub(crate) fn erased_rows(&self, cap: i64) -> Result<Vec<LogRow>, StoreError> {
         let mut out = Vec::new();
         self.log_query(
-            "WHERE seq > ? AND seq <= ? AND kind = 'erased' ORDER BY seq",
+            "WHERE seq > ? AND seq <= ? AND kind IN ('erased', 'emptied') ORDER BY seq",
             &[&0i64, &cap],
             &mut |row| {
                 out.push(row);
@@ -1404,9 +1405,11 @@ impl StoreFile {
 /// Is `row` one a batched pass cannot read past: a control row after the
 /// seq its first read ended at (`cap`) that changes what the rows before
 /// it mean? A `rekey` row starts a segment the pass has no key for, and an
-/// `erased` row says the payloads of rows behind it were replaced.
+/// `erased` or `emptied` row says the payloads of rows behind it were
+/// replaced.
 pub(crate) fn outdates_pass(row: &LogRow, cap: i64) -> bool {
-    row.seq > cap && (row.kind == crate::log::REKEY || row.kind == crate::log::erased::ERASED)
+    use crate::log::erased::{EMPTIED, ERASED};
+    row.seq > cap && [crate::log::REKEY, ERASED, EMPTIED].contains(&row.kind.as_str())
 }
 
 impl LogSource for StoreFile {
@@ -1440,6 +1443,20 @@ impl LogSource for StoreFile {
 
     fn erased(&self) -> Result<Vec<LogRow>, StoreError> {
         self.erased_rows(i64::MAX)
+    }
+
+    fn between(&self, first: i64, last: i64) -> Result<Vec<LogRow>, StoreError> {
+        let mut out = Vec::new();
+        self.log_query(
+            "WHERE seq BETWEEN ? AND ? ORDER BY seq",
+            &[&first, &last],
+            &mut |row| {
+                out.push(row);
+                Ok(true)
+            },
+        )?
+        .map_err(StoreError::Py)?;
+        Ok(out)
     }
 
     fn at_seq(&self, seq: i64) -> Result<Option<LogRow>, StoreError> {
@@ -1818,6 +1835,10 @@ impl LogSource for Batched<'_> {
             self.snapshot()?;
         }
         Ok(self.erased.borrow_mut().take().unwrap_or_default())
+    }
+
+    fn between(&self, first: i64, last: i64) -> Result<Vec<LogRow>, StoreError> {
+        self.timed(|| self.store.between(first, last))
     }
 
     fn at_seq(&self, seq: i64) -> Result<Option<LogRow>, StoreError> {

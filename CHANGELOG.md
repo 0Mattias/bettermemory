@@ -60,6 +60,8 @@ every step, and the way back.
   "Plans live in Linear, never in a file" is shown to the agent once, before it
   writes a document. It only knows rules that name plans or notes and a file,
   folder or store.
+- **The store stops growing.** What was searched and shown is kept for half a
+  year. `bettermemory log shrink` makes the file of an old store smaller.
 - **You can check the store.** Each change is signed with a key kept outside the
   file, and `bettermemory log verify` says when something else changed it.
 - **New commands:** `backup`, `project`, `stats`, `config`, `security` and
@@ -112,6 +114,12 @@ at the default it had.
 
 #### Added
 
+- **A store that keeps its size.** Every prompt, search and session left a row
+  that nothing ever cleaned up, and every check of a memory stored its whole
+  text once more: 440 of the 780 MB of a store with a year of heavy use. After
+  180 days those rows are emptied, a piece at each start, and `bettermemory
+  log shrink` does all of it and gives the room back to the disk. No memory and
+  no change of one is lost, and `log verify` still answers for every row.
 - **A last day (`until`).** "The staging cluster is frozen until Friday"
   came up on Monday as if it still held, and a rule with an end had to be
   taken back by hand. `memory_write(until="2026-03-06")` and

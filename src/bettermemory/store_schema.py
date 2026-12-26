@@ -114,7 +114,9 @@ SCHEMA_VERSION = 1
 # Revision 9 adds what a record says in its signed row alone: the files a
 # check found uncommitted (`models.SIGNED_ONLY_FIELDS`). An earlier build
 # passes it over when it reads and refuses to change such a record, so the
-# minimums stay where they are.
+# minimums stay where they are. It reads and writes ``emptied`` rows too
+# (`store_usage`), and the first one raises both to 9, as an ``erased`` row
+# does to 7.
 SCHEMA_REVISION = 9
 MIN_READER_REVISION = 1
 MIN_WRITER_REVISION = 5

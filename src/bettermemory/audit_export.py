@@ -105,7 +105,6 @@ from .log import (
     REKEY,
     KeyRing,
     LogRow,
-    erased_rows,
     erasures_from,
     history_replaced_kind,
     history_replaced_row,
@@ -336,7 +335,7 @@ class _RowVerifier:
         self._segments = segments
         self._keys: dict[str, bytes | None] = {}
         self._erasures = erasures_from(
-            erased_rows(conn), lambda row: self._key_for(row.seq)[1]
+            conn, lambda row: self._key_for(row.seq)[1]
         )
 
     def _key_for(self, seq: int) -> tuple[str | None, bytes | None]:

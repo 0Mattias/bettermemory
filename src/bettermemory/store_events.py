@@ -751,7 +751,7 @@ def log_verify(self: Store) -> dict[str, Any]:
         "store_id": self._store_id,
         "key_fingerprint": self.key_fingerprint,
         "rows": chain["rows"],
-        **({"erased": chain["erased"]} if "erased" in chain else {}),
+        **{name: chain[name] for name in ("erased", "emptied") if name in chain},
         "segments": chain["segments"],
         "head": chain["head"],
         "origin": chain["origin"],

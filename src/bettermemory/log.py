@@ -104,6 +104,15 @@ reads as ``mac_mismatch`` too. The MAC that stays is a keyed hash of the old
 row: it says nothing to a reader of the file, and somebody who also holds
 the key can use it to test a guess at the exact old text.
 
+Emptied rows. What the hooks and the searches write down is read back for
+weeks, not for years, and is most of an old log. `store_usage` replaces the
+payload of such rows too, with the same `ERASED_PAYLOAD`, and an ``emptied``
+control row vouches for them a block at a time: the kinds it emptied, and for
+each block its first seq, its last seq and the SHA-256 of all that is left of
+the block's rows of those kinds (`block_sha256`). A row of a block stands when
+the block has that digest and the row that payload, on the terms an ``erased``
+row sets otherwise.
+
 The store binding. The key ring is found by the store id, a value the
 store file carries, so two store files with one id (a copy of the store
 in another directory, or a file made to borrow a known id) share one key
@@ -136,7 +145,7 @@ import os
 import re
 import secrets
 import sqlite3
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -243,6 +252,13 @@ CONTROL_KINDS = CONTROL_KINDS | frozenset({KEY_IMPORTED, KEY_ADOPTED})
 # (the module docstring, "Erased rows").
 ERASED = "erased"
 CONTROL_KINDS = CONTROL_KINDS | {ERASED}
+
+# `emptied`: `store_usage.empty_old` took the payloads of old usage rows, and
+# of puts that repeat a memory's text, out of the log. Its payload is
+# ``{"blocks": [[first, last, sha256], ...], "kinds": [...], "repeats":
+# [[seq, mac], ...]}`` (the module docstring, "Emptied rows").
+EMPTIED = "emptied"
+CONTROL_KINDS = CONTROL_KINDS | {EMPTIED}
 
 # What an erased row's payload becomes when nothing in it outlives the
 # record it was about.
@@ -988,15 +1004,17 @@ class ChainReport:
     origin: dict[str, Any] = field(default_factory=lambda: {"status": ORIGIN_ABSENT})
     status: str = "ok"
     erased: int = 0
+    emptied: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         """The report as JSON. ``erased``, how many rows stand by an
         ``erased`` row rather than by their own MAC, is there only when
-        there are any."""
+        there are any, and so is ``emptied``, for an ``emptied`` row."""
         return {
             "status": self.status,
             "rows": self.rows,
             **({"erased": self.erased} if self.erased else {}),
+            **({"emptied": self.emptied} if self.emptied else {}),
             "segments": list(self.segments),
             "problems": list(self.problems),
             "head": dict(self.head),
@@ -1032,10 +1050,12 @@ def row_verifies(key: bytes, row: LogRow) -> bool:
 
 class Erasure(NamedTuple):
     """What an ``erased`` row says of one row it names: the MAC the row
-    keeps and the SHA-256 of the payload that stands there now."""
+    keeps and the SHA-256 of the payload that stands there now. ``by`` is
+    the kind of the row that says it, ``emptied`` for a put it emptied."""
 
     mac: str
     payload_sha256: str
+    by: str = ERASED
 
 
 def payload_sha256(payload: str) -> str:
@@ -1043,38 +1063,124 @@ def payload_sha256(payload: str) -> str:
     return hashlib.sha256(payload.encode("utf-8", errors="surrogatepass")).hexdigest()
 
 
+@dataclass
+class Erasures:
+    """What a log's ``erased`` and ``emptied`` rows say (`erasures_from`):
+    the rows they name one by one, by seq, and for each kind the blocks of
+    emptied rows whose digest held, each its first and its last seq."""
+
+    rows: dict[int, Erasure] = field(default_factory=dict)
+    blocks: dict[str, list[tuple[int, int]]] = field(default_factory=dict)
+
+    def replaced_by(self, row: LogRow) -> str | None:
+        """The kind of the row that ``row`` stands by, None for its own MAC."""
+        named = self.rows.get(row.seq)
+        if named is not None:
+            return named.by
+        blocks = self.blocks.get(row.kind)
+        if blocks:
+            at = bisect.bisect_right(blocks, (row.seq, _MAX_SEQ)) - 1
+            if at >= 0 and row.seq <= blocks[at][1]:
+                return EMPTIED
+        return None
+
+
+def block_rows(
+    conn: sqlite3.Connection, first: int, last: int, kinds: Sequence[str]
+) -> list[LogRow]:
+    """The rows of `kinds` from the seq `first` to `last`, in seq order. The
+    ``+`` keeps SQLite on the seqs: by kind it would read all of each."""
+    marks = ", ".join("?" for _ in kinds)
+    return [
+        _row(raw)
+        for raw in conn.execute(
+            f"{_SELECT} WHERE seq BETWEEN ? AND ? AND +kind IN ({marks}) ORDER BY seq",
+            (first, last, *kinds),
+        )
+    ]
+
+
+def block_sha256(rows: Iterable[LogRow]) -> str:
+    """The SHA-256 an ``emptied`` row keeps of a block: of the JSON list of
+    each row's seq, stamp, session, kind and MAC, which is all that is left
+    of a row but the MAC before it, and that one the chain links."""
+    left = [[row.seq, row.ts, row.session, row.kind, row.mac] for row in rows]
+    return payload_sha256(json.dumps(left, separators=(",", ":"), ensure_ascii=False))
+
+
 def erasures_from(
-    rows: Iterable[LogRow], key_of: Callable[[LogRow], bytes | None]
-) -> dict[int, Erasure]:
-    """What the ``erased`` rows among ``rows`` (in seq order) say, by the
-    seq of each row they name. ``key_of`` gives the key of the segment a
-    row sits in, None when this machine holds none: an ``erased`` row that
-    does not verify under a held key says nothing, and neither does an
-    entry of another shape or one naming a row that does not come before
-    it. A row erased twice (two memories forgotten one after the other,
-    both named in it) is held to the later one."""
-    found: dict[int, Erasure] = {}
-    for row in rows:
-        if row.kind != ERASED:
-            continue
+    conn: sqlite3.Connection, key_of: Callable[[LogRow], bytes | None]
+) -> Erasures:
+    """What the log's ``erased`` and ``emptied`` rows say of others.
+    ``key_of`` gives the key of the segment a row sits in, None when this
+    machine holds none: a row that does not verify under a held key says
+    nothing, and neither does an entry of another shape, one naming a row
+    that does not come before it, or a block whose digest is not that of
+    the rows there. A row named twice (two memories forgotten one after the
+    other, both named in it) is held to the later one."""
+    found = Erasures()
+    blocks: dict[str, list[tuple[int, int]]] = {}
+    for row in replaced_rows(conn):
         key = key_of(row)
         if key is None or not row_verifies(key, row):
             continue
-        try:
-            entries = json.loads(row.payload)["rows"]
-        except (ValueError, KeyError, TypeError, RecursionError):
-            continue
-        if not isinstance(entries, list):
-            continue
-        for entry in entries:
+        for entry in _listed(row.payload, "rows" if row.kind == ERASED else "repeats"):
+            if row.kind == EMPTIED and isinstance(entry, list):
+                entry = [*entry, _ERASED_SHA256]
             if not isinstance(entry, list) or len(entry) != 3:
                 continue
             seq, mac, digest = entry
             if type(seq) is not int or not 0 < seq < row.seq:
                 continue
             if isinstance(mac, str) and isinstance(digest, str):
-                found[seq] = Erasure(mac, digest)
+                found.rows[seq] = Erasure(mac, digest, row.kind)
+        if row.kind == ERASED:
+            continue
+        kinds = [k for k in _listed(row.payload, "kinds") if isinstance(k, str)]
+        for entry in _listed(row.payload, "blocks"):
+            if not isinstance(entry, list) or len(entry) != 3:
+                continue
+            first, last, digest = entry
+            if type(first) is not int or type(last) is not int:
+                continue
+            if not 0 < first <= last < row.seq or not isinstance(digest, str):
+                continue
+            held = block_rows(conn, first, last, kinds)
+            if not same_mac(block_sha256(held), digest):
+                continue
+            for emptied in held:
+                found.rows.pop(emptied.seq, None)
+            for kind in kinds:
+                blocks.setdefault(kind, []).append((first, last))
+    for kind, spans in blocks.items():
+        joined = found.blocks[kind] = []
+        for first, last in sorted(spans):
+            if joined and first <= joined[-1][1]:
+                joined[-1] = (joined[-1][0], max(last, joined[-1][1]))
+            else:
+                joined.append((first, last))
     return found
+
+
+def _listed(payload: str, name: str) -> list[Any]:
+    """The list a payload holds under ``name``, empty for any other payload."""
+    try:
+        value = json.loads(payload)[name]
+    except (ValueError, KeyError, TypeError, RecursionError):
+        return []
+    return value if isinstance(value, list) else []
+
+
+def replaced_rows(conn: sqlite3.Connection) -> Iterator[LogRow]:
+    """The log's ``erased`` and ``emptied`` rows in seq order."""
+    for raw in conn.execute(
+        f"{_SELECT} WHERE kind IN (?, ?) AND seq > 0 ORDER BY seq", (ERASED, EMPTIED)
+    ):
+        yield _row(raw)
+
+
+#: `payload_sha256` of `ERASED_PAYLOAD`, which every emptied row holds.
+_ERASED_SHA256 = payload_sha256(ERASED_PAYLOAD)
 
 
 def erased_rows(conn: sqlite3.Connection) -> Iterator[LogRow]:
@@ -1155,18 +1261,20 @@ def is_erased(payload: str) -> bool:
     return payload == ERASED_PAYLOAD
 
 
-def row_stands(key: bytes, row: LogRow, erasures: Mapping[int, Erasure]) -> bool:
+def row_stands(key: bytes, row: LogRow, erasures: Erasures) -> bool:
     """Is ``row`` as the store left it: its MAC verifies under ``key``, or
-    an ``erased`` row names it and it carries the MAC and the payload named
-    there (the module docstring, "Erased rows")? A row that is named is
-    held to its erasure alone, so one whose old payload was put back does
+    an ``erased`` or ``emptied`` row names it and it carries the MAC and the
+    payload named there (the module docstring, "Erased rows")? A row that is
+    named is held to that alone, so one whose old payload was put back does
     not stand."""
-    named = erasures.get(row.seq)
-    if named is None:
-        return row_verifies(key, row)
-    return same_mac(named.mac, row.mac) and same_mac(
-        named.payload_sha256, payload_sha256(row.payload)
-    )
+    named = erasures.rows.get(row.seq)
+    if named is not None:
+        return same_mac(named.mac, row.mac) and same_mac(
+            named.payload_sha256, payload_sha256(row.payload)
+        )
+    if erasures.replaced_by(row) is not None:
+        return is_erased(row.payload)
+    return row_verifies(key, row)
 
 
 def same_mac(a: str, b: str) -> bool:
@@ -1554,7 +1662,7 @@ def verify_chain(
         index = bisect.bisect_right(first_seqs, row.seq) - 1
         return None if index < 0 else segments[index].key
 
-    erasures = erasures_from(rows, key_of)
+    erasures = erasures_from(conn, key_of)
 
     segment: dict[str, Any] | None = None
     key: bytes | None = None
@@ -1597,8 +1705,10 @@ def verify_chain(
             if not row_stands(key, row, erasures):
                 problem(row, "mac_mismatch")
                 segment["status"] = "tampered"
-            elif row.seq in erasures:
-                report.erased += 1
+            else:
+                by = erasures.replaced_by(row)
+                report.erased += by == ERASED
+                report.emptied += by == EMPTIED
         previous = row
 
     for stray in foreign:
@@ -1739,9 +1849,11 @@ __all__ = [
     "CAPTURE_RELATIONS",
     "CAPTURE_UNDO",
     "CONTROL_KINDS",
+    "EMPTIED",
     "ERASED",
     "ERASED_PAYLOAD",
     "Erasure",
+    "Erasures",
     "FOREIGN_SEGMENT",
     "GENESIS_MAC",
     "INDEX_REBUILT",
@@ -1774,6 +1886,8 @@ __all__ = [
     "StoreBinding",
     "append_history_replaced",
     "append_row",
+    "block_rows",
+    "block_sha256",
     "canonical_payload",
     "chain_segments",
     "chain_trust",
@@ -1797,6 +1911,7 @@ __all__ = [
     "last_row",
     "parse_origin",
     "payload_sha256",
+    "replaced_rows",
     "row_stands",
     "row_verifies",
     "same_mac",

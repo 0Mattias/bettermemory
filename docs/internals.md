@@ -266,6 +266,12 @@ memory verify --claim`.
   synced, so two devices may differ on what has lapsed. When lapsed
   memories fill the pool, one wider draw of 800 rows is read for the live
   ones below them, and no more.
+- What the log says of old usage is emptied (`store_usage.py`): a payload of
+  `USAGE_KINDS` past 180 days, and a put that only repeats the one before
+  it. The rows stay, as a forget leaves them, and an `emptied` control row
+  signs for them in blocks (`log.py`, "Emptied rows"). A product module that
+  comes to read one of those kinds further back than that needs it taken out
+  of the list first.
 - A memory can say the last day it holds (`Memory.valid_until`,
   `store_ends.py`), which then stands in for its lifetime. After that
   day, by this machine's clock, it has lapsed whatever used it, a rule
