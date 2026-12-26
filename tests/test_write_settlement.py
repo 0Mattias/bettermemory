@@ -684,6 +684,10 @@ async def test_a_sentence_that_says_two_things_is_not_replaced_for_one(
     assert res["standing"][0]["more"] is True
     assert write_settle.MORE_HINT in res["hint"]
     assert h.store.load_one(stored).body.strip() == rule
+    (
+        "Staging runs on Kubernetes 1.28, and nobody deploys to staging after dinner.",
+        "Staging now runs on Kubernetes 1.31.",
+    ),
     assert standing.guarded_ids(h.store, [stored]) == [stored]
 
 
@@ -706,6 +710,28 @@ async def test_an_update_leaves_a_rule_that_says_more_in_force(
 
 @pytest.mark.parametrize(
     ("rule", "body"),
+@pytest.mark.parametrize("scopes", [["tools"], ["key:one"]])
+async def test_a_rule_that_says_more_goes_where_supersedes_names_it_too(
+    h: Harness, scopes: list[str]
+) -> None:
+    """A refusal asks for the rule's id in `relation`, and the next one for it
+    in `supersedes`: a call that keeps the first and adds the second goes
+    through, and without the user's words neither does."""
+    rule, body = TWO_IN_ONE[-1]
+    stored = (await h.write(rule, scopes=scopes, review={"standing": 0.9}))["id"]
+    review: dict[str, Any] = {"standing": 0.9, "relation": {stored: "update"}}
+    again = {"scopes": scopes, "supersedes": [stored]}
+    refused = await h.write(body, **again, review=review)
+    assert refused["status"] == "refused_standing"
+    assert standing.guarded_ids(h.store, [stored]) == [stored]
+    done = await h.write(body, **again, review={**review, "said": "1.31 it is"})
+    assert done["status"] == "committed", done
+    assert h.store.load_one(done["id"]).body.strip() == body
+    if scopes == ["tools"]:
+        assert _links(h, done["id"]) == [(LinkType.SUPERSEDES, stored)]
+        assert standing.guarded_ids(h.store, [stored]) == []
+
+
     [
         (f"{SIGN[:-1]}, because the auditors ask for it.", "Never sign commits."),
         (

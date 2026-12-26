@@ -1067,7 +1067,7 @@ def clear_report(
         more = {
             memory.id
             for memory in store.get_many([i for i in found if i not in rules])
-            if says_more(memory, body)
+            if says_more(memory, body, rule=False)
             or _leaves_out(memory, body, given_up.get(memory.id))
         }
         says = frozenset(more)
@@ -1482,9 +1482,10 @@ def settle(
         relation[memory_id] = _review.LABEL_CONFLICT
     # The write goes into its slot whatever the call says of the holder, so
     # the holder is replaced, and guarded as what is replaced is. A rule that
-    # says more gives way only where `supersedes` names it.
+    # says more gives way only where `supersedes` names it, whatever the call
+    # says of it in `relation` too, as the refusal before asked it to.
     asked = {i for i in given if relation[i] == _review.LABEL_UPDATE and i in memories}
-    whole = {*held, *asked} if not holder_named else asked
+    whole = {*held, *asked} - {*declared_ids, *(held if holder_named else ())}
     guarded = _standing.guarded_anywhere(deps.store, list(whole)) if whole else []
     kept = {i for i in guarded if says_more(memories[i], body)}
     for memory_id in held:
@@ -1523,10 +1524,13 @@ _NOTHING_MORE = re.compile(
 _PART_WORDS = 2
 
 
-def _untouched(sentence: str, body: str) -> bool:
+def _untouched(sentence: str, body: str, *, rule: bool) -> bool:
     """Whether `sentence` asks for something `body` has no word about, beside
     what it does: "releases go out on Tuesday and need a review" says two
-    things, and "releases go out on Thursday" changes one."""
+    things, and "releases go out on Thursday" changes one. A part of a `rule`
+    may name the subject again, "and nobody releases during the freeze": what
+    counts is that it says something neither `body` nor the part that `body`
+    changes has a word about."""
     changed = raw_content_tokens(body)
     parts = [
         raw_content_tokens(part)
@@ -1534,7 +1538,15 @@ def _untouched(sentence: str, body: str) -> bool:
         if not _NOTHING_MORE.match(part)
     ]
     said = [words for words in parts if len(words) >= _PART_WORDS]
-    return len(said) > 1 and any(changed.isdisjoint(words) for words in said)
+    if len(said) < 2:
+        return False
+    if any(changed.isdisjoint(words) for words in said):
+        return True
+    if not rule:
+        return False
+    said.sort(key=lambda words: len(changed & words), reverse=True)
+    about = changed.union(said[0])
+    return any(len(words - about) >= _PART_WORDS for words in said[1:])
 
 
 def _leaves_out(memory: Memory, body: str, given_up: str | None) -> bool:
@@ -1601,8 +1613,9 @@ def _figures(text: str) -> set[str]:
 _ORDINALS = ("st", "nd", "rd", "th")
 
 
-def says_more(memory: Memory, body: str) -> bool:
-    """Whether the rule `memory` holds more than one statement, so that
+def says_more(memory: Memory, body: str, *, rule: bool = True) -> bool:
+    """Whether `memory`, a rule or, with `rule` off, a plain memory, holds more
+    than one statement, so that
     `body`, which changes one of them, cannot take the place of the whole: two
     sentences, or a sentence with a part `body` leaves out or one that denies
     something further. A sentence that only gives the reason is none."""
@@ -1615,7 +1628,7 @@ def says_more(memory: Memory, body: str) -> bool:
         len(said) > 1
         or denies_several(memory.body)
         or not _supersession.claim_sized(memory.body)
-        or any(_untouched(sentence, body) for sentence in said)
+        or any(_untouched(sentence, body, rule=rule) for sentence in said)
     )
 
 
