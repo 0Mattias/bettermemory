@@ -35,21 +35,13 @@ The line schema (``bettermemory.audit/1``), one JSON object per row:
   hex, exactly as the log holds them. A consumer that keeps the last
   MAC it saw can check the next export's first ``prev_mac`` against it;
 * ``key_fingerprint``: the fingerprint of the key the row's segment is
-  signed with, by the map `log verify` checks the log under
-  (`log.RowCheck`); null in a segment whose rekey row names no key;
+  signed with, read off the rekey rows the way `log.verify_chain` reads
+  them; null in a segment whose rekey row names no key;
 * ``verified``: the row's MAC recomputed under that key and compared,
   true or false; null when this host does not hold the key. A row whose
   payload `Store.forget` replaced (``{"erased": true}``, or an event less
   its free text) is true while it carries the MAC and the payload the
-  signed ``erased`` row names for it (`log.row_stands`);
-* ``mac_check``: the same with its reason, so that tampering and what
-  cannot be told are never one value. ``ok`` (``verified`` true);
-  ``mismatch`` (false): the row was changed. The other two are null in
-  ``verified``. ``foreign_segment``: rows under a key this host never held
-  that follow rows this host signed, which only somebody without the key
-  appends, so they are tampering too. ``key_not_held``: rows from before
-  this host's history of the store, or under a key whose file is gone,
-  which nothing here can judge.
+  signed ``erased`` row names for it (`log.row_stands`).
 
 ``verified`` is a per-row check and nothing more: it does not see a
 deleted tail, a row missing from the middle (the ``prev_mac`` link
@@ -88,18 +80,15 @@ rekey rows alone (an indexed lookup). The output is deterministic: the
 same log gives the same bytes, with nothing time-dependent in a line, so
 two exports of one range can be compared with ``cmp``.
 
-Incremental. A cursor (`Cursor`) names the last row an export covered by
-its seq and its MAC (``<seq>:<mac>``, `ExportSummary.cursor`, or the
-``seq`` and ``mac`` of the last line shipped). The next export goes on
-after that row, and only where the log still holds it: after a restore or a
-cut tail the seq alone may name a newer row, and the rows between would be
-skipped with nothing to say so. `StaleCursorError` ends such an export
-before its first line. ``since_seq`` and ``until_seq`` are plain bounds, for
-a range somebody picks by hand.
+Incremental. ``since_seq`` exports the rows after it and ``until_seq``
+the rows up to and including it, so a cron job passes the last seq it
+exported (`ExportSummary.through_seq`) and gets only what is new.
 """
 
 from __future__ import annotations
 
+import bisect
+import contextlib
 import hashlib
 import json
 import re
@@ -108,24 +97,30 @@ from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import timezone
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any
 
 from .erasure import REDACTED_FIELDS, record_ids
 from .log import (
     CONTROL_KINDS,
-    MAX_SEQ,
+    REKEY,
+    KeyRing,
     LogRow,
-    RowCheck,
+    erased_rows,
+    erasures_from,
     history_replaced_kind,
     history_replaced_row,
-    read_snapshot,
-    same_mac,
+    row_stands,
 )
 from .origin_remote import without_login
 from .store import MEMBERSHIP_EVENT_KINDS, MUTATION_KINDS, Store
 from .time_utils import isoformat_utc, parse_event_ts
 
 AUDIT_SCHEMA = "bettermemory.audit/1"
+
+# The largest seq a range or an anchor can name: SQLite's largest
+# INTEGER. A larger Python int cannot be bound to a statement at all
+# (OverflowError), so it is refused as an argument instead.
+MAX_SEQ = 2**63 - 1
 
 # The deepest nesting a payload is exported as parsed JSON: a dict or a
 # list inside 127 others (the outermost is level 1, as `nests_deeper_than`
@@ -137,13 +132,6 @@ AUDIT_SCHEMA = "bettermemory.audit/1"
 # block taken from it, then overflows the stack. Every Python exports the
 # same line for the same row.
 MAX_PAYLOAD_DEPTH = 128
-
-# What the check of a row's MAC found, the line's ``mac_check`` (the module
-# docstring). The middle two are tampering; the last says nothing either way.
-MAC_OK = "ok"
-MAC_MISMATCH = "mismatch"
-MAC_FOREIGN = "foreign_segment"
-MAC_NOT_CHECKED = "key_not_held"
 
 CLASS_MUTATION = "mutation"
 CLASS_CONTROL = "control"
@@ -287,6 +275,101 @@ def utc_ts(value: str) -> str:
     return isoformat_utc(parsed.astimezone(timezone.utc))
 
 
+def _rekey_names(payload: str) -> tuple[str, str] | None:
+    """The old and new fingerprints a rekey row's payload names, read as
+    `log.verify_chain` reads them; None for a payload that names none."""
+    try:
+        names = json.loads(payload)
+        old = names["old_fingerprint"]
+        new = names["new_fingerprint"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    if not isinstance(old, str) or not isinstance(new, str):
+        return None
+    return old, new
+
+
+@dataclass(frozen=True)
+class Segments:
+    """Which key signed which rows: ``starts[i]`` is the seq of the
+    rekey row that opens segment ``i``, ``fingerprints[i]`` the key it
+    names (None when its payload names none), and ``first`` the key of
+    every row before the first rekey row."""
+
+    first: str
+    starts: tuple[int, ...]
+    fingerprints: tuple[str | None, ...]
+
+    def fingerprint_for(self, seq: int) -> str | None:
+        index = bisect.bisect_right(self.starts, seq) - 1
+        return self.first if index < 0 else self.fingerprints[index]
+
+
+def segment_map(conn: sqlite3.Connection, *, current_fingerprint: str) -> Segments:
+    """The segments of the log on ``conn``, by the rules
+    `log.verify_chain` splits the chain with: the first rekey row's old
+    fingerprint names the key of the rows before it (the store's current
+    key when no rekey row exists, or when the first one names nothing),
+    and every rekey row opens a segment under the new fingerprint it
+    names. Reads the rekey rows only, through the kind index."""
+    first = current_fingerprint
+    starts: list[int] = []
+    fingerprints: list[str | None] = []
+    for seq, payload in conn.execute(
+        "SELECT seq, payload FROM log WHERE kind = ? ORDER BY seq", (REKEY,)
+    ):
+        names = _rekey_names(str(payload))
+        if not starts and names is not None:
+            first = names[0]
+        starts.append(int(seq))
+        fingerprints.append(None if names is None else names[1])
+    return Segments(first, tuple(starts), tuple(fingerprints))
+
+
+class _RowVerifier:
+    """One HMAC per row under its segment's key, each key looked up once."""
+
+    def __init__(
+        self, keyring: KeyRing, segments: Segments, conn: sqlite3.Connection
+    ) -> None:
+        self._keyring = keyring
+        self._segments = segments
+        self._keys: dict[str, bytes | None] = {}
+        self._erasures = erasures_from(
+            erased_rows(conn), lambda row: self._key_for(row.seq)[1]
+        )
+
+    def _key_for(self, seq: int) -> tuple[str | None, bytes | None]:
+        """The fingerprint of the key the row at `seq` is signed with and
+        the key itself, None where the log names none or none is held."""
+        name = self._segments.fingerprint_for(seq)
+        if name is None:
+            return None, None
+        if name not in self._keys:
+            self._keys[name] = self._keyring.key_for_fingerprint(name)
+        return name, self._keys[name]
+
+    def check(
+        self,
+        *,
+        seq: int,
+        ts: str,
+        session: str | None,
+        kind: str,
+        payload: str,
+        prev_mac: str,
+        mac: str,
+    ) -> tuple[str | None, bool | None]:
+        """The segment's key fingerprint and whether the row stands
+        (`log.row_stands`): True or False, None when the key is not held
+        here."""
+        name, key = self._key_for(seq)
+        if key is None:
+            return name, None
+        row = LogRow(seq, ts, session, kind, payload, prev_mac, mac)
+        return name, row_stands(key, row, self._erasures)
+
+
 def dumps_line(line: Mapping[str, Any]) -> str:
     """One export line's text, newline included: sorted keys, no
     whitespace, ASCII only (a terminal or pipe in any locale can carry
@@ -294,20 +377,35 @@ def dumps_line(line: Mapping[str, Any]) -> str:
     return json.dumps(line, sort_keys=True, separators=(",", ":")) + "\n"
 
 
+@contextlib.contextmanager
+def read_snapshot(conn: sqlite3.Connection) -> Iterator[None]:
+    """One read transaction around the block, so every read in it sees
+    the same log however many rows the daemon appends meanwhile; rolled
+    back, since nothing in it writes. Inside a caller's transaction the
+    caller's snapshot serves."""
+    if conn.in_transaction:
+        yield
+        return
+    conn.execute("BEGIN")
+    try:
+        yield
+    finally:
+        conn.execute("ROLLBACK")
+
+
 @dataclass(frozen=True)
 class ExportSummary:
-    """What one export wrote. ``cursor`` is the next run's ``--since``: the
-    last row the export covered, whether or not a kind filter let it
-    through. ``through_seq`` is its seq, never behind the ``since_seq`` the
-    export was given. ``log_last_seq`` is the log's last row when the
-    export read it (None for an empty log)."""
+    """What one export wrote. ``through_seq`` is the cursor for the next
+    run (``--since-seq``): the last seq the export covered, whether or
+    not a kind filter let that row through, and never behind the
+    ``since_seq`` it was given. ``log_last_seq`` is the log's last row
+    when the export read it (None for an empty log)."""
 
     store_id: str
     rows: int
     first_seq: int | None
     last_seq: int | None
     through_seq: int
-    cursor: str
     log_last_seq: int | None
     include_bodies: bool
 
@@ -318,64 +416,9 @@ class ExportSummary:
             "first_seq": self.first_seq,
             "last_seq": self.last_seq,
             "through_seq": self.through_seq,
-            "cursor": self.cursor,
             "log_last_seq": self.log_last_seq,
             "include_bodies": self.include_bodies,
         }
-
-
-#: The cursor before a log's first row.
-CURSOR_START = "0"
-
-_CURSOR = re.compile(r"(?P<seq>[1-9][0-9]{0,18}):(?P<mac>[0-9a-f]{64})")
-
-
-class Cursor(NamedTuple):
-    """The last row an export covered; seq 0 and no MAC before the first."""
-
-    seq: int
-    mac: str
-
-    def __str__(self) -> str:
-        return f"{self.seq}:{self.mac}" if self.seq else CURSOR_START
-
-
-def parse_cursor(text: str) -> Cursor:
-    """``<seq>:<mac>`` or ``0``; ValueError for anything else."""
-    if text == CURSOR_START:
-        return Cursor(0, "")
-    found = _CURSOR.fullmatch(text)
-    if found is None or int(found["seq"]) > MAX_SEQ:
-        raise ValueError(
-            f"a cursor is {CURSOR_START}, or a row's seq and its 64-digit mac "
-            "joined by a colon, as the last export gave it"
-        )
-    return Cursor(int(found["seq"]), found["mac"])
-
-
-class StaleCursorError(ValueError):
-    """The log does not hold the row the cursor names. ``log_last_seq`` is
-    where the log ends."""
-
-    def __init__(self, cursor: Cursor, log_last_seq: int) -> None:
-        self.cursor = cursor
-        self.log_last_seq = log_last_seq
-        super().__init__(
-            f"the log ends at seq {log_last_seq}, before the row at seq "
-            f"{cursor.seq} that the cursor names"
-            if log_last_seq < cursor.seq
-            else f"the log holds another row at seq {cursor.seq} than the one the "
-            "cursor names"
-        )
-
-
-def _row_through(conn: sqlite3.Connection, seq: int) -> Cursor:
-    """The log's last row up to ``seq``."""
-    row = conn.execute(
-        "SELECT seq, mac FROM log WHERE seq > 0 AND seq <= ? ORDER BY seq DESC LIMIT 1",
-        (seq,),
-    ).fetchone()
-    return Cursor(0, "") if row is None else Cursor(int(row[0]), str(row[1]))
 
 
 def _select(
@@ -404,8 +447,10 @@ def _audit_lines(
     """The export's lines, one per row, read through one cursor. The
     caller holds the read snapshot."""
     conn = store.conn
-    check = RowCheck(
-        conn, keyring=store.keyring, current_fingerprint=store.key_fingerprint
+    verifier = _RowVerifier(
+        store.keyring,
+        segment_map(conn, current_fingerprint=store.key_fingerprint),
+        conn,
     )
     store_id = store.store_id
     sql, params = _select(since_seq, until_seq, kinds)
@@ -417,15 +462,15 @@ def _audit_lines(
         text = str(text)
         prev_mac = str(prev_mac)
         mac = str(mac)
-        row = LogRow(seq, ts, session, kind, text, prev_mac, mac)
-        segment = check.segment(seq)
-        verified = check.stands(row)
-        if verified is not None:
-            mac_check = MAC_OK if verified else MAC_MISMATCH
-        elif segment is not None and segment.foreign:
-            mac_check = MAC_FOREIGN
-        else:
-            mac_check = MAC_NOT_CHECKED
+        fingerprint, verified = verifier.check(
+            seq=seq,
+            ts=ts,
+            session=session,
+            kind=kind,
+            payload=text,
+            prev_mac=prev_mac,
+            mac=mac,
+        )
         # A payload the store wrote is canonical JSON a few levels deep.
         # Text that is not JSON, or JSON nested past `MAX_PAYLOAD_DEPTH`
         # (or past what the parser or the redaction walk recurses
@@ -465,9 +510,8 @@ def _audit_lines(
             "payload": exported,
             "mac": mac,
             "prev_mac": prev_mac,
-            "key_fingerprint": (segment.key_fingerprint or None) if segment else None,
+            "key_fingerprint": fingerprint,
             "verified": verified,
-            "mac_check": mac_check,
         }
 
 
@@ -479,16 +523,11 @@ def export(
     until_seq: int | None = None,
     kinds: Collection[str] | None = None,
     include_bodies: bool = False,
-    after: Cursor | None = None,
 ) -> ExportSummary:
     """Write the export's lines to ``write``, one call per line, in seq
     order: the rows after ``since_seq`` up to and including
     ``until_seq`` (the log's end when None), of ``kinds`` when given.
-    ``after`` takes the place of ``since_seq``, and raises
-    `StaleCursorError`, nothing written, where the log does not hold its
-    row. Read-only: one read transaction, rolled back."""
-    if after is not None:
-        since_seq = after.seq
+    Read-only: one read transaction, rolled back."""
     if since_seq < 0:
         raise ValueError("since_seq must be 0 or more")
     if until_seq is not None and until_seq < since_seq:
@@ -501,10 +540,6 @@ def export(
     with read_snapshot(store.conn):
         raw = store.conn.execute("SELECT MAX(seq) FROM log").fetchone()[0]
         log_last_seq = None if raw is None else int(raw)
-        if after is not None and after.seq:
-            held = _row_through(store.conn, after.seq)
-            if held.seq != after.seq or not same_mac(held.mac, after.mac):
-                raise StaleCursorError(after, log_last_seq or 0)
         for line in _audit_lines(
             store,
             since_seq=since_seq,
@@ -517,18 +552,16 @@ def export(
             if first_seq is None:
                 first_seq = int(line["seq"])
             last_seq = int(line["seq"])
-        through = since_seq
-        if log_last_seq is not None:
-            end = log_last_seq if until_seq is None else min(until_seq, log_last_seq)
-            through = max(since_seq, end)
-        cursor = str(_row_through(store.conn, through))
+    through = since_seq
+    if log_last_seq is not None:
+        end = log_last_seq if until_seq is None else min(until_seq, log_last_seq)
+        through = max(since_seq, end)
     return ExportSummary(
         store_id=store.store_id,
         rows=rows,
         first_seq=first_seq,
         last_seq=last_seq,
         through_seq=through,
-        cursor=cursor,
         log_last_seq=log_last_seq,
         include_bodies=include_bodies,
     )
@@ -638,19 +671,13 @@ __all__ = [
     "MAX_PAYLOAD_DEPTH",
     "MAX_SEQ",
     "REDACTED_FIELDS",
-    "CURSOR_START",
-    "Cursor",
     "ExportSummary",
-    "MAC_FOREIGN",
-    "MAC_MISMATCH",
-    "MAC_NOT_CHECKED",
-    "MAC_OK",
-    "StaleCursorError",
+    "Segments",
     "dumps_line",
     "export",
     "export_lines",
     "nests_deeper_than",
-    "parse_cursor",
+    "read_snapshot",
     "rewinds_across",
     "record_actor",
     "record_ids",
@@ -659,5 +686,6 @@ __all__ = [
     "redact_text",
     "row_actor",
     "row_class",
+    "segment_map",
     "utc_ts",
 ]
