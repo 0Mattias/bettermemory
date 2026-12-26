@@ -43,6 +43,7 @@
       "eval",
       "review",
       "outside",
+      "remote",
       "capture",
       "recall",
       "rename-scope",
@@ -3163,6 +3164,386 @@
      "action": "subcommands",
      "aliases": {},
      "choices": [
+      "serve",
+      "door",
+      "connect",
+      "list",
+      "disconnect",
+      "undo",
+      "close"
+     ],
+     "dest": "remote_cmd",
+     "flags": [],
+     "help": null,
+     "required": false
+    }
+   ],
+   "command": [
+    "remote"
+   ],
+   "description": "Serve this store to Claude's apps on the web and phone, one connection for each. Subcommands: serve, door, connect, list, disconnect, undo, close.",
+   "help": "Serve this store to Claude's apps on the web and phone, one connection for each. Subcommands: serve, door, connect, list, disconnect, undo, close."
+  },
+  {
+   "arguments": [
+    {
+     "action": "help",
+     "dest": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ],
+     "help": "show this help message and exit",
+     "required": false
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "socket",
+     "flags": [
+      "--socket"
+     ],
+     "help": "Where the two meet; by default beside the store.",
+     "metavar": "PATH",
+     "nargs": null,
+     "required": false,
+     "type": "Path"
+    },
+    {
+     "action": "append",
+     "choices": null,
+     "default": [],
+     "dest": "redirect",
+     "flags": [
+      "--redirect"
+     ],
+     "help": "Another app's return address to allow, beside Claude's.",
+     "metavar": "URL",
+     "nargs": null,
+     "required": false,
+     "type": null
+    }
+   ],
+   "command": [
+    "remote",
+    "serve"
+   ],
+   "description": "Hold the store and answer the door on a socket in the file system.",
+   "help": "Hold the store and answer the door on a socket in the file system."
+  },
+  {
+   "arguments": [
+    {
+     "action": "help",
+     "dest": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ],
+     "help": "show this help message and exit",
+     "required": false
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "socket",
+     "flags": [
+      "--socket"
+     ],
+     "help": "Where the two meet; by default beside the store.",
+     "metavar": "PATH",
+     "nargs": null,
+     "required": false,
+     "type": "Path"
+    },
+    {
+     "action": "append",
+     "choices": null,
+     "default": [],
+     "dest": "redirect",
+     "flags": [
+      "--redirect"
+     ],
+     "help": "Another app's return address to allow, beside Claude's.",
+     "metavar": "URL",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "url",
+     "flags": [
+      "--url"
+     ],
+     "help": "The address apps reach it at, like https://memory.example.com. The one to enter in Claude has /mcp behind it.",
+     "metavar": null,
+     "nargs": null,
+     "required": true,
+     "type": null
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": "127.0.0.1",
+     "dest": "host",
+     "flags": [
+      "--host"
+     ],
+     "help": "The address to listen on.",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": 8791,
+     "dest": "port",
+     "flags": [
+      "--port"
+     ],
+     "help": null,
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": "int"
+    }
+   ],
+   "command": [
+    "remote",
+    "door"
+   ],
+   "description": "Answer the internet and ask `serve`. Needs neither the store nor its key: run it as a user that can read neither.",
+   "help": "Answer the internet and ask `serve`. Needs neither the store nor its key: run it as a user that can read neither."
+  },
+  {
+   "arguments": [
+    {
+     "action": "help",
+     "dest": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ],
+     "help": "show this help message and exit",
+     "required": false
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "name",
+     "flags": [],
+     "help": "What to call it, like personal or work.",
+     "metavar": null,
+     "nargs": null,
+     "required": true,
+     "type": null
+    },
+    {
+     "action": "append",
+     "choices": null,
+     "default": [],
+     "dest": "project",
+     "flags": [
+      "--project"
+     ],
+     "help": "A project it may read and write, beside what holds for all work and the projects it makes itself. Repeat for more.",
+     "metavar": "NAME",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store_true",
+     "choices": null,
+     "default": false,
+     "dest": "every_project",
+     "flags": [
+      "--every-project"
+     ],
+     "help": "Let it into every project.",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "reads",
+     "flags": [
+      "--reads"
+     ],
+     "help": "Different memories it may read in a day (300).",
+     "metavar": "N",
+     "nargs": null,
+     "required": false,
+     "type": "int"
+    }
+   ],
+   "command": [
+    "remote",
+    "connect"
+   ],
+   "description": "Print a code that connects one app: the owner types it into the page the app opens. It works once and for an hour.",
+   "help": "Print a code that connects one app: the owner types it into the page the app opens. It works once and for an hour."
+  },
+  {
+   "arguments": [
+    {
+     "action": "help",
+     "dest": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ],
+     "help": "show this help message and exit",
+     "required": false
+    },
+    {
+     "action": "store_true",
+     "choices": null,
+     "default": false,
+     "dest": "json",
+     "flags": [
+      "--json"
+     ],
+     "help": "Emit JSON.",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    }
+   ],
+   "command": [
+    "remote",
+    "list"
+   ],
+   "description": "Print the connections and when each was last used.",
+   "help": "Print the connections and when each was last used."
+  },
+  {
+   "arguments": [
+    {
+     "action": "help",
+     "dest": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ],
+     "help": "show this help message and exit",
+     "required": false
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "name",
+     "flags": [],
+     "help": null,
+     "metavar": null,
+     "nargs": null,
+     "required": true,
+     "type": null
+    }
+   ],
+   "command": [
+    "remote",
+    "disconnect"
+   ],
+   "description": "End a connection at once. What it did stays; `undo` takes that back.",
+   "help": "End a connection at once. What it did stays; `undo` takes that back."
+  },
+  {
+   "arguments": [
+    {
+     "action": "help",
+     "dest": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ],
+     "help": "show this help message and exit",
+     "required": false
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "name",
+     "flags": [],
+     "help": null,
+     "metavar": null,
+     "nargs": null,
+     "required": true,
+     "type": null
+    },
+    {
+     "action": "store_true",
+     "choices": null,
+     "default": false,
+     "dest": "yes",
+     "flags": [
+      "--yes"
+     ],
+     "help": "Do it.",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    }
+   ],
+   "command": [
+    "remote",
+    "undo"
+   ],
+   "description": "Take back everything a connection did: what it saved, changed and removed. Without --yes, only say what that is.",
+   "help": "Take back everything a connection did: what it saved, changed and removed. Without --yes, only say what that is."
+  },
+  {
+   "arguments": [
+    {
+     "action": "help",
+     "dest": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ],
+     "help": "show this help message and exit",
+     "required": false
+    }
+   ],
+   "command": [
+    "remote",
+    "close"
+   ],
+   "description": "End every connection and every unused code at once.",
+   "help": "End every connection and every unused code at once."
+  },
+  {
+   "arguments": [
+    {
+     "action": "help",
+     "dest": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ],
+     "help": "show this help message and exit",
+     "required": false
+    },
+    {
+     "action": "subcommands",
+     "aliases": {},
+     "choices": [
       "review",
       "undo",
       "sample",
@@ -5188,6 +5569,72 @@
  ],
  "setup": "cli.main in process with sys.argv set and bettermemory.__version__ = '0.0.0+fixture'; every location variable points into <scratch> (_sandbox.world), FORCE_COLOR, PYTHON_COLORS, CLICOLOR and CLICOLOR_FORCE cleared, NO_COLOR=1 and TERM=dumb.",
  "type_rules": {
+  "Path": [
+   {
+    "refused": "invalid Path value: '0'",
+    "text": "0"
+   },
+   {
+    "refused": "invalid Path value: '1'",
+    "text": "1"
+   },
+   {
+    "refused": "invalid Path value: '7'",
+    "text": "7"
+   },
+   {
+    "refused": "invalid Path value: ' 7 '",
+    "text": " 7 "
+   },
+   {
+    "refused": "invalid Path value: '+7'",
+    "text": "+7"
+   },
+   {
+    "refused": "invalid Path value: '1_000'",
+    "text": "1_000"
+   },
+   {
+    "refused": "invalid Path value: '-1'",
+    "text": "-1"
+   },
+   {
+    "refused": "invalid Path value: '1.5'",
+    "text": "1.5"
+   },
+   {
+    "refused": "invalid Path value: '0x10'",
+    "text": "0x10"
+   },
+   {
+    "refused": "invalid Path value: 'x'",
+    "text": "x"
+   },
+   {
+    "refused": "invalid Path value: ''",
+    "text": ""
+   },
+   {
+    "refused": "invalid Path value: '365'",
+    "text": "365"
+   },
+   {
+    "refused": "invalid Path value: '366'",
+    "text": "366"
+   },
+   {
+    "refused": "invalid Path value: '3660'",
+    "text": "3660"
+   },
+   {
+    "refused": "invalid Path value: '3661'",
+    "text": "3661"
+   },
+   {
+    "refused": "invalid Path value: '\u0661'",
+    "text": "\u0661"
+   }
+  ],
   "_days": [
    {
     "refused": "DAYS must be 1 to 3660, got 0",

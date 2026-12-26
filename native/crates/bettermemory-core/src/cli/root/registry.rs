@@ -5,7 +5,7 @@ use crate::cli::eval;
 use crate::cli::index_cmd::add_index_parsers;
 use crate::cli::log_args::add_verify_parser;
 
-const ROOT_CHOICES: [(&str, &str); 32] = [
+const ROOT_CHOICES: [(&str, &str); 33] = [
     ("health", "Print the aggregate memory health report."),
     (
         "init",
@@ -135,6 +135,13 @@ const ROOT_CHOICES: [(&str, &str); 32] = [
             "a search, another server's MCP tool). They stay stored and searchable, but the ",
             "session brief and prompt recall leave them out and the rule check quotes only ",
             "the rule lines you typed, until you confirm one here. Subcommands: list, confirm.",
+        ),
+    ),
+    (
+        "remote",
+        concat!(
+            "Serve this store to Claude's apps on the web and phone, one connection for ",
+            "each. Subcommands: serve, door, connect, list, disconnect, undo, close.",
         ),
     ),
     (
