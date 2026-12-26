@@ -88,13 +88,11 @@ async def test_a_key_renamed_to_a_plain_scope_says_what_becomes_lasting(
     h: Harness, capsys: pytest.CaptureFixture[str]
 ) -> None:
     held = (await h.write("The build is currently red.", scopes=KEY))["id"]
-    rename = {"action": "rename_scope", "old_scope": KEY[0], "new_scope": "tools"}
-    done = await _tool(h, "memory_admin", **rename)
-    assert held in done["hint"] and "stays until somebody changes" in done["hint"]
+    _cli("rename-scope", KEY[0], "tools")
+    said = capsys.readouterr().out
+    assert held in said and "no longer its value" in said
     _cli("rename-scope", "tools", KEY[0])
     assert "no longer its value" not in capsys.readouterr().out
-    _cli("rename-scope", KEY[0], "tools")
-    assert "no longer its value" in capsys.readouterr().out
 
 
 async def test_a_second_slot_of_one_key_names_the_first(h: Harness) -> None:

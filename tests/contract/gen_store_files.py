@@ -857,23 +857,24 @@ def cases(bases: dict[str, Any]) -> dict[str, tuple[str, str, list[dict[str, Any
             [{"truncate": 4096}],
         ),
         "refuse_later_revision": (
-            "a view, and meta naming schema revision 9",
+            "a view, and meta naming a later schema revision",
             "intact",
             [
                 _sql(
-                    "CREATE VIEW extra_view AS SELECT 1; UPDATE meta SET value = '9' "
+                    "CREATE VIEW extra_view AS SELECT 1; "
+                    f"UPDATE meta SET value = '{SCHEMA_REVISION + 1}' "
                     "WHERE key = 'schema_revision';"
                 )
             ],
         ),
         "refuse_later_reader": (
-            "a view, and meta naming reader revision 9",
+            "a view, and meta naming a later reader revision",
             "intact",
             [
                 _sql(
-                    "CREATE VIEW extra_view AS SELECT 1; UPDATE meta SET value = '9' "
-                    "WHERE key = 'schema_revision'; UPDATE meta SET value = '9' "
-                    "WHERE key = 'min_reader_revision';"
+                    "CREATE VIEW extra_view AS SELECT 1; "
+                    f"UPDATE meta SET value = '{SCHEMA_REVISION + 1}' "
+                    "WHERE key IN ('schema_revision', 'min_reader_revision');"
                 )
             ],
         ),

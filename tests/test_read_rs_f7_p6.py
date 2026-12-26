@@ -536,6 +536,8 @@ async def test_m6_reads_a_standing_write_whose_caller_is_not_recorded(
     monkeypatch.setattr(
         write_handler, "_standing_guard", lambda *a, **k: ([], [], None)
     )
+    # Nor asked for the words of a rule that no project holds.
+    monkeypatch.setattr(write_handler._everywhere, "from_nowhere", lambda *a: False)
     shown = _to_roster(h, near[:9], [ruling, other])
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()

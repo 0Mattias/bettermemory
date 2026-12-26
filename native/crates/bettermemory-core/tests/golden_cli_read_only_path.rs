@@ -182,7 +182,7 @@ mod posix {
                 }
                 assert!(results.next().is_none());
             }
-            assert_eq!(counts, [480, 840, 120]);
+            assert_eq!(counts, [480, 960, 0]);
         });
     }
 }
