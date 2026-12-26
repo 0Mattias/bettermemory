@@ -563,7 +563,11 @@ def sentence_around(text: str, pos: int) -> str:
     """The sentence containing `pos`: from the previous terminator (or
     the start) to the next one (or the end)."""
     start = 0
-    for m in _SENTENCE_END_RE.finditer(text, 0, pos):
+    # Over the whole text, not `finditer(text, 0, pos)`: a dot right before
+    # `pos` is a version's only when the digit after it can be seen.
+    for m in _SENTENCE_END_RE.finditer(text):
+        if m.end() > pos:
+            break
         start = m.end()
     end_match = _SENTENCE_END_RE.search(text, pos)
     end = end_match.start() if end_match else len(text)
