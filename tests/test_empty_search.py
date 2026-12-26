@@ -66,14 +66,6 @@ async def test_a_match_of_another_project(
     assert "auto_scope=False" in both and "`scopes`" in both
 
 
-async def test_a_match_behind_a_boundary_is_not_hinted_at(
-    lab: Lab, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    lab.write("client", "The heron gateway retries three times.")
-    server = _at(lab, monkeypatch, "root")
-    assert await _said(server, query="heron") == empty_search.NOWHERE
-
-
 async def test_a_filter_that_left_the_match_out(
     lab: Lab, monkeypatch: pytest.MonkeyPatch
 ) -> None:

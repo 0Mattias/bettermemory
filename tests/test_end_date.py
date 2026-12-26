@@ -173,7 +173,8 @@ def test_the_end_of_a_rule_rests_on_the_users_words(
         "Always run the linter before a commit.",
         source="explicit-statement",
         category="ambient",
-        review={**_REVIEW, "standing": 1.0},
+        everywhere=True,
+        review={**_REVIEW, "standing": 1.0, "said": "always lint before a commit"},
     )["id"]
     refused = desk.call("memory_update", id=rule, until=_day(1))
     assert refused["status"] == "refused_standing"

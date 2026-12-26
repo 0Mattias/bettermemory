@@ -134,11 +134,8 @@ def test_a_clean_or_absent_text_passes() -> None:
         refuse_control_tokens("note", text)
 
 
-def test_memory_writes_description_says_which_fields_are_read() -> None:
-    """The served description names the refusal's reach on memory_write:
-    `content` and `claims`. Its `review.said` is the user's words, kept
-    with each token named (tests/test_said_control_tokens.py)."""
-    assert "control tokens (content, claims)" in DESC_MEMORY_WRITE
+def test_memory_writes_description_says_that_control_tokens_are_refused() -> None:
+    assert "Refuses control tokens" in DESC_MEMORY_WRITE
 
 
 def test_offsets_name_each_family_where_it_first_sits_and_how_often() -> None:

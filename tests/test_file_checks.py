@@ -164,8 +164,12 @@ def test_a_disk_that_does_not_answer_holds_one_search_up_for_a_moment(
     disk = tmp_path / "nas"
     disk.mkdir()
     shop.commit({"README.md": "shop\n"})
-    names = [f"{disk}/films/{n}.mkv" for n in range(5)]
-    ids = [shop.write(f"The film night list names {name} too.") for name in names]
+    kinds = ("western", "comedy", "thriller", "musical", "cartoon")
+    names = [f"{disk}/films/{kind}.mkv" for kind in kinds]
+    ids = [
+        shop.write(f"The film night {kind} is in {name}.")
+        for kind, name in zip(kinds, names, strict=True)
+    ]
     back = threading.Event()
     asked: list[str] = []
     real_stat, real_lstat = os.stat, os.lstat
@@ -185,7 +189,7 @@ def test_a_disk_that_does_not_answer_holds_one_search_up_for_a_moment(
     disk_answers._forget()
     try:
         began = time.monotonic()
-        hit = _hit(shop, "film night list", ids[0])
+        hit = _hit(shop, "film night western", ids[0])
         shown = shop.call("memory_show", id=ids[4])
         assert time.monotonic() - began < 10
         assert asked == [str(disk)]

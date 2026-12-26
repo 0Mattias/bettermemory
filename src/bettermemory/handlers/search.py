@@ -1254,6 +1254,8 @@ def _expand_top_hit(
             )
             drift = shown.path_drift
             _apply_expanded_drift(deps, out[0], shown)
+            false_now = claims_gone_false([memory], anchoring=anchoring)
+            out[0]["_claims_false"] = false_now.get(memory.id)
             expanded_drift_missing = len(drift.missing)
             commit_drift = shown.commit_drift
             if commit_drift is not None:

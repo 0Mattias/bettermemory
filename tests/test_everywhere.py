@@ -843,7 +843,7 @@ async def test_verified_goes_alone_and_an_empty_update_names_everywhere(
     fact = await h.write("The office is in Oslo.")
     with pytest.raises(ToolError, match="takes no other change"):
         await h.update(fact["id"], verified=True, everywhere=True)
-    with pytest.raises(ToolError, match="standing, everywhere, or verified"):
+    with pytest.raises(ToolError, match="everywhere, until, or verified"):
         await h.update(fact["id"])
 
 
