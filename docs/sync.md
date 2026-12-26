@@ -147,6 +147,10 @@ On any other device it counts for that device alone. So run `sync now` on the on
 that keeps the list, once for each of the others. To keep a text that waits, write it
 as a new memory before you say yes.
 
+Where nobody can answer, as in a script, `bettermemory sync now desk.local --yes` shows
+the same list and says yes to it. It covers what that one sync lists. What is forgotten
+later waits again. Run `bettermemory backup create` before it.
+
 ## Projects and forks
 
 A memory goes to the same repository on the other computer, whatever the folder is

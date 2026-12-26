@@ -338,6 +338,53 @@ fn a_yes_lets_a_mass_forget_go() {
     assert!(asked.contains("Forget these 30 memories"), "{asked}");
 }
 
+/// Where nobody is at a terminal, `--yes` is the yes to what this sync lists,
+/// and to nothing that is forgotten after it.
+#[test]
+fn a_yes_can_be_said_with_the_command() {
+    let mut two = Two::new("device-yes-before");
+    for n in 1..=60 {
+        two.d[0].write(n, &format!("kettle {n}"));
+    }
+    let [added, _] = two.pairs(["yes", "yes"]);
+    assert_eq!(added.0, Some(0), "{added:?}");
+    let now = ["sync", "now", "hub.local"];
+    let yes = ["sync", "now", "--yes", "hub.local"];
+    assert_eq!(two.runs(0, &now).0, Some(0));
+    // With nothing that waits it changes nothing.
+    let (code, said) = two.runs(0, &yes);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(!said.contains("--yes"), "{said}");
+    let ids: Vec<String> = (1..=60).map(m).collect();
+    two.d[0].forget_ids(&ids[..30]);
+    let (code, said) = two.runs(0, &now);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(said.contains("They wait until you say yes."), "{said}");
+    assert_eq!(two.d[1].all().len(), 60);
+    let (code, said) = two.runs(0, &yes);
+    assert_eq!(code, Some(0), "{said}");
+    let (listed, after) = said
+        .split_once("Forgetting these 30 memories for good, as --yes says")
+        .expect(&said);
+    let is_listed = |id: &String| listed.contains(id.as_str());
+    assert!(ids[..30].iter().all(is_listed), "{listed}");
+    assert!(!ids[30..].iter().any(is_listed), "{listed}");
+    assert!(after.contains("Both devices hold the same now."), "{after}");
+    assert!(!said.contains("Type yes"), "{said}");
+    assert_eq!(two.d[1].all().len(), 30);
+    // The next ones wait again.
+    two.d[0].forget_ids(&ids[30..]);
+    let (code, said) = two.runs(0, &now);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(said.contains("Kept on hub, though forgotten"), "{said}");
+    assert_eq!(two.d[1].all().len(), 30);
+    // Said on the device they wait on, it counts there, whoever has the list.
+    let (code, said) = two.runs(1, &["sync", "now", "mac.local", "--yes"]);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(said.contains("Kept on this device"), "{said}");
+    assert_eq!(two.d[1].all().len(), 0, "{said}");
+}
+
 /// A yes on a device that does not keep the list counts there alone. So it is
 /// not asked about what waits on another one, and says where to answer.
 #[test]
@@ -356,6 +403,9 @@ fn a_yes_that_would_not_count_is_not_asked_for() {
     assert!(!why.contains("Type yes"), "{why}");
     assert!(why.contains("Kept on mac, though forgotten"), "{why}");
     assert!(why.contains("counts on mac itself"), "{why}");
+    let (code, why) = two.runs(1, &["sync", "now", "mac.local", "--yes"]);
+    assert_eq!(code, Some(0), "{why}");
+    assert!(!why.contains("Forgetting"), "{why}");
     assert_eq!(two.d[0].all().len(), 30);
     let list = two.runs(1, &["device", "list"]).1;
     assert!(list.contains("Do that on mac"), "{list}");

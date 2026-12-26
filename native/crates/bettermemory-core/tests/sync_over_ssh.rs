@@ -51,19 +51,26 @@ fn the_commands_say_how_they_are_used() {
     let run = |words: &[&str]| said(&command(&home.0, None, words).output().expect("run"));
     let (code, out, err) = run(&["sync", "--help"]);
     assert_eq!((code, err.as_str()), (Some(0), ""));
-    assert!(out.starts_with("usage: bettermemory sync now TARGET\n"));
+    assert!(out.starts_with("usage: bettermemory sync now TARGET [--yes]\n"));
     for words in [
         &["sync"][..],
         &["sync", "now"],
         &["sync", "now", "a", "b"],
+        &["sync", "now", "--yes"],
+        &["sync", "now", "a", "--yes", "--yes"],
         &["sync", "pair", "hub"],
     ] {
         assert_eq!(run(words), (Some(2), String::new(), out.clone()));
     }
     for target in ["-oProxyCommand=touch pwned", "hub;id", ""] {
-        let (code, out, err) = run(&["sync", "now", target]);
-        assert_eq!((code, out.as_str()), (Some(2), ""));
-        assert!(err.starts_with("bettermemory: that is not a device to call."));
+        for words in [
+            &["sync", "now", target][..],
+            &["sync", "now", target, "--yes"],
+        ] {
+            let (code, out, err) = run(words);
+            assert_eq!((code, out.as_str()), (Some(2), ""));
+            assert!(err.starts_with("bettermemory: that is not a device to call."));
+        }
     }
     assert_eq!(std::fs::read_dir(&home.0).expect("read").count(), 0);
 }

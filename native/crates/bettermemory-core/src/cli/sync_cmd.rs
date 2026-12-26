@@ -34,14 +34,17 @@ pub const NOT_SO: i32 = 2;
 pub const NO_STORE: i32 = 3;
 
 const USAGE: &str = "\
-usage: bettermemory sync now TARGET
+usage: bettermemory sync now TARGET [--yes]
        bettermemory sync forget ID...
        bettermemory sync prune --older-than DAYS [--dry-run]
        bettermemory sync answer
 
 now TARGET  Sync this device's memories with those of a device it is paired
             with. TARGET is what you would give ssh: a host, user@host, or a
-            name from your ssh configuration.
+            name from your ssh configuration. Where other devices forgot more
+            than they may take from yours in a day, it lists what waits and
+            asks. --yes says yes to that list without asking, and to nothing
+            that comes later.
 forget ID   Forget these memories for good, here and on every device this one
             is paired with. Nothing brings them back.
 prune       Forget for good the memories removed more than DAYS days ago, as
@@ -85,10 +88,8 @@ pub fn run(argv: &[PyStr], version: &str) -> Outcome {
         // this does.
         ["answer", ..] => answer(version),
         ["-h" | "--help"] | ["now", "-h" | "--help"] => ended(DONE, USAGE, ""),
-        ["now", target] => match Target::parse(target) {
-            Ok(target) => now(&target, version),
-            Err(why) => failed(NOT_SO, why),
-        },
+        ["now", target, "--yes"] | ["now", "--yes", target] => called(target, true, version),
+        ["now", target] if *target != "--yes" => called(target, false, version),
         _ => ended(NOT_SO, "", USAGE),
     }
 }
@@ -258,7 +259,15 @@ fn answer(version: &str) -> Outcome {
     }
 }
 
-fn now(target: &Target, version: &str) -> Outcome {
+fn called(target: &str, yes: bool, version: &str) -> Outcome {
+    match Target::parse(target) {
+        Ok(target) => now(&target, yes, version),
+        Err(why) => failed(NOT_SO, why),
+    }
+}
+
+/// With `yes` the owner has said it before to what this one sync holds back.
+fn now(target: &Target, yes: bool, version: &str) -> Outcome {
     let mut logged = String::new();
     let mut store = match open(version, &mut logged) {
         Ok(store) => store,
@@ -271,7 +280,7 @@ fn now(target: &Target, version: &str) -> Outcome {
     let limits = over_ssh::limits();
     let mut done = over_ssh::call(&mut store, &ssh, target, limits, &nobody);
     if let Ok(report) = &done {
-        if let Some(allowed) = allows(report) {
+        if let Some(allowed) = allows(report, yes) {
             done = over_ssh::call(&mut store, &ssh, target, limits, &allowed);
         }
     }
@@ -296,9 +305,9 @@ fn now(target: &Target, version: &str) -> Outcome {
     }
 }
 
-/// What the owner lets go of what `report` holds back, where there is any and
-/// somebody at a terminal to ask.
-fn allows(report: &Report) -> Option<Allowed> {
+/// What the owner lets go of what `report` holds back, where there is any, and
+/// they said `yes` before or somebody is at a terminal to ask.
+fn allows(report: &Report, yes: bool) -> Option<Allowed> {
     // The other device goes by no yes but its own owner's and the one of
     // whoever keeps the list.
     let none = Shown::default();
@@ -308,7 +317,8 @@ fn allows(report: &Report) -> Option<Allowed> {
     };
     let here = &report.held_back;
     let any = !here.is_empty() || !there.is_empty();
-    if !any || !io::stdin().is_terminal() || !io::stdout().is_terminal() {
+    let can_ask = || io::stdin().is_terminal() && io::stdout().is_terminal();
+    if !any || !(yes || can_ask()) {
         return None;
     }
     print!("{}", told(report));
@@ -320,15 +330,20 @@ fn allows(report: &Report) -> Option<Allowed> {
         lines.for_each(|line| println!("  {line}"));
     }
     let all: BTreeSet<_> = here.iter().chain(there.iter()).map(|(id, ..)| id).collect();
-    let what = format!(
-        "\nWhat other devices forgot stays until you allow it. Forget {} for good, and sync \
-         again?",
-        match all.len() {
-            1 => "this memory".to_owned(),
-            n => format!("these {n} memories"),
-        }
-    );
-    super::device_cmd::says_yes(&what).then(|| Allowed {
+    let these = match all.len() {
+        1 => "this memory".to_owned(),
+        n => format!("these {n} memories"),
+    };
+    if yes {
+        println!("\nForgetting {these} for good, as --yes says, and syncing again.\n");
+    }
+    let asks = || {
+        super::device_cmd::says_yes(&format!(
+            "\nWhat other devices forgot stays until you allow it. Forget {these} for good, and \
+             sync again?"
+        ))
+    };
+    (yes || asks()).then(|| Allowed {
         here: here.clone(),
         there: there.clone(),
     })
