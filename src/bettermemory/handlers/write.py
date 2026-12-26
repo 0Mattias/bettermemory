@@ -99,6 +99,7 @@ from ._shared import (
 # module or a test reads), which the type checkers would otherwise see as
 # not exported.
 from .sight import note_overtaken, refuse_unseen
+from .maybe_outdated import name_older
 from .write_gates import GateDeps, Reject
 from .write_gates import (
     _WRITE_GATES as _WRITE_GATES,
@@ -796,9 +797,9 @@ def _decide_write(
         claims=claims,
         supersedes=supersedes,
     )
+    payload["scopes"] = list(dict.fromkeys(payload["scopes"]))
     if deciding.caller is not None:
         payload["caller"] = deciding.caller
-    payload["scopes"] = list(dict.fromkeys(payload["scopes"]))
     _refuse_unseen_change(deps, payload, review)
     if everywhere:
         payload["everywhere"] = True
@@ -993,13 +994,13 @@ _REVIEW_UNSAFE_HINT = (
     "where), or drop it."
 )
 
-_REVIEW_RESTATES_HINT = (
 _RULE_SAID_HINT = (
     "Not written. The rule under `matches` says this in other words and is in "
     "force, so this was counted as said again on it. If the two differ, re-send "
     "this same call with force=True."
 )
 
+_REVIEW_RESTATES_HINT = (
     "Not written. The review answered that a stored memory already says "
     "this; the recurrence is recorded on it. Use memory_update on the "
     "matched id to change what it says."
@@ -1261,7 +1262,6 @@ def _settled_write(
     views = _settle.views_of(
         deps.store, caller, everywhere=bool(payload.get("everywhere"))
     )
-    settled = _settle.settle(
     write_standing = _standing.is_standing(payload["category"], answers.standing)
     # The user says a rule again in their own words, not in its. One sent with
     # `force` is meaningfully different, and one for every project is more
@@ -1273,6 +1273,7 @@ def _settled_write(
         and _lifetimes.key_of(payload["scopes"]) is None
         else []
     )
+    settled = _settle.settle(
         deps,
         payload["content"],
         answers,
@@ -1284,8 +1285,8 @@ def _settled_write(
         hunch=payload["category"] == Category.HUNCH,
         keyed=_lifetimes.key_of(payload["scopes"]) is not None,
         apart=apart,
-    )
         repeats=repeats,
+    )
     answers, related = settled.answers, settled.related
     # A write its own answer makes standing takes nothing out of force
     # without the user's words (rule S, ENG-113).
@@ -1390,7 +1391,6 @@ def _settled_write(
             declared_ids=declared_ids,
         ),
     )
-    if refusal is not None:
     if refusal is not None and not set(repeats).isdisjoint(decision.restated):
         said = [i for i in decision.restated if i in repeats]
         refusal["matches"] = [
@@ -1399,6 +1399,7 @@ def _settled_write(
         ]
         refusal["hint"] = _RULE_SAID_HINT
         return refusal
+    if refusal is not None:
         if holder is None or refusal["status"] != _review.ACTION_STANDING:
             return refusal
         return _everywhere.with_hint(
@@ -1416,7 +1417,6 @@ def _settled_write(
     if standing is not None:
         payload["standing"] = standing
     retired = _settle.retired_texts(deps.store, rests if words else (), views[0])
-    response = _commit_write(
     if write_standing and payload["category"] != Category.AMBIENT and not commit.forced:
         commit = replace(
             commit,
@@ -1428,6 +1428,7 @@ def _settled_write(
                 [*answers.relation, *declared_ids, *rests],
             ),
         )
+    response = _commit_write(
         deps,
         payload=payload,
         commit=commit,
@@ -1460,6 +1461,12 @@ def _settled_write(
     for row in response.get("supersedes", ()):
         if row["id"] in retired:
             row.setdefault("summary", retired[row["id"]])
+    # A slot's value is what holds now, and a guess tells no change.
+    if key is None and payload["category"] != Category.HUNCH:
+        answered = {*answers.relation, *declared_ids}
+        response = name_older(
+            deps.store, response, payload["content"], views[0], answered
+        )
     return response
 
 

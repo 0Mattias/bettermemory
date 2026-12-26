@@ -3,6 +3,7 @@ state another value, and what lies outside the caller's sight."""
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -323,12 +324,12 @@ async def test_a_new_value_was_said_once(h: Harness) -> None:
             "Never push without tests or without a review.",
         ),
         ("Skip the hook.", "Always sign commits, never skip the hook."),
-        # A denial said again, or a reason that denies, is no second one.
         (
             "Commits are squashed before merging.",
             "Never squash commits before merging.",
         ),
         ("Set the retry limit at six.", "Set the retry limit at ten."),
+        # A denial said again, or a reason that denies, is no second one.
         ("Push hotfixes to main.", "Never push to main, not even for a hotfix."),
         ("Merge to release.", "Nobody may merge to release not even on a Friday."),
         ("Not even admins push to main.", "Admins push to main."),
@@ -432,7 +433,6 @@ def test_two_clauses_that_cannot_both_hold_are_opposed(text: str, stored: str) -
         ("Sign commits.", "Always sign commits, never skip the hook."),
         ("Push to main after a review.", "Without a review, never push to main."),
         ("The gateway runs without a proxy.", "The gateway never runs a proxy."),
-        ("", SIGN),
         # One word in two forms is no other value.
         (
             "The slow suite is skipped on documentation changes.",
@@ -446,6 +446,7 @@ def test_two_clauses_that_cannot_both_hold_are_opposed(text: str, stored: str) -
             "Commits must be squashed before merging.",
             "Always squash commits before merging.",
         ),
+        ("", SIGN),
         (SIGN, ""),
         ("Never push to main.", "Never push to main, not even for a hotfix."),
         ("Nobody pushes to main.", "Not even admins push to main, no exceptions."),
@@ -683,6 +684,10 @@ TWO_IN_ONE = [
         "Ledger releases go out on Tuesday and need a review by Dana.",
         "Ledger releases moved from Tuesday to Thursday.",
     ),
+    (
+        "Staging runs on Kubernetes 1.28, and nobody deploys to staging after dinner.",
+        "Staging now runs on Kubernetes 1.31.",
+    ),
 ]
 
 
@@ -702,32 +707,9 @@ async def test_a_sentence_that_says_two_things_is_not_replaced_for_one(
     assert res["standing"][0]["more"] is True
     assert write_settle.MORE_HINT in res["hint"]
     assert h.store.load_one(stored).body.strip() == rule
-    (
-        "Staging runs on Kubernetes 1.28, and nobody deploys to staging after dinner.",
-        "Staging now runs on Kubernetes 1.31.",
-    ),
     assert standing.guarded_ids(h.store, [stored]) == [stored]
 
 
-@pytest.mark.parametrize(("rule", "body"), TWO_IN_ONE)
-@pytest.mark.parametrize("named", [False, True])
-async def test_an_update_leaves_a_rule_that_says_more_in_force(
-    h: Harness, rule: str, body: str, named: bool
-) -> None:
-    stored = h.seed_rule(rule)
-    edit = {"id": h.seed("Lunch is at noon."), "content": body, "standing": 0.9}
-    if named:
-        edit["review"] = {"relation": {stored: "update"}}
-    done = await call_tool(
-        h.server, "memory_update", {**edit, "said": "change that one thing"}
-    )
-    assert done["status"] == "committed"
-    assert [line["id"] for line in done["standing"]] == [stored]
-    assert standing.guarded_ids(h.store, [stored]) == [stored]
-
-
-@pytest.mark.parametrize(
-    ("rule", "body"),
 @pytest.mark.parametrize("scopes", [["tools"], ["key:one"]])
 async def test_a_rule_that_says_more_goes_where_supersedes_names_it_too(
     h: Harness, scopes: list[str]
@@ -750,6 +732,25 @@ async def test_a_rule_that_says_more_goes_where_supersedes_names_it_too(
         assert standing.guarded_ids(h.store, [stored]) == []
 
 
+@pytest.mark.parametrize(("rule", "body"), TWO_IN_ONE)
+@pytest.mark.parametrize("named", [False, True])
+async def test_an_update_leaves_a_rule_that_says_more_in_force(
+    h: Harness, rule: str, body: str, named: bool
+) -> None:
+    stored = h.seed_rule(rule)
+    edit = {"id": h.seed("Lunch is at noon."), "content": body, "standing": 0.9}
+    if named:
+        edit["review"] = {"relation": {stored: "update"}}
+    done = await call_tool(
+        h.server, "memory_update", {**edit, "said": "change that one thing"}
+    )
+    assert done["status"] == "committed"
+    assert [line["id"] for line in done["standing"]] == [stored]
+    assert standing.guarded_ids(h.store, [stored]) == [stored]
+
+
+@pytest.mark.parametrize(
+    ("rule", "body"),
     [
         (f"{SIGN[:-1]}, because the auditors ask for it.", "Never sign commits."),
         (
@@ -1613,3 +1614,68 @@ async def test_words_added_to_one_side_leave_a_dispute_open(h: Harness) -> None:
     edit = {"id": jira, "content": "The bug tracker is Linear now.", "standing": 0}
     await call_tool(h.server, "memory_update", edit)
     assert h.store.pending_conflict_pairs() == []
+
+
+# ---- a change told in free words ------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("We use Sentry for error tracking.", "We stopped using Sentry."),
+        ("Tom owns the parser.", "Tom handed the parser over to Ana."),
+        ("Checkout uses Stripe.", "Checkout doesn't use Stripe anymore."),
+        ("The CLI is written in Go.", "The CLI was rewritten in Rust."),
+        ("The worker reads jobs from RabbitMQ.", "RabbitMQ is gone."),
+        ("Marketing uses HubSpot.", "Marketing left HubSpot for Brevo."),
+        ("The default branch is master.", "The default branch was renamed to main."),
+        ("Zoe plays the cello.", "Zoe stopped playing the cello."),
+    ],
+)
+async def test_a_change_in_free_words_names_what_it_may_be_about(
+    h: Harness, old: str, new: str
+) -> None:
+    """Both stay in force: the words don't show that they are of one thing."""
+    older = h.seed(old)
+    done = await h.write(new)
+    assert done["status"] == "committed"
+    assert done["maybe_outdated"] == [{"id": older, "text": old}]
+    assert _links(h, done["id"]) == [] and h.store.has_memory(older)
+    # The call the hint gives settles it.
+    links = json.loads(done["hint"].split("links=")[1].split("). A rule")[0])
+    await call_tool(h.server, "memory_update", {"id": done["id"], "links": links})
+    assert in_force(h.store, [older], EVERY_RECORD)[older].history
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (
+            "We use Sentry for the backend.",
+            "We stopped using Sentry in the mobile app.",
+        ),
+        ("Tom owns the parser.", "Tom handed the lexer over to Ana."),
+        ("The office is on the second floor.", "The office kitchen moved upstairs."),
+        ("The sidebar icons are grey.", "Changed the footer icons from grey to white."),
+        ("The service was started at nine.", "The service stopped at nine."),
+        ("Paul drinks his coffee black.", "Nora no longer drinks her coffee black."),
+        ("We use Sentry for the backend.", "Have we stopped using Sentry?"),
+        ("We use Sentry for the backend.", "We use Sentry for the frontend."),
+    ],
+)
+async def test_a_change_of_something_else_names_nothing(
+    h: Harness, old: str, new: str
+) -> None:
+    h.seed(old)
+    assert "maybe_outdated" not in await h.write(new)
+
+
+async def test_what_the_reply_or_the_call_settled_is_not_named_again(
+    h: Harness,
+) -> None:
+    old = h.seed("We use Sentry for error tracking.")
+    answered = {"relation": {old: "unrelated"}}
+    done = await h.write("We stopped using Sentry.", review=answered)
+    assert done["status"] == "committed" and "maybe_outdated" not in done
+    linked = await h.write("We dropped Sentry this year.", supersedes=[old])
+    assert linked["status"] == "committed" and "maybe_outdated" not in linked

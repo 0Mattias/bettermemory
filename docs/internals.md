@@ -2567,6 +2567,11 @@ caller's repo), and duplicate and tombstone dedup.
 whose `key:` slot it takes, what it replaces or disagrees with on a value
 (`supersession.py`), and the rules it is the opposite of
 (`opposition.py`), among the memories that apply where the caller stands.
+A rule that says one of them in other words is counted on it
+(`restating.py`), and what a change told in free words may be about is
+named (`told_change.py`). An edit is read against the rules by the same
+check (`standing_review.py`), and so are a restore and a move
+(`rules_broken.py`).
 `review.py` decides on that and the three scores the call carries. The
 commit checks under the write lock that nothing changed since the decision
 was read that bears on it, and the write is decided again when something did

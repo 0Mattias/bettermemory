@@ -571,6 +571,9 @@ at the default it had.
 - The user's words replace a rule only when the call says which one, so a
   new rule never retires an older one about something else unasked. The
   reply quotes what it took out of force.
+- A change told in free words, like "We stopped using Sentry" or "Tom handed the
+  parser over to Ana", names the older memories it may be about in the reply. It
+  still changes nothing by itself.
 - A rule said again in other words ("No deploys on Fridays") is counted on the one
   in force instead of stored beside it, and the reply to a new rule names every
   older one about the same thing, also where a fact is made a rule. "Commits must
