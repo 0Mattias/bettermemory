@@ -1669,7 +1669,7 @@ async def memory_write_confirm(
     # write_status="pending" is NOT proof on its own: it is recorded at
     # STAGING time, before the outcome is known, and the staged write may
     # instead be cancelled (memory_write_cancel) or TTL-expired — both KEEP
-    # the source episode on disk. A later `prune_old_sessions` then rmtrees
+    # the source episode on disk. A later `prune_old_sessions` then deletes
     # the whole session dir, leaving the exact zero-episode shape a real
     # promotion leaves. This episode_id is the only signal that separates
     # "confirmed & deleted" from "cancelled/expired then pruned".

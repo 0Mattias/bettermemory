@@ -51,6 +51,7 @@ Why not git directly? The wrapper buys:
 from __future__ import annotations
 
 import logging
+import os
 import re
 import subprocess
 from dataclasses import dataclass, field
@@ -59,7 +60,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Iterable
 
 from . import _programs
-from ._fsutil import atomic_write_bytes, flock_excl
+from ._fsutil import atomic_write_bytes, flock_excl, read_sidecar
 from .conflicts import CONFLICTS_FILENAME
 from .consolidate import AUTO_CONSOLIDATE_CLOCK_FILENAME
 from .doctor import DOCTOR_PROBE_FILENAME
@@ -399,8 +400,12 @@ def _reconcile_gitignore(root: Path) -> _GitignoreReconcile:
     """
     gitignore = root / ".gitignore"
     try:
-        current = gitignore.read_text(encoding="utf-8") if gitignore.exists() else ""
-    except OSError as exc:
+        current = (
+            read_sidecar(gitignore, errors="strict")
+            if os.path.lexists(gitignore)
+            else ""
+        )
+    except (OSError, UnicodeDecodeError) as exc:
         reason = (
             f"could not read {gitignore} ({exc.__class__.__name__}: {exc}) — "
             f"leaving it untouched; regenerable sidecars may not be excluded "
@@ -595,7 +600,27 @@ def _run_git(
     `sync status` is a worse outcome.
     """
     binary = _require_git()
-    cmd = [binary, *args]
+    for folder in (root, *root.absolute().parents):
+        if os.path.lexists(folder / ".git"):
+            break
+        head = folder / "HEAD"
+        if (os.path.islink(head) or os.path.isfile(head)) and (
+            os.path.lexists(folder / "refs") or os.path.lexists(folder / "commondir")
+        ):
+            # Git takes such a folder for a repository without a worktree,
+            # from every folder below it too, and one before 2.38 has no
+            # setting against it.
+            raise SyncError(
+                f"{folder} holds the files of a git repository without being "
+                f"one that git or bettermemory set up there; its settings "
+                f"could run any program, so git is not run in {root}"
+            )
+    for name in (".gitignore", ".gitattributes"):
+        path = root / name
+        if path.exists() and not path.is_file() and not path.is_dir():
+            # Git would wait for the end of a pipe.
+            raise SyncError(f"{path} is not a file, so git is not run there")
+    cmd = [binary, *_programs.STORE_GIT_CONFIG, *args]
     result = subprocess.run(
         cmd,
         cwd=root,
@@ -1840,15 +1865,95 @@ def _head_sha(root: Path) -> str | None:
     return sha or None
 
 
+#: Git's modes of a symbolic link and of a submodule.
+_LINK_MODES = frozenset({"120000", "160000"})
+#: What only the host that wrote it may put into a store: the index, which
+#: SQLite opens, and the quarantine, which says what the host refused.
+_HOST_ONLY = (INDEX_FILENAME, QUARANTINE_FILENAME)
+
+
+def _refuse_foreign_arrivals(root: Path, remote: str, before_sha: str | None) -> None:
+    """Fetch, and raise `SyncError` before anything reaches the store when
+    the remote brings what no bettermemory puts there: a link in the place of
+    one of the store's own names, or a file of another host's index or
+    quarantine (`_GITIGNORE_LINES` keeps both out of every push). Everything
+    that reads a store refuses such a file by itself; here it is named while
+    it is still on the remote. A failed fetch says nothing: the pull that
+    follows reports it."""
+    if _run_git(root, ["fetch", "--no-tags", remote], check=False).returncode != 0:
+        return
+    if _run_git(
+        root, ["rev-parse", "-q", "--verify", "FETCH_HEAD"], check=False
+    ).stdout:
+        base = _merge_base(root, before_sha)
+    else:
+        # A remote with no commit yet: the pull says so.
+        return
+    if base is None:
+        args = ["ls-tree", "-r", "-z", "FETCH_HEAD"]
+    else:
+        args = ["diff", "--raw", "-z", "--no-renames", "--diff-filter=ACMT"]
+        args.append("--ignore-submodules=none")
+        args += [base, "FETCH_HEAD"]
+    fields = _run_git(root, args).stdout.split("\0")
+    if base is None:
+        # `<mode> <type> <sha>\t<path>`
+        rows = [entry.split("\t", 1) for entry in fields if "\t" in entry]
+        arrivals = [(meta.split(" ", 1)[0], "A", name) for meta, name in rows]
+    else:
+        # `:<old mode> <new mode> <old sha> <new sha> <status>`, then the path
+        arrivals = [
+            (meta.split(" ")[1], meta.split(" ")[4], name)
+            for meta, name in zip(fields[::2], fields[1::2], strict=False)
+            if meta.startswith(":")
+        ]
+    # A change to an index that this store tracks already is an old store's,
+    # from before `init` left the index out; `doctor` says so.
+    from .store import is_store_name
+
+    foreign = sorted(
+        name
+        for mode, status, name in arrivals
+        if (mode in _LINK_MODES and is_store_name(name))
+        or (status != "M" and name.casefold().startswith(_HOST_ONLY))
+    )
+    if foreign:
+        shown = ", ".join(foreign[:10])
+        raise SyncError(
+            f"nothing was pulled: {remote!r} holds {shown}, which no "
+            f"bettermemory puts there (a link in the place of a file of the "
+            f"store, or a file that belongs to one computer). Look at who can "
+            f"push to it, remove it there with `git rm`, and pull again."
+        )
+
+
+def _merge_base(root: Path, before_sha: str | None) -> str | None:
+    """The commit that the fetched tip and the store before the pull have in
+    common, or None where they have none: a store with no commit yet, or a
+    remote whose history was replaced. All of its files arrive then. Raises
+    `SyncError` where git cannot tell."""
+    if before_sha is None:
+        return None
+    result = _run_git(root, ["merge-base", before_sha, "FETCH_HEAD"], check=False)
+    if result.returncode == 1:
+        return None
+    if result.returncode != 0:
+        raise SyncError(
+            f"git cannot compare the store in {root} with what was fetched: "
+            f"{_redact_text(result.stderr.strip())}"
+        )
+    return result.stdout.strip()
+
+
 def _pulled_files(root: Path, before_sha: str | None) -> list[str]:
     """The store-root memory files the pull just brought down.
 
     Read from git rather than from a before/after directory diff: the
     rebase replays local commits on top of the fetched tip, so a plain
-    `before..HEAD` would also list files this host wrote. The three-dot
-    form diffs the fetched tip against its merge base with the pre-pull
-    HEAD, which is exactly the upstream side; on a repo with no prior
-    commit every file in the fetched tree arrived by pull. Deletions
+    `before..HEAD` would also list files this host wrote. The diff of the
+    fetched tip against its merge base with the pre-pull HEAD is exactly
+    the upstream side; with no such commit (`_merge_base`) every file in
+    the fetched tree arrived by pull. Deletions
     are not "arrivals" and are filtered out; only top-level `.md` files
     are memories (tombstones and sidecars live below or are dotfiles).
     Never raises: a git failure reads as "nothing known", which the
@@ -1866,7 +1971,11 @@ def _pulled_files(root: Path, before_sha: str | None) -> list[str]:
     # by `core.quotePath`, which is why it is the porcelain parsers'
     # answer too — a config setting must not be able to open an
     # admission gate.
-    if before_sha is None:
+    try:
+        base = _merge_base(root, before_sha)
+    except SyncError:
+        return []
+    if base is None:
         result = _run_git(
             root, ["ls-tree", "-r", "-z", "--name-only", "FETCH_HEAD"], check=False
         )
@@ -1878,7 +1987,8 @@ def _pulled_files(root: Path, before_sha: str | None) -> list[str]:
                 "-z",
                 "--name-only",
                 "--diff-filter=ACMR",
-                f"{before_sha}...FETCH_HEAD",
+                base,
+                "FETCH_HEAD",
             ],
             check=False,
         )
@@ -2326,6 +2436,7 @@ def pull(
         # `.git/refs/tags/` clean — the memory store has no concept of tags,
         # so anything that lands there is at best clutter and at worst a
         # foot-gun ("git checkout main" picking up the wrong ref).
+        _refuse_foreign_arrivals(root, remote, before_sha)
         pull_result = _run_git(
             root, ["pull", "--rebase", "--no-tags", remote], check=False
         )

@@ -110,7 +110,7 @@ def creation_id(event: Mapping[str, Any]) -> str | None:
     """
     kind = event.get("kind")
     if kind == "write":
-        if event.get("status") in _WRITE_STATUSES:
+        if _id_field(event, "status") in _WRITE_STATUSES:
             return _id_field(event, "id")
         return None
     if kind in _CREATION_KINDS:
@@ -323,7 +323,7 @@ def _tracked_files(root: Path) -> tuple[frozenset[str] | None, bool]:
         return None, True
     try:
         result = subprocess.run(
-            [binary, "ls-files", "-z"],
+            [binary, *_programs.STORE_GIT_CONFIG, "ls-files", "-z"],
             cwd=root,
             env=_programs.environment(),
             capture_output=True,

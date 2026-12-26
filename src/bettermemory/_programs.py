@@ -52,6 +52,20 @@ def environment() -> dict[str, str]:
     return env
 
 
+#: Settings before the arguments of a git that runs in a store. The store
+#: may have come with a project, and files in it can look to git like a
+#: repository of its own, whose config names programs to run:
+#: ``safe.bareRepository=explicit`` (git 2.38) takes only a ``.git`` for
+#: one, which no project can carry, and ``core.fsmonitor=false`` starts no
+#: file watcher whatever the config says.
+STORE_GIT_CONFIG = (
+    "-c",
+    "safe.bareRepository=explicit",
+    "-c",
+    "core.fsmonitor=false",
+)
+
+
 def _names(program: str) -> list[str]:
     """The file names `program` may have: itself, and on Windows, where it
     names no extension, one for each of PATHEXT's."""

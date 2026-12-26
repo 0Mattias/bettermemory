@@ -47,7 +47,7 @@ def test_record_appends_through_no_link(
     rec.path.symlink_to(other)
     rec.record("search", query="q")
     assert (other.read_text() if other.exists() else None) == theirs
-    assert "is a link to another file" in caplog.text
+    assert "a link to another place" in caplog.text
 
 
 @pytest.mark.skipif(

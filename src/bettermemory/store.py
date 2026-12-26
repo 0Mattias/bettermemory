@@ -13,10 +13,9 @@ from collections.abc import Callable, Iterable
 
 import contextlib
 import errno
+import fnmatch
 import logging as _logging
 import os
-import stat
-import sys
 import threading
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
@@ -28,7 +27,14 @@ from pydantic import ValidationError as PydanticValidationError
 
 from . import _frontmatter as frontmatter
 from ._decorators import best_effort
-from ._fsutil import ensure_owner_only_dir, atomic_write_bytes, flock_excl, fsync_dir
+from ._fsutil import (
+    atomic_write_bytes,
+    ensure_owner_only_dir,
+    flock_excl,
+    fsync_dir,
+    own_dir,
+    refuse_link,
+)
 
 # We use a vendored frontmatter parser (`_frontmatter.py`) which pins the
 # pure-Python yaml.SafeLoader / yaml.SafeDumper. Two reasons:
@@ -170,31 +176,6 @@ TOMBSTONE_DIR = ".tombstones"
 # ceiling is 999 on older builds. Matches `index._PROVENANCE_BATCH`, which
 # exists for the same reason on the same ceiling.
 _FILENAMES_FOR_IDS_CHUNK = 500
-
-
-def _tighten_dir_mode(path: Path) -> None:
-    """Drop group/other bits from `path` when it carries any, leaving an
-    already-restrictive directory alone.
-
-    Exists because `Path.mkdir(mode=…)` only applies to a directory it
-    actually creates — a store that predates the explicit-0o700 change is
-    still whatever the caller's umask produced (0o755 under the usual 022),
-    and nothing else in the lifecycle re-checks it.
-
-    Best-effort by design. POSIX mode bits are meaningless on Windows, and
-    a sandboxed or network filesystem can reject `chmod` on a directory the
-    caller genuinely owns; in both cases the store is still fully usable and
-    `doctor` reports the residual exposure. Mirrors the guard/suppress shape
-    `_fsutil.atomic_write_bytes` uses for its fchmod.
-    """
-    if sys.platform == "win32":  # pragma: no cover - non-unix
-        return
-    try:
-        current = stat.S_IMODE(path.stat().st_mode)
-        if current & 0o077:
-            path.chmod(current & 0o700)
-    except OSError:
-        pass
 
 
 class MemoryStore(Protocol):
@@ -384,7 +365,10 @@ class Store:
         # side reached `parents=True` without tightening the ancestors it
         # created, which left the memory ROOT world-readable.
         ensure_owner_only_dir(self.root, parents=True)
-        ensure_owner_only_dir(self.root / TOMBSTONE_DIR)
+        # Where a link (`_fsutil.refuse_link`) or a file took the folder's
+        # place, the store still serves, and a removal says what is in its way.
+        if not os.path.lexists(self.tombstone_dir) or own_dir(self.tombstone_dir):
+            ensure_owner_only_dir(self.tombstone_dir)
         self._provisioned = True
         return self
 
@@ -435,7 +419,7 @@ class Store:
         yield from iter_active_memory_paths(self.root)
 
     def _iter_tombstone_paths(self) -> Iterator[Path]:
-        if not self.tombstone_dir.exists():
+        if not own_dir(self.tombstone_dir):
             return
         # Same symlink-rejection rule as `_iter_active_paths`.
         for entry in self.tombstone_dir.iterdir():
@@ -647,7 +631,10 @@ class Store:
             if excluded and filename in excluded:
                 continue
             try:
-                memory = self._load_path(self.root / filename)
+                path = self.root / filename
+                if path.is_symlink():
+                    continue
+                memory = self._load_path(path)
             except PARSE_SKIP_EXCEPTIONS:
                 continue
             if memory.id != memory_id:
@@ -1483,6 +1470,7 @@ class Store:
             # record. Allow the full read cap (not the headroom-reserved write
             # cap) so a record written right up to the write cap can always be
             # tombstoned and stay readable as a tombstone.
+            refuse_link(self.tombstone_dir)
             _atomic_write_post(target, post, max_file_bytes=frontmatter._MAX_FILE_BYTES)
             try:
                 path.unlink()
@@ -3489,6 +3477,69 @@ def _index_remove_quietly(root: Path, memory_id: str) -> None:
     _index.remove(root, memory_id)
 
 
+def is_store_name(name: str) -> bool:
+    """Whether a path in a store is, or lies in, one of the names that
+    bettermemory reads or writes there: a memory, the folders of episodes
+    and removed memories, a sidecar. Case is no matter, as it is none to
+    some filesystems."""
+    from .sync import _GITIGNORE_LINES
+
+    name = name.casefold()
+    first, _, below = name.partition("/")
+    return (
+        (not below and first.endswith(".md"))
+        or first in ("episodes", TOMBSTONE_DIR, ".gitignore")
+        or first.startswith(".index.sqlite")
+        or any(fnmatch.fnmatchcase(first, line) for line in _GITIGNORE_LINES)
+    )
+
+
+def holds_a_store(folder: Path) -> bool:
+    """Whether a folder is a store already: it holds what opening one makes,
+    a memory, or an episode. `sync` carries only the last two."""
+    try:
+        entries = sorted(os.listdir(folder))
+    except OSError:
+        return False
+    if TOMBSTONE_DIR in entries or ".index.sqlite" in entries:
+        return True
+    notes = [folder / name for name in entries if name.endswith(".md")]
+    with contextlib.suppress(OSError):
+        for session in sorted((folder / "episodes").iterdir())[:20]:
+            notes += [path for path in session.glob("*.md") if is_valid_ulid(path.stem)]
+    for note in notes[:50]:
+        try:
+            header = frontmatter.load(note).metadata
+        except (OSError, ValueError):
+            continue
+        memory_id = header.get("id")
+        if (
+            isinstance(memory_id, str)
+            and is_valid_ulid(memory_id)
+            and "created" in header
+        ):
+            return True
+    return False
+
+
+def linked_names(root: Path) -> list[str]:
+    """The links in the places of a store's own files and folders
+    (`_fsutil.refuse_link`), by their paths in it."""
+    found: list[str] = []
+    for folder in (root, root / TOMBSTONE_DIR, root / "episodes"):
+        if folder != root and not own_dir(folder):
+            continue
+        try:
+            entries = list(os.scandir(folder))
+        except OSError:
+            continue
+        for entry in entries:
+            name = Path(entry.path).relative_to(root).as_posix()
+            if entry.is_symlink() and is_store_name(name):
+                found.append(name)
+    return sorted(found)
+
+
 @best_effort(
     "index-backed id lookup",
     logger=_INDEX_LOG,
@@ -3527,6 +3578,9 @@ def _indexed_path_for_id(root: Path, memory_id: str) -> Path | None:
     if fname in quarantined_names(root):
         return None
     candidate = root / fname
+    if candidate.is_symlink():
+        # The walk yields no link either (`iter_active_memory_paths`).
+        return None
     return candidate if _id_still_at_path(candidate, memory_id) else None
 
 

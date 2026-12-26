@@ -9,6 +9,7 @@ contract when the file doesn't exist.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import sqlite3
 import sys
@@ -268,7 +269,7 @@ def test_unknown_schema_version_refuses_on_read(tmp_path: Path) -> None:
     # Manually create an index with a bumped schema version.
     db_path = index.index_path(root)
     conn = sqlite3.connect(str(db_path))
-    conn.execute("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT)")
+    conn.execute("CREATE TABLE meta ( key TEXT PRIMARY KEY, value TEXT NOT NULL )")
     conn.execute(
         "INSERT INTO meta VALUES ('schema_version', ?)",
         (str(index.SCHEMA_VERSION + 1),),
@@ -2803,9 +2804,12 @@ def test_a_pipe_in_the_journal_s_place_is_not_read(memory_dir: Path) -> None:
     index_file = index.index_path(memory_dir)
     if sys.platform != "win32":
         os.mkfifo(index_file.with_name(f"{index_file.name}-journal"))
-    check = threading.Thread(
-        target=index.refuse_foreign_files, args=(index_file,), daemon=True
-    )
+
+    def look() -> None:
+        with contextlib.suppress(sqlite3.DatabaseError):
+            index.refuse_foreign_files(index_file)
+
+    check = threading.Thread(target=look, daemon=True)
     check.start()
     check.join(5)
     assert not check.is_alive()

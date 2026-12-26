@@ -60,7 +60,15 @@ from pathlib import Path
 from typing import Any, Iterable, Iterator
 
 from . import identity
-from ._fsutil import flock_excl, fsync_dir, fsync_file, replace_atomic
+from ._fsutil import (
+    flock_excl,
+    fsync_dir,
+    fsync_file,
+    open_own_file,
+    parse_json,
+    refuse_link,
+    replace_atomic,
+)
 from .credentials import secret_spans
 from .time_utils import parse_event_ts
 
@@ -473,10 +481,10 @@ class Recorder:
             if not self.log_queries_verbatim:
                 fields = _redact_event_fields(fields)
             with _locked(self.path):
-                # No recorder makes a link here: it came with the store, and
-                # an append would land in the file it leads to.
-                if self.path.is_symlink():
-                    raise OSError(f"{self.path} is a link to another file")
+                # An append through a link would land in the file it leads to.
+                refuse_link(self.path)
+                if self.path.exists() and not self.path.is_file():
+                    raise OSError(f"{self.path} is not a regular file")
                 self._rotate_if_needed()
                 # Stamped under the lock — see the docstring. Everything
                 # already in this segment carries a stamp taken under an
@@ -778,7 +786,7 @@ class Recorder:
         # it may be a link that came with the store.
         tmp.unlink(missing_ok=True)
 
-        with rotating.open("rb") as src, gzip.open(tmp, "wb") as dst:
+        with open_own_file(rotating) as src, gzip.open(tmp, "wb") as dst:
             while True:
                 chunk = src.read(64 * 1024)
                 if not chunk:
@@ -862,9 +870,10 @@ class Recorder:
             return
         for path in entries:
             if not (
-                path.is_file()
-                and path.name.startswith(ARCHIVE_PREFIX)
+                path.name.startswith(ARCHIVE_PREFIX)
                 and path.name.endswith(ROTATING_SUFFIX)
+                and not path.is_symlink()
+                and path.is_file()
             ):
                 continue
             shard = _rotated_segment_shard(path)
@@ -964,12 +973,37 @@ def _parse_event_line(raw: bytes) -> dict[str, Any] | None:
     if not line:
         return None
     try:
-        parsed = json.loads(line)
-    except json.JSONDecodeError:
+        parsed = parse_json(line)
+    except ValueError:
         return None
-    if not isinstance(parsed, dict):
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("kind", ""), str):
+        # No recorder writes a kind that is not a word, and every reader
+        # looks it up in a set.
         return None
     return parsed
+
+
+#: No event line comes near it; a longer one ends the read of its file.
+_MAX_LINE_BYTES = 16 * 1024 * 1024
+#: What an archive may unpack to, for each byte it takes on disk. A log of
+#: one event over and over comes to half of it, the gzip format to four times
+#: as much. A cloned project can bring an archive of that kind.
+_MAX_ARCHIVE_RATIO = 250
+_MIN_ARCHIVE_BYTES = 64 * 1024
+
+
+class _ArchiveLines:
+    """`readline` over an unpacked archive, up to what an archive of that
+    size may hold (`_MAX_ARCHIVE_RATIO`), then its end."""
+
+    def __init__(self, stream: Any, packed_bytes: int) -> None:
+        self._stream = stream
+        self._left = max(packed_bytes * _MAX_ARCHIVE_RATIO, _MIN_ARCHIVE_BYTES)
+
+    def readline(self, limit: int) -> bytes:
+        line: bytes = self._stream.readline(min(limit, max(self._left, 0)))
+        self._left -= len(line)
+        return line
 
 
 def _iter_json_lines(f: Any) -> Iterator[dict[str, Any]]:
@@ -994,10 +1028,10 @@ def _iter_json_lines(f: Any) -> Iterator[dict[str, Any]]:
     """
     while True:
         try:
-            raw = f.readline()
+            raw = f.readline(_MAX_LINE_BYTES)
         except (OSError, EOFError, zlib.error):
             return
-        if not raw:
+        if not raw or len(raw) == _MAX_LINE_BYTES:
             return
         event = _parse_event_line(raw)
         if event is None:
@@ -1030,13 +1064,19 @@ def _active_segments(root: Path) -> list[tuple[Path, int | None]]:
     shard."""
     segments: list[tuple[Path, int | None]] = []
     legacy = root / EVENT_LOG_FILENAME
-    if legacy.exists():
+    if _own_file(legacy):
         segments.append((legacy, None))
     for shard in range(SHARD_COUNT):
         seg = root / _SEGMENT_TEMPLATE.format(shard)
-        if seg.exists():
+        if _own_file(seg):
             segments.append((seg, shard))
     return segments
+
+
+def _own_file(path: Path) -> bool:
+    """Whether a segment is a file of the store's own: no link to another,
+    no device or pipe, whose end a read would wait for."""
+    return os.path.isfile(path) and not os.path.islink(path)
 
 
 def _active_segment_paths(root: Path) -> list[Path]:
@@ -1064,7 +1104,7 @@ def _merge_active_segments(paths: list[Path]) -> Iterator[dict[str, Any]]:
         streams: list[Iterator[dict[str, Any]]] = []
         for path in paths:
             try:
-                f = path.open("rb")
+                f = open_own_file(path)
             except OSError:
                 continue
             handles.append(f)
@@ -1169,7 +1209,8 @@ def iter_events_backward(root: Path) -> Iterator[dict[str, Any]]:
     streams: list[Iterator[dict[str, Any]]] = []
     for path in _active_segment_paths(root):
         try:
-            data = path.read_bytes()
+            with open_own_file(path) as handle:
+                data = handle.read()
         except OSError:
             continue
         if data:
@@ -1317,14 +1358,14 @@ def _rotated_segments(root: Path) -> list[Path]:
     except OSError:  # pragma: no cover — unreadable root, nothing to read.
         return []
     segments = [p for p in entries if p.name.startswith(ARCHIVE_PREFIX)]
-    archives = [p for p in segments if p.name.endswith(ARCHIVE_SUFFIX) and p.is_file()]
+    archives = [p for p in segments if p.name.endswith(ARCHIVE_SUFFIX) and _own_file(p)]
     archive_stems = {p.name[: -len(ARCHIVE_SUFFIX)] for p in archives}
     return archives + [
         p
         for p in segments
         if p.name.endswith(ROTATING_SUFFIX)
         and p.name[: -len(ROTATING_SUFFIX)] not in archive_stems
-        and p.is_file()
+        and _own_file(p)
     ]
 
 
@@ -1491,13 +1532,14 @@ def _iter_segment(path: Path) -> Iterator[dict[str, Any]]:
     """
     if path.name.endswith(ARCHIVE_SUFFIX):
         try:
-            with gzip.open(path, "rb") as gz:
-                yield from _iter_json_lines(gz)
+            with open_own_file(path) as packed, gzip.open(packed, "rb") as gz:
+                size = os.fstat(packed.fileno()).st_size
+                yield from _iter_json_lines(_ArchiveLines(gz, size))
         except (OSError, EOFError, zlib.error):
             log.warning("events: skipping unreadable archive %s", path.name)
         return
     try:
-        rf = path.open("rb")
+        rf = open_own_file(path)
     except OSError:  # pragma: no cover — segment vanished mid-read.
         return
     with rf:
@@ -1515,7 +1557,7 @@ def _first_event_ts(path: Path) -> datetime | None:
     materialise-the-whole-active-log scan with.
     """
     try:
-        f = path.open("rb")
+        f = open_own_file(path)
     except OSError:  # pragma: no cover — segment vanished mid-read.
         return None
     with f:

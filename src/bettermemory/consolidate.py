@@ -91,7 +91,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from ._fsutil import atomic_write_bytes, bounded_tail_read
+from ._fsutil import atomic_write_bytes, bounded_tail_read, read_sidecar
 from .events import Recorder, iter_all_events
 from .health import (
     _ENDORSEMENT_GRACE_DAYS,
@@ -1551,7 +1551,7 @@ def _read_last_run(root: Path) -> datetime | None:
     costs at most one extra debounced pass (the pass is idempotent and every
     action it takes is reversible)."""
     try:
-        raw = (root / AUTO_CONSOLIDATE_CLOCK_FILENAME).read_text(encoding="utf-8")
+        raw = read_sidecar(root / AUTO_CONSOLIDATE_CLOCK_FILENAME)
     except OSError:
         return None
     return parse_event_ts(raw.strip())

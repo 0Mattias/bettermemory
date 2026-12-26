@@ -707,10 +707,35 @@ class Config:
             # unreadable-cwd branch above already takes. "Could not
             # stat the project store" and "there is no project store"
             # both mean the store this process can use lives elsewhere.
-            if os.path.isdir(project_dir):
+            if os.path.isdir(project_dir) and _is_project_store(project_dir):
                 return project_dir.resolve()
 
         return (Path.home() / GLOBAL_DIR_NAME).resolve()
+
+
+def _is_project_store(project_dir: Path) -> bool:
+    """Whether a project's `.claude-memory` is the store there: any folder,
+    or a link that leads to a store.
+
+    A repository can carry a link of that name to any folder of the user's.
+    Taken as a store, that folder would get this project's files and lose
+    the rights of other users on it, so the next place is used instead."""
+    if not os.path.islink(project_dir):
+        return True
+    from .store import holds_a_store
+
+    if holds_a_store(project_dir):
+        return True
+    import logging
+
+    logging.getLogger("bettermemory.config").warning(
+        "%s is a link to a folder that holds no memories, so it is not used. "
+        "If you made it to start a store there, run this once: "
+        "BETTERMEMORY_DIR=%s bettermemory reindex",
+        project_dir,
+        os.path.realpath(project_dir),
+    )
+    return False
 
 
 # Path prefixes that almost certainly indicate a misconfigured env var

@@ -172,7 +172,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from .._fsutil import flock_excl, fsync_dir
+from .._fsutil import flock_excl, fsync_dir, own_dir
 from ._shared import Context
 
 if TYPE_CHECKING:
@@ -196,7 +196,7 @@ def _delete_source_episode(
     are the other two); leaving it unlocked drifts from the t13/t17
     contract that says BOTH directions of the session_dir lifecycle
     serialise on this anchor. The concrete race the lock prevents: a
-    peer process's `prune_old_sessions` could `shutil.rmtree` the same
+    peer process's `prune_old_sessions` could delete the same
     session_dir between our `_session_dir` resolution and the `unlink`,
     and while the `FileNotFoundError` catch absorbs the visible failure
     today, the contract drift would trip future refactors (adding
@@ -218,6 +218,9 @@ def _delete_source_episode(
     session_dir = deps.episode_store._session_dir(episode_session_id)
     ep_path = session_dir / f"{episode_id}.md"
     lock_anchor = deps.episode_store.episodes_dir / f".session-{episode_session_id}"
+    if not own_dir(deps.episode_store.episodes_dir) or not own_dir(session_dir):
+        # Not this store's: `_fsutil.refuse_link`.
+        return
     with flock_excl(lock_anchor):
         try:
             ep_path.unlink()
@@ -236,7 +239,7 @@ def _delete_source_episode(
         #
         # Wrap in try/except OSError so a vanished session_dir (peer
         # prune raced past our FileNotFoundError catch above and
-        # rmtree'd the parent too) doesn't crash this helper —
+        # removed the parent too) doesn't crash this helper —
         # `fsync_dir` already swallows OSError internally, but a
         # narrow belt-and-suspenders here documents the intent.
         try:
