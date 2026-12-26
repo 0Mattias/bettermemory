@@ -40,8 +40,8 @@
 {"c":1,"k":"slug","r":"a","t":"ab cd ef gh ij kl mn","w":6}
 {"c":4,"k":"slug","r":"ab-c","t":"ab cd ef gh ij kl mn","w":6}
 {"c":5,"k":"slug","r":"ab-cd","t":"ab cd ef gh ij kl mn","w":6}
-{"c":-1,"k":"slug","r":"ab-cd-ef-gh-ij-k","t":"ab cd ef gh ij kl mn","w":6}
-{"c":-3,"k":"slug","r":"ab-cd-ef-gh-ij","t":"ab cd ef gh ij kl mn","w":6}
+{"c":-1,"k":"slug","r":"ab-cd-ef-gh-ij","t":"ab cd ef gh ij kl mn","w":6}
+{"c":-3,"k":"slug","r":"ab-cd-ef","t":"ab cd ef gh ij kl mn","w":6}
 {"c":-100,"k":"slug","r":"memory","t":"ab cd ef gh ij kl mn","w":6}
 {"c":9223372036854775807,"k":"slug","r":"ab-cd-ef-gh-ij-kl-mn","t":"ab cd ef gh ij kl mn","w":9223372036854775807}
 {"c":-9223372036854775808,"k":"slug","r":"memory","t":"ab cd ef gh ij kl mn","w":-9223372036854775808}
@@ -188,4 +188,4 @@
 {"k":"taw","m":92,"r":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy...","t":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"}
 {"k":"taw","m":0,"r":"...","t":""}
 {"k":"taw","m":-1,"r":"...","t":""}
-{"count":6000,"k":"sweep","rule":"random","seed":20261119,"sha":"1654b98b9ac2651022c732b83aeb677dcf027b7016df06d04e55953cac0779ff"}
+{"count":6000,"k":"sweep","rule":"random","seed":20261119,"sha":"8f043f760bfb00c328878b6019dfc342ed6c41c19871af2bb601b5a4d95e5955"}

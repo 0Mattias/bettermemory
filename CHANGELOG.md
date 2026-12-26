@@ -566,6 +566,8 @@ at the default it had.
 - A word like "fooé" is no longer taken for the project `foo`.
 - An example password typed in full-width digits is no longer refused as a real
   one.
+- `export --mirror` names the file of a memory in Japanese, Russian or German by
+  its own words instead of "memory" or "n-c-d".
 - A background process started from a git hook no longer files every project's
   memories under that hook's repository.
 - A clone with an unanswered "may be project X" question no longer takes in

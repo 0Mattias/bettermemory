@@ -24,6 +24,28 @@ import pytest
 from bettermemory.models import make_slug, snippet_for, snippet_window
 
 
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ("Ünïcödé façade", "unicode-facade"),
+        ("Die Straße in Kraków, København", "die-strasse-in-krakow-kobenhavn"),
+        ("東京の地図データ", "東京の地図データ"),
+        ("Карта Москвы", "карта-москвы"),
+        ("한국 지도", "한국-지도"),
+        ("snake_case and ２０２６", "snake-case-and-2026"),
+        ("!!! ???", "memory"),
+    ],
+)
+def test_a_name_in_any_language(body: str, expected: str) -> None:
+    """Only a-z were kept: "Ünïcödé façade" was named "n-c-d-fa-ade", and
+    every Japanese memory "memory"."""
+    assert make_slug(body) == expected
+
+
+def test_a_long_japanese_name_fits_a_file_name() -> None:
+    assert len(make_slug("地図" * 80).encode()) <= 120
+
+
 # ---------------------------------------------------------------------------
 # Leading-date stripping
 # ---------------------------------------------------------------------------

@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import secrets
 import time
+import unicodedata
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Annotated, Any
@@ -892,7 +893,12 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
-_SLUG_RE = re.compile(r"[^a-z0-9]+")
+_SLUG_RE = re.compile(r"[\W_]+")
+# Letters that Unicode takes for one of their own, by the plain ones they are
+# written with where they can't be typed.
+_SLUG_LETTERS = str.maketrans(
+    {"ß": "ss", "æ": "ae", "œ": "oe", "ø": "o", "ł": "l", "đ": "d", "ð": "d", "þ": "th"}
+)
 # Leading ISO-8601 date (with optional time) at the start of the first line.
 # `build_filename` already prepends the memory's `created` date, so a body
 # beginning with its own date would otherwise produce a doubled prefix
@@ -901,6 +907,18 @@ _LEADING_DATE_RE = re.compile(
     r"^\d{4}-\d{2}-\d{2}(?:[ tT]\d{2}:\d{2}(?::\d{2})?(?:[zZ]|[+\-]\d{2}:?\d{2})?)?"
     r"[\s\-_:.,;|/]*"
 )
+
+
+def _slug_letters(text: str) -> str:
+    """`text` with its Latin letters plain ("Façade" reads "facade") and the
+    letters of other scripts as they are, in the form most file systems keep."""
+    plain = unicodedata.normalize("NFKD", text).translate(_SLUG_LETTERS)
+    out: list[str] = []
+    for char in plain:
+        if unicodedata.combining(char) and out and out[-1].isascii():
+            continue
+        out.append(char)
+    return unicodedata.normalize("NFC", "".join(out))
 
 
 def make_slug(content: str, max_words: int = 6, max_chars: int = 60) -> str:
@@ -912,10 +930,12 @@ def make_slug(content: str, max_words: int = 6, max_chars: int = 60) -> str:
     # date prefix. If the body is *only* a date, fall through to the
     # `["memory"]` fallback below.
     text = _LEADING_DATE_RE.sub("", text)
-    words = [w for w in _SLUG_RE.split(text) if w]
+    words = [w for w in _SLUG_RE.split(_slug_letters(text)) if w]
     if not words:
         words = ["memory"]
-    slug = "-".join(words[:max_words])[:max_chars].strip("-")
+    slug = "-".join(words[:max_words])[:max_chars]
+    # A file name is bounded in bytes, and a Japanese character takes three.
+    slug = slug.encode()[: 2 * max_chars].decode(errors="ignore").strip("-")
     return slug or "memory"
 
 
