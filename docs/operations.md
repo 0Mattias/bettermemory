@@ -1209,7 +1209,7 @@ claim excerpt, note, reason or quoted word, and no transcript path.
 | `scope_disable`, `scope_enable` | `scope` | the hooks, for the scopes a session turned off; written by candidates through 9.0.0rc19, which had a tool for it |
 | `episode_handoff`, `episode_write` | the stamps alone | nothing since 9.0.0rc20; written by the `episode` tool of candidates through 9.0.0rc19 |
 | `standing_guard` | `door`, `standing`, `said_checked` | the audit trail |
-| `outside_input` | `id`, `door`, `tools`, `owner_lines` | the outside-input label's hold on the brief, prompt recall and the rule check (`outside_input.withheld`) |
+| `outside_input` | `id`, `door`, `tools`, `owner_lines`, `born` (where a sync wrote the row) | the outside-input label's hold on the brief, prompt recall and the rule check (`outside_input.withheld`), and whether the memory replaces what it links (`store_returned.waits`) |
 | `outside_confirmed` | `id` | the same |
 
 The audit rows among them are `standing_guard`; a `write` or `update`

@@ -14831,6 +14831,11 @@ model that wrote it, the outside-input label while it stands, and the time
 and reason of a removal that can be undone. `content::read` takes it apart
 on the other side.
 
+- The label is `{"born", "owner_lines", "tools"}`. `born` says that a session
+  which had read outside content wrote the memory itself: one like that
+  replaces nothing until its owner confirms it. A label without it, or with
+  anything there but true or false, is refused.
+
 - Of a label's line hashes only those of lines the body has travel
   (`content::line_hashes`, cut as `rule_check.rule_lines` cuts them).
 - What stays: `origin` (folders and repository), every `verified_*` field,
@@ -14977,7 +14982,7 @@ without it lets its agent change the rule unasked.
     also where it has no mark, if the last word is that it is out
     (`is_said_out`): what replaces it now can stop.
   - "Replaced" is said of a memory that another active one replaces wherever it
-    is shown (`tx::replaced_for_all`): one of its own project, or of none. One
+    is shown (`replacing::replaced_for_all`): one of its own project, or of none. One
     that a memory of another project alone replaces keeps its mark, and so does
     the later of two that replaced each other.
   - A word that comes for a memory which is removed or replaced here is written
@@ -14989,7 +14994,21 @@ without it lets its agent change the rule unasked.
     removed on another device and was not shown wherever the memory is puts no
     mark on it here: the word on that comes with the memory.
   - Of two that replaced each other the earlier one names nothing when it is
-    changed or removed (`tx::OVERTAKEN`).
+    changed or removed (`replacing::OVERTAKEN`).
+  - A memory that waits for its owner replaces nothing (`replacing::waits`),
+    unless one that waits for nobody replaced it in turn: then it is a step on
+    the way there. Confirming it, here or by a sync, settles what it links in
+    the same transaction (`replacing::confirming`).
+  - A row that changes where a memory is shown (its home, a `projects:` scope,
+    what its project is merged into) names the memories it is linked with before
+    it is applied (`replacing::moved`), and the commit puts their marks right
+    (`out_of_force::after_move`). A removed memory still says that what it
+    replaced is out, from the time it was removed
+    (`out_of_force::left_by_removed`), but only where it was shown wherever that
+    one is. So a move writes down what a removed memory said before it, and takes
+    back what one would say only since. One that was undone, or that waited, says
+    nothing. What is said of a memory through one that was restored since is
+    taken back (`out_of_force::restored_at`).
   - A memory that was removed here and comes back, by a restore elsewhere or by
     an edit there that had not heard of the removal, is out of force again where
     it was before, or where what replaced it was removed after it and can still be
@@ -15041,11 +15060,17 @@ Not covered:
 - An answer that arrives makes a memory a rule here without its being read
   against the rules of this device, as an answer given here would be.
 - An answer is taken back by nothing but a later one.
+- Where a removed memory was pruned, nothing is left to say what it replaced, and
+  a later move goes by the marks alone.
+- A `projects:` scope counts on the memory that replaces another. On the one that
+  is replaced the store does not read it, only the handlers do.
+- A mark that an earlier candidate took off for a memory that waits is not put
+  back by the upgrade.
 
 | test | what | class |
 | --- | --- | --- |
 | `store_beside_memory` | an answer on a second device and through it on a third, given before or after they met; the last one whoever gave it and whoever calls, and nothing sent or written by the next exchange; one from the future answered after; one about an older text; the copy of a conflict, a removal, a forget, a lowered limit; 29 wrong spellings; and the reference on the second device, which refuses to change the rule unasked | i |
-| `store_out_of_force` | a fact whose replacement was removed or forgotten, on a device that heard of it and on a new one; that it holds again, before and after they met; a link taken off and the memory removed later; the later of two words, one from the future, a memory replaced again, a removal and a restore by a clock that is behind, a rule that comes back; a memory that one of another project replaces too, or alone, and two that replaced each other; what is said of a memory while it is removed or replaced; a changed row of the log; the copy of a replaced memory's second text, with the removal known and news, and of one that holds; a file written to; 11 wrong spellings; and random histories on three devices, in turn against one device alone and apart until they agree, in one project, two or none, every other one with clocks hours apart (`BM_FORCE_HISTORIES`, `BM_FORCE_FROM`) | i |
+| `store_out_of_force` | a fact whose replacement was removed or forgotten, on a device that heard of it and on a new one; that it holds again, before and after they met; a link taken off and the memory removed later; the later of two words, one from the future, a memory replaced again, a removal and a restore by a clock that is behind, a rule that comes back; a memory that one of another project replaces too, or alone, and two that replaced each other; what is said of a memory while it is removed or replaced; a changed row of the log; the copy of a replaced memory's second text, with the removal known and news, and of one that holds; a file written to; 11 wrong spellings; a memory that waits for its owner, removed, refused, confirmed, and a step to another; a move that puts back at once what was said; and random histories on three devices, in turn against one device alone and apart until they agree, in one project, two or none, every other one with clocks hours apart (`BM_FORCE_HISTORIES`, `BM_FORCE_FROM`) | i |
 | `store_verdicts` | a ruling on a listed pair and on one the other never saw, whichever is listed first and whoever calls; one ruling on two edits made apart, on three devices; the later of two, also among more than go with one memory; one that comes before its other text; one on another text or a memory that is gone; a file written to; 12 wrong spellings | i |
 
 ## Sync: applying what another device sends (`src/store/given.rs`, `src/store/received.rs`)
@@ -32571,7 +32596,7 @@ put back by a scope's failure.
 
 | test | what | class |
 | --- | --- | --- |
-| `golden_store_tx.rs` | `store_tx.jsonl` (22 cases, 78 transactions, 217 KB; Unicode and pydantic-core gated, POSIX only, as `store_write.jsonl` is and for its reasons): per transaction the outcome and each failed scope's error, every clock reading read once and in order (the log clock and the wall clock set apart), the rows byte for byte, the whole state's digest, the head, FTS5 hits; a refold per case | ii |
+| `golden_store_tx.rs` | `store_tx.jsonl` (28 cases, 261 transactions, 649 KB, four of them random histories of memories that wait, are confirmed, removed, undone, restored and moved; Unicode and pydantic-core gated, POSIX only, as `store_write.jsonl` is and for its reasons): per transaction the outcome and each failed scope's error, every clock reading read once and in order (the log clock and the wall clock set apart), the rows byte for byte, the whole state's digest, the head, FTS5 hits; a refold per case | ii |
 | `store_tx_not_posix.rs` | the fixture's gap elsewhere | os |
 | `store_tx_cross.rs` | native's 40 transactions read by the reference and equal to a twin it writes with the same ones; the reference continues and native continues after it; the reverse from a store the reference marked | i |
 | `store_tx_kills.rs` | 156 kills (every boundary of a four-row and a three-row transaction by abort and exit, 60 timed), WAL and rollback journal, both builds verify | i |
