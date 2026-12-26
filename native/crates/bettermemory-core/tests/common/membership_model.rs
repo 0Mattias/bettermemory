@@ -221,15 +221,7 @@ pub fn run(m: &mut Model, b: &MembershipBinding, op: &Value) -> Result<PyValue, 
             last(m)
         }
         "mint" => {
-            let p = m.mint_project(
-                &text(&op["name"]),
-                &text(&op["reason"]),
-                None,
-                None,
-                None,
-                false,
-                false,
-            )?;
+            let p = m.mint_project(&text(&op["name"]), &text(&op["reason"]), None, None, false)?;
             PyValue::Str(p.id)
         }
         "raise" => {

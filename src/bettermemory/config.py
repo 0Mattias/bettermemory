@@ -135,9 +135,8 @@ DEFAULT_CONFIG = """\
 # clear opens a new segment. "project" (default) delivers only memories of the project the
 # prompt comes from (inside a project only); "everywhere" delivers as an
 # unscoped search reaches: every project's memories and the ones written
-# outside any project, inside a project or outside one, never a memory
-# across a boundary (`boundary = true`) and never one whose location
-# could not be read; "off" returns to purely opt-in retrieval. Each delivery is recorded as
+# outside any project, inside a project or outside one, never one whose
+# location could not be read; "off" returns to purely opt-in retrieval. Each delivery is recorded as
 # a `prompt_recall` event, product state kept whatever [telemetry] says,
 # so nothing is injected off the books. true / false in an older config
 # read as "project" / "off".
@@ -351,8 +350,7 @@ class BehaviorConfig:
     # UserPromptSubmit hook): "project" (default) delivers pointers to
     # memories of the caller's project (the prompt recall's admission,
     # design 3.5), "everywhere" those an unscoped search admits (every
-    # project's and the global ones, never across a boundary, decision
-    # B21), "off" nothing. The loader reads a
+    # project's and the global ones, decision B21), "off" nothing. The loader reads a
     # legacy boolean as "project" / "off" (`_coerce_prompt_recall`).
     # Each delivery's `prompt_recall` row is product state, recorded with
     # telemetry off too (`events.STATE_FIELDS`, ENG-108), so no injection is

@@ -294,7 +294,7 @@ fn a_subproject_parent_falls_back_to_the_checkouts_project() {
         &[("action", sv("init")), file.clone(), ("target", sv("P4"))],
     );
     let p = minted(&g);
-    assert_eq!(text(p.get("tenant").expect("tenant")), "P5");
+    assert_eq!(text(p.get("parent").expect("parent")), "P4");
     let g = run("sub", "K7", None, &[("action", sv("init")), file]);
     let p = minted(&g);
     assert!(matches!(p.get("folder"), Some(PyValue::Int(t)) if t == "1"));
@@ -337,31 +337,6 @@ fn the_command_is_read_after_the_mint_and_none_is_spelled() {
         text(bound.get("evidence").expect("evidence")),
         "declaration:user: bettermemory project init --rebind in None"
     );
-}
-
-#[test]
-fn a_rebind_lifts_the_parts_boundary_unless_the_file_keeps_it() {
-    let rebind = |boundary: bool| {
-        run(
-            "below",
-            "K1",
-            None,
-            &[
-                ("action", sv("init_rebind")),
-                ("file_id", sv("FN")),
-                ("replaced", sv("FB")),
-                ("directory", sv("/w/r/sub")),
-                ("boundary", PyValue::Bool(boundary)),
-            ],
-        )
-    };
-    let lifted = rebind(false);
-    assert!(of_kind(&lifted, "project")
-        .iter()
-        .any(|p| matches!(p.get("boundary"), Some(PyValue::Int(t)) if t == "0")));
-    assert!(of_kind(&rebind(true), "project")
-        .iter()
-        .all(|p| !matches!(p.get("boundary"), Some(PyValue::Int(t)) if t == "0")));
 }
 
 #[test]

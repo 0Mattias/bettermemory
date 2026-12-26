@@ -260,16 +260,7 @@ pub fn call(
     let store_id = m.store().store_id.clone();
     let memo = m.store().memo;
     Ok(match name(&s[0]).as_str() {
-        "settled" => {
-            let tenant = match &s[2] {
-                PyValue::Str(t) => Some(t.clone()),
-                _ => None,
-            };
-            (
-                PyValue::Bool(m.settled(&cps(&name(&s[1])), tenant.as_deref())?),
-                None,
-            )
-        }
+        "settled" => (PyValue::Bool(m.settled(&cps(&name(&s[1])))?), None),
         f @ ("first" | "minted_on") => {
             let pid = cps(&name(&s[1]));
             let r = if f == "first" {
@@ -635,15 +626,14 @@ pub fn passed_spelled() -> PyValue {
     PyValue::List(
         ma::passed_keys()
             .into_iter()
-            .map(|(a, b, c, d, e, f, g)| {
+            .map(|(a, b, c, d, e, f)| {
                 PyValue::List(vec![
                     PyValue::Str(a),
                     PyValue::Str(b),
                     PyValue::Str(c),
                     opt_str(d),
-                    opt_str(e),
+                    strs_value(e),
                     strs_value(f),
-                    strs_value(g),
                 ])
             })
             .collect(),
@@ -655,15 +645,14 @@ pub fn holds_spelled() -> PyValue {
     PyValue::List(
         ma::holds_keys()
             .into_iter()
-            .map(|(a, b, c, d, e, f, g, q)| {
+            .map(|(a, b, c, d, e, f, q)| {
                 PyValue::List(vec![
                     PyValue::Str(a),
                     PyValue::Str(b),
                     PyValue::Str(c),
                     opt_str(d),
-                    opt_str(e),
+                    strs_value(e),
                     strs_value(f),
-                    strs_value(g),
                     PyValue::Str(q),
                 ])
             })
@@ -694,9 +683,8 @@ pub fn rejoin_call(
         "rejoin" => {
             let (loc, has) = rejoin_location(&s[2]);
             let k = checkout_in(tables, &s[1]);
-            let tenant = text_or_none(&s[3]);
             let h = has.then_some(&history as &dyn HistoryReader<_>);
-            Ok(strs_value(m.rejoin(&k, &loc, h, tenant.as_deref())?))
+            Ok(strs_value(m.rejoin(&k, &loc, h)?))
         }
         "planned" => {
             let (loc, has) = rejoin_location(&s[2]);

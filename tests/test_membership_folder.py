@@ -23,7 +23,7 @@ from typing import Any
 
 import pytest
 
-from bettermemory import location, membership_lines, project_file
+from bettermemory import location, membership_lines
 from bettermemory.membership_records import (
     DUPLICATE_CHECKOUT,
     FILE_CONTRADICTION,
@@ -245,25 +245,6 @@ def test_a_question_lookup_leaves_a_closed_rollback_store_unchanged(
     assert after == before
 
 
-def test_a_file_lookup_needs_no_store_and_uses_the_nearest_matching_ancestor(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    outer = tmp_path / "outer"
-    inner = outer / "inner"
-    child = inner / "child"
-    child.mkdir(parents=True)
-    written = project_file.write(outer, name="outer")
-    shutil.copyfile(written.path, inner / project_file.PROJECT_FILE_NAME)
-    monkeypatch.chdir(child)
-    missing_store = tmp_path / "absent-store"
-    monkeypatch.setenv("BETTERMEMORY_DIR", str(missing_store))
-    bm(monkeypatch, "project", "folder", written.id)
-    assert _path(_document(capsys)) == str(inner)
-    assert not missing_store.exists()
-
-
 def test_a_missing_question_lookup_creates_no_first_run_store_or_config(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -278,7 +259,7 @@ def test_a_missing_question_lookup_creates_no_first_run_store_or_config(
 @pytest.mark.parametrize("name", _NAMES)
 @pytest.mark.parametrize("shell", ["sh", "bash", "zsh", "pwsh"])
 def test_real_shells_pass_folder_json_to_a_native_working_directory_without_expansion(
-    tmp_path: Path, name: str, shell: str
+    scene: Scene, tmp_path: Path, name: str, shell: str
 ) -> None:
     executable = shutil.which(shell)
     if executable is None:
@@ -294,12 +275,14 @@ def test_real_shells_pass_folder_json_to_a_native_working_directory_without_expa
         if exc.errno not in (errno.EINVAL, errno.EILSEQ, errno.ENOTSUP):
             raise
         pytest.skip("the filesystem does not support this directory name")
-    written = project_file.write(target, name="fixture")
+    qid = _question(scene, FIRST_SIGHT)
     emitter = tmp_path / "emit.py"
     emitter.write_text(
         "import base64,os,sys\n"
+        "from bettermemory.cli import project_cmd\n"
         "from bettermemory.server import main\n"
-        "os.chdir(os.fsdecode(base64.b64decode(os.environ['ENG234_TARGET'])))\n"
+        "at=os.fsdecode(base64.b64decode(os.environ['ENG234_TARGET']))\n"
+        "project_cmd._question_folder=lambda _model,_ref: at\n"
         "sys.argv=['bettermemory','project','folder',os.environ['ENG234_REF']]\n"
         "main()\n"
     )
@@ -314,7 +297,7 @@ def test_real_shells_pass_folder_json_to_a_native_working_directory_without_expa
     env = shielded_child_env()
     env.update(
         ENG234_PYTHON=sys.executable,
-        ENG234_REF=written.id,
+        ENG234_REF=qid,
         ENG234_EMITTER=str(emitter),
         ENG234_TARGET=base64.b64encode(os.fsencode(target)).decode("ascii"),
         ENG234_CONSUMER=str(consumer),
@@ -351,26 +334,25 @@ def test_real_shells_pass_folder_json_to_a_native_working_directory_without_expa
 
 
 def test_folder_json_keeps_a_non_utf8_path_as_exact_filesystem_bytes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    scene: Scene, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     if sys.platform == "win32":
         pytest.skip("Windows paths are Unicode")
-    folder = os.fsdecode(os.fsencode(tmp_path) + b"/bytes-\xff\n")
+    folder = os.fsdecode(os.fsencode(scene.root) + b"/bytes-\xff\n")
     monkeypatch.setattr(
-        "bettermemory.cli.project_cmd._file_folder", lambda _ref: folder
+        "bettermemory.cli.project_cmd._question_folder", lambda _model, _ref: folder
     )
-    bm(monkeypatch, "project", "folder", "bmp_fixture")
+    bm(monkeypatch, "project", "folder", "Q001")
     document = _document(capsys)
     assert document["path"] is None
     assert os.fsencode(_path(document)) == os.fsencode(folder)
 
 
-def test_a_forged_file_reference_stays_a_quoted_error_value(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_a_forged_reference_stays_a_quoted_error_value(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.chdir(tmp_path)
     with pytest.raises(SystemExit):
-        bm(monkeypatch, "project", "folder", 'bmp_"; touch PWNED\n')
+        bm(monkeypatch, "project", "folder", 'Q001"; touch PWNED\n')
     out = capsys.readouterr()
     assert out.out == "" and len(out.err.splitlines()) == 1
     assert not re.search(r"^touch", out.err, re.M)

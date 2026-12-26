@@ -264,7 +264,6 @@ RELATIONS = [
     "unknown",
     "global_named",
     "global",
-    "other_tenant",
     "same_project",
     "sub_project",
     "other_project",

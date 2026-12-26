@@ -234,7 +234,6 @@ fn a_megabyte_path_does_not_panic() {
                 s("F1"),
                 s(""),
                 s(&long),
-                PyValue::Bool(true),
                 PyValue::List(vec![s("1"), s("2"), PyValue::None]),
             ])]),
         ),
@@ -243,7 +242,6 @@ fn a_megabyte_path_does_not_panic() {
     assert!(plan(&many(3), &loc).len() == 3);
     let mut m = empty();
     let _ = m.enclosing(&loc);
-    let _ = m.filed_tenant(&loc, None);
     let _ = m.folder_became_repository(&loc);
 }
 
@@ -256,7 +254,6 @@ fn a_deep_chain_of_folders_does_not_panic() {
                 s(&format!("F{i}")),
                 s(&format!("n{i}")),
                 s(&dir),
-                PyValue::Bool(i % 7 == 0),
                 PyValue::List(vec![s("1"), s(&i.to_string()), PyValue::None]),
             ])
         })
@@ -266,8 +263,7 @@ fn a_deep_chain_of_folders_does_not_panic() {
         (s("files"), PyValue::List(files)),
     ]));
     let mut m = empty();
-    let (chain, tenant, lines) = m.enclosing(&loc).expect("an answer");
+    let (chain, lines) = m.enclosing(&loc).expect("an answer");
     assert_eq!(chain.len(), 200);
     assert_eq!(lines.len(), 200);
-    assert!(tenant.is_some());
 }

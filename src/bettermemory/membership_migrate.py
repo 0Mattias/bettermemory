@@ -1393,7 +1393,6 @@ class _Run:
             reason=reason,
             provisional=provisional,
             parent=None,
-            tenant=None,
         )
         return pid
 
@@ -1895,9 +1894,6 @@ class _Run:
         undone in the home folder would take every memory written outside a
         repository to a project no session opens. 8.x showed those
         everywhere, and so does no project."""
-        chain = self.model.chain_of(self._canon(project))
-        if any(self.model.project(p).boundary for p in chain):
-            return True  # behind a wall, which "no project" would lift
         if state in (LIVE, UNREACHABLE):
             state = self._probe(root, at_root=True).state
         if state == GONE:

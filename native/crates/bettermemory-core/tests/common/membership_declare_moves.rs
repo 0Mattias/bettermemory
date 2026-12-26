@@ -322,15 +322,6 @@ pub fn answer(
     Ok(match f {
         "merge" => m.merge(&arg(a, 0), &arg(a, 1), &arg(a, 2)).map(none)?,
         "merge_in" => m.merge_in(&arg(a, 0), &arg(a, 1), &arg(a, 2)).map(none)?,
-        "merging" => {
-            let p = m.project(&arg(a, 0))?;
-            PyValue::List(
-                m.merging_projects(&p)?
-                    .into_iter()
-                    .map(PyValue::Str)
-                    .collect(),
-            )
-        }
         "rehome" => {
             let parts: BTreeSet<PyStr> = list(&a[2])
                 .iter()

@@ -107,7 +107,7 @@ impl Run {
         st.log.iter().map(|e| name(&list(e)[0])).collect()
     }
 
-    fn rejoin_at(&mut self, loc: &str, tenant: Option<&str>) -> Vec<String> {
+    fn rejoin_at(&mut self, loc: &str) -> Vec<String> {
         self.m.store().inner.0.borrow_mut().log.clear();
         let (loc, has) = rejoin_location(&parse(loc));
         let history = History {
@@ -115,10 +115,9 @@ impl Run {
             held: self.held.clone(),
         };
         let k = alias::checkout_in(&self.tables, &PyValue::str("K1"));
-        let t = tenant.map(cps);
         let h = has.then_some(&history as &dyn HistoryReader<_>);
         self.m
-            .rejoin(&k, &loc, h, t.as_deref())
+            .rejoin(&k, &loc, h)
             .expect("an answer")
             .iter()
             .map(|l| to_string(l).expect("text"))
@@ -126,7 +125,7 @@ impl Run {
     }
 
     fn rejoin(&mut self) -> Vec<String> {
-        self.rejoin_at(LOC, None)
+        self.rejoin_at(LOC)
     }
 
     fn merged(&self) -> bool {
@@ -140,7 +139,7 @@ fn an_alias_key_that_is_no_remote_key_reads_nothing() {
     // Reading `alias_keys` alone, without `& remote_keys`, would merge.
     let mut r = Run::new("{}");
     let loc = LOC.replace(r#""aliases": ["gh:a/b"]"#, r#""aliases": ["gh:x/y"]"#);
-    assert!(r.rejoin_at(&loc, None).is_empty());
+    assert!(r.rejoin_at(&loc).is_empty());
     assert!(r.calls().is_empty(), "{:?}", r.calls());
 }
 
@@ -149,13 +148,13 @@ fn no_history_or_unborn_reads_nothing_but_tips_are_born() {
     let _t = alias::serial();
     let mut r = Run::new("{}");
     let nohist = LOC.replace(r#""history": true"#, r#""history": false"#);
-    assert!(r.rejoin_at(&nohist, None).is_empty());
+    assert!(r.rejoin_at(&nohist).is_empty());
     assert!(r.calls().is_empty());
     let unborn = LOC.replace(r#""head": "h1""#, r#""head": null"#);
-    assert!(r.rejoin_at(&unborn, None).is_empty());
+    assert!(r.rejoin_at(&unborn).is_empty());
     assert!(r.calls().is_empty());
     let tips = unborn.replace(r#""tips": []"#, r#""tips": ["t1"]"#);
-    assert_eq!(r.rejoin_at(&tips, None).len(), 1, "born by a ref tip");
+    assert_eq!(r.rejoin_at(&tips).len(), 1, "born by a ref tip");
 }
 
 #[test]
@@ -163,7 +162,7 @@ fn the_merge_names_its_evidence_and_the_cwd_when_root_is_empty() {
     let _t = alias::serial();
     let mut r = Run::new("{}");
     let loc = LOC.replace(r#""root": "/w/alias""#, r#""root": """#);
-    let got = r.rejoin_at(&loc, None);
+    let got = r.rejoin_at(&loc);
     assert_eq!(got.len(), 1);
     assert!(
         got[0].starts_with("bettermemory: \"/w/c\" is project \"lib\" (P2)"),
@@ -202,7 +201,7 @@ fn the_passed_memo_is_keyed_by_store_id_and_the_whole_sighting() {
     // Another HEAD: another sighting (the golden file's memo case also
     // changes the tenant).
     let h2 = LOC.replace(r#""head": "h1""#, r#""head": "h2""#);
-    r.rejoin_at(&h2, None);
+    r.rejoin_at(&h2);
     assert!(
         r.calls().contains(&"holds".to_string()),
         "HEAD is in the key"

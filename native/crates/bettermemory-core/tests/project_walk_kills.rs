@@ -26,16 +26,15 @@ impl Process for Cwd {
     }
 }
 
-fn file(path: &str, boundary: bool) -> Found {
+fn file(path: &str) -> Found {
     Found::File(ProjectFile {
         id: cps("bmp_0123456789ABCDEFGHJKMNPQRS"),
         name: cps("n"),
-        boundary,
         path: cps(path),
     })
 }
 
-/// Every looked-at path answers a file, boundary where `boundary` says.
+/// Every looked-at path answers a file.
 fn run(
     fs: &MemFs,
     flavour: Flavour,
@@ -47,7 +46,7 @@ fn run(
     let mut look = |path: &[u32], st: &StatResult| -> Result<Found, Fault> {
         let text: String = path.iter().map(|&c| char::from_u32(c).unwrap()).collect();
         seen.borrow_mut().push((text.clone(), st.kind));
-        Ok(file(&text, text.contains("edge")))
+        Ok(file(&text))
     };
     let root = root.map(cps);
     find(
@@ -92,7 +91,7 @@ fn the_root_bounds_inner_and_the_rest_is_above() {
     let w = run(&fs, Flavour::Posix, "/r/a/b", Some("/r/a"), None, &seen).unwrap();
     assert_eq!(w.inner.len(), 2);
     assert_eq!(w.above.start, Some(cps("/r")));
-    assert_eq!(w.above.items, vec![file("/r/bettermemory.toml", false)]);
+    assert_eq!(w.above.items, vec![file("/r/bettermemory.toml")]);
     assert_eq!(w.root().unwrap().path, cps("/r/a/bettermemory.toml"));
     assert_eq!(w.nearest().unwrap().path, cps("/r/a/b/bettermemory.toml"));
     let enclosing = w.enclosing()[0].clone();
@@ -104,7 +103,7 @@ fn a_cwd_outside_the_root_starts_at_the_root() {
     let fs = tree(&["/r/s/bettermemory.toml", "/r/a/bettermemory.toml"]);
     let seen = RefCell::new(Vec::new());
     let w = run(&fs, Flavour::Posix, "/r/s", Some("/r/a"), None, &seen).unwrap();
-    assert_eq!(w.inner, vec![file("/r/a/bettermemory.toml", false)]);
+    assert_eq!(w.inner, vec![file("/r/a/bettermemory.toml")]);
     assert_eq!(w.cwd, cps("/r/s"));
 }
 
@@ -167,7 +166,6 @@ fn without_a_repository_the_first_file_is_the_folder() {
     assert_eq!(w.cwd, cps("/r/edge"));
     assert_eq!(w.folder().unwrap().path, cps("/r/edge/bettermemory.toml"));
     assert!(w.enclosing().is_empty());
-    assert_eq!(w.boundaries().len(), 1);
     let folder = w.folder().unwrap().clone();
     assert_eq!(w.placement(&folder), Ok(Placement::Folder));
     let stranger = ProjectFile {
@@ -357,8 +355,7 @@ impl Fs for EmptyText {
 #[test]
 fn an_empty_strerror_text_declines() {
     let fs = EmptyText(MemFs::new(Flavour::Posix));
-    let mut look_file =
-        |_: &[u32], _: &StatResult| -> Result<Found, Fault> { Ok(file("/x", false)) };
+    let mut look_file = |_: &[u32], _: &StatResult| -> Result<Found, Fault> { Ok(file("/x")) };
     let got = look(&fs, &cps("/x/bettermemory.toml"), &mut look_file);
     assert!(matches!(got, Err(Fault::NotPorted)), "{got:?}");
 }
@@ -431,7 +428,6 @@ fn go(script: &Script, name: &str, rebind: bool) -> Result<ProjectFile, Fault> {
         &Cwd(Some("/r")),
         &cps("d"),
         &cps(name),
-        false,
         rebind,
         &RANDOM,
     )

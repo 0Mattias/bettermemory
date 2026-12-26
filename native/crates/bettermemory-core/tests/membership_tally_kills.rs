@@ -21,12 +21,17 @@ fn cases_matching(
     }
     count
 }
+/// The projects of an answer, in its order.
+fn cands(got: &PyValue) -> PyValue {
+    let all = &list(got)[0];
+    PyValue::List(list(all).iter().map(|c| list(c)[0].clone()).collect())
+}
 #[test]
 fn multi_exclude_precedes_history_and_preserves_remote_order() {
     let n = cases_matching(
         |c| c.get("expect_holds").is_some(),
         |c, got, calls| {
-            assert_eq!(&list(&got)[4], field(c, "expect_dropped"));
+            assert_eq!(&cands(&got), field(c, "expect_cands"));
             let holds: Vec<_> = list(&calls)
                 .iter()
                 .filter(|call| list(call)[0] == PyValue::str("holds"))
@@ -40,9 +45,9 @@ fn multi_exclude_precedes_history_and_preserves_remote_order() {
 #[test]
 fn rewritten_traversal_keeps_first_project_and_reads_null_fingerprint() {
     let n = cases_matching(
-        |c| c.get("expect_dropped").is_some() && c.get("expect_holds").is_none(),
+        |c| c.get("expect_cands").is_some() && c.get("expect_holds").is_none(),
         |c, got, calls| {
-            assert_eq!(&list(&got)[4], field(c, "expect_dropped"));
+            assert_eq!(&cands(&got), field(c, "expect_cands"));
             let history: Vec<_> = list(&calls)
                 .iter()
                 .filter_map(|call| {
@@ -78,17 +83,17 @@ fn each_fallible_reader_preserves_error_and_stops() {
     assert_eq!(n, 6);
 }
 #[test]
-fn hash_seed_order_changes_real_boundary_output() {
+fn hash_seed_order_changes_the_real_output() {
     let mut by_seed = std::collections::BTreeMap::<String, Vec<Vec<String>>>::new();
     let n = cases_matching(
         |c| c.get("seed").is_some(),
         |c, got, calls| {
             assert!(same(&enc(&got), field(c, "encoded_o")) && same(&calls, field(c, "calls")));
-            let dropped = list(&list(&got)[4]).iter().map(name).collect();
+            let named = list(&cands(&got)).iter().map(name).collect();
             by_seed
                 .entry(name(field(c, "seed")))
                 .or_default()
-                .push(dropped);
+                .push(named);
         },
     );
     assert_eq!(n, 4);

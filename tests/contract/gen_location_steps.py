@@ -403,10 +403,7 @@ def _capture(c: Any, lab: _Labels) -> dict[str, Any]:
         "token_status": c.token_status,
         "stamps": [[s[0], "i", "t", "t", s[4]] for s in c.stamps],
         "ticks": c.ticks,
-        "files": [
-            [f.id, f.name, t(f.dir), t(f.path), f.boundary, lab.key(f.key)]
-            for f in c.files
-        ],
+        "files": [[f.id, f.name, t(f.dir), t(f.path), lab.key(f.key)] for f in c.files],
         "file_errors": [t(e) for e in c.file_errors],
         "file_tracked": c.file_tracked,
         "evicted": c.evicted,

@@ -549,32 +549,16 @@ class ScopeMismatchGate(WriteGate):
     the declared scope list (unless `acknowledge_scope_mismatch`). An
     acknowledged write is still checked, so the commit row names the
     mismatches the flag waved through (`scope_mismatch_hits`), as the
-    other gates' acknowledged hits are named (ENG-108). A scope only
-    records behind a boundary the caller is outside of carry is not one it
-    is told of (`Matches.names`)."""
+    other gates' acknowledged hits are named (ENG-108)."""
 
     def evaluate(self, deps: GateDeps, gc: GateContext) -> GateResult:
         project_scopes, project_roots = project_scopes_and_roots(deps.store)
-        while True:
-            mismatch = detect_scope_mismatch(
-                body=gc.payload["content"],
-                declared_scopes=gc.payload["scopes"],
-                project_scopes=project_scopes,
-                project_roots=project_roots,
-            )
-            unknown = (
-                {s for s in mismatch.suggested_scopes if not gc.matches.names(s)}
-                if gc.matches is not None
-                else set()
-            )
-            if not unknown:
-                break
-            project_scopes -= unknown
-            project_roots = {
-                scope: root
-                for scope, root in project_roots.items()
-                if scope not in unknown
-            }
+        mismatch = detect_scope_mismatch(
+            body=gc.payload["content"],
+            declared_scopes=gc.payload["scopes"],
+            project_scopes=project_scopes,
+            project_roots=project_roots,
+        )
         # A write for every project is not to name the one it is made in,
         # whose name and paths no scope need tell.
         here = gc.here() if gc.everywhere and gc.here is not None else ()

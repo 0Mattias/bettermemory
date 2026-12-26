@@ -3,7 +3,7 @@ identities (design 8.7, E27), and the migration of design 8.6.
 
 `export` writes this store's id and the portable identity of every
 project (its file ids, else its oldest and newest witness commits and its
-remote keys; no local id and no path), the boundary it is in, whether it
+remote keys; no local id and no path), whether it
 was split off another and a hash that every export of this store knows it
 by, with every record's home keyed by record id. `bettermemory export`
 carries the same for the memories it exports. `import FILE` reads either document and homes the records it
@@ -178,18 +178,16 @@ def _export(output: str | None) -> None:
 
 _HEX = frozenset("0123456789abcdef")
 
-# How many projects a document may put around one, parents and boundaries.
+# How many projects a document may put around one.
 _MOST_AROUND = 200
 
 
 class _Described(NamedTuple):
-    """A project of a document: its identity, the position of the boundary
-    it is in, whether it was split off another one, and what the source
-    store's exports know it by. A document an earlier build wrote says none
-    of the three."""
+    """A project of a document: its identity, whether it was split off
+    another one, and what the source store's exports know it by. A document
+    an earlier build wrote says neither."""
 
     identity: PortableIdentity
-    wall: int | None
     split: bool
     tags: tuple[str, ...]
 
@@ -198,9 +196,7 @@ def _described(raw: Any) -> _Described:
     from ..membership import PortableIdentity
 
     identity = PortableIdentity.from_json(raw)
-    wall, split = raw.get("wall"), raw.get("split", False)
-    if wall is not None and (not isinstance(wall, int) or isinstance(wall, bool)):
-        raise ValueError("a project's 'wall' is a position or null")
+    split = raw.get("split", False)
     if not isinstance(split, bool):
         raise ValueError("a project's 'split' is true or false")
     tags = raw.get("tags", [])
@@ -208,7 +204,10 @@ def _described(raw: Any) -> _Described:
         isinstance(tag, str) and len(tag) == 32 and _HEX.issuperset(tag) for tag in tags
     ):
         raise ValueError("a project's 'tags' are 32 hex digits each")
-    return _Described(identity, wall, split, tuple(tags))
+    # A release candidate walled some projects off, and did not count the ones
+    # on the other side of the wall for ``split``.
+    walled = raw.get("wall") is not None or raw.get("boundary") is True
+    return _Described(identity, split or walled, tuple(tags))
 
 
 def _around(described: list[_Described], at: int) -> set[int]:
@@ -217,10 +216,10 @@ def _around(described: list[_Described], at: int) -> set[int]:
     todo = [at]
     while todo and len(found) <= _MOST_AROUND:
         one = described[todo.pop()]
-        for where in (one.identity.parent, one.wall):
-            if where is not None and where not in found:
-                found.add(where)
-                todo.append(where)
+        where = one.identity.parent
+        if where is not None and where not in found:
+            found.add(where)
+            todo.append(where)
     return found
 
 
@@ -265,18 +264,12 @@ def _read_document(
     except ValueError as exc:
         _fail(f"{named}: {quoted(str(exc))}")
     for at, one in enumerate(described):
-        for what, where in (("parent", one.identity.parent), ("wall", one.wall)):
-            if where is not None and not 0 <= where < len(described):
-                _fail(
-                    f"{named}: project {at} names a {what} that is not in the document"
-                )
-            if where == at:
-                _fail(f"{named}: project {at} names itself as its {what}")
-    for at, one in enumerate(described):
-        if one.wall is not None and not described[one.wall].identity.boundary:
-            _fail(f"{named}: project {at} names a wall that is no boundary")
-        if one.wall is not None and at in _around(described, one.wall):
-            _fail(f"{named}: project {at} is around its own wall")
+        where = one.identity.parent
+        if where is not None and not 0 <= where < len(described):
+            _fail(f"{named}: project {at} names a parent that is not in the document")
+        if where == at:
+            _fail(f"{named}: project {at} names itself as its parent")
+    for at in range(len(described)):
         if len(_around(described, at)) > _MOST_AROUND:
             _fail(f"{named}: a project is in more than {_MOST_AROUND} others")
     out: dict[str, tuple[str, int | None]] = {}
@@ -355,19 +348,16 @@ def _import(file: str) -> None:
     def mapping(at: int, seen: frozenset[int] = frozenset()) -> ImportedProject:
         if at in mapped:
             return mapped[at]
-        identity, wall, split, tags = described[at]
+        identity, split, tags = described[at]
 
-        def around(where: int | None) -> str | None:
-            if where is None or where in seen:
-                return None
-            return mapping(where, seen | {at}).project
-
+        above = identity.parent
+        if above is not None and above in seen:
+            above = None
         mapped[at] = model.import_identity(
             identity,
             source=source,
             source_store=source_store,
-            wall=around(wall),
-            parent=around(identity.parent),
+            parent=(None if above is None else mapping(above, seen | {at}).project),
             split=split,
             tags=tags,
         )

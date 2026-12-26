@@ -27,23 +27,14 @@ pub(crate) type FirstKey = (PyStr, PyStr);
 /// `_SCANNED`'s inner key: P, Q and the clones' ids.
 pub(crate) type ScanKey = (PyStr, PyStr, BTreeSet<PyStr>);
 /// `_PASSED`'s key, a sighting's evidence: the store id, the checkout's
-/// id, its project, the tenant, HEAD, the sorted remote keys and the
+/// id, its project, HEAD, the sorted remote keys and the
 /// sorted alias keys.
-pub type Seen = (
-    PyStr,
-    PyStr,
-    PyStr,
-    Option<PyStr>,
-    Option<PyStr>,
-    Vec<PyStr>,
-    Vec<PyStr>,
-);
+pub type Seen = (PyStr, PyStr, PyStr, Option<PyStr>, Vec<PyStr>, Vec<PyStr>);
 /// `_HOLDS`'s key: the sighting's evidence as [`Seen`], then Q.
 pub type HeldKey = (
     PyStr,
     PyStr,
     PyStr,
-    Option<PyStr>,
     Option<PyStr>,
     Vec<PyStr>,
     Vec<PyStr>,

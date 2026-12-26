@@ -266,10 +266,7 @@ impl<S: MembershipStore> Membership<S> {
     {
         let pid = self.canon(&k.project)?;
         for left in self.left_at(&loc.remote_keys)? {
-            if left == pid
-                || self.project(&left)?.tenant != self.project(&pid)?.tenant
-                || !self.asked_between(&pid, &left)?.is_empty()
-            {
+            if left == pid || !self.asked_between(&pid, &left)?.is_empty() {
                 continue;
             }
             let (memories, episodes) = self.record_counts(&left)?;

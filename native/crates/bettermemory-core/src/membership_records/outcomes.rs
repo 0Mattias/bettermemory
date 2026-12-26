@@ -22,8 +22,6 @@ pub struct Declaration {
     pub name: Option<PyStr>,
     pub directory: Option<PyStr>,
     pub record: Option<PyStr>,
-    pub boundary: bool,
-    pub outer_tenant: Option<PyStr>,
     pub replaced: Option<PyStr>,
     pub said: Option<PyStr>,
 }
@@ -41,8 +39,6 @@ impl Declaration {
             name: None,
             directory: None,
             record: None,
-            boundary: false,
-            outer_tenant: None,
             replaced: None,
             said: None,
         }

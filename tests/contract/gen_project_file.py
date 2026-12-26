@@ -47,23 +47,13 @@ def _other_rows() -> list[dict[str, Any]]:
         "".join(chr(c) for c in range(0x80) if c != 0x5C)
         + "\u0085\u2028\u00e9\U0001f600"
     )
-    for name, boundary in (
-        ("n", False),
-        ("n", True),
-        (every, False),
-        ('"', True),
-        ("\ud800", False),
-    ):
-        project = pf.ProjectFile(
-            id=GOOD_ID, name=name, boundary=boundary, path=Path("/x")
-        )
+    for name in ("n", every, '"', "\ud800"):
+        project = pf.ProjectFile(id=GOOD_ID, name=name, path=Path("/x"))
         try:
             out: Any = pf.render(project).decode("utf-8")
         except UnicodeEncodeError:
             out = None
-        rows.append(
-            {"k": "render", "name": [ord(c) for c in name], "b": boundary, "o": out}
-        )
+        rows.append({"k": "render", "name": [ord(c) for c in name], "o": out})
     for raw in ("00" * 17, "ff" * 17, "0123456789abcdef0123456789abcdef42"):
         with _urandom(bytes.fromhex(raw)):
             rows.append({"k": "mint", "x": raw, "o": pf.mint_id()})
@@ -126,7 +116,7 @@ def _answer(found: Any, root: str | None = None) -> dict[str, Any]:
         else:
             out["d"] = found.detail
     else:
-        out = {"id": found.id, "name": found.name, "b": found.boundary}
+        out = {"id": found.id, "name": found.name}
     if root is not None:
         out["p"] = str(found.path)[len(root) :]
     return out

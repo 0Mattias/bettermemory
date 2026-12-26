@@ -82,7 +82,6 @@ pub struct ProjectFileRef {
     pub name: PyStr,
     pub dir: PyStr,
     pub path: PyStr,
-    pub boundary: bool,
     pub object_key: Option<ObjectKey>,
 }
 
@@ -171,7 +170,6 @@ pub fn to_location(cap: &Capture, machine: &[u32], session: Option<&[u32]>) -> L
                 name: f.name.clone(),
                 dir: f.dir.clone(),
                 path: f.path.clone(),
-                boundary: f.boundary,
                 object_key: key(&f.key),
             })
             .collect(),

@@ -71,12 +71,12 @@ _PROJECTS = [
     _p("P1", name="app"),
     _p("P2", name="lib", parent="P1"),
     _p("P3", name="other"),
-    _p("P5", name="org", boundary=1, tenant="P5"),
-    _p("P4", name="svc", parent="P5", tenant="P5"),
+    _p("P5", name="org"),
+    _p("P4", name="svc", parent="P5"),
     _p("P6", name="prov", provisional="indeterminate"),
     _p("P8", name="old", merged_into="P1"),
     _p("P9", name="was", merged_into="P3"),
-    _p("PB", name="walled", parent="P1", boundary=1, tenant="PB"),
+    _p("PB", name="inner part", parent="P1"),
 ]
 
 _CHECKOUTS = [
@@ -293,7 +293,7 @@ def _init_cases() -> list[dict[str, Any]]:
     return [
         _c([], action=i, file_id=fn, directory="/w/r"),
         _c([], action=i, file_id=fn),
-        _c([], action=i, file_id=fn, directory="/w/r", boundary=True),
+        _c([], action=i, file_id=fn, directory="/w/r"),
         _c([], action=i, file_id=fn, directory="/x/link", vp="/w/r/"),
         _c([], action=i, directory="/w/r"),
         _c([], action=i, file_id=fn, directory="/w/r/a/b"),
@@ -328,15 +328,10 @@ def _init_cases() -> list[dict[str, Any]]:
         _c([], action=inew, file_id=fn),
         _c([], action=inew),
         _c(["QS1", "QA1"], action=inew, file_id=fn, proposal="QS1"),
-        # init --rebind: the boundary lifted unless kept, file
-        # contradictions closed.
+        # init --rebind: file contradictions closed.
         _c(["QF1", "QA6", "QF2"], action=rb, file_id=fn, checkout="K6"),
         _c(["QF1"], action=rb, file_id=fn, checkout="K6", directory="/w/s"),
         _c([], action=rb, file_id=fn, checkout="K8"),
-        _c([], action=rb, file_id=fn, checkout="K8", outer_tenant="T9"),
-        _c([], action=rb, file_id=fn, checkout="K8", boundary=True),
-        # A boundary at the top of its chain: the outer tenant is written.
-        _c([], action=rb, file_id=fn, checkout="K9", outer_tenant="T9"),
         _c([], action=rb, file_id=fn, checkout="K9"),
         _c([], action=rb, file_id=fn, directory="/w/r/sub", replaced="F1"),
         _c([], action=rb, file_id=fn, directory="/w/r/sub"),

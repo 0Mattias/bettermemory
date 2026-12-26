@@ -159,17 +159,16 @@ fn word_f() -> &'static str {
 }
 
 impl<S: MembershipLog> Membership<S> {
-    /// `_resolve_folder(loc, enclosing, tenant)` (1569-1707) with the
+    /// `_resolve_folder(loc, enclosing)` (1569-1707) with the
     /// host's `_DIR_PATHS`.
     pub fn resolve_folder(
         &mut self,
         rungs: &mut dyn SightRungs<S>,
         loc: &Location,
         enclosing: &[PyStr],
-        tenant: Option<&[u32]>,
         reads: FolderReads<'_, S>,
     ) -> SightResult<Resolution, S::Error> {
-        self.resolve_folder_in(Flavour::host(), rungs, loc, enclosing, tenant, reads)
+        self.resolve_folder_in(Flavour::host(), rungs, loc, enclosing, reads)
     }
 
     /// `_resolve_folder` with `dir_paths` as `_DIR_PATHS`.
@@ -179,7 +178,6 @@ impl<S: MembershipLog> Membership<S> {
         rungs: &mut dyn SightRungs<S>,
         loc: &Location,
         enclosing: &[PyStr],
-        tenant: Option<&[u32]>,
         reads: FolderReads<'_, S>,
     ) -> SightResult<Resolution, S::Error> {
         let Some(f) = root_file(loc).cloned() else {
@@ -192,7 +190,6 @@ impl<S: MembershipLog> Membership<S> {
                 candidates: Vec::new(),
                 witnesses: Vec::new(),
                 chain: enclosing.to_vec(),
-                tenant: tenant.map(<[u32]>::to_vec),
                 lines: Vec::new(),
                 rows: Vec::new(),
                 remint_token: false,
@@ -210,15 +207,7 @@ impl<S: MembershipLog> Membership<S> {
                     ..k
                 })?;
             }
-            return self.call_silent(
-                rungs,
-                &k,
-                loc,
-                &cps("folder_object"),
-                enclosing,
-                tenant,
-                None,
-            );
+            return self.call_silent(rungs, &k, loc, &cps("folder_object"), enclosing, None);
         }
         let Some(bound) = self.file_binding_read(&f.id)? else {
             let name = if f.name.is_empty() {
@@ -231,13 +220,11 @@ impl<S: MembershipLog> Membership<S> {
                 &cps("folder_file_first_sight"),
                 None,
                 enclosing.first().cloned(),
-                tenant.map(<[u32]>::to_vec),
                 true,
-                false,
             )?;
             let mut evidence = cps("first sight of ");
             evidence.extend_from_slice(&f.path);
-            self.bind_file(&f.id, &p.id, &evidence, f.boundary, None, Some(&f.dir))?;
+            self.bind_file(&f.id, &p.id, &evidence, None, Some(&f.dir))?;
             let k = self.register(loc, &p.id, &cps("new_folder"))?;
             self.event(
                 "resolution_new",
@@ -256,7 +243,6 @@ impl<S: MembershipLog> Membership<S> {
                     rule: &cps("new_folder"),
                     outcome: NEW,
                     enclosing,
-                    tenant,
                     lines: &lines,
                     proposal: None,
                     candidates: &[],
@@ -277,15 +263,7 @@ impl<S: MembershipLog> Membership<S> {
                     ),
                 ],
             )?;
-            return self.call_silent(
-                rungs,
-                &k,
-                loc,
-                &cps("declared_folder"),
-                enclosing,
-                tenant,
-                None,
-            );
+            return self.call_silent(rungs, &k, loc, &cps("declared_folder"), enclosing, None);
         }
         let mut codes: BTreeSet<PyStr> = BTreeSet::from([cps(F)]);
         let mut rekey: Option<Checkout> = None;
@@ -303,47 +281,12 @@ impl<S: MembershipLog> Membership<S> {
             }
         }
         let witnesses: Witnesses = vec![(bound.clone(), codes.iter().cloned().collect())];
-        let bp = self.project(&bound)?;
-        let expected = if bp.boundary {
-            match bp.parent.as_ref().filter(|p| !p.is_empty()) {
-                Some(parent) => {
-                    let canon = self.canon(parent)?;
-                    self.project(&canon)?.tenant
-                }
-                None => None,
-            }
-        } else {
-            bp.tenant.clone()
-        };
-        if expected.as_deref() != tenant {
-            return rungs.ask(
-                self,
-                loc,
-                Ask {
-                    pids: std::slice::from_ref(&bound),
-                    witnesses: &witnesses,
-                    reason: &cps("boundary"),
-                    evidence: &cps("a project of another boundary"),
-                    enclosing,
-                    tenant,
-                    lines: &[],
-                },
-            );
-        }
         if let Some(r) = rekey
             .as_ref()
             .filter(|r| same_number(r.object_key.as_ref(), loc.object_key.as_ref()))
         {
             let k = self.touch_view(r.clone(), loc)?;
-            return self.call_silent(
-                rungs,
-                &k,
-                loc,
-                &cps("folder_object"),
-                enclosing,
-                tenant,
-                None,
-            );
+            return self.call_silent(rungs, &k, loc, &cps("folder_object"), enclosing, None);
         }
         if let Some(r) = rekey {
             let old = r.object_key.clone();
@@ -362,7 +305,7 @@ impl<S: MembershipLog> Membership<S> {
                 ],
             )?;
             let rule = rule_of("rekeyed:", &codes);
-            return self.call_silent(rungs, &r, loc, &rule, enclosing, tenant, None);
+            return self.call_silent(rungs, &r, loc, &rule, enclosing, None);
         }
         if codes.len() >= 2 {
             let rule = rule_of("join:", &codes);
@@ -378,7 +321,7 @@ impl<S: MembershipLog> Membership<S> {
                     ),
                 ],
             )?;
-            return self.call_silent(rungs, &k, loc, &rule, enclosing, tenant, Some(&witnesses));
+            return self.call_silent(rungs, &k, loc, &rule, enclosing, Some(&witnesses));
         }
         let mut evidence = cps(word_f());
         evidence.extend(cps(" and none of its files"));
@@ -391,13 +334,12 @@ impl<S: MembershipLog> Membership<S> {
                 reason: &cps("one_witness"),
                 evidence: &evidence,
                 enclosing,
-                tenant,
                 lines: &[],
             },
         )
     }
 
-    /// `_caller(k, loc, rule, SILENT, enclosing, tenant, witnesses=...)`.
+    /// `_caller(k, loc, rule, SILENT, enclosing, witnesses=...)`.
     #[allow(clippy::too_many_arguments)]
     fn call_silent(
         &mut self,
@@ -406,7 +348,6 @@ impl<S: MembershipLog> Membership<S> {
         loc: &Location,
         rule: &[u32],
         enclosing: &[PyStr],
-        tenant: Option<&[u32]>,
         witnesses: Option<&Witnesses>,
     ) -> SightResult<Resolution, S::Error> {
         rungs.caller(
@@ -417,7 +358,6 @@ impl<S: MembershipLog> Membership<S> {
                 rule,
                 outcome: SILENT,
                 enclosing,
-                tenant,
                 lines: &[],
                 proposal: None,
                 candidates: &[],

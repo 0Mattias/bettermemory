@@ -223,7 +223,6 @@ pub fn res(spec: &Value) -> Resolution {
         candidates: Vec::new(),
         witnesses: Vec::new(),
         chain: Vec::new(),
-        tenant: None,
         lines: spec["lines"]
             .as_array()
             .map(|a| a.iter().map(t).collect())

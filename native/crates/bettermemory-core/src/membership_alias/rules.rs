@@ -139,15 +139,11 @@ fn each_row<S: AliasLog>(
 }
 
 impl<S: AliasLog> Membership<S> {
-    /// `_settled(pid, tenant)`: no question open on the project, in the
-    /// tenant, and no part, folder project or boundary.
-    pub fn settled(&mut self, pid: &[u32], tenant: Option<&[u32]>) -> Result2<bool, S::Error> {
+    /// `_settled(pid)`: no question open on the project, and no part or
+    /// folder project.
+    pub fn settled(&mut self, pid: &[u32]) -> Result2<bool, S::Error> {
         let p = self.project(pid)?;
-        Ok(p.provisional.is_none()
-            && p.tenant.as_deref() == tenant
-            && p.parent.is_none()
-            && !p.folder
-            && !p.boundary)
+        Ok(p.provisional.is_none() && p.parent.is_none() && !p.folder)
     }
 
     /// `_minted_on(pid, aliases, fetched)`: the first checkout row names

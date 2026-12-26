@@ -202,7 +202,7 @@ def _answer(f: str, row: dict[str, Any], views: list[mr.View]) -> Any:
             return enc(_view_tuple(v))
         if f == "project":
             p = rows._project_from(row)
-            if not _typed(p.merged_into, p.provisional, p.parent, p.tenant):
+            if not _typed(p.merged_into, p.provisional, p.parent):
                 return {"refused": True}
             return enc(rows._project_row(p))
         pr = rows._proposal_from(row)
@@ -423,7 +423,7 @@ def _rows_cases() -> list[dict[str, Any]]:
     )
     out += _odd_columns("view", set(), {"seen_order"}, set())
     out += _odd_columns(
-        "project", {"merged_into", "provisional", "parent", "tenant"}, set(), set()
+        "project", {"merged_into", "provisional", "parent"}, set(), set()
     )
     out += _odd_columns(
         "proposal",

@@ -230,7 +230,7 @@ fn a_merge_is_followed() {
 }
 
 #[test]
-fn a_missing_project_has_no_tenant() {
+fn a_missing_project_has_no_chain() {
     // Wrong (the KeyError not caught): an error.
     let spec = Spec {
         projects: &[("P1", None)],
@@ -239,7 +239,6 @@ fn a_missing_project_has_no_tenant() {
     };
     let got = ask(&spec, "/m", P).unwrap();
     assert_eq!(got.project, Some(cps("PZ")));
-    assert_eq!(got.tenant, None);
     assert!(got.chain.is_empty());
 }
 
@@ -255,16 +254,16 @@ fn every_other_error_passes() {
     // be seen: `canonical` has read the projects, which the model keeps.
     let got = ask_with(tables(&spec), Some(("rows".into(), 3)), "/f/x", P);
     assert_eq!(got, Err(Error::Store(cps("injected"))));
-    // A project row without its tenant raises KeyError in `canonical`,
+    // A project row without its parent raises KeyError in `canonical`,
     // outside the reference's `try`. Wrong (every KeyError caught): Ok.
     let mut t = tables(&spec);
     t.insert(
         "projects".into(),
-        vec![row("projects", &[("id", st("P1"))], &["tenant"])],
+        vec![row("projects", &[("id", st("P1"))], &["parent"])],
     );
     match ask_with(t, None, "/f", P) {
         Err(Error::Raised(r)) => {
-            assert_eq!((r.class, r.message.as_str()), ("KeyError", "'tenant'"))
+            assert_eq!((r.class, r.message.as_str()), ("KeyError", "'parent'"))
         }
         other => panic!("a KeyError, not {other:?}"),
     }

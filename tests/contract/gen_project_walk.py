@@ -158,7 +158,6 @@ def _found(base: Path, item: pf.Found) -> dict[str, Any]:
             "p": _rel(base, item.path),
             "id": item.id,
             "n": item.name,
-            "b": item.boundary,
         }
     return {"p": _rel(base, item.path), "r": item.reason, "d": item.detail}
 
@@ -192,7 +191,6 @@ def _walk_out(base: Path, walk: pf.Walk) -> dict[str, Any]:
         "folder": one(walk.folder),
         "enclosing": rels(walk.enclosing),
         "nearest": one(walk.nearest),
-        "boundaries": rels(walk.boundaries),
         "place": [walk.placement(f) for f in walk.files],
     }
 
@@ -273,20 +271,20 @@ def _sha(path: Path) -> str | None:
         return None
 
 
-# (directory, name, boundary, rebind); the steps run in order in one folder.
-WRITES: list[tuple[str, str, bool, bool]] = [
-    ("w", "n", False, False),
-    ("w", "n", False, False),
-    ("w", "renamed", True, True),
-    ("w", "a\nb", False, True),
-    ("w", " ", False, False),
-    ("missing", "n", False, False),
-    ("file", "n", False, False),
-    ("v", "\ud800", False, False),
-    ("v", '"q" \\ é', True, False),
-    ("v/../u", "x", False, False),
-    ("v/../u/", "\u009f ok", False, False),
-    ("u", "plain", False, True),
+# (directory, name, rebind); the steps run in order in one folder.
+WRITES: list[tuple[str, str, bool]] = [
+    ("w", "n", False),
+    ("w", "n", False),
+    ("w", "renamed", True),
+    ("w", "a\nb", True),
+    ("w", " ", False),
+    ("missing", "n", False),
+    ("file", "n", False),
+    ("v", "\ud800", False),
+    ("v", '"q" \\ é', False),
+    ("v/../u", "x", False),
+    ("v/../u/", "\u009f ok", False),
+    ("u", "plain", True),
 ]
 
 
@@ -295,12 +293,11 @@ def _write_rows(base: Path) -> list[dict[str, Any]]:
         (base / rel).mkdir()
     (base / "file").write_text("x\n", encoding="utf-8")
     rows: list[dict[str, Any]] = []
-    for folder, name, boundary, rebind in WRITES:
+    for folder, name, rebind in WRITES:
         row: dict[str, Any] = {
             "k": "write",
             "dir": folder,
             "name": [ord(c) for c in name],
-            "b": boundary,
             "rebind": rebind,
             "x": RANDOM,
         }
@@ -309,7 +306,6 @@ def _write_rows(base: Path) -> list[dict[str, Any]]:
                 project = pf.write(
                     _at(base, folder),
                     name=name,
-                    boundary=boundary,
                     rebind=rebind,
                 )
         except (ValueError, FileNotFoundError) as exc:

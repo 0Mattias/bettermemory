@@ -255,8 +255,7 @@ impl<S: MembershipLog> Membership<S> {
         };
         let id = p.id.clone();
         let merge = self.last_merge(&id)?;
-        let meanwhile = self.written_meanwhile(&p, merge.as_ref().map(|(m, _)| m))?;
-        let before = p.clone();
+        let meanwhile = self.written_meanwhile(&p, merge.as_ref())?;
         self.put_project(Project {
             merged_into: None,
             ..p
@@ -276,119 +275,27 @@ impl<S: MembershipLog> Membership<S> {
             }
             self.reparent_parts(&k, &parts, &id, by, "project unjoin")?;
         }
-        self.walls_back(before, &was, merge)?;
         Ok(id)
     }
 
     /// `_last_merge(project_id)`: the payload of the project's last
-    /// `project_merged` row, and whether its `outer` still holds: no file was
-    /// bound to the merged project since.
-    fn last_merge(&mut self, id: &PyStr) -> Result2<Option<(PyValue, bool)>, S::Error> {
+    /// `project_merged` row.
+    fn last_merge(&mut self, id: &PyStr) -> Result2<Option<PyValue>, S::Error> {
         let mut last = None;
-        let here = self.canon(id)?;
         let store = Rc::clone(&self.store);
-        let kinds = ["project_merged", "project_file_bound"];
-        log_each(&*store, Some(&kinds), None, |row| {
+        log_each(&*store, Some(&["project_merged"]), None, |row| {
             let payload = json::loads_detailed(&cps(&row.payload)).map_err(|e| {
                 Error::Raised(Raised {
                     class: e.name(),
                     message: String::new(),
                 })
             })?;
-            let of = match payload.get("project") {
-                Some(PyValue::Str(x)) => x.clone(),
-                _ => return Ok(ControlFlow::Continue(())),
-            };
-            if row.kind == "project_merged" {
-                if of == *id {
-                    last = Some((payload, true));
-                }
-            } else if let Some((_, holds)) = last.as_mut() {
-                *holds = *holds && self.canon(&of)? != here;
+            if matches!(payload.get("project"), Some(PyValue::Str(x)) if x == id) {
+                last = Some(payload);
             }
             Ok(ControlFlow::Continue(()))
         })?;
         Ok(last)
-    }
-
-    /// `_merged_through(at)`: the projects merged into `at`, by way of
-    /// others included.
-    fn merged_through(&mut self, at: &PyStr) -> Result2<Vec<PyStr>, S::Error> {
-        let mut out = Vec::new();
-        for pid in self.members(at)? {
-            let mut up = self.project(&pid)?.merged_into;
-            while let Some(x) = up.take() {
-                if x == *at {
-                    out.push(pid);
-                    break;
-                }
-                up = self.project(&x)?.merged_into;
-            }
-        }
-        Ok(out)
-    }
-
-    /// `_walls_back(p, was, merge)`: the tenants the undone merge of `p` into
-    /// `was` moved, as they were before it.
-    fn walls_back(
-        &mut self,
-        p: Project,
-        was: &PyStr,
-        mut merge: Option<(PyValue, bool)>,
-    ) -> Result2<(), S::Error> {
-        let mut next = Some(was.clone());
-        while let (Some(at), Some((payload, true))) = (next.take(), merge.take()) {
-            let outer = match payload.get("outer") {
-                Some(PyValue::Str(x)) => Some(x.clone()),
-                Some(_) => None,
-                None => break,
-            };
-            let mut walled = false;
-            for m in self.merged_through(&at)? {
-                walled = walled || self.project(&m)?.boundary;
-            }
-            if walled {
-                break;
-            }
-            let joined = self.project(&at)?;
-            next = joined.merged_into.clone();
-            if next.is_none() {
-                self.lift_boundary(&at, outer.as_deref())?;
-            } else {
-                self.put_project(Project {
-                    boundary: false,
-                    tenant: outer,
-                    ..joined
-                })?;
-                merge = self.last_merge(&at)?;
-            }
-        }
-        let at = self.canon(was)?;
-        let here = self.project(&at)?.tenant;
-        if p.boundary {
-            self.take_inside(&p.id, None, here.as_deref())?;
-            for k in self.checkouts_of(&p.id)? {
-                if k.retired {
-                    continue;
-                }
-                if let Some(path) = self.live_view(&k) {
-                    self.take_inside(&p.id, Some(&path), here.as_deref())?;
-                }
-            }
-            return Ok(());
-        }
-        let tenant = p.tenant.clone();
-        if here == tenant {
-            return Ok(());
-        }
-        for pid in self.merging_projects(&Project { tenant: here, ..p })? {
-            let current = self.project(&pid)?;
-            self.put_project(Project {
-                tenant: tenant.clone(),
-                ..current
-            })?;
-        }
-        Ok(())
     }
 
     /// `_written_meanwhile(p, merge)`: what a declared merge of `p` filed under
@@ -485,8 +392,7 @@ impl<S: MembershipLog> Membership<S> {
 
     /// `_join_checkout(k, target, by)` (540-552): the checkout's project
     /// merged into the target when no other checkout of it is left (none
-    /// included), or when only the boundary its own file declares kept the
-    /// two apart at first sight; else the checkout moved there.
+    /// included); else the checkout moved there.
     pub fn join_checkout(
         &mut self,
         k: &Checkout,
@@ -498,7 +404,7 @@ impl<S: MembershipLog> Membership<S> {
         if mine == dst {
             return Ok(dst);
         }
-        if !self.left_there(k)? || self.apart_from(&mine)?.contains(&dst) {
+        if !self.left_there(k)? {
             self.merge_in(&mine, &dst, by)?;
         } else {
             self.move_checkout(k, &dst, by)?;
@@ -507,23 +413,13 @@ impl<S: MembershipLog> Membership<S> {
     }
 
     /// `_split(k, name, by)` (592-606): a project of the checkout's own,
-    /// minted in the old project's tenant, the checkout, its homes and its
-    /// parts (read before the move) moved to it, a provisional old project
+    /// the checkout, its homes and its parts (read before the move) moved to it, a provisional old project
     /// left with no checkout merged into it, and a token given to the
     /// checkout as read anew.
     pub fn split(&mut self, k: &Checkout, name: &[u32], by: &[u32]) -> Result2<PyStr, S::Error> {
         let old = self.canon(&k.project)?;
         let parts = self.parts_in(&k.id)?;
-        let tenant = self.project(&old)?.tenant;
-        let p = self.mint_project(
-            name,
-            &cps("declared_split"),
-            None,
-            None,
-            tenant,
-            false,
-            false,
-        )?;
+        let p = self.mint_project(name, &cps("declared_split"), None, None, false)?;
         self.rehome_checkout(k, &p.id, by, &ids(&parts))?;
         self.reparent_parts(k, &parts, &p.id, by, "project new")?;
         let provisional = self.project(&old)?.provisional;

@@ -245,7 +245,6 @@ class _World:
                 name=f[1],
                 directory=f[2],
                 path=f[2] + "/bettermemory.toml",
-                boundary=f[3],
             )
             for f in w.get("files", [])
         ]
@@ -371,9 +370,7 @@ def _capture(c: Any) -> dict[str, Any]:
         "token_status": c.token_status,
         "stamps": [list(s) for s in c.stamps],
         "ticks": c.ticks,
-        "files": [
-            [f.id, f.name, f.dir, f.path, f.boundary, _key(f.key)] for f in c.files
-        ],
+        "files": [[f.id, f.name, f.dir, f.path, _key(f.key)] for f in c.files],
         "file_errors": list(c.file_errors),
         "file_tracked": c.file_tracked,
         "evicted": c.evicted,
@@ -447,7 +444,7 @@ _FULL: dict[str, Any] = {
     "ticks": True,
     "files": ["/R/c/shallow"],
     "walk": {
-        "files": [["bmp_1", "p", "/R/t", False], ["bmp_2", "q", "/R/t/sub", True]],
+        "files": [["bmp_1", "p", "/R/t"], ["bmp_2", "q", "/R/t/sub"]],
         "errors": ["bad line"],
         "root": "/R/t",
     },
@@ -476,7 +473,7 @@ def _capture_rows() -> Iterator[dict[str, Any]]:
     folder: dict[str, Any] = {
         "keys": _KEYS,
         "walk": {
-            "files": [["bmp_1", "p", "/w/r", False]],
+            "files": [["bmp_1", "p", "/w/r"]],
             "folder": "/w/r",
             "errors": ["e1", "e2"],
         },
@@ -613,7 +610,7 @@ def _walk_rows() -> Iterator[dict[str, Any]]:
             for cwd, root, start, clock in calls:
                 w.s["above_start"] = start
                 w.s["walk"] = {
-                    "files": [["bmp_9", "n", "/a", False], ["bmp_8", "m", "/z", True]],
+                    "files": [["bmp_9", "n", "/a"], ["bmp_8", "m", "/z"]],
                     "errors": ["e"],
                 }
                 w.clocks = [clock]
@@ -622,8 +619,7 @@ def _walk_rows() -> Iterator[dict[str, Any]]:
                     {
                         "above": walk.above,
                         "files": [
-                            [f.id, f.name, f.dir, f.path, f.boundary, _key(f.key)]
-                            for f in files
+                            [f.id, f.name, f.dir, f.path, _key(f.key)] for f in files
                         ],
                         "errors": list(errors),
                         "cache": list(location_git._ABOVE),

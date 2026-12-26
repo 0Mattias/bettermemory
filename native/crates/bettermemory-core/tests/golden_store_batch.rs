@@ -360,7 +360,6 @@ fn stamp_caller(b: &MembershipBinding, who: &Value) -> Option<Caller<StampModel>
         candidates: Vec::new(),
         witnesses: Vec::new(),
         chain: Vec::new(),
-        tenant: None,
         lines: Vec::new(),
         rows: Vec::new(),
         remint_token: false,

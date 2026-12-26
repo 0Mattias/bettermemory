@@ -103,17 +103,17 @@ async def test_a_removed_contradicting_record_objects_nowhere(
 async def test_a_contradiction_the_caller_cannot_see_objects_nowhere(
     lab: Lab, monkeypatch: pytest.MonkeyPatch, direction: str
 ) -> None:
-    """A contradicting record in a tenant the caller is not admitted to:
+    """A contradicting record in another project:
     neither surface objects, and neither reason names it."""
     rid = lab.write("root", "the lanternfish deploy window is tuesday")
     if direction == "to":
         hidden = lab.write(
             "client",
-            "a tenant's private objection",
+            "the client's own objection",
             links=[MemoryLink(type="contradicts", target_id=rid)],
         )
     else:
-        hidden = lab.write("client", "a tenant's private objection")
+        hidden = lab.write("client", "the client's own objection")
         record = lab.store.load_one(rid)
         lab.store.update(
             record.model_copy(

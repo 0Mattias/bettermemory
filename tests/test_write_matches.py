@@ -244,7 +244,6 @@ async def test_another_project_s_memory_replaces_nothing_here(
         ("root", {"root", "plain"}),
         ("part", {"part", "root", "plain"}),
         ("other", {"other", "plain"}),
-        ("vault", {"vault", "plain"}),
         ("plain", {"plain"}),
     ],
 )

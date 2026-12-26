@@ -2,8 +2,7 @@
 
 Its ``.git`` file names a git directory that is gone: git dies there until
 ``git worktree repair``. Read as a folder outside any repository, what a
-session saved there was global, found in every project, also where the
-repository is behind a boundary."""
+session saved there was global, found in every project."""
 
 from __future__ import annotations
 
@@ -12,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from bettermemory import location, project_file
+from bettermemory import location
 from bettermemory.location import capture, resolve_caller
 
 from .test_membership_security import _git
@@ -24,13 +23,10 @@ def world(tmp_path: Path, memory_dir: Path) -> _World:
     return _World(tmp_path, memory_dir)
 
 
-@pytest.mark.parametrize("walled", [False, True])
 def test_what_is_saved_in_a_worktree_whose_repository_moved_is_not_global(
-    world: _World, walled: bool
+    world: _World,
 ) -> None:
     app = world.repository("app", world.root / "app")
-    if walled:
-        project_file.write(app, name="app", boundary=True)
     other = world.repository("other", world.root / "other")
     project = world.stand("app").project
     tree = world.worktree("tree", app, world.root / "tree")

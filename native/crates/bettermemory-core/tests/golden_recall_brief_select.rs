@@ -108,7 +108,6 @@ fn relation_named(name: &str) -> Relation {
         Relation::Unknown,
         Relation::GlobalNamed,
         Relation::Global,
-        Relation::OtherTenant,
         Relation::SameProject,
         Relation::SubProject,
         Relation::OtherProject,
@@ -129,7 +128,6 @@ pub fn home_row(unresolved: bool) -> HomeRow {
         home: Home {
             project: Val::Text(cps("proj")),
             chain: vec![cps("proj")],
-            tenant: Val::Null,
             unresolved,
             named: Vec::new(),
         },

@@ -245,15 +245,8 @@ _WRITERS: dict[str, Callable[[str], str]] = {
     "deferred": lambda h: membership_lines.line_deferred(h, h),
     "import": lambda h: membership_lines.line_import(h, h, [(h, h, [h])], question=h),
     "unresolved": lambda h: membership_lines.line_unresolved(h, 1, 2, h, h, question=h),
-    "folder_project": lambda h: membership_lines.line_folder_project(
-        h, h, boundary=True
-    ),
+    "folder_project": lambda h: membership_lines.line_folder_project(h, h),
     "new_folder": lambda h: membership_lines.line_new_folder(h, h, h),
-    "boundary_added": lambda h: membership_lines.line_boundary_added(h, h, h),
-    "boundary_dropped": lambda h: membership_lines.line_boundary_dropped(h, h, h, h, h),
-    "across_boundary": lambda h: membership_lines.line_across_boundary(h, [h], [h]),
-    "came_inside": lambda h: membership_lines.line_came_inside(h, h, h, h, h),
-    "outside_wall": lambda h: membership_lines.line_outside_wall(h, h, h, h, h),
     "content_crowded": lambda h: membership_lines.line_content_crowded(h, 4, 3),
     "restated": lambda h: membership_lines.line_restated(
         h, "subproject_contradiction", h, [(h, h)], folder=h
@@ -275,7 +268,7 @@ def _spelled(name: str) -> str:
 
 #: Every line writer, called with `v` in each value it takes as text and
 #: an ordinary id where it takes one the store minted; the text a caller
-#: composes (an evidence list, the projects across a boundary) spells its
+#: composes (an evidence list) spells its
 #: projects through `_named`, as the callers do.
 _VALUED: dict[str, Callable[[str], str]] = {
     "first_sight": lambda v: membership_lines.line_first_sight(
@@ -335,21 +328,8 @@ _VALUED: dict[str, Callable[[str], str]] = {
     "unresolved": lambda v: membership_lines.line_unresolved(
         v, 1, 2, v, "P002", question="Q001"
     ),
-    "folder_project": lambda v: membership_lines.line_folder_project(
-        v, v, boundary=True
-    ),
+    "folder_project": lambda v: membership_lines.line_folder_project(v, v),
     "new_folder": lambda v: membership_lines.line_new_folder(v, v, "P002"),
-    "boundary_added": lambda v: membership_lines.line_boundary_added(v, v, "P002"),
-    "boundary_dropped": lambda v: membership_lines.line_boundary_dropped(
-        v, v, "P002", v, "bmp_0123456789ABCDEFGHJKMNPQRS"
-    ),
-    "across_boundary": lambda v: membership_lines.line_across_boundary(
-        v, [_spelled(v)]
-    ),
-    "came_inside": lambda v: membership_lines.line_came_inside(v, v, "P002", v, "P003"),
-    "outside_wall": lambda v: membership_lines.line_outside_wall(
-        v, v, "P002", v, "P003"
-    ),
     "content_crowded": lambda v: membership_lines.line_content_crowded(v, 4, 3),
     "restated": lambda v: membership_lines.line_restated(
         "Q001",

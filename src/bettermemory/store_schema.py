@@ -346,6 +346,9 @@ _MEMBERSHIP_SPECS: dict[str, _MembershipTable] = {
                 "merged_into",
                 "provisional",
                 "parent",
+                # `tenant` and `boundary` say nothing any more
+                # (`membership_rows._project_row`); the log of a release
+                # candidate's store has rows with both.
                 "tenant",
                 "folder",
                 "boundary",

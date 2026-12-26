@@ -334,7 +334,6 @@ fn location_value(record: &PyValue, bases: &[PyValue]) -> PyValue {
                             e("name", st(&f.name)),
                             e("dir", st(&f.dir)),
                             e("path", st(&f.path)),
-                            e("boundary", PyValue::Bool(f.boundary)),
                             e("object", key_value(&f.object_key)),
                         ])
                     })

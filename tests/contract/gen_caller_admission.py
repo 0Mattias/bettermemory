@@ -177,13 +177,13 @@ def _native(row: dict[str, Any]) -> str:
 #: The table cases: (label, rows put through `put_membership`, SQL run
 #: directly after them (statement, parameters), extra recorded projects
 #: asked about, callers named by (outcome, project, chain or None for the
-#: model's, tenant or "model")).
+#: model's)).
 _Case = tuple[
     str,
     list[dict[str, Any]],
     list[tuple[str, tuple[Any, ...]]],
     list[Any],
-    list[tuple[str, str | None, Sequence[str] | None, Any]],
+    list[tuple[str, str | None, Sequence[str] | None]],
 ]
 
 
@@ -253,11 +253,11 @@ def _cases() -> list[_Case]:
             [],
             [],
             [
-                ("silent", "P001", None, "model"),
-                ("ask", "P002", None, "model"),
-                ("new", "P001", (), None),
-                ("deferred", "P001", None, "model"),
-                ("indeterminate", "P002", None, "model"),
+                ("silent", "P001", None),
+                ("ask", "P002", None),
+                ("new", "P001", ()),
+                ("deferred", "P001", None),
+                ("indeterminate", "P002", None),
             ],
         ),
         (
@@ -274,10 +274,10 @@ def _cases() -> list[_Case]:
             [],
             ["P099"],
             [
-                ("silent", "P001", None, "model"),
-                ("ask", "P003", ("P003",), None),
-                ("silent", "P004", None, "model"),
-                ("new", "P099", ("P099",), None),
+                ("silent", "P001", None),
+                ("ask", "P003", ("P003",)),
+                ("silent", "P004", None),
+                ("new", "P099", ("P099",)),
             ],
         ),
         (
@@ -294,16 +294,17 @@ def _cases() -> list[_Case]:
             [],
             [],
             [
-                ("silent", "P001", None, "model"),
-                ("silent", "P002", None, "model"),
-                ("new", "P003", None, "model"),
-                ("ask", "P006", None, "model"),
-                ("silent", "P007", None, "model"),
-                ("silent", "P002", (), None),
+                ("silent", "P001", None),
+                ("silent", "P002", None),
+                ("new", "P003", None),
+                ("ask", "P006", None),
+                ("silent", "P007", None),
+                ("silent", "P002", ()),
             ],
         ),
         (
-            "boundaries",
+            # As a release candidate stored a project walled off.
+            "former_walls",
             [
                 p("P001", "outer"),
                 p("P002", "inside", parent="P001", tenant="P002", boundary=True),
@@ -314,12 +315,12 @@ def _cases() -> list[_Case]:
             [],
             [],
             [
-                ("silent", "P001", None, "model"),
-                ("silent", "P002", None, "model"),
-                ("silent", "P003", None, "model"),
-                ("silent", "P004", None, "P002"),
-                ("silent", "P001", None, ""),
-                ("new", "P005", None, "model"),
+                ("silent", "P001", None),
+                ("silent", "P002", None),
+                ("silent", "P003", None),
+                ("silent", "P004", None),
+                ("silent", "P001", None),
+                ("new", "P005", None),
             ],
         ),
         (
@@ -335,10 +336,10 @@ def _cases() -> list[_Case]:
             [],
             [],
             [
-                ("silent", "P001", None, "model"),
-                ("silent", "P002", None, "model"),
-                ("silent", "P004", None, "model"),
-                ("silent", "P006", None, "model"),
+                ("silent", "P001", None),
+                ("silent", "P002", None),
+                ("silent", "P004", None),
+                ("silent", "P006", None),
             ],
         ),
         (
@@ -354,10 +355,10 @@ def _cases() -> list[_Case]:
             [],
             [],
             [
-                ("silent", "P001", None, "model"),
-                ("silent", "P003", None, "model"),
-                ("silent", "P006", None, "model"),
-                ("new", "P006", (), None),
+                ("silent", "P001", None),
+                ("silent", "P003", None),
+                ("silent", "P006", None),
+                ("new", "P006", ()),
             ],
         ),
         (
@@ -371,7 +372,7 @@ def _cases() -> list[_Case]:
             ],
             [],
             [],
-            [("silent", "P001", None, "model"), ("silent", "P004", None, "model")],
+            [("silent", "P001", None), ("silent", "P004", None)],
         ),
         (
             "parent cycle",
@@ -383,22 +384,22 @@ def _cases() -> list[_Case]:
             ],
             [],
             [],
-            [("silent", "P001", None, "model"), ("silent", "P004", None, "model")],
+            [("silent", "P001", None), ("silent", "P004", None)],
         ),
-        ("long merge chain", big_merge, [], [], [("silent", "P100", None, "model")]),
+        ("long merge chain", big_merge, [], [], [("silent", "P100", None)]),
         (
             "long parent chain",
             big_parent,
             [],
             [],
-            [("silent", "P200", None, "model"), ("silent", "P239", None, "model")],
+            [("silent", "P200", None), ("silent", "P239", None)],
         ),
         (
             "native name",
             [p("P001", "alpha"), p("P002", "s\udcffx")],
             [],
             [],
-            [("silent", "P002", None, "model")],
+            [("silent", "P002", None)],
         ),
         (
             "native replaces",
@@ -453,9 +454,9 @@ def _cases() -> list[_Case]:
             ],
             [],
             [
-                ("silent", "P001", None, "model"),
-                ("silent", "P002", None, "model"),
-                ("silent", "P012", None, "model"),
+                ("silent", "P001", None),
+                ("silent", "P002", None),
+                ("silent", "P012", None),
             ],
         ),
         (
@@ -463,21 +464,21 @@ def _cases() -> list[_Case]:
             [p("P001", "alpha"), p("P002", "beta"), p("P003", "gamma")],
             _byte_rows(),
             [f"P{n:03d}" for n in range(20, 39)],
-            [("silent", "P001", None, "model"), ("silent", "P021", None, "model")],
+            [("silent", "P001", None), ("silent", "P021", None)],
         ),
         (
             "malformed native only",
             [p("P001", "alpha")],
             [(_NATIVE_INSERT, ("project", '["P001"]', "{"))],
             [],
-            [("silent", "P001", (), None)],
+            [("silent", "P001", ())],
         ),
         (
             "no native table",
             [p("P001", "alpha")],
             [("DROP TABLE native_membership_rows", ())],
             [],
-            [("silent", "P001", None, "model")],
+            [("silent", "P001", None)],
         ),
         (
             "native table without a column",
@@ -487,14 +488,14 @@ def _cases() -> list[_Case]:
                 ("CREATE TABLE native_membership_rows (member_kind, key_text)", ()),
             ],
             [],
-            [("silent", "P001", ("P001",), None)],
+            [("silent", "P001", ("P001",))],
         ),
         (
             "no projects table",
             [],
             [("DROP TABLE projects", ())],
             [],
-            [("silent", "P001", ("P001",), None)],
+            [("silent", "P001", ("P001",))],
         ),
         (
             "projects without a column",
@@ -504,7 +505,7 @@ def _cases() -> list[_Case]:
                 ("CREATE TABLE projects (id, name)", ()),
             ],
             [],
-            [("silent", "P001", ("P001",), None)],
+            [("silent", "P001", ("P001",))],
         ),
         (
             "values of other types",
@@ -539,9 +540,9 @@ def _cases() -> list[_Case]:
             ],
             ["5", "None"],
             [
-                ("silent", "P001", ("P001",), "1"),
-                ("silent", "P003", None, "model"),
-                ("silent", "P004", ("P004",), None),
+                ("silent", "P001", ("P001",)),
+                ("silent", "P003", None),
+                ("silent", "P004", ("P004",)),
             ],
         ),
         (
@@ -557,7 +558,7 @@ def _cases() -> list[_Case]:
                 (_NATIVE_INSERT, ("project", '["P002"]', _native(p("P002", "n")))),
             ],
             [],
-            [("silent", "P002", ("P002",), None)],
+            [("silent", "P002", ("P002",))],
         ),
         (
             "number id beside native",
@@ -576,7 +577,7 @@ def _cases() -> list[_Case]:
                 (_NATIVE_INSERT, ("project", '["P002"]', _native(p("P002", "n")))),
             ],
             [],
-            [("silent", "P001", ("P001",), None)],
+            [("silent", "P001", ("P001",))],
         ),
         (
             "invalid UTF-8",
@@ -589,7 +590,7 @@ def _cases() -> list[_Case]:
                 ("UPDATE projects SET name = CAST(X'ff' AS TEXT)", ()),
             ],
             [],
-            [("silent", "P001", ("P001",), None)],
+            [("silent", "P001", ("P001",))],
         ),
     ]
 
@@ -690,7 +691,7 @@ def _home(admission: Admission, recorded: str) -> Any:
         h = admission.project_home(recorded)
     except Exception:
         return "E"
-    return [_key(h.project), list(h.chain), _key(h.tenant), h.unresolved]
+    return [_key(h.project), list(h.chain), h.unresolved]
 
 
 def _case_records(tmp: Path, case: _Case, header_sql: dict[str, str]) -> list[Any]:
@@ -751,21 +752,12 @@ def _case_records(tmp: Path, case: _Case, header_sql: dict[str, str]) -> list[An
             Resolution(outcome="indeterminate", project=None, checkout=None, rule="r"),
             Resolution(outcome="deferred", project=None, checkout=None, rule="r"),
         ]
-        for outcome, project, chain, tenant in callers:
+        for outcome, project, chain in callers:
             if chain is None:
                 try:
                     chain = tuple(model.chain_of(project))
                 except Exception:
                     chain = (project,) if project else ()
-            if tenant == "model":
-                try:
-                    tenant = model.project(str(project)).tenant
-                except Exception:
-                    tenant = None
-                # A resolution's tenant is text or None (its type); a
-                # table's tenant of another type is asked through homes.
-                if not isinstance(tenant, str):
-                    tenant = None
             resolutions.append(
                 Resolution(
                     outcome=outcome,
@@ -773,7 +765,6 @@ def _case_records(tmp: Path, case: _Case, header_sql: dict[str, str]) -> list[An
                     checkout="K001",
                     rule="r",
                     chain=tuple(chain),
-                    tenant=tenant,
                 )
             )
         for r in resolutions:
@@ -857,7 +848,7 @@ def generate() -> dict[str, bytes]:
                     "the read of the projects raises; keys: the recorded "
                     "projects asked about (null: no home row); homes: "
                     "project_home of each non-null key as [project, chain, "
-                    "tenant, unresolved] or E. A 'case' line: a resolution "
+                    "unresolved] or E. A 'case' line: a resolution "
                     "(null: none) on that table, nothing, and per surface "
                     "(by_surface indexes answers in the header's surface "
                     "order) admits_project of each key, admits_row of each "
@@ -918,7 +909,7 @@ def _recorded_cases() -> list[_RecordedCase]:
             # case kept, relative and empty paths.
             "nested",
             [
-                _pr("P1", tenant="T1"),
+                _pr("P1"),
                 _pr("P2", parent="P1"),
                 _pr("P3", merged_into="P1"),
             ],
@@ -1034,15 +1025,15 @@ def _recorded_cases() -> list[_RecordedCase]:
         (
             # Merges followed; a merge into an empty id falls back to the
             # recorded project; a cycle; a merge into global; a project the
-            # model does not hold (its KeyError caught: no tenant).
+            # model does not hold (its KeyError caught).
             "merges",
             [
-                _pr("P1", tenant="T1"),
+                _pr("P1"),
                 _pr("P2", merged_into="P1"),
-                _pr("P3", merged_into="", tenant="T3"),
+                _pr("P3", merged_into=""),
                 _pr("P4", merged_into="P5"),
-                _pr("P5", merged_into="P4", tenant="T5"),
-                _pr("P6", parent="P1", tenant="T6"),
+                _pr("P5", merged_into="P4"),
+                _pr("P6", parent="P1"),
                 _pr("P7", merged_into="global"),
             ],
             [
@@ -1096,8 +1087,8 @@ def _recorded_cases() -> list[_RecordedCase]:
             ["/f/x", "/g"],
         ),
         (
-            # A checkout row without its project, a project row without its
-            # tenant: KeyErrors the reference does not catch.
+            # A checkout row without its project: a KeyError the reference
+            # does not catch.
             "malformed_checkout",
             [_pr("P1")],
             [{"id": "K1", "project": _DROP}],
@@ -1105,15 +1096,6 @@ def _recorded_cases() -> list[_RecordedCase]:
             None,
             _BOTH,
             ["/f"],
-        ),
-        (
-            "malformed_project",
-            [_pr("P1", tenant=_DROP)],
-            [_ko("K1", "P1")],
-            [_vo("K1", "/f", 1)],
-            None,
-            _BOTH,
-            ["/f", "/g"],
         ),
     ]
 

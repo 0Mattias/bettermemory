@@ -77,29 +77,22 @@ fn evidence_of(witnesses: &Witnesses) -> Vec<(PyValue, PyValue)> {
 }
 
 impl<S: MembershipStore> Membership<S> {
-    /// `_content_candidates(loc, tenant)` (1147-1188): for a location with
-    /// no commit, no token and a manifest, the projects of the tenant with
+    /// `_content_candidates(loc)` (1147-1188): for a location with
+    /// no commit, no token and a manifest, the projects with
     /// no witness and no live checkout whose recorded content matches,
     /// sorted. A checkout recorded at this path with init stamps none of
     /// which the location shares is another repository and never matches.
-    pub fn content_candidates(
-        &mut self,
-        loc: &Location,
-        tenant: Option<&[u32]>,
-    ) -> Result2<Vec<PyStr>, S::Error> {
+    pub fn content_candidates(&mut self, loc: &Location) -> Result2<Vec<PyStr>, S::Error> {
         let token = loc.token.as_ref().is_some_and(|t| !t.is_empty());
         let mine = match &loc.manifest {
             Some(m) if !loc.born() && !token => m,
             _ => return Ok(Vec::new()),
         };
-        if self.declares_boundary(loc)? {
-            return Ok(Vec::new());
-        }
         let witnessed = self.witnessed()?;
         let bare: Vec<PyStr> = self
             .projects()?
             .into_iter()
-            .filter(|p| p.tenant.as_deref() == tenant && !witnessed.contains(&p.id))
+            .filter(|p| !witnessed.contains(&p.id))
             .map(|p| p.id)
             .collect();
         let held = self.checkouts_by_project(&bare, Some(&loc.machine))?;
@@ -159,7 +152,7 @@ impl<S: MembershipStore> Membership<S> {
 }
 
 impl<S: MembershipLog> Membership<S> {
-    /// `_ask(loc, pids, witnesses, reason, evidence, enclosing, tenant,
+    /// `_ask(loc, pids, witnesses, reason, evidence, enclosing,
     /// lines)` (1191-1242), rung 5: a provisional project of the
     /// checkout's own, the checkout registered to it, `_observe`, one
     /// first-sight proposal naming the candidates, then `_caller`.
@@ -178,18 +171,10 @@ impl<S: MembershipLog> Membership<S> {
     ) -> SightResult<Resolution, S::Error> {
         let witnesses = collapsed(a.witnesses);
         let name = self.display_name(loc);
-        let p = self.mint_project(
-            &name,
-            &cps("pending"),
-            Some(a.reason.to_vec()),
-            None,
-            a.tenant.map(<[u32]>::to_vec),
-            false,
-            false,
-        )?;
+        let p = self.mint_project(&name, &cps("pending"), Some(a.reason.to_vec()), None, false)?;
         let rule = with_head("ask:", a.reason);
         let k = self.register(loc, &p.id, &rule)?;
-        let (k, more) = rungs.observe(self, k, loc, a.tenant, true, false)?;
+        let (k, more) = rungs.observe(self, k, loc, true, false)?;
         let filed = match root_file(loc) {
             Some(rf) => self
                 .file_binding_read(&rf.id)?
@@ -243,7 +228,6 @@ impl<S: MembershipLog> Membership<S> {
                 rule: &rule,
                 outcome: ASK,
                 enclosing: a.enclosing,
-                tenant: a.tenant,
                 lines: &lines,
                 proposal: Some(&pr.id),
                 candidates: &candidates,
@@ -252,20 +236,17 @@ impl<S: MembershipLog> Membership<S> {
         )
     }
 
-    /// `_new(loc, enclosing, tenant, lines, apart)`, rung 6: the
+    /// `_new(loc, enclosing, lines)`, rung 6: the
     /// checkouts seen at this path on this machine before (the unresolved
     /// left out) read first, then a new project, the checkout registered
-    /// to it, `_observe`, the new-project line naming those checkouts (but
-    /// for one in a project of `apart`, which `lines` names and the project's
-    /// ``project_minted`` row keeps), a `resolution_new` row, and `_caller`.
+    /// to it, `_observe`, the new-project line naming those checkouts, a
+    /// `resolution_new` row, and `_caller`.
     pub fn new_project(
         &mut self,
         rungs: &mut dyn SightRungs<S>,
         loc: &Location,
         enclosing: &[PyStr],
-        tenant: Option<&[u32]>,
         lines: &[PyStr],
-        apart: &[PyStr],
     ) -> SightResult<Resolution, S::Error> {
         let path = root_or_cwd(loc);
         let views = self.read(
@@ -287,24 +268,12 @@ impl<S: MembershipLog> Membership<S> {
             }
         }
         let name = self.display_name(loc);
-        let p = self.mint_apart(
-            &name,
-            &cps("new"),
-            None,
-            None,
-            tenant.map(<[u32]>::to_vec),
-            false,
-            false,
-            apart,
-        )?;
+        let p = self.mint_project(&name, &cps("new"), None, None, false)?;
         let k = self.register(loc, &p.id, &cps("new"))?;
-        let (k, more) = rungs.observe(self, k, loc, tenant, true, false)?;
+        let (k, more) = rungs.observe(self, k, loc, true, false)?;
         let mut before = Vec::with_capacity(previous.len());
         for x in &previous {
             let id = self.canon(&x.project)?;
-            if apart.contains(&id) {
-                continue;
-            }
             before.push(Previous {
                 checkout: x.id.clone(),
                 name: self.project(&id)?.name,
@@ -340,7 +309,6 @@ impl<S: MembershipLog> Membership<S> {
                 rule: &rule,
                 outcome: NEW,
                 enclosing,
-                tenant,
                 lines: &all,
                 proposal: None,
                 candidates: &[],

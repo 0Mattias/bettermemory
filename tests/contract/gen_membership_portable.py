@@ -16,7 +16,7 @@ tables it replaces (``x``), ``log`` (``[kind, payload]`` pairs that
 calls in order. A checkout row is spelled as the header's row ``base`` with
 the columns that differ (``$k``). The last cases are drawn by the generator of
 `gen_membership_rows` (`_Lcg`) over small stores: merged projects, chains
-with a circle, boundaries, provisional projects, one commit in two
+with a circle, provisional projects, one commit in two
 spellings, checkouts of two machines. Not gated: no answer follows the
 Python release or the system.
 """
@@ -77,9 +77,9 @@ _WORLD: dict[str, Any] = {
         _p("P1"),
         _p("P2", parent="P1", folder=1),
         _p("P3", merged_into="P2"),
-        _p("P4", parent="P1", boundary=1, tenant="P4"),
+        _p("P4", parent="P1"),
         _p("P5", provisional="indeterminate"),
-        _p("P6", parent="P4", tenant="P4"),
+        _p("P6", parent="P4"),
         _p("P7", name='a "name"\n of one'),
     ],
     "project_files": [_f("F1", "P1"), _f("F3", "P3"), _f("F4", "P4"), _f("F7", "P7")],
@@ -127,7 +127,6 @@ def _i(name: str = "their one", **kw: Any) -> dict[str, Any]:
         "witnesses": [],
         "remotes": [],
         "folder": False,
-        "boundary": False,
         "parent": None,
     } | kw
 
@@ -139,7 +138,6 @@ def _identity(raw: dict[str, Any]) -> PortableIdentity:
         witnesses=tuple(raw["witnesses"]),
         remotes=tuple(raw["remotes"]),
         folder=raw["folder"],
-        boundary=raw["boundary"],
         parent=raw["parent"],
     )
 
@@ -192,7 +190,6 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
                     source=case["source"],
                     source_store=case["store"],
                     parent=case["parent"],
-                    wall=case.get("wall"),
                     split=case.get("split", False),
                     tags=case.get("tags", ()),
                 )
@@ -233,7 +230,6 @@ def _import_cases() -> list[dict[str, Any]]:
     none = _q("Q4", "K5", "import", ["P2"], evidence_json={})
     many = [_c(n) for n in range(16, 80)]
     empty = {"projects": [*_WORLD["projects"], _p("P8")]}
-    wall = _marker(_i(boundary=True), "S9")
     return [
         # Silent: a file id, or history and a remote together.
         _import(_i(file_ids=["F1"])),
@@ -260,33 +256,23 @@ def _import_cases() -> list[dict[str, Any]]:
         _import(_i(witnesses=[_c(7)]), source='a "disk"\n', store=None),
         # None: a project no checkout is asked about.
         _import(_i()),
-        _import(_i(name="", folder=True, boundary=True)),
+        _import(_i(name="", folder=True)),
         _import(_i(file_ids=["F9", "F8"], witnesses=[_c(9), _c(8)], remotes=["x.t/q"])),
         _import(_i(witnesses=many)),
         _import(_i(witnesses=["abc"])),
         # A project with no checkout is asked about nowhere.
         _import(_i(remotes=[_REMOTES[3]]), parent="P1"),
         _import(_i(file_ids=["F4"])),
-        # Across a boundary, and with a parent.
+        # With a parent.
         _import(_i(file_ids=["F4"]), parent="P4"),
         _import(_i(witnesses=[_c(6)]), parent="P4"),
         _import(_i(witnesses=[_c(6)]), parent="P6"),
         _import(_i(file_ids=["F1"]), parent="P4"),
         _import(_i(file_ids=["F1"]), parent="P1"),
-        _import(_i(boundary=True), parent="P3"),
         _import(_i(), parent="P9"),
         _import(_i(), parent="global"),
-        # In a boundary it has no parent to say, or in one that is none here.
-        _import(_i(witnesses=[_c(1)], remotes=[one]), wall="P4"),
-        _import(_i(witnesses=[_c(6)]), wall="P4"),
-        _import(_i(witnesses=[_c(6)], file_ids=["F0"]), wall="P4", parent="P6"),
-        _import(_i(witnesses=[_c(1)], remotes=[one]), wall="P1"),
-        _import(_i(file_ids=["F1"]), wall="P1"),
-        _import(_i(), wall="P9"),
-        _import(asked, wall="P4", log=[_minted(mark, "P6"), _minted(mark, "P1")]),
-        _import(asked, wall="P4", log=[_minted(mark, "P1")]),
-        _import(_i(boundary=True), wall="P4", log=[_minted(wall, "P1")]),
-        _import(_i(boundary=True), log=[_minted(wall, "P1"), _minted(wall, "P99")]),
+        _import(asked, log=[_minted(mark, "P6"), _minted(mark, "P1")]),
+        _import(_i(), log=[_minted(_marker(_i(), "S9"), "P99")]),
         # Another there shows the same.
         _import(both, split=True, live=["/w/3"]),
         _import(_i(file_ids=["F1"], witnesses=[_c(1)], remotes=[one]), split=True),
@@ -307,7 +293,6 @@ def _import_cases() -> list[dict[str, Any]]:
         ),
         _import(asked, tags=["a1"], log=[_minted(mark, "P1")]),
         _import(asked, tags=["a1"], split=True, log=[_minted(mark, "P1")]),
-        _import(asked, tags=["a1"], wall="P4", log=[_minted(mark, "P6")]),
         _import(asked, tags=["a1"], log=[_minted("import:S9:a1", "P6")]),
         # What was merged into it there says less than what it shows itself.
         _import(both, tags=["a1", "a2"], log=[_minted("import:S9:a2", "P7")]),
@@ -321,20 +306,16 @@ def _import_cases() -> list[dict[str, Any]]:
         _import(
             _i(witnesses=[_c(6)]),
             tags=["a1", "a2"],
-            wall="P4",
             log=[_minted("import:S9:a2", "P7")],
         ),
-        # A boundary is known by its file, and by a tag where that one is one.
-        _import(both | {"boundary": True}),
-        _import(_i(witnesses=[_c(4)], remotes=[_REMOTES[3]], boundary=True)),
         _import(_i(witnesses=[_c(4)], remotes=[_REMOTES[3]])),
         _import(
             _i(witnesses=[_c(1), _c(4)], remotes=[one, _REMOTES[3]]), live=["/w/3"]
         ),
-        _import(_i(file_ids=["F1"], boundary=True)),
-        _import(_i(file_ids=["F4"], boundary=True)),
+        _import(_i(file_ids=["F1"])),
+        _import(_i(file_ids=["F4"])),
         *(
-            _import(_i(boundary=True), tags=tags, log=log)
+            _import(_i(), tags=tags, log=log)
             for tags in (["a1"], ["a0", "a1"])
             for log in (
                 [_minted("import:S9:a1", "P2")],
@@ -342,19 +323,19 @@ def _import_cases() -> list[dict[str, Any]]:
             )
         ),
         # Its file is here and says it is none: asked where somebody was in it.
-        _import(_i(file_ids=["F1"], boundary=True, folder=True), live=["/w/3"]),
-        _import(_i(file_ids=["F7", "F0"], witnesses=[_c(7)], boundary=True)),
-        _import(_i(file_ids=["F0"], boundary=True)),
-        # Its file came to another boundary here since, or the owner said no.
+        _import(_i(file_ids=["F1"], folder=True), live=["/w/3"]),
+        _import(_i(file_ids=["F7", "F0"], witnesses=[_c(7)])),
+        _import(_i(file_ids=["F0"])),
+        # Its file came to another project here since, or the owner said no.
         *(
             _import(
-                _i(file_ids=ids, witnesses=[_c(9)], boundary=True),
+                _i(file_ids=ids, witnesses=[_c(9)]),
                 tags=["a1"],
                 log=[_minted("import:S9:a1", "P8")],
                 x={
                     "projects": [
                         *_WORLD["projects"],
-                        _p("P8", boundary=1, tenant="P8"),
+                        _p("P8"),
                     ],
                     "project_witnesses": [_w("P8", _c(9), 1)],
                     "proposals": [
@@ -370,14 +351,14 @@ def _import_cases() -> list[dict[str, Any]]:
         # Not while others wait inside it.
         *(
             _import(
-                _i(file_ids=["F4"], boundary=True),
+                _i(file_ids=["F4"]),
                 tags=["a1"],
                 log=[_minted("import:S9:a1", "P8")],
                 x={
                     "projects": [
                         *_WORLD["projects"],
-                        _p("P8", boundary=1, tenant="P8"),
-                        _p("P9", tenant="P8", merged_into=merged),
+                        _p("P8"),
+                        _p("P9", merged_into=merged),
                     ]
                 },
             )
@@ -420,7 +401,7 @@ def _import_cases() -> list[dict[str, Any]]:
         _import(_i(remotes=["r"]), x={"project_remotes": [_r("P99", "r")]}),
         _import(
             _i(file_ids=["F4"]),
-            x={"projects": [_p("P4", parent="P99", boundary=1, tenant="P4")]},
+            x={"projects": [_p("P4", parent="P99")]},
         ),
         # A question that is open on the checkout already.
         _import(
@@ -445,15 +426,15 @@ def _other_cases() -> list[dict[str, Any]]:
     twice = [_w("P1", _c(n % 11 + 1), n) for n in range(1, 24)]
     loop = [_p("P1", parent="P2"), _p("P2", parent="P1"), _p("P3", parent="P3")]
     homes = [_h("R1", "P2"), _h("R1", "P1"), _h("R2", "P3")]
-    walls = [
+    nested = [
         _p("P1"),
-        _p("P2", tenant="P5"),
-        _p("P3", boundary=1, tenant="P3", parent="P6"),
-        _p("P4", merged_into="P3", boundary=1, tenant="P4"),
-        _p("P5", parent="P2", tenant="P4"),
-        _p("P6", folder=1, tenant="P7"),
-        _p("P7", boundary=1, tenant="P7"),
-        _p("P8", tenant="P99"),
+        _p("P2"),
+        _p("P3", parent="P6"),
+        _p("P4", merged_into="P3"),
+        _p("P5", parent="P2"),
+        _p("P6", folder=1),
+        _p("P7"),
+        _p("P8"),
     ]
     inside = [_h("R1", "P5"), _h("R2", "P2"), _h("R3", "P8"), _h("R4", "P1")]
     source = {"source": "laptop", "store": "S9"}
@@ -480,11 +461,12 @@ def _other_cases() -> list[dict[str, Any]]:
             {
                 "f": "document",
                 "ids": ids,
-                "x": {"projects": walls, "homes": inside},
+                "x": {"projects": nested, "homes": inside},
             }
             for ids in (None, ["R1"], ["R2"], ["R3", "R4"])
         ),
-        # Which show the same: on one side of a boundary, or on both.
+        # Which show the same; what a release candidate stored of a wall is
+        # not read.
         *(
             {
                 "f": "document",
@@ -568,7 +550,6 @@ def _drawn(seed: int) -> dict[str, Any]:
         witnesses=some(commits, 3),
         remotes=sorted(some(remotes[:2], 2)),
         folder=g.next(2) == 0,
-        boundary=g.next(6) == 0,
     )
     live = some([f"/w/{k['id']}" for k in checkouts], 3)
     return _import(identity, parent=one([None, None, *ids]), live=live) | case

@@ -22,10 +22,10 @@ raises), ``loc`` (a location as `gen_membership_ladder` spells it, with
 ``mfe``, the manifest's entries), ``by`` (the checkout `_by_object`
 answers), ``states``, ``live`` (None outside a liveness span, else the
 spelling `prefetch_declared` kept for each declared folder),
-``enclosing`` and ``tenant``; ``declared`` names ``pid``, and
+``enclosing``; ``declared`` names ``pid``, and
 ``declared`` and ``dirs`` name ``file``. It records ``o`` (for
 ``resolve`` the whole `Resolution`: outcome, project, checkout, rule,
-proposal, candidates, witnesses, chain, tenant, lines, rows,
+proposal, candidates, witnesses, chain, lines, rows,
 remint_token; for ``asked`` the checkout's id or None; for ``declared``
 a bool; for ``dirs`` the folders; or ``{"raised": [class, text]}``) and
 ``calls``: the store and stub calls in order. Not gated: every path and
@@ -104,7 +104,6 @@ def _resolution(res: Any) -> list[Any]:
         list(res.candidates),
         [[p, list(c)] for p, c in res.witnesses.items()],
         list(res.chain),
-        res.tenant,
         list(res.lines),
         list(res.rows),
         res.remint_token,
@@ -146,9 +145,7 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
     try:
         f = case["f"]
         if f == "resolve":
-            res = mr._resolve_folder(
-                m, loc, list(case.get("enclosing", [])), case.get("tenant")
-            )
+            res = mr._resolve_folder(m, loc, list(case.get("enclosing", [])))
             out["o"] = enc(_resolution(res))
         elif f == "asked":
             k = mr._asked_folder(m, loc)
@@ -174,7 +171,7 @@ _HERE = {
     "cwd": "/w/f",
     "g": None,
     "o": _KEY,
-    "files": [["F1", "fold", "/w/f", False, None]],
+    "files": [["F1", "fold", "/w/f", None]],
 }
 
 
@@ -198,7 +195,7 @@ def _bound(pid: str = "P1") -> list[dict[str, Any]]:
 
 
 def _projects(*extra: dict[str, Any]) -> list[dict[str, Any]]:
-    out = {p["id"]: p for p in [_p("P0", tenant="T0"), _p("P1", folder=1)]}
+    out = {p["id"]: p for p in [_p("P0"), _p("P1", folder=1)]}
     for p in extra:
         out[p["id"]] = p
     return list(out.values())
@@ -224,7 +221,7 @@ def _rung_two_cases() -> list[dict[str, Any]]:
     k1 = [_fk("K1", object_inode="50")]
     v1 = [_v("K1", "/w/f", 1)]
     return [
-        _case("resolve", loc=_at(files=[]), enclosing=["E1", "E2"], tenant="T"),
+        _case("resolve", loc=_at(files=[]), enclosing=["E1", "E2"]),
         _case("resolve", loc=_at(files=[], kind="primary")),
         _case("resolve", checkouts=k1, checkout_views=v1, by="K1"),
         _case(
@@ -234,7 +231,6 @@ def _rung_two_cases() -> list[dict[str, Any]]:
             by="K1",
             loc=_at(mf="f", mfe=_MF),
             enclosing=["E1"],
-            tenant="T",
         ),
         _case(
             "resolve",
@@ -340,12 +336,12 @@ def _asked_cases() -> list[dict[str, Any]]:
 def _new_cases() -> list[dict[str, Any]]:
     return [
         _case("resolve"),
-        _case("resolve", enclosing=["E1", "E2"], tenant="T"),
+        _case("resolve", enclosing=["E1", "E2"]),
         _case(
             "resolve",
-            loc=_at(files=[["F1", "", "/w/f", True, None]], r=None, cwd="/w/c"),
+            loc=_at(files=[["F1", "", "/w/f", None]], r=None, cwd="/w/c"),
         ),
-        _case("resolve", loc=_at(files=[["F1", "", "/w/f", False, None]], r="")),
+        _case("resolve", loc=_at(files=[["F1", "", "/w/f", None]], r="")),
         _case("resolve", fail=["put", 2]),
         _case("resolve", fail=["record", 1]),
     ]
@@ -429,7 +425,7 @@ def _declared_cases() -> list[dict[str, Any]]:
         ),
         _case("dirs", file="", log=[_decl(dir="/a"), ["project_file_bound", "nope"]]),
         # Through resolve: a declared part, its first sight its checkout.
-        _bound_case(log=[_decl()], enclosing=["E1"], tenant=None),
+        _bound_case(log=[_decl()], enclosing=["E1"]),
         _bound_case(
             log=[_decl(dir="/w/link")], live={"/w/link": "/w/f"}, enclosing=["E1"]
         ),
@@ -547,32 +543,22 @@ def _codes_cases() -> list[dict[str, Any]]:
     ]
 
 
-def _tenant_cases() -> list[dict[str, Any]]:
-    gone = [_v("K3", "/w/f", 1)]
-
-    def with_p1(caller: Any = None, **kw: Any) -> dict[str, Any]:
-        p1 = _p("P1", folder=1, **kw)
+def _parent_cases() -> list[dict[str, Any]]:
+    def with_p1(**kw: Any) -> dict[str, Any]:
         return _bound_case(
-            projects=_projects(p1, _p("P2", merged_into="P0")),
+            projects=_projects(_p("P1", folder=1, **kw), _p("P2", merged_into="P0")),
             checkouts=[_fk("K3")],
-            checkout_views=gone,
-            tenant=caller,
+            checkout_views=[_v("K3", "/w/f", 1)],
         )
 
     return [
-        with_p1(boundary=1, parent="P0", tenant="P1"),
-        with_p1("T0", boundary=1, parent="P0", tenant="P1"),
-        with_p1("T0", boundary=1, parent="P2", tenant="P1"),
-        with_p1("P1", boundary=1, parent="P0", tenant="P1"),
-        with_p1("P1", boundary=1, tenant="P1"),
-        with_p1(None, boundary=1, tenant="P1"),
-        with_p1(None, boundary=1, parent="", tenant="P1"),
-        with_p1("T0", boundary=1, parent="", tenant="P1"),
-        with_p1("T0", boundary=1, parent="P8", tenant="P1"),
-        with_p1("X", tenant="X"),
-        with_p1(None, tenant="X"),
-        with_p1(None, parent="P0"),
-        with_p1("X", parent="P0"),
+        with_p1(),
+        with_p1(parent="P0"),
+        with_p1(parent="P2"),
+        with_p1(parent=""),
+        with_p1(parent="P8"),
+        # A store from a release candidate: the two old columns are not read.
+        with_p1(parent="P0", boundary=1, tenant="P1"),
     ]
 
 
@@ -583,7 +569,7 @@ def _cases() -> list[dict[str, Any]]:
         *_new_cases(),
         *_declared_cases(),
         *_codes_cases(),
-        *_tenant_cases(),
+        *_parent_cases(),
     ]
 
 

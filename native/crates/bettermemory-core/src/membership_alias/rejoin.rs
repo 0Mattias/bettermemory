@@ -130,7 +130,7 @@ impl<S: MembershipStore> Membership<S> {
 }
 
 impl<S: AliasLog> Membership<S> {
-    /// `rejoin(k, loc, tenant)`: merge the project of the known checkout
+    /// `rejoin(k, loc)`: merge the project of the known checkout
     /// `k`, sighted at `loc`, into the project its fetched remotes name,
     /// under the alias rule; the line that says so, the lines of the
     /// questions that hold the join, or nothing.
@@ -139,7 +139,6 @@ impl<S: AliasLog> Membership<S> {
         k: &Checkout,
         loc: &Location,
         history: Option<&dyn HistoryReader<S::Error>>,
-        tenant: Option<&[u32]>,
     ) -> Result2<Vec<PyStr>, S::Error> {
         let (aliases, fetched) = alias_keys_of(loc, history.is_some());
         if aliases.is_empty() {
@@ -150,7 +149,6 @@ impl<S: AliasLog> Membership<S> {
             self.store.store_id(),
             k.id.clone(),
             pid.clone(),
-            tenant.map(<[u32]>::to_vec),
             loc.head.clone(),
             loc.remote_keys.iter().cloned().collect(),
             aliases.iter().cloned().collect(),
@@ -158,12 +156,12 @@ impl<S: AliasLog> Membership<S> {
         if memo::kept(&memo::lock().passed, &seen) {
             return Ok(Vec::new());
         }
-        let Some((q, holding)) = self.alias_target(k, &pid, &fetched, &aliases, tenant)? else {
+        let Some((q, holding)) = self.alias_target(k, &pid, &fetched, &aliases)? else {
             memo::keep(&mut memo::lock().passed, seen);
             return Ok(Vec::new());
         };
-        let (s0, s1, s2, s3, s4, s5, s6) = seen.clone();
-        let both: HeldKey = (s0, s1, s2, s3, s4, s5, s6, q.clone());
+        let (s0, s1, s2, s3, s4, s5) = seen.clone();
+        let both: HeldKey = (s0, s1, s2, s3, s4, s5, q.clone());
         if !memo::kept(&memo::lock().holds, &both) {
             let mut witnesses = Vec::new();
             for row in self.witness_rows(Some(&q))? {
@@ -253,7 +251,7 @@ impl<S: AliasLog> Membership<S> {
         Ok(lines)
     }
 
-    /// `_target(k, pid, fetched, aliases, tenant)`: Q, the one settled
+    /// `_target(k, pid, fetched, aliases)`: Q, the one settled
     /// project the rule merges `pid` into, with the questions that hold
     /// the join; None where a condition of the rule other than H fails.
     pub fn alias_target(
@@ -262,9 +260,8 @@ impl<S: AliasLog> Membership<S> {
         pid: &[u32],
         fetched: &BTreeSet<PyStr>,
         aliases: &BTreeSet<PyStr>,
-        tenant: Option<&[u32]>,
     ) -> Result2<Option<(PyStr, Holding)>, S::Error> {
-        if !self.settled(pid, tenant)? {
+        if !self.settled(pid)? {
             return Ok(None);
         }
         let mut holders: Vec<(PyStr, BTreeSet<PyStr>)> = Vec::new();
@@ -293,7 +290,7 @@ impl<S: AliasLog> Membership<S> {
             return Ok(None);
         }
         let q = named[0].clone();
-        if !self.settled(&q, tenant)? {
+        if !self.settled(&q)? {
             return Ok(None);
         }
         let held = self.checkouts_by_project(&[pid.to_vec(), q.clone()], None)?;

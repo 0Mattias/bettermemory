@@ -158,8 +158,7 @@ The switch keeps its meaning under membership (decision B21):
 prompt recall's own admission, the caller's project and nothing outside
 a project; `"everywhere"` delivers under the unscoped search's admission,
 every project's records and the global ones, inside a project or outside
-one, never across a tenant boundary and never a record homed where
-nothing could be read, with the candidate pool drawn under the same
+one, never a record homed where nothing could be read, with the candidate pool drawn under the same
 admission; `"off"` delivers nothing. Each `prompt_recall` row names the
 admission it was decided under in `admission` (`prompt_recall` or
 `search_unscoped`).

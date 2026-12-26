@@ -156,11 +156,10 @@ def test_a_restatement_says_a_sentence_for_every_reason_a_question_is_opened_wit
 ):
     """`REASON_SAID` holds one sentence for each reason the resolver, an
     import, the migration and an unresolved location open a question
-    with, the contradictions and the boundary among them, and none
-    besides: a reason added later is restated in its own words."""
+    with, the contradictions among them, and none besides: a reason added later is restated in its own words."""
     opened = _reasons_opened()
 
-    assert {"token_shared_no_commit", "file_names_other_history", "boundary"} <= opened
+    assert {"token_shared_no_commit", "file_names_other_history"} <= opened
     assert opened == set(membership_lines.REASON_SAID)
 
 
@@ -226,12 +225,6 @@ _PINNED: list[tuple[str, str, str, str]] = [
         "file_names_other_history",
         "its project file names one project while it holds the commits of "
         "another and none of the named one's",
-        _HELD + _FIRST_ANSWERS,
-    ),
-    (
-        FIRST_SIGHT,
-        "boundary",
-        "its project file names a project of another boundary",
         _HELD + _FIRST_ANSWERS,
     ),
     (

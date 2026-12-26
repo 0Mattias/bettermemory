@@ -316,7 +316,7 @@ def test_without_the_digest_every_record_is_read(
 
 
 def test_rules_from_elsewhere_do_not_apply_here(session: Session) -> None:
-    for at in ("other", "part", "vault", "client"):
+    for at in ("other", "part", "client"):
         session.put(f"Never do this at {at}.", at=at, rule=0.9)
         session.put(f"Ruling: nor that at {at}.", at=at)
     nowhere = session.lab.resolve(None)
@@ -331,14 +331,9 @@ def test_a_sub_project_has_its_own_rules_and_its_parents(session: Session) -> No
     session.put("Root rule.", rule=0.9)
     session.put("Part rule.", at="part", rule=0.9)
     session.put("Kit rule.", at="kit", rule=0.9)
-    session.put("Vault rule.", at="vault", rule=0.9)
     session.put("Rule for all.", at="plain", rule=0.9)
     assert session.shown("part") == {
         bt.RULES_LABEL: ["Part rule.", "Root rule."],
-        bt.EVERYWHERE_LABEL: ["Rule for all."],
-    }
-    assert session.shown("vault") == {
-        bt.RULES_LABEL: ["Vault rule."],
         bt.EVERYWHERE_LABEL: ["Rule for all."],
     }
 

@@ -533,13 +533,11 @@ def _writes() -> list[dict[str, Any]]:
         "reason": "new",
         "provisional": None,
         "parent": "P001",
-        "tenant": "T1",
         "folder": True,
-        "boundary": False,
     }
     ops = [
         {"op": "mint_project", "a": mint},
-        {"op": "mint_project", "a": {**mint, "name": "edge", "boundary": True}},
+        {"op": "mint_project", "a": {**mint, "name": "edge", "folder": False}},
         {"op": "project", "a": "P011"},
         {"op": "projects"},
         {"op": "put_checkout", "a": enc(_k("K7", "P011"))},

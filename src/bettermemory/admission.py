@@ -4,7 +4,7 @@ records' homes.
 
 `membership_records.admitted` decides every home; an `Admission` only caches
 its answers for the request, keyed on what `membership_records.relation` reads
-(the home's project, chain and tenant, whether it is unresolved, and for a
+(the home's project and chain, whether it is unresolved, and for a
 global record the projects its scopes name), so the readers that walk
 every record (`Store.brief_rows`, `scope_counts`, `category_rows`,
 `document_frequencies`) and the ranked set decide by one predicate
@@ -61,7 +61,7 @@ __all__ = [
 #: The outcome an admission names when the caller's resolution raised.
 NO_RESOLUTION = "no_resolution"
 
-_Key = tuple[str, tuple[str, ...], str | None, bool, frozenset[str]]
+_Key = tuple[str, tuple[str, ...], bool, frozenset[str]]
 
 
 class DriftScope(Protocol):
@@ -132,7 +132,7 @@ def recorded_caller(model: Membership, path: str) -> Resolution | None:
     """The caller standing at `path` as the store recorded it, read without
     writing a row: the checkout with a recorded view at `path` or at the
     nearest directory above it (its newest view there), that checkout's
-    project with merges followed, the project's chain and tenant
+    project with merges followed, the project's chain
     (outcome SILENT, rule ``recorded_view``). None when no view was
     recorded at `path` or above it. For a reader that replays what a
     caller saw over a store it does not resolve in (the recall review,
@@ -151,17 +151,12 @@ def recorded_caller(model: Membership, path: str) -> Resolution | None:
         return None
     _length, _order, checkout, recorded = found
     project = model.canonical(recorded) or recorded
-    try:
-        tenant = model.project(project).tenant
-    except KeyError:
-        tenant = None
     return Resolution(
         outcome=SILENT,
         project=project,
         checkout=checkout,
         rule="recorded_view",
         chain=tuple(model.chain_of(project)),
-        tenant=tenant,
     )
 
 
@@ -229,14 +224,13 @@ class Admission:
     def project_home(self, recorded: str) -> Home:
         """The home a record whose ``homes`` row names `recorded` has, as
         `Membership.homes` reads it: the project it stands for now (merges
-        followed), that project's chain and tenant, and whether it is the
+        followed), that project's chain, and whether it is the
         provisional project of an unresolved location (decision B6)."""
         found = self._project_homes.get(recorded)
         if found is not None:
             return found
         project = recorded
         chain: tuple[str, ...] = ()
-        tenant: str | None = None
         unresolved = False
         if recorded != GLOBAL and self.model is not None:
             project = self.model.canonical(recorded) or recorded
@@ -246,7 +240,6 @@ class Admission:
             except KeyError:
                 known = None
             if known is not None:
-                tenant = known.tenant
                 unresolved = known.provisional in UNRESOLVED_STATES
         home = Home(
             record_id="",
@@ -257,7 +250,6 @@ class Admission:
             decided="",
             recorded_project=recorded,
             chain=chain,
-            tenant=tenant,
             unresolved=unresolved,
         )
         self._project_homes[recorded] = home
@@ -288,7 +280,7 @@ class Admission:
         a record with no home and for a caller admitted nothing."""
         if home is None or self.caller is None or self.model is None:
             return False
-        key: _Key = (home.project, home.chain, home.tenant, home.unresolved, home.named)
+        key: _Key = (home.project, home.chain, home.unresolved, home.named)
         found = self._by_home.get(key)
         if found is None:
             found = admitted(self.surface, home, self.caller)
@@ -440,6 +432,6 @@ def covers(admission: Admission, newer: Home | None, older: Home | None) -> bool
         if newer.project == GLOBAL:
             if newer.named and newer.named.isdisjoint(chain):
                 return False
-        elif newer.project not in chain or newer.tenant != at.tenant:
+        elif newer.project not in chain:
             return False
     return True

@@ -463,7 +463,6 @@ async def test_a_fact_shown_where_the_removed_one_was_not_stays_in_force(
         ("plain", "root", True),
         ("plain", "plain", True),
         ("root", "plain", False),
-        ("vault", "root", False),
     ],
 )
 def test_who_is_shown_a_replacement(

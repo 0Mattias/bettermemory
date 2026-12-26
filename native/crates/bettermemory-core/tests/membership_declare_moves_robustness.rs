@@ -133,63 +133,16 @@ fn cycles_in_the_merge_and_parent_links_end() {
         vec![
             project("A", &[("merged_into", PyValue::str("B"))]),
             project("B", &[("merged_into", PyValue::str("A"))]),
-            project(
-                "C",
-                &[("parent", PyValue::str("D")), ("tenant", PyValue::str("C"))],
-            ),
-            project(
-                "D",
-                &[("parent", PyValue::str("C")), ("tenant", PyValue::str("C"))],
-            ),
-            project(
-                "E",
-                &[("boundary", PyValue::int(1)), ("tenant", PyValue::str("E"))],
-            ),
+            project("C", &[("parent", PyValue::str("D"))]),
+            project("D", &[("parent", PyValue::str("C"))]),
+            project("E", &[]),
         ],
     );
     let (mut m, _) = moves::model_over(tables.clone(), Vec::new());
     m.merge(&c("A"), &c("E"), &c("ev")).expect("merged");
-    let (mut m, _) = moves::model_over(tables.clone(), Vec::new());
+    let (mut m, _) = moves::model_over(tables, Vec::new());
     m.merge(&c("C"), &c("E"), &c("ev")).expect("merged");
     m.merge(&c("D"), &c("C"), &c("ev")).expect("merged");
-    let (mut m, _) = moves::model_over(tables, Vec::new());
-    let d = m.project(&c("D")).expect("D");
-    assert_eq!(m.merging_projects(&d).expect("selected"), vec![c("C")]);
-}
-
-#[test]
-fn a_long_parent_chain_is_carried_whole() {
-    let n = 400;
-    let mut rows = vec![project(
-        "T",
-        &[("boundary", PyValue::int(1)), ("tenant", PyValue::str("T"))],
-    )];
-    for i in 0..n {
-        let parent = if i == 0 {
-            "T".to_string()
-        } else {
-            format!("N{}", i - 1)
-        };
-        rows.push(project(
-            &format!("N{i}"),
-            &[
-                ("parent", PyValue::str(&parent)),
-                ("tenant", PyValue::str("T")),
-            ],
-        ));
-    }
-    rows.push(project(
-        "Z",
-        &[("boundary", PyValue::int(1)), ("tenant", PyValue::str("Z"))],
-    ));
-    let mut tables = BTreeMap::new();
-    tables.insert("projects".to_string(), rows);
-    let (mut m, _) = moves::model_over(tables, Vec::new());
-    m.merge(&c("N0"), &c("Z"), &c("ev")).expect("merged");
-    for i in 1..n {
-        let p = m.project(&c(&format!("N{i}"))).expect("a project");
-        assert_eq!(p.tenant, Some(c("Z")), "N{i}");
-    }
 }
 
 #[test]

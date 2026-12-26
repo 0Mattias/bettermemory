@@ -52,18 +52,15 @@ fn toml_strings_escape_only_c0_delete_quote_and_backslash() {
 }
 
 #[test]
-fn render_writes_boundary_only_when_true_and_refuses_a_surrogate() {
-    let p = |name: Vec<u32>, boundary| ProjectFile {
+fn render_writes_the_id_and_the_name_and_refuses_a_surrogate() {
+    let p = |name: Vec<u32>| ProjectFile {
         id: cps("bmp_0123456789ABCDEFGHJKMNPQRS"),
         name,
-        boundary,
         path: cps("/x"),
     };
-    let off = String::from_utf8(render(&p(cps("n"), false)).unwrap()).unwrap();
-    assert!(off.ends_with("name = \"n\"\n"));
-    let on = String::from_utf8(render(&p(cps("n"), true)).unwrap()).unwrap();
-    assert!(on.ends_with("name = \"n\"\nboundary = true\n"));
-    assert_eq!(render(&p(vec![0xd800], false)), None);
+    let text = String::from_utf8(render(&p(cps("n"))).unwrap()).unwrap();
+    assert!(text.ends_with("name = \"n\"\n"));
+    assert_eq!(render(&p(vec![0xd800])), None);
 }
 
 #[test]

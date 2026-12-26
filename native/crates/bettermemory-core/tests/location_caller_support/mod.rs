@@ -73,7 +73,6 @@ pub fn res(checkout: Option<PyStr>, lines: Vec<PyStr>) -> Resolution {
         candidates: Vec::new(),
         witnesses: Vec::new(),
         chain: Vec::new(),
-        tenant: None,
         lines,
         rows: Vec::new(),
         remint_token: false,

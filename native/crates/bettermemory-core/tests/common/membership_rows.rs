@@ -415,7 +415,6 @@ pub fn location(change: &PyValue) -> Location {
                 name: unicode::cps("n"),
                 dir,
                 path,
-                boundary: false,
                 object_key: None,
             }
         })

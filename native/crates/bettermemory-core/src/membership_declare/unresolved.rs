@@ -118,8 +118,6 @@ impl<S: MembershipStore> Membership<S> {
                     &cps(UNRESOLVED_LOCATION),
                     Some(cps(state)),
                     None,
-                    None,
-                    false,
                     false,
                 )?;
                 m.register_unresolved(loc, &p.id, state, who.as_deref())
@@ -336,13 +334,6 @@ impl<S: MembershipStore> Membership<S> {
                 let around = hooked.get(skip..).unwrap_or(&[]).to_vec();
                 (project, first_seen(own.into_iter().chain(around)))
             };
-            let mut tenant = prior.tenant.clone();
-            for c in &chain {
-                if m.project(c)?.boundary {
-                    tenant = Some(c.clone());
-                    break;
-                }
-            }
             m.event(
                 "resolution_session",
                 vec![
@@ -361,7 +352,6 @@ impl<S: MembershipStore> Membership<S> {
                 candidates: Vec::new(),
                 witnesses: Vec::new(),
                 chain,
-                tenant,
                 lines: Vec::new(),
                 rows: m.rows.iter().map(i64::to_string).collect(),
                 remint_token: false,
@@ -601,16 +591,6 @@ impl<S: MembershipStore> Membership<S> {
             }
             let evidence = joined(&[by, &lit(": import question "), &pr.id]);
             self.merge_in(&imported, &target, &evidence)?;
-            // The file that says so may be read first in a folder further in.
-            if let Some(PyValue::List(files)) = pr.evidence.get("file_ids") {
-                for file in files {
-                    let file = str_of(file)?;
-                    if self.file_binding_read(&file)?.is_none() {
-                        let evidence = joined(&[&lit("import question "), &pr.id]);
-                        self.bind_file(&file, &target, &evidence, false, None, None)?;
-                    }
-                }
-            }
             (joined(&[&lit("join:"), &target]), target)
         } else {
             let p = self.project(&imported)?;

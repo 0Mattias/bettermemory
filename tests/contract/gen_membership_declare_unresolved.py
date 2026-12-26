@@ -120,8 +120,8 @@ def _q(qid: str, checkout: str, kind: str, evidence: Any, **kw: Any) -> dict[str
 _PROJECTS = [
     _p("P1", name="app"),
     _p("P2", name="lib", parent="P1"),
-    _p("P5", name="org", boundary=1, tenant="P5"),
-    _p("P4", name="svc", parent="P5", tenant="P5"),
+    _p("P5", name="org"),
+    _p("P4", name="svc", parent="P5"),
     _p("P6", name="r", provisional="indeterminate"),
     _p("P7", name="r", provisional="deferred"),
     _p("P8", name="old", merged_into="P1"),
@@ -207,25 +207,6 @@ _WORLD: dict[str, list[dict[str, Any]]] = {
 _SETS: dict[str, dict[str, Any]] = {
     "world": _WORLD,
     "asks": {**_WORLD, "proposals": _QUESTIONS},
-    # A boundary that is asked about, and the ids in its files.
-    "walls": {
-        "projects": [
-            _p("P1", name="app"),
-            _p("P2", name="lib"),
-            _p("P3", name="app", boundary=1, tenant="P3", provisional="import"),
-        ],
-        "checkouts": [_k("K1", "P1"), _k("K2", "P2")],
-        "checkout_views": [_v("K1", "M1", "/w/r", 1), _v("K2", "M1", "/w/r/in", 2)],
-        "project_files": [{"file_id": "F2", "project": "P2", "evidence": "e"}],
-        "proposals": [
-            _q(
-                "Q1",
-                "K1",
-                "import",
-                {"imported_project": "P3", "file_ids": ["F1", "F2"]},
-            )
-        ],
-    },
     "empty": {},
 }
 
@@ -388,7 +369,7 @@ def _session_cases() -> list[dict[str, Any]]:
         _c(
             "session",
             loc={"cwd": "/w/r/sub", **s},
-            res={"project": "P2", "chain": ["P2", "P8", "P1"], "tenant": "T0"},
+            res={"project": "P2", "chain": ["P2", "P8", "P1"]},
             a=["/w/r/sub"],
         ),
         _c(
@@ -400,7 +381,7 @@ def _session_cases() -> list[dict[str, Any]]:
         _c(
             "session",
             loc={"cwd": "/w/r/other", **s},
-            res={"project": "P2", "chain": ["P2", "P1", "P5", "P4"], "tenant": "T0"},
+            res={"project": "P2", "chain": ["P2", "P1", "P5", "P4"]},
             a=["/w/r/sub"],
         ),
         _c(
@@ -424,7 +405,7 @@ def _session_cases() -> list[dict[str, Any]]:
         _c(
             "session",
             loc={"cwd": "/w/r/sub", **s},
-            res={"project": "P2", "chain": ["P2", "P99", "P5"], "tenant": "T0"},
+            res={"project": "P2", "chain": ["P2", "P99", "P5"]},
             a=["/w/r"],
         ),
         _c(
@@ -447,7 +428,6 @@ def _session_cases() -> list[dict[str, Any]]:
             res={},
             a=["/w/other"],
         ),
-        # The tenant is the first boundary: P99 after it is never read.
         _c(
             "session",
             loc={"cwd": "/w/r", **s},
@@ -549,7 +529,6 @@ def _answer_cases() -> list[dict[str, Any]]:
         _c(ai, t, pr="Q2", k="K1", a=[by, True], decl={"target": "P2"}),
         _c(ai, t, pr="Q2", k="K1", a=[by, True], decl={"target": ""}),
         _c(ai, t, pr="Q2", k="K1", a=[by, False]),
-        *(_c(ai, "walls", pr="Q1", k="K1", a=[by, join]) for join in (True, False)),
         _c(ai, t, pr="Q13", k="K1", a=[by, False]),
         _c(ai, t, pr="Q9", k="K1", a=[by, True]),
         _c(ai, t, pr="Q9", k="K1", a=[by, False]),

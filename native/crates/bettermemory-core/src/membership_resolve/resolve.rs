@@ -19,10 +19,9 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::capture::location::Location;
-use crate::capture::paths::inside;
 use crate::capture::{Kind, State};
 use crate::fsdata::Flavour;
-use crate::membership::ladder::{enclosing_files, main_file, Planned, Unread};
+use crate::membership::ladder::{Planned, Unread};
 use crate::membership::queries::ProjectFileId;
 use crate::membership::rung::TokenNow;
 use crate::membership::shared_heal::MembershipLog;
@@ -34,14 +33,9 @@ use crate::membership::vocab::{
 };
 use crate::membership::{Error, Membership, MembershipStore, Result2};
 use crate::membership_folder::{Declared, FolderReads};
-use crate::membership_lines::{
-    line_asked_there, line_came_inside, line_deferred, line_outside_wall, line_unreadable, Raised,
-};
-use crate::membership_records::records::{
-    Checkout, NeedIndependent, FIRST_SIGHT, LINKED, WITHDRAWN,
-};
+use crate::membership_lines::{line_asked_there, line_deferred, line_unreadable, Raised};
+use crate::membership_records::records::{Checkout, NeedIndependent, FIRST_SIGHT, WITHDRAWN};
 use crate::membership_resolve::observe::Rejoin;
-use crate::membership_rows::root_file;
 use crate::membership_shared::HEAL;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::session::OrderedMap;
@@ -188,56 +182,14 @@ fn bare(outcome: &str, project: Option<&str>, rule: &str) -> Resolution {
         candidates: Vec::new(),
         witnesses: Vec::new(),
         chain: Vec::new(),
-        tenant: None,
         lines: Vec::new(),
         rows: Vec::new(),
         remint_token: false,
     }
 }
 
-/// `_across_the_wall(loc, k, caller, wall)`: a checkout in the folder of a
-/// boundary its project is not in. The project goes inside where every other
-/// checkout of it seen here is in that folder too, or is a worktree of this
-/// one; the line says so, or that what is saved here is not found here.
-fn across_the_wall<S: MembershipLog>(
-    m: &mut Membership<S>,
-    loc: &Location,
-    k: &Checkout,
-    caller: &PyStr,
-    wall: &PyStr,
-) -> Result2<PyStr, S::Error> {
-    let pid = m.canon(&k.project)?;
-    let mut at = None;
-    for f in enclosing_files(loc) {
-        if m.file_binding_read(&f.id)?.as_ref() == Some(wall) {
-            at = Some(f.dir.clone());
-            break;
-        }
-    }
-    let machine = m.machine.clone();
-    let linked = cps(LINKED);
-    let within = m.checkouts_of(&pid)?.iter().all(|x| {
-        x.id == k.id
-            || x.retired
-            || (k.kind != linked && x.kind == linked && x.common_object_key == k.common_object_key)
-            || x.views_on(&machine)
-                .last()
-                .is_none_or(|v| at.as_ref().is_some_and(|at| inside(&v.path, at)))
-    });
-    if at.is_some() && within {
-        m.to_tenant(&pid, Some(wall))?;
-    }
-    let (p, w) = (m.project(caller)?, m.project(wall)?);
-    let line = if p.tenant.as_ref() == Some(wall) {
-        line_came_inside
-    } else {
-        line_outside_wall
-    };
-    Ok(line(here(loc), &p.name, caller, &w.name, wall))
-}
-
 impl<'a, S: MembershipLog> Rungs<'a, S> {
-    /// `_caller(k, loc, rule, outcome, enclosing, tenant, lines, ...)`
+    /// `_caller(k, loc, rule, outcome, enclosing, lines, ...)`
     /// (786-847): the caller's resolution at checkout `k`.
     pub fn caller_at(
         &mut self,
@@ -249,23 +201,9 @@ impl<'a, S: MembershipLog> Rungs<'a, S> {
         m.asked_here(k)?;
         m.settle_part_questions(k)?;
         let pid = m.canon(&k.project)?;
-        let mut sub_lines: Vec<PyStr> = Vec::new();
-        if let Some(rf) = root_file(loc) {
-            if m.file_binding_read(&rf.id)?.as_ref() == Some(&pid) {
-                sub_lines = m.file_flag(rf, &pid)?;
-            }
-        }
-        if let Some(mf) = main_file(loc) {
-            let shown = root_file(loc).is_none_or(|rf| rf.id != mf.id || mf.boundary);
-            if shown && m.file_binding_read(&mf.id)?.as_ref() == Some(&pid) {
-                sub_lines.extend(m.file_flag(mf, &pid)?);
-            }
-        }
-        let (sub, more) = (self.subproject)(m, loc, k, &pid)?;
-        sub_lines.extend(more);
+        let (sub, sub_lines) = (self.subproject)(m, loc, k, &pid)?;
         let caller = sub.filter(|p| !p.is_empty()).unwrap_or_else(|| pid.clone());
-        let own_line = m.chain_of(Some(&caller))?;
-        let mut chain = own_line.clone();
+        let mut chain = m.chain_of(Some(&caller))?;
         if let Some(split) = m.split_before(loc, &pid)? {
             if !chain.contains(&split) {
                 chain.push(split);
@@ -273,28 +211,6 @@ impl<'a, S: MembershipLog> Rungs<'a, S> {
         }
         let own = chain.clone();
         chain.extend(c.enclosing.iter().filter(|e| !own.contains(e)).cloned());
-        // The one the repository's own file names (`filed_tenant`) is not the
-        // caller's where the checkout was moved out of it (ENG-441).
-        let mut tenant = None;
-        for p in &chain {
-            if m.project(p)?.boundary {
-                tenant = Some(p.clone());
-                break;
-            }
-        }
-        if tenant.as_ref().is_some_and(|t| !own_line.contains(t)) {
-            if let Some(wall) = m.passed_wall(loc, &caller)? {
-                tenant = Some(wall);
-            }
-            if let Some(wall) = tenant.clone() {
-                if caller != cps(GLOBAL) && m.project(&caller)?.tenant.as_ref() != Some(&wall) {
-                    sub_lines.push(across_the_wall(m, loc, k, &caller, &wall)?);
-                }
-            }
-        }
-        if tenant.is_none() && caller != cps(GLOBAL) {
-            tenant = m.project(&caller)?.tenant;
-        }
         let mut out: Vec<PyStr> = c.lines.to_vec();
         out.extend(sub_lines);
         // `shown not in out`, read through a set of the lines held.
@@ -351,7 +267,6 @@ impl<'a, S: MembershipLog> Rungs<'a, S> {
             candidates: c.candidates.to_vec(),
             witnesses,
             chain,
-            tenant,
             lines: out,
             rows: Vec::new(),
             remint_token: false,
@@ -415,20 +330,17 @@ impl<'a, S: MembershipLog> SightRungs<S> for Rungs<'a, S> {
         m: &mut Membership<S>,
         loc: &Location,
         enclosing: &[PyStr],
-        tenant: Option<&[u32]>,
         lines: &[PyStr],
-        apart: &[PyStr],
     ) -> SightResult<Resolution, S::Error> {
-        m.new_project(self, loc, enclosing, tenant, lines, apart)
+        m.new_project(self, loc, enclosing, lines)
     }
 
     fn content_candidates(
         &mut self,
         m: &mut Membership<S>,
         loc: &Location,
-        tenant: Option<&[u32]>,
     ) -> SightResult<Vec<PyStr>, S::Error> {
-        Ok(m.content_candidates(loc, tenant)?)
+        Ok(m.content_candidates(loc)?)
     }
 
     fn observe(
@@ -436,12 +348,11 @@ impl<'a, S: MembershipLog> SightRungs<S> for Rungs<'a, S> {
         m: &mut Membership<S>,
         k: Checkout,
         loc: &Location,
-        tenant: Option<&[u32]>,
         first: bool,
         strict: bool,
     ) -> SightResult<(Checkout, Vec<PyStr>), S::Error> {
         let reads = self.reads;
-        Ok(m.observe(k, loc, tenant, first, strict, reads, &mut *self.rejoin)?)
+        Ok(m.observe(k, loc, first, strict, reads, &mut *self.rejoin)?)
     }
 
     fn caller(
@@ -456,17 +367,11 @@ impl<'a, S: MembershipLog> SightRungs<S> for Rungs<'a, S> {
 }
 
 /// `_caller`'s arguments with no proposal, candidates or witnesses.
-fn plain<'c>(
-    rule: &'c [u32],
-    enclosing: &'c [PyStr],
-    tenant: Option<&'c [u32]>,
-    lines: &'c [PyStr],
-) -> Call<'c> {
+fn plain<'c>(rule: &'c [u32], enclosing: &'c [PyStr], lines: &'c [PyStr]) -> Call<'c> {
     Call {
         rule,
         outcome: SILENT,
         enclosing,
-        tenant,
         lines,
         proposal: None,
         candidates: &[],
@@ -597,15 +502,14 @@ impl<S: MembershipLog> Membership<S> {
                 ..bare(INDETERMINATE, None, "indeterminate")
             });
         }
-        let (enclosing, tenant, lines) = self.enclosing(loc)?;
-        let tenant = self.filed_tenant(loc, tenant)?;
+        let (enclosing, lines) = self.enclosing(loc)?;
         let history = r.rungs.reads.history;
         if loc.evicted {
             let (k, how) = self.by_object(loc, history, &mut *r.remint)?;
             if let Some(k) = k {
                 let k = self.touch_view(k, loc)?;
                 let rule = cps(&format!("object:{how}:file_evicted"));
-                let call = plain(&rule, &enclosing, tenant.as_deref(), &lines);
+                let call = plain(&rule, &enclosing, &lines);
                 return r.rungs.caller(self, &k, loc, call);
             }
             self.event("resolution_deferred", where_(loc))?;
@@ -625,7 +529,6 @@ impl<S: MembershipLog> Membership<S> {
         if loc.state == State::Outside && !folder {
             return Ok(Resolution {
                 chain: enclosing,
-                tenant,
                 lines,
                 ..bare(GLOBAL_OUTCOME, Some(GLOBAL), "outside_repository")
             });
@@ -640,17 +543,16 @@ impl<S: MembershipLog> Membership<S> {
                 by_object: &mut by_object,
                 declared,
             };
-            let t = tenant.as_deref();
-            self.resolve_folder_in(dir_paths, rungs, loc, &enclosing, t, reads)?
+            self.resolve_folder_in(dir_paths, rungs, loc, &enclosing, reads)?
         } else {
-            self.resolve_repository(r, loc, &enclosing, tenant.as_deref(), strict)?
+            self.resolve_repository(r, loc, &enclosing, strict)?
         };
         let mut all = lines;
         all.extend(res.lines);
         Ok(Resolution { lines: all, ..res })
     }
 
-    /// `_resolve_repository(loc, enclosing, tenant, strict)` (850-893):
+    /// `_resolve_repository(loc, enclosing, strict)` (850-893):
     /// rung two, a folder `git init` turned into a repository, the shared
     /// object store, then first sight.
     pub fn resolve_repository(
@@ -658,7 +560,6 @@ impl<S: MembershipLog> Membership<S> {
         r: &mut Resolver<'_, S>,
         loc: &Location,
         enclosing: &[PyStr],
-        tenant: Option<&[u32]>,
         strict: bool,
     ) -> SightResult<Resolution, S::Error> {
         let history = r.rungs.reads.history;
@@ -672,19 +573,19 @@ impl<S: MembershipLog> Membership<S> {
             if let Some(settled) = &settled {
                 self.retire_into(settled, &k, &cps(HEAL))?;
             }
-            let (k, lines) = r.rungs.observe(self, k, loc, tenant, false, strict)?;
+            let (k, lines) = r.rungs.observe(self, k, loc, false, strict)?;
             let rule = if how == "birth" {
                 cps("object")
             } else {
                 cps(&format!("object+{how}"))
             };
-            let call = plain(&rule, enclosing, tenant, &lines);
+            let call = plain(&rule, enclosing, &lines);
             return r.rungs.caller(self, &k, loc, call);
         }
         if let Some(k) = self.folder_became_repository(loc)? {
-            let (k, lines) = r.rungs.observe(self, k, loc, tenant, false, strict)?;
+            let (k, lines) = r.rungs.observe(self, k, loc, false, strict)?;
             let rule = cps("rekeyed:F+O");
-            let call = plain(&rule, enclosing, tenant, &lines);
+            let call = plain(&rule, enclosing, &lines);
             return r.rungs.caller(self, &k, loc, call);
         }
         let (mut base, mut rule) = self.by_common(loc, history, &mut *r.remint)?;
@@ -707,7 +608,7 @@ impl<S: MembershipLog> Membership<S> {
         if let Some(pid) = pid {
             let rule = cps(rule);
             let k = self.register(loc, &pid, &rule)?;
-            let (k, lines) = r.rungs.observe(self, k, loc, tenant, false, strict)?;
+            let (k, lines) = r.rungs.observe(self, k, loc, false, strict)?;
             self.event(
                 "resolution_joined",
                 vec![
@@ -722,20 +623,12 @@ impl<S: MembershipLog> Membership<S> {
             let witnesses: Witnesses = vec![(pid, codes)];
             let call = Call {
                 witnesses: Some(&witnesses),
-                ..plain(&rule, enclosing, tenant, &lines)
+                ..plain(&rule, enclosing, &lines)
             };
             return r.rungs.caller(self, &k, loc, call);
         }
         let reads = r.rungs.reads;
-        let tenant = self.main_tenant(loc, tenant)?;
-        let (res, superseded) = self.first_sight(
-            &mut r.rungs,
-            loc,
-            enclosing,
-            tenant.as_deref(),
-            strict,
-            reads,
-        )?;
+        let (res, superseded) = self.first_sight(&mut r.rungs, loc, enclosing, strict, reads)?;
         if superseded {
             if let Some(kid) = &res.checkout {
                 let k = self.checkout(kid)?;

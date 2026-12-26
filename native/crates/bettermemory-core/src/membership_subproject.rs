@@ -173,13 +173,11 @@ impl<S: MembershipLog> Membership<S> {
         }
         let mut parent = pid.to_vec();
         let mut base = pid.to_vec();
-        let mut lines: Vec<PyStr> = Vec::new();
         for f in nested.into_iter().rev() {
             let accepted = self.nested_answer(&k.id, &f.dir)?;
             let bound = self.file_binding_read(&f.id)?;
             if let (Some(a), Some(b)) = (&accepted, &bound) {
                 if *b == self.canon(a)? {
-                    lines.extend(self.file_flag(f, b)?);
                     parent = b.clone();
                     base = b.clone();
                     continue;
@@ -191,28 +189,18 @@ impl<S: MembershipLog> Membership<S> {
                 } else {
                     f.name.clone()
                 };
-                let tenant = self.project(&parent)?.tenant;
                 let sp = self.mint_project(
                     &name,
                     &cps("nested_file"),
                     None,
                     Some(parent.clone()),
-                    tenant,
-                    false,
                     false,
                 )?;
                 let mut evidence = cps("nested file ");
                 evidence.extend_from_slice(&f.path);
                 evidence.extend(cps(" in checkout "));
                 evidence.extend_from_slice(&k.id);
-                self.bind_file(
-                    &f.id,
-                    &sp.id,
-                    &evidence,
-                    f.boundary,
-                    Some(&k.id),
-                    Some(&f.dir),
-                )?;
+                self.bind_file(&f.id, &sp.id, &evidence, Some(&k.id), Some(&f.dir))?;
                 parent = sp.id;
                 continue;
             };
@@ -224,7 +212,6 @@ impl<S: MembershipLog> Membership<S> {
                     Some(o) => self.said_one_part(&f.id, &f.dir, o)?,
                 };
                 if one {
-                    lines.extend(self.file_flag(f, &bound)?);
                     parent = bound;
                     continue;
                 }
@@ -240,7 +227,7 @@ impl<S: MembershipLog> Membership<S> {
             break;
         }
         let answer = (parent != pid).then_some(parent);
-        Ok((answer, lines))
+        Ok((answer, Vec::new()))
     }
 
     /// The `_open_proposal` call of `_subproject`. The line's names are
