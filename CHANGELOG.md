@@ -1641,6 +1641,8 @@ Fixed:
   text any more, and removed and restored it says again what the log has. One
   removed and then changed comes back as it was too, and one that was only ever
   put into the file is not restored.
+- The first start after an update that spells the search index anew no longer
+  keeps other sessions' saves waiting while it reads every memory.
 - On a full disk, searches, shows and the brief also answer in a folder the
   store has not recorded.
 - What a session saves after it deleted its scratch folder is still shown
