@@ -95,7 +95,9 @@ jobs:
           fi
           "$bin" --version
           if [[ "$RUNNER_OS" == macOS ]]; then
-            codesign --verify --strict --verbose=2 "$bin"
+            # Apple silicon starts no program without a signature, and the linker
+            # gives one there. An Intel Mac asks for none.
+            [[ "$TARGET" == x86_64-* ]] || codesign --verify --strict --verbose=2 "$bin"
             vtool -show-build "$bin" | tee /dev/stderr | grep -q 'minos 11.0'
           elif [[ "$TARGET" == *-musl ]]; then
             file "$bin" | tee /dev/stderr | grep -q 'static'
