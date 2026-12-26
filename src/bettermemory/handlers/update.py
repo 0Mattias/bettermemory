@@ -54,6 +54,7 @@ from ..models import (
     MemoryLink,
     _PROPOSABLE_CATEGORIES,
     looks_truncated,
+    Source,
     snippet_for,
     validate_scope,
 )
@@ -168,7 +169,7 @@ DESC_MEMORY_UPDATE = (
     "verification. verified=True, alone: checked, still holds. "
     "`links` replaces all edges (supersedes, contradicts, extends, "
     "depends_on). `everywhere`: True for every project, False for this one. "
-    "`said`: the user's words, for a standing rule."
+    "`said`: the user's words, for a rule or guess."
 )
 
 
@@ -258,6 +259,7 @@ async def memory_update(
         # read refuses it.
         read_at = _settle.log_end(deps.store)
         existing = deps.store.load_one(id)
+        words = _confirming_words(deps, existing, said)
         if _changed_elsewhere(deps, existing):
             _advance_turn(deps.sessions.for_request(ctx), deps.recorder)
             return _stale_reply(
@@ -267,6 +269,10 @@ async def memory_update(
         reply = await memory_confirm(deps, id, ctx=ctx, _found=existing)
         if "verified" not in reply:
             return reply
+        if words is not None:
+            _said_by_user(deps, deps.store.load_one(id), words)
+            if not words.checked:
+                reply = {**reply, "said_checked": False}
         # A stamp puts nothing back in force, and the reply says so as any
         # other change's does.
         told = _uncovered.settled(deps, still_replaced(deps, {"id": id}), was_out)
@@ -535,6 +541,10 @@ def _decide_update(
         owed = _everywhere.holds_again(deps, owed, uncovers, done=False)
         return _everywhere.with_hint(owed, place)
 
+    judged = content is not None or category is not None or standing is not None
+    words = _confirming_words(deps, existing, said if judged else None)
+    if new_category == Category.HUNCH:
+        words = None
     settled_links = _standing_review.rule_links(list(new_links), check)
     update_fields = _update_fields(
         content,
@@ -544,6 +554,8 @@ def _decide_update(
         new_category=new_category,
         new_links=settled_links,
     )
+    if words is not None:
+        update_fields["source"] = Source.EXPLICIT
     merged = existing.model_copy(update=update_fields)
     # A move alone writes the memory's home and leaves its record, its last
     # edit's time included, as it is.
@@ -598,9 +610,14 @@ def _decide_update(
         agreed = _settled_disputes.settled_by(deps, existing, updated)
         _settle_disputes(deps, existing, updated)
         unchecked = _words_written(deps, _with_move(held, move_held), check, by=id)
+        if words is not None and held is None:
+            _guard.record(deps, "memory_update", [id], words)
+            if not words.checked:
+                unchecked = {"said_checked": False}
     response = deps.responses.committed(updated)
     response.update(extras)
     response.update(unchecked)
+    response = _everywhere.with_hint(response, _check_cleared(existing, updated))
     response = _settled_disputes.named_in(response, agreed)
     _add_place(
         deps,
@@ -640,6 +657,30 @@ def _decide_update(
     if updated.category != Category.HUNCH:
         _outside.say_waiting(deps.store, response, [id])
     return response
+
+
+def _confirming_words(
+    deps: ToolHandlers, existing: Memory, said: str | None
+) -> _guard.Words | None:
+    """The user's words with which a call confirms what the agent had only
+    inferred, read as every door reads them; None where the memory is no
+    guess, or is a hunch, which is confirmed by making it a fact."""
+    if said is None or existing.source != Source.INFERRED:
+        return None
+    _, caller = caller_anchoring(deps.store, deps.config)
+    return _guard.read_words(deps, caller, said)
+
+
+def _said_by_user(deps: ToolHandlers, memory: Memory, words: _guard.Words) -> None:
+    """Keep `memory`, which the user just confirmed, as what they said."""
+    if memory.category == Category.HUNCH:
+        return
+    with deps.store.batch():
+        deps.store.update(
+            memory.model_copy(update={"source": Source.EXPLICIT}),
+            preserve_verification=True,
+        )
+        _guard.record(deps, "memory_update", [memory.id], words)
 
 
 def _check_slot_edit(deps: ToolHandlers, existing: Memory) -> None:
@@ -1885,6 +1926,29 @@ def _update_fields(
         # --claim` declares the new body's.
         update_fields["claims"] = []
     return update_fields
+
+
+def _check_cleared(existing: Memory, updated: Memory) -> str | None:
+    """What the reply to an edit of the text says of the check the old text
+    had, its stamp or its claims: a caller that goes on trusting it would
+    never check the new one. None where nothing went."""
+    gone = [
+        name
+        for name, went in (
+            ("check", existing.last_verified_at and not updated.last_verified_at),
+            ("claims", existing.claims and not updated.claims),
+        )
+        if went
+    ]
+    if not gone:
+        return None
+    return _CHECK_CLEARED_HINT.format(gone=" and ".join(gone), id=updated.id)
+
+
+_CHECK_CLEARED_HINT = (
+    "The old text's {gone} went with it: check the new text, then call "
+    'memory_update(id="{id}", verified=True).'
+)
 
 
 def _stale_reply(

@@ -1498,6 +1498,9 @@ Fixed:
   review", unless the agent says that it is meant to last.
 - A state you cleared from a key, and that is true again later, is stored.
 - "30s" and "30 seconds" in short sentences are one memory, not two.
+- What you confirm is no longer marked as a guess: `memory_update` with your
+  words in `said` keeps the memory as what you said.
+- An edit that takes a memory's check or its claims with the old text says so.
 - `bettermemory tombstones list` names the facts out of force because what
   replaced them was removed, and `restore` says when a newer memory still
   stands in a restored one's place. A restored memory comes up by itself again.
