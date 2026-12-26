@@ -65,6 +65,11 @@ fn plays(what: &str, of: &str, given: &[String], code: &mut i32) {
             let (name, is) = of.split_once('=').expect("NAME=VALUE");
             std::env::set_var(name, is);
         }
+        // The names of all that is set for it.
+        "knows" => {
+            let names = std::env::vars_os().map(|(name, _)| text(&name) + "\n");
+            fs::write(of, names.collect::<String>()).expect("written");
+        }
         "say" => io::stderr().write_all(&bytes(of)).expect("said"),
         "out" => {
             io::stdout().write_all(&bytes(of)).expect("written");
@@ -140,8 +145,6 @@ fn plays(what: &str, of: &str, given: &[String], code: &mut i32) {
             std::thread::spawn(move || child.wait());
         }
         "pid" => fs::write(of, std::process::id().to_string()).expect("written"),
-        // Nothing more comes from it, and it stays.
-        "shut" => shuts(),
         "sleep" => sleep(Duration::from_secs(number(of))),
         "touch" => fs::write(of, "").expect("written"),
         "until" => awaits(of),
@@ -158,21 +161,6 @@ fn plays(what: &str, of: &str, given: &[String], code: &mut i32) {
         "exit" => exit(i32::try_from(number(of)).expect("a status")),
         _ => panic!("no step: {what} {of}"),
     }
-}
-
-/// Close this program's output.
-#[cfg(unix)]
-fn shuts() {
-    use std::os::fd::FromRawFd;
-    // SAFETY: nothing is written to it after this.
-    drop(unsafe { fs::File::from_raw_fd(1) });
-}
-
-#[cfg(windows)]
-fn shuts() {
-    use std::os::windows::io::{AsRawHandle, FromRawHandle};
-    // SAFETY: nothing is written to it after this.
-    drop(unsafe { fs::File::from_raw_handle(io::stdout().as_raw_handle()) });
 }
 
 fn awaits(file: &str) {

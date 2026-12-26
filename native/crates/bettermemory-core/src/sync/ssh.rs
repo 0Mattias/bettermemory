@@ -83,6 +83,11 @@ pub const OPTIONS: [&str; 20] = [
     "LogLevel=ERROR",
 ];
 
+/// How OpenSSH on Windows tells a program of its own what kind of files its
+/// input and output are. What `sshd` starts has it too, and an `ssh` started
+/// from there takes it for its own: it waits for input and does nothing else.
+const FD_STATE: &str = "c28fc6f98a2c44abbbd89d6a3037d0d9_POSIX_FD_STATE";
+
 /// The most bytes kept of what `ssh` writes on its error output. The last
 /// ones say why it failed.
 const MOST_SAID: usize = 2048;
@@ -205,7 +210,8 @@ impl Ssh {
             // asked by the `ssh` that a jump host needs.
             .env("SSH_ASKPASS_REQUIRE", "never")
             .env_remove("SSH_ASKPASS")
-            .env_remove("DISPLAY");
+            .env_remove("DISPLAY")
+            .env_remove(FD_STATE);
         let (child, others) = started(&mut command)?;
         let mut link = Link {
             child,
@@ -308,20 +314,18 @@ pub struct Closed {
     /// Did a shell there say that it found no program of a name that it was
     /// asked for?
     pub no_program: bool,
+    /// Was bettermemory found there, and not the Python it runs on?
+    pub no_python: bool,
 }
 
 impl Closed {
     /// Could another command be run there, where this one was not? `ssh` got
     /// through, the command ended by itself, and there was no word of
     /// bettermemory's.
-    ///
-    /// The `sshd` of Windows leaves the line open at times when the command has
-    /// ended. `ssh` is ended here then, and what the shell said has to do.
     pub fn is_worth_another(&self) -> bool {
-        let is_ended = match self.code {
-            Some(code) => ![255, NOT_FOUND].contains(&code),
-            None => self.no_program,
-        };
+        let is_ended = self
+            .code
+            .is_some_and(|code| ![255, NOT_FOUND].contains(&code));
         is_ended && !self.heard && !self.is_answer
     }
 
@@ -354,6 +358,13 @@ fn finds_none(said: &str) -> bool {
         || is_quoted("sh")
         || is_quoted("bettermemory")
 }
+
+/// What an install that uv made says on Windows where it does not get to its
+/// Python: the `bettermemory.exe` on the `PATH`, and the `python.exe` behind it.
+const NO_PYTHON: [&str; 2] = [
+    "uv trampoline failed to spawn Python",
+    "did not find executable at '",
+];
 
 impl Link {
     fn line(&mut self) -> io::Result<&mut Timed> {
@@ -398,6 +409,7 @@ impl Link {
             is_answer: code.is_some_and(|code| REFUSED.contains(&code))
                 && lines.any(|line| line.starts_with("bettermemory: ")),
             no_program: finds_none(&text),
+            no_python: NO_PYTHON.iter().any(|words| text.contains(words)),
         }
     }
 

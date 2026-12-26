@@ -245,14 +245,6 @@ fn a_machine_without_sh_is_asked_in_words_it_knows() {
         assert!(args.ends_with(&format!("--\nhub\n{PLAIN}\n")), "{args}");
     }
 
-    // The `sshd` of Windows can leave the line open once the command has ended,
-    // and `ssh` with it.
-    d[0].write(9, "the ladder");
-    let steps = ["when sh ", NO_SH[0], "shut", "sleep 300", "end", ANSWERS];
-    let ssh = plays(&d[1].c, &steps);
-    let report = calls(&mut d[0].store, &ssh).expect("it ends well");
-    assert!(report.same && report.sent == [m(9)].into());
-
     let (mut mac, mut new) = (unpaired("stand-pair-mac"), unpaired("stand-pair-new"));
     let (keys, id) = (new.c.join("keys"), new.store.store_id().to_owned());
     let waits = pair_over_ssh::Waiting::at(&keys, &id).expect("it waits");
@@ -373,15 +365,21 @@ fn the_better_reason_of_two_is_said() {
         "the other device did not answer. ssh said: the disk is full"
     );
     // The Python that uv brought is behind a link, which `sshd` does not follow.
-    let no_python = "say error: uv trampoline failed to spawn Python child process\\x0d\\x0a  \
-                     Caused by: entity not found (os error 2)\\x0d\\x0a";
-    for (no_sh, calls) in [(NO_SH[0], 2), (no_python, 1)] {
-        let steps = ["when sh ", no_sh, "exit 1", "end", no_python, "exit 1"];
-        let (times, said, why) = asked(store, &there, &steps);
-        assert_eq!(times, calls, "{said}");
-        assert!(matches!(why, Why::NoPython(_)), "{said}");
-        assert!(said.contains("did not start on the other device"), "{said}");
-        assert!(said.contains("uv tool install --reinstall --python 3.13.14"));
+    for no_python in [
+        "say error: uv trampoline failed to spawn Python child process\\x0d\\x0a  Caused by: entity \
+         not found (os error 2)\\x0d\\x0a",
+        "say did not find executable at 'C:\\Users\\me\\AppData\\Roaming\\uv\\python\\\
+         cpython-3.13-windows-x86_64-none\\python.exe': The path cannot be traversed because it \
+         contains an untrusted mount point.\\x0d\\x0a",
+    ] {
+        for (first, calls) in [(NO_SH[0], 2), (no_python, 1)] {
+            let steps = ["when sh ", first, "exit 1", "end", no_python, "exit 1"];
+            let (times, said, why) = asked(store, &there, &steps);
+            assert_eq!(times, calls, "{said}");
+            assert!(matches!(why, Why::NoPython(_)), "{said}");
+            assert!(said.contains("did not find its Python on the other device"));
+            assert!(said.contains("uv tool install --reinstall --python 3.13.14"));
+        }
     }
     // On a machine that has an `sh`, only that one finds it.
     let steps = [
@@ -401,6 +399,24 @@ fn the_better_reason_of_two_is_said() {
     let (times, said, _) = asked(store, &there, &steps);
     assert_eq!(times, 2);
     assert!(said.ends_with("its store could not be opened"), "{said}");
+}
+
+/// What `sshd` on Windows told the program it started of that one's files is
+/// not told to the `ssh` started here, which has others.
+#[test]
+fn ssh_hears_nothing_of_another_ones_files() {
+    const FD_STATE: &str = "c28fc6f98a2c44abbbd89d6a3037d0d9_POSIX_FD_STATE";
+    let d = owner("stand-files", 2);
+    let home = Home::new("stand-files-home", &d[1].c);
+    let names = home.0 .0.join("names");
+    let knows = format!("knows {}", names.display());
+    home.plays(&d[1].c, &[&knows, "exit 255"]);
+    let mut now = home.command(&d[0].c, &[BIN], &["sync", "now", "hub"]);
+    let ended = now.env(FD_STATE, "AAAAAAICAgA=").output().expect("run");
+    assert_eq!(ended.status.code(), Some(1));
+    let names = fs::read_to_string(names).expect("the names");
+    assert!(names.lines().any(|name| name == "HOME"), "{names}");
+    assert!(!names.contains("POSIX_FD_STATE"), "{names}");
 }
 
 /// However much is said as an error, and whether or not it ends, the exchange
