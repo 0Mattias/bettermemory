@@ -30,10 +30,11 @@ use super::brake::{stands, Brake, HeldBack, Losses, Past, Shown};
 use super::create::Provider;
 use super::forget::{forget_again, is_forgotten, is_held, reached, FORGET_BATCH};
 use super::given::{held, pruned, Held};
+use super::homes;
 use super::open::WritableStore;
 use super::out_of_force::{self, Word};
 use super::paired::{self, forgotten_of};
-use super::pairs::{self, home_too, home_with, Left};
+use super::pairs::{self, home_too, Left};
 use super::projects::{Arriving, Sent};
 use super::put_here::write;
 use super::refiled::{filed_as_both, split_at};
@@ -41,6 +42,7 @@ use super::tracked::{
     erase, forgotten_at, is_newer, list_restored, moved_on, next, unlinked_version, Said,
 };
 use super::tx::{Committed, Transaction};
+use super::used::{self, Days};
 use super::write::WriteError;
 use super::writers::RecordWriteError;
 use crate::datetime::DateTime;
@@ -258,7 +260,10 @@ fn text(value: Option<&PyValue>) -> Option<String> {
     }
 }
 
-fn paired_with(tx: &Transaction<'_>, from: Option<PublicKey>) -> Result<Devices, RecordWriteError> {
+pub(super) fn paired_with(
+    tx: &Transaction<'_>,
+    from: Option<PublicKey>,
+) -> Result<Devices, RecordWriteError> {
     let failed = |why| paired::raised("RuntimeError", why);
     let devices = paired::devices(tx.connection())?
         .ok_or_else(|| failed("this store is not paired with another device"))?;
@@ -1088,7 +1093,7 @@ fn join(
         new.extend(restate(tx, key, id, said, session)?);
     }
     for copy in &copies {
-        home_with(tx, copy, id, session)?;
+        homes::with(tx, copy, id, session)?;
     }
     let settled = merged.history.head() != ours.rows.history().head()
         && merged.history.head() != theirs.rows.history().head();
@@ -1739,6 +1744,20 @@ impl WritableStore {
         Ok((done, committed))
     }
 
+    /// Write down the days on which another device says that memories were used
+    /// ([`super::used`]).
+    pub(super) fn take_days(
+        &mut self,
+        provider: &mut dyn Provider,
+        days: &Days,
+        terms: Terms<'_>,
+    ) -> Result<((), Committed), RecordWriteError> {
+        let mut tx = self.begin(provider)?;
+        paired_with(&tx, terms.from)?;
+        used::take(&mut tx, days, terms.session)?;
+        Ok(((), tx.commit()?))
+    }
+
     /// Take the memories another device sent, each as
     /// [`super::given::memory`] gives it, in one transaction. One that is
     /// refused leaves nothing behind.
@@ -1781,12 +1800,13 @@ impl WritableStore {
                         seen.add(tx.connection(), &one, new, copies)?;
                     }
                     if done != Took::Forgotten {
-                        let is_new = !had;
-                        if let Some(why) = projects.home(&mut tx, &id, is_new, terms.session)? {
+                        let word = beside::home_sent(one);
+                        let of = (id.as_str(), !had, word.as_ref());
+                        if let Some(why) = projects.home(&mut tx, of, terms.session)? {
                             no_project.insert(id.clone(), why);
                         }
                         for copy in copies {
-                            home_with(&mut tx, copy, &id, terms.session)?;
+                            homes::with(&mut tx, copy, &id, terms.session)?;
                         }
                     }
                     brake.wrote(tx.connection())?;

@@ -16,6 +16,7 @@ use bettermemory_core::store::writers::{Put, RecordWriteError, Relink};
 use bettermemory_core::unicode::cps;
 use common::brake::{meet, value};
 use common::bulk::{memory, Replay};
+use common::moves::{ALL, ORCHARD, QUARRY};
 use common::owner::{owner, LIMITS};
 use common::paired::{m, provider, Paired, AT};
 use common::written::instant;
@@ -36,7 +37,9 @@ fn clock(at: &str) -> Replay {
 /// The memories that another one replaces in their own project, of two that
 /// replaced each other the earlier. What was said in
 /// no project is in one of unknown name on the other devices.
-const REPLACED: &str = "WITH known AS (SELECT * FROM homes WHERE project NOT IN \
+const REPLACED: &str = "WITH known AS (SELECT h.record_id, \
+    coalesce(p.merged_into, h.project) AS project FROM homes h \
+    LEFT JOIN projects p ON p.id = h.project WHERE h.project NOT IN \
     (SELECT id FROM projects WHERE name LIKE 'unknown, %')), \
     replaced AS (SELECT l.target_id FROM memory_links l \
     JOIN memories m ON m.id = l.source_id LEFT JOIN known s ON s.record_id = l.source_id \
@@ -145,13 +148,18 @@ fn meets(d: &mut [Paired], caller: usize, other: usize) -> [Report; 2] {
     assert_eq!(d[caller].in_force(), d[other].in_force());
     assert_eq!(d[caller].out(), d[other].out());
     assert_eq!(d[caller].marks(), d[other].marks());
+    let show = |at: usize| format!("{at}:\n{}\n", d[at].of_projects());
+    let of = format!("{}{}", show(caller), show(other));
+    assert_eq!(d[caller].places(), d[other].places(), "{of}");
     let logs = [caller, other].map(|at| d[at].log_rows());
     for [a, b] in [[caller, other], [other, caller]] {
         for end in meet(d, a, b, AT, &nobody) {
             assert!(end.same && end.sent.is_empty() && end.took.is_empty());
         }
     }
-    assert_eq!(logs, [caller, other].map(|at| d[at].log_rows()));
+    for (at, log) in [caller, other].into_iter().zip(&logs) {
+        assert_eq!(&d[at].log_rows()[log.len()..], [""; 0], "{at}: {of}");
+    }
     for at in [caller, other] {
         d[at].sound();
         d[at].is_marked_as_said();
@@ -728,14 +736,6 @@ fn a_restore_stands_by_whatever_clock() {
 }
 
 impl Paired {
-    fn is_of(&mut self, n: u64, project: &str) {
-        self.put(
-            "home",
-            &json!({"record_id": m(n), "kind": "memory", "project": project,
-                "checkout": null, "rule": "caller", "decided": "2001-01-01T00:00:00Z"}),
-        );
-    }
-
     /// The marks of those that no other replaces, where a mark says something.
     fn marks(&self) -> Vec<String> {
         self.texts(&format!(
@@ -924,7 +924,7 @@ fn what_the_owner_says_of_a_replaced_fact_stands() {
     d[0].says(3, "Elena bills for the quarry.", &[1], &hour(4));
     assert!(!d[0].holds_again(1, &hour(5)));
     // What `memory_update(everywhere=True)` does.
-    d[0].is_of(1, "global");
+    d[0].moves(&m(1), ALL, &hour(6));
     meet(&mut d, 0, 1, AT, &Allowed::default());
     assert_eq!(d[0].marks(), [""; 0]);
     assert_eq!(d[0].in_force(), [OLD, "Elena bills for the quarry."]);
@@ -1121,6 +1121,11 @@ enum Does {
     Restores(u64),
     Forgets(u64),
     HoldsAgain(u64),
+    Moves(u64, &'static str),
+    /// The one of the two projects is one with the other, or they are apart.
+    Joins(Option<[&'static str; 2]>),
+    Renames(&'static str, usize),
+    Opens(u64),
 }
 
 impl Paired {
@@ -1138,7 +1143,11 @@ impl Paired {
             let is_one = |n: &u64| *n != but && dice.roll(3) == 0;
             active.iter().copied().filter(is_one).take(2).collect()
         };
-        Some(match dice.roll(12) {
+        let homed = self.numbers(
+            "SELECT record_id FROM homes WHERE record_id IN (SELECT id FROM memories) \
+             OR record_id IN (SELECT id FROM tombstones)",
+        );
+        Some(match dice.roll(18) {
             0..=3 => Does::Says(next, some(dice, next)),
             4 | 5 => {
                 let one = dice.one(&active)?;
@@ -1147,8 +1156,53 @@ impl Paired {
             6..=8 => Does::Removes(dice.one(&active)?),
             9 => Does::Restores(dice.one(&removed)?),
             10 => Does::Forgets(dice.one(&[active, removed].concat())?),
-            _ => Does::HoldsAgain(dice.one(&marked)?),
+            11 => Does::HoldsAgain(dice.one(&marked)?),
+            12..=14 => {
+                let to = [ALL, QUARRY, ORCHARD][dice.roll(3)];
+                Does::Moves(dice.one(&homed)?, to)
+            }
+            15 => {
+                let joined = self.texts("SELECT id FROM projects WHERE merged_into IS NOT NULL");
+                let ways = [[QUARRY, ORCHARD], [ORCHARD, QUARRY]];
+                let way = ways[dice.roll(2)];
+                // Nothing is said of a project that no memory is in.
+                if joined.is_empty() && !self.is_used(way[0]) {
+                    return None;
+                }
+                Does::Joins(joined.is_empty().then_some(way))
+            }
+            16 => {
+                let one = [QUARRY, ORCHARD][dice.roll(2)];
+                self.is_used(one)
+                    .then(|| Does::Renames(one, dice.roll(3)))?
+            }
+            _ => Does::Opens(dice.one(&active)?),
         })
+    }
+
+    /// Would it forget a memory that replaces another only by its link, as it is
+    /// in another project by now? A device that heard of neither the move nor the
+    /// project takes the other one for replaced, and nothing is left to tell it.
+    fn forgets_what_moved(&self, what: &Does) -> bool {
+        let Does::Forgets(n) = what else {
+            return false;
+        };
+        let at = |id: &str| {
+            format!(
+                "(SELECT coalesce(p.merged_into, h.project) FROM homes h \
+                 LEFT JOIN projects p ON p.id = h.project WHERE h.record_id = {id})"
+            )
+        };
+        let links = "SELECT source_id AS gone, target_id AS old FROM memory_links \
+                     WHERE type = 'supersedes' UNION SELECT t.id, json_extract(l.value, \
+                     '$.target_id') FROM tombstones t, json_each(t.links_json) l";
+        let own = format!("'{}'", m(*n));
+        let sql = format!(
+            "SELECT old FROM ({links}) WHERE gone = {own} AND {} NOT IN ('global', {})",
+            at(&own),
+            at("old")
+        );
+        !self.texts(&sql).is_empty()
     }
 
     /// Would it say that a memory replaces one that replaced it?
@@ -1159,27 +1213,6 @@ impl Paired {
         let sql = "SELECT source_id FROM memory_links WHERE target_id = '{}'";
         let by = self.numbers(&sql.replace("{}", &m(*n)));
         replaces.iter().any(|one| by.contains(one))
-    }
-
-    /// Two projects that every device has a checkout of.
-    fn has_projects(&mut self) {
-        for (id, name) in [("P901", "quarry"), ("P902", "orchard")] {
-            self.put(
-                "project",
-                &json!({"id": id, "name": name, "merged_into": null, "provisional": null,
-                    "parent": null, "tenant": null, "folder": 0, "boundary": 0, "minted": AT}),
-            );
-            self.put(
-                "project_witness",
-                &json!({"project": id, "commit_id": id[2..].repeat(20), "arrival": 1,
-                    "source": "sighting", "fingerprint": null}),
-            );
-            let remote = format!("example.test/a/{name}");
-            self.put(
-                "project_remote",
-                &json!({"project": id, "remote_key": remote}),
-            );
-        }
     }
 
     /// With `homes` the memories are of so many projects, the first of which
@@ -1212,6 +1245,15 @@ impl Paired {
             Does::HoldsAgain(n) => {
                 self.holds_again(*n, at);
             }
+            Does::Moves(n, to) => self.moves(&m(*n), to, at),
+            Does::Joins(Some([one, other])) => self.joins(one, Some(other), at),
+            Does::Joins(None) => {
+                for id in self.texts("SELECT id FROM projects WHERE merged_into IS NOT NULL") {
+                    self.joins(&id, None, at);
+                }
+            }
+            Does::Renames(id, n) => self.renames(id, &format!("name {n}"), at),
+            Does::Opens(n) => self.event_at("show", &json!({"id": m(*n)}), at),
         }
     }
 }
@@ -1246,12 +1288,24 @@ fn devices_in_turn_say_what_one_device_would() {
         let mut alone = owner(&format!("out-alone-{seed}"), 1).remove(0);
         d.iter_mut().for_each(Paired::has_projects);
         alone.has_projects();
+        // Nothing is said of a project that no memory is in.
+        for (n, project) in [(201, QUARRY), (202, ORCHARD)] {
+            for one in [&mut d[0], &mut alone] {
+                one.is_of(n, project);
+                one.write(n, &format!("in {project}"));
+            }
+        }
+        for other in [1, 2] {
+            meets(&mut d, 0, other);
+        }
         let (mut at, mut next) = (0, 1);
+        let mut moved = BTreeSet::new();
         for step in 1..=STEPS {
             let to = dice.roll(3);
             if to != at {
                 meets(&mut d, at, to);
                 at = to;
+                moved.clear();
             }
             let Some(does) = d[at].could(&mut dice, next) else {
                 continue;
@@ -1260,6 +1314,16 @@ fn devices_in_turn_say_what_one_device_would() {
             // and with clocks apart that need not be the one said last.
             if seed % 2 == 1 && d[at].closes_a_circle(&does) {
                 continue;
+            }
+            if d[at].forgets_what_moved(&does) {
+                continue;
+            }
+            // What an edit takes back is weighed where the memory was before a
+            // move that came with it.
+            match &does {
+                Does::Moves(n, _) => _ = moved.insert(*n),
+                Does::Says(n, _) if moved.contains(n) => continue,
+                _ => {}
             }
             let homes = Some(1 + 2 * (seed / 2 % 2));
             d[at].does(&does, &minute(seed, at, step), homes);
@@ -1271,10 +1335,12 @@ fn devices_in_turn_say_what_one_device_would() {
                 "{seed}/{step}: {does:?}"
             );
             assert_eq!(d[at].out(), alone.out(), "{seed}/{step}: {does:?}");
+            assert_eq!(d[at].places(), alone.places(), "{seed}/{step}: {does:?}");
         }
         for to in (0..3).filter(|to| *to != at) {
             meets(&mut d, at, to);
             assert_eq!(d[to].in_force(), alone.in_force(), "{seed}");
+            assert_eq!(d[to].places(), alone.places(), "{seed}");
         }
     }
 }
@@ -1303,5 +1369,6 @@ fn devices_apart_agree_on_what_holds() {
         }
         assert_eq!(d[0].in_force(), d[2].in_force(), "{seed}");
         assert_eq!(d[0].marks(), d[2].marks(), "{seed}");
+        assert_eq!(d[0].places(), d[2].places(), "{seed}");
     }
 }

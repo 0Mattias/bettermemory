@@ -111,6 +111,8 @@ impl Shown {
 struct Placed {
     position: BTreeMap<PyStr, usize>,
     projects: Vec<(PyStr, PortableIdentity)>,
+    /// Is each by itself, without those merged into it?
+    is_each: bool,
 }
 
 /// What [`Membership::exported`] answers.
@@ -244,12 +246,40 @@ impl<S: MembershipStore> Membership<S> {
         let pid = self.canon(project_id)?;
         let p = self.project(&pid)?;
         let members = self.members(&pid)?;
+        self.identity_of(p, members, parent)
+    }
+
+    /// The same of the project alone, whatever it is merged into and what into
+    /// it.
+    pub fn own_identity(
+        &mut self,
+        project_id: &[u32],
+        parent: Option<usize>,
+    ) -> Result2<PortableIdentity, S::Error> {
+        let p = self.project(project_id)?;
+        self.identity_of(p, vec![project_id.to_vec()], parent)
+    }
+
+    /// What `members` show, under the name of `p`.
+    fn identity_of(
+        &mut self,
+        p: Project,
+        members: Vec<PyStr>,
+        parent: Option<usize>,
+    ) -> Result2<PortableIdentity, S::Error> {
+        let of = within("project", members);
         let mut files = BTreeSet::new();
-        for r in self.read("project_files", &within("project", members))? {
+        for r in self.read("project_files", &of)? {
             files.insert(str_of(column(&r, "file_id")?)?);
         }
         let mut seen = BTreeSet::new();
-        let mut order = self.witness_commits(Some(&pid))?;
+        let mut order = Vec::new();
+        for r in self.witness_query(&Query {
+            order_by: vec![cps("arrival")],
+            ..of.clone()
+        })? {
+            order.push(lower(&str_of(column(&r, "commit_id")?)?));
+        }
         order.retain(|commit| seen.insert(commit.clone()));
         let half = EXPORT_WITNESSES / 2;
         let oldest = order.len().min(half);
@@ -258,7 +288,10 @@ impl<S: MembershipStore> Membership<S> {
         let mut kept = order[..oldest].to_vec();
         kept.extend_from_slice(&order[newest..]);
         let local = cps("local:");
-        let remotes = self.remotes_of(&pid)?;
+        let mut remotes = BTreeSet::new();
+        for r in self.read("project_remotes", &of)? {
+            remotes.insert(str_of(column(&r, "remote_key")?)?);
+        }
         Ok(PortableIdentity {
             name: p.name,
             file_ids: files.into_iter().collect(),
@@ -302,7 +335,10 @@ impl<S: MembershipStore> Membership<S> {
             // A project that is its own parent was placed just now.
             let position = placed.projects.len();
             placed.position.insert(one.clone(), position);
-            let identity = self.portable_identity(&one, at)?;
+            let identity = match placed.is_each {
+                true => self.own_identity(&one, at)?,
+                false => self.portable_identity(&one, at)?,
+            };
             placed.projects.push((one, identity));
             at = Some(position);
         }
@@ -313,7 +349,26 @@ impl<S: MembershipStore> Membership<S> {
     /// has here. The boundary around a project is placed before it, as a
     /// repository in a workspace has no parent to say so.
     pub fn exported(&mut self, record_ids: Option<&[PyStr]>) -> Result2<Exported, S::Error> {
-        let mut out = self.exported_in(record_ids)?;
+        self.walled(record_ids, None)
+    }
+
+    /// The same for a sync, with the projects `also`: each project by itself, as
+    /// a memory's home names it. What it is merged into goes another way
+    /// ([`crate::store::joined`]).
+    pub fn exported_each(
+        &mut self,
+        record_ids: &[PyStr],
+        also: &[PyStr],
+    ) -> Result2<Exported, S::Error> {
+        self.walled(Some(record_ids), Some(also))
+    }
+
+    fn walled(
+        &mut self,
+        record_ids: Option<&[PyStr]>,
+        also: Option<&[PyStr]>,
+    ) -> Result2<Exported, S::Error> {
+        let mut out = self.exported_in(record_ids, also)?;
         for at in 0..out.projects.len() {
             let wall = self.wall_of(&out.projects[at].0)?;
             let place = wall.and_then(|wall| out.projects.iter().position(|(id, _)| *id == wall));
@@ -363,7 +418,11 @@ impl<S: MembershipStore> Membership<S> {
         Ok(walls)
     }
 
-    fn exported_in(&mut self, record_ids: Option<&[PyStr]>) -> Result2<Exported, S::Error> {
+    fn exported_in(
+        &mut self,
+        record_ids: Option<&[PyStr]>,
+        also: Option<&[PyStr]>,
+    ) -> Result2<Exported, S::Error> {
         self.forget_projects();
         self.all_projects()?;
         let (rows, wanted) = match record_ids {
@@ -375,19 +434,25 @@ impl<S: MembershipStore> Membership<S> {
             Some(ids) => {
                 let ids: BTreeSet<PyStr> = ids.iter().cloned().collect();
                 let rows = self.read("homes", &within("record_id", ids))?;
-                let mut wanted = BTreeSet::new();
+                let mut wanted: BTreeSet<PyStr> =
+                    also.unwrap_or_default().iter().cloned().collect();
                 for r in &rows {
                     let project = str_of(column(r, "project")?)?;
                     if !is(&project, GLOBAL) && self.all_projects()?.get(&project).is_some() {
-                        wanted.insert(self.canon(&project)?);
+                        wanted.insert(match also {
+                            Some(_) => project,
+                            None => self.canon(&project)?,
+                        });
                     }
                 }
                 (rows, wanted.into_iter().collect::<Vec<PyStr>>())
             }
         };
-        let mut placed = Placed::default();
+        let mut placed = Placed {
+            is_each: also.is_some(),
+            ..Placed::default()
+        };
         for pid in wanted {
-            let pid = self.canon(&pid)?;
             for wall in self.walls_around(&pid)? {
                 self.place(&wall, &mut placed)?;
             }
@@ -409,7 +474,10 @@ impl<S: MembershipStore> Membership<S> {
             let project = if is_global {
                 None
             } else {
-                let pid = self.canon(&recorded)?;
+                let pid = match also {
+                    Some(_) => recorded,
+                    None => self.canon(&recorded)?,
+                };
                 Some(self.place(&pid, &mut placed)?)
             };
             let home = ExportedHome {
@@ -455,6 +523,28 @@ impl<S: MembershipStore> Membership<S> {
         imported: Option<&ImportedProject>,
         from: Source<'_>,
     ) -> Result2<bool, S::Error> {
+        self.homed(record_id, kind, (imported, false), from)
+    }
+
+    /// The same, in the project that is named, also where that is merged into
+    /// another.
+    pub fn import_home_in(
+        &mut self,
+        record_id: &[u32],
+        kind: &[u32],
+        imported: Option<&ImportedProject>,
+        from: Source<'_>,
+    ) -> Result2<bool, S::Error> {
+        self.homed(record_id, kind, (imported, true), from)
+    }
+
+    fn homed(
+        &mut self,
+        record_id: &[u32],
+        kind: &[u32],
+        (imported, is_each): (Option<&ImportedProject>, bool),
+        from: Source<'_>,
+    ) -> Result2<bool, S::Error> {
         if !is(kind, "memory") && !is(kind, "episode") {
             let shown = to_string(&repr_str(kind)).unwrap_or_default();
             return raise(
@@ -472,6 +562,7 @@ impl<S: MembershipStore> Membership<S> {
             }
             let (project, rule) = match imported {
                 None => (cps(GLOBAL), cps("import:global")),
+                Some(imported) if is_each => (imported.project.clone(), imported.rule.clone()),
                 Some(imported) => (m.canon(&imported.project)?, imported.rule.clone()),
             };
             let decided = m.stamp()?;

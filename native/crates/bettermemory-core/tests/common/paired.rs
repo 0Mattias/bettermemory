@@ -92,11 +92,20 @@ impl Paired {
     }
 
     pub fn put_row(&mut self, kind: &str, row: &PyValue) {
+        self.put_row_at(kind, row, AT);
+    }
+
+    /// The same at the time `at`.
+    pub fn put_at(&mut self, kind: &str, row: &Value, at: &str) {
+        self.put_row_at(kind, &payload(&row.to_string()), at);
+    }
+
+    fn put_row_at(&mut self, kind: &str, row: &PyValue, at: &str) {
         let PyValue::Dict(row) = row else {
             panic!("a row is a dict")
         };
         self.store
-            .put_membership(&mut provider(), &cps(kind), row, Some("s1"))
+            .put_membership(&mut Replay::setup(instant(at)), &cps(kind), row, Some("s1"))
             .expect("put");
     }
 
@@ -118,6 +127,10 @@ impl Paired {
     }
 
     pub fn event(&mut self, kind: &str, fields: &Value) {
+        self.event_at(kind, fields, AT);
+    }
+
+    pub fn event_at(&mut self, kind: &str, fields: &Value, at: &str) {
         let fields = payload(&fields.to_string());
         let PyValue::Dict(ref fields) = fields else {
             panic!("fields are a dict")
@@ -129,7 +142,7 @@ impl Paired {
             attempts: 1,
             deadline: None,
         };
-        let mut clocks = provider();
+        let mut clocks = Replay::setup(instant(at));
         record_event(
             Ok(EventTransaction::Store(&mut self.store, &mut clocks)),
             &call,

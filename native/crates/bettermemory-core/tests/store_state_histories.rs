@@ -18,6 +18,10 @@
 //! know, removed or restored it. A label is left out for these last reasons
 //! alone.
 //!
+//! The memories are moved from project to project meanwhile, these are renamed
+//! and joined, and the memories are opened. None of that is a change of a text,
+//! and after each exchange the two devices say the same of it.
+//!
 //! `BM_STATE_HISTORIES` sets how many histories, `BM_STATE_FROM` the first
 //! one, and `BM_STATE_HISTORY` the one to run alone, with its steps printed.
 
@@ -25,7 +29,9 @@ mod common;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use bettermemory_core::store::used::days;
 use bettermemory_core::store::writers::{Put, Relink};
+use common::moves::{ALL, ORCHARD, QUARRY};
 use common::owner::{exchange, in_batches, owner, sync, two};
 use common::paired::{m, provider, Paired};
 use serde_json::{json, Value};
@@ -152,6 +158,12 @@ fn link(dice: &mut Dice) -> Value {
     json!([{"type": "extends", "target_id": to, "note": "see there"}])
 }
 
+/// Some time in the two days before the devices meet.
+fn hour(dice: &mut Dice) -> String {
+    let day = *dice.one(&["2001-02-01", "2001-02-02"]);
+    format!("{day}T{:02}:{:02}:00+00:00", dice.roll(24), dice.roll(60))
+}
+
 fn act(d: &mut [Paired], at: usize, account: &mut Account, dice: &mut Dice) {
     let stands = all(&mut d[at]);
     if stands.is_empty() {
@@ -163,7 +175,28 @@ fn act(d: &mut [Paired], at: usize, account: &mut Account, dice: &mut Dice) {
     let is_unknown = is_replaced && !account.replaced[at].contains(&one.text);
     let device = &mut d[at];
     let before = account.heard[at].get(&one.text).copied().unwrap_or(0);
-    match dice.roll(15) {
+    match dice.roll(20) {
+        15..=16 => {
+            let (to, at_that) = (*dice.one(&[ALL, QUARRY, ORCHARD]), hour(dice));
+            say!("  {at} moves {} to {to} at {at_that}", one.id);
+            device.moves(&one.id, to, &at_that);
+        }
+        17 => {
+            let (name, at_that) = (format!("name {}", dice.roll(3)), hour(dice));
+            say!("  {at} calls the quarry {name} at {at_that}");
+            device.renames(QUARRY, &name, &at_that);
+        }
+        18 => {
+            let is_one = "SELECT id FROM projects WHERE merged_into IS NOT NULL";
+            let into = device.texts(is_one).is_empty().then_some(ORCHARD);
+            let at_that = hour(dice);
+            say!("  {at} has the quarry in {into:?} at {at_that}");
+            device.joins(QUARRY, into, &at_that);
+        }
+        19 if !one.removed => {
+            device.event_at("show", &json!({"id": one.id}), &hour(dice));
+        }
+        19 => {}
         12..=14 if !one.removed => {
             // No edit of its words: nothing that is heard of them changes.
             let (scope, hour) = (*dice.one(&["shop", "billing", "ports"]), dice.roll(24));
@@ -287,7 +320,12 @@ fn meet(d: &mut [Paired], (a, b): (usize, usize), how: usize, account: &mut Acco
     } else {
         (b, a)
     };
-    sync(d, caller, other);
+    // A memory whose last text lost its salt with a forget of another one has no
+    // version that can be sent, until it gets one before the next exchange.
+    if !sync(d, caller, other)[0].same {
+        say!("  and again");
+        assert!(sync(d, caller, other)[0].same);
+    }
     let replaced = &account.replaced[a] | &account.replaced[b];
     for at in [a, b] {
         account.replaced[at].clone_from(&replaced);
@@ -306,6 +344,10 @@ fn meet(d: &mut [Paired], (a, b): (usize, usize), how: usize, account: &mut Acco
         }
     }
     assert_eq!(d[a].all(), d[b].all());
+    let show = |at: usize| format!("{at}:\n{}\n", d[at].of_projects());
+    assert_eq!(d[a].places(), d[b].places(), "{}{}", show(a), show(b));
+    let used = |at: usize| days(d[at].store.connection(), "2001-02-03").expect("days");
+    assert_eq!(used(a), used(b));
 }
 
 /// Every text on the device stands as what it heard says.
@@ -333,6 +375,10 @@ fn history(seed: u64) -> (usize, usize) {
         replaced: vec![BTreeSet::new(); DEVICES],
         ..Account::default()
     };
+    d.iter_mut().for_each(Paired::has_projects);
+    for n in 1..=2 * MEMORIES {
+        d[0].is_of(n as u64, [ALL, QUARRY, ORCHARD][n % 3]);
+    }
     for n in MEMORIES + 1..=2 * MEMORIES {
         d[0].write(n as u64, "a ladder");
     }

@@ -259,16 +259,46 @@ pub(super) fn told(
     tx: &mut Transaction<'_>,
     kind: &str,
 ) -> Result<Vec<(LogRow, Option<bool>)>, RecordWriteError> {
+    told_where(tx, "kind = ? AND seq > 0 ORDER BY seq", [kind])
+}
+
+/// The same for the rows at `seqs`, each in its place.
+pub(super) fn told_of(
+    tx: &mut Transaction<'_>,
+    seqs: &[i64],
+) -> Result<Vec<Option<bool>>, RecordWriteError> {
+    if seqs.is_empty() {
+        return Ok(Vec::new());
+    }
+    let among: Vec<String> = seqs.iter().map(i64::to_string).collect();
+    let rows = told_where(
+        tx,
+        "seq IN (SELECT value FROM json_each(?))",
+        [format!("[{}]", among.join(","))],
+    )?;
+    let of: BTreeMap<i64, Option<bool>> = rows
+        .iter()
+        .map(|(row, is_ours)| (row.seq, *is_ours))
+        .collect();
+    let is_ours = |seq| of.get(seq).copied().unwrap_or(Some(false));
+    Ok(seqs.iter().map(is_ours).collect())
+}
+
+fn told_where(
+    tx: &mut Transaction<'_>,
+    condition: &str,
+    of: impl rusqlite::Params,
+) -> Result<Vec<(LogRow, Option<bool>)>, RecordWriteError> {
     let keys_dir = tx.store_mut().keys_dir().to_owned();
     let store_id = tx.store_mut().store_id().to_owned();
     let ring = load_key_ring(&keys_dir, &store_id)
         .map_err(|e| raised("ValueError", &format!("the key ring: {e:?}")))?;
     let source = ConnSource(tx.connection());
     let reader = Provenance::new(&source, &ring, true, false).map_err(provenance_failed)?;
-    let mut statement = tx.connection().prepare(&format!(
-        "{LOG_SELECT} WHERE kind = ? AND seq > 0 ORDER BY seq"
-    ))?;
-    let mut rows = statement.query([kind])?;
+    let mut statement = tx
+        .connection()
+        .prepare(&format!("{LOG_SELECT} WHERE {condition}"))?;
+    let mut rows = statement.query(of)?;
     let mut out = Vec::new();
     while let Some(row) = rows.next()? {
         let row = log_row(row)?;

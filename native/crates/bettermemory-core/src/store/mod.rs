@@ -55,7 +55,9 @@ pub mod fold;
 pub mod forget;
 pub mod given;
 pub mod home;
+mod homes;
 pub mod index_reads;
+pub mod joined;
 pub mod journal;
 pub mod key_directory;
 pub mod key_read;
@@ -99,6 +101,7 @@ pub mod tombstone_reads;
 pub mod tracked;
 pub mod tx;
 pub mod upgrade;
+pub mod used;
 pub mod versions;
 pub use versions::{
     check_versions, check_versions_points, DiagnosticError, StoreVersionError, Verdict,

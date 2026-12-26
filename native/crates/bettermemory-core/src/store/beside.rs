@@ -1,8 +1,9 @@
 //! What stands beside a memory and travels with it, outside of what its
 //! versions sign: its standing answer, which says whether it is a rule of
 //! its owner's (`standing.py`), the last word on whether it holds
-//! ([`super::out_of_force`]), and what its owner ruled on it and another one
-//! ([`super::verdicts`]).
+//! ([`super::out_of_force`]), what its owner ruled on it and another one
+//! ([`super::verdicts`]), and that it was put into another project
+//! ([`super::homes`]).
 //!
 //! An answer is about one text, by its sha256, and is given after the memory
 //! was written, also long after it went to the other devices. So it makes no
@@ -32,6 +33,7 @@ use sha2::{Digest, Sha256};
 use super::forget::is_held;
 use super::given::heads;
 use super::home::put_standing_row;
+use super::homes::{self, Home};
 use super::out_of_force::{self, Word};
 use super::paired::{dict, told};
 use super::received::Stop;
@@ -52,6 +54,7 @@ use crate::unicode::{self, cps};
 const BESIDE: &str = "beside";
 const STANDING: &str = "standing";
 const HOLDS: &str = "holds";
+const HOME: &str = "home";
 const VERDICTS: &str = "verdicts";
 
 /// The most characters of who gave an answer: a client and a model, each as
@@ -165,6 +168,7 @@ impl Answer {
 pub(super) struct Beside {
     standing: Option<Answer>,
     holds: Option<Word>,
+    home: Option<Home>,
     verdicts: Vec<Verdict>,
 }
 
@@ -174,6 +178,7 @@ impl Beside {
         Ok(Beside {
             standing: answer(conn, id)?,
             holds: out_of_force::word(conn, id)?,
+            home: homes::word(conn, id)?,
             verdicts: verdicts::with(conn, Some(id))?
                 .remove(id)
                 .unwrap_or_default(),
@@ -182,10 +187,12 @@ impl Beside {
 
     fn sent(&self) -> Option<PyValue> {
         let holds = self.holds.as_ref().map(|word| (HOLDS, word.sent()));
+        let home = self.home.as_ref().map(|home| (HOME, home.sent()));
         let standing = self.standing.as_ref().map(|one| (STANDING, one.sent()));
         let verdicts = (!self.verdicts.is_empty()).then(|| verdicts::sent(&self.verdicts));
         let verdicts = verdicts.map(|all| (VERDICTS, all));
-        let all: Vec<_> = holds.into_iter().chain(standing).chain(verdicts).collect();
+        let said = holds.into_iter().chain(home).chain(standing);
+        let all: Vec<_> = said.chain(verdicts).collect();
         (!all.is_empty()).then(|| dict(all))
     }
 }
@@ -235,6 +242,9 @@ pub fn stands(conn: &Connection) -> rusqlite::Result<BTreeMap<String, String>> {
     for (id, word) in out_of_force::words(conn)? {
         all.entry(id).or_default().holds = Some(word);
     }
+    for (id, home) in homes::words(conn)? {
+        all.entry(id).or_default().home = Some(home);
+    }
     for (id, verdicts) in verdicts::with(conn, None)? {
         all.entry(id).or_default().verdicts = verdicts;
     }
@@ -277,6 +287,7 @@ pub(super) fn read(sent: &PyValue) -> Result<Beside, &'static str> {
     let read = Beside {
         standing: beside.get(STANDING).and_then(read_answer),
         holds: beside.get(HOLDS).and_then(Word::read),
+        home: beside.get(HOME).and_then(Home::read),
         verdicts: beside
             .get(VERDICTS)
             .and_then(verdicts::read)
@@ -294,6 +305,11 @@ pub(super) fn read(sent: &PyValue) -> Result<Beside, &'static str> {
         }
         _ => Ok(read),
     }
+}
+
+/// The word on where the memory `sent` belongs, if one came with it.
+pub(super) fn home_sent(sent: &PyValue) -> Option<Home> {
+    Home::read(sent.get(BESIDE)?.get(HOME)?)
 }
 
 /// The hash of the text that came as the memory `sent`.
@@ -368,7 +384,8 @@ pub(super) fn settle(
 }
 
 /// Put each word ([`out_of_force::put_back`]), each ruling
-/// ([`verdicts::put_back`]) and each answer that was changed
+/// ([`verdicts::put_back`]), each home ([`homes::put_back`]) and each answer
+/// that was changed
 /// around the store, or taken out of it, back to what the log says of it last,
 /// and take it out where the log has none. Nothing signs an
 /// answer, so whatever stands here is what every other device takes: a file
@@ -377,6 +394,7 @@ pub(super) fn put_back(
     tx: &mut Transaction<'_>,
     session: Option<&str>,
 ) -> Result<(), RecordWriteError> {
+    homes::put_back(tx, session)?;
     out_of_force::put_back(tx, session)?;
     out_of_force::put_lacking(tx, session)?;
     verdicts::put_back(tx, session)?;

@@ -190,9 +190,18 @@ def test_an_answer_for_an_earlier_body_is_none(store: Store) -> None:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("field", ["updated", "last_verified_at", "last_corroborated"])
-def test_a_date_on_the_record_renews(field: str) -> None:
-    cutoff = NOW - timedelta(days=FACT_DAYS)
+#: The first moment of the day `NOW` is in.
+MORNING = NOW.replace(hour=0)
+
+
+@pytest.mark.parametrize(
+    "field, first",
+    [("updated", NOW), ("last_verified_at", MORNING), ("last_corroborated", MORNING)],
+)
+def test_a_date_on_the_record_renews(field: str, first: datetime) -> None:
+    """Of a check and a recurrence the whole day counts, as the owner's other
+    devices hear of them."""
+    cutoff = first - timedelta(days=FACT_DAYS)
     for at, lapsed in ((cutoff, False), (cutoff - SECOND, True)):
         memory = _memory(400).model_copy(update={field: at})
         assert has_lapsed(memory, answer=None, last_used=None, now=NOW) is lapsed
@@ -244,9 +253,38 @@ def test_what_the_log_says_renews(
 def test_a_use_renews_for_one_lifetime(store: Store) -> None:
     memory = _put(store, 400)
     _record(store, "show", id=memory.id)
-    end = NOW + timedelta(days=FACT_DAYS)
-    assert _lapsed(store, memory, now=end) == set()
-    assert _lapsed(store, memory, now=end + SECOND) == {memory.id}
+    end = MORNING + timedelta(days=FACT_DAYS + 1)
+    assert _lapsed(store, memory, now=end - SECOND) == set()
+    assert _lapsed(store, memory, now=end) == {memory.id}
+
+
+def test_a_use_on_another_device_renews(store: Store) -> None:
+    """The row a sync writes for it says the day, whenever it came. The latest
+    day counts, and what is no day does not."""
+    memory = _put(store, 400)
+    row = {"id": memory.id}
+    late = NOW + timedelta(days=50)
+    for day in ("2026-12-20", "2026-12-01", "soon"):
+        with (
+            mock.patch.object(log, "_utcnow_iso", return_value=isoformat_utc(late)),
+            store._transaction() as tx,
+        ):
+            store._append(tx, "renewed", {**row, "day": day}, session="sync:desk")
+    if_used = datetime(2026, 12, 20, tzinfo=timezone.utc) + timedelta(days=FACT_DAYS)
+    end = if_used + timedelta(days=1)
+    assert _lapsed(store, memory, now=end - SECOND) == set()
+    assert _lapsed(store, memory, now=end) == {memory.id}
+    assert "renewed" not in {event["kind"] for event in store.iter_events()}
+    store.forget([memory.id])
+    kept = store._conn.execute("SELECT payload FROM log WHERE kind = 'renewed'")
+    assert not any(memory.id in str(said[0]) for said in kept)
+
+
+def test_a_use_on_the_day_of_a_change_adds_nothing() -> None:
+    """The other devices know when it was changed, and hear of no such use."""
+    memory = _memory(FACT_DAYS)
+    used = memory.updated + timedelta(hours=11)
+    assert has_lapsed(memory, answer=None, last_used=used, now=NOW + SECOND)
 
 
 def test_each_record_is_measured_against_its_own_lifetime(store: Store) -> None:

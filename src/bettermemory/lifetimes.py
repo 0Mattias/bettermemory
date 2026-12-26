@@ -10,26 +10,30 @@ Four kinds, four lifetimes:
 Nothing the user said in their own words lapses, whatever its kind
 (`rules.said_by_user`).
 
-Using a memory renews it. Its clock runs from the newest of its last
-change, its last verification, its last recurrence, the last time an agent
-opened it (a ``show`` row) and the last time a reply used it (a ``use`` row
-that says ``applied`` or ``corrected``; `Store.renewed_at`). Being shown by a hook does not renew it:
-a memory that comes up and is never used would otherwise come up for ever.
+Using a memory renews it. Its clock runs from its last change, or from the
+newest day after that on which it was verified, was said again, was opened by
+an agent (a ``show`` row) or was used by a reply (a ``use`` row that says
+``applied`` or ``corrected``; `Store.renewed_at`). Being shown by a hook does
+not renew it: a memory that comes up and is never used would otherwise come up
+for ever.
 Nor does being returned by a search: the ``applied`` row the server writes
 by itself for a hit nobody settled (``auto``) says only that the hit was
 returned.
 
+A day counts whole, in UTC: that is what a sync tells the owner's other
+devices of a use (a ``renewed`` row there, native ``store::used``), so all of
+them stop at the same time.
+
 A lapsed memory stops coming up by itself: the session start and the
 prompt recall leave it out. Nothing is written, moved or erased, a search
 still finds it, and opening or using it brings it back. So a build without
-this module reads the same store, and the clocks are this machine's own:
-the rows that renew are not synced.
+this module reads the same store.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import TYPE_CHECKING
 
 from . import rules as _rules
@@ -101,10 +105,19 @@ def lifetime_days(memory: Memory) -> int | None:
     return FACT_DAYS
 
 
-def _last_touch(memory: Memory) -> datetime:
-    """The newest date on the record itself."""
-    dates = (memory.updated, memory.last_verified_at, memory.last_corroborated)
-    return max(at for at in map(ensure_utc, dates) if at is not None)
+def _day(at: datetime) -> date:
+    at = at if at.tzinfo is not None else at.replace(tzinfo=timezone.utc)
+    return at.astimezone(timezone.utc).date()
+
+
+def _renews(memory: Memory, days: Iterable[date], cutoff: datetime) -> bool:
+    """Whether the newest of `days` keeps `memory`: it is after the day of its
+    last change, which every device knows to the second, and not before
+    `cutoff`'s."""
+    newest = max(days, default=None)
+    if newest is None or newest < _day(cutoff):
+        return False
+    return newest > _day(memory.updated)
 
 
 def _due_since(memory: Memory, now: datetime) -> datetime | None:
@@ -116,7 +129,12 @@ def _due_since(memory: Memory, now: datetime) -> datetime | None:
     if days is None:
         return None
     cutoff = now - timedelta(days=days)
-    return cutoff if _last_touch(memory) < cutoff else None
+    changed = ensure_utc(memory.updated)
+    if changed is not None and changed >= cutoff:
+        return None
+    dates = (memory.last_verified_at, memory.last_corroborated)
+    said = [_day(at) for at in dates if at is not None]
+    return None if _renews(memory, said, cutoff) else cutoff
 
 
 def _is_rule(memory: Memory, answer: float | None) -> bool:
@@ -137,11 +155,11 @@ def has_lapsed(
 ) -> bool:
     """Whether the lifetime of `memory` has run out by `now`, given its
     standing answer (None for none) and the last time it was opened or
-    used (None for never). Reads nothing."""
+    used (None for never), of which the day counts. Reads nothing."""
     cutoff = _due_since(memory, now)
     if cutoff is None or _is_rule(memory, answer):
         return False
-    return last_used is None or last_used < cutoff
+    return last_used is None or not _renews(memory, [_day(last_used)], cutoff)
 
 
 def lapsed_ids(store: Store, memories: Iterable[Memory], *, now: datetime) -> set[str]:

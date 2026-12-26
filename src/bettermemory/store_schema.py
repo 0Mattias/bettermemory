@@ -262,6 +262,10 @@ MEMBERSHIP_EVENT_KINDS = frozenset(
         "recall_suppressed",
         "membership_migrated",
         "store_forked",
+        # What a sync hears of a use elsewhere (native `store::used`), and what
+        # the owner said of a project (`store::joined`).
+        "renewed",
+        "project_said",
     }
 )
 MEMBERSHIP_MUTATION_KINDS = frozenset(

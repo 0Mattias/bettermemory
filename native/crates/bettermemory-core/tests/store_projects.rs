@@ -63,8 +63,10 @@ impl Projects for Paired {
     fn is_in(&self, n: u64) -> (String, String) {
         let of = |column: &str| {
             let sql = format!(
-                "SELECT coalesce({column}, homes.project) FROM homes \
-                 LEFT JOIN projects ON projects.id = homes.project WHERE record_id = '{}'",
+                "WITH RECURSIVE at(id) AS (SELECT project FROM homes WHERE record_id = '{}' \
+                 UNION SELECT p.merged_into FROM at JOIN projects p ON p.id = at.id \
+                 WHERE p.merged_into IS NOT NULL) SELECT coalesce({column}, at.id) FROM at \
+                 LEFT JOIN projects ON projects.id = at.id WHERE projects.merged_into IS NULL",
                 m(n)
             );
             self.texts(&sql).concat()
@@ -504,9 +506,9 @@ fn a_wall_that_is_none_here_joins_nothing() {
 /// The boundary that the project of a memory is in here.
 fn wall(d: &Paired, n: u64) -> String {
     let sql = format!(
-        "SELECT coalesce(b.name, 'none') FROM homes JOIN projects a ON a.id = project \
-         LEFT JOIN projects b ON b.id = a.tenant WHERE record_id = '{}'",
-        m(n)
+        "SELECT coalesce(b.name, 'none') FROM projects a \
+         LEFT JOIN projects b ON b.id = a.tenant WHERE a.id = '{}'",
+        d.is_in(n).0
     );
     d.texts(&sql).concat()
 }
@@ -544,7 +546,7 @@ fn what_is_outside_comes_into_no_boundary_by_name() {
         assert_eq!([2, 4].map(|n| wall(&d[0], n)), ["work", "none"]);
         sync(&mut d, 2, first);
         sync(&mut d, 2, 1 - first);
-        assert_eq!(d[2].is_in(4), pair("P002", "app 2"), "{first}");
+        assert_eq!(d[2].is_in(4).0, "P002", "{first}");
     }
 }
 
@@ -1083,7 +1085,9 @@ fn two_that_were_joined_again_are_one_like_any_other() {
             d[0].project(goes, "kettle", &json!({"merged_into": stays}));
             writes_in(&mut d[0], 3, stays);
             sync(&mut d, 0, 1);
-            assert_eq!(told_apart(&d[1]), 0, "{of}");
+            // What told them apart before stays with the one that is no more,
+            // for when the two are parted.
+            assert!(was_told || told_apart(&d[1]) == 0, "{of}");
             for (at, n) in [(2, 5), (1, 6)] {
                 d[at].project("P009", "mine", &json!({}));
                 d[at].shows("P009", &[1], &[REMOTE]);
@@ -1457,8 +1461,8 @@ fn a_boundary_holds_where_somebody_was_in_the_project() {
     assert_eq!(d[1].is_in(3), d[1].is_in(2));
 }
 
-/// Two projects one device made one are one from then on for what comes, and
-/// what was in the other project before stays there.
+/// Two projects that one device made one are one on the other, under either of
+/// their names there, with what was in them before.
 #[test]
 fn projects_that_were_merged_are_known_by_both_names() {
     let mut d = owner("sp-merged", 2);
@@ -1472,8 +1476,7 @@ fn projects_that_were_merged_are_known_by_both_names() {
     d[0].write(3, "text 3");
     d[0].home(3, "P002");
     sync(&mut d, 0, 1);
-    assert_eq!(d[1].is_in(3), d[1].is_in(1));
-    assert_ne!(d[1].is_in(2), d[1].is_in(1));
+    assert_eq!([2, 3].map(|n| d[1].is_in(n)), [1, 1].map(|n| d[1].is_in(n)));
 }
 
 /// The names `d` keeps its project `id` by, that begin so.

@@ -398,16 +398,17 @@ fn last_of_all(conn: &Connection, id: &str) -> rusqlite::Result<Option<Word>> {
 /// What is to be said of a memory that was moved, or what replaces it was: that
 /// it holds, and then each mark (`store_returned._after_move`). What removed
 /// memories say goes by where the two are shown now, so what they said before is
-/// written down, and what they did not say is taken back.
+/// written down, and what they did not say is taken back. It was `moved` then,
+/// where another device moved it.
 pub(super) fn after_move(
     conn: &Connection,
     id: &str,
     kept: &Kept,
     is_replaced: bool,
-    now: DateTime,
+    at: (DateTime, Option<DateTime>),
 ) -> rusqlite::Result<(Option<PyValue>, Vec<PyValue>)> {
     if !removed_over(conn, id)?.is_subset(&kept.over) {
-        return said_anew(conn, id, &kept.words, now);
+        return said_anew(conn, id, &kept.words, at);
     }
     let after = standing_words(conn, id)?;
     let is_said = |via: &str| after.iter().any(|word| word.via.as_deref() == Some(via));
@@ -430,9 +431,12 @@ fn said_anew(
     conn: &Connection,
     id: &str,
     words: &[Word],
-    now: DateTime,
+    (now, moved): (DateTime, Option<DateTime>),
 ) -> rusqlite::Result<(Option<PyValue>, Vec<PyValue>)> {
-    let released = released(conn, id, &now)?;
+    let released = match moved {
+        Some(then) => Some(after(conn, id, then)?.isoformat_utc()),
+        None => released(conn, id, &now)?,
+    };
     let holds = |at: Option<&str>| {
         let mut row = vec![("record_id", PyValue::str(id))];
         row.extend(at.map(|at| ("released", PyValue::str(at))));

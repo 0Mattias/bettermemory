@@ -13,7 +13,9 @@ use bettermemory_core::store::beside;
 use bettermemory_core::store::create::Provider;
 use bettermemory_core::store::exchange::{run, Allowed, Broken, Part, Report};
 use bettermemory_core::store::given;
+use bettermemory_core::store::projects::{self, describe, Here};
 use bettermemory_core::store::received::{Limits, Terms, Took};
+use bettermemory_core::sync::device::PublicKey;
 use bettermemory_core::sync::devices::Devices;
 use bettermemory_core::unicode::cps;
 
@@ -31,6 +33,9 @@ pub const LIMITS: Limits = Limits {
 pub struct Sent {
     pub forgets: Vec<PyValue>,
     pub memories: Vec<PyValue>,
+    /// Who sends, and the projects and homes of these memories, where they have
+    /// any.
+    pub homes: Option<(PublicKey, Vec<PyValue>, PyValue)>,
 }
 
 /// `n` devices on one list, which the first started.
@@ -60,15 +65,27 @@ impl Paired {
             .expect("tracked");
         let conn = self.store.connection();
         let mine = beside::stands(conn).expect("heads");
+        let lacking = mine
+            .iter()
+            .filter(|(id, head)| heads.get(*id) != Some(head));
+        let ids: Vec<String> = lacking.map(|(id, _)| id.clone()).collect();
+        let own = self.key.public();
+        let of = describe(conn, own, &ids, false).expect("described");
+        let homes = match (&of.projects, &of.homes) {
+            (PyValue::List(projects), PyValue::Dict(homes)) if !homes.is_empty() => {
+                Some((own, projects.clone(), of.homes.clone()))
+            }
+            _ => None,
+        };
         Sent {
+            homes,
             forgets: given::forgets(conn)
                 .expect("forgets")
                 .into_values()
                 .collect(),
-            memories: mine
+            memories: ids
                 .iter()
-                .filter(|(id, head)| heads.get(*id) != Some(head))
-                .filter_map(|(id, _)| given::memory(conn, id).expect("read"))
+                .filter_map(|id| given::memory(conn, id).expect("read"))
                 .collect(),
         }
     }
@@ -98,9 +115,21 @@ impl Paired {
         assert_eq!(forgotten.refused, Vec::<String>::new());
         assert!(forgotten.cleared);
         let memories = wire(&sent.memories);
+        let here = Here::default();
+        let homes = sent.homes.as_ref();
+        let terms = Terms {
+            from: homes.map(|(from, _, _)| *from),
+            projects: homes.map(|(_, projects, homes)| projects::Sent {
+                projects,
+                homes,
+                from: "it",
+                here: &here,
+            }),
+            ..Terms::of(LIMITS, Some("sync"))
+        };
         let (took, _) = self
             .store
-            .take_memories(&mut provider(), &memories, Terms::of(LIMITS, Some("sync")))
+            .take_memories(&mut provider(), &memories, terms)
             .expect("memories");
         assert!(took.cleared);
         memories
@@ -169,7 +198,7 @@ pub fn exchange(devices: &mut [Paired], a: usize, b: usize) {
     let (from_a, from_b) = (a.gives(&b.heads()), b.gives(&a.heads()));
     let only = |sent: &Sent| Sent {
         forgets: sent.forgets.clone(),
-        memories: Vec::new(),
+        ..Sent::default()
     };
     a.takes(&only(&from_b));
     b.takes(&only(&from_a));

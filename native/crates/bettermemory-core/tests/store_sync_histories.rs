@@ -18,6 +18,10 @@
 //! After every full exchange the two have one answer about each text that
 //! stands, and none is earlier than one that either had.
 //!
+//! They move the memories from project to project too, join and rename those,
+//! and open memories on different days. After every full exchange each memory
+//! is in one project on the two, of one name, and was used last on one day.
+//!
 //! Each text, link's note and reason has a word of its own, which the test
 //! looks for in every file of a store, with the hash of its line.
 //! `BM_STORE_HISTORIES` sets how many histories, `BM_STORE_FROM` the first
@@ -33,10 +37,12 @@ use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::standing::body_sha256;
 use bettermemory_core::store::home::Answer;
 use bettermemory_core::store::open::open_for_writing;
+use bettermemory_core::store::used::{days, Days};
 use bettermemory_core::store::writers::{Put, Relink, Verify};
 use bettermemory_core::sync::content::line_hashes;
 use bettermemory_core::unicode::cps;
 use common::bulk::Replay;
+use common::moves::{ALL, ORCHARD, QUARRY};
 use common::owner::{exchange, in_batches, owner, sync, two, Sent};
 use common::paired::{m, provider, unpaired, Paired};
 use common::written::instant;
@@ -285,11 +291,53 @@ fn less(content: &str, gone: &BTreeSet<String>) -> Value {
     v
 }
 
+/// Some time in the three days before the devices meet.
+fn when(dice: &mut Dice) -> String {
+    let (day, hour, minute) = (dice.roll(3), dice.roll(24), dice.roll(60));
+    let day = ["2001-01-31", "2001-02-01", "2001-02-02"][day];
+    format!("{day}T{hour:02}:{minute:02}:00+00:00")
+}
+
 fn act(device: &mut Paired, owner: &mut Owner, dice: &mut Dice, next: &mut u64, at: usize) {
     let active = device.texts("SELECT id FROM memories ORDER BY id");
     let removed = device.texts("SELECT id FROM tombstones ORDER BY id");
     let any: Vec<String> = active.iter().chain(&removed).cloned().collect();
-    match dice.roll(26) {
+    match dice.roll(33) {
+        26..=28 => {
+            let homed = device.texts("SELECT record_id FROM homes ORDER BY record_id");
+            let homed: Vec<&String> = any.iter().filter(|id| homed.contains(id)).collect();
+            let to = *dice.one(&[ALL, QUARRY, ORCHARD]);
+            let at_that = when(dice);
+            if !homed.is_empty() {
+                let id = *dice.one(&homed);
+                say!("  {at} moves {id} to {to} at {at_that}");
+                device.moves(id, to, &at_that);
+            }
+        }
+        29 => {
+            let (id, name) = (
+                *dice.one(&[QUARRY, ORCHARD]),
+                format!("name {}", dice.roll(4)),
+            );
+            say!("  {at} calls {id} {name}");
+            device.renames(id, &name, &when(dice));
+        }
+        30 => {
+            let joined = device.texts("SELECT id FROM projects WHERE merged_into IS NOT NULL");
+            let ways = [[QUARRY, ORCHARD], [ORCHARD, QUARRY]];
+            let [one, other] = *dice.one(&ways);
+            let at_that = when(dice);
+            say!("  {at} joins {one} with {other}, or parts {joined:?}, at {at_that}");
+            match joined.first() {
+                Some(id) => device.joins(id, None, &at_that),
+                None => device.joins(one, Some(other), &at_that),
+            }
+        }
+        31..=32 if !active.is_empty() => {
+            let (id, at_that) = (dice.one(&active).clone(), when(dice));
+            say!("  {at} opens {id} at {at_that}");
+            device.event_at("show", &json!({"id": id}), &at_that);
+        }
         23..=25 if !active.is_empty() => {
             let id = dice.one(&active).clone();
             let body = device.texts(&format!("SELECT body FROM memories WHERE id = '{id}'"));
@@ -328,6 +376,10 @@ fn act(device: &mut Paired, owner: &mut Owner, dice: &mut Dice, next: &mut u64, 
             owner.bodies.insert(w.clone());
             owner.seen.entry(id.clone()).or_default().insert(w.clone());
             say!("  {at} writes {id}: {w} {l}");
+            let homes = [None, Some(ALL), Some(QUARRY), Some(ORCHARD)];
+            if let Some(home) = dice.one(&homes) {
+                device.is_of(*next, home);
+            }
             write(device, &id, &text_of(&w), &l);
         }
         2..=7 if !active.is_empty() => {
@@ -553,7 +605,7 @@ fn check_answers(d: &Paired, before: &[BTreeMap<String, (String, DateTime, Strin
 fn only_forgets(sent: &Sent) -> Sent {
     Sent {
         forgets: sent.forgets.clone(),
-        memories: Vec::new(),
+        ..Sent::default()
     }
 }
 
@@ -582,6 +634,11 @@ fn show(d: &mut Paired) {
             );
         }
     }
+}
+
+/// The day on which each memory was used last.
+fn used(d: &Paired) -> Days {
+    days(d.store.connection(), "2001-02-03").expect("days")
 }
 
 fn log_len(d: &Paired) -> Vec<String> {
@@ -631,11 +688,15 @@ fn meet(d: &mut [Paired], owner: &mut Owner, (a, b): (usize, usize), how: usize,
             } else {
                 (right, left)
             };
-            let _ = other;
             let size = [1, 400, 3000, 1 << 20][how % 4];
             let ends = in_batches(x, y, usize::MAX, size).map(|(e, _)| e.expect("well"));
-            assert!(ends[0].same && ends[1].same, "{what}: {ends:?}");
             assert!(ends[0].cleared && ends[1].cleared, "{what}: {ends:?}");
+            // A text that lost its salt with a forget of another memory cannot
+            // be sent until it gets one before the next exchange.
+            if !(ends[0].same && ends[1].same) {
+                let ends = sync(d, caller, other);
+                assert!(ends[0].same && ends[1].same, "{what}: {ends:?}");
+            }
         }
     }
     for at in [a, b] {
@@ -647,6 +708,12 @@ fn meet(d: &mut [Paired], owner: &mut Owner, (a, b): (usize, usize), how: usize,
     assert_eq!(x, y, "{what}: memories");
     assert_eq!(d[a].heads(), d[b].heads(), "{what}: versions and answers");
     assert_eq!(answers(&d[a]), answers(&d[b]), "{what}: answers");
+    if how >= 10 {
+        let show = |at: usize| format!("{at}:\n{}\n", d[at].of_projects());
+        let of = format!("{}{}", show(a), show(b));
+        assert_eq!(d[a].places(), d[b].places(), "{what}: projects: {of}");
+        assert_eq!(used(&d[a]), used(&d[b]), "{what}: days");
+    }
     check_answers(&d[a], &answered, what);
     for (at, before) in [a, b].into_iter().zip(&before) {
         owner.check_words(&mut d[at], what);
@@ -657,6 +724,7 @@ fn meet(d: &mut [Paired], owner: &mut Owner, (a, b): (usize, usize), how: usize,
 fn history(seed: u64) {
     let mut dice = Dice(seed);
     let mut d = owner(&format!("history-{seed}"), DEVICES);
+    d.iter_mut().for_each(Paired::has_projects);
     let mut owner = Owner::default();
     let mut next = 0;
     for _ in 0..2 {
@@ -903,9 +971,13 @@ fn history(seed: u64) {
             );
         }
     }
+    for b in [1, 2, 3, 1, 2, 3] {
+        meet(&mut d, &mut owner, (0, b), 20, &format!("{seed} end"));
+    }
     let before: Vec<_> = d.iter().map(log_len).collect();
     for b in 1..DEVICES {
         common::owner::exchange(&mut d, 0, b);
+        sync(&mut d, b, 0);
     }
     assert_eq!(
         before,

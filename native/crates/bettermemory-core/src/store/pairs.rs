@@ -7,6 +7,7 @@
 use rusqlite::Connection;
 
 use super::beside;
+use super::homes;
 use super::out_of_force::{self, Word};
 use super::paired;
 use super::received::{refused, Stop, METHOD};
@@ -14,8 +15,6 @@ use super::tx::Transaction;
 use super::writers::RecordWriteError;
 use crate::conflicts::{pair_id, ConflictCandidate};
 use crate::datetime::DateTime;
-use crate::erasure::with_field;
-use crate::pyvalue::PyValue;
 use crate::standing::is_standing;
 use crate::unicode;
 
@@ -146,27 +145,6 @@ pub(super) fn list_with_source(
     }
 }
 
-/// `copy` is in the project its memory is in.
-pub(super) fn home_with(
-    tx: &mut Transaction<'_>,
-    copy: &str,
-    memory: &str,
-    session: Option<&str>,
-) -> Result<(), RecordWriteError> {
-    let home = |tx: &Transaction<'_>, id: &str| {
-        let of = [(unicode::cps("record_id"), PyValue::str(id))];
-        super::membership::membership_rows(tx.connection(), "homes", Some(&of), None, &[])
-    };
-    if !home(tx, copy)?.is_empty() {
-        return Ok(());
-    }
-    for row in home(tx, memory)? {
-        let row = with_field(&row, "record_id", PyValue::str(copy));
-        paired::put(tx, "home", &row, session)?;
-    }
-    Ok(())
-}
-
 /// The memory that `id` was split off, and those of `copies` that were split
 /// off it, each as (memory, copy). Either may have come first.
 fn pairs_of(conn: &Connection, id: &str, copies: &[String]) -> Result<Vec<[String; 2]>, Stop> {
@@ -194,7 +172,7 @@ pub(super) fn home_too(
     session: Option<&str>,
 ) -> Result<(), Stop> {
     for [memory, copy] in pairs_of(tx.connection(), id, copies)? {
-        home_with(tx, &copy, &memory, session)?;
+        homes::with(tx, &copy, &memory, session)?;
     }
     Ok(())
 }

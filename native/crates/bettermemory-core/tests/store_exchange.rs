@@ -14,12 +14,13 @@ use bettermemory_core::store::create::Provider;
 use bettermemory_core::store::exchange::{answer, call, Allowed, Report, Stopped};
 use bettermemory_core::store::open::open_for_writing;
 use bettermemory_core::store::received::Took;
-use bettermemory_core::store::writers::Relink;
+use bettermemory_core::store::writers::{Put, RecordWriteError, Relink};
 use bettermemory_core::sync::device::{self, DeviceKey};
 use bettermemory_core::sync::devices::Devices;
 use bettermemory_core::sync::wire::{self, WireError};
+use bettermemory_core::unicode::cps;
 use common::owner::{in_batches, line, owner, sync, sync_over, two, End, Ended, LIMITS};
-use common::paired::{m, provider, unpaired, Paired};
+use common::paired::{m, provider, unpaired, Paired, AT};
 use serde_json::{json, Value};
 
 const WORD: &str = "quaggazephyr";
@@ -553,7 +554,7 @@ fn greet(end: &mut End, key: &DeviceKey, spoil: &str) -> PyValue {
     let proof = key.sign("exchange", &message(&body)).expect("signed");
     wire::send(
         end,
-        &message(&json!({"kind": "devices", "proof": proof, "list": null})),
+        &message(&json!({"kind": "devices", "proof": proof, "list": null, "today": "2001-02-03"})),
     )
     .expect("sent");
     wire::receive(end, wire::MOST_BYTES).expect("heard")
@@ -887,5 +888,64 @@ fn how_long_an_exchange_takes() {
             asked.len() + said.len()
         );
         assert!(one.expect("well").same && other.expect("well").same);
+    }
+}
+
+/// The same for 20,000 memories, each in a project, a tenth of which were
+/// opened: `cargo test --release -- --ignored how_long`.
+#[test]
+#[ignore = "a measurement"]
+fn how_long_a_large_store_takes() {
+    let mut d = owner("ex-large", 2);
+    let project = json!({"id": "P901", "name": "quarry", "merged_into": null, "provisional": null,
+        "parent": null, "tenant": null, "folder": 0, "boundary": 0, "minted": AT});
+    d[0].put("project", &project);
+    let meets = |d: &mut [Paired], what: &str| {
+        let start = std::time::Instant::now();
+        let ends = sync(d, 0, 1);
+        println!("{what}: {:?}", start.elapsed());
+        assert!(ends[0].same && ends[1].same);
+    };
+    // The clock of a store has so many readings.
+    for some in 0..4 {
+        let written = d[0].store.batch(&mut provider(), None, |tx| {
+            for n in some * 5_000 + 1..=(some + 1) * 5_000 {
+                let body = format!("memory {n}: {}", "a text of usual length ".repeat(12));
+                let record = json!({"id": m(n), "body": body, "scopes": ["global"],
+                    "confidence": "high", "source": "explicit-statement",
+                    "created": "2001-01-01T00:00:00+00:00",
+                    "updated": "2001-01-01T00:00:00+00:00"});
+                tx.put_memory(&common::bulk::memory(&record), Put::default())?;
+                let home = json!({"record_id": m(n), "kind": "memory", "project": "P901",
+                    "checkout": null, "rule": "caller", "decided": AT});
+                let PyValue::Dict(home) = &message(&home) else {
+                    unreachable!("a row is a dict")
+                };
+                tx.put_membership(&cps("home"), home, None)?;
+            }
+            Ok::<_, RecordWriteError>(())
+        });
+        written.expect("written");
+        meets(&mut d, "5,000 more");
+    }
+    for what in ["idle", "opened", "idle", "50 opened", "idle", "idle"] {
+        let opened = match what {
+            "opened" => 10..=2_000,
+            "50 opened" => 2_001..=2_050,
+            // No memory of this store.
+            _ => 0..=0,
+        };
+        for n in opened {
+            d[1].event("show", &json!({"id": m(n)}));
+        }
+        meets(&mut d, what);
+    }
+    // And moved, which an exchange looks through the log for.
+    for (what, moved) in [("50 moved", 3_001..=3_050), ("2,000 moved", 4_001..=6_000)] {
+        for n in moved {
+            d[0].moves(&m(n), "global", &AT.replace(".5", ".6"));
+        }
+        meets(&mut d, what);
+        meets(&mut d, "idle");
     }
 }
