@@ -193,7 +193,8 @@ def holding(word: str) -> list[str]:
 
 
 def add_user(user: str) -> None:
-    word = secrets.token_hex(6) + "aA1!"
+    # `net user` asks about one of more than 14 characters.
+    word = secrets.token_hex(5) + "aA1!"
     if WINDOWS:
         sh("net", "user", user, word, "/add")
     elif MAC:
@@ -223,9 +224,8 @@ def start_sshd() -> None:
         f"{KEYS.as_posix()}/%u\n" + (f"SetEnv {told}\n" if told else "")
     )
     if WINDOWS:
-        # Its first start makes the host keys and the folder.
-        sh("net", "start", "sshd", ok=False)
         (SSHD / "sshd_config").write_text(config, encoding="utf-8")
+        plain_path()
         restart_sshd()
         return
     if not MAC:
@@ -240,6 +240,17 @@ def start_sshd() -> None:
     time.sleep(1)
 
 
+def plain_path(*more: str) -> None:
+    """Have the server know the programs of Windows and no others. The machines
+    of GitHub have Git's `sh` on the PATH, which a person's seldom has."""
+    root = r"C:\Windows"
+    system = rf"{root}\System32"
+    known = [system, root, rf"{system}\WindowsPowerShell\v1.0", rf"{system}\OpenSSH"]
+    key = r"HKLM\SYSTEM\CurrentControlSet\Services\sshd"
+    path = "PATH=" + ";".join([*known, *more])
+    sh("reg", "add", key, "/v", "Environment", "/t", "REG_MULTI_SZ", "/d", path, "/f")
+
+
 def restart_sshd() -> None:
     sh("net", "stop", "sshd", ok=False)
     sh("net", "start", "sshd")
@@ -250,6 +261,10 @@ def set_up(wheels: Path, uv: Path) -> None:
     shutil.copytree(wheels, SHARED / "dist")
     shutil.copy(uv, SHARED / f"uv{EXE}")
     (SHARED / "client.py").write_text(CLIENT, encoding="utf-8")
+    if WINDOWS:
+        # Its first start makes the host keys, and the folder as it has to be.
+        sh("sc", "config", "sshd", "start=", "demand")
+        sh("net", "start", "sshd", ok=False)
     KEYS.mkdir(parents=True)
     mine = SHARED / "id"
     sh("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(mine))
@@ -356,6 +371,9 @@ def main() -> None:
     parser.add_argument("version")
     parser.add_argument("--make-users-and-change-sshd", action="store_true")
     args = parser.parse_args()
+    if WINDOWS:
+        # Not Git's `ssh`.
+        os.environ["PATH"] = rf"C:\Windows\System32\OpenSSH;{os.environ['PATH']}"
     if not args.make_users_and_change_sshd:
         parser.error("this changes the machine it runs on: say so (see the top)")
     uv = shutil.which("uv")
