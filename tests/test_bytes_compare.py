@@ -151,7 +151,8 @@ def test_the_package_has_one_mac_comparison() -> None:
     """`audit_export` kept a copy of `log.same_mac` (ENG-93 item 12). One
     definition is left, in log.py, and every module that names
     `same_mac` holds that one, `anchor` included. `audit_export` and
-    `history` ask `log.row_stands`, which compares with it."""
+    `history` ask `log.row_stands`, by itself or through `log.RowCheck`,
+    which compares with it."""
     src = Path(bettermemory.__file__).parent
     defined = [
         str(path.relative_to(src))
@@ -163,8 +164,8 @@ def test_the_package_has_one_mac_comparison() -> None:
     assert defined == ["log.py"]
     for module in (anchor, backup_verify, store_provenance):
         assert module.same_mac is log.same_mac, module.__name__
-    for module in (audit_export, history):
-        assert module.row_stands is log.row_stands, module.__name__
+    assert audit_export.row_stands is log.row_stands
+    assert history.RowCheck is log.RowCheck
     # The kept comparison is the one the export and the anchor check need:
     # a non-ASCII column reads as a mismatch, not a TypeError.
     assert log.same_mac(_NOT_ASCII, "0" * 64) is False

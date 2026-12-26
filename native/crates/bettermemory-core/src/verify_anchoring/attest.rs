@@ -178,8 +178,7 @@ impl<F: Fs + ?Sized> RealFs for FlavouredFs<'_, F> {
     /// `answers` and `os.path.isdir`: `os.stat` follows links; any error is
     /// False.
     fn isdir(&self, path: &[u8]) -> bool {
-        self.fs.answers(path)
-            && matches!(self.fs.stat(path), Ok(st) if st.kind == Kind::Directory)
+        self.fs.answers(path) && matches!(self.fs.stat(path), Ok(st) if st.kind == Kind::Directory)
     }
 
     fn flavour(&self) -> Flavour {

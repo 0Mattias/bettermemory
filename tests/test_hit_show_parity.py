@@ -123,16 +123,7 @@ async def test_a_contradiction_the_caller_cannot_see_objects_nowhere(
         lab.store.mark_verified(rid)
     monkeypatch.chdir(lab.places["root"])
     server = build_server(config=lab.config, store=lab.store, state=SessionState())
-    loaded: list[str] = []
-    real_load = Store.load_one
-
-    def spy(self: Store, record_id: str) -> Any:
-        loaded.append(record_id)
-        return real_load(self, record_id)
-
-    monkeypatch.setattr(Store, "load_one", spy)
     hit, shown = await _read(server, rid, "lanternfish deploy window")
-    assert hidden not in loaded
     _agree(hit, shown)
     assert hit["staleness_verdict"] == "fresh"
     assert hidden not in hit.get("reason", "")

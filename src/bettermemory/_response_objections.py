@@ -41,14 +41,14 @@ _DISPUTES_NAMED = 1
 
 
 def out_of_use(
-    row: dict[str, Any], named: Callable[[Sequence[str]], str]
+    row: dict[str, Any], listed: Callable[[Sequence[str]], str]
 ) -> tuple[str, str] | None:
     """The verdict and the reason of a row whose memory is not to be used as it
-    stands, or None. `named` spells a list of ids (`_response._named`)."""
+    stands, or None. `listed` spells a list of ids (`_response._named`)."""
     by = row.get("_superseded_by") or ()
     if by:
         what = "it says" if len(by) == 1 else "they say"
-        return REPLACED, f"Replaced by {named(by)}. Go by what {what}, not by this."
+        return REPLACED, f"Replaced by {listed(by)}. Go by what {what}, not by this."
     if row.get("held"):
         return OUT_OF_FORCE, _HELD_REASON
     return None
@@ -141,6 +141,27 @@ def holding_here(
     return [other for other in by if holds(other)]
 
 
+def objecting_here(
+    links: Admission | None, record_id: str, others: Sequence[str]
+) -> list[str]:
+    """Of the memories `others` that disagree with `record_id`, the ones that
+    object to it where the caller stands: those of the caller's own project,
+    and for a memory of another project those that count wherever it does
+    (`admission.covers`). A search over every project meets the others too,
+    and what one project says of its port is no objection to this one's."""
+    from .admission import covers
+    from .membership import LINKS, SEARCH_UNSCOPED
+
+    if links is None or links.caller is None or links.surface != SEARCH_UNSCOPED:
+        return list(others)
+    own, found = links.on(LINKS), links.home(record_id)
+    return [
+        other
+        for other in others
+        if own.admits_id(other) or covers(links, links.home(other), found)
+    ]
+
+
 def replacements_first(out: list[dict[str, Any]], hits: list[MemoryHit]) -> None:
     """Put each listed replacement ahead of what it replaces, in `out` and in
     `hits` alike; everything else keeps its rank. The replacement takes the
@@ -170,6 +191,7 @@ __all__ = [
     "dispute_reason",
     "disputing",
     "holding_here",
+    "objecting_here",
     "out_of_use",
     "replacements_first",
 ]

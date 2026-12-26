@@ -113,7 +113,10 @@ impl Disks {
                 return true;
             }
             let steps = with_folders(path);
-            if steps.iter().any(|folder| state.silent.contains_key(*folder)) {
+            if steps
+                .iter()
+                .any(|folder| state.silent.contains_key(*folder))
+            {
                 return false;
             }
             let steps: Vec<Vec<u8>> = steps

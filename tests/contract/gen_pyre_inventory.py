@@ -74,6 +74,8 @@ import itertools
 import re
 from typing import Any
 
+from bettermemory.scope_match import _NAME_LETTERS
+
 from ._common import has_surrogate, jsonl
 from ._pyre_sites import Site, capture, scan
 from .gen_pyre_api import _line, _replaced
@@ -214,7 +216,7 @@ REPLACE_COUNTS = (0, 1)
 #: The methods of a site that make its pattern's row hold ``replace``.
 REPLACING = {"sub", "subn", "split"}
 #: The SHA-256 of the site lines (`_site_lines`), one per line.
-SITES_SHA256 = "4c667044afdef8a36c571ef9f23764216c8872fcf6b085e683270f49c3dd32db"
+SITES_SHA256 = "0d0ee8fcb4fb1593512b1b527588b55ed0f9d4548450a731187f71278edbefae"
 
 
 def _kind(site: Site) -> str:
@@ -771,7 +773,7 @@ BUILDER_FAMILIES: list[tuple[str, str, str, int, bool, list[str]]] = [
     (
         "project_name",
         "scope_match.py:_project_name_matches.pattern",
-        "f'(?<![A-Za-z0-9_.-]){token}(?![A-Za-z0-9_-]|\\\\.(?=\\\\S))'",
+        "f'(?<![{_NAME_LETTERS}.-]){token}(?![{_NAME_LETTERS}-]|\\\\.(?=\\\\S))'",
         re.IGNORECASE,
         False,
         ["bettermemory", "my-proj", "a.b-c", "x+y-z", "Uber-Name", "c++", "q_1-"],
@@ -810,7 +812,7 @@ def build_pattern(family: str, value: str) -> str:
     """The pattern text the reference's own string code builds."""
     if family == "project_name":
         token = "[-_.]".join(re.escape(seg) for seg in value.split("-"))
-        return rf"(?<![A-Za-z0-9_.-]){token}(?![A-Za-z0-9_-]|\.(?=\S))"
+        return rf"(?<![{_NAME_LETTERS}.-]){token}(?![{_NAME_LETTERS}-]|\.(?=\S))"
     if family == "declared_root":
         return re.escape(value)
     if family == "column":

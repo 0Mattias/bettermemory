@@ -188,13 +188,13 @@ def test_a_damaged_links_column_is_named_and_the_signed_links_are_read(
 def test_a_damaged_payload_beside_a_row_takes_only_what_it_carried(
     payload: str,
 ) -> None:
-    from bettermemory.store_rows import _path_targets
+    from bettermemory.store_rows import _signed_only
 
     conn = sqlite3.connect(":memory:")
     conn.row_factory = sqlite3.Row
     value = json.loads(payload) if payload == "7" else payload
     row = conn.execute("SELECT 'x' AS id, ? AS attestation_payload", (value,))
-    assert _path_targets(row.fetchone()) == {}
+    assert _signed_only(row.fetchone()) == {}
     conn.close()
 
 

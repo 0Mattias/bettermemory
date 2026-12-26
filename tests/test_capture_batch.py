@@ -386,7 +386,8 @@ async def test_a_duplicate_with_another_value_is_not_called_stored(
     first = await world.write(body.format("3.1"))
     result = await world.capture_write(world.open(), body.format("3.10"))
     assert result["status"] == "duplicate", result
-    assert "another value" in result["hint"] and "force" not in result["hint"]
+    assert "does not say the same" in result["hint"]
+    assert "force" not in result["hint"]
     assert world.store.load_one(first["id"]).corroborations == 0
 
 
@@ -423,7 +424,7 @@ _CAPTURE_REFUSALS: list[tuple[str, str, str, str]] = [
         "user_claim_warning",
         "The user prefers tabs over spaces in Python files.",
         "",
-        "4e607e3916fa782a",
+        "e9b24e599f6747f5",
     ),
     (
         "scope_mismatch",
@@ -431,7 +432,7 @@ _CAPTURE_REFUSALS: list[tuple[str, str, str, str]] = [
         "project",
         "3d8b6abc036be916",
     ),
-    ("duplicate", BODY, "active", "3ddaa9661a70b0f5"),
+    ("duplicate", BODY, "active", "159d4895d647e1b8"),
     ("previously_removed", BODY, "removed", "7ffca5b1309c85b3"),
 ]
 

@@ -759,6 +759,7 @@ _STAMP_KW = (
     "verified_versions",
     "verified_absent_paths",
     "verified_path_targets",
+    "verified_blobs",
     "verified_absent_path_targets",
     "claims",
     "verified_head",
@@ -1483,7 +1484,11 @@ def _handler_lines() -> list[dict[str, Any]]:
             if site["anchor"] is None
             else types.SimpleNamespace(root=site["anchor"][0])
         )
-        snap = types.SimpleNamespace(body="the body", claims=case["stored_claims"])
+        snap = types.SimpleNamespace(
+            body="the body",
+            claims=case["stored_claims"],
+            model_copy=lambda *, update: "the checked record",
+        )
         deps = types.SimpleNamespace(
             sessions=types.SimpleNamespace(for_request=lambda ctx: "state"),
             recorder="recorder",
@@ -1570,7 +1575,7 @@ def _handler_lines() -> list[dict[str, Any]]:
                 kw.pop("claims"),
                 kw.pop("verified_head"),
             ]
-            assert not kw
+            assert kw == {"verified_blobs": None}
             said("stamp", *given)
             if case["stale"]:
                 return None, {"status": "stale"}
@@ -1594,6 +1599,8 @@ def _handler_lines() -> list[dict[str, Any]]:
             "check_symbol_citations": symbols,
             # The caller's linked worktree has no native twin yet.
             "linked_worktree": lambda *_args: None,
+            # Nor have the ids of files that differ from the commit.
+            "_uncommitted": lambda *_args: None,
             "_verified_head": head,
             "_stamp_or_stale": stamp,
             "_verify_response": respond,

@@ -1896,7 +1896,11 @@ fn label_at(words: &[Word], at: usize) -> Option<usize> {
 fn closer(reading: &Reading, at: usize) -> Option<(&Word, &Word)> {
     let words = &reading.words;
     let i = label_at(words, at)?;
-    if i > 1 && [MODALS, PERSONS].iter().any(|l| among(&words[i - 2].low, l)) {
+    if i > 1
+        && [MODALS, PERSONS]
+            .iter()
+            .any(|l| among(&words[i - 2].low, l))
+    {
         return None;
     }
     let before = &words[i.checked_sub(1)?];

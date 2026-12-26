@@ -289,18 +289,6 @@ def _rewrite(self: Store) -> None:
         self.digest_mark()
 
 
-def rewrite(self: Store) -> bool:
-    """Rewrite the file from the rows it holds, whatever it was cleared of
-    before: False where another connection still reads it as it was."""
-    conn = self._conn
-    if not _cut_log(conn):
-        return False
-    last = _last_erased(conn)
-    _rewrite(self)
-    _say_rewritten(conn, last)
-    return _cut_log(conn)
-
-
 def _say_rewritten(conn: sqlite3.Connection, last: int) -> None:
     """Say in meta that the file holds nothing of what was forgotten up to
     the row `last` of the log."""
@@ -372,5 +360,4 @@ __all__ = [
     "clear_residue",
     "has_residue",
     "merge_index",
-    "rewrite",
 ]

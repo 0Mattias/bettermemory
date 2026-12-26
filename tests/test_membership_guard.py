@@ -231,13 +231,15 @@ def test_what_is_in_force_is_decided_in_one_place() -> None:
     part 1: a superseded record stands no more) call it, as does the
     settlement of a write, which disputes nothing already replaced, and
     the write itself, for the records it can repeat
-    (handlers/write_matches.py), the doors that could give a ``key:`` slot a
+    (handlers/write_matches.py), a rule read against the ones in force about
+    the same thing (handlers/standing_review.py), the doors that could give a ``key:`` slot a
     second holder (handlers/slots.py), and a removal, which names the memories
     whose mark of a changed value went with it (handlers/uncovered.py)."""
     assert _callers("inbound_links") == {"in_force.py"}
     assert _callers("in_force") == {
         "brief_select.py",
         "handlers/slots.py",
+        "handlers/standing_review.py",
         "handlers/uncovered.py",
         "handlers/write_matches.py",
         "handlers/write_settle.py",

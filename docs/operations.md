@@ -1273,7 +1273,7 @@ one table the writer and a pruning read).
 does next, and the audit trail. A state row is recorded whatever
 `[telemetry] enabled` says. The rows that say what was searched, shown and
 audited are emptied after 180 days, when nothing reads them any more
-([`log shrink`](api.md#bettermemory-log-shrink---json)). With telemetry on it keeps its whole payload. With telemetry off it keeps only
+([old rows of usage](api.md#old-rows-of-usage)). With telemetry on it keeps its whole payload. With telemetry off it keeps only
 the fields its readers read, listed below, and the stamps every state
 row keeps: the session column, the actor block, and `session_id`,
 `attribution`, `triggered_from`, `worktree_root` and `harness_session`

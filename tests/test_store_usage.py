@@ -6,7 +6,6 @@ import json
 import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -14,10 +13,10 @@ from bettermemory import anchor, store_usage
 from bettermemory.audit_export import export_lines
 from bettermemory.cli import main as cli_main
 from bettermemory.history import record_history
-from bettermemory.log import EMPTIED, ERASED, ERASED_PAYLOAD
+from bettermemory.log import EMPTIED, ERASED_PAYLOAD
 from bettermemory.models import utcnow
 from bettermemory.store import Store
-from bettermemory.store_usage import USAGE_DAYS, empty_old, shrink
+from bettermemory.store_usage import USAGE_DAYS, empty_old
 from bettermemory.store_versions import MIN_READER_KEY, MIN_WRITER_KEY
 
 LATE = timedelta(days=USAGE_DAYS + 1)
@@ -245,7 +244,7 @@ def test_a_start_empties_a_piece_and_waits_for_nobody(
         assert _payloads(opened, "use") == [ERASED_PAYLOAD] * 3
 
 
-def test_the_command_makes_the_file_smaller(
+def test_log_verify_counts_the_emptied_rows(
     store: Store,
     memory_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -253,41 +252,12 @@ def test_the_command_makes_the_file_smaller(
 ) -> None:
     id = store.write(content="The kettle is in the hall.", scopes=["home"]).id
     for i in range(300):
-        store.record_event("recall_held", ids=[id], note=f"{i} " + "words " * 1000)
-    path = store.path
+        store.record_event("recall_held", ids=[id], note=str(i))
+    assert store_usage.empty_old(store, now=_late()).usage == 300
     store.close()
     monkeypatch.setenv("BETTERMEMORY_DIR", str(memory_dir))
-    monkeypatch.setattr(store_usage, "utcnow", _late)
-
-    def run(*args: str) -> tuple[int, dict[str, Any]]:
-        monkeypatch.setattr("sys.argv", ["bettermemory", "log", *args, "--json"])
-        code = 0
-        try:
-            cli_main()
-        except SystemExit as ended:
-            code = int(ended.code or 0)
-        return code, json.loads(capsys.readouterr().out)
-
-    before = path.stat().st_size
-    code, report = run("shrink")
-    assert code == 0 and report["status"] == "done"
-    assert report["usage_rows"] == 300 and report["bytes_before"] >= before
-    assert path.stat().st_size == report["bytes_after"] < before / 2
-    code, report = run("verify")
-    assert code == 0 and report["emptied"] == 300
-
-
-def test_the_room_is_given_back_once_nobody_reads_the_file(store: Store) -> None:
-    _used(store, n=50)
-    store.set_busy_timeout(0.0)
-    reader = sqlite3.connect(store.path, isolation_level=None)
-    reader.execute("BEGIN")
-    reader.execute("SELECT count(*) FROM log").fetchone()
-    try:
-        emptied, done = shrink(store, now=_late())
-        assert emptied.usage == 150 and not done
-    finally:
-        reader.close()
-    assert shrink(store, now=_late()) == (store_usage.Emptied(), True)
-    assert ERASED not in {row.kind for row in store.log_rows()}
-    assert store.log_verify()["status"] == "ok"
+    monkeypatch.setattr("sys.argv", ["bettermemory", "log", "verify", "--json"])
+    with pytest.raises(SystemExit) as ended:
+        cli_main()
+    assert ended.value.code == 0
+    assert json.loads(capsys.readouterr().out)["emptied"] == 300

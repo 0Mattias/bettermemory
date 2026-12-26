@@ -936,27 +936,25 @@ def claims_gone_false(
     records: Iterable[tuple[str, list[str], str | Path]],
     *,
     left_out: Callable[[str], bool] = lambda _path: False,
-    files_alone: bool = False,
 ) -> dict[str, list[FalseClaim]]:
     """The claims the tree contradicts, by record: `records` gives each
     record's id, its stored claims and the root they are read at, and the
     answer gives, for each id with any, what it says (`FalseClaim`).
 
-    The read side of a record no verify has stamped. Its claims were checked
-    when they were declared and no stamp says when, so the commit leg has
-    nothing to count from; the claim is asked again instead. A file that is
+    The commit leg has nothing to count from for a record no verify has
+    stamped, and for a stamped one it does not say whether a claim still
+    holds, so the claim is asked again. A file that is
     not there convicts, unless `left_out` says that the checkout leaves it
     out; the path drift names one only where the text cites it. A file that
     is there convicts a name when it was read for its names: one that could
     not be read, does not parse, is over the size `check_claim` reads or past
-    this call's `_GONE_FALSE_BYTES` says nothing. With `files_alone` only a
-    file that is not there convicts."""
+    this call's `_GONE_FALSE_BYTES` says nothing."""
     left = _GONE_FALSE_BYTES
     found: dict[str, list[FalseClaim]] = {}
     for record_id, stored, base in records:
         try:
             claims = load_claims(stored)
-            said, left = _gone_false(claims, Path(base), left, left_out, files_alone)
+            said, left = _gone_false(claims, Path(base), left, left_out)
         except Exception:  # noqa: BLE001 - one record's, never the whole read's
             _LOG.warning("a memory's claims could not be read again", exc_info=True)
             continue
@@ -970,7 +968,6 @@ def _gone_false(
     root: Path,
     left: int,
     left_out: Callable[[str], bool],
-    files_alone: bool,
 ) -> tuple[list[FalseClaim], int]:
     """`claims_gone_false` for one record: what the tree at `root` says
     against its claims, and how much of `left` is left to read."""
@@ -986,7 +983,7 @@ def _gone_false(
             if not left_out(path):
                 said.append(FalseClaim(f"{claim.render()}: {FILE_GONE}", path))
             continue
-        if files_alone or claim.kind == "path":
+        if claim.kind == "path":
             continue
         try:
             if not _is_regular_file(target):

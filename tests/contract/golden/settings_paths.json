@@ -815,9 +815,9 @@
     "BETTERMEMORY_DIR": "~nosuchuser9"
    },
    "managed_toml": null,
-   "message": "Could not determine home directory.",
+   "message": "BETTERMEMORY_DIR is ~nosuchuser9, and there is no such home folder: write the whole path, or ~ alone for your own home folder",
    "mkdir": [],
-   "raised": "RuntimeError"
+   "raised": "PathRefusedError"
   },
   {
    "case": "dir_variable_tilde_user_path",
@@ -826,9 +826,9 @@
     "BETTERMEMORY_DIR": "~nosuchuser9/y"
    },
    "managed_toml": null,
-   "message": "Could not determine home directory.",
+   "message": "BETTERMEMORY_DIR is ~nosuchuser9/y, and there is no such home folder: write the whole path, or ~ alone for your own home folder",
    "mkdir": [],
-   "raised": "RuntimeError"
+   "raised": "PathRefusedError"
   },
   {
    "case": "dir_variable_root",
@@ -925,9 +925,9 @@
     "BETTERMEMORY_DIR": ""
    },
    "managed_toml": null,
-   "message": "Could not determine home directory.",
+   "message": "[storage] directory is ~nosuchuser9, and there is no such home folder: write the whole path, or ~ alone for your own home folder",
    "mkdir": [],
-   "raised": "RuntimeError"
+   "raised": "PathRefusedError"
   },
   {
    "case": "directory_managed_tilde_user",
@@ -936,9 +936,9 @@
     "BETTERMEMORY_DIR": ""
    },
    "managed_toml": "[storage]\ndirectory = '~nosuchuser9'\n",
-   "message": "Could not determine home directory.",
+   "message": "[storage] directory is ~nosuchuser9, and there is no such home folder: write the whole path, or ~ alone for your own home folder",
    "mkdir": [],
-   "raised": "RuntimeError"
+   "raised": "PathRefusedError"
   },
   {
    "case": "directory_key_tilde_user_path",
@@ -947,9 +947,9 @@
     "BETTERMEMORY_DIR": ""
    },
    "managed_toml": null,
-   "message": "Could not determine home directory.",
+   "message": "[storage] directory is ~nosuchuser9/y, and there is no such home folder: write the whole path, or ~ alone for your own home folder",
    "mkdir": [],
-   "raised": "RuntimeError"
+   "raised": "PathRefusedError"
   },
   {
    "case": "directory_managed_tilde_user_path",
@@ -958,9 +958,9 @@
     "BETTERMEMORY_DIR": ""
    },
    "managed_toml": "[storage]\ndirectory = '~nosuchuser9/y'\n",
-   "message": "Could not determine home directory.",
+   "message": "[storage] directory is ~nosuchuser9/y, and there is no such home folder: write the whole path, or ~ alone for your own home folder",
    "mkdir": [],
-   "raised": "RuntimeError"
+   "raised": "PathRefusedError"
   },
   {
    "case": "directory_key_root",

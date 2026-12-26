@@ -148,7 +148,7 @@ def _apply_objection(
     A memory the caller's own project does not hold is read as a search over
     every project reads it."""
     from .._response import contradicting_ids, recent_rejections, superseding_ids
-    from .._response_objections import disputing, holding_here
+    from .._response_objections import disputing, holding_here, objecting_here
     from ..membership import SEARCH_UNSCOPED
 
     record_id = shown_state["id"]
@@ -163,11 +163,15 @@ def _apply_objection(
     disputed = disputing(
         deps.store, [record_id], admission=links, excluded_scopes=excluded
     )
-    shown_state["_disputed_by"] = disputed.get(record_id, [])
+    pairs = disputed.get(record_id, [])
+    here = objecting_here(links, record_id, [other for other, _pair in pairs])
+    shown_state["_disputed_by"] = [pair for pair in pairs if pair[0] in here]
     contradicted = contradicting_ids(
         deps.store, [record_id], admission=links, excluded_scopes=excluded
     )
-    shown_state["_contradicted_by"] = contradicted.get(record_id, [])
+    shown_state["_contradicted_by"] = objecting_here(
+        links, record_id, contradicted.get(record_id, [])
+    )
     rejections = recent_rejections(deps.store, [memory], now=utcnow())
     if rejections:
         shown_state["recent_negative_outcomes"] = rejections[record_id]

@@ -874,6 +874,7 @@ def test_the_open_questions_are_read_through_their_index(tmp_path: Path) -> None
         (6, None),
         (7, None),
         (8, None),
+        (9, None),
     ]
 
 

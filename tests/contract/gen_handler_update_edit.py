@@ -217,6 +217,7 @@ def _gate(
         content,
         scopes,
         None if cat is None else Category(cat),
+        None,
         acknowledge_credential=ack[0],
         acknowledge_transient=ack[1],
         acknowledge_user_claim=ack[2],
@@ -558,6 +559,7 @@ def _guard_row(
             new_scopes=scopes,
             new_category=None if cat is None else Category(cat),
             new_links=[MemoryLink(type=LinkType(t), target_id=i) for t, i in links],
+            new_until=None,
             standing_answer=None if p is None else StandingAnswer(p, "update", "x/y"),
             said=said,
         )

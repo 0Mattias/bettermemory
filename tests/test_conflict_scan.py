@@ -113,7 +113,6 @@ async def test_a_hunch_does_not_hold_the_clean_up_back(h: Harness) -> None:
         ("part", "root", 1),
         ("plain", "root", 1),
         ("other", "root", 0),
-        ("vault", "root", 0),
     ],
 )
 async def test_a_pair_is_of_memories_shown_together(

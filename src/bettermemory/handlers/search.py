@@ -1081,9 +1081,11 @@ def _attach_hit_relations(
 
 def _leave_out_exceptions(row: dict[str, Any], links: Admission) -> None:
     """Drop from a hit's replacements those that hold in a part of the
-    caller's project alone (`_response_objections.holding_here`): the
-    annotated entries and the whole list of ids (`_superseded_by`) alike."""
-    from .._response_objections import holding_here
+    caller's project alone (`_response_objections.holding_here`), and from
+    what disagrees with it what another project says of itself
+    (`_response_objections.objecting_here`): the annotated entries and the
+    whole lists of ids alike."""
+    from .._response_objections import holding_here, objecting_here
 
     for key in ("superseded_by", "partly_superseded_by"):
         entries = row.pop(key, ())
@@ -1091,6 +1093,12 @@ def _leave_out_exceptions(row: dict[str, Any], links: Admission) -> None:
         if here:
             row[key] = [entry for entry in entries if entry["id"] in here]
     row["_superseded_by"] = holding_here(links, row["id"], row["_superseded_by"])
+    against = row["_contradicted_by"], [pair[0] for pair in row["_disputed_by"]]
+    here = set(objecting_here(links, row["id"], [i for ids in against for i in ids]))
+    row["_contradicted_by"] = [i for i in row["_contradicted_by"] if i in here]
+    row["_disputed_by"] = [pair for pair in row["_disputed_by"] if pair[0] in here]
+    if entries := [e for e in row.pop("contradicts", ()) if e["id"] in here]:
+        row["contradicts"] = entries
 
 
 def _expand_unread(

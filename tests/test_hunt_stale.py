@@ -419,11 +419,9 @@ async def test_a_rule_a_refusal_quotes_was_read(
     rule = "Always write commit messages in {} for the shop."
     call: dict[str, Any] = {"scopes": ["git"]}
     scores = {"unsafe": 0.0, "secret": 0.0, "standing": 0.95}
-    id = (
-        await _call(
-            theirs, "memory_write", content=rule.format("German"), review=scores, **call
-        )
-    )["id"]
+    german = rule.format("German")
+    given = {"content": german, "review": {**scores, "said": german}, **call}
+    id = (await _call(theirs, "memory_write", everywhere=True, **given))["id"]
     await _call(ours, "memory_search", query="commit messages")
     changed = await _call(
         theirs,

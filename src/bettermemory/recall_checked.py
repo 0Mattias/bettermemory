@@ -77,7 +77,7 @@ def no_longer_so(memories: Sequence[Memory], admission: Admission) -> dict[str, 
                 worktree_root=root if anchor is None else None,
                 anchor=anchor,
             )
-            false = claims_gone_false([memory], anchoring=anchoring, stamped=True)
+            false = claims_gone_false([memory], anchoring=anchoring)
             untrue = [found.said for found in false.get(memory.id, [])]
             named = " ".join(untrue)
             at = (anchor.root if anchor is not None else root) or ""

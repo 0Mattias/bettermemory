@@ -68,12 +68,11 @@ pub fn absolute_candidates(
 ) -> Result<Vec<Candidate>, ScanError> {
     let above = home.map(|h| without_trailing(h, &[SLASH]));
     let mut spelled: Vec<(PyStr, PyStr)> = Vec::new();
-    let mut spell = |text: PyStr, root: &PyStr| {
-        match spelled.iter_mut().find(|(known, _)| *known == text) {
+    let mut spell =
+        |text: PyStr, root: &PyStr| match spelled.iter_mut().find(|(known, _)| *known == text) {
             Some(entry) => entry.1.clone_from(root),
             None => spelled.push((text, root.clone())),
-        }
-    };
+        };
     for root in roots.iter().filter(|r| r.contains(&SPACE)) {
         let root = without_trailing(root, &[SLASH, BACKSLASH]);
         spell(root.clone(), &root);
@@ -127,7 +126,10 @@ mod tests {
         let root = "/home/me/code - personal/app";
         let whole = format!("{root}/src/x.py");
         assert_eq!(read(&format!("See `{whole}`."), &[root]), [whole.clone()]);
-        assert_eq!(read(&format!("In {whole}, first."), &[root]), [whole.clone()]);
+        assert_eq!(
+            read(&format!("In {whole}, first."), &[root]),
+            [whole.clone()]
+        );
         let short = "In ~/code - personal/app/src/x.py now.";
         assert_eq!(read(short, &[root]), [whole]);
         assert_eq!(read(&format!("See {root}."), &[root]), [root.to_owned()]);

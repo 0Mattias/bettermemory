@@ -2,7 +2,7 @@
  "answers": {
   "chain": {
    "head": {
-    "mac": "59cf2b5b13b51e563a6de1c186b1480b88b2f6aaa4fae6c6c901386c6c51baef",
+    "mac": "435a2d52d0b5a7ad4e378929871f07330396e38bb113f1ac378397b920702381",
     "seq": 26,
     "status": "ok"
    },
@@ -26,8 +26,8 @@
   "episodes": [
    {
     "body": "Set up staging.\n",
-    "created": "2026-12-22T06:55:23.384131+00:00",
-    "id": "01MAE8H27RQY0SAXS6H8JBNDNZ",
+    "created": "2026-12-26T04:26:29.325794+00:00",
+    "id": "01MAR9K9JDM13FHRW98NHVKSS4",
     "is_floor": false,
     "scopes": [],
     "session_id": "sess_0000000000000001",
@@ -36,8 +36,8 @@
    },
    {
     "body": "Upgraded postgres.\n",
-    "created": "2026-12-22T06:55:23.385445+00:00",
-    "id": "01MAE8H27SBTRQJV1DM1W3N9KQ",
+    "created": "2026-12-26T04:26:29.329767+00:00",
+    "id": "01MAR9K9JHHGWA4W5HJNAEZK4E",
     "is_floor": false,
     "scopes": [
      "db"
@@ -51,11 +51,11 @@
    {
     "candidates": [
      [
-      "01MAE8H2845WDYXZC8E0YKMQGX",
+      "01MAR9K9KZ43ER17CVXYWCGQC1",
       "c015f4a94f874a9c"
      ],
      [
-      "01MAE8H2878BP3Q3RHEY71PWH3",
+      "01MAR9K9M5MZ4JZ38SCHTV0BMZ",
       "c000de3cfc2ddf05"
      ]
     ],
@@ -70,7 +70,7 @@
    {
     "candidates": [
      [
-      "01MAE8H2845WDYXZC8E0YKMQGX",
+      "01MAR9K9KZ43ER17CVXYWCGQC1",
       "c0252584da770316"
      ]
     ],
@@ -84,15 +84,15 @@
    {
     "candidates": [
      [
-      "01MAE8H27KYKQ46AZEEY4MJ54N",
+      "01MAR9K9HP4Y5C0K2KNJXNWH8Z",
       "c012303092373470"
      ],
      [
-      "01MAE8H288CTHMEWT7T3NJD2RW",
+      "01MAR9K9M9VBVET47RVCA3DG8E",
       "c00db7d180474b6f"
      ],
      [
-      "01MAE8H28A0E7AZ6ACKTCM52W3",
+      "01MAR9K9MH48Q34YDGENZBP74S",
       "bffc025be4be33f7"
      ]
     ],
@@ -108,15 +108,15 @@
    {
     "candidates": [
      [
-      "01MAE8H288CTHMEWT7T3NJD2RW",
+      "01MAR9K9M9VBVET47RVCA3DG8E",
       "c02536f97aff54b1"
      ],
      [
-      "01MAE8H27KYKQ46AZEEY4MJ54N",
-      "c0248015d6a623a7"
+      "01MAR9K9HP4Y5C0K2KNJXNWH8Z",
+      "c0248015d6a623a8"
      ],
      [
-      "01MAE8H28A0E7AZ6ACKTCM52W3",
+      "01MAR9K9MH48Q34YDGENZBP74S",
       "bffc025be4be33f7"
      ]
     ],
@@ -132,7 +132,7 @@
    {
     "candidates": [
      [
-      "01MAE8H28A0E7AZ6ACKTCM52W3",
+      "01MAR9K9MH48Q34YDGENZBP74S",
       "c01a1835feca16c4"
      ]
     ],
@@ -146,11 +146,11 @@
    {
     "candidates": [
      [
-      "01MAE8H28BCNDG4PJWBYFN7NQT",
+      "01MAR9K9MS2C9FE4XZMVQAKSGR",
       "c0257b892b1c9744"
      ],
      [
-      "01MAE8H27M175RX9QEE0MBQT9X",
+      "01MAR9K9HXN71839F5BZ1F88V3",
       "c022b35228b38c69"
      ]
     ],
@@ -165,8 +165,8 @@
    {
     "candidates": [
      [
-      "01MAE8H28BCNDG4PJWBYFN7NQT",
-      "c023b71c018e14cf"
+      "01MAR9K9MS2C9FE4XZMVQAKSGR",
+      "c023b71c018e14d0"
      ]
     ],
     "match_query": "(\"kebab-cas\" OR \"kebabcas\" OR (\"kebab\" AND \"cas\"))",
@@ -179,15 +179,15 @@
    {
     "candidates": [
      [
-      "01MAE8H28D1QBXKN94MK7PKKEV",
+      "01MAR9K9N1BRQDGTSD2RS2P9RG",
       "c0203e4ee1621d20"
      ],
      [
-      "01MAE8H27M175RX9QEE0MBQT9X",
+      "01MAR9K9HXN71839F5BZ1F88V3",
       "bfff0872b617d43b"
      ],
      [
-      "01MAE8H28BCNDG4PJWBYFN7NQT",
+      "01MAR9K9MS2C9FE4XZMVQAKSGR",
       "bff770ecf46646b4"
      ]
     ],
@@ -203,11 +203,11 @@
    {
     "candidates": [
      [
-      "01MAE8H28EQ8VVN65N1MQXGCV5",
+      "01MAR9K9N96GR2YT1R6EA4GGP0",
       "c01e8190981a1958"
      ],
      [
-      "01MAE8H28GGW77JNZPCYT79PW3",
+      "01MAR9K9NGMPSHG19K0E2HD41D",
       "c0022f4675ea92ef"
      ]
     ],
@@ -222,7 +222,7 @@
    {
     "candidates": [
      [
-      "01MAE8H28GGW77JNZPCYT79PW3",
+      "01MAR9K9NGMPSHG19K0E2HD41D",
       "c0022f4675ea92ef"
      ]
     ],
@@ -236,7 +236,7 @@
    {
     "candidates": [
      [
-      "01MAE8H28J536SFJX2WRCVXF7Y",
+      "01MAR9K9NNT1FN03NB15FD0BE7",
       "c007de9c37620c42"
      ]
     ],
@@ -250,7 +250,7 @@
    {
     "candidates": [
      [
-      "01MAE8H28J536SFJX2WRCVXF7Y",
+      "01MAR9K9NNT1FN03NB15FD0BE7",
       "c017de9c37620c42"
      ]
     ],
@@ -264,7 +264,7 @@
    {
     "candidates": [
      [
-      "01MAE8H28KV9TMJEZTX9C40MKT",
+      "01MAR9K9NYW4XA31EWHB2GPN9Q",
       "bff5e3771b00cd4f"
      ]
     ],
@@ -278,7 +278,7 @@
    {
     "candidates": [
      [
-      "01MAE8H28KV9TMJEZTX9C40MKT",
+      "01MAR9K9NYW4XA31EWHB2GPN9Q",
       "bff5e3771b00cd4f"
      ]
     ],
@@ -292,7 +292,7 @@
    {
     "candidates": [
      [
-      "01MAE8H28MH812Z6MH2VRMD81S",
+      "01MAR9K9P5HB9D7KFXZ31G32JA",
       "c018ba81153e4532"
      ]
     ],
@@ -306,11 +306,11 @@
    {
     "candidates": [
      [
-      "01MAE8H28Q7ZZQ3N1NRQ9T0K8P",
+      "01MAR9K9PH2CPG0Y1HF2KW9XJX",
       "c0085e0f95450b3e"
      ],
      [
-      "01MAE8H28P8Y9N9RQSNP2TTREE",
+      "01MAR9K9PDDZ36XCXKJ2S6WND2",
       "c0074ee8053adf1b"
      ]
     ],
@@ -325,11 +325,11 @@
    {
     "candidates": [
      [
-      "01MAE8H28P8Y9N9RQSNP2TTREE",
+      "01MAR9K9PDDZ36XCXKJ2S6WND2",
       "c016d04a4d498515"
      ],
      [
-      "01MAE8H28Q7ZZQ3N1NRQ9T0K8P",
+      "01MAR9K9PH2CPG0Y1HF2KW9XJX",
       "c0085e0f95450b3e"
      ]
     ],
@@ -344,7 +344,7 @@
    {
     "candidates": [
      [
-      "01MAE8H28S3JF3YYYQAVTQ8ZDS",
+      "01MAR9K9PN5STAGF04AR8G9XP0",
       "c004f5294cd20d89"
      ]
     ],
@@ -358,7 +358,7 @@
    {
     "candidates": [
      [
-      "01MAE8H28S3JF3YYYQAVTQ8ZDS",
+      "01MAR9K9PN5STAGF04AR8G9XP0",
       "c004f5294cd20d89"
      ]
     ],
@@ -372,11 +372,11 @@
    {
     "candidates": [
      [
-      "01MAE8H28TBRDYTZT91WYXMA36",
+      "01MAR9K9PSQR40KRHJT6QVEMPS",
       "c0197b465cb5a590"
      ],
      [
-      "01MAE8H2878BP3Q3RHEY71PWH3",
+      "01MAR9K9M5MZ4JZ38SCHTV0BMZ",
       "c000de3cfc2ddf05"
      ]
     ],
@@ -391,7 +391,7 @@
    {
     "candidates": [
      [
-      "01MAE8H28V4Z4DQ3RG8SH84YE6",
+      "01MAR9K9Q1S27F2SAPNTB6CD0J",
       "c00ddebf683c027a"
      ]
     ],
@@ -405,7 +405,7 @@
    {
     "candidates": [
      [
-      "01MAE8H28V4Z4DQ3RG8SH84YE6",
+      "01MAR9K9Q1S27F2SAPNTB6CD0J",
       "c0239ee8270e97c8"
      ]
     ],
@@ -419,7 +419,7 @@
    {
     "candidates": [
      [
-      "01MAE8H28X0XN2E9RDXK0PZA96",
+      "01MAR9K9Q9NXV1RQB851XYERHC",
       "c008ba81153e4532"
      ]
     ],
@@ -433,7 +433,7 @@
    {
     "candidates": [
      [
-      "01MAE8H28YS5F43QCEGFQKFRVD",
+      "01MAR9K9QD5K3BR676928TSHNR",
       "c00c0aaf832ad05b"
      ]
     ],
@@ -447,11 +447,11 @@
    {
     "candidates": [
      [
-      "01MAE8H28TBRDYTZT91WYXMA36",
+      "01MAR9K9PSQR40KRHJT6QVEMPS",
       "c0065657bfd034c8"
      ],
      [
-      "01MAE8H2878BP3Q3RHEY71PWH3",
+      "01MAR9K9M5MZ4JZ38SCHTV0BMZ",
       "c000de3cfc2ddf05"
      ]
     ],
@@ -466,51 +466,51 @@
    {
     "candidates": [
      [
-      "01MAE8H2878BP3Q3RHEY71PWH3",
+      "01MAR9K9M5MZ4JZ38SCHTV0BMZ",
       "beb7e722b8cc7fe2"
      ],
      [
-      "01MAE8H28TBRDYTZT91WYXMA36",
+      "01MAR9K9PSQR40KRHJT6QVEMPS",
       "beb767aee2734833"
      ],
      [
-      "01MAE8H2845WDYXZC8E0YKMQGX",
+      "01MAR9K9KZ43ER17CVXYWCGQC1",
       "beb6ed6e7e6ae4e0"
      ],
      [
-      "01MAE8H28EQ8VVN65N1MQXGCV5",
+      "01MAR9K9N96GR2YT1R6EA4GGP0",
       "beb6ed6e7e6ae4e0"
      ],
      [
-      "01MAE8H28YS5F43QCEGFQKFRVD",
+      "01MAR9K9QD5K3BR676928TSHNR",
       "beb6ed6e7e6ae4e0"
      ],
      [
-      "01MAE8H28D1QBXKN94MK7PKKEV",
+      "01MAR9K9N1BRQDGTSD2RS2P9RG",
       "beb437f133b40a86"
      ],
      [
-      "01MAE8H28Q7ZZQ3N1NRQ9T0K8P",
+      "01MAR9K9PH2CPG0Y1HF2KW9XJX",
       "beb3842711e51e05"
      ],
      [
-      "01MAE8H28A0E7AZ6ACKTCM52W3",
+      "01MAR9K9MH48Q34YDGENZBP74S",
       "beb23f9c2bcd2e2d"
      ],
      [
-      "01MAE8H28P8Y9N9RQSNP2TTREE",
+      "01MAR9K9PDDZ36XCXKJ2S6WND2",
       "beb23f9c2bcd2e2d"
      ],
      [
-      "01MAE8H28V4Z4DQ3RG8SH84YE6",
+      "01MAR9K9Q1S27F2SAPNTB6CD0J",
       "beb23f9c2bcd2e2d"
      ],
      [
-      "01MAE8H28GGW77JNZPCYT79PW3",
+      "01MAR9K9NGMPSHG19K0E2HD41D",
       "beadbc7c437616db"
      ],
      [
-      "01MAE8H288CTHMEWT7T3NJD2RW",
+      "01MAR9K9M9VBVET47RVCA3DG8E",
       "beab8c9762f8aa8c"
      ]
     ],
@@ -535,7 +535,7 @@
    {
     "candidates": [
      [
-      "01MAE8H28EQ8VVN65N1MQXGCV5",
+      "01MAR9K9N96GR2YT1R6EA4GGP0",
       "c00456606566bb90"
      ]
     ],
@@ -549,11 +549,11 @@
    {
     "candidates": [
      [
-      "01MAE8H2878BP3Q3RHEY71PWH3",
+      "01MAR9K9M5MZ4JZ38SCHTV0BMZ",
       "c000de3cfc2ddf05"
      ],
      [
-      "01MAE8H2845WDYXZC8E0YKMQGX",
+      "01MAR9K9KZ43ER17CVXYWCGQC1",
       "bfffbd4637c789b8"
      ]
     ],
@@ -572,15 +572,15 @@
    {
     "candidates": [
      [
-      "01MAE8H28TBRDYTZT91WYXMA36",
+      "01MAR9K9PSQR40KRHJT6QVEMPS",
       "beb767aee2734833"
      ],
      [
-      "01MAE8H28YS5F43QCEGFQKFRVD",
+      "01MAR9K9QD5K3BR676928TSHNR",
       "beb6ed6e7e6ae4e0"
      ],
      [
-      "01MAE8H28A0E7AZ6ACKTCM52W3",
+      "01MAR9K9MH48Q34YDGENZBP74S",
       "beb23f9c2bcd2e2d"
      ]
     ],
@@ -636,7 +636,7 @@
    {
     "candidates": [
      [
-      "01MAE8H28TBRDYTZT91WYXMA36",
+      "01MAR9K9PSQR40KRHJT6QVEMPS",
       "c0197b465cb5a590"
      ]
     ],
@@ -663,15 +663,15 @@
      "postgres 16.3"
     ],
     "confidence": "high",
-    "created": "2026-12-22T06:55:23.379381+00:00",
-    "id": "01MAE8H27KYKQ46AZEEY4MJ54N",
+    "created": "2026-12-26T04:26:29.302552+00:00",
+    "id": "01MAR9K9HP4Y5C0K2KNJXNWH8Z",
     "last_verified_at": null,
     "scopes": [
      "db",
      "infra"
     ],
     "source": "explicit-statement",
-    "updated": "2026-12-22T06:55:23.379381+00:00",
+    "updated": "2026-12-26T04:26:29.302552+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -683,14 +683,14 @@
     "category": null,
     "claims": [],
     "confidence": "low",
-    "created": "2026-12-22T06:55:23.380923+00:00",
-    "id": "01MAE8H27M175RX9QEE0MBQT9X",
+    "created": "2026-12-26T04:26:29.309770+00:00",
+    "id": "01MAR9K9HXN71839F5BZ1F88V3",
     "last_verified_at": null,
     "scopes": [
      "style"
     ],
     "source": "inferred",
-    "updated": "2026-12-22T06:55:23.380923+00:00",
+    "updated": "2026-12-26T04:26:29.309770+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -702,14 +702,14 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-12-22T06:55:23.396826+00:00",
-    "id": "01MAE8H2845WDYXZC8E0YKMQGX",
+    "created": "2026-12-26T04:26:29.375041+00:00",
+    "id": "01MAR9K9KZ43ER17CVXYWCGQC1",
     "last_verified_at": null,
     "scopes": [
      "tools"
     ],
     "source": "explicit-statement",
-    "updated": "2026-12-22T06:55:23.396826+00:00",
+    "updated": "2026-12-26T04:26:29.375041+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -721,14 +721,14 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-12-22T06:55:23.399038+00:00",
-    "id": "01MAE8H2878BP3Q3RHEY71PWH3",
+    "created": "2026-12-26T04:26:29.381606+00:00",
+    "id": "01MAR9K9M5MZ4JZ38SCHTV0BMZ",
     "last_verified_at": null,
     "scopes": [
      "tools"
     ],
     "source": "explicit-statement",
-    "updated": "2026-12-22T06:55:23.399038+00:00",
+    "updated": "2026-12-26T04:26:29.381606+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -740,14 +740,14 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-12-22T06:55:23.400527+00:00",
-    "id": "01MAE8H288CTHMEWT7T3NJD2RW",
+    "created": "2026-12-26T04:26:29.385584+00:00",
+    "id": "01MAR9K9M9VBVET47RVCA3DG8E",
     "last_verified_at": null,
     "scopes": [
      "db"
     ],
     "source": "explicit-statement",
-    "updated": "2026-12-22T06:55:23.400527+00:00",
+    "updated": "2026-12-26T04:26:29.385584+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -759,14 +759,14 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-12-22T06:55:23.402272+00:00",
-    "id": "01MAE8H28A0E7AZ6ACKTCM52W3",
+    "created": "2026-12-26T04:26:29.393520+00:00",
+    "id": "01MAR9K9MH48Q34YDGENZBP74S",
     "last_verified_at": null,
     "scopes": [
      "db"
     ],
     "source": "explicit-statement",
-    "updated": "2026-12-22T06:55:23.402272+00:00",
+    "updated": "2026-12-26T04:26:29.393520+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -778,14 +778,14 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-12-22T06:55:23.403750+00:00",
-    "id": "01MAE8H28BCNDG4PJWBYFN7NQT",
+    "created": "2026-12-26T04:26:29.401363+00:00",
+    "id": "01MAR9K9MS2C9FE4XZMVQAKSGR",
     "last_verified_at": null,
     "scopes": [
      "style"
     ],
     "source": "explicit-statement",
-    "updated": "2026-12-22T06:55:23.403750+00:00",
+    "updated": "2026-12-26T04:26:29.401363+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -797,14 +797,14 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-12-22T06:55:23.405235+00:00",
-    "id": "01MAE8H28D1QBXKN94MK7PKKEV",
+    "created": "2026-12-26T04:26:29.409807+00:00",
+    "id": "01MAR9K9N1BRQDGTSD2RS2P9RG",
     "last_verified_at": null,
     "scopes": [
      "style"
     ],
     "source": "explicit-statement",
-    "updated": "2026-12-22T06:55:23.405235+00:00",
+    "updated": "2026-12-26T04:26:29.409807+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -816,14 +816,14 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-12-22T06:55:23.406791+00:00",
-    "id": "01MAE8H28EQ8VVN65N1MQXGCV5",
+    "created": "2026-12-26T04:26:29.417823+00:00",
+    "id": "01MAR9K9N96GR2YT1R6EA4GGP0",
     "last_verified_at": null,
     "scopes": [
      "search"
     ],
     "source": "explicit-statement",
-    "updated": "2026-12-22T06:55:23.406791+00:00",
+    "updated": "2026-12-26T04:26:29.417823+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -835,14 +835,14 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-12-22T06:55:23.408513+00:00",
-    "id": "01MAE8H28GGW77JNZPCYT79PW3",
+    "created": "2026-12-26T04:26:29.424437+00:00",
+    "id": "01MAR9K9NGMPSHG19K0E2HD41D",
     "last_verified_at": null,
     "scopes": [
      "search"
     ],
     "source": "explicit-statement",
-    "updated": "2026-12-22T06:55:23.408513+00:00",
+    "updated": "2026-12-26T04:26:29.424437+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -854,14 +854,14 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-12-22T06:55:23.410118+00:00",
-    "id": "01MAE8H28J536SFJX2WRCVXF7Y",
+    "created": "2026-12-26T04:26:29.429682+00:00",
+    "id": "01MAR9K9NNT1FN03NB15FD0BE7",
     "last_verified_at": null,
     "scopes": [
      "i18n"
     ],
     "source": "explicit-statement",
-    "updated": "2026-12-22T06:55:23.410118+00:00",
+    "updated": "2026-12-26T04:26:29.429682+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -873,14 +873,14 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-12-22T06:55:23.411515+00:00",
-    "id": "01MAE8H28KV9TMJEZTX9C40MKT",
+    "created": "2026-12-26T04:26:29.438061+00:00",
+    "id": "01MAR9K9NYW4XA31EWHB2GPN9Q",
     "last_verified_at": null,
     "scopes": [
      "i18n"
     ],
     "source": "explicit-statement",
-    "updated": "2026-12-22T06:55:23.411515+00:00",
+    "updated": "2026-12-26T04:26:29.438061+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -892,14 +892,14 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-12-22T06:55:23.412910+00:00",
-    "id": "01MAE8H28MH812Z6MH2VRMD81S",
+    "created": "2026-12-26T04:26:29.445844+00:00",
+    "id": "01MAR9K9P5HB9D7KFXZ31G32JA",
     "last_verified_at": null,
     "scopes": [
      "i18n"
     ],
     "source": "explicit-statement",
-    "updated": "2026-12-22T06:55:23.412910+00:00",
+    "updated": "2026-12-26T04:26:29.445844+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -911,14 +911,14 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-12-22T06:55:23.414257+00:00",
-    "id": "01MAE8H28P8Y9N9RQSNP2TTREE",
+    "created": "2026-12-26T04:26:29.453667+00:00",
+    "id": "01MAR9K9PDDZ36XCXKJ2S6WND2",
     "last_verified_at": null,
     "scopes": [
      "api"
     ],
     "source": "explicit-statement",
-    "updated": "2026-12-22T06:55:23.414257+00:00",
+    "updated": "2026-12-26T04:26:29.453667+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -930,14 +930,14 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-12-22T06:55:23.415714+00:00",
-    "id": "01MAE8H28Q7ZZQ3N1NRQ9T0K8P",
+    "created": "2026-12-26T04:26:29.457789+00:00",
+    "id": "01MAR9K9PH2CPG0Y1HF2KW9XJX",
     "last_verified_at": null,
     "scopes": [
      "api"
     ],
     "source": "explicit-statement",
-    "updated": "2026-12-22T06:55:23.415714+00:00",
+    "updated": "2026-12-26T04:26:29.457789+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -949,14 +949,14 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-12-22T06:55:23.417049+00:00",
-    "id": "01MAE8H28S3JF3YYYQAVTQ8ZDS",
+    "created": "2026-12-26T04:26:29.461630+00:00",
+    "id": "01MAR9K9PN5STAGF04AR8G9XP0",
     "last_verified_at": null,
     "scopes": [
      "misc"
     ],
     "source": "explicit-statement",
-    "updated": "2026-12-22T06:55:23.417049+00:00",
+    "updated": "2026-12-26T04:26:29.461630+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -968,14 +968,14 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-12-22T06:55:23.418473+00:00",
-    "id": "01MAE8H28TBRDYTZT91WYXMA36",
+    "created": "2026-12-26T04:26:29.465680+00:00",
+    "id": "01MAR9K9PSQR40KRHJT6QVEMPS",
     "last_verified_at": null,
     "scopes": [
      "misc"
     ],
     "source": "explicit-statement",
-    "updated": "2026-12-22T06:55:23.418473+00:00",
+    "updated": "2026-12-26T04:26:29.465680+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -987,14 +987,14 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-12-22T06:55:23.419867+00:00",
-    "id": "01MAE8H28V4Z4DQ3RG8SH84YE6",
+    "created": "2026-12-26T04:26:29.473852+00:00",
+    "id": "01MAR9K9Q1S27F2SAPNTB6CD0J",
     "last_verified_at": null,
     "scopes": [
      "misc"
     ],
     "source": "explicit-statement",
-    "updated": "2026-12-22T06:55:23.419867+00:00",
+    "updated": "2026-12-26T04:26:29.473852+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -1006,14 +1006,14 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-12-22T06:55:23.421238+00:00",
-    "id": "01MAE8H28X0XN2E9RDXK0PZA96",
+    "created": "2026-12-26T04:26:29.481634+00:00",
+    "id": "01MAR9K9Q9NXV1RQB851XYERHC",
     "last_verified_at": null,
     "scopes": [
      "misc"
     ],
     "source": "explicit-statement",
-    "updated": "2026-12-22T06:55:23.421238+00:00",
+    "updated": "2026-12-26T04:26:29.481634+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -1025,14 +1025,14 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-12-22T06:55:23.422647+00:00",
-    "id": "01MAE8H28YS5F43QCEGFQKFRVD",
+    "created": "2026-12-26T04:26:29.485778+00:00",
+    "id": "01MAR9K9QD5K3BR676928TSHNR",
     "last_verified_at": null,
     "scopes": [
      "misc"
     ],
     "source": "explicit-statement",
-    "updated": "2026-12-22T06:55:23.422647+00:00",
+    "updated": "2026-12-26T04:26:29.485778+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -1041,13 +1041,13 @@
    }
   ],
   "meta": {
-   "created": "2026-12-22T06:55:23.371767Z",
+   "created": "2026-12-26T04:26:29.277471Z",
    "engine_version": "9.0.0rc19",
    "key_fingerprint": "630dcd2966c4336691125448bbb25b4ff412a49c732db2c8abc1b8581bd710dd",
    "membership_store_id": "fedcba9876543210fedcba9876543210",
    "min_reader_revision": "1",
    "min_writer_revision": "5",
-   "schema_revision": "8",
+   "schema_revision": "9",
    "schema_version": "1",
    "store_id": "0123456789abcdef0123456789abcdef",
    "tokenizer_fingerprint": "972f56c55c69b89c13d93b370b8cb6801865981e2be1b9233c863e008deb66bd"
@@ -1057,7 +1057,7 @@
    "min_writer": 5,
    "outcome": "readable",
    "reason": null,
-   "revision": 8
+   "revision": 9
   },
   "pragmas": {
    "application_id": 0,
@@ -1671,28 +1671,28 @@
    "digest_tokens": [],
    "episodes": [
     [
-     "01MAE8H27RQY0SAXS6H8JBNDNZ",
+     "01MAR9K9JDM13FHRW98NHVKSS4",
      "sess_0000000000000001",
-     "2026-12-22T06:55:23.384131+00:00",
+     "2026-12-26T04:26:29.325794+00:00",
      "Set up staging.\n",
      "[]",
      null,
      null,
      0,
      null,
-     "d08cefa082f726d501ff6250153289e22fec59b9ab8aaf247d4473833bba72d1"
+     "24cf4fe11dfae8af3870c82758d3a8378f535f084905346a3597b35ab9d8c1e7"
     ],
     [
-     "01MAE8H27SBTRQJV1DM1W3N9KQ",
+     "01MAR9K9JHHGWA4W5HJNAEZK4E",
      "sess_0000000000000002",
-     "2026-12-22T06:55:23.385445+00:00",
+     "2026-12-26T04:26:29.329767+00:00",
      "Upgraded postgres.\n",
      "[\"db\"]",
      "pin versions",
      null,
      0,
      null,
-     "487e23e3fc1d38bfb825a3afb59111ca8679dbed5e80103eec893c58a6285493"
+     "6511a85535c4e5389c65566b66654537dec391e4ee455bf31c7bcc70b111e80e"
     ]
    ],
    "forgets": [],
@@ -1701,246 +1701,246 @@
    "log": [
     [
      1,
-     "2026-12-22T06:55:23.372674Z",
+     "2026-12-26T04:26:29.279288Z",
      null,
      "store_created",
-     "{\"created\":\"2026-12-22T06:55:23.371767Z\",\"engine_version\":\"9.0.0rc19\",\"schema_version\":1,\"store_id\":\"0123456789abcdef0123456789abcdef\",\"tokenizer_fingerprint\":\"972f56c55c69b89c13d93b370b8cb6801865981e2be1b9233c863e008deb66bd\"}",
+     "{\"created\":\"2026-12-26T04:26:29.277471Z\",\"engine_version\":\"9.0.0rc19\",\"schema_version\":1,\"store_id\":\"0123456789abcdef0123456789abcdef\",\"tokenizer_fingerprint\":\"972f56c55c69b89c13d93b370b8cb6801865981e2be1b9233c863e008deb66bd\"}",
      "0000000000000000000000000000000000000000000000000000000000000000",
-     "0bbdd419825566d01cb476c2963073833ebd93f68feb16c61fb40fd048505587"
+     "fe932bc25a2d70a79ee693a797b58d35d1f85a9a42ef328deeef01c3d8b34c2a"
     ],
     [
      2,
-     "2026-12-22T06:55:23.377873Z",
+     "2026-12-26T04:26:29.297670Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Use docker compose for staging.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-22T06:55:23.377496Z\",\"id\":\"01MAE8H27HGY34F1QNK54HSH3R\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"tools\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-22T06:55:23.377496Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "0bbdd419825566d01cb476c2963073833ebd93f68feb16c61fb40fd048505587",
-     "ac502f7f98321eabdf361615447497d44f11cdf524bdb969068ad0bca54c1d6a"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Use docker compose for staging.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-26T04:26:29.292890Z\",\"id\":\"01MAR9K9HCSCZJRBNXHNCD2NTB\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"tools\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-26T04:26:29.292890Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "fe932bc25a2d70a79ee693a797b58d35d1f85a9a42ef328deeef01c3d8b34c2a",
+     "b5acdb1a4ed6fb50d181e94599e2563f0c7aacc43003a8a04819327399686d56"
     ],
     [
      3,
-     "2026-12-22T06:55:23.379598Z",
+     "2026-12-26T04:26:29.302996Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Postgres 16.3 replaced 15.4.\\n\",\"category\":\"fact\",\"claims\":[\"postgres 16.3\"],\"confidence\":\"high\",\"corroborations\":0,\"created\":\"2026-12-22T06:55:23.379381Z\",\"id\":\"01MAE8H27KYKQ46AZEEY4MJ54N\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"db\",\"infra\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-22T06:55:23.379381Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "ac502f7f98321eabdf361615447497d44f11cdf524bdb969068ad0bca54c1d6a",
-     "730ab0e453faa8f71aba15549756b2620b16cf66adc57c081ca4c14036ce43fb"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Postgres 16.3 replaced 15.4.\\n\",\"category\":\"fact\",\"claims\":[\"postgres 16.3\"],\"confidence\":\"high\",\"corroborations\":0,\"created\":\"2026-12-26T04:26:29.302552Z\",\"id\":\"01MAR9K9HP4Y5C0K2KNJXNWH8Z\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"db\",\"infra\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-26T04:26:29.302552Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "b5acdb1a4ed6fb50d181e94599e2563f0c7aacc43003a8a04819327399686d56",
+     "57534d1b3e976f8e6d122cd372a04545557e9bd9c8b57aea013c20eda5d3f680"
     ],
     [
      4,
-     "2026-12-22T06:55:23.381083Z",
+     "2026-12-26T04:26:29.310118Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Prefer snake_case in Python.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"low\",\"corroborations\":0,\"created\":\"2026-12-22T06:55:23.380923Z\",\"id\":\"01MAE8H27M175RX9QEE0MBQT9X\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"style\"],\"source\":\"inferred\",\"updated\":\"2026-12-22T06:55:23.380923Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "730ab0e453faa8f71aba15549756b2620b16cf66adc57c081ca4c14036ce43fb",
-     "5fa5d1faab808e77c750274d9cc2f81fa6fe62bdc9335b98c6dcf2444637867f"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Prefer snake_case in Python.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"low\",\"corroborations\":0,\"created\":\"2026-12-26T04:26:29.309770Z\",\"id\":\"01MAR9K9HXN71839F5BZ1F88V3\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"style\"],\"source\":\"inferred\",\"updated\":\"2026-12-26T04:26:29.309770Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "57534d1b3e976f8e6d122cd372a04545557e9bd9c8b57aea013c20eda5d3f680",
+     "36c1ed351ae42fec6e615722aff40e458158db3fe36b31a3be323798d848be67"
     ],
     [
      5,
-     "2026-12-22T06:55:23.382674Z",
+     "2026-12-26T04:26:29.319083Z",
      "sess_0000000000000001",
      "memory_delete",
-     "{\"id\":\"01MAE8H27HGY34F1QNK54HSH3R\"}",
-     "5fa5d1faab808e77c750274d9cc2f81fa6fe62bdc9335b98c6dcf2444637867f",
-     "094ca7fc4f8c6361857f691e16825275b85fd34f06fdc5e3516e51ac37b44dae"
+     "{\"id\":\"01MAR9K9HCSCZJRBNXHNCD2NTB\"}",
+     "36c1ed351ae42fec6e615722aff40e458158db3fe36b31a3be323798d848be67",
+     "3bd5f89c54a7569db4be606e2b5a170d86215dd885d915aec0c6e9b48fbff3cb"
     ],
     [
      6,
-     "2026-12-22T06:55:23.382817Z",
+     "2026-12-26T04:26:29.319399Z",
      "sess_0000000000000001",
      "tombstone_put",
-     "{\"corroborations\":0,\"filename\":null,\"last_corroborated\":null,\"links\":[],\"provenance\":\"local\",\"tombstone\":{\"actor\":null,\"body\":\"Use docker compose for staging.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"created\":\"2026-12-22T06:55:23.377496Z\",\"id\":\"01MAE8H27HGY34F1QNK54HSH3R\",\"last_verified_at\":null,\"origin\":null,\"removed\":\"2026-12-22T06:55:23.382583Z\",\"removed_reason\":\"superseded\",\"removed_session\":\"sess_0000000000000001\",\"scopes\":[\"tools\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-22T06:55:23.377496Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]}}",
-     "094ca7fc4f8c6361857f691e16825275b85fd34f06fdc5e3516e51ac37b44dae",
-     "2c0ad9a504515e2fdfadb79188e2adcb626650c9acaf4cdb459914681aa77779"
+     "{\"corroborations\":0,\"filename\":null,\"last_corroborated\":null,\"links\":[],\"provenance\":\"local\",\"tombstone\":{\"actor\":null,\"body\":\"Use docker compose for staging.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"created\":\"2026-12-26T04:26:29.292890Z\",\"id\":\"01MAR9K9HCSCZJRBNXHNCD2NTB\",\"last_verified_at\":null,\"origin\":null,\"removed\":\"2026-12-26T04:26:29.318880Z\",\"removed_reason\":\"superseded\",\"removed_session\":\"sess_0000000000000001\",\"scopes\":[\"tools\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-26T04:26:29.292890Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]}}",
+     "3bd5f89c54a7569db4be606e2b5a170d86215dd885d915aec0c6e9b48fbff3cb",
+     "5c39fd435ba5d08dd1da1c41396ec064a38ba123c657cb0608a686271189b46e"
     ],
     [
      7,
-     "2026-12-22T06:55:23.384223Z",
+     "2026-12-26T04:26:29.325982Z",
      "sess_0000000000000001",
      "episode_put",
-     "{\"episode\":{\"body\":\"Set up staging.\\n\",\"created\":\"2026-12-22T06:55:23.384131Z\",\"id\":\"01MAE8H27RQY0SAXS6H8JBNDNZ\",\"is_floor\":false,\"origin\":null,\"scopes\":[],\"session_id\":\"sess_0000000000000001\",\"swarm_id\":null,\"takeaway\":null}}",
-     "2c0ad9a504515e2fdfadb79188e2adcb626650c9acaf4cdb459914681aa77779",
-     "d08cefa082f726d501ff6250153289e22fec59b9ab8aaf247d4473833bba72d1"
+     "{\"episode\":{\"body\":\"Set up staging.\\n\",\"created\":\"2026-12-26T04:26:29.325794Z\",\"id\":\"01MAR9K9JDM13FHRW98NHVKSS4\",\"is_floor\":false,\"origin\":null,\"scopes\":[],\"session_id\":\"sess_0000000000000001\",\"swarm_id\":null,\"takeaway\":null}}",
+     "5c39fd435ba5d08dd1da1c41396ec064a38ba123c657cb0608a686271189b46e",
+     "24cf4fe11dfae8af3870c82758d3a8378f535f084905346a3597b35ab9d8c1e7"
     ],
     [
      8,
-     "2026-12-22T06:55:23.385527Z",
+     "2026-12-26T04:26:29.329944Z",
      "sess_0000000000000002",
      "episode_put",
-     "{\"episode\":{\"body\":\"Upgraded postgres.\\n\",\"created\":\"2026-12-22T06:55:23.385445Z\",\"id\":\"01MAE8H27SBTRQJV1DM1W3N9KQ\",\"is_floor\":false,\"origin\":null,\"scopes\":[\"db\"],\"session_id\":\"sess_0000000000000002\",\"swarm_id\":null,\"takeaway\":\"pin versions\"}}",
-     "d08cefa082f726d501ff6250153289e22fec59b9ab8aaf247d4473833bba72d1",
-     "487e23e3fc1d38bfb825a3afb59111ca8679dbed5e80103eec893c58a6285493"
+     "{\"episode\":{\"body\":\"Upgraded postgres.\\n\",\"created\":\"2026-12-26T04:26:29.329767Z\",\"id\":\"01MAR9K9JHHGWA4W5HJNAEZK4E\",\"is_floor\":false,\"origin\":null,\"scopes\":[\"db\"],\"session_id\":\"sess_0000000000000002\",\"swarm_id\":null,\"takeaway\":\"pin versions\"}}",
+     "24cf4fe11dfae8af3870c82758d3a8378f535f084905346a3597b35ab9d8c1e7",
+     "6511a85535c4e5389c65566b66654537dec391e4ee455bf31c7bcc70b111e80e"
     ],
     [
      9,
-     "2026-12-22T06:55:23.397044Z",
+     "2026-12-26T04:26:29.375504Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Use docker compose for the staging cluster; the compose file lives in deploy/.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-22T06:55:23.396826Z\",\"id\":\"01MAE8H2845WDYXZC8E0YKMQGX\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"tools\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-22T06:55:23.396826Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "487e23e3fc1d38bfb825a3afb59111ca8679dbed5e80103eec893c58a6285493",
-     "84289e96987b356f93d1eb354cfb7f504386ce984ee07ef02a56d5f91e096868"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Use docker compose for the staging cluster; the compose file lives in deploy/.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-26T04:26:29.375041Z\",\"id\":\"01MAR9K9KZ43ER17CVXYWCGQC1\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"tools\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-26T04:26:29.375041Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "6511a85535c4e5389c65566b66654537dec391e4ee455bf31c7bcc70b111e80e",
+     "ce88b89641e4fa6032550affca9c76de58508478cd32a58a54d19aa2f9bfe910"
     ],
     [
      10,
-     "2026-12-22T06:55:23.399220Z",
+     "2026-12-26T04:26:29.382020Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Docker containers restart with the always policy on the build hosts.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-22T06:55:23.399038Z\",\"id\":\"01MAE8H2878BP3Q3RHEY71PWH3\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"tools\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-22T06:55:23.399038Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "84289e96987b356f93d1eb354cfb7f504386ce984ee07ef02a56d5f91e096868",
-     "6ead3eefceaae07c448f9697bfdffcdfdc1280ac11569aea28bd262c5a0c333e"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Docker containers restart with the always policy on the build hosts.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-26T04:26:29.381606Z\",\"id\":\"01MAR9K9M5MZ4JZ38SCHTV0BMZ\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"tools\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-26T04:26:29.381606Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "ce88b89641e4fa6032550affca9c76de58508478cd32a58a54d19aa2f9bfe910",
+     "afe79b1a5097308389679aae0c88fd70c2f594dc391710352764f9b6dd31cee3"
     ],
     [
      11,
-     "2026-12-22T06:55:23.400693Z",
+     "2026-12-26T04:26:29.385994Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Postgres 16.3 replaced 15.4; the upgrade ran on 2026-03-02.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-22T06:55:23.400527Z\",\"id\":\"01MAE8H288CTHMEWT7T3NJD2RW\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"db\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-22T06:55:23.400527Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "6ead3eefceaae07c448f9697bfdffcdfdc1280ac11569aea28bd262c5a0c333e",
-     "e72d8497794cdd83afe2732c0f45dbe311d2ea59e0d8aad22313c2642bac0851"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Postgres 16.3 replaced 15.4; the upgrade ran on 2026-03-02.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-26T04:26:29.385584Z\",\"id\":\"01MAR9K9M9VBVET47RVCA3DG8E\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"db\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-26T04:26:29.385584Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "afe79b1a5097308389679aae0c88fd70c2f594dc391710352764f9b6dd31cee3",
+     "8acb8a3955fb0b8234b6f43b939ca419cb9fd8c551251d9a6fad934fe5d39344"
     ],
     [
      12,
-     "2026-12-22T06:55:23.402474Z",
+     "2026-12-26T04:26:29.393909Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"The postgres connection pool caps at 40 connections per service.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-22T06:55:23.402272Z\",\"id\":\"01MAE8H28A0E7AZ6ACKTCM52W3\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"db\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-22T06:55:23.402272Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "e72d8497794cdd83afe2732c0f45dbe311d2ea59e0d8aad22313c2642bac0851",
-     "17026eb080bec967095dc2dcca08ea243c23f4fbdb22101a2e71fcd361761429"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"The postgres connection pool caps at 40 connections per service.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-26T04:26:29.393520Z\",\"id\":\"01MAR9K9MH48Q34YDGENZBP74S\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"db\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-26T04:26:29.393520Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "8acb8a3955fb0b8234b6f43b939ca419cb9fd8c551251d9a6fad934fe5d39344",
+     "c3aef0883d64bfc41056a0b387b2cd26e7eb0efddbea5af0855680a6258fb811"
     ],
     [
      13,
-     "2026-12-22T06:55:23.403909Z",
+     "2026-12-26T04:26:29.401697Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Prefer snake_case for Python identifiers and kebab-case for CLI flags.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-22T06:55:23.403750Z\",\"id\":\"01MAE8H28BCNDG4PJWBYFN7NQT\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"style\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-22T06:55:23.403750Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "17026eb080bec967095dc2dcca08ea243c23f4fbdb22101a2e71fcd361761429",
-     "44d63534c8f260acb871a367e0f7c32eff75270f21c378499650778ab708ed07"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Prefer snake_case for Python identifiers and kebab-case for CLI flags.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-26T04:26:29.401363Z\",\"id\":\"01MAR9K9MS2C9FE4XZMVQAKSGR\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"style\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-26T04:26:29.401363Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "c3aef0883d64bfc41056a0b387b2cd26e7eb0efddbea5af0855680a6258fb811",
+     "adca31b75bb551dff545b9fa325a70484bfec61096858d72fd92c026021aa820"
     ],
     [
      14,
-     "2026-12-22T06:55:23.405483Z",
+     "2026-12-26T04:26:29.410142Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Write commit messages in the imperative mood.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-22T06:55:23.405235Z\",\"id\":\"01MAE8H28D1QBXKN94MK7PKKEV\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"style\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-22T06:55:23.405235Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "44d63534c8f260acb871a367e0f7c32eff75270f21c378499650778ab708ed07",
-     "adba7087813da66ae89b6d128c6a9a92d608e53200039135198e9c1abac45949"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Write commit messages in the imperative mood.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-26T04:26:29.409807Z\",\"id\":\"01MAR9K9N1BRQDGTSD2RS2P9RG\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"style\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-26T04:26:29.409807Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "adca31b75bb551dff545b9fa325a70484bfec61096858d72fd92c026021aa820",
+     "f99e6eb640d5b643bd36fb706a250accdbc029aebf1fa7aa546dfeb70b18de1d"
     ],
     [
      15,
-     "2026-12-22T06:55:23.406976Z",
+     "2026-12-26T04:26:29.418161Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"The FTS5 index stores the tokenizer's own output, so ranking and MATCH agree.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-22T06:55:23.406791Z\",\"id\":\"01MAE8H28EQ8VVN65N1MQXGCV5\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"search\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-22T06:55:23.406791Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "adba7087813da66ae89b6d128c6a9a92d608e53200039135198e9c1abac45949",
-     "043d0df6c54119b792aec42f55bf5a5d4dae02e1686c9a8ae223e356a4329ec1"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"The FTS5 index stores the tokenizer's own output, so ranking and MATCH agree.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-26T04:26:29.417823Z\",\"id\":\"01MAR9K9N96GR2YT1R6EA4GGP0\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"search\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-26T04:26:29.417823Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "f99e6eb640d5b643bd36fb706a250accdbc029aebf1fa7aa546dfeb70b18de1d",
+     "33cff3ce25a6ec1d543e6af5e8ddefacabf9382d9ce7772dfea11c19bdad4de5"
     ],
     [
      16,
-     "2026-12-22T06:55:23.408666Z",
+     "2026-12-26T04:26:29.424848Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"BM25 scoring with k1 1.2 and b 0.75 ranks the candidates.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-22T06:55:23.408513Z\",\"id\":\"01MAE8H28GGW77JNZPCYT79PW3\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"search\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-22T06:55:23.408513Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "043d0df6c54119b792aec42f55bf5a5d4dae02e1686c9a8ae223e356a4329ec1",
-     "64273e9a37e11e5e4218786bd2f2573b113a963f56fd3d640d468a645ca87113"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"BM25 scoring with k1 1.2 and b 0.75 ranks the candidates.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-26T04:26:29.424437Z\",\"id\":\"01MAR9K9NGMPSHG19K0E2HD41D\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"search\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-26T04:26:29.424437Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "33cff3ce25a6ec1d543e6af5e8ddefacabf9382d9ce7772dfea11c19bdad4de5",
+     "37e1d9da25558750c5185118253c5f21db0a831b524aabda26bd69cf14195b10"
     ],
     [
      17,
-     "2026-12-22T06:55:23.410271Z",
+     "2026-12-26T04:26:29.430027Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Kontoret i Z\u00fcrich flyttar till Tj\u00f6rn n\u00e4sta \u00e5r.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-22T06:55:23.410118Z\",\"id\":\"01MAE8H28J536SFJX2WRCVXF7Y\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"i18n\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-22T06:55:23.410118Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "64273e9a37e11e5e4218786bd2f2573b113a963f56fd3d640d468a645ca87113",
-     "758c672f2a1985e37cf49e320834d8f4a487a5316262c67c58d0daa5951652f4"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Kontoret i Z\u00fcrich flyttar till Tj\u00f6rn n\u00e4sta \u00e5r.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-26T04:26:29.429682Z\",\"id\":\"01MAR9K9NNT1FN03NB15FD0BE7\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"i18n\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-26T04:26:29.429682Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "37e1d9da25558750c5185118253c5f21db0a831b524aabda26bd69cf14195b10",
+     "e3af134b236ad304fe93e1e80a72bc1541231b0add853662a32c958385006c65"
     ],
     [
      18,
-     "2026-12-22T06:55:23.411664Z",
+     "2026-12-26T04:26:29.438458Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"\u6771\u4eac\u30aa\u30d5\u30a3\u30b9\u306f\u79fb\u8ee2\u3059\u308b\u4e88\u5b9a\u3067\u3059\u3002\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-22T06:55:23.411515Z\",\"id\":\"01MAE8H28KV9TMJEZTX9C40MKT\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"i18n\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-22T06:55:23.411515Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "758c672f2a1985e37cf49e320834d8f4a487a5316262c67c58d0daa5951652f4",
-     "d3c1c606c60febe6070cb1783d117eafc7a18112671c19a8bca382dbd5f17882"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"\u6771\u4eac\u30aa\u30d5\u30a3\u30b9\u306f\u79fb\u8ee2\u3059\u308b\u4e88\u5b9a\u3067\u3059\u3002\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-26T04:26:29.438061Z\",\"id\":\"01MAR9K9NYW4XA31EWHB2GPN9Q\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"i18n\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-26T04:26:29.438061Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "e3af134b236ad304fe93e1e80a72bc1541231b0add853662a32c958385006c65",
+     "aee8b4947e58c2417ce5558fae9173366f220c145197a617fadab9ec81f3387c"
     ],
     [
      19,
-     "2026-12-22T06:55:23.413055Z",
+     "2026-12-26T04:26:29.446209Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Das B\u00fcro in M\u00fcnchen schlie\u00dft im Dezember.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-22T06:55:23.412910Z\",\"id\":\"01MAE8H28MH812Z6MH2VRMD81S\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"i18n\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-22T06:55:23.412910Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "d3c1c606c60febe6070cb1783d117eafc7a18112671c19a8bca382dbd5f17882",
-     "db69d2ac3c91e5502fc9cb310922413fc9a1ab95e738183c359c1ae805845ed4"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Das B\u00fcro in M\u00fcnchen schlie\u00dft im Dezember.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-26T04:26:29.445844Z\",\"id\":\"01MAR9K9P5HB9D7KFXZ31G32JA\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"i18n\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-26T04:26:29.445844Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "aee8b4947e58c2417ce5558fae9173366f220c145197a617fadab9ec81f3387c",
+     "57b1ae49202e3faf0a06263903812b1ce022de10741f64b6db99e007cb2fd52f"
     ],
     [
      20,
-     "2026-12-22T06:55:23.414441Z",
+     "2026-12-26T04:26:29.453958Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"The APIs return JSON; every endpoint is versioned under /v2/.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-22T06:55:23.414257Z\",\"id\":\"01MAE8H28P8Y9N9RQSNP2TTREE\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"api\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-22T06:55:23.414257Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "db69d2ac3c91e5502fc9cb310922413fc9a1ab95e738183c359c1ae805845ed4",
-     "691c6e6d80256ccf87a34932d86113ba59ea7db3c635831f96acd6a68c259fa1"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"The APIs return JSON; every endpoint is versioned under /v2/.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-26T04:26:29.453667Z\",\"id\":\"01MAR9K9PDDZ36XCXKJ2S6WND2\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"api\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-26T04:26:29.453667Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "57b1ae49202e3faf0a06263903812b1ce022de10741f64b6db99e007cb2fd52f",
+     "34133638960a1224d7818f4962183612653c16a804c9227042e1d86a4ab3fc53"
     ],
     [
      21,
-     "2026-12-22T06:55:23.415861Z",
+     "2026-12-26T04:26:29.458026Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"The api gateway rejects requests over 1 MB.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-22T06:55:23.415714Z\",\"id\":\"01MAE8H28Q7ZZQ3N1NRQ9T0K8P\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"api\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-22T06:55:23.415714Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "691c6e6d80256ccf87a34932d86113ba59ea7db3c635831f96acd6a68c259fa1",
-     "42e50868e7441b03b7e36586272c0c509505fd1dd6eacf8ab3c7dfc2e0ff30e1"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"The api gateway rejects requests over 1 MB.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-26T04:26:29.457789Z\",\"id\":\"01MAR9K9PH2CPG0Y1HF2KW9XJX\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"api\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-26T04:26:29.457789Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "34133638960a1224d7818f4962183612653c16a804c9227042e1d86a4ab3fc53",
+     "32f3abee1492df62eda4bdefdb15541be0ee6ed2eea2c200eccdb92147ddeb06"
     ],
     [
      22,
-     "2026-12-22T06:55:23.417192Z",
+     "2026-12-26T04:26:29.461913Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"C++20 modules and C# records were evaluated, .NET 8 was chosen.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-22T06:55:23.417049Z\",\"id\":\"01MAE8H28S3JF3YYYQAVTQ8ZDS\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"misc\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-22T06:55:23.417049Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "42e50868e7441b03b7e36586272c0c509505fd1dd6eacf8ab3c7dfc2e0ff30e1",
-     "2d7f4e8f78e813789670b1f470cc9c88385c46bdf4d3df61a5751d8a43ff7dd7"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"C++20 modules and C# records were evaluated, .NET 8 was chosen.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-26T04:26:29.461630Z\",\"id\":\"01MAR9K9PN5STAGF04AR8G9XP0\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"misc\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-26T04:26:29.461630Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "32f3abee1492df62eda4bdefdb15541be0ee6ed2eea2c200eccdb92147ddeb06",
+     "d1409075cfd071fb3868597e89a93b75a5a117652f2a564741400e63ff862efe"
     ],
     [
      23,
-     "2026-12-22T06:55:23.418620Z",
+     "2026-12-26T04:26:29.465962Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"What's the policy on caches? The cache policies expire after one hour.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-22T06:55:23.418473Z\",\"id\":\"01MAE8H28TBRDYTZT91WYXMA36\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"misc\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-22T06:55:23.418473Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "2d7f4e8f78e813789670b1f470cc9c88385c46bdf4d3df61a5751d8a43ff7dd7",
-     "c9661bb2547f459f1db16dc0bbd713a62fa6710634f5125177058f2daf3e5959"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"What's the policy on caches? The cache policies expire after one hour.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-26T04:26:29.465680Z\",\"id\":\"01MAR9K9PSQR40KRHJT6QVEMPS\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"misc\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-26T04:26:29.465680Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "d1409075cfd071fb3868597e89a93b75a5a117652f2a564741400e63ff862efe",
+     "086098b976f206bb33d5929361bbed34ba6202de6f5aeb6f2f1f6f9a430b354c"
     ],
     [
      24,
-     "2026-12-22T06:55:23.420014Z",
+     "2026-12-26T04:26:29.474202Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"python-frontmatter parses the header of every note.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-22T06:55:23.419867Z\",\"id\":\"01MAE8H28V4Z4DQ3RG8SH84YE6\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"misc\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-22T06:55:23.419867Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "c9661bb2547f459f1db16dc0bbd713a62fa6710634f5125177058f2daf3e5959",
-     "9754f236b45ff1a7cb426c0e898a67d4d72431dff5e4dbb3bf9723713a8d146f"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"python-frontmatter parses the header of every note.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-26T04:26:29.473852Z\",\"id\":\"01MAR9K9Q1S27F2SAPNTB6CD0J\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"misc\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-26T04:26:29.473852Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "086098b976f206bb33d5929361bbed34ba6202de6f5aeb6f2f1f6f9a430b354c",
+     "7b1cd04a71c5128d06c7ca5d6e5c82be327094d41c44b2d7ee2cda364adb7c34"
     ],
     [
      25,
-     "2026-12-22T06:55:23.421457Z",
+     "2026-12-26T04:26:29.482003Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Emoji in titles \ud83d\ude00 are allowed but discouraged.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-22T06:55:23.421238Z\",\"id\":\"01MAE8H28X0XN2E9RDXK0PZA96\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"misc\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-22T06:55:23.421238Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "9754f236b45ff1a7cb426c0e898a67d4d72431dff5e4dbb3bf9723713a8d146f",
-     "937be4eeb3fee86e0dcbabad7fcc62bdd7e92632f3ff7814d3adc079c58560f1"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Emoji in titles \ud83d\ude00 are allowed but discouraged.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-26T04:26:29.481634Z\",\"id\":\"01MAR9K9Q9NXV1RQB851XYERHC\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"misc\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-26T04:26:29.481634Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "7b1cd04a71c5128d06c7ca5d6e5c82be327094d41c44b2d7ee2cda364adb7c34",
+     "aa1683da797dd6fdbcb06c70f763387f31dcc2dcce8726e2468fbbbbae824e69"
     ],
     [
      26,
-     "2026-12-22T06:55:23.422797Z",
+     "2026-12-26T04:26:29.486092Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Standups happen daily at 09:30; the standup notes go in the wiki.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-22T06:55:23.422647Z\",\"id\":\"01MAE8H28YS5F43QCEGFQKFRVD\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"misc\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-22T06:55:23.422647Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "937be4eeb3fee86e0dcbabad7fcc62bdd7e92632f3ff7814d3adc079c58560f1",
-     "59cf2b5b13b51e563a6de1c186b1480b88b2f6aaa4fae6c6c901386c6c51baef"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Standups happen daily at 09:30; the standup notes go in the wiki.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-26T04:26:29.485778Z\",\"id\":\"01MAR9K9QD5K3BR676928TSHNR\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"misc\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-26T04:26:29.485778Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "aa1683da797dd6fdbcb06c70f763387f31dcc2dcce8726e2468fbbbbae824e69",
+     "435a2d52d0b5a7ad4e378929871f07330396e38bb113f1ac378397b920702381"
     ]
    ],
    "machines": [],
    "memories": [
     [
      2,
-     "01MAE8H27KYKQ46AZEEY4MJ54N",
-     "2026-12-22T06:55:23.379381+00:00",
-     "2026-12-22T06:55:23.379381+00:00",
+     "01MAR9K9HP4Y5C0K2KNJXNWH8Z",
+     "2026-12-26T04:26:29.302552+00:00",
+     "2026-12-26T04:26:29.302552+00:00",
      null,
      "high",
      "fact",
@@ -1967,13 +1967,13 @@
      "[]",
      0,
      null,
-     "730ab0e453faa8f71aba15549756b2620b16cf66adc57c081ca4c14036ce43fb"
+     "57534d1b3e976f8e6d122cd372a04545557e9bd9c8b57aea013c20eda5d3f680"
     ],
     [
      3,
-     "01MAE8H27M175RX9QEE0MBQT9X",
-     "2026-12-22T06:55:23.380923+00:00",
-     "2026-12-22T06:55:23.380923+00:00",
+     "01MAR9K9HXN71839F5BZ1F88V3",
+     "2026-12-26T04:26:29.309770+00:00",
+     "2026-12-26T04:26:29.309770+00:00",
      null,
      "low",
      null,
@@ -2000,13 +2000,13 @@
      "[]",
      0,
      null,
-     "5fa5d1faab808e77c750274d9cc2f81fa6fe62bdc9335b98c6dcf2444637867f"
+     "36c1ed351ae42fec6e615722aff40e458158db3fe36b31a3be323798d848be67"
     ],
     [
      4,
-     "01MAE8H2845WDYXZC8E0YKMQGX",
-     "2026-12-22T06:55:23.396826+00:00",
-     "2026-12-22T06:55:23.396826+00:00",
+     "01MAR9K9KZ43ER17CVXYWCGQC1",
+     "2026-12-26T04:26:29.375041+00:00",
+     "2026-12-26T04:26:29.375041+00:00",
      null,
      "medium",
      null,
@@ -2033,13 +2033,13 @@
      "[]",
      0,
      null,
-     "84289e96987b356f93d1eb354cfb7f504386ce984ee07ef02a56d5f91e096868"
+     "ce88b89641e4fa6032550affca9c76de58508478cd32a58a54d19aa2f9bfe910"
     ],
     [
      5,
-     "01MAE8H2878BP3Q3RHEY71PWH3",
-     "2026-12-22T06:55:23.399038+00:00",
-     "2026-12-22T06:55:23.399038+00:00",
+     "01MAR9K9M5MZ4JZ38SCHTV0BMZ",
+     "2026-12-26T04:26:29.381606+00:00",
+     "2026-12-26T04:26:29.381606+00:00",
      null,
      "medium",
      null,
@@ -2066,13 +2066,13 @@
      "[]",
      0,
      null,
-     "6ead3eefceaae07c448f9697bfdffcdfdc1280ac11569aea28bd262c5a0c333e"
+     "afe79b1a5097308389679aae0c88fd70c2f594dc391710352764f9b6dd31cee3"
     ],
     [
      6,
-     "01MAE8H288CTHMEWT7T3NJD2RW",
-     "2026-12-22T06:55:23.400527+00:00",
-     "2026-12-22T06:55:23.400527+00:00",
+     "01MAR9K9M9VBVET47RVCA3DG8E",
+     "2026-12-26T04:26:29.385584+00:00",
+     "2026-12-26T04:26:29.385584+00:00",
      null,
      "medium",
      null,
@@ -2099,13 +2099,13 @@
      "[]",
      0,
      null,
-     "e72d8497794cdd83afe2732c0f45dbe311d2ea59e0d8aad22313c2642bac0851"
+     "8acb8a3955fb0b8234b6f43b939ca419cb9fd8c551251d9a6fad934fe5d39344"
     ],
     [
      7,
-     "01MAE8H28A0E7AZ6ACKTCM52W3",
-     "2026-12-22T06:55:23.402272+00:00",
-     "2026-12-22T06:55:23.402272+00:00",
+     "01MAR9K9MH48Q34YDGENZBP74S",
+     "2026-12-26T04:26:29.393520+00:00",
+     "2026-12-26T04:26:29.393520+00:00",
      null,
      "medium",
      null,
@@ -2132,13 +2132,13 @@
      "[]",
      0,
      null,
-     "17026eb080bec967095dc2dcca08ea243c23f4fbdb22101a2e71fcd361761429"
+     "c3aef0883d64bfc41056a0b387b2cd26e7eb0efddbea5af0855680a6258fb811"
     ],
     [
      8,
-     "01MAE8H28BCNDG4PJWBYFN7NQT",
-     "2026-12-22T06:55:23.403750+00:00",
-     "2026-12-22T06:55:23.403750+00:00",
+     "01MAR9K9MS2C9FE4XZMVQAKSGR",
+     "2026-12-26T04:26:29.401363+00:00",
+     "2026-12-26T04:26:29.401363+00:00",
      null,
      "medium",
      null,
@@ -2165,13 +2165,13 @@
      "[]",
      0,
      null,
-     "44d63534c8f260acb871a367e0f7c32eff75270f21c378499650778ab708ed07"
+     "adca31b75bb551dff545b9fa325a70484bfec61096858d72fd92c026021aa820"
     ],
     [
      9,
-     "01MAE8H28D1QBXKN94MK7PKKEV",
-     "2026-12-22T06:55:23.405235+00:00",
-     "2026-12-22T06:55:23.405235+00:00",
+     "01MAR9K9N1BRQDGTSD2RS2P9RG",
+     "2026-12-26T04:26:29.409807+00:00",
+     "2026-12-26T04:26:29.409807+00:00",
      null,
      "medium",
      null,
@@ -2198,13 +2198,13 @@
      "[]",
      0,
      null,
-     "adba7087813da66ae89b6d128c6a9a92d608e53200039135198e9c1abac45949"
+     "f99e6eb640d5b643bd36fb706a250accdbc029aebf1fa7aa546dfeb70b18de1d"
     ],
     [
      10,
-     "01MAE8H28EQ8VVN65N1MQXGCV5",
-     "2026-12-22T06:55:23.406791+00:00",
-     "2026-12-22T06:55:23.406791+00:00",
+     "01MAR9K9N96GR2YT1R6EA4GGP0",
+     "2026-12-26T04:26:29.417823+00:00",
+     "2026-12-26T04:26:29.417823+00:00",
      null,
      "medium",
      null,
@@ -2231,13 +2231,13 @@
      "[]",
      0,
      null,
-     "043d0df6c54119b792aec42f55bf5a5d4dae02e1686c9a8ae223e356a4329ec1"
+     "33cff3ce25a6ec1d543e6af5e8ddefacabf9382d9ce7772dfea11c19bdad4de5"
     ],
     [
      11,
-     "01MAE8H28GGW77JNZPCYT79PW3",
-     "2026-12-22T06:55:23.408513+00:00",
-     "2026-12-22T06:55:23.408513+00:00",
+     "01MAR9K9NGMPSHG19K0E2HD41D",
+     "2026-12-26T04:26:29.424437+00:00",
+     "2026-12-26T04:26:29.424437+00:00",
      null,
      "medium",
      null,
@@ -2264,13 +2264,13 @@
      "[]",
      0,
      null,
-     "64273e9a37e11e5e4218786bd2f2573b113a963f56fd3d640d468a645ca87113"
+     "37e1d9da25558750c5185118253c5f21db0a831b524aabda26bd69cf14195b10"
     ],
     [
      12,
-     "01MAE8H28J536SFJX2WRCVXF7Y",
-     "2026-12-22T06:55:23.410118+00:00",
-     "2026-12-22T06:55:23.410118+00:00",
+     "01MAR9K9NNT1FN03NB15FD0BE7",
+     "2026-12-26T04:26:29.429682+00:00",
+     "2026-12-26T04:26:29.429682+00:00",
      null,
      "medium",
      null,
@@ -2297,13 +2297,13 @@
      "[]",
      0,
      null,
-     "758c672f2a1985e37cf49e320834d8f4a487a5316262c67c58d0daa5951652f4"
+     "e3af134b236ad304fe93e1e80a72bc1541231b0add853662a32c958385006c65"
     ],
     [
      13,
-     "01MAE8H28KV9TMJEZTX9C40MKT",
-     "2026-12-22T06:55:23.411515+00:00",
-     "2026-12-22T06:55:23.411515+00:00",
+     "01MAR9K9NYW4XA31EWHB2GPN9Q",
+     "2026-12-26T04:26:29.438061+00:00",
+     "2026-12-26T04:26:29.438061+00:00",
      null,
      "medium",
      null,
@@ -2330,13 +2330,13 @@
      "[]",
      0,
      null,
-     "d3c1c606c60febe6070cb1783d117eafc7a18112671c19a8bca382dbd5f17882"
+     "aee8b4947e58c2417ce5558fae9173366f220c145197a617fadab9ec81f3387c"
     ],
     [
      14,
-     "01MAE8H28MH812Z6MH2VRMD81S",
-     "2026-12-22T06:55:23.412910+00:00",
-     "2026-12-22T06:55:23.412910+00:00",
+     "01MAR9K9P5HB9D7KFXZ31G32JA",
+     "2026-12-26T04:26:29.445844+00:00",
+     "2026-12-26T04:26:29.445844+00:00",
      null,
      "medium",
      null,
@@ -2363,13 +2363,13 @@
      "[]",
      0,
      null,
-     "db69d2ac3c91e5502fc9cb310922413fc9a1ab95e738183c359c1ae805845ed4"
+     "57b1ae49202e3faf0a06263903812b1ce022de10741f64b6db99e007cb2fd52f"
     ],
     [
      15,
-     "01MAE8H28P8Y9N9RQSNP2TTREE",
-     "2026-12-22T06:55:23.414257+00:00",
-     "2026-12-22T06:55:23.414257+00:00",
+     "01MAR9K9PDDZ36XCXKJ2S6WND2",
+     "2026-12-26T04:26:29.453667+00:00",
+     "2026-12-26T04:26:29.453667+00:00",
      null,
      "medium",
      null,
@@ -2396,13 +2396,13 @@
      "[]",
      0,
      null,
-     "691c6e6d80256ccf87a34932d86113ba59ea7db3c635831f96acd6a68c259fa1"
+     "34133638960a1224d7818f4962183612653c16a804c9227042e1d86a4ab3fc53"
     ],
     [
      16,
-     "01MAE8H28Q7ZZQ3N1NRQ9T0K8P",
-     "2026-12-22T06:55:23.415714+00:00",
-     "2026-12-22T06:55:23.415714+00:00",
+     "01MAR9K9PH2CPG0Y1HF2KW9XJX",
+     "2026-12-26T04:26:29.457789+00:00",
+     "2026-12-26T04:26:29.457789+00:00",
      null,
      "medium",
      null,
@@ -2429,13 +2429,13 @@
      "[]",
      0,
      null,
-     "42e50868e7441b03b7e36586272c0c509505fd1dd6eacf8ab3c7dfc2e0ff30e1"
+     "32f3abee1492df62eda4bdefdb15541be0ee6ed2eea2c200eccdb92147ddeb06"
     ],
     [
      17,
-     "01MAE8H28S3JF3YYYQAVTQ8ZDS",
-     "2026-12-22T06:55:23.417049+00:00",
-     "2026-12-22T06:55:23.417049+00:00",
+     "01MAR9K9PN5STAGF04AR8G9XP0",
+     "2026-12-26T04:26:29.461630+00:00",
+     "2026-12-26T04:26:29.461630+00:00",
      null,
      "medium",
      null,
@@ -2462,13 +2462,13 @@
      "[]",
      0,
      null,
-     "2d7f4e8f78e813789670b1f470cc9c88385c46bdf4d3df61a5751d8a43ff7dd7"
+     "d1409075cfd071fb3868597e89a93b75a5a117652f2a564741400e63ff862efe"
     ],
     [
      18,
-     "01MAE8H28TBRDYTZT91WYXMA36",
-     "2026-12-22T06:55:23.418473+00:00",
-     "2026-12-22T06:55:23.418473+00:00",
+     "01MAR9K9PSQR40KRHJT6QVEMPS",
+     "2026-12-26T04:26:29.465680+00:00",
+     "2026-12-26T04:26:29.465680+00:00",
      null,
      "medium",
      null,
@@ -2495,13 +2495,13 @@
      "[]",
      0,
      null,
-     "c9661bb2547f459f1db16dc0bbd713a62fa6710634f5125177058f2daf3e5959"
+     "086098b976f206bb33d5929361bbed34ba6202de6f5aeb6f2f1f6f9a430b354c"
     ],
     [
      19,
-     "01MAE8H28V4Z4DQ3RG8SH84YE6",
-     "2026-12-22T06:55:23.419867+00:00",
-     "2026-12-22T06:55:23.419867+00:00",
+     "01MAR9K9Q1S27F2SAPNTB6CD0J",
+     "2026-12-26T04:26:29.473852+00:00",
+     "2026-12-26T04:26:29.473852+00:00",
      null,
      "medium",
      null,
@@ -2528,13 +2528,13 @@
      "[]",
      0,
      null,
-     "9754f236b45ff1a7cb426c0e898a67d4d72431dff5e4dbb3bf9723713a8d146f"
+     "7b1cd04a71c5128d06c7ca5d6e5c82be327094d41c44b2d7ee2cda364adb7c34"
     ],
     [
      20,
-     "01MAE8H28X0XN2E9RDXK0PZA96",
-     "2026-12-22T06:55:23.421238+00:00",
-     "2026-12-22T06:55:23.421238+00:00",
+     "01MAR9K9Q9NXV1RQB851XYERHC",
+     "2026-12-26T04:26:29.481634+00:00",
+     "2026-12-26T04:26:29.481634+00:00",
      null,
      "medium",
      null,
@@ -2561,13 +2561,13 @@
      "[]",
      0,
      null,
-     "937be4eeb3fee86e0dcbabad7fcc62bdd7e92632f3ff7814d3adc079c58560f1"
+     "aa1683da797dd6fdbcb06c70f763387f31dcc2dcce8726e2468fbbbbae824e69"
     ],
     [
      21,
-     "01MAE8H28YS5F43QCEGFQKFRVD",
-     "2026-12-22T06:55:23.422647+00:00",
-     "2026-12-22T06:55:23.422647+00:00",
+     "01MAR9K9QD5K3BR676928TSHNR",
+     "2026-12-26T04:26:29.485778+00:00",
+     "2026-12-26T04:26:29.485778+00:00",
      null,
      "medium",
      null,
@@ -2594,14 +2594,14 @@
      "[]",
      0,
      null,
-     "59cf2b5b13b51e563a6de1c186b1480b88b2f6aaa4fae6c6c901386c6c51baef"
+     "435a2d52d0b5a7ad4e378929871f07330396e38bb113f1ac378397b920702381"
     ]
    ],
    "memory_links": [],
    "meta": [
     [
      "created",
-     "2026-12-22T06:55:23.371767Z"
+     "2026-12-26T04:26:29.277471Z"
     ],
     [
      "engine_version",
@@ -2625,7 +2625,7 @@
     ],
     [
      "schema_revision",
-     "8"
+     "9"
     ],
     [
      "schema_version",
@@ -2652,9 +2652,9 @@
    "standing": [],
    "tombstones": [
     [
-     "01MAE8H27HGY34F1QNK54HSH3R",
-     "2026-12-22T06:55:23.377496+00:00",
-     "2026-12-22T06:55:23.377496+00:00",
+     "01MAR9K9HCSCZJRBNXHNCD2NTB",
+     "2026-12-26T04:26:29.292890+00:00",
+     "2026-12-26T04:26:29.292890+00:00",
      null,
      "medium",
      null,
@@ -2678,10 +2678,10 @@
      "[]",
      0,
      null,
-     "2026-12-22T06:55:23.382583+00:00",
+     "2026-12-26T04:26:29.318880+00:00",
      "superseded",
      "sess_0000000000000001",
-     "2c0ad9a504515e2fdfadb79188e2adcb626650c9acaf4cdb459914681aa77779"
+     "5c39fd435ba5d08dd1da1c41396ec064a38ba123c657cb0608a686271189b46e"
     ]
    ],
    "verifications": [],
@@ -2693,17 +2693,17 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-12-22T06:55:23.377496+00:00",
-    "id": "01MAE8H27HGY34F1QNK54HSH3R",
+    "created": "2026-12-26T04:26:29.292890+00:00",
+    "id": "01MAR9K9HCSCZJRBNXHNCD2NTB",
     "last_verified_at": null,
-    "removed": "2026-12-22T06:55:23.382583+00:00",
+    "removed": "2026-12-26T04:26:29.318880+00:00",
     "removed_reason": "superseded",
     "removed_session": "sess_0000000000000001",
     "scopes": [
      "tools"
     ],
     "source": "explicit-statement",
-    "updated": "2026-12-22T06:55:23.377496+00:00",
+    "updated": "2026-12-26T04:26:29.292890+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -2713,15 +2713,15 @@
   ]
  },
  "file_bytes": 100352,
- "file_sha256": "25c4c049ad12e7751ad3a2f1b528e0deda3c08ccc32a6f9253820b9ed3ec5cb2",
+ "file_sha256": "105217d1d694f80a2318bbe2b12124822551592ed623ba67379b90f10702f159",
  "fixture": "store_real",
  "keys": {
-  ".head": "7b22736571223a2032362c20226d6163223a202235396366326235623133623531653536336136646531633138366231343830623838623266366161613466616536633663393031333836633663353162616566222c20227473223a2022323032362d31322d32325430363a35353a32332e3432333439365a227d",
+  ".head": "7b22736571223a2032362c20226d6163223a202234333561326435326430623561376164346533373839323938373166303733333033393665333862623131336631616333373833393762393230373032333831222c20227473223a2022323032362d31322d32365430343a32363a32392e3438373330355a227d",
   ".key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
-  ".origin": "7b22736571223a20312c20226d6163223a202230626264643431393832353536366430316362343736633239363330373338333365626439336636386665623136633631666234306664303438353035353837222c20226b65795f66696e6765727072696e74223a202236333064636432393636633433333636393131323534343862626232356234666634313261343963373332646232633861626331623835383162643731306464227d"
+  ".origin": "7b22736571223a20312c20226d6163223a202266653933326263323561326437306137396565363933613739376235386433356431663835613961343265663332386465656566303163336438623334633261222c20226b65795f66696e6765727072696e74223a202236333064636432393636633433333636393131323534343862626232356234666634313261343963373332646232633861626331623835383162643731306464227d"
  },
  "note": "store_real.sqlite as the reference's SQLite wrote it (not rebuilt): _intact's records and the FTS corpus, VACUUMed at page size 512, in WAL mode; its bytes are not reproducible, so generate compares a logical dump of it, clock-minted values masked, with a fresh build, and records the reference's answers about it as it is; written by `python -m tests.contract.gen_store_files --real`",
  "reference_version": "9.0.0rc19",
- "sqlite_version": "3.50.4",
+ "sqlite_version": "3.53.1",
  "store_id": "0123456789abcdef0123456789abcdef"
 }

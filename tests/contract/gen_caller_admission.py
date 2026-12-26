@@ -130,6 +130,7 @@ class _Reader:
 
     def __init__(self, conn: sqlite3.Connection) -> None:
         self._conn = conn
+        self.taken_back = 0
 
     def membership_rows(self, table: str, **kw: Any) -> list[dict[str, Any]]:
         return membership_rows(self, table, **kw)  # type: ignore[arg-type]
