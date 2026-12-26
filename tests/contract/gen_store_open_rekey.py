@@ -307,8 +307,9 @@ def cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def python_cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
-    """The cases whose answer is the release's: a RecursionError where
-    `json.loads` stops (`DEEP`), and `sqlite3`'s text for a log row that is
+    """The cases whose answer is the release's: a payload or an anchor
+    nested past where `json.loads` stops (`DEEP`), which names no key and
+    is no anchor, and `sqlite3`'s text for a log row that is
     not UTF-8 (which row and which column it names: the anchored row, the
     first row, then the ``rekey`` rows, each column in order)."""
     intact = bases["intact"]
@@ -334,7 +335,7 @@ def python_cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
             "case": name,
             "base": base,
             "recipe": [*recipe, BIND] if bind else recipe,
-            "native": "raises",
+            "native": "same",
             **kw,
         }
 
@@ -374,6 +375,7 @@ def python_cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
                 _sql(_rekey_row(9, _names("f" * 64), mac8)),
                 _sql("UPDATE log SET ts = CAST(x'41ff42' AS TEXT) WHERE seq = 9;"),
             ],
+            native="raises",
         ),
         case(
             "missing_first_row_not_utf8",
@@ -381,6 +383,7 @@ def python_cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
                 missing,
                 _sql("UPDATE log SET mac = CAST(x'ff' AS TEXT) WHERE seq = 1;"),
             ],
+            native="raises",
         ),
         # The anchored row is read first.
         case(
@@ -390,6 +393,7 @@ def python_cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
                 _origin(3, _row_mac(intact, 3), fp0),
                 _sql(f"UPDATE log SET ts = {bad_ts} WHERE seq = 3;"),
             ],
+            native="raises",
         ),
         # The first row before a rekey row.
         case(
@@ -401,6 +405,7 @@ def python_cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
                 _sql(f"UPDATE log SET ts = {bad_ts} WHERE seq = 9;"),
                 _sql(f"UPDATE log SET session = {bad_ts} WHERE seq = 1;"),
             ],
+            native="raises",
         ),
         # A row's columns in order: ts before mac.
         case(
@@ -413,9 +418,9 @@ def python_cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
                     "WHERE seq = 1;"
                 ),
             ],
+            native="raises",
         ),
-        # A refusal of a later step (an index another tokenizer spelled) is
-        # held back: chain_segments raises first.
+        # With a later step due (an index another tokenizer spelled).
         case(
             "missing_segments_nested_drift",
             [
@@ -427,12 +432,12 @@ def python_cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
                 nested_9,
             ],
         ),
-        # The binding is written before chain_segments raises.
+        # The binding is written all the same.
         case("missing_segments_nested_unbound", [missing, nested_9], bind=False),
         # The last rekey row made unreadable by another opener between the
         # dispatch and the reclaim's lock, and a row of another kind after
         # it, so that only the reread under the lock meets it: logged, meta
-        # not set back. The next open's dispatch raises.
+        # not set back. The next open logs it too.
         case(
             "reclaim_rekey_row_unreadable_under_the_lock",
             [
@@ -440,7 +445,6 @@ def python_cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
                 _meta("f" * 64),
             ],
             base="rekeyed",
-            native="same",
             hook="race_sql",
             race_sql=(
                 f"UPDATE log SET ts = {bad_ts} WHERE seq = 11; "

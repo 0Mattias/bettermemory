@@ -530,6 +530,9 @@ def generate_posix() -> dict[str, bytes]:
         g = git("folder")
         (g / "info" / ct.TOKEN_NAME).mkdir()
         cases.append(("token name a folder", g))
+        g = git("dangling")
+        (g / "info" / ct.TOKEN_NAME).symlink_to("nowhere")
+        cases.append(("token name a link to nothing", g))
         g = git("stale")
         ages = (
             ("bettermemory.tmp-OLD", 7200),

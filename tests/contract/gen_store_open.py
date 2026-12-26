@@ -586,7 +586,6 @@ def cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
                 ),
                 bind,
             ],
-            "raises",
         ),
         # A refusal with a writer's sidecars beside the file: a live WAL is
         # left as it is; a hot journal is rolled back, as any connection
@@ -656,20 +655,19 @@ def python_cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
     }
     binding = {"nested_binding": deep}
 
-    def raises(
+    def opens(
         name: str, recipe: list[dict[str, Any]], base: str = "intact", **kw: Any
     ) -> dict[str, Any]:
         return {
             "case": name,
             "base": base,
             "recipe": recipe,
-            "native": "raises",
-            "class_only": True,
+            "native": "same",
             **kw,
         }
 
     return [
-        raises(
+        opens(
             "steps_list_nested",
             [
                 _meta_sql("schema_revision", "5"),
@@ -678,7 +676,7 @@ def python_cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
                 {"bind": "memory.sqlite"},
             ],
         ),
-        raises(
+        opens(
             "binding_nested_steps",
             [
                 _meta_sql("schema_revision", "5"),
@@ -686,7 +684,7 @@ def python_cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
                 binding,
             ],
         ),
-        raises(
+        opens(
             "binding_nested_barrier",
             [
                 _meta_sql("schema_revision", "3"),
@@ -694,7 +692,7 @@ def python_cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
                 binding,
             ],
         ),
-        raises(
+        opens(
             "binding_nested_engine",
             [
                 _meta_sql("engine_version", "8.0.0"),
@@ -702,7 +700,7 @@ def python_cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
                 binding,
             ],
         ),
-        raises(
+        opens(
             "binding_nested_record_busy",
             [_meta_sql("schema_revision", "4"), binding],
             "created",

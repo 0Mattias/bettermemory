@@ -17,7 +17,7 @@ fn the_reopen_fixtures_have_no_case_here() {
     for (test, file) in [
         ("every_reopen_opens_as_the_reference", "store_reopen.jsonl"),
         (
-            "every_nested_reopen_raises_as_the_reference",
+            "every_nested_reopen_answers_as_the_reference",
             "store_reopen_python.jsonl",
         ),
     ] {

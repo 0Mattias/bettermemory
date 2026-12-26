@@ -321,9 +321,9 @@ fn an_offset_of_2_to_the_63_is_an_overflow_before_the_handle_is_asked() {
     let mut fh = File::new(data.clone(), vec![]);
     assert_eq!(chain(&mut fh, &ix, (1 << 63) - 1, None), Ok(None));
     assert_eq!(fh.log, "s9223372036854775807 r64");
-    // A base listed there: the walk raises on its way to it.
+    // A base listed there: the index is damaged, and there is no object.
     let mut fh = File::new(data.clone(), vec![]);
-    assert_eq!(chain(&mut fh, &ix, 34, None), Err(Failure::Overflow));
+    assert_eq!(chain(&mut fh, &ix, 34, None), Ok(None));
     assert_eq!(fh.log, "s34 r64 s55 r1024");
     let mut fh = File::new(data, vec![]);
     let at = link(1 << 63, 10, None);
