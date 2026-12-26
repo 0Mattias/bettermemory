@@ -449,6 +449,18 @@ fn segment_unspaced(token: &[u32], scratch: &mut String, mut emit: impl FnMut(&s
     }
 }
 
+/// `_segment_unspaced(token)` as code points.
+pub fn unspaced_segments(token: &[u32]) -> Vec<Vec<u32>> {
+    if !token.iter().any(|&c| is_unsegmented(c)) {
+        return vec![token.to_vec()];
+    }
+    let mut out = Vec::new();
+    segment_unspaced(token, &mut String::new(), |piece| {
+        out.push(unicode::cps(piece))
+    });
+    out
+}
+
 fn without_last(s: &str) -> &str {
     let mut it = s.char_indices();
     it.next_back().map_or(s, |(i, _)| &s[..i])

@@ -93,17 +93,12 @@ fn normalization() {
         content_token_set(&cps("caf\u{e9}")),
         content_token_set(&cps("cafe\u{301}"))
     );
-    let toks: Vec<Vec<u8>> = content_token_set(&cps("The SRC/foo.py is_ok"))
+    let toks: Vec<Vec<u32>> = content_token_set(&cps("The SRC/foo.py is_ok K\u{e4}ufer"))
         .into_iter()
         .collect();
     assert_eq!(
         toks,
-        vec![
-            b"foo".to_vec(),
-            b"is_ok".to_vec(),
-            b"py".to_vec(),
-            b"src".to_vec()
-        ]
+        ["foo", "is_ok", "k\u{e4}ufer", "py", "src"].map(|t| cps(t))
     );
     // Unit separators are whitespace to `str.isspace`.
     assert_eq!(normalize(&cps("a\u{1f}b")), cps("a b"));
@@ -113,8 +108,8 @@ fn normalization() {
 fn should_is_a_stopword() {
     // "should" is the one six-letter stopword.
     let set = content_token_set(&cps("should alpha bravo"));
-    let got: Vec<&[u8]> = set.iter().map(|t| t.as_slice()).collect();
-    assert_eq!(got, vec![&b"alpha"[..], &b"bravo"[..]]);
+    let got: Vec<Vec<u32>> = set.into_iter().collect();
+    assert_eq!(got, vec![cps("alpha"), cps("bravo")]);
     // 8 of 10 tokens are stopwords: dropped.
     assert!(candidate_sentences(&cps(
         "should should should should should should should should alpha bravo"

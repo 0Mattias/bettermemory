@@ -59,6 +59,8 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
+from .search_lexicon import _segment_unspaced
+
 
 __all__ = ["AttributionMatch", "attribute_uses"]
 
@@ -174,12 +176,17 @@ _MIN_CONTAINMENT = 0.60
 # ...and at least this many distinct content tokens must overlap regardless of
 # the ratio. Absolute floor so a short candidate can't clear the fraction on
 # two or three coincidental words — this is the guard that rejects a deeply
-# reworded paraphrase (high ratio over a tiny shared set).
+# reworded paraphrase (high ratio over a tiny shared set). A pair of
+# characters of a script written without spaces counts as half a token: a
+# word there is about two of them, and "made at night" and "made at dawn"
+# share four pairs.
 _MIN_CONTAINMENT_TOKENS = 4
 
-# Tokenizer for the containment tier: alphanumeric/underscore runs, matching
-# the path/identifier shape memory bodies carry (src/foo.py -> src, foo, py).
-_TOKEN_RE = re.compile(r"[a-z0-9_]+")
+# Tokenizer for the containment tier: runs of letters, digits and
+# underscores, matching the path/identifier shape memory bodies carry
+# (src/foo.py -> src, foo, py). A run of a script written without spaces is
+# read in pairs of characters, as the search reads it (`_segment_unspaced`).
+_TOKEN_RE = re.compile(r"\w+")
 # Sentences with >= this fraction stopwords are filtered out. 0.80
 # allows a token-dense technical sentence ("the auth middleware lives
 # in src/auth/middleware.py" — 8 tokens, 2 stopwords = 25% stopword)
@@ -330,16 +337,15 @@ def _content_token_set(text: str) -> frozenset[str]:
     still overlaps it. Stopwords are dropped so common filler doesn't inflate
     the overlap.
 
-    Tokenization runs on the NFC-normalized text (via ``_normalize``), not the
-    raw lowercase. This matters because ``_TOKEN_RE`` only keeps ASCII
-    ``[a-z0-9_]`` runs: a precomposed "café" (U+00E9) drops the accent and
-    yields the truncated token "caf", while a decomposed "café" (base "e" plus
-    a combining mark) yields "cafe". Without normalizing first, the two accent
-    forms produce different token sets and never overlap — so the containment
-    tier would miss the paraphrase even when ``_normalize`` is fixed elsewhere.
+    Tokenization runs on the NFC-normalized text (via ``_normalize``): a
+    precomposed "café" is one run and a decomposed one ends at its combining
+    mark, so without it the two accent forms never overlap.
     """
     return frozenset(
-        t for t in _TOKEN_RE.findall(_normalize(text)) if t not in _STOPWORDS
+        token
+        for run in _TOKEN_RE.findall(_normalize(text))
+        for token in _segment_unspaced(run)
+        if token not in _STOPWORDS
     )
 
 
@@ -423,6 +429,7 @@ def _contained(sentence: str, reply_tokens: frozenset[str]) -> bool:
     # fewer than `_MIN_CONTAINMENT_TOKENS` content tokens can never clear it.
     sentence_tokens = _content_token_set(sentence)
     matched = sentence_tokens & reply_tokens
-    if len(matched) < _MIN_CONTAINMENT_TOKENS:
+    pairs = sum(ord(token[0]) >= _UNSPACED_FROM for token in matched)
+    if len(matched) - pairs / 2 < _MIN_CONTAINMENT_TOKENS:
         return False
     return len(matched) / len(sentence_tokens) >= _MIN_CONTAINMENT

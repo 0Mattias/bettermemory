@@ -60,7 +60,7 @@ fn answer(case: &Value) -> Value {
         "tok" => Value::Array(
             at::content_token_set(&text(&case["a"]))
                 .into_iter()
-                .map(|t| json!(String::from_utf8(t).expect("ASCII")))
+                .map(|t| spelled(&t))
                 .collect(),
         ),
         "match" => {
