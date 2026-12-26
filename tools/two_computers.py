@@ -320,7 +320,9 @@ def set_up(wheels: Path, uv: Path) -> None:
         for name, text in files.items():
             target = HOMES / user / ".ssh" / name
             target.write_text(text, encoding="utf-8", newline="\n")
-            if not WINDOWS:
+            if WINDOWS:
+                sh("icacls", str(target), "/setowner", user)
+            else:
                 shutil.chown(target, user)
                 target.chmod(0o600)
     run(ONE, f"ssh -o BatchMode=yes {TWO} exit")
