@@ -5,6 +5,7 @@ use rusqlite::Connection;
 
 use super::paired::{self, forgotten_of};
 use super::received::Stop;
+use super::replacing::{confirming, CONFIRMED, LABEL};
 use super::tracked::outside_labels;
 use super::tx::Transaction;
 use super::writers::{relink, Put, PutTombstone, Relink};
@@ -119,11 +120,17 @@ fn write_now(
     if stands.as_ref() == outside {
         return Ok(as_signed);
     }
+    if outside.is_none() {
+        // What it links is replaced from now on.
+        let moved = confirming(tx.connection(), id)?;
+        tx.name_moved(moved, session)?;
+    }
     let strings = |of: Vec<PyStr>| PyValue::List(of.into_iter().map(PyValue::Str).collect());
     let (kind, event) = match outside {
         Some(outside) => (
-            "outside_input",
+            LABEL,
             vec![
+                ("born", PyValue::Bool(outside.born)),
                 ("door", PyValue::str("sync")),
                 ("id", PyValue::str(id)),
                 (
@@ -133,7 +140,7 @@ fn write_now(
                 ("tools", strings(outside.tools.clone())),
             ],
         ),
-        None => ("outside_confirmed", vec![("id", PyValue::str(id))]),
+        None => (CONFIRMED, vec![("id", PyValue::str(id))]),
     };
     let logged = session.map(unicode::cps);
     tx.append_at(

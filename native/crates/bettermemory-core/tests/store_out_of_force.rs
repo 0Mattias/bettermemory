@@ -11,7 +11,8 @@ use bettermemory_core::json::loads;
 use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::store::exchange::{Allowed, Report};
 use bettermemory_core::store::received::{Terms, Took};
-use bettermemory_core::store::writers::{Put, Relink};
+use bettermemory_core::store::record_event::{record_event, EventCall, EventTransaction};
+use bettermemory_core::store::writers::{Put, RecordWriteError, Relink};
 use bettermemory_core::unicode::cps;
 use common::brake::{meet, value};
 use common::bulk::{memory, Replay};
@@ -684,7 +685,14 @@ fn what_was_said_before_a_removal_stands_after_it() {
 /// that is replaced.
 #[test]
 fn a_removal_is_later_than_what_it_removes() {
-    let mut d = replaced("out-unsent", 2);
+    let mut d = owner("out-unsent", 2);
+    d.iter_mut().for_each(Paired::has_projects);
+    d[0].is_of(1, "P902");
+    d[0].is_of(2, "P902");
+    d[1].is_of(3, "P902");
+    d[0].says(1, OLD, &[], &hour(1));
+    d[0].says(2, NEW, &[1], &hour(2));
+    meets(&mut d, 0, 1);
     d[1].removes(2, &hour(9));
     assert!(d[1].holds_again(1, &hour(10)));
     d[1].says(3, "Mara owns billing for the quagga shop.", &[1], &hour(11));
@@ -734,6 +742,11 @@ impl Paired {
             "{REPLACED} SELECT record_id || ' via ' || via FROM returned \
              WHERE record_id NOT IN replaced ORDER BY 1"
         ))
+    }
+
+    /// Every one, whatever links it.
+    fn rows(&self) -> Vec<String> {
+        self.texts("SELECT record_id || ' via ' || via FROM returned ORDER BY 1")
     }
 }
 
@@ -915,6 +928,172 @@ fn what_the_owner_says_of_a_replaced_fact_stands() {
     meet(&mut d, 0, 1, AT, &Allowed::default());
     assert_eq!(d[0].marks(), [""; 0]);
     assert_eq!(d[0].in_force(), [OLD, "Elena bills for the quarry."]);
+}
+
+const WEB: &str = "Farid owns billing for the quagga shop, says a page.";
+
+impl Paired {
+    /// A session that had read outside content writes the memory `n`, which
+    /// replaces those of `replaces` once the owner has confirmed it.
+    fn says_from_outside(&mut self, n: u64, replaces: &[u64], at: &str) {
+        let link = |n: &u64| json!({"type": "supersedes", "target_id": m(*n), "note": null});
+        let links: Vec<Value> = replaces.iter().map(link).collect();
+        let record = memory(&json!({"id": m(n), "body": WEB, "scopes": ["global"],
+            "confidence": "high", "source": "explicit-statement", "links": links,
+            "created": "2001-01-01T00:00:00+00:00", "updated": at}));
+        let label = loads(&cps(
+            &json!({"id": m(n), "door": "write", "tools": ["WebFetch"],
+            "owner_lines": []})
+            .to_string(),
+        ));
+        let Ok(PyValue::Dict(ref label)) = label else {
+            panic!("a label")
+        };
+        let written = self.store.batch(&mut clock(at), None, |tx| {
+            tx.put_memory(&record, Put::default())?;
+            let call = EventCall {
+                kind: &cps("outside_input"),
+                session: None,
+                best_effort: false,
+                attempts: 1,
+                deadline: None,
+            };
+            let mut warned = Vec::new();
+            let joined = Ok(EventTransaction::Joined(tx));
+            record_event(
+                joined,
+                &call,
+                label,
+                None,
+                &mut |_: &[u32]| Vec::new(),
+                &mut warned,
+            )
+            .expect("labelled");
+            Ok::<_, RecordWriteError>(())
+        });
+        written.expect("written");
+    }
+
+    /// `bettermemory outside confirm`.
+    fn confirms(&mut self, n: u64) {
+        self.event("outside_confirmed", &json!({"id": m(n)}));
+    }
+}
+
+/// A fact, one that replaced it, and one from the web that would replace that,
+/// or the fact itself, once it is confirmed. Both devices know all three.
+fn with_one_that_waits(name: &str, over: &[u64]) -> Vec<Paired> {
+    let mut d = replaced(name, 2);
+    d[0].says_from_outside(4, over, &hour(3));
+    meets(&mut d, 0, 1);
+    d
+}
+
+/// It replaces nothing on either device: the outdated fact stays out of force
+/// there when what did replace it goes, whoever removes it, and the one that
+/// waits after it.
+#[test]
+fn what_waits_for_the_owner_replaces_nothing_on_any_device() {
+    for is_forgotten in [false, true] {
+        for by in [0, 1] {
+            let mut d = with_one_that_waits(&format!("waits-{is_forgotten}-{by}"), &[1]);
+            for (n, at) in [(2, 4), (4, 5)] {
+                match is_forgotten {
+                    true => d[by].forgets(n, &hour(at)),
+                    false => d[by].removes(n, &hour(at)),
+                }
+                assert_eq!(d[by].rows(), [format!("{} via {}", m(1), m(2))]);
+                meets(&mut d, 0, 1);
+                assert_eq!(d[1 - by].rows(), d[by].rows());
+            }
+        }
+    }
+}
+
+/// A fact that holds does so when what waited to replace it is refused on the
+/// other device.
+#[test]
+fn a_fact_holds_when_what_waited_is_refused_elsewhere() {
+    for is_forgotten in [false, true] {
+        let mut d = owner(&format!("waits-refused-{is_forgotten}"), 3);
+        d[0].says(1, OLD, &[], &hour(1));
+        d[0].says_from_outside(4, &[1], &hour(3));
+        meets(&mut d, 0, 1);
+        meets(&mut d, 1, 2);
+        match is_forgotten {
+            true => d[1].forgets(4, &hour(4)),
+            false => d[1].removes(4, &hour(4)),
+        }
+        meets(&mut d, 0, 1);
+        meets(&mut d, 1, 2);
+        for one in &d {
+            assert_eq!((one.in_force(), one.rows()), (vec![OLD.into()], vec![]));
+        }
+    }
+}
+
+/// Confirmed on one device it replaces on the other as well: the mark of an
+/// outdated fact goes, and its removal leaves that one out again.
+#[test]
+fn what_is_confirmed_replaces_on_every_device() {
+    for by in [0, 1] {
+        let mut d = with_one_that_waits(&format!("waits-confirmed-{by}"), &[1]);
+        d[0].removes(2, &hour(4));
+        meets(&mut d, 0, 1);
+        d[by].confirms(4);
+        assert_eq!(d[by].rows(), [""; 0]);
+        meets(&mut d, 0, 1);
+        assert_eq!(d[1 - by].rows(), [""; 0]);
+        d[1 - by].removes(4, &hour(6));
+        meets(&mut d, 0, 1);
+        for one in &d {
+            assert_eq!(one.out(), [OLD]);
+        }
+    }
+}
+
+/// One that waits and was replaced in turn by a memory that does not is a step
+/// on the way there, on the other device too.
+#[test]
+fn a_step_that_waits_counts_on_every_device() {
+    let mut d = with_one_that_waits("waits-step", &[1]);
+    d[0].removes(2, &hour(4));
+    meets(&mut d, 0, 1);
+    let end = "Mara owns billing for the quagga shop.";
+    d[1].says(5, end, &[4], &hour(5));
+    assert_eq!(d[1].rows(), [""; 0]);
+    meets(&mut d, 0, 1);
+    assert_eq!(d[0].rows(), [""; 0]);
+    d[0].removes(5, &hour(6));
+    meets(&mut d, 0, 1);
+    for one in &d {
+        let left = [m(1), m(4)].map(|id| format!("{id} via {}", m(5)));
+        assert_eq!(one.rows(), left);
+    }
+}
+
+/// A memory that is replaced once more moves to another project, and what the
+/// owner had said of the first is true again there and then.
+#[test]
+fn a_move_puts_back_what_was_said_at_once() {
+    let mut d = owner("out-move", 1);
+    d[0].has_projects();
+    for n in 1..=3 {
+        d[0].is_of(n, "P902");
+    }
+    d[0].says(1, OLD, &[], &hour(1));
+    d[0].says(2, NEW, &[1], &hour(2));
+    d[0].says(3, "Mara owns billing for the quagga shop.", &[1], &hour(3));
+    let word = [format!("{} via {}", m(1), m(2))];
+    // While it is replaced, only the removed one says it.
+    d[0].removes(2, &hour(4));
+    assert_eq!(d[0].marks(), [""; 0]);
+    d[0].is_of(3, "P901");
+    assert_eq!(d[0].marks(), word);
+    d[0].is_of(3, "P902");
+    assert_eq!(d[0].marks(), [""; 0]);
+    d[0].is_of(3, "P901");
+    assert_eq!(d[0].marks(), word);
 }
 
 /// SplitMix64.

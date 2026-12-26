@@ -83,6 +83,7 @@ pub mod record_event;
 pub mod record_reads;
 pub mod recorder;
 mod refiled;
+mod replacing;
 pub mod respell;
 pub mod restore_lock;
 pub mod restore_rows;

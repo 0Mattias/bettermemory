@@ -272,13 +272,14 @@ fn what_travels_is_spelled_one_way() {
     let label = Outside {
         tools: vec![cps("WebFetch")],
         owner_lines: LINES.map(cps).into(),
+        born: true,
     };
     let sent = content::of(&Record::Active(bulk::memory(&kettle())), Some(&label));
     let want = json!({"actor": {"client": "c", "model": "o"}, "body": "the kettle.\nit is in the hall",
         "category": "fact", "claims": ["file:src/kettle.rs"], "confidence": "high",
         "created": "2001-01-01T00:00:00Z",
         "links": [{"note": null, "target_id": m(2), "type": "supersedes"}],
-        "outside": {"owner_lines": LINES, "tools": ["WebFetch"]}, "removed": null,
+        "outside": {"born": true, "owner_lines": LINES, "tools": ["WebFetch"]}, "removed": null,
         "scopes": ["global", "home"], "source": "explicit-statement",
         "updated": "2001-01-02T00:00:00Z"});
     assert_eq!(canonical_payload(&sent).expect("json"), want.to_string());
@@ -292,6 +293,7 @@ fn what_travels_comes_out_as_it_went_in() {
     let label = Outside {
         tools: vec![cps("WebFetch")],
         owner_lines: LINES.map(cps).into(),
+        born: false,
     };
     for outside in [None, Some(label)] {
         let sent = content::of(&Record::Active(memory.clone()), outside.as_ref());
@@ -331,15 +333,24 @@ fn a_text_this_build_would_not_write_is_refused() {
         set("created", json!("2001-01-01 00:00:00+00:00")),
         set("body", json!(null)),
         set("confidence", json!("certain")),
-        set("outside", json!({"tools": ["WebFetch"]})),
+        set("outside", json!({"born": true, "tools": ["WebFetch"]})),
+        // Whether such a session wrote it: not said, or not so.
+        set("outside", json!({"tools": ["WebFetch"], "owner_lines": []})),
         set(
             "outside",
-            json!({"tools": [], "owner_lines": [LINES[1], LINES[0]]}),
+            json!({"born": 1, "tools": ["WebFetch"], "owner_lines": []}),
+        ),
+        set(
+            "outside",
+            json!({"born": true, "tools": [], "owner_lines": [LINES[1], LINES[0]]}),
         ),
         // A time without a zone.
         set("updated", json!("2001-01-02T00:00:00")),
         // Of a line the body does not have.
-        set("outside", json!({"tools": [], "owner_lines": ["a"]})),
+        set(
+            "outside",
+            json!({"born": true, "tools": [], "owner_lines": ["a"]}),
+        ),
         set("removed", json!({"at": "2001-01-03T00:00:00Z"})),
         set(
             "actor",

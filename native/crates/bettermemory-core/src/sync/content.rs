@@ -25,11 +25,14 @@ use crate::unicode::{self, casefold, is_space};
 
 /// The label of a memory written in a session that had read outside
 /// content, which its owner has not confirmed yet: the tools the session
-/// called, and the hashes of the lines the owner typed.
+/// called, the hashes of the lines the owner typed, and whether it wrote the
+/// memory itself (`born`) and did not only edit it. One so born replaces nothing
+/// until it is confirmed, on every device.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Outside {
     pub tools: Vec<PyStr>,
     pub owner_lines: BTreeSet<PyStr>,
+    pub born: bool,
 }
 
 impl Outside {
@@ -170,6 +173,7 @@ pub fn of(record: &Record, outside: Option<&Outside>) -> PyValue {
     let outside = outside.map_or(PyValue::None, |label| {
         let label = label.of_body(&record.fields().body);
         dict(vec![
+            field("born", PyValue::Bool(label.born)),
             field("owner_lines", strings(&label.owner_lines)),
             field("tools", strings(&label.tools)),
         ])
@@ -201,9 +205,13 @@ fn label(value: &PyValue) -> Option<Option<Outside>> {
     if *value == PyValue::None {
         return Some(None);
     }
+    let PyValue::Bool(born) = value.get("born")? else {
+        return None;
+    };
     Some(Some(Outside {
         tools: list_of(value.get("tools"))?,
         owner_lines: list_of(value.get("owner_lines"))?.into_iter().collect(),
+        born: *born,
     }))
 }
 

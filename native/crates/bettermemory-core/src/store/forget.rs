@@ -89,7 +89,7 @@ pub const CHANGED: &str = "ChangedError";
 
 /// The fields a put carries beside its record that say why that put was
 /// made (`_PUT_MARKS`).
-const PUT_MARKS: [&str; 2] = ["corroboration", "relink"];
+const PUT_MARKS: [&str; 3] = ["corroboration", "relink", "put_back"];
 
 /// Whether the file holds nothing of the forgotten memories any more
 /// (`Forgotten.cleared`), and what the reference logs where it does not.

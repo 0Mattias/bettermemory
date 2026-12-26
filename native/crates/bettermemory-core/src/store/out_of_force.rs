@@ -27,8 +27,9 @@ use rusqlite::{Connection, OptionalExtension};
 
 use super::forget::is_held;
 use super::paired::{dict, is_active, told};
-use super::tx::{everywhere_sql, replaced_for_all, replaces, was_elsewhere, Transaction};
-use super::write::{WriteError, SUPERSEDES};
+use super::replacing::{everywhere_sql, replaced_for_all, replaces, waits};
+use super::tx::{was_elsewhere, Transaction};
+use super::write::WriteError;
 use super::writers::RecordWriteError;
 use crate::datetime::DateTime;
 use crate::json;
@@ -259,9 +260,235 @@ pub(super) fn settle(
     say(tx, id, stands, session)
 }
 
-/// Is the active memory `id` without the mark that `word` says it has?
+/// Is the active memory `id` without the mark that `word` says it has? One that
+/// was put out by a memory that is active and replaces it has none: the removal
+/// of that one was taken back.
 fn lacks_mark(conn: &Connection, id: &str, word: &Word) -> rusqlite::Result<bool> {
-    Ok(word.via.is_some() && marked(conn, id)?.is_none() && !replaced_for_all(conn, id)?)
+    let Some(via) = &word.via else {
+        return Ok(false);
+    };
+    Ok(marked(conn, id)?.is_none()
+        && !(via != id && replaces(conn, via, id)?)
+        && !replaced_for_all(conn, id)?)
+}
+
+/// `store_returned._logged`: what the log says of whether the memory `id`
+/// holds, the last first. Nothing from before it was removed itself, if it is
+/// active, nor what the restore of the one that a word is about took back.
+fn logged(conn: &Connection, id: &str) -> rusqlite::Result<Vec<Word>> {
+    let is_active = is_active(conn, id)?;
+    let sql = "SELECT kind, ts, payload, seq FROM log WHERE kind IN (?1, ?2) AND seq > 0 \
+               AND instr(payload, ?3) ORDER BY seq";
+    let mut statement = conn.prepare_cached(sql)?;
+    let mut rows = statement.query((PUT, DELETE, id))?;
+    let mut found: Vec<(Word, i64)> = Vec::new();
+    while let Some(row) = rows.next()? {
+        let (kind, ts, payload): (String, String, String) = (row.get(0)?, row.get(1)?, row.get(2)?);
+        match said(&kind, &ts, &payload).filter(|(of, _)| of == id) {
+            Some((_, Said::Word(Some(word)))) => found.push((word, row.get(3)?)),
+            Some((_, Said::Removed | Said::Unwritten)) if is_active => found.clear(),
+            _ => {}
+        }
+    }
+    let mut restored: BTreeMap<String, i64> = BTreeMap::new();
+    let mut out = Vec::new();
+    for (word, seq) in found.into_iter().rev() {
+        if let Some(via) = word.via.as_deref().filter(|via| *via != id) {
+            if !restored.contains_key(via) {
+                restored.insert(via.to_owned(), restored_at(conn, via)?);
+            }
+            if seq <= restored[via] {
+                continue;
+            }
+        }
+        out.push(word);
+    }
+    Ok(out)
+}
+
+/// `store_returned._restored_at`: the row of the log that last took the
+/// tombstone of the memory `id` away to put it back, and 0 for one that was
+/// never restored.
+fn restored_at(conn: &Connection, id: &str) -> rusqlite::Result<i64> {
+    let sql = "SELECT coalesce(max(gone.seq), 0) FROM log gone \
+               WHERE gone.kind = 'tombstone_delete' AND instr(gone.payload, ?1) \
+               AND json_valid(gone.payload) AND json_extract(gone.payload, '$.id') = ?1 \
+               AND EXISTS (SELECT 1 FROM log put WHERE put.kind = 'memory_put' \
+               AND put.seq > gone.seq AND instr(put.payload, ?1) AND json_valid(put.payload) \
+               AND json_extract(put.payload, '$.memory.id') = ?1)";
+    conn.prepare_cached(sql)?.query_row([id], |row| row.get(0))
+}
+
+/// `store_returned._standing_words`: the words that put the memory `id` out of
+/// force where nothing replaces it, of the log and the removed memories, the
+/// last one of each memory last. None where it holds. Nothing from before it was
+/// restored itself, nor one about a memory that is active and replaces it: its
+/// removal was taken back.
+fn standing_words(conn: &Connection, id: &str) -> rusqlite::Result<Vec<Word>> {
+    let mut words = logged(conn, id)?;
+    words.extend(left_by_removed(conn, id)?);
+    words.sort_by(|a, b| b.order(a));
+    let mut out: Vec<Word> = Vec::new();
+    for word in words {
+        let Some(via) = &word.via else {
+            break;
+        };
+        if out.iter().any(|later| later.via == word.via) {
+            continue;
+        }
+        let is_itself = via == id;
+        if is_itself || !replaces(conn, via, id)? {
+            out.push(word);
+        }
+        if is_itself {
+            break;
+        }
+    }
+    out.reverse();
+    Ok(out)
+}
+
+/// What kept a memory out of force before it, or what replaces it, moved, and
+/// the removed ones that had replaced it wherever it was shown.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Kept {
+    words: Vec<Word>,
+    over: BTreeSet<String>,
+}
+
+impl Kept {
+    /// `_kept`: nothing keeps one out that nothing replaces, and that has no
+    /// mark. It holds.
+    pub(super) fn of(conn: &Connection, id: &str) -> rusqlite::Result<Kept> {
+        let is_out = marked(conn, id)?.is_some() || replaced_for_all(conn, id)?;
+        Ok(Kept {
+            words: if is_out {
+                standing_words(conn, id)?
+            } else {
+                Vec::new()
+            },
+            over: removed_over(conn, id)?,
+        })
+    }
+
+    /// Without what the memory `gone` says, which is restored.
+    pub(super) fn without(mut self, gone: &str) -> Kept {
+        self.words.retain(|word| word.via.as_deref() != Some(gone));
+        self
+    }
+}
+
+/// `_removed_over`, the ids alone.
+fn removed_over(conn: &Connection, id: &str) -> rusqlite::Result<BTreeSet<String>> {
+    let mut statement = conn.prepare_cached(&format!(
+        "SELECT gone.id {REMOVED_SQL} AND {}",
+        everywhere_sql("gone")
+    ))?;
+    let rows = statement.query_map([id], |row| row.get(0))?;
+    rows.collect()
+}
+
+/// `store_returned._last`: the last word of all on the memory `id`.
+fn last_of_all(conn: &Connection, id: &str) -> rusqlite::Result<Option<Word>> {
+    let logged = known(conn, id)?.ever;
+    let left = left_by_removed(conn, id)?.into_iter();
+    Ok(left.chain(logged).max_by(Word::order))
+}
+
+/// What is to be said of a memory that was moved, or what replaces it was: that
+/// it holds, and then each mark (`store_returned._after_move`). What removed
+/// memories say goes by where the two are shown now, so what they said before is
+/// written down, and what they did not say is taken back.
+pub(super) fn after_move(
+    conn: &Connection,
+    id: &str,
+    kept: &Kept,
+    is_replaced: bool,
+    now: DateTime,
+) -> rusqlite::Result<(Option<PyValue>, Vec<PyValue>)> {
+    if !removed_over(conn, id)?.is_subset(&kept.over) {
+        return said_anew(conn, id, &kept.words, now);
+    }
+    let after = standing_words(conn, id)?;
+    let is_said = |via: &str| after.iter().any(|word| word.via.as_deref() == Some(via));
+    let mark = marked(conn, id)?;
+    let is_lacking = !is_replaced && !mark.as_deref().is_some_and(is_said);
+    let lost = |word: &&Word| !word.via.as_deref().is_some_and(is_said);
+    let mut again: Vec<&Word> = kept.words.iter().filter(lost).collect();
+    if let Some(last) = kept.words.last() {
+        if !again.contains(&last) && (!again.is_empty() || is_lacking) {
+            again.push(last);
+        }
+    }
+    let last = last_of_all(conn, id)?;
+    Ok((None, marks_of(id, again, last)))
+}
+
+/// `_said_anew`: the rows that leave of all that was said of the memory `id` the
+/// words `words` alone: that it holds, and then a mark for each.
+fn said_anew(
+    conn: &Connection,
+    id: &str,
+    words: &[Word],
+    now: DateTime,
+) -> rusqlite::Result<(Option<PyValue>, Vec<PyValue>)> {
+    let released = released(conn, id, &now)?;
+    let holds = |at: Option<&str>| {
+        let mut row = vec![("record_id", PyValue::str(id))];
+        row.extend(at.map(|at| ("released", PyValue::str(at))));
+        dict(row)
+    };
+    if words.is_empty() {
+        return Ok((Some(holds(released.as_deref())), Vec::new()));
+    }
+    // The marks come after it.
+    let at = released.unwrap_or_else(|| now.isoformat_utc());
+    let last = Word::of(&at, None);
+    Ok((Some(holds(Some(&at))), marks_of(id, words, last)))
+}
+
+/// `_marks_of`: the marks that `words` speak of, each later than the one before,
+/// and than the word `last`.
+fn marks_of<'a>(
+    id: &str,
+    words: impl IntoIterator<Item = &'a Word>,
+    mut last: Option<Word>,
+) -> Vec<PyValue> {
+    let mut out = Vec::new();
+    for word in words {
+        let mut word = word.clone();
+        if let Some(last) = last.filter(|last| last.order(&word) == Ordering::Greater) {
+            let after = just_after(&last).and_then(|said| Word::of(&said, word.via.clone()));
+            word = after.unwrap_or(word);
+        }
+        out.push(word.row(id).1);
+        last = Some(word);
+    }
+    out
+}
+
+/// `_went_past`: was the memory `via` removed, and had it replaced the memory
+/// `id` by a step that waits? Its tombstone does not name that one, so it has to
+/// be said.
+pub(super) fn went_past(conn: &Connection, via: &str, id: &str) -> rusqlite::Result<bool> {
+    let sql = "SELECT removed_reason, EXISTS (SELECT 1 FROM json_each(\
+               CASE WHEN json_valid(links_json) THEN links_json ELSE '[]' END) l \
+               WHERE json_extract(l.value, '$.type') = 'supersedes' \
+               AND json_extract(l.value, '$.target_id') = ?2) FROM tombstones WHERE id = ?1";
+    let gone: Option<(String, bool)> = conn
+        .prepare_cached(sql)?
+        .query_row([via, id], |row| Ok((row.get(0)?, row.get(1)?)))
+        .optional()?;
+    let Some((reason, is_linked)) = gone else {
+        return Ok(false);
+    };
+    let is_undone = UNDONE.iter().any(|undone| reason.starts_with(undone));
+    Ok(!is_linked && !is_undone && via != id && !waits(conn, via)?)
+}
+
+fn just_after(word: &Word) -> Option<String> {
+    let said = DateTime::from_isoformat(&cps(&word.said)).ok()?;
+    Some(said.minus_micros(-1).ok()?.isoformat_utc())
 }
 
 /// Put each mark that the log speaks of and no row has, once a whole message is
@@ -286,38 +513,69 @@ pub(super) fn put_lacking(
     Ok(())
 }
 
-/// What put the memory `id` out of force, by its mark.
-fn marked(conn: &Connection, id: &str) -> rusqlite::Result<Option<String>> {
-    conn.prepare_cached("SELECT via FROM returned WHERE record_id = ?")?
-        .query_row([id], |row| row.get(0))
-        .optional()
+/// What put the memory `id` out of force, by its mark. A store without the table
+/// has none.
+pub(super) fn marked(conn: &Connection, id: &str) -> rusqlite::Result<Option<String>> {
+    let read = conn
+        .prepare_cached("SELECT via FROM returned WHERE record_id = ?")
+        .and_then(|mut found| found.query_row([id], |row| row.get(0)).optional());
+    match read {
+        Err(_) if !has_table(conn)? => Ok(None),
+        read => read,
+    }
 }
 
-/// The last word that a memory removed here leaves on the memory `id`, which it
-/// replaced wherever that is shown. None was said where the one was removed
-/// after the other, nor of one that replaced it later.
-fn left_by_removed(conn: &Connection, id: &str) -> rusqlite::Result<Option<Word>> {
+/// `store_returned._has_table`.
+pub(super) fn has_table(conn: &Connection) -> rusqlite::Result<bool> {
+    conn.prepare_cached("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'returned'")?
+        .exists([])
+}
+
+/// How the reason begins of a removal that an undo made (`ROLLED_BACK` and
+/// `CAPTURE_UNDONE`): the memory should not have been written.
+const UNDONE: [&str; 2] = ["rollback --by-actor: ", "capture undo: batch "];
+
+/// The removed memories `gone` that link the memory `?1` as replaced. Not one
+/// that it replaced in turn, later.
+const REMOVED_SQL: &str = "FROM tombstones gone LEFT JOIN homes s ON s.record_id = gone.id \
+     LEFT JOIN homes t ON t.record_id = ?1 WHERE gone.id != ?1 \
+     AND instr(gone.links_json, ?1) AND json_valid(gone.links_json) \
+     AND EXISTS (SELECT 1 FROM json_each(gone.links_json) l \
+     WHERE json_extract(l.value, '$.type') = 'supersedes' \
+     AND json_extract(l.value, '$.target_id') = ?1) \
+     AND NOT EXISTS (SELECT 1 FROM memories own, json_each(own.links_json) l \
+     WHERE own.id = ?1 AND (gone.updated, gone.id) < (own.updated, own.id) \
+     AND json_extract(l.value, '$.type') = 'supersedes' \
+     AND json_extract(l.value, '$.target_id') = gone.id)";
+
+/// Did a memory that is removed replace the memory `id`, wherever that was
+/// shown?
+pub(super) fn was_replaced(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
+    conn.prepare_cached(&format!("SELECT 1 {REMOVED_SQL}"))?
+        .exists([id])
+}
+
+/// The words that the memories removed here leave on the memory `id`, which
+/// they replaced wherever that is shown. None is said of one that was removed
+/// after what replaced it, nor by one that was undone or waited for the owner.
+fn left_by_removed(conn: &Connection, id: &str) -> rusqlite::Result<Vec<Word>> {
     let mut statement = conn.prepare_cached(&format!(
-        "SELECT gone.id, gone.removed FROM tombstones gone \
-         LEFT JOIN homes s ON s.record_id = gone.id \
-         LEFT JOIN homes t ON t.record_id = ?1 WHERE gone.id != ?1 \
-         AND instr(gone.links_json, ?1) AND json_valid(gone.links_json) \
-         AND EXISTS (SELECT 1 FROM json_each(gone.links_json) l \
-         WHERE json_extract(l.value, '$.type') = ?2 \
-         AND json_extract(l.value, '$.target_id') = ?1) AND {} \
-         AND NOT EXISTS (SELECT 1 FROM memories own, json_each(own.links_json) l \
-         WHERE own.id = ?1 AND (gone.updated, gone.id) < (own.updated, own.id) \
-         AND json_extract(l.value, '$.type') = ?2 \
-         AND json_extract(l.value, '$.target_id') = gone.id)",
+        "SELECT gone.id, gone.removed, gone.removed_reason {REMOVED_SQL} AND {}",
         everywhere_sql("gone")
     ))?;
-    let words = statement.query_map([id, SUPERSEDES], |row| {
-        let (via, removed): (String, String) = (row.get(0)?, row.get(1)?);
+    let read = |row: &rusqlite::Row<'_>| Ok((row.get(0)?, row.get(1)?, row.get(2)?));
+    let found: Vec<(String, String, String)> = statement
+        .query_map([id], read)?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut out = Vec::new();
+    for (via, removed, reason) in found {
+        if UNDONE.iter().any(|undone| reason.starts_with(undone)) || waits(conn, &via)? {
+            continue;
+        }
         let removed = DateTime::from_isoformat(&cps(&removed)).ok();
-        Ok(removed.and_then(|removed| Word::out(&removed, &via)))
-    })?;
-    let words: Vec<Option<Word>> = words.collect::<rusqlite::Result<_>>()?;
-    Ok(words.into_iter().flatten().max_by(Word::order))
+        out.extend(removed.and_then(|removed| Word::out(&removed, &via)));
+    }
+    Ok(out)
 }
 
 /// Write `word` as the last one on the memory `id`, with a mark only where it
@@ -356,12 +614,11 @@ pub(super) fn came_back(
     if marked(conn, id)?.is_some() || replaced_for_all(conn, id)? {
         return Ok(());
     }
-    let words = [known(conn, id)?.ever, left_by_removed(conn, id)?];
-    match words.into_iter().flatten().max_by(Word::order) {
+    match last_of_all(conn, id)? {
         Some(word) if word.via.as_ref().is_some_and(|via| via != id) => say(tx, id, &word, session),
         _ if is_rule => {
             tx.arriving(Some(updated));
-            tx.name_returned(id, id, session);
+            tx.name_returned(id, id, session)?;
             tx.arriving(None);
             Ok(())
         }
@@ -407,9 +664,7 @@ pub(super) fn is_out(tx: &Transaction<'_>, id: &str) -> rusqlite::Result<bool> {
 /// When a word that is said of the memory `id` at `now` is said: a moment
 /// after the last one, where that is from a clock that runs ahead.
 pub(super) fn after(conn: &Connection, id: &str, now: DateTime) -> rusqlite::Result<DateTime> {
-    let ahead = known(conn, id)?
-        .ever
-        .filter(|word| now.instant_us() <= Some(word.at));
+    let ahead = last_of_all(conn, id)?.filter(|word| now.instant_us() <= Some(word.at));
     let after = ahead
         .and_then(|word| DateTime::from_isoformat(&cps(&word.said)).ok())
         .and_then(|said| said.minus_micros(-1).ok());
@@ -517,7 +772,7 @@ pub(super) fn put_back(
 
 /// Is the last word on the memory `id` that it is out of force?
 pub(super) fn is_said_out(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
-    Ok(known(conn, id)?.ever.is_some_and(|word| word.via.is_some()))
+    Ok(last_of_all(conn, id)?.is_some_and(|word| word.via.is_some()))
 }
 
 /// The time to say at `now` that the memory `id` holds, where that is not

@@ -771,7 +771,10 @@ fn a_memory_of_nothing_is_refused() {
         with("body", json!("")),
         with("body", json!(" \n ")),
         with("claims", json!(many)),
-        with("outside", json!({"owner_lines": [], "tools": many})),
+        with(
+            "outside",
+            json!({"born": false, "owner_lines": [], "tools": many}),
+        ),
     ];
     let sent: Vec<PyValue> = (50..)
         .zip(&bad)
@@ -796,7 +799,7 @@ fn a_secret_in_the_outside_label_does_not_arrive() {
     let bad = ["AKIAIOSFODNN7EXAMPLE", "<|im_start|>", long.as_str()];
     for (i, text) in bad.into_iter().enumerate() {
         for field in ["tools", "owner_lines"] {
-            content["outside"] = json!({"owner_lines": [], "tools": ["WebFetch"]});
+            content["outside"] = json!({"born": false, "owner_lines": [], "tools": ["WebFetch"]});
             content["outside"][field] = json!([text]);
             let sent = [made_up(&d[0], &m(50 + i as u64), Vec::new(), &content)];
             let (took, _) = d[1]

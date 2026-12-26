@@ -637,7 +637,7 @@ fn what_is_said_of_its_own_text_is_looked_at() {
     };
     let kettle = |name, value| back("the kettle", None, Some((name, value)));
     let removed = |reason: &str| json!({"at": "2001-02-03T04:05:06Z", "reason": reason});
-    let after = |tool: &str| json!({"owner_lines": [], "tools": [tool]});
+    let after = |tool: &str| json!({"born": false, "owner_lines": [], "tools": [tool]});
     let long = "long ".repeat(400);
     let bad = [
         (&*long, "too long"),
