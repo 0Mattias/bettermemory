@@ -30,7 +30,11 @@ from functools import lru_cache
 
 from .search import raw_content_tokens
 
-__all__ = ["denies_several", "opposing_clause"]
+__all__ = ["WHEN", "denies_several", "opposing_clause", "own_words"]
+
+#: How the last line of a memory's text begins that says for which work it
+#: should come up, in other words than its own (`remote.tools`).
+WHEN = "Comes up for: "
 
 #: The words that negate a clause, once each time they occur.
 _NEGATES = re.compile(
@@ -101,6 +105,27 @@ _WITHOUT_AGAIN = re.compile(
 _CLAUSE = re.compile(r"(?:[!?;:\n]|(?<!\d)\.|\.(?!\d))+")
 _SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
 
+#: When something was said: no part of what holds.
+_STAMP = re.compile(
+    r"(?:\b(?:on|at|of|since|from|about) )?(?:"
+    r"\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.? "
+    r"\d{1,2}(?:st|nd|rd|th)?(?:,? \d{4})?\b"
+    r"|\b\d{4}-\d{2}-\d{2}\b)"
+    r"(?:(?:,| at|T)? ?\d{1,2}:\d{2}(?::\d{2})?(?: ?[ap]m\b)?)?",
+    re.IGNORECASE,
+)
+#: Words given as somebody's: three or more in quotes. A shorter quote is a
+#: name for a thing.
+_THREE_WORDS = r"[^\s\"\u201d]+\s+[^\s\"\u201d]+\s+[^\s\"\u201d]"
+_QUOTE = re.compile(rf"[\"\u201c](?={_THREE_WORDS})[^\"\u201c\u201d\n]*[\"\u201d]")
+#: Who said them, where a colon or a comma leads to the quote: "Dana, on the
+#: release:".
+_WHEN_SAID = re.compile(
+    _STAMP.pattern + rf"(?=[,:]? ?[\"\u201c]{_THREE_WORDS})", re.IGNORECASE
+)
+_SAID_BY = re.compile(r"[^.!?;\n]*[:,] ?\x00")
+_LEFTOVER = re.compile(r"[\x00,;: ]*\x00[\x00,;: ]*")
+
 #: The share of the shorter clause's content words the other one holds, and
 #: how many at least, for the two to be about one thing.
 _SHARED = 0.75
@@ -150,13 +175,31 @@ class _Statement:
     lacks: frozenset[str] = frozenset()
 
 
+def own_words(text: str) -> str:
+    """`text` less the quotes that say who said it. A rule kept with the
+    user's words for it states itself once and proves it with them, and two
+    rules of one day, by one person, share both without being about one thing.
+    A text that is nothing but a quote is what the quote says. The line that
+    says when a memory should come up (`WHEN`) names other work and claims
+    nothing."""
+    head, _, last = text.rstrip().rpartition("\n")
+    if head and last.startswith(WHEN):
+        text = head
+    text = _WHEN_SAID.sub("", text)
+    left = _LEFTOVER.sub(". ", _SAID_BY.sub("\x00", _QUOTE.sub("\x00", text)))
+    said = any(len(_words(clause)) >= _SHARED_WORDS for clause in _CLAUSE.split(left))
+    return left if said else text
+
+
 @lru_cache(maxsize=64)
 def _statements(text: str) -> tuple[_Statement, ...]:
     """Each statement of `text` with two content words or more. Kept, since
     one body is compared with every rule."""
     return tuple(
         statement
-        for sentence in _SENTENCE.split(text.replace("\u2019", "'"))
+        for sentence in _SENTENCE.split(
+            _STAMP.sub(" ", own_words(text.replace("\u2019", "'")))
+        )
         for clause in _CLAUSE.split(sentence)
         for statement in _read_clause(clause, sentence.strip())
         if len(statement.words) >= _SHARED_WORDS

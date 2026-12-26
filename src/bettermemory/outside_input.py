@@ -72,6 +72,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "CONFIRMED_KIND",
+    "CONNECTION",
     "KINDS",
     "LABEL_KIND",
     "MAX_TOOLS",
@@ -88,8 +89,30 @@ __all__ = [
     "owner_lines",
     "pending",
     "say_waiting",
+    "serve_connections",
+    "session_tools",
     "withheld",
 ]
+
+#: What the label names of a memory that came through a remote connection
+#: (`remote`), before the connection's name. No hook saw the user there, so on
+#: the user's own computers it waits like text from outside. Only the process
+#: that serves the connections shows it to them as it stands.
+CONNECTION = "connection:"
+_SERVES = False
+
+
+def serve_connections(on: bool = True) -> None:
+    """Say that this process serves the remote connections, whose memories
+    wait for nobody in it."""
+    global _SERVES
+    _SERVES = on
+
+
+def _counts(tools: Iterable[str]) -> bool:
+    """Whether a label with `tools` holds a memory back in this process."""
+    return not _SERVES or any(not tool.startswith(CONNECTION) for tool in tools)
+
 
 #: The state row a labeled commit writes, and the one confirming writes.
 LABEL_KIND = "outside_input"
@@ -184,6 +207,12 @@ class OutsideSeen:
 
 #: The process's one table of notes (the daemon's for its lifetime).
 OUTSIDE = OutsideSeen()
+
+
+def session_tools(store_path: object, session: str | None) -> list[str]:
+    """The outside tools `session` called that hold back what it writes."""
+    tools = OUTSIDE.tools(store_path, session)
+    return tools if tools and _counts(tools) else []
 
 
 def note_pre_tool(store_path: object, payload: Mapping[str, Any]) -> bool:
@@ -300,9 +329,15 @@ def fold(
         kind = row.get("kind")
         if kind == LABEL_KIND:
             standing = out.get(rid)
+            # Text from outside is not washed by a later edit of it.
+            before = standing.tools if standing else ()
+            tools = sorted(
+                dict.fromkeys([*before, *_str_list(row.get("tools"))]),
+                key=lambda tool: tool.startswith(CONNECTION),
+            )
             out[rid] = Label(
                 born=standing.born if standing else row.get("door") == "write",
-                tools=tuple(_str_list(row.get("tools"))[:MAX_TOOLS]),
+                tools=tuple(tools)[:MAX_TOOLS],
                 owner_lines=frozenset(_str_list(row.get("owner_lines"))),
             )
         elif kind == CONFIRMED_KIND:
@@ -316,7 +351,7 @@ def withheld(store: Store, ids: Sequence[str]) -> dict[str, Label]:
     if not wanted:
         return {}
     rows = store.events_of_kinds(KINDS, since=_EPOCH, naming=wanted)
-    return fold(rows, wanted)
+    return {i: label for i, label in fold(rows, wanted).items() if _counts(label.tools)}
 
 
 class Unconfirmed:
