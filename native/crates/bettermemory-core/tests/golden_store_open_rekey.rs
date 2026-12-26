@@ -127,7 +127,9 @@ impl Provider for Shared {
             .ok_or_else(|| io::Error::other("the log clock was read more often than fixed"))
     }
     fn wall_now(&mut self) -> io::Result<DateTime> {
-        Err(io::Error::other("an open reads no wall clock"))
+        // Read once an open, for the age of the log's rows
+        // (`gen_store_open_upkeep.WALL0`).
+        Ok(instant("2002-03-04T05:06:07.654321Z"))
     }
     fn engine_version(&self) -> String {
         opened::ENGINE.to_owned()

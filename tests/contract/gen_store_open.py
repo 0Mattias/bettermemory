@@ -89,6 +89,7 @@ import bettermemory
 from bettermemory import log as blog
 from bettermemory import store_schema, store_steps
 from bettermemory.store import Store
+from bettermemory.store_schema import SCHEMA_REVISION
 from bettermemory.time_utils import isoformat_utc
 
 from ._common import captured_by
@@ -467,7 +468,10 @@ def cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
             "later_writer",
             "intact",
             [
-                sql("UPDATE meta SET value = '9' WHERE key = 'min_writer_revision';"),
+                sql(
+                    f"UPDATE meta SET value = '{SCHEMA_REVISION + 1}' "
+                    "WHERE key = 'min_writer_revision';"
+                ),
                 bind,
             ],
             "not_ported:later_writer",
@@ -486,7 +490,10 @@ def cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
             "later_reader",
             "intact",
             [
-                sql("UPDATE meta SET value = '9' WHERE key = 'min_reader_revision';"),
+                sql(
+                    f"UPDATE meta SET value = '{SCHEMA_REVISION + 1}' "
+                    "WHERE key = 'min_reader_revision';"
+                ),
                 bind,
             ],
             "refused",
