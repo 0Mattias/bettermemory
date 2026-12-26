@@ -60,7 +60,9 @@ pub fn crt(code: i32) -> (i32, &'static str) {
 /// As os.strerror uses the C runtime, obtain its words separately from a
 /// Win32 FormatMessageW result. No static error-string buffer is borrowed.
 pub fn crt_words(errno: i32) -> String {
-    #[link(name = "ucrt")]
+    // The one that the rest of the program uses: a release holds its own.
+    #[cfg_attr(target_feature = "crt-static", link(name = "libucrt"))]
+    #[cfg_attr(not(target_feature = "crt-static"), link(name = "ucrt"))]
     unsafe extern "C" {
         fn _wcserror_s(out: *mut u16, size: usize, errno: i32) -> i32;
     }
