@@ -7,6 +7,37 @@ breaking changes, minor for additive features, patch for fixes. The
 [compatibility contract](CONTRIBUTING.md#versioning-and-the-compatibility-contract)
 spells out exactly what's stable.
 
+## 8.0.6 - 2026-12-26
+
+A security release. Update if you use version 8, 8.0.5 included.
+
+### Security
+
+- `bettermemory doctor` and `bettermemory sync`, run in a project you
+  cloned, could start a program that came with that project. They no longer
+  run git in a memory folder that brings git settings of its own.
+- A memory folder that came with a cloned project could make bettermemory
+  delete old folders of yours outside it, write new files there, or take
+  other users' rights to them away. 8.0.5 closed this for single files; now
+  it holds for every file and folder in a memory folder. bettermemory
+  follows no link in there, and the clean-up of old session notes deletes
+  only notes that bettermemory wrote itself.
+- A memory folder made for it could also keep a session start waiting for
+  ever or use up the memory of your computer. What is in it is now read up
+  to a limit, and an index that holds anything bettermemory doesn't make is
+  not used, nor is a damaged one; `bettermemory reindex` makes a new one, and
+  the memories stay.
+- `bettermemory sync pull` brings nothing in when the other side holds such
+  links or another computer's index, and names them. (`7a35620a`)
+
+### Changed
+
+- If you linked something inside your memory folder to another place on
+  purpose (the session notes, the removed memories, the event log), it is
+  not used any more, and `bettermemory doctor` names it. Move the folder
+  back, or keep the whole memory folder in the other place: a link to the
+  whole folder still works, if a memory folder is there already.
+
 ## 8.0.5 - 2026-12-26
 
 A security release with one fix. Update if you use version 8.
