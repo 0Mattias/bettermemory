@@ -22,6 +22,11 @@ Any other change leaves it held, and the reply says which it is
 (`settled`). With the middle of a chain removed, its end is what counts,
 so `before_removal` links the end to the oldest value: that one is replaced
 as it was, not held, and every surface names what replaced it.
+
+A memory that waits for the user (`outside_input`) replaces nothing yet, so its
+removal uncovers nothing, and beside one the removal of another memory does. It
+is linked to what that one had replaced all the same: once it is confirmed, it
+replaces that.
 """
 
 from __future__ import annotations
@@ -34,7 +39,15 @@ from .. import standing as _standing
 from ..admission import Admission, covers
 from ..membership import SEARCH_AUTO_SCOPE
 from ..models import LinkType, Memory, MemoryLink
-from ..store_returned import link_past, overtaken, replaced_by
+from ..store_returned import (
+    counting,
+    counts,
+    link_past,
+    overtaken,
+    replaced_by,
+    steps_over,
+    waits,
+)
 from ..store_slots import earlier_values, later_values
 from ._shared import caller_anchoring
 
@@ -48,6 +61,7 @@ __all__ = [
     "after_removal",
     "before_removal",
     "is_out",
+    "say_left",
     "says_it_holds",
     "settled",
     "uncovered_facts",
@@ -118,18 +132,18 @@ def before_removal(deps: ToolHandlers, record_id: str) -> Removal:
     # The older values of its key are history without a link (`store_slots`).
     earlier = tuple(earlier_values(store, record_id))
     # One that replaced it in turn, later, holds and is not uncovered.
-    targets = [
-        link.target_id
-        for link in store.load_one(record_id).links
-        if link.type == LinkType.SUPERSEDES
-        and not overtaken(store, record_id, link.target_id)
-    ]
+    links = store.load_one(record_id).links
+    links = [link for link in links if link.type == LinkType.SUPERSEDES]
+    targets = [i.target_id for i in links]
+    targets = [i for i in targets if not overtaken(store, record_id, i)]
     marks = store.returned_rows()
     _standing.bring_back(
         store, [i for i, row in marks.items() if row["via"] == record_id != i]
     )
     if not targets:
         return Removal(record_id, earlier=earlier)
+    # And what one of them would replace that waits for the user.
+    targets += steps_over(store, record_id)
     heads = replaced_by(store, record_id)
     _, caller = caller_anchoring(store, deps.config)
     admission = Admission.of(SEARCH_AUTO_SCOPE, caller)
@@ -142,9 +156,11 @@ def before_removal(deps: ToolHandlers, record_id: str) -> Removal:
     replaced = covered(record_id)
     for head in heads:
         link_past(store, head, [i for i in covered(head) if i in replaced])
+    # While it waits itself it has replaced none.
+    targets = [i for i in targets if counts(store, record_id, i)]
     return Removal(
         record_id,
-        covered=tuple(replaced),
+        covered=tuple(i for i in replaced if i in targets),
         wider=tuple(i for i in targets if i not in replaced),
         home=admission.home(record_id),
         earlier=earlier,
@@ -175,7 +191,7 @@ def settle_marks(
         return []
     _, caller = caller_anchoring(store, deps.config)
     admission = Admission.of(SEARCH_AUTO_SCOPE, caller)
-    left = {i: replaced_by(store, i) for i in old}
+    left = {i: counting(store, i) for i in old}
     admission.prime([*old, *(head for heads in left.values() for head in heads)])
 
     def still(i: str) -> bool:
@@ -199,8 +215,13 @@ def settle_marks(
     back = [i for i in old if not still(i) and not was_out(i) and not at_home(i)]
     # Another memory replaces the rest wherever the removed one did, by the
     # chain it was part of or from a project above: the store reads neither,
-    # and its mark would take them out of force where they hold.
-    _release(store, removal.id, [i for i in old if i not in back])
+    # and its mark would take them out of force where they hold. That the
+    # removed one replaced them stays said of those it covered.
+    rest = [i for i in old if i not in back]
+    for i in rest:
+        if i in removal.covered and marks.get(i, {}).get("via") == removal.id:
+            store.drop_returned(i)
+    _release(store, removal.id, [i for i in rest if i not in removal.covered])
     for i in back:
         if i in removal.covered:
             store.mark_returned(i, via=removal.id)
@@ -211,13 +232,27 @@ def settle_marks(
     return back
 
 
+def say_left(deps: ToolHandlers, removal: Removal) -> None:
+    """Before `removal` forgets a memory: say of each one it covers, and that
+    others replace as well, that this one did too (`Store.say_replaced`).
+    A tombstone would say it, and a forgotten memory leaves none. Said while the
+    memory is active, it is no word on anything until that is gone."""
+    store = deps.store
+    if not store.has_memory(removal.id):
+        store.keep_words(removal.id)
+    for i in removal.covered:
+        others = set(counting(store, i)) - {removal.id}
+        if others and not waits(store, removal.id):
+            store.say_replaced(i, via=removal.id)
+
+
 def release_covered(deps: ToolHandlers, by: str, ids: Sequence[str]) -> None:
     """Drop the marks that an edit of the memory `by`, which no longer
     replaces `ids`, left on the ones another memory still does replace for
     every session that is shown them."""
     store = deps.store
     marked = [i for i, row in store.returned_rows(ids).items() if row["via"] == by]
-    heads = {i: replaced_by(store, i) for i in marked}
+    heads = {i: counting(store, i) for i in marked}
     if not any(heads.values()):
         return
     _, caller = caller_anchoring(store, deps.config)

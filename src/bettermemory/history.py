@@ -97,7 +97,9 @@ from .log import (
 )
 from .models import Memory
 from .store import IMPORTED, LOCAL, UNACCOUNTED, Store
+from .store_records import PUT_BACK_MARK
 from .store_returned import RELINK_MARK
+from .time_utils import isoformat_utc
 
 FORMAT = "bettermemory-history"
 FORMAT_VERSION = 1
@@ -949,10 +951,12 @@ def slot_values(store: Store, record_id: str) -> list[SlotValue]:
     the log. A put is a new value when it is the first, when a committed
     ``write`` event of the memory follows it, or, where the log holds no event
     for it (telemetry off), when it names another writer; any other put is an
-    edit of the value it finds. A row that fails its MAC, or that this build
+    edit of the value it finds. The put of an undo (`store_records.PUT_BACK_MARK`)
+    takes away the values after the one it put back: a later undo does not go back
+    to them. A row that fails its MAC, or that this build
     cannot read, is no value to go back to and is left out."""
     values: list[SlotValue] = []
-    puts: list[tuple[Memory, set[str]]] = []
+    puts: list[tuple[Memory, set[str], object]] = []
     with read_snapshot(store.conn):
         verifier = _RowVerifier(store)
         for row in _rows_naming(
@@ -972,10 +976,15 @@ def slot_values(store: Store, record_id: str) -> list[SlotValue]:
             if verifier.verified(row) is False:
                 continue
             try:
-                puts.append((Memory.model_validate(record), set()))
+                memory = Memory.model_validate(record)
+                puts.append((memory, set(), payload.get(PUT_BACK_MARK)))
             except ValueError:
                 continue
-    for memory, events in puts:
+    for memory, events, put_back in puts:
+        if put_back is not None:
+            at = [isoformat_utc(value.written) for value in values]
+            if put_back in at:
+                del values[at.index(put_back) + 1 :]
         anew = "write" in events or (
             not events and bool(values) and memory.actor != values[-1].memory.actor
         )

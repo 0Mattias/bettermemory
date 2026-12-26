@@ -652,8 +652,9 @@ def _linking(
 
 
 #: The fields a put carries beside its record that say why that put was
-#: made (`store_records.CORROBORATION_MARK`, `store_returned.RELINK_MARK`).
-_PUT_MARKS = ("corroboration", "relink")
+#: made (`store_records.CORROBORATION_MARK` and ``PUT_BACK_MARK``,
+#: `store_returned.RELINK_MARK`).
+_PUT_MARKS = ("corroboration", "relink", "put_back")
 
 
 #: Up to how many ids SQLite looks for in each payload, one after another.

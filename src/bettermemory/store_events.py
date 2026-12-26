@@ -39,7 +39,9 @@ from .log import (
     iter_rows,
     verify_chain,
 )
+from .outside_input import CONFIRMED_KIND
 from .store_forget import has_synced
+from .store_returned import confirming
 from .store_schema import (
     FOLDED_TABLES,
     IMPORTED_FROM_V8,
@@ -172,6 +174,9 @@ def record_event(
                 said = without_gone(kind, payload, gone)
                 if kind == "rename_scope":
                     said = without_gone_names(tx, said)
+                if kind == CONFIRMED_KIND:
+                    replaced = confirming(tx, str(said.get("id")))
+                    self._name_moved(tx, replaced, session)
                 return self._append(tx, kind, said, session=session)
         except (sqlite3.Error, OSError, RuntimeError) as exc:
             if attempt < tries and _busy(exc) and _time_left(deadline):

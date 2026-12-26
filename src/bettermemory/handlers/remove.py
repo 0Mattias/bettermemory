@@ -198,6 +198,7 @@ async def _forget(
         deps.recorder.record("remove", id=id, status="refused_standing")
         return refusal
     removal = _uncovered.before_removal(deps, id)
+    _uncovered.say_left(deps, removal)
     old_files = _version_8_files(deps.store, id)
     excepted = _everywhere.before_removal(deps.store, id)
     try:

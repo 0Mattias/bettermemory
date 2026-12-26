@@ -539,7 +539,7 @@ def test_the_backfill_reads_an_earlier_builds_restores(
     for record_id in (replaced, restored):
         h.store.tombstone(record_id, "set aside")
     with monkeypatch.context() as earlier:
-        earlier.setattr(store_returned, "settle", lambda *_args, **_kw: ([], []))
+        earlier.setattr(store_returned, "settle", lambda *_args, **_kw: ([], [], []))
         earlier.setattr(Store, "_relink", lambda *_args, **_kw: [])
         for record_id in (replaced, restored):
             restore_with_trust_check(h.store, record_id)

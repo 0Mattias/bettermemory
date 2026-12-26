@@ -48,9 +48,8 @@ from .history import SlotValue, slot_values
 from .identity import actor_matches
 from .lifetimes import key_of
 from .models import PATH_TARGET_FIELDS, LinkType, Memory, snippet_for
-from .store_returned import out_before
+from .store_returned import ROLLED_BACK
 from .standing import (
-    bring_back,
     bring_back_undone,
     held_by_removal,
     held_ids,
@@ -61,6 +60,7 @@ from .standing import (
     replaced_here_alone,
 )
 from .time_utils import isoformat_utc
+from .store_records import PUT_BACK_MARK
 from .store_schema import MemoryNotFoundError, NotFoundError, NotTombstonedError
 
 if TYPE_CHECKING:
@@ -73,7 +73,8 @@ if TYPE_CHECKING:
 class RollbackCandidate:
     """One record the rollback would remove, or, with `back_to`, the slot
     it would put back to a value that stood before this client's.
-    `updated` is the record's time as planned, which the apply checks."""
+    `written` is when that value was, and `updated` the record's time as
+    planned, which the apply checks."""
 
     memory_id: str
     created: str
@@ -81,6 +82,7 @@ class RollbackCandidate:
     model: str | None
     summary: str
     back_to: Memory | None = None
+    written: datetime | None = None
     updated: datetime | None = None
 
     def to_dict(self) -> dict[str, Any]:
@@ -225,7 +227,7 @@ def tombstone_reason(client: str, since: str | None) -> str:
 
 
 def _reason_start(client: str) -> str:
-    return f"rollback --by-actor: written by client={client} ("
+    return f"{ROLLED_BACK}written by client={client} ("
 
 
 def store_slots(store: Store) -> Callable[[Memory], list[SlotValue]]:
@@ -304,6 +306,7 @@ def plan_rollback(
                 model=actor.model,
                 summary=snippet_for(memory.body, max_chars=100),
                 back_to=kept[-1].memory if rewritten and kept else None,
+                written=kept[-1].written if rewritten and kept else None,
                 updated=memory.updated,
             )
         )
@@ -382,16 +385,8 @@ def apply_rollback(
     # its records are gone from this one's candidates.
     gone = [*_left_by_stopped_runs(store, report.client), *undone]
     bring_back_undone(store, gone, dropped)
-    writes = {*gone, *dropped}
     removed_exceptions(store, gone)
     for slot, targets in dropped.items():
-        marks = store.returned_rows(targets) if targets else {}
-        for target in (i for i, row in marks.items() if row["via"] == slot):
-            # The slot is active: only what is gone keeps a record out.
-            if (via := out_before(store, target, writes)) is None:
-                bring_back(store, [target])
-            else:
-                store.mark_returned(target, via=via, anew=True)
         hold_again(store, slot, replaced_here_alone(store, slot, targets))
     let_go = list(dict.fromkeys(i for targets in dropped.values() for i in targets))
     held = held_ids(store, let_go) if let_go else set()
@@ -411,6 +406,7 @@ def _put_back(
     not brought back. Raises when the memory changed after it was planned."""
     old = candidate.back_to
     assert old is not None and candidate.updated is not None
+    assert candidate.written is not None
     current = store.load_one(candidate.memory_id)
     kept = {link.target_id for link in old.links if link.type == LinkType.SUPERSEDES}
     store.update(
@@ -428,6 +424,7 @@ def _put_back(
         ),
         session=session_id,
         standing=logged_answer(store, old),
+        marks={PUT_BACK_MARK: isoformat_utc(candidate.written)},
     )
     return [
         link.target_id

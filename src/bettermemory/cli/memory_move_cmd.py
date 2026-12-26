@@ -229,7 +229,8 @@ def _left_behind(
     from ..membership import SEARCH_AUTO_SCOPE
     from ..models import LinkType
     from ..recall_admission import summarize
-    from ..store_returned import replaced_by
+    from ..standing import out_of_force
+    from ..store_returned import counting
     from .project_cmd import named
 
     admission = Admission(SEARCH_AUTO_SCOPE, None, model)
@@ -244,9 +245,11 @@ def _left_behind(
             continue
         if any(
             covers(admission, now if by == record_id else model.home(by), its)
-            for by in replaced_by(store, older)
+            for by in counting(store, older)
         ):
             continue
+        if out_of_force(store, [older]):
+            continue  # It was out before the moved one replaced it.
         text = defang_control_tokens(summarize(store.load_one(older).body))
         lines.append(
             f'{older} counts again in {named(model, its.project)}: "{text}" The '
