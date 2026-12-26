@@ -66,8 +66,7 @@ memory verify --claim`.
   - the rules (`rules.rule_ids`: the standing records in force, and the
     records with no standing answer whose words read as a rule), first the
     ones of the caller's project, then the ones written outside any
-    project; a sub-project's, another project's and another tenant's are
-    not shown, nor is one written outside any whose scopes name only other
+    project; a sub-project's and another project's are not shown, nor is one written outside any whose scopes name only other
     projects. In each group the ones an agent answered for come first, then
     the ones the user repeated, which say how often
     (`Memory.corroborations`), and one rule prints once, marked as cut
@@ -1121,8 +1120,8 @@ project P into one other project Q where all of these hold:
   alias expanded, is no such split, and its remote re-spelled with an
   alias later merges nothing, as it would re-pointed at the URL: a
   remote's spelling decides no merge.
-- P and Q are settled: neither provisional, a part, a folder project or
-  a boundary, both in the location's tenant; no question is open on a
+- P and Q are settled: neither provisional, a part nor a folder project;
+  no question is open on a
   checkout of either where a sighting shows it, and no project file is
   bound to either. A question on a retired checkout, on one of this
   machine's whose folder is gone, or on another machine's none of whose
@@ -1207,8 +1206,6 @@ nothing more than any checkout's (E16).
 - `token_superseded`: both sides have commits and share none; history
   outranks the token, the token leaves the tally, a row says so, and the
   checkout gets a token of its own at its next sighting. Not a question.
-- Across a tenant boundary a witness is dropped and the line says "kept
-  apart".
 
 A question (a proposal) is opened once per checkout and question, with
 its kind (`first_sight`, `file_contradiction`, `remote_diverged`,
@@ -1237,19 +1234,17 @@ names `bettermemory project folder ID`, whose JSON supplies a tool's
 working-directory argument. Line breaks and filesystem bytes survive
 the lookup; a displayed path is never pasted into a shell. The command
 reads a question's local checkout view and, for a subproject, its recorded
-part folder. A boundary line uses its project file's id instead, found
-at or above the caller's directory. Question lookups open the store
-read-only and resolve no caller. Previously stored question lines that
-offer project-file commands are restated with these instructions even
-when their values were already JSON-quoted; the stored log is unchanged.
+part folder. The lookups open the store read-only and resolve no caller.
+Previously stored question lines that offer project-file commands are
+restated with these instructions even when their values were already
+JSON-quoted; the stored log is unchanged.
 
 ### The surfaces
 
 `relation(home, caller)` answers `same_project` (the home's project is on
 the caller's chain: its project, the projects it is a part of, the
 workspaces around it), `sub_project` (the home is a part of the caller's
-project), `other_tenant` (the two sit on different sides of a boundary),
-`global_named` (a record homed outside any project whose `projects:<name>`
+project), `global_named` (a record homed outside any project whose `projects:<name>`
 scopes name a project on the caller's chain, the names compared
 case-folded), `global`, `other_project`, or `unknown` (nothing could be
 read where the caller is, or it was deferred). `admitted(surface, home, caller)` applies
@@ -1287,7 +1282,7 @@ A search lists a sub-project's memories, and names one under `superseded_by`
 only for a hit of that sub-project: elsewhere in the project the hit is in
 force (`handlers.search._leave_out_exceptions`).
 
-`unknown` and `other_tenant` are admitted nowhere. A record with no home
+`unknown` is admitted nowhere. A record with no home
 row is admitted nowhere. A record written where nothing could be read
 (below) is admitted only to a caller resolved to its provisional project,
 which no caller is until a merge or a declaration settles it.
@@ -1934,7 +1929,6 @@ else (`project_file.write`), for the user to commit:
 [project]
 id = "bmp_0XNK4RY1ZCMBN31P1J2EN2STQP"
 name = "app"
-boundary = true            # optional
 ```
 
 The id is `bmp_` and 26 random Crockford base-32 characters and decides;
@@ -1967,26 +1961,8 @@ repository's, not a workspace (`Location.main_file`, ENG-441):
   which every checkout known has left, and after it one that `project new`
   made. Where there is none, it stays with those known: after a join of the
   only checkout known, the whole repository is in the other project.
-- A repository whose own file is the first to declare a boundary joins no
-  project outside its folder. Its first line names what matched and, unless
-  that has a wall of its own, the `project join` that brings it here
-  (`_first_sight`). That join takes the whole project, so no worktree is
-  left behind and no checkout ends up outside the wall its file asks for
-  (`_join_checkout`). A project last seen in that very folder is matched as
-  any other is (`_seen_in`): a repository deleted and cloned again at its
-  old path goes on with its memories. Where that was only ever used from a
-  worktree beside it, the clone starts empty like any other: a recorded git
-  directory does not count, since it is the one of the first sight and that
-  clone may have moved.
-- What a checkout reads is decided by its project and the folders around
-  it. After `project join` out of a boundary, the file at its root still
-  names the boundary, and no longer decides (`_caller`).
 - A path, or an inode number, that a deleted repository left behind makes
-  none of its projects this one's (`_of_store`). A worktree split off
-  behind a boundary stays behind that one (`_passed_wall`).
-- Undoing a merge gives each side the boundary it had (`_walls_back`): a
-  project that a merge made a boundary is none any more, and the
-  sub-projects that went along come back out, or in.
+  none of its projects this one's (`_of_store`).
 - A store that an earlier client split in two over this file keeps its two
   projects, and the worktree goes on reading the main checkout's
   (`_split_before`).
@@ -2000,8 +1976,7 @@ repository's, not a workspace (`Location.main_file`, ENG-441):
 - Another repository nested in the main checkout takes that file for its
   workspace, as it does any file above it, so it reads the memories of the
   main checkout and of the repository's worktrees alike. Which folder is
-  first used does not change this. `boundary = true` in the nested
-  repository's own file keeps it out. Where the nested repository comes
+  first used does not change this. Where the nested repository comes
   first, the main checkout is known as a folder project only: its own
   first sight turns that folder checkout into the repository's
   (`_folder_became_repository`), and a worktree inside it seen before that
@@ -2013,32 +1988,17 @@ A file that cannot be used is an error with a reason
 `no_project_table`, `id_missing`, `id_malformed`, `name_malformed`,
 `wrong_type`) and a line in the first output. At the root or below, such
 a file names no project and the other witnesses decide; above the root it
-is treated as a tenant boundary until it is fixed.
+makes no workspace until it is fixed.
 
-`boundary = true` is honoured at every placement: the project the file
-binds becomes a tenant, nothing crosses it in either direction, and a
-boundary outranks a sub-project's sharing with its parent. The flag is
-read before a repository's first match: with a file that declares it and
-is bound to no project yet, at the root or at the main checkout's root
-around a linked worktree, no known project is a candidate
-(`_declares_boundary`), so another clone is not joined and then walled in
-with it. That holds for a file the first folder used can show. A flag that
-only a folder used later shows is one added to a bound file: it makes the
-project a tenant with everything already in it. A flag added
-to a bound file is applied at the next sighting, logged and said in the
-first output. A flag removed from the file does not lift the boundary:
-the first output says the file no longer declares it, and `bettermemory
-project init --rebind` in that folder lifts it by binding a fresh file
-without the flag.
-
-A repository that comes into a boundary's folder with its project outside
-it goes inside with that project, where no other checkout of it was last
-seen outside the folder. Where one was (a linked worktree made there of a
-repository outside, a checkout joined to a project outside), the project
-stays where it is and the session in the boundary: nothing the project
-holds is shown there, what was saved there included, and a line in each
-session's first output says so and names `bettermemory project new`
-(`_across_the_wall`).
+An older file may say `boundary = true`, which a release candidate read as
+a wall around the project. The word does nothing any more: the file names
+its project as any other does, and a key that is not known is not read. A
+store from then opens as it is. Its rows of `projects` may hold a value in
+`tenant` and `boundary`, and older log rows name them. They still verify
+and fold, nothing reads them, and a row written now leaves them empty. What
+was walled off is a project like any other. The one trace: an import, a
+sync or a clone that could be either of two projects of one repository, of
+which one had been walled off, asks or keeps them two.
 
 ### Locations nothing could be read for
 
@@ -2095,7 +2055,7 @@ unaccounted.
 | Table | Rows |
 | --- | --- |
 | `machines` | id, facts, predecessor |
-| `projects` | id, name, merged_into, provisional reason, parent, tenant, folder, boundary |
+| `projects` | id, name, merged_into, provisional reason, parent, folder; `tenant` and `boundary` are left from a release candidate and not read |
 | `project_witnesses` | project, commit, arrival order, source, fingerprint; at most 64 per project, the 16 oldest kept |
 | `project_blobs` | project, blob, witness; at most 8 per witness |
 | `project_remotes` | project, remote key |
@@ -2336,8 +2296,7 @@ only: a capture with the token write off.
   A store migrated before this rule keeps its homes, since the migration
   homes only records with none: a record `cwd_in_root` homed in what is
   now a part's folder stays with the enclosing project, whose records a
-  part's sessions receive unless the part has a boundary. `project why
-  <record>` shows the rule, and `memory move <record> --project <part>`
+  part's sessions receive. `project why <record>` shows the rule, and `memory move <record> --project <part>`
   moves it.
 
 Every rule is stored with the prefix `migration:`. The run is one store
