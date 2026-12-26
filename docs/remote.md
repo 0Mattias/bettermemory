@@ -30,6 +30,7 @@ User=YOU
 Group=bettermemory-remote
 RuntimeDirectory=bettermemory-remote
 RuntimeDirectoryMode=0750
+UMask=0077
 ExecStart=/opt/bettermemory/bin/bettermemory remote serve --socket /run/bettermemory-remote/socket
 Restart=on-failure
 NoNewPrivileges=yes
@@ -42,6 +43,7 @@ WantedBy=multi-user.target
 [Unit]
 Description=bettermemory for Claude's apps: the internet's side
 Wants=bettermemory-remote.service
+After=bettermemory-remote.service
 [Service]
 DynamicUser=yes
 SupplementaryGroups=bettermemory-remote
@@ -56,14 +58,17 @@ NoNewPrivileges=yes
 CapabilityBoundingSet=
 RestrictAddressFamilies=AF_UNIX AF_INET
 IPAddressDeny=any
-IPAddressAllow=localhost
+IPAddressAllow=127.0.0.1
+InaccessiblePaths=-/run/dbus -/run/systemd/resolve -/run/tailscale -/run/avahi-daemon -/run/user
 MemoryMax=512M
 TasksMax=64
 [Install]
 WantedBy=multi-user.target
 ```
 
-Make the group with `groupadd --system bettermemory-remote`. The program lies
+With these lines the door reaches this computer and nothing else, neither your
+home network nor a name server. Make the group with
+`groupadd --system bettermemory-remote`. The program lies
 outside your home directory, since the door may not look into it.
 
 ## The address

@@ -82,6 +82,7 @@ def _live_pool(
             excluded_scopes=excluded_scopes,
             admission=admission,
             size=size,
+            other_words=True,
         )
         lapsed = lapsed_ids(store, pool.memories, now=now)
         if not lapsed:

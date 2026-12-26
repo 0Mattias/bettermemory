@@ -60,6 +60,7 @@ import sqlite3
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Callable, NamedTuple, cast
 
+from .. import other_words as _other_words
 from ..models import Source, utcnow, validate_scope
 from ..search import (
     CorpusStats,
@@ -69,6 +70,7 @@ from ..search import (
     search as run_search,
     top_hit_leads_runner_up,
 )
+from ..search_lexicon import _expand_kebab, _strip_stopwords, tokenize
 from ..store import MemoryNotFoundError, Store, TombstonedError
 from ..time_utils import parse_event_ts
 from ..verdict import claims_gone_false, memory_verdict
@@ -204,6 +206,7 @@ def resolve_search_pool(
     model_filter: str | None = None,
     size: int = POOL_SIZE,
     hunches: bool = False,
+    other_words: bool = False,
 ) -> SearchPool:
     """Build the candidate pool for `query` exactly as production
     retrieval does.
@@ -260,6 +263,12 @@ def resolve_search_pool(
     read, so such a pool is short by the hunches among those rows; the
     statistics still count them.
 
+    `other_words` is whether the words a memory carries beside its body
+    (`other_words`) count, for the pool, the ranking and its statistics.
+    Only a pool that answers someone's question passes True: `memory_search`
+    and the hooks' probe. A pool that compares stored statements (the write
+    review, the rule check) and the session brief read bodies alone.
+
     Returns a pool, not a census (`SearchPool`). Its `hydrate` is passed
     to `search.search` by a caller that returns hits.
     """
@@ -275,21 +284,84 @@ def resolve_search_pool(
         size=size,
     )
     more = len(memories) >= size
+    provider = _corpus_stats_provider(
+        store,
+        scopes=scopes,
+        excluded=excluded,
+        admission=admission,
+        client_filter=client_filter,
+        model_filter=model_filter,
+    )
+    if other_words and query.strip() and (held := _other_words.wordings(store)).streams:
+        memories = _with_other_words(store, query, memories, held, size)
+        provider = _other_words_stats(provider, held)
     if not hunches:
         memories = [m for m in memories if m.category != _models.Category.HUNCH]
     return SearchPool(
         memories=memories,
-        corpus_stats_provider=_corpus_stats_provider(
-            store,
-            scopes=scopes,
-            excluded=excluded,
-            admission=admission,
-            client_filter=client_filter,
-            model_filter=model_filter,
-        ),
+        corpus_stats_provider=provider,
         hydrate=Hydrator(store),
         more=more,
     )
+
+
+def _with_other_words(
+    store: Store,
+    query: str,
+    memories: list[Any],
+    held: _other_words.Wordings,
+    size: int,
+) -> list[Any]:
+    """`memories` with the words each carries, and behind them the records
+    only those words match, at most `size` more. The ranking filters
+    them by the request as it does every candidate (`search.search`)."""
+    tokens = _strip_stopwords(_expand_kebab(tokenize(query)))
+    have = {memory.id for memory in memories}
+    more = [i for i in held.candidates(tokens, size) if i not in have]
+    pool = [
+        *memories,
+        *store.light_by_ids(more, seed_tokens=store.index_spelled_here()),
+    ]
+    return [
+        memory.with_other_words(text) if (text := held.index_text(memory)) else memory
+        for memory in pool
+    ]
+
+
+def _other_words_stats(
+    provider: Callable[[list[str]], CorpusStats | None],
+    held: _other_words.Wordings,
+) -> Callable[[list[str]], CorpusStats | None]:
+    """`provider`'s statistics with the words counted as part of the
+    bodies: a term is in as many documents as hold it in the body, plus
+    those that hold it in their words, and a document is longer by the
+    words the collection carries on average. A record that has the term in
+    both is counted twice, and one the request does not admit is counted,
+    so a term can only read as more common than it is."""
+    spread = sum(map(len, held.streams.values()))
+
+    def _stats(terms: list[str]) -> CorpusStats | None:
+        base = provider(terms)
+        if base is None or base.size <= 0:
+            return base
+        extra = {t: len(held.terms.get(t, ())) for t in terms}
+
+        def more(df: dict[str, int]) -> dict[str, int]:
+            return {
+                t: min(base.size, df.get(t, 0) + extra.get(t, 0)) for t in {*df, *terms}
+            }
+
+        length = base.avgdl
+        if length is not None:
+            length += spread / max(base.size, len(held.streams))
+        return CorpusStats(
+            size=base.size,
+            body_df=more(base.body_df),
+            scope_df=more(base.scope_df),
+            avgdl=length,
+        )
+
+    return _stats
 
 
 def _admitted_candidates(
@@ -697,6 +769,7 @@ def _candidate_pool(
             # A search returns a hunch, whatever its age, named as one on
             # its hit (`ResponseBuilder.render_hit`).
             hunches=True,
+            other_words=True,
         )
     memories: list[Any] = []
     if prior_boundary is not None:

@@ -5,7 +5,7 @@ use crate::cli::eval;
 use crate::cli::index_cmd::add_index_parsers;
 use crate::cli::log_args::add_verify_parser;
 
-const ROOT_CHOICES: [(&str, &str); 33] = [
+const ROOT_CHOICES: [(&str, &str); 34] = [
     ("health", "Print the aggregate memory health report."),
     (
         "init",
@@ -126,6 +126,16 @@ const ROOT_CHOICES: [(&str, &str); 33] = [
             "`review samples` draws reviewed writes from a window and shows each one's ",
             "related set, answers and action; `review grade` records the owner's grade of ",
             "one as a review_grade event, which `bettermemory eval` counts.",
+        ),
+    ),
+    (
+        "care",
+        concat!(
+            "Look after the memory: words that people would ask with, marks that hide a ",
+            "memory still true, and facts the code has outgrown. `next` prints memories to ",
+            "read, with what to answer; `apply` takes the answers; `log` shows every change ",
+            "and `undo` puts a run back. Nothing is ever removed, and your rules are never ",
+            "changed.",
         ),
     ),
     (

@@ -338,15 +338,25 @@ NAMING_BOUND = 200
 _WHOLE_LOG = "1970-01-01T00:00:00"
 
 
+def newest_seq(self: Store, kind: str) -> int:
+    """The sequence number of the newest log row of `kind`, 0 for none:
+    one step into the log's kind index."""
+    row = self._conn.execute(
+        "SELECT MAX(seq) FROM log WHERE kind = ?", (kind,)
+    ).fetchone()
+    return int(row[0] or 0)
+
+
 def events_of_kinds(
     self: Store,
     kinds: Collection[str],
     *,
     since: datetime,
     naming: Collection[str] | None = None,
+    after: int = 0,
 ) -> Iterator[dict[str, Any]]:
     """The telemetry rows of `kinds` stamped at or after `since`, in
-    log order. The cut is `events_since`'s (the instant to the second,
+    log order, and behind the row numbered `after`. The cut is `events_since`'s (the instant to the second,
     compared against the whole stamp), and so is the start: the window's
     floor, the first row so stamped (`_window_floor`). From there the
     log's kind index gives each kind's rows by sequence number, so a
@@ -384,7 +394,7 @@ def events_of_kinds(
         "SELECT seq, ts, session, kind, payload, prev_mac, mac FROM log "
         f"WHERE kind IN ({placeholders}) AND seq >= ? AND ts >= ? {held}"
         "ORDER BY seq",
-        (*names, floor, cut, *needles),
+        (*names, max(floor, after + 1), cut, *needles),
     ):
         event = self._event_from_raw(raw)
         if event is not None:

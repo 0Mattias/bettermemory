@@ -273,6 +273,16 @@ memory verify --claim`.
   state), credential check (rejects secret-shaped tokens),
   control-token check (rejects chat-template control tokens), duplicate
   and tombstone dedup, scope-mismatch check.
+- Care (`care.py`, `bettermemory care`): a model outside the product reads
+  the memories a page at a time and answers; `apply` checks each answer
+  against the page's row and writes it as a `care_change` row that holds
+  what stood before, which is what `undo` puts back. The other wordings it
+  brings (`other_words.py`) are state rows and never content: the ranker
+  reads them beside the body, for a memory whose body they were written
+  for, and no response, gate or review does. A rule of the user's is never
+  changed and none made, a labeled record (every one a remote connection
+  saved) or a hunch never read, a `key:` slot's value never marked as
+  replaced, no lifetime renewed, and nothing is removed.
 - Write-time supersession (`supersession.py`, `change_reading.py`): a
   claim-sized write that carries a change cue, or names the value it
   gives up, and diverges on a value from a stored claim about the same

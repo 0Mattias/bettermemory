@@ -1,4 +1,4 @@
-{"count":81,"fixture":"eval_model_tools","in_session":["outside_input","prompt_recall","recall_held","review_unanswered","search_miss","segment_opened","session_brief","standing_guard","turn_audited","use_token_expired"],"known":["capture_grade","outside_confirmed","outside_input","prompt_recall","recall_grade","recall_held","review_grade","review_unanswered","search_miss","segment_opened","session_brief","silent_miss_cutoff","standing_guard","turn_audited","use_token_expired"],"map":[["search","memory_search"],["show","memory_show"],["write","memory_write"],["update","memory_update"],["remove","memory_remove"],["verify","memory_update"],["use","memory_record_use"],["episode_write","episode"],["episode_handoff","episode"],["restore","memory_admin"],["list_tombstones","memory_admin"],["rename_scope","memory_admin"],["scope_disable","memory_admin"],["scope_enable","memory_admin"],["miss_ack","memory_admin"],["conflict_scan","memory_admin"],["conflict_verdict","memory_admin"],["answer_standing","memory_admin"]],"without":[]}
+{"count":85,"fixture":"eval_model_tools","in_session":["outside_input","prompt_recall","recall_held","review_unanswered","search_miss","segment_opened","session_brief","standing_guard","turn_audited","use_token_expired"],"known":["capture_grade","care_change","care_page","care_seen","other_words","outside_confirmed","outside_input","prompt_recall","recall_grade","recall_held","review_grade","review_unanswered","search_miss","segment_opened","session_brief","silent_miss_cutoff","standing_guard","turn_audited","use_token_expired"],"map":[["search","memory_search"],["show","memory_show"],["write","memory_write"],["update","memory_update"],["remove","memory_remove"],["verify","memory_update"],["use","memory_record_use"],["episode_write","episode"],["episode_handoff","episode"],["restore","memory_admin"],["list_tombstones","memory_admin"],["rename_scope","memory_admin"],["scope_disable","memory_admin"],["scope_enable","memory_admin"],["miss_ack","memory_admin"],["conflict_scan","memory_admin"],["conflict_verdict","memory_admin"],["answer_standing","memory_admin"]],"without":[]}
 {"in_session":false,"k":"kind","kind":"search","known":false,"tool":"memory_search"}
 {"in_session":false,"k":"kind","kind":"show","known":false,"tool":"memory_show"}
 {"in_session":false,"k":"kind","kind":"write","known":false,"tool":"memory_write"}
@@ -18,6 +18,10 @@
 {"in_session":false,"k":"kind","kind":"conflict_verdict","known":false,"tool":"memory_admin"}
 {"in_session":false,"k":"kind","kind":"answer_standing","known":false,"tool":"memory_admin"}
 {"in_session":false,"k":"kind","kind":"capture_grade","known":true,"tool":null}
+{"in_session":false,"k":"kind","kind":"care_change","known":true,"tool":null}
+{"in_session":false,"k":"kind","kind":"care_page","known":true,"tool":null}
+{"in_session":false,"k":"kind","kind":"care_seen","known":true,"tool":null}
+{"in_session":false,"k":"kind","kind":"other_words","known":true,"tool":null}
 {"in_session":false,"k":"kind","kind":"outside_confirmed","known":true,"tool":null}
 {"in_session":true,"k":"kind","kind":"outside_input","known":true,"tool":null}
 {"in_session":true,"k":"kind","kind":"prompt_recall","known":true,"tool":null}

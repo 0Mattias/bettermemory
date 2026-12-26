@@ -325,11 +325,26 @@ def _kept(*names: str, **inside: tuple[str, ...]) -> KeptFields:
 #:   it, the outside ``tools`` its session called and the sha256s of the
 #:   rule lines the user typed (``owner_lines``); the confirmation's
 #:   ``id``. The delivery surfaces read them back (`outside_input.withheld`).
+#: - ``care_page``, ``care_change`` and ``care_seen``, the pages
+#:   `bettermemory care` handed out (ids and commits, no text), what it
+#:   changed and the commit it last held a project's memories against (`care`): a
+#:   change's ``id``, ``run`` and ``action``, the ``before`` its undo puts
+#:   back, the sha256 of what it left (``after_hash``), its ``note``, the
+#:   memory's date after it (``left``) and the one it counts by (``written``).
+#: - ``other_words``, the wordings a search ranks a memory by beside its
+#:   body (`other_words`): its ``id``, the ``body_hash`` they were
+#:   written for, the ``words`` and the ``run`` that brought them.
 STATE_FIELDS: Mapping[str, KeptFields] = MappingProxyType(
     {
+        "care_change": _kept(
+            "action", "after_hash", "before", "id", "left", "note", "run", "written"
+        ),
+        "care_page": _kept("asked", "issued", "looked", "marked", "run", "shown"),
+        "care_seen": _kept("head", "project", "run"),
         "episode_handoff": _kept(),
         "episode_write": _kept(),
         "miss_ack": _kept("event_id"),
+        "other_words": _kept("body_hash", "id", "run", words=("body",)),
         "outside_confirmed": _kept("id"),
         "outside_input": _kept("door", "id", "owner_lines", "tools"),
         "prompt_recall": _kept(

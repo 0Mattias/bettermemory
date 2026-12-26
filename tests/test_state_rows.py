@@ -289,6 +289,7 @@ _NOISE: dict[str, Any] = {
     "review_answers": {"said": "my private words"},
     "suppressed_ids": [{"id": "m-2", "reason": "seen_in_segment"}],
     "omitted": ["m-3"],
+    "words": [{"body": "how do i ask for it", "from": "a private body sentence"}],
 }
 
 
@@ -324,10 +325,15 @@ def test_no_kept_field_is_free_text() -> None:
     """The fields a state kind keeps are ids, statuses, counts, stamps and
     paths: none is a name the audit export redacts as free text
     (`audit_export.REDACTED_FIELDS`), but the Stop's probe, kept as its
-    hash and length."""
+    hash and length, and what `bettermemory care` brought or changed,
+    which is what its rows are for: that text goes by a redacted name."""
     from bettermemory.audit_export import REDACTED_FIELDS
 
+    assert events.STATE_FIELDS["other_words"]["words"] == {"body"} <= REDACTED_FIELDS
+    assert "note" in events.STATE_FIELDS["care_change"] and "note" in REDACTED_FIELDS
     for kind, kept in events.STATE_FIELDS.items():
+        if kind in ("care_change", "other_words"):
+            continue
         for name, keys in kept.items():
             if name == "probe_query":
                 assert keys == frozenset({"hash", "len"}), kind

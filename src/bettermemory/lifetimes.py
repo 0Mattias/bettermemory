@@ -24,6 +24,9 @@ prompt recall leave it out. Nothing is written, moved or erased, a search
 still finds it, and opening or using it brings it back. So a build without
 this module reads the same store, and the clocks are this machine's own:
 the rows that renew are not synced.
+
+A change `bettermemory care` made at night is no use either: nobody asked
+for the memory, so it counts by the date it had before (`care.last_touched`).
 """
 
 from __future__ import annotations
@@ -101,13 +104,17 @@ def lifetime_days(memory: Memory) -> int | None:
     return FACT_DAYS
 
 
-def _last_touch(memory: Memory) -> datetime:
-    """The newest date on the record itself."""
-    dates = (memory.updated, memory.last_verified_at, memory.last_corroborated)
+def _last_touch(memory: Memory, changed: datetime | None = None) -> datetime:
+    """The newest date on the record itself, with `changed` for the date of
+    its last change when it is given."""
+    updated = memory.updated if changed is None else changed
+    dates = (updated, memory.last_verified_at, memory.last_corroborated)
     return max(at for at in map(ensure_utc, dates) if at is not None)
 
 
-def _due_since(memory: Memory, now: datetime) -> datetime | None:
+def _due_since(
+    memory: Memory, now: datetime, changed: datetime | None = None
+) -> datetime | None:
     """The instant the lifetime of `memory` reaches back to from `now`,
     when every date on the record is before it; None when one is not, or
     when the record never lapses. A memory exactly its lifetime old has
@@ -116,7 +123,25 @@ def _due_since(memory: Memory, now: datetime) -> datetime | None:
     if days is None:
         return None
     cutoff = now - timedelta(days=days)
-    return cutoff if _last_touch(memory) < cutoff else None
+    return cutoff if _last_touch(memory, changed) < cutoff else None
+
+
+def _less_care(store: Store, memories: Iterable[Memory], now: datetime) -> list[Memory]:
+    """`memories`, each that care changed last with the date it counts by.
+    Asked only of those a recent change alone keeps from their end."""
+    from .care import last_touched
+
+    held = list(memories)
+    kept = [
+        m.id
+        for m in held
+        if _due_since(m, now) is None and _due_since(m, now, m.created) is not None
+    ]
+    dates = last_touched(store, kept) if kept else {}
+    return [
+        m.model_copy(update={"updated": dates[m.id]}) if m.id in dates else m
+        for m in held
+    ]
 
 
 def _is_rule(memory: Memory, answer: float | None) -> bool:
@@ -149,6 +174,7 @@ def lapsed_ids(store: Store, memories: Iterable[Memory], *, now: datetime) -> se
     (`has_lapsed`). The log and the standing answers are read only for
     records whose own dates are past it, and the log only for those no
     answer makes a rule, so a store in daily use pays for neither."""
+    memories = _less_care(store, memories, now)
     due = {m.id: m for m in memories if _due_since(m, now) is not None}
     if not due:
         return set()

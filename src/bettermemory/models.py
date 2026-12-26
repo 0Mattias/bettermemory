@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Annotated, Any
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, PrivateAttr, field_validator
 
 from .identity import Actor
 from .origin import Origin, is_full_commit_sha
@@ -448,6 +448,20 @@ class Memory(BaseModel):
     links: list[MemoryLink] = Field(default_factory=list)
     corroborations: int = Field(default=0, ge=0)
     last_corroborated: datetime | None = None
+    # The index text of the words a search ranks this record by beside its
+    # body (`other_words`). A search pool sets it on its own copy; it is no
+    # field, so it is never stored, dumped or shown.
+    _other_words: str = PrivateAttr(default="")
+
+    @property
+    def other_words(self) -> str:
+        return self._other_words
+
+    def with_other_words(self, index_text: str) -> Memory:
+        """A copy a ranking reads with `index_text` beside its body."""
+        copy = self.model_copy()
+        copy._other_words = index_text
+        return copy
 
     @field_validator("scopes")
     @classmethod

@@ -29,6 +29,7 @@ import pytest
 from bettermemory.config import Config
 from bettermemory.events import Recorder
 from bettermemory.models import Confidence, Source
+from bettermemory.other_words import keep
 from bettermemory.outside_input import confirm, serve_connections, withheld
 from bettermemory.recall import RecallState, session_brief
 from bettermemory.remote.access import DAY, GRACE, Access
@@ -488,6 +489,32 @@ def test_a_connection_reaches_its_projects_only(tmp_path: Path, clock: Clock) ->
     drive(tmp_path, clock, body)
 
 
+def test_words_beside_a_memory_reach_no_further_than_it(
+    tmp_path: Path, clock: Clock
+) -> None:
+    """The night's care keeps other wordings for a memory. A search by them
+    finds it only where its text may be read, and says nothing of them."""
+
+    async def body(remote: Remote) -> None:
+        phone = await remote.connect("phone")
+        one = await phone.saved("The hose hangs by the shed.", project="Fern")
+        two = await phone.saved("The spade hangs by the gate.", project="Rose")
+        recorder = Recorder(store=remote.store, session_id="care")
+        for memory_id in (one, two):
+            (memory,) = remote.store.get_many([memory_id])
+            keep(recorder, memory, ["where is the irrigation gear"], run="night")
+        fern = await remote.connect("fern", "Fern")
+        told = await fern.said("memory_search", query="irrigation gear")
+        assert "hose" in told
+        assert "spade" not in told
+        assert two not in told
+        assert "irrigation" not in told
+        started = await fern.said("memory_start", doing="irrigation gear")
+        assert two not in started
+
+    drive(tmp_path, clock, body)
+
+
 def test_a_day_has_a_limit_that_outlives_a_restart(
     tmp_path: Path, clock: Clock
 ) -> None:
@@ -544,6 +571,12 @@ def test_a_code_works_once_and_for_an_hour(tmp_path: Path, clock: Clock) -> None
         assert "That code is wrong" in (await remote.typed(late, client)).text
 
     drive(tmp_path, clock, body)
+
+
+def test_a_code_can_be_made_before_the_store_is(tmp_path: Path) -> None:
+    access = Access(tmp_path / "fresh" / "store" / "remote" / "access.sqlite")
+    assert access.code("phone")
+    assert (tmp_path / "fresh" / "store").stat().st_mode & 0o077 == 0
 
 
 def test_a_stranger_leaves_no_trace(tmp_path: Path, clock: Clock) -> None:
