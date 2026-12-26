@@ -124,14 +124,14 @@ _STAMP = re.compile(
 )
 #: Words given as somebody's: three or more in quotes. A shorter quote is a
 #: name for a thing.
-_THREE_WORDS = r"[^\s\"\u201d]+\s+[^\s\"\u201d]+\s+[^\s\"\u201d]"
+_THREE_WORDS = r"[^\s\"\u201d]{1,40}\s{1,4}[^\s\"\u201d]{1,40}\s{1,4}[^\s\"\u201d]"
 _QUOTE = re.compile(rf"[\"\u201c](?={_THREE_WORDS})[^\"\u201c\u201d\n]*[\"\u201d]")
 #: Who said them, where a colon or a comma leads to the quote: "Dana, on the
 #: release:".
 _WHEN_SAID = re.compile(
     _STAMP.pattern + rf"(?=[,:]? ?[\"\u201c]{_THREE_WORDS})", re.IGNORECASE
 )
-_SAID_BY = re.compile(r"[^.!?;\n]*[:,] ?\x00")
+_SAID_BY = re.compile(r"(?<![^.!?;\n])[^.!?;\n]*[:,] ?\x00")
 _LEFTOVER = re.compile(r"[\x00,;: ]*\x00[\x00,;: ]*")
 
 #: The share of the shorter clause's content words the other one holds, and
