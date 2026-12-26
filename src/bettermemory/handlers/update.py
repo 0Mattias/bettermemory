@@ -78,6 +78,7 @@ from . import settled_disputes as _settled_disputes
 from . import slots as _slots
 from . import standing_review as _standing_review
 from . import uncovered as _uncovered
+from . import update_checks as _checks
 from . import write_settle as _settle
 from .sight import leaves_out_own_edit, note_overtaken, refuse_unseen
 from .verify import memory_confirm
@@ -406,6 +407,8 @@ def _decide_update(
         )
 
     new_scopes = _new_scopes(deps, existing, scopes)
+    if scopes is not None:
+        new_scopes = list(dict.fromkeys(new_scopes))
     new_confidence = _new_confidence(existing, confidence)
     new_category = _new_category(existing, category)
     if content is not None and content.strip() != existing.body.strip():
@@ -439,10 +442,19 @@ def _decide_update(
         acknowledge_truncation=acknowledge_truncation,
     )
     refusal = body_edit.refusal
+    if (
+        content is None
+        and refusal is None
+        and not acknowledge_user_claim
+        and _checks.makes_established(existing.category, new_category)
+    ):
+        refusal, _ = _user_claim_gate(deps, id, existing.body, new_category, False)
+        refusal = _checks.relabelled(refusal)
     if refusal is not None and refusal["status"] == "control_token_warning":
         return _owed_reply(deps, id, [refusal], False)
     new_body = body_edit.body
     new_links = _new_links(id, existing, links)
+    _checks.check_targets(deps.store, existing, new_links)
     named = _supersedes(existing.links)
     replaces = [i.target_id for i in new_links if i.type == LinkType.SUPERSEDES]
     added = [i for i in replaces if i not in named]
@@ -534,7 +546,8 @@ def _decide_update(
 
     settled_links = _standing_review.rule_links(list(new_links), check)
     update_fields = _update_fields(
-        content,
+        # The same text sent again is what was checked, and claims what it did.
+        content if new_body.strip() != existing.body.strip() else None,
         new_body=new_body,
         new_scopes=new_scopes,
         new_confidence=new_confidence,

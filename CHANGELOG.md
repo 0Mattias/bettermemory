@@ -571,6 +571,11 @@ at the default it had.
 - The user's words replace a rule only when the call says which one, so a
   new rule never retires an older one about something else unasked. The
   reply quotes what it took out of force.
+- A link to a memory that does not exist, or was removed, is refused. It was
+  accepted without a word, and the old value stayed current.
+- Sending a memory's own text again keeps what was checked of it, a guess about the
+  user becomes no fact by a change of its category alone, and a scope given twice
+  is kept once.
 - A change to half of a rule no longer takes the other half away where both halves
   name the same thing.
 - A rule saved in a folder that belongs to no project holds in every one, so it

@@ -797,6 +797,7 @@ def _decide_write(
     )
     if deciding.caller is not None:
         payload["caller"] = deciding.caller
+    payload["scopes"] = list(dict.fromkeys(payload["scopes"]))
     _refuse_unseen_change(deps, payload, review)
     if everywhere:
         payload["everywhere"] = True
