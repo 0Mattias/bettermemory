@@ -500,6 +500,12 @@ def test_a_code_works_once_and_for_an_hour(tmp_path: Path, clock: Clock) -> None
     drive(tmp_path, clock, body)
 
 
+def test_a_code_can_be_made_before_the_store_is(tmp_path: Path) -> None:
+    access = Access(tmp_path / "fresh" / "store" / "remote" / "access.sqlite")
+    assert access.code("phone")
+    assert (tmp_path / "fresh" / "store").stat().st_mode & 0o077 == 0
+
+
 def test_a_stranger_leaves_no_trace(tmp_path: Path, clock: Clock) -> None:
     async def body(remote: Remote) -> None:
         before = sorted(remote.access.path.parent.rglob("*"))

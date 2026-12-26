@@ -138,7 +138,7 @@ class Access:
     def __init__(self, path: Path, clock: Callable[[], float] = time.time) -> None:
         self.path = path
         self._clock = clock
-        ensure_owner_only_dir(path.parent)
+        ensure_owner_only_dir(path.parent, parents=True)
         if not path.exists():
             path.touch(mode=0o600)
         with self._open() as db:
