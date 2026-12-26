@@ -378,16 +378,16 @@ def _with_linking_versions(
 
 
 def _with_restores(
-    store: Store, found: list[tuple[LogRow, dict[str, Any] | None]]
+    store: Store, found: list[tuple[LogRow, dict[str, Any] | None]], after: int
 ) -> list[tuple[LogRow, dict[str, Any] | None]]:
-    """`found` with every row that says the store's history was replaced
-    (`log.HISTORY_REPLACED`) after its first row merged in, in log order.
-    One that came before the record's first row replaced a history the
-    record was not yet in, and is not its history."""
-    if not found:
-        return found
+    """`found` with every row past seq `after` that says the store's history
+    was replaced (`log.HISTORY_REPLACED`) merged in, in log order. `after` is
+    the first row that names the record, which need not be the first of
+    `found`: that holds every version of a record that links here, and the
+    versions from before the link are older than this record. A restore from
+    then replaced a history the record was not yet in."""
     rows = {row.seq: (row, payload) for row, payload in found}
-    for row in _replaced_rows(store, found[0][0].seq):
+    for row in _replaced_rows(store, after):
         rows.setdefault(row.seq, (row, _payload(row)))
     return [rows[seq] for seq in sorted(rows)]
 
@@ -783,7 +783,10 @@ def _read_history(store: Store, record_id: str) -> RecordHistory:
     found, linking = _with_linking_versions(
         store, record_id, _rows_naming(store, record_id)
     )
-    found = _with_restores(store, found)
+    named = _rows_naming(store, record_id)
+    found, linking = _with_linking_versions(store, record_id, named)
+    if named:
+        found = _with_restores(store, found, named[0].seq)
 
     def adjacent(
         index: int, step: int, subject: str = record_id

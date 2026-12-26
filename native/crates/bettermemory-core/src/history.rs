@@ -222,7 +222,7 @@ pub fn with_linking_versions(
     Ok((parsed.into_values().collect(), sources))
 }
 
-/// `_with_restores(store, found)`: `found` with every row that says the
+/// `_with_restores(store, found, after)`: `found` with every row that says the
 /// store's history was replaced past its first row's seq merged in, in
 /// seq order. An empty `found` comes back as it is, and the store is not
 /// asked.
@@ -231,11 +231,11 @@ pub fn with_linking_versions(
 /// lowest; a seq `found` already holds keeps its item (the last one given
 /// for that seq), but the replaced row's payload is parsed all the same,
 /// so its RecursionError is raised.
-pub fn with_restores(conn: &Connection, found: Vec<Found>) -> Result<Vec<Found>, StoreError> {
-    let Some(first) = found.first() else {
-        return Ok(found);
-    };
-    let after = first.0.seq;
+pub fn with_restores(
+    conn: &Connection,
+    found: Vec<Found>,
+    after: i64,
+) -> Result<Vec<Found>, StoreError> {
     let mut rows: BTreeMap<i64, Found> = BTreeMap::new();
     for item in found {
         rows.insert(item.0.seq, item);

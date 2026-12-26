@@ -180,7 +180,9 @@ def _call(store: Any, q: dict[str, Any], plain: dict[int, list[str | None]]) -> 
         found = [(r, h._payload(r)) for r in _pick(store, q["from"])]
         return [
             [_row(r, plain), int(p is not None)]
-            for r, p in h._with_restores(store, found)
+            for r, p in (
+                h._with_restores(store, found, found[0][0].seq) if found else []
+            )
         ]
     if do == "replaced":
         return [_row(r, plain) for r in h._replaced_rows(store, q["after"])]

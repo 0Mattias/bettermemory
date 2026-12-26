@@ -1645,6 +1645,8 @@ Fixed:
   of that computer's history.
 - `memory_show` checks where a memory came from also in a store that is open for
   reading only.
+- The history of a memory no longer opens with "rewound" for a restore from
+  before the memory was written.
 
 Changed:
 
